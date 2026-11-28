@@ -245,9 +245,9 @@ class PromotionWindow(QWidget):
                 self.search_input.text().strip(),
                 self.show_deleted_check.isChecked(),
             )
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for row_index, row in enumerate(rows):
+
+            def append_row(row_index, row):
                 self.table.insertRow(row_index)
                 values = [
                     row[0], row[1], self._format_rate(row[2]),
@@ -267,11 +267,16 @@ class PromotionWindow(QWidget):
                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                         )
                     self.table.setItem(row_index, column, item)
-            self.total_label.setText(f"Tổng số khuyến mãi: {len(rows)}")
+
+            def on_finished():
+                self.total_label.setText(f"Tổng số khuyến mãi: {len(rows)}")
+
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải khuyến mãi", str(error))
-        finally:
-            resume_table_sorting(self.table)
 
     def clear_search(self):
         self.search_input.clear()
