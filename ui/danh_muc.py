@@ -16,7 +16,8 @@ from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
     pause_table_sorting,
-    resume_table_sorting
+    resume_table_sorting,
+    populate_table_in_batches,
 )
 
 
