@@ -425,11 +425,6 @@ class CaLamViecRepository:
                         AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
                     )
                     OR (
-                        @Period = '7days'
-                        AND C.NGAYLAM >= DATEADD(day, -6, CONVERT(date, SYSDATETIME()))
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
                         @Period = 'yesterday'
                         AND C.NGAYLAM >= DATEADD(day, -1, CONVERT(date, SYSDATETIME()))
                         AND C.NGAYLAM < CONVERT(date, SYSDATETIME())
