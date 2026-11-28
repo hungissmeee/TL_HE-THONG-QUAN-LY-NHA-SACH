@@ -172,6 +172,7 @@ class EmployeeWindow(QWidget):
         """Tải danh sách nhân viên qua Service."""
         try:
             employees = self.service.list_employees(self.search_input.text())
+            self.total_label.setText(f"Tổng số nhân viên: {len(employees)}")
             self.table.setRowCount(0)
 
             def append_row(row_index, employee):
@@ -183,7 +184,6 @@ class EmployeeWindow(QWidget):
                     self.table.setItem(row_index, col_index, item)
 
             def on_finished():
-                self.total_label.setText(f"Tổng số nhân viên: {len(employees)}")
 
             populate_table_in_batches(
                 self.table, employees, append_row, batch_size=50,
