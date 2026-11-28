@@ -40,6 +40,10 @@ class FakeShiftRepository(CaLamViecRepository):
 
 
 class ShiftServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = FakeShiftRepository()
+        self.service = CaLamViecService(self.repository)
+
     def test_create_shift_uses_fixed_schedule_and_decimal_cash(self):
         shift_id = self.service.create_shift({
             "soca": 2, "ngaylam": "2026-11-28", "tmdauca": "500000"
