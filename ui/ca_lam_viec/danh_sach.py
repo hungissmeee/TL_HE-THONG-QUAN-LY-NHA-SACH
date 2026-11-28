@@ -34,6 +34,7 @@ from ui.table_sort import (
     prepare_sortable_table,
     pause_table_sorting,
     resume_table_sorting,
+    populate_table_in_batches,
 )
 from .tao_bieu_mau import ShiftCreateDialog
 from .chi_tiet import ShiftDetailDialog
@@ -161,9 +162,13 @@ class ShiftWindow(QWidget):
     def _fit_table_height(table, maximum_height):
         """Co chiều cao bảng theo header và số dòng, không để khoảng trống thừa."""
         header_height = max(36, table.horizontalHeader().sizeHint().height())
-        rows_height = sum(
-            table.rowHeight(row) for row in range(table.rowCount())
+        visible_rows = min(
+            table.rowCount(),
+            max(1, (maximum_height - header_height - 8) // max(
+                1, table.verticalHeader().defaultSectionSize()
+            )),
         )
+        rows_height = visible_rows * table.verticalHeader().defaultSectionSize()
         frame_height = table.frameWidth() * 2
         content_height = header_height + rows_height + frame_height + 4
 
@@ -613,9 +618,9 @@ class ShiftWindow(QWidget):
             else:
                 rows = self.service.list_shift_history(period, keyword=keyword)
 
-            pause_table_sorting(self.history_table)
             self.history_table.setRowCount(0)
-            for row_index, shift in enumerate(rows):
+
+            def append_row(row_index, shift):
                 self.history_table.insertRow(row_index)
                 values = [
                     shift[0], self._format_date(shift[1]), shift[2],
@@ -628,11 +633,17 @@ class ShiftWindow(QWidget):
                         self.history_table, row_index, col, value,
                         user_data=int(shift[0]) if col == 0 else None,
                     )
+
+            def on_finished():
+                self._fit_table_height(self.history_table, 250)
+
+            populate_table_in_batches(
+                self.history_table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             self._show_db_error("Không thể tải lịch sử ca", error)
-        finally:
-            resume_table_sorting(self.history_table)
-            self._fit_table_height(self.history_table, 250)
+
 
     def _current_shift_selected(self, row, column):
         """Mở popup thông tin và danh sách nhân viên của ca đang diễn ra."""
