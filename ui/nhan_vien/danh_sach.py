@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 from ui.tai_khoan import EmployeePermissionDialog
 from core.nhan_vien.repository import NhanVienRepository
 from core.nhan_vien.service import NhanVienService
+from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -140,7 +141,7 @@ class EmployeeWindow(QWidget):
         )
 
         # Một lần nhấn chỉ chọn dòng; double-click mở popup thông tin nhân viên.
-        self.table.cellDoubleClicked.connect(self.open_employee_detail)
+        connect_detail_cell(self.table, self.open_employee_detail)
 
         self.table.setAlternatingRowColors(True)
 
@@ -175,10 +176,10 @@ class EmployeeWindow(QWidget):
             for row_index, employee in enumerate(employees):
                 self.table.insertRow(row_index)
                 for col_index, value in enumerate(employee):
-                    self.table.setItem(
-                        row_index, col_index,
-                        QTableWidgetItem("" if value is None else str(value))
-                    )
+                    item = QTableWidgetItem("" if value is None else str(value))
+                    if col_index == 0:
+                        style_link_item(item, "Nhấn để xem chi tiết nhân viên.")
+                    self.table.setItem(row_index, col_index, item)
             self.total_label.setText(f"Tổng số nhân viên: {len(employees)}")
         except Exception as error:
             QMessageBox.critical(
