@@ -20,7 +20,9 @@ from ui.formatters import (
     format_number as number_text,
     format_report_date as date_text,
 )
-from ui.table_sort import SORT_ROLE, SortableTableWidgetItem
+from ui.table_sort import (
+    SORT_ROLE, SortableTableWidgetItem, populate_table_in_batches,
+)
 
 
 REPORTS = {
@@ -858,11 +860,9 @@ class ReportCenterPage(QWidget):
 
     def _fill_table(self):
         definition = REPORTS[self.current_report]
-        headers = self._active_headers(definition)
-        self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
-        for values in self.rows:
-            row = self.table.rowCount()
+
+        def append_row(row, values):
             self.table.insertRow(row)
             is_opening_balance = (
                 self.current_report == "stock_card"
@@ -889,13 +889,21 @@ class ReportCenterPage(QWidget):
                 self.table.setItem(row, col, item)
             if is_opening_balance:
                 self.table.setSpan(row, 0, 1, 14)
-        # Sorting can detach spans from their opening-balance rows. The report
-        # is already ordered by product and voucher chronology by its SQL query.
-        self.table.setSortingEnabled(self.current_report != "stock_card")
-        self._sync_auxiliary_viewport_margins()
-        self._fit_columns_to_content()
-        self._fill_footer()
-        self._sync_footer_widths()
+
+        def on_finished():
+            # Sorting can detach spans from their opening-balance rows.
+            # The stock card is already ordered by its SQL query.
+            self.table.setSortingEnabled(self.current_report != "stock_card")
+            self._sync_auxiliary_viewport_margins()
+            self._fit_columns_to_content()
+            self._fill_footer()
+            self._sync_footer_widths()
+
+        populate_table_in_batches(
+            self.table, self.rows, append_row, batch_size=50,
+            on_finished=on_finished,
+        )
+
 
     def _fit_columns_to_content(self):
         """Nới cột theo tiêu đề và nội dung, có giới hạn để vẫn cuộn ngang được."""
@@ -903,7 +911,7 @@ class ReportCenterPage(QWidget):
         minimums = getattr(self, "_column_min_widths", [])
         for column in range(self.table.columnCount()):
             width = minimums[column] if column < len(minimums) else 100
-            for row in range(self.table.rowCount()):
+            for row in range(min(self.table.rowCount(), 100)):
                 item = self.table.item(row, column)
                 if item is not None:
                     width = max(width, metrics.horizontalAdvance(item.text()) + 24)
