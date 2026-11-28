@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   automated-tests:
-    name: Compile, unit tests và UI import smoke test
+    name: Compile và unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -59,8 +59,3 @@ jobs:
       - name: Run automated unit and utility tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
-      - name: Verify internal import paths
-        run: python -m unittest discover -s tests -p "test_import.py" -v
-
-      - name: Import all UI packages
-        run: python tests/test_giao_dien.py
