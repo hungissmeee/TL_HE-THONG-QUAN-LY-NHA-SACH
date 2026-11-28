@@ -25,6 +25,7 @@ from ui.table_sort import (
     prepare_sortable_table,
     pause_table_sorting,
     resume_table_sorting,
+    populate_table_in_batches,
 )
 from .bieu_mau import PromotionFormDialog
 from core.khuyen_mai.repository import KhuyenMaiRepository
