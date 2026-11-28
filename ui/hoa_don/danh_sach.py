@@ -111,7 +111,7 @@ class InvoiceWindow(QWidget):
         self.from_date = QDateEdit()
         configure_date_edit_calendar(self.from_date)
         self.from_date.setDisplayFormat("dd/MM/yyyy")
-        self.from_date.setDate(QDate.currentDate().addDays(-30))
+        self.from_date.setDate(QDate.currentDate().addDays(-29))
 
         self.to_date = QDateEdit()
         configure_date_edit_calendar(self.to_date)
@@ -130,6 +130,7 @@ class InvoiceWindow(QWidget):
         self.quick_date_filter.addItem("Tháng này", "this_month")
         self.quick_date_filter.addItem("Tháng trước", "last_month")
         self.quick_date_filter.addItem("Năm nay", "this_year")
+        self.quick_date_filter.setCurrentIndex(4)  # Mặc định: 30 ngày qua
         self.quick_date_filter.setMinimumWidth(125)
         self.quick_date_filter.setToolTip(
             "Chọn khoảng thời gian để lọc hóa đơn ngay lập tức."
