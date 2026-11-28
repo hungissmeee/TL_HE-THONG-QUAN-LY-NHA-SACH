@@ -228,12 +228,12 @@ class InvoiceWindow(QWidget):
         self.load_invoices()
 
     def clear_search(self):
-        """Xóa từ khóa và đặt lại khoảng ngày mặc định 30 ngày gần nhất."""
+        """Xóa từ khóa và đặt lại bộ lọc mặc định 30 ngày gần nhất."""
         self.search_input.clear()
-        self.quick_date_filter.setCurrentIndex(0)
-        self.from_date.setDate(QDate.currentDate().addDays(-30))
-        self.to_date.setDate(QDate.currentDate())
-        self.load_invoices()
+        if self.quick_date_filter.currentData() == "last_30_days":
+            self.apply_quick_date_filter()
+        else:
+            self.quick_date_filter.setCurrentIndex(4)
 
     def load_invoices(self):
         if self.from_date.date() > self.to_date.date():
