@@ -954,9 +954,15 @@ class ShiftServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "khoảng thời gian"):
             self.service.list_shift_history("forever")
 
-    def test_history_passes_supported_period(self):
-        self.service.list_shift_history("7days")
-        self.assertEqual(self.repository.period, "7days")
+    def test_history_passes_supported_periods(self):
+        supported_periods = (
+            "all", "today", "yesterday", "7days", "30days",
+            "this_week", "this_month", "last_month", "this_year",
+        )
+        for period in supported_periods:
+            with self.subTest(period=period):
+                self.service.list_shift_history(period)
+                self.assertEqual(self.repository.period, period)
 
     def test_delete_shift_requires_manager(self):
         with self.assertRaises(PermissionError):
