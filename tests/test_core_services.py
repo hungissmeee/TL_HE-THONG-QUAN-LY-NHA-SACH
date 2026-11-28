@@ -871,6 +871,7 @@ class FakeShiftRepository(CaLamViecRepository):
         self.deleted = None
         self.period = None
         self.date_range = None
+        self.search_keyword = None
 
     def create_shift(self, values):
         self.created = values
@@ -884,9 +885,12 @@ class FakeShiftRepository(CaLamViecRepository):
         self.closed = (shift_id, username, amount)
         return True
 
-    def list_shift_history(self, period="all", start_date=None, end_date=None):
+    def list_shift_history(
+        self, period="all", start_date=None, end_date=None, keyword=""
+    ):
         self.period = period
         self.date_range = (start_date, end_date)
+        self.search_keyword = keyword
         return []
 
     def delete_shift(self, shift_id):
@@ -967,11 +971,19 @@ class ShiftServiceTests(unittest.TestCase):
                 self.assertEqual(self.repository.period, period)
 
     def test_history_custom_date_range_is_forwarded(self):
-        self.service.list_shift_history("custom", "2026-11-01", "2026-11-29")
+        self.service.list_shift_history(
+            "custom", "2026-11-01", "2026-11-29", "NV001"
+        )
         self.assertEqual(self.repository.period, "custom")
         self.assertEqual(
             self.repository.date_range, ("2026-11-01", "2026-11-29")
         )
+        self.assertEqual(self.repository.search_keyword, "NV001")
+
+    def test_history_keyword_is_trimmed_and_forwarded(self):
+        self.service.list_shift_history("this_month", keyword="  manga  ")
+        self.assertEqual(self.repository.period, "this_month")
+        self.assertEqual(self.repository.search_keyword, "manga")
 
     def test_history_custom_date_range_rejects_missing_or_invalid_dates(self):
         for start, end in (
