@@ -26,7 +26,10 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QGroupBox,
 )
-from ui.table_links import connect_detail_cell, style_link_item, open_product_detail as show_product_detail
+from ui.table_links import (
+    connect_detail_cell, style_link_item,
+    open_product_detail as show_product_detail, open_employee_detail,
+)
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -105,10 +108,19 @@ class InvoiceDetailDialog(QDialog):
 
         form.addRow("Mã hóa đơn:", QLabel(str(self.header["mahd"])))
         form.addRow("Ngày, giờ lập:", QLabel(date_text(self.header["ngaylap"])))
-        form.addRow(
-            "Nhân viên:",
-            QLabel(f"{self.header['tennv'] or ''} ({self.header['manv'] or ''})")
+        employee_link = QPushButton(
+            f"{self.header['tennv'] or ''} ({self.header['manv'] or ''})"
         )
+        employee_link.setFlat(True)
+        employee_link.setToolTip("Nhấn để xem hồ sơ nhân viên.")
+        employee_link.setStyleSheet(
+            "QPushButton { color: #3B82F6; text-decoration: underline; text-align: left; padding: 0; }"
+            "QPushButton:hover { color: #2563EB; }"
+        )
+        employee_link.clicked.connect(
+            lambda: open_employee_detail(self.db, self.header["manv"], self)
+        )
+        form.addRow("Nhân viên:", employee_link)
         form.addRow("Vai trò:", QLabel(str(self.header["vaitro"] or "")))
         form.addRow("Ca làm việc:", QLabel(shift_text))
         status = self.header["status"]
