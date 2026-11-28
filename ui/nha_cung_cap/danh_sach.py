@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
 )
+from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -121,7 +122,10 @@ class SupplierWindow(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
-        self.table.cellDoubleClicked.connect(lambda *_: self.view_supplier())
+        connect_detail_cell(
+            self.table,
+            lambda row, _column: (self.table.selectRow(row), self.view_supplier()),
+        )
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -150,6 +154,7 @@ class SupplierWindow(QWidget):
                 for column, value in enumerate(values):
                     item = QTableWidgetItem("" if value is None else str(value))
                     if column == 0:
+                        style_link_item(item, "Nhấn để xem chi tiết nhà cung cấp.")
                         item.setData(Qt.ItemDataRole.UserRole, str(row[0]))
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, column, item)
