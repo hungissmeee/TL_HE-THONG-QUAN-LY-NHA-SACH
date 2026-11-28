@@ -500,35 +500,35 @@ python main.py
 
 ## 8. Unit test
 
-Các unit test chỉ tập trung vào 10 nhóm chức năng và quyền sử dụng được mô tả trong ma trận vai trò/phân quyền. Mỗi nhóm có một tệp riêng:
+Bộ unit test gồm 10 tệp, tương ứng với 10 nhóm chức năng chính của hệ thống:
 
-| Tệp | Nhóm chức năng được kiểm thử |
+| Tệp | Chức năng được kiểm thử |
 |---|---|
-| tests/test_dang_nhap.py | Đăng nhập, nhận diện Admin và giới hạn trang theo vai trò. |
-| tests/test_nhan_vien.py | Quản lý nhân viên, tài khoản SQL Login và định danh nhân viên. |
-| tests/test_san_pham.py | Quản lý sản phẩm và danh mục tác giả, thể loại, nhà xuất bản, thương hiệu. |
-| tests/test_nha_cung_cap.py | Tra cứu, quản lý nhà cung cấp và quyền truy cập. |
-| tests/test_phieu_nhap.py | Lập, xem, chỉnh sửa và hủy phiếu nhập theo quyền. |
-| tests/test_hoa_don.py | Lập, xem, thanh toán và hủy hóa đơn theo quyền. |
-| tests/test_doi_tra.py | Xem lịch sử, lập/xử lý và xóa phiếu đổi trả theo quyền. |
-| tests/test_ca_lam_viec.py | Tạo ca, đăng ký ca, xem lịch sử và ghi tiền cuối ca. |
-| tests/test_khuyen_mai.py | Xem, tạo, đổi tên và ngừng khuyến mãi. |
-| tests/test_bao_cao.py | Truy cập, tra cứu và xuất các báo cáo được phân quyền. |
+| tests/test_dang_nhap.py | Đăng nhập và xử lý kết quả đăng nhập. |
+| tests/test_nhan_vien.py | Thêm, sửa thông tin, cập nhật vai trò và trạng thái tài khoản nhân viên. |
+| tests/test_san_pham.py | Sản phẩm, tra cứu sản phẩm và danh mục. |
+| tests/test_nha_cung_cap.py | Thêm, sửa và cập nhật nhà cung cấp. |
+| tests/test_phieu_nhap.py | Lập, chỉnh sửa, hủy phiếu nhập và tính giá trị nhập. |
+| tests/test_hoa_don.py | Lập, tính tiền, thanh toán, giá vốn và kiểm tra điều kiện nghiệp vụ hóa đơn. |
+| tests/test_doi_tra.py | Lập đổi trả, tính tiền hoàn, cập nhật và khôi phục tồn kho. |
+| tests/test_ca_lam_viec.py | Tạo ca, đăng ký ca, tra cứu lịch sử và ghi nhận tiền ca. |
+| tests/test_khuyen_mai.py | Tạo, đổi tên và ngừng khuyến mãi. |
+| tests/test_bao_cao.py | Tổng hợp, lọc và xuất dữ liệu báo cáo. |
 
-Mỗi tệp chỉ kiểm tra quy tắc nghiệp vụ, kết quả xử lý và quyền tương ứng với nhóm chức năng đó. Các test trang trí giao diện, bố cục widget, sắp xếp bảng chung, popup lịch, sinh mã nội bộ và định dạng độc lập không thuộc bộ unit test này. Tệp `_test_support.py` chỉ chứa import và thiết lập dùng chung, không chứa test.
+Các bài test chỉ kiểm tra xử lý chức năng, dữ liệu đầu vào, kết quả tính toán và thay đổi dữ liệu nghiệp vụ. Bộ unit test không kiểm tra quyền truy cập, phân quyền vai trò hoặc quyền thao tác của từng tài khoản.
 
-Chạy toàn bộ unit test tại thư mục gốc:
+Chạy bộ unit test tại thư mục gốc:
 
 ~~~bash
 python -m compileall -q main.py core database ui tests
 python -m unittest discover -s tests -p "test_*.py" -v
 ~~~
 
-Các Service được kiểm thử với repository giả lập; các quy tắc quyền SQL được kiểm tra bằng script và cursor giả lập, không cần kết nối SQL Server thật. Unit test không thay thế kiểm thử tích hợp trên môi trường database triển khai.
+Các Service được kiểm thử với repository giả lập; các bài test không yêu cầu kết nối SQL Server đang chạy. Bộ unit test không thay thế kiểm thử tích hợp với database triển khai.
 
 ### CI trên GitHub Actions
 
-GitHub Actions biên dịch cú pháp Python và chạy đúng bộ unit test gồm 10 tệp chức năng.
+GitHub Actions biên dịch cú pháp Python và chạy toàn bộ 10 tệp unit test chức năng.
 
 ---
 
