@@ -870,6 +870,7 @@ class FakeShiftRepository(CaLamViecRepository):
         self.closed = None
         self.deleted = None
         self.period = None
+        self.date_range = None
 
     def create_shift(self, values):
         self.created = values
@@ -883,8 +884,9 @@ class FakeShiftRepository(CaLamViecRepository):
         self.closed = (shift_id, username, amount)
         return True
 
-    def list_shift_history(self, period="all"):
+    def list_shift_history(self, period="all", start_date=None, end_date=None):
         self.period = period
+        self.date_range = (start_date, end_date)
         return []
 
     def delete_shift(self, shift_id):
@@ -963,6 +965,27 @@ class ShiftServiceTests(unittest.TestCase):
             with self.subTest(period=period):
                 self.service.list_shift_history(period)
                 self.assertEqual(self.repository.period, period)
+
+    def test_history_custom_date_range_is_forwarded(self):
+        self.service.list_shift_history("custom", "2026-11-01", "2026-11-29")
+        self.assertEqual(self.repository.period, "custom")
+        self.assertEqual(
+            self.repository.date_range, ("2026-11-01", "2026-11-29")
+        )
+
+    def test_history_custom_date_range_rejects_missing_or_invalid_dates(self):
+        for start, end in (
+            (None, "2026-11-29"),
+            ("invalid", "2026-11-29"),
+            ("2026-11-01", ""),
+        ):
+            with self.subTest(start=start, end=end):
+                with self.assertRaisesRegex(ValueError, "Ngày bắt đầu"):
+                    self.service.list_shift_history("custom", start, end)
+
+    def test_history_custom_date_range_rejects_reversed_dates(self):
+        with self.assertRaisesRegex(ValueError, "không được lớn hơn"):
+            self.service.list_shift_history("custom", "2026-11-30", "2026-11-29")
 
     def test_delete_shift_requires_manager(self):
         with self.assertRaises(PermissionError):
