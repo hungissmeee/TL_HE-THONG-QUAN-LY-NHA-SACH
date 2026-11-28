@@ -2,7 +2,9 @@
 
 from decimal import Decimal
 
-from core.sql_support import (\n    assert_employee_identity, resolve_connection, restore_and_activate_product,\n)
+from core.sql_support import (
+    assert_employee_identity, resolve_connection, restore_and_activate_product,
+)
 
 
 class HoaDonRepository:
