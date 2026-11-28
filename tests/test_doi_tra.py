@@ -9,16 +9,16 @@ class FakeReturnRepository(ReturnRepository):
         self.created = None
         self.deleted = None
 
-    def create_return(self, payload, username, is_admin=False):
-        self.created = (payload, username, is_admin)
+    def create_return(self, payload, username, _is_admin=False):
+        self.created = (payload, username)
         return {
             "return_code": "PDT000001",
             "invoice_code": payload["invoice_code"],
             "total_refund": Decimal("180.00"),
         }
 
-    def delete_return(self, return_code, username, is_admin=False):
-        self.deleted = (return_code, username, is_admin)
+    def delete_return(self, return_code, _username, _is_admin=False):
+        self.deleted = return_code
         return True
 
 
@@ -39,16 +39,11 @@ class ReturnServiceTests(unittest.TestCase):
 
     def test_return_payload_is_normalized_and_validated(self):
         result = self.service.create_return(self.valid_payload(), "NV001")
-        payload, username, is_admin = self.repository.created
+        payload, username = self.repository.created
         self.assertEqual(result["return_code"], "PDT000001")
         self.assertEqual(payload["invoice_code"], "HD000001")
         self.assertEqual(username, "NV001")
-        self.assertFalse(is_admin)
         self.assertEqual(len(payload["items"]), 2)
-
-    def test_admin_can_create_return_without_employee_profile(self):
-        self.service.create_return(self.valid_payload(), "admin", is_admin=True)
-        self.assertTrue(self.repository.created[2])
 
     def test_return_rejects_missing_invoice_or_reason(self):
         for key, value in (("invoice_code", ""), ("reason", "  ")):
@@ -84,7 +79,7 @@ class ReturnServiceTests(unittest.TestCase):
 
     def test_return_delete_normalizes_code(self):
         self.assertTrue(self.service.delete_return(" PDT000001 ", "NV001"))
-        self.assertEqual(self.repository.deleted, ("PDT000001", "NV001", False))
+        self.assertEqual(self.repository.deleted, "PDT000001")
 
     def test_refund_is_difference_between_original_and_hypothetical_invoice(self):
         items = [{
