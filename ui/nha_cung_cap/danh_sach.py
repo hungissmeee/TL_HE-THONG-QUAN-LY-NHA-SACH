@@ -124,7 +124,7 @@ class SupplierWindow(QWidget):
         self.table.setAlternatingRowColors(True)
         connect_detail_cell(
             self.table,
-            lambda row, _column: (self.table.selectRow(row), self.view_supplier()),
+            lambda row, _column: (self.table.setCurrentCell(row, 0), self.view_supplier()),
         )
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
