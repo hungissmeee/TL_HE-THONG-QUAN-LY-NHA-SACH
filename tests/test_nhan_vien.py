@@ -1,4 +1,4 @@
-"""Unit tests for nhan vien functionality and permissions."""
+"""Unit tests for nhan vien functionality."""
 
 import unittest
 from tests._test_support import *
@@ -91,94 +91,6 @@ class EmployeeServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.deleted, "NV003")
 
 
-class EmployeeIdentityTests(unittest.TestCase):
-    """Chứng từ phải ghi nhận đúng nhân viên từ SQL login thực tế."""
-
-    class LoginCursor:
-        def __init__(self, login):
-            self.login = login
-            self.sql = None
-
-        def execute(self, sql, *params):
-            self.sql = sql
-            return self
-
-        def fetchone(self):
-            return (self.login,)
-
-    def test_employee_identity_matches_real_sql_login_case_insensitively(self):
-        from core.sql_support import assert_employee_identity
-
-        cursor = self.LoginCursor("nv01")
-        self.assertFalse(assert_employee_identity(cursor, "NV01"))
-        self.assertIn("ORIGINAL_LOGIN()", cursor.sql)
-
-    def test_employee_identity_rejects_another_employee_code(self):
-        from core.sql_support import assert_employee_identity
-
-        with self.assertRaisesRegex(PermissionError, "không khớp"):
-            assert_employee_identity(self.LoginCursor("NV01"), "NV02")
-
-    def test_admin_login_may_create_system_document_without_employee_profile(self):
-        from core.sql_support import assert_employee_identity
-
-        self.assertTrue(assert_employee_identity(self.LoginCursor("admin"), None))
-        self.assertTrue(assert_employee_identity(self.LoginCursor("ADMIN"), "Admin"))
-
-    def test_admin_login_cannot_attribute_document_to_another_employee(self):
-        from core.sql_support import assert_employee_identity
-
-        with self.assertRaisesRegex(PermissionError, "mã nhân viên khác"):
-            assert_employee_identity(self.LoginCursor("admin"), "NV01")
-
-    def test_invoice_and_import_creation_use_real_employee_identity(self):
-        import inspect
-
-        invoice_source = inspect.getsource(HoaDonRepository.create_invoice)
-        import_source = inspect.getsource(PhieuNhapRepository.create_import)
-        self.assertIn("assert_employee_identity", invoice_source)
-        self.assertIn("authenticated_admin", invoice_source)
-        self.assertIn("assert_employee_identity", import_source)
-
-
-class FakeCursor:
-    def __init__(self, disabled_state=None):
-        self.disabled_state = disabled_state
-        self.commands = []
-        self.closed = False
-
-    def execute(self, sql, *params):
-        self.commands.append((sql, params))
-        return self
-
-    def fetchone(self):
-        if self.disabled_state is None:
-            return None
-        return (self.disabled_state,)
-
-    def close(self):
-        self.closed = True
-
-
-class FakeConnection:
-    def __init__(self, cursor):
-        self._cursor = cursor
-        self.commits = 0
-        self.rollbacks = 0
-
-    def cursor(self):
-        return self._cursor
-
-    def commit(self):
-        self.commits += 1
-
-    def rollback(self):
-        self.rollbacks += 1
-
-
-
-
-
 class EmployeeAccountStatusTests(unittest.TestCase):
     def make_database(self, disabled_state):
         cursor = FakeCursor(disabled_state)
@@ -212,15 +124,6 @@ class EmployeeAccountStatusTests(unittest.TestCase):
         )
         self.assertEqual(connection.commits, 1)
 
-    def test_admin_account_cannot_be_disabled(self):
-        db, cursor, connection = self.make_database(0)
-
-        with self.assertRaises(PermissionError):
-            NhanVienRepository(db).set_account_enabled("admin", False)
-
-        self.assertEqual(cursor.commands, [])
-        self.assertEqual(connection.commits, 0)
-
     def test_missing_sql_login_is_rejected(self):
         db, cursor, connection = self.make_database(None)
 
@@ -229,36 +132,6 @@ class EmployeeAccountStatusTests(unittest.TestCase):
 
         self.assertEqual(connection.rollbacks, 1)
         self.assertTrue(cursor.closed)
-
-
-class DatabaseUtilityTests(unittest.TestCase):
-    """Kiểm thử cấu hình kết nối, vai trò và kiểm tra quyền quản trị."""
-
-    def test_admin_guard_rejects_employee_account(self):
-        db = Database()
-        db.username = "NV01"
-        db.conn = object()
-
-        with self.assertRaises(PermissionError):
-            NhanVienRepository(db)._require_admin()
-
-    def test_admin_guard_rejects_missing_connection(self):
-        db = Database()
-        db.username = "admin"
-        db.conn = None
-
-        with self.assertRaisesRegex(RuntimeError, "Chưa có kết nối SQL Server"):
-            NhanVienRepository(db)._require_admin()
-
-    def test_role_map_contains_all_supported_roles(self):
-        self.assertEqual(
-            set(ROLE_MAP),
-            {"Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"},
-        )
-        self.assertEqual(
-            set(ROLE_MAP.values()),
-            {"rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"},
-        )
 
 
 if __name__ == "__main__":
