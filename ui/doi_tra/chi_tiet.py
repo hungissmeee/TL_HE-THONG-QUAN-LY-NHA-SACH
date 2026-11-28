@@ -6,7 +6,10 @@ from PySide6.QtWidgets import (
     QHeaderView, QAbstractItemView,
 )
 from .dung_chung import date_text, money
-from ui.table_links import connect_detail_cell, style_link_item, open_product_detail as show_product_detail
+from ui.table_links import (
+    connect_detail_cell, style_link_item, make_clickable_label,
+    open_product_detail as show_product_detail, open_employee_detail,
+)
 from ui.table_sort import set_table_minimum_section_size
 from core.doi_tra.repository import ReturnRepository
 from core.doi_tra.service import ReturnService
@@ -59,21 +62,18 @@ class ReturnDetailDialog(QDialog):
         form = QFormLayout(info)
         form.addRow("Mã phiếu:", QLabel(str(self.header["mapdt"])))
         form.addRow("Ngày xử lý:", QLabel(date_text(self.header["ngay"])))
-        invoice_link = QPushButton(
-            f"{self.header['mahd']} | {date_text(self.header['ngay_hd'])}"
+        invoice_link = make_clickable_label(
+            f"{self.header['mahd']} | {date_text(self.header['ngay_hd'])}",
+            self.open_original_invoice,
+            "Nhấn để xem chi tiết hóa đơn gốc.",
         )
-        invoice_link.setFlat(True)
-        invoice_link.setStyleSheet(
-            "QPushButton { color: #3B82F6; text-decoration: underline; text-align: left; padding: 0; }"
-            "QPushButton:hover { color: #2563EB; }"
-        )
-        invoice_link.setToolTip("Nhấn để xem chi tiết hóa đơn gốc.")
-        invoice_link.clicked.connect(self.open_original_invoice)
         form.addRow("Hóa đơn gốc:", invoice_link)
-        form.addRow(
-            "Nhân viên xử lý:",
-            QLabel(f"{self.header['tennv']} ({self.header['manv']})")
+        employee_link = make_clickable_label(
+            f"{self.header['tennv']} ({self.header['manv']})",
+            lambda: open_employee_detail(self.db, self.header["manv"], self),
+            "Nhấn để xem hồ sơ nhân viên.",
         )
+        form.addRow("Nhân viên xử lý:", employee_link)
         form.addRow("Lý do:", QLabel(str(self.header["reason"])))
         root.addWidget(info)
 
