@@ -171,22 +171,27 @@ class EmployeeWindow(QWidget):
         """Tải danh sách nhân viên qua Service."""
         try:
             employees = self.service.list_employees(self.search_input.text())
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for row_index, employee in enumerate(employees):
+
+            def append_row(row_index, employee):
                 self.table.insertRow(row_index)
                 for col_index, value in enumerate(employee):
                     item = QTableWidgetItem("" if value is None else str(value))
                     if col_index == 0:
                         style_link_item(item, "Nhấn để xem chi tiết nhân viên.")
                     self.table.setItem(row_index, col_index, item)
-            self.total_label.setText(f"Tổng số nhân viên: {len(employees)}")
+
+            def on_finished():
+                self.total_label.setText(f"Tổng số nhân viên: {len(employees)}")
+
+            populate_table_in_batches(
+                self.table, employees, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(
-                self, "Lỗi", f"Không thể tải danh sách nhân viên!\n{error}"
+                self, "Lỗi", f"Không thể tải danh sách nhân viên!\\n{error}"
             )
-        finally:
-            resume_table_sorting(self.table)
 
     def create_add_page(self):
         """Tạo biểu mẫu nhập thông tin và cấp tài khoản SQL Server cho nhân viên mới."""
