@@ -1,253 +1,580 @@
-# Tổng quan
-- Môn học: Công Nghệ Phần Mềm
-    - Tên dự án: Hệ thống quản lý nhà sách
-    - Giảng viên: Trần Văn Long
-- Thành viên:
-  - [Nguyễn Quang Hưng](https://github.com/hungissmeee) - 25S1020043
-  - [Nguyễn Trung Hậu](https://github.com/nguyentrunghauqh2-netizen) - 25S1020033
-  - [Trần Hưng Hiếu](https://github.com/hiramytran-dev) - 25S1020037
-  - [Châu Nguyên Phúc](https://github.com/pcphuc) - 25S1020079
-  - [Nguyễn Văn Thuận](https://github.com/vanthuan230620079865-lab) - 25S1020105
-  - [Cao Tiến Khang](https://github.com/caotienkhang2007-dev) - 25S1020051
-  - [Nguyễn Văn Hoàng](https://github.com/nguyenvanhoang070207-arch) - 25S1020040
-- Công nghệ:
-  - Ngôn ngữ: Python
-  - Database: SQL Server
+# Hệ thống quản lý nhà sách
+
+Ứng dụng desktop hỗ trợ quản lý hoạt động của nhà sách, được xây dựng bằng **Python**, **PySide6** và **Microsoft SQL Server**. Hệ thống tập trung vào quản lý hàng hóa, nhập kho, bán hàng, đổi trả, nhân viên, ca làm việc, khuyến mãi và báo cáo.
+
+## 1. Thông tin dự án
+
+| Nội dung | Thông tin |
+|---|---|
+| Tên dự án | Hệ thống quản lý nhà sách |
+| Môn học | Công nghệ phần mềm |
+| Ngôn ngữ | Python 3.11 trở lên |
+| Giao diện desktop | PySide6 / Qt |
+| Cơ sở dữ liệu | Microsoft SQL Server |
+| Kết nối cơ sở dữ liệu | pyodbc và Microsoft ODBC Driver for SQL Server |
+| Xuất báo cáo | XlsxWriter (.xlsx) |
+| Tên cơ sở dữ liệu mặc định | CSDLQLNHASACH |
+| Nhánh phát triển được mô tả | refactor-app |
+
+### Thành viên
+
+| Thành viên | GitHub | Mã sinh viên |
+|---|---|---|
+| Nguyễn Quang Hưng | [hungissmeee](https://github.com/hungissmeee) | 25S1020043 |
+| Nguyễn Trung Hậu | [nguyentrunghauqh2-netizen](https://github.com/nguyentrunghauqh2-netizen) | 25S1020033 |
+| Trần Hưng Hiếu | [hiramytran-dev](https://github.com/hiramytran-dev) | 25S1020037 |
+| Châu Nguyên Phúc | [pcphuc](https://github.com/pcphuc) | 25S1020079 |
+| Nguyễn Văn Thuận | [vanthuan230620079865-lab](https://github.com/vanthuan230620079865-lab) | 25S1020105 |
+| Cao Tiến Khang | [caotienkhang2007-dev](https://github.com/caotienkhang2007-dev) | 25S1020051 |
+| Nguyễn Văn Hoàng | [nguyenvanhoang070207-arch](https://github.com/nguyenvanhoang070207-arch) | 25S1020040 |
 
 ---
 
-## Mục Lục
-- [1. Giới thiệu dự án](#-giới-thiệu-dự-án)
-- [2. Đối tượng sử dụng hệ thống](#-đối-tượng-sử-dụng-hệ-thống)
-- [3. Quy ước viết mã](#3-quy-ước-viết-mã)
+## 2. Mục tiêu và phạm vi hệ thống
+
+Hệ thống hỗ trợ nhân viên nhà sách thực hiện các nghiệp vụ trên một cơ sở dữ liệu tập trung:
+
+- Quản lý thông tin sản phẩm, sách, sản phẩm khác và các danh mục liên quan.
+- Quản lý nhà cung cấp và chứng từ nhập hàng.
+- Theo dõi tồn kho và giá nhập bình quân theo các giao dịch nhập, bán và đổi trả.
+- Lập hóa đơn bán hàng, áp dụng chương trình khuyến mãi và ghi nhận thanh toán.
+- Tiếp nhận yêu cầu đổi trả theo điều kiện nghiệp vụ.
+- Quản lý ca làm việc, đăng ký ca và ghi nhận tiền cuối ca.
+- Quản lý nhân viên, tài khoản SQL Server và phân quyền.
+- Tổng hợp hoạt động kinh doanh, kho, nhập hàng, đổi trả và ca làm việc thông qua Trung tâm báo cáo.
+
+**Đối tượng sử dụng:** Admin, Quản lý, Thu ngân, Nhân viên kho và Kế toán.
+
+**Phạm vi không triển khai trong phiên bản hiện tại:**
+
+- Không có chức năng đăng ký tài khoản khách hàng.
+- Không có hồ sơ hoặc cơ chế quản lý khách hàng trong cơ sở dữ liệu; hóa đơn bán lẻ không gắn với tài khoản khách hàng.
+- Không có quản lý công nợ hoặc thanh toán với nhà cung cấp.
+- Không có phiếu trả hàng cho nhà cung cấp.
+- Không có phân hệ quản lý tài sản, máy móc hoặc thiết bị.
+- Không có API backend/web app trong phạm vi mã nguồn desktop hiện tại.
 
 ---
 
-## 1. Giới Thiệu Dự Án
+## 3. Công nghệ sử dụng
 
-Dự án xây dựng giải pháp quản lý tập trung cho mô hình kinh doanh nhà sách với danh mục hàng hóa đa dạng (sách giáo khoa, sách tham khảo, từ điển, văn phòng phẩm, dụng cụ học tập và các mặt hàng tiêu dùng khác).
+| Công nghệ | Vai trò |
+|---|---|
+| Python 3.11+ | Ngôn ngữ lập trình |
+| PySide6 | Xây dựng giao diện desktop |
+| SQL Server | Lưu trữ dữ liệu quan hệ và quản lý tài khoản đăng nhập |
+| pyodbc | Kết nối Python với SQL Server qua ODBC |
+| Microsoft ODBC Driver 18 for SQL Server | Driver kết nối SQL Server được sử dụng trong cấu hình mẫu |
+| XlsxWriter | Tạo tệp báo cáo Excel |
+| unittest | Kiểm thử tự động các tiện ích và dịch vụ Python |
+| GitHub Actions | Tự động chạy các bước kiểm tra Python trong CI |
 
-**Mục tiêu chính của dự án:**
-- Thay thế phương thức ghi chép sổ sách thủ công bằng hệ thống cơ sở dữ liệu quan hệ chuẩn hóa, nhất quán.
-- Tự động hóa việc theo dõi biến động tồn kho qua từng phiếu nhập, hóa đơn bán hàng và phiếu đổi trả.
-- Minh bạch hóa doanh thu theo từng ca làm việc và phân quyền thao tác chặt chẽ theo vai trò nhân sự.
-
----
-
-## 2. Đối Tượng Sử Dụng Hệ Thống
-
-| Vai trò | Chức năng & Quyền hạn chính |
-| :--- | :--- |
-| **Quản lý** | Giám sát nhân sự, kiểm tra hàng hóa, phê duyệt phiếu đổi trả trong ngày, xử lý sự cố đền bù hàng hỏng/vỡ. |
-| **Nhân viên kho** | Thêm mới thông tin sản phẩm, lập phiếu nhập kho, phiếu xuất chuyển kho và kiểm soát số lượng tồn. |
-| **Nhân viên thu ngân** | Quét mã vạch lập hóa đơn, áp dụng khuyến mãi, nhận thanh toán, in phiếu tính tiền và chốt tiền cuối ca. |
-| **Kế toán** | Tổng hợp doanh thu từ hóa đơn bán hàng, đối soát chi phí nhập kho và xuất hóa đơn đỏ (VAT) theo yêu cầu. |
+Các thư viện Python được khai báo trong requirements.txt.
 
 ---
 
-# 3. Quy ước viết mã
+## 4. Vai trò và phân quyền
 
-## 3.1. Quy tắc đặt tên
-| Kiểu | Mô tả | Ví dụ |
-| :--- | :--- | :--- |
-| `snake_case` | Tất cả các chữ cái đều viết thường, các từ được nối với nhau bằng dấu gạch dưới (`_`). | `coding_conv`, `ma_sach` |
-| `PascalCase` (CapWords) | Chữ cái đầu tiên của mỗi từ đều viết hoa, không sử dụng dấu gạch dưới. | `CodingConv`, `HoaDon` |
-| `UPPER_SNAKE_CASE` | Tất cả các chữ cái đều viết hoa, các từ được nối với nhau bằng dấu gạch dưới (`_`). | `FIRST_WEEK_DAY`, `MAX_ITEMS` |
-| `_leading_underscore` | Có một dấu gạch dưới ở đầu để biểu thị thành phần sử dụng nội bộ (private/protected). | `_tinh_tong_tien` |
+Hệ thống sử dụng SQL Server Login, Database User và database role để kiểm soát quyền truy cập dữ liệu. Giao diện chỉ hiển thị các phân hệ phù hợp với vai trò, trong khi các thao tác ghi dữ liệu quan trọng tiếp tục được kiểm tra ở tầng nghiệp vụ và SQL Server.
 
-## 3.2. Quy tắc sử dụng khi code
-| Loại | Kiểu | Ví dụ | Ghi chú |
-| :--- | :--- | :--- | :--- |
-| Tên biến | `snake_case` | `first_name`, `so_luong_ton` | Danh từ |
-| Tham số | `snake_case` | `display_time`, `ma_nhan_vien` | Danh từ |
-| Hằng số | `UPPER_SNAKE_CASE` | `FIRST_WEEK_DAY`, `VAT_RATE` | Viết hoa toàn bộ, có gạch dưới giữa các từ |
-| Tên class, Enum, Exception | `PascalCase` | `CreateUser`, `PhieuNhap`, `BookNotFoundError` | Danh từ (Exception dùng hậu tố `Error`) |
-| Thuộc tính (Attribute/Property) | `snake_case` | `background_color`, `don_gia` | Danh từ |
-| Hàm, phương thức (Function/Method) | `snake_case` | `get_age()`, `tinh_thanh_tien()` | Động từ hoặc cụm động từ |
-| Thành phần nội bộ (Private) | `_snake_case` | `_validate_input()` | Bắt đầu bằng 1 dấu gạch dưới |
-| Tên file (Module) & thư mục (Package) | `snake_case` | `book_service.py`, `repositories` | Viết thường toàn bộ, nối bằng gạch dưới |
-| Lớp trừu tượng / Giao diện (`ABC`, `Protocol`) | `PascalCase` | `BaseRepository`, `PaymentProtocol` | Dùng tiền tố `Base` hoặc hậu tố `ABC`/`Protocol` |
+| Chức năng | Admin | Quản lý | Thu ngân | Nhân viên kho | Kế toán |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Trang tổng quan | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Xem và tra cứu sản phẩm | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Thêm sản phẩm | ✓ | ✓ | — | ✓ | — |
+| Sửa thông tin sản phẩm | ✓ | ✓ | — | ✓ | — |
+| Sửa giá bán | ✓ | ✓ | — | — | — |
+| Xóa mềm sản phẩm | ✓ | ✓ | — | — | — |
+| Xem danh mục | ✓ | ✓ | — | ✓ | — |
+| Thêm danh mục | ✓ | ✓ | — | ✓ | — |
+| Sửa thông tin danh mục | ✓ | ✓ | — | ✓ | — |
+| Xóa mềm danh mục | ✓ | ✓ | — | — | — |
+| Xem nhà cung cấp | ✓ | ✓ | — | ✓ | ✓ |
+| Thêm/sửa/đổi trạng thái nhà cung cấp | ✓ | ✓ | — | — | — |
+| Xem phiếu nhập | ✓ | ✓ | — | ✓ | ✓ |
+| Lập và chỉnh sửa phiếu nhập | ✓ | ✓ | — | ✓ | — |
+| Hủy phiếu nhập | ✓ | ✓ | — | — | — |
+| Xem và lập hóa đơn | ✓ | ✓ | ✓ | — | ✓ |
+| Hủy hóa đơn | ✓ | ✓ | — | — | — |
+| Xem lịch sử đổi trả | ✓ | ✓ | — | — | ✓ |
+| Lập và xử lý đổi trả | ✓ | ✓ | — | — | — |
+| Xóa phiếu đổi trả | ✓ | — | — | — | — |
+| Đăng ký ca đang diễn ra | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Tạo/xóa ca chưa bắt đầu | ✓ | ✓ | — | — | — |
+| Ghi tiền cuối ca | ✓ | — | — | — | ✓ |
+| Xem và quản lý khuyến mãi | ✓ | ✓ | Xem | — | — |
+| Xem Trung tâm báo cáo | ✓ | ✓ | — | — | ✓ |
+| Quản lý tài khoản nhân viên | ✓ | — | — | — | — |
 
-## 3.3. Quy định phân bố mã nguồn
-- Tên file mã nguồn Python (`.py`) phải viết theo quy tắc `snake_case` và phản ánh đúng nội dung bên trong. Mỗi file thường chứa một class chính trùng nghĩa với tên file (ví dụ: class `Student` đặt trong file `student.py`, class `HoaDon` đặt trong file `hoa_don.py`).
-- Cho phép gộp các class phụ trợ nhỏ, `Enum`, `dataclass` hoặc các lớp ngoại lệ (`Exception`) có liên quan mật thiết trong cùng một module (`.py`) để tránh phân mảnh file không cần thiết.
-- Python không có từ khóa `interface` riêng biệt; các giao diện chuẩn được định nghĩa thông qua lớp cơ sở trừu tượng (`abc.ABC`) hoặc `typing.Protocol` và phải được khai báo trong các module riêng biệt (ví dụ: `base_repository.py` hoặc đặt trong package `interfaces/`).
-- Chỉ thêm `__init__.py` khi package cần công bố API, tái xuất thành phần hoặc có khởi tạo riêng. Có thể dùng namespace package cho thư mục chỉ tổ chức module, không cần file rỗng.
+**Lưu ý về phân quyền:**
+
+- Admin là tài khoản quản trị hệ thống, thuộc db_owner; được phép truy cập toàn bộ phân hệ.
+- Chức năng tạo nhân viên, đổi vai trò, vô hiệu hóa/kích hoạt và xóa SQL Login chỉ dành cho Admin.
+- Xóa tài khoản nhân viên là xóa SQL Login/Database User; hồ sơ nhân viên và lịch sử chứng từ vẫn được giữ.
+- Thu ngân chỉ lập và tra cứu hóa đơn; không có quyền hủy hóa đơn.
+- Nhân viên kho được lập, xem và chỉnh sửa chi tiết phiếu nhập theo điều kiện nghiệp vụ; không được hủy phiếu nhập, quản lý nhà cung cấp hoặc xóa mềm sản phẩm/danh mục.
+- Kế toán chủ yếu tra cứu chứng từ và báo cáo; được đăng ký ca như nhân viên khác và ghi tiền cuối ca sau khi ca kết thúc.
+- Quản lý được giám sát nghiệp vụ, xử lý đổi trả và hủy phiếu nhập/hóa đơn; không quản lý SQL Login của nhân viên.
+- Quyền truy cập dữ liệu thực tế được quyết định bởi SQL Server role và các kiểm tra nghiệp vụ, không chỉ dựa vào việc ẩn/hiện nút trên giao diện.
+
+Các database role được tạo bởi script cơ sở dữ liệu:
+
+| Vai trò ứng dụng | SQL Server database role |
+|---|---|
+| Quản lý | rl_QuanLy |
+| Thu ngân | rl_ThuNgan |
+| Nhân viên kho | rl_NhanVienKho |
+| Kế toán | rl_KeToan |
+| Admin | db_owner |
 
 ---
 
-# 4. Cấu trúc mã nguồn hiện tại
+## 5. Các phân hệ chức năng
 
-Mã nguồn được tổ chức theo từng phân hệ nghiệp vụ. Trong mỗi phân hệ của `core/`, hai tệp có tên cố định giúp nhận biết ngay trách nhiệm: `service.py` chứa Service và quy tắc nghiệp vụ; `repository.py` chứa Repository và câu lệnh SQL.
+### 5.1. Đăng nhập và tài khoản
 
-```text
+- Xác thực nhân viên bằng SQL Server Login.
+- Hiển thị thông tin hồ sơ nhân viên khi tài khoản được liên kết với hồ sơ tương ứng.
+- Đăng xuất và đóng phiên kết nối.
+- Đổi mật khẩu SQL Server bằng mật khẩu hiện tại.
+- Admin quản lý hồ sơ nhân viên và tài khoản SQL Login/Database User.
+
+### 5.2. Sản phẩm và danh mục
+
+Sản phẩm được chia thành hai loại:
+
+- **Sách:** quản lý ISBN, năm xuất bản, nhà xuất bản, tác giả và thể loại.
+- **Sản phẩm khác:** quản lý ngày sản xuất và thương hiệu.
+
+Thông tin sản phẩm chung gồm mã sản phẩm, tên, đơn vị tính, mã vạch, giá bán và VAT. Giá nhập và số lượng tồn được quản lý thông qua nghiệp vụ kho, không phải trường cho phép nhân viên tùy ý sửa trong biểu mẫu sản phẩm.
+
+Các danh mục dùng chung gồm Tác giả, Thể loại, Nhà xuất bản và Thương hiệu. Bản ghi ngừng sử dụng được xử lý bằng xóa mềm nhằm bảo toàn quan hệ với dữ liệu lịch sử.
+
+### 5.3. Nhà cung cấp và phiếu nhập
+
+- Quản lý thông tin nhà cung cấp.
+- Lập phiếu nhập với một nhà cung cấp và nhiều dòng sản phẩm.
+- Theo dõi số hóa đơn nhà cung cấp, loại phiếu nhập, số lượng, đơn giá, VAT và tổng trị giá.
+- Tự động cập nhật số lượng tồn và giá nhập bình quân khi nhập hàng.
+- Cho phép chỉnh sửa thông tin chung và chi tiết phiếu nhập còn hiệu lực theo quyền.
+- Chỉ Quản lý/Admin được hủy phiếu nhập.
+
+**Quy tắc chỉnh sửa và hủy phiếu nhập:**
+
+- Thông tin chung được phép chỉnh sửa là nhà cung cấp và số hóa đơn nhà cung cấp; không thay đổi mã phiếu, ngày nhập hoặc người lập.
+- Có thể sửa chi tiết khi phiếu còn hiệu lực, có ít nhất một dòng sản phẩm và sản phẩm chưa phát sinh giao dịch kho tiếp theo.
+- Khi sửa chi tiết, hệ thống điều chỉnh tồn kho và giá nhập bình quân theo chênh lệch dữ liệu cũ/mới.
+- Hủy phiếu nhập yêu cầu sản phẩm trên phiếu chưa có giao dịch kho phát sinh sau thời điểm nhập và tồn kho đủ để hoàn tác.
+- Nếu điều kiện hủy không thỏa mãn, toàn bộ giao dịch phải được rollback.
+
+### 5.4. Hóa đơn bán hàng
+
+- Tra cứu sản phẩm đủ điều kiện bán và thêm vào giỏ hàng.
+- Cập nhật số lượng, loại bỏ sản phẩm khỏi giỏ.
+- Áp dụng chương trình khuyến mãi đang có hiệu lực.
+- Tính tiền hàng, tiền giảm giá, tổng thanh toán và tiền thừa.
+- Lưu chi tiết hóa đơn, VAT và giá vốn tại thời điểm bán.
+- Trừ tồn kho khi lưu hóa đơn.
+- Chỉ bán hàng khi nhân viên có ca hợp lệ đang diễn ra; Admin có thể lập hóa đơn không cần đăng ký ca.
+
+**Quy tắc hủy hóa đơn:** Chỉ Admin/Quản lý được hủy; hóa đơn đã có phiếu đổi trả không được hủy. Khi hủy thành công, số lượng hàng được hoàn lại kho trong cùng transaction với việc cập nhật trạng thái hóa đơn.
+
+### 5.5. Đổi trả
+
+- Chọn hóa đơn còn hiệu lực được lập trong cùng ngày.
+- Chỉ xử lý sản phẩm thuộc hóa đơn gốc và số lượng chưa được xử lý trước đó.
+- Hỗ trợ hai hình thức: hoàn tiền hoặc đổi sản phẩm cùng mã.
+- Hàng còn nguyên vẹn chỉ được hoàn tiền.
+- Đổi sản phẩm cùng mã chỉ áp dụng cho hàng đã hỏng và phải có đủ tồn kho để xuất hàng thay thế.
+- Hàng nguyên vẹn được hoàn tiền sẽ được cộng lại tồn kho; hàng hỏng không được cộng lại tồn kho bán được.
+- Tính tiền hoàn theo chênh lệch tổng hóa đơn trước và sau khi loại bỏ số lượng được hoàn tiền, áp dụng tỷ lệ khuyến mãi của hóa đơn.
+- Nếu hàng hoàn nguyên vẹn thuộc sản phẩm đã xóa mềm, hệ thống yêu cầu xác nhận khôi phục sản phẩm trước khi cộng lại tồn kho.
+- Chỉ Admin được xóa phiếu đổi trả; thao tác xóa đảo ngược biến động kho do phiếu tạo ra và phải thực hiện nguyên tử.
+
+### 5.6. Ca làm việc
+
+Hệ thống có ba ca cố định:
+
+| Ca | Thời gian |
+|---|---|
+| Ca 1 | 07:00 – 12:00 |
+| Ca 2 | 12:00 – 17:00 |
+| Ca 3 | 17:00 – 22:00 |
+
+- Admin/Quản lý tạo ca theo ngày; không tạo trùng số ca trong cùng ngày.
+- Nhân viên đăng ký ca đang diễn ra theo giờ SQL Server.
+- Không cho phép đăng ký trùng ca hoặc đăng ký hai ca chồng lấn thời gian.
+- Ca đã chốt tiền cuối ca không nhận đăng ký mới.
+- Kế toán/Admin được ghi tiền cuối ca sau khi ca kết thúc; mỗi ca chỉ ghi một lần.
+- Admin/Quản lý chỉ được xóa ca chưa bắt đầu, chưa chốt tiền và chưa có hóa đơn liên kết.
+
+### 5.7. Khuyến mãi
+
+- Admin/Quản lý tạo chương trình khuyến mãi với tên, tỷ lệ giảm và thời gian áp dụng.
+- Tỷ lệ giảm nằm trong khoảng 0–100%; thời gian kết thúc phải sau thời gian bắt đầu.
+- Admin/Quản lý có thể đổi tên hoặc ngừng áp dụng chương trình.
+- Sau khi tạo, tỷ lệ giảm và thời hạn chương trình được giữ cố định để không làm thay đổi cách tính của hóa đơn đã lập.
+- Hóa đơn mới chỉ được áp dụng chương trình đang hoạt động và còn trong thời hạn.
+
+### 5.8. Trung tâm báo cáo
+
+Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có bộ lọc ngày hoặc từ khóa phù hợp với từng báo cáo và chức năng xuất Excel .xlsx.
+
+| Nhóm | Báo cáo |
+|---|---|
+| Bán hàng | Báo cáo cuối ngày bán hàng |
+| Bán hàng | Báo cáo bán hàng theo thời gian |
+| Bán hàng | Báo cáo bán hàng theo nhân viên |
+| Bán hàng | Báo cáo bán hàng theo sản phẩm |
+| Bán hàng | Báo cáo hiệu quả khuyến mãi |
+| Nhập hàng | Báo cáo chi tiết nhập hàng |
+| Nhập hàng | Tổng hợp mua hàng theo mặt hàng |
+| Nhập hàng | Báo cáo nhập hàng theo nhà cung cấp |
+| Đổi trả | Báo cáo chi tiết đổi trả |
+| Ca làm việc | Báo cáo ca làm việc |
+| Hàng hóa/kho | Báo cáo tồn kho hiện tại |
+| Hàng hóa/kho | Báo cáo nhập – xuất – tồn kho |
+| Hàng hóa/kho | Báo cáo xuất nhập tồn chi tiết (thẻ kho) |
+| Doanh thu | Báo cáo doanh thu |
+| Doanh thu | Báo cáo doanh thu theo ca |
+
+#### Quy ước số liệu báo cáo
+
+- Hóa đơn đã hủy không được tính như doanh thu hợp lệ.
+- Phiếu nhập đã hủy không được tính là nhập hàng thực tế.
+- Doanh số bán được tính từ tiền hàng sau khuyến mãi.
+- Báo cáo doanh thu theo kỳ nhóm doanh số theo ngày lập hóa đơn và tiền hoàn theo ngày lập phiếu đổi trả; đây là tổng hợp phát sinh trong kỳ, không phải phép truy ngược doanh thu thuần của từng hóa đơn gốc.
+- Giá vốn báo cáo sử dụng GIAVON được lưu tại chi tiết hóa đơn.
+- Báo cáo sản phẩm tổng hợp theo mặt hàng; không hỗ trợ nhóm theo khách hàng vì cơ sở dữ liệu không lưu hồ sơ khách hàng.
+- Báo cáo nhập hàng chỉ sử dụng dữ liệu phiếu nhập. Hệ thống hiện không quản lý chiết khấu mua, công nợ nhà cung cấp hoặc phiếu trả hàng nhà cung cấp.
+- Giá trị tồn kho là giá trị ước tính dựa trên số lượng tồn và giá nhập hiện tại.
+
+---
+
+## 6. Cấu trúc mã nguồn
+
+~~~text
 .
 ├── main.py
+├── requirements.txt
+├── .env.example
+├── README.md
+├── TEST_CASES.md
 ├── database/
 │   ├── connection.py
 │   ├── script.sql
 │   └── migrations/
+│       ├── 001_remove_return_unit_refund.sql
+│       ├── 002_grant_return_history_to_warehouse.sql
+│       ├── 003_add_invoice_cost_snapshot.sql
+│       ├── 004_restrict_employee_write_permissions.sql
+│       ├── 005_align_permissions_with_current_workflows.sql
+│       ├── 006_refine_warehouse_permissions.sql
+│       └── 007_add_shift_close_procedure_and_audit.sql
 ├── core/
-│   ├── hoa_don/
-│   │   ├── service.py
-│   │   └── repository.py
-│   ├── phieu_nhap/
-│   ├── san_pham/
-│   ├── doi_tra/
-│   ├── nha_cung_cap/
-│   ├── nhan_vien/
-│   ├── ca_lam_viec/
-│   ├── khuyen_mai/
-│   ├── danh_muc/
 │   ├── bao_cao/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── ca_lam_viec/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── danh_muc/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── doi_tra/
+│   │   ├── calculation.py
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── hoa_don/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── khuyen_mai/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── nha_cung_cap/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── nhan_vien/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── phieu_nhap/
+│   │   ├── repository.py
+│   │   └── service.py
+│   ├── san_pham/
+│   │   ├── repository.py
+│   │   └── service.py
 │   ├── catalog_config.py
 │   └── sql_support.py
 ├── ui/
-│   ├── main_windows.py
-│   ├── sidebar_navigation.py
-│   ├── nhan_vien/
-│   │   ├── danh_sach.py
-│   │   └── chi_tiet.py
-│   ├── hoa_don/
-│   ├── phieu_nhap/
-│   ├── san_pham/
-│   ├── nha_cung_cap/
+│   ├── bao_cao/
 │   ├── ca_lam_viec/
 │   ├── doi_tra/
+│   ├── hoa_don/
 │   ├── khuyen_mai/
-│   └── bao_cao/
-└── tests/
-```
+│   ├── nha_cung_cap/
+│   ├── nhan_vien/
+│   ├── phieu_nhap/
+│   ├── san_pham/
+│   ├── danh_muc.py
+│   ├── doi_mat_khau.py
+│   ├── login.py
+│   ├── main_windows.py
+│   ├── permissions.py
+│   ├── sidebar_navigation.py
+│   └── tai_khoan.py
+├── tests/
+│   ├── test_core_services.py
+│   ├── test_dinh_dang.py
+│   ├── test_employee_account_status.py
+│   ├── test_giao_dien.py
+│   ├── test_import.py
+│   └── test_nghiep_vu.py
+└── .github/
+    └── workflows/
+        ├── python-ci.yml
+        └── python-tests.yml
+~~~
 
-Mỗi phân hệ `core/` chỉ có `service.py` và `repository.py` làm hai điểm vào chính. Không duy trì thư mục wrapper hoặc facade legacy. Các `__init__.py` trong phân hệ nghiệp vụ chỉ được giữ khi cần tái xuất Service/Repository như API công khai.
+### 6.1. Trách nhiệm từng lớp
 
-## 4.1. Quy ước phân chia trách nhiệm
+| Thành phần | Trách nhiệm |
+|---|---|
+| main.py | Khởi tạo QApplication, cấu hình giao diện, tạo đối tượng Database và mở màn hình đăng nhập. |
+| database/connection.py | Đọc cấu hình môi trường, tạo kết nối SQL Server, đổi mật khẩu và đóng phiên đăng nhập. |
+| database/script.sql | Tạo cơ sở dữ liệu, bảng, khóa, ràng buộc, role, tài khoản Admin và quyền ban đầu. |
+| database/migrations/ | Đồng bộ schema và quyền SQL cho các cơ sở dữ liệu đã triển khai từ phiên bản trước. |
+| ui/ | Nhận thao tác người dùng, hiển thị dữ liệu và gọi Service tương ứng. |
+| core/<phan_he>/service.py | Kiểm tra dữ liệu đầu vào, áp dụng quy tắc nghiệp vụ và điều phối thao tác. |
+| core/<phan_he>/repository.py | Truy vấn và cập nhật SQL Server; xử lý transaction dữ liệu. |
+| core/sql_support.py | Hỗ trợ phân giải nguồn kết nối dùng chung. |
+| tests/ | Chứa kiểm thử tự động Python cho dịch vụ, tiện ích và khả năng nạp các package. |
+| TEST_CASES.md | Chứa test case kiểm thử chức năng thủ công theo nghiệp vụ. |
 
-- `ui/`: nhận thao tác, hiển thị dữ liệu và gọi Service; không tự mở cursor hoặc viết SQL.
-- `core/<phan_he>/service.py`: kiểm tra đầu vào, tính toán và điều phối quy tắc nghiệp vụ.
-- `core/<phan_he>/repository.py`: truy vấn, đọc/ghi SQL Server và transaction của thao tác dữ liệu.
-- `database/connection.py`: quản lý kết nối và phiên đăng nhập SQL Server; `core/nhan_vien/repository.py` chịu trách nhiệm các thao tác Login/User và role.
-- `core/sql_support.py`: tiện ích dùng chung để phân giải nguồn kết nối.
-- `ui/sidebar_navigation.py`: nhóm menu, điều hướng trang và quyền hiển thị sidebar.
-- `ui/formatters.py`, `ui/styles.py`, `ui/table_sort.py`: tiện ích hiển thị dùng chung.
-- `ui/bao_cao/`: các trang báo cáo dùng chung lớp nền `ReportBasePage`.
-## 4.2. Nguyên tắc refactor
+### 6.2. Nguyên tắc tổ chức mã nguồn
 
-- Giữ nguyên câu SQL, tên bảng/cột, quy tắc tính tiền, cập nhật tồn kho và phân quyền khi chỉ thực hiện refactor cấu trúc.
-- Khi thêm hoặc đổi tên module, phải cập nhật toàn bộ import và chạy `tests/test_import.py` cùng UI import smoke-test; không tạo facade legacy nếu không có yêu cầu tương thích bên ngoài.
-- Mỗi thay đổi nghiệp vụ cần có kiểm thử riêng, không gộp chung với commit chỉ định dạng hoặc sắp xếp mã nguồn.
-
-
-## 4.3. Kiểm thử tự động
-
-- `tests/test_dinh_dang.py`: kiểm thử định dạng tiền, ngày giờ và số liệu.
-- `tests/test_import.py`: kiểm tra import nội bộ trỏ tới module/package có tồn tại.
-- `tests/test_giao_dien.py`: kiểm tra import toàn bộ package `ui` hiện tại với PySide6.
-- GitHub Actions chạy `compileall`, unit test và UI import smoke-test khi có push lên nhánh refactor hoặc mở Pull Request vào `main`.
-
-
-## 4.4. Quy ước chú thích trong code
-
-- Mỗi module có docstring đầu tệp nêu mục đích và phạm vi trách nhiệm.
-- Mỗi class giao diện hoặc lớp xử lý chính có docstring mô tả vai trò.
-- Các hàm có xử lý nghiệp vụ, truy vấn dữ liệu, kiểm tra quyền, tính tiền, cập nhật tồn kho hoặc xử lý giao dịch cần có docstring hoặc comment giải thích rõ mục đích và lý do xử lý.
-- Comment tập trung giải thích những quyết định không hiển nhiên, không lặp lại nguyên văn từng câu lệnh.
-- Nội dung comment và docstring dùng tiếng Việt; tên kỹ thuật, tên thư viện, API và thuật ngữ SQL/Python giữ nguyên khi cần thiết.
-
+- ui/ không trực tiếp quản lý câu SQL; giao tiếp với tầng nghiệp vụ thông qua Service.
+- service.py chịu trách nhiệm kiểm tra dữ liệu và quy tắc nghiệp vụ.
+- repository.py chịu trách nhiệm truy vấn, ghi dữ liệu và transaction.
+- Các nghiệp vụ làm thay đổi nhiều bảng, chẳng hạn lập hóa đơn, nhập hàng, đổi trả và hủy chứng từ, phải cập nhật dữ liệu liên quan trong cùng transaction.
+- Quyền truy cập và các thao tác nhạy cảm phải được kiểm tra ở tầng SQL Server, không chỉ dựa vào giao diện.
+- Mã nguồn sử dụng snake_case cho tên biến, hàm và module; PascalCase cho tên lớp; UPPER_SNAKE_CASE cho hằng số.
 
 ---
 
-# 5. Cài đặt và cấu hình môi trường
+## 7. Cài đặt và cấu hình
 
-## 5.1. Cài thư viện Python
+### 7.1. Yêu cầu môi trường
 
-Yêu cầu Python 3.11 trở lên và Microsoft ODBC Driver for SQL Server tương thích với máy triển khai.
+Cần chuẩn bị:
 
-```bash
+1. Python 3.11 trở lên.
+2. Microsoft SQL Server đang hoạt động và cho phép kết nối bằng SQL Server Authentication.
+3. Microsoft ODBC Driver for SQL Server tương thích với máy triển khai (cấu hình mẫu dùng ODBC Driver 18).
+4. Quyền quản trị SQL Server đủ để tạo database, Login, User, role và cấp quyền.
+5. Git để tải mã nguồn.
+
+### 7.2. Tải mã nguồn
+
+~~~bash
+git clone https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH.git
+cd TL_HE-THONG-QUAN-LY-NHA-SACH
+git checkout refactor-app
+~~~
+
+### 7.3. Tạo môi trường Python và cài thư viện
+
+Windows PowerShell:
+
+~~~powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-```
+~~~
 
-## 5.2. Cấu hình SQL Server
+Linux/macOS:
 
-Sao chép `.env.example` để tham khảo các biến môi trường. Ứng dụng đọc trực tiếp biến môi trường của hệ điều hành, không tự nạp tệp `.env`.
+~~~bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+~~~
 
-PowerShell:
+### 7.4. Tạo cơ sở dữ liệu SQL Server
 
-```powershell
+Mở SQL Server Management Studio (SSMS) hoặc công cụ quản trị SQL Server bằng tài khoản có quyền quản trị.
+
+1. Mở tệp database/script.sql.
+2. Thay chuỗi mật khẩu mẫu NHAP_MAT_KHAU_CUA_BAN trong lệnh tạo Login Admin bằng mật khẩu do người triển khai tự chọn.
+3. Chạy toàn bộ script trên một SQL Server instance mới, chưa có database CSDLQLNHASACH.
+4. Kiểm tra database, các bảng, role và Login/User Admin đã được tạo.
+5. Không chạy lại nguyên script tạo database trên một database đang tồn tại. Script khởi tạo được thiết kế cho lần cài đặt mới và không tạo dữ liệu mẫu.
+
+Script tự tạo SQL Server Login admin nếu Login chưa tồn tại. Nếu Login admin đã có, script giữ nguyên mật khẩu hiện tại. Script cũng tạo Database User admin, đưa vào db_owner, cấp quyền quản lý Login và tạo hồ sơ Admin trong bảng NHAN_VIEN.
+
+**Lưu ý:** Không sử dụng mật khẩu mẫu trong môi trường thực tế. Chỉ cấp quyền quản trị SQL Server cho người được ủy quyền.
+
+### 7.5. Cập nhật cơ sở dữ liệu đã tồn tại
+
+Nếu đang nâng cấp database được tạo từ phiên bản trước:
+
+1. Sao lưu database.
+2. Kiểm tra phiên bản schema và dữ liệu hiện tại.
+3. Chạy lần lượt các tệp migration trong database/migrations/, theo thứ tự số từ 001 đến 007.
+4. Kiểm tra lại các role và quyền SQL sau khi chạy.
+5. Kiểm thử đăng nhập bằng từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
+
+Các migration hiện có có nhiệm vụ:
+
+| Migration | Nội dung |
+|---|---|
+| 001_remove_return_unit_refund.sql | Loại bỏ cột giá hoàn theo đơn vị cũ trong chi tiết đổi trả nếu còn tồn tại. |
+| 002_grant_return_history_to_warehouse.sql | Cấp quyền đọc lịch sử đổi trả cho Nhân viên kho ở tầng SQL. |
+| 003_add_invoice_cost_snapshot.sql | Bổ sung và cập nhật giá vốn tại thời điểm bán cho chi tiết hóa đơn. |
+| 004_restrict_employee_write_permissions.sql | Thu hồi các quyền ghi/xóa không phù hợp và hạn chế sửa chứng từ lịch sử. |
+| 005_align_permissions_with_current_workflows.sql | Đồng bộ quyền SQL với các luồng nhập hàng, ca làm việc và nhà cung cấp. |
+| 006_refine_warehouse_permissions.sql | Tinh chỉnh quyền Nhân viên kho và các thao tác trên chi tiết phiếu nhập. |
+| 007_add_shift_close_procedure_and_audit.sql | Loại bỏ các đối tượng audit/procedure cũ và đặt quyền ghi tiền cuối ca trực tiếp cho Kế toán. |
+
+Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Không bỏ qua thứ tự migration. Việc chạy migration trên dữ liệu đang sử dụng cần được thực hiện sau khi sao lưu và có kế hoạch kiểm tra dữ liệu.
+
+### 7.6. Cấu hình kết nối SQL Server
+
+Ứng dụng đọc trực tiếp biến môi trường của hệ điều hành. Tệp .env.example chỉ là tệp tham khảo; ứng dụng không tự nạp tệp .env.
+
+Các biến cấu hình:
+
+| Biến | Ý nghĩa | Giá trị mẫu |
+|---|---|---|
+| BOOKHUB_SQL_SERVER | Tên máy chủ hoặc SQL Server instance | localhost |
+| BOOKHUB_SQL_DATABASE | Tên database | CSDLQLNHASACH |
+| BOOKHUB_SQL_DRIVER | Tên ODBC Driver | ODBC Driver 18 for SQL Server |
+| BOOKHUB_SQL_ENCRYPT | Bật/tắt mã hóa kết nối | yes |
+| BOOKHUB_TRUST_SERVER_CERTIFICATE | Có tin cậy chứng chỉ máy chủ hay không | yes |
+
+Windows PowerShell:
+
+~~~powershell
 $env:BOOKHUB_SQL_SERVER = "localhost"
 $env:BOOKHUB_SQL_DATABASE = "CSDLQLNHASACH"
 $env:BOOKHUB_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
 $env:BOOKHUB_SQL_ENCRYPT = "yes"
 $env:BOOKHUB_TRUST_SERVER_CERTIFICATE = "yes"
+
 python main.py
-```
+~~~
 
 Linux/macOS:
 
-```bash
+~~~bash
 export BOOKHUB_SQL_SERVER="localhost"
 export BOOKHUB_SQL_DATABASE="CSDLQLNHASACH"
 export BOOKHUB_SQL_DRIVER="ODBC Driver 18 for SQL Server"
 export BOOKHUB_SQL_ENCRYPT="yes"
 export BOOKHUB_TRUST_SERVER_CERTIFICATE="yes"
+
 python main.py
-```
+~~~
 
-Đổi `BOOKHUB_SQL_SERVER` theo SQL Server instance của máy chạy ứng dụng. Trong môi trường production, nên dùng chứng chỉ máy chủ được hệ điều hành tin cậy và đặt `BOOKHUB_TRUST_SERVER_CERTIFICATE=no`; giá trị `yes` chỉ nhằm tương thích với chứng chỉ tự ký ở môi trường phát triển.
+Thay localhost bằng tên máy chủ/instance SQL Server thực tế nếu database không chạy trên máy đang mở ứng dụng.
 
-## 5.3. Cập nhật ràng buộc dữ liệu
+Trong môi trường production, nên sử dụng chứng chỉ máy chủ được hệ điều hành tin cậy và đặt BOOKHUB_TRUST_SERVER_CERTIFICATE=no. Giá trị yes trong ví dụ chỉ nhằm hỗ trợ môi trường phát triển có chứng chỉ tự ký.
 
-Sau khi database đã được tạo bằng quy trình cài đặt hiện tại, sao lưu database rồi chạy:
+### 7.7. Khởi chạy ứng dụng
 
-`database/migrations/001_data_integrity_constraints.sql`
+Sau khi cài đặt thư viện, tạo database và cấu hình kết nối:
 
-Migration bổ sung các CHECK constraint cho giá, tồn kho, số lượng, VAT, tiền và thời gian ca. Migration kiểm tra cả dữ liệu hiện có; cần xử lý các dòng dữ liệu không hợp lệ trước khi chạy. Các cột nullable được giữ nguyên để không tự ý thay đổi dữ liệu lịch sử và quy tắc nghiệp vụ.
+~~~bash
+python main.py
+~~~
 
-## 5.4. Cập nhật nghiệp vụ đổi trả
+Ứng dụng sẽ mở màn hình đăng nhập. Người dùng đăng nhập bằng SQL Server Login đã được tạo và cấp quyền trong database. Admin có thể sử dụng chức năng quản lý nhân viên để tạo Login/User cho các vai trò còn lại.
 
-Sao lưu database trước khi cập nhật, sau đó chạy:
+---
 
-`database/migrations/001_remove_return_unit_refund.sql`
+## 8. Kiểm thử
 
-## 5.5. Trung tâm báo cáo POS
+### 8.1. Kiểm thử chức năng
 
-Phân hệ báo cáo được tổ chức thành **một Trung tâm báo cáo**. Danh mục được chia theo nhóm nghiệp vụ; nội dung là bảng báo cáo dạng chứng từ, có kỳ báo cáo, bộ lọc, dòng tổng cộng và chức năng xuất Excel `.xlsx`. Không sử dụng các thẻ KPI tiền lớn.
+Tài liệu kiểm thử chức năng thủ công được đặt tại:
 
-| Nhóm | Báo cáo | Nội dung |
-|---|---|---|
-| Bán hàng | Báo cáo cuối ngày | Mã chứng từ, thời gian, số lượng sản phẩm, doanh thu, giảm giá, thực thu, các chỉ tiêu trả/đổi, nhân viên, ca và trạng thái |
-| Bán hàng | Bán hàng theo thời gian | Tổng hợp ngày/tháng/năm: số đơn, số lượng bán, tiền hàng, giảm giá, doanh số, số lượng trả, số phiếu trả, tiền hoàn và chênh lệch phát sinh trong kỳ |
-| Bán hàng | Bán hàng theo nhân viên | Doanh số theo nhân viên lập hóa đơn; số phiếu hoàn/đổi và tiền hoàn theo nhân viên lập phiếu đổi trả |
-| Bán hàng | Bán hàng theo sản phẩm | Số lượng bán, doanh số bán, doanh thu thuần, số hóa đơn, hoàn tiền, đổi hàng và tồn hiện tại; không phân bổ tiền hoàn xuống từng sản phẩm hoặc nhóm theo khách hàng |
-| Bán hàng | Hiệu quả khuyến mãi | Số hóa đơn, tiền hàng, tiền giảm, doanh số và tiền hoàn lũy kế gắn với các hóa đơn của chương trình |
-| Hàng hóa/kho | Nhập – xuất – tồn | Mã hàng, tên hàng, đơn vị; tồn đầu, tổng nhập, tổng xuất và tồn cuối theo số lượng/giá trị |
-| Hàng hóa/kho | Xuất nhập tồn chi tiết (thẻ kho) | Số dư đầu kỳ và từng giao dịch theo mặt hàng, ngày chứng từ, mã chứng từ, diễn giải, lượng nhập/xuất và tồn sau giao dịch |
-| Hàng hóa/kho | Tồn kho hiện tại | STT, mã/tên hàng, đơn vị, số lượng tồn, giá trị tồn ước tính, giá nhập/giá bán và tình trạng |
-| Nhập hàng | Chi tiết nhập hàng | Từng dòng hàng trên phiếu nhập hợp lệ: nhà cung cấp, mã/tên hàng, đơn vị, số lượng, đơn giá, thành tiền và thông tin chứng từ |
-| Nhập hàng | Tổng hợp mua hàng theo mặt hàng | Tổng số lượng, giá trị mua, đơn giá bình quân và số phiếu nhập theo sản phẩm |
-| Nhập hàng | Nhập hàng theo nhà cung cấp | Số phiếu, tổng số lượng và trị giá nhập theo nhà cung cấp |
-| Đổi trả | Chi tiết đổi trả | Mã phiếu, hóa đơn gốc, nhân viên xử lý, lý do, số dòng, số lượng hoàn/đổi, tình trạng hàng và tổng tiền hoàn cấp phiếu |
-| Ca làm việc | Báo cáo cuối ca | Lượt nhân viên, số hóa đơn, số lượng bán, doanh số, phiếu trả, tiền hoàn, tiền đầu ca, tiền kiểm kê cuối ca và trạng thái chốt |
+**[TEST_CASES.md](TEST_CASES.md)**
 
+Tệp này mô tả các test case theo chức năng nghiệp vụ, gồm tiền điều kiện, vai trò, bước thực hiện và kết quả mong đợi. Phạm vi bao gồm đăng nhập, nhân viên, sản phẩm, danh mục, nhà cung cấp, phiếu nhập, hóa đơn, đổi trả, ca làm việc, khuyến mãi và báo cáo.
 
-### Quy ước số liệu
+Các test case có thay đổi dữ liệu phải được thực hiện trên database kiểm thử riêng. Ghi lại dữ liệu trước/sau, kết quả thực tế và trạng thái Đạt/Không đạt. Danh sách test case không đồng nghĩa với việc các test đã được thực thi.
 
-- Doanh số bán được xác định từ hóa đơn hợp lệ sau khuyến mãi; tiền giảm được làm tròn riêng từng hóa đơn theo cách tính của ứng dụng.
-- Báo cáo cuối ngày lấy tiền hoàn lũy kế theo hóa đơn gốc. Báo cáo bán hàng theo thời gian nhóm doanh số theo ngày lập hóa đơn và tiền hoàn theo ngày lập phiếu; chênh lệch theo kỳ không phải doanh thu thuần theo hóa đơn gốc.
-- Hóa đơn không lưu thông tin khách hàng; nhãn “Khách lẻ” là nhãn hiển thị, không phải dữ liệu khách hàng được lưu.
-- Báo cáo bán hàng theo sản phẩm chỉ tổng hợp theo mặt hàng; không thể nhóm theo từng khách hàng vì CSDL không có hồ sơ khách hàng.
-- Phiếu nhập không lưu chiết khấu mua/giá trị giảm giá hoặc phiếu trả nhà cung cấp; báo cáo tổng hợp mua theo mặt hàng chỉ hiển thị các chỉ tiêu có dữ liệu thực tế (số lượng, giá trị mua, đơn giá bình quân và số phiếu nhập).
-- Báo cáo tồn hiện tại chỉ liệt kê hàng hóa trong danh mục sản phẩm; hệ thống không quản lý tài sản máy móc, thiết bị.
-- Tiền hoàn chỉ lưu ở `PHIEU_DOI_TRA.TONG_TIEN_HOAN`; báo cáo sản phẩm không tính hoặc phân bổ đơn giá hoàn cho từng mã hàng.
-- Báo cáo tồn kho hiện tại là ảnh chụp theo `SAN_PHAM.SLTON`. Giá trị tồn dùng `SAN_PHAM.GIANHAP` hiện lưu, không phải giá vốn lịch sử theo ngày.
-- Báo cáo nhập–xuất–tồn và thẻ kho tái dựng từ số tồn hiện tại cùng các hóa đơn, phiếu nhập và phiếu đổi trả còn hiệu lực. CSDL chưa có nhật ký điều chỉnh kho riêng; nếu đã chỉnh tồn thủ công hoặc có giao dịch ngoài hệ thống thì tồn đầu/tồn chạy tái dựng có thể chênh lệch. Tổng nhập gồm phiếu nhập nhà cung cấp và hàng hoàn tiền nguyên vẹn nhập lại; tổng xuất gồm bán hàng và hàng xuất đổi. Giá trị tồn, hàng trả nhập lại và xuất kho ước tính theo giá nhập hiện lưu; trị giá mua vào từ nhà cung cấp lấy theo đơn giá trên phiếu nhập.
-- Tiền cuối ca là số kiểm kê ghi nhận, không đồng nghĩa với doanh số hoặc dòng tiền thực thu.
+### 8.2. Kiểm thử tự động Python
 
-### Phạm vi kế toán
+Cài đầy đủ thư viện trong requirements.txt, sau đó chạy tại thư mục gốc:
 
-Đây là báo cáo quản trị nội bộ/POS, không phải bộ báo cáo tài chính hoặc sổ kế toán chính thức. CSDL hiện chưa có sổ cái/bút toán, chi phí vận hành, sổ quỹ thu–chi đầy đủ, thanh toán công nợ, phương thức thanh toán hoặc lịch sử giá vốn theo từng lần xuất. Vì vậy hệ thống chưa thể tính chính xác lợi nhuận ròng, công nợ phải thu/phải trả hay lập báo cáo tài chính/thuế chính thức.
+~~~bash
+python -m compileall -q main.py core database ui tests
+python -m unittest discover -s tests -p "test_*.py" -v
+~~~
 
-### Xuất Excel
+Một số tệp kiểm thử hiện có:
 
-Nút **Xuất Excel** tạo tệp `.xlsx` có tên báo cáo, đơn vị, kỳ báo cáo, ngày xuất, tiêu đề nhóm cột (với báo cáo nhập–xuất–tồn), định dạng số/ngày/tiền, bộ lọc cột, cố định hàng tiêu đề và công thức tổng cộng. Báo cáo có thể gồm các bảng riêng; mỗi bảng có thể xuất độc lập theo lựa chọn tương ứng nếu được đăng ký trong trung tâm.
+| Tệp | Phạm vi |
+|---|---|
+| tests/test_core_services.py | Kiểm tra các Service nghiệp vụ với repository giả lập. |
+| tests/test_dinh_dang.py | Kiểm tra tiện ích định dạng tiền, số, ngày giờ và chuyển đổi số. |
+| tests/test_employee_account_status.py | Kiểm tra các quy tắc liên quan trạng thái tài khoản nhân viên. |
+| tests/test_nghiep_vu.py | Kiểm tra các tiện ích và quy tắc nghiệp vụ được tách độc lập. |
+| tests/test_import.py | Kiểm tra đường dẫn import nội bộ. |
+| tests/test_giao_dien.py | Kiểm tra khả năng import các package giao diện. |
 
+Các test tự động Python không thay thế việc kiểm thử tích hợp với SQL Server. Các luồng yêu cầu kết nối thật, tài khoản role thật, khóa dữ liệu hoặc transaction cần được kiểm thử theo bộ test case chức năng trên database kiểm thử.
+
+### 8.3. CI trên GitHub Actions
+
+Workflow trong .github/workflows/ tự động thực hiện các bước kiểm tra mã nguồn và kiểm thử Python khi có sự kiện push, pull request hoặc chạy thủ công theo cấu hình workflow.
+
+Các bước CI gồm:
+
+- Cài Python và thư viện cần thiết.
+- Biên dịch kiểm tra cú pháp các module Python.
+- Chạy bộ unittest.
+- Kiểm tra import nội bộ và import các package giao diện theo workflow tương ứng.
+
+CI không tự động thực hiện toàn bộ giao dịch trên một SQL Server nghiệp vụ thật.
+
+---
+
+## 9. Dữ liệu và tính toàn vẹn
+
+- Cơ sở dữ liệu khởi tạo không chèn dữ liệu mẫu hoặc tài khoản nhân viên mẫu.
+- Tài khoản Admin được tạo trong quá trình khởi tạo database.
+- Các mã sản phẩm, nhân viên, nhà cung cấp, danh mục, hóa đơn, phiếu nhập, phiếu đổi trả và khuyến mãi được sinh theo quy tắc ở tầng nghiệp vụ/repository.
+- Các bảng chứng từ liên kết với bảng chi tiết bằng khóa ngoại; các thao tác thay đổi nhiều bảng phải đảm bảo transaction.
+- Dữ liệu lịch sử được ưu tiên giữ lại bằng trạng thái hủy hoặc xóa mềm thay vì xóa vật lý.
+- Số lượng tồn và giá nhập được cập nhật từ giao dịch nhập, bán và đổi trả; không nhập trực tiếp từ biểu mẫu sửa thông tin sản phẩm.
+- Giá vốn được lưu tại chi tiết hóa đơn để báo cáo lịch sử không bị thay đổi khi giá nhập hiện tại thay đổi.
+
+Khi kiểm thử hoặc triển khai nâng cấp, cần sao lưu dữ liệu trước các thao tác migration, hủy chứng từ, xóa tài khoản hoặc xóa phiếu đổi trả.
+
+---
+
+## 10. Hướng phát triển có thể xem xét
+
+Các hướng sau không phải chức năng đã cam kết có trong phiên bản hiện tại:
+
+- Bổ sung quản lý khách hàng nếu có yêu cầu lưu lịch sử mua hàng theo khách.
+- Bổ sung quy trình đối soát công nợ hoặc trả hàng nhà cung cấp.
+- Bổ sung kiểm kê kho và điều chỉnh tồn kho có phê duyệt nếu nghiệp vụ yêu cầu.
+- Bổ sung kiểm thử tích hợp tự động với SQL Server trong môi trường CI riêng.
+- Bổ sung cơ chế sao lưu/khôi phục và giám sát vận hành ở môi trường triển khai.
+
+---
+
+## 11. Tài liệu tham khảo trong repository
+
+- database/script.sql: tạo cơ sở dữ liệu và quyền SQL Server cho cài đặt mới.
+- database/migrations/: cập nhật database đã tồn tại.
+- core/: nghiệp vụ và truy cập dữ liệu.
+- ui/: các màn hình chức năng desktop.
+- tests/: kiểm thử tự động Python.
+- TEST_CASES.md: bộ kiểm thử chức năng thủ công.
+- requirements.txt: thư viện Python cần cài đặt.
+- .env.example: các biến môi trường cấu hình kết nối SQL Server.
