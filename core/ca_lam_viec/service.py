@@ -68,12 +68,29 @@ class CaLamViecService:
     def list_current_shifts(self):
         return self.repository.list_current_shifts()
 
-    def list_shift_history(self, period="all"):
+    def list_shift_history(self, period="all", start_date=None, end_date=None):
         if period not in {
             "all", "today", "yesterday", "7days", "30days",
-            "this_week", "this_month", "last_month", "this_year",
+            "this_week", "this_month", "last_month", "this_year", "custom",
         }:
             raise ValueError("khoảng thời gian lịch sử ca không hợp lệ.")
+
+        if period == "custom":
+            from datetime import date
+
+            try:
+                start = date.fromisoformat(str(start_date or "").strip())
+                end = date.fromisoformat(str(end_date or "").strip())
+            except (TypeError, ValueError):
+                raise ValueError("Ngày bắt đầu và ngày kết thúc không hợp lệ.")
+
+            if start > end:
+                raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
+
+            return self.repository.list_shift_history(
+                "custom", start.isoformat(), end.isoformat()
+            )
+
         return self.repository.list_shift_history(period)
 
     def get_shift_roster(self, shift_id):
