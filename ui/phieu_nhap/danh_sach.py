@@ -140,7 +140,7 @@ class ImportWindow(QWidget):
 
         search_button = QPushButton("Tìm kiếm")
         search_button.clicked.connect(self.load_imports)
-        clear_button = QPushButton("Xem toàn bộ")
+        clear_button = QPushButton("Xóa lọc")
         clear_button.clicked.connect(self.clear_filters)
         filters.addWidget(self.search_input, 2)
         filters.addWidget(QLabel("Lọc nhanh:"))
