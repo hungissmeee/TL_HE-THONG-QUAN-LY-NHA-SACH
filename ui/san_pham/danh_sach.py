@@ -147,6 +147,7 @@ class ProductWindow(QWidget):
                     self.table.setItem(row_index, col_index, item)
 
             def on_finished():
+                pass
 
             populate_table_in_batches(
                 self.table, products, append_row, batch_size=50,
