@@ -378,12 +378,24 @@ class CaLamViecRepository:
         finally:
             cursor.close()
 
-    def list_shift_history(self, period="all"):
+    def list_shift_history(self, period="all", start_date=None, end_date=None):
         if period not in {
             "all", "today", "yesterday", "7days", "30days",
-            "this_week", "this_month", "last_month", "this_year",
+            "this_week", "this_month", "last_month", "this_year", "custom",
         }:
             raise ValueError("Khoảng thời gian lịch sử ca không hợp lệ.")
+
+        if period == "custom":
+            from datetime import date
+
+            try:
+                start = date.fromisoformat(str(start_date or "").strip())
+                end = date.fromisoformat(str(end_date or "").strip())
+            except (TypeError, ValueError):
+                raise ValueError("Ngày bắt đầu và ngày kết thúc không hợp lệ.")
+            if start > end:
+                raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
+            start_date, end_date = start.isoformat(), end.isoformat()
         conn = self._connection()
         cursor = conn.cursor()
         try:
@@ -473,10 +485,18 @@ class CaLamViecRepository:
                         AND C.NGAYLAM >= DATEFROMPARTS(YEAR(SYSDATETIME()), 1, 1)
                         AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
                     )
+                    OR (
+                        @Period = 'custom'
+                        AND C.NGAYLAM >= CONVERT(date, ?)
+                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, ?))
+                    )
                 GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
                          C.TMDAUCA, C.TMCUOICA, T.StartAt, T.EndAt
                 ORDER BY C.NGAYLAM DESC, C.SOCA DESC
-            """, period)
+            """, (
+                (period, start_date, end_date)
+                if period == "custom" else (period,)
+            ))
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
