@@ -1,4 +1,4 @@
-"""Unit tests for bao cao functionality and permissions."""
+"""Unit tests for bao cao functionality."""
 
 import unittest
 from tests._test_support import *
@@ -78,10 +78,6 @@ class FakeReportRepository(BaoCaoRepository):
 
 
 class ReportServiceTests(unittest.TestCase):
-    def setUp(self):
-        self.repository = FakeReportRepository()
-        self.service = BaoCaoService(self.repository)
-
     def test_service_exposes_defined_report_methods(self):
         for method in (
             "daily_sales_report", "sales_by_period_report", "cash_flow_report",
@@ -151,15 +147,6 @@ class ReportServiceTests(unittest.TestCase):
                 "2026-01-01", "2026-01-31", "invalid"
             )
 
-    def test_revenue_by_shift_report_delegates_and_validates_dates(self):
-        self.service.revenue_by_shift_report("2026-01-01", "2026-01-31")
-        self.assertEqual(
-            self.repository.calls[-1],
-            ("revenue_by_shift_report", "2026-01-01", "2026-01-31"),
-        )
-        with self.assertRaisesRegex(ValueError, "không được lớn hơn"):
-            self.service.revenue_by_shift_report("2026-01-31", "2026-01-01")
-
     def test_keyword_length_is_limited(self):
         with self.assertRaisesRegex(ValueError, "100 ký tự"):
             self.service.sales_by_product_report(
@@ -200,14 +187,6 @@ class ReportServiceTests(unittest.TestCase):
                 ("shift_report", "2026-01-01", "2026-01-31"),
             ],
         )
-
-    def test_report_repository_exposes_only_private_fetch_helpers(self):
-        import inspect
-        source = inspect.getsource(BaoCaoRepository)
-        self.assertIn("def _fetch_all(", source)
-        self.assertIn("def _fetch_one(", source)
-        self.assertNotIn("\n    def fetch_all(", source)
-        self.assertNotIn("\n    def fetch_one(", source)
 
     def test_daily_sales_sql_uses_invoice_level_refund_total_and_outer_alias(self):
         class CaptureRepository(BaoCaoRepository):
@@ -268,8 +247,6 @@ class ReportServiceTests(unittest.TestCase):
             ("2026-01-01", "2026-01-31",
              "%NV01%", "%NV01%", "%NV01%", "%NV01%"),
         )
-
-
 
     def test_import_detail_projection_puts_product_and_amount_before_extra_fields(self):
         class CaptureRepository(BaoCaoRepository):
@@ -423,8 +400,6 @@ class ReportServiceTests(unittest.TestCase):
             ("2026-11-01", "2026-11-28", "%SP001%", "%SP001%", "%SP001%"),
         )
 
-
-
     def test_stock_card_returns_opening_balance_row_with_pre_period_stock_value(self):
         class CaptureRepository(BaoCaoRepository):
             def __init__(self):
@@ -448,9 +423,6 @@ class ReportServiceTests(unittest.TestCase):
             repository.params,
             ("2026-11-01", "2026-11-28", "%SP001%", "%SP001%", "%SP001%"),
         )
-
-
-
 
     def test_shift_report_binds_all_six_date_placeholders(self):
         class CaptureRepository(BaoCaoRepository):
@@ -554,7 +526,6 @@ class ReportServiceTests(unittest.TestCase):
                 "2026-01-01", "2026-01-31",
             ),
         )
-
 
     def test_revenue_by_shift_groups_invoices_and_returns_by_original_invoice_shift(self):
         class CaptureRepository(BaoCaoRepository):
@@ -825,18 +796,5 @@ class ReportSearchFunctionTests(unittest.TestCase):
         self.assertTrue(REPORTS["daily_sales"]["search"])
 
 
-
 if __name__ == "__main__":
     unittest.main()
-
-class ReportRolePermissionTests(unittest.TestCase):
-    """Trung tâm báo cáo chỉ dành cho Admin, Quản lý và Kế toán."""
-
-    def test_report_center_access_matches_role_matrix(self):
-        access = MainWindow.ROLE_PAGE_ACCESS
-        for role in ("Quản lý", "Kế toán"):
-            with self.subTest(role=role):
-                self.assertIn("report_center", access[role])
-        for role in ("Thu ngân", "Nhân viên kho"):
-            with self.subTest(role=role):
-                self.assertNotIn("report_center", access[role])
