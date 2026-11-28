@@ -56,3 +56,51 @@ def open_product_detail(db, product_code, parent=None):
             parent, "Lỗi xem sản phẩm",
             f"Không thể mở chi tiết sản phẩm {code}.\\n{error}",
         )
+
+
+def open_employee_detail(db, employee_code, parent=None):
+    """Mở hồ sơ nhân viên ở chế độ chỉ xem từ một mã nhân viên."""
+    from PySide6.QtWidgets import QMessageBox
+    from core.nhan_vien.repository import NhanVienRepository
+    from core.nhan_vien.service import NhanVienService
+    from ui.nhan_vien.chi_tiet import EmployeeDetailDialog
+
+    code = str(employee_code or "").strip()
+    if not code:
+        return
+    try:
+        service = NhanVienService(NhanVienRepository(db))
+        employee = service.get_employee(code)
+        EmployeeDetailDialog(employee, can_manage=False, parent=parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem nhân viên",
+            f"Không thể mở hồ sơ nhân viên {code}.\\n{error}",
+        )
+
+
+def open_supplier_detail(db, supplier_code, parent=None):
+    """Mở hồ sơ nhà cung cấp ở chế độ chỉ xem từ một mã nhà cung cấp."""
+    from PySide6.QtWidgets import QMessageBox
+    from core.nha_cung_cap.repository import NhaCungCapRepository
+    from core.nha_cung_cap.service import NhaCungCapService
+    from ui.nha_cung_cap.chi_tiet import SupplierDetailDialog
+
+    code = str(supplier_code or "").strip()
+    if not code:
+        return
+    try:
+        service = NhaCungCapService(NhaCungCapRepository(db))
+        supplier = service.get_supplier(code)
+        if supplier is None:
+            QMessageBox.warning(
+                parent, "Không tìm thấy nhà cung cấp",
+                f"Nhà cung cấp {code} không còn tồn tại.",
+            )
+            return
+        SupplierDetailDialog(supplier, parent, can_manage=False).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem nhà cung cấp",
+            f"Không thể mở hồ sơ nhà cung cấp {code}.\\n{error}",
+        )
