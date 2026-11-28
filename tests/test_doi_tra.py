@@ -1,7 +1,6 @@
-"""Unit tests for doi tra."""
+"""Unit tests for doi tra functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -176,82 +175,6 @@ class ReturnServiceTests(unittest.TestCase):
         self.assertEqual(result["total_refund"], Decimal("0.00"))
 
 
-class ReturnDialogWidgetTests(unittest.TestCase):
-    """Kiểm tra ô chọn hóa đơn giữ nguyên hành vi native của QComboBox."""
-
-    def test_invoice_selector_keeps_qt_default_visible_item_limit(self):
-        combo = QComboBox()
-        default_visible_items = combo.maxVisibleItems()
-
-        CreateReturnDialog._configure_invoice_selector(combo)
-
-        self.assertTrue(combo.isEditable())
-        self.assertEqual(
-            combo.insertPolicy(),
-            QComboBox.InsertPolicy.NoInsert,
-        )
-        self.assertEqual(combo.maxVisibleItems(), default_visible_items)
-        self.assertEqual(
-            combo.completer().completionMode(),
-            QCompleter.CompletionMode.PopupCompletion,
-        )
-        self.assertEqual(
-            combo.completer().filterMode(),
-            Qt.MatchFlag.MatchContains,
-        )
-        self.assertEqual(
-            combo.completer().caseSensitivity(),
-            Qt.CaseSensitivity.CaseInsensitive,
-        )
-        combo.close()
-
-    def test_return_table_reserves_width_for_quantity_spinbox(self):
-        from PySide6.QtWidgets import QHeaderView
-        from ui.product_table import ProductTableWidget
-
-        table = ProductTableWidget(
-            [
-                "Mã SP", "Tên sản phẩm", "Đã mua", "Đã xử lý",
-                "Còn được xử lý", "Số lượng", "Tình trạng hàng",
-                "Hình thức xử lý", "Tiền hoàn"
-            ],
-            stretch_column=1,
-            fixed_column_widths={5: 100},
-        )
-
-        self.assertEqual(
-            table.horizontalHeader().sectionResizeMode(5),
-            QHeaderView.ResizeMode.Fixed,
-        )
-        self.assertEqual(table.columnWidth(5), 100)
-        self.assertEqual(
-            table.horizontalHeader().sectionResizeMode(1),
-            QHeaderView.ResizeMode.Stretch,
-        )
-        self.assertFalse(table.isSortingEnabled())
-        table.close()
-
-    def test_return_quantity_editor_row_matches_invoice_cart_height(self):
-        from PySide6.QtWidgets import QSpinBox, QTableWidget
-
-        table = QTableWidget(1, 1)
-        quantity = QSpinBox(table)
-        quantity.setRange(0, 5)
-        quantity.setValue(3)
-        quantity.setMinimumHeight(34)
-        table.setCellWidget(0, 0, quantity)
-
-        # Hóa đơn và phiếu nhập đều dành 44 px cho mỗi hàng có widget.
-        table.setRowHeight(0, 44)
-
-        self.assertEqual(quantity.value(), 3)
-        self.assertEqual(quantity.minimum(), 0)
-        self.assertEqual(quantity.maximum(), 5)
-        self.assertEqual(table.rowHeight(0), 44)
-        self.assertGreaterEqual(table.rowHeight(0), quantity.minimumHeight())
-        table.close()
-
-
 class ReturnPagePermissionTests(unittest.TestCase):
     """Kế toán chỉ được xem lịch sử đổi trả, không có quyền lập/xóa phiếu."""
 
@@ -393,6 +316,29 @@ class ReturnVoucherDeletionTests(unittest.TestCase):
             with self.subTest(detail=detail):
                 with self.assertRaises(ValueError):
                     ReturnRepository.build_inventory_reversal_actions([detail])
+
+
+class ReturnAdminPermissionTests(unittest.TestCase):
+    """Hủy cứng phiếu đổi trả chỉ được phép đối với Admin."""
+
+    def test_only_admin_can_hard_delete_return_voucher(self):
+        self.assertTrue(ReturnWindow.can_delete_return("ADMIN"))
+        self.assertFalse(ReturnWindow.can_delete_return("QL01"))
+        self.assertFalse(ReturnWindow.can_delete_return("KT01"))
+
+    def test_return_repository_requires_admin_sql_login_for_hard_delete(self):
+        import inspect
+        source = inspect.getsource(ReturnRepository.delete_return)
+        self.assertIn("USER_NAME() = N'admin'", source)
+        self.assertNotIn("self.ensure_manager(", source)
+
+    def test_accountant_role_has_read_only_access_to_return_documents(self):
+        script = (Path(__file__).resolve().parents[1] / "database" / "script.sql").read_text(encoding="utf-8")
+        self.assertIn("GRANT SELECT ON dbo.PHIEU_DOI_TRA TO rl_KeToan", script)
+        self.assertIn("GRANT SELECT ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan", script)
+        self.assertNotIn("GRANT SELECT, INSERT, UPDATE ON dbo.PHIEU_DOI_TRA TO rl_KeToan", script)
+        self.assertNotIn("GRANT SELECT, INSERT, UPDATE ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan", script)
+
 
 
 if __name__ == "__main__":

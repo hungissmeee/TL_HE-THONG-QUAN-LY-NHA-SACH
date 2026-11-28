@@ -1,7 +1,6 @@
-"""Unit tests for hoa don."""
+"""Unit tests for hoa don functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -366,29 +365,51 @@ class InvoiceSafetyTests(unittest.TestCase):
             )
         self.assertIsNone(cursor.sql)
 
-    def test_odbc_values_escape_closing_braces(self):
-        self.assertEqual(Database._odbc_value("pass}word"), "{pass}}word}")
 
-    def test_report_navigation_has_only_one_report_center(self):
-        import inspect
+class InvoicePermissionTests(unittest.TestCase):
+    """Quyền lập, xem và hủy hóa đơn theo ma trận vai trò."""
 
-        all_roles = [
-            page
-            for pages in MainWindow.ROLE_PAGE_ACCESS.values()
-            for page in pages
-        ]
-        self.assertEqual(all_roles.count("report_center"), 2)
-        for old_page in (
-            "report_overview", "report_revenue", "report_invoice",
-            "report_import", "report_return", "report_inventory",
-            "report_product", "report_shifts",
+    def test_only_admin_and_manager_can_cancel_invoices(self):
+        for username, role, expected in (
+            ("admin", "", True), ("QL01", "Quản lý", True),
+            ("TN01", "Thu ngân", False), ("KHO01", "Nhân viên kho", False),
+            ("KT01", "Kế toán", False),
         ):
-            self.assertNotIn(old_page, all_roles)
+            with self.subTest(username=username, role=role):
+                self.assertEqual(can_cancel_invoices(username, role), expected)
 
-        source = inspect.getsource(MainWindow.__init__)
-        self.assertIn('"key": "reports"', source)
-        self.assertIn('"pages": ["report_center"]', source)
-        self.assertNotIn('"standalone_page": "report_center"', source)
+    def test_invoice_repository_checks_authenticated_sql_role_before_cancel(self):
+        import inspect
+        source = inspect.getsource(HoaDonRepository.cancel_invoice)
+        self.assertIn("USER_NAME()", source)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", source)
+        self.assertIn("VAITRO = N'Quản lý'", source)
+
+    def test_employee_roles_do_not_receive_direct_invoice_delete_grant(self):
+        script = (Path(__file__).resolve().parents[1] / "database" / "script.sql").read_text(encoding="utf-8")
+        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
+            self.assertNotIn(f"GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.HOA_DON TO {role}", script)
+
+    def test_manager_direct_invoice_update_is_restricted_by_migration(self):
+        migration = (Path(__file__).resolve().parents[1] / "database" / "migrations" / "004_restrict_employee_write_permissions.sql").read_text(encoding="utf-8")
+        self.assertIn("REVOKE UPDATE, DELETE ON OBJECT::dbo.HOA_DON FROM rl_QuanLy", migration)
+
+
+
+class InvoicePaymentInputValidationTests(unittest.TestCase):
+    """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
+
+    def test_invoice_cash_accepts_thousand_separators(self):
+        self.assertEqual(
+            CreateInvoiceDialog._parse_cash("1,250,000.50"),
+            Decimal("1250000.50"),
+        )
+
+    def test_invoice_cash_rejects_empty_invalid_and_negative_values(self):
+        for invalid in ("", "abc", "-100", "NaN"):
+            with self.subTest(value=invalid):
+                with self.assertRaises(ValueError):
+                    CreateInvoiceDialog._parse_cash(invalid)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
-"""Unit tests for bao cao."""
+"""Unit tests for bao cao functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -686,19 +685,6 @@ class ReportCenterTests(unittest.TestCase):
         self.assertTrue(menu_keys)
         self.assertEqual(menu_keys - set(REPORTS), set())
 
-    def test_report_filters_keep_keyword_search_without_employee_selector(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage, REPORTS
-
-        source = inspect.getsource(ReportCenterPage)
-        self.assertNotIn("employee_combo", source)
-        self.assertIn("self.search_input = QLineEdit()", source)
-        self.assertIn('filter_layout.addWidget(self.search_input, 1)', source)
-        self.assertIn("QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed", source)
-        self.assertNotIn("self.search_input.setMaximumWidth", source)
-        self.assertIn('daily_sales_report(start, end, None, keyword)', source)
-        self.assertTrue(REPORTS["daily_sales"]["search"])
-
     def test_report_column_orders_prioritize_operational_fields(self):
         from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage, REPORTS
 
@@ -825,134 +811,19 @@ class ReportCenterTests(unittest.TestCase):
             ],
         )
 
-    def test_period_selector_refreshes_period_label_and_wrapped_table_headers(self):
+
+class ReportSearchFunctionTests(unittest.TestCase):
+    """Bộ lọc từ khóa hỗ trợ tra cứu dữ liệu báo cáo."""
+
+    def test_daily_sales_report_keeps_keyword_filter(self):
         import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
+        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage, REPORTS
 
         source = inspect.getsource(ReportCenterPage)
-        self.assertIn("def _on_period_changed(self, *_):", source)
-        self.assertIn("self._build_table_headers(REPORTS[self.current_report])", source)
-        self.assertIn("period_date_fmt", source)
-        build_ui = inspect.getsource(ReportCenterPage._build_ui)
-        self.assertIn("setMinimumHeight(46)", build_ui)
-        self.assertNotIn("horizontalHeader().setWordWrap", build_ui)
+        self.assertIn("self.search_input = QLineEdit()", source)
+        self.assertIn("daily_sales_report(start, end, None, keyword)", source)
+        self.assertTrue(REPORTS["daily_sales"]["search"])
 
-    def test_group_header_and_search_input_use_aligned_expanding_layout(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
-
-        source = inspect.getsource(ReportCenterPage._build_ui)
-        self.assertIn("filter_layout.addWidget(self.search_input, 1)", source)
-        self.assertIn("border: none; selection-background-color: #3B526E", source)
-        sync_source = inspect.getsource(ReportCenterPage._sync_footer_widths)
-        self.assertIn("self.group_header.setColumnWidth(col, width)", sync_source)
-
-    def test_stock_card_opening_balance_row_merges_all_columns_and_shows_only_product(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
-
-        fill_table_source = inspect.getsource(ReportCenterPage._fill_table)
-        self.assertIn('str(values[5] or "") == "Số dư đầu kỳ"', fill_table_source)
-        self.assertIn("display_value = f\"{product_code} - {product_name}\"", fill_table_source)
-        self.assertIn("self.table.setSpan(row, 0, 1, 14)", fill_table_source)
-        self.assertNotIn("Số dư đầu kỳ —", fill_table_source)
-        self.assertIn("self.table.setSortingEnabled(self.current_report != \"stock_card\")", fill_table_source)
-
-        workbook_source = inspect.getsource(ReportCenterPage._write_workbook)
-        self.assertIn("worksheet.merge_range(", workbook_source)
-        self.assertIn("row_index, 0, row_index, last_col, label", workbook_source)
-        self.assertNotIn("for col in (12, 13)", workbook_source)
-
-    def test_report_center_uses_shared_native_combo_style(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
-
-        source = inspect.getsource(ReportCenterPage._build_ui)
-        self.assertIn("reportCategoryCombo", source)
-        self.assertIn("reportTypeCombo", source)
-        self.assertIn("QComboBox", source)
-        self.assertNotIn("QToolButton", source)
-        self.assertNotIn("QMenu", source)
-        self.assertNotIn("QComboBox#", source)
-        self.assertNotIn("QComboBox, QDateEdit", source)
-        self.assertNotIn("background: #FFFFFF", source)
-        self.assertIn("self.report_category_combo.setMinimumWidth(135)", source)
-        self.assertIn("self.report_combo.setMinimumWidth(185)", source)
-        self.assertIn("QSizePolicy.Policy.Preferred", source)
-        self.assertIn("self.report_category_combo.currentIndexChanged.connect", source)
-        self.assertIn("self.report_combo.currentIndexChanged.connect", source)
-        self.assertNotIn("QTreeWidget", source)
-        self.assertIn("ScrollBarAsNeeded", source)
-
-    def test_report_center_does_not_fix_table_or_filter_widths(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
-
-        source = inspect.getsource(ReportCenterPage)
-        self.assertNotIn("setFixedWidth(", source)
-        self.assertNotIn("table_width", source)
-        self.assertIn("QSizePolicy.Policy.Ignored", source)
-        self.assertIn("self.report_table_frame.setMinimumSize(0, 0)", source)
-        self.assertIn("self.table.setMinimumSize(0, 0)", source)
-
-    def test_report_total_is_joined_to_table_in_one_zero_spacing_frame(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
-
-        source = inspect.getsource(ReportCenterPage._build_ui)
-        self.assertIn("self.report_table_frame = QFrame()", source)
-        self.assertIn("report_table_layout.setSpacing(0)", source)
-        self.assertIn("report_table_layout.addWidget(self.table, 1)", source)
-        self.assertIn("report_table_layout.addWidget(self.footer)", source)
-        self.assertNotIn("right.addWidget(self.footer)", source)
-
-    def test_ui_uses_readable_font_sizes_and_hides_implementation_notes(self):
-        import inspect
-        from ui.styles import MAIN_WINDOW_STYLESHEET
-        from ui.bao_cao.trung_tam_bao_cao import REPORTS, ReportCenterPage
-        from ui.login import LoginWindow
-        from ui.doi_mat_khau import ChangePasswordDialog
-
-        self.assertIn("font-size: 13px;", MAIN_WINDOW_STYLESHEET)
-        self.assertNotIn("font-size: 10px;", MAIN_WINDOW_STYLESHEET)
-        self.assertNotIn("font-size: 11px;", MAIN_WINDOW_STYLESHEET)
-        self.assertTrue(all("description" not in report for report in REPORTS.values()))
-
-        report_ui = inspect.getsource(ReportCenterPage._build_ui)
-        self.assertNotIn("description_label", report_ui)
-        self.assertNotIn("filter_note", report_ui)
-
-        login_ui = inspect.getsource(LoginWindow.__init__)
-        self.assertNotIn("SQL Server", login_ui)
-        password_ui = inspect.getsource(ChangePasswordDialog.__init__)
-        self.assertNotIn("SQL SERVER", password_ui)
-
-    def test_report_horizontal_scroll_keeps_group_header_and_footer_aligned_at_right_edge(self):
-        import inspect
-        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
-
-        build_ui = inspect.getsource(ReportCenterPage._build_ui)
-        self.assertGreaterEqual(
-            build_ui.count("QAbstractItemView.ScrollMode.ScrollPerPixel"), 3
-        )
-        self.assertIn("self.table.horizontalHeader().geometriesChanged.connect", build_ui)
-
-        margins_source = inspect.getsource(
-            ReportCenterPage._sync_auxiliary_viewport_margins
-        )
-        self.assertIn("vertical_bar.width() or vertical_bar.sizeHint().width()", margins_source)
-        self.assertIn("target.setViewportMargins(0, 0, gutter, 0)", margins_source)
-
-        range_source = inspect.getsource(
-            ReportCenterPage._sync_horizontal_scroll_range
-        )
-        self.assertIn("self.table.horizontalHeader().offset()", range_source)
-        self.assertIn("target.horizontalHeader().setOffset(source_offset)", range_source)
-        self.assertIn("scrollbar.setRange(source_minimum, source_maximum)", range_source)
-
-        value_source = inspect.getsource(ReportCenterPage._sync_horizontal_scroll)
-        self.assertIn("target.horizontalHeader().setOffset(source_offset)", value_source)
-        self.assertIn("scrollbar.setValue(value)", value_source)
 
 
 if __name__ == "__main__":

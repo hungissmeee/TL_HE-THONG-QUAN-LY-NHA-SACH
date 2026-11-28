@@ -1,7 +1,6 @@
-"""Unit tests for nhan vien."""
+"""Unit tests for nhan vien functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -142,95 +141,6 @@ class EmployeeIdentityTests(unittest.TestCase):
         self.assertIn("assert_employee_identity", import_source)
 
 
-class EmployeeDocumentPermissionTests(unittest.TestCase):
-    """Hủy chứng từ nhạy cảm chỉ dành cho Admin/Quản lý."""
-
-    def test_only_manager_and_admin_can_cancel_invoices(self):
-        for username, role, expected in (
-            ("admin", "", True),
-            ("QL01", "Quản lý", True),
-            ("TN01", "Thu ngân", False),
-            ("KHO01", "Nhân viên kho", False),
-            ("KT01", "Kế toán", False),
-        ):
-            with self.subTest(username=username, role=role):
-                self.assertEqual(can_cancel_invoices(username, role), expected)
-
-    def test_only_manager_and_admin_can_cancel_imports(self):
-        for username, role, expected in (
-            ("admin", "", True),
-            ("QL01", "Quản lý", True),
-            ("TN01", "Thu ngân", False),
-            ("KHO01", "Nhân viên kho", False),
-            ("KT01", "Kế toán", False),
-        ):
-            with self.subTest(username=username, role=role):
-                self.assertEqual(can_cancel_imports(username, role), expected)
-
-    def test_only_admin_can_delete_return_voucher(self):
-        self.assertTrue(ReturnWindow.can_delete_return("ADMIN"))
-        self.assertFalse(ReturnWindow.can_delete_return("QL01"))
-        self.assertFalse(ReturnWindow.can_delete_return("KT01"))
-
-    def test_repositories_validate_real_sql_principal_for_sensitive_actions(self):
-        import inspect
-
-        invoice_source = inspect.getsource(HoaDonRepository.cancel_invoice)
-        import_source = inspect.getsource(PhieuNhapRepository.cancel_import)
-        return_source = inspect.getsource(ReturnRepository.delete_return)
-
-        for source in (invoice_source, import_source):
-            self.assertIn("USER_NAME()", source)
-            self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", source)
-            self.assertIn("VAITRO = N'Quản lý'", source)
-
-        self.assertIn("USER_NAME() = N'admin'", return_source)
-        self.assertNotIn("self.ensure_manager(", return_source)
-
-    def test_database_script_has_no_employee_delete_grant_on_business_documents(self):
-        from pathlib import Path
-
-        script = (
-            Path(__file__).resolve().parents[1]
-            / "database"
-            / "script.sql"
-        ).read_text(encoding="utf-8")
-        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
-            for table in ("HOA_DON", "PHIEU_NHAP"):
-                self.assertNotIn(
-                    f"GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.{table} TO {role}",
-                    script,
-                )
-
-    def test_accounting_role_only_reads_return_documents(self):
-        from pathlib import Path
-
-        script = (
-            Path(__file__).resolve().parents[1]
-            / "database"
-            / "script.sql"
-        ).read_text(encoding="utf-8")
-        self.assertIn("GRANT SELECT ON dbo.PHIEU_DOI_TRA TO rl_KeToan", script)
-        self.assertIn("GRANT SELECT ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan", script)
-        self.assertNotIn("GRANT SELECT, INSERT, UPDATE ON dbo.PHIEU_DOI_TRA TO rl_KeToan", script)
-        self.assertNotIn("GRANT SELECT, INSERT, UPDATE ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan", script)
-        self.assertNotIn("GRANT SELECT, INSERT, DELETE ON dbo.LAMCA TO rl_KeToan", script)
-        migration = (
-            Path(__file__).resolve().parents[1]
-            / "database"
-            / "migrations"
-            / "004_restrict_employee_write_permissions.sql"
-        ).read_text(encoding="utf-8")
-        self.assertIn(
-            "REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.LAMCA FROM rl_KeToan",
-            migration,
-        )
-        self.assertIn(
-            "REVOKE UPDATE, DELETE ON OBJECT::dbo.HOA_DON FROM rl_QuanLy",
-            migration,
-        )
-
-
 class FakeCursor:
     def __init__(self, disabled_state=None):
         self.disabled_state = disabled_state
@@ -266,35 +176,10 @@ class FakeConnection:
         self.rollbacks += 1
 
 
+
+
+
 class EmployeeAccountStatusTests(unittest.TestCase):
-    def make_database(self, disabled_state):
-        cursor = FakeCursor(disabled_state)
-        connection = FakeConnection(cursor)
-        db = Database()
-        db.username = "admin"
-        db.conn = connection
-        return db, cursor, connection
-
-    def test_database_name_fallback_uses_current_sql_database_context(self):
-        cursor = FakeCursor("CSDLQLNHASACH")
-        repository = NhanVienRepository(SimpleNamespace())
-
-        database_name = repository._resolve_database_name(cursor)
-
-        self.assertEqual(database_name, "CSDLQLNHASACH")
-        self.assertEqual(cursor.commands, [("SELECT DB_NAME()", ())])
-
-    def test_database_name_prefers_explicit_connection_configuration(self):
-        cursor = FakeCursor("SHOULD_NOT_BE_USED")
-        repository = NhanVienRepository(
-            SimpleNamespace(database="BOOKHUB_DATABASE")
-        )
-
-        database_name = repository._resolve_database_name(cursor)
-
-        self.assertEqual(database_name, "BOOKHUB_DATABASE")
-        self.assertEqual(cursor.commands, [])
-
     def test_disable_account_uses_alter_login_disable(self):
         db, cursor, connection = self.make_database(0)
 
@@ -336,6 +221,36 @@ class EmployeeAccountStatusTests(unittest.TestCase):
 
         self.assertEqual(connection.rollbacks, 1)
         self.assertTrue(cursor.closed)
+
+
+class DatabaseUtilityTests(unittest.TestCase):
+    """Kiểm thử cấu hình kết nối, vai trò và kiểm tra quyền quản trị."""
+
+    def test_admin_guard_rejects_employee_account(self):
+        db = Database()
+        db.username = "NV01"
+        db.conn = object()
+
+        with self.assertRaises(PermissionError):
+            NhanVienRepository(db)._require_admin()
+
+    def test_admin_guard_rejects_missing_connection(self):
+        db = Database()
+        db.username = "admin"
+        db.conn = None
+
+        with self.assertRaisesRegex(RuntimeError, "Chưa có kết nối SQL Server"):
+            NhanVienRepository(db)._require_admin()
+
+    def test_role_map_contains_all_supported_roles(self):
+        self.assertEqual(
+            set(ROLE_MAP),
+            {"Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"},
+        )
+        self.assertEqual(
+            set(ROLE_MAP.values()),
+            {"rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"},
+        )
 
 
 if __name__ == "__main__":

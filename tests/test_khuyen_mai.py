@@ -1,7 +1,6 @@
-"""Unit tests for khuyen mai."""
+"""Unit tests for khuyen mai functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 

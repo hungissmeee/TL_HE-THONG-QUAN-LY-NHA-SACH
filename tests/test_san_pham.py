@@ -1,7 +1,6 @@
-"""Unit tests for san pham."""
+"""Unit tests for san pham va danh muc functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -94,14 +93,6 @@ class ProductServiceTests(unittest.TestCase):
 class ProductListColumnTests(unittest.TestCase):
     """Bảng danh sách chỉ hiển thị những trường chung của sản phẩm."""
 
-    def test_product_list_columns_do_not_include_type_specific_fields(self):
-        from ui.san_pham.danh_sach import PRODUCT_TABLE_HEADERS
-
-        self.assertEqual(len(PRODUCT_TABLE_HEADERS), 9)
-        self.assertNotIn("ISBN", PRODUCT_TABLE_HEADERS)
-        self.assertIn("Mã vạch", PRODUCT_TABLE_HEADERS)
-        self.assertIn("Loại sản phẩm", PRODUCT_TABLE_HEADERS)
-
     def test_isbn_remains_searchable_and_visible_in_book_details(self):
         import inspect
         from core.san_pham.repository import SanPhamRepository
@@ -120,60 +111,6 @@ class ProductListColumnTests(unittest.TestCase):
         # The detail service result still supplies ISBN to the visible field.
         self.assertIn("detail.get('isbn')", detail_source)
         self.assertIn("'ISBN:'", detail_source)
-
-
-class ProductTableWidgetTests(unittest.TestCase):
-    """Các bảng sản phẩm của hóa đơn, phiếu nhập và đổi trả dùng chung cấu hình."""
-
-    def test_product_table_keeps_insertion_order_and_native_headers(self):
-        from PySide6.QtWidgets import QHeaderView
-        from ui.product_table import ProductTableWidget
-
-        table = ProductTableWidget(
-            ["Mã SP", "Tên sản phẩm", "Số lượng"],
-            stretch_column=1,
-        )
-
-        self.assertFalse(table.isSortingEnabled())
-        self.assertFalse(table.horizontalHeader().sectionsClickable())
-        self.assertFalse(table.horizontalHeader().isSortIndicatorShown())
-        self.assertEqual(
-            table.horizontalHeader().minimumSectionSize(),
-            DEFAULT_MIN_SECTION_SIZE,
-        )
-
-        codes = ["SP003", "SP001", "SP002"]
-        for code in codes:
-            row = table.insert_product_row()
-            table.setItem(row, 0, SortableTableWidgetItem(code))
-
-        self.assertEqual(
-            [table.item(row, 0).text() for row in range(table.rowCount())],
-            codes,
-        )
-        self.assertEqual(table.rowHeight(0), ProductTableWidget.DEFAULT_ROW_HEIGHT)
-        self.assertEqual(
-            table.horizontalHeader().sectionResizeMode(1),
-            QHeaderView.ResizeMode.Stretch,
-        )
-        table.close()
-
-    def test_product_table_supports_workflow_specific_fixed_columns(self):
-        from PySide6.QtWidgets import QHeaderView
-        from ui.product_table import ProductTableWidget
-
-        table = ProductTableWidget(
-            ["Mã SP", "Tên sản phẩm", "Đã mua", "Số lượng"],
-            stretch_column=1,
-            fixed_column_widths={3: 100},
-        )
-
-        self.assertEqual(table.columnWidth(3), 100)
-        self.assertEqual(
-            table.horizontalHeader().sectionResizeMode(3),
-            QHeaderView.ResizeMode.Fixed,
-        )
-        table.close()
 
 
 class ProductLookupTests(unittest.TestCase):
@@ -219,6 +156,78 @@ class ProductLookupTests(unittest.TestCase):
 
     def test_empty_lookup_returns_no_products(self):
         self.assertEqual(find_matching_product_codes(self.products, "  "), [])
+
+
+class CatalogAddDialogTests(unittest.TestCase):
+    """Kiểm thử popup thêm danh mục dùng chung."""
+
+    def test_add_dialog_builds_fields_and_preserves_auto_generated_code(self):
+        from ui.danh_muc import CatalogAddDialog
+
+        dialog = CatalogAddDialog(
+            CATALOGS["publishers"],
+            code_preview="NXB012",
+        )
+        self.addCleanup(dialog.close)
+
+        self.assertEqual(dialog.windowTitle(), "Thêm nhà xuất bản")
+        self.assertEqual(dialog.inputs["MANXB"].text(), "NXB012")
+        self.assertTrue(dialog.inputs["MANXB"].isReadOnly())
+
+        dialog.inputs["TENNXB"].setText("Nhà xuất bản thử nghiệm")
+        dialog.inputs["DIACHI"].setText("Huế")
+        self.assertEqual(
+            dialog.get_values(),
+            ["NXB012", "Nhà xuất bản thử nghiệm", "Huế"],
+        )
+
+    def test_add_dialog_reuses_one_generic_form_for_each_catalog(self):
+        from ui.danh_muc import CatalogAddDialog
+
+        for catalog_type, config in CATALOGS.items():
+            with self.subTest(catalog_type=catalog_type):
+                dialog = CatalogAddDialog(config)
+                self.assertEqual(
+                    set(dialog.inputs),
+                    {field[0] for field in config["fields"]},
+                )
+                self.assertTrue(dialog.inputs[config["id_column"]].isReadOnly())
+                dialog.close()
+
+
+class DatabasePermissionScriptTests(unittest.TestCase):
+    """Đảm bảo script database mới đồng bộ quyền cập nhật mã vạch."""
+
+    def test_fresh_setup_grants_barcode_update_and_enforces_uniqueness(self):
+        from pathlib import Path
+
+        script_path = Path(__file__).resolve().parents[1] / "database" / "script.sql"
+        script = script_path.read_text(encoding="utf-8-sig")
+
+        self.assertRegex(
+            script,
+            r"GRANT UPDATE ON dbo\.SAN_PHAM \([^;]*\bBARCODE\b[^;]*\) TO rl_QuanLy;",
+        )
+        self.assertRegex(
+            script,
+            r"GRANT UPDATE ON dbo\.SAN_PHAM \([^;]*\bBARCODE\b[^;]*\) TO rl_NhanVienKho;",
+        )
+        self.assertIn("CREATE UNIQUE INDEX UX_SAN_PHAM_BARCODE", script)
+        self.assertIn("WHERE BARCODE IS NOT NULL AND BARCODE <> ''", script)
+
+
+class ProductInputValidationTests(unittest.TestCase):
+    """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
+
+    def test_product_decimal_accepts_comma_decimal_separator(self):
+        self.assertEqual(
+            ProductFormDialog.parse_decimal("12,50", "Giá bán"),
+            Decimal("12.50"),
+        )
+
+    def test_product_decimal_rejects_negative_value(self):
+        with self.assertRaisesRegex(ValueError, "không được âm"):
+            ProductFormDialog.parse_decimal("-1", "Giá bán")
 
 
 if __name__ == "__main__":

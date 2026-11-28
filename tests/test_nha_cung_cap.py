@@ -1,7 +1,6 @@
-"""Unit tests for nha cung cap."""
+"""Unit tests for nha cung cap functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 

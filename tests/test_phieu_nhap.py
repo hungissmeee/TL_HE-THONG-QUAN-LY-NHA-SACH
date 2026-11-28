@@ -1,7 +1,6 @@
-"""Unit tests for phieu nhap."""
+"""Unit tests for phieu nhap functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -275,44 +274,30 @@ class ImportPagePermissionTests(unittest.TestCase):
         self.assertTrue(can_view_imports("admin", ""))
 
 
-class ImportDialogLayoutTests(unittest.TestCase):
-    """Đảm bảo xem và chỉnh sửa phiếu nhập là hai thao tác riêng."""
+class ImportPermissionTests(unittest.TestCase):
+    """Quyền xem, lập, sửa và hủy phiếu nhập theo ma trận vai trò."""
 
-    def test_import_edit_action_is_inside_detail_dialog_not_list(self):
+    def test_only_admin_and_manager_can_cancel_imports(self):
+        for username, role, expected in (
+            ("admin", "", True), ("QL01", "Quản lý", True),
+            ("TN01", "Thu ngân", False), ("KHO01", "Nhân viên kho", False),
+            ("KT01", "Kế toán", False),
+        ):
+            with self.subTest(username=username, role=role):
+                self.assertEqual(can_cancel_imports(username, role), expected)
+
+    def test_import_repository_checks_authenticated_sql_role_before_cancel(self):
         import inspect
-        from ui.phieu_nhap.danh_sach import ImportWindow
-        from ui.phieu_nhap.chi_tiet import ImportDetailDialog
+        source = inspect.getsource(PhieuNhapRepository.cancel_import)
+        self.assertIn("USER_NAME()", source)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", source)
+        self.assertIn("VAITRO = N'Quản lý'", source)
 
-        list_ui = inspect.getsource(ImportWindow._build_ui)
-        detail_ui = inspect.getsource(ImportDetailDialog._build_ui)
-        edit_handler = inspect.getsource(ImportDetailDialog.edit_import)
+    def test_employee_roles_do_not_receive_direct_import_delete_grant(self):
+        script = (Path(__file__).resolve().parents[1] / "database" / "script.sql").read_text(encoding="utf-8")
+        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
+            self.assertNotIn(f"GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.PHIEU_NHAP TO {role}", script)
 
-        self.assertNotIn('QPushButton("Chỉnh sửa")', list_ui)
-        self.assertNotIn("open_selected_import_edit", inspect.getsource(ImportWindow))
-        self.assertIn('QPushButton("Chỉnh sửa")', detail_ui)
-        self.assertIn("self.edit_button.clicked.connect(self.edit_import)", detail_ui)
-        self.assertIn("EditImportDialog(", edit_handler)
-
-    def test_import_detail_dialog_is_read_only_again(self):
-        import inspect
-        from ui.phieu_nhap.chi_tiet import ImportDetailDialog
-
-        source = inspect.getsource(ImportDetailDialog._build_ui)
-        self.assertIn('"In phiếu nhập"', source)
-        self.assertIn('"Đóng"', source)
-        self.assertNotIn("Chỉnh sửa thông tin chung", source)
-        self.assertNotIn("Sửa chi tiết hàng hóa", source)
-        self.assertNotIn("self.supplier_combo", source)
-
-    def test_separate_import_editor_keeps_detail_lock_and_header_edit(self):
-        import inspect
-        from ui.phieu_nhap.tao_bieu_mau import EditImportDialog
-
-        source = inspect.getsource(EditImportDialog)
-        self.assertIn("def save_import_header", source)
-        self.assertIn("self.save_header_button", source)
-        self.assertIn("if not self.allow_edit_details", source)
-        self.assertIn("self.cart_table.setEnabled(False)", source)
 
 
 if __name__ == "__main__":

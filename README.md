@@ -327,15 +327,14 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 │   ├── _test_support.py
 │   ├── test_bao_cao.py
 │   ├── test_ca_lam_viec.py
-│   ├── test_dinh_dang.py
+│   ├── test_dang_nhap.py
 │   ├── test_doi_tra.py
 │   ├── test_hoa_don.py
 │   ├── test_khuyen_mai.py
 │   ├── test_nha_cung_cap.py
 │   ├── test_nhan_vien.py
 │   ├── test_phieu_nhap.py
-│   ├── test_san_pham.py
-│   └── test_ung_dung.py
+│   └── test_san_pham.py
 └── .github/
     └── workflows/
         ├── python-ci.yml
@@ -499,38 +498,37 @@ python main.py
 
 ---
 
-## 8. Kiểm thử tự động
+## 8. Unit test
 
-Dự án sử dụng `unittest` để kiểm tra các thành phần Python độc lập. Test được tổ chức theo phân hệ chức năng:
+Các unit test chỉ tập trung vào 10 nhóm chức năng và quyền sử dụng được mô tả trong ma trận vai trò/phân quyền. Mỗi nhóm có một tệp riêng:
 
-| Tệp | Phạm vi |
+| Tệp | Nhóm chức năng được kiểm thử |
 |---|---|
-| tests/test_san_pham.py | Quy tắc Service, tra cứu và bảng sản phẩm. |
-| tests/test_nha_cung_cap.py | Service và quyền xem nhà cung cấp. |
-| tests/test_phieu_nhap.py | Kiểm tra dữ liệu, tính tiền, quyền và thao tác phiếu nhập. |
-| tests/test_hoa_don.py | Tính hóa đơn, thanh toán, giá vốn và điều kiện lập/hủy hóa đơn. |
-| tests/test_doi_tra.py | Kiểm tra dữ liệu đổi trả, hoàn tiền và khôi phục tồn kho. |
-| tests/test_nhan_vien.py | Nhân viên, định danh, quyền chứng từ và trạng thái tài khoản. |
-| tests/test_ca_lam_viec.py | Lịch ca, đăng ký ca và tiền cuối ca. |
-| tests/test_khuyen_mai.py | Điều kiện tạo, đổi tên và ngừng khuyến mãi. |
-| tests/test_bao_cao.py | Service và Trung tâm báo cáo. |
-| tests/test_ung_dung.py | Đăng nhập, phân quyền, danh mục, widget dùng chung và quy tắc đầu vào. |
-| tests/test_dinh_dang.py | Định dạng tiền, số, ngày giờ. |
+| tests/test_dang_nhap.py | Đăng nhập, nhận diện Admin và giới hạn trang theo vai trò. |
+| tests/test_nhan_vien.py | Quản lý nhân viên, tài khoản SQL Login và định danh nhân viên. |
+| tests/test_san_pham.py | Quản lý sản phẩm và danh mục tác giả, thể loại, nhà xuất bản, thương hiệu. |
+| tests/test_nha_cung_cap.py | Tra cứu, quản lý nhà cung cấp và quyền truy cập. |
+| tests/test_phieu_nhap.py | Lập, xem, chỉnh sửa và hủy phiếu nhập theo quyền. |
+| tests/test_hoa_don.py | Lập, xem, thanh toán và hủy hóa đơn theo quyền. |
+| tests/test_doi_tra.py | Xem lịch sử, lập/xử lý và xóa phiếu đổi trả theo quyền. |
+| tests/test_ca_lam_viec.py | Tạo ca, đăng ký ca, xem lịch sử và ghi tiền cuối ca. |
+| tests/test_khuyen_mai.py | Xem, tạo, đổi tên và ngừng khuyến mãi. |
+| tests/test_bao_cao.py | Truy cập, tra cứu và xuất các báo cáo được phân quyền. |
 
-Các Service được kiểm tra với repository giả lập để không phụ thuộc SQL Server đang chạy. Những quy tắc repository cần thiết được kiểm tra bằng cursor/connection giả lập. Các test Qt chạy ở chế độ offscreen. Tệp `_test_support.py` chỉ chứa import và thiết lập dùng chung cho các module kiểm thử.
+Mỗi tệp chỉ kiểm tra quy tắc nghiệp vụ, kết quả xử lý và quyền tương ứng với nhóm chức năng đó. Các test trang trí giao diện, bố cục widget, sắp xếp bảng chung, popup lịch, sinh mã nội bộ và định dạng độc lập không thuộc bộ unit test này. Tệp `_test_support.py` chỉ chứa import và thiết lập dùng chung, không chứa test.
 
-Chạy bộ unit test tại thư mục gốc:
+Chạy toàn bộ unit test tại thư mục gốc:
 
 ~~~bash
 python -m compileall -q main.py core database ui tests
 python -m unittest discover -s tests -p "test_*.py" -v
 ~~~
 
-Unit test không thay thế kiểm thử tích hợp với SQL Server thật, đặc biệt với quyền SQL, transaction đồng thời và cấu hình kết nối.
+Các Service được kiểm thử với repository giả lập; các quy tắc quyền SQL được kiểm tra bằng script và cursor giả lập, không cần kết nối SQL Server thật. Unit test không thay thế kiểm thử tích hợp trên môi trường database triển khai.
 
 ### CI trên GitHub Actions
 
-GitHub Actions thực hiện kiểm tra cú pháp Python và chạy toàn bộ unit test khi có sự kiện push, pull request hoặc chạy thủ công theo cấu hình workflow.
+GitHub Actions biên dịch cú pháp Python và chạy đúng bộ unit test gồm 10 tệp chức năng.
 
 ---
 

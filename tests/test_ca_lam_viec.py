@@ -1,7 +1,6 @@
-"""Unit tests for ca lam viec."""
+"""Unit tests for ca lam viec functionality and permissions."""
 
 import unittest
-
 from tests._test_support import *
 
 
@@ -177,16 +176,29 @@ class ShiftScheduleTests(unittest.TestCase):
                 self.assertEqual(values["soca"], index + 1)
 
 
-class ShiftDateFormatterTests(unittest.TestCase):
-    """Bảo đảm formatter ngày gọi được qua instance và trực tiếp."""
+class ShiftPermissionTests(unittest.TestCase):
+    """Kế toán chỉ được ghi nhận thông tin cuối ca qua luồng được cấp quyền."""
 
-    def test_format_date_is_static_and_accepts_datetime(self):
-        value = datetime(2026, 11, 27, 9, 30)
-        self.assertEqual(ShiftWindow._format_date(value), "27/11/2026")
+    def test_accountant_cannot_directly_modify_shift_registration_rows(self):
+        migration = (Path(__file__).resolve().parents[1] / "database" / "migrations" / "004_restrict_employee_write_permissions.sql").read_text(encoding="utf-8")
+        self.assertIn("REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.LAMCA FROM rl_KeToan", migration)
 
-    def test_format_date_handles_none_and_string(self):
-        self.assertEqual(ShiftWindow._format_date(None), "")
-        self.assertEqual(ShiftWindow._format_date("2026-11-27"), "2026-11-27")
+
+
+class ShiftCashInputValidationTests(unittest.TestCase):
+    """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
+
+    def test_shift_opening_cash_accepts_zero(self):
+        self.assertEqual(
+            ShiftCreateDialog._parse_cash("0", "tiền đầu ca"),
+            Decimal("0.00"),
+        )
+
+    def test_shift_opening_cash_rejects_invalid_and_negative_values(self):
+        for invalid in ("", "abc", "-1", "Infinity"):
+            with self.subTest(value=invalid):
+                with self.assertRaises(ValueError):
+                    ShiftCreateDialog._parse_cash(invalid, "tiền đầu ca")
 
 
 if __name__ == "__main__":
