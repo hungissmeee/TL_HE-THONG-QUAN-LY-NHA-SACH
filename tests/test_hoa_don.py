@@ -9,16 +9,33 @@ class FakeInvoiceRepository(HoaDonRepository):
         self.created = None
         self.cancelled = None
 
-    def create_invoice(self, payload, _is_admin=False):
+    def create_invoice(self, payload, is_admin=False):
         self.created = payload
         return "HD000001"
 
-    def cancel_invoice(self, invoice_code, _username, _role, _is_admin=False):
+    def cancel_invoice(self, invoice_code, username, role, is_admin=False):
         self.cancelled = invoice_code
         return True
 
 
 class InvoiceServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = FakeInvoiceRepository()
+        self.service = HoaDonService(self.repository)
+
+    def valid_payload(self):
+        return {
+            "employee": {"manv": "NV001", "tennv": "Thu ngân A"},
+            "active_shift": {"maca": 10},
+            "cart": {
+                "SP001": {"quantity": 2, "price": "100.25", "vat": "8", "stock": 5},
+                "SP002": {"quantity": 1, "price": "50", "vat": "0", "stock": 3},
+            },
+            "promotion_code": "KM01",
+            "discount_rate": "10",
+            "cash": "300",
+        }
+
     def test_invoice_total_discount_and_change_are_calculated(self):
         code = self.service.create_invoice(self.valid_payload())
         payload = self.repository.created
