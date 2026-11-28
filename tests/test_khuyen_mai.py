@@ -24,6 +24,18 @@ class FakePromotionRepository(KhuyenMaiRepository):
 
 
 class PromotionServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = FakePromotionRepository()
+        self.service = KhuyenMaiService(self.repository)
+
+    def valid_data(self):
+        return {
+            "name": "  Khuyến mãi cuối tuần  ",
+            "discount_rate": "15.5",
+            "start_at": datetime(2026, 11, 28, 7, 0),
+            "end_at": datetime(2026, 12, 1, 22, 0),
+        }
+
     def test_create_promotion_normalizes_fields(self):
         code = self.service.create_promotion(self.valid_data(), can_manage=True)
         self.assertEqual(code, "KM000123")
