@@ -328,10 +328,10 @@ class CatalogPage(QWidget):
     def load_data(self):
         try:
             rows = self.service.list_records(self.search_input.text().strip())
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
             columns = [field[0] for field in self.config["fields"]]
-            for row_index, record in enumerate(rows):
+
+            def append_row(row_index, record):
                 self.table.insertRow(row_index)
                 for col_index, column in enumerate(columns):
                     value = record.get(column)
@@ -339,12 +339,17 @@ class CatalogPage(QWidget):
                     if col_index == 0:
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, col_index, item)
-            self.total_label.setText(f"Tổng số: {len(rows)}")
-            self.loaded = True
+
+            def on_finished():
+                self.total_label.setText(f"Tổng số: {len(rows)}")
+                self.loaded = True
+
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải dữ liệu", str(error))
-        finally:
-            resume_table_sorting(self.table)
 
     def clear_search(self):
         """Xóa từ khóa và hiển thị lại toàn bộ danh sách chưa xóa mềm."""
