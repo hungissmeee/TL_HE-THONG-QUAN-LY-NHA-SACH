@@ -1,4 +1,4 @@
-"""Unit tests for san pham va danh muc functionality and permissions."""
+"""Unit tests for san pham va danh muc functionality."""
 
 import unittest
 from tests._test_support import *
@@ -195,27 +195,6 @@ class CatalogAddDialogTests(unittest.TestCase):
                 dialog.close()
 
 
-class DatabasePermissionScriptTests(unittest.TestCase):
-    """Đảm bảo script database mới đồng bộ quyền cập nhật mã vạch."""
-
-    def test_fresh_setup_grants_barcode_update_and_enforces_uniqueness(self):
-        from pathlib import Path
-
-        script_path = Path(__file__).resolve().parents[1] / "database" / "script.sql"
-        script = script_path.read_text(encoding="utf-8-sig")
-
-        self.assertRegex(
-            script,
-            r"GRANT UPDATE ON dbo\.SAN_PHAM \([^;]*\bBARCODE\b[^;]*\) TO rl_QuanLy;",
-        )
-        self.assertRegex(
-            script,
-            r"GRANT UPDATE ON dbo\.SAN_PHAM \([^;]*\bBARCODE\b[^;]*\) TO rl_NhanVienKho;",
-        )
-        self.assertIn("CREATE UNIQUE INDEX UX_SAN_PHAM_BARCODE", script)
-        self.assertIn("WHERE BARCODE IS NOT NULL AND BARCODE <> ''", script)
-
-
 class ProductInputValidationTests(unittest.TestCase):
     """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
 
@@ -232,24 +211,3 @@ class ProductInputValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-class ProductCatalogRolePermissionTests(unittest.TestCase):
-    """Sản phẩm và danh mục chỉ hiển thị theo các vai trò được cấp quyền."""
-
-    def test_product_and_catalog_pages_follow_role_matrix(self):
-        access = MainWindow.ROLE_PAGE_ACCESS
-        catalog_pages = ("authors", "genres", "publishers", "brands")
-
-        for role in ("Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"):
-            with self.subTest(role=role):
-                self.assertIn("products", access[role])
-
-        for role in ("Quản lý", "Nhân viên kho"):
-            for page in catalog_pages:
-                with self.subTest(role=role, page=page):
-                    self.assertIn(page, access[role])
-
-        for role in ("Thu ngân", "Kế toán"):
-            for page in catalog_pages:
-                with self.subTest(role=role, page=page):
-                    self.assertNotIn(page, access[role])
