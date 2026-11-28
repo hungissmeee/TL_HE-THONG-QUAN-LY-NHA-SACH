@@ -143,9 +143,9 @@ class SupplierWindow(QWidget):
                 self.search_input.text().strip(),
                 self.show_inactive_check.isChecked(),
             )
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for row_index, row in enumerate(rows):
+
+            def append_row(row_index, row):
                 self.table.insertRow(row_index)
                 values = [
                     row[0], row[1], row[2], row[3], row[4],
@@ -158,11 +158,16 @@ class SupplierWindow(QWidget):
                         item.setData(Qt.ItemDataRole.UserRole, str(row[0]))
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, column, item)
-            self.total_label.setText(f"Tổng số: {len(rows)} nhà cung cấp")
+
+            def on_finished():
+                self.total_label.setText(f"Tổng số: {len(rows)} nhà cung cấp")
+
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải dữ liệu", str(error))
-        finally:
-            resume_table_sorting(self.table)
 
     def clear_search(self):
         """Xóa từ khóa và tải lại danh sách nhà cung cấp."""
