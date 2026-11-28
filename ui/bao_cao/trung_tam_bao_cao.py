@@ -409,11 +409,16 @@ class ReportCenterPage(QWidget):
         filter_layout.setContentsMargins(8, 7, 8, 7)
         filter_layout.setSpacing(6)
 
+        self._updating_date_preset = False
         self.preset_combo = QComboBox()
         self.preset_combo.addItem("Tháng này", "this_month")
         self.preset_combo.addItem("Hôm nay", "today")
+        self.preset_combo.addItem("Hôm qua", "yesterday")
         self.preset_combo.addItem("7 ngày qua", "last_7_days")
+        self.preset_combo.addItem("30 ngày qua", "last_30_days")
+        self.preset_combo.addItem("Tuần này", "this_week")
         self.preset_combo.addItem("Tháng trước", "last_month")
+        self.preset_combo.addItem("Năm nay", "this_year")
         self.preset_combo.addItem("Tùy chọn", "custom")
         self.preset_combo.currentIndexChanged.connect(self._apply_date_preset)
         filter_layout.addWidget(self.preset_combo)
@@ -423,6 +428,7 @@ class ReportCenterPage(QWidget):
         configure_date_edit_calendar(self.date_from)
         self.date_from.setDisplayFormat("dd/MM/yyyy")
         self.date_from.setDate(QDate(today.year(), today.month(), 1))
+        self.date_from.dateChanged.connect(self._on_manual_report_date_change)
         self.date_from_label = QLabel("Từ")
         filter_layout.addWidget(self.date_from_label)
         filter_layout.addWidget(self.date_from)
@@ -431,6 +437,7 @@ class ReportCenterPage(QWidget):
         configure_date_edit_calendar(self.date_to)
         self.date_to.setDisplayFormat("dd/MM/yyyy")
         self.date_to.setDate(today)
+        self.date_to.dateChanged.connect(self._on_manual_report_date_change)
         self.date_to_label = QLabel("Đến")
         filter_layout.addWidget(self.date_to_label)
         filter_layout.addWidget(self.date_to)
@@ -582,23 +589,47 @@ class ReportCenterPage(QWidget):
         right.addWidget(self.status_label)
         root.addWidget(self.right_panel, 1)
 
+    def _on_manual_report_date_change(self, _date):
+        """Đánh dấu tùy chọn khi người dùng tự sửa ngày báo cáo."""
+        if self._updating_date_preset:
+            return
+        custom_index = self.preset_combo.findData("custom")
+        if custom_index >= 0 and self.preset_combo.currentIndex() != custom_index:
+            self.preset_combo.setCurrentIndex(custom_index)
+
     def _apply_date_preset(self, *_):
         preset = self.preset_combo.currentData()
+        if preset == "custom":
+            return
+
         today = QDate.currentDate()
         if preset == "today":
             start = end = today
+        elif preset == "yesterday":
+            start = end = today.addDays(-1)
         elif preset == "last_7_days":
             start, end = today.addDays(-6), today
+        elif preset == "last_30_days":
+            start, end = today.addDays(-29), today
+        elif preset == "this_week":
+            start, end = today.addDays(1 - today.dayOfWeek()), today
         elif preset == "last_month":
             first_this_month = QDate(today.year(), today.month(), 1)
             end = first_this_month.addDays(-1)
             start = QDate(end.year(), end.month(), 1)
         elif preset == "this_month":
             start, end = QDate(today.year(), today.month(), 1), today
+        elif preset == "this_year":
+            start, end = QDate(today.year(), 1, 1), today
         else:
             return
-        self.date_from.setDate(start)
-        self.date_to.setDate(end)
+
+        self._updating_date_preset = True
+        try:
+            self.date_from.setDate(start)
+            self.date_to.setDate(end)
+        finally:
+            self._updating_date_preset = False
 
     def _on_report_category_changed(self, *_):
         group_name = self.report_category_combo.currentData()
