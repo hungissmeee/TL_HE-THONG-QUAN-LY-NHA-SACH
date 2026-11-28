@@ -91,6 +91,41 @@ class EmployeeServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.deleted, "NV003")
 
 
+class FakeCursor:
+    def __init__(self, disabled_state=None):
+        self.disabled_state = disabled_state
+        self.commands = []
+        self.closed = False
+
+    def execute(self, sql, *params):
+        self.commands.append((sql, params))
+        return self
+
+    def fetchone(self):
+        if self.disabled_state is None:
+            return None
+        return (self.disabled_state,)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.commits = 0
+        self.rollbacks = 0
+
+    def cursor(self):
+        return self._cursor
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+
 class EmployeeAccountStatusTests(unittest.TestCase):
     def make_database(self, disabled_state):
         cursor = FakeCursor(disabled_state)
