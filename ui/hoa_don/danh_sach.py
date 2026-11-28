@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QComboBox,
 )
 from ui.calendar_utils import configure_date_edit_calendar
+from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -179,7 +180,7 @@ class InvoiceWindow(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.cellDoubleClicked.connect(self.open_invoice_detail)
+        connect_detail_cell(self.table, self.open_invoice_detail)
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
         root.addWidget(self.table, 1)
 
@@ -268,6 +269,7 @@ class InvoiceWindow(QWidget):
                 for col, value in enumerate(values):
                     item = QTableWidgetItem(str(value or ""))
                     if col == 0:
+                        style_link_item(item, "Nhấn để xem chi tiết hóa đơn.")
                         item.setData(Qt.ItemDataRole.UserRole, str(row[2] or "").strip())
                     self.table.setItem(i, col, item)
             self.total_label.setText(f"Tổng số hóa đơn: {len(rows)}")
