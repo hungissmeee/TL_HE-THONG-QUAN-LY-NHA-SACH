@@ -123,7 +123,11 @@ class HoaDonRepository:
                     HD.MAHD, HD.NGAYLAP, HD.MANV, NV.TENNV,
                     HD.MACA, C.SOCA, HD.TIENKHACHDUA,
                     COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)
-                        * (1 - COALESCE(KM.TYLEGIAM, 0) / 100.0) AS TOTAL_AMOUNT,
+                        - ROUND(
+                            COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)
+                                * COALESCE(KM.TYLEGIAM, 0) / 100.0,
+                            2
+                        ) AS TOTAL_AMOUNT,
                     HD.TRANGTHAI
                 FROM dbo.HOA_DON HD
                 LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV

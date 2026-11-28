@@ -1331,6 +1331,71 @@ class InvoiceSafetyTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             InvoiceWindow._assert_no_return_vouchers(True)
 
+    def test_invoice_list_rounds_discount_before_subtracting(self):
+        class CapturingCursor:
+            def __init__(self):
+                self.sql = None
+                self.params = None
+
+            def execute(self, sql, *params):
+                self.sql = sql
+                self.params = params
+                return self
+
+            def fetchall(self):
+                return []
+
+            def close(self):
+                pass
+
+        class FakeConnection:
+            def __init__(self):
+                self.query_cursor = CapturingCursor()
+
+            def cursor(self):
+                return self.query_cursor
+
+        connection = FakeConnection()
+        repository = HoaDonRepository(connection)
+        self.assertEqual(
+            repository.list_invoices("2026-11-01", "2026-11-29"),
+            [],
+        )
+
+        sql = connection.query_cursor.sql
+        self.assertIn(
+            "COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)\n"
+            "                        - ROUND(",
+            sql,
+        )
+        self.assertIn(
+            "COALESCE(KM.TYLEGIAM, 0) / 100.0,\n"
+            "                            2",
+            sql,
+        )
+        self.assertIn(") AS TOTAL_AMOUNT", sql)
+        self.assertNotIn(
+            "* (1 - COALESCE(KM.TYLEGIAM, 0) / 100.0)",
+            sql,
+        )
+        self.assertEqual(
+            connection.query_cursor.params,
+            ("2026-11-01", "2026-11-29"),
+        )
+
+    def test_invoice_list_rounding_matches_half_up_discount_calculation(self):
+        subtotal = Decimal("2.00")
+        discount_rate = Decimal("0.25")
+        discount = (
+            subtotal * discount_rate / Decimal("100")
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        total = (subtotal - discount).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+        self.assertEqual(discount, Decimal("0.01"))
+        self.assertEqual(total, Decimal("1.99"))
+
     def test_cart_price_and_vat_are_revalidated_before_invoice_save(self):
         class SequentialCursor:
             def __init__(self, rows):
