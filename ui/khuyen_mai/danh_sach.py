@@ -246,6 +246,7 @@ class PromotionWindow(QWidget):
                 self.search_input.text().strip(),
                 self.show_deleted_check.isChecked(),
             )
+            self.total_label.setText(f"Tổng số khuyến mãi: {len(rows)}")
             self.table.setRowCount(0)
 
             def append_row(row_index, row):
@@ -270,7 +271,6 @@ class PromotionWindow(QWidget):
                     self.table.setItem(row_index, column, item)
 
             def on_finished():
-                self.total_label.setText(f"Tổng số khuyến mãi: {len(rows)}")
 
             populate_table_in_batches(
                 self.table, rows, append_row, batch_size=50,
