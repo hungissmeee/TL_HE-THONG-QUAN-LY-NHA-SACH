@@ -890,13 +890,17 @@ class ReportCenterPage(QWidget):
             if is_opening_balance:
                 self.table.setSpan(row, 0, 1, 14)
 
+        # Tổng cộng được tính trên toàn bộ kết quả truy vấn, không phụ thuộc
+        # số dòng hiện đang được dựng trong bảng.
+        self._fill_footer()
+        self._sync_footer_widths()
+
         def on_finished():
             # Sorting can detach spans from their opening-balance rows.
             # The stock card is already ordered by its SQL query.
             self.table.setSortingEnabled(self.current_report != "stock_card")
             self._sync_auxiliary_viewport_margins()
             self._fit_columns_to_content()
-            self._fill_footer()
             self._sync_footer_widths()
 
         populate_table_in_batches(
