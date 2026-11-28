@@ -9,7 +9,7 @@ class FakeReturnRepository(ReturnRepository):
         self.created = None
         self.deleted = None
 
-    def create_return(self, payload, username, _is_admin=False):
+    def create_return(self, payload, username, is_admin=False):
         self.created = (payload, username)
         return {
             "return_code": "PDT000001",
@@ -17,7 +17,7 @@ class FakeReturnRepository(ReturnRepository):
             "total_refund": Decimal("180.00"),
         }
 
-    def delete_return(self, return_code, _username, _is_admin=False):
+    def delete_return(self, return_code, username, is_admin=False):
         self.deleted = return_code
         return True
 
