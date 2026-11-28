@@ -260,7 +260,6 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 ├── requirements.txt
 ├── .env.example
 ├── README.md
-├── TEST_CASES.md
 ├── database/
 │   ├── connection.py
 │   ├── script.sql
@@ -324,12 +323,19 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 │   ├── sidebar_navigation.py
 │   └── tai_khoan.py
 ├── tests/
-│   ├── test_core_services.py
+│   ├── __init__.py
+│   ├── _test_support.py
+│   ├── test_bao_cao.py
+│   ├── test_ca_lam_viec.py
 │   ├── test_dinh_dang.py
-│   ├── test_employee_account_status.py
-│   ├── test_giao_dien.py
-│   ├── test_import.py
-│   └── test_nghiep_vu.py
+│   ├── test_doi_tra.py
+│   ├── test_hoa_don.py
+│   ├── test_khuyen_mai.py
+│   ├── test_nha_cung_cap.py
+│   ├── test_nhan_vien.py
+│   ├── test_phieu_nhap.py
+│   ├── test_san_pham.py
+│   └── test_ung_dung.py
 └── .github/
     └── workflows/
         ├── python-ci.yml
@@ -349,7 +355,6 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 | core/<phan_he>/repository.py | Truy vấn và cập nhật SQL Server; xử lý transaction dữ liệu. |
 | core/sql_support.py | Hỗ trợ phân giải nguồn kết nối dùng chung. |
 | tests/ | Chứa kiểm thử tự động Python cho dịch vụ, tiện ích và khả năng nạp các package. |
-| TEST_CASES.md | Chứa test case kiểm thử chức năng thủ công theo nghiệp vụ. |
 
 ### 6.2. Nguyên tắc tổ chức mã nguồn
 
@@ -494,52 +499,38 @@ python main.py
 
 ---
 
-## 8. Kiểm thử
+## 8. Kiểm thử tự động
 
-### 8.1. Kiểm thử chức năng
+Dự án sử dụng `unittest` để kiểm tra các thành phần Python độc lập. Test được tổ chức theo phân hệ chức năng:
 
-Tài liệu kiểm thử chức năng thủ công được đặt tại:
+| Tệp | Phạm vi |
+|---|---|
+| tests/test_san_pham.py | Quy tắc Service, tra cứu và bảng sản phẩm. |
+| tests/test_nha_cung_cap.py | Service và quyền xem nhà cung cấp. |
+| tests/test_phieu_nhap.py | Kiểm tra dữ liệu, tính tiền, quyền và thao tác phiếu nhập. |
+| tests/test_hoa_don.py | Tính hóa đơn, thanh toán, giá vốn và điều kiện lập/hủy hóa đơn. |
+| tests/test_doi_tra.py | Kiểm tra dữ liệu đổi trả, hoàn tiền và khôi phục tồn kho. |
+| tests/test_nhan_vien.py | Nhân viên, định danh, quyền chứng từ và trạng thái tài khoản. |
+| tests/test_ca_lam_viec.py | Lịch ca, đăng ký ca và tiền cuối ca. |
+| tests/test_khuyen_mai.py | Điều kiện tạo, đổi tên và ngừng khuyến mãi. |
+| tests/test_bao_cao.py | Service và Trung tâm báo cáo. |
+| tests/test_ung_dung.py | Đăng nhập, phân quyền, danh mục, widget dùng chung và quy tắc đầu vào. |
+| tests/test_dinh_dang.py | Định dạng tiền, số, ngày giờ. |
 
-**[TEST_CASES.md](TEST_CASES.md)**
+Các Service được kiểm tra với repository giả lập để không phụ thuộc SQL Server đang chạy. Những quy tắc repository cần thiết được kiểm tra bằng cursor/connection giả lập. Các test Qt chạy ở chế độ offscreen. Tệp `_test_support.py` chỉ chứa import và thiết lập dùng chung, không chứa test case.
 
-Tệp này mô tả các test case theo chức năng nghiệp vụ, gồm tiền điều kiện, vai trò, bước thực hiện và kết quả mong đợi. Phạm vi bao gồm đăng nhập, nhân viên, sản phẩm, danh mục, nhà cung cấp, phiếu nhập, hóa đơn, đổi trả, ca làm việc, khuyến mãi và báo cáo.
-
-Các test case có thay đổi dữ liệu phải được thực hiện trên database kiểm thử riêng. Ghi lại dữ liệu trước/sau, kết quả thực tế và trạng thái Đạt/Không đạt. Danh sách test case không đồng nghĩa với việc các test đã được thực thi.
-
-### 8.2. Kiểm thử tự động Python
-
-Cài đầy đủ thư viện trong requirements.txt, sau đó chạy tại thư mục gốc:
+Chạy bộ unit test tại thư mục gốc:
 
 ~~~bash
 python -m compileall -q main.py core database ui tests
 python -m unittest discover -s tests -p "test_*.py" -v
 ~~~
 
-Một số tệp kiểm thử hiện có:
+Unit test không thay thế kiểm thử tích hợp với SQL Server thật, đặc biệt với quyền SQL, transaction đồng thời và cấu hình kết nối.
 
-| Tệp | Phạm vi |
-|---|---|
-| tests/test_core_services.py | Kiểm tra các Service nghiệp vụ với repository giả lập. |
-| tests/test_dinh_dang.py | Kiểm tra tiện ích định dạng tiền, số, ngày giờ và chuyển đổi số. |
-| tests/test_employee_account_status.py | Kiểm tra các quy tắc liên quan trạng thái tài khoản nhân viên. |
-| tests/test_nghiep_vu.py | Kiểm tra các tiện ích và quy tắc nghiệp vụ được tách độc lập. |
-| tests/test_import.py | Kiểm tra đường dẫn import nội bộ. |
-| tests/test_giao_dien.py | Kiểm tra khả năng import các package giao diện. |
+### CI trên GitHub Actions
 
-Các test tự động Python không thay thế việc kiểm thử tích hợp với SQL Server. Các luồng yêu cầu kết nối thật, tài khoản role thật, khóa dữ liệu hoặc transaction cần được kiểm thử theo bộ test case chức năng trên database kiểm thử.
-
-### 8.3. CI trên GitHub Actions
-
-Workflow trong .github/workflows/ tự động thực hiện các bước kiểm tra mã nguồn và kiểm thử Python khi có sự kiện push, pull request hoặc chạy thủ công theo cấu hình workflow.
-
-Các bước CI gồm:
-
-- Cài Python và thư viện cần thiết.
-- Biên dịch kiểm tra cú pháp các module Python.
-- Chạy bộ unittest.
-- Kiểm tra import nội bộ và import các package giao diện theo workflow tương ứng.
-
-CI không tự động thực hiện toàn bộ giao dịch trên một SQL Server nghiệp vụ thật.
+GitHub Actions thực hiện kiểm tra cú pháp Python và chạy toàn bộ unit test khi có sự kiện push, pull request hoặc chạy thủ công theo cấu hình workflow.
 
 ---
 
@@ -576,6 +567,5 @@ Các hướng sau không phải chức năng đã cam kết có trong phiên b�
 - core/: nghiệp vụ và truy cập dữ liệu.
 - ui/: các màn hình chức năng desktop.
 - tests/: kiểm thử tự động Python.
-- TEST_CASES.md: bộ kiểm thử chức năng thủ công.
 - requirements.txt: thư viện Python cần cài đặt.
 - .env.example: các biến môi trường cấu hình kết nối SQL Server.
