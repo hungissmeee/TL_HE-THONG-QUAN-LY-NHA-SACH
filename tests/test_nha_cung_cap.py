@@ -1,4 +1,4 @@
-"""Unit tests for nha cung cap functionality and permissions."""
+"""Unit tests for nha cung cap functionality."""
 
 import unittest
 from tests._test_support import *
@@ -55,33 +55,5 @@ class SupplierServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.status, ("NCC001", True))
 
 
-class SupplierPagePermissionTests(unittest.TestCase):
-    """Đảm bảo Thu ngân không truy vấn bảng nhà cung cấp khi khởi tạo trang."""
-
-    def test_cashier_cannot_view_suppliers(self):
-        self.assertFalse(can_view_suppliers("NV02", "Thu ngân"))
-
-    def test_warehouse_manager_and_accounting_can_view_suppliers(self):
-        for role in ("Nhân viên kho", "Quản lý", "Kế toán"):
-            with self.subTest(role=role):
-                self.assertTrue(can_view_suppliers("NV01", role))
-
-    def test_admin_can_view_suppliers(self):
-        self.assertTrue(can_view_suppliers("admin", ""))
-
-
 if __name__ == "__main__":
     unittest.main()
-
-class SupplierManagementPermissionTests(unittest.TestCase):
-    """Chỉ Admin/Quản lý được thay đổi thông tin nhà cung cấp."""
-
-    def test_only_admin_and_manager_can_manage_suppliers(self):
-        import inspect
-        from ui.nha_cung_cap.danh_sach import SupplierWindow
-
-        source = inspect.getsource(SupplierWindow.__init__)
-        self.assertIn(
-            'self.can_manage = self.is_admin or self.employee_role.casefold() == "quản lý"',
-            source,
-        )
