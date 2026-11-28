@@ -80,6 +80,24 @@ from ui.doi_tra.danh_sach import ReturnWindow
 from ui.login import LoginWindow
 
 
+class FakeCursor:
+    """Cursor giả cho các test sinh mã định danh."""
+
+    def __init__(self, last_number):
+        self.last_number = last_number
+        self.sql = ""
+        self.params = ()
+
+    def execute(self, sql, *params):
+        self.sql = sql
+        self.params = params
+        return self
+
+    def fetchone(self):
+        return (self.last_number,)
+
+
 _APP = QApplication.instance() or QApplication([])
 
 
+__all__ = [name for name in globals() if not name.startswith("_")] + ["_APP"]
