@@ -517,7 +517,7 @@ Dự án sử dụng `unittest` để kiểm tra các thành phần Python độ
 | tests/test_ung_dung.py | Đăng nhập, phân quyền, danh mục, widget dùng chung và quy tắc đầu vào. |
 | tests/test_dinh_dang.py | Định dạng tiền, số, ngày giờ. |
 
-Các Service được kiểm tra với repository giả lập để không phụ thuộc SQL Server đang chạy. Những quy tắc repository cần thiết được kiểm tra bằng cursor/connection giả lập. Các test Qt chạy ở chế độ offscreen. Tệp `_test_support.py` chỉ chứa import và thiết lập dùng chung, không chứa test case.
+Các Service được kiểm tra với repository giả lập để không phụ thuộc SQL Server đang chạy. Những quy tắc repository cần thiết được kiểm tra bằng cursor/connection giả lập. Các test Qt chạy ở chế độ offscreen. Tệp `_test_support.py` chỉ chứa import và thiết lập dùng chung cho các module kiểm thử.
 
 Chạy bộ unit test tại thư mục gốc:
 
