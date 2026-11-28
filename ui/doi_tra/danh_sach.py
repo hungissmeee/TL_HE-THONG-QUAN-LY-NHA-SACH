@@ -12,6 +12,7 @@ from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table, pause_table_sorting, resume_table_sorting,
+    populate_table_in_batches,
 )
 from .dung_chung import date_text, money
 from .tao_bieu_mau import CreateReturnDialog
