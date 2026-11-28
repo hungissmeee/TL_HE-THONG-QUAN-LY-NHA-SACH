@@ -1,5 +1,6 @@
 """Các hộp thoại chi tiết ca làm việc và danh sách nhân viên thuộc ca."""
 
+from ui.table_links import connect_detail_cell, style_link_item
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
@@ -31,6 +32,7 @@ class ShiftDetailDialog(QDialog):
         self.on_register = on_register
         self.on_closing_cash = on_closing_cash
         self.on_delete = on_delete
+        self.employee_table = None
         self.setWindowTitle(f"Chi tiết ca làm việc - {shift.get('maca', '')}")
         self.resize(650, 520)
         self.setMinimumSize(520, 420)
@@ -65,6 +67,7 @@ class ShiftDetailDialog(QDialog):
             employee_group = QGroupBox(f"Nhân viên thuộc ca ({len(employees)})")
             employee_layout = QVBoxLayout(employee_group)
             employee_table = QTableWidget(0, 4)
+            self.employee_table = employee_table
             employee_table.setHorizontalHeaderLabels(
                 ["Mã nhân viên", "Họ tên", "Vai trò", "Số điện thoại"]
             )
@@ -85,10 +88,11 @@ class ShiftDetailDialog(QDialog):
             for row_index, employee in enumerate(employees):
                 employee_table.insertRow(row_index)
                 for column, value in enumerate(employee):
-                    employee_table.setItem(
-                        row_index, column,
-                        QTableWidgetItem("" if value is None else str(value)),
-                    )
+                    cell = QTableWidgetItem("" if value is None else str(value))
+                    if column == 0:
+                        style_link_item(cell, "Nhấn để xem hồ sơ nhân viên.")
+                    employee_table.setItem(row_index, column, cell)
+            connect_detail_cell(employee_table, self.open_employee_detail)
             employee_layout.addWidget(employee_table)
             root.addWidget(employee_group, 1)
 
@@ -114,6 +118,20 @@ class ShiftDetailDialog(QDialog):
         close_button.clicked.connect(self.reject)
         actions.addWidget(close_button)
         root.addLayout(actions)
+
+    def open_employee_detail(self, row, _column=0):
+        """Mở hồ sơ nhân viên thuộc ca ở chế độ chỉ xem."""
+        if self.employee_table is None:
+            return
+        values = [
+            self.employee_table.item(row, column).text()
+            if self.employee_table.item(row, column) is not None else ""
+            for column in range(self.employee_table.columnCount())
+        ]
+        if not values or not values[0]:
+            return
+        from ui.nhan_vien.chi_tiet import EmployeeDetailDialog
+        EmployeeDetailDialog(values, can_manage=False, parent=self).exec()
 
     def _delete_shift(self):
         """Đóng popup và yêu cầu màn hình quản lý kiểm tra/xóa ca trong transaction."""
