@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QWidget, QDialog, QLabel, QPushButton, QLineEdit,
     QVBoxLayout, QHBoxLayout, QTableWidget, QHeaderView,
-    QAbstractItemView, QMessageBox, QDateEdit,
+    QAbstractItemView, QMessageBox, QDateEdit, QComboBox,
 )
 from ui.permissions import is_admin_account
 from ui.calendar_utils import configure_date_edit_calendar
@@ -98,20 +98,43 @@ class ReturnWindow(QWidget):
             "Tìm mã phiếu, mã hóa đơn, lý do hoặc nhân viên..."
         )
         self.search_input.returnPressed.connect(self.load_returns)
+        today = QDate.currentDate()
         self.from_date = QDateEdit()
         configure_date_edit_calendar(self.from_date)
         self.from_date.setDisplayFormat("dd/MM/yyyy")
-        self.from_date.setDate(QDate.currentDate().addDays(-30))
+        self.from_date.setDate(QDate(today.year(), today.month(), 1))
         self.to_date = QDateEdit()
         configure_date_edit_calendar(self.to_date)
         self.to_date.setDisplayFormat("dd/MM/yyyy")
-        self.to_date.setDate(QDate.currentDate())
+        self.to_date.setDate(today)
+
+        self._updating_quick_date = False
+        self.quick_date_filter = QComboBox()
+        self.quick_date_filter.addItem("Tùy chỉnh", "custom")
+        self.quick_date_filter.addItem("Hôm nay", "today")
+        self.quick_date_filter.addItem("Hôm qua", "yesterday")
+        self.quick_date_filter.addItem("7 ngày qua", "last_7_days")
+        self.quick_date_filter.addItem("30 ngày qua", "last_30_days")
+        self.quick_date_filter.addItem("Tuần này", "this_week")
+        self.quick_date_filter.addItem("Tháng này", "this_month")
+        self.quick_date_filter.addItem("Tháng trước", "last_month")
+        self.quick_date_filter.addItem("Năm nay", "this_year")
+        self.quick_date_filter.setCurrentIndex(6)  # Mặc định: tháng này
+        self.quick_date_filter.setMinimumWidth(125)
+        self.quick_date_filter.currentIndexChanged.connect(
+            self.apply_quick_date_filter
+        )
+        self.from_date.dateChanged.connect(self._on_manual_date_change)
+        self.to_date.dateChanged.connect(self._on_manual_date_change)
+
         search_button = QPushButton("Tìm kiếm")
         search_button.clicked.connect(self.load_returns)
         clear_button = QPushButton("Xóa lọc")
         clear_button.clicked.connect(self.clear_filters)
 
         filters.addWidget(self.search_input, 2)
+        filters.addWidget(QLabel("Lọc nhanh:"))
+        filters.addWidget(self.quick_date_filter)
         filters.addWidget(QLabel("Từ ngày:"))
         filters.addWidget(self.from_date)
         filters.addWidget(QLabel("Đến ngày:"))
@@ -143,12 +166,53 @@ class ReturnWindow(QWidget):
         self.total_label = QLabel("Tổng số phiếu đổi trả: 0")
         root.addWidget(self.total_label)
 
-    def clear_filters(self):
-        """Xóa từ khóa và đưa khoảng ngày về 30 ngày gần nhất."""
-        self.search_input.clear()
-        self.from_date.setDate(QDate.currentDate().addDays(-30))
-        self.to_date.setDate(QDate.currentDate())
+    def _on_manual_date_change(self, _date):
+        """Chuyển về tùy chỉnh khi người dùng sửa ngày thủ công."""
+        if not self._updating_quick_date:
+            self.quick_date_filter.setCurrentIndex(0)
+
+    def apply_quick_date_filter(self, _index=None):
+        """Áp dụng nhanh khoảng ngày và tải lại danh sách phiếu đổi trả."""
+        preset = self.quick_date_filter.currentData()
+        if preset == "custom":
+            return
+
+        today = QDate.currentDate()
+        if preset == "today":
+            start_date = end_date = today
+        elif preset == "yesterday":
+            start_date = end_date = today.addDays(-1)
+        elif preset == "last_7_days":
+            start_date, end_date = today.addDays(-6), today
+        elif preset == "last_30_days":
+            start_date, end_date = today.addDays(-29), today
+        elif preset == "this_week":
+            start_date, end_date = today.addDays(1 - today.dayOfWeek()), today
+        elif preset == "this_month":
+            start_date, end_date = QDate(today.year(), today.month(), 1), today
+        elif preset == "last_month":
+            end_date = QDate(today.year(), today.month(), 1).addDays(-1)
+            start_date = QDate(end_date.year(), end_date.month(), 1)
+        elif preset == "this_year":
+            start_date, end_date = QDate(today.year(), 1, 1), today
+        else:
+            return
+
+        self._updating_quick_date = True
+        try:
+            self.from_date.setDate(start_date)
+            self.to_date.setDate(end_date)
+        finally:
+            self._updating_quick_date = False
         self.load_returns()
+
+    def clear_filters(self):
+        """Xóa từ khóa và đặt lại bộ lọc mặc định là tháng này."""
+        self.search_input.clear()
+        if self.quick_date_filter.currentData() == "this_month":
+            self.apply_quick_date_filter()
+        else:
+            self.quick_date_filter.setCurrentIndex(6)
 
     def load_returns(self):
         if not self.can_view:
