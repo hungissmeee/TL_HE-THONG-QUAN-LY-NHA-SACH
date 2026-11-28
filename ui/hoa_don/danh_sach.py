@@ -145,7 +145,7 @@ class InvoiceWindow(QWidget):
 
         search_button = QPushButton("Tìm kiếm")
         search_button.clicked.connect(self.load_invoices)
-        clear_button = QPushButton("Xem toàn bộ")
+        clear_button = QPushButton("Xóa lọc")
         clear_button.clicked.connect(self.clear_search)
 
         filters.addWidget(self.search_input, 2)
