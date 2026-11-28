@@ -271,6 +271,7 @@ class PromotionWindow(QWidget):
                     self.table.setItem(row_index, column, item)
 
             def on_finished():
+                pass
 
             populate_table_in_batches(
                 self.table, rows, append_row, batch_size=50,
