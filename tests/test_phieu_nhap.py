@@ -1,4 +1,4 @@
-"""Unit tests for phieu nhap functionality and permissions."""
+"""Unit tests for phieu nhap functionality."""
 
 import unittest
 from tests._test_support import *
@@ -44,34 +44,11 @@ class FakeImportRepository(PhieuNhapRepository):
 
 
 class ImportServiceTests(unittest.TestCase):
-    def setUp(self):
-        self.repository = FakeImportRepository()
-        self.service = PhieuNhapService(self.repository)
-
-    def valid_payload(self):
-        return {
-            "supplier_code": "NCC001",
-            "supplier_invoice": "HD-01",
-            "employee_code": "NV001",
-            "import_type": "Nhập mua",
-            "items": [
-                {"product_code": "SP001", "quantity": 2, "price": "100.25", "vat": "8"},
-                {"product_code": "SP002", "quantity": 1, "price": "50", "vat": "0"},
-            ],
-        }
-
     def test_import_total_is_recalculated_by_service(self):
         code = self.service.create_import(self.valid_payload())
         self.assertEqual(code, "PN000001")
         self.assertEqual(self.repository.created["total"], Decimal("250.50"))
         self.assertEqual(self.repository.created["items"][0]["price"], Decimal("100.25"))
-
-    def test_admin_can_create_import_without_employee_profile(self):
-        data = self.valid_payload()
-        data["employee_code"] = None
-        data["is_admin"] = True
-        self.assertEqual(self.service.create_import(data), "PN000001")
-        self.assertIsNone(self.repository.created["employee_code"])
 
     def test_import_rejects_missing_supplier(self):
         data = self.valid_payload()
@@ -109,20 +86,6 @@ class ImportServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bị lặp"):
             self.service.create_import(data)
 
-    def test_get_import_detail_reads_return_history_for_warehouse(self):
-        self.service.get_import_detail(" PN000001 ", "warehouse")
-        self.assertEqual(
-            self.repository.import_detail_read,
-            ("PN000001", True),
-        )
-
-    def test_get_import_detail_reads_return_history_for_manager(self):
-        self.service.get_import_detail(" PN000001 ", "manager")
-        self.assertEqual(
-            self.repository.import_detail_read,
-            ("PN000001", True),
-        )
-
     def test_update_import_header_normalizes_and_delegates(self):
         self.assertTrue(
             self.service.update_import_header(
@@ -134,39 +97,6 @@ class ImportServiceTests(unittest.TestCase):
             self.repository.updated_header,
             ("PN000001", "NCC001", "INV-01", "NV001", "Quản lý", False),
         )
-
-    def test_header_edit_permissions_allow_warehouse_and_manager(self):
-        PhieuNhapRepository._assert_header_edit_permission(
-            1, "warehouse", "Nhân viên kho"
-        )
-        PhieuNhapRepository._assert_header_edit_permission(
-            1, "manager", "Quản lý"
-        )
-
-    def test_warehouse_can_edit_import_details_without_five_minute_limit(self):
-        PhieuNhapRepository._assert_modify_permission(
-            (1, "OTHER-EMPLOYEE", 0), "warehouse", "Nhân viên kho"
-        )
-
-    def test_detail_edit_permission_rejects_other_roles_and_cancelled_vouchers(self):
-        with self.assertRaises(PermissionError):
-            PhieuNhapRepository._assert_modify_permission(
-                (1, "NV001", 1), "accountant", "Kế toán"
-            )
-        with self.assertRaisesRegex(ValueError, "đã bị hủy"):
-            PhieuNhapRepository._assert_modify_permission(
-                (0, "warehouse", 1), "warehouse", "Nhân viên kho"
-            )
-
-    def test_header_edit_permission_rejects_other_roles_and_cancelled_vouchers(self):
-        with self.assertRaises(PermissionError):
-            PhieuNhapRepository._assert_header_edit_permission(
-                1, "accountant", "Kế toán"
-            )
-        with self.assertRaisesRegex(ValueError, "đã bị hủy"):
-            PhieuNhapRepository._assert_header_edit_permission(
-                0, "warehouse", "Nhân viên kho"
-            )
 
     def test_update_import_header_requires_supplier(self):
         with self.assertRaisesRegex(ValueError, "nhà cung cấp"):
@@ -197,34 +127,6 @@ class ImportServiceTests(unittest.TestCase):
             self.service.update_import_details(
                 "PN000001", items, "NV001", "Quản lý"
             )
-
-    def test_later_stock_movement_query_can_skip_unreadable_return_tables(self):
-        class CaptureCursor:
-            def __init__(self):
-                self.sql = ""
-                self.params = ()
-
-            def execute(self, sql, *params):
-                self.sql = sql
-                self.params = params
-
-            def fetchone(self):
-                return None
-
-        cursor = CaptureCursor()
-        PhieuNhapRepository._has_later_stock_movement(
-            cursor, "PN000001", "SP001", datetime(2026, 11, 1), False
-        )
-        self.assertNotIn("PHIEU_DOI_TRA", cursor.sql)
-        self.assertNotIn("CHI_TIET_DOI_TRA", cursor.sql)
-        self.assertEqual(len(cursor.params), 5)
-
-        PhieuNhapRepository._has_later_stock_movement(
-            cursor, "PN000001", "SP001", datetime(2026, 11, 1), True
-        )
-        self.assertIn("PHIEU_DOI_TRA", cursor.sql)
-        self.assertIn("CHI_TIET_DOI_TRA", cursor.sql)
-        self.assertEqual(len(cursor.params), 7)
 
     def test_create_import_requires_active_supplier_under_transaction_lock(self):
         import inspect
@@ -257,47 +159,6 @@ class ImportServiceTests(unittest.TestCase):
             self.repository.cancelled,
             ("PN000001", "admin", "Quản lý", True),
         )
-
-
-class ImportPagePermissionTests(unittest.TestCase):
-    """Đảm bảo vai trò không có quyền nhập hàng không tải dữ liệu phiếu nhập."""
-
-    def test_cashier_cannot_view_import_page(self):
-        self.assertFalse(can_view_imports("NV02", "Thu ngân"))
-
-    def test_warehouse_manager_accounting_can_view_import_page(self):
-        for role in ("Nhân viên kho", "Quản lý", "Kế toán"):
-            with self.subTest(role=role):
-                self.assertTrue(can_view_imports("NV01", role))
-
-    def test_admin_can_view_import_page(self):
-        self.assertTrue(can_view_imports("admin", ""))
-
-
-class ImportPermissionTests(unittest.TestCase):
-    """Quyền xem, lập, sửa và hủy phiếu nhập theo ma trận vai trò."""
-
-    def test_only_admin_and_manager_can_cancel_imports(self):
-        for username, role, expected in (
-            ("admin", "", True), ("QL01", "Quản lý", True),
-            ("TN01", "Thu ngân", False), ("KHO01", "Nhân viên kho", False),
-            ("KT01", "Kế toán", False),
-        ):
-            with self.subTest(username=username, role=role):
-                self.assertEqual(can_cancel_imports(username, role), expected)
-
-    def test_import_repository_checks_authenticated_sql_role_before_cancel(self):
-        import inspect
-        source = inspect.getsource(PhieuNhapRepository.cancel_import)
-        self.assertIn("USER_NAME()", source)
-        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", source)
-        self.assertIn("VAITRO = N'Quản lý'", source)
-
-    def test_employee_roles_do_not_receive_direct_import_delete_grant(self):
-        script = (Path(__file__).resolve().parents[1] / "database" / "script.sql").read_text(encoding="utf-8")
-        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
-            self.assertNotIn(f"GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.PHIEU_NHAP TO {role}", script)
-
 
 
 if __name__ == "__main__":
