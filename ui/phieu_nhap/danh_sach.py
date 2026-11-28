@@ -26,6 +26,7 @@ from ui.table_sort import (
     prepare_sortable_table,
     pause_table_sorting,
     resume_table_sorting,
+    populate_table_in_batches,
 )
 from .dung_chung import money, date_text
 from .tao_bieu_mau import CreateImportDialog
