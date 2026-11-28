@@ -60,6 +60,7 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
         self.resize(1600, 750)
 
         self.danh_sachs = {}
+        self.page_factories = {}
         self.nav_buttons = {}
         self.danh_sach_titles = {}
 
@@ -244,11 +245,17 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             all_page_keys,
         )
 
-        def add_allowed_page(key, title, factory):
-            if key in self.allowed_pages:
+        def add_allowed_page(key, title, factory, eager=False):
+            if key not in self.allowed_pages:
+                return
+            if eager:
                 self.add_page(key, title, factory())
+            else:
+                self.add_lazy_page(key, title, factory)
 
-        add_allowed_page("home", "Tổng quan", self.create_home_page)
+        # Chỉ dựng trang tổng quan trước. Các trang nghiệp vụ và truy vấn dữ liệu
+        # được trì hoãn cho đến lần đầu người dùng mở chức năng tương ứng.
+        add_allowed_page("home", "Tổng quan", self.create_home_page, eager=True)
         add_allowed_page("products", "Sản phẩm", lambda: ProductWindow(self.db))
         # Trang nhân viên và quản lý tài khoản chỉ dành cho Admin.
         if str(self.db.username or "").strip().casefold() == "admin":
