@@ -414,3 +414,13 @@ class InvoicePaymentInputValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class InvoiceViewPermissionTests(unittest.TestCase):
+    """Các vai trò xem hóa đơn theo đúng ma trận phân quyền."""
+
+    def test_invoice_page_is_available_to_admin_manager_cashier_and_accountant(self):
+        access = MainWindow.ROLE_PAGE_ACCESS
+        for role in ("Quản lý", "Thu ngân", "Kế toán"):
+            with self.subTest(role=role):
+                self.assertIn("invoices", access[role])
+        self.assertNotIn("invoices", access["Nhân viên kho"])
