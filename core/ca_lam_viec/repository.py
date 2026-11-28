@@ -442,7 +442,7 @@ class CaLamViecRepository:
                         ) AS EndAt
                 ) T
                 LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-                WHERE
+                WHERE (
                     @Period = 'all'
                     OR (
                         @Period = 'today'
