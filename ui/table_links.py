@@ -1,10 +1,7 @@
 """Tiện ích hiển thị và xử lý mã định danh có thể mở chi tiết."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
-
-
-LINK_COLOR = QColor("#3B82F6")
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QLabel
 
 
 def style_link_item(item, tooltip="Nhấn vào mã để xem chi tiết."):
@@ -12,9 +9,34 @@ def style_link_item(item, tooltip="Nhấn vào mã để xem chi tiết."):
     font = item.font()
     font.setUnderline(True)
     item.setFont(font)
-    item.setForeground(LINK_COLOR)
     item.setToolTip(tooltip)
     return item
+
+
+class ClickableLabel(QLabel):
+    """QLabel gạch chân có thể nhấn, không mang hình thức nút."""
+
+    clicked = Signal()
+
+    def __init__(self, text, callback, tooltip="Nhấn để xem chi tiết."):
+        super().__init__("" if text is None else str(text))
+        self.setToolTip(tooltip)
+        font = self.font()
+        font.setUnderline(True)
+        self.setFont(font)
+        self.clicked.connect(callback)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+def make_clickable_label(text, callback, tooltip="Nhấn để xem chi tiết."):
+    """Tạo QLabel gạch chân có hành động nhấn."""
+    return ClickableLabel(text, callback, tooltip)
 
 
 def connect_detail_cell(table, callback, column=0):
