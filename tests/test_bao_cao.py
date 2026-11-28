@@ -828,3 +828,15 @@ class ReportSearchFunctionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ReportRolePermissionTests(unittest.TestCase):
+    """Trung tâm báo cáo chỉ dành cho Admin, Quản lý và Kế toán."""
+
+    def test_report_center_access_matches_role_matrix(self):
+        access = MainWindow.ROLE_PAGE_ACCESS
+        for role in ("Quản lý", "Kế toán"):
+            with self.subTest(role=role):
+                self.assertIn("report_center", access[role])
+        for role in ("Thu ngân", "Nhân viên kho"):
+            with self.subTest(role=role):
+                self.assertNotIn("report_center", access[role])
