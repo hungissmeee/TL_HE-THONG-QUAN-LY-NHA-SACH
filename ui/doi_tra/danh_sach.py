@@ -130,7 +130,7 @@ class ReturnWindow(QWidget):
 
         search_button = QPushButton("Tìm kiếm")
         search_button.clicked.connect(self.load_returns)
-        clear_button = QPushButton("Xem toàn bộ")
+        clear_button = QPushButton("Xóa lọc")
         clear_button.clicked.connect(self.clear_filters)
 
         filters.addWidget(self.search_input, 2)
