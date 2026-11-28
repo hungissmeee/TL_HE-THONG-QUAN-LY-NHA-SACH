@@ -255,6 +255,7 @@ class InvoiceWindow(QWidget):
                 self.to_date.date().toString("yyyy-MM-dd"),
                 self.search_input.text().strip(),
             )
+            self.total_label.setText(f"Tổng số hóa đơn: {len(rows)}")
             self.table.setRowCount(0)
 
             def append_row(i, row):
@@ -278,7 +279,6 @@ class InvoiceWindow(QWidget):
                     self.table.setItem(i, col, item)
 
             def on_finished():
-                self.total_label.setText(f"Tổng số hóa đơn: {len(rows)}")
                 self.update_action_buttons()
 
             populate_table_in_batches(
