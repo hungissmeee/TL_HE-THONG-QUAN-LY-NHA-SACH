@@ -111,3 +111,17 @@ class PromotionServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PromotionPermissionTests(unittest.TestCase):
+    """Chỉ Admin/Quản lý được xem và quản lý chương trình khuyến mãi."""
+
+    def test_promotion_view_and_manage_require_admin_or_manager(self):
+        import inspect
+        from ui.khuyen_mai.danh_sach import PromotionWindow
+
+        source = inspect.getsource(PromotionWindow.__init__)
+        self.assertIn(
+            'self.is_admin or self.employee_role.casefold() == "quản lý"',
+            source,
+        )
+        self.assertIn("self.can_manage = self.can_view", source)
