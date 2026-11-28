@@ -1,0 +1,58 @@
+"""Tiện ích hiển thị và xử lý mã định danh có thể mở chi tiết."""
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+
+
+LINK_COLOR = QColor("#3B82F6")
+
+
+def style_link_item(item, tooltip="Nhấn vào mã để xem chi tiết."):
+    """Định dạng một ô mã như liên kết có thể nhấn."""
+    font = item.font()
+    font.setUnderline(True)
+    item.setFont(font)
+    item.setForeground(LINK_COLOR)
+    item.setToolTip(tooltip)
+    return item
+
+
+def connect_detail_cell(table, callback, column=0):
+    """Mở chi tiết bằng một lần nhấn ở cột mã; giữ double-click ở cột khác."""
+    table.cellClicked.connect(
+        lambda row, clicked_column: (
+            callback(row, clicked_column) if clicked_column == column else None
+        )
+    )
+    table.cellDoubleClicked.connect(
+        lambda row, clicked_column: (
+            callback(row, clicked_column) if clicked_column != column else None
+        )
+    )
+
+
+def open_product_detail(db, product_code, parent=None):
+    """Mở popup sản phẩm ở chế độ chỉ xem từ một mã sản phẩm bất kỳ."""
+    from core.san_pham.repository import SanPhamRepository
+    from core.san_pham.service import SanPhamService
+    from ui.san_pham.chi_tiet import ProductDetailDialog
+    from PySide6.QtWidgets import QMessageBox
+
+    code = str(product_code or "").strip()
+    if not code:
+        return
+
+    try:
+        service = SanPhamService(SanPhamRepository(db))
+        product = service.get_product_detail(code)
+        if product is None:
+            QMessageBox.warning(parent, "Không tìm thấy sản phẩm", f"Sản phẩm {code} không còn tồn tại.")
+            return
+        ProductDetailDialog(
+            db, product, parent, can_edit=False, can_delete=False
+        ).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem sản phẩm",
+            f"Không thể mở chi tiết sản phẩm {code}.\\n{error}",
+        )
