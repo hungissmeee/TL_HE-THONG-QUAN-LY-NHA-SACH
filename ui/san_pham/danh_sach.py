@@ -126,9 +126,9 @@ class ProductWindow(QWidget):
     def load_products(self):
         try:
             products = self.service.list_products(self.search_input.text().strip())
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for row_index, product in enumerate(products):
+
+            def append_row(row_index, product):
                 self.table.insertRow(row_index)
                 values = [
                     product['masp'], product['tensp'], product['loai'], product['dvt'],
@@ -143,11 +143,16 @@ class ProductWindow(QWidget):
                     if col_index in (4, 5, 6, 7):
                         item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, col_index, item)
-            self.total_label.setText(f'Tổng số sản phẩm: {len(products)}')
+
+            def on_finished():
+                self.total_label.setText(f'Tổng số sản phẩm: {len(products)}')
+
+            populate_table_in_batches(
+                self.table, products, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
-            QMessageBox.critical(self, 'Lỗi', f'Không thể tải danh sách sản phẩm!\n{error}')
-        finally:
-            resume_table_sorting(self.table)
+            QMessageBox.critical(self, 'Lỗi', f'Không thể tải danh sách sản phẩm!\\n{error}')
 
     def clear_search(self):
         """Xóa từ khóa và tải lại toàn bộ sản phẩm."""
