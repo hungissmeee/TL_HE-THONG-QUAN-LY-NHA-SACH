@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QSizePolicy,
     QDateEdit,
+    QLineEdit,
 )
 from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_sort import (
@@ -412,19 +413,28 @@ class ShiftWindow(QWidget):
         history_layout = QVBoxLayout(history_group)
 
         filter_layout = QHBoxLayout()
-        filter_layout.addWidget(QLabel("Khoảng thời gian:"))
+
+        self.history_search_input = QLineEdit()
+        self.history_search_input.setPlaceholderText(
+            "Tìm mã ca, số ca, mã nhân viên hoặc tên nhân viên..."
+        )
+        self.history_search_input.returnPressed.connect(self.load_shift_history)
+        filter_layout.addWidget(self.history_search_input, 2)
+
+        filter_layout.addWidget(QLabel("Lọc nhanh:"))
         self.history_filter = QComboBox()
-        self.history_filter.addItem("Tháng này", "this_month")
+        self.history_filter.addItem("Tùy chỉnh", "custom")
         self.history_filter.addItem("Hôm nay", "today")
         self.history_filter.addItem("Hôm qua", "yesterday")
+        self.history_filter.addItem("7 ngày qua", "7days")
+        self.history_filter.addItem("30 ngày qua", "30days")
         self.history_filter.addItem("Tuần này", "this_week")
-        self.history_filter.addItem("7 ngày gần đây", "7days")
-        self.history_filter.addItem("30 ngày gần đây", "30days")
+        self.history_filter.addItem("Tháng này", "this_month")
         self.history_filter.addItem("Tháng trước", "last_month")
         self.history_filter.addItem("Năm nay", "this_year")
-        self.history_filter.addItem("Toàn bộ lịch", "all")
-        self.history_filter.addItem("Tùy chỉnh", "custom")
-        self.history_filter.setCurrentIndex(0)  # Mặc định: tháng này
+        self.history_filter.addItem("Toàn bộ", "all")
+        self.history_filter.setCurrentIndex(6)  # Mặc định: tháng này
+        self.history_filter.setMinimumWidth(125)
         self._updating_history_dates = False
         self.history_filter.currentIndexChanged.connect(
             self._on_history_filter_changed
@@ -452,10 +462,14 @@ class ShiftWindow(QWidget):
         filter_layout.addWidget(QLabel("Đến ngày:"))
         filter_layout.addWidget(self.history_to_date)
 
-        self.history_apply_button = QPushButton("Lọc")
-        self.history_apply_button.clicked.connect(self.load_shift_history)
-        filter_layout.addWidget(self.history_apply_button)
-        filter_layout.addStretch()
+        search_button = QPushButton("Tìm kiếm")
+        search_button.clicked.connect(self.load_shift_history)
+        filter_layout.addWidget(search_button)
+
+        clear_button = QPushButton("Xóa lọc")
+        clear_button.clicked.connect(self.clear_shift_history_filters)
+        filter_layout.addWidget(clear_button)
+
         history_layout.addLayout(filter_layout)
 
         self.history_table = self._make_table(
@@ -519,7 +533,7 @@ class ShiftWindow(QWidget):
             resume_table_sorting(self.current_table)
 
     def _on_history_manual_date_changed(self, _date):
-        """Đổi sang Tùy chỉnh khi người dùng tự chọn ngày."""
+        """Chuyển sang Tùy chỉnh khi người dùng sửa ngày thủ công."""
         if self._updating_history_dates:
             return
         custom_index = self.history_filter.findData("custom")
@@ -527,7 +541,7 @@ class ShiftWindow(QWidget):
             self.history_filter.setCurrentIndex(custom_index)
 
     def _on_history_filter_changed(self, *_):
-        """Đồng bộ ngày hiển thị với mốc nhanh; Tùy chỉnh chờ nút Lọc."""
+        """Áp dụng ngay mốc nhanh và đồng bộ hai ô ngày."""
         preset = self.history_filter.currentData()
         if preset == "custom":
             return
@@ -563,9 +577,19 @@ class ShiftWindow(QWidget):
             self._updating_history_dates = False
         self.load_shift_history()
 
+    def clear_shift_history_filters(self):
+        """Xóa từ khóa và chuyển bộ lọc lịch sử ca về Toàn bộ."""
+        self.history_search_input.clear()
+        all_index = self.history_filter.findData("all")
+        if self.history_filter.currentIndex() == all_index:
+            self.load_shift_history()
+        else:
+            self.history_filter.setCurrentIndex(all_index)
+
     def load_shift_history(self, *_):
         try:
             period = self.history_filter.currentData()
+            keyword = self.history_search_input.text().strip()
             if period == "custom":
                 start_date = self.history_from_date.date()
                 end_date = self.history_to_date.date()
@@ -580,16 +604,26 @@ class ShiftWindow(QWidget):
                     "custom",
                     start_date.toString("yyyy-MM-dd"),
                     end_date.toString("yyyy-MM-dd"),
+                    keyword,
                 )
             else:
-                rows = self.service.list_shift_history(period)
+                rows = self.service.list_shift_history(period, keyword=keyword)
+
             pause_table_sorting(self.history_table)
             self.history_table.setRowCount(0)
             for row_index, shift in enumerate(rows):
                 self.history_table.insertRow(row_index)
-                values = [shift[0], self._format_date(shift[1]), shift[2], self._format_time(shift[3]), self._format_time(shift[4]), shift[5], self._format_cash(shift[6]), self._format_cash(shift[7]), shift[8]]
+                values = [
+                    shift[0], self._format_date(shift[1]), shift[2],
+                    self._format_time(shift[3]), self._format_time(shift[4]),
+                    shift[5], self._format_cash(shift[6]),
+                    self._format_cash(shift[7]), shift[8],
+                ]
                 for col, value in enumerate(values):
-                    self._set_item(self.history_table, row_index, col, value, user_data=int(shift[0]) if col == 0 else None)
+                    self._set_item(
+                        self.history_table, row_index, col, value,
+                        user_data=int(shift[0]) if col == 0 else None,
+                    )
         except Exception as error:
             self._show_db_error("Không thể tải lịch sử ca", error)
         finally:
