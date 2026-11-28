@@ -419,6 +419,7 @@ class ReportCenterPage(QWidget):
         self.preset_combo.addItem("Tuần này", "this_week")
         self.preset_combo.addItem("Tháng trước", "last_month")
         self.preset_combo.addItem("Năm nay", "this_year")
+        self.preset_combo.addItem("Toàn bộ", "all")
         self.preset_combo.addItem("Tùy chọn", "custom")
         self.preset_combo.currentIndexChanged.connect(self._apply_date_preset)
         filter_layout.addWidget(self.preset_combo)
@@ -621,6 +622,8 @@ class ReportCenterPage(QWidget):
             start, end = QDate(today.year(), today.month(), 1), today
         elif preset == "this_year":
             start, end = QDate(today.year(), 1, 1), today
+        elif preset == "all":
+            start, end = QDate(1753, 1, 1), today
         else:
             return
 
@@ -817,8 +820,12 @@ class ReportCenterPage(QWidget):
             self.period_label.setText(
                 "TỒN KHO TẠI THỜI ĐIỂM HIỆN TẠI"
                 if definition.get("no_date")
-                else f"KỲ BÁO CÁO: {self.date_from.date().toString('dd/MM/yyyy')} "
-                     f"– {self.date_to.date().toString('dd/MM/yyyy')}"
+                else (
+                    "KỲ BÁO CÁO: TOÀN BỘ THỜI GIAN"
+                    if self.preset_combo.currentData() == "all"
+                    else f"KỲ BÁO CÁO: {self.date_from.date().toString('dd/MM/yyyy')} "
+                         f"– {self.date_to.date().toString('dd/MM/yyyy')}"
+                )
             )
             self.status_label.setText(f"Có {len(self.rows):,} dòng dữ liệu.")
         except Exception as exc:
@@ -1089,8 +1096,12 @@ class ReportCenterPage(QWidget):
         period_text = (
             "Tồn kho tại thời điểm xuất báo cáo"
             if definition.get("no_date")
-            else f"Kỳ báo cáo: {self.date_from.date().toString('dd/MM/yyyy')} – "
-                 f"{self.date_to.date().toString('dd/MM/yyyy')}"
+            else (
+                "Kỳ báo cáo: Toàn bộ thời gian"
+                if self.preset_combo.currentData() == "all"
+                else f"Kỳ báo cáo: {self.date_from.date().toString('dd/MM/yyyy')} – "
+                     f"{self.date_to.date().toString('dd/MM/yyyy')}"
+            )
         )
         worksheet.merge_range(2, 0, 2, last_col, period_text, subtitle_fmt)
         worksheet.merge_range(
