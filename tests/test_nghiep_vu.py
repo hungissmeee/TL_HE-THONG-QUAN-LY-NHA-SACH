@@ -4,7 +4,7 @@ import os
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
