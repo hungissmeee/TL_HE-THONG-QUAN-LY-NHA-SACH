@@ -21,6 +21,7 @@ class ClickableLabel(QLabel):
     def __init__(self, text, callback, tooltip="Nhấn để xem chi tiết."):
         super().__init__("" if text is None else str(text))
         self.setToolTip(tooltip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         font = self.font()
         font.setUnderline(True)
         self.setFont(font)
