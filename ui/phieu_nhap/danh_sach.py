@@ -244,6 +244,7 @@ class ImportWindow(QWidget):
                 self.to_date.date().toString("yyyy-MM-dd"),
                 self.search_input.text().strip(),
             )
+            self.total_label.setText(f"Tổng số phiếu nhập: {len(rows)}")
             self.table.setRowCount(0)
 
             def append_row(index, row):
@@ -262,7 +263,6 @@ class ImportWindow(QWidget):
                     self.table.setItem(index, column, item)
 
             def on_finished():
-                self.total_label.setText(f"Tổng số phiếu nhập: {len(rows)}")
                 self.update_action_buttons()
 
             populate_table_in_batches(
