@@ -6,9 +6,11 @@ from PySide6.QtWidgets import (
     QHeaderView, QAbstractItemView,
 )
 from .dung_chung import date_text, money
+from ui.table_links import connect_detail_cell, style_link_item, open_product_detail as show_product_detail
 from ui.table_sort import set_table_minimum_section_size
 from core.doi_tra.repository import ReturnRepository
 from core.doi_tra.service import ReturnService
+from ui.hoa_don.chi_tiet import InvoiceDetailDialog
 
 
 class ReturnDetailDialog(QDialog):
@@ -30,6 +32,18 @@ class ReturnDetailDialog(QDialog):
         data = self.service.get_return_detail(self.return_code)
         return data["header"], data["items"]
 
+    def open_original_invoice(self):
+        """Mở hóa đơn gốc được tham chiếu trong phiếu đổi trả."""
+        invoice_code = str(self.header.get("mahd") or "").strip()
+        if invoice_code:
+            InvoiceDetailDialog(self.db, invoice_code, self).exec()
+
+    def open_product_detail(self, row, _column=0):
+        """Mở thông tin sản phẩm từ mã trong chi tiết đổi trả."""
+        item = self.table.item(row, 0)
+        if item is not None:
+            show_product_detail(self.db, item.text(), self)
+
     def _delete_return(self):
         """Gọi thao tác xóa từ trang danh sách; đóng chi tiết khi xóa thành công."""
         if self.on_delete and self.on_delete(self.return_code, self):
@@ -45,10 +59,17 @@ class ReturnDetailDialog(QDialog):
         form = QFormLayout(info)
         form.addRow("Mã phiếu:", QLabel(str(self.header["mapdt"])))
         form.addRow("Ngày xử lý:", QLabel(date_text(self.header["ngay"])))
-        form.addRow(
-            "Hóa đơn gốc:",
-            QLabel(f"{self.header['mahd']} | {date_text(self.header['ngay_hd'])}")
+        invoice_link = QPushButton(
+            f"{self.header['mahd']} | {date_text(self.header['ngay_hd'])}"
         )
+        invoice_link.setFlat(True)
+        invoice_link.setStyleSheet(
+            "QPushButton { color: #3B82F6; text-decoration: underline; text-align: left; padding: 0; }"
+            "QPushButton:hover { color: #2563EB; }"
+        )
+        invoice_link.setToolTip("Nhấn để xem chi tiết hóa đơn gốc.")
+        invoice_link.clicked.connect(self.open_original_invoice)
+        form.addRow("Hóa đơn gốc:", invoice_link)
         form.addRow(
             "Nhân viên xử lý:",
             QLabel(f"{self.header['tennv']} ({self.header['manv']})")
@@ -77,7 +98,11 @@ class ReturnDetailDialog(QDialog):
                 item["condition"], item["action"],
             ]
             for column, value in enumerate(values):
-                self.table.setItem(row_index, column, QTableWidgetItem(str(value)))
+                cell = QTableWidgetItem(str(value))
+                if column == 0:
+                    style_link_item(cell, "Nhấn để xem chi tiết sản phẩm.")
+                self.table.setItem(row_index, column, cell)
+        connect_detail_cell(self.table, self.open_product_detail)
         root.addWidget(self.table, 1)
 
         summary = QGroupBox("Tổng kết")
