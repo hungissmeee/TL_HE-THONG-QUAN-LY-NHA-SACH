@@ -127,6 +127,7 @@ class ProductWindow(QWidget):
     def load_products(self):
         try:
             products = self.service.list_products(self.search_input.text().strip())
+            self.total_label.setText(f'Tổng số sản phẩm: {len(products)}')
             self.table.setRowCount(0)
 
             def append_row(row_index, product):
@@ -146,7 +147,6 @@ class ProductWindow(QWidget):
                     self.table.setItem(row_index, col_index, item)
 
             def on_finished():
-                self.total_label.setText(f'Tổng số sản phẩm: {len(products)}')
 
             populate_table_in_batches(
                 self.table, products, append_row, batch_size=50,
