@@ -379,7 +379,10 @@ class CaLamViecRepository:
             cursor.close()
 
     def list_shift_history(self, period="all"):
-        if period not in {"all", "today", "7days", "30days"}:
+        if period not in {
+            "all", "today", "yesterday", "7days", "30days",
+            "this_week", "this_month", "last_month", "this_year",
+        }:
             raise ValueError("Khoảng thời gian lịch sử ca không hợp lệ.")
         conn = self._connection()
         cursor = conn.cursor()
@@ -427,8 +430,52 @@ class CaLamViecRepository:
                         AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
                     )
                     OR (
+                        @Period = 'yesterday'
+                        AND C.NGAYLAM >= DATEADD(day, -1, CONVERT(date, SYSDATETIME()))
+                        AND C.NGAYLAM < CONVERT(date, SYSDATETIME())
+                    )
+                    OR (
+                        @Period = '7days'
+                        AND C.NGAYLAM >= DATEADD(day, -6, CONVERT(date, SYSDATETIME()))
+                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
+                    )
+                    OR (
                         @Period = '30days'
                         AND C.NGAYLAM >= DATEADD(day, -29, CONVERT(date, SYSDATETIME()))
+                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
+                    )
+                    OR (
+                        @Period = 'this_week'
+                        AND C.NGAYLAM >= DATEADD(
+                            day,
+                            -(DATEDIFF(
+                                day, DATEFROMPARTS(1900, 1, 1),
+                                CONVERT(date, SYSDATETIME())
+                            ) % 7),
+                            CONVERT(date, SYSDATETIME())
+                        )
+                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
+                    )
+                    OR (
+                        @Period = 'this_month'
+                        AND C.NGAYLAM >= DATEFROMPARTS(
+                            YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1
+                        )
+                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
+                    )
+                    OR (
+                        @Period = 'last_month'
+                        AND C.NGAYLAM >= DATEADD(
+                            month, -1,
+                            DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)
+                        )
+                        AND C.NGAYLAM < DATEFROMPARTS(
+                            YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1
+                        )
+                    )
+                    OR (
+                        @Period = 'this_year'
+                        AND C.NGAYLAM >= DATEFROMPARTS(YEAR(SYSDATETIME()), 1, 1)
                         AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
                     )
                 GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
