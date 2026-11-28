@@ -229,7 +229,7 @@ class InvoiceWindow(QWidget):
         self.load_invoices()
 
     def clear_search(self):
-        """Xóa từ khóa và đặt lại bộ lọc mặc định 30 ngày gần nhất."""
+        """Xóa từ khóa và đặt lại bộ lọc mặc định là tháng này."""
         self.search_input.clear()
         if self.quick_date_filter.currentData() == "this_month":
             self.apply_quick_date_filter()
