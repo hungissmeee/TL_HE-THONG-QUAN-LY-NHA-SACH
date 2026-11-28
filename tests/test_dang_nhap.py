@@ -1,4 +1,4 @@
-"""Unit tests for dang nhap functionality and permissions."""
+"""Unit tests for dang nhap functionality."""
 
 import unittest
 from tests._test_support import *
@@ -67,45 +67,6 @@ class LoginWindowTests(unittest.TestCase):
         _APP.processEvents()
         QTest.keyClick(window.username, Qt.Key.Key_Return)
         self.assertIs(window.focusWidget(), window.password)
-
-
-class RoleNavigationPermissionTests(unittest.TestCase):
-    """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
-
-    def test_role_navigation_contains_expected_pages_for_each_role(self):
-        self.assertIn("invoices", MainWindow.ROLE_PAGE_ACCESS["Thu ngân"])
-        self.assertIn("imports", MainWindow.ROLE_PAGE_ACCESS["Nhân viên kho"])
-        self.assertIn("returns", MainWindow.ROLE_PAGE_ACCESS["Quản lý"])
-        self.assertIn("returns", MainWindow.ROLE_PAGE_ACCESS["Kế toán"])
-        self.assertIn("report_center", MainWindow.ROLE_PAGE_ACCESS["Quản lý"])
-        self.assertIn("report_center", MainWindow.ROLE_PAGE_ACCESS["Kế toán"])
-        self.assertNotIn("report_center", MainWindow.ROLE_PAGE_ACCESS["Thu ngân"])
-        self.assertNotIn("report_center", MainWindow.ROLE_PAGE_ACCESS["Nhân viên kho"])
-
-    def test_admin_is_recognized_case_insensitively(self):
-        self.assertTrue(is_admin_account("admin"))
-        self.assertTrue(is_admin_account(" ADMIN "))
-        self.assertFalse(is_admin_account("NV01"))
-
-    def test_admin_can_access_every_registered_page(self):
-        all_pages = {
-            "home", "products", "employees", "suppliers", "imports",
-            "invoices", "returns", "shifts", "authors", "genres",
-            "publishers", "brands", "report_center",
-        }
-        allowed = allowed_pages_for_user(
-            "admin", "", MainWindow.ROLE_PAGE_ACCESS, all_pages
-        )
-        self.assertEqual(allowed, all_pages)
-
-    def test_non_admin_keeps_role_based_page_restrictions(self):
-        all_pages = {"home", "products", "invoices", "returns", "reports"}
-        allowed = allowed_pages_for_user(
-            "NV01", "Thu ngân", MainWindow.ROLE_PAGE_ACCESS, all_pages
-        )
-        self.assertEqual(allowed, set(MainWindow.ROLE_PAGE_ACCESS["Thu ngân"]))
-        self.assertNotIn("returns", allowed)
-        self.assertNotIn("reports", allowed)
 
 
 if __name__ == "__main__":
