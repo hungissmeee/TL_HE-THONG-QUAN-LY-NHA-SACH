@@ -251,6 +251,7 @@ class ReturnWindow(QWidget):
                     self.table.setItem(row_index, column, cell)
 
             def on_finished():
+                pass
 
             populate_table_in_batches(
                 self.table, rows, append_row, batch_size=50,
