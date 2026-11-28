@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QGroupBox,
 )
+from ui.table_links import connect_detail_cell, style_link_item, open_product_detail as show_product_detail
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -66,6 +67,12 @@ class InvoiceDetailDialog(QDialog):
             )
             items.append(item)
         return header, items
+
+    def open_product_detail(self, row, _column=0):
+        """Mở thông tin sản phẩm từ mã trong chi tiết hóa đơn."""
+        item = self.table.item(row, 0)
+        if item is not None:
+            show_product_detail(self.db, item.text(), self)
 
     def _totals(self):
         # Tổng tiền hàng đã bao gồm VAT.
@@ -143,10 +150,12 @@ class InvoiceDetailDialog(QDialog):
                 money(item["vat"]), money(item["line_total"])
             ]
             for col, value in enumerate(values):
-                self.table.setItem(
-                    i, col, QTableWidgetItem(str(value or ""))
-                )
+                cell = QTableWidgetItem(str(value or ""))
+                if col == 0:
+                    style_link_item(cell, "Nhấn để xem chi tiết sản phẩm.")
+                self.table.setItem(i, col, cell)
 
+        connect_detail_cell(self.table, self.open_product_detail)
         prepare_sortable_table(self.table)
 
         root.addWidget(self.table, 1)
