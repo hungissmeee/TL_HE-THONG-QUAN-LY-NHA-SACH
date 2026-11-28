@@ -236,7 +236,10 @@ class SidebarNavigationMixin:
                 self.nav_group_widgets[group_key]["header"].setChecked(True)
                 self.toggle_nav_group(group_key, True)
 
-        if not first_load:
+        if (
+            not first_load
+            or getattr(self.danh_sachs[key], "loaded", None) is False
+        ):
             self._refresh_page_data(self.danh_sachs[key])
 
         for page_key, button in self.nav_buttons.items():
