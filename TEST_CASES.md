@@ -193,7 +193,7 @@ Phân hệ dùng chung cho bốn loại danh mục: Tác giả, Thể loại, Nh
 
 | ID | Chức năng | Vai trò | Tiền điều kiện | Các bước thực hiện | Kết quả mong đợi |
 |---|---|---|---|---|---|
-| KM-01 | Tra cứu chương trình khuyến mãi | Admin/Quản lý/Thu ngân/Nhân viên kho/Kế toán theo quyền trang | Có chương trình đang hoạt động, chưa bắt đầu, hết hạn và đã ngừng sử dụng. | Tìm theo mã hoặc tên; xem danh sách chương trình. | Danh sách mặc định không đưa chương trình đã xóa mềm vào lựa chọn áp dụng; kết quả tìm kiếm đúng. |
+| KM-01 | Tra cứu chương trình khuyến mãi | Admin/Quản lý | Có chương trình đang hoạt động, chưa bắt đầu, hết hạn và đã ngừng sử dụng. | Tìm theo mã hoặc tên; xem danh sách chương trình. | Danh sách mặc định không đưa chương trình đã xóa mềm vào lựa chọn áp dụng; kết quả tìm kiếm đúng. |
 | KM-02 | Tạo chương trình khuyến mãi | Admin/Quản lý | Có quyền quản lý khuyến mãi. | Nhập tên, tỷ lệ giảm từ 0 đến 100, thời gian bắt đầu và kết thúc hợp lệ; lưu. | Chương trình được cấp mã mới và lưu đầy đủ thông tin. |
 | KM-03 | Tạo khuyến mãi – dữ liệu không hợp lệ | Admin/Quản lý | Đang mở biểu mẫu tạo khuyến mãi. | Thử bỏ trống tên; nhập tên vượt giới hạn; nhập tỷ lệ giảm âm, lớn hơn 100 hoặc không phải số; nhập thời gian kết thúc không sau thời gian bắt đầu. | Hệ thống từ chối; không tạo chương trình khuyến mãi. |
 | KM-04 | Đổi tên chương trình khuyến mãi | Admin/Quản lý | Có chương trình đã tạo. | Đổi tên chương trình và lưu. | Tên mới được cập nhật; mã, tỷ lệ giảm và thời hạn áp dụng được giữ nguyên. |
