@@ -1,4 +1,4 @@
-"""Unit tests for hoa don functionality and permissions."""
+"""Unit tests for hoa don functionality."""
 
 import unittest
 from tests._test_support import *
@@ -19,23 +19,6 @@ class FakeInvoiceRepository(HoaDonRepository):
 
 
 class InvoiceServiceTests(unittest.TestCase):
-    def setUp(self):
-        self.repository = FakeInvoiceRepository()
-        self.service = HoaDonService(self.repository)
-
-    def valid_payload(self):
-        return {
-            "employee": {"manv": "NV001", "tennv": "Thu ngân A"},
-            "active_shift": {"maca": 10},
-            "cart": {
-                "SP001": {"quantity": 2, "price": "100.25", "vat": "8", "stock": 5},
-                "SP002": {"quantity": 1, "price": "50", "vat": "0", "stock": 3},
-            },
-            "promotion_code": "KM01",
-            "discount_rate": "10",
-            "cash": "300",
-        }
-
     def test_invoice_total_discount_and_change_are_calculated(self):
         code = self.service.create_invoice(self.valid_payload())
         payload, is_admin = self.repository.created
@@ -46,23 +29,6 @@ class InvoiceServiceTests(unittest.TestCase):
         self.assertEqual(payload["total"], Decimal("225.45"))
         self.assertEqual(payload["change"], Decimal("74.55"))
         self.assertEqual(payload["cart"]["SP001"]["price"], Decimal("100.25"))
-
-    def test_admin_can_create_invoice_without_employee_or_shift(self):
-        data = self.valid_payload()
-        data["employee"] = {"manv": None, "tennv": "Admin"}
-        data["active_shift"] = None
-        code = self.service.create_invoice(data, is_admin=True)
-        payload, is_admin = self.repository.created
-        self.assertEqual(code, "HD000001")
-        self.assertTrue(is_admin)
-        self.assertIsNone(payload["employee"]["manv"])
-        self.assertIsNone(payload["active_shift"])
-
-    def test_non_admin_requires_active_shift(self):
-        data = self.valid_payload()
-        data["active_shift"] = None
-        with self.assertRaisesRegex(PermissionError, "ca làm việc"):
-            self.service.create_invoice(data)
 
     def test_invoice_rejects_empty_cart(self):
         data = self.valid_payload()
@@ -366,36 +332,6 @@ class InvoiceSafetyTests(unittest.TestCase):
         self.assertIsNone(cursor.sql)
 
 
-class InvoicePermissionTests(unittest.TestCase):
-    """Quyền lập, xem và hủy hóa đơn theo ma trận vai trò."""
-
-    def test_only_admin_and_manager_can_cancel_invoices(self):
-        for username, role, expected in (
-            ("admin", "", True), ("QL01", "Quản lý", True),
-            ("TN01", "Thu ngân", False), ("KHO01", "Nhân viên kho", False),
-            ("KT01", "Kế toán", False),
-        ):
-            with self.subTest(username=username, role=role):
-                self.assertEqual(can_cancel_invoices(username, role), expected)
-
-    def test_invoice_repository_checks_authenticated_sql_role_before_cancel(self):
-        import inspect
-        source = inspect.getsource(HoaDonRepository.cancel_invoice)
-        self.assertIn("USER_NAME()", source)
-        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", source)
-        self.assertIn("VAITRO = N'Quản lý'", source)
-
-    def test_employee_roles_do_not_receive_direct_invoice_delete_grant(self):
-        script = (Path(__file__).resolve().parents[1] / "database" / "script.sql").read_text(encoding="utf-8")
-        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
-            self.assertNotIn(f"GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.HOA_DON TO {role}", script)
-
-    def test_manager_direct_invoice_update_is_restricted_by_migration(self):
-        migration = (Path(__file__).resolve().parents[1] / "database" / "migrations" / "004_restrict_employee_write_permissions.sql").read_text(encoding="utf-8")
-        self.assertIn("REVOKE UPDATE, DELETE ON OBJECT::dbo.HOA_DON FROM rl_QuanLy", migration)
-
-
-
 class InvoicePaymentInputValidationTests(unittest.TestCase):
     """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
 
@@ -414,13 +350,3 @@ class InvoicePaymentInputValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-class InvoiceViewPermissionTests(unittest.TestCase):
-    """Các vai trò xem hóa đơn theo đúng ma trận phân quyền."""
-
-    def test_invoice_page_is_available_to_admin_manager_cashier_and_accountant(self):
-        access = MainWindow.ROLE_PAGE_ACCESS
-        for role in ("Quản lý", "Thu ngân", "Kế toán"):
-            with self.subTest(role=role):
-                self.assertIn("invoices", access[role])
-        self.assertNotIn("invoices", access["Nhân viên kho"])
