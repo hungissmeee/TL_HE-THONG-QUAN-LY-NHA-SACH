@@ -232,3 +232,24 @@ class ProductInputValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ProductCatalogRolePermissionTests(unittest.TestCase):
+    """Sản phẩm và danh mục chỉ hiển thị theo các vai trò được cấp quyền."""
+
+    def test_product_and_catalog_pages_follow_role_matrix(self):
+        access = MainWindow.ROLE_PAGE_ACCESS
+        catalog_pages = ("authors", "genres", "publishers", "brands")
+
+        for role in ("Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"):
+            with self.subTest(role=role):
+                self.assertIn("products", access[role])
+
+        for role in ("Quản lý", "Nhân viên kho"):
+            for page in catalog_pages:
+                with self.subTest(role=role, page=page):
+                    self.assertIn(page, access[role])
+
+        for role in ("Thu ngân", "Kế toán"):
+            for page in catalog_pages:
+                with self.subTest(role=role, page=page):
+                    self.assertNotIn(page, access[role])
