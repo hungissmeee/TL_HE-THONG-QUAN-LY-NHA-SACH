@@ -119,6 +119,7 @@ class ReturnWindow(QWidget):
         self.quick_date_filter.addItem("Tháng này", "this_month")
         self.quick_date_filter.addItem("Tháng trước", "last_month")
         self.quick_date_filter.addItem("Năm nay", "this_year")
+        self.quick_date_filter.addItem("Toàn bộ", "all")
         self.quick_date_filter.setCurrentIndex(6)  # Mặc định: tháng này
         self.quick_date_filter.setMinimumWidth(125)
         self.quick_date_filter.currentIndexChanged.connect(
@@ -129,7 +130,7 @@ class ReturnWindow(QWidget):
 
         search_button = QPushButton("Tìm kiếm")
         search_button.clicked.connect(self.load_returns)
-        clear_button = QPushButton("Xóa lọc")
+        clear_button = QPushButton("Xem toàn bộ")
         clear_button.clicked.connect(self.clear_filters)
 
         filters.addWidget(self.search_input, 2)
@@ -195,6 +196,8 @@ class ReturnWindow(QWidget):
             start_date = QDate(end_date.year(), end_date.month(), 1)
         elif preset == "this_year":
             start_date, end_date = QDate(today.year(), 1, 1), today
+        elif preset == "all":
+            start_date, end_date = QDate(1753, 1, 1), today
         else:
             return
 
@@ -207,12 +210,13 @@ class ReturnWindow(QWidget):
         self.load_returns()
 
     def clear_filters(self):
-        """Xóa từ khóa và đặt lại bộ lọc mặc định là tháng này."""
+        """Xóa từ khóa và hiển thị toàn bộ phiếu đổi trả."""
         self.search_input.clear()
-        if self.quick_date_filter.currentData() == "this_month":
+        all_index = self.quick_date_filter.findData("all")
+        if all_index == self.quick_date_filter.currentIndex():
             self.apply_quick_date_filter()
         else:
-            self.quick_date_filter.setCurrentIndex(6)
+            self.quick_date_filter.setCurrentIndex(all_index)
 
     def load_returns(self):
         if not self.can_view:
