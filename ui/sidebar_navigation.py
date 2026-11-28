@@ -1,7 +1,10 @@
 """Mixin điều hướng sidebar và các trang chức năng của cửa sổ chính."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QPushButton, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QLabel, QMessageBox, QPushButton, QToolButton,
+    QVBoxLayout, QWidget,
+)
 
 from ui.permissions import allowed_pages_for_user
 
@@ -135,6 +138,17 @@ class SidebarNavigationMixin:
         self.nav_group_widgets[group_key]["layout"].addWidget(button)
         self.nav_buttons[key] = button
 
+    def add_lazy_page(self, key, title, factory):
+        """Đăng ký trang nhẹ và chỉ khởi tạo giao diện nghiệp vụ khi người dùng mở."""
+        placeholder = QWidget()
+        layout = QVBoxLayout(placeholder)
+        message = QLabel("Trang sẽ được tải khi bạn mở chức năng này.")
+        message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(message)
+
+        self.page_factories[key] = factory
+        self.add_page(key, title, placeholder)
+
     def _ensure_other_group(self):
         """Tạo nhóm Khác khi một trang chưa được khai báo trong cấu hình menu."""
         group_key = "other"
@@ -192,6 +206,26 @@ class SidebarNavigationMixin:
         if key not in self.danh_sachs:
             return
 
+        first_load = False
+        factory = self.page_factories.get(key)
+        if factory is not None:
+            try:
+                page = factory()
+            except Exception as error:
+                QMessageBox.critical(
+                    self, f"Không thể mở {self.danh_sach_titles[key]}", str(error)
+                )
+                return
+
+            old_page = self.danh_sachs[key]
+            old_index = self.stack.indexOf(old_page)
+            self.stack.removeWidget(old_page)
+            old_page.deleteLater()
+            self.stack.insertWidget(max(0, old_index), page)
+            self.danh_sachs[key] = page
+            self.page_factories.pop(key, None)
+            first_load = True
+
         self.stack.setCurrentWidget(self.danh_sachs[key])
         self.danh_sach_title.setText(self.danh_sach_titles[key])
 
@@ -202,7 +236,8 @@ class SidebarNavigationMixin:
                 self.nav_group_widgets[group_key]["header"].setChecked(True)
                 self.toggle_nav_group(group_key, True)
 
-        self._refresh_page_data(self.danh_sachs[key])
+        if not first_load:
+            self._refresh_page_data(self.danh_sachs[key])
 
         for page_key, button in self.nav_buttons.items():
             button.setChecked(page_key == key)
