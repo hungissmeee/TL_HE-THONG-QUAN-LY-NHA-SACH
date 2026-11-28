@@ -233,9 +233,9 @@ class ReturnWindow(QWidget):
                 self.to_date.date().toString("yyyy-MM-dd"),
                 self.search_input.text().strip(),
             )
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for row_index, row in enumerate(rows):
+
+            def append_row(row_index, row):
                 self.table.insertRow(row_index)
                 values = [
                     row[0], date_text(row[1]), row[2], row[3],
@@ -247,11 +247,16 @@ class ReturnWindow(QWidget):
                         style_link_item(cell, "Nhấn để xem chi tiết phiếu đổi trả.")
                         cell.setData(Qt.ItemDataRole.UserRole, str(row[0]))
                     self.table.setItem(row_index, column, cell)
-            self.total_label.setText(f" Tổng số phiếu đổi trả: {len(rows)}")
+
+            def on_finished():
+                self.total_label.setText(f" Tổng số phiếu đổi trả: {len(rows)}")
+
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu đổi trả", str(error))
-        finally:
-            resume_table_sorting(self.table)
 
     def delete_return(self, return_code, parent_dialog=None):
         if not self.can_delete:
