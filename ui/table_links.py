@@ -1,8 +1,12 @@
 """Tiện ích hiển thị và xử lý mã định danh có thể mở chi tiết."""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QLabel
+
+
+LINK_COLOR = QColor("#3B82F6")
+LINK_COLOR_HEX = "#3B82F6"
 
 
 def style_link_item(item, tooltip="Nhấn vào mã để xem chi tiết."):
@@ -10,8 +14,7 @@ def style_link_item(item, tooltip="Nhấn vào mã để xem chi tiết."):
     font = item.font()
     font.setUnderline(True)
     item.setFont(font)
-    # Dùng đúng màu chữ bình thường của ứng dụng, không dùng màu liên kết.
-    item.setForeground(QApplication.palette().color(QPalette.ColorRole.Text))
+    item.setForeground(LINK_COLOR)
     item.setToolTip(tooltip)
     return item
 
@@ -26,7 +29,7 @@ class ClickableLabel(QLabel):
         self.setToolTip(tooltip)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
-            "color: palette(text); background: transparent; "
+            f"color: {LINK_COLOR_HEX}; background: transparent; "
             "border: none; padding: 0;"
         )
         font = self.font()
