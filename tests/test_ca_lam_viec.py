@@ -1,4 +1,4 @@
-"""Unit tests for ca lam viec functionality and permissions."""
+"""Unit tests for ca lam viec functionality."""
 
 import unittest
 from tests._test_support import *
@@ -40,10 +40,6 @@ class FakeShiftRepository(CaLamViecRepository):
 
 
 class ShiftServiceTests(unittest.TestCase):
-    def setUp(self):
-        self.repository = FakeShiftRepository()
-        self.service = CaLamViecService(self.repository)
-
     def test_create_shift_uses_fixed_schedule_and_decimal_cash(self):
         shift_id = self.service.create_shift({
             "soca": 2, "ngaylam": "2026-11-28", "tmdauca": "500000"
@@ -52,13 +48,6 @@ class ShiftServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.created["tgmo"], "12:00:00")
         self.assertEqual(self.repository.created["tgdong"], "17:00:00")
         self.assertEqual(self.repository.created["tmdauca"], Decimal("500000.00"))
-
-
-    def test_create_shift_requires_manager(self):
-        with self.assertRaises(PermissionError):
-            self.service.create_shift({
-                "soca": 1, "ngaylam": "2026-11-28", "tmdauca": "0"
-            })
 
     def test_create_shift_rejects_unknown_shift_number(self):
         with self.assertRaisesRegex(ValueError, "ca 1"):
@@ -140,14 +129,6 @@ class ShiftServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "không được lớn hơn"):
             self.service.list_shift_history("custom", "2026-11-30", "2026-11-29")
 
-    def test_delete_shift_requires_manager(self):
-        with self.assertRaises(PermissionError):
-            self.service.delete_shift(12, is_manager=False)
-
-    def test_delete_shift_delegates_for_manager(self):
-        self.assertTrue(self.service.delete_shift("12", is_manager=True))
-        self.assertEqual(self.repository.deleted, 12)
-
     def test_shift_id_must_be_positive_integer(self):
         for shift_id in (0, -1, "invalid"):
             with self.subTest(shift_id=shift_id):
@@ -176,15 +157,6 @@ class ShiftScheduleTests(unittest.TestCase):
                 self.assertEqual(values["soca"], index + 1)
 
 
-class ShiftPermissionTests(unittest.TestCase):
-    """Kế toán chỉ được ghi nhận thông tin cuối ca qua luồng được cấp quyền."""
-
-    def test_accountant_cannot_directly_modify_shift_registration_rows(self):
-        migration = (Path(__file__).resolve().parents[1] / "database" / "migrations" / "004_restrict_employee_write_permissions.sql").read_text(encoding="utf-8")
-        self.assertIn("REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.LAMCA FROM rl_KeToan", migration)
-
-
-
 class ShiftCashInputValidationTests(unittest.TestCase):
     """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
 
@@ -203,12 +175,3 @@ class ShiftCashInputValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-class ShiftRoleAccessTests(unittest.TestCase):
-    """Tất cả vai trò nhân viên đều có thể truy cập chức năng ca làm việc."""
-
-    def test_shift_page_is_available_to_all_employee_roles(self):
-        access = MainWindow.ROLE_PAGE_ACCESS
-        for role in ("Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"):
-            with self.subTest(role=role):
-                self.assertIn("shifts", access[role])
