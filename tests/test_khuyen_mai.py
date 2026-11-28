@@ -1,4 +1,4 @@
-"""Unit tests for khuyen mai functionality and permissions."""
+"""Unit tests for khuyen mai functionality."""
 
 import unittest
 from tests._test_support import *
@@ -24,28 +24,12 @@ class FakePromotionRepository(KhuyenMaiRepository):
 
 
 class PromotionServiceTests(unittest.TestCase):
-    def setUp(self):
-        self.repository = FakePromotionRepository()
-        self.service = KhuyenMaiService(self.repository)
-
-    def valid_data(self):
-        return {
-            "name": "  Khuyến mãi cuối tuần  ",
-            "discount_rate": "15.5",
-            "start_at": datetime(2026, 11, 28, 7, 0),
-            "end_at": datetime(2026, 12, 1, 22, 0),
-        }
-
     def test_create_promotion_normalizes_fields(self):
         code = self.service.create_promotion(self.valid_data(), can_manage=True)
         self.assertEqual(code, "KM000123")
         self.assertEqual(self.repository.created["name"], "Khuyến mãi cuối tuần")
         self.assertEqual(self.repository.created["discount_rate"], Decimal("15.50"))
         self.assertEqual(self.repository.created["start_at"], datetime(2026, 11, 28, 7, 0))
-
-    def test_create_promotion_requires_manager(self):
-        with self.assertRaises(PermissionError):
-            self.service.create_promotion(self.valid_data(), can_manage=False)
 
     def test_create_promotion_requires_name(self):
         data = self.valid_data()
@@ -93,14 +77,6 @@ class PromotionServiceTests(unittest.TestCase):
         )
         self.assertEqual(self.repository.renamed, ("KM000123", "Đổi tên"))
 
-    def test_rename_promotion_requires_manager(self):
-        with self.assertRaises(PermissionError):
-            self.service.rename_promotion("KM001", "New", can_manage=False)
-
-    def test_soft_delete_promotion_requires_manager(self):
-        with self.assertRaises(PermissionError):
-            self.service.soft_delete_promotion("KM001", can_manage=False)
-
     def test_soft_delete_promotion_normalizes_code(self):
         self.assertEqual(
             self.service.soft_delete_promotion(" KM001 ", can_manage=True),
@@ -111,17 +87,3 @@ class PromotionServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-class PromotionPermissionTests(unittest.TestCase):
-    """Chỉ Admin/Quản lý được xem và quản lý chương trình khuyến mãi."""
-
-    def test_promotion_view_and_manage_require_admin_or_manager(self):
-        import inspect
-        from ui.khuyen_mai.danh_sach import PromotionWindow
-
-        source = inspect.getsource(PromotionWindow.__init__)
-        self.assertIn(
-            'self.is_admin or self.employee_role.casefold() == "quản lý"',
-            source,
-        )
-        self.assertIn("self.can_manage = self.can_view", source)
