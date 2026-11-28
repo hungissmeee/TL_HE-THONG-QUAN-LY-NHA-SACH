@@ -491,11 +491,12 @@ class BaoCaoRepository:
                 FROM InvoiceTotals GROUP BY MANV
             ),
             ReturnHeaders AS (
-                SELECT MANV, SUM(COALESCE(TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
-                FROM dbo.PHIEU_DOI_TRA
-                WHERE NGAY_DOI_TRA >= CONVERT(date, ?)
-                  AND NGAY_DOI_TRA < DATEADD(day, 1, CONVERT(date, ?))
-                GROUP BY MANV
+                SELECT HD.MANV, SUM(COALESCE(PDT.TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
+                FROM dbo.PHIEU_DOI_TRA PDT
+                INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
+                WHERE PDT.NGAY_DOI_TRA >= CONVERT(date, ?)
+                  AND PDT.NGAY_DOI_TRA < DATEADD(day, 1, CONVERT(date, ?))
+                GROUP BY HD.MANV
             )
             SELECT COALESCE(NV.MANV, S.MANV, H.MANV), COALESCE(NV.TENNV, N''),
                 COALESCE(S.SO_HD, 0), COALESCE(S.TIEN_HANG, 0),

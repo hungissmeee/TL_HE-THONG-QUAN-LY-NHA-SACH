@@ -2,7 +2,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-from core.sql_support import resolve_connection
+from core.sql_support import assert_employee_identity, resolve_connection
 
 
 class PhieuNhapRepository:
@@ -500,6 +500,9 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
+            employee_code = str(payload.get("employee_code") or "").strip() or None
+            assert_employee_identity(cursor, employee_code)
+
             supplier_code = payload["supplier_code"]
             supplier_invoice = payload.get("supplier_invoice")
             if supplier_invoice:
@@ -529,7 +532,7 @@ class PhieuNhapRepository:
                      TONGTRIGIA, MANV, MANCC, TRANGTHAI)
                 VALUES (?, SYSDATETIME(), ?, ?, ?, ?, ?, 1)
             """, import_code, payload["import_type"], supplier_invoice,
-                 payload["total"], payload["employee_code"], supplier_code)
+                 payload["total"], employee_code, supplier_code)
 
             for item in payload["items"]:
                 code = item["product_code"]

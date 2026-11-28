@@ -1005,6 +1005,56 @@ class ImportPagePermissionTests(unittest.TestCase):
         self.assertTrue(can_view_imports("admin", ""))
 
 
+class EmployeeIdentityTests(unittest.TestCase):
+    """Chứng từ phải ghi nhận đúng nhân viên từ SQL login thực tế."""
+
+    class LoginCursor:
+        def __init__(self, login):
+            self.login = login
+            self.sql = None
+
+        def execute(self, sql, *params):
+            self.sql = sql
+            return self
+
+        def fetchone(self):
+            return (self.login,)
+
+    def test_employee_identity_matches_real_sql_login_case_insensitively(self):
+        from core.sql_support import assert_employee_identity
+
+        cursor = self.LoginCursor("nv01")
+        self.assertFalse(assert_employee_identity(cursor, "NV01"))
+        self.assertIn("ORIGINAL_LOGIN()", cursor.sql)
+
+    def test_employee_identity_rejects_another_employee_code(self):
+        from core.sql_support import assert_employee_identity
+
+        with self.assertRaisesRegex(PermissionError, "không khớp"):
+            assert_employee_identity(self.LoginCursor("NV01"), "NV02")
+
+    def test_admin_login_may_create_system_document_without_employee_profile(self):
+        from core.sql_support import assert_employee_identity
+
+        self.assertTrue(assert_employee_identity(self.LoginCursor("admin"), None))
+        self.assertTrue(assert_employee_identity(self.LoginCursor("ADMIN"), "Admin"))
+
+    def test_admin_login_cannot_attribute_document_to_another_employee(self):
+        from core.sql_support import assert_employee_identity
+
+        with self.assertRaisesRegex(PermissionError, "mã nhân viên khác"):
+            assert_employee_identity(self.LoginCursor("admin"), "NV01")
+
+    def test_invoice_and_import_creation_use_real_employee_identity(self):
+        import inspect
+
+        invoice_source = inspect.getsource(HoaDonRepository.create_invoice)
+        import_source = inspect.getsource(PhieuNhapRepository.create_import)
+        self.assertIn("assert_employee_identity", invoice_source)
+        self.assertIn("authenticated_admin", invoice_source)
+        self.assertIn("assert_employee_identity", import_source)
+
+
 class EmployeeDocumentPermissionTests(unittest.TestCase):
     """Hủy chứng từ nhạy cảm chỉ dành cho Admin/Quản lý."""
 
@@ -1449,6 +1499,41 @@ class ImportDialogLayoutTests(unittest.TestCase):
 
 class ReportCenterTests(unittest.TestCase):
     """Kiểm tra trung tâm báo cáo thống nhất và danh mục POS."""
+
+    def test_employee_return_totals_are_attributed_to_original_invoice_seller(self):
+        import inspect
+        from core.bao_cao.repository import BaoCaoRepository
+
+        source = inspect.getsource(BaoCaoRepository.sales_by_employee_report)
+        self.assertIn("SELECT HD.MANV", source)
+        self.assertIn("FROM dbo.PHIEU_DOI_TRA PDT", source)
+        self.assertIn("INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD", source)
+        self.assertIn("GROUP BY HD.MANV", source)
+        self.assertNotIn(
+            "SELECT MANV, SUM(COALESCE(TONG_TIEN_HOAN, 0))",
+            source,
+        )
+
+    def test_daily_sales_totals_skip_cancelled_invoices_without_hiding_rows(self):
+        import inspect
+        from types import SimpleNamespace
+        from ui.bao_cao.trung_tam_bao_cao import ReportCenterPage
+
+        valid_row = ("HD000001", None, 2, 200, 0, 200, 0, 200, "NV01", "Ca 1", "Hợp lệ", "Bán hàng")
+        cancelled_row = ("HD000002", None, 3, 300, 0, 0, 0, 0, "NV01", "Ca 1", "Đã hủy", "Bán hàng")
+        page = SimpleNamespace(
+            current_report="daily_sales",
+            rows=[valid_row, cancelled_row],
+        )
+
+        rows_for_totals = ReportCenterPage._rows_for_totals(page)
+        self.assertEqual(rows_for_totals, [valid_row])
+        self.assertEqual(len(page.rows), 2)  # Dòng hóa đơn hủy vẫn được giữ để tra cứu.
+
+        workbook_source = inspect.getsource(ReportCenterPage._write_workbook)
+        self.assertIn("SUMIF", workbook_source)
+        self.assertIn("Hợp lệ", workbook_source)
+        self.assertIn("self._rows_for_totals()", workbook_source)
 
     def test_report_center_uses_one_report_page_and_xlsx_export(self):
         import inspect

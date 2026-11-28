@@ -871,6 +871,16 @@ class ReportCenterPage(QWidget):
                     width = max(width, metrics.horizontalAdvance(item.text()) + 24)
             self.table.setColumnWidth(column, min(width, 320))
 
+    def _rows_for_totals(self):
+        """Lấy các dòng được phép cộng vào tổng của báo cáo hiện tại."""
+        if self.current_report != "daily_sales":
+            return self.rows
+        # Vẫn hiển thị hóa đơn đã hủy để tra cứu, nhưng không cộng vào doanh thu.
+        return [
+            row for row in self.rows
+            if len(row) > 10 and str(row[10] or "").strip().casefold() == "hợp lệ"
+        ]
+
     def _fill_footer(self):
         definition = REPORTS[self.current_report]
         cols = self.table.columnCount()
@@ -879,7 +889,7 @@ class ReportCenterPage(QWidget):
         totals = {}
         for col in definition.get("sum_cols", []):
             total = Decimal("0")
-            for row in self.rows:
+            for row in self._rows_for_totals():
                 try:
                     total += Decimal(str(row[col] or 0))
                 except Exception:
@@ -1132,9 +1142,16 @@ class ReportCenterPage(QWidget):
         for col in range(1, len(headers)):
             if col in sum_cols:
                 col_letter = xlsxwriter.utility.xl_col_to_name(col)
-                formula = f"=SUM({col_letter}{data_row + 1}:{col_letter}{total_row})"
+                if definition.get("method") == "daily_sales_report":
+                    status_col = xlsxwriter.utility.xl_col_to_name(10)
+                    formula = (
+                        f'=SUMIF(${status_col}${data_row + 1}:${status_col}${total_row},'
+                        f'"Hợp lệ",{col_letter}{data_row + 1}:{col_letter}{total_row})'
+                    )
+                else:
+                    formula = f"=SUM({col_letter}{data_row + 1}:{col_letter}{total_row})"
                 cached = sum(
-                    (Decimal(str(row[col] or 0)) for row in self.rows),
+                    (Decimal(str(row[col] or 0)) for row in self._rows_for_totals()),
                     Decimal("0"),
                 )
                 fmt = total_money_fmt if col in definition.get("money_cols", []) else total_number_fmt

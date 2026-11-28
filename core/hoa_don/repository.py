@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from core.sql_support import resolve_connection, restore_and_activate_product
+from core.sql_support import (\n    assert_employee_identity, resolve_connection, restore_and_activate_product,\n)
 
 
 class HoaDonRepository:
@@ -311,7 +311,10 @@ class HoaDonRepository:
         try:
             employee = payload["employee"]
             shift = payload.get("active_shift")
-            if not is_admin:
+            authenticated_admin = assert_employee_identity(
+                cursor, employee.get("manv")
+            )
+            if not authenticated_admin:
                 self.assert_active_shift(cursor, employee, shift)
 
             cost_snapshots = self.assert_cart_prices_unchanged(
