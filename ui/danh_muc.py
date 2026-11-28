@@ -329,6 +329,8 @@ class CatalogPage(QWidget):
     def load_data(self):
         try:
             rows = self.service.list_records(self.search_input.text().strip())
+            self.total_label.setText(f"Tổng số: {len(rows)}")
+            self.loaded = True
             self.table.setRowCount(0)
             columns = [field[0] for field in self.config["fields"]]
 
@@ -342,8 +344,6 @@ class CatalogPage(QWidget):
                     self.table.setItem(row_index, col_index, item)
 
             def on_finished():
-                self.total_label.setText(f"Tổng số: {len(rows)}")
-                self.loaded = True
 
             populate_table_in_batches(
                 self.table, rows, append_row, batch_size=50,
