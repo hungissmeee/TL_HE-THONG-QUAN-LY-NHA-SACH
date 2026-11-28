@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QComboBox,
 )
 from ui.calendar_utils import configure_date_edit_calendar
+from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -171,7 +172,7 @@ class ImportWindow(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.cellDoubleClicked.connect(self.open_import_detail)
+        connect_detail_cell(self.table, self.open_import_detail)
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
         root.addWidget(self.table, 1)
 
@@ -253,6 +254,7 @@ class ImportWindow(QWidget):
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value or ""))
                     if column == 0:
+                        style_link_item(item, "Nhấn để xem chi tiết phiếu nhập.")
                         item.setData(Qt.ItemDataRole.UserRole, str(row[2] or "").strip())
                         item.setData(Qt.ItemDataRole.UserRole + 1, row[9])
                         item.setData(Qt.ItemDataRole.UserRole + 2, row[1])
