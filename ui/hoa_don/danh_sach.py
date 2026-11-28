@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QMessageBox,
     QDateEdit,
+    QComboBox,
 )
 from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_sort import (
@@ -117,12 +118,36 @@ class InvoiceWindow(QWidget):
         self.to_date.setDisplayFormat("dd/MM/yyyy")
         self.to_date.setDate(QDate.currentDate())
 
+        # Bộ lọc nhanh theo các khoảng thời gian thường dùng.
+        self._updating_quick_date = False
+        self.quick_date_filter = QComboBox()
+        self.quick_date_filter.addItem("Tùy chỉnh", "custom")
+        self.quick_date_filter.addItem("Hôm nay", "today")
+        self.quick_date_filter.addItem("Hôm qua", "yesterday")
+        self.quick_date_filter.addItem("7 ngày qua", "last_7_days")
+        self.quick_date_filter.addItem("30 ngày qua", "last_30_days")
+        self.quick_date_filter.addItem("Tuần này", "this_week")
+        self.quick_date_filter.addItem("Tháng này", "this_month")
+        self.quick_date_filter.addItem("Tháng trước", "last_month")
+        self.quick_date_filter.addItem("Năm nay", "this_year")
+        self.quick_date_filter.setMinimumWidth(125)
+        self.quick_date_filter.setToolTip(
+            "Chọn khoảng thời gian để lọc hóa đơn ngay lập tức."
+        )
+        self.quick_date_filter.currentIndexChanged.connect(
+            self.apply_quick_date_filter
+        )
+        self.from_date.dateChanged.connect(self._on_manual_date_change)
+        self.to_date.dateChanged.connect(self._on_manual_date_change)
+
         search_button = QPushButton("Tìm kiếm")
         search_button.clicked.connect(self.load_invoices)
         clear_button = QPushButton("Xóa lọc")
         clear_button.clicked.connect(self.clear_search)
 
         filters.addWidget(self.search_input, 2)
+        filters.addWidget(QLabel("Lọc nhanh:"))
+        filters.addWidget(self.quick_date_filter)
         filters.addWidget(QLabel("Từ ngày:"))
         filters.addWidget(self.from_date)
         filters.addWidget(QLabel("Đến ngày:"))
@@ -159,9 +184,52 @@ class InvoiceWindow(QWidget):
         root.addWidget(self.total_label)
 
 
+    def _on_manual_date_change(self, _date):
+        """Đánh dấu khoảng ngày là tùy chỉnh khi người dùng sửa lịch thủ công."""
+        if self._updating_quick_date:
+            return
+        self.quick_date_filter.setCurrentIndex(0)
+
+    def apply_quick_date_filter(self, _index=None):
+        """Áp dụng nhanh một khoảng ngày và tải lại danh sách hóa đơn."""
+        preset = self.quick_date_filter.currentData()
+        if preset == "custom":
+            return
+
+        today = QDate.currentDate()
+        if preset == "today":
+            start_date = end_date = today
+        elif preset == "yesterday":
+            start_date = end_date = today.addDays(-1)
+        elif preset == "last_7_days":
+            start_date, end_date = today.addDays(-6), today
+        elif preset == "last_30_days":
+            start_date, end_date = today.addDays(-29), today
+        elif preset == "this_week":
+            start_date, end_date = today.addDays(1 - today.dayOfWeek()), today
+        elif preset == "this_month":
+            start_date, end_date = QDate(today.year(), today.month(), 1), today
+        elif preset == "last_month":
+            end_date = QDate(today.year(), today.month(), 1).addDays(-1)
+            start_date = QDate(end_date.year(), end_date.month(), 1)
+        elif preset == "this_year":
+            start_date, end_date = QDate(today.year(), 1, 1), today
+        else:
+            return
+
+        self._updating_quick_date = True
+        try:
+            self.from_date.setDate(start_date)
+            self.to_date.setDate(end_date)
+        finally:
+            self._updating_quick_date = False
+
+        self.load_invoices()
+
     def clear_search(self):
-        """Xóa từ khóa và đặt lại khoảng ngày mặc định như trang Phiếu nhập."""
+        """Xóa từ khóa và đặt lại khoảng ngày mặc định 30 ngày gần nhất."""
         self.search_input.clear()
+        self.quick_date_filter.setCurrentIndex(0)
         self.from_date.setDate(QDate.currentDate().addDays(-30))
         self.to_date.setDate(QDate.currentDate())
         self.load_invoices()
