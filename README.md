@@ -94,7 +94,8 @@ Hệ thống sử dụng SQL Server Login, Database User và database role để
 | Xem phiếu nhập | ✓ | ✓ | — | ✓ | ✓ |
 | Lập và chỉnh sửa phiếu nhập | ✓ | ✓ | — | ✓ | — |
 | Hủy phiếu nhập | ✓ | ✓ | — | — | — |
-| Xem và lập hóa đơn | ✓ | ✓ | ✓ | — | ✓ |
+| Xem hóa đơn | ✓ | ✓ | ✓ | — | ✓ |
+| Lập hóa đơn | ✓ | ✓ | ✓ | — | — |
 | Hủy hóa đơn | ✓ | ✓ | — | — | — |
 | Xem lịch sử đổi trả | ✓ | ✓ | — | — | ✓ |
 | Lập và xử lý đổi trả | ✓ | ✓ | — | — | — |
@@ -102,7 +103,7 @@ Hệ thống sử dụng SQL Server Login, Database User và database role để
 | Đăng ký ca đang diễn ra | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Tạo/xóa ca chưa bắt đầu | ✓ | ✓ | — | — | — |
 | Ghi tiền cuối ca | ✓ | — | — | — | ✓ |
-| Xem và quản lý khuyến mãi | ✓ | ✓ | Xem | — | — |
+| Xem và quản lý khuyến mãi | ✓ | ✓ | — | — | — |
 | Xem Trung tâm báo cáo | ✓ | ✓ | — | — | ✓ |
 | Quản lý tài khoản nhân viên | ✓ | — | — | — | — |
 
