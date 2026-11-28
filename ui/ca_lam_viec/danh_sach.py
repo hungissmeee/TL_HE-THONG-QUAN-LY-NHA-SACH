@@ -267,6 +267,7 @@ class ShiftWindow(QWidget):
                 for col, value in enumerate(values):
                     self._set_item(self.employee_shift_table, row_index, col, value)
                 first = self.employee_shift_table.item(row_index, 0)
+                style_link_item(first, "Nhấn để xem chi tiết ca làm việc.")
                 first.setData(Qt.ItemDataRole.UserRole, maca)
                 first.setData(Qt.ItemDataRole.UserRole + 1, registered)
                 first.setData(Qt.ItemDataRole.UserRole + 2, closing_cash is not None)
