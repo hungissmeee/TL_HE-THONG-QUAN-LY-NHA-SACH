@@ -254,9 +254,9 @@ class InvoiceWindow(QWidget):
                 self.to_date.date().toString("yyyy-MM-dd"),
                 self.search_input.text().strip(),
             )
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for i, row in enumerate(rows):
+
+            def append_row(i, row):
                 self.table.insertRow(i)
                 values = [
                     row[0], date_text(row[1]),
@@ -270,14 +270,22 @@ class InvoiceWindow(QWidget):
                     item = QTableWidgetItem(str(value or ""))
                     if col == 0:
                         style_link_item(item, "Nhấn để xem chi tiết hóa đơn.")
-                        item.setData(Qt.ItemDataRole.UserRole, str(row[2] or "").strip())
+                        item.setData(
+                            Qt.ItemDataRole.UserRole,
+                            str(row[2] or "").strip()
+                        )
                     self.table.setItem(i, col, item)
-            self.total_label.setText(f"Tổng số hóa đơn: {len(rows)}")
-            self.update_action_buttons()
+
+            def on_finished():
+                self.total_label.setText(f"Tổng số hóa đơn: {len(rows)}")
+                self.update_action_buttons()
+
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải hóa đơn", str(error))
-        finally:
-            resume_table_sorting(self.table)
 
     def update_action_buttons(self):
         """Chỉ Admin/Quản lý được hủy hóa đơn đang có hiệu lực."""
