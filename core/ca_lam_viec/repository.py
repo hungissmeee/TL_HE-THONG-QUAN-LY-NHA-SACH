@@ -378,13 +378,16 @@ class CaLamViecRepository:
         finally:
             cursor.close()
 
-    def list_shift_history(self, period="all", start_date=None, end_date=None):
+    def list_shift_history(
+        self, period="all", start_date=None, end_date=None, keyword=""
+    ):
         if period not in {
             "all", "today", "yesterday", "7days", "30days",
             "this_week", "this_month", "last_month", "this_year", "custom",
         }:
             raise ValueError("Khoảng thời gian lịch sử ca không hợp lệ.")
 
+        keyword = str(keyword or "").strip()
         if period == "custom":
             from datetime import date
 
@@ -396,11 +399,21 @@ class CaLamViecRepository:
             if start > end:
                 raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
             start_date, end_date = start.isoformat(), end.isoformat()
+        else:
+            # Câu SQL luôn có đủ bốn tham số cố định cho mọi mốc lọc.
+            # Hai ngày này chỉ được sử dụng khi @Period = 'custom'.
+            from datetime import date
+            today = date.today().isoformat()
+            start_date = end_date = today
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                DECLARE @Period VARCHAR(10) = ?;
+                DECLARE
+                    @Period VARCHAR(10) = ?,
+                    @StartDate DATE = ?,
+                    @EndDate DATE = ?,
+                    @Keyword NVARCHAR(200) = ?;
                 SELECT
                     C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
                     COUNT(DISTINCT L.MANV), C.TMDAUCA, C.TMCUOICA,
@@ -487,16 +500,28 @@ class CaLamViecRepository:
                     )
                     OR (
                         @Period = 'custom'
-                        AND C.NGAYLAM >= CONVERT(date, ?)
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, ?))
+                        AND C.NGAYLAM >= @StartDate
+                        AND C.NGAYLAM < DATEADD(day, 1, @EndDate)
                     )
+                ) AND (
+                    @Keyword = N''
+                    OR CAST(C.MACA AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
+                    OR CAST(C.SOCA AS NVARCHAR(10)) LIKE N'%' + @Keyword + N'%'
+                    OR EXISTS (
+                        SELECT 1
+                        FROM dbo.LAMCA LS
+                        INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LS.MANV
+                        WHERE LS.MACA = C.MACA
+                          AND (
+                              CAST(NV.MANV AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
+                              OR COALESCE(NV.TENNV, N'') LIKE N'%' + @Keyword + N'%'
+                          )
+                    )
+                )
                 GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
                          C.TMDAUCA, C.TMCUOICA, T.StartAt, T.EndAt
                 ORDER BY C.NGAYLAM DESC, C.SOCA DESC
-            """, (
-                (period, start_date, end_date)
-                if period == "custom" else (period,)
-            ))
+            """, (period, start_date, end_date, keyword))
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
