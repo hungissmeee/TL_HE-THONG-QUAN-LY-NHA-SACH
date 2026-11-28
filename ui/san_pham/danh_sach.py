@@ -19,6 +19,7 @@ from ui.table_sort import (
     prepare_sortable_table,
     pause_table_sorting,
     resume_table_sorting,
+    populate_table_in_batches,
 )
 from .chi_tiet import ProductDetailDialog
 from .bieu_mau import ProductFormDialog
