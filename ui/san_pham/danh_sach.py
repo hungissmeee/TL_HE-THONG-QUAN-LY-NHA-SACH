@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QAbstractItemView,
 )
+from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -104,7 +105,7 @@ class ProductWindow(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.cellDoubleClicked.connect(self.open_product_detail)
+        connect_detail_cell(self.table, self.open_product_detail)
         root.addWidget(self.table)
 
         self.total_label = QLabel("Tổng số sản phẩm: 0")
@@ -137,6 +138,8 @@ class ProductWindow(QWidget):
                 ]
                 for col_index, value in enumerate(values):
                     item = QTableWidgetItem('' if value is None else str(value))
+                    if col_index == 0:
+                        style_link_item(item, "Nhấn để xem chi tiết sản phẩm.")
                     if col_index in (4, 5, 6, 7):
                         item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, col_index, item)
