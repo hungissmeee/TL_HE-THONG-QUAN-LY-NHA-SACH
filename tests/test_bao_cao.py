@@ -78,6 +78,10 @@ class FakeReportRepository(BaoCaoRepository):
 
 
 class ReportServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = FakeReportRepository()
+        self.service = BaoCaoService(self.repository)
+
     def test_service_exposes_defined_report_methods(self):
         for method in (
             "daily_sales_report", "sales_by_period_report", "cash_flow_report",
