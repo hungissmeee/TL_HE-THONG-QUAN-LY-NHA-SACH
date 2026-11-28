@@ -10,36 +10,20 @@ class FakeImportRepository(PhieuNhapRepository):
         self.cancelled = None
         self.updated_header = None
         self.updated_details = None
-        self.import_detail_read = None
-
-    def get_employee(self, username, is_admin=False):
-        roles = {
-            "warehouse": "Nhân viên kho",
-            "manager": "Quản lý",
-            "accountant": "Kế toán",
-        }
-        return {"manv": username, "tennv": username, "vaitro": roles.get(username, "")}
-
-    def get_import_detail(self, import_code, include_return_history=True):
-        self.import_detail_read = (import_code, include_return_history)
-        return {"header": {}, "items": []}
-
     def create_import(self, payload):
         self.created = payload
         return "PN000001"
 
-    def update_import_header(self, import_code, supplier_code, supplier_invoice, username, role, is_admin=False):
-        self.updated_header = (
-            import_code, supplier_code, supplier_invoice, username, role, is_admin
-        )
+    def update_import_header(self, import_code, supplier_code, supplier_invoice, _username, _role, _is_admin=False):
+        self.updated_header = (import_code, supplier_code, supplier_invoice)
         return True
 
-    def update_import_details(self, import_code, items, total, username, role, is_admin=False):
-        self.updated_details = (import_code, items, total, username, role, is_admin)
+    def update_import_details(self, import_code, items, total, _username, _role, _is_admin=False):
+        self.updated_details = (import_code, items, total)
         return True
 
-    def cancel_import(self, import_code, username, role, is_admin=False):
-        self.cancelled = (import_code, username, role, is_admin)
+    def cancel_import(self, import_code, _username, _role, _is_admin=False):
+        self.cancelled = import_code
         return True
 
 
@@ -90,12 +74,12 @@ class ImportServiceTests(unittest.TestCase):
         self.assertTrue(
             self.service.update_import_header(
                 " PN000001 ", " NCC001 ", " INV-01 ",
-                "NV001", "Quản lý"
+                "NV001", ""
             )
         )
         self.assertEqual(
             self.repository.updated_header,
-            ("PN000001", "NCC001", "INV-01", "NV001", "Quản lý", False),
+            ("PN000001", "NCC001", "INV-01"),
         )
 
     def test_update_import_header_requires_supplier(self):
@@ -154,11 +138,8 @@ class ImportServiceTests(unittest.TestCase):
         self.assertNotIn('AVG_COST', source)
 
     def test_cancel_import_normalizes_code(self):
-        self.assertTrue(self.service.cancel_import(" PN000001 ", "admin", "Quản lý", True))
-        self.assertEqual(
-            self.repository.cancelled,
-            ("PN000001", "admin", "Quản lý", True),
-        )
+        self.assertTrue(self.service.cancel_import(" PN000001 ", "NV001", ""))
+        self.assertEqual(self.repository.cancelled, "PN000001")
 
 
 if __name__ == "__main__":
