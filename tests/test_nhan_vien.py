@@ -180,6 +180,14 @@ class FakeConnection:
 
 
 class EmployeeAccountStatusTests(unittest.TestCase):
+    def make_database(self, disabled_state):
+        cursor = FakeCursor(disabled_state)
+        connection = FakeConnection(cursor)
+        db = Database()
+        db.username = "admin"
+        db.conn = connection
+        return db, cursor, connection
+
     def test_disable_account_uses_alter_login_disable(self):
         db, cursor, connection = self.make_database(0)
 
