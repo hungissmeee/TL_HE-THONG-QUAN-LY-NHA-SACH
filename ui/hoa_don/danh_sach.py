@@ -108,10 +108,11 @@ class InvoiceWindow(QWidget):
         )
         self.search_input.returnPressed.connect(self.load_invoices)
 
+        today = QDate.currentDate()
         self.from_date = QDateEdit()
         configure_date_edit_calendar(self.from_date)
         self.from_date.setDisplayFormat("dd/MM/yyyy")
-        self.from_date.setDate(QDate.currentDate().addDays(-29))
+        self.from_date.setDate(QDate(today.year(), today.month(), 1))
 
         self.to_date = QDateEdit()
         configure_date_edit_calendar(self.to_date)
@@ -130,7 +131,7 @@ class InvoiceWindow(QWidget):
         self.quick_date_filter.addItem("Tháng này", "this_month")
         self.quick_date_filter.addItem("Tháng trước", "last_month")
         self.quick_date_filter.addItem("Năm nay", "this_year")
-        self.quick_date_filter.setCurrentIndex(4)  # Mặc định: 30 ngày qua
+        self.quick_date_filter.setCurrentIndex(6)  # Mặc định: tháng này
         self.quick_date_filter.setMinimumWidth(125)
         self.quick_date_filter.setToolTip(
             "Chọn khoảng thời gian để lọc hóa đơn ngay lập tức."
@@ -230,10 +231,10 @@ class InvoiceWindow(QWidget):
     def clear_search(self):
         """Xóa từ khóa và đặt lại bộ lọc mặc định 30 ngày gần nhất."""
         self.search_input.clear()
-        if self.quick_date_filter.currentData() == "last_30_days":
+        if self.quick_date_filter.currentData() == "this_month":
             self.apply_quick_date_filter()
         else:
-            self.quick_date_filter.setCurrentIndex(4)
+            self.quick_date_filter.setCurrentIndex(6)
 
     def load_invoices(self):
         if self.from_date.date() > self.to_date.date():
