@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 from ui.permissions import is_admin_account
 from ui.calendar_utils import configure_date_edit_calendar
+from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table, pause_table_sorting, resume_table_sorting,
@@ -161,7 +162,7 @@ class ReturnWindow(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        self.table.cellDoubleClicked.connect(self.open_detail)
+        connect_detail_cell(self.table, self.open_detail)
         root.addWidget(self.table, 1)
 
         self.total_label = QLabel("Tổng số phiếu đổi trả: 0")
@@ -243,6 +244,7 @@ class ReturnWindow(QWidget):
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value or ""))
                     if column == 0:
+                        style_link_item(cell, "Nhấn để xem chi tiết phiếu đổi trả.")
                         cell.setData(Qt.ItemDataRole.UserRole, str(row[0]))
                     self.table.setItem(row_index, column, cell)
             self.total_label.setText(f" Tổng số phiếu đổi trả: {len(rows)}")
