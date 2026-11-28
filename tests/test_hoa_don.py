@@ -9,21 +9,20 @@ class FakeInvoiceRepository(HoaDonRepository):
         self.created = None
         self.cancelled = None
 
-    def create_invoice(self, payload, is_admin=False):
-        self.created = (payload, is_admin)
+    def create_invoice(self, payload, _is_admin=False):
+        self.created = payload
         return "HD000001"
 
-    def cancel_invoice(self, invoice_code, username, role, is_admin=False):
-        self.cancelled = (invoice_code, username, role, is_admin)
+    def cancel_invoice(self, invoice_code, _username, _role, _is_admin=False):
+        self.cancelled = invoice_code
         return True
 
 
 class InvoiceServiceTests(unittest.TestCase):
     def test_invoice_total_discount_and_change_are_calculated(self):
         code = self.service.create_invoice(self.valid_payload())
-        payload, is_admin = self.repository.created
+        payload = self.repository.created
         self.assertEqual(code, "HD000001")
-        self.assertFalse(is_admin)
         self.assertEqual(payload["subtotal"], Decimal("250.50"))
         self.assertEqual(payload["discount"], Decimal("25.05"))
         self.assertEqual(payload["total"], Decimal("225.45"))
@@ -80,12 +79,9 @@ class InvoiceServiceTests(unittest.TestCase):
 
     def test_cancel_invoice_normalizes_code(self):
         self.assertTrue(self.service.cancel_invoice(
-            " HD000001 ", "NV001", "Thu ngân"
+            " HD000001 ", "NV001", ""
         ))
-        self.assertEqual(
-            self.repository.cancelled,
-            ("HD000001", "NV001", "Thu ngân", False),
-        )
+        self.assertEqual(self.repository.cancelled, "HD000001")
 
 
 class InvoiceCostSnapshotTests(unittest.TestCase):
@@ -103,7 +99,9 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
 
             def fetchone(self):
                 if "ORIGINAL_LOGIN()" in self.last_sql:
-                    return ("admin",)
+                    return ("NV001",)
+                if "SELECT TOP (1) C.MACA" in self.last_sql:
+                    return (10,)
                 if "SELECT GIABAN, VAT, GIANHAP" in self.last_sql:
                     return (Decimal("100.25"), Decimal("8.00"), Decimal("50.75"))
                 if "MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD" in self.last_sql:
@@ -131,8 +129,8 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
         connection = FakeConnection()
         repository = HoaDonRepository(connection)
         code = repository.create_invoice({
-            "employee": {"manv": None},
-            "active_shift": None,
+            "employee": {"manv": "NV001"},
+            "active_shift": {"maca": 10},
             "cart": {
                 "SP001": {
                     "quantity": 2,
@@ -143,7 +141,7 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
             "promotion_code": None,
             "discount_rate": Decimal("0"),
             "cash": Decimal("200.50"),
-        }, is_admin=True)
+        })
 
         self.assertEqual(code, "HD000001")
         self.assertTrue(connection.committed)
