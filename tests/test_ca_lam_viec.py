@@ -203,3 +203,12 @@ class ShiftCashInputValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ShiftRoleAccessTests(unittest.TestCase):
+    """Tất cả vai trò nhân viên đều có thể truy cập chức năng ca làm việc."""
+
+    def test_shift_page_is_available_to_all_employee_roles(self):
+        access = MainWindow.ROLE_PAGE_ACCESS
+        for role in ("Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"):
+            with self.subTest(role=role):
+                self.assertIn("shifts", access[role])
