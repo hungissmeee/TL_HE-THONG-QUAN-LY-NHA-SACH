@@ -549,6 +549,8 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
                 return self
 
             def fetchone(self):
+                if "ORIGINAL_LOGIN()" in self.last_sql:
+                    return ("admin",)
                 if "SELECT GIABAN, VAT, GIANHAP" in self.last_sql:
                     return (Decimal("100.25"), Decimal("8.00"), Decimal("50.75"))
                 if "MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD" in self.last_sql:
@@ -1678,7 +1680,9 @@ class ReportServiceTests(unittest.TestCase):
         repository.sales_by_employee_report("2026-01-01", "2026-01-31")
         self.assertIn("ReturnHeaders AS", repository.sql)
         self.assertNotIn("ReturnLines AS", repository.sql)
-        self.assertIn("SUM(COALESCE(TONG_TIEN_HOAN, 0))", repository.sql)
+        self.assertIn("SUM(COALESCE(PDT.TONG_TIEN_HOAN, 0))", repository.sql)
+        self.assertIn("INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD", repository.sql)
+        self.assertIn("GROUP BY HD.MANV", repository.sql)
         self.assertEqual(
             repository.params,
             ("2026-01-01", "2026-01-31",
