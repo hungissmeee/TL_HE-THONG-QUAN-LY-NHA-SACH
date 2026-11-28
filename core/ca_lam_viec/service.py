@@ -69,7 +69,10 @@ class CaLamViecService:
         return self.repository.list_current_shifts()
 
     def list_shift_history(self, period="all"):
-        if period not in {"all", "today", "7days", "30days"}:
+        if period not in {
+            "all", "today", "yesterday", "7days", "30days",
+            "this_week", "this_month", "last_month", "this_year",
+        }:
             raise ValueError("khoảng thời gian lịch sử ca không hợp lệ.")
         return self.repository.list_shift_history(period)
 
