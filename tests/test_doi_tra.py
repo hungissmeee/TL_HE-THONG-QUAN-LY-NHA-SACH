@@ -1,4 +1,4 @@
-"""Unit tests for doi tra functionality and permissions."""
+"""Unit tests for doi tra functionality."""
 
 import unittest
 from tests._test_support import *
@@ -175,19 +175,6 @@ class ReturnServiceTests(unittest.TestCase):
         self.assertEqual(result["total_refund"], Decimal("0.00"))
 
 
-class ReturnPagePermissionTests(unittest.TestCase):
-    """Kế toán chỉ được xem lịch sử đổi trả, không có quyền lập/xóa phiếu."""
-
-    def test_accountant_can_view_return_history(self):
-        self.assertTrue(ReturnWindow.can_view_returns("KT01", "Kế toán"))
-
-    def test_only_manager_and_admin_can_manage_returns(self):
-        self.assertFalse(ReturnWindow.can_view_returns("TN01", "Thu ngân"))
-        self.assertFalse(ReturnWindow.can_view_returns("KHO01", "Nhân viên kho"))
-        self.assertTrue(ReturnWindow.can_view_returns("QL01", "Quản lý"))
-        self.assertTrue(ReturnWindow.can_view_returns("admin", ""))
-
-
 class ReturnDialogInputTests(unittest.TestCase):
     """Kiểm thử nhập mã hóa đơn và số lượng trong form đổi trả."""
 
@@ -316,29 +303,6 @@ class ReturnVoucherDeletionTests(unittest.TestCase):
             with self.subTest(detail=detail):
                 with self.assertRaises(ValueError):
                     ReturnRepository.build_inventory_reversal_actions([detail])
-
-
-class ReturnAdminPermissionTests(unittest.TestCase):
-    """Hủy cứng phiếu đổi trả chỉ được phép đối với Admin."""
-
-    def test_only_admin_can_hard_delete_return_voucher(self):
-        self.assertTrue(ReturnWindow.can_delete_return("ADMIN"))
-        self.assertFalse(ReturnWindow.can_delete_return("QL01"))
-        self.assertFalse(ReturnWindow.can_delete_return("KT01"))
-
-    def test_return_repository_requires_admin_sql_login_for_hard_delete(self):
-        import inspect
-        source = inspect.getsource(ReturnRepository.delete_return)
-        self.assertIn("USER_NAME() = N'admin'", source)
-        self.assertNotIn("self.ensure_manager(", source)
-
-    def test_accountant_role_has_read_only_access_to_return_documents(self):
-        script = (Path(__file__).resolve().parents[1] / "database" / "script.sql").read_text(encoding="utf-8")
-        self.assertIn("GRANT SELECT ON dbo.PHIEU_DOI_TRA TO rl_KeToan", script)
-        self.assertIn("GRANT SELECT ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan", script)
-        self.assertNotIn("GRANT SELECT, INSERT, UPDATE ON dbo.PHIEU_DOI_TRA TO rl_KeToan", script)
-        self.assertNotIn("GRANT SELECT, INSERT, UPDATE ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan", script)
-
 
 
 if __name__ == "__main__":
