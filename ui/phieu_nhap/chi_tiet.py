@@ -27,7 +27,11 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QMessageBox,
 )
-from ui.table_links import connect_detail_cell, style_link_item, open_product_detail as show_product_detail
+from ui.table_links import (
+    connect_detail_cell, style_link_item,
+    open_product_detail as show_product_detail,
+    open_supplier_detail, open_employee_detail,
+)
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -97,13 +101,23 @@ class ImportDetailDialog(QDialog):
         form.addRow("Mã phiếu nhập:", QLabel(str(h["mapn"])))
         form.addRow("Ngày nhập:", QLabel(date_text(h["ngaynhap"])))
         form.addRow("Loại phiếu:", QLabel(str(h["loai"] or "")))
-        form.addRow("Nhà cung cấp:", QLabel(
+        supplier_link = QPushButton(
             f"{h['tenncc'] or ''} ({h['mancc'] or ''})"
-        ))
+        )
+        self._style_reference_link(supplier_link, "Nhấn để xem chi tiết nhà cung cấp.")
+        supplier_link.clicked.connect(
+            lambda: open_supplier_detail(self.db, h["mancc"], self)
+        )
+        form.addRow("Nhà cung cấp:", supplier_link)
         form.addRow("Số HĐ nhà cung cấp:", QLabel(str(h["shdncc"] or "Không có")))
-        form.addRow("Nhân viên lập:", QLabel(
+        employee_link = QPushButton(
             f"{h['tennv'] or ''} ({h['manv'] or ''})"
-        ))
+        )
+        self._style_reference_link(employee_link, "Nhấn để xem hồ sơ nhân viên.")
+        employee_link.clicked.connect(
+            lambda: open_employee_detail(self.db, h["manv"], self)
+        )
+        form.addRow("Nhân viên lập:", employee_link)
         form.addRow("Trạng thái:", QLabel(status_text))
         root.addWidget(info)
 
@@ -165,6 +179,15 @@ class ImportDetailDialog(QDialog):
         buttons.addWidget(print_button)
         buttons.addWidget(close_button)
         root.addLayout(buttons)
+
+    @staticmethod
+    def _style_reference_link(button, tooltip):
+        button.setFlat(True)
+        button.setToolTip(tooltip)
+        button.setStyleSheet(
+            "QPushButton { color: #3B82F6; text-decoration: underline; text-align: left; padding: 0; }"
+            "QPushButton:hover { color: #2563EB; }"
+        )
 
     def open_product_detail(self, row, _column=0):
         """Mở thông tin sản phẩm từ mã trong chi tiết phiếu nhập."""
