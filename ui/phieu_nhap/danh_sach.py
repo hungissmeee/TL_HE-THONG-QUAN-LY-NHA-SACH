@@ -243,9 +243,9 @@ class ImportWindow(QWidget):
                 self.to_date.date().toString("yyyy-MM-dd"),
                 self.search_input.text().strip(),
             )
-            pause_table_sorting(self.table)
             self.table.setRowCount(0)
-            for index, row in enumerate(rows):
+
+            def append_row(index, row):
                 self.table.insertRow(index)
                 status = "Có hiệu lực" if int(row[9] or 0) == 1 else "Đã hủy"
                 supplier = f"{row[5] or ''} ({row[4] or ''})"
@@ -259,12 +259,17 @@ class ImportWindow(QWidget):
                         item.setData(Qt.ItemDataRole.UserRole + 1, row[9])
                         item.setData(Qt.ItemDataRole.UserRole + 2, row[1])
                     self.table.setItem(index, column, item)
-            self.total_label.setText(f"Tổng số phiếu nhập: {len(rows)}")
-            self.update_action_buttons()
+
+            def on_finished():
+                self.total_label.setText(f"Tổng số phiếu nhập: {len(rows)}")
+                self.update_action_buttons()
+
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu nhập", str(error))
-        finally:
-            resume_table_sorting(self.table)
 
     def update_action_buttons(self):
         """Chỉ Admin/Quản lý được hủy phiếu nhập đang có hiệu lực."""
