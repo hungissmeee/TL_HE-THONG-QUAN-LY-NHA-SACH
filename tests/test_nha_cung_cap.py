@@ -72,3 +72,16 @@ class SupplierPagePermissionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SupplierManagementPermissionTests(unittest.TestCase):
+    """Chỉ Admin/Quản lý được thay đổi thông tin nhà cung cấp."""
+
+    def test_only_admin_and_manager_can_manage_suppliers(self):
+        import inspect
+        from ui.nha_cung_cap.danh_sach import SupplierWindow
+
+        source = inspect.getsource(SupplierWindow.__init__)
+        self.assertIn(
+            'self.can_manage = self.is_admin or self.employee_role.casefold() == "quản lý"',
+            source,
+        )
