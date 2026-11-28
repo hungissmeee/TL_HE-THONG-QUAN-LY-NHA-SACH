@@ -6,6 +6,7 @@ from decimal import (
 )
 from PySide6.QtCore import (
     Qt,
+    QDate,
     QTimer,
 )
 from PySide6.QtWidgets import (
@@ -23,7 +24,9 @@ from PySide6.QtWidgets import (
     QDialog,
     QInputDialog,
     QSizePolicy,
+    QDateEdit,
 )
+from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -420,9 +423,38 @@ class ShiftWindow(QWidget):
         self.history_filter.addItem("Tháng trước", "last_month")
         self.history_filter.addItem("Năm nay", "this_year")
         self.history_filter.addItem("Toàn bộ lịch", "all")
+        self.history_filter.addItem("Tùy chỉnh", "custom")
         self.history_filter.setCurrentIndex(0)  # Mặc định: tháng này
-        self.history_filter.currentIndexChanged.connect(self.load_shift_history)
+        self._updating_history_dates = False
+        self.history_filter.currentIndexChanged.connect(
+            self._on_history_filter_changed
+        )
         filter_layout.addWidget(self.history_filter)
+
+        today = QDate.currentDate()
+        self.history_from_date = QDateEdit()
+        configure_date_edit_calendar(self.history_from_date)
+        self.history_from_date.setDisplayFormat("dd/MM/yyyy")
+        self.history_from_date.setDate(QDate(today.year(), today.month(), 1))
+        self.history_from_date.dateChanged.connect(
+            self._on_history_manual_date_changed
+        )
+        filter_layout.addWidget(QLabel("Từ ngày:"))
+        filter_layout.addWidget(self.history_from_date)
+
+        self.history_to_date = QDateEdit()
+        configure_date_edit_calendar(self.history_to_date)
+        self.history_to_date.setDisplayFormat("dd/MM/yyyy")
+        self.history_to_date.setDate(today)
+        self.history_to_date.dateChanged.connect(
+            self._on_history_manual_date_changed
+        )
+        filter_layout.addWidget(QLabel("Đến ngày:"))
+        filter_layout.addWidget(self.history_to_date)
+
+        self.history_apply_button = QPushButton("Lọc")
+        self.history_apply_button.clicked.connect(self.load_shift_history)
+        filter_layout.addWidget(self.history_apply_button)
         filter_layout.addStretch()
         history_layout.addLayout(filter_layout)
 
@@ -486,9 +518,71 @@ class ShiftWindow(QWidget):
             self._fit_table_height(self.current_table, 190)
             resume_table_sorting(self.current_table)
 
+    def _on_history_manual_date_changed(self, _date):
+        """Đổi sang Tùy chỉnh khi người dùng tự chọn ngày."""
+        if self._updating_history_dates:
+            return
+        custom_index = self.history_filter.findData("custom")
+        if custom_index >= 0 and self.history_filter.currentIndex() != custom_index:
+            self.history_filter.setCurrentIndex(custom_index)
+
+    def _on_history_filter_changed(self, *_):
+        """Đồng bộ ngày hiển thị với mốc nhanh; Tùy chỉnh chờ nút Lọc."""
+        preset = self.history_filter.currentData()
+        if preset == "custom":
+            return
+
+        today = QDate.currentDate()
+        if preset == "today":
+            start_date = end_date = today
+        elif preset == "yesterday":
+            start_date = end_date = today.addDays(-1)
+        elif preset == "7days":
+            start_date, end_date = today.addDays(-6), today
+        elif preset == "30days":
+            start_date, end_date = today.addDays(-29), today
+        elif preset == "this_week":
+            start_date, end_date = today.addDays(1 - today.dayOfWeek()), today
+        elif preset == "this_month":
+            start_date, end_date = QDate(today.year(), today.month(), 1), today
+        elif preset == "last_month":
+            end_date = QDate(today.year(), today.month(), 1).addDays(-1)
+            start_date = QDate(end_date.year(), end_date.month(), 1)
+        elif preset == "this_year":
+            start_date, end_date = QDate(today.year(), 1, 1), today
+        elif preset == "all":
+            start_date, end_date = QDate(1753, 1, 1), today
+        else:
+            return
+
+        self._updating_history_dates = True
+        try:
+            self.history_from_date.setDate(start_date)
+            self.history_to_date.setDate(end_date)
+        finally:
+            self._updating_history_dates = False
+        self.load_shift_history()
+
     def load_shift_history(self, *_):
         try:
-            rows = self.service.list_shift_history(self.history_filter.currentData())
+            period = self.history_filter.currentData()
+            if period == "custom":
+                start_date = self.history_from_date.date()
+                end_date = self.history_to_date.date()
+                if start_date > end_date:
+                    QMessageBox.warning(
+                        self,
+                        "Khoảng ngày không hợp lệ",
+                        "Ngày bắt đầu không được lớn hơn ngày kết thúc.",
+                    )
+                    return
+                rows = self.service.list_shift_history(
+                    "custom",
+                    start_date.toString("yyyy-MM-dd"),
+                    end_date.toString("yyyy-MM-dd"),
+                )
+            else:
+                rows = self.service.list_shift_history(period)
             pause_table_sorting(self.history_table)
             self.history_table.setRowCount(0)
             for row_index, shift in enumerate(rows):
