@@ -254,6 +254,10 @@ def populate_table_in_batches(
         resume_table_sorting(table)
 
     data = list(rows or [])
+    # Lưu trạng thái ngay cả khi kết quả lọc rỗng; nếu không, finish() có thể
+    # không có trạng thái để khôi phục sort sau một lần tải trước đó bị dừng.
+    pause_table_sorting(table)
+
     state = {
         "index": 0,
         "loading": False,
