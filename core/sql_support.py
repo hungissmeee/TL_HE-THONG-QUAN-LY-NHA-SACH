@@ -200,13 +200,13 @@ def fetch_keyset_rows(
                 {tie_expression} AS __TIE_VALUE
             FROM CountedRows
         )
-        SELECT *
+        SELECT TOP (?) *
         FROM KeyedRows
         {seek_sql}
         ORDER BY {order_clause}
-        FETCH NEXT ? ROWS ONLY
     """
-    query_params = tuple(params or ()) + tuple(seek_params) + (page_size,)
+    # Thứ tự placeholder: tham số SELECT gốc, TOP, rồi seek predicate.
+    query_params = tuple(params or ()) + (page_size,) + tuple(seek_params)
     cursor.execute(paged_sql, *query_params)
     fetched = cursor.fetchall()
 
