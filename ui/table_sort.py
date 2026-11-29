@@ -149,6 +149,9 @@ def prepare_sortable_table(
 
     header.setSortIndicator(column, default_order)
 
+    # Đánh dấu đây là bảng được cấu hình sắp xếp. Trạng thái này vẫn được giữ
+    # sau mỗi lần lọc, kể cả khi một lượt nạp dữ liệu trước đó bị hủy giữa chừng.
+    table._sortable_table_configured = True
     table.setSortingEnabled(True)
 
 
@@ -170,15 +173,18 @@ def create_table_action_panel(message, parent=None):
 
 
 def pause_table_sorting(table: QTableWidget):
-    """Tạm dừng sắp xếp trong lúc thêm một lô dữ liệu vào bảng."""
+    """Tạm dừng sắp xếp chỉ trong lúc thêm một lô dữ liệu."""
 
     if hasattr(table, "_sort_restore_state"):
         return
 
     header = table.horizontalHeader()
+    configured = bool(getattr(table, "_sortable_table_configured", False))
 
     table._sort_restore_state = {
-        "enabled": table.isSortingEnabled(),
+        # Nếu bảng đã được cấu hình sort thì luôn khôi phục nó về trạng thái bật.
+        # Điều này tránh việc một lần nạp bị hủy để lại bảng ở trạng thái tắt.
+        "enabled": table.isSortingEnabled() or configured,
         "column": header.sortIndicatorSection(),
         "order": header.sortIndicatorOrder(),
     }
@@ -187,29 +193,33 @@ def pause_table_sorting(table: QTableWidget):
 
 
 def resume_table_sorting(table: QTableWidget):
-    """Khôi phục đúng cột và chiều sắp xếp sau khi thêm dữ liệu."""
+    """Khôi phục khả năng bấm tiêu đề và chỉ báo sắp xếp sau khi thêm dữ liệu."""
 
     state = getattr(table, "_sort_restore_state", None)
-
     if state is None:
         return
 
     del table._sort_restore_state
 
-    if not state["enabled"]:
-        return
-
+    header = table.horizontalHeader()
     column = state["column"]
     order = state["order"]
-    header = table.horizontalHeader()
+    should_enable = (
+        state["enabled"]
+        or bool(getattr(table, "_sortable_table_configured", False))
+    )
 
-    if 0 <= column < table.columnCount():
-        # Đặt chỉ báo trước khi bật lại để tránh sắp xếp nhầm theo cột cũ.
-        header.setSortIndicator(column, order)
+    if not should_enable:
+        return
 
+    # setSortingEnabled(False) có thể làm mất trạng thái tương tác/hiển thị
+    # của header trên một số vòng đời cập nhật bảng. Khôi phục tường minh.
+    header.setSectionsClickable(True)
+    header.setSortIndicatorShown(True)
     table.setSortingEnabled(True)
 
     if 0 <= column < table.columnCount():
+        header.setSortIndicator(column, order)
         table.sortItems(column, order)
 
 
@@ -220,7 +230,7 @@ def populate_table_in_batches(
     batch_size=50,
     on_finished=None,
 ):
-    """Nạp bảng theo lô; cho phép sắp xếp và nạp hết khi người dùng yêu cầu sắp xếp."""
+    """Nạp dữ liệu theo lô, vẫn giữ sort hoạt động giữa các lần nạp."""
     previous = getattr(table, "_lazy_population_state", None)
     if previous is not None:
         previous["cancelled"] = True
@@ -239,9 +249,11 @@ def populate_table_in_batches(
             pass
         previous["timer"].deleteLater()
 
-    data = list(rows or [])
-    pause_table_sorting(table)
+        # Nếu lượt tải cũ bị thay thế khi đang tạm dừng sort, phải khôi phục
+        # trước khi bắt đầu lượt lọc mới.
+        resume_table_sorting(table)
 
+    data = list(rows or [])
     state = {
         "index": 0,
         "loading": False,
@@ -285,10 +297,8 @@ def populate_table_in_batches(
             on_finished()
 
     def request_full_load(_column):
-        """Nạp phần dữ liệu còn lại để thao tác sắp xếp áp dụng cho toàn bộ kết quả."""
+        """Nạp nốt dữ liệu để sort áp dụng cho toàn bộ kết quả."""
         if state["finished"] or state["cancelled"]:
-            return
-        if not table.isSortingEnabled():
             return
 
         state["load_all"] = True
@@ -303,8 +313,7 @@ def populate_table_in_batches(
             finish()
             return
 
-        # Mỗi lô chỉ tạm tắt sắp xếp trong lúc thêm dòng; giữa các lô,
-        # người dùng vẫn có thể bấm tiêu đề để sắp xếp bảng.
+        # Chỉ tắt sort trong khoảng thời gian thực sự thêm dòng.
         pause_table_sorting(table)
         state["loading"] = True
         end = min(state["index"] + max(1, int(batch_size)), len(data))
@@ -323,10 +332,9 @@ def populate_table_in_batches(
             finish()
             return
 
+        # Mở lại sort ngay sau mỗi lô, không chờ người dùng tải hết dữ liệu.
         resume_table_sorting(table)
 
-        # Khi người dùng yêu cầu sắp xếp, nạp tiếp tất cả các lô còn lại
-        # để kết quả cuối cùng được sắp xếp trên toàn bộ tập dữ liệu.
         if state["load_all"]:
             timer.start(0)
             return
@@ -349,4 +357,6 @@ def populate_table_in_batches(
     header.sectionClicked.connect(request_full_load)
     timer.timeout.connect(load_batch)
     table.verticalScrollBar().valueChanged.connect(load_when_near_bottom)
+    # Không tắt sort ở đây. Bảng vẫn giữ header sort có thể bấm cho đến
+    # khi timer bắt đầu thêm lô dữ liệu đầu tiên.
     timer.start(0)
