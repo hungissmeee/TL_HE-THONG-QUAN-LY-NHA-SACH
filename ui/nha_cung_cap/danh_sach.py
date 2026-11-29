@@ -18,9 +18,7 @@ from PySide6.QtWidgets import (
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
-    pause_table_sorting,
-    resume_table_sorting,
-    populate_table_in_batches,
+    PagedTableController,
 )
 from .bieu_mau import SupplierFormDialog
 from .chi_tiet import SupplierDetailDialog
@@ -45,6 +43,7 @@ class SupplierWindow(QWidget):
         super().__init__()
         self.db = db
         self.service = NhaCungCapService(NhaCungCapRepository(db))
+        self._paged_table = None
         self.username = (getattr(db, "username", "") or "").strip()
         self.employee_role = self._get_employee_role()
         self.is_admin = self.username.casefold() == "admin"
@@ -136,16 +135,19 @@ class SupplierWindow(QWidget):
         self.total_label = QLabel("Tổng số: 0")
         root.addWidget(self.total_label)
 
-    def load_data(self, *_):
+def load_data(self, *_):
         if not self.can_view:
             return
         try:
-            rows = self.service.list_suppliers(
-                self.search_input.text().strip(),
-                self.show_inactive_check.isChecked(),
-            )
-            self.total_label.setText(f"Tổng số: {len(rows)} nhà cung cấp")
-            self.table.setRowCount(0)
+            keyword = self.search_input.text().strip()
+            show_inactive = self.show_inactive_check.isChecked()
+
+            def fetch_page(page_cursor, page_size, sort_by, sort_order):
+                return self.service.list_suppliers_page(
+                    keyword, show_inactive,
+                    page_cursor=page_cursor, page_size=page_size,
+                    sort_by=sort_by, sort_order=sort_order,
+                )
 
             def append_row(row_index, row):
                 self.table.insertRow(row_index)
@@ -156,16 +158,38 @@ class SupplierWindow(QWidget):
                 for column, value in enumerate(values):
                     item = QTableWidgetItem("" if value is None else str(value))
                     if column == 0:
-                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
+                        item.setTextAlignment(
+                            Qt.AlignmentFlag.AlignCenter
+                            | Qt.AlignmentFlag.AlignVCenter
+                        )
                     self.table.setItem(row_index, column, item)
 
-            def on_finished():
-                pass
+            def set_total(total):
+                self.total_label.setText(f"Tổng số: {total} nhà cung cấp")
 
-            populate_table_in_batches(
-                self.table, rows, append_row, batch_size=50,
-                on_finished=on_finished,
-            )
+            def show_error(error):
+                QMessageBox.critical(self, "Lỗi tải dữ liệu", str(error))
+
+            sort_columns = {
+                0: "MANCC", 1: "TENNCC", 2: "SDT",
+                3: "DIACHI", 4: "MST", 5: "IS_DELETED",
+            }
+            if self._paged_table is None:
+                self._paged_table = PagedTableController(
+                    self.table, fetch_page, append_row, sort_columns,
+                    default_column=1,
+                    default_order=Qt.SortOrder.AscendingOrder,
+                    page_size=50,
+                    on_total_changed=set_total,
+                    on_error=show_error,
+                )
+            else:
+                self._paged_table.fetch_page = fetch_page
+                self._paged_table.append_row = append_row
+                self._paged_table.on_total_changed = set_total
+                self._paged_table.on_error = show_error
+
+            self._paged_table.reload()
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải dữ liệu", str(error))
 
