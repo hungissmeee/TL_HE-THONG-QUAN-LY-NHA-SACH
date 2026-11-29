@@ -189,6 +189,8 @@ def open_supplier_detail(db, supplier_code, parent=None):
             f"Không thể mở hồ sơ nhà cung cấp {code}.\\n{error}",
         )
 
+
+
 def open_shift_detail(db, shift_id, parent=None):
     """Mở chi tiết ca nếu tài khoản được phép xem chính ca đó."""
     from core.ca_lam_viec.repository import CaLamViecRepository
@@ -220,6 +222,7 @@ def open_shift_detail(db, shift_id, parent=None):
             f"Không thể mở chi tiết ca {shift_id}.\\n{error}",
         )
 
+
 def open_invoice_detail(db, invoice_code, parent=None):
     """Mở hóa đơn gốc ở chế độ chỉ xem từ một mã hóa đơn liên kết."""
     if not can_view_reference(db, "invoices"):
@@ -238,6 +241,30 @@ def open_invoice_detail(db, invoice_code, parent=None):
             parent, "Lỗi xem hóa đơn",
             f"Không thể mở chi tiết hóa đơn {code}.\\n{error}",
         )
+
+
+
+
+
+def open_return_detail(db, return_code, parent=None):
+    """Mở chi tiết phiếu đổi trả từ mã tham chiếu."""
+    if not can_view_reference(db, "returns"):
+        _deny_reference(parent, "phiếu đổi trả")
+        return
+    from PySide6.QtWidgets import QMessageBox
+    from ui.doi_tra.chi_tiet import ReturnDetailDialog
+
+    code = str(return_code or "").strip()
+    if not code:
+        return
+    try:
+        ReturnDetailDialog(db, code, parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem phiếu đổi trả",
+            f"Không thể mở chi tiết phiếu {code}.\\n{error}",
+        )
+
 
 def open_import_detail(db, import_code, parent=None):
     """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
@@ -259,6 +286,7 @@ def open_import_detail(db, import_code, parent=None):
             parent, "Lỗi xem phiếu nhập",
             f"Không thể mở chi tiết phiếu nhập {code}.\\n{error}",
         )
+
 
 def open_promotion_detail(db, promotion_code, parent=None):
     """Mở chương trình khuyến mãi ở chế độ chỉ xem từ mã tham chiếu."""
@@ -290,3 +318,4 @@ def open_promotion_detail(db, promotion_code, parent=None):
             parent, "Lỗi xem khuyến mãi",
             f"Không thể mở chi tiết chương trình {code}.\\n{error}",
         )
+

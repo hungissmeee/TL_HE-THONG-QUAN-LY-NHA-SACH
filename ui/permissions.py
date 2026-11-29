@@ -1,10 +1,20 @@
 """Các tiện ích phân quyền dùng chung cho giao diện nhà sách."""
 
 ROLE_PAGE_ACCESS = {
-    "Quản lý": ("home", "products", "suppliers", "imports", "invoices", "promotions", "authors", "genres", "publishers", "brands", "shifts"),
+    "Quản lý": (
+        "home", "products", "suppliers", "imports", "invoices",
+        "returns", "promotions", "authors", "genres", "publishers", "brands",
+        "shifts", "report_center",
+    ),
     "Thu ngân": ("home", "products", "invoices", "shifts"),
-    "Nhân viên kho": ("home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands", "shifts"),
-    "Kế toán": ("home", "products", "suppliers", "imports", "invoices", "shifts"),
+    "Nhân viên kho": (
+        "home", "products", "suppliers", "imports", "authors",
+        "genres", "publishers", "brands", "shifts",
+    ),
+    "Kế toán": (
+        "home", "products", "suppliers", "imports", "invoices",
+        "returns", "shifts", "report_center",
+    ),
 }
 
 ALL_PAGE_KEYS = frozenset(

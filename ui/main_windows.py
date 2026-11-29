@@ -16,26 +16,34 @@ from ui.nhan_vien import EmployeeWindow
 from ui.danh_muc import CatalogPage
 from ui.ca_lam_viec import ShiftWindow
 from ui.hoa_don import InvoiceWindow
+from ui.bao_cao import ReportCenterPage
 from ui.permissions import allowed_pages_for_user
 from ui.phieu_nhap import ImportWindow
 from ui.nha_cung_cap import SupplierWindow
+from ui.doi_tra import ReturnWindow
 from ui.khuyen_mai import PromotionWindow
 
 class MainWindow(SidebarNavigationMixin, QMainWindow):
     """Cửa sổ chính quản lý điều hướng, nhóm menu và quyền hiển thị chức năng."""
 
     ROLE_PAGE_ACCESS = {
+        # Quản lý giám sát nghiệp vụ và xem đầy đủ báo cáo.
+        # Quản lý tài khoản nhân viên vẫn dành riêng cho Admin.
         "Quản lý": (
-            "home", "products", "suppliers", "imports", "invoices", "promotions", "authors", "genres", "publishers", "brands", "shifts",
+            "home", "products", "suppliers", "imports", "invoices",
+            "returns", "promotions", "authors", "genres", "publishers", "brands",
+            "shifts", "report_center",
         ),
         "Thu ngân": (
             "home", "products", "invoices", "shifts",
         ),
         "Nhân viên kho": (
-            "home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands", "shifts",
+            "home", "products", "suppliers", "imports", "authors",
+            "genres", "publishers", "brands", "shifts",
         ),
         "Kế toán": (
-            "home", "products", "suppliers", "imports", "invoices", "shifts",
+            "home", "products", "suppliers", "imports", "invoices",
+            "returns", "shifts", "report_center",
         ),
     }
 
@@ -65,31 +73,37 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             {
                 "key": "overview",
                 "title": "TỔNG QUAN",
-                "pages": ["home"],,
+                "pages": ["home"],
                 "expanded": True,
             },
             {
                 "key": "sales",
                 "title": "BÁN HÀNG",
-                "pages": ["invoices", "promotions"],,
+                "pages": ["invoices", "returns", "promotions"],
                 "expanded": True,
             },
             {
                 "key": "inventory",
                 "title": "QUẢN LÝ KHO",
-                "pages": ["products", "suppliers", "imports"],,
+                "pages": ["products", "suppliers", "imports"],
                 "expanded": True,
             },
             {
                 "key": "catalogs",
                 "title": "QUẢN LÝ DANH MỤC",
-                "pages": ["authors", "genres", "publishers", "brands"],,
+                "pages": ["authors", "genres", "publishers", "brands"],
+                "expanded": False,
+            },
+            {
+                "key": "reports",
+                "title": "BÁO CÁO",
+                "pages": ["report_center"],
                 "expanded": False,
             },
             {
                 "key": "people",
                 "title": "QUẢN LÝ NHÂN SỰ",
-                "pages": ["employees", "shifts"],,
+                "pages": ["employees", "shifts"],
                 "expanded": True,
             },
         ]
@@ -268,14 +282,19 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
         add_allowed_page(
             "invoices", "Hóa đơn", lambda: InvoiceWindow(self.db)
         )
-        
+        add_allowed_page(
+            "report_center", "Trung tâm báo cáo",
+            lambda: ReportCenterPage(self.db)
+        )
         add_allowed_page(
             "imports", "Phiếu nhập", lambda: ImportWindow(self.db)
         )
         add_allowed_page(
             "suppliers", "Nhà cung cấp", lambda: SupplierWindow(self.db)
         )
-        
+        add_allowed_page(
+            "returns", "Đổi trả", lambda: ReturnWindow(self.db)
+        )
         add_allowed_page(
             "promotions", "Khuyến mãi", lambda: PromotionWindow(self.db)
         )
@@ -309,11 +328,16 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             page.load_invoices()
         elif isinstance(page, ImportWindow):
             page.load_imports()
+        elif isinstance(page, ReturnWindow):
+            page.load_returns()
         elif isinstance(page, ShiftWindow):
             if page.is_manager:
                 page.refresh_manager_view()
             else:
                 page.refresh_employee_view()
+        elif isinstance(page, ReportCenterPage):
+            page.refresh_data()
+
     # ==================================================
     # TRANG TỔNG QUAN
     # ==================================================
