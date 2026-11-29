@@ -170,7 +170,7 @@ def create_table_action_panel(message, parent=None):
 
 
 def pause_table_sorting(table: QTableWidget):
-    """Tạm dừng sắp xếp khi đang thêm hoặc tải lại dữ liệu."""
+    """Tạm dừng sắp xếp trong lúc thêm một lô dữ liệu vào bảng."""
 
     if hasattr(table, "_sort_restore_state"):
         return
@@ -187,7 +187,7 @@ def pause_table_sorting(table: QTableWidget):
 
 
 def resume_table_sorting(table: QTableWidget):
-    """Khôi phục sắp xếp sau khi tải dữ liệu."""
+    """Khôi phục đúng cột và chiều sắp xếp sau khi thêm dữ liệu."""
 
     state = getattr(table, "_sort_restore_state", None)
 
@@ -199,14 +199,19 @@ def resume_table_sorting(table: QTableWidget):
     if not state["enabled"]:
         return
 
-    table.setSortingEnabled(True)
-
     column = state["column"]
     order = state["order"]
+    header = table.horizontalHeader()
 
     if 0 <= column < table.columnCount():
-        table.horizontalHeader().setSortIndicator(column, order)
+        # Đặt chỉ báo trước khi bật lại để tránh sắp xếp nhầm theo cột cũ.
+        header.setSortIndicator(column, order)
+
+    table.setSortingEnabled(True)
+
+    if 0 <= column < table.columnCount():
         table.sortItems(column, order)
+
 
 def populate_table_in_batches(
     table,
@@ -215,9 +220,10 @@ def populate_table_in_batches(
     batch_size=50,
     on_finished=None,
 ):
-    """Dựng QTableWidget từng lô; nạp lô tiếp theo khi người dùng cuộn gần cuối."""
+    """Nạp bảng theo lô; cho phép sắp xếp và nạp hết khi người dùng yêu cầu sắp xếp."""
     previous = getattr(table, "_lazy_population_state", None)
     if previous is not None:
+        previous["cancelled"] = True
         previous["timer"].stop()
         try:
             table.verticalScrollBar().valueChanged.disconnect(
@@ -225,33 +231,81 @@ def populate_table_in_batches(
             )
         except (RuntimeError, TypeError):
             pass
+        try:
+            previous["header"].sectionClicked.disconnect(
+                previous["header_click_callback"]
+            )
+        except (RuntimeError, TypeError):
+            pass
         previous["timer"].deleteLater()
 
-    pause_table_sorting(table)
     data = list(rows or [])
-    state = {"index": 0, "loading": False}
+    pause_table_sorting(table)
+
+    state = {
+        "index": 0,
+        "loading": False,
+        "load_all": False,
+        "finished": False,
+        "cancelled": False,
+    }
     timer = QTimer(table)
     timer.setSingleShot(True)
     state["timer"] = timer
 
+    header = table.horizontalHeader()
+    state["header"] = header
+
     def finish():
+        if state["finished"] or state["cancelled"]:
+            return
+
+        state["finished"] = True
         try:
             table.verticalScrollBar().valueChanged.disconnect(
                 state["scroll_callback"]
             )
         except (RuntimeError, TypeError):
             pass
+        try:
+            header.sectionClicked.disconnect(
+                state["header_click_callback"]
+            )
+        except (RuntimeError, TypeError):
+            pass
+
         if getattr(table, "_lazy_population_state", None) is state:
             delattr(table, "_lazy_population_state")
+
         timer.stop()
         timer.deleteLater()
         resume_table_sorting(table)
+
         if on_finished is not None:
             on_finished()
 
-    def load_batch():
-        if state["loading"]:
+    def request_full_load(_column):
+        """Nạp phần dữ liệu còn lại để thao tác sắp xếp áp dụng cho toàn bộ kết quả."""
+        if state["finished"] or state["cancelled"]:
             return
+        if not table.isSortingEnabled():
+            return
+
+        state["load_all"] = True
+        if not state["loading"] and not timer.isActive():
+            timer.start(0)
+
+    def load_batch():
+        if state["finished"] or state["cancelled"] or state["loading"]:
+            return
+
+        if state["index"] >= len(data):
+            finish()
+            return
+
+        # Mỗi lô chỉ tạm tắt sắp xếp trong lúc thêm dòng; giữa các lô,
+        # người dùng vẫn có thể bấm tiêu đề để sắp xếp bảng.
+        pause_table_sorting(table)
         state["loading"] = True
         end = min(state["index"] + max(1, int(batch_size)), len(data))
         try:
@@ -269,18 +323,30 @@ def populate_table_in_batches(
             finish()
             return
 
+        resume_table_sorting(table)
+
+        # Khi người dùng yêu cầu sắp xếp, nạp tiếp tất cả các lô còn lại
+        # để kết quả cuối cùng được sắp xếp trên toàn bộ tập dữ liệu.
+        if state["load_all"]:
+            timer.start(0)
+            return
+
         scrollbar = table.verticalScrollBar()
         if scrollbar.value() >= scrollbar.maximum() - 4:
             timer.start(0)
 
     def load_when_near_bottom(value):
+        if state["finished"] or state["cancelled"] or state["load_all"]:
+            return
         scrollbar = table.verticalScrollBar()
         if value >= scrollbar.maximum() - 4 and not timer.isActive():
             timer.start(0)
 
     state["scroll_callback"] = load_when_near_bottom
+    state["header_click_callback"] = request_full_load
     table._lazy_population_state = state
+
+    header.sectionClicked.connect(request_full_load)
     timer.timeout.connect(load_batch)
     table.verticalScrollBar().valueChanged.connect(load_when_near_bottom)
     timer.start(0)
-
