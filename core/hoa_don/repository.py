@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from core.sql_support import (
-    assert_employee_identity, fetch_paged_rows, resolve_connection, restore_and_activate_product,
+    assert_employee_identity, fetch_keyset_rows, resolve_connection, restore_and_activate_product,
 )
 
 
@@ -169,8 +169,8 @@ class HoaDonRepository:
         finally:
             cursor.close()
 
-def list_invoices_page(
-        self, start_date, end_date, keyword="", offset=0, page_size=50,
+    def list_invoices_page(
+        self, start_date, end_date, keyword="", page_cursor=None, page_size=50,
         sort_by="NGAYLAP", sort_order="DESC",
     ):
         """Lấy một trang hóa đơn; lọc, sort và count đều thực hiện tại SQL Server."""
@@ -233,12 +233,12 @@ def list_invoices_page(
                 "SOCA": "[SOCA]", "TONGTHANHTOAN": "[TOTAL_AMOUNT]",
                 "TIENKHACHDUA": "[TIENKHACHDUA]", "TRANGTHAI": "[TRANGTHAI]",
             }
-            rows, total = fetch_paged_rows(
-                cursor, sql, params, offset=offset, page_size=page_size,
+            rows, total, next_cursor = fetch_keyset_rows(
+                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAYLAP", tie_breaker="[MAHD]",
             )
-            return [tuple(row) for row in rows], total
+            return [tuple(row) for row in rows], total, next_cursor
         finally:
             cursor.close()
 
