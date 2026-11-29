@@ -1,6 +1,6 @@
 """Repository SQL cho phân hệ nhà cung cấp."""
 
-from core.sql_support import fetch_paged_rows, resolve_connection
+from core.sql_support import fetch_keyset_rows, resolve_connection
 
 
 class NhaCungCapRepository:
@@ -59,8 +59,8 @@ class NhaCungCapRepository:
         finally:
             cursor.close()
 
-def list_suppliers_page(
-        self, keyword="", show_inactive=False, offset=0, page_size=50,
+    def list_suppliers_page(
+        self, keyword="", show_inactive=False, page_cursor=None, page_size=50,
         sort_by="TENNCC", sort_order="ASC",
     ):
         """Lấy một trang nhà cung cấp và vẫn ưu tiên nhà cung cấp đang hoạt động."""
@@ -93,13 +93,13 @@ def list_suppliers_page(
                 "DIACHI": "[DIACHI]", "MST": "[MST]",
                 "IS_DELETED": "[IS_DELETED]",
             }
-            rows, total = fetch_paged_rows(
-                cursor, sql, params, offset=offset, page_size=page_size,
+            rows, total, next_cursor = fetch_keyset_rows(
+                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="TENNCC",
                 tie_breaker=("[MANCC]",),
             )
-            return [tuple(row) for row in rows], total
+            return [tuple(row) for row in rows], total, next_cursor
         finally:
             cursor.close()
 
