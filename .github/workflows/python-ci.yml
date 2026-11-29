@@ -5,9 +5,11 @@ on:
     branches:
       - feature/web-app
       - refactor-app
+      - "sprint-*"
   pull_request:
     branches:
       - fix/refactor-business-logic-and-setup
+      - "sprint-*"
   workflow_dispatch:
 
 permissions:
