@@ -95,8 +95,7 @@ class ReturnRepository:
                     COALESCE(CT.SOLUONG, 0),
                     COALESCE(R.DA_XU_LY, 0),
                     COALESCE(R.DA_HOAN_TIEN, 0),
-                    COALESCE(CT.DONGIA, 0),
-                    COALESCE(CT.VAT, 0)
+                    COALESCE(CT.DONGIA, 0)
                 FROM dbo.CHI_TIET_HOA_DON CT
                 LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
                 OUTER APPLY (
@@ -131,7 +130,6 @@ class ReturnRepository:
                     "refunded": refunded,
                     "remaining": max(purchased - processed, 0),
                     "original_price": Decimal(str(row[6] or 0)),
-                    "vat": Decimal(str(row[7] or 0)),
                 })
             return {
                 "invoice_code": invoice_code,
@@ -353,7 +351,6 @@ class ReturnRepository:
                     CT.MASP,
                     COALESCE(CT.SOLUONG, 0),
                     COALESCE(CT.DONGIA, 0),
-                    COALESCE(CT.VAT, 0),
                     COALESCE(R.DA_XU_LY, 0),
                     COALESCE(R.DA_HOAN_TIEN, 0)
                 FROM dbo.CHI_TIET_HOA_DON CT WITH (UPDLOCK, HOLDLOCK)
@@ -380,8 +377,8 @@ class ReturnRepository:
             for row in cursor.fetchall():
                 product_code = str(row[0] or "").strip()
                 purchased = int(row[1] or 0)
-                processed = int(row[4] or 0)
-                refunded = int(row[5] or 0)
+                processed = int(row[3] or 0)
+                refunded = int(row[4] or 0)
                 if not product_code:
                     raise ValueError("Hóa đơn có dòng sản phẩm không hợp lệ.")
                 if (
@@ -397,7 +394,6 @@ class ReturnRepository:
                     "processed": processed,
                     "refunded": refunded,
                     "original_price": Decimal(str(row[2] or 0)),
-                    "vat": Decimal(str(row[3] or 0)),
                 }
                 invoice_items.append(product_line)
                 invoice_lines[product_code] = product_line
@@ -507,12 +503,11 @@ class ReturnRepository:
             for line in payload["items"]:
                 cursor.execute("""
                     INSERT INTO dbo.CHI_TIET_DOI_TRA
-                        (MASP, MAPDT, SOLUONG, VAT,
+                        (MASP, MAPDT, SOLUONG,
                          TINHTRANGHANG, HINH_THUC_XU_LY)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?)
                 """,
                     line["product_code"], return_code, line["quantity"],
-                    invoice_lines[line["product_code"]]["vat"],
                     line["condition"], line["action"],
                 )
 
