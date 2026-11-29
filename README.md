@@ -270,7 +270,8 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 │       ├── 004_restrict_employee_write_permissions.sql
 │       ├── 005_align_permissions_with_current_workflows.sql
 │       ├── 006_refine_warehouse_permissions.sql
-│       └── 007_add_shift_close_procedure_and_audit.sql
+│       ├── 007_add_shift_close_procedure_and_audit.sql
+│       └── 008_remove_return_detail_vat.sql
 ├── core/
 │   ├── bao_cao/
 │   │   ├── repository.py
@@ -426,7 +427,7 @@ Nếu đang nâng cấp database được tạo từ phiên bản trước:
 
 1. Sao lưu database.
 2. Kiểm tra phiên bản schema và dữ liệu hiện tại.
-3. Chạy lần lượt các tệp migration trong database/migrations/, theo thứ tự số từ 001 đến 007.
+3. Chạy lần lượt các tệp migration trong database/migrations/, theo thứ tự số từ 001 đến 008.
 4. Kiểm tra lại các role và quyền SQL sau khi chạy.
 5. Kiểm thử đăng nhập bằng từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
@@ -441,6 +442,7 @@ Các migration hiện có có nhiệm vụ:
 | 005_align_permissions_with_current_workflows.sql | Đồng bộ quyền SQL với các luồng nhập hàng, ca làm việc và nhà cung cấp. |
 | 006_refine_warehouse_permissions.sql | Tinh chỉnh quyền Nhân viên kho và các thao tác trên chi tiết phiếu nhập. |
 | 007_add_shift_close_procedure_and_audit.sql | Loại bỏ các đối tượng audit/procedure cũ và đặt quyền ghi tiền cuối ca trực tiếp cho Kế toán. |
+| 008_remove_return_detail_vat.sql | Xóa cột VAT và ràng buộc VAT không còn sử dụng trong CHI_TIET_DOI_TRA. |
 
 Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Không bỏ qua thứ tự migration. Việc chạy migration trên dữ liệu đang sử dụng cần được thực hiện sau khi sao lưu và có kế hoạch kiểm tra dữ liệu.
 
