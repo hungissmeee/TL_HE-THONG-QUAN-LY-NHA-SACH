@@ -234,7 +234,7 @@ class ImportWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
-def load_imports(self):
+    def load_imports(self):
         if not self.can_view:
             return
         if self.from_date.date() > self.to_date.date():
