@@ -8,17 +8,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
     QTableWidget, QHeaderView,
     QStackedWidget, QMessageBox, QAbstractItemView, QComboBox
+    QTableWidgetItem,
 )
 
 from PySide6.QtCore import Qt
 from ui.tai_khoan import EmployeePermissionDialog
 from core.nhan_vien.repository import NhanVienRepository
 from core.nhan_vien.service import NhanVienService
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    PagedTableController,
-)
+from ui.table_sort import PagedTableController
 
 from .chi_tiet import EmployeeDetailDialog
 
@@ -125,8 +122,6 @@ class EmployeeWindow(QWidget):
             "Vai trò",
             "Số điện thoại"
         ])
-        prepare_sortable_table(self.table)
-
         self.table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
@@ -166,8 +161,9 @@ class EmployeeWindow(QWidget):
     # TẢI DANH SÁCH NHÂN VIÊN
     # ======================================
 
+
     def load_employees(self):
-        """Tải từng trang nhân viên theo bộ lọc và thứ tự đang chọn."""
+        """Tải từng trang nhân viên theo từ khóa và thứ tự đang chọn."""
         try:
             keyword = self.search_input.text().strip()
 
@@ -180,15 +176,18 @@ class EmployeeWindow(QWidget):
             def append_row(row_index, employee):
                 self.table.insertRow(row_index)
                 for col_index, value in enumerate(employee):
-                    item = QTableWidgetItem("" if value is None else str(value))
-                    self.table.setItem(row_index, col_index, item)
+                    self.table.setItem(
+                        row_index, col_index,
+                        QTableWidgetItem("" if value is None else str(value))
+                    )
 
             def set_total(total):
                 self.total_label.setText(f"Tổng số nhân viên: {total}")
 
             def show_error(error):
                 QMessageBox.critical(
-                    self, "Lỗi", f"Không thể tải danh sách nhân viên!\\n{error}"
+                    self, "Lỗi",
+                    f"Không thể tải danh sách nhân viên!\\n{error}"
                 )
 
             sort_columns = {
@@ -212,7 +211,8 @@ class EmployeeWindow(QWidget):
             self._paged_table.reload()
         except Exception as error:
             QMessageBox.critical(
-                self, "Lỗi", f"Không thể tải danh sách nhân viên!\\n{error}"
+                self, "Lỗi",
+                f"Không thể tải danh sách nhân viên!\\n{error}"
             )
 
     def create_add_page(self):

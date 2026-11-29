@@ -12,12 +12,9 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QMessageBox,
     QAbstractItemView,
+    QTableWidgetItem,
 )
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    PagedTableController,
-)
+from ui.table_sort import PagedTableController
 from .chi_tiet import ProductDetailDialog
 from .bieu_mau import ProductFormDialog
 from ui.formatters import format_product_number
@@ -97,7 +94,6 @@ class ProductWindow(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(len(PRODUCT_TABLE_HEADERS))
         self.table.setHorizontalHeaderLabels(PRODUCT_TABLE_HEADERS)
-        prepare_sortable_table(self.table)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -121,6 +117,7 @@ class ProductWindow(QWidget):
             self.add_button.setVisible(is_admin)
             self.can_edit_products = is_admin
             self.can_delete_products = is_admin
+
 
     def load_products(self):
         try:
@@ -154,7 +151,8 @@ class ProductWindow(QWidget):
 
             def show_error(error):
                 QMessageBox.critical(
-                    self, "Lỗi", f"Không thể tải danh sách sản phẩm!\\n{error}"
+                    self, "Lỗi",
+                    f"Không thể tải danh sách sản phẩm!\\n{error}"
                 )
 
             sort_columns = {
@@ -180,7 +178,8 @@ class ProductWindow(QWidget):
             self._paged_table.reload()
         except Exception as error:
             QMessageBox.critical(
-                self, "Lỗi", f"Không thể tải danh sách sản phẩm!\\n{error}"
+                self, "Lỗi",
+                f"Không thể tải danh sách sản phẩm!\\n{error}"
             )
 
     def clear_search(self):

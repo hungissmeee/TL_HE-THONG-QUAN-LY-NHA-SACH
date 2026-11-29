@@ -18,17 +18,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QDateEdit,
     QComboBox,
+    QTableWidgetItem,
 )
 from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_links import (
     connect_detail_cell, connect_detail_cells, style_link_item,
     open_supplier_detail, open_employee_detail,
 )
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    PagedTableController,
-)
+from ui.table_sort import PagedTableController
 from .dung_chung import money, date_text
 from .tao_bieu_mau import CreateImportDialog
 from .chi_tiet import ImportDetailDialog
@@ -162,11 +159,6 @@ class ImportWindow(QWidget):
             "Mã phiếu", "Ngày nhập", "Nhà cung cấp", "Nhân viên lập",
             "Loại phiếu", "Số HĐ NCC", "Tổng giá trị", "Trạng thái"
         ])
-        prepare_sortable_table(
-            self.table,
-            default_column=1,
-            default_order=Qt.SortOrder.DescendingOrder
-        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -233,6 +225,7 @@ class ImportWindow(QWidget):
             self.apply_quick_date_filter()
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
+
 
     def load_imports(self):
         if not self.can_view:

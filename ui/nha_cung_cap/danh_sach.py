@@ -14,12 +14,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QAbstractItemView,
     QCheckBox,
+    QTableWidgetItem,
 )
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    PagedTableController,
-)
+from ui.table_sort import PagedTableController
 from .bieu_mau import SupplierFormDialog
 from .chi_tiet import SupplierDetailDialog
 from core.nha_cung_cap.repository import NhaCungCapRepository
@@ -116,7 +113,6 @@ class SupplierWindow(QWidget):
             "Mã NCC", "Tên nhà cung cấp", "Số điện thoại",
             "Địa chỉ", "Mã số thuế", "Trạng thái"
         ])
-        prepare_sortable_table(self.table)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -134,6 +130,7 @@ class SupplierWindow(QWidget):
 
         self.total_label = QLabel("Tổng số: 0")
         root.addWidget(self.total_label)
+
 
     def load_data(self, *_):
         if not self.can_view:

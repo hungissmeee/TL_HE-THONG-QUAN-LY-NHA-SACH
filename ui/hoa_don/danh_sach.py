@@ -18,17 +18,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QDateEdit,
     QComboBox,
+    QTableWidgetItem,
 )
 from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_links import (
     connect_detail_cell, connect_detail_cells, style_link_item,
     open_employee_detail, open_shift_detail,
 )
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    PagedTableController,
-)
+from ui.table_sort import PagedTableController
 from .dung_chung import money, date_text
 from .tao_bieu_mau import CreateInvoiceDialog
 from .chi_tiet import InvoiceDetailDialog
@@ -169,12 +166,6 @@ class InvoiceWindow(QWidget):
             "Số ca", "Tổng thanh toán", "Tiền khách đưa", "Trạng thái"
         ])
 
-        prepare_sortable_table(
-            self.table,
-            default_column=1,
-            default_order=Qt.SortOrder.DescendingOrder
-        )
-
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -244,6 +235,7 @@ class InvoiceWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
+
     def load_invoices(self):
         if self.from_date.date() > self.to_date.date():
             QMessageBox.warning(
@@ -275,17 +267,16 @@ class InvoiceWindow(QWidget):
                     ),
                 ]
                 for col, value in enumerate(values):
-                    item = QTableWidgetItem(str(value or ""))
-                    self.table.setItem(index, col, item)
+                    self.table.setItem(index, col, QTableWidgetItem(str(value or "")))
 
             def set_total(total):
                 self.total_label.setText(f"Tổng số hóa đơn: {total}")
 
-            def page_loaded():
-                self.update_action_buttons()
-
             def show_error(error):
                 QMessageBox.critical(self, "Lỗi tải hóa đơn", str(error))
+
+            def page_loaded():
+                self.update_action_buttons()
 
             sort_columns = {
                 0: "MAHD", 1: "NGAYLAP", 2: "TENNV", 3: "MACA",

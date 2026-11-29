@@ -9,9 +9,6 @@ from PySide6.QtCore import QTimer
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
     QTableWidget,
     QTableWidgetItem,
 )
@@ -153,23 +150,6 @@ def prepare_sortable_table(
     # sau mỗi lần lọc, kể cả khi một lượt nạp dữ liệu trước đó bị hủy giữa chừng.
     table._sortable_table_configured = True
     table.setSortingEnabled(True)
-
-
-def create_table_action_panel(message, parent=None):
-    """Tạo vùng thông tin và nút thao tác thống nhất bên dưới bảng dữ liệu."""
-    panel = QFrame(parent)
-    panel.setObjectName("tableActionPanel")
-
-    layout = QHBoxLayout(panel)
-    layout.setContentsMargins(14, 10, 14, 10)
-    layout.setSpacing(10)
-
-    hint_label = QLabel(message, panel)
-    hint_label.setObjectName("tableActionHint")
-    hint_label.setWordWrap(True)
-    layout.addWidget(hint_label, 1)
-
-    return panel, layout, hint_label
 
 
 def pause_table_sorting(table: QTableWidget):

@@ -17,13 +17,10 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QAbstractItemView,
     QCheckBox,
+    QTableWidgetItem,
 )
 
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    PagedTableController,
-)
+from ui.table_sort import PagedTableController
 from .bieu_mau import PromotionFormDialog
 from core.khuyen_mai.repository import KhuyenMaiRepository
 from core.khuyen_mai.service import KhuyenMaiService
@@ -179,11 +176,6 @@ class PromotionWindow(QWidget):
             "Kết thúc",
             "Trạng thái",
         ])
-        prepare_sortable_table(
-            self.table,
-            default_column=3,
-            default_order=Qt.SortOrder.DescendingOrder,
-        )
         self.table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers
         )
@@ -235,8 +227,9 @@ class PromotionWindow(QWidget):
             return ""
         return f"{float(value):.2f}".replace(".", ",") + "%"
 
+
     def load_promotions(self, *_):
-        """Tải từng trang khuyến mãi tại SQL Server."""
+        """Tải từng trang khuyến mãi từ SQL Server."""
         if not self.can_view:
             return
         try:
