@@ -72,12 +72,12 @@ def restore_and_activate_product(cursor, product_code, quantity):
 
 
 
-def fetch_keyset_rows(
+def fetch_paged_rows(
     cursor,
     select_sql,
     params=(),
     *,
-    page_cursor=None,
+    offset=0,
     page_size=50,
     sort_by=None,
     sort_order="ASC",
@@ -85,17 +85,21 @@ def fetch_keyset_rows(
     default_sort_by=None,
     tie_breaker=None,
 ):
-    """Truy vấn trang kế tiếp bằng seek predicate, không dùng OFFSET.
+    """Thực thi truy vấn phân trang SQL Server với sort key được whitelist.
 
-    page_cursor là bộ (null_rank, sort_value, tie_value) do lần truy vấn trước
-    trả về. Tên cột sắp xếp và khóa phụ chỉ được lấy từ whitelist của Repository.
-    Các giá trị NULL được xếp cuối để phân trang không bỏ sót dữ liệu.
+    select_sql phải là một SELECT không có ORDER BY hoặc dấu chấm phẩy cuối.
+    Hàm bọc SELECT trong CTE, đếm tổng số bản ghi sau lọc bằng COUNT_BIG OVER,
+    rồi mới áp dụng ORDER BY/OFFSET/FETCH. Mỗi trang vì vậy có thứ tự ổn định
+    trên toàn bộ tập kết quả, không phụ thuộc vào số dòng đã render ở giao diện.
     """
     try:
+        offset = int(offset)
         page_size = int(page_size)
     except (TypeError, ValueError):
-        raise ValueError("Kích thước trang không hợp lệ.")
+        raise ValueError("Thông số phân trang không hợp lệ.")
 
+    if offset < 0:
+        raise ValueError("Vị trí bắt đầu trang không được âm.")
     if page_size < 1 or page_size > 200:
         raise ValueError("Kích thước trang phải nằm trong khoảng 1 đến 200.")
 
@@ -111,15 +115,16 @@ def fetch_keyset_rows(
     if direction not in {"ASC", "DESC"}:
         direction = "ASC"
 
-    tie_expression = tie_breaker
-    if isinstance(tie_expression, (list, tuple)):
-        if len(tie_expression) != 1:
-            raise ValueError("Keyset hiện yêu cầu đúng một khóa phụ duy nhất.")
-        tie_expression = tie_expression[0]
-    if not tie_expression:
-        raise ValueError("Keyset cần một khóa chính phụ để bảo đảm thứ tự ổn định.")
-
-    for expression in (sort_expression, tie_expression):
+    # Các biểu thức ORDER BY chỉ được lấy từ map hằng số do Repository cung cấp.
+    # Không nhận tên cột SQL trực tiếp từ đầu vào giao diện.
+    tie_breakers = (
+        list(tie_breaker)
+        if isinstance(tie_breaker, (list, tuple))
+        else ([tie_breaker] if tie_breaker else [])
+    )
+    for expression in [sort_expression, *tie_breakers]:
+        if expression is None:
+            continue
         if (
             not isinstance(expression, str)
             or len(expression) < 3
@@ -129,100 +134,37 @@ def fetch_keyset_rows(
         ):
             raise ValueError("Biểu thức sắp xếp SQL không hợp lệ.")
 
-    base_query = str(select_sql or "").strip().rstrip(";")
-    if base_query[:6].casefold() != "select":
-        raise ValueError("Truy vấn keyset phải bắt đầu bằng SELECT.")
-
-    # NULL luôn đứng cuối; khóa phụ tăng dần để phân biệt các dòng trùng giá trị.
-    order_clause = (
-        f"__SORT_NULL ASC, __SORT_VALUE {direction}"
+    tie_clause = "".join(
+        f", {expression} ASC"
+        for expression in tie_breakers
+        if expression.casefold() != sort_expression.casefold()
     )
-    same_key = sort_expression.casefold() == tie_expression.casefold()
-    if not same_key:
-        order_clause += ", __TIE_VALUE ASC"
 
-    seek_sql = ""
-    seek_params = ()
-    if page_cursor is not None:
-        try:
-            null_rank, last_sort_value, last_tie_value = page_cursor
-            null_rank = int(null_rank)
-            if null_rank not in (0, 1):
-                raise ValueError
-        except (TypeError, ValueError):
-            raise ValueError("Con trỏ phân trang không hợp lệ.")
-
-        if same_key:
-            if null_rank == 1:
-                seek_sql = "WHERE 1 = 0"
-            else:
-                operator = ">" if direction == "ASC" else "<"
-                seek_sql = f"WHERE __SORT_VALUE {operator} ?"
-                seek_params = (last_sort_value,)
-        elif null_rank == 1:
-            seek_sql = (
-                "WHERE __SORT_NULL = 1 AND __TIE_VALUE > ?"
-            )
-            seek_params = (last_tie_value,)
-        else:
-            operator = ">" if direction == "ASC" else "<"
-            seek_sql = f"""
-                WHERE __SORT_NULL = 1
-                   OR (
-                        __SORT_NULL = 0
-                        AND (
-                            __SORT_VALUE {operator} ?
-                            OR (
-                                __SORT_VALUE = ?
-                                AND __TIE_VALUE > ?
-                            )
-                        )
-                   )
-            """
-            seek_params = (
-                last_sort_value, last_sort_value, last_tie_value
-            )
+    base_query = str(select_sql or "").strip().rstrip(";")
+    if not base_query[:6].casefold() == "select":
+        raise ValueError("Truy vấn phân trang phải bắt đầu bằng SELECT.")
 
     paged_sql = f"""
         WITH FilteredRows AS (
             {base_query}
-        ),
-        CountedRows AS (
-            SELECT FilteredRows.*, COUNT_BIG(*) OVER () AS __TOTAL_COUNT
-            FROM FilteredRows
-        ),
-        KeyedRows AS (
-            SELECT
-                CountedRows.*,
-                CASE WHEN {sort_expression} IS NULL THEN 1 ELSE 0 END
-                    AS __SORT_NULL,
-                {sort_expression} AS __SORT_VALUE,
-                {tie_expression} AS __TIE_VALUE
-            FROM CountedRows
         )
-        SELECT *
-        FROM KeyedRows
-        {seek_sql}
-        ORDER BY {order_clause}
-        FETCH NEXT ? ROWS ONLY
+        SELECT FilteredRows.*, COUNT_BIG(*) OVER () AS __TOTAL_COUNT
+        FROM FilteredRows
+        ORDER BY {sort_expression} {direction}{tie_clause}
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
     """
-    query_params = tuple(params or ()) + tuple(seek_params) + (page_size,)
+    query_params = tuple(params or ()) + (offset, page_size)
     cursor.execute(paged_sql, *query_params)
     fetched = cursor.fetchall()
 
     if not fetched:
-        return [], (0 if page_cursor is None else None), None
+        # Trang đầu rỗng nghĩa là tập kết quả hiện tại không có bản ghi.
+        # Trang sau rỗng có thể do dữ liệu vừa bị thay đổi; caller giữ total cũ.
+        return [], (0 if offset == 0 else None)
 
     rows = []
+    total_count = int(tuple(fetched[0])[-1] or 0)
     for row in fetched:
         values = tuple(row)
-        rows.append(values[:-4])
-
-    last_values = tuple(fetched[-1])
-    next_cursor = (
-        int(last_values[-4]),
-        last_values[-3],
-        last_values[-2],
-    )
-    total_count = int(tuple(fetched[0])[-1] or 0)
-    return rows, total_count, next_cursor
+        rows.append(values[:-1])
+    return rows, total_count
