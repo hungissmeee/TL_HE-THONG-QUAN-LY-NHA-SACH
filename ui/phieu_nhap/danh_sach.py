@@ -24,7 +24,6 @@ from ui.table_links import (
     connect_detail_cell, connect_detail_cells, style_link_item,
     open_supplier_detail, open_employee_detail,
 )
-from ui.permissions import can_view_reference
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
