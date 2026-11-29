@@ -109,7 +109,8 @@ class InvoiceDetailDialog(QDialog):
 
         form.addRow("Mã hóa đơn:", QLabel(str(self.header["mahd"])))
         form.addRow("Ngày, giờ lập:", QLabel(date_text(self.header["ngaylap"])))
-        employee_link = make_clickable_label(
+        employee_link = make_authorized_label(
+            self.db, "employees",
             f"{self.header['tennv'] or ''} ({self.header['manv'] or ''})",
             lambda: open_employee_detail(self.db, self.header["manv"], self),
             "Nhấn để xem hồ sơ nhân viên.",
@@ -126,7 +127,13 @@ class InvoiceDetailDialog(QDialog):
             )
             form.addRow("Ca làm việc:", shift_link)
         else:
-            form.addRow("Ca làm việc:", QLabel(shift_text))
+            shift_link = make_authorized_label(
+            self.db, "shifts", shift_text,
+            lambda: open_shift_detail(self.db, self.header["maca"], self),
+            "Nhấn để xem chi tiết ca làm việc.",
+            record_id=self.header["maca"],
+        )
+        form.addRow("Ca làm việc:", shift_link)
         status = self.header["status"]
         status_text = "Đã hủy" if status == 0 else (
             "Đã thanh toán" if status == 1 else "Không xác định"
