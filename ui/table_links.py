@@ -200,3 +200,76 @@ def open_invoice_detail(db, invoice_code, parent=None):
         )
 
 
+
+
+
+def open_return_detail(db, return_code, parent=None):
+    """Mở chi tiết phiếu đổi trả từ mã tham chiếu."""
+    from PySide6.QtWidgets import QMessageBox
+    from ui.doi_tra.chi_tiet import ReturnDetailDialog
+
+    code = str(return_code or "").strip()
+    if not code:
+        return
+    try:
+        ReturnDetailDialog(db, code, parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem phiếu đổi trả",
+            f"Không thể mở chi tiết phiếu {code}.\\n{error}",
+        )
+
+
+def open_import_detail(db, import_code, parent=None):
+    """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
+    from PySide6.QtWidgets import QMessageBox
+    from core.phieu_nhap.repository import PhieuNhapRepository
+    from core.phieu_nhap.service import PhieuNhapService
+    from ui.phieu_nhap.chi_tiet import ImportDetailDialog
+
+    code = str(import_code or "").strip()
+    if not code:
+        return
+    username = (getattr(db, "username", "") or "").strip()
+    is_admin = username.casefold() == "admin"
+    try:
+        service = PhieuNhapService(PhieuNhapRepository(db))
+        service.get_import_detail(code, username, is_admin)
+        ImportDetailDialog(
+            db, code, parent, on_cancel=None, can_edit=False
+        ).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem phiếu nhập",
+            f"Không thể mở chi tiết phiếu nhập {code}.\\n{error}",
+        )
+
+
+def open_promotion_detail(db, promotion_code, parent=None):
+    """Mở chương trình khuyến mãi ở chế độ chỉ xem từ mã tham chiếu."""
+    from PySide6.QtWidgets import QMessageBox
+    from core.khuyen_mai.repository import KhuyenMaiRepository
+    from core.khuyen_mai.service import KhuyenMaiService
+    from ui.khuyen_mai.danh_sach import PromotionDetailDialog
+
+    code = str(promotion_code or "").strip()
+    if not code:
+        return
+    try:
+        service = KhuyenMaiService(KhuyenMaiRepository(db))
+        promotion = service.get_promotion(code)
+        labels = (
+            "Mã khuyến mãi:", "Tên chương trình:", "Tỷ lệ giảm:",
+            "Thời gian bắt đầu:", "Thời gian kết thúc:", "Trạng thái:",
+        )
+        values = [
+            (label, "" if value is None else str(value))
+            for label, value in zip(labels, promotion[:5] + (promotion[6],))
+        ]
+        PromotionDetailDialog(values, can_manage=False, parent=parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem khuyến mãi",
+            f"Không thể mở chi tiết chương trình {code}.\\n{error}",
+        )
+
