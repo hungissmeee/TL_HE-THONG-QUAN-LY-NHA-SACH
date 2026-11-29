@@ -244,7 +244,7 @@ class InvoiceWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
-    def load_invoices(self):
+def load_invoices(self):
         if self.from_date.date() > self.to_date.date():
             QMessageBox.warning(
                 self, "Khoảng ngày không hợp lệ",
