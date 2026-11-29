@@ -2,7 +2,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-from core.sql_support import assert_employee_identity, fetch_keyset_rows, resolve_connection
+from core.sql_support import assert_employee_identity, fetch_paged_rows, resolve_connection
 
 
 class PhieuNhapRepository:
@@ -94,8 +94,8 @@ class PhieuNhapRepository:
         finally:
             cursor.close()
 
-    def list_imports_page(
-        self, start_date, end_date, keyword="", page_cursor=None, page_size=50,
+def list_imports_page(
+        self, start_date, end_date, keyword="", offset=0, page_size=50,
         sort_by="NGAYNHAP", sort_order="DESC",
     ):
         """Lấy một trang phiếu nhập theo thứ tự được SQL Server bảo đảm."""
@@ -134,12 +134,12 @@ class PhieuNhapRepository:
                 "LOAIPHIEUNHAP": "[LOAIPHIEUNHAP]", "SHDNCC": "[SHDNCC]",
                 "TONGTRIGIA": "[TONGTRIGIA]", "TRANGTHAI": "[TRANGTHAI]",
             }
-            rows, total, next_cursor = fetch_keyset_rows(
-                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
+            rows, total = fetch_paged_rows(
+                cursor, sql, params, offset=offset, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAYNHAP", tie_breaker="[MAPN]",
             )
-            return [tuple(row) for row in rows], total, next_cursor
+            return [tuple(row) for row in rows], total
         finally:
             cursor.close()
 
