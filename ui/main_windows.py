@@ -14,14 +14,7 @@ from ui.san_pham import ProductWindow
 from ui.doi_mat_khau import ChangePasswordDialog
 from ui.nhan_vien import EmployeeWindow
 from ui.danh_muc import CatalogPage
-from ui.ca_lam_viec import ShiftWindow
-from ui.hoa_don import InvoiceWindow
-from ui.bao_cao import ReportCenterPage
 from ui.permissions import allowed_pages_for_user
-from ui.phieu_nhap import ImportWindow
-from ui.nha_cung_cap import SupplierWindow
-from ui.doi_tra import ReturnWindow
-from ui.khuyen_mai import PromotionWindow
 
 class MainWindow(SidebarNavigationMixin, QMainWindow):
     """Cửa sổ chính quản lý điều hướng, nhóm menu và quyền hiển thị chức năng."""
@@ -77,15 +70,9 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
                 "expanded": True,
             },
             {
-                "key": "sales",
-                "title": "BÁN HÀNG",
-                "pages": ["invoices", "returns", "promotions"],
-                "expanded": True,
-            },
-            {
                 "key": "inventory",
                 "title": "QUẢN LÝ KHO",
-                "pages": ["products", "suppliers", "imports"],
+                "pages": ["products"],
                 "expanded": True,
             },
             {
@@ -95,15 +82,9 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
                 "expanded": False,
             },
             {
-                "key": "reports",
-                "title": "BÁO CÁO",
-                "pages": ["report_center"],
-                "expanded": False,
-            },
-            {
                 "key": "people",
                 "title": "QUẢN LÝ NHÂN SỰ",
-                "pages": ["employees", "shifts"],
+                "pages": ["employees"],
                 "expanded": True,
             },
         ]
@@ -276,28 +257,6 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
         add_allowed_page(
             "brands", "Thương hiệu", lambda: CatalogPage(self.db, "brands")
         )
-        add_allowed_page(
-            "shifts", "Ca làm việc", lambda: ShiftWindow(self.db)
-        )
-        add_allowed_page(
-            "invoices", "Hóa đơn", lambda: InvoiceWindow(self.db)
-        )
-        add_allowed_page(
-            "report_center", "Trung tâm báo cáo",
-            lambda: ReportCenterPage(self.db)
-        )
-        add_allowed_page(
-            "imports", "Phiếu nhập", lambda: ImportWindow(self.db)
-        )
-        add_allowed_page(
-            "suppliers", "Nhà cung cấp", lambda: SupplierWindow(self.db)
-        )
-        add_allowed_page(
-            "returns", "Đổi trả", lambda: ReturnWindow(self.db)
-        )
-        add_allowed_page(
-            "promotions", "Khuyến mãi", lambda: PromotionWindow(self.db)
-        )
 
         # Ghép giao diện
         main_layout.addWidget(sidebar)
@@ -320,23 +279,10 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
     @staticmethod
     def _refresh_page_data(page):
         """Tải lại dữ liệu khi người dùng quay lại trang chức năng."""
-        if isinstance(page, (CatalogPage, SupplierWindow)):
+        if isinstance(page, CatalogPage):
             page.load_data()
         elif isinstance(page, ProductWindow):
             page.load_products()
-        elif isinstance(page, InvoiceWindow):
-            page.load_invoices()
-        elif isinstance(page, ImportWindow):
-            page.load_imports()
-        elif isinstance(page, ReturnWindow):
-            page.load_returns()
-        elif isinstance(page, ShiftWindow):
-            if page.is_manager:
-                page.refresh_manager_view()
-            else:
-                page.refresh_employee_view()
-        elif isinstance(page, ReportCenterPage):
-            page.refresh_data()
 
     # ==================================================
     # TRANG TỔNG QUAN
