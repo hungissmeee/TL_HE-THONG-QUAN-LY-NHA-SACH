@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from core.sql_support import fetch_paged_rows, resolve_connection, restore_and_activate_product
+from core.sql_support import resolve_connection, restore_and_activate_product
 from core.doi_tra.calculation import calculate_invoice_refund
 
 
@@ -174,60 +174,6 @@ class ReturnRepository:
             sql += " ORDER BY PDT.NGAY_DOI_TRA DESC, PDT.MAPDT DESC"
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-def list_returns_page(
-        self, start_date, end_date, keyword="", offset=0, page_size=50,
-        sort_by="NGAY_DOI_TRA", sort_order="DESC",
-    ):
-        """Lấy một trang phiếu đổi trả, đếm tổng sau lọc tại SQL Server."""
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            sql = """
-                SELECT
-                    PDT.MAPDT AS MAPDT,
-                    PDT.NGAY_DOI_TRA AS NGAY_DOI_TRA,
-                    COALESCE(PDT.MAHD, '') AS MAHD,
-                    COALESCE(NV.TENNV, PDT.MANV, '') AS TENNV,
-                    COALESCE(PDT.LY_DO, '') AS LY_DO,
-                    COALESCE(CT.TONG_SOLUONG, 0) AS TONG_SOLUONG,
-                    COALESCE(PDT.TONG_TIEN_HOAN, 0) AS TONG_TIEN_HOAN
-                FROM dbo.PHIEU_DOI_TRA PDT
-                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PDT.MANV
-                OUTER APPLY (
-                    SELECT SUM(COALESCE(CTDT.SOLUONG, 0)) AS TONG_SOLUONG
-                    FROM dbo.CHI_TIET_DOI_TRA CTDT
-                    WHERE CTDT.MAPDT = PDT.MAPDT
-                ) CT
-                WHERE PDT.NGAY_DOI_TRA >= CONVERT(date, ?)
-                  AND PDT.NGAY_DOI_TRA < DATEADD(day, 1, CONVERT(date, ?))
-            """
-            params = [start_date, end_date]
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += """
-                    AND (
-                        PDT.MAPDT LIKE ? OR PDT.MAHD LIKE ?
-                        OR PDT.MANV LIKE ? OR NV.TENNV LIKE ?
-                        OR PDT.LY_DO LIKE ?
-                    )
-                """
-                params.extend([like] * 5)
-            columns = {
-                "MAPDT": "[MAPDT]", "NGAY_DOI_TRA": "[NGAY_DOI_TRA]",
-                "MAHD": "[MAHD]", "TENNV": "[TENNV]", "LY_DO": "[LY_DO]",
-                "TONG_SOLUONG": "[TONG_SOLUONG]",
-                "TONG_TIEN_HOAN": "[TONG_TIEN_HOAN]",
-            }
-            rows, total = fetch_paged_rows(
-                cursor, sql, params, offset=offset, page_size=page_size,
-                sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
-                default_sort_by="NGAY_DOI_TRA", tie_breaker="[MAPDT]",
-            )
-            return [tuple(row) for row in rows], total
         finally:
             cursor.close()
 
