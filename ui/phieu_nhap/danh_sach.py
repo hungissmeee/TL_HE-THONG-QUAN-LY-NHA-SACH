@@ -179,9 +179,9 @@ class ImportWindow(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         connect_detail_cell(self.table, self.open_import_detail)
         reference_callbacks = {}
-        if can_view_reference(self.db, "suppliers"):
+        if self.can_view:
             reference_callbacks[2] = self.open_supplier_reference
-        if can_view_reference(self.db, "employees"):
+        if self.is_admin:
             reference_callbacks[3] = self.open_employee_reference
         connect_detail_cells(self.table, reference_callbacks)
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
@@ -271,11 +271,11 @@ class ImportWindow(QWidget):
                         item.setData(Qt.ItemDataRole.UserRole + 2, row[1])
                     elif column == 2 and row[4]:
                         item.setData(Qt.ItemDataRole.UserRole, str(row[4]).strip())
-                        if can_view_reference(self.db, "suppliers"):
+                        if self.can_view:
                             style_link_item(item, "Nhấn để xem chi tiết nhà cung cấp.")
                     elif column == 3 and row[2]:
                         item.setData(Qt.ItemDataRole.UserRole, str(row[2]).strip())
-                        if can_view_reference(self.db, "employees"):
+                        if self.is_admin:
                             style_link_item(item, "Nhấn để xem hồ sơ nhân viên.")
                     self.table.setItem(index, column, item)
 
@@ -290,7 +290,7 @@ class ImportWindow(QWidget):
             QMessageBox.critical(self, "Lỗi tải phiếu nhập", str(error))
 
     def open_supplier_reference(self, row, _column=2):
-        if not can_view_reference(self.db, "suppliers"):
+        if not self.can_view:
             return
         item = self.table.item(row, 2)
         if item is not None:
@@ -299,7 +299,7 @@ class ImportWindow(QWidget):
             )
 
     def open_employee_reference(self, row, _column=3):
-        if not can_view_reference(self.db, "employees"):
+        if not self.is_admin:
             return
         item = self.table.item(row, 3)
         if item is not None:
