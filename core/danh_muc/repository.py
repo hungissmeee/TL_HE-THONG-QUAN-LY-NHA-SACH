@@ -1,7 +1,7 @@
 """Repository SQL cho tác giả, thể loại, nhà xuất bản và thương hiệu."""
 
 from core.catalog_config import CATALOGS
-from core.sql_support import fetch_keyset_rows, resolve_connection
+from core.sql_support import resolve_connection
 
 
 class CatalogRepository:
@@ -55,53 +55,6 @@ class CatalogRepository:
                 {column: value for column, value in zip(columns, row)}
                 for row in cursor.fetchall()
             ]
-        finally:
-            cursor.close()
-
-
-    def list_records_page(
-        self, keyword="", page_cursor=None, page_size=50,
-        sort_by=None, sort_order="ASC",
-    ):
-        """Lấy một trang danh mục, sắp xếp tại SQL Server bằng Keyset Pagination."""
-        conn = resolve_connection(self.connection_source)
-        cursor = conn.cursor()
-        try:
-            config = self.config
-            columns = [field[0] for field in config["fields"]]
-            base_sql = config["select_sql"].rsplit(" ORDER BY ", 1)[0]
-            params = []
-            keyword = str(keyword or "").strip()
-            if keyword:
-                conditions = []
-                for column in config["search_columns"]:
-                    conditions.append(
-                        f"CONVERT(NVARCHAR(4000), {column}) LIKE ?"
-                    )
-                    params.append(f"%{keyword}%")
-                base_sql += " AND (" + " OR ".join(conditions) + ")"
-
-            sort_columns = {
-                column: f"[{column}]"
-                for column in columns
-            }
-            default_sort = config["id_column"]
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
-                cursor,
-                base_sql,
-                params,
-                page_cursor=page_cursor,
-                page_size=page_size,
-                sort_by=sort_by,
-                sort_order=sort_order,
-                sort_columns=sort_columns,
-                default_sort_by=default_sort,
-                tie_breaker=f"[{default_sort}]",
-            )
-            return [
-                dict(zip(columns, row))
-                for row in rows
-            ], total, next_cursor, has_more
         finally:
             cursor.close()
 

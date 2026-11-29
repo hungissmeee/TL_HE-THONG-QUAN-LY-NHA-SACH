@@ -6,6 +6,7 @@ import re
 from PySide6.QtWidgets import (
     QWidget, QDialog, QLabel, QPushButton, QLineEdit,
     QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
+    QTableWidget, QHeaderView,
     QStackedWidget, QMessageBox, QAbstractItemView, QComboBox
 )
 
@@ -13,6 +14,12 @@ from PySide6.QtCore import Qt
 from ui.tai_khoan import EmployeePermissionDialog
 from core.nhan_vien.repository import NhanVienRepository
 from core.nhan_vien.service import NhanVienService
+from ui.table_sort import (
+    SortableTableWidgetItem as QTableWidgetItem,
+    prepare_sortable_table,
+    pause_table_sorting,
+    resume_table_sorting,
+)
 
 class EmployeeDetailDialog(QDialog):
     """Hộp thoại xem thông tin nhân viên và quản lý tài khoản khi được phép."""

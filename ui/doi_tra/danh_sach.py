@@ -5,11 +5,13 @@ from PySide6.QtWidgets import (
     QWidget, QDialog, QLabel, QPushButton, QLineEdit,
     QVBoxLayout, QHBoxLayout, QTableWidget, QHeaderView,
     QAbstractItemView, QMessageBox, QDateEdit, QComboBox,
-    QTableWidgetItem,
 )
 from ui.permissions import is_admin_account
 from ui.calendar_utils import configure_date_edit_calendar
-from ui.table_sort import PagedTableController
+from ui.table_sort import (
+    SortableTableWidgetItem as QTableWidgetItem,
+    prepare_sortable_table, PagedTableController,
+)
 from .dung_chung import date_text, money
 from .tao_bieu_mau import CreateReturnDialog
 from .chi_tiet import ReturnDetailDialog
@@ -148,6 +150,10 @@ class ReturnWindow(QWidget):
             "Mã phiếu", "Ngày đổi trả", "Mã hóa đơn",
             "Nhân viên xử lý", "Lý do", "Số lượng", "Tiền hoàn"
         ])
+        prepare_sortable_table(
+            self.table, default_column=1,
+            default_order=Qt.SortOrder.DescendingOrder
+        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -213,7 +219,6 @@ class ReturnWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
-
     def load_returns(self):
         if not self.can_view:
             self.table.setRowCount(0)
@@ -245,9 +250,8 @@ class ReturnWindow(QWidget):
                     row[4], str(int(row[5] or 0)), money(row[6]),
                 ]
                 for column, value in enumerate(values):
-                    self.table.setItem(
-                        row_index, column, QTableWidgetItem(str(value or ""))
-                    )
+                    cell = QTableWidgetItem(str(value or ""))
+                    self.table.setItem(row_index, column, cell)
 
             def set_total(total):
                 self.total_label.setText(f"Tổng số phiếu đổi trả: {total}")

@@ -14,20 +14,6 @@ class CatalogService:
     def list_records(self, keyword=""):
         return self.repository.list_records(keyword)
 
-
-    def list_records_page(
-        self, keyword="", page_cursor=None, page_size=50,
-        sort_by=None, sort_order="ASC",
-    ):
-        """Truy vấn một trang danh mục bằng Keyset Pagination."""
-        return self.repository.list_records_page(
-            keyword,
-            page_cursor=page_cursor,
-            page_size=page_size,
-            sort_by=sort_by,
-            sort_order=sort_order,
-        )
-
     def preview_next_code(self):
         return self.repository.preview_next_code()
 
