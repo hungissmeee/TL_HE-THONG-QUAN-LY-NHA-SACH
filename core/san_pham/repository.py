@@ -177,12 +177,12 @@ class SanPhamRepository:
                 "DVT": "[DVT]", "GIANHAP": "[GIANHAP]", "GIABAN": "[GIABAN]",
                 "SLTON": "[SLTON]", "VAT": "[VAT]", "BARCODE": "[BARCODE]",
             }
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
+            rows, total, next_cursor = fetch_keyset_rows(
                 cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="MASP", tie_breaker="[MASP]",
             )
-            return [self._product_dict(row) for row in rows], total, next_cursor, has_more, next_cursor
+            return [self._product_dict(row) for row in rows], total, next_cursor, next_cursor
         finally:
             cursor.close()
 
