@@ -9,10 +9,15 @@ class FakeProductRepository(SanPhamRepository):
 
     def __init__(self):
         self.saved = None
+        self.deleted = None
 
     def save_product(self, data, product_code=None):
         self.saved = (data, product_code)
         return product_code or "SP001"
+
+    def soft_delete_product(self, product_code):
+        self.deleted = product_code
+        return True
 
 
 class ProductServiceTests(unittest.TestCase):
@@ -88,6 +93,16 @@ class ProductServiceTests(unittest.TestCase):
         data["ngaysx"] = date(2026, 1, 2)
         self.service.save_product(data)
         self.assertEqual(self.repository.saved[0]["ngaysx"], date(2026, 1, 2))
+
+
+    def test_soft_delete_normalizes_product_code(self):
+        self.assertTrue(self.service.soft_delete_product(" SP023 "))
+        self.assertEqual(self.repository.deleted, "SP023")
+
+    def test_soft_delete_rejects_empty_product_code(self):
+        with self.assertRaisesRegex(ValueError, "Mã sản phẩm"):
+            self.service.soft_delete_product("   ")
+        self.assertIsNone(self.repository.deleted)
 
 
 class ProductListColumnTests(unittest.TestCase):

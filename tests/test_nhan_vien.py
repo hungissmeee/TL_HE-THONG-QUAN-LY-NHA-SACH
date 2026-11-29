@@ -74,6 +74,19 @@ class EmployeeServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Số điện thoại"):
             self.service.create_employee(data)
 
+    def test_create_employee_rejects_name_over_100_characters(self):
+        data = self.valid_data()
+        data["name"] = "A" * 101
+        with self.assertRaisesRegex(ValueError, "100 ký tự"):
+            self.service.create_employee(data)
+
+    def test_create_employee_rejects_password_over_128_characters(self):
+        data = self.valid_data()
+        data["password"] = "P" * 129
+        data["confirm_password"] = data["password"]
+        with self.assertRaisesRegex(ValueError, "128 ký tự"):
+            self.service.create_employee(data)
+
     def test_update_role_normalizes_employee_code(self):
         self.service.update_employee_role(" NV003 ", "Kế toán")
         self.assertEqual(self.repository.updated_role, ("NV003", "Kế toán"))
