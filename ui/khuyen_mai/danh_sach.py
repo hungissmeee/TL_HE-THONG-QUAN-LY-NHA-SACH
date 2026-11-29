@@ -22,7 +22,9 @@ from PySide6.QtWidgets import (
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
-    PagedTableController,
+    pause_table_sorting,
+    resume_table_sorting,
+    populate_table_in_batches,
 )
 from .bieu_mau import PromotionFormDialog
 from core.khuyen_mai.repository import KhuyenMaiRepository
@@ -97,7 +99,6 @@ class PromotionWindow(QWidget):
         super().__init__()
         self.db = db
         self.service = KhuyenMaiService(KhuyenMaiRepository(db))
-        self._paged_table = None
         self.username = (getattr(db, "username", "") or "").strip()
         self.employee_role = self._get_employee_role()
         self.is_admin = self.username.casefold() == "admin"
@@ -236,19 +237,16 @@ class PromotionWindow(QWidget):
         return f"{float(value):.2f}".replace(".", ",") + "%"
 
     def load_promotions(self, *_):
-        """Tải từng trang khuyến mãi tại SQL Server."""
+        """Tải danh sách khuyến mãi qua Service."""
         if not self.can_view:
             return
         try:
-            keyword = self.search_input.text().strip()
-            show_deleted = self.show_deleted_check.isChecked()
-
-            def fetch_page(page_cursor, page_size, sort_by, sort_order):
-                return self.service.list_promotions_page(
-                    keyword, show_deleted,
-                    page_cursor=page_cursor, page_size=page_size,
-                    sort_by=sort_by, sort_order=sort_order,
-                )
+            rows = self.service.list_promotions(
+                self.search_input.text().strip(),
+                self.show_deleted_check.isChecked(),
+            )
+            self.total_label.setText(f"Tổng số khuyến mãi: {len(rows)}")
+            self.table.setRowCount(0)
 
             def append_row(row_index, row):
                 self.table.insertRow(row_index)
@@ -261,42 +259,21 @@ class PromotionWindow(QWidget):
                     item = QTableWidgetItem("" if value is None else str(value))
                     if column == 0:
                         item.setTextAlignment(
-                            Qt.AlignmentFlag.AlignCenter
-                            | Qt.AlignmentFlag.AlignVCenter
+                            Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter
                         )
                     elif column == 2:
                         item.setTextAlignment(
-                            Qt.AlignmentFlag.AlignRight
-                            | Qt.AlignmentFlag.AlignVCenter
+                            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                         )
                     self.table.setItem(row_index, column, item)
 
-            def set_total(total):
-                self.total_label.setText(f"Tổng số khuyến mãi: {total}")
+            def on_finished():
+                pass
 
-            def show_error(error):
-                QMessageBox.critical(self, "Lỗi tải khuyến mãi", str(error))
-
-            sort_columns = {
-                0: "MAKM", 1: "TENKM", 2: "TYLEGIAM",
-                3: "NGAYBD", 4: "NGAYKT", 5: "TRANGTHAI",
-            }
-            if self._paged_table is None:
-                self._paged_table = PagedTableController(
-                    self.table, fetch_page, append_row, sort_columns,
-                    default_column=3,
-                    default_order=Qt.SortOrder.DescendingOrder,
-                    page_size=50,
-                    on_total_changed=set_total,
-                    on_error=show_error,
-                )
-            else:
-                self._paged_table.fetch_page = fetch_page
-                self._paged_table.append_row = append_row
-                self._paged_table.on_total_changed = set_total
-                self._paged_table.on_error = show_error
-
-            self._paged_table.reload()
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải khuyến mãi", str(error))
 
