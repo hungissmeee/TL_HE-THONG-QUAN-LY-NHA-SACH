@@ -1,6 +1,6 @@
 """Repository truy cập dữ liệu sản phẩm và các liên kết sách/sản phẩm khác."""
 
-from core.sql_support import fetch_keyset_rows, resolve_connection
+from core.sql_support import resolve_connection
 
 
 class ProductHasStockError(RuntimeError):
@@ -99,90 +99,6 @@ class SanPhamRepository:
             else:
                 cursor.execute(query + " ORDER BY SP.MASP")
             return [self._product_dict(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-    def list_products_page(
-        self, keyword="", page_cursor=None, page_size=50,
-        sort_by="MASP", sort_order="ASC",
-    ):
-        """Lấy một trang sản phẩm; không tải toàn bộ danh sách về Desktop."""
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            sql = """
-                SELECT
-                    SP.MASP AS MASP, SP.TENSP AS TENSP,
-                    CASE
-                        WHEN S.MASP IS NOT NULL THEN N'Sách'
-                        WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                        ELSE N'Chưa phân loại'
-                    END AS LOAI,
-                    SP.DVT AS DVT, SP.GIANHAP AS GIANHAP,
-                    SP.GIABAN AS GIABAN, SP.SLTON AS SLTON,
-                    SP.VAT AS VAT, SP.BARCODE AS BARCODE
-                FROM dbo.SAN_PHAM SP
-                LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-                LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-                WHERE ISNULL(SP.IS_DELETED, 0) = 0
-            """
-            params = []
-            keyword = str(keyword or "").strip()
-            if keyword:
-                pattern = f"%{keyword}%"
-                sql += """
-                    AND (
-                        SP.MASP LIKE ? OR SP.TENSP LIKE ?
-                        OR SP.BARCODE LIKE ? OR SP.DVT LIKE ?
-                        OR (
-                            CASE
-                                WHEN S.MASP IS NOT NULL THEN N'Sách'
-                                WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                                ELSE N'Chưa phân loại'
-                            END
-                        ) LIKE ?
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.SACH S2
-                            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S2.MANXB
-                            WHERE S2.MASP = SP.MASP
-                              AND (S2.ISBN LIKE ? OR NXB.MANXB LIKE ? OR NXB.TENNXB LIKE ?)
-                        )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.THUOC_TG TTG
-                            JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-                            WHERE TTG.MASP = SP.MASP
-                              AND (TG.MATG LIKE ? OR TG.TENTG LIKE ?)
-                        )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.THUOC_TL TTL
-                            JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-                            WHERE TTL.MASP = SP.MASP
-                              AND (TL.MATL LIKE ? OR TL.TENTL LIKE ?)
-                        )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.SAN_PHAM_KHAC SPK2
-                            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK2.MATH
-                            WHERE SPK2.MASP = SP.MASP
-                              AND (TH.MATH LIKE ? OR TH.TENTH LIKE ? OR TH.XUATXU LIKE ?)
-                        )
-                    )
-                """
-                params.extend([pattern] * 15)
-            columns = {
-                "MASP": "[MASP]", "TENSP": "[TENSP]", "LOAI": "[LOAI]",
-                "DVT": "[DVT]", "GIANHAP": "[GIANHAP]", "GIABAN": "[GIABAN]",
-                "SLTON": "[SLTON]", "VAT": "[VAT]", "BARCODE": "[BARCODE]",
-            }
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
-                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
-                sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
-                default_sort_by="MASP", tie_breaker="[MASP]",
-            )
-            return [self._product_dict(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 

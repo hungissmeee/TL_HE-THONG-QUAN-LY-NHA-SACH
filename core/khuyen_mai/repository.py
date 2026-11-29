@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from core.sql_support import fetch_keyset_rows, resolve_connection
+from core.sql_support import resolve_connection
 
 
 class KhuyenMaiRepository:
@@ -78,51 +78,6 @@ class KhuyenMaiRepository:
             """
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-    def list_promotions_page(
-        self, keyword="", show_deleted=False, page_cursor=None, page_size=50,
-        sort_by="NGAYBD", sort_order="DESC",
-    ):
-        """Lấy một trang khuyến mãi; giữ nguyên bộ lọc xóa mềm hiện tại."""
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            sql = """
-                SELECT
-                    MAKM AS MAKM, TENKM AS TENKM, TYLEGIAM AS TYLEGIAM,
-                    NGAYBD AS NGAYBD, NGAYKT AS NGAYKT,
-                    ISNULL(IS_DELETED, 0) AS IS_DELETED,
-                    CASE
-                        WHEN ISNULL(IS_DELETED, 0) = 1 THEN N'Đã xóa'
-                        WHEN NGAYBD > SYSDATETIME() THEN N'Sắp diễn ra'
-                        WHEN NGAYKT < SYSDATETIME() THEN N'Đã kết thúc'
-                        ELSE N'Đang áp dụng'
-                    END AS TRANGTHAI
-                FROM dbo.CHUONG_TRINH_KM
-                WHERE 1 = 1
-            """
-            params = []
-            if not show_deleted:
-                sql += " AND ISNULL(IS_DELETED, 0) = 0"
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += " AND (MAKM LIKE ? OR TENKM LIKE ?)"
-                params.extend([like, like])
-            columns = {
-                "MAKM": "[MAKM]", "TENKM": "[TENKM]",
-                "TYLEGIAM": "[TYLEGIAM]", "NGAYBD": "[NGAYBD]",
-                "NGAYKT": "[NGAYKT]", "IS_DELETED": "[IS_DELETED]",
-                "TRANGTHAI": "[TRANGTHAI]",
-            }
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
-                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
-                sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
-                default_sort_by="NGAYBD", tie_breaker="[MAKM]",
-            )
-            return [tuple(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 

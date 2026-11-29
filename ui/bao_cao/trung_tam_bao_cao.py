@@ -777,11 +777,6 @@ class ReportCenterPage(QWidget):
             self.group_header.hide()
 
         self.table.setSortingEnabled(True)
-        header = self.table.horizontalHeader()
-        header.setSectionsClickable(True)
-        header.setSortIndicatorShown(True)
-        if headers:
-            header.setSortIndicator(0, Qt.SortOrder.AscendingOrder)
         self._sync_footer_widths()
 
     def _date_values(self):
@@ -903,11 +898,7 @@ class ReportCenterPage(QWidget):
         def on_finished():
             # Sorting can detach spans from their opening-balance rows.
             # The stock card is already ordered by its SQL query.
-            sortable = self.current_report != "stock_card"
-            self.table.setSortingEnabled(sortable)
-            header = self.table.horizontalHeader()
-            header.setSectionsClickable(sortable)
-            header.setSortIndicatorShown(sortable)
+            self.table.setSortingEnabled(self.current_report != "stock_card")
             self._sync_auxiliary_viewport_margins()
             self._fit_columns_to_content()
             self._sync_footer_widths()

@@ -3,7 +3,7 @@
 from PySide6.QtWidgets import (
     QWidget, QDialog, QLabel, QLineEdit, QPushButton,
     QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
-    QTableWidget, QTableWidgetItem, QHeaderView,
+    QTableWidget, QHeaderView,
     QMessageBox, QAbstractItemView
 )
 from PySide6.QtCore import Qt
@@ -12,7 +12,13 @@ from core.catalog_config import CATALOGS
 from core.danh_muc.repository import CatalogRepository
 from core.danh_muc.service import CatalogService
 
-from ui.table_sort import PagedTableController
+from ui.table_sort import (
+    SortableTableWidgetItem as QTableWidgetItem,
+    prepare_sortable_table,
+    pause_table_sorting,
+    resume_table_sorting,
+    populate_table_in_batches,
+)
 
 
 class CatalogAddDialog(QDialog):
@@ -240,7 +246,6 @@ class CatalogPage(QWidget):
         self.catalog_type = catalog_type
         self.config = CATALOGS[catalog_type]
         self.service = CatalogService(CatalogRepository(db, catalog_type))
-        self._paged_table = None
         self.loaded = False
 
         self.setup_ui()
@@ -294,10 +299,7 @@ class CatalogPage(QWidget):
         self.table = QTableWidget()
         self.table.setColumnCount(len(self.config["headers"]))
         self.table.setHorizontalHeaderLabels(self.config["headers"])
-        header = self.table.horizontalHeader()
-        header.setSectionsClickable(True)
-        header.setSortIndicatorShown(True)
-        header.setSortIndicator(0, Qt.SortOrder.AscendingOrder)
+        prepare_sortable_table(self.table)
 
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -324,65 +326,30 @@ class CatalogPage(QWidget):
             QMessageBox.warning(self, "Không thể tạo mã tự động", str(error))
             return ""
 
-
     def load_data(self):
         try:
-            keyword = self.search_input.text().strip()
+            rows = self.service.list_records(self.search_input.text().strip())
+            self.total_label.setText(f"Tổng số: {len(rows)}")
             self.loaded = True
+            self.table.setRowCount(0)
             columns = [field[0] for field in self.config["fields"]]
-            sort_columns = {
-                index: column
-                for index, column in enumerate(columns)
-            }
-
-            def fetch_page(page_cursor, page_size, sort_by, sort_order):
-                return self.service.list_records_page(
-                    keyword,
-                    page_cursor=page_cursor,
-                    page_size=page_size,
-                    sort_by=sort_by,
-                    sort_order=sort_order,
-                )
 
             def append_row(row_index, record):
                 self.table.insertRow(row_index)
                 for col_index, column in enumerate(columns):
                     value = record.get(column)
-                    item = QTableWidgetItem(
-                        "" if value is None else str(value)
-                    )
+                    item = QTableWidgetItem("" if value is None else str(value))
                     if col_index == 0:
-                        item.setTextAlignment(
-                            Qt.AlignmentFlag.AlignCenter
-                            | Qt.AlignmentFlag.AlignVCenter
-                        )
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, col_index, item)
 
-            def set_total(total):
-                self.total_label.setText(f"Tổng số: {total}")
+            def on_finished():
+                pass
 
-            def show_error(error):
-                QMessageBox.critical(self, "Lỗi tải dữ liệu", str(error))
-
-            if self._paged_table is None:
-                self._paged_table = PagedTableController(
-                    self.table,
-                    fetch_page,
-                    append_row,
-                    sort_columns,
-                    default_column=0,
-                    default_order=Qt.SortOrder.AscendingOrder,
-                    page_size=50,
-                    on_total_changed=set_total,
-                    on_error=show_error,
-                )
-            else:
-                self._paged_table.fetch_page = fetch_page
-                self._paged_table.append_row = append_row
-                self._paged_table.on_total_changed = set_total
-                self._paged_table.on_error = show_error
-
-            self._paged_table.reload()
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải dữ liệu", str(error))
 

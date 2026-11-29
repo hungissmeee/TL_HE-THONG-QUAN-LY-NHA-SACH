@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from core.sql_support import (
-    assert_employee_identity, fetch_keyset_rows, resolve_connection, restore_and_activate_product,
+    assert_employee_identity, resolve_connection, restore_and_activate_product,
 )
 
 
@@ -166,79 +166,6 @@ class HoaDonRepository:
             """
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-    def list_invoices_page(
-        self, start_date, end_date, keyword="", page_cursor=None, page_size=50,
-        sort_by="NGAYLAP", sort_order="DESC",
-    ):
-        """Lấy một trang hóa đơn; lọc, sort và count đều thực hiện tại SQL Server."""
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            sql = """
-                SELECT
-                    HD.MAHD AS MAHD,
-                    HD.NGAYLAP AS NGAYLAP,
-                    HD.MANV AS MANV,
-                    NV.TENNV AS TENNV,
-                    HD.MACA AS MACA,
-                    C.SOCA AS SOCA,
-                    HD.TIENKHACHDUA AS TIENKHACHDUA,
-                    COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)
-                        - ROUND(
-                            COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)
-                                * COALESCE(KM.TYLEGIAM, 0) / 100.0,
-                            2
-                        ) AS TOTAL_AMOUNT,
-                    HD.TRANGTHAI AS TRANGTHAI
-                FROM dbo.HOA_DON HD
-                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
-                LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
-                LEFT JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-                LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-                WHERE HD.NGAYLAP >= ?
-                  AND HD.NGAYLAP < DATEADD(DAY, 1, CAST(? AS date))
-            """
-            params = [start_date, end_date]
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += """
-                    AND (
-                        HD.MAHD LIKE ? OR HD.MANV LIKE ? OR NV.TENNV LIKE ?
-                        OR CONVERT(NVARCHAR(20), HD.MACA) LIKE ?
-                        OR CONVERT(NVARCHAR(20), C.SOCA) LIKE ?
-                        OR KM.MAKM LIKE ? OR KM.TENKM LIKE ?
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.CHI_TIET_HOA_DON CT_SEARCH
-                            INNER JOIN dbo.SAN_PHAM SP_SEARCH
-                                ON SP_SEARCH.MASP = CT_SEARCH.MASP
-                            WHERE CT_SEARCH.MAHD = HD.MAHD
-                              AND (CT_SEARCH.MASP LIKE ? OR SP_SEARCH.TENSP LIKE ?)
-                        )
-                    )
-                """
-                params.extend([like] * 9)
-            sql += """
-                GROUP BY HD.MAHD, HD.NGAYLAP, HD.MANV, NV.TENNV,
-                         HD.MACA, C.SOCA, HD.TIENKHACHDUA, HD.TRANGTHAI,
-                         KM.TYLEGIAM
-            """
-            columns = {
-                "MAHD": "[MAHD]", "NGAYLAP": "[NGAYLAP]",
-                "MANV": "[MANV]", "TENNV": "[TENNV]", "MACA": "[MACA]",
-                "SOCA": "[SOCA]", "TONGTHANHTOAN": "[TOTAL_AMOUNT]",
-                "TIENKHACHDUA": "[TIENKHACHDUA]", "TRANGTHAI": "[TRANGTHAI]",
-            }
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
-                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
-                sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
-                default_sort_by="NGAYLAP", tie_breaker="[MAHD]",
-            )
-            return [tuple(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 

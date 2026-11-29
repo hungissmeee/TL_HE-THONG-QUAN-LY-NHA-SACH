@@ -25,17 +25,6 @@ class PhieuNhapService:
             raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
         return self.repository.list_imports(start_date, end_date, keyword)
 
-    def list_imports_page(
-        self, start_date, end_date, keyword="", page_cursor=None, page_size=50,
-        sort_by="NGAYNHAP", sort_order="DESC",
-    ):
-        """Truy vấn một trang phiếu nhập."""
-        if start_date > end_date:
-            raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
-        return self.repository.list_imports_page(
-            start_date, end_date, keyword, page_cursor, page_size, sort_by, sort_order
-        )
-
     def get_import_detail(self, import_code, username=None, is_admin=False):
         code = str(import_code or "").strip()
         if not code:

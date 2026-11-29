@@ -41,17 +41,6 @@ class HoaDonService:
             raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
         return self.repository.list_invoices(start_date, end_date, keyword)
 
-    def list_invoices_page(
-        self, start_date, end_date, keyword="", page_cursor=None, page_size=50,
-        sort_by="NGAYLAP", sort_order="DESC",
-    ):
-        """Truy vấn một trang hóa đơn theo bộ lọc và sort được yêu cầu."""
-        if str(start_date) > str(end_date):
-            raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
-        return self.repository.list_invoices_page(
-            start_date, end_date, keyword, page_cursor, page_size, sort_by, sort_order
-        )
-
     def get_invoice_detail(self, invoice_code):
         code = str(invoice_code or "").strip()
         if not code:

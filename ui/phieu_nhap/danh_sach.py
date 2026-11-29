@@ -18,14 +18,19 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QDateEdit,
     QComboBox,
-    QTableWidgetItem,
 )
 from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_links import (
     connect_detail_cell, connect_detail_cells, style_link_item,
     open_supplier_detail, open_employee_detail,
 )
-from ui.table_sort import PagedTableController
+from ui.table_sort import (
+    SortableTableWidgetItem as QTableWidgetItem,
+    prepare_sortable_table,
+    pause_table_sorting,
+    resume_table_sorting,
+    populate_table_in_batches,
+)
 from .dung_chung import money, date_text
 from .tao_bieu_mau import CreateImportDialog
 from .chi_tiet import ImportDetailDialog
@@ -58,7 +63,6 @@ class ImportWindow(QWidget):
         super().__init__()
         self.db = db
         self.service = PhieuNhapService(PhieuNhapRepository(db))
-        self._paged_table = None
         self.username = (getattr(db, "username", "") or "").strip()
         self.employee_role = self._get_employee_role()
         self.is_admin = self.username.casefold() == "admin"
@@ -159,6 +163,11 @@ class ImportWindow(QWidget):
             "Mã phiếu", "Ngày nhập", "Nhà cung cấp", "Nhân viên lập",
             "Loại phiếu", "Số HĐ NCC", "Tổng giá trị", "Trạng thái"
         ])
+        prepare_sortable_table(
+            self.table,
+            default_column=1,
+            default_order=Qt.SortOrder.DescendingOrder
+        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -226,38 +235,27 @@ class ImportWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
-
     def load_imports(self):
         if not self.can_view:
             return
         if self.from_date.date() > self.to_date.date():
-            QMessageBox.warning(
-                self, "Khoảng ngày không hợp lệ",
-                "Ngày bắt đầu không được lớn hơn ngày kết thúc."
-            )
+            QMessageBox.warning(self, "Khoảng ngày không hợp lệ", "Ngày bắt đầu không được lớn hơn ngày kết thúc.")
             return
-
         try:
-            start_date = self.from_date.date().toString("yyyy-MM-dd")
-            end_date = self.to_date.date().toString("yyyy-MM-dd")
-            keyword = self.search_input.text().strip()
-
-            def fetch_page(page_cursor, page_size, sort_by, sort_order):
-                return self.service.list_imports_page(
-                    start_date, end_date, keyword,
-                    page_cursor=page_cursor, page_size=page_size,
-                    sort_by=sort_by, sort_order=sort_order,
-                )
+            rows = self.service.list_imports(
+                self.from_date.date().toString("yyyy-MM-dd"),
+                self.to_date.date().toString("yyyy-MM-dd"),
+                self.search_input.text().strip(),
+            )
+            self.total_label.setText(f"Tổng số phiếu nhập: {len(rows)}")
+            self.table.setRowCount(0)
 
             def append_row(index, row):
                 self.table.insertRow(index)
                 status = "Có hiệu lực" if int(row[9] or 0) == 1 else "Đã hủy"
                 supplier = f"{row[5] or ''} ({row[4] or ''})"
                 employee = f"{row[3] or ''} ({row[2] or ''})"
-                values = [
-                    row[0], date_text(row[1]), supplier, employee,
-                    row[6], row[7], money(row[8]), status,
-                ]
+                values = [row[0], date_text(row[1]), supplier, employee, row[6], row[7], money(row[8]), status]
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value or ""))
                     if column == 0:
@@ -265,38 +263,13 @@ class ImportWindow(QWidget):
                         item.setData(Qt.ItemDataRole.UserRole + 2, row[1])
                     self.table.setItem(index, column, item)
 
-            def set_total(total):
-                self.total_label.setText(f"Tổng số phiếu nhập: {total}")
-
-            def page_loaded():
+            def on_finished():
                 self.update_action_buttons()
 
-            def show_error(error):
-                QMessageBox.critical(self, "Lỗi tải phiếu nhập", str(error))
-
-            sort_columns = {
-                0: "MAPN", 1: "NGAYNHAP", 2: "TENNCC", 3: "TENNV",
-                4: "LOAIPHIEUNHAP", 5: "SHDNCC",
-                6: "TONGTRIGIA", 7: "TRANGTHAI",
-            }
-            if self._paged_table is None:
-                self._paged_table = PagedTableController(
-                    self.table, fetch_page, append_row, sort_columns,
-                    default_column=1,
-                    default_order=Qt.SortOrder.DescendingOrder,
-                    page_size=50,
-                    on_total_changed=set_total,
-                    on_page_loaded=page_loaded,
-                    on_error=show_error,
-                )
-            else:
-                self._paged_table.fetch_page = fetch_page
-                self._paged_table.append_row = append_row
-                self._paged_table.on_total_changed = set_total
-                self._paged_table.on_page_loaded = page_loaded
-                self._paged_table.on_error = show_error
-
-            self._paged_table.reload()
+            populate_table_in_batches(
+                self.table, rows, append_row, batch_size=50,
+                on_finished=on_finished,
+            )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu nhập", str(error))
 
