@@ -181,3 +181,22 @@ def open_shift_detail(db, shift_id, parent=None):
             parent, "Lỗi xem ca làm việc",
             f"Không thể mở chi tiết ca {shift_id}.\\n{error}",
         )
+
+
+def open_invoice_detail(db, invoice_code, parent=None):
+    """Mở hóa đơn gốc ở chế độ chỉ xem từ một mã hóa đơn liên kết."""
+    from PySide6.QtWidgets import QMessageBox
+    from ui.hoa_don.chi_tiet import InvoiceDetailDialog
+
+    code = str(invoice_code or "").strip()
+    if not code:
+        return
+    try:
+        InvoiceDetailDialog(db, code, parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem hóa đơn",
+            f"Không thể mở chi tiết hóa đơn {code}.\\n{error}",
+        )
+
+
