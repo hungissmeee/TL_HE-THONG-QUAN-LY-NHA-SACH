@@ -49,6 +49,18 @@ class PromotionServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "không được để trống"):
             self.service.create_promotion(data, can_manage=True)
 
+    def test_promotion_mutations_require_management_permission(self):
+        with self.assertRaises(PermissionError):
+            self.service.create_promotion(self.valid_data(), can_manage=False)
+        with self.assertRaises(PermissionError):
+            self.service.rename_promotion("KM001", "Tên mới", can_manage=False)
+        with self.assertRaises(PermissionError):
+            self.service.soft_delete_promotion("KM001", can_manage=False)
+
+        self.assertIsNone(self.repository.created)
+        self.assertIsNone(self.repository.renamed)
+        self.assertIsNone(self.repository.deleted)
+
     def test_create_promotion_rejects_name_over_database_limit(self):
         data = self.valid_data()
         data["name"] = "x" * 101

@@ -50,6 +50,17 @@ class SupplierServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Số điện thoại"):
             self.service.save_supplier({"name": "A", "phone": "1" * 16})
 
+    def test_supplier_name_address_and_tax_respect_database_lengths(self):
+        cases = (
+            ({"name": "N" * 101}, "100 ký tự"),
+            ({"name": "A", "address": "Đ" * 256}, "Địa chỉ"),
+            ({"name": "A", "tax": "1" * 21}, "Mã số thuế"),
+        )
+        for payload, expected in cases:
+            with self.subTest(field=expected):
+                with self.assertRaisesRegex(ValueError, expected):
+                    self.service.save_supplier(payload)
+
     def test_supplier_status_delegates_normalized_code(self):
         self.assertTrue(self.service.set_supplier_status(" NCC001 ", True))
         self.assertEqual(self.repository.status, ("NCC001", True))

@@ -56,6 +56,16 @@ class ImportServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nhà cung cấp"):
             self.service.create_import(data)
 
+    def test_import_requires_employee_for_non_admin(self):
+        data = self.valid_payload()
+        data["employee_code"] = ""
+        data["is_admin"] = False
+
+        with self.assertRaisesRegex(ValueError, "Không xác định được nhân viên"):
+            self.service.create_import(data)
+
+        self.assertIsNone(self.repository.created)
+
     def test_import_rejects_empty_items(self):
         data = self.valid_payload()
         data["items"] = []
