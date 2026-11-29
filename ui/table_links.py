@@ -2,7 +2,9 @@
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QMessageBox
+
+from ui.permissions import can_view_reference, current_employee_role
 
 
 LINK_COLOR = QColor("#3B82F6")
@@ -50,6 +52,25 @@ def make_clickable_label(text, callback, tooltip="Nhấn để xem chi tiết.")
     return ClickableLabel(text, callback, tooltip)
 
 
+def make_authorized_label(
+    db, page_key, text, callback, tooltip="Nhấn để xem chi tiết.",
+    record_id=None,
+):
+    """Chỉ hiển thị liên kết khi người dùng có quyền xem trang đích."""
+    if can_view_reference(db, page_key, record_id):
+        return make_clickable_label(text, callback, tooltip)
+    label = QLabel("" if text is None else str(text))
+    label.setWordWrap(True)
+    return label
+
+
+def _deny_reference(parent, page_title):
+    QMessageBox.warning(
+        parent, "Không có quyền xem",
+        f"Tài khoản hiện tại không có quyền truy cập {page_title}.",
+    )
+
+
 def connect_detail_cell(table, callback, column=0):
     """Mở mã chính bằng một lần nhấn; nhấp đúp vùng thường vẫn mở chi tiết."""
     def handle_double_click(row, clicked_column):
@@ -95,6 +116,9 @@ def open_product_detail(db, product_code, parent=None):
     code = str(product_code or "").strip()
     if not code:
         return
+    if not can_view_reference(db, "products"):
+        _deny_reference(parent, "sản phẩm")
+        return
 
     try:
         service = SanPhamService(SanPhamRepository(db))
@@ -122,6 +146,9 @@ def open_employee_detail(db, employee_code, parent=None):
     code = str(employee_code or "").strip()
     if not code:
         return
+    if not can_view_reference(db, "employees"):
+        _deny_reference(parent, "hồ sơ nhân viên")
+        return
     try:
         service = NhanVienService(NhanVienRepository(db))
         employee = service.get_employee(code)
@@ -143,6 +170,9 @@ def open_supplier_detail(db, supplier_code, parent=None):
     code = str(supplier_code or "").strip()
     if not code:
         return
+    if not can_view_reference(db, "suppliers"):
+        _deny_reference(parent, "nhà cung cấp")
+        return
     try:
         service = NhaCungCapService(NhaCungCapRepository(db))
         supplier = service.get_supplier(code)
@@ -162,11 +192,14 @@ def open_supplier_detail(db, supplier_code, parent=None):
 
 
 def open_shift_detail(db, shift_id, parent=None):
-    """Mở chi tiết ca làm việc từ một mã ca liên kết."""
-    from PySide6.QtWidgets import QMessageBox
+    """Mở chi tiết ca nếu tài khoản được phép xem chính ca đó."""
     from core.ca_lam_viec.repository import CaLamViecRepository
     from core.ca_lam_viec.service import CaLamViecService
     from ui.ca_lam_viec.chi_tiet import ShiftDetailDialog
+
+    if not can_view_reference(db, "shifts", shift_id):
+        _deny_reference(parent, "ca làm việc này")
+        return
 
     try:
         service = CaLamViecService(CaLamViecRepository(db))
@@ -177,9 +210,11 @@ def open_shift_detail(db, shift_id, parent=None):
                 f"Ca làm việc {shift_id} không còn tồn tại.",
             )
             return
-        employees = service.get_shift_roster(shift_id)
+        role = current_employee_role(db).strip().casefold()
+        is_manager = role in {"quản trị hệ thống", "quản lý"}
+        employees = service.get_shift_roster(shift_id) if is_manager else None
         ShiftDetailDialog(
-            shift, parent=parent, employees=employees
+            shift, parent=parent, employees=employees, db=db
         ).exec()
     except Exception as error:
         QMessageBox.critical(
@@ -189,6 +224,9 @@ def open_shift_detail(db, shift_id, parent=None):
 
 
 def open_invoice_detail(db, invoice_code, parent=None):
+    if not can_view_reference(db, "invoices"):
+        _deny_reference(parent, "hóa đơn")
+        return
     """Mở hóa đơn gốc ở chế độ chỉ xem từ một mã hóa đơn liên kết."""
     from PySide6.QtWidgets import QMessageBox
     from ui.hoa_don.chi_tiet import InvoiceDetailDialog
@@ -209,6 +247,9 @@ def open_invoice_detail(db, invoice_code, parent=None):
 
 
 def open_return_detail(db, return_code, parent=None):
+    if not can_view_reference(db, "returns"):
+        _deny_reference(parent, "phiếu đổi trả")
+        return
     """Mở chi tiết phiếu đổi trả từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
     from ui.doi_tra.chi_tiet import ReturnDetailDialog
@@ -226,6 +267,9 @@ def open_return_detail(db, return_code, parent=None):
 
 
 def open_import_detail(db, import_code, parent=None):
+    if not can_view_reference(db, "imports"):
+        _deny_reference(parent, "phiếu nhập")
+        return
     """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
     from ui.phieu_nhap.chi_tiet import ImportDetailDialog
@@ -245,6 +289,9 @@ def open_import_detail(db, import_code, parent=None):
 
 
 def open_promotion_detail(db, promotion_code, parent=None):
+    if not can_view_reference(db, "promotions"):
+        _deny_reference(parent, "chương trình khuyến mãi")
+        return
     """Mở chương trình khuyến mãi ở chế độ chỉ xem từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
     from core.khuyen_mai.repository import KhuyenMaiRepository
