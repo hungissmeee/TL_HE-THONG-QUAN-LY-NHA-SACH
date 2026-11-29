@@ -51,17 +51,22 @@ def make_clickable_label(text, callback, tooltip="Nhấn để xem chi tiết.")
 
 
 def connect_detail_cell(table, callback, column=0):
-    """Mở chi tiết bằng một lần nhấn ở cột mã; giữ double-click ở cột khác."""
+    """Mở mã chính bằng một lần nhấn; nhấp đúp vùng thường vẫn mở chi tiết."""
+    def handle_double_click(row, clicked_column):
+        if clicked_column == column:
+            return
+        item = table.item(row, clicked_column)
+        # Nếu ô đã được gắn liên kết riêng, không mở nhầm chứng từ chứa nó.
+        if item is not None and item.font().underline():
+            return
+        callback(row, clicked_column)
+
     table.cellClicked.connect(
         lambda row, clicked_column: (
             callback(row, clicked_column) if clicked_column == column else None
         )
     )
-    table.cellDoubleClicked.connect(
-        lambda row, clicked_column: (
-            callback(row, clicked_column) if clicked_column != column else None
-        )
-    )
+    table.cellDoubleClicked.connect(handle_double_click)
 
 
 def connect_detail_cells(table, callbacks):
