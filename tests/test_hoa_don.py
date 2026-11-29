@@ -52,6 +52,31 @@ class InvoiceServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "chưa có sản phẩm"):
             self.service.create_invoice(data)
 
+    def test_invoice_requires_employee_and_active_shift_for_non_admin(self):
+        data = self.valid_payload()
+        data["employee"] = {}
+        with self.assertRaisesRegex(ValueError, "Không xác định được nhân viên"):
+            self.service.create_invoice(data)
+
+        data = self.valid_payload()
+        data["active_shift"] = None
+        with self.assertRaises(PermissionError):
+            self.service.create_invoice(data)
+
+        self.assertIsNone(self.repository.created)
+
+    def test_admin_invoice_does_not_require_employee_or_active_shift(self):
+        data = self.valid_payload()
+        data["employee"] = {}
+        data["active_shift"] = None
+
+        self.assertEqual(
+            self.service.create_invoice(data, is_admin=True),
+            "HD000001",
+        )
+        self.assertIsNone(self.repository.created["active_shift"])
+        self.assertEqual(self.repository.created["employee"], {})
+
     def test_invoice_rejects_insufficient_stock(self):
         data = self.valid_payload()
         data["cart"]["SP001"]["stock"] = 1
