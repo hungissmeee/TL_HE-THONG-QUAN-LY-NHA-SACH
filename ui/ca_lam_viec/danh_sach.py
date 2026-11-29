@@ -28,7 +28,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
 )
 from ui.calendar_utils import configure_date_edit_calendar
-from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -181,8 +180,6 @@ class ShiftWindow(QWidget):
         item = QTableWidgetItem("" if value is None else str(value))
         if user_data is not None:
             item.setData(Qt.ItemDataRole.UserRole, user_data)
-            if column == 0:
-                style_link_item(item, "Nhấn để xem chi tiết ca làm việc.")
         table.setItem(row, column, item)
         return item
 
@@ -241,8 +238,8 @@ class ShiftWindow(QWidget):
             default_sort_order=Qt.SortOrder.DescendingOrder
         )
         # Double-click mở popup; các thao tác ca được đặt bên trong popup.
-        connect_detail_cell(
-            self.employee_shift_table, self.open_employee_shift_detail
+        self.employee_shift_table.cellDoubleClicked.connect(
+            self.open_employee_shift_detail
         )
         root.addWidget(self.employee_shift_table)
 
@@ -272,7 +269,6 @@ class ShiftWindow(QWidget):
                 for col, value in enumerate(values):
                     self._set_item(self.employee_shift_table, row_index, col, value)
                 first = self.employee_shift_table.item(row_index, 0)
-                style_link_item(first, "Nhấn để xem chi tiết ca làm việc.")
                 first.setData(Qt.ItemDataRole.UserRole, maca)
                 first.setData(Qt.ItemDataRole.UserRole + 1, registered)
                 first.setData(Qt.ItemDataRole.UserRole + 2, closing_cash is not None)
@@ -410,7 +406,7 @@ class ShiftWindow(QWidget):
         )
         self._fit_table_height(self.current_table, 190)
         # Double-click mở popup chi tiết ca và danh sách nhân viên.
-        connect_detail_cell(self.current_table, self._current_shift_selected)
+        self.current_table.cellDoubleClicked.connect(self._current_shift_selected)
         current_layout.addWidget(self.current_table)
         root.addWidget(current_group)
 
@@ -489,7 +485,7 @@ class ShiftWindow(QWidget):
             default_sort_order=Qt.SortOrder.DescendingOrder
         )
         self._fit_table_height(self.history_table, 250)
-        connect_detail_cell(self.history_table, self._history_shift_selected)
+        self.history_table.cellDoubleClicked.connect(self._history_shift_selected)
         history_layout.addWidget(self.history_table)
         root.addWidget(history_group)
 
