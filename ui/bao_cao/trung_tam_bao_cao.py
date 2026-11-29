@@ -28,6 +28,7 @@ from ui.table_links import (
     open_product_detail, open_promotion_detail, open_import_detail,
     open_supplier_detail, open_return_detail, open_shift_detail,
 )
+from ui.permissions import can_view_reference
 
 
 REPORTS = {
@@ -864,77 +865,68 @@ class ReportCenterPage(QWidget):
             return number_text(value)
         return str(value)
 
-    @staticmethod
-    def _linked_report_columns(report_key):
-        """Các cột mã có thể mở bản ghi nguồn của từng báo cáo."""
-        return {
-            "daily_sales": {0},
-            "sales_employee": {0},
-            "sales_product": {0},
-            "promotion": {0},
-            "import_detail": {0, 4},
-            "import_product": {0},
-            "import_supplier": {0},
-            "return_detail": {0, 2},
-            "shift": {0},
-            "current_inventory": {1},
-            "stock_movement": {0},
-            "stock_card": {0, 3},
-        }.get(report_key, set())
+    def _report_reference(self, report_key, column, values):
+        """Trả về (trang đích, mã gốc) cho từng cột mã của báo cáo."""
+        if column < 0 or column >= len(values):
+            return None, None
+        code = str(values[column] or "").strip()
+        if not code:
+            return None, None
+
+        direct = {
+            ("daily_sales", 0): "invoices",
+            ("sales_employee", 0): "employees",
+            ("sales_product", 0): "products",
+            ("promotion", 0): "promotions",
+            ("import_detail", 0): "imports",
+            ("import_detail", 4): "products",
+            ("import_product", 0): "products",
+            ("import_supplier", 0): "suppliers",
+            ("return_detail", 0): "returns",
+            ("return_detail", 2): "invoices",
+            ("shift", 0): "shifts",
+            ("current_inventory", 1): "products",
+            ("stock_movement", 0): "products",
+        }
+        page_key = direct.get((report_key, column))
+        if report_key == "stock_card":
+            if column == 0:
+                page_key = "products"
+            elif column == 3 and len(values) > 4:
+                page_key = {
+                    "Phiếu nhập": "imports",
+                    "Hóa đơn": "invoices",
+                    "Phiếu đổi trả": "returns",
+                }.get(str(values[4] or "").strip())
+        return page_key, code
 
     def open_report_reference(self, row, column):
-        """Mở bản ghi gốc khi nhấn vào mã trong bảng báo cáo."""
-        if row < 0 or column not in self._linked_report_columns(
-            self.current_report
-        ):
+        """Mở bản ghi gốc khi nhấn mã và tài khoản có quyền vào trang đích."""
+        if row < 0 or row >= len(self.rows):
             return
-        item = self.table.item(row, column)
-        if item is None:
-            return
-        code = str(item.data(Qt.ItemDataRole.UserRole) or "").strip()
-        if not code:
+        values = self.rows[row]
+        page_key, code = self._report_reference(
+            self.current_report, column, values
+        )
+        if not page_key or not can_view_reference(self.db, page_key, code):
             return
 
-        report_key = self.current_report
-        if report_key == "daily_sales" and column == 0:
+        if page_key == "invoices":
             open_invoice_detail(self.db, code, self)
-        elif report_key == "sales_employee" and column == 0:
+        elif page_key == "employees":
             open_employee_detail(self.db, code, self)
-        elif report_key in {"sales_product", "import_product"} and column == 0:
+        elif page_key == "products":
             open_product_detail(self.db, code, self)
-        elif report_key == "promotion" and column == 0:
+        elif page_key == "promotions":
             open_promotion_detail(self.db, code, self)
-        elif report_key == "import_detail":
-            if column == 0:
-                open_import_detail(self.db, code, self)
-            elif column == 4:
-                open_product_detail(self.db, code, self)
-        elif report_key == "import_supplier" and column == 0:
+        elif page_key == "imports":
+            open_import_detail(self.db, code, self)
+        elif page_key == "suppliers":
             open_supplier_detail(self.db, code, self)
-        elif report_key == "return_detail":
-            if column == 0:
-                open_return_detail(self.db, code, self)
-            elif column == 2:
-                open_invoice_detail(self.db, code, self)
-        elif report_key == "shift" and column == 0:
+        elif page_key == "returns":
+            open_return_detail(self.db, code, self)
+        elif page_key == "shifts":
             open_shift_detail(self.db, code, self)
-        elif report_key == "current_inventory" and column == 1:
-            open_product_detail(self.db, code, self)
-        elif report_key == "stock_card":
-            if column == 0:
-                open_product_detail(self.db, code, self)
-            elif column == 3:
-                source_type_item = self.table.item(row, 4)
-                source_type = (
-                    str(source_type_item.data(Qt.ItemDataRole.UserRole) or "")
-                    if source_type_item is not None else ""
-                )
-                if source_type == "Phiếu nhập":
-                    open_import_detail(self.db, code, self)
-                elif source_type == "Hóa đơn":
-                    open_invoice_detail(self.db, code, self)
-                elif source_type == "Phiếu đổi trả":
-                    open_return_detail(self.db, code, self)
 
     def _fill_table(self):
         definition = REPORTS[self.current_report]
@@ -960,9 +952,14 @@ class ReportCenterPage(QWidget):
                 item.setData(SORT_ROLE, value)
                 item.setToolTip(str(value) if value is not None else "")
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                target_page, target_code = self._report_reference(
+                    self.current_report, col, values
+                )
                 if (
-                    col in self._linked_report_columns(self.current_report)
-                    and not is_opening_balance
+                    not is_opening_balance
+                    and target_page
+                    and target_code
+                    and can_view_reference(self.db, target_page, target_code)
                 ):
                     style_link_item(
                         item, "Nhấn để mở bản ghi gốc liên quan."
