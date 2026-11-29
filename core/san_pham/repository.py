@@ -182,7 +182,7 @@ class SanPhamRepository:
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="MASP", tie_breaker="[MASP]",
             )
-            return [self._product_dict(row) for row in rows], total, next_cursor, next_cursor
+            return [self._product_dict(row) for row in rows], total, next_cursor
         finally:
             cursor.close()
 
