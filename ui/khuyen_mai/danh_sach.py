@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
 )
 
-from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -205,7 +204,7 @@ class PromotionWindow(QWidget):
         table_header.setSectionResizeMode(
             1, QHeaderView.ResizeMode.Stretch
         )
-        connect_detail_cell(self.table, self.open_promotion_detail)
+        self.table.cellDoubleClicked.connect(self.open_promotion_detail)
         root.addWidget(self.table, 1)
 
         self.total_label = QLabel("Tổng số khuyến mãi: 0")
@@ -259,8 +258,6 @@ class PromotionWindow(QWidget):
                 for column, value in enumerate(values):
                     item = QTableWidgetItem("" if value is None else str(value))
                     if column == 0:
-                        style_link_item(item, "Nhấn để xem chi tiết chương trình khuyến mãi.")
-                        item.setData(Qt.ItemDataRole.UserRole, str(row[0]))
                         item.setTextAlignment(
                             Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter
                         )
