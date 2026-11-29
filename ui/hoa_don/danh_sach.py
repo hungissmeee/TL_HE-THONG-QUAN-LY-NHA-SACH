@@ -24,6 +24,7 @@ from ui.table_links import (
     connect_detail_cell, connect_detail_cells, style_link_item,
     open_employee_detail, open_shift_detail,
 )
+from ui.permissions import can_view_reference
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -185,10 +186,10 @@ class InvoiceWindow(QWidget):
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         connect_detail_cell(self.table, self.open_invoice_detail)
-        connect_detail_cells(self.table, {
-            2: self.open_employee_reference,
-            3: self.open_shift_reference,
-        })
+        reference_callbacks = {3: self.open_shift_reference}
+        if can_view_reference(self.db, "employees"):
+            reference_callbacks[2] = self.open_employee_reference
+        connect_detail_cells(self.table, reference_callbacks)
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
         root.addWidget(self.table, 1)
 
@@ -280,11 +281,13 @@ class InvoiceWindow(QWidget):
                     if col == 0:
                         style_link_item(item, "Nhấn để xem chi tiết hóa đơn.")
                     elif col == 2 and row[2]:
-                        style_link_item(item, "Nhấn để xem hồ sơ nhân viên.")
                         item.setData(Qt.ItemDataRole.UserRole, str(row[2]).strip())
+                        if can_view_reference(self.db, "employees"):
+                            style_link_item(item, "Nhấn để xem hồ sơ nhân viên.")
                     elif col == 3 and row[4] is not None:
-                        style_link_item(item, "Nhấn để xem chi tiết ca làm việc.")
                         item.setData(Qt.ItemDataRole.UserRole, int(row[4]))
+                        if can_view_reference(self.db, "shifts", row[4]):
+                            style_link_item(item, "Nhấn để xem chi tiết ca làm việc.")
                     self.table.setItem(i, col, item)
 
             def on_finished():
@@ -298,6 +301,8 @@ class InvoiceWindow(QWidget):
             QMessageBox.critical(self, "Lỗi tải hóa đơn", str(error))
 
     def open_employee_reference(self, row, _column=2):
+        if not can_view_reference(self.db, "employees"):
+            return
         item = self.table.item(row, 2)
         if item is not None:
             open_employee_detail(
@@ -306,6 +311,10 @@ class InvoiceWindow(QWidget):
 
     def open_shift_reference(self, row, _column=3):
         item = self.table.item(row, 3)
+        if item is None or not can_view_reference(
+            self.db, "shifts", item.data(Qt.ItemDataRole.UserRole)
+        ):
+            return
         if item is not None:
             open_shift_detail(
                 self.db, item.data(Qt.ItemDataRole.UserRole), self
