@@ -176,13 +176,7 @@ class ImportWindow(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        connect_detail_cell(self.table, self.open_import_detail)
-        reference_callbacks = {}
-        if self.can_view:
-            reference_callbacks[2] = self.open_supplier_reference
-        if self.is_admin:
-            reference_callbacks[3] = self.open_employee_reference
-        connect_detail_cells(self.table, reference_callbacks)
+        self.table.cellDoubleClicked.connect(self.open_import_detail)
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
         root.addWidget(self.table, 1)
 
@@ -265,17 +259,8 @@ class ImportWindow(QWidget):
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value or ""))
                     if column == 0:
-                        style_link_item(item, "Nhấn để xem chi tiết phiếu nhập.")
                         item.setData(Qt.ItemDataRole.UserRole + 1, row[9])
                         item.setData(Qt.ItemDataRole.UserRole + 2, row[1])
-                    elif column == 2 and row[4]:
-                        item.setData(Qt.ItemDataRole.UserRole, str(row[4]).strip())
-                        if self.can_view:
-                            style_link_item(item, "Nhấn để xem chi tiết nhà cung cấp.")
-                    elif column == 3 and row[2]:
-                        item.setData(Qt.ItemDataRole.UserRole, str(row[2]).strip())
-                        if self.is_admin:
-                            style_link_item(item, "Nhấn để xem hồ sơ nhân viên.")
                     self.table.setItem(index, column, item)
 
             def on_finished():
@@ -287,24 +272,6 @@ class ImportWindow(QWidget):
             )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu nhập", str(error))
-
-    def open_supplier_reference(self, row, _column=2):
-        if not self.can_view:
-            return
-        item = self.table.item(row, 2)
-        if item is not None:
-            open_supplier_detail(
-                self.db, item.data(Qt.ItemDataRole.UserRole), self
-            )
-
-    def open_employee_reference(self, row, _column=3):
-        if not self.is_admin:
-            return
-        item = self.table.item(row, 3)
-        if item is not None:
-            open_employee_detail(
-                self.db, item.data(Qt.ItemDataRole.UserRole), self
-            )
 
     def update_action_buttons(self):
         """Chỉ Admin/Quản lý được hủy phiếu nhập đang có hiệu lực."""
