@@ -16,13 +16,13 @@ class SanPhamService:
     def list_products(self, keyword=""):
         return self.repository.list_products(keyword)
 
-    def list_products_page(
-        self, keyword="", page_cursor=None, page_size=50,
+def list_products_page(
+        self, keyword="", offset=0, page_size=50,
         sort_by="MASP", sort_order="ASC",
     ):
         """Truy vấn một trang sản phẩm."""
         return self.repository.list_products_page(
-            keyword, page_cursor, page_size, sort_by, sort_order
+            keyword, offset, page_size, sort_by, sort_order
         )
 
     def get_product(self, product_code):
