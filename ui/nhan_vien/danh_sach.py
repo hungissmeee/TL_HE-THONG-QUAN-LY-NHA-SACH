@@ -166,7 +166,7 @@ class EmployeeWindow(QWidget):
     # TẢI DANH SÁCH NHÂN VIÊN
     # ======================================
 
-def load_employees(self):
+    def load_employees(self):
         """Tải từng trang nhân viên theo bộ lọc và thứ tự đang chọn."""
         try:
             keyword = self.search_input.text().strip()
