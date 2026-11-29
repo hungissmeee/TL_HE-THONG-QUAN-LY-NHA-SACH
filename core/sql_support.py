@@ -85,11 +85,11 @@ def fetch_keyset_rows(
     default_sort_by=None,
     tie_breaker=None,
 ):
-    """Truy vấn trang kế tiếp bằng seek predicate, không dùng OFFSET.
+    """Truy vấn trang tiếp theo bằng keyset/seek predicate trên SQL Server.
 
-    page_cursor là bộ (null_rank, sort_value, tie_value) do lần truy vấn trước
-    trả về. Tên cột sắp xếp và khóa phụ chỉ được lấy từ whitelist của Repository.
-    Các giá trị NULL được xếp cuối để phân trang không bỏ sót dữ liệu.
+    Chỉ trang đầu tính tổng số bản ghi. Các trang tiếp theo dùng TOP(page_size+1)
+    để xác định còn dữ liệu mà không cần OFFSET hoặc COUNT toàn tập lần nữa.
+    page_cursor có dạng (null_rank, sort_value, tie_value).
     """
     try:
         page_size = int(page_size)
@@ -117,7 +117,7 @@ def fetch_keyset_rows(
             raise ValueError("Keyset hiện yêu cầu đúng một khóa phụ duy nhất.")
         tie_expression = tie_expression[0]
     if not tie_expression:
-        raise ValueError("Keyset cần một khóa chính phụ để bảo đảm thứ tự ổn định.")
+        raise ValueError("Keyset cần một khóa duy nhất để bảo đảm thứ tự ổn định.")
 
     for expression in (sort_expression, tie_expression):
         if (
@@ -133,11 +133,8 @@ def fetch_keyset_rows(
     if base_query[:6].casefold() != "select":
         raise ValueError("Truy vấn keyset phải bắt đầu bằng SELECT.")
 
-    # NULL luôn đứng cuối; khóa phụ tăng dần để phân biệt các dòng trùng giá trị.
-    order_clause = (
-        f"__SORT_NULL ASC, __SORT_VALUE {direction}"
-    )
     same_key = sort_expression.casefold() == tie_expression.casefold()
+    order_clause = f"__SORT_NULL ASC, __SORT_VALUE {direction}"
     if not same_key:
         order_clause += ", __TIE_VALUE ASC"
 
@@ -160,9 +157,7 @@ def fetch_keyset_rows(
                 seek_sql = f"WHERE __SORT_VALUE {operator} ?"
                 seek_params = (last_sort_value,)
         elif null_rank == 1:
-            seek_sql = (
-                "WHERE __SORT_NULL = 1 AND __TIE_VALUE > ?"
-            )
+            seek_sql = "WHERE __SORT_NULL = 1 AND __TIE_VALUE > ?"
             seek_params = (last_tie_value,)
         else:
             operator = ">" if direction == "ASC" else "<"
@@ -183,46 +178,74 @@ def fetch_keyset_rows(
                 last_sort_value, last_sort_value, last_tie_value
             )
 
+    include_total = page_cursor is None
+    if include_total:
+        cte_sql = f"""
+            WITH FilteredRows AS (
+                {base_query}
+            ),
+            CountedRows AS (
+                SELECT FilteredRows.*, COUNT_BIG(*) OVER () AS __TOTAL_COUNT
+                FROM FilteredRows
+            ),
+            KeyedRows AS (
+                SELECT
+                    CountedRows.*,
+                    CASE WHEN {sort_expression} IS NULL THEN 1 ELSE 0 END
+                        AS __SORT_NULL,
+                    {sort_expression} AS __SORT_VALUE,
+                    {tie_expression} AS __TIE_VALUE
+                FROM CountedRows
+            )
+        """
+    else:
+        cte_sql = f"""
+            WITH FilteredRows AS (
+                {base_query}
+            ),
+            KeyedRows AS (
+                SELECT
+                    FilteredRows.*,
+                    CASE WHEN {sort_expression} IS NULL THEN 1 ELSE 0 END
+                        AS __SORT_NULL,
+                    {sort_expression} AS __SORT_VALUE,
+                    {tie_expression} AS __TIE_VALUE
+                FROM FilteredRows
+            )
+        """
+
     paged_sql = f"""
-        WITH FilteredRows AS (
-            {base_query}
-        ),
-        CountedRows AS (
-            SELECT FilteredRows.*, COUNT_BIG(*) OVER () AS __TOTAL_COUNT
-            FROM FilteredRows
-        ),
-        KeyedRows AS (
-            SELECT
-                CountedRows.*,
-                CASE WHEN {sort_expression} IS NULL THEN 1 ELSE 0 END
-                    AS __SORT_NULL,
-                {sort_expression} AS __SORT_VALUE,
-                {tie_expression} AS __TIE_VALUE
-            FROM CountedRows
-        )
+        {cte_sql}
         SELECT TOP (?) *
         FROM KeyedRows
         {seek_sql}
         ORDER BY {order_clause}
     """
-    # Thứ tự placeholder: tham số SELECT gốc, TOP, rồi seek predicate.
-    query_params = tuple(params or ()) + (page_size,) + tuple(seek_params)
+    query_params = tuple(params or ()) + (page_size + 1,) + tuple(seek_params)
     cursor.execute(paged_sql, *query_params)
     fetched = cursor.fetchall()
 
     if not fetched:
-        return [], (0 if page_cursor is None else None), None
+        return [], (0 if include_total else None), None, False
+
+    has_more = len(fetched) > page_size
+    fetched = fetched[:page_size]
 
     rows = []
-    for row in fetched:
-        values = tuple(row)
-        rows.append(values[:-4])
+    if include_total:
+        total_count = int(tuple(fetched[0])[-4] or 0)
+        for row in fetched:
+            rows.append(tuple(row)[:-4])
+        cursor_values = tuple(fetched[-1])[-3:]
+    else:
+        total_count = None
+        for row in fetched:
+            rows.append(tuple(row)[:-3])
+        cursor_values = tuple(fetched[-1])[-3:]
 
-    last_values = tuple(fetched[-1])
     next_cursor = (
-        int(last_values[-4]),
-        last_values[-3],
-        last_values[-2],
+        int(cursor_values[0]),
+        cursor_values[1],
+        cursor_values[2],
     )
-    total_count = int(tuple(fetched[0])[-1] or 0)
-    return rows, total_count, next_cursor
+    return rows, total_count, next_cursor, has_more
