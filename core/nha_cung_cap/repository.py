@@ -1,6 +1,6 @@
 """Repository SQL cho phân hệ nhà cung cấp."""
 
-from core.sql_support import fetch_paged_rows, resolve_connection
+from core.sql_support import resolve_connection
 
 
 class NhaCungCapRepository:
@@ -56,50 +56,6 @@ class NhaCungCapRepository:
             """
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-def list_suppliers_page(
-        self, keyword="", show_inactive=False, offset=0, page_size=50,
-        sort_by="TENNCC", sort_order="ASC",
-    ):
-        """Lấy một trang nhà cung cấp và vẫn ưu tiên nhà cung cấp đang hoạt động."""
-        conn = resolve_connection(self.connection_source)
-        cursor = conn.cursor()
-        try:
-            sql = """
-                SELECT
-                    MANCC AS MANCC, TENNCC AS TENNCC, SDT AS SDT,
-                    DIACHI AS DIACHI, MST AS MST,
-                    ISNULL(IS_DELETED, 0) AS IS_DELETED
-                FROM dbo.NHA_CUNG_CAP
-                WHERE 1 = 1
-            """
-            params = []
-            if not show_inactive:
-                sql += " AND ISNULL(IS_DELETED, 0) = 0"
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += """
-                    AND (
-                        MANCC LIKE ? OR TENNCC LIKE ? OR SDT LIKE ?
-                        OR DIACHI LIKE ? OR MST LIKE ?
-                    )
-                """
-                params.extend([like] * 5)
-            columns = {
-                "MANCC": "[MANCC]", "TENNCC": "[TENNCC]", "SDT": "[SDT]",
-                "DIACHI": "[DIACHI]", "MST": "[MST]",
-                "IS_DELETED": "[IS_DELETED]",
-            }
-            rows, total = fetch_paged_rows(
-                cursor, sql, params, offset=offset, page_size=page_size,
-                sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
-                default_sort_by="TENNCC",
-                tie_breaker=("[MANCC]",),
-            )
-            return [tuple(row) for row in rows], total
         finally:
             cursor.close()
 
