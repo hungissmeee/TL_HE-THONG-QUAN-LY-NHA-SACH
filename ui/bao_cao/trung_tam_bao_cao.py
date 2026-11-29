@@ -776,7 +776,7 @@ class ReportCenterPage(QWidget):
         else:
             self.group_header.hide()
 
-        self.table.setSortingEnabled(True)
+        self.table.setSortingEnabled(self.current_report != "stock_card")
         self._sync_footer_widths()
 
     def _date_values(self):
