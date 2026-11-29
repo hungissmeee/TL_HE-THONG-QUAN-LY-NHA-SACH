@@ -135,7 +135,7 @@ class SupplierWindow(QWidget):
         self.total_label = QLabel("Tổng số: 0")
         root.addWidget(self.total_label)
 
-def load_data(self, *_):
+    def load_data(self, *_):
         if not self.can_view:
             return
         try:
