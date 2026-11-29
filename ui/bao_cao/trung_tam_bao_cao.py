@@ -29,7 +29,7 @@ from ui.table_links import (
     open_supplier_detail, open_return_detail, open_shift_detail,
 )
 from ui.permissions import (
-    can_view_reference, can_access_page, current_employee_role,
+    current_employee_role,
     ROLE_PAGE_ACCESS, ALL_PAGE_KEYS,
 )
 
