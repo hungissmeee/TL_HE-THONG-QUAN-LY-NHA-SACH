@@ -158,3 +158,33 @@ def open_employee_detail(db, employee_code, parent=None):
             parent, "Lỗi xem nhân viên",
             f"Không thể mở hồ sơ nhân viên {code}.\\n{error}",
         )
+
+
+def open_supplier_detail(db, supplier_code, parent=None):
+    """Mở hồ sơ nhà cung cấp ở chế độ chỉ xem từ một mã nhà cung cấp."""
+    from PySide6.QtWidgets import QMessageBox
+    from core.nha_cung_cap.repository import NhaCungCapRepository
+    from core.nha_cung_cap.service import NhaCungCapService
+    from ui.nha_cung_cap.chi_tiet import SupplierDetailDialog
+
+    code = str(supplier_code or "").strip()
+    if not code:
+        return
+    if not can_view_reference(db, "suppliers"):
+        _deny_reference(parent, "nhà cung cấp")
+        return
+    try:
+        service = NhaCungCapService(NhaCungCapRepository(db))
+        supplier = service.get_supplier(code)
+        if supplier is None:
+            QMessageBox.warning(
+                parent, "Không tìm thấy nhà cung cấp",
+                f"Nhà cung cấp {code} không còn tồn tại.",
+            )
+            return
+        SupplierDetailDialog(supplier, parent, can_manage=False).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem nhà cung cấp",
+            f"Không thể mở hồ sơ nhà cung cấp {code}.\\n{error}",
+        )

@@ -15,22 +15,25 @@ from ui.doi_mat_khau import ChangePasswordDialog
 from ui.nhan_vien import EmployeeWindow
 from ui.danh_muc import CatalogPage
 from ui.permissions import allowed_pages_for_user
+from ui.phieu_nhap import ImportWindow
+from ui.nha_cung_cap import SupplierWindow
+from ui.khuyen_mai import PromotionWindow
 
 class MainWindow(SidebarNavigationMixin, QMainWindow):
     """Cửa sổ chính quản lý điều hướng, nhóm menu và quyền hiển thị chức năng."""
 
     ROLE_PAGE_ACCESS = {
         "Quản lý": (
-            "home", "products", "authors", "genres", "publishers", "brands",
+            "home", "products", "suppliers", "imports", "promotions", "authors", "genres", "publishers", "brands",
         ),
         "Thu ngân": (
             "home", "products",
         ),
         "Nhân viên kho": (
-            "home", "products", "authors", "genres", "publishers", "brands",
+            "home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands",
         ),
         "Kế toán": (
-            "home", "products",
+            "home", "products", "suppliers", "imports",
         ),
     }
 
@@ -60,25 +63,31 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             {
                 "key": "overview",
                 "title": "TỔNG QUAN",
-                "pages": ["home"],
+                "pages": ["home"],,
+                "expanded": True,
+            },
+            {
+                "key": "sales",
+                "title": "BÁN HÀNG",
+                "pages": ["promotions"],,
                 "expanded": True,
             },
             {
                 "key": "inventory",
                 "title": "QUẢN LÝ KHO",
-                "pages": ["products"],
+                "pages": ["products", "suppliers", "imports"],,
                 "expanded": True,
             },
             {
                 "key": "catalogs",
                 "title": "QUẢN LÝ DANH MỤC",
-                "pages": ["authors", "genres", "publishers", "brands"],
+                "pages": ["authors", "genres", "publishers", "brands"],,
                 "expanded": False,
             },
             {
                 "key": "people",
                 "title": "QUẢN LÝ NHÂN SỰ",
-                "pages": ["employees"],
+                "pages": ["employees"],,
                 "expanded": True,
             },
         ]
@@ -251,6 +260,19 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
         add_allowed_page(
             "brands", "Thương hiệu", lambda: CatalogPage(self.db, "brands")
         )
+        
+        
+        
+        add_allowed_page(
+            "imports", "Phiếu nhập", lambda: ImportWindow(self.db)
+        )
+        add_allowed_page(
+            "suppliers", "Nhà cung cấp", lambda: SupplierWindow(self.db)
+        )
+        
+        add_allowed_page(
+            "promotions", "Khuyến mãi", lambda: PromotionWindow(self.db)
+        )
 
         # Ghép giao diện
         main_layout.addWidget(sidebar)
@@ -273,11 +295,12 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
     @staticmethod
     def _refresh_page_data(page):
         """Tải lại dữ liệu khi người dùng quay lại trang chức năng."""
-        if isinstance(page, CatalogPage):
+        if isinstance(page, (CatalogPage, SupplierWindow)):
             page.load_data()
         elif isinstance(page, ProductWindow):
             page.load_products()
-
+        elif isinstance(page, ImportWindow):
+            page.load_imports()
     # ==================================================
     # TRANG TỔNG QUAN
     # ==================================================
