@@ -4,7 +4,7 @@ Các thao tác quản trị Login/User chỉ dành cho phiên Desktop đăng nh�
 tài khoản admin. Không expose trực tiếp các thao tác này thành API Web.
 """
 
-from core.sql_support import fetch_paged_rows, resolve_connection
+from core.sql_support import resolve_connection
 
 
 ROLE_MAP = {
@@ -85,37 +85,6 @@ class NhanVienRepository:
                 ORDER BY MANV
             """, pattern, pattern)
             return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-def list_employees_page(
-        self, keyword="", offset=0, page_size=50,
-        sort_by="MANV", sort_order="ASC",
-    ):
-        """Lấy một trang nhân viên có sắp xếp ổn định."""
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            sql = """
-                SELECT
-                    MANV AS MANV, TENNV AS TENNV,
-                    VAITRO AS VAITRO, SDT AS SDT
-                FROM dbo.NHAN_VIEN
-                WHERE MANV LIKE ? OR TENNV LIKE ?
-            """
-            keyword = str(keyword or "").strip()
-            pattern = f"%{keyword}%"
-            columns = {
-                "MANV": "[MANV]", "TENNV": "[TENNV]",
-                "VAITRO": "[VAITRO]", "SDT": "[SDT]",
-            }
-            rows, total = fetch_paged_rows(
-                cursor, sql, (pattern, pattern), offset=offset,
-                page_size=page_size, sort_by=sort_by, sort_order=sort_order,
-                sort_columns=columns, default_sort_by="MANV",
-                tie_breaker="[MANV]",
-            )
-            return [tuple(row) for row in rows], total
         finally:
             cursor.close()
 
