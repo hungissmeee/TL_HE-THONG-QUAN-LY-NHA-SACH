@@ -1024,6 +1024,10 @@ class BaoCaoRepository:
                     1 AS SORT_ORDER
                 FROM RunningMovements P
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = P.MASP
+                WHERE NULLIF(
+                    LTRIM(RTRIM(CONVERT(nvarchar(100), P.CHUNG_TU))),
+                    N''
+                ) IS NOT NULL
             )
             SELECT A.MASP, A.TENSP, A.NGAY, A.CHUNG_TU,
                 A.LOAI_CHUNG_TU, A.DIEN_GIAI, A.DVT, A.DON_GIA,
