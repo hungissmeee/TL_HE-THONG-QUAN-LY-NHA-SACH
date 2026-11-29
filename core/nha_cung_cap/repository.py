@@ -93,13 +93,13 @@ class NhaCungCapRepository:
                 "DIACHI": "[DIACHI]", "MST": "[MST]",
                 "IS_DELETED": "[IS_DELETED]",
             }
-            rows, total, next_cursor = fetch_keyset_rows(
+            rows, total, next_cursor, has_more = fetch_keyset_rows(
                 cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="TENNCC",
                 tie_breaker=("[MANCC]",),
             )
-            return [tuple(row) for row in rows], total, next_cursor, next_cursor
+            return [tuple(row) for row in rows], total, next_cursor, has_more, next_cursor
         finally:
             cursor.close()
 
