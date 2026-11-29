@@ -64,6 +64,22 @@ def connect_detail_cell(table, callback, column=0):
     )
 
 
+def connect_detail_cells(table, callbacks):
+    """Mở các bản ghi liên quan khi nhấn vào từng cột mã đã chỉ định."""
+    column_callbacks = {
+        int(column): callback
+        for column, callback in dict(callbacks or {}).items()
+        if callable(callback)
+    }
+
+    def handle_click(row, column):
+        callback = column_callbacks.get(column)
+        if callback is not None:
+            callback(row, column)
+
+    table.cellClicked.connect(handle_click)
+
+
 def open_product_detail(db, product_code, parent=None):
     """Mở popup sản phẩm ở chế độ chỉ xem từ một mã sản phẩm bất kỳ."""
     from core.san_pham.repository import SanPhamRepository
@@ -136,4 +152,32 @@ def open_supplier_detail(db, supplier_code, parent=None):
         QMessageBox.critical(
             parent, "Lỗi xem nhà cung cấp",
             f"Không thể mở hồ sơ nhà cung cấp {code}.\\n{error}",
+        )
+
+
+
+def open_shift_detail(db, shift_id, parent=None):
+    """Mở chi tiết ca làm việc từ một mã ca liên kết."""
+    from PySide6.QtWidgets import QMessageBox
+    from core.ca_lam_viec.repository import CaLamViecRepository
+    from core.ca_lam_viec.service import CaLamViecService
+    from ui.ca_lam_viec.chi_tiet import ShiftDetailDialog
+
+    try:
+        service = CaLamViecService(CaLamViecRepository(db))
+        shift = service.get_shift_detail(shift_id)
+        if shift is None:
+            QMessageBox.warning(
+                parent, "Không tìm thấy ca làm việc",
+                f"Ca làm việc {shift_id} không còn tồn tại.",
+            )
+            return
+        employees = service.get_shift_roster(shift_id)
+        ShiftDetailDialog(
+            shift, parent=parent, employees=employees
+        ).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem ca làm việc",
+            f"Không thể mở chi tiết ca {shift_id}.\\n{error}",
         )
