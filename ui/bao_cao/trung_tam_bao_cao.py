@@ -878,6 +878,7 @@ class ReportCenterPage(QWidget):
             "return_detail": {0, 2},
             "shift": {0},
             "current_inventory": {1},
+            "stock_movement": {0},
             "stock_card": {0, 3},
         }.get(report_key, set())
 
