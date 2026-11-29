@@ -17,9 +17,7 @@ from core.nhan_vien.service import NhanVienService
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
-    pause_table_sorting,
-    resume_table_sorting,
-    populate_table_in_batches,
+    PagedTableController,
 )
 
 from .chi_tiet import EmployeeDetailDialog
@@ -33,6 +31,7 @@ class EmployeeWindow(QWidget):
 
         self.db = db
         self.service = NhanVienService(NhanVienRepository(db))
+        self._paged_table = None
 
         self.is_admin = (
             str(getattr(self.db, "username", "") or "").strip().lower() == "admin"
@@ -167,12 +166,16 @@ class EmployeeWindow(QWidget):
     # TẢI DANH SÁCH NHÂN VIÊN
     # ======================================
 
-    def load_employees(self):
-        """Tải danh sách nhân viên qua Service."""
+def load_employees(self):
+        """Tải từng trang nhân viên theo bộ lọc và thứ tự đang chọn."""
         try:
-            employees = self.service.list_employees(self.search_input.text())
-            self.total_label.setText(f"Tổng số nhân viên: {len(employees)}")
-            self.table.setRowCount(0)
+            keyword = self.search_input.text().strip()
+
+            def fetch_page(page_cursor, page_size, sort_by, sort_order):
+                return self.service.list_employees_page(
+                    keyword, page_cursor=page_cursor, page_size=page_size,
+                    sort_by=sort_by, sort_order=sort_order,
+                )
 
             def append_row(row_index, employee):
                 self.table.insertRow(row_index)
@@ -180,13 +183,33 @@ class EmployeeWindow(QWidget):
                     item = QTableWidgetItem("" if value is None else str(value))
                     self.table.setItem(row_index, col_index, item)
 
-            def on_finished():
-                pass
+            def set_total(total):
+                self.total_label.setText(f"Tổng số nhân viên: {total}")
 
-            populate_table_in_batches(
-                self.table, employees, append_row, batch_size=50,
-                on_finished=on_finished,
-            )
+            def show_error(error):
+                QMessageBox.critical(
+                    self, "Lỗi", f"Không thể tải danh sách nhân viên!\\n{error}"
+                )
+
+            sort_columns = {
+                0: "MANV", 1: "TENNV", 2: "VAITRO", 3: "SDT",
+            }
+            if self._paged_table is None:
+                self._paged_table = PagedTableController(
+                    self.table, fetch_page, append_row, sort_columns,
+                    default_column=0,
+                    default_order=Qt.SortOrder.AscendingOrder,
+                    page_size=50,
+                    on_total_changed=set_total,
+                    on_error=show_error,
+                )
+            else:
+                self._paged_table.fetch_page = fetch_page
+                self._paged_table.append_row = append_row
+                self._paged_table.on_total_changed = set_total
+                self._paged_table.on_error = show_error
+
+            self._paged_table.reload()
         except Exception as error:
             QMessageBox.critical(
                 self, "Lỗi", f"Không thể tải danh sách nhân viên!\\n{error}"
