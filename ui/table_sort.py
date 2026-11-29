@@ -448,7 +448,7 @@ class PagedTableController:
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(False)
 
-        arrow = "▲" if self.sort_order == "ASC" else "▼"
+        arrow = "▴" if self.sort_order == "ASC" else "▾"
         for column, label in enumerate(self._base_header_labels):
             item = self.table.horizontalHeaderItem(column)
             if item is None:
