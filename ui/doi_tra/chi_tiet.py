@@ -7,8 +7,9 @@ from PySide6.QtWidgets import (
 )
 from .dung_chung import date_text, money
 from ui.table_links import (
-    connect_detail_cell, style_link_item, make_clickable_label,
+    connect_detail_cell, style_link_item, make_authorized_label,
     open_product_detail as show_product_detail, open_employee_detail,
+    open_invoice_detail,
 )
 from ui.table_sort import set_table_minimum_section_size
 from core.doi_tra.repository import ReturnRepository
@@ -39,7 +40,7 @@ class ReturnDetailDialog(QDialog):
         """Mở hóa đơn gốc được tham chiếu trong phiếu đổi trả."""
         invoice_code = str(self.header.get("mahd") or "").strip()
         if invoice_code:
-            InvoiceDetailDialog(self.db, invoice_code, self).exec()
+            open_invoice_detail(self.db, invoice_code, self)
 
     def open_product_detail(self, row, _column=0):
         """Mở thông tin sản phẩm từ mã trong chi tiết đổi trả."""
@@ -62,13 +63,15 @@ class ReturnDetailDialog(QDialog):
         form = QFormLayout(info)
         form.addRow("Mã phiếu:", QLabel(str(self.header["mapdt"])))
         form.addRow("Ngày xử lý:", QLabel(date_text(self.header["ngay"])))
-        invoice_link = make_clickable_label(
+        invoice_link = make_authorized_label(
+            self.db, "invoices",
             f"{self.header['mahd']} | {date_text(self.header['ngay_hd'])}",
             self.open_original_invoice,
             "Nhấn để xem chi tiết hóa đơn gốc.",
         )
         form.addRow("Hóa đơn gốc:", invoice_link)
-        employee_link = make_clickable_label(
+        employee_link = make_authorized_label(
+            self.db, "employees",
             f"{self.header['tennv']} ({self.header['manv']})",
             lambda: open_employee_detail(self.db, self.header["manv"], self),
             "Nhấn để xem hồ sơ nhân viên.",
