@@ -412,21 +412,11 @@ class PagedTableController:
         self.table.setSortingEnabled(False)
         header = self.table.horizontalHeader()
         header.setSectionsClickable(True)
-        # Dùng mũi tên ngay trong nhãn cột để trạng thái sắp xếp luôn nhìn thấy,
-        # kể cả khi QTableWidget phải tắt sorting nội bộ để giữ thứ tự keyset.
-        self._base_header_labels = []
-        for column in range(self.table.columnCount()):
-            item = self.table.horizontalHeaderItem(column)
-            self._base_header_labels.append(
-                item.text() if item is not None else str(
-                    self.table.model().headerData(
-                        column, Qt.Orientation.Horizontal
-                    ) or ""
-                )
-            )
-        header.setSortIndicatorShown(False)
+        # Dùng sort indicator gốc của Qt: kích thước nhỏ, nét vẽ đồng nhất
+        # với theme và không làm thay đổi text/độ rộng tiêu đề cột.
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(self.sort_column, self._qt_sort_order())
         header.sectionClicked.connect(self._on_header_clicked)
-        self._sync_sort_indicator()
 
         self._prefetch_timer = QTimer(self.table)
         self._prefetch_timer.setSingleShot(True)
@@ -443,21 +433,12 @@ class PagedTableController:
         )
 
     def _sync_sort_indicator(self):
-        """Đánh dấu rõ cột sort và chiều sort ngay trên nhãn tiêu đề."""
+        """Cập nhật mũi tên sort nhỏ mặc định do Qt tự vẽ."""
         header = self.table.horizontalHeader()
         header.setSectionsClickable(True)
-        header.setSortIndicatorShown(False)
-
-        arrow = "▴" if self.sort_order == "ASC" else "▾"
-        for column, label in enumerate(self._base_header_labels):
-            item = self.table.horizontalHeaderItem(column)
-            if item is None:
-                continue
-            suffix = f"  {arrow}" if column == self.sort_column else ""
-            item.setText(f"{label}{suffix}")
-
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(self.sort_column, self._qt_sort_order())
         header.viewport().update()
-        self.table.viewport().update()
 
     def _on_header_clicked(self, column):
         if column not in self.sort_columns:
