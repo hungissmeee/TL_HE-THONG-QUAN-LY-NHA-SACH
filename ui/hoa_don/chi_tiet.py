@@ -118,16 +118,6 @@ class InvoiceDetailDialog(QDialog):
         form.addRow("Nhân viên:", employee_link)
         form.addRow("Vai trò:", QLabel(str(self.header["vaitro"] or "")))
         if self.header["maca"] is not None:
-            shift_link = make_clickable_label(
-                shift_text,
-                lambda: open_shift_detail(
-                    self.db, self.header["maca"], self
-                ),
-                "Nhấn để xem chi tiết ca làm việc.",
-            )
-            form.addRow("Ca làm việc:", shift_link)
-        else:
-            if self.header["maca"] is not None:
             shift_link = make_authorized_label(
                 self.db, "shifts", shift_text,
                 lambda: open_shift_detail(self.db, self.header["maca"], self),
