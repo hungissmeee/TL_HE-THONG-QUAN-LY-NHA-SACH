@@ -17,13 +17,13 @@ class NhaCungCapService:
     def list_suppliers(self, keyword="", show_inactive=False):
         return self.repository.list_suppliers(keyword, show_inactive)
 
-def list_suppliers_page(
-        self, keyword="", show_inactive=False, offset=0, page_size=50,
+    def list_suppliers_page(
+        self, keyword="", show_inactive=False, page_cursor=None, page_size=50,
         sort_by="TENNCC", sort_order="ASC",
     ):
         """Truy vấn một trang nhà cung cấp."""
         return self.repository.list_suppliers_page(
-            keyword, show_inactive, offset, page_size, sort_by, sort_order
+            keyword, show_inactive, page_cursor, page_size, sort_by, sort_order
         )
 
     def get_supplier(self, supplier_code):
