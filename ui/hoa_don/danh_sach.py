@@ -187,7 +187,7 @@ class InvoiceWindow(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         connect_detail_cell(self.table, self.open_invoice_detail)
         reference_callbacks = {3: self.open_shift_reference}
-        if can_view_reference(self.db, "employees"):
+        if self.is_admin:
             reference_callbacks[2] = self.open_employee_reference
         connect_detail_cells(self.table, reference_callbacks)
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
@@ -282,11 +282,11 @@ class InvoiceWindow(QWidget):
                         style_link_item(item, "Nhấn để xem chi tiết hóa đơn.")
                     elif col == 2 and row[2]:
                         item.setData(Qt.ItemDataRole.UserRole, str(row[2]).strip())
-                        if can_view_reference(self.db, "employees"):
+                        if self.is_admin:
                             style_link_item(item, "Nhấn để xem hồ sơ nhân viên.")
                     elif col == 3 and row[4] is not None:
                         item.setData(Qt.ItemDataRole.UserRole, int(row[4]))
-                        if can_view_reference(self.db, "shifts", row[4]):
+                        if self._can_open_shift_reference(row[4]):
                             style_link_item(item, "Nhấn để xem chi tiết ca làm việc.")
                     self.table.setItem(i, col, item)
 
@@ -300,8 +300,29 @@ class InvoiceWindow(QWidget):
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải hóa đơn", str(error))
 
+    def _can_open_shift_reference(self, shift_id):
+        if shift_id is None:
+            return False
+        if self.is_admin or self.is_manager:
+            return True
+        if not hasattr(self, "_accessible_shift_ids"):
+            try:
+                from core.ca_lam_viec.repository import CaLamViecRepository
+
+                rows = CaLamViecRepository(self.db).list_employee_shifts(
+                    self.username,
+                    is_accountant=(self.employee_role.casefold() == "kế toán"),
+                )
+                self._accessible_shift_ids = {int(row[0]) for row in rows}
+            except Exception:
+                self._accessible_shift_ids = set()
+        try:
+            return int(shift_id) in self._accessible_shift_ids
+        except (TypeError, ValueError):
+            return False
+
     def open_employee_reference(self, row, _column=2):
-        if not can_view_reference(self.db, "employees"):
+        if not self.is_admin:
             return
         item = self.table.item(row, 2)
         if item is not None:
@@ -311,8 +332,8 @@ class InvoiceWindow(QWidget):
 
     def open_shift_reference(self, row, _column=3):
         item = self.table.item(row, 3)
-        if item is None or not can_view_reference(
-            self.db, "shifts", item.data(Qt.ItemDataRole.UserRole)
+        if item is None or not self._can_open_shift_reference(
+            item.data(Qt.ItemDataRole.UserRole)
         ):
             return
         if item is not None:
