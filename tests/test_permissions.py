@@ -34,5 +34,22 @@ class PagePermissionTests(unittest.TestCase):
         self.assertFalse(can_access_page("nv03", "Nhân viên kho", "invoices"))
         self.assertFalse(can_access_page("nv03", "Nhân viên kho", "report_center"))
 
+    def test_cashier_only_has_sales_and_shift_pages(self):
+        self.assertTrue(can_access_page("nv02", "Thu ngân", "invoices"))
+        self.assertTrue(can_access_page("nv02", "Thu ngân", "products"))
+        self.assertFalse(can_access_page("nv02", "Thu ngân", "returns"))
+        self.assertFalse(can_access_page("nv02", "Thu ngân", "suppliers"))
+
+    def test_reference_link_requires_destination_page_permission(self):
+        db = FakeDatabase("nv01")
+        with patch("ui.permissions.current_employee_role", return_value="Quản lý"):
+            self.assertTrue(can_view_reference(db, "invoices"))
+            self.assertFalse(can_view_reference(db, "employees"))
+
+    def test_missing_shift_id_is_never_a_valid_link_target(self):
+        db = FakeDatabase("nv01")
+        with patch("ui.permissions.current_employee_role", return_value="Quản lý"):
+            self.assertFalse(can_view_reference(db, "shifts", None))
+
 if __name__ == "__main__":
     unittest.main()

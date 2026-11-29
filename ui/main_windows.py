@@ -14,6 +14,8 @@ from ui.san_pham import ProductWindow
 from ui.doi_mat_khau import ChangePasswordDialog
 from ui.nhan_vien import EmployeeWindow
 from ui.danh_muc import CatalogPage
+from ui.ca_lam_viec import ShiftWindow
+from ui.hoa_don import InvoiceWindow
 from ui.permissions import allowed_pages_for_user
 from ui.phieu_nhap import ImportWindow
 from ui.nha_cung_cap import SupplierWindow
@@ -24,16 +26,16 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
 
     ROLE_PAGE_ACCESS = {
         "Quản lý": (
-            "home", "products", "suppliers", "imports", "promotions", "authors", "genres", "publishers", "brands",
+            "home", "products", "suppliers", "imports", "invoices", "promotions", "authors", "genres", "publishers", "brands", "shifts",
         ),
         "Thu ngân": (
-            "home", "products",
+            "home", "products", "invoices", "shifts",
         ),
         "Nhân viên kho": (
-            "home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands",
+            "home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands", "shifts",
         ),
         "Kế toán": (
-            "home", "products", "suppliers", "imports",
+            "home", "products", "suppliers", "imports", "invoices", "shifts",
         ),
     }
 
@@ -69,7 +71,7 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             {
                 "key": "sales",
                 "title": "BÁN HÀNG",
-                "pages": ["promotions"],,
+                "pages": ["invoices", "promotions"],,
                 "expanded": True,
             },
             {
@@ -87,7 +89,7 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             {
                 "key": "people",
                 "title": "QUẢN LÝ NHÂN SỰ",
-                "pages": ["employees"],,
+                "pages": ["employees", "shifts"],,
                 "expanded": True,
             },
         ]
@@ -260,8 +262,12 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
         add_allowed_page(
             "brands", "Thương hiệu", lambda: CatalogPage(self.db, "brands")
         )
-        
-        
+        add_allowed_page(
+            "shifts", "Ca làm việc", lambda: ShiftWindow(self.db)
+        )
+        add_allowed_page(
+            "invoices", "Hóa đơn", lambda: InvoiceWindow(self.db)
+        )
         
         add_allowed_page(
             "imports", "Phiếu nhập", lambda: ImportWindow(self.db)
@@ -299,8 +305,15 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             page.load_data()
         elif isinstance(page, ProductWindow):
             page.load_products()
+        elif isinstance(page, InvoiceWindow):
+            page.load_invoices()
         elif isinstance(page, ImportWindow):
             page.load_imports()
+        elif isinstance(page, ShiftWindow):
+            if page.is_manager:
+                page.refresh_manager_view()
+            else:
+                page.refresh_employee_view()
     # ==================================================
     # TRANG TỔNG QUAN
     # ==================================================

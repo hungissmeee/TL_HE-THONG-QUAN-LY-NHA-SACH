@@ -188,3 +188,105 @@ def open_supplier_detail(db, supplier_code, parent=None):
             parent, "Lỗi xem nhà cung cấp",
             f"Không thể mở hồ sơ nhà cung cấp {code}.\\n{error}",
         )
+
+def open_shift_detail(db, shift_id, parent=None):
+    """Mở chi tiết ca nếu tài khoản được phép xem chính ca đó."""
+    from core.ca_lam_viec.repository import CaLamViecRepository
+    from core.ca_lam_viec.service import CaLamViecService
+    from ui.ca_lam_viec.chi_tiet import ShiftDetailDialog
+
+    if not can_view_reference(db, "shifts", shift_id):
+        _deny_reference(parent, "ca làm việc này")
+        return
+
+    try:
+        service = CaLamViecService(CaLamViecRepository(db))
+        shift = service.get_shift_detail(shift_id)
+        if shift is None:
+            QMessageBox.warning(
+                parent, "Không tìm thấy ca làm việc",
+                f"Ca làm việc {shift_id} không còn tồn tại.",
+            )
+            return
+        role = current_employee_role(db).strip().casefold()
+        is_manager = role in {"quản trị hệ thống", "quản lý"}
+        employees = service.get_shift_roster(shift_id) if is_manager else None
+        ShiftDetailDialog(
+            shift, parent=parent, employees=employees, db=db
+        ).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem ca làm việc",
+            f"Không thể mở chi tiết ca {shift_id}.\\n{error}",
+        )
+
+def open_invoice_detail(db, invoice_code, parent=None):
+    """Mở hóa đơn gốc ở chế độ chỉ xem từ một mã hóa đơn liên kết."""
+    if not can_view_reference(db, "invoices"):
+        _deny_reference(parent, "hóa đơn")
+        return
+    from PySide6.QtWidgets import QMessageBox
+    from ui.hoa_don.chi_tiet import InvoiceDetailDialog
+
+    code = str(invoice_code or "").strip()
+    if not code:
+        return
+    try:
+        InvoiceDetailDialog(db, code, parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem hóa đơn",
+            f"Không thể mở chi tiết hóa đơn {code}.\\n{error}",
+        )
+
+def open_import_detail(db, import_code, parent=None):
+    """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
+    if not can_view_reference(db, "imports"):
+        _deny_reference(parent, "phiếu nhập")
+        return
+    from PySide6.QtWidgets import QMessageBox
+    from ui.phieu_nhap.chi_tiet import ImportDetailDialog
+
+    code = str(import_code or "").strip()
+    if not code:
+        return
+    try:
+        ImportDetailDialog(
+            db, code, parent, on_cancel=None, can_edit=False
+        ).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem phiếu nhập",
+            f"Không thể mở chi tiết phiếu nhập {code}.\\n{error}",
+        )
+
+def open_promotion_detail(db, promotion_code, parent=None):
+    """Mở chương trình khuyến mãi ở chế độ chỉ xem từ mã tham chiếu."""
+    if not can_view_reference(db, "promotions"):
+        _deny_reference(parent, "chương trình khuyến mãi")
+        return
+    from PySide6.QtWidgets import QMessageBox
+    from core.khuyen_mai.repository import KhuyenMaiRepository
+    from core.khuyen_mai.service import KhuyenMaiService
+    from ui.khuyen_mai.danh_sach import PromotionDetailDialog
+
+    code = str(promotion_code or "").strip()
+    if not code:
+        return
+    try:
+        service = KhuyenMaiService(KhuyenMaiRepository(db))
+        promotion = service.get_promotion(code)
+        labels = (
+            "Mã khuyến mãi:", "Tên chương trình:", "Tỷ lệ giảm:",
+            "Thời gian bắt đầu:", "Thời gian kết thúc:", "Trạng thái:",
+        )
+        values = [
+            (label, "" if value is None else str(value))
+            for label, value in zip(labels, promotion[:5] + (promotion[6],))
+        ]
+        PromotionDetailDialog(values, can_manage=False, parent=parent).exec()
+    except Exception as error:
+        QMessageBox.critical(
+            parent, "Lỗi xem khuyến mãi",
+            f"Không thể mở chi tiết chương trình {code}.\\n{error}",
+        )
