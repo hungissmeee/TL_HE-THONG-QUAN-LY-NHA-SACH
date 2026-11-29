@@ -122,7 +122,7 @@ class KhuyenMaiRepository:
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAYBD", tie_breaker="[MAKM]",
             )
-            return [tuple(row) for row in rows], total, next_cursor, has_more, has_more
+            return [tuple(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 
