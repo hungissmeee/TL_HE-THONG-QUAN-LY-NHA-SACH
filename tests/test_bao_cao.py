@@ -422,6 +422,7 @@ class ReportServiceTests(unittest.TestCase):
         self.assertIn("FROM PeriodMovements PM", repository.sql)
         self.assertIn("WHERE PM.MASP = SP.MASP", repository.sql)
         self.assertIn("PM.CHUNG_TU", repository.sql)
+        self.assertIn("P.CHUNG_TU", repository.sql)
         self.assertIn("IS NOT NULL", repository.sql)
 
         # Keep the opening balance row for products that do have period vouchers.
