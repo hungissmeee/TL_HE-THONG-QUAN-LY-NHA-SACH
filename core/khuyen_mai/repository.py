@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from core.sql_support import fetch_paged_rows, resolve_connection
+from core.sql_support import fetch_keyset_rows, resolve_connection
 
 
 class KhuyenMaiRepository:
@@ -81,8 +81,8 @@ class KhuyenMaiRepository:
         finally:
             cursor.close()
 
-def list_promotions_page(
-        self, keyword="", show_deleted=False, offset=0, page_size=50,
+    def list_promotions_page(
+        self, keyword="", show_deleted=False, page_cursor=None, page_size=50,
         sort_by="NGAYBD", sort_order="DESC",
     ):
         """Lấy một trang khuyến mãi; giữ nguyên bộ lọc xóa mềm hiện tại."""
@@ -117,12 +117,12 @@ def list_promotions_page(
                 "NGAYKT": "[NGAYKT]", "IS_DELETED": "[IS_DELETED]",
                 "TRANGTHAI": "[TRANGTHAI]",
             }
-            rows, total = fetch_paged_rows(
-                cursor, sql, params, offset=offset, page_size=page_size,
+            rows, total = fetch_keyset_rows(
+                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAYBD", tie_breaker="[MAKM]",
             )
-            return [tuple(row) for row in rows], total
+            return [tuple(row) for row in rows], total, next_cursor
         finally:
             cursor.close()
 
