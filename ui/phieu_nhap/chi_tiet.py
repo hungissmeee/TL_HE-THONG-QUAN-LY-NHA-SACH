@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 from ui.table_links import (
-    connect_detail_cell, style_link_item, make_clickable_label,
+    connect_detail_cell, style_link_item, make_authorized_label,
     open_product_detail as show_product_detail,
     open_supplier_detail, open_employee_detail,
 )
@@ -101,14 +101,16 @@ class ImportDetailDialog(QDialog):
         form.addRow("Mã phiếu nhập:", QLabel(str(h["mapn"])))
         form.addRow("Ngày nhập:", QLabel(date_text(h["ngaynhap"])))
         form.addRow("Loại phiếu:", QLabel(str(h["loai"] or "")))
-        supplier_link = make_clickable_label(
+        supplier_link = make_authorized_label(
+            self.db, "suppliers",
             f"{h['tenncc'] or ''} ({h['mancc'] or ''})",
             lambda: open_supplier_detail(self.db, h["mancc"], self),
             "Nhấn để xem chi tiết nhà cung cấp.",
         )
         form.addRow("Nhà cung cấp:", supplier_link)
         form.addRow("Số HĐ nhà cung cấp:", QLabel(str(h["shdncc"] or "Không có")))
-        employee_link = make_clickable_label(
+        employee_link = make_authorized_label(
+            self.db, "employees",
             f"{h['tennv'] or ''} ({h['manv'] or ''})",
             lambda: open_employee_detail(self.db, h["manv"], self),
             "Nhấn để xem hồ sơ nhân viên.",
