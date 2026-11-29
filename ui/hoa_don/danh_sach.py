@@ -18,19 +18,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QDateEdit,
     QComboBox,
+    QTableWidgetItem,
 )
 from ui.calendar_utils import configure_date_edit_calendar
 from ui.table_links import (
     connect_detail_cell, connect_detail_cells, style_link_item,
     open_employee_detail, open_shift_detail,
 )
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table,
-    pause_table_sorting,
-    resume_table_sorting,
-    populate_table_in_batches,
-)
+from ui.table_sort import PagedTableController
 from .dung_chung import money, date_text
 from .tao_bieu_mau import CreateInvoiceDialog
 from .chi_tiet import InvoiceDetailDialog
@@ -62,6 +57,7 @@ class InvoiceWindow(QWidget):
         super().__init__()
         self.db = db
         self.service = HoaDonService(HoaDonRepository(db))
+        self._paged_table = None
         self.username = (getattr(db, "username", "") or "").strip()
         self.employee_role = self._get_employee_role()
         self.can_create = (
@@ -170,12 +166,6 @@ class InvoiceWindow(QWidget):
             "Số ca", "Tổng thanh toán", "Tiền khách đưa", "Trạng thái"
         ])
 
-        prepare_sortable_table(
-            self.table,
-            default_column=1,
-            default_order=Qt.SortOrder.DescendingOrder
-        )
-
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -245,6 +235,7 @@ class InvoiceWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
+
     def load_invoices(self):
         if self.from_date.date() > self.to_date.date():
             QMessageBox.warning(
@@ -252,17 +243,21 @@ class InvoiceWindow(QWidget):
                 "Ngày bắt đầu không được lớn hơn ngày kết thúc."
             )
             return
-        try:
-            rows = self.service.list_invoices(
-                self.from_date.date().toString("yyyy-MM-dd"),
-                self.to_date.date().toString("yyyy-MM-dd"),
-                self.search_input.text().strip(),
-            )
-            self.total_label.setText(f"Tổng số hóa đơn: {len(rows)}")
-            self.table.setRowCount(0)
 
-            def append_row(i, row):
-                self.table.insertRow(i)
+        try:
+            start_date = self.from_date.date().toString("yyyy-MM-dd")
+            end_date = self.to_date.date().toString("yyyy-MM-dd")
+            keyword = self.search_input.text().strip()
+
+            def fetch_page(page_cursor, page_size, sort_by, sort_order):
+                return self.service.list_invoices_page(
+                    start_date, end_date, keyword,
+                    page_cursor=page_cursor, page_size=page_size,
+                    sort_by=sort_by, sort_order=sort_order,
+                )
+
+            def append_row(index, row):
+                self.table.insertRow(index)
                 values = [
                     row[0], date_text(row[1]),
                     f"{row[3] or ''} ({row[2] or ''})",
@@ -272,16 +267,40 @@ class InvoiceWindow(QWidget):
                     ),
                 ]
                 for col, value in enumerate(values):
-                    item = QTableWidgetItem(str(value or ""))
-                    self.table.setItem(i, col, item)
+                    self.table.setItem(index, col, QTableWidgetItem(str(value or "")))
 
-            def on_finished():
+            def set_total(total):
+                self.total_label.setText(f"Tổng số hóa đơn: {total}")
+
+            def show_error(error):
+                QMessageBox.critical(self, "Lỗi tải hóa đơn", str(error))
+
+            def page_loaded():
                 self.update_action_buttons()
 
-            populate_table_in_batches(
-                self.table, rows, append_row, batch_size=50,
-                on_finished=on_finished,
-            )
+            sort_columns = {
+                0: "MAHD", 1: "NGAYLAP", 2: "TENNV", 3: "MACA",
+                4: "SOCA", 5: "TONGTHANHTOAN",
+                6: "TIENKHACHDUA", 7: "TRANGTHAI",
+            }
+            if self._paged_table is None:
+                self._paged_table = PagedTableController(
+                    self.table, fetch_page, append_row, sort_columns,
+                    default_column=1,
+                    default_order=Qt.SortOrder.DescendingOrder,
+                    page_size=50,
+                    on_total_changed=set_total,
+                    on_page_loaded=page_loaded,
+                    on_error=show_error,
+                )
+            else:
+                self._paged_table.fetch_page = fetch_page
+                self._paged_table.append_row = append_row
+                self._paged_table.on_total_changed = set_total
+                self._paged_table.on_page_loaded = page_loaded
+                self._paged_table.on_error = show_error
+
+            self._paged_table.reload()
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải hóa đơn", str(error))
 

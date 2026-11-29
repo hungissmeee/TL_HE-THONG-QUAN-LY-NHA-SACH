@@ -5,14 +5,11 @@ from PySide6.QtWidgets import (
     QWidget, QDialog, QLabel, QPushButton, QLineEdit,
     QVBoxLayout, QHBoxLayout, QTableWidget, QHeaderView,
     QAbstractItemView, QMessageBox, QDateEdit, QComboBox,
+    QTableWidgetItem,
 )
 from ui.permissions import is_admin_account
 from ui.calendar_utils import configure_date_edit_calendar
-from ui.table_sort import (
-    SortableTableWidgetItem as QTableWidgetItem,
-    prepare_sortable_table, pause_table_sorting, resume_table_sorting,
-    populate_table_in_batches,
-)
+from ui.table_sort import PagedTableController
 from .dung_chung import date_text, money
 from .tao_bieu_mau import CreateReturnDialog
 from .chi_tiet import ReturnDetailDialog
@@ -27,6 +24,7 @@ class ReturnWindow(QWidget):
         super().__init__()
         self.db = db
         self.service = ReturnService(ReturnRepository(db))
+        self._paged_table = None
         self.username = (getattr(db, "username", "") or "").strip()
         self.is_admin = is_admin_account(self.username)
         self.employee_role = self._get_employee_role()
@@ -150,10 +148,6 @@ class ReturnWindow(QWidget):
             "Mã phiếu", "Ngày đổi trả", "Mã hóa đơn",
             "Nhân viên xử lý", "Lý do", "Số lượng", "Tiền hoàn"
         ])
-        prepare_sortable_table(
-            self.table, default_column=1,
-            default_order=Qt.SortOrder.DescendingOrder
-        )
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -219,22 +213,30 @@ class ReturnWindow(QWidget):
         else:
             self.quick_date_filter.setCurrentIndex(all_index)
 
+
     def load_returns(self):
         if not self.can_view:
             self.table.setRowCount(0)
             self.total_label.setText("Không có quyền xem dữ liệu đổi trả.")
             return
         if self.from_date.date() > self.to_date.date():
-            QMessageBox.warning(self, "Khoảng ngày không hợp lệ", "Ngày bắt đầu không được lớn hơn ngày kết thúc.")
-            return
-        try:
-            rows = self.service.list_returns(
-                self.from_date.date().toString("yyyy-MM-dd"),
-                self.to_date.date().toString("yyyy-MM-dd"),
-                self.search_input.text().strip(),
+            QMessageBox.warning(
+                self, "Khoảng ngày không hợp lệ",
+                "Ngày bắt đầu không được lớn hơn ngày kết thúc."
             )
-            self.total_label.setText(f" Tổng số phiếu đổi trả: {len(rows)}")
-            self.table.setRowCount(0)
+            return
+
+        try:
+            start_date = self.from_date.date().toString("yyyy-MM-dd")
+            end_date = self.to_date.date().toString("yyyy-MM-dd")
+            keyword = self.search_input.text().strip()
+
+            def fetch_page(page_cursor, page_size, sort_by, sort_order):
+                return self.service.list_returns_page(
+                    start_date, end_date, keyword,
+                    page_cursor=page_cursor, page_size=page_size,
+                    sort_by=sort_by, sort_order=sort_order,
+                )
 
             def append_row(row_index, row):
                 self.table.insertRow(row_index)
@@ -243,16 +245,37 @@ class ReturnWindow(QWidget):
                     row[4], str(int(row[5] or 0)), money(row[6]),
                 ]
                 for column, value in enumerate(values):
-                    cell = QTableWidgetItem(str(value or ""))
-                    self.table.setItem(row_index, column, cell)
+                    self.table.setItem(
+                        row_index, column, QTableWidgetItem(str(value or ""))
+                    )
 
-            def on_finished():
-                pass
+            def set_total(total):
+                self.total_label.setText(f"Tổng số phiếu đổi trả: {total}")
 
-            populate_table_in_batches(
-                self.table, rows, append_row, batch_size=50,
-                on_finished=on_finished,
-            )
+            def show_error(error):
+                QMessageBox.critical(self, "Lỗi tải phiếu đổi trả", str(error))
+
+            sort_columns = {
+                0: "MAPDT", 1: "NGAY_DOI_TRA", 2: "MAHD",
+                3: "TENNV", 4: "LY_DO", 5: "TONG_SOLUONG",
+                6: "TONG_TIEN_HOAN",
+            }
+            if self._paged_table is None:
+                self._paged_table = PagedTableController(
+                    self.table, fetch_page, append_row, sort_columns,
+                    default_column=1,
+                    default_order=Qt.SortOrder.DescendingOrder,
+                    page_size=50,
+                    on_total_changed=set_total,
+                    on_error=show_error,
+                )
+            else:
+                self._paged_table.fetch_page = fetch_page
+                self._paged_table.append_row = append_row
+                self._paged_table.on_total_changed = set_total
+                self._paged_table.on_error = show_error
+
+            self._paged_table.reload()
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu đổi trả", str(error))
 
