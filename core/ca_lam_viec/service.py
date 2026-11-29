@@ -96,6 +96,11 @@ class CaLamViecService:
 
         return self.repository.list_shift_history(period, keyword=keyword)
 
+    def get_shift_detail(self, shift_id):
+        return self.repository.get_shift_detail(
+            self._validate_shift_id(shift_id)
+        )
+
     def get_shift_roster(self, shift_id):
         return self.repository.get_shift_roster(self._validate_shift_id(shift_id))
 
