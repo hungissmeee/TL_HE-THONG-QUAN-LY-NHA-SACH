@@ -122,7 +122,7 @@ class ProductWindow(QWidget):
             self.can_edit_products = is_admin
             self.can_delete_products = is_admin
 
-    def load_products(self):
+def load_products(self):
         try:
             keyword = self.search_input.text().strip()
 
