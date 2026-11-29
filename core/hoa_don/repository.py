@@ -238,7 +238,7 @@ class HoaDonRepository:
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAYLAP", tie_breaker="[MAHD]",
             )
-            return [tuple(row) for row in rows], total, next_cursor
+            return [tuple(row) for row in rows], total, next_cursor, next_cursor
         finally:
             cursor.close()
 
