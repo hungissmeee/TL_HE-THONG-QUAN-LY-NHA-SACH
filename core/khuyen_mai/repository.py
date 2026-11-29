@@ -117,12 +117,12 @@ class KhuyenMaiRepository:
                 "NGAYKT": "[NGAYKT]", "IS_DELETED": "[IS_DELETED]",
                 "TRANGTHAI": "[TRANGTHAI]",
             }
-            rows, total = fetch_keyset_rows(
+            rows, total, next_cursor, has_more = fetch_keyset_rows(
                 cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAYBD", tie_breaker="[MAKM]",
             )
-            return [tuple(row) for row in rows], total, next_cursor, has_more
+            return [tuple(row) for row in rows], total, next_cursor, has_more, has_more
         finally:
             cursor.close()
 
