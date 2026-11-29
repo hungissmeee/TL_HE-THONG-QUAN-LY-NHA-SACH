@@ -697,6 +697,7 @@ class ShiftWindow(QWidget):
             shift,
             parent=self,
             employees=employees,
+            db=self.db,
             on_closing_cash=(
                 lambda shift_id=shift_id: self._record_closing_cash(shift_id)
             ) if can_record_cash else None,
