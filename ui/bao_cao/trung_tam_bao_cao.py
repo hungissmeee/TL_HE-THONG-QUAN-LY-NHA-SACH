@@ -23,6 +23,11 @@ from ui.formatters import (
 from ui.table_sort import (
     SORT_ROLE, SortableTableWidgetItem, populate_table_in_batches,
 )
+from ui.table_links import (
+    style_link_item, open_invoice_detail, open_employee_detail,
+    open_product_detail, open_promotion_detail, open_import_detail,
+    open_supplier_detail, open_return_detail, open_shift_detail,
+)
 
 
 REPORTS = {
@@ -546,6 +551,7 @@ class ReportCenterPage(QWidget):
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.setFrameShape(QFrame.Shape.NoFrame)
         self.table.setSortingEnabled(True)
+        self.table.cellClicked.connect(self.open_report_reference)
         report_table_layout.addWidget(self.table, 1)
 
         self.footer = QTableWidget(1, 0)
@@ -858,6 +864,77 @@ class ReportCenterPage(QWidget):
             return number_text(value)
         return str(value)
 
+    @staticmethod
+    def _linked_report_columns(report_key):
+        """Các cột mã có thể mở bản ghi nguồn của từng báo cáo."""
+        return {
+            "daily_sales": {0},
+            "sales_employee": {0},
+            "sales_product": {0},
+            "promotion": {0},
+            "import_detail": {0, 4},
+            "import_product": {0},
+            "import_supplier": {0},
+            "return_detail": {0, 2},
+            "shift": {0},
+            "current_inventory": {1},
+            "stock_card": {0, 3},
+        }.get(report_key, set())
+
+    def open_report_reference(self, row, column):
+        """Mở bản ghi gốc khi nhấn vào mã trong bảng báo cáo."""
+        if row < 0 or column not in self._linked_report_columns(
+            self.current_report
+        ):
+            return
+        item = self.table.item(row, column)
+        if item is None:
+            return
+        code = str(item.data(Qt.ItemDataRole.UserRole) or "").strip()
+        if not code:
+            return
+
+        report_key = self.current_report
+        if report_key == "daily_sales" and column == 0:
+            open_invoice_detail(self.db, code, self)
+        elif report_key == "sales_employee" and column == 0:
+            open_employee_detail(self.db, code, self)
+        elif report_key in {"sales_product", "import_product"} and column == 0:
+            open_product_detail(self.db, code, self)
+        elif report_key == "promotion" and column == 0:
+            open_promotion_detail(self.db, code, self)
+        elif report_key == "import_detail":
+            if column == 0:
+                open_import_detail(self.db, code, self)
+            elif column == 4:
+                open_product_detail(self.db, code, self)
+        elif report_key == "import_supplier" and column == 0:
+            open_supplier_detail(self.db, code, self)
+        elif report_key == "return_detail":
+            if column == 0:
+                open_return_detail(self.db, code, self)
+            elif column == 2:
+                open_invoice_detail(self.db, code, self)
+        elif report_key == "shift" and column == 0:
+            open_shift_detail(self.db, code, self)
+        elif report_key == "current_inventory" and column == 1:
+            open_product_detail(self.db, code, self)
+        elif report_key == "stock_card":
+            if column == 0:
+                open_product_detail(self.db, code, self)
+            elif column == 3:
+                source_type_item = self.table.item(row, 4)
+                source_type = (
+                    str(source_type_item.data(Qt.ItemDataRole.UserRole) or "")
+                    if source_type_item is not None else ""
+                )
+                if source_type == "Phiếu nhập":
+                    open_import_detail(self.db, code, self)
+                elif source_type == "Hóa đơn":
+                    open_invoice_detail(self.db, code, self)
+                elif source_type == "Phiếu đổi trả":
+                    open_return_detail(self.db, code, self)
+
     def _fill_table(self):
         definition = REPORTS[self.current_report]
         self.table.setRowCount(0)
@@ -882,6 +959,13 @@ class ReportCenterPage(QWidget):
                 item.setData(SORT_ROLE, value)
                 item.setToolTip(str(value) if value is not None else "")
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if (
+                    col in self._linked_report_columns(self.current_report)
+                    and not is_opening_balance
+                ):
+                    style_link_item(
+                        item, "Nhấn để mở bản ghi gốc liên quan."
+                    )
                 if col in definition.get("money_cols", []) or col in definition.get("number_cols", []):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 elif is_opening_balance and col == 0:
