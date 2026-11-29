@@ -115,7 +115,7 @@ class NhanVienRepository:
                 sort_columns=columns, default_sort_by="MANV",
                 tie_breaker="[MANV]",
             )
-            return [tuple(row) for row in rows], total, next_cursor
+            return [tuple(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 
