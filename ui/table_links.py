@@ -228,18 +228,12 @@ def open_return_detail(db, return_code, parent=None):
 def open_import_detail(db, import_code, parent=None):
     """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
-    from core.phieu_nhap.repository import PhieuNhapRepository
-    from core.phieu_nhap.service import PhieuNhapService
     from ui.phieu_nhap.chi_tiet import ImportDetailDialog
 
     code = str(import_code or "").strip()
     if not code:
         return
-    username = (getattr(db, "username", "") or "").strip()
-    is_admin = username.casefold() == "admin"
     try:
-        service = PhieuNhapService(PhieuNhapRepository(db))
-        service.get_import_detail(code, username, is_admin)
         ImportDetailDialog(
             db, code, parent, on_cancel=None, can_edit=False
         ).exec()
