@@ -467,7 +467,7 @@ class PagedTableController:
         self.loading = True
         try:
             sort_by = self.sort_columns[self.sort_column]
-            rows, total, next_cursor = self.fetch_page(
+            rows, total, next_cursor, has_more = self.fetch_page(
                 self.page_cursor,
                 self.page_size,
                 sort_by,
@@ -484,7 +484,7 @@ class PagedTableController:
                 self.offset += 1
 
             self.page_cursor = next_cursor
-            self.has_more = bool(rows) and next_cursor is not None
+            self.has_more = bool(rows) and bool(has_more) and next_cursor is not None
 
 
             if self.on_page_loaded is not None:
