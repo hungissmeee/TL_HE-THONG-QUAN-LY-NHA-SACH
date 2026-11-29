@@ -14,6 +14,15 @@ class NhanVienService:
     def list_employees(self, keyword=""):
         return self.repository.list_employees(str(keyword or "").strip())
 
+def list_employees_page(
+        self, keyword="", offset=0, page_size=50,
+        sort_by="MANV", sort_order="ASC",
+    ):
+        """Truy vấn một trang nhân viên."""
+        return self.repository.list_employees_page(
+            keyword, offset, page_size, sort_by, sort_order
+        )
+
     def get_employee(self, employee_code):
         code = str(employee_code or "").strip()
         if not code:
