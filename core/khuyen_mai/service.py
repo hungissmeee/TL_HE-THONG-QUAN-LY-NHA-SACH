@@ -18,13 +18,13 @@ class KhuyenMaiService:
     def list_promotions(self, keyword="", show_deleted=False):
         return self.repository.list_promotions(keyword, bool(show_deleted))
 
-def list_promotions_page(
-        self, keyword="", show_deleted=False, offset=0, page_size=50,
+    def list_promotions_page(
+        self, keyword="", show_deleted=False, page_cursor=None, page_size=50,
         sort_by="NGAYBD", sort_order="DESC",
     ):
         """Truy vấn một trang khuyến mãi."""
         return self.repository.list_promotions_page(
-            keyword, show_deleted, offset, page_size, sort_by, sort_order
+            keyword, show_deleted, page_cursor, page_size, sort_by, sort_order
         )
 
     def get_promotion(self, promotion_code):
