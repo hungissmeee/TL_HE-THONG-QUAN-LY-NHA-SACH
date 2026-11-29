@@ -5,8 +5,6 @@ import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from PySide6.QtCore import QTimer
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
@@ -215,7 +213,12 @@ def populate_table_in_batches(
     batch_size=50,
     on_finished=None,
 ):
-    """Dựng QTableWidget từng lô; nạp lô tiếp theo khi người dùng cuộn gần cuối."""
+    """Nạp toàn bộ dữ liệu vào QTableWidget trong một lượt.
+
+    Giữ tên hàm và tham số batch_size để tương thích với các trang hiện tại;
+    dữ liệu không còn được chia lô hoặc chờ người dùng cuộn để tải tiếp.
+    """
+    # Dọn trạng thái tải từng lô cũ nếu bảng đang được tải lại.
     previous = getattr(table, "_lazy_population_state", None)
     if previous is not None:
         previous["timer"].stop()
@@ -226,61 +229,16 @@ def populate_table_in_batches(
         except (RuntimeError, TypeError):
             pass
         previous["timer"].deleteLater()
+        if getattr(table, "_lazy_population_state", None) is previous:
+            delattr(table, "_lazy_population_state")
 
+    # Tạm dừng sắp xếp khi thêm dòng để tránh đổi vị trí dòng giữa chừng.
     pause_table_sorting(table)
     data = list(rows or [])
-    state = {"index": 0, "loading": False}
-    timer = QTimer(table)
-    timer.setSingleShot(True)
-    state["timer"] = timer
-
-    def finish():
-        try:
-            table.verticalScrollBar().valueChanged.disconnect(
-                state["scroll_callback"]
-            )
-        except (RuntimeError, TypeError):
-            pass
-        if getattr(table, "_lazy_population_state", None) is state:
-            delattr(table, "_lazy_population_state")
-        timer.stop()
-        timer.deleteLater()
+    try:
+        for index, row in enumerate(data):
+            append_row(index, row)
+    finally:
         resume_table_sorting(table)
         if on_finished is not None:
             on_finished()
-
-    def load_batch():
-        if state["loading"]:
-            return
-        state["loading"] = True
-        end = min(state["index"] + max(1, int(batch_size)), len(data))
-        try:
-            while state["index"] < end:
-                index = state["index"]
-                append_row(index, data[index])
-                state["index"] += 1
-        except Exception:
-            finish()
-            raise
-        finally:
-            state["loading"] = False
-
-        if state["index"] >= len(data):
-            finish()
-            return
-
-        scrollbar = table.verticalScrollBar()
-        if scrollbar.value() >= scrollbar.maximum() - 4:
-            timer.start(0)
-
-    def load_when_near_bottom(value):
-        scrollbar = table.verticalScrollBar()
-        if value >= scrollbar.maximum() - 4 and not timer.isActive():
-            timer.start(0)
-
-    state["scroll_callback"] = load_when_near_bottom
-    table._lazy_population_state = state
-    timer.timeout.connect(load_batch)
-    table.verticalScrollBar().valueChanged.connect(load_when_near_bottom)
-    timer.start(0)
-
