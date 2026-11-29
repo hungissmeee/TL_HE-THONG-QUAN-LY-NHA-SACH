@@ -109,13 +109,13 @@ class NhanVienRepository:
                 "MANV": "[MANV]", "TENNV": "[TENNV]",
                 "VAITRO": "[VAITRO]", "SDT": "[SDT]",
             }
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
+            rows, total = fetch_keyset_rows(
                 cursor, sql, (pattern, pattern), page_cursor=page_cursor,
                 page_size=page_size, sort_by=sort_by, sort_order=sort_order,
                 sort_columns=columns, default_sort_by="MANV",
                 tie_breaker="[MANV]",
             )
-            return [tuple(row) for row in rows], total, next_cursor, has_more, has_more
+            return [tuple(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 
