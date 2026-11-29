@@ -16,9 +16,7 @@ from PySide6.QtWidgets import (
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
-    pause_table_sorting,
-    resume_table_sorting,
-    populate_table_in_batches,
+    PagedTableController,
 )
 from .chi_tiet import ProductDetailDialog
 from .bieu_mau import ProductFormDialog
@@ -41,6 +39,7 @@ class ProductWindow(QWidget):
         super().__init__()
         self.db = db
         self.service = SanPhamService(SanPhamRepository(db))
+        self._paged_table = None
         self.can_edit_products = False
         self.can_delete_products = False
         self.setObjectName("productPage")
@@ -123,35 +122,66 @@ class ProductWindow(QWidget):
             self.can_edit_products = is_admin
             self.can_delete_products = is_admin
 
-    def load_products(self):
+def load_products(self):
         try:
-            products = self.service.list_products(self.search_input.text().strip())
-            self.total_label.setText(f'Tổng số sản phẩm: {len(products)}')
-            self.table.setRowCount(0)
+            keyword = self.search_input.text().strip()
+
+            def fetch_page(page_cursor, page_size, sort_by, sort_order):
+                return self.service.list_products_page(
+                    keyword, page_cursor=page_cursor, page_size=page_size,
+                    sort_by=sort_by, sort_order=sort_order,
+                )
 
             def append_row(row_index, product):
                 self.table.insertRow(row_index)
                 values = [
-                    product['masp'], product['tensp'], product['loai'], product['dvt'],
-                    self.format_number(product['gianhap']),
-                    self.format_number(product['giaban']),
-                    product['slton'], self.format_number(product['vat']), product['barcode']
+                    product["masp"], product["tensp"], product["loai"],
+                    product["dvt"], self.format_number(product["gianhap"]),
+                    self.format_number(product["giaban"]), product["slton"],
+                    self.format_number(product["vat"]), product["barcode"],
                 ]
                 for col_index, value in enumerate(values):
-                    item = QTableWidgetItem('' if value is None else str(value))
+                    item = QTableWidgetItem("" if value is None else str(value))
                     if col_index in (4, 5, 6, 7):
-                        item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                        item.setTextAlignment(
+                            Qt.AlignmentFlag.AlignRight
+                            | Qt.AlignmentFlag.AlignVCenter
+                        )
                     self.table.setItem(row_index, col_index, item)
 
-            def on_finished():
-                pass
+            def set_total(total):
+                self.total_label.setText(f"Tổng số sản phẩm: {total}")
 
-            populate_table_in_batches(
-                self.table, products, append_row, batch_size=50,
-                on_finished=on_finished,
-            )
+            def show_error(error):
+                QMessageBox.critical(
+                    self, "Lỗi", f"Không thể tải danh sách sản phẩm!\\n{error}"
+                )
+
+            sort_columns = {
+                0: "MASP", 1: "TENSP", 2: "LOAI", 3: "DVT",
+                4: "GIANHAP", 5: "GIABAN", 6: "SLTON",
+                7: "VAT", 8: "BARCODE",
+            }
+            if self._paged_table is None:
+                self._paged_table = PagedTableController(
+                    self.table, fetch_page, append_row, sort_columns,
+                    default_column=0,
+                    default_order=Qt.SortOrder.AscendingOrder,
+                    page_size=50,
+                    on_total_changed=set_total,
+                    on_error=show_error,
+                )
+            else:
+                self._paged_table.fetch_page = fetch_page
+                self._paged_table.append_row = append_row
+                self._paged_table.on_total_changed = set_total
+                self._paged_table.on_error = show_error
+
+            self._paged_table.reload()
         except Exception as error:
-            QMessageBox.critical(self, 'Lỗi', f'Không thể tải danh sách sản phẩm!\\n{error}')
+            QMessageBox.critical(
+                self, "Lỗi", f"Không thể tải danh sách sản phẩm!\\n{error}"
+            )
 
     def clear_search(self):
         """Xóa từ khóa và tải lại toàn bộ sản phẩm."""
