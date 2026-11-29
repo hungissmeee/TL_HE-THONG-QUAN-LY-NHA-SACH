@@ -403,7 +403,7 @@ class PagedTableController:
             if default_order == Qt.SortOrder.DescendingOrder
             else "ASC"
         )
-        self.offset = 0
+        self.loaded_rows = 0
         self.page_cursor = None
         self.total_rows = None
         self.has_more = False
@@ -449,7 +449,7 @@ class PagedTableController:
         """Đặt lại về trang đầu, giữ nguyên cột và chiều sắp xếp hiện tại."""
         self._prefetch_timer.stop()
         self.loading = False
-        self.offset = 0
+        self.loaded_rows = 0
         self.page_cursor = None
         self.total_rows = None
         self.has_more = True
@@ -480,8 +480,8 @@ class PagedTableController:
                     self.on_total_changed(self.total_rows)
 
             for row in rows:
-                self.append_row(self.offset, row)
-                self.offset += 1
+                self.append_row(self.loaded_rows, row)
+                self.loaded_rows += 1
 
             self.page_cursor = next_cursor
             self.has_more = bool(rows) and bool(has_more) and next_cursor is not None
