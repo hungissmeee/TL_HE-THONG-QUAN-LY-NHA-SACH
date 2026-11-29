@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from ui.table_links import (
     connect_detail_cell, style_link_item, make_clickable_label,
     open_product_detail as show_product_detail, open_employee_detail,
+    open_shift_detail,
 )
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
@@ -115,7 +116,17 @@ class InvoiceDetailDialog(QDialog):
         )
         form.addRow("Nhân viên:", employee_link)
         form.addRow("Vai trò:", QLabel(str(self.header["vaitro"] or "")))
-        form.addRow("Ca làm việc:", QLabel(shift_text))
+        if self.header["maca"] is not None:
+            shift_link = make_clickable_label(
+                shift_text,
+                lambda: open_shift_detail(
+                    self.db, self.header["maca"], self
+                ),
+                "Nhấn để xem chi tiết ca làm việc.",
+            )
+            form.addRow("Ca làm việc:", shift_link)
+        else:
+            form.addRow("Ca làm việc:", QLabel(shift_text))
         status = self.header["status"]
         status_text = "Đã hủy" if status == 0 else (
             "Đã thanh toán" if status == 1 else "Không xác định"
