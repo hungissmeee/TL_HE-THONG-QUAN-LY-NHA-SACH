@@ -224,10 +224,10 @@ def open_shift_detail(db, shift_id, parent=None):
 
 
 def open_invoice_detail(db, invoice_code, parent=None):
+    """Mở hóa đơn gốc ở chế độ chỉ xem từ một mã hóa đơn liên kết."""
     if not can_view_reference(db, "invoices"):
         _deny_reference(parent, "hóa đơn")
         return
-    """Mở hóa đơn gốc ở chế độ chỉ xem từ một mã hóa đơn liên kết."""
     from PySide6.QtWidgets import QMessageBox
     from ui.hoa_don.chi_tiet import InvoiceDetailDialog
 
@@ -247,10 +247,10 @@ def open_invoice_detail(db, invoice_code, parent=None):
 
 
 def open_return_detail(db, return_code, parent=None):
+    """Mở chi tiết phiếu đổi trả từ mã tham chiếu."""
     if not can_view_reference(db, "returns"):
         _deny_reference(parent, "phiếu đổi trả")
         return
-    """Mở chi tiết phiếu đổi trả từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
     from ui.doi_tra.chi_tiet import ReturnDetailDialog
 
@@ -267,10 +267,10 @@ def open_return_detail(db, return_code, parent=None):
 
 
 def open_import_detail(db, import_code, parent=None):
+    """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
     if not can_view_reference(db, "imports"):
         _deny_reference(parent, "phiếu nhập")
         return
-    """Mở phiếu nhập ở chế độ chỉ xem từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
     from ui.phieu_nhap.chi_tiet import ImportDetailDialog
 
@@ -289,10 +289,10 @@ def open_import_detail(db, import_code, parent=None):
 
 
 def open_promotion_detail(db, promotion_code, parent=None):
+    """Mở chương trình khuyến mãi ở chế độ chỉ xem từ mã tham chiếu."""
     if not can_view_reference(db, "promotions"):
         _deny_reference(parent, "chương trình khuyến mãi")
         return
-    """Mở chương trình khuyến mãi ở chế độ chỉ xem từ mã tham chiếu."""
     from PySide6.QtWidgets import QMessageBox
     from core.khuyen_mai.repository import KhuyenMaiRepository
     from core.khuyen_mai.service import KhuyenMaiService
