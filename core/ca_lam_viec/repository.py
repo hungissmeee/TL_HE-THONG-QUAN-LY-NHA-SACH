@@ -526,6 +526,58 @@ class CaLamViecRepository:
         finally:
             cursor.close()
 
+    def get_shift_detail(self, shift_id):
+        """Lấy thông tin gốc của một ca để mở từ các mã ca liên kết."""
+        conn = self._connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                SELECT
+                    C.MACA, C.SOCA, CAST(C.NGAYLAM AS DATE),
+                    C.TGMO, C.TGDONG,
+                    COUNT(DISTINCT L.MANV),
+                    C.TMDAUCA, C.TMCUOICA,
+                    CASE
+                        WHEN C.TMCUOICA IS NOT NULL THEN N"Đã chốt"
+                        WHEN SYSDATETIME() < T.StartAt THEN N"Sắp bắt đầu"
+                        WHEN SYSDATETIME() < T.EndAt THEN N"Đã kết thúc"
+                        ELSE N"Đã kết thúc"
+                    END
+                FROM dbo.CA_LAM_VIEC C
+                CROSS APPLY (
+                    SELECT
+                        DATEADD(
+                            SECOND,
+                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                        ) AS StartAt,
+                        DATEADD(
+                            SECOND,
+                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                            DATEADD(
+                                DAY,
+                                CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                            )
+                        ) AS EndAt
+                ) T
+                LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
+                WHERE C.MACA = ?
+                GROUP BY C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
+                         C.TMDAUCA, C.TMCUOICA, T.StartAt, T.EndAt
+            """, int(shift_id))
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return {
+                "maca": row[0], "soca": row[1], "ngaylam": row[2],
+                "tgmo": row[3], "tgdong": row[4],
+                "so_nhan_vien": row[5], "tien_dau_ca": row[6],
+                "tien_cuoi_ca": row[7], "trang_thai": row[8],
+            }
+        finally:
+            cursor.close()
+
     def get_shift_roster(self, shift_id):
         conn = self._connection()
         cursor = conn.cursor()
