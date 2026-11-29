@@ -945,6 +945,9 @@ class ReportCenterPage(QWidget):
         """Mở bản ghi gốc khi nhấn mã và tài khoản có quyền vào trang đích."""
         if row < 0 or row >= len(self.rows):
             return
+        item = self.table.item(row, column)
+        if item is None or not item.font().underline():
+            return
         values = self.rows[row]
         page_key, code = self._report_reference(
             self.current_report, column, values
