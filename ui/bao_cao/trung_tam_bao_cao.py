@@ -23,15 +23,6 @@ from ui.formatters import (
 from ui.table_sort import (
     SORT_ROLE, SortableTableWidgetItem, populate_table_in_batches,
 )
-from ui.table_links import (
-    style_link_item, open_invoice_detail, open_employee_detail,
-    open_product_detail, open_promotion_detail, open_import_detail,
-    open_supplier_detail, open_return_detail, open_shift_detail,
-)
-from ui.permissions import (
-    current_employee_role,
-    ROLE_PAGE_ACCESS, ALL_PAGE_KEYS,
-)
 
 
 REPORTS = {
@@ -315,19 +306,6 @@ class ReportCenterPage(QWidget):
         super().__init__(parent)
         self.db = db
         self.service = BaoCaoService(BaoCaoRepository(db))
-        self.username = str(getattr(db, "username", "") or "").strip()
-        self.employee_role = current_employee_role(db)
-        self.allowed_pages = (
-            ALL_PAGE_KEYS if self.username.casefold() == "admin"
-            else next(
-                (
-                    pages for role_name, pages in ROLE_PAGE_ACCESS.items()
-                    if role_name.casefold() == self.employee_role.casefold()
-                ),
-                ("home",),
-            )
-        )
-        self._accessible_shift_ids = None
         self.current_report = "daily_sales"
         self.rows = []
         self._build_ui()
@@ -568,7 +546,6 @@ class ReportCenterPage(QWidget):
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.setFrameShape(QFrame.Shape.NoFrame)
         self.table.setSortingEnabled(True)
-        self.table.cellClicked.connect(self.open_report_reference)
         report_table_layout.addWidget(self.table, 1)
 
         self.footer = QTableWidget(1, 0)
@@ -881,97 +858,6 @@ class ReportCenterPage(QWidget):
             return number_text(value)
         return str(value)
 
-    def _report_reference(self, report_key, column, values):
-        """Trả về (trang đích, mã gốc) cho từng cột mã của báo cáo."""
-        if column < 0 or column >= len(values):
-            return None, None
-        code = str(values[column] or "").strip()
-        if not code:
-            return None, None
-
-        direct = {
-            ("daily_sales", 0): "invoices",
-            ("sales_employee", 0): "employees",
-            ("sales_product", 0): "products",
-            ("promotion", 0): "promotions",
-            ("import_detail", 0): "imports",
-            ("import_detail", 4): "products",
-            ("import_product", 0): "products",
-            ("import_supplier", 0): "suppliers",
-            ("return_detail", 0): "returns",
-            ("return_detail", 2): "invoices",
-            ("shift", 0): "shifts",
-            ("current_inventory", 1): "products",
-            ("stock_movement", 0): "products",
-        }
-        page_key = direct.get((report_key, column))
-        if report_key == "stock_card":
-            if column == 0:
-                page_key = "products"
-            elif column == 3 and len(values) > 4:
-                page_key = {
-                    "Phiếu nhập": "imports",
-                    "Hóa đơn": "invoices",
-                    "Phiếu đổi trả": "returns",
-                }.get(str(values[4] or "").strip())
-        return page_key, code
-
-    def _can_open_report_reference(self, page_key, record_id=None):
-        if page_key not in self.allowed_pages:
-            return False
-        if page_key != "shifts" or record_id is None:
-            return True
-        role = self.employee_role.strip().casefold()
-        if self.username.casefold() == "admin" or role == "quản lý":
-            return True
-        if self._accessible_shift_ids is None:
-            try:
-                from core.ca_lam_viec.repository import CaLamViecRepository
-
-                rows = CaLamViecRepository(self.db).list_employee_shifts(
-                    self.username, is_accountant=(role == "kế toán")
-                )
-                self._accessible_shift_ids = {
-                    int(row[0]) for row in rows
-                }
-            except Exception:
-                self._accessible_shift_ids = set()
-        try:
-            return int(record_id) in self._accessible_shift_ids
-        except (TypeError, ValueError):
-            return False
-
-    def open_report_reference(self, row, column):
-        """Mở bản ghi gốc khi nhấn mã và tài khoản có quyền vào trang đích."""
-        if row < 0 or row >= len(self.rows):
-            return
-        item = self.table.item(row, column)
-        if item is None or not item.font().underline():
-            return
-        values = self.rows[row]
-        page_key, code = self._report_reference(
-            self.current_report, column, values
-        )
-        if not page_key or not self._can_open_report_reference(page_key, code):
-            return
-
-        if page_key == "invoices":
-            open_invoice_detail(self.db, code, self)
-        elif page_key == "employees":
-            open_employee_detail(self.db, code, self)
-        elif page_key == "products":
-            open_product_detail(self.db, code, self)
-        elif page_key == "promotions":
-            open_promotion_detail(self.db, code, self)
-        elif page_key == "imports":
-            open_import_detail(self.db, code, self)
-        elif page_key == "suppliers":
-            open_supplier_detail(self.db, code, self)
-        elif page_key == "returns":
-            open_return_detail(self.db, code, self)
-        elif page_key == "shifts":
-            open_shift_detail(self.db, code, self)
-
     def _fill_table(self):
         definition = REPORTS[self.current_report]
         self.table.setRowCount(0)
@@ -996,18 +882,6 @@ class ReportCenterPage(QWidget):
                 item.setData(SORT_ROLE, value)
                 item.setToolTip(str(value) if value is not None else "")
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                target_page, target_code = self._report_reference(
-                    self.current_report, col, values
-                )
-                if (
-                    not is_opening_balance
-                    and target_page
-                    and target_code
-                    and self._can_open_report_reference(target_page, target_code)
-                ):
-                    style_link_item(
-                        item, "Nhấn để mở bản ghi gốc liên quan."
-                    )
                 if col in definition.get("money_cols", []) or col in definition.get("number_cols", []):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 elif is_opening_balance and col == 0:
