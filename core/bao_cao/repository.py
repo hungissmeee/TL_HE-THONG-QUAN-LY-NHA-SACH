@@ -989,8 +989,23 @@ class BaoCaoRepository:
                     0 AS SORT_ORDER
                 FROM Opening O
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = O.MASP
-                WHERE COALESCE(SP.IS_DELETED, 0) = 0
-                   OR EXISTS (SELECT 1 FROM Movements M WHERE M.MASP = SP.MASP)
+                WHERE (
+                    COALESCE(SP.IS_DELETED, 0) = 0
+                    OR EXISTS (
+                        SELECT 1 FROM Movements M WHERE M.MASP = SP.MASP
+                    )
+                )
+                  -- Chỉ hiển thị sản phẩm có ít nhất một chứng từ trong kỳ.
+                  -- Dòng số dư đầu kỳ vẫn được giữ cho sản phẩm có phát sinh.
+                  AND EXISTS (
+                      SELECT 1
+                      FROM PeriodMovements PM
+                      WHERE PM.MASP = SP.MASP
+                        AND NULLIF(
+                            LTRIM(RTRIM(CONVERT(nvarchar(100), PM.CHUNG_TU))),
+                            N''
+                        ) IS NOT NULL
+                  )
 
                 UNION ALL
 
