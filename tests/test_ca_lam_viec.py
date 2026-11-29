@@ -59,6 +59,17 @@ class ShiftServiceTests(unittest.TestCase):
                 "soca": 4, "ngaylam": "2026-11-28", "tmdauca": "0"
             }, is_manager=True)
 
+    def test_create_and_delete_shift_require_manager_permission(self):
+        with self.assertRaises(PermissionError):
+            self.service.create_shift({
+                "soca": 1, "ngaylam": "2026-11-28", "tmdauca": "0"
+            }, is_manager=False)
+        with self.assertRaises(PermissionError):
+            self.service.delete_shift(12, is_manager=False)
+
+        self.assertIsNone(self.repository.created)
+        self.assertIsNone(self.repository.deleted)
+
     def test_create_shift_rejects_invalid_date(self):
         with self.assertRaisesRegex(ValueError, "Ngày làm"):
             self.service.create_shift({
