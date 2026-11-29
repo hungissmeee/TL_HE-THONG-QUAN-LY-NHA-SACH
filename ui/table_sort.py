@@ -22,9 +22,36 @@ DEFAULT_MIN_SECTION_SIZE = 90
 
 
 class SortableTableWidgetItem(QTableWidgetItem):
-    """Thành phần này phụ trách chức năng SortableTableWidgetItem trong hệ thống."""
+    """QTableWidgetItem có khóa sắp xếp được cache đến khi dữ liệu thay đổi."""
+
+    def __init__(self, *args, **kwargs):
+        # Gán trước super để cache luôn tồn tại nếu Qt gọi các setter trong lúc khởi tạo.
+        self._sort_key_cache = None
+        super().__init__(*args, **kwargs)
+
+    def setData(self, role, value):
+        """Vô hiệu cache khi nội dung hiển thị hoặc giá trị sắp xếp thay đổi."""
+        if int(role) in (
+            int(Qt.ItemDataRole.DisplayRole),
+            int(Qt.ItemDataRole.EditRole),
+            SORT_ROLE,
+        ):
+            self._sort_key_cache = None
+        super().setData(role, value)
+
+    def setText(self, text):
+        """Đổi nội dung hiển thị thì phải tính lại khóa sắp xếp."""
+        self._sort_key_cache = None
+        super().setText(text)
 
     def _sort_key(self):
+        """Trả về khóa đã cache; mỗi item chỉ phân tích dữ liệu một lần."""
+        if self._sort_key_cache is None:
+            self._sort_key_cache = self._calculate_sort_key()
+        return self._sort_key_cache
+
+    def _calculate_sort_key(self):
+        """Giữ nguyên quy tắc phân loại ngày, giờ, số, tiền và văn bản."""
         explicit_value = self.data(SORT_ROLE)
 
         if explicit_value is not None:
@@ -197,14 +224,16 @@ def resume_table_sorting(table: QTableWidget):
     if not state["enabled"]:
         return
 
-    table.setSortingEnabled(True)
-
     column = state["column"]
     order = state["order"]
+    header = table.horizontalHeader()
 
     if 0 <= column < table.columnCount():
-        table.horizontalHeader().setSortIndicator(column, order)
-        table.sortItems(column, order)
+        # Đặt cột/chiều trước khi bật để Qt chỉ thực hiện một lượt sort.
+        header.setSortIndicator(column, order)
+
+    # Qt tự sắp xếp theo sort indicator hiện tại khi bật sorting.
+    table.setSortingEnabled(True)
 
 def populate_table_in_batches(
     table,
