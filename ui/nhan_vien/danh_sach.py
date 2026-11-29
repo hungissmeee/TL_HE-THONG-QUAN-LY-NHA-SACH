@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QWidget, QDialog, QLabel, QPushButton, QLineEdit,
     QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
     QTableWidget, QHeaderView,
-    QStackedWidget, QMessageBox, QAbstractItemView, QComboBox
+    QStackedWidget, QMessageBox, QAbstractItemView, QComboBox,
     QTableWidgetItem,
 )
 
