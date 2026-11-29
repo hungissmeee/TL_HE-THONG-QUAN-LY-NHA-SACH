@@ -65,31 +65,31 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
             {
                 "key": "overview",
                 "title": "TỔNG QUAN",
-                "pages": ["home"],,
+                "pages": ["home"],
                 "expanded": True,
             },
             {
                 "key": "sales",
                 "title": "BÁN HÀNG",
-                "pages": ["invoices", "promotions"],,
+                "pages": ["invoices", "promotions"],
                 "expanded": True,
             },
             {
                 "key": "inventory",
                 "title": "QUẢN LÝ KHO",
-                "pages": ["products", "suppliers", "imports"],,
+                "pages": ["products", "suppliers", "imports"],
                 "expanded": True,
             },
             {
                 "key": "catalogs",
                 "title": "QUẢN LÝ DANH MỤC",
-                "pages": ["authors", "genres", "publishers", "brands"],,
+                "pages": ["authors", "genres", "publishers", "brands"],
                 "expanded": False,
             },
             {
                 "key": "people",
                 "title": "QUẢN LÝ NHÂN SỰ",
-                "pages": ["employees", "shifts"],,
+                "pages": ["employees", "shifts"],
                 "expanded": True,
             },
         ]
