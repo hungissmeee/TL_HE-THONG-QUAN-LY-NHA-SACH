@@ -1,10 +1,20 @@
 """Các tiện ích phân quyền dùng chung cho giao diện nhà sách."""
 
 ROLE_PAGE_ACCESS = {
-    "Quản lý": ("home", "products", "authors", "genres", "publishers", "brands"),
-    "Thu ngân": ("home", "products"),
-    "Nhân viên kho": ("home", "products", "authors", "genres", "publishers", "brands"),
-    "Kế toán": ("home", "products"),
+    "Quản lý": (
+        "home", "products", "suppliers", "imports", "invoices",
+        "returns", "promotions", "authors", "genres", "publishers", "brands",
+        "shifts", "report_center",
+    ),
+    "Thu ngân": ("home", "products", "invoices", "shifts"),
+    "Nhân viên kho": (
+        "home", "products", "suppliers", "imports", "authors",
+        "genres", "publishers", "brands", "shifts",
+    ),
+    "Kế toán": (
+        "home", "products", "suppliers", "imports", "invoices",
+        "returns", "shifts", "report_center",
+    ),
 }
 
 ALL_PAGE_KEYS = frozenset(
@@ -70,3 +80,14 @@ def can_view_page(db, page_key):
     return can_access_page(username, role, page_key)
 
 
+
+def can_view_reference(db, page_key, record_id=None):
+    """Quyền xem đích tham chiếu; mã ca còn phải thỏa phạm vi bản ghi."""
+    if not can_view_page(db, page_key):
+        return False
+    if page_key == "shifts":
+        return (
+            record_id is not None
+            and can_view_shift_record(db, record_id)
+        )
+    return True
