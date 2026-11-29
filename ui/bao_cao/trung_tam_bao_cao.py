@@ -28,7 +28,10 @@ from ui.table_links import (
     open_product_detail, open_promotion_detail, open_import_detail,
     open_supplier_detail, open_return_detail, open_shift_detail,
 )
-from ui.permissions import can_view_reference
+from ui.permissions import (
+    can_view_reference, can_access_page, current_employee_role,
+    ROLE_PAGE_ACCESS, ALL_PAGE_KEYS,
+)
 
 
 REPORTS = {
@@ -312,6 +315,19 @@ class ReportCenterPage(QWidget):
         super().__init__(parent)
         self.db = db
         self.service = BaoCaoService(BaoCaoRepository(db))
+        self.username = str(getattr(db, "username", "") or "").strip()
+        self.employee_role = current_employee_role(db)
+        self.allowed_pages = (
+            ALL_PAGE_KEYS if self.username.casefold() == "admin"
+            else next(
+                (
+                    pages for role_name, pages in ROLE_PAGE_ACCESS.items()
+                    if role_name.casefold() == self.employee_role.casefold()
+                ),
+                ("home",),
+            )
+        )
+        self._accessible_shift_ids = None
         self.current_report = "daily_sales"
         self.rows = []
         self._build_ui()
@@ -900,6 +916,31 @@ class ReportCenterPage(QWidget):
                 }.get(str(values[4] or "").strip())
         return page_key, code
 
+    def _can_open_report_reference(self, page_key, record_id=None):
+        if page_key not in self.allowed_pages:
+            return False
+        if page_key != "shifts" or record_id is None:
+            return True
+        role = self.employee_role.strip().casefold()
+        if self.username.casefold() == "admin" or role == "quản lý":
+            return True
+        if self._accessible_shift_ids is None:
+            try:
+                from core.ca_lam_viec.repository import CaLamViecRepository
+
+                rows = CaLamViecRepository(self.db).list_employee_shifts(
+                    self.username, is_accountant=(role == "kế toán")
+                )
+                self._accessible_shift_ids = {
+                    int(row[0]) for row in rows
+                }
+            except Exception:
+                self._accessible_shift_ids = set()
+        try:
+            return int(record_id) in self._accessible_shift_ids
+        except (TypeError, ValueError):
+            return False
+
     def open_report_reference(self, row, column):
         """Mở bản ghi gốc khi nhấn mã và tài khoản có quyền vào trang đích."""
         if row < 0 or row >= len(self.rows):
@@ -908,7 +949,7 @@ class ReportCenterPage(QWidget):
         page_key, code = self._report_reference(
             self.current_report, column, values
         )
-        if not page_key or not can_view_reference(self.db, page_key, code):
+        if not page_key or not self._can_open_report_reference(page_key, code):
             return
 
         if page_key == "invoices":
@@ -959,7 +1000,7 @@ class ReportCenterPage(QWidget):
                     not is_opening_balance
                     and target_page
                     and target_code
-                    and can_view_reference(self.db, target_page, target_code)
+                    and self._can_open_report_reference(target_page, target_code)
                 ):
                     style_link_item(
                         item, "Nhấn để mở bản ghi gốc liên quan."
