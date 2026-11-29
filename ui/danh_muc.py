@@ -12,7 +12,6 @@ from core.catalog_config import CATALOGS
 from core.danh_muc.repository import CatalogRepository
 from core.danh_muc.service import CatalogService
 
-from ui.table_links import connect_detail_cell, style_link_item
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -275,7 +274,7 @@ class CatalogPage(QWidget):
         layout.addLayout(header)
 
         description = QLabel(
-            "Nhấn vào mã để xem chi tiết; nhấp đúp vào các cột khác cũng mở chi tiết."
+            "Nhấp đúp vào một dòng để xem chi tiết danh mục."
         )
         description.setStyleSheet("color: #AAB7C8; font-size: 13px;")
         layout.addWidget(description)
@@ -306,7 +305,7 @@ class CatalogPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setAlternatingRowColors(True)
-        connect_detail_cell(self.table, self.open_selected_record_detail)
+        self.table.cellDoubleClicked.connect(self.open_selected_record_detail)
 
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -341,7 +340,6 @@ class CatalogPage(QWidget):
                     value = record.get(column)
                     item = QTableWidgetItem("" if value is None else str(value))
                     if col_index == 0:
-                        style_link_item(item, "Nhấn để xem chi tiết danh mục.")
                         item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row_index, col_index, item)
 
