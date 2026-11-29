@@ -99,7 +99,7 @@ class NhaCungCapRepository:
                 default_sort_by="TENNCC",
                 tie_breaker=("[MANCC]",),
             )
-            return [tuple(row) for row in rows], total, next_cursor, has_more, next_cursor
+            return [tuple(row) for row in rows], total, next_cursor, has_more, has_more
         finally:
             cursor.close()
 
