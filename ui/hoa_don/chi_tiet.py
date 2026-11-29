@@ -127,12 +127,15 @@ class InvoiceDetailDialog(QDialog):
             )
             form.addRow("Ca làm việc:", shift_link)
         else:
+            if self.header["maca"] is not None:
             shift_link = make_authorized_label(
-            self.db, "shifts", shift_text,
-            lambda: open_shift_detail(self.db, self.header["maca"], self),
-            "Nhấn để xem chi tiết ca làm việc.",
-            record_id=self.header["maca"],
-        )
+                self.db, "shifts", shift_text,
+                lambda: open_shift_detail(self.db, self.header["maca"], self),
+                "Nhấn để xem chi tiết ca làm việc.",
+                record_id=self.header["maca"],
+            )
+        else:
+            shift_link = QLabel(shift_text)
         form.addRow("Ca làm việc:", shift_link)
         status = self.header["status"]
         status_text = "Đã hủy" if status == 0 else (
