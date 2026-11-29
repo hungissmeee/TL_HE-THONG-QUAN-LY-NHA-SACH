@@ -862,6 +862,10 @@ class ReportCenterPage(QWidget):
         definition = REPORTS[self.current_report]
         self.table.setRowCount(0)
 
+        # Thẻ kho đã được SQL sắp xếp và có dòng gộp ô; tuyệt đối không sort
+        # trong lúc nạp hoặc khi khôi phục trạng thái bảng.
+        self.table.setSortingEnabled(self.current_report != "stock_card")
+
         def append_row(row, values):
             self.table.insertRow(row)
             is_opening_balance = (
