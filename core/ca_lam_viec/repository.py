@@ -538,10 +538,10 @@ class CaLamViecRepository:
                     COUNT(DISTINCT L.MANV),
                     C.TMDAUCA, C.TMCUOICA,
                     CASE
-                        WHEN C.TMCUOICA IS NOT NULL THEN N"Đã chốt"
-                        WHEN SYSDATETIME() < T.StartAt THEN N"Sắp bắt đầu"
-                        WHEN SYSDATETIME() < T.EndAt THEN N"Đã kết thúc"
-                        ELSE N"Đã kết thúc"
+                        WHEN C.TMCUOICA IS NOT NULL THEN N'Đã chốt'
+                        WHEN SYSDATETIME() < T.StartAt THEN N'Sắp bắt đầu'
+                        WHEN SYSDATETIME() < T.EndAt THEN N'Đang diễn ra'
+                        ELSE N'Đã kết thúc'
                     END
                 FROM dbo.CA_LAM_VIEC C
                 CROSS APPLY (
