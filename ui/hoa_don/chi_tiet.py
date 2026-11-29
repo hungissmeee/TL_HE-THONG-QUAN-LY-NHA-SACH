@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
 )
 from ui.table_links import (
-    connect_detail_cell, style_link_item, make_clickable_label,
+    connect_detail_cell, style_link_item, make_authorized_label,
     open_product_detail as show_product_detail, open_employee_detail,
     open_shift_detail,
 )
