@@ -117,7 +117,12 @@ def fetch_paged_rows(
 
     # Các biểu thức ORDER BY chỉ được lấy từ map hằng số do Repository cung cấp.
     # Không nhận tên cột SQL trực tiếp từ đầu vào giao diện.
-    for expression in (sort_expression, tie_breaker):
+    tie_breakers = (
+        list(tie_breaker)
+        if isinstance(tie_breaker, (list, tuple))
+        else ([tie_breaker] if tie_breaker else [])
+    )
+    for expression in [sort_expression, *tie_breakers]:
         if expression is None:
             continue
         if (
@@ -129,9 +134,11 @@ def fetch_paged_rows(
         ):
             raise ValueError("Biểu thức sắp xếp SQL không hợp lệ.")
 
-    tie_clause = ""
-    if tie_breaker and tie_breaker.casefold() != sort_expression.casefold():
-        tie_clause = f", {tie_breaker} ASC"
+    tie_clause = "".join(
+        f", {expression} ASC"
+        for expression in tie_breakers
+        if expression.casefold() != sort_expression.casefold()
+    )
 
     base_query = str(select_sql or "").strip().rstrip(";")
     if not base_query[:6].casefold() == "select":
