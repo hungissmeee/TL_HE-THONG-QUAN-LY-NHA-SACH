@@ -8,10 +8,6 @@ from PySide6.QtWidgets import (
 )
 from ui.permissions import is_admin_account
 from ui.calendar_utils import configure_date_edit_calendar
-from ui.table_links import (
-    connect_detail_cell, connect_detail_cells, style_link_item,
-    open_invoice_detail,
-)
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table, pause_table_sorting, resume_table_sorting,
@@ -166,10 +162,7 @@ class ReturnWindow(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        connect_detail_cell(self.table, self.open_detail)
-        connect_detail_cells(self.table, {
-            2: self.open_original_invoice,
-        })
+        self.table.cellDoubleClicked.connect(self.open_detail)
         root.addWidget(self.table, 1)
 
         self.total_label = QLabel("Tổng số phiếu đổi trả: 0")
@@ -251,12 +244,6 @@ class ReturnWindow(QWidget):
                 ]
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value or ""))
-                    if column == 0:
-                        style_link_item(cell, "Nhấn để xem chi tiết phiếu đổi trả.")
-                        cell.setData(Qt.ItemDataRole.UserRole, str(row[0]))
-                    elif column == 2 and row[2]:
-                        style_link_item(cell, "Nhấn để xem hóa đơn gốc.")
-                        cell.setData(Qt.ItemDataRole.UserRole, str(row[2]).strip())
                     self.table.setItem(row_index, column, cell)
 
             def on_finished():
@@ -268,13 +255,6 @@ class ReturnWindow(QWidget):
             )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu đổi trả", str(error))
-
-    def open_original_invoice(self, row, _column=2):
-        item = self.table.item(row, 2)
-        if item is not None:
-            open_invoice_detail(
-                self.db, item.data(Qt.ItemDataRole.UserRole), self
-            )
 
     def delete_return(self, return_code, parent_dialog=None):
         if not self.can_delete:
