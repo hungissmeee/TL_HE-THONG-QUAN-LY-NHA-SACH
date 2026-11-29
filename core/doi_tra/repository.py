@@ -222,12 +222,12 @@ class ReturnRepository:
                 "TONG_SOLUONG": "[TONG_SOLUONG]",
                 "TONG_TIEN_HOAN": "[TONG_TIEN_HOAN]",
             }
-            rows, total, next_cursor, has_more = fetch_keyset_rows(
+            rows, total = fetch_keyset_rows(
                 cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAY_DOI_TRA", tie_breaker="[MAPDT]",
             )
-            return [tuple(row) for row in rows], total, next_cursor, has_more, has_more
+            return [tuple(row) for row in rows], total, next_cursor, has_more
         finally:
             cursor.close()
 
