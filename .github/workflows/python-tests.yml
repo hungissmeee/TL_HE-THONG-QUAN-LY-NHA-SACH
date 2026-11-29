@@ -7,11 +7,13 @@ on:
       - "refactor-app"
       - "refactor/**"
       - "fix/**"
+      - "sprint-*"
   pull_request:
     branches:
       - main
       - "refactor-app"
       - "refactor/**"
+      - "sprint-*"
   workflow_dispatch:
 
 permissions:
