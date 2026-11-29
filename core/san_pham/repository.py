@@ -1,6 +1,6 @@
 """Repository truy cập dữ liệu sản phẩm và các liên kết sách/sản phẩm khác."""
 
-from core.sql_support import fetch_keyset_rows, resolve_connection
+from core.sql_support import fetch_paged_rows, resolve_connection
 
 
 class ProductHasStockError(RuntimeError):
@@ -102,8 +102,8 @@ class SanPhamRepository:
         finally:
             cursor.close()
 
-    def list_products_page(
-        self, keyword="", page_cursor=None, page_size=50,
+def list_products_page(
+        self, keyword="", offset=0, page_size=50,
         sort_by="MASP", sort_order="ASC",
     ):
         """Lấy một trang sản phẩm; không tải toàn bộ danh sách về Desktop."""
@@ -177,12 +177,12 @@ class SanPhamRepository:
                 "DVT": "[DVT]", "GIANHAP": "[GIANHAP]", "GIABAN": "[GIABAN]",
                 "SLTON": "[SLTON]", "VAT": "[VAT]", "BARCODE": "[BARCODE]",
             }
-            rows, total, next_cursor = fetch_keyset_rows(
-                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
+            rows, total = fetch_paged_rows(
+                cursor, sql, params, offset=offset, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="MASP", tie_breaker="[MASP]",
             )
-            return [self._product_dict(row) for row in rows], total, next_cursor
+            return [self._product_dict(row) for row in rows], total
         finally:
             cursor.close()
 
