@@ -1,10 +1,10 @@
 """Các tiện ích phân quyền dùng chung cho giao diện nhà sách."""
 
 ROLE_PAGE_ACCESS = {
-    "Quản lý": ("home", "products", "suppliers", "imports", "promotions", "authors", "genres", "publishers", "brands"),
-    "Thu ngân": ("home", "products"),
-    "Nhân viên kho": ("home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands"),
-    "Kế toán": ("home", "products", "suppliers", "imports"),
+    "Quản lý": ("home", "products", "suppliers", "imports", "invoices", "promotions", "authors", "genres", "publishers", "brands", "shifts"),
+    "Thu ngân": ("home", "products", "invoices", "shifts"),
+    "Nhân viên kho": ("home", "products", "suppliers", "imports", "authors", "genres", "publishers", "brands", "shifts"),
+    "Kế toán": ("home", "products", "suppliers", "imports", "invoices", "shifts"),
 }
 
 ALL_PAGE_KEYS = frozenset(
@@ -68,6 +68,27 @@ def can_view_page(db, page_key):
     username = str(getattr(db, "username", "") or "").strip()
     role = current_employee_role(db)
     return can_access_page(username, role, page_key)
+
+
+def can_view_shift_record(db, shift_id):
+    """Chỉ mở ca trong phạm vi mà vai trò hiện tại được phép truy cập."""
+    username = str(getattr(db, "username", "") or "").strip()
+    role = current_employee_role(db).strip().casefold()
+    if not can_access_page(username, role, "shifts"):
+        return False
+    if role in {"quản trị hệ thống", "quản lý"}:
+        return True
+    if not username:
+        return False
+    try:
+        from core.ca_lam_viec.repository import CaLamViecRepository
+
+        rows = CaLamViecRepository(db).list_employee_shifts(
+            username, is_accountant=(role == "kế toán")
+        )
+        return any(int(row[0]) == int(shift_id) for row in rows)
+    except Exception:
+        return False
 
 
 def can_view_reference(db, page_key, record_id=None):
