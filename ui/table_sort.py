@@ -404,7 +404,6 @@ class PagedTableController:
             else "ASC"
         )
         self.offset = 0
-        self.page_cursor = None
         self.total_rows = None
         self.has_more = False
         self.loading = False
@@ -450,7 +449,6 @@ class PagedTableController:
         self._prefetch_timer.stop()
         self.loading = False
         self.offset = 0
-        self.page_cursor = None
         self.total_rows = None
         self.has_more = True
         self.table.setSortingEnabled(False)
@@ -465,10 +463,11 @@ class PagedTableController:
             return
 
         self.loading = True
+        request_offset = self.offset
         try:
             sort_by = self.sort_columns[self.sort_column]
-            rows, total, next_cursor = self.fetch_page(
-                self.page_cursor,
+            rows, total = self.fetch_page(
+                request_offset,
                 self.page_size,
                 sort_by,
                 self.sort_order,
@@ -483,9 +482,14 @@ class PagedTableController:
                 self.append_row(self.offset, row)
                 self.offset += 1
 
-            self.page_cursor = next_cursor
-            self.has_more = bool(rows) and next_cursor is not None
-
+            if not rows:
+                self.has_more = False
+            elif len(rows) < self.page_size:
+                self.has_more = False
+            elif self.total_rows is not None:
+                self.has_more = self.offset < self.total_rows
+            else:
+                self.has_more = True
 
             if self.on_page_loaded is not None:
                 self.on_page_loaded()
