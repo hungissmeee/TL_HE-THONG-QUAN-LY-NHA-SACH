@@ -14,6 +14,9 @@ from ui.san_pham import ProductWindow
 from ui.doi_mat_khau import ChangePasswordDialog
 from ui.nhan_vien import EmployeeWindow
 from ui.danh_muc import CatalogPage
+from ui.phieu_nhap import ImportWindow
+from ui.nha_cung_cap import SupplierWindow
+from ui.khuyen_mai import PromotionWindow
 from ui.permissions import allowed_pages_for_user
 
 class MainWindow(SidebarNavigationMixin, QMainWindow):
@@ -70,9 +73,15 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
                 "expanded": True,
             },
             {
+                "key": "sales",
+                "title": "BÁN HÀNG",
+                "pages": ["promotions"],
+                "expanded": True,
+            },
+            {
                 "key": "inventory",
                 "title": "QUẢN LÝ KHO",
-                "pages": ["products"],
+                "pages": ["products", "suppliers", "imports"],
                 "expanded": True,
             },
             {
@@ -238,6 +247,15 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
         # được trì hoãn cho đến lần đầu người dùng mở chức năng tương ứng.
         add_allowed_page("home", "Tổng quan", self.create_home_page, eager=True)
         add_allowed_page("products", "Sản phẩm", lambda: ProductWindow(self.db))
+        add_allowed_page(
+            "suppliers", "Nhà cung cấp", lambda: SupplierWindow(self.db)
+        )
+        add_allowed_page(
+            "imports", "Phiếu nhập", lambda: ImportWindow(self.db)
+        )
+        add_allowed_page(
+            "promotions", "Khuyến mãi", lambda: PromotionWindow(self.db)
+        )
         # Trang nhân viên và quản lý tài khoản chỉ dành cho Admin.
         if str(self.db.username or "").strip().casefold() == "admin":
             add_allowed_page(
@@ -279,8 +297,10 @@ class MainWindow(SidebarNavigationMixin, QMainWindow):
     @staticmethod
     def _refresh_page_data(page):
         """Tải lại dữ liệu khi người dùng quay lại trang chức năng."""
-        if isinstance(page, CatalogPage):
+        if isinstance(page, (CatalogPage, SupplierWindow)):
             page.load_data()
+        elif isinstance(page, ImportWindow):
+            page.load_imports()
         elif isinstance(page, ProductWindow):
             page.load_products()
 
