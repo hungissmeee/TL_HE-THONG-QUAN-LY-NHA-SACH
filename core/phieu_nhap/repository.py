@@ -2,7 +2,7 @@
 
 from decimal import Decimal, ROUND_HALF_UP
 
-from core.sql_support import assert_employee_identity, resolve_connection
+from core.sql_support import assert_employee_identity, fetch_paged_rows, resolve_connection
 
 
 class PhieuNhapRepository:
@@ -91,6 +91,55 @@ class PhieuNhapRepository:
             sql += " ORDER BY PN.NGAYNHAP DESC, PN.MAPN DESC"
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+def list_imports_page(
+        self, start_date, end_date, keyword="", offset=0, page_size=50,
+        sort_by="NGAYNHAP", sort_order="DESC",
+    ):
+        """Lấy một trang phiếu nhập theo thứ tự được SQL Server bảo đảm."""
+        conn = self._connection()
+        cursor = conn.cursor()
+        try:
+            sql = """
+                SELECT
+                    PN.MAPN AS MAPN, PN.NGAYNHAP AS NGAYNHAP,
+                    PN.MANV AS MANV, NV.TENNV AS TENNV,
+                    PN.MANCC AS MANCC, NCC.TENNCC AS TENNCC,
+                    PN.LOAIPHIEUNHAP AS LOAIPHIEUNHAP,
+                    PN.SHDNCC AS SHDNCC, PN.TONGTRIGIA AS TONGTRIGIA,
+                    ISNULL(PN.TRANGTHAI, 1) AS TRANGTHAI
+                FROM dbo.PHIEU_NHAP PN
+                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
+                LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
+                WHERE PN.NGAYNHAP >= ?
+                  AND PN.NGAYNHAP < DATEADD(DAY, 1, CAST(? AS date))
+            """
+            params = [start_date, end_date]
+            keyword = str(keyword or "").strip()
+            if keyword:
+                like = f"%{keyword}%"
+                sql += """
+                    AND (
+                        PN.MAPN LIKE ? OR PN.SHDNCC LIKE ? OR PN.MANV LIKE ?
+                        OR NV.TENNV LIKE ? OR PN.MANCC LIKE ? OR NCC.TENNCC LIKE ?
+                    )
+                """
+                params.extend([like] * 6)
+            columns = {
+                "MAPN": "[MAPN]", "NGAYNHAP": "[NGAYNHAP]",
+                "MANV": "[MANV]", "TENNV": "[TENNV]",
+                "MANCC": "[MANCC]", "TENNCC": "[TENNCC]",
+                "LOAIPHIEUNHAP": "[LOAIPHIEUNHAP]", "SHDNCC": "[SHDNCC]",
+                "TONGTRIGIA": "[TONGTRIGIA]", "TRANGTHAI": "[TRANGTHAI]",
+            }
+            rows, total = fetch_paged_rows(
+                cursor, sql, params, offset=offset, page_size=page_size,
+                sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
+                default_sort_by="NGAYNHAP", tie_breaker="[MAPN]",
+            )
+            return [tuple(row) for row in rows], total
         finally:
             cursor.close()
 
