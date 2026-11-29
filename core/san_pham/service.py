@@ -16,15 +16,6 @@ class SanPhamService:
     def list_products(self, keyword=""):
         return self.repository.list_products(keyword)
 
-def list_products_page(
-        self, keyword="", offset=0, page_size=50,
-        sort_by="MASP", sort_order="ASC",
-    ):
-        """Truy vấn một trang sản phẩm."""
-        return self.repository.list_products_page(
-            keyword, offset, page_size, sort_by, sort_order
-        )
-
     def get_product(self, product_code):
         return self.repository.get_product(product_code)
 
