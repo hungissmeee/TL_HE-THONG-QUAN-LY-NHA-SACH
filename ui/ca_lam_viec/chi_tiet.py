@@ -1,6 +1,9 @@
 """Các hộp thoại chi tiết ca làm việc và danh sách nhân viên thuộc ca."""
 
-from ui.table_links import connect_detail_cell, style_link_item
+from ui.table_links import (
+    connect_detail_cell, style_link_item, open_employee_detail,
+)
+from ui.permissions import can_view_reference
 from PySide6.QtWidgets import (
     QDialog,
     QLabel,
@@ -27,11 +30,13 @@ class ShiftDetailDialog(QDialog):
         on_closing_cash=None,
         on_delete=None,
         employees=None,
+        db=None,
     ):
         super().__init__(parent)
         self.on_register = on_register
         self.on_closing_cash = on_closing_cash
         self.on_delete = on_delete
+        self.db = db
         self.employee_table = None
         self.setWindowTitle(f"Chi tiết ca làm việc - {shift.get('maca', '')}")
         self.resize(650, 520)
@@ -89,10 +94,14 @@ class ShiftDetailDialog(QDialog):
                 employee_table.insertRow(row_index)
                 for column, value in enumerate(employee):
                     cell = QTableWidgetItem("" if value is None else str(value))
-                    if column == 0:
+                    if (
+                        column == 0 and self.db is not None
+                        and can_view_reference(self.db, "employees")
+                    ):
                         style_link_item(cell, "Nhấn để xem hồ sơ nhân viên.")
                     employee_table.setItem(row_index, column, cell)
-            connect_detail_cell(employee_table, self.open_employee_detail)
+            if self.db is not None and can_view_reference(self.db, "employees"):
+                connect_detail_cell(employee_table, self.open_employee_detail)
             employee_layout.addWidget(employee_table)
             root.addWidget(employee_group, 1)
 
@@ -130,8 +139,9 @@ class ShiftDetailDialog(QDialog):
         ]
         if not values or not values[0]:
             return
-        from ui.nhan_vien.chi_tiet import EmployeeDetailDialog
-        EmployeeDetailDialog(values, can_manage=False, parent=self).exec()
+        if self.db is None or not can_view_reference(self.db, "employees"):
+            return
+        open_employee_detail(self.db, values[0], self)
 
     def _delete_shift(self):
         """Đóng popup và yêu cầu màn hình quản lý kiểm tra/xóa ca trong transaction."""
