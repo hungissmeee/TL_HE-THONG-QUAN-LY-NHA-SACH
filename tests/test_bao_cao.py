@@ -404,7 +404,7 @@ class ReportServiceTests(unittest.TestCase):
             ("2026-11-01", "2026-11-28", "%SP001%", "%SP001%", "%SP001%"),
         )
 
-    def test_stock_card_returns_opening_balance_row_with_pre_period_stock_value(self):
+    def test_stock_card_hides_products_without_documents_in_selected_period(self):
         class CaptureRepository(BaoCaoRepository):
             def __init__(self):
                 self.sql = ""
@@ -417,6 +417,14 @@ class ReportServiceTests(unittest.TestCase):
 
         repository = CaptureRepository()
         repository.stock_card_report("2026-11-01", "2026-11-28", "SP001")
+
+        # Products without a voucher in the selected period must not appear.
+        self.assertIn("FROM PeriodMovements PM", repository.sql)
+        self.assertIn("WHERE PM.MASP = SP.MASP", repository.sql)
+        self.assertIn("PM.CHUNG_TU", repository.sql)
+        self.assertIn("IS NOT NULL", repository.sql)
+
+        # Keep the opening balance row for products that do have period vouchers.
         self.assertIn("N'Số dư đầu kỳ' AS DIEN_GIAI", repository.sql)
         self.assertIn("O.TON_DAU AS TON_SAU", repository.sql)
         self.assertIn("O.TON_DAU * COALESCE(SP.GIANHAP, 0) AS GT_TON", repository.sql)
