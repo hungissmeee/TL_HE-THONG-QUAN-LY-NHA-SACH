@@ -82,13 +82,12 @@ def can_view_page(db, page_key):
 
 def can_view_shift_record(db, shift_id):
     """Chỉ mở ca trong phạm vi mà vai trò hiện tại được phép truy cập."""
-    if not can_view_page(db, "shifts"):
-        return False
+    username = str(getattr(db, "username", "") or "").strip()
     role = current_employee_role(db).strip().casefold()
+    if not can_access_page(username, role, "shifts"):
+        return False
     if role in {"quản trị hệ thống", "quản lý"}:
         return True
-
-    username = str(getattr(db, "username", "") or "").strip()
     if not username:
         return False
     try:
@@ -106,6 +105,9 @@ def can_view_reference(db, page_key, record_id=None):
     """Quyền xem đích tham chiếu; mã ca còn phải thỏa phạm vi bản ghi."""
     if not can_view_page(db, page_key):
         return False
-    if page_key == "shifts" and record_id is not None:
-        return can_view_shift_record(db, record_id)
+    if page_key == "shifts":
+        return (
+            record_id is not None
+            and can_view_shift_record(db, record_id)
+        )
     return True
