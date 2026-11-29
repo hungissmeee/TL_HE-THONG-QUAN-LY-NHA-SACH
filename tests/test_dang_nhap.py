@@ -46,6 +46,41 @@ class LoginWindowTests(unittest.TestCase):
         self.assertNotIn("server path", message)
         self.assertIn("liên hệ quản trị viên", message.casefold())
 
+    def test_login_rejects_missing_credentials_before_connecting(self):
+        from unittest.mock import Mock
+
+        db = SimpleNamespace(connect=Mock())
+        window = LoginWindow(db)
+        self.addCleanup(window.close)
+
+        with patch("ui.login.QMessageBox.warning") as warning:
+            window.login()
+
+        db.connect.assert_not_called()
+        warning.assert_called_once()
+
+    def test_login_errors_cover_expired_and_forced_password_change(self):
+        cases = (
+            (
+                Exception("[28000] Login failed. Password has expired. (18487)"),
+                "Mật khẩu đã hết hạn",
+            ),
+            (
+                Exception("[28000] Login failed. Must be changed. (18488)"),
+                "yêu cầu đổi mật khẩu",
+            ),
+            (
+                Exception("IM002", "[IM002] Data source name not found"),
+                "driver ODBC",
+            ),
+        )
+        for error, expected in cases:
+            with self.subTest(error=str(error)):
+                self.assertIn(
+                    expected.casefold(),
+                    LoginWindow.login_error_message(error).casefold(),
+                )
+
     def test_enter_from_password_submits_login(self):
         with patch.object(LoginWindow, "login") as login:
             window = LoginWindow(SimpleNamespace())
