@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from core.sql_support import fetch_keyset_rows, resolve_connection, restore_and_activate_product
+from core.sql_support import fetch_paged_rows, resolve_connection, restore_and_activate_product
 from core.doi_tra.calculation import calculate_invoice_refund
 
 
@@ -177,8 +177,8 @@ class ReturnRepository:
         finally:
             cursor.close()
 
-    def list_returns_page(
-        self, start_date, end_date, keyword="", page_cursor=None, page_size=50,
+def list_returns_page(
+        self, start_date, end_date, keyword="", offset=0, page_size=50,
         sort_by="NGAY_DOI_TRA", sort_order="DESC",
     ):
         """Lấy một trang phiếu đổi trả, đếm tổng sau lọc tại SQL Server."""
@@ -222,12 +222,12 @@ class ReturnRepository:
                 "TONG_SOLUONG": "[TONG_SOLUONG]",
                 "TONG_TIEN_HOAN": "[TONG_TIEN_HOAN]",
             }
-            rows, total = fetch_keyset_rows(
-                cursor, sql, params, page_cursor=page_cursor, page_size=page_size,
+            rows, total = fetch_paged_rows(
+                cursor, sql, params, offset=offset, page_size=page_size,
                 sort_by=sort_by, sort_order=sort_order, sort_columns=columns,
                 default_sort_by="NGAY_DOI_TRA", tie_breaker="[MAPDT]",
             )
-            return [tuple(row) for row in rows], total, next_cursor
+            return [tuple(row) for row in rows], total
         finally:
             cursor.close()
 
