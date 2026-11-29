@@ -20,7 +20,10 @@ from PySide6.QtWidgets import (
     QComboBox,
 )
 from ui.calendar_utils import configure_date_edit_calendar
-from ui.table_links import connect_detail_cell, style_link_item
+from ui.table_links import (
+    connect_detail_cell, connect_detail_cells, style_link_item,
+    open_supplier_detail, open_employee_detail,
+)
 from ui.table_sort import (
     SortableTableWidgetItem as QTableWidgetItem,
     prepare_sortable_table,
@@ -174,6 +177,10 @@ class ImportWindow(QWidget):
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         connect_detail_cell(self.table, self.open_import_detail)
+        connect_detail_cells(self.table, {
+            2: self.open_supplier_reference,
+            3: self.open_employee_reference,
+        })
         self.table.itemSelectionChanged.connect(self.update_action_buttons)
         root.addWidget(self.table, 1)
 
@@ -257,9 +264,14 @@ class ImportWindow(QWidget):
                     item = QTableWidgetItem(str(value or ""))
                     if column == 0:
                         style_link_item(item, "Nhấn để xem chi tiết phiếu nhập.")
-                        item.setData(Qt.ItemDataRole.UserRole, str(row[2] or "").strip())
                         item.setData(Qt.ItemDataRole.UserRole + 1, row[9])
                         item.setData(Qt.ItemDataRole.UserRole + 2, row[1])
+                    elif column == 2 and row[4]:
+                        style_link_item(item, "Nhấn để xem chi tiết nhà cung cấp.")
+                        item.setData(Qt.ItemDataRole.UserRole, str(row[4]).strip())
+                    elif column == 3 and row[2]:
+                        style_link_item(item, "Nhấn để xem hồ sơ nhân viên.")
+                        item.setData(Qt.ItemDataRole.UserRole, str(row[2]).strip())
                     self.table.setItem(index, column, item)
 
             def on_finished():
@@ -271,6 +283,20 @@ class ImportWindow(QWidget):
             )
         except Exception as error:
             QMessageBox.critical(self, "Lỗi tải phiếu nhập", str(error))
+
+    def open_supplier_reference(self, row, _column=2):
+        item = self.table.item(row, 2)
+        if item is not None:
+            open_supplier_detail(
+                self.db, item.data(Qt.ItemDataRole.UserRole), self
+            )
+
+    def open_employee_reference(self, row, _column=3):
+        item = self.table.item(row, 3)
+        if item is not None:
+            open_employee_detail(
+                self.db, item.data(Qt.ItemDataRole.UserRole), self
+            )
 
     def update_action_buttons(self):
         """Chỉ Admin/Quản lý được hủy phiếu nhập đang có hiệu lực."""
