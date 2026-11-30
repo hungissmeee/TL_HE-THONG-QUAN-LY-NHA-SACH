@@ -501,10 +501,14 @@ class SqlServerObjectTests(unittest.TestCase):
         migration_023 = read_sql(
             ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
         )
+        migration_024 = read_sql(
+            ROOT / "database" / "migrations" / "024_move_remaining_reads_to_app.sql"
+        )
         readme = read_sql(ROOT / "README.md")
 
         self.assertIn("USE CSDLQLNHASACH;", migration_022)
         self.assertIn("USE CSDLQLNHASACH;", migration_023)
+        self.assertIn("USE CSDLQLNHASACH;", migration_024)
         self.assertIn(
             "Không áp dụng migration 022 trước khi cập nhật mã nguồn ứng dụng.",
             readme,
@@ -513,9 +517,14 @@ class SqlServerObjectTests(unittest.TestCase):
             "Không áp dụng migration 023 trước khi cập nhật mã ứng dụng",
             readme,
         )
+        self.assertIn("024_move_remaining_reads_to_app.sql", readme)
         self.assertLess(
             readme.index("022_replace_simple_read_procedures_with_select.sql"),
             readme.index("023_merge_promotion_supplier_list_procedures.sql"),
+        )
+        self.assertLess(
+            readme.index("023_merge_promotion_supplier_list_procedures.sql"),
+            readme.index("024_move_remaining_reads_to_app.sql"),
         )
 
     @staticmethod
