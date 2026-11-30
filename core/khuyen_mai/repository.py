@@ -28,7 +28,6 @@ class KhuyenMaiRepository:
             cursor.close()
 
     @staticmethod
-    @staticmethod
     def _require_manager(cursor):
         """Kiểm tra quyền ở database qua Stored Procedure."""
         cursor.execute("EXEC dbo.sp_KiemTraQuyenQuanLy")
