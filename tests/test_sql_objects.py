@@ -4,7 +4,6 @@ from pathlib import Path
 import re
 import unittest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SQL_FILE = ROOT / "database" / "sql_objects.sql"
 MIGRATION_FILE = (
@@ -23,10 +22,8 @@ REPOSITORIES = (
     "core/bao_cao/repository.py",
 )
 
-
 def read_sql(path):
     return path.read_text(encoding="utf-8-sig")
-
 
 class SqlServerObjectTests(unittest.TestCase):
     @classmethod
@@ -179,7 +176,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("N'Số dư đầu kỳ' AS DIEN_GIAI", stock_card)
         self.assertIn("P.TON_SAU", stock_card)
 
-
     def test_shift_read_procedures_are_installed_and_granted(self):
         names_for_all_roles = ("sp_DanhSachCaNhanVien",)
         names_for_manager = (
@@ -263,27 +259,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("ACTIVE_EMPLOYEES", summary)
         self.assertIn("TODAY_SHIFTS", summary)
 
-    def test_shift_repository_uses_procedures_without_inline_reads(self):
-        source = self.repository_sources["core/ca_lam_viec/repository.py"]
-        self.assertNotRegex(source, r"\b(?:FROM|SELECT)\s+dbo\.")
-        expected = {
-            "sp_LayVaiTroNhanVien",
-            "sp_LayThoiGianMayChu",
-            "sp_DanhSachCaNhanVien",
-            "sp_TomTatCaLamViecQuanLy",
-            "sp_DanhSachCaDangDienRa",
-            "sp_LichSuCaLamViec",
-            "sp_ChiTietCaLamViec",
-            "sp_DanhSachNhanVienTrongCa",
-            "sp_DangKyCa",
-            "sp_ChotCa",
-            "sp_TaoCa",
-            "sp_XoaCa",
-        }
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        self.assertEqual(called, expected)
-
-
     def test_invoice_read_procedures_are_installed_and_granted(self):
         roles = {
             "sp_ThongTinNhanVienVaCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
@@ -336,25 +311,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertEqual(called, expected)
         self.assertIn("FROM dbo.HOA_DON HD", source)
         self.assertIn("FROM dbo.vw_ChiTietHoaDon", source)
-    def test_invoice_repository_uses_procedures_and_only_shared_product_view(self):
-        source = self.repository_sources["core/hoa_don/repository.py"]
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        expected = {
-            "sp_ThongTinNhanVienVaCaHienTai",
-            "sp_LayVaiTroNhanVien",
-            "sp_DanhSachKhuyenMaiDangApDung",
-            "sp_DanhSachHoaDon",
-            "sp_ThongTinHoaDon",
-            "sp_ChiTietDongHoaDon",
-            "sp_KiemTraGiaVaVATHoaDon",
-            "sp_XacNhanCaHienTai",
-            "sp_TaoHoaDon",
-            "sp_HuyHoaDon",
-        }
-        self.assertEqual(called, expected)
-        self.assertNotRegex(source, r"\bFROM\s+dbo\.(?!vw_)")
-
-
     def test_return_read_procedures_are_installed_and_granted(self):
         roles = {
             "sp_KiemTraQuyenQuanLyDoiTra": ("rl_QuanLy",),
@@ -413,7 +369,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn(".cursor()", source)
         self.assertIn("self.service.ensure_manager", source)
 
-
     def test_import_read_procedures_are_installed_and_granted(self):
         roles = {
             "sp_DanhSachNhaCungCapChoPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho"),
@@ -445,26 +400,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("PDT.NGAY_DOI_TRA > @NgayNhap", history)
         self.assertIn("ISNULL(CT_DT.TINHTRANGHANG, 0) = 1", history)
         self.assertIn("ISNULL(CT_DT.HINH_THUC_XU_LY, 0) = 1", history)
-    def test_import_repository_uses_procedures_except_shared_product_view(self):
-        source = self.repository_sources["core/phieu_nhap/repository.py"]
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        expected = {
-            "sp_NhanVienLapPhieuNhap",
-            "sp_DanhSachNhaCungCapChoPhieuNhap",
-            "sp_DanhSachPhieuNhap",
-            "sp_ThongTinPhieuNhap",
-            "sp_ChiTietPhieuNhap",
-            "sp_KiemTraLichSuKhoSauPhieuNhap",
-            "sp_SuaThongTinPhieuNhap",
-            "sp_SuaChiTietPhieuNhap",
-            "sp_TaoPhieuNhap",
-            "sp_HuyPhieuNhap",
-        }
-        self.assertEqual(called, expected)
-        self.assertNotRegex(source, r"\bFROM\s+dbo\.(?!vw_)")
-        self.assertNotRegex(source, r"\bJOIN\s+dbo\.")
-
-
     def test_promotion_and_supplier_read_objects_are_installed_and_granted(self):
         promotion_roles = {
             "sp_KiemTraQuyenQuanLy": ("rl_QuanLy",),
@@ -532,37 +467,6 @@ class SqlServerObjectTests(unittest.TestCase):
         })
         self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", source)
         self.assertIn("FROM dbo.NHA_CUNG_CAP", source)
-    def test_promotion_repository_uses_procedures_only(self):
-        source = self.repository_sources["core/khuyen_mai/repository.py"]
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        self.assertEqual(called, {
-            "sp_LayVaiTroNhanVien",
-            "sp_KiemTraQuyenQuanLy",
-            "sp_DanhSachKhuyenMai",
-            "sp_ThongTinKhuyenMai",
-            "sp_DuKienMaKhuyenMai",
-            "sp_TaoKhuyenMai",
-            "sp_DoiTenKhuyenMai",
-            "sp_XoaMemKhuyenMai",
-        })
-        self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\bFROM\s+dbo\.")
-
-    def test_supplier_repository_uses_procedures_only(self):
-        source = self.repository_sources["core/nha_cung_cap/repository.py"]
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        self.assertEqual(called, {
-            "sp_LayVaiTroNhanVien",
-            "sp_DanhSachNhaCungCap",
-            "sp_ThongTinNhaCungCap",
-            "sp_DuKienMaNhaCungCap",
-            "sp_LuuNhaCungCap",
-            "sp_DoiTrangThaiNhaCungCap",
-        })
-        self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\bFROM\s+dbo\.")
-
-
     def test_employee_read_and_account_metadata_procedures_are_installed(self):
         names = (
             "sp_DuKienMaNhanVien",
@@ -619,30 +523,6 @@ class SqlServerObjectTests(unittest.TestCase):
             "ALTER LOGIN", "DROP USER", "DROP LOGIN",
         ):
             self.assertIn(ddl, source)
-    def test_employee_repository_uses_procedures_for_all_read_queries(self):
-        source = self.repository_sources["core/nhan_vien/repository.py"]
-        self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\bFROM\s+(?:dbo|sys)\\.")
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        self.assertEqual(called, {
-            "sp_DuKienMaNhanVien",
-            "sp_DanhSachNhanVien",
-            "sp_ThongTinNhanVien",
-            "sp_ThongTinQuyenTaiKhoanNhanVien",
-            "sp_DanhSachVaiTroCSDLNhanVien",
-            "sp_KiemTraTaiKhoanSQLNhanVien",
-            "sp_LayTenCSDLHienTai",
-            "sp_LuuHoSoNhanVien",
-            "sp_CapNhatVaiTroNhanVien",
-        })
-        # Chỉ giữ DDL quản trị tài khoản SQL Server; không còn SELECT inline.
-        for ddl in (
-            "CREATE LOGIN", "CREATE USER", "ALTER ROLE",
-            "ALTER LOGIN", "DROP USER", "DROP LOGIN",
-        ):
-            self.assertIn(ddl, source)
-
-
     def test_product_read_and_lookup_procedures_are_installed_and_granted(self):
         all_roles = ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan")
         code_roles = ("rl_QuanLy", "rl_NhanVienKho")
@@ -697,32 +577,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("FROM dbo.THUOC_TL", source)
         self.assertIn("FROM dbo.TAC_GIA TG", source)
         self.assertIn("FROM dbo.THE_LOAI TL", source)
-    def test_product_repository_uses_procedures_without_inline_sql_reads(self):
-        source = self.repository_sources["core/san_pham/repository.py"]
-        self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\.")
-        expected = {
-            "sp_DanhSachSanPham",
-            "sp_ThongTinSanPham",
-            "sp_ThongTinSanPhamChoSua",
-            "sp_DanhSachTacGiaCuaSanPham",
-            "sp_DanhSachTheLoaiCuaSanPham",
-            "sp_DanhSachNhaXuatBanChoSanPham",
-            "sp_DanhSachTacGiaChoSanPham",
-            "sp_DanhSachTheLoaiChoSanPham",
-            "sp_DanhSachThuongHieuChoSanPham",
-            "sp_ChiTietSachSanPham",
-            "sp_DanhSachTenTacGiaCuaSanPham",
-            "sp_DanhSachTenTheLoaiCuaSanPham",
-            "sp_ChiTietSanPhamKhac",
-            "sp_QuyenSanPhamHienTai",
-            "sp_DuKienMaSanPham",
-            "sp_LuuSanPham",
-            "sp_XoaMemSanPham",
-        }
-        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        self.assertEqual(called, expected)
-
     def test_invoice_shift_validation_migration_uses_computed_shift_times(self):
         migration = read_sql(
             ROOT / "database" / "migrations" / "015_move_invoice_reads_to_sql_objects.sql"
@@ -819,6 +673,51 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_installation_script_and_migration_stay_identical(self):
         self.assertEqual(read_sql(SQL_FILE), read_sql(MIGRATION_FILE))
 
+
+    def test_removed_simple_read_procedures_are_dropped_by_migration_022(self):
+        names = (
+            "sp_LayVaiTroNhanVien",
+            "sp_LayThoiGianMayChu",
+            "sp_DanhSachCaDangDienRa",
+            "sp_ChiTietCaLamViec",
+            "sp_DanhSachNhanVienTrongCa",
+            "sp_LayTenCSDLHienTai",
+            "sp_ThongTinHoaDon",
+            "sp_ChiTietDongHoaDon",
+            "sp_DanhSachHoaDonDuDieuKienDoiTra",
+            "sp_ThongTinHoaDonDoiTra",
+            "sp_ThongTinPhieuDoiTra",
+            "sp_ChiTietDongDoiTra",
+            "sp_NhanVienLapPhieuNhap",
+            "sp_ThongTinPhieuNhap",
+            "sp_ChiTietPhieuNhap",
+            "sp_ThongTinNhaCungCap",
+            "sp_ThongTinNhanVien",
+            "sp_ThongTinKhuyenMai",
+            "sp_ThongTinSanPham",
+            "sp_ThongTinSanPhamChoSua",
+            "sp_DanhSachTacGiaCuaSanPham",
+            "sp_DanhSachTheLoaiCuaSanPham",
+            "sp_DanhSachNhaXuatBanChoSanPham",
+            "sp_DanhSachThuongHieuChoSanPham",
+            "sp_ChiTietSachSanPham",
+            "sp_DanhSachTenTacGiaCuaSanPham",
+            "sp_DanhSachTenTheLoaiCuaSanPham",
+            "sp_ChiTietSanPhamKhac",
+            "sp_DanhSachSanPhamXoaMemChoHoan",
+            "sp_DanhSachTacGiaChoSanPham",
+            "sp_DanhSachTheLoaiChoSanPham",
+        )
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "022_replace_simple_read_procedures_with_select.sql"
+        )
+        for name in names:
+            with self.subTest(procedure=name):
+                self.assertNotRegex(
+                    self.sql,
+                    rf"CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.{name}\\b",
+                )
+                self.assertIn(f"DROP PROCEDURE IF EXISTS dbo.{name}", migration)
 
     @staticmethod
     def _procedure(sql, name):
