@@ -377,6 +377,61 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn(".cursor()", source)
         self.assertIn("self.service.ensure_manager", source)
 
+    def test_import_read_procedures_are_installed_and_granted(self):
+        roles = {
+            "sp_NhanVienLapPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_DanhSachNhaCungCapChoPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho"),
+            "sp_DanhSachPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_ThongTinPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_ChiTietPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_KiemTraLichSuKhoSauPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+        }
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "017_move_import_reads_to_sql_objects.sql"
+        )
+        for name, allowed_roles in roles.items():
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                for role in allowed_roles:
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+        employee = self._procedure(self.sql, "sp_NhanVienLapPhieuNhap")
+        self.assertIn("@LaAdmin = 1", employee)
+        self.assertIn("N'Admin'", employee)
+        self.assertIn("N'Quản lý'", employee)
+
+        supplier = self._procedure(self.sql, "sp_DanhSachNhaCungCapChoPhieuNhap")
+        self.assertIn("ISNULL(IS_DELETED, 0) = 0", supplier)
+        self.assertIn("ORDER BY TENNCC, MANCC", supplier)
+
+        history = self._procedure(self.sql, "sp_KiemTraLichSuKhoSauPhieuNhap")
+        self.assertIn("PN.NGAYNHAP > @NgayNhap", history)
+        self.assertIn("HD.NGAYLAP > @NgayNhap", history)
+        self.assertIn("@KiemTraDoiTra = 1", history)
+        self.assertIn("PDT.NGAY_DOI_TRA > @NgayNhap", history)
+        self.assertIn("ISNULL(CT_DT.TINHTRANGHANG, 0) = 1", history)
+        self.assertIn("ISNULL(CT_DT.HINH_THUC_XU_LY, 0) = 1", history)
+
+    def test_import_repository_uses_procedures_except_shared_product_view(self):
+        source = self.repository_sources["core/phieu_nhap/repository.py"]
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        expected = {
+            "sp_NhanVienLapPhieuNhap",
+            "sp_DanhSachNhaCungCapChoPhieuNhap",
+            "sp_DanhSachPhieuNhap",
+            "sp_ThongTinPhieuNhap",
+            "sp_ChiTietPhieuNhap",
+            "sp_KiemTraLichSuKhoSauPhieuNhap",
+            "sp_SuaThongTinPhieuNhap",
+            "sp_SuaChiTietPhieuNhap",
+            "sp_TaoPhieuNhap",
+            "sp_HuyPhieuNhap",
+        }
+        self.assertEqual(called, expected)
+        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.(?!vw_)")
+        self.assertNotRegex(source, r"\\bJOIN\\s+dbo\\.")
+
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
