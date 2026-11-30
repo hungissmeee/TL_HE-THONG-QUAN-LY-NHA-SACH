@@ -278,7 +278,8 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 │       ├── 019_move_employee_reads_to_sql_objects.sql
 │       ├── 020_move_product_reads_to_sql_objects.sql
 │       ├── 021_move_catalog_reads_to_sql_objects.sql
-│       └── 022_replace_simple_read_procedures_with_select.sql
+│       ├── 022_replace_simple_read_procedures_with_select.sql
+│       └── 023_merge_promotion_supplier_list_procedures.sql
 ├── core/
 │   ├── bao_cao/
 │   │   ├── repository.py
@@ -442,7 +443,8 @@ Trước khi nâng cấp database đang sử dụng:
 5. Áp dụng migration 011 rồi 012 theo thứ tự. Migration 012 khôi phục lịch cố định ba ca và sẽ dừng/rollback nếu dữ liệu hiện tại có số ca hoặc khung giờ ngoài lịch quy định. Không tự sửa dữ liệu lịch sử; cần rà soát và xử lý dữ liệu không hợp lệ trước khi chạy lại.
 6. Áp dụng các migration 013 đến 021 theo thứ tự tăng dần để cập nhật các nhóm báo cáo, ca, hóa đơn, đổi trả, nhập hàng, nhà cung cấp/khuyến mãi, nhân viên, sản phẩm và danh mục.
 7. Sau khi cập nhật ứng dụng sang phiên bản sử dụng SELECT/View cho các truy vấn đọc đơn giản, áp dụng migration 022 để xóa 31 Stored Procedure đọc đơn giản không còn được ứng dụng gọi. Không áp dụng migration 022 trước khi cập nhật mã nguồn ứng dụng.
-8. Kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
+8. Áp dụng migration 023 để hợp nhất chế độ liệt kê khuyến mãi đang áp dụng và danh sách khuyến mãi quản trị; tương tự với danh sách nhà cung cấp dùng cho phiếu nhập và màn hình quản lý. Migration 023 giữ nguyên quyền: thu ngân chỉ xem khuyến mãi đang áp dụng; chế độ chọn nhà cung cấp cho phiếu nhập chỉ dành cho quản lý và nhân viên kho.
+9. Kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
 Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database đã áp dụng một migration trước đó, cần xác minh nội dung thực tế của đối tượng SQL và dữ liệu trước khi quyết định chạy lại. Đặc biệt, nếu migration 012 phiên bản cũ đã chạy, hãy chạy phiên bản hiện tại sau khi kiểm tra dữ liệu để bổ sung CHECK constraint lịch ca cố định. Nếu migration 015 từng chạy thất bại, hãy chạy lại phiên bản đã sửa sau khi bảo đảm migration 014 đã hoàn tất.
 
@@ -455,6 +457,7 @@ Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database 
 | 012_restore_fixed_shift_schedule.sql | Khôi phục chính xác ba ca 07:00–12:00, 12:00–17:00 và 17:00–22:00. |
 | 013–021 | Cập nhật truy vấn đọc, View, Stored Procedure và nghiệp vụ theo từng phân hệ. |
 | 022_replace_simple_read_procedures_with_select.sql | Xóa 31 Stored Procedure đọc đơn giản đã được chuyển sang SELECT có tham số hoặc View trong ứng dụng. |
+| 023_merge_promotion_supplier_list_procedures.sql | Hợp nhất hai chế độ liệt kê khuyến mãi và hai chế độ liệt kê nhà cung cấp vào các Stored Procedure dùng chung, có kiểm tra role. |
 
 Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Thử trên bản sao database trước khi triển khai thật.
 
