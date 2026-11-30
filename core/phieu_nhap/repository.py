@@ -55,6 +55,7 @@ class PhieuNhapRepository:
             }
         finally:
             cursor.close()
+
     def list_suppliers_for_import(self):
         conn = self._connection()
         cursor = conn.cursor()
@@ -125,7 +126,7 @@ class PhieuNhapRepository:
                 SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
                 FROM dbo.vw_ChiTietPhieuNhap
                 WHERE MAPN = ?
-                ORDER BY TENSP, MASP;
+                ORDER BY MASP;
             """, str(import_code))
             items = [
                 dict(zip(
@@ -167,7 +168,9 @@ class PhieuNhapRepository:
             return {"header": header, "items": items}
         finally:
             cursor.close()
+
     @staticmethod
+
     def _assert_header_edit_permission(status, username, role, is_admin=False):
         """Quản lý/nhân viên kho được sửa thông tin chung trên phiếu còn hiệu lực."""
         if int(status or 0) != 1:
@@ -181,6 +184,7 @@ class PhieuNhapRepository:
             )
 
     @staticmethod
+
     def _assert_modify_permission(header, username, role, is_admin=False):
         """Sửa chi tiết theo quyền SQL hiện tại; thời hạn 5 phút chỉ áp dụng cho hủy phiếu."""
         status, _owner, _within_five_minutes = header
