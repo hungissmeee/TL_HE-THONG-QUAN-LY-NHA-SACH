@@ -1,6 +1,7 @@
 """Unit tests for bao cao functionality."""
 
 import unittest
+from pathlib import Path
 from tests._test_support import *
 
 
@@ -492,7 +493,7 @@ class ReportServiceTests(unittest.TestCase):
             ),
         )
 
-    def test_revenue_report_returns_only_seven_requested_columns(self):
+    def test_revenue_report_delegates_to_procedure_with_seven_column_contract(self):
         class CaptureRepository(BaoCaoRepository):
             def __init__(self):
                 self.sql = ""
@@ -505,40 +506,41 @@ class ReportServiceTests(unittest.TestCase):
 
         repository = CaptureRepository()
         repository.revenue_report("2026-01-01", "2026-01-31", "month")
-        sales_cte = repository.sql.split("Sales AS (", 1)[1].split("ReturnDetails AS (", 1)[0]
-        self.assertIn("DATEFROMPARTS(YEAR(NGAYLAP), MONTH(NGAYLAP), 1)", sales_cte)
-        self.assertNotIn("HD.NGAYLAP", sales_cte)
-        self.assertIn("SUM(COALESCE(CT.SOLUONG, 0)) AS SL_BAN", repository.sql)
-        self.assertIn("CT.DONGIA", repository.sql)
-        self.assertIn("CT.GIAVON", repository.sql)
-        self.assertIn("CTHD.GIAVON", repository.sql)
-        self.assertNotIn("SP.GIANHAP", repository.sql)
-        self.assertIn("CTDT.TINHTRANGHANG", repository.sql)
-        self.assertIn("AS GT_HANG_HONG", repository.sql)
-        self.assertIn("PDT.TONG_TIEN_HOAN", repository.sql)
-        self.assertIn("AS LOI_NHUAN_UOC_TINH", repository.sql)
-        self.assertIn("CTDT.HINH_THUC_XU_LY", repository.sql)
-        self.assertNotIn("ShiftCash AS", repository.sql)
-        self.assertNotIn("TIEN_MAT_THUC_TE", repository.sql)
-        select_start = repository.sql.index("SELECT KY, SL_BAN")
-        projection = repository.sql[select_start:repository.sql.index("FROM Totals", select_start)]
-        ordered_tokens = [
-            "SELECT KY, SL_BAN, DOANH_THU_BAN, GIA_VON,",
-            "GT_HANG_HONG, TIEN_HOAN,",
-            "DOANH_THU_BAN - GIA_VON - GT_HANG_HONG - TIEN_HOAN",
-            "AS LOI_NHUAN_UOC_TINH",
-        ]
-        positions = [projection.index(token) for token in ordered_tokens]
-        self.assertEqual(positions, sorted(positions))
-        self.assertEqual(repository.sql.count("?"), 6)
+
+        self.assertEqual(
+            repository.sql,
+            "EXEC dbo.sp_ThongKeDoanhThu ?, ?, ?",
+        )
         self.assertEqual(
             repository.params,
-            (
-                "2026-01-01", "2026-01-31",
-                "2026-01-01", "2026-01-31",
-                "2026-01-01", "2026-01-31",
-            ),
+            ("2026-01-01", "2026-01-31", "month"),
         )
+
+        sql_path = Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+        sql = sql_path.read_text(encoding="utf-8-sig")
+        procedure = sql.split(
+            "CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu", 1
+        )[1].split("\\nGO", 1)[0]
+
+        projection_start = procedure.rindex("    SELECT\\n        P.KY,")
+        projection = procedure[projection_start:]
+        expected_columns = [
+            "P.KY",
+            "COALESCE(S.SL_BAN, 0) AS SL_BAN",
+            "COALESCE(S.DOANH_THU_BAN, 0) AS DOANH_THU_BAN",
+            "COALESCE(S.GIA_VON, 0) + COALESCE(D.DIEU_CHINH_GIA_VON, 0) AS GIA_VON",
+            "COALESCE(D.GT_HANG_HONG, 0) AS GT_HANG_HONG",
+            "COALESCE(R.TIEN_HOAN, 0) AS TIEN_HOAN",
+            "AS LOI_NHUAN_UOC_TINH",
+        ]
+        positions = [projection.index(column) for column in expected_columns]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(len(expected_columns), 7)
+        self.assertIn("CTDT.HINH_THUC_XU_LY", procedure)
+        self.assertIn("CTDT.TINHTRANGHANG", procedure)
+        self.assertIn("PDT.TONG_TIEN_HOAN", procedure)
+        self.assertNotIn("ShiftCash AS", procedure)
+        self.assertNotIn("TIEN_MAT_THUC_TE", procedure)
 
     def test_revenue_by_shift_groups_invoices_and_returns_by_original_invoice_shift(self):
         class CaptureRepository(BaoCaoRepository):
