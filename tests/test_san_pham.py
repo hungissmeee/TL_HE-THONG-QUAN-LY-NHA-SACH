@@ -100,18 +100,209 @@ class ProductListColumnTests(unittest.TestCase):
 
         repository_source = inspect.getsource(SanPhamRepository.list_products)
         detail_source = inspect.getsource(ProductDetailDialog.setup_ui)
+        from pathlib import Path
 
-        # ISBN remains searchable through the shared product View.
-        list_query = repository_source.split('query = """', 1)[1].split(
-            '"""', 1
-        )[0]
-        self.assertIn("V.ISBN LIKE ?", repository_source)
-        self.assertIn("FROM dbo.vw_ThongTinSanPham V", list_query)
-        self.assertNotIn("S.ISBN", list_query)
+        self.assertIn("EXEC dbo.sp_DanhSachSanPham", repository_source)
+        self.assertNotIn("SELECT", repository_source.upper())
 
-        # The detail service result still supplies ISBN to the visible field.
+        sql_source = (
+            Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+        ).read_text(encoding="utf-8-sig")
+        start = sql_source.index("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham")
+        end = sql_source.index("\\nGO", start)
+        list_procedure = sql_source[start:end]
+        self.assertIn("FROM dbo.vw_ThongTinSanPham V", list_procedure)
+        self.assertIn("V.ISBN LIKE N'%'", list_procedure)
+        self.assertIn("V.MANXB LIKE N'%'", list_procedure)
+        self.assertIn("V.MATH LIKE N'%'", list_procedure)
+        self.assertIn("THUOC_TG", list_procedure)
+        self.assertIn("THUOC_TL", list_procedure)
+
         self.assertIn("detail.get('isbn')", detail_source)
         self.assertIn("'ISBN:'", detail_source)
+
+
+
+class ProductRepositoryProcedureTests(unittest.TestCase):
+    class CaptureCursor:
+        def __init__(self, one_results=None, all_results=None):
+            self.one_results = list(one_results or [])
+            self.all_results = list(all_results or [])
+            self.calls = []
+
+        def execute(self, sql, *params):
+            self.calls.append((sql, params))
+            return self
+
+        def fetchone(self):
+            return self.one_results.pop(0) if self.one_results else None
+
+        def fetchall(self):
+            return self.all_results.pop(0) if self.all_results else []
+
+        def close(self):
+            pass
+
+    class CaptureConnection:
+        def __init__(self, cursor):
+            self._cursor = cursor
+            self.commits = 0
+            self.rollbacks = 0
+
+        def cursor(self):
+            return self._cursor
+
+        def commit(self):
+            self.commits += 1
+
+        def rollback(self):
+            self.rollbacks += 1
+
+    def repository(self, one_results=None, all_results=None):
+        cursor = self.CaptureCursor(one_results, all_results)
+        connection = self.CaptureConnection(cursor)
+        return SanPhamRepository(connection), cursor, connection
+
+    def product_row(self, loai="Sách"):
+        return (
+            "SP001", "Sách thử", loai, "Cuốn",
+            Decimal("50000"), Decimal("75000"), 2,
+            Decimal("8"), "893001",
+        )
+
+    def test_product_list_and_detail_use_shared_procedures(self):
+        repository, cursor, _ = self.repository(
+            all_results=[[
+                self.product_row()
+            ]],
+            one_results=[self.product_row()],
+        )
+        rows = repository.list_products(" Sách ")
+        self.assertEqual(rows[0]["masp"], "SP001")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_DanhSachSanPham ?", ("Sách",)),
+        )
+        detail = repository.get_product("SP001")
+        self.assertEqual(detail["masp"], "SP001")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_ThongTinSanPham ?", ("SP001",)),
+        )
+
+    def test_product_edit_loads_link_codes_using_procedures(self):
+        edit_row = (
+            "SP001", "Sách thử", "Cuốn", Decimal("50000"), Decimal("75000"),
+            2, Decimal("8"), "Sách", "9786040000000", 2025,
+            "NXB001", None, None, "893001",
+        )
+        repository, cursor, _ = self.repository(
+            one_results=[edit_row],
+            all_results=[[("TG001",)], [("TL001",)]],
+        )
+        result = repository.get_product_for_edit("SP001")
+        self.assertEqual(result["selected_author_codes"], {"TG001"})
+        self.assertEqual(result["selected_genre_codes"], {"TL001"})
+        self.assertEqual(
+            [call[0] for call in cursor.calls],
+            [
+                "EXEC dbo.sp_ThongTinSanPhamChoSua ?",
+                "EXEC dbo.sp_DanhSachTacGiaCuaSanPham ?",
+                "EXEC dbo.sp_DanhSachTheLoaiCuaSanPham ?",
+            ],
+        )
+
+    def test_lookup_data_uses_json_for_selected_soft_deleted_links(self):
+        repository, cursor, _ = self.repository(
+            all_results=[
+                [("NXB001", "NXB A", 1)],
+                [("TG001", "Tác giả cũ", 1)],
+                [("TL001", "Thể loại cũ", 1)],
+                [("TH001", "Thương hiệu", 0)],
+            ]
+        )
+        result = repository.get_lookup_data(
+            selected_publisher="NXB001",
+            selected_brand="TH001",
+            selected_authors={"TG001"},
+            selected_genres={"TL001"},
+        )
+        self.assertEqual(result["publishers"][0][2], 1)
+        self.assertEqual(result["authors"][0][0], "TG001")
+        self.assertEqual(result["genres"][0][0], "TL001")
+        self.assertEqual(result["brands"][0][0], "TH001")
+        self.assertEqual(
+            [call[0] for call in cursor.calls],
+            [
+                "EXEC dbo.sp_DanhSachNhaXuatBanChoSanPham ?",
+                "EXEC dbo.sp_DanhSachTacGiaChoSanPham ?",
+                "EXEC dbo.sp_DanhSachTheLoaiChoSanPham ?",
+                "EXEC dbo.sp_DanhSachThuongHieuChoSanPham ?",
+            ],
+        )
+        self.assertEqual(cursor.calls[1][1], ('["TG001"]',))
+        self.assertEqual(cursor.calls[2][1], ('["TL001"]',))
+        self.assertEqual(cursor.calls[0][1], ("NXB001",))
+        self.assertEqual(cursor.calls[3][1], ("TH001",))
+
+    def test_book_details_use_three_read_procedures(self):
+        repository, cursor, _ = self.repository(
+            one_results=[
+                self.product_row("Sách"),
+                ("9786040000000", 2025, "NXB A"),
+            ],
+            all_results=[[("Tác giả A",)], [("Trinh thám",)]],
+        )
+        result = repository.get_product_detail("SP001")
+        self.assertEqual(result["isbn"], "9786040000000")
+        self.assertEqual(result["authors"], ["Tác giả A"])
+        self.assertEqual(result["genres"], ["Trinh thám"])
+        self.assertEqual(
+            [call[0] for call in cursor.calls],
+            [
+                "EXEC dbo.sp_ThongTinSanPham ?",
+                "EXEC dbo.sp_ChiTietSachSanPham ?",
+                "EXEC dbo.sp_DanhSachTenTacGiaCuaSanPham ?",
+                "EXEC dbo.sp_DanhSachTenTheLoaiCuaSanPham ?",
+            ],
+        )
+
+    def test_other_product_detail_uses_procedure(self):
+        repository, cursor, _ = self.repository(
+            one_results=[
+                self.product_row("Sản phẩm khác"),
+                (date(2026, 1, 2), "Thương hiệu A", "Việt Nam"),
+            ]
+        )
+        result = repository.get_product_detail("SP002")
+        self.assertEqual(result["brand_name"], "Thương hiệu A")
+        self.assertEqual(result["brand_origin"], "Việt Nam")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_ChiTietSanPhamKhac ?", ("SP002",)),
+        )
+
+    def test_permissions_and_code_preview_use_procedures(self):
+        repository, cursor, connection = self.repository(
+            one_results=[
+                (1, 1, 0, 1),
+                ("SP124",),
+            ]
+        )
+        self.assertEqual(repository.get_permissions(), {
+            "can_add": True, "can_edit": True,
+            "can_delete": False, "can_edit_sale_price": True,
+        })
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_QuyenSanPhamHienTai", ()),
+        )
+        self.assertEqual(repository.preview_next_product_code(), "SP124")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_DuKienMaSanPham ?", (0,)),
+        )
+        self.assertEqual(connection.commits, 1)
 
 
 class ProductLookupTests(unittest.TestCase):
