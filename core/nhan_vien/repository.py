@@ -41,31 +41,16 @@ class NhanVienRepository:
         """Escape chuỗi literal T-SQL, dùng cho mật khẩu CREATE LOGIN."""
         return "N'" + str(value).replace("'", "''") + "'"
 
-    @staticmethod
-    def _next_employee_code(cursor, lock_table=False):
-        """Sinh mã NV tăng dần từ mọi hồ sơ, kể cả hồ sơ không còn Login."""
-        hint = " WITH (TABLOCKX, HOLDLOCK)" if lock_table else ""
-        cursor.execute(f"""
-            SELECT COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18))), 0
-            )
-            FROM dbo.NHAN_VIEN{hint}
-            WHERE UPPER(LEFT(MANV, 2)) = 'NV'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18)) IS NOT NULL
-        """)
-        last_number = int(cursor.fetchone()[0] or 0)
-        code = f"NV{last_number + 1:03d}"
-        if len(code) > 20:
-            raise ValueError("Mã nhân viên vượt quá 20 ký tự.")
-        return code
-
     def preview_next_employee_code(self):
         conn = self._require_admin()
         cursor = conn.cursor()
         try:
-            code = self._next_employee_code(cursor)
+            cursor.execute("EXEC dbo.sp_DuKienMaNhanVien ?", 0)
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã nhân viên dự kiến.")
             conn.commit()
-            return code
+            return str(row[0])
         except Exception:
             conn.rollback()
             raise
@@ -76,14 +61,10 @@ class NhanVienRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            keyword = str(keyword or "").strip()
-            pattern = f"%{keyword}%"
-            cursor.execute("""
-                SELECT MANV, TENNV, VAITRO, SDT
-                FROM dbo.NHAN_VIEN
-                WHERE MANV LIKE ? OR TENNV LIKE ?
-                ORDER BY MANV
-            """, pattern, pattern)
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachNhanVien ?",
+                str(keyword or "").strip() or None,
+            )
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -92,11 +73,10 @@ class NhanVienRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT MANV, TENNV, VAITRO, SDT
-                FROM dbo.NHAN_VIEN
-                WHERE MANV = ?
-            """, employee_code)
+            cursor.execute(
+                "EXEC dbo.sp_ThongTinNhanVien ?",
+                str(employee_code or "").strip(),
+            )
             row = cursor.fetchone()
             return tuple(row) if row else None
         finally:
@@ -106,30 +86,19 @@ class NhanVienRepository:
         conn = self._require_admin()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT NV.MANV, NV.TENNV, NV.VAITRO, NV.SDT,
-                       CASE WHEN SP.principal_id IS NOT NULL THEN 1 ELSE 0 END,
-                       CASE WHEN SP.principal_id IS NOT NULL
-                                  AND SP.is_disabled = 0 THEN 1 ELSE 0 END
-                FROM dbo.NHAN_VIEN NV
-                LEFT JOIN sys.server_principals SP
-                  ON LOWER(SP.name) = LOWER(NV.MANV)
-                 AND SP.type = 'S'
-                WHERE NV.MANV = ?
-            """, employee_code)
+            code = str(employee_code or "").strip()
+            cursor.execute(
+                "EXEC dbo.sp_ThongTinQuyenTaiKhoanNhanVien ?",
+                code,
+            )
             employee = cursor.fetchone()
             if employee is None:
                 raise LookupError("Không tìm thấy nhân viên.")
 
-            cursor.execute("""
-                SELECT R.name
-                FROM sys.database_role_members DRM
-                INNER JOIN sys.database_principals R
-                    ON R.principal_id = DRM.role_principal_id
-                INNER JOIN sys.database_principals U
-                    ON U.principal_id = DRM.member_principal_id
-                WHERE LOWER(U.name) = LOWER(?)
-            """, employee_code)
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachVaiTroCSDLNhanVien ?",
+                code,
+            )
             roles = {row[0] for row in cursor.fetchall()}
 
             current_role = employee[2]
@@ -154,7 +123,11 @@ class NhanVienRepository:
         conn = self._require_admin()
         cursor = conn.cursor()
         try:
-            employee_code = self._next_employee_code(cursor, lock_table=True)
+            cursor.execute("EXEC dbo.sp_DuKienMaNhanVien ?", 1)
+            code_row = cursor.fetchone()
+            if code_row is None or not code_row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã nhân viên dự kiến.")
+            employee_code = str(code_row[0])
             self._create_account_with_cursor(
                 cursor,
                 employee_code,
@@ -172,14 +145,14 @@ class NhanVienRepository:
             cursor.close()
 
     def _resolve_database_name(self, cursor):
-        """Lấy database đang cấu hình; fallback theo DB context của kết nối hiện tại."""
+        """Lấy database đang cấu hình; fallback qua Stored Procedure."""
         database_name = str(
             getattr(self.connection_source, "database", "") or ""
         ).strip()
         if database_name:
             return database_name
 
-        cursor.execute("SELECT DB_NAME()")
+        cursor.execute("EXEC dbo.sp_LayTenCSDLHienTai")
         row = cursor.fetchone()
         database_name = str(row[0] or "").strip() if row else ""
         if not database_name:
@@ -250,23 +223,19 @@ class NhanVienRepository:
         member = self.quote_identifier(code)
         target_role = self.quote_identifier(ROLE_MAP[role])
         try:
-            cursor.execute("""
-                SELECT 1 FROM sys.database_principals WHERE name = ?
-            """, code)
-            if not cursor.fetchone():
+            cursor.execute("EXEC dbo.sp_KiemTraTaiKhoanSQLNhanVien ?", code)
+            account = cursor.fetchone()
+            if account is None or not bool(account[1]):
                 raise LookupError("Nhân viên chưa có tài khoản SQL Server!")
 
-            cursor.execute("""
-                SELECT R.name
-                FROM sys.database_role_members DRM
-                INNER JOIN sys.database_principals R
-                    ON R.principal_id = DRM.role_principal_id
-                INNER JOIN sys.database_principals U
-                    ON U.principal_id = DRM.member_principal_id
-                WHERE U.name = ? AND R.name <> N'public'
-            """, code)
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachVaiTroCSDLNhanVien ?",
+                code,
+            )
             for row in cursor.fetchall():
                 old_role = self.quote_identifier(row[0])
+                if str(row[0]).casefold() == "public":
+                    continue
                 cursor.execute(
                     f"ALTER ROLE {old_role} DROP MEMBER {member}"
                 )
@@ -301,16 +270,12 @@ class NhanVienRepository:
         cursor = conn.cursor()
         login = self.quote_identifier(code)
         try:
-            cursor.execute("""
-                SELECT is_disabled
-                FROM sys.server_principals
-                WHERE name = ? AND type = 'S'
-            """, code)
+            cursor.execute("EXEC dbo.sp_KiemTraTaiKhoanSQLNhanVien ?", code)
             account = cursor.fetchone()
-            if account is None:
+            if account is None or not bool(account[2]):
                 raise LookupError("Tài khoản SQL Server không tồn tại!")
 
-            currently_enabled = not bool(account[0])
+            currently_enabled = not bool(account[3])
             if currently_enabled == enabled:
                 return False
 
@@ -334,17 +299,12 @@ class NhanVienRepository:
         cursor = conn.cursor()
         login = self.quote_identifier(code)
         try:
-            cursor.execute("""
-                SELECT 1 FROM sys.server_principals
-                WHERE name = ? AND type = 'S'
-            """, code)
-            if not cursor.fetchone():
+            cursor.execute("EXEC dbo.sp_KiemTraTaiKhoanSQLNhanVien ?", code)
+            account = cursor.fetchone()
+            if account is None or not bool(account[2]):
                 raise LookupError("Tài khoản SQL không tồn tại!")
 
-            cursor.execute("""
-                SELECT 1 FROM sys.database_principals WHERE name = ?
-            """, code)
-            if cursor.fetchone():
+            if bool(account[1]):
                 cursor.execute(f"DROP USER {login}")
 
             cursor.execute(f"DROP LOGIN {login}")
@@ -355,3 +315,4 @@ class NhanVienRepository:
             raise
         finally:
             cursor.close()
+
