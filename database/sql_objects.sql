@@ -1814,14 +1814,14 @@ BEGIN
         BEGIN TRANSACTION;
 
         IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
-           AND (
-                IS_ROLEMEMBER(N'rl_QuanLy') <> 1
-                OR NOT EXISTS (
-                    SELECT 1 FROM dbo.NHAN_VIEN
-                    WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
-                )
+           AND NOT (
+                (IS_ROLEMEMBER(N'rl_QuanLy') = 1
+                 AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'))
+                OR
+                (IS_ROLEMEMBER(N'rl_NhanVienKho') = 1
+                 AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Nhân viên kho'))
            )
-            THROW 52901, N'Chỉ Quản lý hoặc Admin được thêm danh mục.', 1;
+            THROW 52901, N'Chỉ Quản lý, Nhân viên kho hoặc Admin được thêm danh mục.', 1;
 
         IF NULLIF(LTRIM(RTRIM(@Ten)), N'') IS NULL
             THROW 52902, N'Tên danh mục không được để trống.', 1;
@@ -1889,12 +1889,12 @@ BEGIN
     SET XACT_ABORT ON;
 
     IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
-       AND (
-            IS_ROLEMEMBER(N'rl_QuanLy') <> 1
-            OR NOT EXISTS (
-                SELECT 1 FROM dbo.NHAN_VIEN
-                WHERE MANV = ORIGINAL_LOGIN() AND VAITRO IN (N'Quản lý', N'Nhân viên kho')
-            )
+       AND NOT (
+            (IS_ROLEMEMBER(N'rl_QuanLy') = 1
+             AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'))
+            OR
+            (IS_ROLEMEMBER(N'rl_NhanVienKho') = 1
+             AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Nhân viên kho'))
        )
         THROW 53001, N'Không có quyền cập nhật danh mục.', 1;
 
@@ -2109,5 +2109,5 @@ GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaMemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_XoaMemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
 GO
