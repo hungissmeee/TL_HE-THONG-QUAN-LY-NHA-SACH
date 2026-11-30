@@ -55,26 +55,38 @@ class ReturnRepository:
         if str(username or "").strip().casefold() == "admin":
             return ""
         row = self._fetch_one(
-            "EXEC dbo.sp_LayVaiTroNhanVien ?",
+            "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
             (str(username or "").strip(),),
         )
         return str(row[0] or "").strip() if row else ""
-
     def list_eligible_invoices(self):
         """Chỉ hóa đơn còn hiệu lực phát sinh trong ngày hiện tại."""
         return [
             (str(row[0]), row[1])
-            for row in self._fetch_all(
-                "EXEC dbo.sp_DanhSachHoaDonDuDieuKienDoiTra"
-            )
-        ]
+            for row in self._fetch_all("""
+                DECLARE @Today DATE = CONVERT(DATE, SYSDATETIME());
 
+                SELECT MAHD, NGAYLAP
+                FROM dbo.HOA_DON
+                WHERE ISNULL(TRANGTHAI, 0) = 1
+                  AND NGAYLAP >= @Today
+                  AND NGAYLAP < DATEADD(DAY, 1, @Today)
+                ORDER BY NGAYLAP DESC, MAHD DESC;
+            """)
+        ]
     def get_invoice_items(self, invoice_code):
         """Lấy dòng hàng gốc, số lượng đã xử lý và số lượng đã hoàn tiền."""
-        header = self._fetch_one(
-            "EXEC dbo.sp_ThongTinHoaDonDoiTra ?",
-            (str(invoice_code),),
-        )
+        header = self._fetch_one("""
+            DECLARE @Today DATE = CONVERT(DATE, SYSDATETIME());
+
+            SELECT HD.NGAYLAP, COALESCE(KM.TYLEGIAM, 0)
+            FROM dbo.HOA_DON HD
+            LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
+            WHERE HD.MAHD = ?
+              AND ISNULL(HD.TRANGTHAI, 0) = 1
+              AND HD.NGAYLAP >= @Today
+              AND HD.NGAYLAP < DATEADD(DAY, 1, @Today);
+        """, (str(invoice_code),))
         if header is None:
             raise ValueError("Hóa đơn không còn đủ điều kiện đổi trả.")
 
@@ -103,7 +115,6 @@ class ReturnRepository:
             "discount_rate": discount_rate,
             "items": items,
         }
-
     def list_returns(self, start_date, end_date, keyword=""):
         return self._fetch_all(
             "EXEC dbo.sp_DanhSachPhieuDoiTra ?, ?, ?",
@@ -115,10 +126,16 @@ class ReturnRepository:
         )
 
     def get_return_detail(self, return_code):
-        row = self._fetch_one(
-            "EXEC dbo.sp_ThongTinPhieuDoiTra ?",
-            (str(return_code),),
-        )
+        row = self._fetch_one("""
+            SELECT
+                PDT.MAPDT, PDT.NGAY_DOI_TRA, PDT.LY_DO,
+                PDT.TONG_TIEN_HOAN, PDT.MAHD, PDT.MANV,
+                COALESCE(NV.TENNV, N''), HD.NGAYLAP
+            FROM dbo.PHIEU_DOI_TRA PDT
+            LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PDT.MANV
+            LEFT JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
+            WHERE PDT.MAPDT = ?;
+        """, (str(return_code),))
         if row is None:
             raise LookupError("Không tìm thấy phiếu đổi trả.")
         header = {
@@ -128,10 +145,12 @@ class ReturnRepository:
             "ngay_hd": row[7],
         }
         items = []
-        for item in self._fetch_all(
-            "EXEC dbo.sp_ChiTietDongDoiTra ?",
-            (str(return_code),),
-        ):
+        for item in self._fetch_all("""
+            SELECT MASP, TENSP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
+            FROM dbo.vw_ChiTietDoiTra
+            WHERE MAPDT = ?
+            ORDER BY MASP;
+        """, (str(return_code),)):
             condition, action = item[3], item[4]
             items.append({
                 "masp": item[0],
@@ -147,7 +166,6 @@ class ReturnRepository:
                 ),
             })
         return {"header": header, "items": items}
-
     @staticmethod
     def build_inventory_reversal_actions(details):
         """Lập các biến động kho cần đảo khi xóa phiếu đổi trả."""
@@ -197,10 +215,23 @@ class ReturnRepository:
         codes_json = json.dumps(
             product_codes, ensure_ascii=False, separators=(",", ":")
         )
-        rows = self._fetch_all(
-            "EXEC dbo.sp_DanhSachSanPhamXoaMemChoHoan ?",
-            (codes_json,),
-        )
+        rows = self._fetch_all("""
+            DECLARE @MaSanPhamJson NVARCHAR(MAX) = ?;
+            IF ISJSON(@MaSanPhamJson) <> 1
+                THROW 51831, N'Danh sách mã sản phẩm không phải JSON hợp lệ.', 1;
+
+            DECLARE @Codes TABLE (MASP VARCHAR(20) NOT NULL PRIMARY KEY);
+            INSERT INTO @Codes (MASP)
+            SELECT DISTINCT CONVERT(VARCHAR(20), [value])
+            FROM OPENJSON(@MaSanPhamJson)
+            WHERE NULLIF(LTRIM(RTRIM([value])), N'') IS NOT NULL;
+
+            SELECT SP.MASP, SP.TENSP
+            FROM dbo.SAN_PHAM SP
+            INNER JOIN @Codes C ON C.MASP = SP.MASP
+            WHERE ISNULL(SP.IS_DELETED, 0) = 1
+            ORDER BY SP.TENSP, SP.MASP;
+        """, (codes_json,))
         return [
             {
                 "product_code": str(row[0]),
@@ -208,7 +239,6 @@ class ReturnRepository:
             }
             for row in rows
         ]
-
     def create_return(
         self, payload, username, is_admin=False, confirmed_restore_codes=None
     ):
