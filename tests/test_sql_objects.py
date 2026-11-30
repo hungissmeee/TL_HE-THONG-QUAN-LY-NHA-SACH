@@ -555,7 +555,7 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_employee_repository_uses_procedures_for_all_read_queries(self):
         source = self.repository_sources["core/nhan_vien/repository.py"]
         self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\\bFROM\\s+(?:dbo|sys)\\.")
+        self.assertNotRegex(source, r"\bFROM\s+(?:dbo|sys)\\.")
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, {
             "sp_DuKienMaNhanVien",
@@ -632,7 +632,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_product_repository_uses_procedures_without_inline_sql_reads(self):
         source = self.repository_sources["core/san_pham/repository.py"]
-        self.assertNotRegex(source, r"\\bSELECT\\b")
+        self.assertNotRegex(source, r"\bSELECT\b")
         self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\.")
         expected = {
             "sp_DanhSachSanPham",
@@ -653,7 +653,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_LuuSanPham",
             "sp_XoaMemSanPham",
         }
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, expected)
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
