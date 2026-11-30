@@ -116,7 +116,7 @@ class ReturnRepository:
             ) R
             WHERE CT.MAHD = ?
             ORDER BY CT.MASP;
-        """, (str(invoice_code),))
+        """, (str(invoice_code),)):
             purchased = int(row[3] or 0)
             processed = int(row[4] or 0)
             refunded = int(row[5] or 0)
