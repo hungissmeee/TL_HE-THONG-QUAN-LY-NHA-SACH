@@ -520,9 +520,9 @@ class ReportServiceTests(unittest.TestCase):
         sql = sql_path.read_text(encoding="utf-8-sig")
         procedure = sql.split(
             "CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu", 1
-        )[1].split("\\nGO", 1)[0]
+        )[1].split("\nGO", 1)[0]
 
-        projection_start = procedure.rindex("    SELECT\\n        P.KY,")
+        projection_start = procedure.rindex("    SELECT\n        P.KY,")
         projection = procedure[projection_start:]
         expected_columns = [
             "P.KY",
