@@ -64,7 +64,7 @@ class HoaDonRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_DanhSachKhuyenMaiDangApDung")
+            cursor.execute("EXEC dbo.sp_DanhSachKhuyenMai @ChiDangApDung = 1")
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
