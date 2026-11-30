@@ -6,6 +6,8 @@
     transaction validation, and security metadata remain in stored procedures.
     This migration only removes obsolete read wrappers; it does not change data.
 */
+USE CSDLQLNHASACH;
+GO
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
