@@ -54,6 +54,8 @@ class CaLamViecService:
             end = time.fromisoformat(str(data.get("tgdong") or "").strip())
         except (TypeError, ValueError):
             raise ValueError("Giờ mở và giờ đóng không hợp lệ.")
+        if start.tzinfo is not None or end.tzinfo is not None:
+            raise ValueError("Giờ mở và giờ đóng phải theo giờ địa phương, không kèm múi giờ.")
         if start == end:
             raise ValueError("Giờ mở và giờ đóng không được giống nhau.")
 
