@@ -59,7 +59,7 @@ class ShiftWindow(QWidget):
         - Xem ca hiện tại, lịch sử và danh sách nhân viên từng ca.
         - Tạo ca theo lịch cố định 07:00–12:00, 12:00–17:00, 17:00–22:00.
 
-    Không sử dụng stored procedure hoặc yêu cầu tạo bảng mới.
+    Các thao tác tạo, đăng ký, xóa và chốt ca được thực thi qua Stored Procedure.
     """
 
     def __init__(self, db):
