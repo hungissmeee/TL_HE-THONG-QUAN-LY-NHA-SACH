@@ -303,7 +303,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_invoice_repository_uses_procedures_and_only_shared_product_view(self):
         source = self.repository_sources["core/hoa_don/repository.py"]
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         expected = {
             "sp_ThongTinNhanVienVaCaHienTai",
             "sp_LayVaiTroNhanVien",
@@ -317,7 +317,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_HuyHoaDon",
         }
         self.assertEqual(called, expected)
-        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.(?!vw_)")
+        self.assertNotRegex(source, r"\bFROM\s+dbo\.(?!vw_)")
 
     def test_return_read_procedures_are_installed_and_granted(self):
         roles = {
@@ -356,8 +356,8 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_return_repository_does_not_query_business_tables_directly(self):
         source = self.repository_sources["core/doi_tra/repository.py"]
-        self.assertNotRegex(source, r"\\b(?:FROM|JOIN)\\s+dbo\\.")
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\.")
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         expected = {
             "sp_KiemTraQuyenQuanLyDoiTra",
             "sp_LayVaiTroNhanVien",
