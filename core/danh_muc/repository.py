@@ -11,21 +11,19 @@ class CatalogRepository:
         if catalog_type not in CATALOGS:
             raise ValueError(f"Loại danh mục không hợp lệ: {catalog_type}")
         self.connection_source = connection_source
+        self.catalog_type = catalog_type
         self.config = CATALOGS[catalog_type]
 
     def can_soft_delete(self):
-        """Kiem tra quyen xoa mem danh muc tu quyen SQL thuc te."""
+        """Kiểm tra quyền gọi Stored Procedure xóa mềm danh mục."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                """
+            cursor.execute("""
                 SELECT HAS_PERMS_BY_NAME(
-                    ?, 'OBJECT', 'UPDATE', 'IS_DELETED', 'COLUMN'
+                    'dbo.sp_XoaMemDanhMuc', 'OBJECT', 'EXECUTE'
                 )
-                """,
-                f"dbo.{self.config['table']}",
-            )
+            """)
             row = cursor.fetchone()
             return bool(row and row[0] == 1)
         finally:
@@ -97,7 +95,7 @@ class CatalogRepository:
             cursor.close()
 
     def create_record(self, values):
-        """Sinh mã dưới khóa bảng rồi thêm bản ghi trong cùng transaction."""
+        """Kiểm tra cấu trúc đầu vào rồi gọi Stored Procedure tạo danh mục."""
         config = self.config
         values = list(values or [])
         if len(values) != len(config["fields"]):
@@ -120,12 +118,24 @@ class CatalogRepository:
         if id_index is None:
             raise RuntimeError("Cấu hình danh mục thiếu cột mã.")
 
+        name = normalized[1]
+        extra = normalized[2] if len(normalized) > 2 else None
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            code = self._next_code(cursor, lock_table=True)
-            normalized[id_index] = code
-            cursor.execute(config["insert_sql"], *normalized)
+            cursor.execute("""
+                DECLARE @CategoryType VARCHAR(20) = ?;
+                DECLARE @CategoryName NVARCHAR(100) = ?;
+                DECLARE @Extra NVARCHAR(255) = ?;
+                EXEC dbo.sp_ThemDanhMuc
+                    @Loai = @CategoryType,
+                    @Ten = @CategoryName,
+                    @ThongTin = @Extra;
+            """, self.catalog_type, name, extra)
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã danh mục.")
+            code = str(row[0])
             conn.commit()
             return code
         except Exception:
@@ -135,7 +145,7 @@ class CatalogRepository:
             cursor.close()
 
     def update_record(self, record_id, values):
-        """Cập nhật một bản ghi đang hoạt động; trả False nếu không có bản ghi."""
+        """Gọi Stored Procedure cập nhật danh mục theo loại đã cấu hình."""
         config = self.config
         values = list(values or [])
         editable_fields = [
@@ -158,16 +168,27 @@ class CatalogRepository:
         if missing:
             raise ValueError("Vui lòng nhập: " + ", ".join(missing))
 
+        name = normalized[0]
+        extra = normalized[1] if len(normalized) > 1 else None
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(config["update_sql"], *normalized, record_id)
-            changed = cursor.rowcount != 0
-            if changed:
-                conn.commit()
-            else:
-                conn.rollback()
-            return changed
+            cursor.execute("""
+                DECLARE @CategoryType VARCHAR(20) = ?;
+                DECLARE @CategoryCode VARCHAR(20) = ?;
+                DECLARE @CategoryName NVARCHAR(100) = ?;
+                DECLARE @Extra NVARCHAR(255) = ?;
+                EXEC dbo.sp_SuaDanhMuc
+                    @Loai = @CategoryType,
+                    @Ma = @CategoryCode,
+                    @Ten = @CategoryName,
+                    @ThongTin = @Extra;
+            """, self.catalog_type, str(record_id), name, extra)
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận cập nhật danh mục.")
+            conn.commit()
+            return True
         except Exception:
             conn.rollback()
             raise
@@ -175,17 +196,19 @@ class CatalogRepository:
             cursor.close()
 
     def soft_delete(self, record_id):
-        """Đánh dấu xóa mềm; không xóa vật lý dữ liệu lịch sử."""
+        """Gọi Stored Procedure xóa mềm danh mục."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(self.config["delete_sql"], record_id)
-            changed = cursor.rowcount != 0
-            if changed:
-                conn.commit()
-            else:
-                conn.rollback()
-            return changed
+            cursor.execute(
+                "EXEC dbo.sp_XoaMemDanhMuc @Loai = ?, @Ma = ?",
+                self.catalog_type, str(record_id),
+            )
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận xóa mềm danh mục.")
+            conn.commit()
+            return True
         except Exception:
             conn.rollback()
             raise
