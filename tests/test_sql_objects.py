@@ -656,6 +656,52 @@ class SqlServerObjectTests(unittest.TestCase):
         called = set(re.findall(r"\bEXEC\s+dbo\\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, expected)
 
+    def test_shared_catalog_read_procedures_are_installed_and_granted(self):
+        names = ("sp_DanhSachDanhMuc", "sp_DuKienMaDanhMuc", "sp_QuyenXoaMemDanhMuc")
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "021_move_catalog_reads_to_sql_objects.sql"
+        )
+        for name in names:
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
+            self.assertIn(
+                f"GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO {role}", self.sql
+            )
+        for role in ("rl_QuanLy", "rl_NhanVienKho"):
+            self.assertIn(
+                f"GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO {role}", self.sql
+            )
+
+        listing = self._procedure(self.sql, "sp_DanhSachDanhMuc")
+        for catalog in ("authors", "genres", "publishers", "brands"):
+            self.assertIn(f"@Loai = '{catalog}'", listing)
+        self.assertIn("THROW 53701", listing)
+        self.assertIn("ISNULL(IS_DELETED, 0) = 0", listing)
+
+        code = self._procedure(self.sql, "sp_DuKienMaDanhMuc")
+        for prefix in ("'TG'", "'TL'", "'NXB'", "'TH'"):
+            self.assertIn(prefix, code)
+        self.assertIn("WITH (TABLOCKX, HOLDLOCK)", code)
+        self.assertIn("IF @KhoaBang = 1", code)
+
+        permission = self._procedure(self.sql, "sp_QuyenXoaMemDanhMuc")
+        self.assertIn("HAS_PERMS_BY_NAME", permission)
+
+    def test_catalog_repository_does_not_keep_inline_reads_or_dynamic_table_names(self):
+        source = self.repository_sources["core/danh_muc/repository.py"]
+        self.assertNotRegex(source, r"\bSELECT\b")
+        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\\.")
+        self.assertIn("EXEC dbo.sp_DanhSachDanhMuc", source)
+        self.assertIn("EXEC dbo.sp_DuKienMaDanhMuc", source)
+        self.assertIn("EXEC dbo.sp_QuyenXoaMemDanhMuc", source)
+        self.assertIn('"authors"', source)
+        self.assertIn('"genres"', source)
+        self.assertIn('"publishers"', source)
+        self.assertIn('"brands"', source)
+
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
