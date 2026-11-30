@@ -64,7 +64,14 @@ class HoaDonRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_DanhSachKhuyenMai @ChiDangApDung = 1")
+            cursor.execute("""
+                SELECT MAKM, TENKM, TYLEGIAM
+                FROM dbo.CHUONG_TRINH_KM
+                WHERE NGAYBD <= SYSDATETIME()
+                  AND NGAYKT >= SYSDATETIME()
+                  AND IS_DELETED = 0
+                ORDER BY TENKM;
+            """)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
