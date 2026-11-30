@@ -200,7 +200,7 @@ BEGIN
 
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
-        DECLARE @TyLeGiam DECIMAL(5,2) = 0;
+        DECLARE @TyLeGiam DECIMAL(5,2) = NULL;
         DECLARE @TienHang DECIMAL(15,2);
         DECLARE @TienGiam DECIMAL(15,2);
         DECLARE @TongThanhToan DECIMAL(15,2);
