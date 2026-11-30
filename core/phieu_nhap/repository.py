@@ -3,7 +3,7 @@
 import json
 from decimal import Decimal, ROUND_HALF_UP
 
-from core.sql_support import assert_employee_identity, resolve_connection
+from core.sql_support import resolve_connection
 
 
 class PhieuNhapRepository:
@@ -19,10 +19,11 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT MANV, TENNV, VAITRO
-                FROM dbo.NHAN_VIEN WHERE MANV = ?
-            """, username)
+            cursor.execute(
+                "EXEC dbo.sp_NhanVienLapPhieuNhap ?, ?",
+                str(username or "").strip(),
+                int(bool(is_admin)),
+            )
             row = cursor.fetchone()
             if row is None and not is_admin:
                 raise LookupError(
@@ -40,12 +41,11 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT MANCC, TENNCC FROM dbo.NHA_CUNG_CAP
-                WHERE ISNULL(IS_DELETED, 0) = 0
-                ORDER BY TENNCC, MANCC
-            """)
-            return [(str(r[0]), str(r[1] or "")) for r in cursor.fetchall()]
+            cursor.execute("EXEC dbo.sp_DanhSachNhaCungCapChoPhieuNhap")
+            return [
+                (str(row[0]), str(row[1] or ""))
+                for row in cursor.fetchall()
+            ]
         finally:
             cursor.close()
 
@@ -69,25 +69,12 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            sql = """
-                SELECT V.MAPN, V.NGAYNHAP, V.MANV, V.TENNV,
-                       V.MANCC, V.TENNCC, V.LOAIPHIEUNHAP,
-                       V.SHDNCC, V.TONGTRIGIA, ISNULL(V.TRANGTHAI, 1)
-                FROM dbo.vw_DanhSachPhieuNhap V
-                WHERE V.NGAYNHAP >= ?
-                  AND V.NGAYNHAP < DATEADD(DAY, 1, CAST(? AS date))
-            """
-            params = [start_date, end_date]
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += """
-                    AND (V.MAPN LIKE ? OR V.SHDNCC LIKE ? OR V.MANV LIKE ?
-                         OR V.TENNV LIKE ? OR V.MANCC LIKE ? OR V.TENNCC LIKE ?)
-                """
-                params.extend([like] * 6)
-            sql += " ORDER BY V.NGAYNHAP DESC, V.MAPN DESC"
-            cursor.execute(sql, *params)
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachPhieuNhap ?, ?, ?",
+                start_date,
+                end_date,
+                str(keyword or "").strip() or None,
+            )
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -96,43 +83,52 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT PN.MAPN, PN.NGAYNHAP, PN.LOAIPHIEUNHAP, PN.SHDNCC,
-                       PN.TONGTRIGIA, PN.MANV, NV.TENNV, PN.MANCC,
-                       NCC.TENNCC, NCC.SDT, NCC.DIACHI, NCC.MST, PN.TRANGTHAI
-                FROM dbo.PHIEU_NHAP PN
-                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
-                LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
-                WHERE PN.MAPN = ?
-            """, import_code)
+            cursor.execute(
+                "EXEC dbo.sp_ThongTinPhieuNhap ?",
+                str(import_code),
+            )
             row = cursor.fetchone()
             if row is None:
                 raise LookupError("Không tìm thấy phiếu nhập.")
+
             header = dict(zip(
                 ("mapn", "ngaynhap", "loai", "shdncc", "total", "manv",
                  "tennv", "mancc", "tenncc", "sdt", "diachi", "mst", "status"),
-                row
+                row,
             ))
-            cursor.execute("""
-                SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
-                FROM dbo.vw_ChiTietPhieuNhap
-                WHERE MAPN = ?
-                ORDER BY TENSP, MASP
-            """, import_code)
+
+            cursor.execute(
+                "EXEC dbo.sp_ChiTietPhieuNhap ?",
+                str(import_code),
+            )
             items = [
-                dict(zip(("masp", "tensp", "dvt", "quantity", "price", "vat"), detail))
+                dict(zip(
+                    ("masp", "tensp", "dvt", "quantity", "price", "vat"),
+                    detail,
+                ))
                 for detail in cursor.fetchall()
             ]
+
             header["has_later_stock_movement"] = False
-            if int(header.get("status") or 0) == 1:
+            if int(header.get("status") or 0) == 1 and items:
+                cursor.execute(
+                    "EXEC dbo.sp_KiemTraLichSuKhoSauPhieuNhap ?, ?",
+                    str(import_code),
+                    int(bool(include_return_history)),
+                )
+                later_movements = {
+                    str(history[0]): bool(history[1])
+                    for history in cursor.fetchall()
+                }
                 for item in items:
-                    item["has_later_movement"] = self._has_later_stock_movement(
-                        cursor, import_code, item["masp"], header["ngaynhap"],
-                        include_return_history=include_return_history,
+                    item["has_later_movement"] = later_movements.get(
+                        str(item["masp"]), False
                     )
                     header["has_later_stock_movement"] = (
-                        header["has_later_stock_movement"] or item["has_later_movement"]
+                        header["has_later_stock_movement"]
+                        or item["has_later_movement"]
                     )
+
                 if not include_return_history:
                     # Không thể xác minh lịch sử đổi trả bằng quyền hiện tại:
                     # khóa an toàn chi tiết và hủy, nhưng vẫn cho sửa thông tin chung.
@@ -141,60 +137,10 @@ class PhieuNhapRepository:
             else:
                 for item in items:
                     item["has_later_movement"] = False
+
             return {"header": header, "items": items}
         finally:
             cursor.close()
-
-    @staticmethod
-    def _has_later_stock_movement(
-        cursor, import_code, product_code, import_date,
-        include_return_history=True
-    ):
-        """Kiểm tra phát sinh kho sau phiếu theo từng sản phẩm."""
-        if import_date is None:
-            return False
-        return_sql = ""
-        params = [
-            import_code, product_code, import_date,
-            product_code, import_date,
-        ]
-        if include_return_history:
-            return_sql = """
-                UNION ALL
-                SELECT PDT.NGAY_DOI_TRA AS NGAY_GIAO_DICH
-                FROM dbo.PHIEU_DOI_TRA PDT
-                INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = PDT.MAPDT
-                WHERE CT.MASP = ?
-                  AND PDT.NGAY_DOI_TRA > ?
-                  AND (
-                      ISNULL(CT.TINHTRANGHANG, 0) = 1
-                      OR ISNULL(CT.HINH_THUC_XU_LY, 0) = 1
-                  )
-            """
-            params.extend([product_code, import_date])
-        cursor.execute(f"""
-            SELECT TOP (1) 1
-            FROM (
-                SELECT PN.NGAYNHAP AS NGAY_GIAO_DICH
-                FROM dbo.PHIEU_NHAP PN
-                INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
-                WHERE PN.MAPN <> ?
-                  AND ISNULL(PN.TRANGTHAI, 1) = 1
-                  AND CT.MASP = ?
-                  AND PN.NGAYNHAP > ?
-
-                UNION ALL
-                SELECT HD.NGAYLAP AS NGAY_GIAO_DICH
-                FROM dbo.HOA_DON HD
-                INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-                WHERE ISNULL(HD.TRANGTHAI, 0) = 1
-                  AND CT.MASP = ?
-                  AND HD.NGAYLAP > ?
-                {return_sql}
-            ) AS GIAO_DICH
-            WHERE NGAY_GIAO_DICH IS NOT NULL
-        """, *params)
-        return cursor.fetchone() is not None
 
     @staticmethod
     def _assert_header_edit_permission(status, username, role, is_admin=False):
@@ -294,19 +240,6 @@ class PhieuNhapRepository:
             raise
         finally:
             cursor.close()
-
-    @staticmethod
-    def _next_import_code(cursor):
-        cursor.execute("""
-            SELECT COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18))), 0)
-            FROM dbo.PHIEU_NHAP WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MAPN, 2)) = 'PN'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18)) IS NOT NULL
-        """)
-        code = f"PN{int(cursor.fetchone()[0] or 0) + 1:06d}"
-        if len(code) > 20:
-            raise ValueError("Đã vượt giới hạn độ dài mã phiếu nhập.")
-        return code
 
     def create_import(self, payload):
         """Gọi Stored Procedure tạo phiếu nhập và cập nhật tồn/giá nhập bình quân."""
