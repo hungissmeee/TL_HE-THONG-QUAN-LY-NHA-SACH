@@ -464,6 +464,7 @@ class SqlServerObjectTests(unittest.TestCase):
         migration_023 = read_sql(
             ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
         )
+        self.assertIn("USE CSDLQLNHASACH;", migration_023)
         self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachKhuyenMai", self.sql)
         self.assertIn("GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy", self.sql)
         self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachKhuyenMai", migration)
@@ -777,6 +778,7 @@ class SqlServerObjectTests(unittest.TestCase):
         migration = read_sql(
             ROOT / "database" / "migrations" / "022_replace_simple_read_procedures_with_select.sql"
         )
+        self.assertIn("USE CSDLQLNHASACH;", migration)
         for name in names:
             with self.subTest(procedure=name):
                 self.assertNotRegex(
