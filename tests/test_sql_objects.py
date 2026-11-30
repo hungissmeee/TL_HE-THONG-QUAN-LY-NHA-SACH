@@ -95,6 +95,88 @@ class SqlServerObjectTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNone(direct_dml.search(source))
 
+    def test_report_procedures_are_installed_and_granted(self):
+        names = (
+            "sp_DanhSachNhanVienBaoCao",
+            "sp_BaoCaoBanHangNgay",
+            "sp_BaoCaoDoanhSoTheoKy",
+            "sp_BaoCaoDongTien",
+            "sp_BaoCaoDoanhThuTheoCa",
+            "sp_BaoCaoDoanhSoNhanVien",
+            "sp_BaoCaoDoanhSoSanPham",
+            "sp_BaoCaoKhuyenMai",
+            "sp_BaoCaoChiTietDoiTra",
+            "sp_BaoCaoChiTietNhap",
+            "sp_BaoCaoNhapTheoSanPham",
+            "sp_BaoCaoNhapTheoNhaCungCap",
+            "sp_BaoCaoTonKho",
+            "sp_BaoCaoBienDongKho",
+            "sp_BaoCaoTheKho",
+            "sp_BaoCaoCaLamViec",
+        )
+        for name in names:
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_QuanLy", self.sql)
+                self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_KeToan", self.sql)
+
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "013_move_reports_to_stored_procedures.sql"
+        )
+        for name in names:
+            with self.subTest(migration=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+    def test_report_repository_uses_procedures_instead_of_inline_selects(self):
+        source = self.repository_sources["core/bao_cao/repository.py"]
+        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.")
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        expected = {
+            "sp_DanhSachNhanVienBaoCao",
+            "sp_BaoCaoBanHangNgay",
+            "sp_BaoCaoDoanhSoTheoKy",
+            "sp_BaoCaoDongTien",
+            "sp_BaoCaoDoanhThuTheoCa",
+            "sp_BaoCaoDoanhSoNhanVien",
+            "sp_BaoCaoDoanhSoSanPham",
+            "sp_BaoCaoKhuyenMai",
+            "sp_BaoCaoChiTietDoiTra",
+            "sp_BaoCaoChiTietNhap",
+            "sp_BaoCaoNhapTheoSanPham",
+            "sp_BaoCaoNhapTheoNhaCungCap",
+            "sp_BaoCaoTonKho",
+            "sp_BaoCaoBienDongKho",
+            "sp_BaoCaoTheKho",
+            "sp_BaoCaoCaLamViec",
+            "sp_ThongKeDoanhThu",
+        }
+        self.assertEqual(called, expected)
+
+    def test_report_procedures_keep_critical_accounting_and_stock_rules(self):
+        daily = self._procedure(self.sql, "sp_BaoCaoBanHangNgay")
+        self.assertIn("ReturnHeaders AS", daily)
+        self.assertIn("SUM(COALESCE(TONG_TIEN_HOAN, 0))", daily)
+        self.assertIn("CASE WHEN I.TRANGTHAI = 1", daily)
+        self.assertIn("@MANV IS NULL OR HD.MANV = @MANV", daily)
+
+        product = self._procedure(self.sql, "sp_BaoCaoDoanhSoSanPham")
+        self.assertIn("TIEN_HANG_LUY_KE", product)
+        self.assertIn("TIEN_HANG_TRUOC", product)
+        self.assertIn("TIEN_GIAM_DONG", product)
+        self.assertIn("HINH_THUC_XU_LY = 0", product)
+        self.assertIn("HINH_THUC_XU_LY = 1", product)
+
+        shift_revenue = self._procedure(self.sql, "sp_BaoCaoDoanhThuTheoCa")
+        self.assertIn("DIEU_CHINH_GIA_VON", shift_revenue)
+        self.assertIn("CTHD.GIAVON", shift_revenue)
+        self.assertIn("P.DOANH_THU - P.GIA_VON", shift_revenue)
+
+        stock_card = self._procedure(self.sql, "sp_BaoCaoTheKho")
+        self.assertIn("M.NGAY < B.START_DATE", stock_card)
+        self.assertIn("FROM PeriodMovements PM", stock_card)
+        self.assertIn("N'Số dư đầu kỳ' AS DIEN_GIAI", stock_card)
+        self.assertIn("P.TON_SAU", stock_card)
+
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
