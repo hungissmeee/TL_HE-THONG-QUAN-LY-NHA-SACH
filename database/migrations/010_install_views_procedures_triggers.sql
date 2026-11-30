@@ -1660,7 +1660,7 @@ BEGIN
                 THROW 52201, N'Chỉ Quản lý hoặc Admin được tạo ca làm việc.', 1;
         END;
 
-        IF @SOCA NOT IN (1, 2, 3)
+        IF @SOCA IS NULL OR @SOCA NOT IN (1, 2, 3)
            OR @TGMO IS NULL OR @TGDONG IS NULL
            OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
            OR @TGMO = @TGDONG
