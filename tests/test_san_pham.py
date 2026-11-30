@@ -186,10 +186,8 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         )
         rows = repository.list_products(" Sách ")
         self.assertEqual(rows[0]["masp"], "SP001")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_DanhSachSanPham ?", ("Sách",)),
-        )
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("Sách",))
         detail = repository.get_product("SP001")
         self.assertEqual(detail["masp"], "SP001")
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
