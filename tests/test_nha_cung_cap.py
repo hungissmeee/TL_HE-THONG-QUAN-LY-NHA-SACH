@@ -55,5 +55,91 @@ class SupplierServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.status, ("NCC001", True))
 
 
+
+class SupplierRepositoryProcedureTests(unittest.TestCase):
+    class CaptureCursor:
+        def __init__(self, one_results=None, all_results=None):
+            self.one_results = list(one_results or [])
+            self.all_results = list(all_results or [])
+            self.calls = []
+
+        def execute(self, sql, *params):
+            self.calls.append((sql, params))
+            return self
+
+        def fetchone(self):
+            return self.one_results.pop(0) if self.one_results else None
+
+        def fetchall(self):
+            return self.all_results.pop(0) if self.all_results else []
+
+        def close(self):
+            pass
+
+    class CaptureConnection:
+        def __init__(self, cursor):
+            self._cursor = cursor
+            self.committed = False
+            self.rolled_back = False
+
+        def cursor(self):
+            return self._cursor
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+    def repository(self, one_results=None, all_results=None):
+        cursor = self.CaptureCursor(one_results, all_results)
+        connection = self.CaptureConnection(cursor)
+        return NhaCungCapRepository(connection), cursor, connection
+
+    def test_employee_role_uses_shared_procedure_but_admin_is_local(self):
+        repository, cursor, _ = self.repository(one_results=[("Nhân viên kho",)])
+        self.assertEqual(repository.get_employee_role("NV01"), "Nhân viên kho")
+        self.assertEqual(
+            cursor.calls,
+            [("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",))],
+        )
+        self.assertEqual(repository.get_employee_role("admin"), "Quản lý")
+        self.assertEqual(len(cursor.calls), 1)
+
+    def test_supplier_list_passes_search_and_inactive_flag(self):
+        repository, cursor, _ = self.repository(
+            all_results=[[
+                ("NCC001", "Nhà cung cấp A", "0900000000", "Huế", "MST01", 0)
+            ]]
+        )
+        rows = repository.list_suppliers(" NCC ", show_inactive=True)
+        self.assertEqual(rows[0][0], "NCC001")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_DanhSachNhaCungCap ?, ?", ("NCC", 1)),
+        )
+
+    def test_supplier_detail_uses_procedure(self):
+        row = ("NCC001", "Nhà cung cấp A", "0900000000", "Huế", "MST01", 0)
+        repository, cursor, _ = self.repository(one_results=[row])
+        self.assertEqual(repository.get_supplier("NCC001"), row)
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_ThongTinNhaCungCap ?", ("NCC001",)),
+        )
+
+    def test_preview_supplier_code_uses_procedure(self):
+        repository, cursor, connection = self.repository(
+            one_results=[("NCC124",)]
+        )
+        self.assertEqual(repository.preview_next_code(), "NCC124")
+        self.assertEqual(
+            cursor.calls,
+            [("EXEC dbo.sp_DuKienMaNhaCungCap", ())],
+        )
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+
+
 if __name__ == "__main__":
     unittest.main()
