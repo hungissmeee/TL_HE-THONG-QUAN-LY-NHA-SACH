@@ -1,0 +1,569 @@
+/*
+    SQL objects cho CSDLQLNHASACH
+    Chay sau database/script.sql (database moi) hoac migration 009 (database cu).
+    Yeu cau SQL Server 2016 SP1 tro len (CREATE OR ALTER, OPENJSON).
+    File co the chay lai: VIEW, PROCEDURE va TRIGGER duoc CREATE OR ALTER.
+*/
+USE CSDLQLNHASACH;
+GO
+
+/* =========================================================
+   1. READ MODELS - VIEWS
+   ========================================================= */
+
+CREATE OR ALTER VIEW dbo.vw_ThongTinSanPham
+AS
+SELECT
+    SP.MASP, SP.TENSP, SP.DVT, SP.GIANHAP, SP.GIABAN,
+    SP.SLTON, SP.VAT, SP.IS_DELETED, SP.BARCODE,
+    CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
+         WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
+         ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
+    S.ISBN, S.NAMXB, S.MANXB, NXB.TENNXB,
+    SPK.NGAYSX, SPK.MATH, TH.TENTH, TH.XUATXU
+FROM dbo.SAN_PHAM SP
+LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
+LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_DanhSachHoaDon
+AS
+SELECT
+    HD.MAHD, HD.NGAYLAP, HD.TIENKHACHDUA, HD.TRANGTHAI,
+    HD.MANV, NV.TENNV, HD.MACA, C.SOCA,
+    HD.MAKM, KM.TENKM, KM.TYLEGIAM,
+    COALESCE(T.TIEN_HANG, 0) AS TIEN_HANG,
+    ROUND(COALESCE(T.TIEN_HANG, 0) * COALESCE(KM.TYLEGIAM, 0) / 100.0, 2) AS TIEN_GIAM,
+    COALESCE(T.TIEN_HANG, 0)
+      - ROUND(COALESCE(T.TIEN_HANG, 0) * COALESCE(KM.TYLEGIAM, 0) / 100.0, 2) AS TONG_THANH_TOAN
+FROM dbo.HOA_DON HD
+LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
+LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
+LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
+OUTER APPLY (
+    SELECT SUM(CT.DONGIA * CT.SOLUONG) AS TIEN_HANG
+    FROM dbo.CHI_TIET_HOA_DON CT
+    WHERE CT.MAHD = HD.MAHD
+) T;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_ChiTietHoaDon
+AS
+SELECT
+    HD.MAHD, HD.NGAYLAP, HD.TRANGTHAI,
+    HD.MANV, NV.TENNV, HD.MACA, C.SOCA,
+    HD.MAKM, KM.TENKM, KM.TYLEGIAM,
+    CT.MASP, SP.TENSP, SP.DVT,
+    CT.DONGIA, CT.SOLUONG, CT.VAT, CT.GIAVON,
+    CAST(CT.DONGIA * CT.SOLUONG AS DECIMAL(28,2)) AS THANH_TIEN_TRUOC_GIAM
+FROM dbo.HOA_DON HD
+INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
+INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
+LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
+LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_DanhSachPhieuNhap
+AS
+SELECT
+    PN.MAPN, PN.NGAYNHAP, PN.LOAIPHIEUNHAP, PN.SHDNCC,
+    PN.TONGTRIGIA, PN.TRANGTHAI, PN.MANV, NV.TENNV,
+    PN.MANCC, NCC.TENNCC
+FROM dbo.PHIEU_NHAP PN
+LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
+LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_ChiTietPhieuNhap
+AS
+SELECT
+    PN.MAPN, PN.NGAYNHAP, PN.TRANGTHAI, PN.MANCC, NCC.TENNCC,
+    PN.MANV, NV.TENNV, PN.LOAIPHIEUNHAP,
+    CT.MASP, SP.TENSP, SP.DVT,
+    CT.SOLUONG, CT.DONGIA, CT.VAT,
+    CAST(CT.SOLUONG * CT.DONGIA AS DECIMAL(28,2)) AS THANH_TIEN
+FROM dbo.PHIEU_NHAP PN
+INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
+INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
+LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_TinhHinhTonKho
+AS
+SELECT
+    SP.MASP, SP.TENSP, SP.DVT, SP.GIANHAP, SP.GIABAN,
+    SP.SLTON, SP.VAT, SP.IS_DELETED, SP.BARCODE,
+    CAST(SP.SLTON * SP.GIANHAP AS DECIMAL(28,2)) AS GIA_TRI_TON,
+    CASE WHEN SP.SLTON = 0 THEN N'Hết hàng'
+         WHEN SP.SLTON <= 5 THEN N'Sắp hết'
+         ELSE N'Còn hàng' END AS TINH_TRANG
+FROM dbo.SAN_PHAM SP;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_ChiTietDoiTra
+AS
+SELECT
+    PDT.MAPDT, PDT.NGAY_DOI_TRA, PDT.LY_DO,
+    PDT.TONG_TIEN_HOAN, PDT.MAHD, HD.NGAYLAP,
+    PDT.MANV, NV.TENNV,
+    CT.MASP, SP.TENSP, CT.SOLUONG,
+    CT.TINHTRANGHANG, CT.HINH_THUC_XU_LY
+FROM dbo.PHIEU_DOI_TRA PDT
+INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = PDT.MAPDT
+LEFT JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
+LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PDT.MANV
+LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP;
+GO
+
+/* =========================================================
+   2. TRIGGERS - DATA INTEGRITY
+   ========================================================= */
+
+CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho
+ON dbo.CHI_TIET_HOA_DON
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
+
+    ;WITH SoLuongCanTru AS (
+        SELECT MASP, SUM(SOLUONG) AS SOLUONG
+        FROM inserted
+        GROUP BY MASP
+    )
+    UPDATE SP
+       SET SP.SLTON = SP.SLTON - CT.SOLUONG
+    FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+    INNER JOIN SoLuongCanTru CT ON CT.MASP = SP.MASP
+    WHERE SP.IS_DELETED = 0
+      AND SP.SLTON >= CT.SOLUONG;
+
+    IF @@ROWCOUNT <> (SELECT COUNT(DISTINCT MASP) FROM inserted)
+        THROW 51021, N'Không đủ tồn kho hoặc sản phẩm đã ngừng kinh doanh. Giao dịch hóa đơn đã bị hủy.', 1;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_CTDT_KiemTraSoLuongTra
+ON dbo.CHI_TIET_DOI_TRA
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (
+        SELECT 1
+        FROM (
+            SELECT DISTINCT PDT.MAHD, I.MASP
+            FROM inserted I
+            INNER JOIN dbo.PHIEU_DOI_TRA PDT ON PDT.MAPDT = I.MAPDT
+        ) AS A
+        INNER JOIN dbo.CHI_TIET_HOA_DON HD
+            ON HD.MAHD = A.MAHD AND HD.MASP = A.MASP
+        CROSS APPLY (
+            SELECT SUM(CT.SOLUONG) AS SOLUONG_DA_XU_LY
+            FROM dbo.PHIEU_DOI_TRA P
+            INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = P.MAPDT
+            WHERE P.MAHD = A.MAHD AND CT.MASP = A.MASP
+        ) R
+        WHERE R.SOLUONG_DA_XU_LY > HD.SOLUONG
+    )
+        THROW 51022, N'Tổng số lượng đổi trả vượt quá số lượng đã bán trên hóa đơn.', 1;
+END;
+GO
+
+/* =========================================================
+   3. STORED PROCEDURES - CORE SALES
+   ========================================================= */
+
+CREATE OR ALTER PROCEDURE dbo.sp_TaoHoaDon
+    @MANV VARCHAR(20) = NULL,
+    @MACA INT = NULL,
+    @TIENKHACHDUA DECIMAL(15,2),
+    @MAKM VARCHAR(20) = NULL,
+    @ChiTietJson NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF ISJSON(@ChiTietJson) <> 1
+            THROW 51101, N'Danh sách chi tiết hóa đơn không phải JSON hợp lệ.', 1;
+
+        DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+        DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
+        DECLARE @TyLeGiam DECIMAL(5,2) = 0;
+        DECLARE @TienHang DECIMAL(15,2);
+        DECLARE @TienGiam DECIMAL(15,2);
+        DECLARE @TongThanhToan DECIMAL(15,2);
+        DECLARE @MAHD VARCHAR(20);
+
+        DECLARE @Items TABLE (
+            MASP VARCHAR(20) NOT NULL PRIMARY KEY,
+            SOLUONG INT NOT NULL,
+            DONGIA DECIMAL(15,2) NOT NULL,
+            VAT DECIMAL(5,2) NOT NULL
+        );
+
+        INSERT INTO @Items (MASP, SOLUONG, DONGIA, VAT)
+        SELECT MASP, SOLUONG, DONGIA, VAT
+        FROM OPENJSON(@ChiTietJson)
+        WITH (
+            MASP VARCHAR(20) '$.product_code',
+            SOLUONG INT '$.quantity',
+            DONGIA DECIMAL(15,2) '$.price',
+            VAT DECIMAL(5,2) '$.vat'
+        );
+
+        IF NOT EXISTS (SELECT 1 FROM @Items)
+            THROW 51102, N'Hóa đơn phải có ít nhất một sản phẩm.', 1;
+
+        IF (SELECT COUNT(*) FROM @Items) <> (SELECT COUNT(*) FROM OPENJSON(@ChiTietJson))
+            THROW 51103, N'Chi tiết hóa đơn bị trùng mã hoặc thiếu dữ liệu.', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM @Items
+            WHERE SOLUONG <= 0 OR DONGIA < 0 OR VAT < 0 OR VAT > 100
+        )
+            THROW 51104, N'Số lượng, đơn giá hoặc VAT trong chi tiết hóa đơn không hợp lệ.', 1;
+
+        IF @TIENKHACHDUA IS NULL OR @TIENKHACHDUA < 0
+            THROW 51105, N'Tiền khách đưa không hợp lệ.', 1;
+
+        IF @IsAdmin = 1
+        BEGIN
+            IF @MANV IS NOT NULL AND LOWER(@MANV) <> N'admin'
+                THROW 51106, N'Tài khoản Admin không được lập hóa đơn dưới mã nhân viên khác.', 1;
+            SET @MANV = CASE WHEN @MANV IS NULL THEN NULL ELSE 'admin' END;
+            SET @MACA = NULL;
+        END
+        ELSE
+        BEGIN
+            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+                THROW 51107, N'Tài khoản SQL Server không khớp với nhân viên lập hóa đơn.', 1;
+
+            IF NOT (
+                IS_ROLEMEMBER(N'rl_ThuNgan') = 1
+                OR IS_ROLEMEMBER(N'rl_QuanLy') = 1
+            )
+                THROW 51108, N'Tài khoản không có quyền lập hóa đơn.', 1;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM dbo.NHAN_VIEN
+                WHERE MANV = @MANV
+                  AND VAITRO IN (N'Thu ngân', N'Quản lý')
+            )
+                THROW 51109, N'Hồ sơ nhân viên không có vai trò lập hóa đơn.', 1;
+
+            IF @MACA IS NULL OR NOT EXISTS (
+                SELECT 1
+                FROM dbo.LAMCA L
+                INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
+                WHERE L.MANV = @MANV
+                  AND C.MACA = @MACA
+                  AND CAST(C.NGAYLAM AS DATE) = CAST(SYSDATETIME() AS DATE)
+                  AND CAST(SYSDATETIME() AS TIME) >= C.TGMO
+                  AND CAST(SYSDATETIME() AS TIME) < C.TGDONG
+                  AND C.TMCUOICA IS NULL
+            )
+                THROW 51110, N'Nhân viên chưa đăng ký ca đang diễn ra hoặc ca đã được chốt.', 1;
+        END;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @Items I
+            LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+                ON SP.MASP = I.MASP
+            WHERE SP.MASP IS NULL
+               OR SP.IS_DELETED <> 0
+               OR SP.GIABAN <> I.DONGIA
+               OR SP.VAT <> I.VAT
+        )
+            THROW 51111, N'Sản phẩm không còn hoạt động hoặc giá bán/VAT đã thay đổi. Hãy tải lại giỏ hàng.', 1;
+
+        IF @MAKM IS NOT NULL
+        BEGIN
+            SELECT @TyLeGiam = TYLEGIAM
+            FROM dbo.CHUONG_TRINH_KM WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAKM = @MAKM
+              AND IS_DELETED = 0
+              AND NGAYBD <= SYSDATETIME()
+              AND NGAYKT >= SYSDATETIME();
+
+            IF @TyLeGiam IS NULL
+                THROW 51112, N'Khuyến mãi không tồn tại, đã ngừng hoặc hết hạn.', 1;
+        END;
+
+        SELECT @TienHang = SUM(CAST(DONGIA * SOLUONG AS DECIMAL(28,2)))
+        FROM @Items;
+
+        SET @TienGiam = ROUND(@TienHang * COALESCE(@TyLeGiam, 0) / 100.0, 2);
+        SET @TongThanhToan = @TienHang - @TienGiam;
+
+        IF @TIENKHACHDUA < @TongThanhToan
+            THROW 51113, N'Tiền khách đưa không đủ thanh toán hóa đơn.', 1;
+
+        SELECT @MAHD = 'HD' + RIGHT(
+            '000000' + CONVERT(VARCHAR(18), COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18))), 0
+            ) + 1), 6
+        )
+        FROM dbo.HOA_DON WITH (TABLOCKX, HOLDLOCK)
+        WHERE UPPER(LEFT(MAHD, 2)) = 'HD'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18)) IS NOT NULL;
+
+        IF LEN(@MAHD) > 20
+            THROW 51114, N'Đã vượt giới hạn độ dài mã hóa đơn.', 1;
+
+        INSERT INTO dbo.HOA_DON
+            (MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI, MANV, MAKM, MACA)
+        VALUES
+            (@MAHD, SYSDATETIME(), @TIENKHACHDUA, 1, @MANV, @MAKM, @MACA);
+
+        INSERT INTO dbo.CHI_TIET_HOA_DON
+            (MAHD, MASP, DONGIA, SOLUONG, VAT, GIAVON)
+        SELECT @MAHD, I.MASP, I.DONGIA, I.SOLUONG, I.VAT, SP.GIANHAP
+        FROM @Items I
+        INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = I.MASP;
+
+        COMMIT TRANSACTION;
+        SELECT @MAHD AS MAHD;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_HuyHoaDon
+    @MAHD VARCHAR(20),
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+        DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
+        DECLARE @TrangThai BIT;
+
+        IF @IsAdmin = 0
+        BEGIN
+            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+               OR IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+               OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = @MANV AND VAITRO = N'Quản lý'
+               )
+                THROW 51201, N'Chỉ Quản lý hoặc Admin được hủy hóa đơn.', 1;
+        END;
+
+        SELECT @TrangThai = TRANGTHAI
+        FROM dbo.HOA_DON WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAHD = @MAHD;
+
+        IF @TrangThai IS NULL
+            THROW 51202, N'Không tìm thấy hóa đơn.', 1;
+        IF @TrangThai <> 1
+            THROW 51203, N'Hóa đơn đã bị hủy hoặc không còn hiệu lực.', 1;
+        IF EXISTS (SELECT 1 FROM dbo.PHIEU_DOI_TRA WITH (UPDLOCK, HOLDLOCK) WHERE MAHD = @MAHD)
+            THROW 51204, N'Không thể hủy hóa đơn đã phát sinh phiếu đổi trả.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_HOA_DON WHERE MAHD = @MAHD)
+            THROW 51205, N'Hóa đơn không có chi tiết sản phẩm để hoàn kho.', 1;
+
+        ;WITH SoLuongHoan AS (
+            SELECT MASP, SUM(SOLUONG) AS SOLUONG
+            FROM dbo.CHI_TIET_HOA_DON WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAHD = @MAHD
+            GROUP BY MASP
+        )
+        UPDATE SP
+           SET SP.SLTON = SP.SLTON + CT.SOLUONG,
+               SP.IS_DELETED = 0
+        FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN SoLuongHoan CT ON CT.MASP = SP.MASP;
+
+        UPDATE dbo.HOA_DON
+           SET TRANGTHAI = 0
+        WHERE MAHD = @MAHD AND TRANGTHAI = 1;
+
+        IF @@ROWCOUNT <> 1
+            THROW 51206, N'Không thể cập nhật trạng thái hóa đơn.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu
+    @TuNgay DATE,
+    @DenNgay DATE,
+    @NhomTheo VARCHAR(10) = 'day'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 51301, N'Khoảng ngày thống kê không hợp lệ.', 1;
+    IF @NhomTheo NOT IN ('day', 'month', 'year')
+        THROW 51302, N'Kiểu nhóm thời gian phải là day, month hoặc year.', 1;
+
+    ;WITH InvoiceTotals AS (
+        SELECT
+            HD.MAHD, HD.NGAYLAP,
+            COALESCE(KM.TYLEGIAM, 0) AS TYLEGIAM,
+            SUM(CT.SOLUONG) AS SL_BAN,
+            SUM(CT.SOLUONG * CT.DONGIA) AS TIEN_HANG,
+            SUM(CT.SOLUONG * CT.GIAVON) AS GIA_VON
+        FROM dbo.HOA_DON HD
+        INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
+        LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
+        WHERE HD.TRANGTHAI = 1
+          AND HD.NGAYLAP >= @TuNgay
+          AND HD.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
+        GROUP BY HD.MAHD, HD.NGAYLAP, KM.TYLEGIAM
+    ),
+    Sales AS (
+        SELECT
+            CASE @NhomTheo
+                WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAYLAP), MONTH(NGAYLAP), 1)
+                WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAYLAP), 1, 1)
+                ELSE CAST(NGAYLAP AS DATE)
+            END AS KY,
+            SUM(SL_BAN) AS SL_BAN,
+            SUM(TIEN_HANG - ROUND(TIEN_HANG * TYLEGIAM / 100.0, 2)) AS DOANH_THU_BAN,
+            SUM(GIA_VON) AS GIA_VON
+        FROM InvoiceTotals
+        GROUP BY CASE @NhomTheo
+                WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAYLAP), MONTH(NGAYLAP), 1)
+                WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAYLAP), 1, 1)
+                ELSE CAST(NGAYLAP AS DATE)
+            END
+    ),
+    ReturnDetails AS (
+        SELECT
+            CASE @NhomTheo
+                WHEN 'month' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), MONTH(PDT.NGAY_DOI_TRA), 1)
+                WHEN 'year' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), 1, 1)
+                ELSE CAST(PDT.NGAY_DOI_TRA AS DATE)
+            END AS KY,
+            SUM(CASE WHEN CTDT.TINHTRANGHANG = 0
+                THEN CTDT.SOLUONG * CTHD.GIAVON ELSE 0 END) AS GT_HANG_HONG,
+            SUM(
+                CASE
+                    WHEN CTDT.TINHTRANGHANG = 0
+                      OR (CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1)
+                    THEN -CTDT.SOLUONG * CTHD.GIAVON
+                    ELSE 0
+                END
+                + CASE WHEN CTDT.HINH_THUC_XU_LY = 1
+                       THEN CTDT.SOLUONG * CTHD.GIAVON ELSE 0 END
+            ) AS DIEU_CHINH_GIA_VON
+        FROM dbo.PHIEU_DOI_TRA PDT
+        INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
+        INNER JOIN dbo.CHI_TIET_HOA_DON CTHD
+            ON CTHD.MAHD = PDT.MAHD AND CTHD.MASP = CTDT.MASP
+        WHERE PDT.NGAY_DOI_TRA >= @TuNgay
+          AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
+        GROUP BY CASE @NhomTheo
+                WHEN 'month' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), MONTH(PDT.NGAY_DOI_TRA), 1)
+                WHEN 'year' THEN DATEFROMPARTS(YEAR(PDT.NGAY_DOI_TRA), 1, 1)
+                ELSE CAST(PDT.NGAY_DOI_TRA AS DATE)
+            END
+    ),
+    Refunds AS (
+        SELECT
+            CASE @NhomTheo
+                WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), MONTH(NGAY_DOI_TRA), 1)
+                WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), 1, 1)
+                ELSE CAST(NGAY_DOI_TRA AS DATE)
+            END AS KY,
+            SUM(TONG_TIEN_HOAN) AS TIEN_HOAN
+        FROM dbo.PHIEU_DOI_TRA
+        WHERE NGAY_DOI_TRA >= @TuNgay
+          AND NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
+        GROUP BY CASE @NhomTheo
+                WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), MONTH(NGAY_DOI_TRA), 1)
+                WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), 1, 1)
+                ELSE CAST(NGAY_DOI_TRA AS DATE)
+            END
+    ),
+    Periods AS (
+        SELECT KY FROM Sales
+        UNION SELECT KY FROM ReturnDetails
+        UNION SELECT KY FROM Refunds
+    )
+    SELECT
+        P.KY,
+        COALESCE(S.SL_BAN, 0) AS SL_BAN,
+        COALESCE(S.DOANH_THU_BAN, 0) AS DOANH_THU_BAN,
+        COALESCE(S.GIA_VON, 0) + COALESCE(D.DIEU_CHINH_GIA_VON, 0) AS GIA_VON,
+        COALESCE(D.GT_HANG_HONG, 0) AS GT_HANG_HONG,
+        COALESCE(R.TIEN_HOAN, 0) AS TIEN_HOAN,
+        COALESCE(S.DOANH_THU_BAN, 0)
+            - COALESCE(S.GIA_VON, 0)
+            - COALESCE(D.DIEU_CHINH_GIA_VON, 0)
+            - COALESCE(D.GT_HANG_HONG, 0)
+            - COALESCE(R.TIEN_HOAN, 0) AS LOI_NHUAN_UOC_TINH
+    FROM Periods P
+    LEFT JOIN Sales S ON S.KY = P.KY
+    LEFT JOIN ReturnDetails D ON D.KY = P.KY
+    LEFT JOIN Refunds R ON R.KY = P.KY
+    ORDER BY P.KY;
+END;
+GO
+
+/* =========================================================
+   4. PERMISSIONS - VIEW / PROCEDURE
+   ========================================================= */
+
+GRANT SELECT ON dbo.vw_ThongTinSanPham TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_ThongTinSanPham TO rl_ThuNgan;
+GRANT SELECT ON dbo.vw_ThongTinSanPham TO rl_NhanVienKho;
+GRANT SELECT ON dbo.vw_ThongTinSanPham TO rl_KeToan;
+
+GRANT SELECT ON dbo.vw_DanhSachHoaDon TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_DanhSachHoaDon TO rl_ThuNgan;
+GRANT SELECT ON dbo.vw_DanhSachHoaDon TO rl_KeToan;
+GRANT SELECT ON dbo.vw_ChiTietHoaDon TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_ChiTietHoaDon TO rl_ThuNgan;
+GRANT SELECT ON dbo.vw_ChiTietHoaDon TO rl_KeToan;
+
+GRANT SELECT ON dbo.vw_DanhSachPhieuNhap TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_DanhSachPhieuNhap TO rl_NhanVienKho;
+GRANT SELECT ON dbo.vw_DanhSachPhieuNhap TO rl_KeToan;
+GRANT SELECT ON dbo.vw_ChiTietPhieuNhap TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_ChiTietPhieuNhap TO rl_NhanVienKho;
+GRANT SELECT ON dbo.vw_ChiTietPhieuNhap TO rl_KeToan;
+
+GRANT SELECT ON dbo.vw_TinhHinhTonKho TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_TinhHinhTonKho TO rl_NhanVienKho;
+GRANT SELECT ON dbo.vw_TinhHinhTonKho TO rl_KeToan;
+
+GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_KeToan;
+
+GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
+GO
