@@ -3,6 +3,7 @@
 
     Result columns remain the same for each call mode. Role checks preserve the
     former permissions on the two specialized list procedures.
+    Apply only after deploying the application version that calls the new modes.
 */
 USE CSDLQLNHASACH;
 GO
