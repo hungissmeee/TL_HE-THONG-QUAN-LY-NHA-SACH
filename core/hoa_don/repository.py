@@ -99,6 +99,11 @@ class HoaDonRepository:
         cursor = conn.cursor()
         try:
             cursor.execute("""
+                IF USER_NAME() <> N'admin'
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_ThuNgan'), 0) <> 1
+                    THROW 51129, N'Không có quyền xem khuyến mãi áp dụng cho hóa đơn.', 1;
+
                 SELECT MAKM, TENKM, TYLEGIAM
                 FROM dbo.CHUONG_TRINH_KM
                 WHERE NGAYBD <= SYSDATETIME()
