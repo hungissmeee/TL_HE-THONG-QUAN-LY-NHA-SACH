@@ -96,12 +96,37 @@ class HoaDonRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachHoaDon ?, ?, ?",
-                start_date,
-                end_date,
-                str(keyword or "").strip() or None,
-            )
+            cursor.execute("""
+                DECLARE @TuNgay DATE = ?;
+                DECLARE @DenNgay DATE = ?;
+                DECLARE @TuKhoa NVARCHAR(100) = ?;
+                IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+                    THROW 51128, N'Khoảng ngày lọc hóa đơn không hợp lệ.', 1;
+                SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+                SELECT V.MAHD, V.NGAYLAP, V.MANV, V.TENNV,
+                       V.MACA, V.SOCA, V.TIENKHACHDUA,
+                       V.TONG_THANH_TOAN, V.TRANGTHAI
+                FROM dbo.vw_DanhSachHoaDon V
+                WHERE V.NGAYLAP >= @TuNgay
+                  AND V.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
+                  AND (
+                    @TuKhoa IS NULL OR V.MAHD LIKE N'%' + @TuKhoa + N'%'
+                    OR V.MANV LIKE N'%' + @TuKhoa + N'%'
+                    OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
+                    OR CONVERT(NVARCHAR(20), V.MACA) LIKE N'%' + @TuKhoa + N'%'
+                    OR CONVERT(NVARCHAR(20), V.SOCA) LIKE N'%' + @TuKhoa + N'%'
+                    OR V.MAKM LIKE N'%' + @TuKhoa + N'%'
+                    OR V.TENKM LIKE N'%' + @TuKhoa + N'%'
+                    OR EXISTS (
+                        SELECT 1 FROM dbo.CHI_TIET_HOA_DON CT
+                        INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+                        WHERE CT.MAHD = V.MAHD
+                          AND (CT.MASP LIKE N'%' + @TuKhoa + N'%'
+                               OR SP.TENSP LIKE N'%' + @TuKhoa + N'%')
+                    )
+                  )
+                ORDER BY V.NGAYLAP DESC, V.MAHD DESC;
+            """, start_date, end_date, str(keyword or "").strip() or None)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
