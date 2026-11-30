@@ -39,6 +39,123 @@ class FakeShiftRepository(CaLamViecRepository):
         return True
 
 
+class ShiftRepositoryProcedureTests(unittest.TestCase):
+    """Các truy vấn đọc ca làm việc phải đi qua Stored Procedure."""
+
+    class CaptureRepository(CaLamViecRepository):
+        def __init__(self):
+            self.calls = []
+            self.rows = []
+
+        def _fetch_all(self, sql, params=()):
+            self.calls.append((sql, tuple(params)))
+            return self.rows
+
+    def setUp(self):
+        self.repository = self.CaptureRepository()
+
+    def test_employee_role_and_server_time_use_procedures(self):
+        self.repository.rows = [("Quản lý",)]
+        self.assertEqual(
+            self.repository.get_employee_role("NV01"), "Quản lý"
+        )
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",)),
+        )
+
+        server_time = object()
+        self.repository.rows = [(server_time,)]
+        self.assertIs(self.repository.get_server_time(), server_time)
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_LayThoiGianMayChu", ()),
+        )
+
+    def test_employee_shift_list_passes_accountant_flag(self):
+        self.repository.list_employee_shifts(" NV01 ", True)
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_DanhSachCaNhanVien ?, ?", ("NV01", 1)),
+        )
+
+    def test_manager_summary_maps_the_procedure_result(self):
+        server_time = object()
+        self.repository.rows = [(server_time, 2, 7, 3)]
+        self.assertEqual(
+            self.repository.get_manager_summary(),
+            {
+                "server_time": server_time,
+                "active_shifts": 2,
+                "active_employees": 7,
+                "today_shifts": 3,
+            },
+        )
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_TomTatCaLamViecQuanLy", ()),
+        )
+
+    def test_current_shifts_use_the_dedicated_procedure(self):
+        self.repository.list_current_shifts()
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_DanhSachCaDangDienRa", ()),
+        )
+
+    def test_custom_history_passes_validated_dates_and_keyword(self):
+        self.repository.list_shift_history(
+            "custom", "2026-11-01", "2026-11-30", " NV01 "
+        )
+        self.assertEqual(
+            self.repository.calls[-1],
+            (
+                "EXEC dbo.sp_LichSuCaLamViec ?, ?, ?, ?",
+                ("custom", "2026-11-01", "2026-11-30", "NV01"),
+            ),
+        )
+
+    def test_preset_history_keeps_four_parameters_and_empty_dates(self):
+        self.repository.list_shift_history("this_month")
+        sql, params = self.repository.calls[-1]
+        self.assertEqual(sql, "EXEC dbo.sp_LichSuCaLamViec ?, ?, ?, ?")
+        self.assertEqual(params[0], "this_month")
+        self.assertEqual(params[1], params[2])
+        self.assertEqual(params[3], "")
+
+    def test_shift_detail_maps_all_columns_and_missing_shift(self):
+        self.repository.rows = [
+            (12, 2, "2026-11-30", "12:00", "17:00", 4, 100, None, "Đã kết thúc")
+        ]
+        detail = self.repository.get_shift_detail("12")
+        self.assertEqual(
+            detail,
+            {
+                "maca": 12, "soca": 2, "ngaylam": "2026-11-30",
+                "tgmo": "12:00", "tgdong": "17:00",
+                "so_nhan_vien": 4, "tien_dau_ca": 100,
+                "tien_cuoi_ca": None, "trang_thai": "Đã kết thúc",
+            },
+        )
+        self.repository.rows = []
+        self.assertIsNone(self.repository.get_shift_detail(99))
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_ChiTietCaLamViec ?", (99,)),
+        )
+
+    def test_shift_roster_uses_the_procedure(self):
+        self.repository.get_shift_roster("12")
+        self.assertEqual(
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_DanhSachNhanVienTrongCa ?", (12,)),
+        )
+
+    def test_history_keyword_is_limited_to_sql_parameter_size(self):
+        with self.assertRaisesRegex(ValueError, "200 ký tự"):
+            self.repository.list_shift_history("all", keyword="x" * 201)
+
+
 class ShiftServiceTests(unittest.TestCase):
     def setUp(self):
         self.repository = FakeShiftRepository()
