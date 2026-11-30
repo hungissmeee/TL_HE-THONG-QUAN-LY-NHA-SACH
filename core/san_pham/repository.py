@@ -1,5 +1,7 @@
 """Repository truy cập dữ liệu sản phẩm và các liên kết sách/sản phẩm khác."""
 
+import json
+
 from core.sql_support import resolve_connection
 
 
@@ -33,22 +35,15 @@ class SanPhamRepository:
         return dict(zip(keys, row))
 
     def list_products(self, keyword=""):
-        """Tìm sản phẩm theo mã, tên, barcode, ISBN và thông tin liên quan."""
+        """Tìm sản phẩm qua View chung; EXISTS giữ tìm kiếm tác giả/thể loại."""
         conn = self._connection()
         cursor = conn.cursor()
         query = """
             SELECT
-                SP.MASP, SP.TENSP,
-                CASE
-                    WHEN S.MASP IS NOT NULL THEN N'Sách'
-                    WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                    ELSE N'Chưa phân loại'
-                END AS LOAI,
-                SP.DVT, SP.GIANHAP, SP.GIABAN, SP.SLTON, SP.VAT, SP.BARCODE
-            FROM dbo.SAN_PHAM SP
-            LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-            WHERE ISNULL(SP.IS_DELETED, 0) = 0
+                V.MASP, V.TENSP, V.LOAI_SAN_PHAM,
+                V.DVT, V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
+            FROM dbo.vw_ThongTinSanPham V
+            WHERE V.IS_DELETED = 0
         """
         try:
             keyword = str(keyword or "").strip()
@@ -56,71 +51,44 @@ class SanPhamRepository:
                 pattern = f"%{keyword}%"
                 query += """
                     AND (
-                        SP.MASP LIKE ? OR SP.TENSP LIKE ?
-                        OR SP.BARCODE LIKE ? OR SP.DVT LIKE ?
-                        OR (
-                            CASE
-                                WHEN S.MASP IS NOT NULL THEN N'Sách'
-                                WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                                ELSE N'Chưa phân loại'
-                            END
-                        ) LIKE ?
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.SACH S2
-                            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S2.MANXB
-                            WHERE S2.MASP = SP.MASP
-                              AND (S2.ISBN LIKE ? OR NXB.MANXB LIKE ? OR NXB.TENNXB LIKE ?)
-                        )
+                        V.MASP LIKE ? OR V.TENSP LIKE ?
+                        OR V.BARCODE LIKE ? OR V.DVT LIKE ?
+                        OR V.LOAI_SAN_PHAM LIKE ?
+                        OR V.ISBN LIKE ? OR V.MANXB LIKE ? OR V.TENNXB LIKE ?
                         OR EXISTS (
                             SELECT 1
                             FROM dbo.THUOC_TG TTG
                             JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-                            WHERE TTG.MASP = SP.MASP
+                            WHERE TTG.MASP = V.MASP
                               AND (TG.MATG LIKE ? OR TG.TENTG LIKE ?)
                         )
                         OR EXISTS (
                             SELECT 1
                             FROM dbo.THUOC_TL TTL
                             JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-                            WHERE TTL.MASP = SP.MASP
+                            WHERE TTL.MASP = V.MASP
                               AND (TL.MATL LIKE ? OR TL.TENTL LIKE ?)
                         )
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.SAN_PHAM_KHAC SPK2
-                            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK2.MATH
-                            WHERE SPK2.MASP = SP.MASP
-                              AND (TH.MATH LIKE ? OR TH.TENTH LIKE ? OR TH.XUATXU LIKE ?)
-                        )
+                        OR V.MATH LIKE ? OR V.TENTH LIKE ? OR V.XUATXU LIKE ?
                     )
                 """
-                cursor.execute(query + " ORDER BY SP.MASP", *([pattern] * 15))
+                cursor.execute(query + " ORDER BY V.MASP", *([pattern] * 15))
             else:
-                cursor.execute(query + " ORDER BY SP.MASP")
+                cursor.execute(query + " ORDER BY V.MASP")
             return [self._product_dict(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
 
     def get_product(self, product_code):
-        """Lấy thông tin chung sản phẩm đang hoạt động theo mã."""
+        """Lấy thông tin chung sản phẩm đang hoạt động từ View."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT
-                    SP.MASP, SP.TENSP,
-                    CASE
-                        WHEN S.MASP IS NOT NULL THEN N'Sách'
-                        WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                        ELSE N'Chưa phân loại'
-                    END AS LOAI,
-                    SP.DVT, SP.GIANHAP, SP.GIABAN, SP.SLTON, SP.VAT, SP.BARCODE
-                FROM dbo.SAN_PHAM SP
-                LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-                LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-                WHERE SP.MASP = ?
-                  AND ISNULL(SP.IS_DELETED, 0) = 0
+                SELECT MASP, TENSP, LOAI_SAN_PHAM, DVT,
+                       GIANHAP, GIABAN, SLTON, VAT, BARCODE
+                FROM dbo.vw_ThongTinSanPham
+                WHERE MASP = ? AND IS_DELETED = 0
             """, product_code)
             row = cursor.fetchone()
             return self._product_dict(row) if row else None
@@ -128,26 +96,17 @@ class SanPhamRepository:
             cursor.close()
 
     def get_product_for_edit(self, product_code):
-        """Lấy dữ liệu form cùng các mã tác giả/thể loại đã liên kết."""
+        """Lấy dữ liệu biểu mẫu từ View cùng các mã tác giả/thể loại liên kết."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
                 SELECT
-                    SP.MASP, SP.TENSP, SP.DVT, SP.GIANHAP,
-                    SP.GIABAN, SP.SLTON, SP.VAT,
-                    CASE
-                        WHEN S.MASP IS NOT NULL THEN N'Sách'
-                        WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                        ELSE N'Chưa phân loại'
-                    END AS LOAI,
-                    S.ISBN, S.NAMXB, S.MANXB,
-                    SPK.NGAYSX, SPK.MATH, SP.BARCODE
-                FROM dbo.SAN_PHAM SP
-                LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-                LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-                WHERE SP.MASP = ?
-                  AND ISNULL(SP.IS_DELETED, 0) = 0
+                    MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT,
+                    LOAI_SAN_PHAM, ISBN, NAMXB, MANXB,
+                    NGAYSX, MATH, BARCODE
+                FROM dbo.vw_ThongTinSanPham
+                WHERE MASP = ? AND IS_DELETED = 0
             """, product_code)
             row = cursor.fetchone()
             if row is None:
@@ -298,40 +257,24 @@ class SanPhamRepository:
             cursor.close()
 
     def get_permissions(self):
-        """Đọc quyền SQL của phiên Desktop cho các thao tác sản phẩm."""
+        """Đọc quyền EXECUTE của phiên cho Stored Procedure sản phẩm."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
                 SELECT
-                    CASE WHEN
-                        HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'INSERT') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SACH', 'OBJECT', 'INSERT') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SAN_PHAM_KHAC', 'OBJECT', 'INSERT') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.THUOC_TG', 'OBJECT', 'INSERT') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.THUOC_TL', 'OBJECT', 'INSERT') = 1
-                    THEN 1 ELSE 0 END,
-                    CASE WHEN
-                        HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'TENSP', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'DVT', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'VAT', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'BARCODE', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SACH', 'OBJECT', 'UPDATE', 'ISBN', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SACH', 'OBJECT', 'UPDATE', 'NAMXB', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SACH', 'OBJECT', 'UPDATE', 'MANXB', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SAN_PHAM_KHAC', 'OBJECT', 'UPDATE', 'NGAYSX', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.SAN_PHAM_KHAC', 'OBJECT', 'UPDATE', 'MATH', 'COLUMN') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.THUOC_TG', 'OBJECT', 'DELETE') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.THUOC_TG', 'OBJECT', 'INSERT') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.THUOC_TL', 'OBJECT', 'DELETE') = 1
-                        AND HAS_PERMS_BY_NAME('dbo.THUOC_TL', 'OBJECT', 'INSERT') = 1
-                    THEN 1 ELSE 0 END,
-                    CASE WHEN
-                        HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'IS_DELETED', 'COLUMN') = 1
-                    THEN 1 ELSE 0 END,
-                    CASE WHEN
-                        HAS_PERMS_BY_NAME('dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'GIABAN', 'COLUMN') = 1
-                    THEN 1 ELSE 0 END
+                    CASE WHEN HAS_PERMS_BY_NAME(
+                        'dbo.sp_LuuSanPham', 'OBJECT', 'EXECUTE'
+                    ) = 1 THEN 1 ELSE 0 END,
+                    CASE WHEN HAS_PERMS_BY_NAME(
+                        'dbo.sp_LuuSanPham', 'OBJECT', 'EXECUTE'
+                    ) = 1 THEN 1 ELSE 0 END,
+                    CASE WHEN HAS_PERMS_BY_NAME(
+                        'dbo.sp_XoaMemSanPham', 'OBJECT', 'EXECUTE'
+                    ) = 1 THEN 1 ELSE 0 END,
+                    CASE WHEN HAS_PERMS_BY_NAME(
+                        'dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'GIABAN', 'COLUMN'
+                    ) = 1 THEN 1 ELSE 0 END
             """)
             row = cursor.fetchone()
             return {
@@ -375,123 +318,59 @@ class SanPhamRepository:
             cursor.close()
 
     def save_product(self, data, product_code=None):
-        """Thêm hoặc cập nhật sản phẩm cùng subtype và liên kết trong một transaction."""
+        """Gọi Stored Procedure lưu sản phẩm, subtype và liên kết tác giả/thể loại."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            code = str(product_code or "").strip()
-            if not code:
-                code = self._next_product_code(cursor, lock_table=True)
+            authors_json = json.dumps(
+                list(data.get("authors") or []), ensure_ascii=False, separators=(",", ":")
+            )
+            genres_json = json.dumps(
+                list(data.get("genres") or []), ensure_ascii=False, separators=(",", ":")
+            )
+            cursor.execute("""
+                DECLARE @ProductCode VARCHAR(20) = ?;
+                DECLARE @ProductType VARCHAR(10) = ?;
+                DECLARE @ProductName NVARCHAR(150) = ?;
+                DECLARE @Unit NVARCHAR(30) = ?;
+                DECLARE @Barcode VARCHAR(50) = ?;
+                DECLARE @SalePrice DECIMAL(15,2) = ?;
+                DECLARE @Vat DECIMAL(5,2) = ?;
+                DECLARE @Isbn VARCHAR(20) = ?;
+                DECLARE @PublishYear INT = ?;
+                DECLARE @PublisherCode VARCHAR(20) = ?;
+                DECLARE @ManufacturedAt DATETIME = ?;
+                DECLARE @BrandCode VARCHAR(20) = ?;
+                DECLARE @Authors NVARCHAR(MAX) = ?;
+                DECLARE @Genres NVARCHAR(MAX) = ?;
 
-            before_product = None
-            if product_code:
-                cursor.execute("""
-                    SELECT TENSP, BARCODE, DVT, GIABAN, VAT, ISNULL(IS_DELETED, 0)
-                    FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
-                    WHERE MASP = ?
-                """, code)
-                row_before = cursor.fetchone()
-                if row_before is None:
-                    raise LookupError("Sản phẩm không tồn tại hoặc đã bị xóa mềm!")
-                before_product = {
-                    "TENSP": row_before[0],
-                    "BARCODE": row_before[1],
-                    "DVT": row_before[2],
-                    "GIABAN": row_before[3],
-                    "VAT": row_before[4],
-                    "IS_DELETED": row_before[5],
-                }
-
-            barcode = data.get("barcode") or None
-            if barcode:
-                cursor.execute("""
-                    SELECT TOP (1) MASP
-                    FROM dbo.SAN_PHAM
-                    WHERE BARCODE = ? AND MASP <> ?
-                """, barcode, code)
-                duplicate = cursor.fetchone()
-                if duplicate is not None:
-                    raise ValueError(
-                        f"Mã vạch {barcode} đã được gán cho sản phẩm {duplicate[0]}."
-                    )
-
-            if product_code:
-                can_update_sale_price = cursor.execute("""
-                    SELECT HAS_PERMS_BY_NAME(
-                        'dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'GIABAN', 'COLUMN'
-                    )
-                """).fetchone()[0] == 1
-                if can_update_sale_price:
-                    cursor.execute("""
-                        UPDATE dbo.SAN_PHAM
-                        SET TENSP = ?, BARCODE = ?, DVT = ?, GIABAN = ?, VAT = ?
-                        OUTPUT inserted.MASP
-                        WHERE MASP = ? AND ISNULL(IS_DELETED, 0) = 0
-                    """, data["tensp"], barcode, data["dvt"], data["giaban"],
-                         data["vat"], code)
-                else:
-                    # Nhan vien kho duoc sua thong tin san pham nhung khong sua gia ban.
-                    cursor.execute("""
-                        UPDATE dbo.SAN_PHAM
-                        SET TENSP = ?, BARCODE = ?, DVT = ?, VAT = ?
-                        OUTPUT inserted.MASP
-                        WHERE MASP = ? AND ISNULL(IS_DELETED, 0) = 0
-                    """, data["tensp"], barcode, data["dvt"], data["vat"], code)
-                if cursor.fetchone() is None:
-                    raise LookupError("Sản phẩm không tồn tại hoặc đã bị xóa mềm!")
-
-                if data["product_type"] == "book":
-                    cursor.execute("""
-                        UPDATE dbo.SACH
-                        SET ISBN = ?, NAMXB = ?, MANXB = ?
-                        WHERE MASP = ?
-                    """, data.get("isbn"), data.get("namxb"), data.get("manxb"), code)
-                    cursor.execute("DELETE FROM dbo.THUOC_TG WHERE MASP = ?", code)
-                    for author_code in data.get("authors", []):
-                        cursor.execute(
-                            "INSERT INTO dbo.THUOC_TG (MATG, MASP) VALUES (?, ?)",
-                            author_code, code
-                        )
-                    cursor.execute("DELETE FROM dbo.THUOC_TL WHERE MASP = ?", code)
-                    for genre_code in data.get("genres", []):
-                        cursor.execute(
-                            "INSERT INTO dbo.THUOC_TL (MATL, MASP) VALUES (?, ?)",
-                            genre_code, code
-                        )
-                else:
-                    cursor.execute("""
-                        UPDATE dbo.SAN_PHAM_KHAC
-                        SET NGAYSX = ?, MATH = ?
-                        WHERE MASP = ?
-                    """, data.get("ngaysx"), data.get("math"), code)
-            else:
-                cursor.execute("""
-                    INSERT INTO dbo.SAN_PHAM
-                        (MASP, TENSP, BARCODE, DVT, GIANHAP, GIABAN, SLTON, VAT, IS_DELETED)
-                    VALUES (?, ?, ?, ?, 0, ?, 0, ?, 0)
-                """, code, data["tensp"], barcode, data["dvt"], data["giaban"], data["vat"])
-
-                if data["product_type"] == "book":
-                    cursor.execute("""
-                        INSERT INTO dbo.SACH (MASP, ISBN, NAMXB, MANXB)
-                        VALUES (?, ?, ?, ?)
-                    """, code, data.get("isbn"), data.get("namxb"), data.get("manxb"))
-                    for author_code in data.get("authors", []):
-                        cursor.execute(
-                            "INSERT INTO dbo.THUOC_TG (MATG, MASP) VALUES (?, ?)",
-                            author_code, code
-                        )
-                    for genre_code in data.get("genres", []):
-                        cursor.execute(
-                            "INSERT INTO dbo.THUOC_TL (MATL, MASP) VALUES (?, ?)",
-                            genre_code, code
-                        )
-                else:
-                    cursor.execute("""
-                        INSERT INTO dbo.SAN_PHAM_KHAC (MASP, NGAYSX, MATH)
-                        VALUES (?, ?, ?)
-                    """, code, data.get("ngaysx"), data.get("math"))
-
+                EXEC dbo.sp_LuuSanPham
+                    @MASP = @ProductCode,
+                    @LOAI = @ProductType,
+                    @TENSP = @ProductName,
+                    @DVT = @Unit,
+                    @BARCODE = @Barcode,
+                    @GIABAN = @SalePrice,
+                    @VAT = @Vat,
+                    @ISBN = @Isbn,
+                    @NAMXB = @PublishYear,
+                    @MANXB = @PublisherCode,
+                    @NGAYSX = @ManufacturedAt,
+                    @MATH = @BrandCode,
+                    @AuthorsJson = @Authors,
+                    @GenresJson = @Genres;
+            """,
+                str(product_code).strip() if product_code else None,
+                data["product_type"],
+                data["tensp"], data["dvt"], data.get("barcode"),
+                data["giaban"], data["vat"],
+                data.get("isbn"), data.get("namxb"), data.get("manxb"),
+                data.get("ngaysx"), data.get("math"), authors_json, genres_json,
+            )
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã sản phẩm.")
+            code = str(row[0])
             conn.commit()
             return code
         except Exception:
@@ -501,38 +380,22 @@ class SanPhamRepository:
             cursor.close()
 
     def soft_delete_product(self, product_code):
-        """Xóa mềm sản phẩm nếu tồn kho bằng 0, khóa dòng trong lúc kiểm tra/cập nhật."""
+        """Gọi Stored Procedure xóa mềm và bảo toàn kiểm tra tồn kho."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT TENSP, ISNULL(SLTON, 0)
-                FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
-                WHERE MASP = ? AND ISNULL(IS_DELETED, 0) = 0
-            """, product_code)
-            product = cursor.fetchone()
-            if product is None:
-                raise LookupError(
-                    "Sản phẩm không tồn tại hoặc đã được xóa trước đó!"
-                )
-            stock = int(product[1] or 0)
-            if stock > 0:
-                raise ProductHasStockError(product_code, stock)
-
-            cursor.execute("""
-                UPDATE dbo.SAN_PHAM
-                SET IS_DELETED = 1
-                OUTPUT inserted.MASP
-                WHERE MASP = ?
-                  AND ISNULL(IS_DELETED, 0) = 0
-                  AND ISNULL(SLTON, 0) = 0
-            """, product_code)
-            if cursor.fetchone() is None:
-                raise RuntimeError(
-                    "Không thể xóa sản phẩm. Vui lòng tải lại dữ liệu và thử lại."
-                )
+            cursor.execute(
+                "EXEC dbo.sp_XoaMemSanPham @MASP = ?",
+                str(product_code),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise RuntimeError("Stored Procedure không trả về trạng thái xóa sản phẩm.")
+            if not bool(row[0]):
+                raise ProductHasStockError(product_code, int(row[2] or 0))
+            product_name = str(row[1] or product_code)
             conn.commit()
-            return product[0]
+            return product_name
         except Exception:
             conn.rollback()
             raise
