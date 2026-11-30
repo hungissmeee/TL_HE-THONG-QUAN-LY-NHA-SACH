@@ -151,6 +151,20 @@ SELECT
 FROM dbo.CA_LAM_VIEC C;
 GO
 
+CREATE OR ALTER VIEW dbo.vw_DanhSachKhuyenMai
+AS
+SELECT
+    KM.MAKM, KM.TENKM, KM.TYLEGIAM, KM.NGAYBD, KM.NGAYKT,
+    ISNULL(KM.IS_DELETED, 0) AS IS_DELETED,
+    CASE
+        WHEN ISNULL(KM.IS_DELETED, 0) = 1 THEN N'Đã xóa'
+        WHEN KM.NGAYBD > SYSDATETIME() THEN N'Sắp diễn ra'
+        WHEN KM.NGAYKT < SYSDATETIME() THEN N'Đã kết thúc'
+        ELSE N'Đang áp dụng'
+    END AS TRANGTHAI
+FROM dbo.CHUONG_TRINH_KM KM;
+GO
+
 /* =========================================================
    2. TRIGGERS - DATA INTEGRITY
    ========================================================= */
@@ -2950,10 +2964,10 @@ BEGIN
     DECLARE @Now DATETIME2(7) = SYSDATETIME();
 
     SELECT MAKM, TENKM, TYLEGIAM
-    FROM dbo.CHUONG_TRINH_KM
+    FROM dbo.vw_DanhSachKhuyenMai
     WHERE NGAYBD <= @Now
       AND NGAYKT >= @Now
-      AND ISNULL(IS_DELETED, 0) = 0
+      AND IS_DELETED = 0
     ORDER BY TENKM;
 END;
 GO
@@ -3496,6 +3510,155 @@ BEGIN
     FROM dbo.CHI_TIET_PHIEU_NHAP CT
     WHERE CT.MAPN = @MAPN
     ORDER BY CT.MASP;
+END;
+GO
+
+
+/* =========================================================
+   3. SUPPLIER / PROMOTION READ PROCEDURES
+   ========================================================= */
+
+CREATE OR ALTER PROCEDURE dbo.sp_KiemTraQuyenQuanLy
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT CAST(
+        CASE
+            WHEN USER_NAME() = N'admin'
+              OR IS_ROLEMEMBER(N'rl_QuanLy') = 1
+            THEN 1 ELSE 0
+        END AS BIT
+    ) AS IS_MANAGER;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMai
+    @TuKhoa NVARCHAR(200) = NULL,
+    @HienThiDaXoa BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    SELECT
+        MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
+        IS_DELETED, TRANGTHAI
+    FROM dbo.vw_DanhSachKhuyenMai
+    WHERE (@HienThiDaXoa = 1 OR IS_DELETED = 0)
+      AND (
+          @TuKhoa IS NULL
+          OR MAKM LIKE N'%' + @TuKhoa + N'%'
+          OR TENKM LIKE N'%' + @TuKhoa + N'%'
+      )
+    ORDER BY
+        CASE WHEN IS_DELETED = 0 THEN 0 ELSE 1 END,
+        NGAYBD DESC, MAKM DESC;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongTinKhuyenMai
+    @MAKM VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
+        IS_DELETED, TRANGTHAI
+    FROM dbo.vw_DanhSachKhuyenMai
+    WHERE MAKM = @MAKM;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaKhuyenMai
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @LastNumber BIGINT;
+    SELECT @LastNumber = COALESCE(
+        MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
+    )
+    FROM dbo.CHUONG_TRINH_KM WITH (TABLOCKX, HOLDLOCK)
+    WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
+      AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
+
+    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+    DECLARE @Code VARCHAR(20) = 'KM' + CASE
+        WHEN LEN(@Number) < 6
+            THEN REPLICATE('0', 6 - LEN(@Number)) + @Number
+        ELSE @Number
+    END;
+
+    IF LEN(@Code) > 20
+        THROW 52501, N'Mã khuyến mãi vượt quá 20 ký tự.', 1;
+
+    SELECT @Code AS MAKM;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCap
+    @TuKhoa NVARCHAR(200) = NULL,
+    @HienThiNgung BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    SELECT
+        MANCC, TENNCC, SDT, DIACHI, MST, IS_DELETED
+    FROM dbo.NHA_CUNG_CAP
+    WHERE (@HienThiNgung = 1 OR ISNULL(IS_DELETED, 0) = 0)
+      AND (
+          @TuKhoa IS NULL
+          OR MANCC LIKE N'%' + @TuKhoa + N'%'
+          OR TENNCC LIKE N'%' + @TuKhoa + N'%'
+          OR SDT LIKE N'%' + @TuKhoa + N'%'
+          OR DIACHI LIKE N'%' + @TuKhoa + N'%'
+          OR MST LIKE N'%' + @TuKhoa + N'%'
+      )
+    ORDER BY
+        CASE WHEN ISNULL(IS_DELETED, 0) = 0 THEN 0 ELSE 1 END,
+        TENNCC, MANCC;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongTinNhaCungCap
+    @MANCC VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT MANCC, TENNCC, SDT, DIACHI, MST, ISNULL(IS_DELETED, 0)
+    FROM dbo.NHA_CUNG_CAP
+    WHERE MANCC = @MANCC;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaNhaCungCap
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @LastNumber BIGINT;
+    SELECT @LastNumber = COALESCE(
+        MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17))), 0
+    )
+    FROM dbo.NHA_CUNG_CAP
+    WHERE UPPER(LEFT(MANCC, 3)) = 'NCC'
+      AND TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17)) IS NOT NULL;
+
+    DECLARE @Number VARCHAR(17) = CONVERT(VARCHAR(17), @LastNumber + 1);
+    DECLARE @Code VARCHAR(20) = 'NCC' + CASE
+        WHEN LEN(@Number) < 3
+            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+        ELSE @Number
+    END;
+
+    IF LEN(@Code) > 20
+        THROW 52502, N'Mã nhà cung cấp đã vượt quá 20 ký tự.', 1;
+
+    SELECT @Code AS MANCC;
 END;
 GO
 
@@ -4640,6 +4803,16 @@ GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_XoaMemSanPham TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
+
+GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLy TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongTinKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DuKienMaKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DuKienMaNhaCungCap TO rl_QuanLy;
+
 GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;
