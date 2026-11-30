@@ -159,10 +159,13 @@ class ImportServiceTests(unittest.TestCase):
         procedure = sql.split(
             "CREATE OR ALTER PROCEDURE dbo.sp_HuyPhieuNhap", 1
         )[1].split("\nGO", 1)[0]
-        product_lock = procedure.index("FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)")
+        product_lock = procedure.index(
+            "LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)"
+        )
         history_check = procedure.index("FROM dbo.HOA_DON HD")
         stock_reversal = procedure.index("UPDATE SP")
         self.assertLess(product_lock, history_check)
+        self.assertIn("SP.SLTON < D.SOLUONG", procedure)
         self.assertLess(history_check, stock_reversal)
         self.assertIn("GIA_TRI_NHAP", procedure)
         self.assertIn("GIA_TRI_CON_LAI", procedure)
