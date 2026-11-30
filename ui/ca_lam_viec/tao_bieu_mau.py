@@ -27,7 +27,7 @@ class ShiftCreateDialog(QDialog):
     """Tạo ca với số ca 1–3 và khung giờ do Quản lý lựa chọn."""
 
     def __init__(self, parent=None):
-        """Khởi tạo biểu mẫu tạo ca và thiết lập lịch giờ theo số ca được chọn."""
+        """Khởi tạo biểu mẫu tạo ca với thời gian do Quản lý lựa chọn."""
         super().__init__(parent)
         self.setWindowTitle("Thêm ca làm việc")
         self.setMinimumWidth(480)
@@ -42,9 +42,9 @@ class ShiftCreateDialog(QDialog):
         note.setWordWrap(True)
 
         self.shift_number = QComboBox()
-        self.shift_number.addItem("Ca 1 (07:00 – 12:00)", 1)
-        self.shift_number.addItem("Ca 2 (12:00 – 17:00)", 2)
-        self.shift_number.addItem("Ca 3 (17:00 – 22:00)", 3)
+        self.shift_number.addItem("Ca 1", 1)
+        self.shift_number.addItem("Ca 2", 2)
+        self.shift_number.addItem("Ca 3", 3)
 
         self.work_date = QDateEdit()
         self.work_date.setCalendarPopup(True)
