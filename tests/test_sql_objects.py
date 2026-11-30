@@ -504,6 +504,77 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotRegex(source, r"\bSELECT\b")
         self.assertNotRegex(source, r"\bFROM\s+dbo\.")
 
+    def test_employee_read_and_account_metadata_procedures_are_installed(self):
+        roles = {
+            "sp_DanhSachNhanVien": ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_ThongTinNhanVien": ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"),
+        }
+        names = (
+            "sp_DuKienMaNhanVien",
+            "sp_DanhSachNhanVien",
+            "sp_ThongTinNhanVien",
+            "sp_ThongTinQuyenTaiKhoanNhanVien",
+            "sp_DanhSachVaiTroCSDLNhanVien",
+            "sp_KiemTraTaiKhoanSQLNhanVien",
+            "sp_LayTenCSDLHienTai",
+        )
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "019_move_employee_reads_to_sql_objects.sql"
+        )
+        for name in names:
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+        for name, allowed_roles in roles.items():
+            with self.subTest(procedure=name):
+                for role in allowed_roles:
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+
+        next_code = self._procedure(self.sql, "sp_DuKienMaNhanVien")
+        self.assertIn("IF @KhoaBang = 1", next_code)
+        self.assertIn("WITH (TABLOCKX, HOLDLOCK)", next_code)
+        account = self._procedure(self.sql, "sp_KiemTraTaiKhoanSQLNhanVien")
+        for column in (
+            "SERVER_PRINCIPAL_EXISTS", "DATABASE_PRINCIPAL_EXISTS",
+            "SQL_LOGIN_EXISTS", "IS_DISABLED",
+        ):
+            self.assertIn(column, account)
+
+        account_permissions = self._procedure(
+            self.sql, "sp_ThongTinQuyenTaiKhoanNhanVien"
+        )
+        self.assertIn("sys.server_principals", account_permissions)
+        self.assertIn("SP.is_disabled = 0", account_permissions)
+        role_membership = self._procedure(
+            self.sql, "sp_DanhSachVaiTroCSDLNhanVien"
+        )
+        self.assertIn("sys.database_role_members", role_membership)
+        self.assertIn("sys.database_principals", role_membership)
+
+    def test_employee_repository_uses_procedures_for_all_read_queries(self):
+        source = self.repository_sources["core/nhan_vien/repository.py"]
+        self.assertNotRegex(source, r"\\bSELECT\\b")
+        self.assertNotRegex(source, r"\\bFROM\\s+(?:dbo|sys)\\.")
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertEqual(called, {
+            "sp_DuKienMaNhanVien",
+            "sp_DanhSachNhanVien",
+            "sp_ThongTinNhanVien",
+            "sp_ThongTinQuyenTaiKhoanNhanVien",
+            "sp_DanhSachVaiTroCSDLNhanVien",
+            "sp_KiemTraTaiKhoanSQLNhanVien",
+            "sp_LayTenCSDLHienTai",
+            "sp_LuuHoSoNhanVien",
+            "sp_CapNhatVaiTroNhanVien",
+        })
+        # Chỉ giữ DDL quản trị tài khoản SQL Server; không còn SELECT inline.
+        for ddl in (
+            "CREATE LOGIN", "CREATE USER", "ALTER ROLE",
+            "ALTER LOGIN", "DROP USER", "DROP LOGIN",
+        ):
+            self.assertIn(ddl, source)
+
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
