@@ -246,14 +246,12 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "chưa đăng ký ca"):
             repository.get_employee_and_active_shift("NV01")
 
-    def test_employee_role_and_promotions_use_procedures(self):
+
+    def test_employee_role_uses_select_and_promotions_keep_procedure(self):
         repository, cursor = self.make_repository(one=("Quản lý",))
         self.assertEqual(repository.get_employee_role("NV01"), "Quản lý")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",)),
-        )
-
+        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NV01",))
         cursor.many = [("KM01", "Khuyến mãi", Decimal("10.00"))]
         self.assertEqual(
             repository.list_active_promotions(),
@@ -264,7 +262,7 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
             ("EXEC dbo.sp_DanhSachKhuyenMaiDangApDung", ()),
         )
 
-    def test_invoice_detail_uses_header_and_line_procedures(self):
+    def test_invoice_detail_uses_direct_header_and_shared_line_view(self):
         header = (
             "HD000001", "2026-11-30", Decimal("200.00"), 1,
             "NV01", "Nhân viên A", "Thu ngân",
@@ -283,17 +281,10 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
                 "price": Decimal("100.00"), "quantity": 2, "vat": Decimal("8.00"),
             }],
         )
-        self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_ThongTinHoaDon ?",
-                "EXEC dbo.sp_ChiTietDongHoaDon ?",
-            ],
-        )
+        self.assertIn("FROM dbo.HOA_DON HD", cursor.calls[0][0])
         self.assertEqual(cursor.calls[0][1], ("HD000001",))
+        self.assertIn("FROM dbo.vw_ChiTietHoaDon", cursor.calls[1][0])
         self.assertEqual(cursor.calls[1][1], ("HD000001",))
-
-
 class InvoiceSafetyTests(unittest.TestCase):
     """Kiểm thử các quy tắc chống hoàn kho trùng và xác thực ca khi lưu."""
 
