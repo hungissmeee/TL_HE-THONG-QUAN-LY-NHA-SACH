@@ -102,13 +102,11 @@ class HoaDonRepository:
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT SP.MASP, SP.TENSP, SP.DVT, SP.GIABAN,
-                       SP.SLTON, SP.VAT, SP.BARCODE, S.ISBN
-                FROM dbo.SAN_PHAM SP
-                LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-                WHERE ISNULL(SP.IS_DELETED, 0) = 0
-                  AND ISNULL(SP.SLTON, 0) > 0
-                ORDER BY SP.TENSP, SP.MASP
+                SELECT MASP, TENSP, DVT, GIABAN,
+                       SLTON, VAT, BARCODE, ISBN
+                FROM dbo.vw_ThongTinSanPham
+                WHERE IS_DELETED = 0 AND SLTON > 0
+                ORDER BY TENSP, MASP
             """)
             keys = ("masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn")
             return [dict(zip(keys, row)) for row in cursor.fetchall()]
@@ -121,22 +119,12 @@ class HoaDonRepository:
         try:
             sql = """
                 SELECT
-                    HD.MAHD, HD.NGAYLAP, HD.MANV, NV.TENNV,
-                    HD.MACA, C.SOCA, HD.TIENKHACHDUA,
-                    COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)
-                        - ROUND(
-                            COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)
-                                * COALESCE(KM.TYLEGIAM, 0) / 100.0,
-                            2
-                        ) AS TOTAL_AMOUNT,
-                    HD.TRANGTHAI
-                FROM dbo.HOA_DON HD
-                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
-                LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
-                LEFT JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-                LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-                WHERE HD.NGAYLAP >= ?
-                  AND HD.NGAYLAP < DATEADD(DAY, 1, CAST(? AS date))
+                    V.MAHD, V.NGAYLAP, V.MANV, V.TENNV,
+                    V.MACA, V.SOCA, V.TIENKHACHDUA,
+                    V.TONG_THANH_TOAN, V.TRANGTHAI
+                FROM dbo.vw_DanhSachHoaDon V
+                WHERE V.NGAYLAP >= ?
+                  AND V.NGAYLAP < DATEADD(DAY, 1, CAST(? AS date))
             """
             params = [start_date, end_date]
             keyword = str(keyword or "").strip()
@@ -144,27 +132,22 @@ class HoaDonRepository:
                 like = f"%{keyword}%"
                 sql += """
                     AND (
-                        HD.MAHD LIKE ? OR HD.MANV LIKE ? OR NV.TENNV LIKE ?
-                        OR CONVERT(NVARCHAR(20), HD.MACA) LIKE ?
-                        OR CONVERT(NVARCHAR(20), C.SOCA) LIKE ?
-                        OR KM.MAKM LIKE ? OR KM.TENKM LIKE ?
+                        V.MAHD LIKE ? OR V.MANV LIKE ? OR V.TENNV LIKE ?
+                        OR CONVERT(NVARCHAR(20), V.MACA) LIKE ?
+                        OR CONVERT(NVARCHAR(20), V.SOCA) LIKE ?
+                        OR V.MAKM LIKE ? OR V.TENKM LIKE ?
                         OR EXISTS (
                             SELECT 1
                             FROM dbo.CHI_TIET_HOA_DON CT_SEARCH
                             INNER JOIN dbo.SAN_PHAM SP_SEARCH
                                 ON SP_SEARCH.MASP = CT_SEARCH.MASP
-                            WHERE CT_SEARCH.MAHD = HD.MAHD
+                            WHERE CT_SEARCH.MAHD = V.MAHD
                               AND (CT_SEARCH.MASP LIKE ? OR SP_SEARCH.TENSP LIKE ?)
                         )
                     )
                 """
                 params.extend([like] * 9)
-            sql += """
-                GROUP BY HD.MAHD, HD.NGAYLAP, HD.MANV, NV.TENNV,
-                         HD.MACA, C.SOCA, HD.TIENKHACHDUA, HD.TRANGTHAI,
-                         KM.TYLEGIAM
-                ORDER BY HD.NGAYLAP DESC, HD.MAHD DESC
-            """
+            sql += " ORDER BY V.NGAYLAP DESC, V.MAHD DESC"
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
