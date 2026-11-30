@@ -139,6 +139,11 @@ class ReturnRepository:
 
     def list_returns(self, start_date, end_date, keyword=""):
         return self._fetch_all("""
+            IF USER_NAME() <> N'admin'
+               AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+               AND ISNULL(IS_ROLEMEMBER(N'rl_KeToan'), 0) <> 1
+                THROW 51833, N'Không có quyền xem danh sách phiếu đổi trả.', 1;
+
             DECLARE @TuNgay DATE = ?;
             DECLARE @DenNgay DATE = ?;
             DECLARE @TuKhoa NVARCHAR(100) = ?;
