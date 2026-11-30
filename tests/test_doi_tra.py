@@ -291,23 +291,22 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
             [("EXEC dbo.sp_KiemTraQuyenQuanLyDoiTra ?", ("NV01",))],
         )
 
-    def test_employee_role_and_eligible_invoices_use_procedures(self):
+
+    def test_employee_role_and_eligible_invoices_use_direct_select(self):
         self.repository.one_results = [("Quản lý",)]
         self.assertEqual(self.repository.get_employee_role("NV01"), "Quản lý")
-        self.assertEqual(
-            self.repository.calls[-1],
-            ("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",)),
-        )
-
+        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", self.repository.calls[-1][0])
+        self.assertEqual(self.repository.calls[-1][1], ("NV01",))
         self.repository.all_results = [[("HD000001", "2026-11-30")]]
         self.assertEqual(
             self.repository.list_eligible_invoices(),
             [("HD000001", "2026-11-30")],
         )
-        self.assertEqual(
-            self.repository.calls[-1],
-            ("EXEC dbo.sp_DanhSachHoaDonDuDieuKienDoiTra", ()),
-        )
+        sql, params = self.repository.calls[-1]
+        self.assertIn("FROM dbo.HOA_DON", sql)
+        self.assertIn("SYSDATETIME()", sql)
+        self.assertIn("TRANGTHAI", sql)
+        self.assertEqual(params, ())
 
     def test_invoice_items_map_processed_and_refunded_quantities(self):
         self.repository.one_results = [("2026-11-30", Decimal("10.00"))]
@@ -325,19 +324,20 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
                 "remaining": 2, "original_price": Decimal("100.00"),
             }],
         )
+        self.assertEqual(len(self.repository.calls), 2)
+        self.assertIn("FROM dbo.HOA_DON HD", self.repository.calls[0][0])
+        self.assertIn("LEFT JOIN dbo.CHUONG_TRINH_KM", self.repository.calls[0][0])
+        self.assertEqual(self.repository.calls[0][1], ("HD000001",))
         self.assertEqual(
-            self.repository.calls,
-            [
-                ("EXEC dbo.sp_ThongTinHoaDonDoiTra ?", ("HD000001",)),
-                ("EXEC dbo.sp_DongHangHoaDonDoiTra ?", ("HD000001",)),
-            ],
+            self.repository.calls[1],
+            ("EXEC dbo.sp_DongHangHoaDonDoiTra ?", ("HD000001",)),
         )
-
     def test_invoice_items_reject_missing_or_ineligible_invoice(self):
         with self.assertRaisesRegex(ValueError, "không còn đủ điều kiện"):
             self.repository.get_invoice_items("HD404")
 
-    def test_return_list_and_detail_use_procedures(self):
+
+    def test_return_list_uses_procedure_and_detail_uses_direct_select(self):
         self.repository.all_results = [[
             ("PDT000001", "2026-11-30", "HD000001", "Nhân viên",
              "Hàng lỗi", 2, Decimal("180.00"))
@@ -351,7 +351,6 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
                 ("2026-11-01", "2026-11-30", "PDT"),
             ),
         )
-
         self.repository.one_results = [(
             "PDT000001", "2026-11-30", "Hàng lỗi", Decimal("180.00"),
             "HD000001", "NV01", "Nhân viên", "2026-11-30"
@@ -361,15 +360,12 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(detail["header"]["mapdt"], "PDT000001")
         self.assertEqual(detail["items"][0]["condition"], "Còn nguyên vẹn")
         self.assertEqual(detail["items"][0]["action"], "Hoàn tiền")
-        self.assertEqual(
-            self.repository.calls[-2:],
-            [
-                ("EXEC dbo.sp_ThongTinPhieuDoiTra ?", ("PDT000001",)),
-                ("EXEC dbo.sp_ChiTietDongDoiTra ?", ("PDT000001",)),
-            ],
-        )
+        self.assertIn("FROM dbo.PHIEU_DOI_TRA PDT", self.repository.calls[-2][0])
+        self.assertEqual(self.repository.calls[-2][1], ("PDT000001",))
+        self.assertIn("FROM dbo.vw_ChiTietDoiTra", self.repository.calls[-1][0])
+        self.assertEqual(self.repository.calls[-1][1], ("PDT000001",))
 
-    def test_deleted_products_to_restore_pass_json_array_to_procedure(self):
+    def test_deleted_products_to_restore_pass_json_array_to_select(self):
         self.repository.all_results = [[("SP001", "Sách cũ")]]
         result = self.repository.get_deleted_products_to_restore([
             {"product_code": "SP001", "condition": 1, "action": 0},
@@ -377,9 +373,9 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         ])
         self.assertEqual(result, [{"product_code": "SP001", "product_name": "Sách cũ"}])
         sql, params = self.repository.calls[-1]
-        self.assertEqual(sql, "EXEC dbo.sp_DanhSachSanPhamXoaMemChoHoan ?")
+        self.assertIn("OPENJSON(@MaSanPhamJson)", sql)
+        self.assertIn("FROM dbo.SAN_PHAM SP", sql)
         self.assertEqual(json.loads(params[0]), ["SP001"])
-
     def test_deleted_products_query_is_skipped_when_no_stock_is_restored(self):
         result = self.repository.get_deleted_products_to_restore([
             {"product_code": "SP001", "condition": 0, "action": 0},
