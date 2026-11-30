@@ -23,7 +23,11 @@ class BaoCaoRepository:
         return rows[0] if rows else None
 
     def employees(self):
-        return self._fetch_all("EXEC dbo.sp_DanhSachNhanVienBaoCao")
+        return self._fetch_all("""
+            SELECT MANV, COALESCE(TENNV, N'')
+            FROM dbo.NHAN_VIEN
+            ORDER BY TENNV, MANV;
+        """)
 
     def daily_sales_report(self, start_date, end_date, employee_code=None, keyword=""):
         return self._fetch_all(
