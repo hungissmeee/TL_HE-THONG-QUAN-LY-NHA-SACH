@@ -2241,6 +2241,67 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_LuuHoSoNhanVien
+    @MANV VARCHAR(20),
+    @TENNV NVARCHAR(100),
+    @VAITRO NVARCHAR(50),
+    @SDT VARCHAR(15) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+        THROW 53401, N'Chỉ tài khoản Admin được quản lý hồ sơ nhân viên.', 1;
+
+    IF NULLIF(LTRIM(RTRIM(@MANV)), '') IS NULL
+       OR LOWER(@MANV) = N'admin'
+       OR NULLIF(LTRIM(RTRIM(@TENNV)), N'') IS NULL
+       OR @VAITRO NOT IN (N'Quản lý', N'Thu ngân', N'Nhân viên kho', N'Kế toán')
+        THROW 53402, N'Thông tin hồ sơ nhân viên không hợp lệ.', 1;
+
+    IF EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = @MANV)
+    BEGIN
+        UPDATE dbo.NHAN_VIEN
+           SET TENNV = @TENNV, VAITRO = @VAITRO, SDT = @SDT
+        WHERE MANV = @MANV;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO dbo.NHAN_VIEN (MANV, TENNV, VAITRO, SDT)
+        VALUES (@MANV, @TENNV, @VAITRO, @SDT);
+    END;
+
+    SELECT @MANV AS MANV;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_CapNhatVaiTroNhanVien
+    @MANV VARCHAR(20),
+    @VAITRO NVARCHAR(50)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+        THROW 53501, N'Chỉ tài khoản Admin được thay đổi vai trò nhân viên.', 1;
+    IF NULLIF(LTRIM(RTRIM(@MANV)), '') IS NULL
+       OR LOWER(@MANV) = N'admin'
+       OR @VAITRO NOT IN (N'Quản lý', N'Thu ngân', N'Nhân viên kho', N'Kế toán')
+        THROW 53502, N'Mã nhân viên hoặc vai trò không hợp lệ.', 1;
+
+    UPDATE dbo.NHAN_VIEN
+       SET VAITRO = @VAITRO
+    WHERE MANV = @MANV;
+
+    IF @@ROWCOUNT <> 1
+        THROW 53503, N'Không tìm thấy hồ sơ nhân viên để cập nhật vai trò.', 1;
+
+    SELECT @MANV AS MANV;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu
     @TuNgay DATE,
     @DenNgay DATE,
@@ -2409,7 +2470,7 @@ GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_XoaMemSanPham TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_LuuHoSoNhanVien TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_CapNhatVaiTroNhanVien TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_XoaMemSanPham TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
