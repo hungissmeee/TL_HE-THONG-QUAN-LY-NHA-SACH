@@ -36,14 +36,46 @@ class SanPhamRepository:
         return dict(zip(keys, row))
 
     def list_products(self, keyword=""):
-        """Tìm sản phẩm qua Stored Procedure, dùng View chung làm read model."""
+        """Tìm sản phẩm trực tiếp qua View dùng chung làm read model."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachSanPham ?",
-                str(keyword or "").strip() or None,
-            )
+            cursor.execute("""
+                DECLARE @Keyword NVARCHAR(200) = ?;
+                SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
+                SELECT V.MASP, V.TENSP, V.LOAI_SAN_PHAM, V.DVT,
+                       V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
+                FROM dbo.vw_ThongTinSanPham V
+                WHERE V.IS_DELETED = 0
+                  AND (
+                    @Keyword IS NULL OR V.MASP LIKE N'%' + @Keyword + N'%'
+                    OR V.TENSP LIKE N'%' + @Keyword + N'%'
+                    OR V.BARCODE LIKE N'%' + @Keyword + N'%'
+                    OR V.DVT LIKE N'%' + @Keyword + N'%'
+                    OR V.LOAI_SAN_PHAM LIKE N'%' + @Keyword + N'%'
+                    OR V.ISBN LIKE N'%' + @Keyword + N'%'
+                    OR V.MANXB LIKE N'%' + @Keyword + N'%'
+                    OR V.TENNXB LIKE N'%' + @Keyword + N'%'
+                    OR EXISTS (
+                        SELECT 1 FROM dbo.THUOC_TG TTG
+                        INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                        WHERE TTG.MASP = V.MASP
+                          AND (TG.MATG LIKE N'%' + @Keyword + N'%'
+                               OR TG.TENTG LIKE N'%' + @Keyword + N'%')
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM dbo.THUOC_TL TTL
+                        INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                        WHERE TTL.MASP = V.MASP
+                          AND (TL.MATL LIKE N'%' + @Keyword + N'%'
+                               OR TL.TENTL LIKE N'%' + @Keyword + N'%')
+                    )
+                    OR V.MATH LIKE N'%' + @Keyword + N'%'
+                    OR V.TENTH LIKE N'%' + @Keyword + N'%'
+                    OR V.XUATXU LIKE N'%' + @Keyword + N'%'
+                  )
+                ORDER BY V.MASP;
+            """, str(keyword or "").strip() or None)
             return [self._product_dict(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
