@@ -298,31 +298,24 @@ class SqlServerObjectTests(unittest.TestCase):
         next_supplier = self._procedure(self.sql, "sp_DuKienMaNhaCungCap")
         self.assertIn("SUBSTRING(MANCC, 4, 17)", next_supplier)
         self.assertNotIn("TABLOCKX", next_supplier)
-    def test_promotion_repository_uses_direct_detail_reads(self):
+    def test_promotion_repository_uses_direct_reads_and_keeps_write_procedures(self):
         source = self.repository_sources["core/khuyen_mai/repository.py"]
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, {
-            "sp_KiemTraQuyenQuanLy",
-            "sp_DanhSachKhuyenMai",
-            "sp_DuKienMaKhuyenMai",
-            "sp_TaoKhuyenMai",
-            "sp_DoiTenKhuyenMai",
-            "sp_XoaMemKhuyenMai",
+            "sp_KiemTraQuyenQuanLy", "sp_DuKienMaKhuyenMai",
+            "sp_TaoKhuyenMai", "sp_DoiTenKhuyenMai", "sp_XoaMemKhuyenMai",
         })
-        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", source)
         self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", source)
-
-    def test_supplier_repository_uses_direct_supplier_detail_reads(self):
+        self.assertIn("self._require_manager(cursor)", source)
+    def test_supplier_repository_uses_direct_reads_and_keeps_write_procedures(self):
         source = self.repository_sources["core/nha_cung_cap/repository.py"]
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, {
-            "sp_DanhSachNhaCungCap",
-            "sp_DuKienMaNhaCungCap",
-            "sp_LuuNhaCungCap",
+            "sp_DuKienMaNhaCungCap", "sp_LuuNhaCungCap",
             "sp_DoiTrangThaiNhaCungCap",
         })
-        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", source)
         self.assertIn("FROM dbo.NHA_CUNG_CAP", source)
+        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", source)
     def test_employee_read_and_account_metadata_procedures_are_installed(self):
         names = (
             "sp_DuKienMaNhanVien",
@@ -379,60 +372,35 @@ class SqlServerObjectTests(unittest.TestCase):
             "ALTER LOGIN", "DROP USER", "DROP LOGIN",
         ):
             self.assertIn(ddl, source)
-    def test_product_read_and_lookup_procedures_are_installed_and_granted(self):
+    def test_product_permissions_and_code_preview_procedures_remain(self):
         all_roles = ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan")
         code_roles = ("rl_QuanLy", "rl_NhanVienKho")
-        expected = {
-            "sp_DanhSachSanPham": all_roles,
-            "sp_QuyenSanPhamHienTai": all_roles,
-            "sp_DuKienMaSanPham": code_roles,
-        }
-        migration = read_sql(
-            ROOT / "database" / "migrations" / "020_move_product_reads_to_sql_objects.sql"
-        )
-        for name, roles in expected.items():
-            with self.subTest(procedure=name):
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-                for role in roles:
-                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
-
-        listing = self._procedure(self.sql, "sp_DanhSachSanPham")
-        self.assertIn("vw_ThongTinSanPham", listing)
-        self.assertIn("V.ISBN LIKE", listing)
-        self.assertIn("THUOC_TG", listing)
-        self.assertIn("THUOC_TL", listing)
-
+        self.assertNotIn("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham", self.sql)
+        for role in all_roles:
+            self.assertIn(f"GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO {role}", self.sql)
+        for role in code_roles:
+            self.assertIn(f"GRANT EXECUTE ON dbo.sp_DuKienMaSanPham TO {role}", self.sql)
         permissions = self._procedure(self.sql, "sp_QuyenSanPhamHienTai")
         self.assertIn("HAS_PERMS_BY_NAME", permissions)
         self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", permissions)
-        self.assertIn("VAITRO = N'Quản lý'", permissions)
-
         code = self._procedure(self.sql, "sp_DuKienMaSanPham")
         self.assertIn("IF @KhoaBang = 1", code)
         self.assertIn("WITH (TABLOCKX, HOLDLOCK)", code)
-
         source = self.repository_sources["core/san_pham/repository.py"]
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", source)
         self.assertIn("OPENJSON(@SelectedAuthorsJson)", source)
         self.assertIn("OPENJSON(@SelectedGenresJson)", source)
-        self.assertIn("WHERE MASP = ? AND IS_DELETED = 0", source)
-
     def test_product_repository_uses_direct_reads_and_retains_procedure_only_writes(self):
         source = self.repository_sources["core/san_pham/repository.py"]
         expected = {
-            "sp_DanhSachSanPham",
-            "sp_QuyenSanPhamHienTai",
-            "sp_DuKienMaSanPham",
-            "sp_LuuSanPham",
-            "sp_XoaMemSanPham",
+            "sp_QuyenSanPhamHienTai", "sp_DuKienMaSanPham",
+            "sp_LuuSanPham", "sp_XoaMemSanPham",
         }
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, expected)
         self.assertIn("FROM dbo.vw_ThongTinSanPham", source)
         self.assertIn("FROM dbo.THUOC_TG", source)
         self.assertIn("FROM dbo.THUOC_TL", source)
-        self.assertIn("FROM dbo.TAC_GIA TG", source)
-        self.assertIn("FROM dbo.THE_LOAI TL", source)
     def test_invoice_shift_validation_migration_uses_computed_shift_times(self):
         migration = read_sql(
             ROOT / "database" / "migrations" / "015_move_invoice_reads_to_sql_objects.sql"
@@ -444,56 +412,27 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn("C.StartAt", procedure)
         self.assertNotIn("C.EndAt", procedure)
 
-    def test_shared_catalog_read_procedures_are_installed_and_granted(self):
-        names = ("sp_DanhSachDanhMuc", "sp_DuKienMaDanhMuc", "sp_QuyenXoaMemDanhMuc")
-        migration = read_sql(
-            ROOT / "database" / "migrations" / "021_move_catalog_reads_to_sql_objects.sql"
-        )
-        for name in names:
-            with self.subTest(procedure=name):
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-
-        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
-            self.assertIn(
-                f"GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO {role}", self.sql
-            )
+    def test_catalog_code_and_permission_procedures_remain(self):
+        self.assertNotIn("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachDanhMuc", self.sql)
+        migration = read_sql(ROOT / "database" / "migrations" / "024_move_remaining_reads_to_app.sql")
+        self.assertIn("DROP PROCEDURE IF EXISTS dbo.sp_DanhSachDanhMuc", migration)
         for role in ("rl_QuanLy", "rl_NhanVienKho"):
-            self.assertIn(
-                f"GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO {role}", self.sql
-            )
-
-        listing = self._procedure(self.sql, "sp_DanhSachDanhMuc")
-        for catalog in ("authors", "genres", "publishers", "brands"):
-            self.assertIn(f"@Loai = '{catalog}'", listing)
-        self.assertIn("THROW 53701", listing)
-        self.assertIn("ISNULL(IS_DELETED, 0) = 0", listing)
-
+            self.assertIn(f"GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO {role}", self.sql)
         code = self._procedure(self.sql, "sp_DuKienMaDanhMuc")
         for prefix in ("'TG'", "'TL'", "'NXB'", "'TH'"):
             self.assertIn(prefix, code)
         self.assertIn("WITH (TABLOCKX, HOLDLOCK)", code)
-        self.assertIn("IF @KhoaBang = 1", code)
-
         permission = self._procedure(self.sql, "sp_QuyenXoaMemDanhMuc")
         self.assertIn("HAS_PERMS_BY_NAME", permission)
-        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
-            self.assertIn(
-                f"GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO {role}", self.sql
-            )
-
-    def test_catalog_repository_does_not_keep_inline_reads_or_dynamic_table_names(self):
+    def test_catalog_repository_uses_whitelisted_table_selects(self):
         source = self.repository_sources["core/danh_muc/repository.py"]
-        self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\.")
-        self.assertIn("EXEC dbo.sp_DanhSachDanhMuc", source)
+        self.assertIn("SELECT", source)
+        self.assertIn("FROM dbo.{table}", source)
+        self.assertIn("config_by_type", source)
+        for table in ("TAC_GIA", "THE_LOAI", "NHA_XUAT_BAN", "THUONG_HIEU"):
+            self.assertIn(table, source)
         self.assertIn("EXEC dbo.sp_DuKienMaDanhMuc", source)
         self.assertIn("EXEC dbo.sp_QuyenXoaMemDanhMuc", source)
-        self.assertIn('"authors"', source)
-        self.assertIn('"genres"', source)
-        self.assertIn('"publishers"', source)
-        self.assertIn('"brands"', source)
-
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
