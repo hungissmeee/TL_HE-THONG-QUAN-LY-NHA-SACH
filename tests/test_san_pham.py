@@ -1,5 +1,6 @@
 """Unit tests for san pham va danh muc functionality."""
 
+import re
 import unittest
 from datetime import date
 from tests._test_support import *
@@ -109,7 +110,13 @@ class ProductListColumnTests(unittest.TestCase):
         sql_source = (
             Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
         ).read_text(encoding="utf-8-sig")
-        start = sql_source.index("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham")
+        declaration = re.search(
+            r"^CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.sp_DanhSachSanPham(?=\\s|$)",
+            sql_source,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        self.assertIsNotNone(declaration)
+        start = declaration.start()
         end = sql_source.index("\nGO", start)
         list_procedure = sql_source[start:end]
         self.assertIn("FROM dbo.vw_ThongTinSanPham V", list_procedure)
