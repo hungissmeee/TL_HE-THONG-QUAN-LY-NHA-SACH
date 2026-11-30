@@ -28,15 +28,27 @@ class NhaCungCapRepository:
             cursor.close()
 
     def list_suppliers(self, keyword="", show_inactive=False):
-        """Lấy danh sách nhà cung cấp qua Stored Procedure."""
+        """Tìm nhà cung cấp trực tiếp bằng SELECT có tham số."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachNhaCungCap ?, ?",
-                str(keyword or "").strip() or None,
-                int(bool(show_inactive)),
-            )
+            cursor.execute("""
+                DECLARE @Keyword NVARCHAR(200) = ?;
+                DECLARE @ShowInactive BIT = ?;
+                SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
+                SELECT MANCC, TENNCC, SDT, DIACHI, MST, IS_DELETED
+                FROM dbo.NHA_CUNG_CAP
+                WHERE (@ShowInactive = 1 OR ISNULL(IS_DELETED, 0) = 0)
+                  AND (
+                    @Keyword IS NULL OR MANCC LIKE N'%' + @Keyword + N'%'
+                    OR TENNCC LIKE N'%' + @Keyword + N'%'
+                    OR SDT LIKE N'%' + @Keyword + N'%'
+                    OR DIACHI LIKE N'%' + @Keyword + N'%'
+                    OR MST LIKE N'%' + @Keyword + N'%'
+                  )
+                ORDER BY CASE WHEN ISNULL(IS_DELETED, 0) = 0 THEN 0 ELSE 1 END,
+                         TENNCC, MANCC;
+            """, str(keyword or "").strip() or None, int(bool(show_inactive)))
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
