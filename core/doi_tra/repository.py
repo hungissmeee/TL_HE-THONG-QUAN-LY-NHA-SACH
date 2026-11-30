@@ -134,14 +134,33 @@ class ReturnRepository:
         }
 
     def list_returns(self, start_date, end_date, keyword=""):
-        return self._fetch_all(
-            "EXEC dbo.sp_DanhSachPhieuDoiTra ?, ?, ?",
-            (
-                start_date,
-                end_date,
-                str(keyword or "").strip() or None,
-            ),
-        )
+        return self._fetch_all("""
+            DECLARE @TuNgay DATE = ?;
+            DECLARE @DenNgay DATE = ?;
+            DECLARE @TuKhoa NVARCHAR(100) = ?;
+            IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+                THROW 51830, N'Khoảng ngày lọc phiếu đổi trả không hợp lệ.', 1;
+            SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+            SELECT PDT.MAPDT, PDT.NGAY_DOI_TRA, COALESCE(PDT.MAHD, ''),
+                   COALESCE(NV.TENNV, PDT.MANV, ''), COALESCE(PDT.LY_DO, ''),
+                   COALESCE(CT.TONG_SOLUONG, 0), COALESCE(PDT.TONG_TIEN_HOAN, 0)
+            FROM dbo.PHIEU_DOI_TRA PDT
+            LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PDT.MANV
+            OUTER APPLY (
+                SELECT SUM(COALESCE(CTDT.SOLUONG, 0)) AS TONG_SOLUONG
+                FROM dbo.CHI_TIET_DOI_TRA CTDT WHERE CTDT.MAPDT = PDT.MAPDT
+            ) CT
+            WHERE PDT.NGAY_DOI_TRA >= @TuNgay
+              AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
+              AND (
+                @TuKhoa IS NULL OR PDT.MAPDT LIKE N'%' + @TuKhoa + N'%'
+                OR PDT.MAHD LIKE N'%' + @TuKhoa + N'%'
+                OR PDT.MANV LIKE N'%' + @TuKhoa + N'%'
+                OR NV.TENNV LIKE N'%' + @TuKhoa + N'%'
+                OR PDT.LY_DO LIKE N'%' + @TuKhoa + N'%'
+              )
+            ORDER BY PDT.NGAY_DOI_TRA DESC, PDT.MAPDT DESC;
+        """, (start_date, end_date, str(keyword or "").strip() or None))
 
     def get_return_detail(self, return_code):
         row = self._fetch_one("""
