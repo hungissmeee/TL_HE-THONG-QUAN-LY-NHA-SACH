@@ -78,9 +78,10 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
             ("EXEC dbo.sp_DanhSachCaNhanVien ?, ?", ("NV01", 1)),
         )
 
+
     def test_manager_summary_maps_the_procedure_result(self):
         server_time = object()
-        self.repository.rows = [(server_time, 2, 7, 3)]
+        self.repository.one_result = (server_time, 2, 7, 3)
         self.assertEqual(
             self.repository.get_manager_summary(),
             {
@@ -94,8 +95,6 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
             self.repository.calls[-1],
             ("EXEC dbo.sp_TomTatCaLamViecQuanLy", ()),
         )
-
-
     def test_current_shifts_use_shared_shift_view(self):
         self.repository.list_current_shifts()
         self.assertIn("FROM dbo.vw_ThongTinCaLamViec", self.repository.calls[-1][0])
