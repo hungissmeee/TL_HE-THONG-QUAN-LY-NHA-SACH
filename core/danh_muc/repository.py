@@ -15,44 +15,35 @@ class CatalogRepository:
         self.config = CATALOGS[catalog_type]
 
     def can_soft_delete(self):
-        """Kiểm tra quyền gọi Stored Procedure xóa mềm danh mục."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT HAS_PERMS_BY_NAME(
-                    'dbo.sp_XoaMemDanhMuc', 'OBJECT', 'EXECUTE'
-                )
-            """)
+            cursor.execute("EXEC dbo.sp_QuyenXoaMemDanhMuc")
             row = cursor.fetchone()
-            return bool(row and row[0] == 1)
+            return bool(row and row[0])
         finally:
             cursor.close()
 
-    def list_records(self, keyword=""):
-        """Lấy các bản ghi chưa xóa mềm, hỗ trợ tìm trên các cột đã cấu hình."""
+    def list_records(self, catalog_type, keyword=""):
+        columns_by_type = {
+            "authors": ("MATG", "TENTG"),
+            "genres": ("MATL", "TENTL"),
+            "publishers": ("MANXB", "TENNXB", "DIACHI"),
+            "brands": ("MATH", "TENTH", "XUATXU"),
+        }
+        columns = columns_by_type.get(catalog_type)
+        if columns is None:
+            raise ValueError("Loại danh mục không hợp lệ.")
+
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            base_sql, order_by = self.config["select_sql"].rsplit(" ORDER BY ", 1)
-            keyword = str(keyword or "").strip()
-            params = []
-            if keyword:
-                conditions = []
-                for column in self.config["search_columns"]:
-                    conditions.append(
-                        f"CONVERT(NVARCHAR(4000), {column}) LIKE ?"
-                    )
-                    params.append(f"%{keyword}%")
-                sql = base_sql + " AND (" + " OR ".join(conditions) + ") ORDER BY " + order_by
-                cursor.execute(sql, *params)
-            else:
-                cursor.execute(self.config["select_sql"])
-            columns = [field[0] for field in self.config["fields"]]
-            return [
-                {column: value for column, value in zip(columns, row)}
-                for row in cursor.fetchall()
-            ]
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachDanhMuc ?, ?",
+                catalog_type,
+                str(keyword or "").strip() or None,
+            )
+            return [dict(zip(columns, row)) for row in cursor.fetchall()]
         finally:
             cursor.close()
 
@@ -80,14 +71,22 @@ class CatalogRepository:
             raise ValueError(f"Mã {id_column} vượt quá 20 ký tự.")
         return code
 
-    def preview_next_code(self):
-        """Đọc mã dự kiến để hiển thị; mã thật được sinh lại trong transaction thêm."""
+    def preview_next_code(self, catalog_type):
+        if catalog_type not in {"authors", "genres", "publishers", "brands"}:
+            raise ValueError("Loại danh mục không hợp lệ.")
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            code = self._next_code(cursor)
+            cursor.execute(
+                "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
+                catalog_type,
+                0,
+            )
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã danh mục dự kiến.")
             conn.commit()
-            return code
+            return str(row[0])
         except Exception:
             conn.rollback()
             raise
