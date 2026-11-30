@@ -1,5 +1,6 @@
 """Repository SQL/transaction cho nghiệp vụ đổi trả."""
 
+import json
 from decimal import Decimal
 
 from core.sql_support import resolve_connection, restore_and_activate_product
@@ -313,211 +314,65 @@ class ReturnRepository:
     def create_return(
         self, payload, username, is_admin=False, confirmed_restore_codes=None
     ):
-        """Lập phiếu đổi trả; tiền hoàn là chênh lệch hai tổng hóa đơn."""
-        confirmed_restore_codes = {
-            str(code or "").strip().casefold()
-            for code in (confirmed_restore_codes or [])
-            if str(code or "").strip()
-        }
-        restored_products = []
+        """Gọi Stored Procedure lập phiếu, tính tiền hoàn và cập nhật tồn kho."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            employee_code = self.ensure_manager(cursor, username, is_admin)
-            invoice_code = payload["invoice_code"]
-            reason = payload["reason"]
-
-            cursor.execute("""
-                SELECT HD.NGAYLAP, HD.TRANGTHAI, ISNULL(KM.TYLEGIAM, 0)
-                FROM dbo.HOA_DON HD WITH (UPDLOCK, HOLDLOCK)
-                LEFT JOIN dbo.CHUONG_TRINH_KM KM WITH (UPDLOCK, HOLDLOCK)
-                    ON KM.MAKM = HD.MAKM
-                WHERE HD.MAHD = ?
-            """, invoice_code)
-            invoice = cursor.fetchone()
-            if invoice is None or int(invoice[1] or 0) != 1:
-                raise ValueError("Hóa đơn không tồn tại hoặc đã bị hủy.")
-
-            cursor.execute("""
-                SELECT CASE WHEN CAST(? AS date) = CAST(SYSDATETIME() AS date)
-                            THEN 1 ELSE 0 END
-            """, invoice[0])
-            if int(cursor.fetchone()[0] or 0) != 1:
-                raise ValueError("Chỉ được đổi trả trong cùng ngày lập hóa đơn.")
-
-            discount_rate = Decimal(str(invoice[2] or 0))
-            cursor.execute("""
-                SELECT
-                    CT.MASP,
-                    COALESCE(CT.SOLUONG, 0),
-                    COALESCE(CT.DONGIA, 0),
-                    COALESCE(R.DA_XU_LY, 0),
-                    COALESCE(R.DA_HOAN_TIEN, 0)
-                FROM dbo.CHI_TIET_HOA_DON CT WITH (UPDLOCK, HOLDLOCK)
-                OUTER APPLY (
-                    SELECT
-                        SUM(COALESCE(CTDT.SOLUONG, 0)) AS DA_XU_LY,
-                        SUM(
-                            CASE WHEN ISNULL(CTDT.HINH_THUC_XU_LY, 0) = 0
-                                 THEN COALESCE(CTDT.SOLUONG, 0)
-                                 ELSE 0 END
-                        ) AS DA_HOAN_TIEN
-                    FROM dbo.PHIEU_DOI_TRA PDT WITH (UPDLOCK, HOLDLOCK)
-                    INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT WITH (UPDLOCK, HOLDLOCK)
-                        ON CTDT.MAPDT = PDT.MAPDT
-                    WHERE PDT.MAHD = CT.MAHD
-                      AND CTDT.MASP = CT.MASP
-                ) R
-                WHERE CT.MAHD = ?
-                ORDER BY CT.MASP
-            """, invoice_code)
-
-            invoice_items = []
-            invoice_lines = {}
-            for row in cursor.fetchall():
-                product_code = str(row[0] or "").strip()
-                purchased = int(row[1] or 0)
-                processed = int(row[3] or 0)
-                refunded = int(row[4] or 0)
-                if not product_code:
-                    raise ValueError("Hóa đơn có dòng sản phẩm không hợp lệ.")
-                if (
-                    purchased <= 0 or processed < 0 or processed > purchased
-                    or refunded < 0 or refunded > processed
-                ):
-                    raise ValueError(
-                        f"Lịch sử đổi trả của sản phẩm {product_code} không hợp lệ."
-                    )
-                product_line = {
-                    "product_code": product_code,
-                    "purchased": purchased,
-                    "processed": processed,
-                    "refunded": refunded,
-                    "original_price": Decimal(str(row[2] or 0)),
+            items = [
+                {
+                    "product_code": str(line["product_code"]),
+                    "quantity": int(line["quantity"]),
+                    "condition": int(line["condition"]),
+                    "action": int(line["action"]),
                 }
-                invoice_items.append(product_line)
-                invoice_lines[product_code] = product_line
+                for line in payload["items"]
+            ]
+            restore_codes = sorted({
+                str(code or "").strip()
+                for code in (confirmed_restore_codes or [])
+                if str(code or "").strip()
+            }, key=str.casefold)
+            details_json = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
+            restore_json = json.dumps(restore_codes, ensure_ascii=False, separators=(",", ":"))
 
-            if not invoice_items:
-                raise ValueError("Hóa đơn không có sản phẩm để đổi trả.")
-
-            # Kiểm tra toàn bộ dòng trước khi thay đổi tồn kho.
-            seen = set()
-            for line in payload["items"]:
-                product_code = str(line.get("product_code") or "").strip()
-                quantity = int(line.get("quantity") or 0)
-                condition = line.get("condition")
-                action = line.get("action")
-                if (
-                    not product_code or product_code in seen
-                    or quantity <= 0 or condition not in (0, 1)
-                    or action not in (0, 1)
-                ):
-                    raise ValueError("Dữ liệu sản phẩm đổi trả không hợp lệ.")
-                seen.add(product_code)
-                if action == 1 and condition != 0:
-                    raise ValueError(
-                        f"Sản phẩm {product_code}: chỉ được đổi sản phẩm khi hàng trả đã hỏng."
-                    )
-                sold_line = invoice_lines.get(product_code)
-                if sold_line is None:
-                    raise ValueError(
-                        f"Sản phẩm {product_code} không thuộc hóa đơn gốc."
-                    )
-                remaining = sold_line["purchased"] - sold_line["processed"]
-                if remaining < 0 or quantity > remaining:
-                    raise ValueError(
-                        f"Sản phẩm {product_code} chỉ còn {max(remaining, 0)} sản phẩm có thể xử lý."
-                    )
-
-            calculation = calculate_invoice_refund(
-                invoice_items, payload["items"], discount_rate
-            )
-            total_refund = calculation["total_refund"]
-
-            # Cập nhật kho theo tình trạng và hình thức xử lý.
-            for line in payload["items"]:
-                product_code = str(line["product_code"]).strip()
-                quantity = int(line["quantity"])
-                condition = line["condition"]
-                action = line["action"]
-
-                if action == 1:
-                    cursor.execute("""
-                        UPDATE dbo.SAN_PHAM
-                        SET SLTON = SLTON - ?
-                        WHERE MASP = ?
-                          AND ISNULL(IS_DELETED, 0) = 0
-                          AND ISNULL(SLTON, 0) >= ?
-                    """, quantity, product_code, quantity)
-                    if cursor.rowcount != 1:
-                        raise ValueError(
-                            f"Sản phẩm {product_code} không đủ tồn kho để đổi."
-                        )
-                elif condition == 1:
-                    cursor.execute("""
-                        SELECT ISNULL(IS_DELETED, 0)
-                        FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
-                        WHERE MASP = ?
-                    """, product_code)
-                    product_state = cursor.fetchone()
-                    if product_state is None:
-                        raise LookupError(f"Không tìm thấy sản phẩm {product_code}.")
-
-                    is_deleted = int(product_state[0] or 0) == 1
-                    if is_deleted:
-                        if product_code.casefold() not in confirmed_restore_codes:
-                            raise ValueError(
-                                f"Sản phẩm {product_code} đã bị xóa mềm. "
-                                "Cần xác nhận khôi phục trước khi hoàn hàng."
-                            )
-                        cursor.execute("""
-                            UPDATE dbo.SAN_PHAM
-                            SET IS_DELETED = 0,
-                                SLTON = ISNULL(SLTON, 0) + ?
-                            WHERE MASP = ? AND ISNULL(IS_DELETED, 0) = 1
-                        """, quantity, product_code)
-                        if cursor.rowcount != 1:
-                            raise RuntimeError(
-                                f"Không thể khôi phục sản phẩm {product_code} và cập nhật tồn kho."
-                            )
-                        restored_products.append(product_code)
-                    else:
-                        cursor.execute("""
-                            UPDATE dbo.SAN_PHAM
-                            SET SLTON = ISNULL(SLTON, 0) + ?
-                            WHERE MASP = ? AND ISNULL(IS_DELETED, 0) = 0
-                        """, quantity, product_code)
-                        if cursor.rowcount != 1:
-                            raise LookupError(
-                                f"Không tìm thấy sản phẩm {product_code}."
-                            )
-
-            return_code = self._next_return_code(cursor)
             cursor.execute("""
-                INSERT INTO dbo.PHIEU_DOI_TRA
-                    (MAPDT, NGAY_DOI_TRA, LY_DO, TONG_TIEN_HOAN, MAHD, MANV)
-                VALUES (?, SYSDATETIME(), ?, ?, ?, ?)
-            """, return_code, reason, total_refund, invoice_code, employee_code)
+                DECLARE @InvoiceCode VARCHAR(20) = ?;
+                DECLARE @Reason NVARCHAR(255) = ?;
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                DECLARE @Details NVARCHAR(MAX) = ?;
+                DECLARE @RestoreCodes NVARCHAR(MAX) = ?;
 
-            for line in payload["items"]:
-                cursor.execute("""
-                    INSERT INTO dbo.CHI_TIET_DOI_TRA
-                        (MASP, MAPDT, SOLUONG,
-                         TINHTRANGHANG, HINH_THUC_XU_LY)
-                    VALUES (?, ?, ?, ?, ?)
-                """,
-                    line["product_code"], return_code, line["quantity"],
-                    line["condition"], line["action"],
-                )
+                EXEC dbo.sp_TaoPhieuDoiTra
+                    @MAHD = @InvoiceCode,
+                    @LY_DO = @Reason,
+                    @MANV = @EmployeeCode,
+                    @ChiTietJson = @Details,
+                    @RestoreJson = @RestoreCodes;
+            """,
+                payload["invoice_code"],
+                payload["reason"],
+                str(username or "").strip(),
+                details_json,
+                restore_json,
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise RuntimeError("Stored Procedure không trả về thông tin phiếu đổi trả.")
 
-            conn.commit()
-            return {
-                "return_code": return_code,
-                "invoice_code": invoice_code,
-                "total_refund": total_refund,
+            restored_json = row[3] or "[]"
+            restored_products = [
+                str(item.get("MASP") or "")
+                for item in json.loads(restored_json)
+                if item.get("MASP")
+            ]
+            result = {
+                "return_code": str(row[0]),
+                "invoice_code": str(row[1]),
+                "total_refund": Decimal(str(row[2] or 0)),
                 "restored_products": restored_products,
             }
+            conn.commit()
+            return result
         except Exception:
             conn.rollback()
             raise
@@ -525,71 +380,17 @@ class ReturnRepository:
             cursor.close()
 
     def delete_return(self, return_code, username, is_admin=False):
-        """Xóa phiếu và đảo đúng biến động kho trong cùng transaction."""
+        """Gọi Stored Procedure chỉ Admin được xóa và đảo biến động kho."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "SELECT CASE WHEN USER_NAME() = N'admin' THEN 1 ELSE 0 END"
+                "EXEC dbo.sp_XoaPhieuDoiTra @MAPDT = ?",
+                str(return_code),
             )
-            admin_row = cursor.fetchone()
-            if admin_row is None or int(admin_row[0] or 0) != 1:
-                raise PermissionError("Chỉ Admin được xóa phiếu đổi trả.")
-
-            cursor.execute("""
-                SELECT MAPDT
-                FROM dbo.PHIEU_DOI_TRA WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAPDT = ?
-            """, return_code)
-            if cursor.fetchone() is None:
-                raise LookupError("Phiếu đổi trả không còn tồn tại.")
-            cursor.execute("""
-                SELECT MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
-                FROM dbo.CHI_TIET_DOI_TRA WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAPDT = ?
-                ORDER BY MASP
-            """, return_code)
-            details = cursor.fetchall()
-            if not details:
-                raise ValueError(
-                    "Phiếu đổi trả không có chi tiết; không thể xác định biến động kho để đảo."
-                )
-
-            actions = self.build_inventory_reversal_actions(details)
-            for product_code, quantity, direction in actions:
-                if direction == "ADD":
-                    # Đảo phiếu đổi hàng có thể hoàn sản phẩm đã bị xóa mềm.
-                    if not restore_and_activate_product(cursor, product_code, quantity):
-                        raise LookupError(
-                            f"Không tìm thấy sản phẩm {product_code}; không thể đảo tồn kho."
-                        )
-                else:
-                    cursor.execute("""
-                        UPDATE dbo.SAN_PHAM
-                        SET SLTON = SLTON - ?
-                        WHERE MASP = ?
-                          AND ISNULL(SLTON, 0) >= ?
-                    """, quantity, product_code, quantity)
-                if cursor.rowcount != 1:
-                    if direction == "SUBTRACT":
-                        raise ValueError(
-                            f"Không thể xóa phiếu vì tồn kho {product_code} hiện không đủ "
-                            f"{quantity} sản phẩm để đảo lần nhập lại. Hãy kiểm tra các giao dịch bán hàng liên quan."
-                        )
-                    raise LookupError(
-                        f"Không tìm thấy sản phẩm {product_code}; không thể đảo tồn kho."
-                    )
-
-            cursor.execute(
-                "DELETE FROM dbo.CHI_TIET_DOI_TRA WHERE MAPDT = ?",
-                return_code,
-            )
-            cursor.execute(
-                "DELETE FROM dbo.PHIEU_DOI_TRA WHERE MAPDT = ?",
-                return_code,
-            )
-            if cursor.rowcount != 1:
-                raise RuntimeError("Không thể xóa đầu phiếu đổi trả.")
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận xóa phiếu đổi trả.")
             conn.commit()
             return True
         except Exception:
