@@ -52,22 +52,31 @@ class SanPhamRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_ThongTinSanPham ?",
-                str(product_code or "").strip(),
-            )
+            cursor.execute("""
+                SELECT
+                    MASP, TENSP, LOAI_SAN_PHAM, DVT,
+                    GIANHAP, GIABAN, SLTON, VAT, BARCODE
+                FROM dbo.vw_ThongTinSanPham
+                WHERE MASP = ? AND IS_DELETED = 0;
+            """, str(product_code or "").strip())
             row = cursor.fetchone()
             return self._product_dict(row) if row else None
         finally:
             cursor.close()
-
     def get_product_for_edit(self, product_code):
         """Lấy dữ liệu biểu mẫu cùng các mã tác giả/thể loại liên kết."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             code = str(product_code or "").strip()
-            cursor.execute("EXEC dbo.sp_ThongTinSanPhamChoSua ?", code)
+            cursor.execute("""
+                SELECT
+                    MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT,
+                    LOAI_SAN_PHAM, ISBN, NAMXB, MANXB,
+                    NGAYSX, MATH, BARCODE
+                FROM dbo.vw_ThongTinSanPham
+                WHERE MASP = ? AND IS_DELETED = 0;
+            """, code)
             row = cursor.fetchone()
             if row is None:
                 raise LookupError("Không tìm thấy sản phẩm cần chỉnh sửa!")
@@ -83,18 +92,23 @@ class SanPhamRepository:
                 "namxb": row[9], "manxb": row[10], "ngaysx": row[11],
                 "math": row[12], "barcode": row[13],
             }
-            cursor.execute("EXEC dbo.sp_DanhSachTacGiaCuaSanPham ?", code)
+            cursor.execute(
+                "SELECT MATG FROM dbo.THUOC_TG WHERE MASP = ? ORDER BY MATG",
+                code,
+            )
             product["selected_author_codes"] = {
                 item[0] for item in cursor.fetchall()
             }
-            cursor.execute("EXEC dbo.sp_DanhSachTheLoaiCuaSanPham ?", code)
+            cursor.execute(
+                "SELECT MATL FROM dbo.THUOC_TL WHERE MASP = ? ORDER BY MATL",
+                code,
+            )
             product["selected_genre_codes"] = {
                 item[0] for item in cursor.fetchall()
             }
             return product
         finally:
             cursor.close()
-
     def get_lookup_data(
         self,
         selected_publisher=None,
@@ -127,28 +141,56 @@ class SanPhamRepository:
                 separators=(",", ":"),
             )
 
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachNhaXuatBanChoSanPham ?",
-                selected_publisher,
-            )
+            cursor.execute("""
+                SELECT MANXB, TENNXB, ISNULL(IS_DELETED, 0)
+                FROM dbo.NHA_XUAT_BAN
+                WHERE ISNULL(IS_DELETED, 0) = 0
+                   OR (? IS NOT NULL AND MANXB = ?)
+                ORDER BY TENNXB;
+            """, selected_publisher, selected_publisher)
             publishers = [tuple(row) for row in cursor.fetchall()]
 
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachTacGiaChoSanPham ?",
-                authors_json,
-            )
+            cursor.execute("""
+                DECLARE @SelectedAuthorsJson NVARCHAR(MAX) = ?;
+                IF ISJSON(@SelectedAuthorsJson) <> 1
+                    THROW 53230, N'Danh sách tác giả đã chọn không phải JSON hợp lệ.', 1;
+
+                SELECT TG.MATG, TG.TENTG, ISNULL(TG.IS_DELETED, 0)
+                FROM dbo.TAC_GIA TG
+                WHERE ISNULL(TG.IS_DELETED, 0) = 0
+                   OR EXISTS (
+                        SELECT 1
+                        FROM OPENJSON(@SelectedAuthorsJson) J
+                        WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = TG.MATG
+                   )
+                ORDER BY TG.TENTG;
+            """, authors_json)
             authors = [tuple(row) for row in cursor.fetchall()]
 
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachTheLoaiChoSanPham ?",
-                genres_json,
-            )
+            cursor.execute("""
+                DECLARE @SelectedGenresJson NVARCHAR(MAX) = ?;
+                IF ISJSON(@SelectedGenresJson) <> 1
+                    THROW 53231, N'Danh sách thể loại đã chọn không phải JSON hợp lệ.', 1;
+
+                SELECT TL.MATL, TL.TENTL, ISNULL(TL.IS_DELETED, 0)
+                FROM dbo.THE_LOAI TL
+                WHERE ISNULL(TL.IS_DELETED, 0) = 0
+                   OR EXISTS (
+                        SELECT 1
+                        FROM OPENJSON(@SelectedGenresJson) J
+                        WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = TL.MATL
+                   )
+                ORDER BY TL.TENTL;
+            """, genres_json)
             genres = [tuple(row) for row in cursor.fetchall()]
 
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachThuongHieuChoSanPham ?",
-                selected_brand,
-            )
+            cursor.execute("""
+                SELECT MATH, TENTH, ISNULL(IS_DELETED, 0)
+                FROM dbo.THUONG_HIEU
+                WHERE ISNULL(IS_DELETED, 0) = 0
+                   OR (? IS NOT NULL AND MATH = ?)
+                ORDER BY TENTH;
+            """, selected_brand, selected_brand)
             brands = [tuple(row) for row in cursor.fetchall()]
 
             return {
@@ -159,7 +201,6 @@ class SanPhamRepository:
             }
         finally:
             cursor.close()
-
     def get_product_detail(self, product_code):
         """Lấy thông tin chung và phần chi tiết sách hoặc sản phẩm khác."""
         product = self.get_product(product_code)
@@ -171,19 +212,39 @@ class SanPhamRepository:
         try:
             code = str(product_code or "").strip()
             if product["loai"] == "Sách":
-                cursor.execute("EXEC dbo.sp_ChiTietSachSanPham ?", code)
+                cursor.execute("""
+                    SELECT ISBN, NAMXB, TENNXB
+                    FROM dbo.vw_ThongTinSanPham
+                    WHERE MASP = ? AND IS_DELETED = 0;
+                """, code)
                 book = cursor.fetchone()
                 product["isbn"] = book[0] if book else None
                 product["namxb"] = book[1] if book else None
                 product["ten_nxb"] = book[2] if book else None
 
-                cursor.execute("EXEC dbo.sp_DanhSachTenTacGiaCuaSanPham ?", code)
+                cursor.execute("""
+                    SELECT TG.TENTG
+                    FROM dbo.THUOC_TG TTG
+                    INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                    WHERE TTG.MASP = ?
+                    ORDER BY TG.TENTG;
+                """, code)
                 product["authors"] = [row[0] for row in cursor.fetchall()]
 
-                cursor.execute("EXEC dbo.sp_DanhSachTenTheLoaiCuaSanPham ?", code)
+                cursor.execute("""
+                    SELECT TL.TENTL
+                    FROM dbo.THUOC_TL TTL
+                    INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                    WHERE TTL.MASP = ?
+                    ORDER BY TL.TENTL;
+                """, code)
                 product["genres"] = [row[0] for row in cursor.fetchall()]
             else:
-                cursor.execute("EXEC dbo.sp_ChiTietSanPhamKhac ?", code)
+                cursor.execute("""
+                    SELECT NGAYSX, TENTH, XUATXU
+                    FROM dbo.vw_ThongTinSanPham
+                    WHERE MASP = ? AND IS_DELETED = 0;
+                """, code)
                 other = cursor.fetchone()
                 product["ngaysx"] = other[0] if other else None
                 product["brand_name"] = other[1] if other else None
@@ -191,7 +252,6 @@ class SanPhamRepository:
             return product
         finally:
             cursor.close()
-
     def get_permissions(self):
         """Đọc quyền EXECUTE của phiên cho Stored Procedure sản phẩm."""
         conn = self._connection()
