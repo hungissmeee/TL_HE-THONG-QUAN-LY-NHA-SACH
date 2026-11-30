@@ -44,47 +44,20 @@ class ShiftServiceTests(unittest.TestCase):
         self.repository = FakeShiftRepository()
         self.service = CaLamViecService(self.repository)
 
-    def test_create_shift_accepts_custom_hours_and_decimal_cash(self):
+    def test_create_shift_uses_fixed_schedule_and_decimal_cash(self):
         shift_id = self.service.create_shift({
-            "soca": 2, "ngaylam": "2026-11-28",
-            "tgmo": "09:30", "tgdong": "18:15",
-            "tmdauca": "500000"
+            "soca": 2, "ngaylam": "2026-11-28", "tmdauca": "500000"
         }, is_manager=True)
         self.assertEqual(shift_id, 12)
-        self.assertEqual(self.repository.created["tgmo"], "09:30:00")
-        self.assertEqual(self.repository.created["tgdong"], "18:15:00")
+        self.assertEqual(self.repository.created["tgmo"], "12:00:00")
+        self.assertEqual(self.repository.created["tgdong"], "17:00:00")
         self.assertEqual(self.repository.created["tmdauca"], Decimal("500000.00"))
 
-    def test_create_shift_accepts_overnight_hours(self):
-        self.service.create_shift({
-            "soca": 1, "ngaylam": "2026-11-28",
-            "tgmo": "22:00:00", "tgdong": "02:00:00",
-            "tmdauca": "0"
-        }, is_manager=True)
-        self.assertEqual(self.repository.created["tgmo"], "22:00:00")
-        self.assertEqual(self.repository.created["tgdong"], "02:00:00")
-
     def test_create_shift_rejects_unknown_shift_number(self):
-        with self.assertRaisesRegex(ValueError, "1, 2 hoặc 3"):
+        with self.assertRaisesRegex(ValueError, "ca 1"):
             self.service.create_shift({
-                "soca": 4, "ngaylam": "2026-11-28",
-                "tgmo": "09:00", "tgdong": "17:00", "tmdauca": "0"
+                "soca": 4, "ngaylam": "2026-11-28", "tmdauca": "0"
             }, is_manager=True)
-
-    def test_create_shift_rejects_equal_or_invalid_times(self):
-        cases = (
-            ("09:00", "09:00"),
-            ("invalid", "17:00"),
-            ("09:00", ""),
-            ("09:00:00+07:00", "17:00:00"),
-        )
-        for start, end in cases:
-            with self.subTest(start=start, end=end):
-                with self.assertRaises(ValueError):
-                    self.service.create_shift({
-                        "soca": 1, "ngaylam": "2026-11-28",
-                        "tgmo": start, "tgdong": end, "tmdauca": "0"
-                    }, is_manager=True)
 
     def test_create_shift_rejects_invalid_date(self):
         with self.assertRaisesRegex(ValueError, "Ngày làm"):
@@ -167,35 +140,25 @@ class ShiftServiceTests(unittest.TestCase):
                     self.service.register_current_shift(shift_id, "NV001")
 
 
-class ShiftCustomTimeTests(unittest.TestCase):
-    """Kiểm thử biểu mẫu cho phép tự chọn thời gian ca làm việc."""
+class ShiftScheduleTests(unittest.TestCase):
+    """Kiểm thử lịch ba ca cố định được thiết lập trong biểu mẫu."""
 
-    def test_shift_form_returns_user_selected_custom_times(self):
-        from PySide6.QtCore import QTime
-
+    def test_shift_form_returns_the_three_fixed_time_ranges(self):
         dialog = ShiftCreateDialog()
         self.addCleanup(dialog.close)
-        dialog.shift_number.setCurrentIndex(1)
-        dialog.open_time.setTime(QTime(9, 30))
-        dialog.close_time.setTime(QTime(18, 15))
 
-        values = dialog.get_values()
-        self.assertEqual((values["tgmo"], values["tgdong"]), ("09:30:00", "18:15:00"))
-        self.assertEqual(values["soca"], 2)
+        expected = {
+            0: ("07:00:00", "12:00:00"),
+            1: ("12:00:00", "17:00:00"),
+            2: ("17:00:00", "22:00:00"),
+        }
 
-    def test_shift_form_accepts_overnight_time_and_rejects_equal_times(self):
-        from PySide6.QtCore import QTime
-
-        dialog = ShiftCreateDialog()
-        self.addCleanup(dialog.close)
-        dialog.open_time.setTime(QTime(22, 0))
-        dialog.close_time.setTime(QTime(2, 0))
-        values = dialog.get_values()
-        self.assertEqual((values["tgmo"], values["tgdong"]), ("22:00:00", "02:00:00"))
-
-        dialog.close_time.setTime(QTime(22, 0))
-        with self.assertRaisesRegex(ValueError, "không được giống nhau"):
-            dialog.get_values()
+        for index, times in expected.items():
+            with self.subTest(shift=index + 1):
+                dialog.shift_number.setCurrentIndex(index)
+                values = dialog.get_values()
+                self.assertEqual((values["tgmo"], values["tgdong"]), times)
+                self.assertEqual(values["soca"], index + 1)
 
 
 class ShiftCashInputValidationTests(unittest.TestCase):
