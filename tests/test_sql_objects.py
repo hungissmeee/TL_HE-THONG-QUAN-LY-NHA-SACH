@@ -738,8 +738,21 @@ class SqlServerObjectTests(unittest.TestCase):
             self.sql,
         )
 
-    def test_installation_script_and_migration_stay_identical(self):
-        self.assertEqual(read_sql(SQL_FILE), read_sql(MIGRATION_FILE))
+    def test_fresh_install_script_and_initial_migration_have_separate_lifecycles(self):
+        initial_migration = read_sql(MIGRATION_FILE)
+        self.assertIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_LayVaiTroNhanVien",
+            initial_migration,
+        )
+        self.assertIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMaiDangApDung",
+            initial_migration,
+        )
+        self.assertNotIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_LayVaiTroNhanVien",
+            self.sql,
+        )
+        self.assertNotEqual(read_sql(SQL_FILE), initial_migration)
 
     def test_removed_simple_read_procedures_are_dropped_by_migration_022(self):
         names = (
