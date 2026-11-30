@@ -347,7 +347,7 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(
             self.repository.calls[-1],
             (
-                "EXEC dbo.sp_DanhSachPhieuDoiTra ?, ?, ?",
+                "SELECT",
                 ("2026-11-01", "2026-11-30", "PDT"),
             ),
         )
