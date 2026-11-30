@@ -974,6 +974,334 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_TaoPhieuDoiTra
+    @MAHD VARCHAR(20),
+    @LY_DO NVARCHAR(255),
+    @MANV VARCHAR(20),
+    @ChiTietJson NVARCHAR(MAX),
+    @RestoreJson NVARCHAR(MAX) = N'[]'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+        DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
+        DECLARE @NgayHoaDon DATETIME;
+        DECLARE @TrangThai BIT;
+        DECLARE @TyLeGiam DECIMAL(5,2);
+        DECLARE @TongTruoc DECIMAL(28,2);
+        DECLARE @TongSau DECIMAL(28,2);
+        DECLARE @TienHoan DECIMAL(15,2);
+        DECLARE @MAPDT VARCHAR(20);
+
+        IF @IsAdmin = 0
+        BEGIN
+            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+               OR IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+               OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = @MANV AND VAITRO = N'Quản lý'
+               )
+                THROW 51801, N'Chỉ Quản lý hoặc Admin được xử lý đổi trả.', 1;
+        END
+        ELSE
+            SET @MANV = 'admin';
+
+        IF NULLIF(LTRIM(RTRIM(@LY_DO)), N'') IS NULL OR LEN(@LY_DO) > 255
+            THROW 51802, N'Lý do đổi trả không hợp lệ.', 1;
+        IF ISJSON(@ChiTietJson) <> 1 OR ISJSON(@RestoreJson) <> 1
+            THROW 51803, N'Dữ liệu chi tiết hoặc danh sách khôi phục không phải JSON hợp lệ.', 1;
+
+        SELECT
+            @NgayHoaDon = HD.NGAYLAP,
+            @TrangThai = HD.TRANGTHAI,
+            @TyLeGiam = COALESCE(KM.TYLEGIAM, 0)
+        FROM dbo.HOA_DON HD WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.CHUONG_TRINH_KM KM WITH (UPDLOCK, HOLDLOCK)
+            ON KM.MAKM = HD.MAKM
+        WHERE HD.MAHD = @MAHD;
+
+        IF @NgayHoaDon IS NULL OR @TrangThai <> 1
+            THROW 51804, N'Hóa đơn không tồn tại hoặc đã bị hủy.', 1;
+        IF CAST(@NgayHoaDon AS DATE) <> CAST(SYSDATETIME() AS DATE)
+            THROW 51805, N'Chỉ được đổi trả trong cùng ngày lập hóa đơn.', 1;
+
+        DECLARE @Items TABLE (
+            MASP VARCHAR(20) NOT NULL PRIMARY KEY,
+            SOLUONG INT NOT NULL,
+            TINHTRANGHANG BIT NOT NULL,
+            HINH_THUC_XU_LY BIT NOT NULL
+        );
+        DECLARE @Restores TABLE (MASP VARCHAR(20) NOT NULL PRIMARY KEY);
+        DECLARE @InvoiceLines TABLE (
+            MASP VARCHAR(20) NOT NULL PRIMARY KEY,
+            SOLUONG_DA_BAN INT NOT NULL,
+            SOLUONG_DA_XU_LY INT NOT NULL,
+            SOLUONG_DA_HOAN_TIEN INT NOT NULL,
+            DONGIA DECIMAL(15,2) NOT NULL
+        );
+
+        INSERT INTO @Items (MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY)
+        SELECT MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
+        FROM OPENJSON(@ChiTietJson)
+        WITH (
+            MASP VARCHAR(20) '$.product_code',
+            SOLUONG INT '$.quantity',
+            TINHTRANGHANG BIT '$.condition',
+            HINH_THUC_XU_LY BIT '$.action'
+        );
+
+        INSERT INTO @Restores (MASP)
+        SELECT [value] FROM OPENJSON(@RestoreJson)
+        WHERE NULLIF(LTRIM(RTRIM([value])), '') IS NOT NULL;
+
+        IF NOT EXISTS (SELECT 1 FROM @Items)
+            THROW 51806, N'Phiếu đổi trả phải có ít nhất một sản phẩm.', 1;
+        IF (SELECT COUNT(*) FROM @Items) <> (SELECT COUNT(*) FROM OPENJSON(@ChiTietJson))
+            THROW 51807, N'Chi tiết đổi trả bị trùng mã hoặc thiếu dữ liệu.', 1;
+        IF EXISTS (
+            SELECT 1 FROM @Items
+            WHERE SOLUONG <= 0
+               OR (HINH_THUC_XU_LY = 1 AND TINHTRANGHANG <> 0)
+        )
+            THROW 51808, N'Số lượng, tình trạng hoặc hình thức xử lý đổi trả không hợp lệ.', 1;
+
+        INSERT INTO @InvoiceLines
+            (MASP, SOLUONG_DA_BAN, SOLUONG_DA_XU_LY, SOLUONG_DA_HOAN_TIEN, DONGIA)
+        SELECT
+            CTHD.MASP,
+            CTHD.SOLUONG,
+            COALESCE(R.DA_XU_LY, 0),
+            COALESCE(R.DA_HOAN_TIEN, 0),
+            CTHD.DONGIA
+        FROM dbo.CHI_TIET_HOA_DON CTHD WITH (UPDLOCK, HOLDLOCK)
+        OUTER APPLY (
+            SELECT
+                SUM(CTDT.SOLUONG) AS DA_XU_LY,
+                SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 THEN CTDT.SOLUONG ELSE 0 END) AS DA_HOAN_TIEN
+            FROM dbo.PHIEU_DOI_TRA PDT
+            INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
+            WHERE PDT.MAHD = CTHD.MAHD AND CTDT.MASP = CTHD.MASP
+        ) R
+        WHERE CTHD.MAHD = @MAHD;
+
+        IF NOT EXISTS (SELECT 1 FROM @InvoiceLines)
+            THROW 51809, N'Hóa đơn không có sản phẩm để đổi trả.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @Items I
+            LEFT JOIN @InvoiceLines L ON L.MASP = I.MASP
+            WHERE L.MASP IS NULL
+               OR L.SOLUONG_DA_XU_LY + I.SOLUONG > L.SOLUONG_DA_BAN
+        )
+            THROW 51810, N'Sản phẩm không thuộc hóa đơn hoặc số lượng đổi trả vượt số lượng còn lại.', 1;
+
+        SELECT @TongTruoc = SUM(
+            CAST(DONGIA AS DECIMAL(28,2))
+            * CAST(SOLUONG_DA_BAN - SOLUONG_DA_HOAN_TIEN AS DECIMAL(18,2))
+        )
+        FROM @InvoiceLines;
+
+        SELECT @TongSau = @TongTruoc - COALESCE(SUM(
+            CASE WHEN I.HINH_THUC_XU_LY = 0
+                 THEN CAST(I.SOLUONG AS DECIMAL(18,2)) * L.DONGIA
+                 ELSE 0 END
+        ), 0)
+        FROM @Items I
+        INNER JOIN @InvoiceLines L ON L.MASP = I.MASP;
+
+        IF @TongSau < 0 OR @TongTruoc < @TongSau
+            THROW 51811, N'Không thể tính tiền hoàn từ dữ liệu hóa đơn hiện tại.', 1;
+
+        SET @TienHoan =
+            (@TongTruoc - ROUND(@TongTruoc * @TyLeGiam / 100.0, 2))
+            - (@TongSau - ROUND(@TongSau * @TyLeGiam / 100.0, 2));
+
+        IF @TienHoan < 0
+            THROW 51812, N'Tiền hoàn tính được không hợp lệ.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @Items I
+            INNER JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK) ON SP.MASP = I.MASP
+            WHERE I.HINH_THUC_XU_LY = 1
+              AND (SP.IS_DELETED <> 0 OR SP.SLTON < I.SOLUONG)
+        )
+            THROW 51813, N'Sản phẩm không còn hoạt động hoặc không đủ tồn kho để đổi hàng.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @Items I
+            INNER JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK) ON SP.MASP = I.MASP
+            WHERE I.TINHTRANGHANG = 1
+              AND I.HINH_THUC_XU_LY = 0
+              AND SP.IS_DELETED = 1
+              AND NOT EXISTS (SELECT 1 FROM @Restores R WHERE R.MASP = I.MASP)
+        )
+            THROW 51814, N'Sản phẩm đã xóa mềm; cần xác nhận khôi phục trước khi hoàn hàng.', 1;
+
+        ;WITH StockOut AS (
+            SELECT MASP, SUM(SOLUONG) AS SOLUONG
+            FROM @Items
+            WHERE HINH_THUC_XU_LY = 1
+            GROUP BY MASP
+        )
+        UPDATE SP
+           SET SLTON = SP.SLTON - O.SOLUONG
+        FROM dbo.SAN_PHAM SP
+        INNER JOIN StockOut O ON O.MASP = SP.MASP
+        WHERE SP.IS_DELETED = 0 AND SP.SLTON >= O.SOLUONG;
+
+        IF @@ROWCOUNT <> (SELECT COUNT(*) FROM (
+            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
+        ) X)
+            THROW 51815, N'Không đủ tồn kho để đổi sản phẩm.', 1;
+
+        ;WITH StockIn AS (
+            SELECT MASP, SUM(SOLUONG) AS SOLUONG
+            FROM @Items
+            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
+            GROUP BY MASP
+        )
+        UPDATE SP
+           SET SLTON = SP.SLTON + I.SOLUONG,
+               IS_DELETED = 0
+        FROM dbo.SAN_PHAM SP
+        INNER JOIN StockIn I ON I.MASP = SP.MASP;
+
+        SELECT @MAPDT = 'PDT' + RIGHT(
+            '000000' + CONVERT(VARCHAR(18), COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18))), 0
+            ) + 1), 6
+        )
+        FROM dbo.PHIEU_DOI_TRA WITH (TABLOCKX, HOLDLOCK)
+        WHERE UPPER(LEFT(MAPDT, 3)) = 'PDT'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18)) IS NOT NULL;
+
+        INSERT INTO dbo.PHIEU_DOI_TRA
+            (MAPDT, NGAY_DOI_TRA, LY_DO, TONG_TIEN_HOAN, MAHD, MANV)
+        VALUES
+            (@MAPDT, SYSDATETIME(), @LY_DO, @TienHoan, @MAHD, @MANV);
+
+        INSERT INTO dbo.CHI_TIET_DOI_TRA
+            (MASP, MAPDT, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY)
+        SELECT MASP, @MAPDT, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
+        FROM @Items;
+
+        COMMIT TRANSACTION;
+
+        SELECT
+            @MAPDT AS MAPDT,
+            @MAHD AS MAHD,
+            @TienHoan AS TONG_TIEN_HOAN,
+            (SELECT MASP FROM @Restores R
+             INNER JOIN @Items I ON I.MASP = R.MASP
+             WHERE I.TINHTRANGHANG = 1 AND I.HINH_THUC_XU_LY = 0
+             FOR JSON PATH) AS RESTORED_JSON;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_XoaPhieuDoiTra
+    @MAPDT VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+            THROW 51901, N'Chỉ Admin được xóa phiếu đổi trả.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.PHIEU_DOI_TRA WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAPDT = @MAPDT
+        )
+            THROW 51902, N'Phiếu đổi trả không còn tồn tại.', 1;
+
+        DECLARE @Details TABLE (
+            MASP VARCHAR(20) NOT NULL,
+            SOLUONG INT NOT NULL,
+            TINHTRANGHANG BIT NOT NULL,
+            HINH_THUC_XU_LY BIT NOT NULL
+        );
+
+        INSERT INTO @Details (MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY)
+        SELECT MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
+        FROM dbo.CHI_TIET_DOI_TRA WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAPDT = @MAPDT;
+
+        IF NOT EXISTS (SELECT 1 FROM @Details)
+            THROW 51903, N'Phiếu đổi trả không có chi tiết để đảo tồn kho.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @Details D
+            INNER JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK) ON SP.MASP = D.MASP
+            WHERE D.TINHTRANGHANG = 1
+              AND D.HINH_THUC_XU_LY = 0
+              AND SP.SLTON < D.SOLUONG
+        )
+            THROW 51904, N'Tồn kho hiện tại không đủ để đảo lần nhập lại từ phiếu đổi trả.', 1;
+
+        ;WITH ReverseStockOut AS (
+            SELECT MASP, SUM(SOLUONG) AS SOLUONG
+            FROM @Details
+            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
+            GROUP BY MASP
+        )
+        UPDATE SP
+           SET SLTON = SP.SLTON - R.SOLUONG
+        FROM dbo.SAN_PHAM SP
+        INNER JOIN ReverseStockOut R ON R.MASP = SP.MASP
+        WHERE SP.SLTON >= R.SOLUONG;
+
+        IF @@ROWCOUNT <> (SELECT COUNT(*) FROM (
+            SELECT MASP FROM @Details
+            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
+            GROUP BY MASP
+        ) X)
+            THROW 51905, N'Không thể đảo tồn kho của hàng đã hoàn.', 1;
+
+        ;WITH ReverseStockIn AS (
+            SELECT MASP, SUM(SOLUONG) AS SOLUONG
+            FROM @Details
+            WHERE HINH_THUC_XU_LY = 1
+            GROUP BY MASP
+        )
+        UPDATE SP
+           SET SLTON = SP.SLTON + R.SOLUONG,
+               IS_DELETED = 0
+        FROM dbo.SAN_PHAM SP
+        INNER JOIN ReverseStockIn R ON R.MASP = SP.MASP;
+
+        DELETE FROM dbo.CHI_TIET_DOI_TRA WHERE MAPDT = @MAPDT;
+        DELETE FROM dbo.PHIEU_DOI_TRA WHERE MAPDT = @MAPDT;
+
+        IF @@ROWCOUNT <> 1
+            THROW 51906, N'Không thể xóa đầu phiếu đổi trả.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu
     @TuNgay DATE,
     @DenNgay DATE,
@@ -1126,5 +1454,5 @@ GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
 GO
