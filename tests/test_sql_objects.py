@@ -200,11 +200,10 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("ACTION_COUNT", validation_source)
         self.assertLess(validation, insert_items)
 
-    def test_shift_creation_allows_custom_and_overnight_hours(self):
+    def test_shift_creation_keeps_positive_number_and_ordered_hours(self):
         source = self._procedure(self.sql, "sp_TaoCa")
-        self.assertIn("@SOCA IS NULL OR @SOCA NOT IN (1, 2, 3)", source)
-        self.assertIn("@TGMO = @TGDONG", source)
-        self.assertNotIn("@TGMO >= @TGDONG", source)
+        self.assertIn("@SOCA <= 0", source)
+        self.assertIn("@TGMO >= @TGDONG", source)
 
     def test_return_deletion_rejects_invalid_same_product_exchange_data(self):
         source = self._procedure(self.sql, "sp_XoaPhieuDoiTra")
@@ -214,13 +213,12 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("TINHTRANGHANG <> 0", validation_source)
         self.assertIn("THROW 51908", validation_source)
 
-    def test_flexible_shift_time_migration_replaces_the_old_check_constraint(self):
-        migration = ROOT / "database" / "migrations" / "011_allow_flexible_shift_times.sql"
+    def test_restore_fixed_shift_migration_reinstates_original_constraints(self):
+        migration = ROOT / "database" / "migrations" / "012_restore_fixed_shift_schedule.sql"
         source = migration.read_text(encoding="utf-8-sig")
-        self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE", source)
-        self.assertIn("CHECK (TGMO <> TGDONG)", source)
-        self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_SOCA_DUONG", source)
-        self.assertIn("CHECK (SOCA BETWEEN 1 AND 3)", source)
+        self.assertIn("CHECK (TGMO < TGDONG)", source)
+        self.assertIn("CHECK (SOCA > 0)", source)
+        self.assertIn("TGMO >= TGDONG", source)
 
     def test_product_save_serializes_new_and_existing_product_writes(self):
         source = self._procedure(self.sql, "sp_LuuSanPham")
