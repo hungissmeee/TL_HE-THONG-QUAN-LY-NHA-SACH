@@ -178,11 +178,10 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
             Decimal("8"), "893001",
         )
 
-    def test_product_list_and_detail_use_shared_procedures(self):
+
+    def test_product_list_uses_procedure_and_detail_uses_shared_view(self):
         repository, cursor, _ = self.repository(
-            all_results=[[
-                self.product_row()
-            ]],
+            all_results=[[self.product_row()]],
             one_results=[self.product_row()],
         )
         rows = repository.list_products(" Sách ")
@@ -193,12 +192,10 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         )
         detail = repository.get_product("SP001")
         self.assertEqual(detail["masp"], "SP001")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_ThongTinSanPham ?", ("SP001",)),
-        )
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("SP001",))
 
-    def test_product_edit_loads_link_codes_using_procedures(self):
+    def test_product_edit_loads_link_codes_using_direct_selects(self):
         edit_row = (
             "SP001", "Sách thử", "Cuốn", Decimal("50000"), Decimal("75000"),
             2, Decimal("8"), "Sách", "9786040000000", 2025,
@@ -211,14 +208,10 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         result = repository.get_product_for_edit("SP001")
         self.assertEqual(result["selected_author_codes"], {"TG001"})
         self.assertEqual(result["selected_genre_codes"], {"TL001"})
-        self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_ThongTinSanPhamChoSua ?",
-                "EXEC dbo.sp_DanhSachTacGiaCuaSanPham ?",
-                "EXEC dbo.sp_DanhSachTheLoaiCuaSanPham ?",
-            ],
-        )
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[0][1], ("SP001",))
+        self.assertIn("SELECT MATG FROM dbo.THUOC_TG", cursor.calls[1][0])
+        self.assertIn("SELECT MATL FROM dbo.THUOC_TL", cursor.calls[2][0])
 
     def test_lookup_data_uses_json_for_selected_soft_deleted_links(self):
         repository, cursor, _ = self.repository(
@@ -239,21 +232,16 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(result["authors"][0][0], "TG001")
         self.assertEqual(result["genres"][0][0], "TL001")
         self.assertEqual(result["brands"][0][0], "TH001")
-        self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_DanhSachNhaXuatBanChoSanPham ?",
-                "EXEC dbo.sp_DanhSachTacGiaChoSanPham ?",
-                "EXEC dbo.sp_DanhSachTheLoaiChoSanPham ?",
-                "EXEC dbo.sp_DanhSachThuongHieuChoSanPham ?",
-            ],
-        )
+        self.assertIn("FROM dbo.NHA_XUAT_BAN", cursor.calls[0][0])
+        self.assertIn("OPENJSON(@SelectedAuthorsJson)", cursor.calls[1][0])
+        self.assertIn("OPENJSON(@SelectedGenresJson)", cursor.calls[2][0])
+        self.assertIn("FROM dbo.THUONG_HIEU", cursor.calls[3][0])
         self.assertEqual(cursor.calls[1][1], ('["TG001"]',))
         self.assertEqual(cursor.calls[2][1], ('["TL001"]',))
-        self.assertEqual(cursor.calls[0][1], ("NXB001",))
-        self.assertEqual(cursor.calls[3][1], ("TH001",))
+        self.assertEqual(cursor.calls[0][1], ("NXB001", "NXB001"))
+        self.assertEqual(cursor.calls[3][1], ("TH001", "TH001"))
 
-    def test_book_details_use_three_read_procedures(self):
+    def test_book_details_use_direct_selects(self):
         repository, cursor, _ = self.repository(
             one_results=[
                 self.product_row("Sách"),
@@ -265,17 +253,12 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(result["isbn"], "9786040000000")
         self.assertEqual(result["authors"], ["Tác giả A"])
         self.assertEqual(result["genres"], ["Trinh thám"])
-        self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_ThongTinSanPham ?",
-                "EXEC dbo.sp_ChiTietSachSanPham ?",
-                "EXEC dbo.sp_DanhSachTenTacGiaCuaSanPham ?",
-                "EXEC dbo.sp_DanhSachTenTheLoaiCuaSanPham ?",
-            ],
-        )
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[0][0])
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[1][0])
+        self.assertIn("FROM dbo.THUOC_TG TTG", cursor.calls[2][0])
+        self.assertIn("FROM dbo.THUOC_TL TTL", cursor.calls[3][0])
 
-    def test_other_product_detail_uses_procedure(self):
+    def test_other_product_detail_uses_shared_view(self):
         repository, cursor, _ = self.repository(
             one_results=[
                 self.product_row("Sản phẩm khác"),
@@ -285,11 +268,8 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         result = repository.get_product_detail("SP002")
         self.assertEqual(result["brand_name"], "Thương hiệu A")
         self.assertEqual(result["brand_origin"], "Việt Nam")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_ChiTietSanPhamKhac ?", ("SP002",)),
-        )
-
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("SP002",))
     def test_permissions_and_code_preview_use_procedures(self):
         repository, cursor, connection = self.repository(
             one_results=[
