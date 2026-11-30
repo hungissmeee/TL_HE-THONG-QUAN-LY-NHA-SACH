@@ -1390,6 +1390,16 @@ BEGIN
         IF NOT EXISTS (SELECT 1 FROM @Details)
             THROW 51903, N'Phiếu đổi trả không có chi tiết để đảo tồn kho.', 1;
 
+        -- Hình thức đổi sản phẩm cùng mã chỉ hợp lệ khi hàng trả bị hỏng.
+        -- Kiểm tra lại dữ liệu lịch sử trước khi đảo tồn kho để tránh đảo sai.
+        IF EXISTS (
+            SELECT 1
+            FROM @Details
+            WHERE HINH_THUC_XU_LY = 1
+              AND TINHTRANGHANG <> 0
+        )
+            THROW 51908, N'Dữ liệu phiếu đổi trả không hợp lệ: chỉ được đổi sản phẩm cùng mã khi hàng trả bị hỏng.', 1;
+
         IF EXISTS (
             SELECT 1
             FROM @Details D
@@ -1650,10 +1660,11 @@ BEGIN
                 THROW 52201, N'Chỉ Quản lý hoặc Admin được tạo ca làm việc.', 1;
         END;
 
-        IF @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
+        IF @SOCA NOT IN (1, 2, 3)
+           OR @TGMO IS NULL OR @TGDONG IS NULL
            OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
-           OR @TGMO >= @TGDONG
-            THROW 52202, N'Thông tin ca làm việc không hợp lệ.', 1;
+           OR @TGMO = @TGDONG
+            THROW 52202, N'Số ca phải từ 1 đến 3; giờ mở và giờ đóng phải khác nhau.', 1;
 
         IF EXISTS (
             SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
