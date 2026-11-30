@@ -149,7 +149,10 @@ class ReturnRepository:
         }
         items = []
         for item in self._fetch_all("""
-            SELECT MASP, TENSP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
+            SELECT
+                MASP,
+                COALESCE(TENSP, N'(Sản phẩm không còn trong danh mục)'),
+                SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
             FROM dbo.vw_ChiTietDoiTra
             WHERE MAPDT = ?
             ORDER BY MASP;
