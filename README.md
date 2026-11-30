@@ -420,7 +420,7 @@ Mở SQL Server Management Studio (SSMS) hoặc công cụ quản trị SQL Serv
 
 Script tự tạo SQL Server Login admin nếu Login chưa tồn tại. Nếu Login admin đã có, script giữ nguyên mật khẩu hiện tại. Script cũng tạo Database User admin, đưa vào db_owner, cấp quyền quản lý Login và tạo hồ sơ Admin trong bảng NHAN_VIEN.
 
-Tệp database/sql_objects.sql có thể chạy lại để cập nhật các View, Stored Procedure và Trigger vì sử dụng CREATE OR ALTER. Nếu chạy lỗi giữa chừng, cần xử lý lỗi rồi chạy lại toàn bộ tệp để hoàn tất các đối tượng còn thiếu.
+Tệp database/sql_objects.sql có thể chạy lại để cập nhật các View, Stored Procedure và Trigger vì sử dụng CREATE OR ALTER. Tệp cũng cấp quyền SELECT/EXECUTE cần thiết và thu hồi quyền ghi trực tiếp trên bảng khỏi các role nghiệp vụ; từ thời điểm này ứng dụng phải ghi dữ liệu qua Stored Procedure. Nếu chạy lỗi giữa chừng, cần xử lý lỗi rồi chạy lại toàn bộ tệp để hoàn tất các đối tượng còn thiếu.
 
 **Lưu ý:** Không sử dụng mật khẩu mẫu trong môi trường thực tế. Chỉ cấp quyền quản trị SQL Server cho người được ủy quyền.
 
@@ -431,7 +431,7 @@ Trước khi nâng cấp database đang sử dụng:
 1. Sao lưu database và ghi nhận trạng thái các migration đã chạy.
 2. Kiểm tra database có đúng schema mà ứng dụng hiện tại yêu cầu hay không.
 3. Nếu database chưa áp dụng thay đổi NOT NULL, chạy database/migrations/009_enforce_not_null.sql sau khi đã kiểm tra các cột được liệt kê trong migration không còn NULL.
-4. Chạy database/migrations/010_install_views_procedures_triggers.sql để cài đặt/cập nhật các View, Stored Procedure, Trigger và quyền tương ứng.
+4. Chạy database/migrations/010_install_views_procedures_triggers.sql để cài đặt/cập nhật các View, Stored Procedure, Trigger, cấp quyền EXECUTE/SELECT và thu hồi quyền ghi trực tiếp trên bảng.
 5. Kiểm thử đăng nhập bằng từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
 Nhánh này hiện theo dõi trực tiếp hai migration nâng cấp gần nhất: 009_enforce_not_null.sql và 010_install_views_procedures_triggers.sql, cùng migration 008_remove_return_detail_vat.sql. Các migration cũ 001–007 không có trong thư mục database/migrations/ của nhánh này; database được nâng cấp từ phiên bản cũ hơn phải đối chiếu lịch sử thay đổi đã áp dụng và hoàn tất các thay đổi nền tảng còn thiếu trước khi chạy 009/010. Không chạy migration chỉ dựa vào số thứ tự nếu chưa xác định trạng thái schema.
