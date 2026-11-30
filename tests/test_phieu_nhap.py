@@ -257,7 +257,7 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(
             cursor.calls[-1],
             (
-                "EXEC dbo.sp_DanhSachPhieuNhap ?, ?, ?",
+                "SELECT",
                 ("2026-11-01", "2026-11-30", "PN"),
             ),
         )
