@@ -229,19 +229,14 @@ class NhanVienRepository:
         cursor.execute(f"ALTER ROLE {role_identifier} ADD MEMBER {login};")
 
         cursor.execute("""
-            SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = ?
-        """, code)
-        if cursor.fetchone():
-            cursor.execute("""
-                UPDATE dbo.NHAN_VIEN
-                SET TENNV = ?, VAITRO = ?, SDT = ?
-                WHERE MANV = ?
-            """, name, role, phone, code)
-        else:
-            cursor.execute("""
-                INSERT INTO dbo.NHAN_VIEN (MANV, TENNV, VAITRO, SDT)
-                VALUES (?, ?, ?, ?)
-            """, code, name, role, phone)
+            EXEC dbo.sp_LuuHoSoNhanVien
+                @MANV = ?,
+                @TENNV = ?,
+                @VAITRO = ?,
+                @SDT = ?;
+        """, code, name, role, phone)
+        if cursor.fetchone() is None:
+            raise RuntimeError("Stored Procedure không xác nhận lưu hồ sơ nhân viên.")
 
     def update_employee_role(self, employee_code, role):
         conn = self._require_admin()
@@ -280,10 +275,12 @@ class NhanVienRepository:
                 f"ALTER ROLE {target_role} ADD MEMBER {member}"
             )
             cursor.execute("""
-                UPDATE dbo.NHAN_VIEN SET VAITRO = ? WHERE MANV = ?
-            """, role, code)
-            if cursor.rowcount != 1:
-                raise LookupError("Không tìm thấy hồ sơ nhân viên để cập nhật vai trò.")
+                EXEC dbo.sp_CapNhatVaiTroNhanVien
+                    @MANV = ?,
+                    @VAITRO = ?;
+            """, code, role)
+            if cursor.fetchone() is None:
+                raise RuntimeError("Stored Procedure không xác nhận cập nhật vai trò nhân viên.")
             conn.commit()
         except Exception:
             conn.rollback()
