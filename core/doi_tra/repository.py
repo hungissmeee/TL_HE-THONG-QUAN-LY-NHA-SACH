@@ -59,6 +59,7 @@ class ReturnRepository:
             (str(username or "").strip(),),
         )
         return str(row[0] or "").strip() if row else ""
+
     def list_eligible_invoices(self):
         """Chỉ hóa đơn còn hiệu lực phát sinh trong ngày hiện tại."""
         return [
@@ -74,6 +75,7 @@ class ReturnRepository:
                 ORDER BY NGAYLAP DESC, MAHD DESC;
             """)
         ]
+
     def get_invoice_items(self, invoice_code):
         """Lấy dòng hàng gốc, số lượng đã xử lý và số lượng đã hoàn tiền."""
         header = self._fetch_one("""
@@ -115,6 +117,7 @@ class ReturnRepository:
             "discount_rate": discount_rate,
             "items": items,
         }
+
     def list_returns(self, start_date, end_date, keyword=""):
         return self._fetch_all(
             "EXEC dbo.sp_DanhSachPhieuDoiTra ?, ?, ?",
@@ -166,7 +169,9 @@ class ReturnRepository:
                 ),
             })
         return {"header": header, "items": items}
+
     @staticmethod
+
     def build_inventory_reversal_actions(details):
         """Lập các biến động kho cần đảo khi xóa phiếu đổi trả."""
         actions = []
@@ -194,6 +199,7 @@ class ReturnRepository:
         return actions
 
     @staticmethod
+
     def get_stock_in_product_codes(items):
         """Lấy mã sản phẩm sẽ được cộng tồn khi lập phiếu đổi trả."""
         codes = {
@@ -239,6 +245,7 @@ class ReturnRepository:
             }
             for row in rows
         ]
+
     def create_return(
         self, payload, username, is_admin=False, confirmed_restore_codes=None
     ):
