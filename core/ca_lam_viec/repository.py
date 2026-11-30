@@ -46,10 +46,60 @@ class CaLamViecRepository:
         return row[0]
 
     def list_employee_shifts(self, username, is_accountant=False):
-        return self._fetch_all(
-            "EXEC dbo.sp_DanhSachCaNhanVien ?, ?",
-            (str(username or "").strip(), int(bool(is_accountant))),
-        )
+        return self._fetch_all("""
+            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @EmployeeCode VARCHAR(20) = ?;
+            DECLARE @IsAccountant BIT = ?;
+
+            SELECT
+                C.MACA,
+                C.SOCA,
+                CAST(C.NGAYLAM AS DATE) AS NGAYLAM_NGAY,
+                C.TGMO,
+                C.TGDONG,
+                COUNT(DISTINCT L.MANV) AS EmployeeCount,
+                CASE
+                    WHEN MAX(CASE WHEN L.MANV = @EmployeeCode THEN 1 ELSE 0 END) = 1
+                    THEN 1 ELSE 0
+                END AS IsRegistered,
+                C.TMCUOICA,
+                CASE WHEN @Now >= ShiftTime.EndAt THEN 1 ELSE 0 END AS IsEnded
+            FROM dbo.CA_LAM_VIEC C
+            CROSS APPLY (
+                SELECT
+                    DATEADD(
+                        SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                    ) AS StartAt,
+                    DATEADD(
+                        SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                        DATEADD(
+                            DAY,
+                            CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                        )
+                    ) AS EndAt
+            ) ShiftTime
+            LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
+            WHERE C.TGMO IS NOT NULL
+              AND C.TGDONG IS NOT NULL
+              AND (
+                    (@Now >= ShiftTime.StartAt AND @Now < ShiftTime.EndAt)
+                    OR (
+                        @IsAccountant = 1
+                        AND @Now >= ShiftTime.EndAt
+                        AND C.TMCUOICA IS NULL
+                    )
+              )
+            GROUP BY C.MACA, C.SOCA, CAST(C.NGAYLAM AS DATE),
+                     C.TGMO, C.TGDONG, C.TMCUOICA, ShiftTime.EndAt
+            ORDER BY CAST(C.NGAYLAM AS DATE) DESC, C.SOCA;
+        """, (
+            str(username or "").strip(),
+            int(bool(is_accountant)),
+        ))
 
     def register_current_shift(self, shift_id, username):
         """Gọi Stored Procedure đăng ký ca với kiểm tra thời gian và ca trùng."""
@@ -136,9 +186,26 @@ class CaLamViecRepository:
             cursor.close()
 
     def get_manager_summary(self):
-        row = self._fetch_one("EXEC dbo.sp_TomTatCaLamViecQuanLy")
+        row = self._fetch_one("""
+            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Today DATE = CONVERT(DATE, @Now);
+
+            SELECT
+                @Now AS SERVER_TIME,
+                COUNT(DISTINCT C.MACA) AS ACTIVE_SHIFTS,
+                COUNT(DISTINCT L.MANV) AS ACTIVE_EMPLOYEES,
+                (
+                    SELECT COUNT(*)
+                    FROM dbo.CA_LAM_VIEC
+                    WHERE NGAYLAM >= @Today
+                      AND NGAYLAM < DATEADD(DAY, 1, @Today)
+                ) AS TODAY_SHIFTS
+            FROM dbo.vw_ThongTinCaLamViec C
+            LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
+            WHERE @Now >= C.StartAt AND @Now < C.EndAt;
+        """)
         if row is None:
-            raise RuntimeError("Stored Procedure không trả về tổng quan ca làm việc.")
+            raise RuntimeError("SQL Server không trả về tổng quan ca làm việc.")
         return {
             "server_time": row[0],
             "active_shifts": int(row[1] or 0),
