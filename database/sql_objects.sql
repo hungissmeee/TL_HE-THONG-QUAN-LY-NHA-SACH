@@ -167,7 +167,7 @@ BEGIN
             FROM inserted I
             INNER JOIN dbo.PHIEU_DOI_TRA PDT ON PDT.MAPDT = I.MAPDT
         ) AS A
-        INNER JOIN dbo.CHI_TIET_HOA_DON HD
+        INNER JOIN dbo.CHI_TIET_HOA_DON HD WITH (UPDLOCK, HOLDLOCK)
             ON HD.MAHD = A.MAHD AND HD.MASP = A.MASP
         CROSS APPLY (
             SELECT SUM(CT.SOLUONG) AS SOLUONG_DA_XU_LY
@@ -2470,7 +2470,12 @@ GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_LuuHoSoNhanVien TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_CapNhatVaiTroNhanVien TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_XoaMemSanPham TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_LuuHoSoNhanVien TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_CapNhatVaiTroNhanVien TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_XoaMemSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
