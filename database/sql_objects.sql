@@ -5479,6 +5479,9 @@ GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_NhanVienKho;
