@@ -104,8 +104,8 @@ class ProductListColumnTests(unittest.TestCase):
         detail_source = inspect.getsource(ProductDetailDialog.setup_ui)
         from pathlib import Path
 
-        self.assertIn("EXEC dbo.sp_DanhSachSanPham", repository_source)
-        self.assertNotIn("SELECT", repository_source.upper())
+        self.assertIn("FROM dbo.vw_ThongTinSanPham", repository_source)
+        self.assertIn("SELECT", repository_source.upper())
 
         sql_source = (
             Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
