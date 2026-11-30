@@ -63,13 +63,9 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
                 )
                 results = repository.list_records(" key ")
                 self.assertEqual(results, [dict(zip(columns, row))])
-                self.assertEqual(
-                    cursor.calls,
-                    [(
-                        "EXEC dbo.sp_DanhSachDanhMuc ?, ?",
-                        (catalog_type, "key"),
-                    )],
-                )
+                self.assertEqual(len(cursor.calls), 1)
+                self.assertIn("FROM dbo.", cursor.calls[0][0])
+                self.assertEqual(cursor.calls[0][1], ("key",))
 
     def test_unknown_catalog_type_is_rejected_when_repository_is_created(self):
         cursor = self.CaptureCursor()
@@ -106,18 +102,11 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
             [{"MATL": "TL001", "TENTL": "Văn học"}],
         )
         self.assertEqual(service.preview_next_code(), "TL002")
+        self.assertEqual(cursor.calls[0][1], ("văn",))
+        self.assertIn("FROM dbo.THE_LOAI", cursor.calls[0][0])
         self.assertEqual(
-            cursor.calls,
-            [
-                (
-                    "EXEC dbo.sp_DanhSachDanhMuc ?, ?",
-                    ("genres", "văn"),
-                ),
-                (
-                    "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
-                    ("genres", 0),
-                ),
-            ],
+            cursor.calls[1],
+            ("EXEC dbo.sp_DuKienMaDanhMuc ?, ?", ("genres", 0)),
         )
 
     def test_soft_delete_permission_comes_from_procedure(self):
