@@ -5,12 +5,14 @@ on:
     branches:
       - main
       - "refactor-app"
+      - "refactor-sqlserver"
       - "refactor/**"
       - "fix/**"
   pull_request:
     branches:
       - main
       - "refactor-app"
+      - "refactor-sqlserver"
       - "refactor/**"
   workflow_dispatch:
 
