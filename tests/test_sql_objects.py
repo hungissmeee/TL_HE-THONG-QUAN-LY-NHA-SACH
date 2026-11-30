@@ -653,8 +653,19 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_LuuSanPham",
             "sp_XoaMemSanPham",
         }
-        called = set(re.findall(r"\bEXEC\s+dbo\\.(\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, expected)
+
+    def test_invoice_shift_validation_migration_uses_computed_shift_times(self):
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "015_move_invoice_reads_to_sql_objects.sql"
+        )
+        procedure = self._procedure(migration, "sp_XacNhanCaHienTai")
+        self.assertIn("CROSS APPLY", procedure)
+        self.assertIn("ShiftTime.StartAt", procedure)
+        self.assertIn("ShiftTime.EndAt", procedure)
+        self.assertNotIn("C.StartAt", procedure)
+        self.assertNotIn("C.EndAt", procedure)
 
     def test_shared_catalog_read_procedures_are_installed_and_granted(self):
         names = ("sp_DanhSachDanhMuc", "sp_DuKienMaDanhMuc", "sp_QuyenXoaMemDanhMuc")
@@ -697,7 +708,7 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_catalog_repository_does_not_keep_inline_reads_or_dynamic_table_names(self):
         source = self.repository_sources["core/danh_muc/repository.py"]
         self.assertNotRegex(source, r"\bSELECT\b")
-        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\\.")
+        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\.")
         self.assertIn("EXEC dbo.sp_DanhSachDanhMuc", source)
         self.assertIn("EXEC dbo.sp_DuKienMaDanhMuc", source)
         self.assertIn("EXEC dbo.sp_QuyenXoaMemDanhMuc", source)
@@ -744,9 +755,15 @@ class SqlServerObjectTests(unittest.TestCase):
 
     @staticmethod
     def _procedure(sql, name):
-        start = sql.index(f"CREATE OR ALTER PROCEDURE dbo.{name}")
-        end = sql.index("\nGO", start)
-        return sql[start:end]
+        declaration = re.search(
+            rf"^CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.{re.escape(name)}(?=\s|$)",
+            sql,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if declaration is None:
+            raise AssertionError(f"Không tìm thấy Stored Procedure dbo.{name}.")
+        end = sql.index("\nGO", declaration.start())
+        return sql[declaration.start():end]
 
     def test_document_codes_use_transaction_scoped_locks_before_row_locks(self):
         cases = {
@@ -811,10 +828,28 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("ACTION_COUNT", validation_source)
         self.assertLess(validation, insert_items)
 
-    def test_shift_creation_keeps_positive_number_and_ordered_hours(self):
+    def test_shift_creation_enforces_three_fixed_shift_numbers_and_hours(self):
         source = self._procedure(self.sql, "sp_TaoCa")
+        self.assertIn("@SOCA IS NULL", source)
         self.assertIn("@SOCA <= 0", source)
         self.assertIn("@TGMO >= @TGDONG", source)
+        self.assertIn("@SOCA NOT IN (1, 2, 3)", source)
+        self.assertIn("@TGMO = CAST('07:00:00' AS TIME(7))", source)
+        self.assertIn("@TGDONG = CAST('12:00:00' AS TIME(7))", source)
+        self.assertIn("@TGMO = CAST('12:00:00' AS TIME(7))", source)
+        self.assertIn("@TGDONG = CAST('17:00:00' AS TIME(7))", source)
+        self.assertIn("@TGMO = CAST('17:00:00' AS TIME(7))", source)
+        self.assertIn("@TGDONG = CAST('22:00:00' AS TIME(7))", source)
+        self.assertIn("THROW 52205", source)
+
+    def test_fixed_shift_table_constraint_exists_for_fresh_install_and_upgrade(self):
+        fresh_schema = read_sql(ROOT / "database" / "script.sql")
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "012_restore_fixed_shift_schedule.sql"
+        )
+        self.assertIn("CK_CA_LAM_VIEC_CA_CO_DINH", fresh_schema)
+        self.assertIn("CK_CA_LAM_VIEC_CA_CO_DINH", migration)
+        self.assertIn("THROW 51202", migration)
 
     def test_return_deletion_rejects_invalid_same_product_exchange_data(self):
         source = self._procedure(self.sql, "sp_XoaPhieuDoiTra")
@@ -829,6 +864,8 @@ class SqlServerObjectTests(unittest.TestCase):
         source = migration.read_text(encoding="utf-8-sig")
         self.assertIn("CHECK (TGMO < TGDONG)", source)
         self.assertIn("CHECK (SOCA > 0)", source)
+        self.assertIn("CK_CA_LAM_VIEC_CA_CO_DINH", source)
+        self.assertIn("THROW 51202", source)
         self.assertIn("TGMO >= TGDONG", source)
 
     def test_product_save_serializes_new_and_existing_product_writes(self):
