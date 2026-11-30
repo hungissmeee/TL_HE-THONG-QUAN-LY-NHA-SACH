@@ -209,7 +209,8 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
         cursor = self.CaptureCursor(one_results, all_results)
         return PhieuNhapRepository(self.CaptureConnection(cursor)), cursor
 
-    def test_get_employee_uses_procedure_and_preserves_admin_fallback(self):
+
+    def test_get_employee_uses_direct_select_and_preserves_admin_fallback(self):
         repository, cursor = self.repository(
             one_results=[("NV01", "Nhân viên A", "Nhân viên kho")]
         )
@@ -217,10 +218,8 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
             repository.get_employee("NV01"),
             {"manv": "NV01", "tennv": "Nhân viên A", "vaitro": "Nhân viên kho"},
         )
-        self.assertEqual(
-            cursor.calls,
-            [("EXEC dbo.sp_NhanVienLapPhieuNhap ?, ?", ("NV01", 0))],
-        )
+        self.assertIn("LEFT JOIN dbo.NHAN_VIEN", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NV01", 0))
 
         repository, cursor = self.repository(
             one_results=[(None, "Admin", "Quản lý")]
@@ -230,7 +229,6 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
             {"manv": None, "tennv": "Admin", "vaitro": "Quản lý"},
         )
         self.assertEqual(cursor.calls[0][1], ("admin", 1))
-
     def test_get_employee_rejects_missing_non_admin_profile(self):
         repository, _ = self.repository(one_results=[None])
         with self.assertRaisesRegex(LookupError, "chưa có hồ sơ"):
@@ -264,6 +262,7 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
             ),
         )
 
+
     def test_import_detail_maps_header_items_and_later_stock_flags(self):
         header = (
             "PN000001", "2026-11-01", "Nhập mua", "HD001",
@@ -276,8 +275,7 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
         ]
         history = [("SP001", True), ("SP002", False)]
         repository, cursor = self.repository(
-            one_results=[header],
-            all_results=[detail, history],
+            one_results=[header], all_results=[detail, history]
         )
         result = repository.get_import_detail("PN000001")
         self.assertEqual(result["header"]["mapn"], "PN000001")
@@ -287,16 +285,17 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
             [item["has_later_movement"] for item in result["items"]],
             [True, False],
         )
+        self.assertIn("FROM dbo.PHIEU_NHAP PN", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[0][1], ("PN000001",))
+        self.assertIn("FROM dbo.vw_ChiTietPhieuNhap", cursor.calls[1][0])
+        self.assertEqual(cursor.calls[1][1], ("PN000001",))
         self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_ThongTinPhieuNhap ?",
-                "EXEC dbo.sp_ChiTietPhieuNhap ?",
+            cursor.calls[2],
+            (
                 "EXEC dbo.sp_KiemTraLichSuKhoSauPhieuNhap ?, ?",
-            ],
+                ("PN000001", 1),
+            ),
         )
-        self.assertEqual(cursor.calls[-1][1], ("PN000001", 1))
-
     def test_import_detail_conservatively_locks_when_return_history_is_hidden(self):
         header = (
             "PN000001", "2026-11-01", "Nhập mua", "HD001",
@@ -318,6 +317,7 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
         self.assertTrue(result["header"]["has_later_stock_movement"])
         self.assertEqual(cursor.calls[-1][1], ("PN000001", 0))
 
+
     def test_cancelled_import_does_not_query_stock_history(self):
         header = (
             "PN000001", "2026-11-01", "Nhập mua", "HD001",
@@ -333,14 +333,9 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
         result = repository.get_import_detail("PN000001")
         self.assertFalse(result["header"]["has_later_stock_movement"])
         self.assertFalse(result["items"][0]["has_later_movement"])
-        self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_ThongTinPhieuNhap ?",
-                "EXEC dbo.sp_ChiTietPhieuNhap ?",
-            ],
-        )
-
+        self.assertEqual(len(cursor.calls), 2)
+        self.assertIn("FROM dbo.PHIEU_NHAP PN", cursor.calls[0][0])
+        self.assertIn("FROM dbo.vw_ChiTietPhieuNhap", cursor.calls[1][0])
     def test_missing_import_raises_lookup_error(self):
         repository, cursor = self.repository(one_results=[None])
         with self.assertRaisesRegex(LookupError, "Không tìm thấy phiếu nhập"):
