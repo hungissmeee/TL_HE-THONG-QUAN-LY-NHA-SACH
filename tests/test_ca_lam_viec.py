@@ -73,10 +73,8 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(self.repository.calls[-1][1], ())
     def test_employee_shift_list_passes_accountant_flag(self):
         self.repository.list_employee_shifts(" NV01 ", True)
-        self.assertEqual(
-            self.repository.calls[-1],
-            ("EXEC dbo.sp_DanhSachCaNhanVien ?, ?", ("NV01", 1)),
-        )
+        self.assertIn("FROM dbo.CA_LAM_VIEC C", self.repository.calls[-1][0])
+        self.assertEqual(self.repository.calls[-1][1], ("NV01", 1))
 
 
     def test_manager_summary_maps_the_procedure_result(self):
@@ -91,10 +89,8 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
                 "today_shifts": 3,
             },
         )
-        self.assertEqual(
-            self.repository.calls[-1],
-            ("EXEC dbo.sp_TomTatCaLamViecQuanLy", ()),
-        )
+        self.assertIn("ACTIVE_SHIFTS", self.repository.calls[-1][0])
+        self.assertEqual(self.repository.calls[-1][1], ())
     def test_current_shifts_use_shared_shift_view(self):
         self.repository.list_current_shifts()
         self.assertIn("FROM dbo.vw_ThongTinCaLamViec", self.repository.calls[-1][0])
@@ -104,18 +100,16 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
         self.repository.list_shift_history(
             "custom", "2026-11-01", "2026-11-30", " NV01 "
         )
+        self.assertIn("FROM dbo.CA_LAM_VIEC C", self.repository.calls[-1][0])
         self.assertEqual(
-            self.repository.calls[-1],
-            (
-                "EXEC dbo.sp_LichSuCaLamViec ?, ?, ?, ?",
-                ("custom", "2026-11-01", "2026-11-30", "NV01"),
-            ),
+            self.repository.calls[-1][1],
+            ("custom", "2026-11-01", "2026-11-30", "NV01"),
         )
 
     def test_preset_history_keeps_four_parameters_and_empty_dates(self):
         self.repository.list_shift_history("this_month")
         sql, params = self.repository.calls[-1]
-        self.assertEqual(sql, "EXEC dbo.sp_LichSuCaLamViec ?, ?, ?, ?")
+        self.assertIn("FROM dbo.CA_LAM_VIEC C", sql)
         self.assertEqual(params[0], "this_month")
         self.assertEqual(params[1], params[2])
         self.assertEqual(params[3], "")
