@@ -2958,6 +2958,47 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachHoaDon
+    @TuNgay DATE,
+    @DenNgay DATE,
+    @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 51128, N'Khoảng ngày lọc hóa đơn không hợp lệ.', 1;
+
+    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    SELECT
+        V.MAHD, V.NGAYLAP, V.MANV, V.TENNV,
+        V.MACA, V.SOCA, V.TIENKHACHDUA,
+        V.TONG_THANH_TOAN, V.TRANGTHAI
+    FROM dbo.vw_DanhSachHoaDon V
+    WHERE V.NGAYLAP >= @TuNgay
+      AND V.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
+      AND (
+          @TuKhoa IS NULL
+          OR V.MAHD LIKE N'%' + @TuKhoa + N'%'
+          OR V.MANV LIKE N'%' + @TuKhoa + N'%'
+          OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
+          OR CONVERT(NVARCHAR(20), V.MACA) LIKE N'%' + @TuKhoa + N'%'
+          OR CONVERT(NVARCHAR(20), V.SOCA) LIKE N'%' + @TuKhoa + N'%'
+          OR V.MAKM LIKE N'%' + @TuKhoa + N'%'
+          OR V.TENKM LIKE N'%' + @TuKhoa + N'%'
+          OR EXISTS (
+              SELECT 1
+              FROM dbo.CHI_TIET_HOA_DON CT
+              INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+              WHERE CT.MAHD = V.MAHD
+                AND (CT.MASP LIKE N'%' + @TuKhoa + N'%'
+                     OR SP.TENSP LIKE N'%' + @TuKhoa + N'%')
+          )
+      )
+    ORDER BY V.NGAYLAP DESC, V.MAHD DESC;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_ThongTinHoaDon
     @MAHD VARCHAR(20)
 AS
@@ -3038,7 +3079,7 @@ BEGIN
     WHERE ISNULL(SP.IS_DELETED, 0) = 0
       AND SP.GIABAN = I.DONGIA
       AND SP.VAT = I.VAT
-      AND SP.GIANHAP >= 0;
+      AND COALESCE(SP.GIANHAP, 0) >= 0;
 
     IF (SELECT COUNT(*) FROM @CurrentProducts) <> (SELECT COUNT(*) FROM @Items)
         THROW 51124, N'Sản phẩm không còn hoạt động hoặc giá bán/VAT đã thay đổi. Hãy tải lại giỏ hàng.', 1;
@@ -4112,6 +4153,9 @@ GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMaiDangApDung TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMaiDangApDung TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_ThongTinHoaDon TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongTinHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_ThongTinHoaDon TO rl_KeToan;
