@@ -19,17 +19,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QDateEdit,
     QLineEdit,
+    QTimeEdit,
 )
 
 
 class ShiftCreateDialog(QDialog):
-    """Tạo một trong ba ca cố định mỗi ngày, trong khung 07:00–22:00."""
-
-    SHIFT_SCHEDULE = {
-        1: (QTime(7, 0), QTime(12, 0)),
-        2: (QTime(12, 0), QTime(17, 0)),
-        3: (QTime(17, 0), QTime(22, 0)),
-    }
+    """Tạo ca với số ca 1–3 và khung giờ do Quản lý lựa chọn."""
 
     def __init__(self, parent=None):
         """Khởi tạo biểu mẫu tạo ca và thiết lập lịch giờ theo số ca được chọn."""
@@ -41,8 +36,8 @@ class ShiftCreateDialog(QDialog):
         title.setStyleSheet("font-size: 19px; font-weight: bold;")
 
         note = QLabel(
-            "Mỗi ngày có tối đa 3 ca cố định: Ca 1 (07:00–12:00), "
-            "Ca 2 (12:00–17:00), Ca 3 (17:00–22:00)."
+            "Chọn số ca và giờ làm tùy ý. Giờ đóng có thể sang ngày hôm sau; "
+            "giờ mở và giờ đóng không được giống nhau."
         )
         note.setWordWrap(True)
 
@@ -50,7 +45,6 @@ class ShiftCreateDialog(QDialog):
         self.shift_number.addItem("Ca 1 (07:00 – 12:00)", 1)
         self.shift_number.addItem("Ca 2 (12:00 – 17:00)", 2)
         self.shift_number.addItem("Ca 3 (17:00 – 22:00)", 3)
-        self.shift_number.currentIndexChanged.connect(self._update_shift_times)
 
         self.work_date = QDateEdit()
         self.work_date.setCalendarPopup(True)
@@ -58,11 +52,13 @@ class ShiftCreateDialog(QDialog):
         self.work_date.setDate(QDate.currentDate())
         self.work_date.setMinimumDate(QDate.currentDate())
 
-        self.open_time = QLineEdit()
-        self.open_time.setReadOnly(True)
+        self.open_time = QTimeEdit()
+        self.open_time.setDisplayFormat("HH:mm")
+        self.open_time.setTime(QTime(7, 0))
 
-        self.close_time = QLineEdit()
-        self.close_time.setReadOnly(True)
+        self.close_time = QTimeEdit()
+        self.close_time.setDisplayFormat("HH:mm")
+        self.close_time.setTime(QTime(12, 0))
 
         self.opening_cash = QLineEdit("0")
         self.opening_cash.setPlaceholderText("Ví dụ: 500000")
@@ -95,15 +91,6 @@ class ShiftCreateDialog(QDialog):
         layout.addSpacing(12)
         layout.addLayout(buttons)
 
-        self._update_shift_times()
-
-    def _update_shift_times(self, *_):
-        """Tự điền giờ bắt đầu và kết thúc theo ca làm việc cố định."""
-        shift_number = int(self.shift_number.currentData())
-        start, end = self.SHIFT_SCHEDULE[shift_number]
-        self.open_time.setText(start.toString("HH:mm"))
-        self.close_time.setText(end.toString("HH:mm"))
-
     @staticmethod
     def _parse_cash(text, field_name):
         """Chuyển số tiền đầu ca thành giá trị Decimal hợp lệ."""
@@ -130,9 +117,12 @@ class ShiftCreateDialog(QDialog):
         self.accept()
 
     def get_values(self):
-        """Trả về ngày làm, số ca, giờ bắt đầu, giờ kết thúc và tiền đầu ca."""
+        """Trả về ngày làm, số ca, giờ do người dùng chọn và tiền đầu ca."""
         shift_number = int(self.shift_number.currentData())
-        start, end = self.SHIFT_SCHEDULE[shift_number]
+        start = self.open_time.time()
+        end = self.close_time.time()
+        if start == end:
+            raise ValueError("Giờ mở và giờ đóng không được giống nhau.")
         opening_cash = self._parse_cash(self.opening_cash.text(), "tiền đầu ca")
 
         return {
