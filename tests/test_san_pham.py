@@ -1,6 +1,7 @@
 """Unit tests for san pham va danh muc functionality."""
 
 import unittest
+from datetime import date
 from tests._test_support import *
 
 
@@ -109,7 +110,7 @@ class ProductListColumnTests(unittest.TestCase):
             Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
         ).read_text(encoding="utf-8-sig")
         start = sql_source.index("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham")
-        end = sql_source.index("\\nGO", start)
+        end = sql_source.index("\nGO", start)
         list_procedure = sql_source[start:end]
         self.assertIn("FROM dbo.vw_ThongTinSanPham V", list_procedure)
         self.assertIn("V.ISBN LIKE N'%'", list_procedure)
