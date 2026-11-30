@@ -3139,12 +3139,29 @@ BEGIN
             ON L.MANV = NV.MANV
         INNER JOIN dbo.CA_LAM_VIEC C WITH (UPDLOCK, HOLDLOCK)
             ON C.MACA = L.MACA
+        CROSS APPLY (
+            SELECT
+                DATEADD(
+                    SECOND,
+                    DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                    CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                ) AS StartAt,
+                DATEADD(
+                    SECOND,
+                    DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                    DATEADD(
+                        DAY,
+                        CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                    )
+                ) AS EndAt
+        ) AS ShiftTime
         WHERE NV.MANV = @MANV
           AND C.MACA = @MACA
           AND C.NGAYLAM >= CONVERT(DATE, @Now)
           AND C.NGAYLAM < DATEADD(DAY, 1, CONVERT(DATE, @Now))
-          AND @Now >= C.StartAt
-          AND @Now < C.EndAt
+          AND @Now >= ShiftTime.StartAt
+          AND @Now < ShiftTime.EndAt
           AND C.TMCUOICA IS NULL
     )
         THROW 51127, N'Ca làm việc đã kết thúc, đã được chốt hoặc nhân viên không còn đăng ký hiệu lực.', 1;
