@@ -154,6 +154,7 @@ class PromotionRepositoryProcedureTests(unittest.TestCase):
 
     def test_promotion_list_passes_keyword_and_deleted_filter(self):
         repository, cursor, _ = self.repository(
+            one_results=[(1,)],
             all_results=[[
                 ("KM001", "Khuyến mãi", Decimal("10.00"),
                  datetime(2026, 11, 1), datetime(2026, 11, 30), 0, "Đang áp dụng")
