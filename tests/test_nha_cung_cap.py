@@ -112,10 +112,8 @@ class SupplierRepositoryProcedureTests(unittest.TestCase):
         )
         rows = repository.list_suppliers(" NCC ", show_inactive=True)
         self.assertEqual(rows[0][0], "NCC001")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("SELECT", ("NCC", 1)),
-        )
+        self.assertIn("FROM dbo.NHA_CUNG_CAP", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NCC", 1))
 
 
     def test_supplier_detail_uses_direct_select(self):
