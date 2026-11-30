@@ -337,7 +337,7 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
             self.repository.get_invoice_items("HD404")
 
 
-    def test_return_list_uses_procedure_and_detail_uses_direct_select(self):
+    def test_return_list_and_detail_use_direct_select(self):
         self.repository.all_results = [[
             ("PDT000001", "2026-11-30", "HD000001", "Nhân viên",
              "Hàng lỗi", 2, Decimal("180.00"))
