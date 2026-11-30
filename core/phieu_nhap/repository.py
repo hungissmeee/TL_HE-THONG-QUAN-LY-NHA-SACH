@@ -60,12 +60,7 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT MANCC, TENNCC
-                FROM dbo.NHA_CUNG_CAP
-                WHERE ISNULL(IS_DELETED, 0) = 0
-                ORDER BY TENNCC, MANCC;
-            """)
+            cursor.execute("EXEC dbo.sp_DanhSachNhaCungCap @ChiChoPhieuNhap = 1")
             return [
                 (str(row[0]), str(row[1] or ""))
                 for row in cursor.fetchall()
