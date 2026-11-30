@@ -304,7 +304,9 @@ BEGIN
 
             IF @TyLeGiam IS NULL
                 THROW 51112, N'Khuyến mãi không tồn tại, đã ngừng hoặc hết hạn.', 1;
-        END;
+        END
+        ELSE
+            SET @TyLeGiam = 0;
 
         SELECT @TienHang = SUM(CAST(DONGIA * SOLUONG AS DECIMAL(28,2)))
         FROM @Items;
@@ -519,6 +521,8 @@ BEGIN
             (@MAPN, SYSDATETIME(), @LOAIPHIEUNHAP, @SHDNCC,
              @TongTriGia, @MANV, @MANCC, 1);
 
+        SET @ExpectedProducts = (SELECT COUNT(*) FROM @Items);
+
         UPDATE SP
            SET GIANHAP = CAST((
                 CAST(SP.SLTON AS DECIMAL(18,2)) * CAST(SP.GIANHAP AS DECIMAL(18,2))
@@ -531,7 +535,8 @@ BEGIN
         INNER JOIN @Items I ON I.MASP = SP.MASP
         WHERE SP.IS_DELETED = 0;
 
-        IF @@ROWCOUNT <> (SELECT COUNT(*) FROM @Items)
+        SET @UpdatedProducts = @@ROWCOUNT;
+        IF @UpdatedProducts <> @ExpectedProducts
             THROW 51411, N'Không thể cập nhật tồn kho và giá nhập bình quân cho toàn bộ sản phẩm.', 1;
 
         INSERT INTO dbo.CHI_TIET_PHIEU_NHAP
@@ -1157,6 +1162,10 @@ BEGIN
             SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
         ) ExpectedOut;
 
+        SELECT @ExpectedStockOut = COUNT(*) FROM (
+            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
+        ) ExpectedOut;
+
         ;WITH StockOut AS (
             SELECT MASP, SUM(SOLUONG) AS SOLUONG
             FROM @Items
@@ -1169,9 +1178,8 @@ BEGIN
         INNER JOIN StockOut O ON O.MASP = SP.MASP
         WHERE SP.IS_DELETED = 0 AND SP.SLTON >= O.SOLUONG;
 
-        IF @@ROWCOUNT <> (SELECT COUNT(*) FROM (
-            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
-        ) X)
+        SET @UpdatedStockOut = @@ROWCOUNT;
+        IF @UpdatedStockOut <> @ExpectedStockOut
             THROW 51815, N'Không đủ tồn kho để đổi sản phẩm.', 1;
 
         ;WITH StockIn AS (
@@ -1286,11 +1294,8 @@ BEGIN
         INNER JOIN ReverseStockOut R ON R.MASP = SP.MASP
         WHERE SP.SLTON >= R.SOLUONG;
 
-        IF @@ROWCOUNT <> (SELECT COUNT(*) FROM (
-            SELECT MASP FROM @Details
-            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
-            GROUP BY MASP
-        ) X)
+        SET @UpdatedReverseOut = @@ROWCOUNT;
+        IF @UpdatedReverseOut <> @ExpectedReverseOut
             THROW 51905, N'Không thể đảo tồn kho của hàng đã hoàn.', 1;
 
         ;WITH ReverseStockIn AS (
