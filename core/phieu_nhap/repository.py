@@ -93,12 +93,29 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachPhieuNhap ?, ?, ?",
-                start_date,
-                end_date,
-                str(keyword or "").strip() or None,
-            )
+            cursor.execute("""
+                DECLARE @TuNgay DATE = ?;
+                DECLARE @DenNgay DATE = ?;
+                DECLARE @TuKhoa NVARCHAR(100) = ?;
+                IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+                    THROW 51430, N'Khoảng ngày lọc phiếu nhập không hợp lệ.', 1;
+                SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+                SELECT V.MAPN, V.NGAYNHAP, V.MANV, V.TENNV,
+                       V.MANCC, V.TENNCC, V.LOAIPHIEUNHAP,
+                       V.SHDNCC, V.TONGTRIGIA, ISNULL(V.TRANGTHAI, 1)
+                FROM dbo.vw_DanhSachPhieuNhap V
+                WHERE V.NGAYNHAP >= @TuNgay
+                  AND V.NGAYNHAP < DATEADD(DAY, 1, @DenNgay)
+                  AND (
+                    @TuKhoa IS NULL OR V.MAPN LIKE N'%' + @TuKhoa + N'%'
+                    OR V.SHDNCC LIKE N'%' + @TuKhoa + N'%'
+                    OR V.MANV LIKE N'%' + @TuKhoa + N'%'
+                    OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
+                    OR V.MANCC LIKE N'%' + @TuKhoa + N'%'
+                    OR V.TENNCC LIKE N'%' + @TuKhoa + N'%'
+                  )
+                ORDER BY V.NGAYNHAP DESC, V.MAPN DESC;
+            """, start_date, end_date, str(keyword or "").strip() or None)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
