@@ -129,8 +129,8 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_report_repository_uses_procedures_instead_of_inline_selects(self):
         source = self.repository_sources["core/bao_cao/repository.py"]
-        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.")
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertNotRegex(source, r"\bFROM\s+dbo\.")
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         expected = {
             "sp_DanhSachNhanVienBaoCao",
             "sp_BaoCaoBanHangNgay",
