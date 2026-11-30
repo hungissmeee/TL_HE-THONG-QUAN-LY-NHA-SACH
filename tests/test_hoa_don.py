@@ -1,5 +1,6 @@
 """Unit tests for hoa don functionality."""
 
+import json
 import unittest
 from tests._test_support import *
 
@@ -102,12 +103,11 @@ class InvoiceServiceTests(unittest.TestCase):
 
 
 class InvoiceCostSnapshotTests(unittest.TestCase):
-    def test_invoice_persists_cost_captured_under_product_lock(self):
+    def test_invoice_delegates_atomic_creation_to_sql_procedure(self):
         class FakeCursor:
             def __init__(self):
                 self.calls = []
                 self.last_sql = ""
-                self.rowcount = 1
 
             def execute(self, sql, *params):
                 self.last_sql = sql
@@ -115,14 +115,8 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
                 return self
 
             def fetchone(self):
-                if "ORIGINAL_LOGIN()" in self.last_sql:
-                    return ("NV001",)
-                if "SELECT TOP (1) C.MACA" in self.last_sql:
-                    return (10,)
-                if "SELECT GIABAN, VAT, GIANHAP" in self.last_sql:
-                    return (Decimal("100.25"), Decimal("8.00"), Decimal("50.75"))
-                if "MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD" in self.last_sql:
-                    return (0,)
+                if "EXEC dbo.sp_TaoHoaDon" in self.last_sql:
+                    return ("HD000001",)
                 return None
 
             def close(self):
@@ -163,13 +157,20 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
         self.assertEqual(code, "HD000001")
         self.assertTrue(connection.committed)
         self.assertFalse(connection.rolled_back)
-        sql_calls = connection.fake_cursor.calls
-        cost_read = next(call for call in sql_calls if "SELECT GIABAN, VAT, GIANHAP" in call[0])
-        self.assertIn("UPDLOCK, HOLDLOCK", cost_read[0])
-        detail_insert = next(call for call in sql_calls if "INSERT INTO dbo.CHI_TIET_HOA_DON" in call[0])
-        self.assertIn("GIAVON", detail_insert[0])
-        self.assertEqual(detail_insert[1][-1], Decimal("50.75"))
-
+        self.assertEqual(len(connection.fake_cursor.calls), 1)
+        sql, params = connection.fake_cursor.calls[0]
+        self.assertIn("EXEC dbo.sp_TaoHoaDon", sql)
+        self.assertEqual(params[0], "NV001")
+        self.assertEqual(params[1], 10)
+        self.assertEqual(params[2], Decimal("200.50"))
+        self.assertIsNone(params[3])
+        details = json.loads(params[4])
+        self.assertEqual(details, [{
+            "product_code": "SP001",
+            "quantity": 2,
+            "price": "100.25",
+            "vat": "8.00",
+        }])
 
 class InvoiceSafetyTests(unittest.TestCase):
     """Kiểm thử các quy tắc chống hoàn kho trùng và xác thực ca khi lưu."""
@@ -193,7 +194,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             InvoiceWindow._assert_no_return_vouchers(True)
 
-    def test_invoice_list_rounds_discount_before_subtracting(self):
+    def test_invoice_list_reads_shared_sql_view(self):
         class CapturingCursor:
             def __init__(self):
                 self.sql = None
@@ -225,21 +226,8 @@ class InvoiceSafetyTests(unittest.TestCase):
         )
 
         sql = connection.query_cursor.sql
-        self.assertIn(
-            "COALESCE(SUM(CT.DONGIA * CT.SOLUONG), 0)\n"
-            "                        - ROUND(",
-            sql,
-        )
-        self.assertIn(
-            "COALESCE(KM.TYLEGIAM, 0) / 100.0,\n"
-            "                            2",
-            sql,
-        )
-        self.assertIn(") AS TOTAL_AMOUNT", sql)
-        self.assertNotIn(
-            "* (1 - COALESCE(KM.TYLEGIAM, 0) / 100.0)",
-            sql,
-        )
+        self.assertIn("FROM dbo.vw_DanhSachHoaDon V", sql)
+        self.assertIn("V.TONG_THANH_TOAN", sql)
         self.assertEqual(
             connection.query_cursor.params,
             ("2026-11-01", "2026-11-29"),
