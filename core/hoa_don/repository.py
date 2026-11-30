@@ -89,38 +89,12 @@ class HoaDonRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            sql = """
-                SELECT
-                    V.MAHD, V.NGAYLAP, V.MANV, V.TENNV,
-                    V.MACA, V.SOCA, V.TIENKHACHDUA,
-                    V.TONG_THANH_TOAN, V.TRANGTHAI
-                FROM dbo.vw_DanhSachHoaDon V
-                WHERE V.NGAYLAP >= ?
-                  AND V.NGAYLAP < DATEADD(DAY, 1, CAST(? AS date))
-            """
-            params = [start_date, end_date]
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += """
-                    AND (
-                        V.MAHD LIKE ? OR V.MANV LIKE ? OR V.TENNV LIKE ?
-                        OR CONVERT(NVARCHAR(20), V.MACA) LIKE ?
-                        OR CONVERT(NVARCHAR(20), V.SOCA) LIKE ?
-                        OR V.MAKM LIKE ? OR V.TENKM LIKE ?
-                        OR EXISTS (
-                            SELECT 1
-                            FROM dbo.CHI_TIET_HOA_DON CT_SEARCH
-                            INNER JOIN dbo.SAN_PHAM SP_SEARCH
-                                ON SP_SEARCH.MASP = CT_SEARCH.MASP
-                            WHERE CT_SEARCH.MAHD = V.MAHD
-                              AND (CT_SEARCH.MASP LIKE ? OR SP_SEARCH.TENSP LIKE ?)
-                        )
-                    )
-                """
-                params.extend([like] * 9)
-            sql += " ORDER BY V.NGAYLAP DESC, V.MAHD DESC"
-            cursor.execute(sql, *params)
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachHoaDon ?, ?, ?",
+                start_date,
+                end_date,
+                str(keyword or "").strip() or None,
+            )
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -155,7 +129,6 @@ class HoaDonRepository:
         finally:
             cursor.close()
 
-    @staticmethod
     @staticmethod
     def assert_cart_prices_unchanged(cursor, cart, promotion_code, expected_discount_rate):
         """Đối chiếu giá/VAT/khuyến mãi qua Stored Procedure; trả lại ảnh chụp giá vốn."""
