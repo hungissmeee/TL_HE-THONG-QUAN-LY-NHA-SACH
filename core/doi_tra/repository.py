@@ -94,10 +94,25 @@ class ReturnRepository:
 
         discount_rate = Decimal(str(header[1] or 0))
         items = []
-        for row in self._fetch_all(
-            "EXEC dbo.sp_DongHangHoaDonDoiTra ?",
-            (str(invoice_code),),
-        ):
+        for row in self._fetch_all("""
+            SELECT CT.MASP,
+                   COALESCE(SP.TENSP, N'(Sản phẩm không còn trong danh mục)'),
+                   COALESCE(SP.DVT, N''), COALESCE(CT.SOLUONG, 0),
+                   COALESCE(R.DA_XU_LY, 0), COALESCE(R.DA_HOAN_TIEN, 0),
+                   COALESCE(CT.DONGIA, 0)
+            FROM dbo.CHI_TIET_HOA_DON CT
+            LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+            OUTER APPLY (
+                SELECT SUM(COALESCE(CTDT.SOLUONG, 0)) AS DA_XU_LY,
+                       SUM(CASE WHEN ISNULL(CTDT.HINH_THUC_XU_LY, 0) = 0
+                                THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END) AS DA_HOAN_TIEN
+                FROM dbo.PHIEU_DOI_TRA PDT
+                INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
+                WHERE PDT.MAHD = CT.MAHD AND CTDT.MASP = CT.MASP
+            ) R
+            WHERE CT.MAHD = ?
+            ORDER BY CT.MASP;
+        """, (str(invoice_code),))
             purchased = int(row[3] or 0)
             processed = int(row[4] or 0)
             refunded = int(row[5] or 0)
