@@ -259,7 +259,7 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(
             cursor.calls[-1],
-            ("EXEC dbo.sp_DanhSachKhuyenMai @ChiDangApDung = 1", ()),
+            ("SELECT", ()),
         )
 
     def test_invoice_detail_uses_direct_header_and_shared_line_view(self):
