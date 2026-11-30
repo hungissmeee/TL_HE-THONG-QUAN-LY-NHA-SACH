@@ -94,98 +94,17 @@ class CaLamViecRepository:
             cursor.close()
 
     def register_current_shift(self, shift_id, username):
-        """Kiểm tra thời gian, tài khoản gốc, trùng ca và ghi đăng ký nguyên tử."""
+        """Gọi Stored Procedure đăng ký ca với kiểm tra thời gian và ca trùng."""
         conn = self._connection()
         cursor = conn.cursor()
-        sql = """
-            SET XACT_ABORT ON;
-            DECLARE @Maca INT = ?;
-            DECLARE @Manv VARCHAR(20) = ?;
-            DECLARE @Now DATETIME2 = SYSDATETIME();
-            DECLARE @WorkDate DATE;
-            DECLARE @StartTime TIME;
-            DECLARE @EndTime TIME;
-            DECLARE @StartAt DATETIME2;
-            DECLARE @EndAt DATETIME2;
-            DECLARE @ClosingCash DECIMAL(15,2);
-
-            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(@Manv)
-                THROW 51100, N'Tài khoản SQL Server không khớp với mã nhân viên.', 1;
-
-            SELECT
-                @WorkDate = CAST(NGAYLAM AS DATE),
-                @StartTime = TGMO,
-                @EndTime = TGDONG,
-                @ClosingCash = TMCUOICA
-            FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
-            WHERE MACA = @Maca;
-
-            IF @WorkDate IS NULL OR @StartTime IS NULL OR @EndTime IS NULL
-                THROW 51101, N'Không tìm thấy ca hoặc ca chưa được cấu hình giờ làm.', 1;
-
-            SET @StartAt = DATEADD(
-                SECOND,
-                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @StartTime),
-                CAST(@WorkDate AS DATETIME2)
-            );
-
-            SET @EndAt = DATEADD(
-                SECOND,
-                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @EndTime),
-                DATEADD(
-                    DAY,
-                    CASE WHEN @EndTime <= @StartTime THEN 1 ELSE 0 END,
-                    CAST(@WorkDate AS DATETIME2)
-                )
-            );
-
-            IF NOT (@Now >= @StartAt AND @Now < @EndAt)
-                THROW 51102, N'Chỉ được đăng ký ca đang diễn ra tại thời điểm hiện tại.', 1;
-
-            IF @ClosingCash IS NOT NULL
-                THROW 51103, N'Ca này đã được chốt, không thể đăng ký thêm.', 1;
-
-            IF EXISTS (
-                SELECT 1 FROM dbo.LAMCA
-                WHERE MANV = @Manv AND MACA = @Maca
-            )
-                THROW 51104, N'Bạn đã đăng ký ca này rồi.', 1;
-
-            IF EXISTS (
-                SELECT 1
-                FROM dbo.LAMCA L
-                INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
-                CROSS APPLY (
-                    SELECT
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        ) AS ExistingStartAt,
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                            DATEADD(
-                                DAY,
-                                CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                            )
-                        ) AS ExistingEndAt
-                ) ExistingShift
-                WHERE L.MANV = @Manv
-                  AND C.MACA <> @Maca
-                  AND C.TGMO IS NOT NULL
-                  AND C.TGDONG IS NOT NULL
-                  AND @StartAt < ExistingShift.ExistingEndAt
-                  AND @EndAt > ExistingShift.ExistingStartAt
-            )
-                THROW 51105, N'Ca này bị trùng thời gian với ca bạn đã đăng ký.', 1;
-
-            INSERT INTO dbo.LAMCA (MANV, MACA)
-            VALUES (@Manv, @Maca);
-        """
         try:
-            cursor.execute(sql, int(shift_id), str(username or "").strip())
+            cursor.execute(
+                "EXEC dbo.sp_DangKyCa @MACA = ?, @MANV = ?",
+                int(shift_id), str(username or "").strip(),
+            )
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận đăng ký ca.")
             conn.commit()
             return True
         except Exception:
@@ -195,67 +114,25 @@ class CaLamViecRepository:
             cursor.close()
 
     def record_closing_cash(self, shift_id, username, closing_cash):
-        """Kế toán chốt tiền cuối ca sau giờ kết thúc; mỗi ca chỉ chốt một lần."""
-        username = str(username or "").strip()
-        try:
-            cash = Decimal(str(closing_cash))
-        except (InvalidOperation, TypeError, ValueError):
-            raise ValueError("Tiền cuối ca phải là số hợp lệ.")
+        """Gọi Stored Procedure xác thực quyền, thời gian và chốt tiền cuối ca."""
+        cash = Decimal(str(closing_cash))
         if not cash.is_finite() or cash < 0:
             raise ValueError("Tiền cuối ca phải là số không âm.")
-
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT
-                    CASE
-                        WHEN LOWER(USER_NAME()) = N'admin' THEN 1
-                        WHEN LOWER(USER_NAME()) = LOWER(?)
-                         AND LOWER(ORIGINAL_LOGIN()) = LOWER(?)
-                         AND IS_ROLEMEMBER(N'rl_KeToan') = 1
-                         AND EXISTS (
-                             SELECT 1 FROM dbo.NHAN_VIEN
-                             WHERE MANV = ? AND LTRIM(RTRIM(VAITRO)) = N'Kế toán'
-                         )
-                        THEN 1 ELSE 0
-                    END,
-                    SYSDATETIME()
-            """, username, username, username)
-            auth = cursor.fetchone()
-            if auth is None or int(auth[0] or 0) != 1:
-                raise PermissionError("Chỉ Kế toán hoặc Admin được chốt tiền cuối ca.")
-            server_now = auth[1]
-
-            cursor.execute("""
-                SELECT NGAYLAM, TGMO, TGDONG, TMCUOICA
-                FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
-                WHERE MACA = ?
-            """, int(shift_id))
-            shift = cursor.fetchone()
-            if shift is None:
-                raise LookupError("Ca làm việc không còn tồn tại.")
-            work_date, start_time, end_time, existing_cash = shift
-            if work_date is None or start_time is None or end_time is None:
-                raise ValueError("Ca làm việc chưa có ngày hoặc giờ làm hợp lệ.")
-
-            work_day = work_date.date() if isinstance(work_date, datetime) else work_date
-            end_at = datetime.combine(work_day, end_time)
-            if end_time <= start_time:
-                end_at += timedelta(days=1)
-            if server_now < end_at:
-                raise ValueError("Chỉ được ghi tiền sau khi ca đã kết thúc.")
-            if existing_cash is not None:
-                raise ValueError("Tiền cuối ca đã được ghi. Mỗi ca chỉ được chốt một lần.")
-
-            cursor.execute("""
-                UPDATE dbo.CA_LAM_VIEC
-                SET TMCUOICA = ?
-                WHERE MACA = ? AND TMCUOICA IS NULL
-            """, cash, int(shift_id))
-            if cursor.rowcount != 1:
-                raise RuntimeError("Không thể chốt ca. Vui lòng tải lại dữ liệu.")
-
+                DECLARE @ShiftId INT = ?;
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                DECLARE @Cash DECIMAL(15,2) = ?;
+                EXEC dbo.sp_ChotCa
+                    @MACA = @ShiftId,
+                    @MANV = @EmployeeCode,
+                    @TMCUOICA = @Cash;
+            """, int(shift_id), str(username or "").strip(), cash)
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận chốt ca.")
             conn.commit()
             return True
         except Exception:
@@ -265,29 +142,32 @@ class CaLamViecRepository:
             cursor.close()
 
     def create_shift(self, values):
-        """Tạo một trong ba ca cố định; UNIQUE(NGAYLAM, SOCA) chặn race condition."""
+        """Gọi Stored Procedure tạo ca và nhận MACA từ SQL Server."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT COUNT(*)
-                FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
-                WHERE CONVERT(date, NGAYLAM) = ? AND SOCA = ?
-            """, values["ngaylam"], values["soca"])
-            if int(cursor.fetchone()[0] or 0) > 0:
-                raise ValueError(
-                    f"Ca {values['soca']} đã tồn tại trong ngày {values['ngaylam']}."
-                )
-            cursor.execute("""
-                INSERT INTO dbo.CA_LAM_VIEC
-                    (SOCA, TGMO, TGDONG, NGAYLAM, TMDAUCA, TMCUOICA)
-                OUTPUT INSERTED.MACA
-                VALUES (?, ?, ?, ?, ?, NULL)
-            """, values["soca"], values["tgmo"], values["tgdong"],
-                 values["ngaylam"], values["tmdauca"])
+                DECLARE @ShiftNumber INT = ?;
+                DECLARE @OpenTime TIME(7) = ?;
+                DECLARE @CloseTime TIME(7) = ?;
+                DECLARE @WorkDate DATE = ?;
+                DECLARE @OpeningCash DECIMAL(15,2) = ?;
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                EXEC dbo.sp_TaoCa
+                    @SOCA = @ShiftNumber,
+                    @TGMO = @OpenTime,
+                    @TGDONG = @CloseTime,
+                    @NGAYLAM = @WorkDate,
+                    @TMDAUCA = @OpeningCash,
+                    @MANV = @EmployeeCode;
+            """,
+                values["soca"], values["tgmo"], values["tgdong"],
+                values["ngaylam"], values["tmdauca"],
+                str(getattr(self.connection_source, "username", "") or "").strip(),
+            )
             row = cursor.fetchone()
             if row is None:
-                raise RuntimeError("SQL Server không trả về mã ca vừa tạo.")
+                raise RuntimeError("Stored Procedure không trả về mã ca vừa tạo.")
             shift_id = int(row[0])
             conn.commit()
             return shift_id
@@ -594,48 +474,18 @@ class CaLamViecRepository:
             cursor.close()
 
     def delete_shift(self, shift_id):
-        """Chỉ xóa ca chưa bắt đầu, chưa chốt và chưa phát sinh hóa đơn."""
+        """Gọi Stored Procedure kiểm tra điều kiện và xóa ca làm việc."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT
-                    CASE
-                        WHEN TGMO IS NOT NULL
-                         AND DATEADD(
-                                SECOND,
-                                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), TGMO),
-                                CAST(CAST(NGAYLAM AS DATE) AS DATETIME2)
-                             ) > SYSDATETIME()
-                         AND TMCUOICA IS NULL
-                        THEN 1 ELSE 0
-                    END
-                FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
-                WHERE MACA = ?
-            """, int(shift_id))
+            cursor.execute(
+                "EXEC dbo.sp_XoaCa @MACA = ?, @MANV = ?",
+                int(shift_id),
+                str(getattr(self.connection_source, "username", "") or "").strip(),
+            )
             row = cursor.fetchone()
-            if row is None:
-                raise LookupError("Ca làm việc không còn tồn tại.")
-            if not bool(row[0]):
-                raise ValueError(
-                    "Chỉ được xóa ca chưa bắt đầu và chưa chốt tiền cuối ca."
-                )
-
-            cursor.execute("""
-                SELECT TOP 1 MAHD
-                FROM dbo.HOA_DON WITH (UPDLOCK, HOLDLOCK)
-                WHERE MACA = ?
-            """, int(shift_id))
-            if cursor.fetchone() is not None:
-                raise ValueError(
-                    "Không thể xóa ca vì đã có hóa đơn liên kết với ca này."
-                )
-
-            # LAMCA tu dong duoc xoa boi FK ON DELETE CASCADE khi xoa ca.
-            # Quan ly khong can va khong duoc cap quyen DELETE truc tiep tren LAMCA.
-            cursor.execute("DELETE FROM dbo.CA_LAM_VIEC WHERE MACA = ?", int(shift_id))
-            if cursor.rowcount != 1:
-                raise RuntimeError("Không thể xóa ca làm việc đã chọn.")
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận xóa ca.")
             conn.commit()
             return True
         except Exception:
