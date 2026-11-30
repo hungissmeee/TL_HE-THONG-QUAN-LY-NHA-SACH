@@ -133,17 +133,25 @@ class KhuyenMaiRepository:
             cursor.close()
 
     def create_promotion(self, data):
+        """Gọi Stored Procedure tạo chương trình khuyến mãi."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            self._require_manager(cursor)
-            code = self._next_code(cursor)
             cursor.execute("""
-                INSERT INTO dbo.CHUONG_TRINH_KM
-                    (MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED)
-                VALUES (?, ?, ?, ?, ?, 0)
-            """, code, data["name"], data["discount_rate"],
-                 data["start_at"], data["end_at"])
+                DECLARE @Name NVARCHAR(100) = ?;
+                DECLARE @Rate DECIMAL(5,2) = ?;
+                DECLARE @StartAt DATETIME = ?;
+                DECLARE @EndAt DATETIME = ?;
+                EXEC dbo.sp_TaoKhuyenMai
+                    @TENKM = @Name,
+                    @TYLEGIAM = @Rate,
+                    @NGAYBD = @StartAt,
+                    @NGAYKT = @EndAt;
+            """, data["name"], data["discount_rate"], data["start_at"], data["end_at"])
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã khuyến mãi.")
+            code = str(row[0])
             conn.commit()
             return code
         except Exception:
@@ -153,19 +161,17 @@ class KhuyenMaiRepository:
             cursor.close()
 
     def rename_promotion(self, promotion_code, name):
+        """Gọi Stored Procedure đổi tên, không thay đổi tỷ lệ/hiệu lực khuyến mãi."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            self._require_manager(cursor)
-            cursor.execute("""
-                UPDATE dbo.CHUONG_TRINH_KM
-                SET TENKM = ?
-                OUTPUT inserted.MAKM
-                WHERE MAKM = ? AND ISNULL(IS_DELETED, 0) = 0
-            """, name, promotion_code)
+            cursor.execute(
+                "EXEC dbo.sp_DoiTenKhuyenMai @MAKM = ?, @TENKM = ?",
+                promotion_code, name,
+            )
             row = cursor.fetchone()
-            if row is None:
-                raise LookupError("Khuyến mãi không tồn tại hoặc đã bị xóa.")
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã khuyến mãi.")
             conn.commit()
             return str(row[0])
         except Exception:
@@ -175,21 +181,17 @@ class KhuyenMaiRepository:
             cursor.close()
 
     def soft_delete_promotion(self, promotion_code):
+        """Gọi Stored Procedure ngừng áp dụng chương trình khuyến mãi."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            self._require_manager(cursor)
-            cursor.execute("""
-                UPDATE dbo.CHUONG_TRINH_KM
-                SET IS_DELETED = 1
-                OUTPUT inserted.MAKM
-                WHERE MAKM = ? AND ISNULL(IS_DELETED, 0) = 0
-            """, promotion_code)
+            cursor.execute(
+                "EXEC dbo.sp_XoaMemKhuyenMai @MAKM = ?",
+                promotion_code,
+            )
             row = cursor.fetchone()
-            if row is None:
-                raise LookupError(
-                    "Khuyến mãi không tồn tại hoặc đã được ngừng áp dụng."
-                )
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã khuyến mãi.")
             conn.commit()
             return str(row[0])
         except Exception:
