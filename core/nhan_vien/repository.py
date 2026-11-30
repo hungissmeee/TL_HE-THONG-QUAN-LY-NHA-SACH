@@ -32,11 +32,13 @@ class NhanVienRepository:
         return self._connection()
 
     @staticmethod
+
     def quote_identifier(value):
         """Escape SQL Server identifier trước khi đưa vào DDL động."""
         return "[" + str(value).replace("]", "]]") + "]"
 
     @staticmethod
+
     def quote_literal(value):
         """Escape chuỗi literal T-SQL, dùng cho mật khẩu CREATE LOGIN."""
         return "N'" + str(value).replace("'", "''") + "'"
@@ -75,6 +77,7 @@ class NhanVienRepository:
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
+
     def get_employee(self, employee_code):
         conn = self._connection()
         cursor = conn.cursor()
@@ -88,6 +91,7 @@ class NhanVienRepository:
             return tuple(row) if row else None
         finally:
             cursor.close()
+
     def get_employee_permissions(self, employee_code):
         conn = self._require_admin()
         cursor = conn.cursor()
@@ -166,6 +170,7 @@ class NhanVienRepository:
                 "Không xác định được database hiện tại để tạo tài khoản nhân viên."
             )
         return database_name
+
     def _create_account_with_cursor(self, cursor, employee_code, name, role, phone, password):
         if role not in ROLE_MAP:
             raise ValueError("Vai trò không hợp lệ!")
