@@ -184,8 +184,7 @@ BEGIN
         ON SP.MASP = I.MASP
     WHERE ISNULL(SP.IS_DELETED, 0) = 0
       AND SP.GIABAN = I.DONGIA
-      AND SP.VAT = I.VAT
-      AND COALESCE(SP.GIANHAP, 0) >= 0;
+      AND SP.VAT = I.VAT;
 
     IF (SELECT COUNT(*) FROM @CurrentProducts) <> (SELECT COUNT(*) FROM @Items)
         THROW 51124, N'Sản phẩm không còn hoạt động hoặc giá bán/VAT đã thay đổi. Hãy tải lại giỏ hàng.', 1;
