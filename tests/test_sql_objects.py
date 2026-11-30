@@ -264,6 +264,120 @@ class SqlServerObjectTests(unittest.TestCase):
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, expected)
 
+    def test_invoice_read_procedures_are_installed_and_granted(self):
+        roles = {
+            "sp_ThongTinNhanVienVaCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
+            "sp_DanhSachKhuyenMaiDangApDung": ("rl_QuanLy", "rl_ThuNgan"),
+            "sp_DanhSachHoaDon": ("rl_QuanLy", "rl_ThuNgan", "rl_KeToan"),
+            "sp_ThongTinHoaDon": ("rl_QuanLy", "rl_ThuNgan", "rl_KeToan"),
+            "sp_ChiTietDongHoaDon": ("rl_QuanLy", "rl_ThuNgan", "rl_KeToan"),
+            "sp_KiemTraGiaVaVATHoaDon": ("rl_QuanLy", "rl_ThuNgan"),
+            "sp_XacNhanCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
+        }
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "015_move_invoice_reads_to_sql_objects.sql"
+        )
+        for name, allowed_roles in roles.items():
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                for role in allowed_roles:
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+        employee = self._procedure(self.sql, "sp_ThongTinNhanVienVaCaHienTai")
+        self.assertIn("@LaAdmin = 1", employee)
+        self.assertIn("vw_ThongTinCaLamViec", employee)
+        self.assertIn("C.TMCUOICA IS NULL", employee)
+
+        check_cart = self._procedure(self.sql, "sp_KiemTraGiaVaVATHoaDon")
+        self.assertIn("WITH (UPDLOCK, HOLDLOCK)", check_cart)
+        self.assertIn("SP.GIABAN = I.DONGIA", check_cart)
+        self.assertIn("SP.VAT = I.VAT", check_cart)
+        self.assertIn("WITH (UPDLOCK, HOLDLOCK)", check_cart)
+        self.assertIn("@TyLeGiamDuKien", check_cart)
+        self.assertIn("THROW 51126", check_cart)
+
+        check_shift = self._procedure(self.sql, "sp_XacNhanCaHienTai")
+        self.assertIn("WITH (UPDLOCK, HOLDLOCK)", check_shift)
+        self.assertIn("C.TMCUOICA IS NULL", check_shift)
+
+    def test_invoice_repository_uses_procedures_and_only_shared_product_view(self):
+        source = self.repository_sources["core/hoa_don/repository.py"]
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        expected = {
+            "sp_ThongTinNhanVienVaCaHienTai",
+            "sp_LayVaiTroNhanVien",
+            "sp_DanhSachKhuyenMaiDangApDung",
+            "sp_DanhSachHoaDon",
+            "sp_ThongTinHoaDon",
+            "sp_ChiTietDongHoaDon",
+            "sp_KiemTraGiaVaVATHoaDon",
+            "sp_XacNhanCaHienTai",
+            "sp_TaoHoaDon",
+            "sp_HuyHoaDon",
+        }
+        self.assertEqual(called, expected)
+        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.(?!vw_)")
+
+    def test_return_read_procedures_are_installed_and_granted(self):
+        roles = {
+            "sp_KiemTraQuyenQuanLyDoiTra": ("rl_QuanLy",),
+            "sp_DanhSachHoaDonDuDieuKienDoiTra": ("rl_QuanLy",),
+            "sp_ThongTinHoaDonDoiTra": ("rl_QuanLy",),
+            "sp_DongHangHoaDonDoiTra": ("rl_QuanLy",),
+            "sp_DanhSachPhieuDoiTra": ("rl_QuanLy", "rl_KeToan"),
+            "sp_ThongTinPhieuDoiTra": ("rl_QuanLy", "rl_KeToan"),
+            "sp_ChiTietDongDoiTra": ("rl_QuanLy", "rl_KeToan"),
+            "sp_DanhSachSanPhamXoaMemChoHoan": ("rl_QuanLy",),
+        }
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "016_move_return_reads_to_sql_objects.sql"
+        )
+        for name, allowed_roles in roles.items():
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                for role in allowed_roles:
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+        manager = self._procedure(self.sql, "sp_KiemTraQuyenQuanLyDoiTra")
+        self.assertIn("USER_NAME() = N'admin'", manager)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy') = 1", manager)
+        self.assertIn("VAITRO = N'Quản lý'", manager)
+
+        invoice_items = self._procedure(self.sql, "sp_DongHangHoaDonDoiTra")
+        self.assertIn("SUM(COALESCE(CTDT.SOLUONG, 0)) AS DA_XU_LY", invoice_items)
+        self.assertIn("DA_HOAN_TIEN", invoice_items)
+        self.assertIn("OUTER APPLY", invoice_items)
+
+        deleted = self._procedure(self.sql, "sp_DanhSachSanPhamXoaMemChoHoan")
+        self.assertIn("OPENJSON(@MaSanPhamJson)", deleted)
+        self.assertIn("ISNULL(SP.IS_DELETED, 0) = 1", deleted)
+
+    def test_return_repository_does_not_query_business_tables_directly(self):
+        source = self.repository_sources["core/doi_tra/repository.py"]
+        self.assertNotRegex(source, r"\\b(?:FROM|JOIN)\\s+dbo\\.")
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        expected = {
+            "sp_KiemTraQuyenQuanLyDoiTra",
+            "sp_LayVaiTroNhanVien",
+            "sp_DanhSachHoaDonDuDieuKienDoiTra",
+            "sp_ThongTinHoaDonDoiTra",
+            "sp_DongHangHoaDonDoiTra",
+            "sp_DanhSachPhieuDoiTra",
+            "sp_ThongTinPhieuDoiTra",
+            "sp_ChiTietDongDoiTra",
+            "sp_DanhSachSanPhamXoaMemChoHoan",
+            "sp_TaoPhieuDoiTra",
+            "sp_XoaPhieuDoiTra",
+        }
+        self.assertEqual(called, expected)
+
+    def test_return_dialog_routes_authorization_through_service(self):
+        source = (ROOT / "ui" / "doi_tra" / "tao_bieu_mau.py").read_text(encoding="utf-8-sig")
+        self.assertNotIn(".cursor()", source)
+        self.assertIn("self.service.ensure_manager", source)
+
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
