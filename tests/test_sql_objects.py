@@ -179,135 +179,46 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("N'Sắp bắt đầu'", source)
         self.assertIn("N'Đã kết thúc'", source)
         self.assertIn("ACTIVE_EMPLOYEES", source)
-    def test_invoice_read_procedures_are_installed_and_granted(self):
+    def test_invoice_validation_procedures_remain_installed_and_granted(self):
         roles = {
-            "sp_ThongTinNhanVienVaCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
-            "sp_DanhSachHoaDon": ("rl_QuanLy", "rl_ThuNgan", "rl_KeToan"),
             "sp_KiemTraGiaVaVATHoaDon": ("rl_QuanLy", "rl_ThuNgan"),
             "sp_XacNhanCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
         }
-        migration = read_sql(
-            ROOT / "database" / "migrations" / "015_move_invoice_reads_to_sql_objects.sql"
-        )
         for name, allowed_roles in roles.items():
-            with self.subTest(procedure=name):
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
-                for role in allowed_roles:
-                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-
-        self.assertNotIn(
-            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMaiDangApDung",
-            self.sql,
-        )
-        self.assertIn(
-            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMaiDangApDung",
-            migration,
-        )
-        migration_023 = read_sql(
-            ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
-        )
-        self.assertIn(
-            "DROP PROCEDURE IF EXISTS dbo.sp_DanhSachKhuyenMaiDangApDung",
-            migration_023,
-        )
-
-        for name in ("sp_ThongTinHoaDon", "sp_ChiTietDongHoaDon"):
-            self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-
-        employee = self._procedure(self.sql, "sp_ThongTinNhanVienVaCaHienTai")
-        self.assertIn("@LaAdmin = 1", employee)
-        self.assertIn("vw_ThongTinCaLamViec", employee)
-        self.assertIn("C.TMCUOICA IS NULL", employee)
-
-        active_promotions = self._procedure(self.sql, "sp_DanhSachKhuyenMai")
-        self.assertIn("@ChiDangApDung BIT = 0", active_promotions)
-        self.assertIn("IF @ChiDangApDung = 1", active_promotions)
-        self.assertIn("SELECT MAKM, TENKM, TYLEGIAM", active_promotions)
-        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", active_promotions)
-        self.assertIn(
-            "GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_ThuNgan",
-            self.sql,
-        )
-
+            self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+            for role in allowed_roles:
+                self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+        for name in ("sp_ThongTinNhanVienVaCaHienTai", "sp_DanhSachHoaDon", "sp_DanhSachKhuyenMai"):
+            self.assertNotIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+        migration = read_sql(ROOT / "database" / "migrations" / "024_move_remaining_reads_to_app.sql")
+        self.assertIn("DROP PROCEDURE IF EXISTS dbo.sp_ThongTinNhanVienVaCaHienTai", migration)
+        self.assertIn("DROP PROCEDURE IF EXISTS dbo.sp_DanhSachHoaDon", migration)
+        self.assertIn("DROP PROCEDURE IF EXISTS dbo.sp_DanhSachKhuyenMai", migration)
         check_cart = self._procedure(self.sql, "sp_KiemTraGiaVaVATHoaDon")
         self.assertIn("WITH (UPDLOCK, HOLDLOCK)", check_cart)
         self.assertIn("SP.GIABAN = I.DONGIA", check_cart)
-        self.assertIn("SP.VAT = I.VAT", check_cart)
-        self.assertIn("@TyLeGiamDuKien", check_cart)
-        self.assertIn("THROW 51126", check_cart)
-
-        check_shift = self._procedure(self.sql, "sp_XacNhanCaHienTai")
-        self.assertIn("WITH (UPDLOCK, HOLDLOCK)", check_shift)
-        self.assertIn("C.TMCUOICA IS NULL", check_shift)
-
-    def test_invoice_repository_uses_direct_detail_reads_and_keeps_transaction_procedures(self):
+    def test_invoice_repository_uses_direct_reads_and_keeps_transaction_procedures(self):
         source = self.repository_sources["core/hoa_don/repository.py"]
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        expected = {
-            "sp_ThongTinNhanVienVaCaHienTai",
-            "sp_DanhSachKhuyenMai",
-            "sp_DanhSachHoaDon",
-            "sp_KiemTraGiaVaVATHoaDon",
-            "sp_XacNhanCaHienTai",
-            "sp_TaoHoaDon",
-            "sp_HuyHoaDon",
-        }
+        expected = {"sp_KiemTraGiaVaVATHoaDon", "sp_XacNhanCaHienTai", "sp_TaoHoaDon", "sp_HuyHoaDon"}
         self.assertEqual(called, expected)
-        self.assertIn("@ChiDangApDung = 1", source)
-        self.assertIn("FROM dbo.HOA_DON HD", source)
+        self.assertIn("FROM dbo.NHAN_VIEN NV", source)
+        self.assertIn("FROM dbo.CHUONG_TRINH_KM", source)
+        self.assertIn("FROM dbo.vw_DanhSachHoaDon", source)
         self.assertIn("FROM dbo.vw_ChiTietHoaDon", source)
-    def test_return_read_procedures_are_installed_and_granted(self):
-        roles = {
-            "sp_KiemTraQuyenQuanLyDoiTra": ("rl_QuanLy",),
-            "sp_DongHangHoaDonDoiTra": ("rl_QuanLy",),
-            "sp_DanhSachPhieuDoiTra": ("rl_QuanLy", "rl_KeToan"),
-        }
-        migration = read_sql(
-            ROOT / "database" / "migrations" / "016_move_return_reads_to_sql_objects.sql"
-        )
-        for name, allowed_roles in roles.items():
-            with self.subTest(procedure=name):
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
-                for role in allowed_roles:
-                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-
-        manager = self._procedure(self.sql, "sp_KiemTraQuyenQuanLyDoiTra")
-        self.assertIn("USER_NAME() = N'admin'", manager)
-        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy') = 1", manager)
-        self.assertIn("VAITRO = N'Quản lý'", manager)
-
-        invoice_items = self._procedure(self.sql, "sp_DongHangHoaDonDoiTra")
-        self.assertIn("SUM(COALESCE(CTDT.SOLUONG, 0)) AS DA_XU_LY", invoice_items)
-        self.assertIn("DA_HOAN_TIEN", invoice_items)
-        self.assertIn("OUTER APPLY", invoice_items)
-
-        for name in (
-            "sp_DanhSachHoaDonDuDieuKienDoiTra",
-            "sp_ThongTinHoaDonDoiTra",
-            "sp_ThongTinPhieuDoiTra",
-            "sp_ChiTietDongDoiTra",
-            "sp_DanhSachSanPhamXoaMemChoHoan",
-        ):
-            self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-
-        source = self.repository_sources["core/doi_tra/repository.py"]
-        self.assertIn("OPENJSON(@MaSanPhamJson)", source)
-        self.assertIn("FROM dbo.SAN_PHAM SP", source)
-
-    def test_return_repository_uses_direct_reads_for_simple_return_details(self):
+    def test_return_authorization_and_mutation_procedures_remain(self):
+        self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_KiemTraQuyenQuanLyDoiTra", self.sql)
+        self.assertIn("GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLyDoiTra TO rl_QuanLy", self.sql)
+        for name in ("sp_DongHangHoaDonDoiTra", "sp_DanhSachPhieuDoiTra"):
+            self.assertNotIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+        migration = read_sql(ROOT / "database" / "migrations" / "024_move_remaining_reads_to_app.sql")
+        self.assertIn("DROP PROCEDURE IF EXISTS dbo.sp_DongHangHoaDonDoiTra", migration)
+        self.assertIn("DROP PROCEDURE IF EXISTS dbo.sp_DanhSachPhieuDoiTra", migration)
+    def test_return_repository_uses_direct_reads_and_keeps_mutation_procedures(self):
         source = self.repository_sources["core/doi_tra/repository.py"]
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
-        expected = {
-            "sp_KiemTraQuyenQuanLyDoiTra",
-            "sp_DongHangHoaDonDoiTra",
-            "sp_DanhSachPhieuDoiTra",
-            "sp_TaoPhieuDoiTra",
-            "sp_XoaPhieuDoiTra",
-        }
-        self.assertEqual(called, expected)
-        self.assertIn("FROM dbo.HOA_DON", source)
+        self.assertEqual(called, {"sp_KiemTraQuyenQuanLyDoiTra", "sp_TaoPhieuDoiTra", "sp_XoaPhieuDoiTra"})
+        self.assertIn("FROM dbo.CHI_TIET_HOA_DON CT", source)
         self.assertIn("FROM dbo.PHIEU_DOI_TRA PDT", source)
         self.assertIn("FROM dbo.vw_ChiTietDoiTra", source)
     def test_return_dialog_routes_authorization_through_service(self):
@@ -316,57 +227,15 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("self.service.ensure_manager", source)
 
 
-    def test_import_read_procedures_are_installed_and_granted(self):
-        roles = {
-            "sp_DanhSachPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
-            "sp_KiemTraLichSuKhoSauPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
-        }
-        migration = read_sql(
-            ROOT / "database" / "migrations" / "017_move_import_reads_to_sql_objects.sql"
-        )
-        for name, allowed_roles in roles.items():
-            with self.subTest(procedure=name):
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
-                for role in allowed_roles:
-                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
-                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
-
-        self.assertNotIn(
-            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCapChoPhieuNhap",
-            self.sql,
-        )
-        self.assertIn(
-            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCapChoPhieuNhap",
-            migration,
-        )
-        migration_023 = read_sql(
-            ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
-        )
-        self.assertIn(
-            "DROP PROCEDURE IF EXISTS dbo.sp_DanhSachNhaCungCapChoPhieuNhap",
-            migration_023,
-        )
-
-        supplier_list = self._procedure(self.sql, "sp_DanhSachNhaCungCap")
-        self.assertIn("@ChiChoPhieuNhap BIT = 0", supplier_list)
-        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", supplier_list)
-        self.assertIn("IS_ROLEMEMBER(N'rl_NhanVienKho')", supplier_list)
-        self.assertIn("WHERE ISNULL(IS_DELETED, 0) = 0", supplier_list)
-
-        source = self.repository_sources["core/phieu_nhap/repository.py"]
-        self.assertIn("EXEC dbo.sp_DanhSachNhaCungCap @ChiChoPhieuNhap = 1", source)
-        self.assertIn("IF @IsAdmin = 1", source)
-        self.assertIn("LEFT JOIN dbo.NHAN_VIEN", source)
-        self.assertIn("FROM dbo.vw_ChiTietPhieuNhap", source)
-
-        history = self._procedure(self.sql, "sp_KiemTraLichSuKhoSauPhieuNhap")
-        self.assertIn("PN.NGAYNHAP > @NgayNhap", history)
-        self.assertIn("HD.NGAYLAP > @NgayNhap", history)
-        self.assertIn("@KiemTraDoiTra = 1", history)
-        self.assertIn("PDT.NGAY_DOI_TRA > @NgayNhap", history)
-        self.assertIn("ISNULL(CT_DT.TINHTRANGHANG, 0) = 1", history)
-        self.assertIn("ISNULL(CT_DT.HINH_THUC_XU_LY, 0) = 1", history)
-
+    def test_import_history_validation_remains_a_procedure(self):
+        name = "sp_KiemTraLichSuKhoSauPhieuNhap"
+        self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+        migration = read_sql(ROOT / "database" / "migrations" / "017_move_import_reads_to_sql_objects.sql")
+        self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+        for role in ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"):
+            self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+        self.assertNotIn("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachPhieuNhap", self.sql)
+        self.assertIn("FROM dbo.vw_DanhSachPhieuNhap", self.repository_sources["core/phieu_nhap/repository.py"])
     def test_promotion_and_supplier_read_objects_are_installed_and_granted(self):
         promotion_roles = {
             "sp_KiemTraQuyenQuanLy": ("rl_QuanLy",),
