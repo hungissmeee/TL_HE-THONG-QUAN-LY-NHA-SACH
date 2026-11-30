@@ -132,6 +132,9 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM inserted) RETURN;
 
+    DECLARE @ExpectedProducts INT = (SELECT COUNT(DISTINCT MASP) FROM inserted);
+    DECLARE @UpdatedProducts INT;
+
     ;WITH SoLuongCanTru AS (
         SELECT MASP, SUM(SOLUONG) AS SOLUONG
         FROM inserted
@@ -144,7 +147,8 @@ BEGIN
     WHERE SP.IS_DELETED = 0
       AND SP.SLTON >= CT.SOLUONG;
 
-    IF @@ROWCOUNT <> (SELECT COUNT(DISTINCT MASP) FROM inserted)
+    SET @UpdatedProducts = @@ROWCOUNT;
+    IF @UpdatedProducts <> @ExpectedProducts
         THROW 51021, N'Không đủ tồn kho hoặc sản phẩm đã ngừng kinh doanh. Giao dịch hóa đơn đã bị hủy.', 1;
 END;
 GO
@@ -433,7 +437,9 @@ BEGIN
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @MAPN VARCHAR(20);
-        DECLARE @TongTriGia DECIMAL(15,2);\n        DECLARE @ExpectedProducts INT;\n        DECLARE @UpdatedProducts INT;
+        DECLARE @TongTriGia DECIMAL(15,2);
+        DECLARE @ExpectedProducts INT;
+        DECLARE @UpdatedProducts INT;
 
         DECLARE @Items TABLE (
             MASP VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -996,7 +1002,9 @@ BEGIN
         DECLARE @TongTruoc DECIMAL(28,2);
         DECLARE @TongSau DECIMAL(28,2);
         DECLARE @TienHoan DECIMAL(15,2);
-        DECLARE @MAPDT VARCHAR(20);\n        DECLARE @ExpectedStockOut INT = 0;\n        DECLARE @UpdatedStockOut INT = 0;
+        DECLARE @MAPDT VARCHAR(20);
+        DECLARE @ExpectedStockOut INT = 0;
+        DECLARE @UpdatedStockOut INT = 0;
 
         IF @IsAdmin = 0
         BEGIN
@@ -1145,7 +1153,11 @@ BEGIN
         )
             THROW 51814, N'Sản phẩm đã xóa mềm; cần xác nhận khôi phục trước khi hoàn hàng.', 1;
 
-        SELECT @ExpectedStockOut = COUNT(*) FROM (\n            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP\n        ) ExpectedOut;\n\n        ;WITH StockOut AS (
+        SELECT @ExpectedStockOut = COUNT(*) FROM (
+            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
+        ) ExpectedOut;
+
+        ;WITH StockOut AS (
             SELECT MASP, SUM(SOLUONG) AS SOLUONG
             FROM @Items
             WHERE HINH_THUC_XU_LY = 1
@@ -1255,7 +1267,14 @@ BEGIN
         )
             THROW 51904, N'Tồn kho hiện tại không đủ để đảo lần nhập lại từ phiếu đổi trả.', 1;
 
-        DECLARE @ExpectedReverseOut INT = (SELECT COUNT(*) FROM (\n            SELECT MASP FROM @Details\n            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0\n            GROUP BY MASP\n        ) ExpectedReverse);\n        DECLARE @UpdatedReverseOut INT = 0;\n\n        ;WITH ReverseStockOut AS (
+        DECLARE @ExpectedReverseOut INT = (SELECT COUNT(*) FROM (
+            SELECT MASP FROM @Details
+            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
+            GROUP BY MASP
+        ) ExpectedReverse);
+        DECLARE @UpdatedReverseOut INT = 0;
+
+        ;WITH ReverseStockOut AS (
             SELECT MASP, SUM(SOLUONG) AS SOLUONG
             FROM @Details
             WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
@@ -2106,8 +2125,35 @@ GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ChotCa TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_XoaMemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_XoaMemDanhMuc TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
 GO
