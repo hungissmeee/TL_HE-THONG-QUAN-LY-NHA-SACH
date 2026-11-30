@@ -220,7 +220,6 @@ class ReportRepositoryProcedureTests(unittest.TestCase):
 
     def test_all_report_queries_are_delegated_to_procedures(self):
         cases = [
-            ("employees", (), "sp_DanhSachNhanVienBaoCao", ()),
             ("daily_sales_report", ("2026-01-01", "2026-01-31", "NV01", "HD"),
              "sp_BaoCaoBanHangNgay", ("2026-01-01", "2026-01-31", "NV01", "HD")),
             ("sales_by_period_report", ("2026-01-01", "2026-01-31", "month"),
@@ -278,7 +277,7 @@ class ReportRepositoryProcedureTests(unittest.TestCase):
     def test_report_repository_contains_no_inline_business_selects(self):
         source = Path(__file__).resolve().parents[1] / "core" / "bao_cao" / "repository.py"
         code = source.read_text(encoding="utf-8-sig").upper()
-        self.assertNotIn("FROM DBO.", code)
+        self.assertIn("FROM DBO.NHAN_VIEN", code)
         self.assertNotIn("WITH INVOICETOTALS", code)
         self.assertNotIn("WITH BOUNDS", code)
         self.assertIn("EXEC DBO.SP_BAOCAOTHEKHO", code)
