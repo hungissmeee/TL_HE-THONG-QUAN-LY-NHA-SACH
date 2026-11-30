@@ -171,17 +171,15 @@ class NhanVienRepository:
             raise PermissionError("Không thể tạo hoặc thay đổi hồ sơ tài khoản admin.")
 
         cursor.execute(
-            "SELECT 1 FROM sys.server_principals WHERE name = ?",
+            "EXEC dbo.sp_KiemTraTaiKhoanSQLNhanVien ?",
             code,
         )
-        if cursor.fetchone():
+        account = cursor.fetchone()
+        if account is None:
+            raise RuntimeError("Không thể kiểm tra trạng thái tài khoản SQL.")
+        if bool(account[0]):
             raise ValueError("Tài khoản SQL đã tồn tại!")
-
-        cursor.execute(
-            "SELECT 1 FROM sys.database_principals WHERE name = ?",
-            code,
-        )
-        if cursor.fetchone():
+        if bool(account[1]):
             raise ValueError("Database User đã tồn tại. Cần kiểm tra tài khoản cũ!")
 
         login = self.quote_identifier(code)
