@@ -1,12 +1,16 @@
 """Service nghiệp vụ ca làm việc."""
 
-from datetime import date, time
 from decimal import Decimal, InvalidOperation
 
 from core.ca_lam_viec.repository import CaLamViecRepository
 
 
 class CaLamViecService:
+    SHIFT_SCHEDULE = {
+        1: ("07:00:00", "12:00:00"),
+        2: ("12:00:00", "17:00:00"),
+        3: ("17:00:00", "22:00:00"),
+    }
 
     def __init__(self, repository):
         if not isinstance(repository, CaLamViecRepository):
@@ -40,31 +44,21 @@ class CaLamViecService:
             shift_number = int(data.get("soca"))
         except (TypeError, ValueError):
             raise ValueError("Số ca không hợp lệ.")
-        if shift_number not in (1, 2, 3):
-            raise ValueError("Số ca phải là 1, 2 hoặc 3.")
-
+        if shift_number not in self.SHIFT_SCHEDULE:
+            raise ValueError("Chỉ được tạo ca 1, ca 2 hoặc ca 3.")
         date_value = str(data.get("ngaylam") or "").strip()
         try:
+            from datetime import date
             parsed_date = date.fromisoformat(date_value)
         except (TypeError, ValueError):
             raise ValueError("Ngày làm không hợp lệ.")
-
-        try:
-            start = time.fromisoformat(str(data.get("tgmo") or "").strip())
-            end = time.fromisoformat(str(data.get("tgdong") or "").strip())
-        except (TypeError, ValueError):
-            raise ValueError("Giờ mở và giờ đóng không hợp lệ.")
-        if start.tzinfo is not None or end.tzinfo is not None:
-            raise ValueError("Giờ mở và giờ đóng phải theo giờ địa phương, không kèm múi giờ.")
-        if start == end:
-            raise ValueError("Giờ mở và giờ đóng không được giống nhau.")
-
+        start, end = self.SHIFT_SCHEDULE[shift_number]
         opening_cash = self.parse_cash(data.get("tmdauca"), "tiền đầu ca")
         return self.repository.create_shift({
             "soca": shift_number,
             "ngaylam": parsed_date.isoformat(),
-            "tgmo": start.isoformat(timespec="seconds"),
-            "tgdong": end.isoformat(timespec="seconds"),
+            "tgmo": start,
+            "tgdong": end,
             "tmdauca": opening_cash,
         })
 
