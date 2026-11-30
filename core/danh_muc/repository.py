@@ -24,62 +24,36 @@ class CatalogRepository:
         finally:
             cursor.close()
 
-    def list_records(self, catalog_type, keyword=""):
+    def list_records(self, keyword=""):
+        """Lấy danh sách theo loại đã cấu hình, có thể lọc theo từ khóa."""
         columns_by_type = {
             "authors": ("MATG", "TENTG"),
             "genres": ("MATL", "TENTL"),
             "publishers": ("MANXB", "TENNXB", "DIACHI"),
             "brands": ("MATH", "TENTH", "XUATXU"),
         }
-        columns = columns_by_type.get(catalog_type)
-        if columns is None:
-            raise ValueError("Loại danh mục không hợp lệ.")
+        columns = columns_by_type[self.catalog_type]
 
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
             cursor.execute(
                 "EXEC dbo.sp_DanhSachDanhMuc ?, ?",
-                catalog_type,
+                self.catalog_type,
                 str(keyword or "").strip() or None,
             )
             return [dict(zip(columns, row)) for row in cursor.fetchall()]
         finally:
             cursor.close()
 
-    def _next_code(self, cursor, lock_table=False):
-        """Sinh mã từ hậu tố lớn nhất, tính cả bản ghi đã xóa mềm."""
-        config = self.config
-        prefix = config["code_prefix"]
-        id_column = config["id_column"]
-        table = config["table"]
-        table_hint = " WITH (TABLOCKX, HOLDLOCK)" if lock_table else ""
-        prefix_len = len(prefix)
-        sql = f"""
-            SELECT COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING({id_column}, {prefix_len + 1}, 20))),
-                0
-            )
-            FROM dbo.{table}{table_hint}
-            WHERE UPPER(LEFT({id_column}, {prefix_len})) = ?
-              AND TRY_CONVERT(BIGINT, SUBSTRING({id_column}, {prefix_len + 1}, 20)) IS NOT NULL
-        """
-        cursor.execute(sql, prefix)
-        number = int(cursor.fetchone()[0] or 0) + 1
-        code = f"{prefix}{number:03d}"
-        if len(code) > 20:
-            raise ValueError(f"Mã {id_column} vượt quá 20 ký tự.")
-        return code
-
-    def preview_next_code(self, catalog_type):
-        if catalog_type not in {"authors", "genres", "publishers", "brands"}:
-            raise ValueError("Loại danh mục không hợp lệ.")
+    def preview_next_code(self):
+        """Sinh mã xem trước cho loại danh mục đã cấu hình."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
             cursor.execute(
                 "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
-                catalog_type,
+                self.catalog_type,
                 0,
             )
             row = cursor.fetchone()

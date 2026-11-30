@@ -1,8 +1,9 @@
-"""Repository tests for catalog Stored Procedure integration."""
+"""Repository and service tests for catalog Stored Procedure integration."""
 
 import unittest
 
-from core.danh_muc.repository import DanhMucRepository
+from core.danh_muc.repository import CatalogRepository
+from core.danh_muc.service import CatalogService
 
 
 class CatalogRepositoryProcedureTests(unittest.TestCase):
@@ -40,10 +41,11 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
         def rollback(self):
             self.rollbacks += 1
 
-    def repository(self, rows=None, one=None):
+    def repository(self, catalog_type="authors", rows=None, one=None):
         cursor = self.CaptureCursor(rows=rows, one=one)
         connection = self.CaptureConnection(cursor)
-        return DanhMucRepository(connection), cursor, connection
+        repository = CatalogRepository(connection, catalog_type)
+        return repository, cursor, connection
 
     def test_each_catalog_type_maps_its_result_columns(self):
         cases = [
@@ -56,12 +58,11 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
         ]
         for catalog_type, columns, row in cases:
             with self.subTest(catalog_type=catalog_type):
-                repository, cursor, _ = self.repository(rows=[row])
-                results = repository.list_records(catalog_type, " key ")
-                self.assertEqual(
-                    results,
-                    [dict(zip(columns, row))],
+                repository, cursor, _ = self.repository(
+                    catalog_type=catalog_type, rows=[row]
                 )
+                results = repository.list_records(" key ")
+                self.assertEqual(results, [dict(zip(columns, row))])
                 self.assertEqual(
                     cursor.calls,
                     [(
@@ -70,15 +71,18 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
                     )],
                 )
 
-    def test_unknown_catalog_type_is_rejected_without_query(self):
-        repository, cursor, _ = self.repository()
+    def test_unknown_catalog_type_is_rejected_when_repository_is_created(self):
+        cursor = self.CaptureCursor()
+        connection = self.CaptureConnection(cursor)
         with self.assertRaisesRegex(ValueError, "Loại danh mục"):
-            repository.list_records("arbitrary_table")
+            CatalogRepository(connection, "arbitrary_table")
         self.assertEqual(cursor.calls, [])
 
-    def test_code_preview_uses_shared_procedure_and_commits(self):
-        repository, cursor, connection = self.repository(one=("NXB004",))
-        self.assertEqual(repository.preview_next_code("publishers"), "NXB004")
+    def test_code_preview_uses_configured_type_and_shared_procedure(self):
+        repository, cursor, connection = self.repository(
+            catalog_type="publishers", one=("NXB004",)
+        )
+        self.assertEqual(repository.preview_next_code(), "NXB004")
         self.assertEqual(
             cursor.calls,
             [(
@@ -89,11 +93,32 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(connection.commits, 1)
         self.assertEqual(connection.rollbacks, 0)
 
-    def test_unknown_code_preview_type_is_rejected_without_query(self):
-        repository, cursor, _ = self.repository()
-        with self.assertRaisesRegex(ValueError, "Loại danh mục"):
-            repository.preview_next_code("other")
-        self.assertEqual(cursor.calls, [])
+    def test_service_and_repository_share_the_same_method_contract(self):
+        repository, cursor, _ = self.repository(
+            catalog_type="genres",
+            rows=[("TL001", "Văn học")],
+            one=("TL002",),
+        )
+        service = CatalogService(repository)
+
+        self.assertEqual(
+            service.list_records(" văn "),
+            [{"MATL": "TL001", "TENTL": "Văn học"}],
+        )
+        self.assertEqual(service.preview_next_code(), "TL002")
+        self.assertEqual(
+            cursor.calls,
+            [
+                (
+                    "EXEC dbo.sp_DanhSachDanhMuc ?, ?",
+                    ("genres", "văn"),
+                ),
+                (
+                    "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
+                    ("genres", 0),
+                ),
+            ],
+        )
 
     def test_soft_delete_permission_comes_from_procedure(self):
         repository, cursor, _ = self.repository(one=(1,))
