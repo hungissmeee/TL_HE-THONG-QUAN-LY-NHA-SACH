@@ -61,26 +61,18 @@ class CatalogRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            code_config = {
-                "authors": ("TAC_GIA", "MATG", "TG", 3),
-                "genres": ("THE_LOAI", "MATL", "TL", 3),
-                "publishers": ("NHA_XUAT_BAN", "MANXB", "NXB", 4),
-                "brands": ("THUONG_HIEU", "MATH", "TH", 3),
-            }
-            table, column, prefix, start = code_config[self.catalog_type]
-            cursor.execute(f"""
-                SELECT COALESCE(MAX(
-                    TRY_CONVERT(BIGINT, SUBSTRING({column}, {start}, 18))
-                ), 0) + 1
-                FROM dbo.{table}
-                WHERE UPPER(LEFT({column}, {start - 1})) = ? 
-                  AND TRY_CONVERT(BIGINT, SUBSTRING({column}, {start}, 18)) IS NOT NULL;
-            """, prefix)
+            cursor.execute(
+                "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
+                self.catalog_type,
+                0,
+            )
             row = cursor.fetchone()
-            if row is None or row[0] is None:
-                raise RuntimeError("SQL Server không trả về số mã danh mục dự kiến.")
-            return prefix + str(int(row[0])).zfill(3)
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã danh mục dự kiến.")
+            conn.commit()
+            return str(row[0])
         except Exception:
+            conn.rollback()
             raise
         finally:
             cursor.close()
