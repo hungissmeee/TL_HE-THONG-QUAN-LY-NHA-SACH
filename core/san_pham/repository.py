@@ -99,6 +99,8 @@ class SanPhamRepository:
         self,
         selected_publisher=None,
         selected_brand=None,
+        selected_author_codes=None,
+        selected_genre_codes=None,
         selected_authors=None,
         selected_genres=None,
     ):
@@ -107,12 +109,20 @@ class SanPhamRepository:
         cursor = conn.cursor()
         try:
             authors_json = json.dumps(
-                sorted(set(selected_authors or ())),
+                sorted(set(
+                    selected_authors
+                    if selected_authors is not None
+                    else selected_author_codes or ()
+                )),
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
             genres_json = json.dumps(
-                sorted(set(selected_genres or ())),
+                sorted(set(
+                    selected_genres
+                    if selected_genres is not None
+                    else selected_genre_codes or ()
+                )),
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
