@@ -39,17 +39,17 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_expected_views_triggers_and_procedures_are_installed(self):
         views = set(re.findall(
-            r"CREATE\\s+OR\\s+ALTER\\s+VIEW\\s+dbo\\.(\\w+)",
+            r"CREATE\s+OR\s+ALTER\s+VIEW\s+dbo\.(\w+)",
             self.sql,
             re.IGNORECASE,
         ))
         triggers = set(re.findall(
-            r"CREATE\\s+OR\\s+ALTER\\s+TRIGGER\\s+dbo\\.(\\w+)",
+            r"CREATE\s+OR\s+ALTER\s+TRIGGER\s+dbo\.(\w+)",
             self.sql,
             re.IGNORECASE,
         ))
         procedures = set(re.findall(
-            r"CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.(\\w+)",
+            r"CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.(\w+)",
             self.sql,
             re.IGNORECASE,
         ))
@@ -71,7 +71,7 @@ class SqlServerObjectTests(unittest.TestCase):
         procedures = {
             name.lower()
             for name in re.findall(
-                r"CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.(\\w+)",
+                r"CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.(\w+)",
                 self.sql,
                 re.IGNORECASE,
             )
@@ -80,15 +80,15 @@ class SqlServerObjectTests(unittest.TestCase):
         for source in self.repository_sources.values():
             called.update(
                 name.lower()
-                for name in re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE)
+                for name in re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE)
             )
         self.assertTrue(called)
         self.assertEqual(called - procedures, set())
 
     def test_core_repositories_do_not_write_directly_to_business_tables(self):
         direct_dml = re.compile(
-            r"\\b(?:INSERT\\s+INTO\\s+dbo\\.|UPDATE\\s+dbo\\.|"
-            r"DELETE\\s+FROM\\s+dbo\\.)",
+            r"\b(?:INSERT\s+INTO\s+dbo\.|UPDATE\s+dbo\.|"
+            r"DELETE\s+FROM\s+dbo\.)",
             re.IGNORECASE,
         )
         for path, source in self.repository_sources.items():
@@ -98,10 +98,10 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
-        )[1].split("\\nGO", 1)[0]
+        )[1].split("\nGO", 1)[0]
         return_trigger = self.sql.split(
             "CREATE OR ALTER TRIGGER dbo.trg_CTDT_KiemTraSoLuongTra", 1
-        )[1].split("\\nGO", 1)[0]
+        )[1].split("\nGO", 1)[0]
         self.assertIn("SUM(SOLUONG)", stock_trigger)
         self.assertIn("SP.SLTON >= CT.SOLUONG", stock_trigger)
         self.assertIn("THROW", stock_trigger)
