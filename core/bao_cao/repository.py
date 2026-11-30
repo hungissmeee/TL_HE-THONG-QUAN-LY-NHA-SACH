@@ -24,6 +24,10 @@ class BaoCaoRepository:
 
     def employees(self):
         return self._fetch_all("""
+            IF ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+               AND ISNULL(IS_ROLEMEMBER(N'rl_KeToan'), 0) <> 1
+                THROW 52001, N'Không có quyền xem danh sách nhân viên trong báo cáo.', 1;
+
             SELECT MANV, COALESCE(TENNV, N'')
             FROM dbo.NHAN_VIEN
             ORDER BY TENNV, MANV;
