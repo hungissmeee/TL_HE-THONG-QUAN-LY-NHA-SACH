@@ -61,27 +61,33 @@ class NhanVienRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachNhanVien ?",
-                str(keyword or "").strip() or None,
-            )
+            cursor.execute("""
+                DECLARE @Keyword NVARCHAR(200) = ?;
+                SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
+
+                SELECT MANV, TENNV, VAITRO, SDT
+                FROM dbo.NHAN_VIEN
+                WHERE @Keyword IS NULL
+                   OR MANV LIKE N'%' + @Keyword + N'%'
+                   OR TENNV LIKE N'%' + @Keyword + N'%'
+                ORDER BY MANV;
+            """, str(keyword or "").strip() or None)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
-
     def get_employee(self, employee_code):
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_ThongTinNhanVien ?",
-                str(employee_code or "").strip(),
-            )
+            cursor.execute("""
+                SELECT MANV, TENNV, VAITRO, SDT
+                FROM dbo.NHAN_VIEN
+                WHERE MANV = ?;
+            """, str(employee_code or "").strip())
             row = cursor.fetchone()
             return tuple(row) if row else None
         finally:
             cursor.close()
-
     def get_employee_permissions(self, employee_code):
         conn = self._require_admin()
         cursor = conn.cursor()
@@ -145,14 +151,14 @@ class NhanVienRepository:
             cursor.close()
 
     def _resolve_database_name(self, cursor):
-        """Lấy database đang cấu hình; fallback qua Stored Procedure."""
+        """Lấy database đang cấu hình; fallback bằng hàm hệ thống SQL Server."""
         database_name = str(
             getattr(self.connection_source, "database", "") or ""
         ).strip()
         if database_name:
             return database_name
 
-        cursor.execute("EXEC dbo.sp_LayTenCSDLHienTai")
+        cursor.execute("SELECT DB_NAME()")
         row = cursor.fetchone()
         database_name = str(row[0] or "").strip() if row else ""
         if not database_name:
@@ -160,7 +166,6 @@ class NhanVienRepository:
                 "Không xác định được database hiện tại để tạo tài khoản nhân viên."
             )
         return database_name
-
     def _create_account_with_cursor(self, cursor, employee_code, name, role, phone, password):
         if role not in ROLE_MAP:
             raise ValueError("Vai trò không hợp lệ!")
