@@ -172,6 +172,128 @@ class InvoiceCostSnapshotTests(unittest.TestCase):
             "vat": "8.00",
         }])
 
+class InvoiceReadRepositoryTests(unittest.TestCase):
+    class CaptureCursor:
+        def __init__(self, one=None, many=None):
+            self.one = one
+            self.many = many or []
+            self.calls = []
+
+        def execute(self, sql, *params):
+            self.calls.append((sql, params))
+            return self
+
+        def fetchone(self):
+            return self.one
+
+        def fetchall(self):
+            return self.many
+
+        def close(self):
+            pass
+
+    class CaptureConnection:
+        def __init__(self, cursor):
+            self._cursor = cursor
+
+        def cursor(self):
+            return self._cursor
+
+    def make_repository(self, one=None, many=None):
+        cursor = self.CaptureCursor(one=one, many=many)
+        return HoaDonRepository(self.CaptureConnection(cursor)), cursor
+
+    def test_employee_and_active_shift_are_loaded_by_procedure(self):
+        row = (
+            "NV01", "Nhân viên A", "Thu ngân",
+            12, 2, "2026-11-30", "12:00", "17:00",
+        )
+        repository, cursor = self.make_repository(one=row)
+        result = repository.get_employee_and_active_shift("NV01")
+        self.assertEqual(
+            result,
+            {
+                "employee": {"manv": "NV01", "tennv": "Nhân viên A", "vaitro": "Thu ngân"},
+                "active_shift": {
+                    "maca": 12, "soca": 2, "ngaylam": "2026-11-30",
+                    "tgmo": "12:00", "tgdong": "17:00",
+                },
+            },
+        )
+        self.assertEqual(
+            cursor.calls[0],
+            ("EXEC dbo.sp_ThongTinNhanVienVaCaHienTai ?, ?", ("NV01", 0)),
+        )
+
+    def test_admin_without_employee_record_gets_system_fallback(self):
+        repository, cursor = self.make_repository(
+            one=(None, "Admin", "Quản trị hệ thống", None, None, None, None, None)
+        )
+        result = repository.get_employee_and_active_shift("admin", is_admin=True)
+        self.assertEqual(
+            result,
+            {
+                "employee": {
+                    "manv": None, "tennv": "Admin", "vaitro": "Quản trị hệ thống"
+                },
+                "active_shift": None,
+            },
+        )
+        self.assertEqual(cursor.calls[0][1], ("admin", 1))
+
+    def test_missing_active_shift_rejects_invoice_creation(self):
+        repository, _ = self.make_repository(one=None)
+        with self.assertRaisesRegex(PermissionError, "chưa đăng ký ca"):
+            repository.get_employee_and_active_shift("NV01")
+
+    def test_employee_role_and_promotions_use_procedures(self):
+        repository, cursor = self.make_repository(one=("Quản lý",))
+        self.assertEqual(repository.get_employee_role("NV01"), "Quản lý")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",)),
+        )
+
+        cursor.many = [("KM01", "Khuyến mãi", Decimal("10.00"))]
+        self.assertEqual(
+            repository.list_active_promotions(),
+            [("KM01", "Khuyến mãi", Decimal("10.00"))],
+        )
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_DanhSachKhuyenMaiDangApDung", ()),
+        )
+
+    def test_invoice_detail_uses_header_and_line_procedures(self):
+        header = (
+            "HD000001", "2026-11-30", Decimal("200.00"), 1,
+            "NV01", "Nhân viên A", "Thu ngân",
+            12, 2, "2026-11-30", "12:00", "17:00",
+            "KM01", "Giảm giá", Decimal("10.00"),
+        )
+        line = ("SP001", "Sách", "Cuốn", Decimal("100.00"), 2, Decimal("8.00"))
+        repository, cursor = self.make_repository(one=header, many=[line])
+        result = repository.get_invoice_detail("HD000001")
+        self.assertEqual(result["header"]["mahd"], "HD000001")
+        self.assertEqual(result["header"]["discount_rate"], Decimal("10.00"))
+        self.assertEqual(
+            result["items"],
+            [{
+                "masp": "SP001", "tensp": "Sách", "dvt": "Cuốn",
+                "price": Decimal("100.00"), "quantity": 2, "vat": Decimal("8.00"),
+            }],
+        )
+        self.assertEqual(
+            [call[0] for call in cursor.calls],
+            [
+                "EXEC dbo.sp_ThongTinHoaDon ?",
+                "EXEC dbo.sp_ChiTietDongHoaDon ?",
+            ],
+        )
+        self.assertEqual(cursor.calls[0][1], ("HD000001",))
+        self.assertEqual(cursor.calls[1][1], ("HD000001",))
+
+
 class InvoiceSafetyTests(unittest.TestCase):
     """Kiểm thử các quy tắc chống hoàn kho trùng và xác thực ca khi lưu."""
 
