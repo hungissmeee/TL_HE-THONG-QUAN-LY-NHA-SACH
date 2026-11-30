@@ -205,7 +205,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
         view = self.sql.split(
             "CREATE OR ALTER VIEW dbo.vw_ThongTinCaLamViec", 1
-        )[1].split("\\nGO", 1)[0]
+        )[1].split("\nGO", 1)[0]
         self.assertIn("AS StartAt", view)
         self.assertIn("AS EndAt", view)
         self.assertIn("CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END", view)
@@ -246,7 +246,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_shift_repository_uses_procedures_without_inline_reads(self):
         source = self.repository_sources["core/ca_lam_viec/repository.py"]
-        self.assertNotRegex(source, r"\\b(?:FROM|SELECT)\\s+dbo\\.")
+        self.assertNotRegex(source, r"\b(?:FROM|SELECT)\s+dbo\.")
         expected = {
             "sp_LayVaiTroNhanVien",
             "sp_LayThoiGianMayChu",
@@ -261,7 +261,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_TaoCa",
             "sp_XoaCa",
         }
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, expected)
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
