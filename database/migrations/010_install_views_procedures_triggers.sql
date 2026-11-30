@@ -1698,10 +1698,20 @@ BEGIN
                 THROW 52201, N'Chỉ Quản lý hoặc Admin được tạo ca làm việc.', 1;
         END;
 
-        IF @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
+        IF @SOCA IS NULL OR @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
            OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
            OR @TGMO >= @TGDONG
             THROW 52202, N'Thông tin ca làm việc không hợp lệ.', 1;
+
+        IF @SOCA NOT IN (1, 2, 3)
+            THROW 52204, N'Chỉ được tạo ca 1, ca 2 hoặc ca 3.', 1;
+
+        IF NOT (
+            (@SOCA = 1 AND @TGMO = CAST('07:00:00' AS TIME(7)) AND @TGDONG = CAST('12:00:00' AS TIME(7)))
+            OR (@SOCA = 2 AND @TGMO = CAST('12:00:00' AS TIME(7)) AND @TGDONG = CAST('17:00:00' AS TIME(7)))
+            OR (@SOCA = 3 AND @TGMO = CAST('17:00:00' AS TIME(7)) AND @TGDONG = CAST('22:00:00' AS TIME(7)))
+        )
+            THROW 52205, N'Khung giờ không khớp với ca cố định đã chọn.', 1;
 
         IF EXISTS (
             SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
