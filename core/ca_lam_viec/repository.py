@@ -243,7 +243,6 @@ class CaLamViecRepository:
 
         if period == "custom":
             from datetime import date
-
             try:
                 start = date.fromisoformat(str(start_date or "").strip())
                 end = date.fromisoformat(str(end_date or "").strip())
@@ -253,14 +252,80 @@ class CaLamViecRepository:
                 raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
             start_date, end_date = start.isoformat(), end.isoformat()
         else:
-            # Tham số ngày vẫn được truyền đủ; SQL chỉ dùng chúng cho period=custom.
             from datetime import date
             start_date = end_date = date.today().isoformat()
 
-        return self._fetch_all(
-            "EXEC dbo.sp_LichSuCaLamViec ?, ?, ?, ?",
-            (period, start_date, end_date, keyword),
-        )
+        return self._fetch_all("""
+            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+            DECLARE @Today DATE = CONVERT(DATE, @Now);
+            DECLARE @Period VARCHAR(10) = ?;
+            DECLARE @StartDate DATE = ?;
+            DECLARE @EndDate DATE = ?;
+            DECLARE @Keyword NVARCHAR(200) = ?;
+
+            SELECT
+                C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
+                COUNT(DISTINCT L.MANV), C.TMDAUCA, C.TMCUOICA,
+                CASE
+                    WHEN @Now >= ShiftTime.StartAt AND @Now < ShiftTime.EndAt
+                        THEN N'Đang diễn ra'
+                    WHEN @Now < ShiftTime.StartAt THEN N'Sắp bắt đầu'
+                    ELSE N'Đã kết thúc'
+                END AS ShiftStatus
+            FROM dbo.CA_LAM_VIEC C
+            CROSS APPLY (
+                SELECT
+                    DATEADD(SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)) AS StartAt,
+                    DATEADD(SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                        DATEADD(DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2))) AS EndAt
+            ) ShiftTime
+            LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
+            WHERE (
+                @Period = 'all'
+                OR (@Period = 'today' AND C.NGAYLAM >= @Today
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @Today))
+                OR (@Period = 'yesterday' AND C.NGAYLAM >= DATEADD(DAY, -1, @Today)
+                    AND C.NGAYLAM < @Today)
+                OR (@Period = '7days' AND C.NGAYLAM >= DATEADD(DAY, -6, @Today)
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @Today))
+                OR (@Period = '30days' AND C.NGAYLAM >= DATEADD(DAY, -29, @Today)
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @Today))
+                OR (@Period = 'this_week' AND C.NGAYLAM >= DATEADD(
+                    DAY, -(DATEDIFF(DAY, DATEFROMPARTS(1900, 1, 1), @Today) % 7), @Today)
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @Today))
+                OR (@Period = 'this_month'
+                    AND C.NGAYLAM >= DATEFROMPARTS(YEAR(@Now), MONTH(@Now), 1)
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @Today))
+                OR (@Period = 'last_month'
+                    AND C.NGAYLAM >= DATEADD(MONTH, -1, DATEFROMPARTS(YEAR(@Now), MONTH(@Now), 1))
+                    AND C.NGAYLAM < DATEFROMPARTS(YEAR(@Now), MONTH(@Now), 1))
+                OR (@Period = 'this_year'
+                    AND C.NGAYLAM >= DATEFROMPARTS(YEAR(@Now), 1, 1)
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @Today))
+                OR (@Period = 'custom' AND C.NGAYLAM >= @StartDate
+                    AND C.NGAYLAM < DATEADD(DAY, 1, @EndDate))
+            )
+            AND (
+                @Keyword = N''
+                OR CAST(C.MACA AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
+                OR CAST(C.SOCA AS NVARCHAR(10)) LIKE N'%' + @Keyword + N'%'
+                OR EXISTS (
+                    SELECT 1
+                    FROM dbo.LAMCA LS
+                    INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LS.MANV
+                    WHERE LS.MACA = C.MACA
+                      AND (CAST(NV.MANV AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
+                           OR COALESCE(NV.TENNV, N'') LIKE N'%' + @Keyword + N'%')
+                )
+            )
+            GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
+                     C.TMDAUCA, C.TMCUOICA, ShiftTime.StartAt, ShiftTime.EndAt
+            ORDER BY C.NGAYLAM DESC, C.SOCA DESC;
+        """, (period, start_date, end_date, keyword))
 
     def get_shift_detail(self, shift_id):
         """Lấy thông tin gốc của một ca để mở từ các mã ca liên kết."""
