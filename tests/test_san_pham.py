@@ -110,21 +110,12 @@ class ProductListColumnTests(unittest.TestCase):
         sql_source = (
             Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
         ).read_text(encoding="utf-8-sig")
-        declaration = re.search(
-            r"^CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.sp_DanhSachSanPham(?=\s|$)",
-            sql_source,
-            re.IGNORECASE | re.MULTILINE,
-        )
-        self.assertIsNotNone(declaration)
-        start = declaration.start()
-        end = sql_source.index("\nGO", start)
-        list_procedure = sql_source[start:end]
-        self.assertIn("FROM dbo.vw_ThongTinSanPham V", list_procedure)
-        self.assertIn("V.ISBN LIKE N'%'", list_procedure)
-        self.assertIn("V.MANXB LIKE N'%'", list_procedure)
-        self.assertIn("V.MATH LIKE N'%'", list_procedure)
-        self.assertIn("THUOC_TG", list_procedure)
-        self.assertIn("THUOC_TL", list_procedure)
+        self.assertNotIn("CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham", sql_source)
+        self.assertIn("V.ISBN LIKE N'%' + @Keyword", repository_source)
+        self.assertIn("V.MANXB LIKE N'%' + @Keyword", repository_source)
+        self.assertIn("V.MATH LIKE N'%' + @Keyword", repository_source)
+        self.assertIn("THUOC_TG", repository_source)
+        self.assertIn("THUOC_TL", repository_source)
 
         self.assertIn("detail.get('isbn')", detail_source)
         self.assertIn("'ISBN:'", detail_source)
