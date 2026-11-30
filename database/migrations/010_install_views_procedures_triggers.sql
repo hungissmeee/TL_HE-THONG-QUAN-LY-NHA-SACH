@@ -1153,6 +1153,39 @@ BEGIN
             DONGIA DECIMAL(15,2) NOT NULL
         );
 
+        -- Validate raw JSON tokens before conversion to BIT.
+        -- SQL Server can normalize any non-zero numeric value (for example, 2) to 1.
+        IF EXISTS (
+            SELECT 1
+            FROM OPENJSON(@ChiTietJson) AS Item
+            OUTER APPLY (
+                SELECT
+                    SUM(CASE WHEN [key] = N'condition' THEN 1 ELSE 0 END) AS CONDITION_COUNT,
+                    SUM(CASE
+                        WHEN [key] = N'condition'
+                         AND [type] = 2
+                         AND [value] IN (N'0', N'1')
+                        THEN 1 ELSE 0
+                    END) AS VALID_CONDITION_COUNT,
+                    SUM(CASE WHEN [key] = N'action' THEN 1 ELSE 0 END) AS ACTION_COUNT,
+                    SUM(CASE
+                        WHEN [key] = N'action'
+                         AND [type] = 2
+                         AND [value] IN (N'0', N'1')
+                        THEN 1 ELSE 0
+                    END) AS VALID_ACTION_COUNT
+                FROM OPENJSON(
+                    CASE WHEN Item.[type] = 5 THEN Item.[value] ELSE N'{}' END
+                )
+            ) AS Flags
+            WHERE Item.[type] <> 5
+               OR COALESCE(Flags.CONDITION_COUNT, 0) <> 1
+               OR COALESCE(Flags.VALID_CONDITION_COUNT, 0) <> 1
+               OR COALESCE(Flags.ACTION_COUNT, 0) <> 1
+               OR COALESCE(Flags.VALID_ACTION_COUNT, 0) <> 1
+        )
+            THROW 51818, N'Tình trạng hàng và hình thức xử lý phải là số nguyên 0 hoặc 1.', 1;
+
         INSERT INTO @Items (MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY)
         SELECT MASP, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
         FROM OPENJSON(@ChiTietJson)
