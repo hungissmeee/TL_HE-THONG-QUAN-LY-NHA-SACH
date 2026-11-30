@@ -126,7 +126,7 @@ class PhieuNhapRepository:
                 SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
                 FROM dbo.vw_ChiTietPhieuNhap
                 WHERE MAPN = ?
-                ORDER BY MASP;
+                ORDER BY TENSP, MASP;
             """, str(import_code))
             items = [
                 dict(zip(
