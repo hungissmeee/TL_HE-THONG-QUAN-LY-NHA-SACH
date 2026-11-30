@@ -1,5 +1,6 @@
 """Repository SQL và transaction cho nghiệp vụ hóa đơn bán hàng."""
 
+import json
 from decimal import Decimal
 
 from core.sql_support import (
@@ -311,53 +312,50 @@ class HoaDonRepository:
         return code
 
     def create_invoice(self, payload, is_admin=False):
-        """Ghi hóa đơn/chi tiết và trừ tồn kho trong một transaction."""
+        """Gọi Stored Procedure tạo hóa đơn; Trigger chịu trách nhiệm trừ tồn kho."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            employee = payload["employee"]
-            shift = payload.get("active_shift")
-            authenticated_admin = assert_employee_identity(
-                cursor, employee.get("manv")
-            )
-            if not authenticated_admin:
-                self.assert_active_shift(cursor, employee, shift)
+            employee = payload.get("employee") or {}
+            shift = payload.get("active_shift") or {}
+            employee_code = str(employee.get("manv") or "").strip() or None
+            shift_code = shift.get("maca")
 
-            cost_snapshots = self.assert_cart_prices_unchanged(
-                cursor,
-                payload["cart"],
-                payload.get("promotion_code"),
-                payload["discount_rate"],
-            )
+            details = [
+                {
+                    "product_code": str(product_code),
+                    "quantity": int(item["quantity"]),
+                    "price": str(item["price"]),
+                    "vat": str(item["vat"]),
+                }
+                for product_code, item in payload["cart"].items()
+            ]
+            details_json = json.dumps(details, ensure_ascii=False, separators=(",", ":"))
 
-            invoice_code = self._next_invoice_code(cursor)
             cursor.execute("""
-                INSERT INTO dbo.HOA_DON
-                    (MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI, MANV, MAKM, MACA)
-                VALUES (?, SYSDATETIME(), ?, 1, ?, ?, ?)
-            """, invoice_code, payload["cash"], employee.get("manv"),
-                 payload.get("promotion_code"),
-                 shift["maca"] if shift else None)
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                DECLARE @ShiftCode INT = ?;
+                DECLARE @Cash DECIMAL(15,2) = ?;
+                DECLARE @PromotionCode VARCHAR(20) = ?;
+                DECLARE @Details NVARCHAR(MAX) = ?;
 
-            for product_code, item in payload["cart"].items():
-                cursor.execute("""
-                    UPDATE dbo.SAN_PHAM
-                    SET SLTON = SLTON - ?
-                    WHERE MASP = ?
-                      AND ISNULL(IS_DELETED, 0) = 0
-                      AND ISNULL(SLTON, 0) >= ?
-                """, item["quantity"], product_code, item["quantity"])
-                if cursor.rowcount != 1:
-                    raise RuntimeError(
-                        f"Sản phẩm {product_code} không còn đủ tồn kho. Hóa đơn chưa được lưu."
-                    )
-                cursor.execute("""
-                    INSERT INTO dbo.CHI_TIET_HOA_DON
-                        (MAHD, MASP, DONGIA, SOLUONG, VAT, GIAVON)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, invoice_code, product_code, item["price"],
-                     item["quantity"], item["vat"], cost_snapshots[product_code])
-
+                EXEC dbo.sp_TaoHoaDon
+                    @MANV = @EmployeeCode,
+                    @MACA = @ShiftCode,
+                    @TIENKHACHDUA = @Cash,
+                    @MAKM = @PromotionCode,
+                    @ChiTietJson = @Details;
+            """,
+                employee_code,
+                int(shift_code) if shift_code is not None else None,
+                payload["cash"],
+                payload.get("promotion_code"),
+                details_json,
+            )
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã hóa đơn.")
+            invoice_code = str(row[0])
             conn.commit()
             return invoice_code
         except Exception:
@@ -367,73 +365,20 @@ class HoaDonRepository:
             cursor.close()
 
     def cancel_invoice(self, invoice_code, username, role, is_admin=False):
-        """Hủy hóa đơn, từ chối nếu đã đổi trả và hoàn kho nguyên tử."""
+        """Gọi Stored Procedure kiểm tra quyền, hủy hóa đơn và hoàn kho nguyên tử."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            # Không tin role/is_admin do UI truyền lên; xác thực principal SQL thực.
             cursor.execute("""
-                SELECT CASE
-                    WHEN USER_NAME() = N'admin' THEN 1
-                    WHEN IS_ROLEMEMBER(N'rl_QuanLy') = 1
-                     AND EXISTS (
-                         SELECT 1 FROM dbo.NHAN_VIEN
-                         WHERE MANV = USER_NAME()
-                           AND MANV = ? AND VAITRO = N'Quản lý'
-                     )
-                    THEN 1 ELSE 0
-                END
-            """, str(username or "").strip())
-            permission = cursor.fetchone()
-            if permission is None or int(permission[0] or 0) != 1:
-                raise PermissionError("Chỉ Quản lý/Admin được hủy hóa đơn.")
-
-            cursor.execute("""
-                SELECT TRANGTHAI
-                FROM dbo.HOA_DON WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAHD = ?
-            """, invoice_code)
-            invoice = cursor.fetchone()
-            if invoice is None:
-                raise LookupError("Không tìm thấy hóa đơn cần hủy.")
-            if invoice[0] is None or int(invoice[0]) != 1:
-                raise ValueError("Hóa đơn đã bị hủy hoặc không còn ở trạng thái có hiệu lực.")
-
-            cursor.execute("""
-                SELECT TOP (1) MAHD
-                FROM dbo.PHIEU_DOI_TRA WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAHD = ?
-            """, invoice_code)
-            self.assert_no_return_vouchers(cursor.fetchone() is not None)
-
-            cursor.execute("""
-                SELECT MASP, SUM(ISNULL(SOLUONG, 0))
-                FROM dbo.CHI_TIET_HOA_DON WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAHD = ?
-                GROUP BY MASP
-            """, invoice_code)
-            items = cursor.fetchall()
-            if not items:
-                raise ValueError("Hóa đơn không có chi tiết sản phẩm nên không thể hoàn kho.")
-
-            for item in items:
-                product_code = str(item[0])
-                quantity = int(item[1] or 0)
-                if quantity <= 0:
-                    raise ValueError(f"Số lượng hoàn kho không hợp lệ cho sản phẩm {product_code}.")
-                # Hủy hóa đơn có thể hoàn hàng về sản phẩm đã xóa mềm.
-                # Khôi phục trạng thái hoạt động và cộng tồn trong cùng transaction.
-                if not restore_and_activate_product(cursor, product_code, quantity):
-                    raise LookupError(
-                        f"Không tìm thấy sản phẩm {product_code}; thao tác hủy đã được hoàn tác."
-                    )
-
-            cursor.execute("""
-                UPDATE dbo.HOA_DON SET TRANGTHAI = 0
-                WHERE MAHD = ? AND TRANGTHAI = 1
-            """, invoice_code)
-            if cursor.rowcount != 1:
-                raise RuntimeError("Không thể cập nhật trạng thái hóa đơn.")
+                DECLARE @InvoiceCode VARCHAR(20) = ?;
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                EXEC dbo.sp_HuyHoaDon
+                    @MAHD = @InvoiceCode,
+                    @MANV = @EmployeeCode;
+            """, str(invoice_code), str(username or "").strip())
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận hủy hóa đơn.")
             conn.commit()
             return True
         except Exception:
