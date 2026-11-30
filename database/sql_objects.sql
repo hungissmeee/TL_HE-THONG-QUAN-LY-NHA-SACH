@@ -2463,7 +2463,6 @@ GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ChotCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
