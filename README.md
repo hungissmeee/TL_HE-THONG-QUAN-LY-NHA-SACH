@@ -14,7 +14,7 @@
 | Kết nối cơ sở dữ liệu | pyodbc và Microsoft ODBC Driver for SQL Server |
 | Xuất báo cáo | XlsxWriter (.xlsx) |
 | Tên cơ sở dữ liệu mặc định | CSDLQLNHASACH |
-| Nhánh phát triển được mô tả | refactor-app |
+| Nhánh phát triển được mô tả | refactor-sqlserver |
 
 ### Thành viên
 
@@ -264,14 +264,20 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 │   ├── connection.py
 │   ├── script.sql
 │   └── migrations/
-│       ├── 001_remove_return_unit_refund.sql
-│       ├── 002_grant_return_history_to_warehouse.sql
-│       ├── 003_add_invoice_cost_snapshot.sql
-│       ├── 004_restrict_employee_write_permissions.sql
-│       ├── 005_align_permissions_with_current_workflows.sql
-│       ├── 006_refine_warehouse_permissions.sql
-│       ├── 007_add_shift_close_procedure_and_audit.sql
-│       └── 008_remove_return_detail_vat.sql
+│       ├── 008_remove_return_detail_vat.sql
+│       ├── 009_enforce_not_null.sql
+│       ├── 010_install_views_procedures_triggers.sql
+│       ├── 011_allow_flexible_shift_times.sql
+│       ├── 012_restore_fixed_shift_schedule.sql
+│       ├── 013_move_reports_to_stored_procedures.sql
+│       ├── 014_move_shift_reads_to_sql_objects.sql
+│       ├── 015_move_invoice_reads_to_sql_objects.sql
+│       ├── 016_move_return_reads_to_sql_objects.sql
+│       ├── 017_move_import_reads_to_sql_objects.sql
+│       ├── 018_move_supplier_promotion_reads_to_sql_objects.sql
+│       ├── 019_move_employee_reads_to_sql_objects.sql
+│       ├── 020_move_product_reads_to_sql_objects.sql
+│       └── 021_move_catalog_reads_to_sql_objects.sql
 ├── core/
 │   ├── bao_cao/
 │   │   ├── repository.py
@@ -384,7 +390,7 @@ Cần chuẩn bị:
 ~~~bash
 git clone https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH.git
 cd TL_HE-THONG-QUAN-LY-NHA-SACH
-git checkout refactor-app
+git checkout refactor-sqlserver
 ~~~
 
 ### 7.3. Tạo môi trường Python và cài thư viện
@@ -428,21 +434,26 @@ Tệp database/sql_objects.sql có thể chạy lại để cập nhật các Vi
 
 Trước khi nâng cấp database đang sử dụng:
 
-1. Sao lưu database và ghi nhận trạng thái các migration đã chạy.
-2. Kiểm tra database có đúng schema mà ứng dụng hiện tại yêu cầu hay không.
-3. Nếu database chưa áp dụng thay đổi NOT NULL, chạy database/migrations/009_enforce_not_null.sql sau khi đã kiểm tra các cột được liệt kê trong migration không còn NULL.
-4. Chạy database/migrations/010_install_views_procedures_triggers.sql để cài đặt/cập nhật các View, Stored Procedure, Trigger, cấp quyền EXECUTE/SELECT và thu hồi quyền ghi trực tiếp trên bảng.
-5. Kiểm thử đăng nhập bằng từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
+1. Sao lưu database và ghi nhận chính xác các migration đã áp dụng.
+2. Kiểm tra schema hiện tại và xác nhận database đã có các bảng, cột, khóa và dữ liệu nền mà migration yêu cầu.
+3. Đối với database chưa có thay đổi ở migration 008/009, xử lý theo đúng thứ tự 008 rồi 009; migration 009 yêu cầu các cột bắt buộc không còn NULL.
+4. Đảm bảo migration 010 đã cài đặt bộ View, Stored Procedure, Trigger và quyền SQL ban đầu.
+5. Áp dụng migration 011 rồi 012 theo thứ tự. Migration 012 khôi phục lịch cố định ba ca và sẽ dừng/rollback nếu dữ liệu hiện tại có số ca hoặc khung giờ ngoài lịch quy định. Không tự sửa dữ liệu lịch sử; cần rà soát và xử lý dữ liệu không hợp lệ trước khi chạy lại.
+6. Áp dụng các migration 013 đến 021 theo thứ tự tăng dần để cập nhật các nhóm báo cáo, ca, hóa đơn, đổi trả, nhập hàng, nhà cung cấp/khuyến mãi, nhân viên, sản phẩm và danh mục.
+7. Kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
-Nhánh này hiện theo dõi trực tiếp hai migration nâng cấp gần nhất: 009_enforce_not_null.sql và 010_install_views_procedures_triggers.sql, cùng migration 008_remove_return_detail_vat.sql. Các migration cũ 001–007 không có trong thư mục database/migrations/ của nhánh này; database được nâng cấp từ phiên bản cũ hơn phải đối chiếu lịch sử thay đổi đã áp dụng và hoàn tất các thay đổi nền tảng còn thiếu trước khi chạy 009/010. Không chạy migration chỉ dựa vào số thứ tự nếu chưa xác định trạng thái schema.
+Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database đã áp dụng một migration trước đó, cần xác minh nội dung thực tế của đối tượng SQL và dữ liệu trước khi quyết định chạy lại. Đặc biệt, nếu migration 012 phiên bản cũ đã chạy, hãy chạy phiên bản hiện tại sau khi kiểm tra dữ liệu để bổ sung CHECK constraint lịch ca cố định. Nếu migration 015 từng chạy thất bại, hãy chạy lại phiên bản đã sửa sau khi bảo đảm migration 014 đã hoàn tất.
 
 | Tệp | Nội dung |
 |---|---|
-| 008_remove_return_detail_vat.sql | Xóa cột VAT và ràng buộc VAT không còn sử dụng trong CHI_TIET_DOI_TRA. |
-| 009_enforce_not_null.sql | Chuyển các cột bắt buộc sang NOT NULL sau khi kiểm tra dữ liệu NULL. |
-| 010_install_views_procedures_triggers.sql | Cài đặt các View, Stored Procedure, Trigger và cấp quyền sử dụng. |
+| 008_remove_return_detail_vat.sql | Xóa VAT không còn sử dụng khỏi chi tiết phiếu đổi trả. |
+| 009_enforce_not_null.sql | Chuyển các cột bắt buộc sang NOT NULL sau khi kiểm tra dữ liệu. |
+| 010_install_views_procedures_triggers.sql | Cài đặt bộ View, Stored Procedure, Trigger và quyền SQL ban đầu. |
+| 011_allow_flexible_shift_times.sql | Thay đổi ràng buộc ca trong giai đoạn hỗ trợ giờ linh hoạt. |
+| 012_restore_fixed_shift_schedule.sql | Khôi phục chính xác ba ca 07:00–12:00, 12:00–17:00 và 17:00–22:00. |
+| 013–021 | Di chuyển truy vấn đọc và nghiệp vụ tương ứng sang View/Stored Procedure theo từng phân hệ. |
 
-Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Sao lưu trước khi chạy và kiểm thử trên bản sao database trước khi triển khai thật.
+Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Thử trên bản sao database trước khi triển khai thật.
 
 ### 7.6. Cấu hình kết nối SQL Server
 
@@ -498,37 +509,38 @@ python main.py
 
 ---
 
-## 8. Unit test
+## 8. Kiểm thử tự động
 
-Bộ unit test gồm 10 tệp, tương ứng với 10 nhóm chức năng chính của hệ thống:
+Bộ kiểm thử được chia thành các nhóm chức năng và kiểm tra hợp đồng SQL tĩnh:
 
 | Tệp | Chức năng được kiểm thử |
 |---|---|
 | tests/test_dang_nhap.py | Đăng nhập và xử lý kết quả đăng nhập. |
-| tests/test_nhan_vien.py | Thêm, sửa thông tin, cập nhật vai trò và trạng thái tài khoản nhân viên. |
-| tests/test_san_pham.py | Sản phẩm, tra cứu sản phẩm và danh mục. |
+| tests/test_nhan_vien.py | Hồ sơ nhân viên, vai trò và trạng thái tài khoản. |
+| tests/test_san_pham.py | Sản phẩm, tra cứu và cập nhật thông tin sản phẩm. |
+| tests/test_danh_muc.py | Danh mục tác giả, thể loại, nhà xuất bản và thương hiệu; chữ ký Service/Repository. |
 | tests/test_nha_cung_cap.py | Thêm, sửa và cập nhật nhà cung cấp. |
 | tests/test_phieu_nhap.py | Lập, chỉnh sửa, hủy phiếu nhập và tính giá trị nhập. |
-| tests/test_hoa_don.py | Lập, tính tiền, thanh toán, giá vốn và kiểm tra điều kiện nghiệp vụ hóa đơn. |
-| tests/test_doi_tra.py | Lập đổi trả, tính tiền hoàn, cập nhật và khôi phục tồn kho. |
+| tests/test_hoa_don.py | Lập, tính tiền, thanh toán, giá vốn và điều kiện nghiệp vụ hóa đơn. |
+| tests/test_doi_tra.py | Lập đổi trả, tính tiền hoàn và cập nhật tồn kho. |
 | tests/test_ca_lam_viec.py | Tạo ca, đăng ký ca, tra cứu lịch sử và ghi nhận tiền ca. |
 | tests/test_khuyen_mai.py | Tạo, đổi tên và ngừng khuyến mãi. |
 | tests/test_bao_cao.py | Tổng hợp, lọc và xuất dữ liệu báo cáo. |
+| tests/test_sql_objects.py | Kiểm tra tĩnh định nghĩa View, Stored Procedure, Trigger, quyền và hợp đồng repository/migration. |
+| tests/test_table_sort.py | Hành vi sắp xếp bảng giao diện. |
 
-Các bài test chỉ kiểm tra xử lý chức năng, dữ liệu đầu vào, kết quả tính toán và thay đổi dữ liệu nghiệp vụ. Bộ unit test không kiểm tra quyền truy cập, phân quyền vai trò hoặc quyền thao tác của từng tài khoản.
-
-Chạy bộ unit test tại thư mục gốc:
+Chạy kiểm tra tại thư mục gốc:
 
 ~~~bash
 python -m compileall -q main.py core database ui tests
 python -m unittest discover -s tests -p "test_*.py" -v
 ~~~
 
-Các Service được kiểm thử với repository giả lập; các bài test không yêu cầu kết nối SQL Server đang chạy. Bộ unit test không thay thế kiểm thử tích hợp với database triển khai.
+Các test nghiệp vụ Python dùng repository giả lập; test SQL kiểm tra nội dung mã nguồn và migration, không kết nối SQL Server thật. Vì vậy CI không thay thế kiểm thử tích hợp trên database: cần triển khai migration trên một database thử nghiệm, xác nhận các quyền theo từng role và chạy các luồng nhập hàng, bán hàng, đổi trả, tạo ca và báo cáo.
 
 ### CI trên GitHub Actions
 
-GitHub Actions biên dịch cú pháp Python và chạy toàn bộ 10 tệp unit test chức năng.
+GitHub Actions biên dịch mã Python và chạy toàn bộ bộ test được phát hiện bằng unittest discovery.
 
 ---
 
