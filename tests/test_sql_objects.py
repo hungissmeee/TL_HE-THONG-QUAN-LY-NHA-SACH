@@ -673,7 +673,6 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_installation_script_and_migration_stay_identical(self):
         self.assertEqual(read_sql(SQL_FILE), read_sql(MIGRATION_FILE))
 
-
     def test_removed_simple_read_procedures_are_dropped_by_migration_022(self):
         names = (
             "sp_LayVaiTroNhanVien",
@@ -715,7 +714,7 @@ class SqlServerObjectTests(unittest.TestCase):
             with self.subTest(procedure=name):
                 self.assertNotRegex(
                     self.sql,
-                    rf"CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.{name}\\b",
+                    rf"CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.{name}\b",
                 )
                 self.assertIn(f"DROP PROCEDURE IF EXISTS dbo.{name}", migration)
 
