@@ -111,7 +111,7 @@ class ProductListColumnTests(unittest.TestCase):
             Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
         ).read_text(encoding="utf-8-sig")
         declaration = re.search(
-            r"^CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.sp_DanhSachSanPham(?=\\s|$)",
+            r"^CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.sp_DanhSachSanPham(?=\s|$)",
             sql_source,
             re.IGNORECASE | re.MULTILINE,
         )
