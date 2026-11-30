@@ -11,6 +11,9 @@ class ReturnService:
             raise TypeError("repository phải là ReturnRepository.")
         self.repository = repository
 
+    def ensure_manager(self, username, is_admin=False):
+        return self.repository.ensure_manager(username, is_admin)
+
     def get_employee_role(self, username):
         return self.repository.get_employee_role(username)
 
