@@ -342,12 +342,10 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         ]]
         rows = self.repository.list_returns("2026-11-01", "2026-11-30", "PDT")
         self.assertEqual(rows[0][0], "PDT000001")
+        self.assertIn("FROM dbo.PHIEU_DOI_TRA PDT", self.repository.calls[-1][0])
         self.assertEqual(
-            self.repository.calls[-1],
-            (
-                self.repository.calls[-1][0],
-                ("2026-11-01", "2026-11-30", "PDT"),
-            ),
+            self.repository.calls[-1][1],
+            ("2026-11-01", "2026-11-30", "PDT"),
         )
         self.repository.one_results = [(
             "PDT000001", "2026-11-30", "Hàng lỗi", Decimal("180.00"),
