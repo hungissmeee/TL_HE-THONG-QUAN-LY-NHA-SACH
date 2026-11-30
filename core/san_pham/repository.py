@@ -272,9 +272,19 @@ class SanPhamRepository:
                     CASE WHEN HAS_PERMS_BY_NAME(
                         'dbo.sp_XoaMemSanPham', 'OBJECT', 'EXECUTE'
                     ) = 1 THEN 1 ELSE 0 END,
-                    CASE WHEN HAS_PERMS_BY_NAME(
-                        'dbo.SAN_PHAM', 'OBJECT', 'UPDATE', 'GIABAN', 'COLUMN'
-                    ) = 1 THEN 1 ELSE 0 END
+                    CASE
+                        WHEN LOWER(ORIGINAL_LOGIN()) = N'admin'
+                          OR (
+                              IS_ROLEMEMBER(N'rl_QuanLy') = 1
+                              AND EXISTS (
+                                  SELECT 1
+                                  FROM dbo.NHAN_VIEN
+                                  WHERE LOWER(MANV) = LOWER(ORIGINAL_LOGIN())
+                                    AND VAITRO = N'Quản lý'
+                              )
+                          )
+                        THEN 1 ELSE 0
+                    END
             """)
             row = cursor.fetchone()
             return {
