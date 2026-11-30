@@ -96,16 +96,14 @@ class SupplierRepositoryProcedureTests(unittest.TestCase):
         connection = self.CaptureConnection(cursor)
         return NhaCungCapRepository(connection), cursor, connection
 
-    def test_employee_role_uses_shared_procedure_but_admin_is_local(self):
+
+    def test_employee_role_uses_direct_select_but_admin_is_local(self):
         repository, cursor, _ = self.repository(one_results=[("Nhân viên kho",)])
         self.assertEqual(repository.get_employee_role("NV01"), "Nhân viên kho")
-        self.assertEqual(
-            cursor.calls,
-            [("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",))],
-        )
+        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NV01",))
         self.assertEqual(repository.get_employee_role("admin"), "Quản lý")
         self.assertEqual(len(cursor.calls), 1)
-
     def test_supplier_list_passes_search_and_inactive_flag(self):
         repository, cursor, _ = self.repository(
             all_results=[[
@@ -119,15 +117,13 @@ class SupplierRepositoryProcedureTests(unittest.TestCase):
             ("EXEC dbo.sp_DanhSachNhaCungCap ?, ?", ("NCC", 1)),
         )
 
-    def test_supplier_detail_uses_procedure(self):
+
+    def test_supplier_detail_uses_direct_select(self):
         row = ("NCC001", "Nhà cung cấp A", "0900000000", "Huế", "MST01", 0)
         repository, cursor, _ = self.repository(one_results=[row])
         self.assertEqual(repository.get_supplier("NCC001"), row)
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_ThongTinNhaCungCap ?", ("NCC001",)),
-        )
-
+        self.assertIn("FROM dbo.NHA_CUNG_CAP", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NCC001",))
     def test_preview_supplier_code_uses_procedure(self):
         repository, cursor, connection = self.repository(
             one_results=[("NCC124",)]
