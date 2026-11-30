@@ -104,28 +104,30 @@ class NhaCungCapRepository:
             cursor.close()
 
     def save_supplier(self, data, supplier_code=None):
-        """Thêm/cập nhật nhà cung cấp trong transaction."""
+        """Gọi Stored Procedure thêm/cập nhật nhà cung cấp."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            if supplier_code:
-                code = str(supplier_code).strip()
-                cursor.execute("""
-                    UPDATE dbo.NHA_CUNG_CAP
-                    SET TENNCC = ?, SDT = ?, DIACHI = ?, MST = ?
-                    WHERE MANCC = ? AND ISNULL(IS_DELETED, 0) = 0
-                """, data["name"], data["phone"], data["address"], data["tax"], code)
-                if cursor.rowcount != 1:
-                    raise LookupError(
-                        "Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động."
-                    )
-            else:
-                code = self._next_code(cursor, lock_table=True)
-                cursor.execute("""
-                    INSERT INTO dbo.NHA_CUNG_CAP
-                        (MANCC, TENNCC, SDT, DIACHI, MST, IS_DELETED)
-                    VALUES (?, ?, ?, ?, ?, 0)
-                """, code, data["name"], data["phone"], data["address"], data["tax"])
+            cursor.execute("""
+                DECLARE @SupplierCode VARCHAR(20) = ?;
+                DECLARE @Name NVARCHAR(100) = ?;
+                DECLARE @Phone VARCHAR(15) = ?;
+                DECLARE @Address NVARCHAR(255) = ?;
+                DECLARE @TaxCode VARCHAR(20) = ?;
+                EXEC dbo.sp_LuuNhaCungCap
+                    @MANCC = @SupplierCode,
+                    @TENNCC = @Name,
+                    @SDT = @Phone,
+                    @DIACHI = @Address,
+                    @MST = @TaxCode;
+            """,
+                str(supplier_code).strip() if supplier_code else None,
+                data["name"], data.get("phone"), data.get("address"), data.get("tax"),
+            )
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã nhà cung cấp.")
+            code = str(row[0])
             conn.commit()
             return code
         except Exception:
@@ -135,21 +137,18 @@ class NhaCungCapRepository:
             cursor.close()
 
     def set_supplier_status(self, supplier_code, inactive):
-        """Bật/tắt trạng thái bằng cập nhật có điều kiện để tránh ghi đè trạng thái mới."""
+        """Gọi Stored Procedure bật/tắt trạng thái nhà cung cấp."""
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                UPDATE dbo.NHA_CUNG_CAP
-                SET IS_DELETED = ?
-                WHERE MANCC = ? AND ISNULL(IS_DELETED, 0) = ?
-            """, 1 if inactive else 0, supplier_code, 0 if inactive else 1)
-            changed = cursor.rowcount == 1
-            if not changed:
-                conn.rollback()
-                return False
+            cursor.execute(
+                "EXEC dbo.sp_DoiTrangThaiNhaCungCap @MANCC = ?, @IS_DELETED = ?",
+                str(supplier_code), 1 if inactive else 0,
+            )
+            row = cursor.fetchone()
+            changed = bool(row and row[0])
             conn.commit()
-            return True
+            return changed
         except Exception:
             conn.rollback()
             raise
