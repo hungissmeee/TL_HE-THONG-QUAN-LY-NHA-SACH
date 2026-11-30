@@ -15,13 +15,14 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+    DECLARE @Now DATETIME2(7) = SYSDATETIME();
 
     IF @ChiDangApDung = 1
     BEGIN
         SELECT MAKM, TENKM, TYLEGIAM
         FROM dbo.vw_DanhSachKhuyenMai
-        WHERE NGAYBD <= SYSDATETIME()
-          AND NGAYKT >= SYSDATETIME()
+        WHERE NGAYBD <= @Now
+          AND NGAYKT >= @Now
           AND IS_DELETED = 0
         ORDER BY TENKM;
         RETURN;
