@@ -415,36 +415,34 @@ Mở SQL Server Management Studio (SSMS) hoặc công cụ quản trị SQL Serv
 2. Thay chuỗi mật khẩu mẫu NHAP_MAT_KHAU_CUA_BAN trong lệnh tạo Login Admin bằng mật khẩu do người triển khai tự chọn.
 3. Chạy toàn bộ script trên một SQL Server instance mới, chưa có database CSDLQLNHASACH.
 4. Kiểm tra database, các bảng, role và Login/User Admin đã được tạo.
-5. Không chạy lại nguyên script tạo database trên một database đang tồn tại. Script khởi tạo được thiết kế cho lần cài đặt mới và không tạo dữ liệu mẫu.
+5. Chạy tiếp tệp database/sql_objects.sql trên cùng database. Tệp này tạo các View, Stored Procedure, Trigger và cấp quyền SELECT/EXECUTE cho các role của ứng dụng.
+6. Không chạy lại nguyên script tạo database trên một database đang tồn tại. Script khởi tạo được thiết kế cho lần cài đặt mới và không tạo dữ liệu mẫu.
 
 Script tự tạo SQL Server Login admin nếu Login chưa tồn tại. Nếu Login admin đã có, script giữ nguyên mật khẩu hiện tại. Script cũng tạo Database User admin, đưa vào db_owner, cấp quyền quản lý Login và tạo hồ sơ Admin trong bảng NHAN_VIEN.
+
+Tệp database/sql_objects.sql có thể chạy lại để cập nhật các View, Stored Procedure và Trigger vì sử dụng CREATE OR ALTER. Nếu chạy lỗi giữa chừng, cần xử lý lỗi rồi chạy lại toàn bộ tệp để hoàn tất các đối tượng còn thiếu.
 
 **Lưu ý:** Không sử dụng mật khẩu mẫu trong môi trường thực tế. Chỉ cấp quyền quản trị SQL Server cho người được ủy quyền.
 
 ### 7.5. Cập nhật cơ sở dữ liệu đã tồn tại
 
-Nếu đang nâng cấp database được tạo từ phiên bản trước:
+Trước khi nâng cấp database đang sử dụng:
 
-1. Sao lưu database.
-2. Kiểm tra phiên bản schema và dữ liệu hiện tại.
-3. Chạy lần lượt các tệp migration trong database/migrations/, theo thứ tự số từ 001 đến 008.
-4. Kiểm tra lại các role và quyền SQL sau khi chạy.
+1. Sao lưu database và ghi nhận trạng thái các migration đã chạy.
+2. Kiểm tra database có đúng schema mà ứng dụng hiện tại yêu cầu hay không.
+3. Nếu database chưa áp dụng thay đổi NOT NULL, chạy database/migrations/009_enforce_not_null.sql sau khi đã kiểm tra các cột được liệt kê trong migration không còn NULL.
+4. Chạy database/migrations/010_install_views_procedures_triggers.sql để cài đặt/cập nhật các View, Stored Procedure, Trigger và quyền tương ứng.
 5. Kiểm thử đăng nhập bằng từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
-Các migration hiện có có nhiệm vụ:
+Nhánh này hiện theo dõi trực tiếp hai migration nâng cấp gần nhất: 009_enforce_not_null.sql và 010_install_views_procedures_triggers.sql, cùng migration 008_remove_return_detail_vat.sql. Các migration cũ 001–007 không có trong thư mục database/migrations/ của nhánh này; database được nâng cấp từ phiên bản cũ hơn phải đối chiếu lịch sử thay đổi đã áp dụng và hoàn tất các thay đổi nền tảng còn thiếu trước khi chạy 009/010. Không chạy migration chỉ dựa vào số thứ tự nếu chưa xác định trạng thái schema.
 
-| Migration | Nội dung |
+| Tệp | Nội dung |
 |---|---|
-| 001_remove_return_unit_refund.sql | Loại bỏ cột giá hoàn theo đơn vị cũ trong chi tiết đổi trả nếu còn tồn tại. |
-| 002_grant_return_history_to_warehouse.sql | Cấp quyền đọc lịch sử đổi trả cho Nhân viên kho ở tầng SQL. |
-| 003_add_invoice_cost_snapshot.sql | Bổ sung và cập nhật giá vốn tại thời điểm bán cho chi tiết hóa đơn. |
-| 004_restrict_employee_write_permissions.sql | Thu hồi các quyền ghi/xóa không phù hợp và hạn chế sửa chứng từ lịch sử. |
-| 005_align_permissions_with_current_workflows.sql | Đồng bộ quyền SQL với các luồng nhập hàng, ca làm việc và nhà cung cấp. |
-| 006_refine_warehouse_permissions.sql | Tinh chỉnh quyền Nhân viên kho và các thao tác trên chi tiết phiếu nhập. |
-| 007_add_shift_close_procedure_and_audit.sql | Loại bỏ các đối tượng audit/procedure cũ và đặt quyền ghi tiền cuối ca trực tiếp cho Kế toán. |
 | 008_remove_return_detail_vat.sql | Xóa cột VAT và ràng buộc VAT không còn sử dụng trong CHI_TIET_DOI_TRA. |
+| 009_enforce_not_null.sql | Chuyển các cột bắt buộc sang NOT NULL sau khi kiểm tra dữ liệu NULL. |
+| 010_install_views_procedures_triggers.sql | Cài đặt các View, Stored Procedure, Trigger và cấp quyền sử dụng. |
 
-Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Không bỏ qua thứ tự migration. Việc chạy migration trên dữ liệu đang sử dụng cần được thực hiện sau khi sao lưu và có kế hoạch kiểm tra dữ liệu.
+Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Sao lưu trước khi chạy và kiểm thử trên bản sao database trước khi triển khai thật.
 
 ### 7.6. Cấu hình kết nối SQL Server
 
