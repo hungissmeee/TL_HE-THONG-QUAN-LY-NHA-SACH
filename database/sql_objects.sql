@@ -433,7 +433,7 @@ BEGIN
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @MAPN VARCHAR(20);
-        DECLARE @TongTriGia DECIMAL(15,2);
+        DECLARE @TongTriGia DECIMAL(15,2);\n        DECLARE @ExpectedProducts INT;\n        DECLARE @UpdatedProducts INT;
 
         DECLARE @Items TABLE (
             MASP VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -996,7 +996,7 @@ BEGIN
         DECLARE @TongTruoc DECIMAL(28,2);
         DECLARE @TongSau DECIMAL(28,2);
         DECLARE @TienHoan DECIMAL(15,2);
-        DECLARE @MAPDT VARCHAR(20);
+        DECLARE @MAPDT VARCHAR(20);\n        DECLARE @ExpectedStockOut INT = 0;\n        DECLARE @UpdatedStockOut INT = 0;
 
         IF @IsAdmin = 0
         BEGIN
@@ -1145,7 +1145,7 @@ BEGIN
         )
             THROW 51814, N'Sản phẩm đã xóa mềm; cần xác nhận khôi phục trước khi hoàn hàng.', 1;
 
-        ;WITH StockOut AS (
+        SELECT @ExpectedStockOut = COUNT(*) FROM (\n            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP\n        ) ExpectedOut;\n\n        ;WITH StockOut AS (
             SELECT MASP, SUM(SOLUONG) AS SOLUONG
             FROM @Items
             WHERE HINH_THUC_XU_LY = 1
@@ -1255,7 +1255,7 @@ BEGIN
         )
             THROW 51904, N'Tồn kho hiện tại không đủ để đảo lần nhập lại từ phiếu đổi trả.', 1;
 
-        ;WITH ReverseStockOut AS (
+        DECLARE @ExpectedReverseOut INT = (SELECT COUNT(*) FROM (\n            SELECT MASP FROM @Details\n            WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0\n            GROUP BY MASP\n        ) ExpectedReverse);\n        DECLARE @UpdatedReverseOut INT = 0;\n\n        ;WITH ReverseStockOut AS (
             SELECT MASP, SUM(SOLUONG) AS SOLUONG
             FROM @Details
             WHERE TINHTRANGHANG = 1 AND HINH_THUC_XU_LY = 0
