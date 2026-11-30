@@ -101,11 +101,12 @@ class ProductListColumnTests(unittest.TestCase):
         repository_source = inspect.getsource(SanPhamRepository.list_products)
         detail_source = inspect.getsource(ProductDetailDialog.setup_ui)
 
-        # ISBN is part of the search predicate, not the product-list SELECT.
+        # ISBN remains searchable through the shared product View.
         list_query = repository_source.split('query = """', 1)[1].split(
             '"""', 1
         )[0]
-        self.assertIn("S2.ISBN LIKE ?", repository_source)
+        self.assertIn("V.ISBN LIKE ?", repository_source)
+        self.assertIn("FROM dbo.vw_ThongTinSanPham V", list_query)
         self.assertNotIn("S.ISBN", list_query)
 
         # The detail service result still supplies ISBN to the visible field.
