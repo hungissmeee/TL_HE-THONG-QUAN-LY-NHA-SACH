@@ -339,7 +339,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         )
 
         sql = connection.query_cursor.sql
-        self.assertIn("EXEC dbo.sp_DanhSachHoaDon", sql)
+        self.assertIn("FROM dbo.vw_DanhSachHoaDon", sql)
         self.assertEqual(
             connection.query_cursor.params,
             ("2026-11-01", "2026-11-29", None),
