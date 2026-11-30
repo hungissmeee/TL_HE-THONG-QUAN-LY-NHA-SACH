@@ -76,6 +76,7 @@ class ShiftServiceTests(unittest.TestCase):
             ("09:00", "09:00"),
             ("invalid", "17:00"),
             ("09:00", ""),
+            ("09:00:00+07:00", "17:00:00"),
         )
         for start, end in cases:
             with self.subTest(start=start, end=end):
