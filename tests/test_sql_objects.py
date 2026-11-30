@@ -476,7 +476,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_promotion_repository_uses_procedures_only(self):
         source = self.repository_sources["core/khuyen_mai/repository.py"]
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, {
             "sp_LayVaiTroNhanVien",
             "sp_KiemTraQuyenQuanLy",
@@ -487,12 +487,12 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_DoiTenKhuyenMai",
             "sp_XoaMemKhuyenMai",
         })
-        self.assertNotRegex(source, r"\\bSELECT\\b")
-        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.")
+        self.assertNotRegex(source, r"\bSELECT\b")
+        self.assertNotRegex(source, r"\bFROM\s+dbo\.")
 
     def test_supplier_repository_uses_procedures_only(self):
         source = self.repository_sources["core/nha_cung_cap/repository.py"]
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, {
             "sp_LayVaiTroNhanVien",
             "sp_DanhSachNhaCungCap",
@@ -501,8 +501,8 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_LuuNhaCungCap",
             "sp_DoiTrangThaiNhaCungCap",
         })
-        self.assertNotRegex(source, r"\\bSELECT\\b")
-        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.")
+        self.assertNotRegex(source, r"\bSELECT\b")
+        self.assertNotRegex(source, r"\bFROM\s+dbo\.")
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
