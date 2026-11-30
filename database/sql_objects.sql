@@ -1582,6 +1582,381 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_LuuNhaCungCap
+    @MANCC VARCHAR(20) = NULL,
+    @TENNCC NVARCHAR(100),
+    @SDT VARCHAR(15) = NULL,
+    @DIACHI NVARCHAR(255) = NULL,
+    @MST VARCHAR(20) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+           AND (
+                IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+                OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+                )
+           )
+            THROW 52401, N'Chỉ Quản lý hoặc Admin được quản lý nhà cung cấp.', 1;
+
+        IF NULLIF(LTRIM(RTRIM(@TENNCC)), N'') IS NULL
+            THROW 52402, N'Tên nhà cung cấp không được để trống.', 1;
+
+        IF @MANCC IS NULL
+        BEGIN
+            DECLARE @NextNcc BIGINT;
+            SELECT @NextNcc = COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17))), 0
+            ) + 1
+            FROM dbo.NHA_CUNG_CAP WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MANCC, 3)) = 'NCC'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17)) IS NOT NULL;
+
+            SET @MANCC = 'NCC' + CASE
+                WHEN @NextNcc < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextNcc), 3)
+                ELSE CONVERT(VARCHAR(17), @NextNcc)
+            END;
+
+            INSERT INTO dbo.NHA_CUNG_CAP
+                (MANCC, TENNCC, SDT, DIACHI, MST, IS_DELETED)
+            VALUES
+                (@MANCC, @TENNCC, @SDT, @DIACHI, @MST, 0);
+        END
+        ELSE
+        BEGIN
+            UPDATE dbo.NHA_CUNG_CAP
+               SET TENNCC = @TENNCC, SDT = @SDT, DIACHI = @DIACHI, MST = @MST
+            WHERE MANCC = @MANCC AND IS_DELETED = 0;
+
+            IF @@ROWCOUNT <> 1
+                THROW 52403, N'Nhà cung cấp không tồn tại hoặc đã ngừng hoạt động.', 1;
+        END;
+
+        COMMIT TRANSACTION;
+        SELECT @MANCC AS MANCC;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DoiTrangThaiNhaCungCap
+    @MANCC VARCHAR(20),
+    @IS_DELETED BIT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+           AND (
+                IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+                OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+                )
+           )
+            THROW 52501, N'Chỉ Quản lý hoặc Admin được thay đổi trạng thái nhà cung cấp.', 1;
+
+        UPDATE dbo.NHA_CUNG_CAP
+           SET IS_DELETED = @IS_DELETED
+        WHERE MANCC = @MANCC
+          AND IS_DELETED = CASE WHEN @IS_DELETED = 1 THEN 0 ELSE 1 END;
+
+        DECLARE @Changed INT = @@ROWCOUNT;
+        COMMIT TRANSACTION;
+        SELECT CAST(CASE WHEN @Changed = 1 THEN 1 ELSE 0 END AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_TaoKhuyenMai
+    @TENKM NVARCHAR(100),
+    @TYLEGIAM DECIMAL(5,2),
+    @NGAYBD DATETIME,
+    @NGAYKT DATETIME
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+           AND (
+                IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+                OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+                )
+           )
+            THROW 52601, N'Chỉ Quản lý hoặc Admin được tạo khuyến mãi.', 1;
+
+        IF NULLIF(LTRIM(RTRIM(@TENKM)), N'') IS NULL
+           OR @TYLEGIAM IS NULL OR @TYLEGIAM < 0 OR @TYLEGIAM > 100
+           OR @NGAYBD IS NULL OR @NGAYKT IS NULL OR @NGAYBD >= @NGAYKT
+            THROW 52602, N'Thông tin chương trình khuyến mãi không hợp lệ.', 1;
+
+        DECLARE @NextKm BIGINT;
+        DECLARE @MAKM VARCHAR(20);
+        SELECT @NextKm = COALESCE(
+            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
+        ) + 1
+        FROM dbo.CHUONG_TRINH_KM WITH (TABLOCKX, HOLDLOCK)
+        WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
+
+        SET @MAKM = 'KM' + CASE
+            WHEN @NextKm < 1000000 THEN RIGHT('000000' + CONVERT(VARCHAR(18), @NextKm), 6)
+            ELSE CONVERT(VARCHAR(18), @NextKm)
+        END;
+
+        INSERT INTO dbo.CHUONG_TRINH_KM
+            (MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED)
+        VALUES (@MAKM, @TENKM, @TYLEGIAM, @NGAYBD, @NGAYKT, 0);
+
+        COMMIT TRANSACTION;
+        SELECT @MAKM AS MAKM;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DoiTenKhuyenMai
+    @MAKM VARCHAR(20),
+    @TENKM NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+       AND (
+            IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+            OR NOT EXISTS (
+                SELECT 1 FROM dbo.NHAN_VIEN
+                WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+            )
+       )
+        THROW 52701, N'Chỉ Quản lý hoặc Admin được đổi tên khuyến mãi.', 1;
+    IF NULLIF(LTRIM(RTRIM(@TENKM)), N'') IS NULL
+        THROW 52702, N'Tên khuyến mãi không được để trống.', 1;
+
+    UPDATE dbo.CHUONG_TRINH_KM
+       SET TENKM = @TENKM
+    WHERE MAKM = @MAKM AND IS_DELETED = 0;
+
+    IF @@ROWCOUNT <> 1
+        THROW 52703, N'Khuyến mãi không tồn tại hoặc đã bị xóa.', 1;
+
+    SELECT @MAKM AS MAKM;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_XoaMemKhuyenMai
+    @MAKM VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+       AND (
+            IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+            OR NOT EXISTS (
+                SELECT 1 FROM dbo.NHAN_VIEN
+                WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+            )
+       )
+        THROW 52801, N'Chỉ Quản lý hoặc Admin được ngừng khuyến mãi.', 1;
+
+    UPDATE dbo.CHUONG_TRINH_KM
+       SET IS_DELETED = 1
+    WHERE MAKM = @MAKM AND IS_DELETED = 0;
+
+    IF @@ROWCOUNT <> 1
+        THROW 52802, N'Khuyến mãi không tồn tại hoặc đã được ngừng áp dụng.', 1;
+
+    SELECT @MAKM AS MAKM;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThemDanhMuc
+    @Loai VARCHAR(20),
+    @Ten NVARCHAR(100),
+    @ThongTin NVARCHAR(255) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+           AND (
+                IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+                OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+                )
+           )
+            THROW 52901, N'Chỉ Quản lý hoặc Admin được thêm danh mục.', 1;
+
+        IF NULLIF(LTRIM(RTRIM(@Ten)), N'') IS NULL
+            THROW 52902, N'Tên danh mục không được để trống.', 1;
+
+        DECLARE @NextCode BIGINT;
+        DECLARE @Code VARCHAR(20);
+
+        IF @Loai = 'authors'
+        BEGIN
+            SELECT @NextCode = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18))), 0) + 1
+            FROM dbo.TAC_GIA WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MATG, 2)) = 'TG'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18)) IS NOT NULL;
+            SET @Code = 'TG' + CASE WHEN @NextCode < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextCode), 3) ELSE CONVERT(VARCHAR(17), @NextCode) END;
+            INSERT INTO dbo.TAC_GIA (MATG, TENTG, IS_DELETED) VALUES (@Code, @Ten, 0);
+        END
+        ELSE IF @Loai = 'genres'
+        BEGIN
+            SELECT @NextCode = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18))), 0) + 1
+            FROM dbo.THE_LOAI WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MATL, 2)) = 'TL'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18)) IS NOT NULL;
+            SET @Code = 'TL' + CASE WHEN @NextCode < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextCode), 3) ELSE CONVERT(VARCHAR(17), @NextCode) END;
+            INSERT INTO dbo.THE_LOAI (MATL, TENTL, IS_DELETED) VALUES (@Code, @Ten, 0);
+        END
+        ELSE IF @Loai = 'publishers'
+        BEGIN
+            SELECT @NextCode = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17))), 0) + 1
+            FROM dbo.NHA_XUAT_BAN WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MANXB, 3)) = 'NXB'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17)) IS NOT NULL;
+            SET @Code = 'NXB' + CASE WHEN @NextCode < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextCode), 3) ELSE CONVERT(VARCHAR(17), @NextCode) END;
+            INSERT INTO dbo.NHA_XUAT_BAN (MANXB, TENNXB, DIACHI, IS_DELETED) VALUES (@Code, @Ten, @ThongTin, 0);
+        END
+        ELSE IF @Loai = 'brands'
+        BEGIN
+            SELECT @NextCode = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18))), 0) + 1
+            FROM dbo.THUONG_HIEU WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MATH, 2)) = 'TH'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18)) IS NOT NULL;
+            SET @Code = 'TH' + CASE WHEN @NextCode < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextCode), 3) ELSE CONVERT(VARCHAR(17), @NextCode) END;
+            INSERT INTO dbo.THUONG_HIEU (MATH, TENTH, XUATXU, IS_DELETED) VALUES (@Code, @Ten, @ThongTin, 0);
+        END
+        ELSE
+            THROW 52903, N'Loại danh mục không hợp lệ.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT @Code AS MA;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SuaDanhMuc
+    @Loai VARCHAR(20),
+    @Ma VARCHAR(20),
+    @Ten NVARCHAR(100),
+    @ThongTin NVARCHAR(255) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+       AND (
+            IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+            OR NOT EXISTS (
+                SELECT 1 FROM dbo.NHAN_VIEN
+                WHERE MANV = ORIGINAL_LOGIN() AND VAITRO IN (N'Quản lý', N'Nhân viên kho')
+            )
+       )
+        THROW 53001, N'Không có quyền cập nhật danh mục.', 1;
+
+    IF NULLIF(LTRIM(RTRIM(@Ten)), N'') IS NULL
+        THROW 53002, N'Tên danh mục không được để trống.', 1;
+
+    DECLARE @Changed INT = 0;
+    IF @Loai = 'authors'
+        UPDATE dbo.TAC_GIA SET TENTG = @Ten WHERE MATG = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'genres'
+        UPDATE dbo.THE_LOAI SET TENTL = @Ten WHERE MATL = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'publishers'
+        UPDATE dbo.NHA_XUAT_BAN SET TENNXB = @Ten, DIACHI = @ThongTin WHERE MANXB = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'brands'
+        UPDATE dbo.THUONG_HIEU SET TENTH = @Ten, XUATXU = @ThongTin WHERE MATH = @Ma AND IS_DELETED = 0;
+    ELSE
+        THROW 53003, N'Loại danh mục không hợp lệ.', 1;
+
+    SET @Changed = @@ROWCOUNT;
+    IF @Changed <> 1
+        THROW 53004, N'Danh mục không tồn tại hoặc đã bị xóa.', 1;
+
+    SELECT CAST(1 AS BIT) AS SUCCESS;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_XoaMemDanhMuc
+    @Loai VARCHAR(20),
+    @Ma VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+       AND (
+            IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+            OR NOT EXISTS (
+                SELECT 1 FROM dbo.NHAN_VIEN
+                WHERE MANV = ORIGINAL_LOGIN() AND VAITRO = N'Quản lý'
+            )
+       )
+        THROW 53101, N'Chỉ Quản lý hoặc Admin được xóa mềm danh mục.', 1;
+
+    IF @Loai = 'authors'
+        UPDATE dbo.TAC_GIA SET IS_DELETED = 1 WHERE MATG = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'genres'
+        UPDATE dbo.THE_LOAI SET IS_DELETED = 1 WHERE MATL = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'publishers'
+        UPDATE dbo.NHA_XUAT_BAN SET IS_DELETED = 1 WHERE MANXB = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'brands'
+        UPDATE dbo.THUONG_HIEU SET IS_DELETED = 1 WHERE MATH = @Ma AND IS_DELETED = 0;
+    ELSE
+        THROW 53102, N'Loại danh mục không hợp lệ.', 1;
+
+    IF @@ROWCOUNT <> 1
+        THROW 53103, N'Danh mục không tồn tại hoặc đã bị xóa.', 1;
+
+    SELECT CAST(1 AS BIT) AS SUCCESS;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu
     @TuNgay DATE,
     @DenNgay DATE,
@@ -1734,5 +2109,5 @@ GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_LuuNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaMemDanhMuc TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
 GO
