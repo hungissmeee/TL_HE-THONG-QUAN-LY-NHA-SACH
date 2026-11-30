@@ -38,22 +38,12 @@ class CreateReturnDialog(QDialog):
         self._build_ui()
         self._load_eligible_invoices()
 
-    def _ensure_manager(self, cursor=None):
-        """Ủy quyền xác thực vai trò cho Repository."""
-        if cursor is not None:
-            return ReturnRepository.ensure_manager(
-                cursor, self.username, self.is_admin
-            )
-        conn = self.db.get_connection()
-        if conn is None:
-            raise RuntimeError("Chưa có kết nối SQL Server.")
-        cursor = conn.cursor()
-        try:
-            self.employee_code = ReturnRepository.ensure_manager(
-                cursor, self.username, self.is_admin
-            )
-        finally:
-            cursor.close()
+    def _ensure_manager(self):
+        """Xác thực quyền qua Service/Repository, không mở cursor ở UI."""
+        self.employee_code = self.service.ensure_manager(
+            self.username, self.is_admin
+        )
+
 
     def _build_ui(self):
         """Tạo giao diện chọn hóa đơn, sản phẩm và hình thức xử lý."""
