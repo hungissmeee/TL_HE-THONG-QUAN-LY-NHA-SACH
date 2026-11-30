@@ -1502,7 +1502,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_TaoCa
     @TGDONG TIME(7),
     @NGAYLAM DATE,
     @TMDAUCA DECIMAL(15,2),
-    @MANV VARCHAR(20)
+    @MANV VARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1511,9 +1511,12 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        IF @MANV IS NULL OR LTRIM(RTRIM(@MANV)) = ''
+            SET @MANV = CONVERT(VARCHAR(20), ORIGINAL_LOGIN());
+
         IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
         BEGIN
-            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(COALESCE(@MANV, ''))
+            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(@MANV)
                OR IS_ROLEMEMBER(N'rl_QuanLy') <> 1
                OR NOT EXISTS (
                     SELECT 1 FROM dbo.NHAN_VIEN
@@ -1549,7 +1552,7 @@ GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_XoaCa
     @MACA INT,
-    @MANV VARCHAR(20)
+    @MANV VARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1558,9 +1561,12 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        IF @MANV IS NULL OR LTRIM(RTRIM(@MANV)) = ''
+            SET @MANV = CONVERT(VARCHAR(20), ORIGINAL_LOGIN());
+
         IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
         BEGIN
-            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(COALESCE(@MANV, ''))
+            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(@MANV)
                OR IS_ROLEMEMBER(N'rl_QuanLy') <> 1
                OR NOT EXISTS (
                     SELECT 1 FROM dbo.NHAN_VIEN
