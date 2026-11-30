@@ -254,13 +254,8 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
 
         rows = repository.list_imports("2026-11-01", "2026-11-30", " PN ")
         self.assertEqual(rows[0][0], "PN000001")
-        self.assertEqual(
-            cursor.calls[-1],
-            (
-                "SELECT",
-                ("2026-11-01", "2026-11-30", "PN"),
-            ),
-        )
+        self.assertIn("FROM dbo.vw_DanhSachPhieuNhap", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("2026-11-01", "2026-11-30", "PN"))
 
 
     def test_import_detail_maps_header_items_and_later_stock_flags(self):
