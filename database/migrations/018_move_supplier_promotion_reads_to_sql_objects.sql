@@ -172,6 +172,10 @@ GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongTinKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DuKienMaKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_DuKienMaNhaCungCap TO rl_QuanLy;
 GO
