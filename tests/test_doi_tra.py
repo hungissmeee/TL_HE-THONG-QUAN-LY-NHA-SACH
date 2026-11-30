@@ -1,5 +1,6 @@
 """Unit tests for doi tra functionality."""
 
+import json
 import unittest
 from tests._test_support import *
 
