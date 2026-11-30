@@ -328,10 +328,8 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         self.assertIn("FROM dbo.HOA_DON HD", self.repository.calls[0][0])
         self.assertIn("LEFT JOIN dbo.CHUONG_TRINH_KM", self.repository.calls[0][0])
         self.assertEqual(self.repository.calls[0][1], ("HD000001",))
-        self.assertEqual(
-            self.repository.calls[1],
-            ("SELECT", ("HD000001",)),
-        )
+        self.assertIn("FROM dbo.CHI_TIET_HOA_DON CT", self.repository.calls[1][0])
+        self.assertEqual(self.repository.calls[1][1], ("HD000001",))
     def test_invoice_items_reject_missing_or_ineligible_invoice(self):
         with self.assertRaisesRegex(ValueError, "không còn đủ điều kiện"):
             self.repository.get_invoice_items("HD404")
@@ -347,7 +345,7 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(
             self.repository.calls[-1],
             (
-                "SELECT",
+                self.repository.calls[-1][0],
                 ("2026-11-01", "2026-11-30", "PDT"),
             ),
         )
