@@ -38,11 +38,13 @@ class CaLamViecRepository:
         if row is None:
             raise LookupError("Không tìm thấy hồ sơ nhân viên đang đăng nhập.")
         return str(row[0] or "").strip()
+
     def get_server_time(self):
         row = self._fetch_one("SELECT SYSDATETIME()")
         if row is None:
             raise RuntimeError("SQL Server không trả về thời gian máy chủ.")
         return row[0]
+
     def list_employee_shifts(self, username, is_accountant=False):
         return self._fetch_all(
             "EXEC dbo.sp_DanhSachCaNhanVien ?, ?",
@@ -158,6 +160,7 @@ class CaLamViecRepository:
                 C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG, C.TMCUOICA
             ORDER BY C.SOCA;
         """)
+
     def list_shift_history(
         self, period="all", start_date=None, end_date=None, keyword=""
     ):
@@ -223,6 +226,7 @@ class CaLamViecRepository:
             "so_nhan_vien": row[5], "tien_dau_ca": row[6],
             "tien_cuoi_ca": row[7], "trang_thai": row[8],
         }
+
     def get_shift_roster(self, shift_id):
         return self._fetch_all("""
             SELECT NV.MANV, NV.TENNV, NV.VAITRO, NV.SDT
@@ -231,6 +235,7 @@ class CaLamViecRepository:
             WHERE LC.MACA = ?
             ORDER BY NV.MANV;
         """, (int(shift_id),))
+
     def delete_shift(self, shift_id):
         """Gọi Stored Procedure kiểm tra điều kiện và xóa ca làm việc."""
         conn = self._connection()
