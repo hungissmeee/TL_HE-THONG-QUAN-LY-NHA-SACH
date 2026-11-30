@@ -800,6 +800,31 @@ class SqlServerObjectTests(unittest.TestCase):
                 )
                 self.assertIn(f"DROP PROCEDURE IF EXISTS dbo.{name}", migration)
 
+
+    def test_read_migrations_are_database_scoped_and_app_deploy_order_is_documented(self):
+        migration_022 = read_sql(
+            ROOT / "database" / "migrations" / "022_replace_simple_read_procedures_with_select.sql"
+        )
+        migration_023 = read_sql(
+            ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
+        )
+        readme = read_sql(ROOT / "README.md")
+
+        self.assertIn("USE CSDLQLNHASACH;", migration_022)
+        self.assertIn("USE CSDLQLNHASACH;", migration_023)
+        self.assertIn(
+            "Không áp dụng migration 022 trước khi cập nhật mã nguồn ứng dụng.",
+            readme,
+        )
+        self.assertIn(
+            "Không áp dụng migration 023 trước khi cập nhật mã ứng dụng",
+            readme,
+        )
+        self.assertLess(
+            readme.index("022_replace_simple_read_procedures_with_select.sql"),
+            readme.index("023_merge_promotion_supplier_list_procedures.sql"),
+        )
+
     @staticmethod
     def _procedure(sql, name):
         declaration = re.search(
