@@ -26,7 +26,9 @@ class KhuyenMaiRepository:
             return str(row[0] or "").strip() if row else ""
         finally:
             cursor.close()
+
     @staticmethod
+
     def _require_manager(cursor):
         """Kiểm tra quyền ở database qua Stored Procedure."""
         cursor.execute("EXEC dbo.sp_KiemTraQuyenQuanLy")
@@ -64,6 +66,7 @@ class KhuyenMaiRepository:
             return tuple(row) if row else None
         finally:
             cursor.close()
+
     def preview_next_code(self):
         conn = self._connection()
         cursor = conn.cursor()
