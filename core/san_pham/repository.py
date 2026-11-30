@@ -27,6 +27,7 @@ class SanPhamRepository:
         return resolve_connection(self.connection_source)
 
     @staticmethod
+
     def _product_dict(row):
         keys = (
             "masp", "tensp", "loai", "dvt", "gianhap",
@@ -63,6 +64,7 @@ class SanPhamRepository:
             return self._product_dict(row) if row else None
         finally:
             cursor.close()
+
     def get_product_for_edit(self, product_code):
         """Lấy dữ liệu biểu mẫu cùng các mã tác giả/thể loại liên kết."""
         conn = self._connection()
@@ -109,6 +111,7 @@ class SanPhamRepository:
             return product
         finally:
             cursor.close()
+
     def get_lookup_data(
         self,
         selected_publisher=None,
@@ -201,6 +204,7 @@ class SanPhamRepository:
             }
         finally:
             cursor.close()
+
     def get_product_detail(self, product_code):
         """Lấy thông tin chung và phần chi tiết sách hoặc sản phẩm khác."""
         product = self.get_product(product_code)
@@ -252,6 +256,7 @@ class SanPhamRepository:
             return product
         finally:
             cursor.close()
+
     def get_permissions(self):
         """Đọc quyền EXECUTE của phiên cho Stored Procedure sản phẩm."""
         conn = self._connection()
