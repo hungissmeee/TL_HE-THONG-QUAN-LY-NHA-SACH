@@ -538,7 +538,7 @@ class ReportServiceTests(unittest.TestCase):
         self.assertEqual(len(expected_columns), 7)
         self.assertIn("CTDT.HINH_THUC_XU_LY", procedure)
         self.assertIn("CTDT.TINHTRANGHANG", procedure)
-        self.assertIn("PDT.TONG_TIEN_HOAN", procedure)
+        self.assertIn("SUM(TONG_TIEN_HOAN) AS TIEN_HOAN", procedure)
         self.assertNotIn("ShiftCash AS", procedure)
         self.assertNotIn("TIEN_MAT_THUC_TE", procedure)
 
