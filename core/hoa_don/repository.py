@@ -59,6 +59,7 @@ class HoaDonRepository:
             return str(row[0] or "").strip() if row else ""
         finally:
             cursor.close()
+
     def list_active_promotions(self):
         conn = self._connection()
         cursor = conn.cursor()
@@ -143,7 +144,9 @@ class HoaDonRepository:
             return {"header": header, "items": items}
         finally:
             cursor.close()
+
     @staticmethod
+
     def assert_cart_prices_unchanged(cursor, cart, promotion_code, expected_discount_rate):
         """Đối chiếu giá/VAT/khuyến mãi qua Stored Procedure; trả lại ảnh chụp giá vốn."""
         details = [
@@ -179,7 +182,9 @@ class HoaDonRepository:
         return snapshots
 
     @staticmethod
+
     @staticmethod
+
     def assert_active_shift(cursor, employee, shift):
         """Kiểm tra lại ca bằng Stored Procedure trong transaction hiện tại."""
         employee_code = (employee or {}).get("manv")
@@ -198,6 +203,7 @@ class HoaDonRepository:
             )
 
     @staticmethod
+
     def assert_no_return_vouchers(has_return_vouchers):
         if has_return_vouchers:
             raise RuntimeError(
