@@ -1,5 +1,6 @@
 """Repository SQL cho nghiệp vụ phiếu nhập kho."""
 
+import json
 from decimal import Decimal, ROUND_HALF_UP
 
 from core.sql_support import assert_employee_identity, resolve_connection
@@ -492,70 +493,46 @@ class PhieuNhapRepository:
         return code
 
     def create_import(self, payload):
-        """Tạo phiếu, chi tiết, cập nhật tồn và giá nhập bình quân trong một transaction."""
+        """Gọi Stored Procedure tạo phiếu nhập và cập nhật tồn/giá nhập bình quân."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
+            items = [
+                {
+                    "product_code": str(item["product_code"]),
+                    "quantity": int(item["quantity"]),
+                    "price": str(item["price"]),
+                    "vat": str(item["vat"]),
+                }
+                for item in payload["items"]
+            ]
+            details_json = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
             employee_code = str(payload.get("employee_code") or "").strip() or None
-            assert_employee_identity(cursor, employee_code)
-
-            supplier_code = payload["supplier_code"]
-            supplier_invoice = payload.get("supplier_invoice")
-            if supplier_invoice:
-                cursor.execute("""
-                    SELECT 1 FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
-                    WHERE MANCC = ? AND SHDNCC = ? AND ISNULL(TRANGTHAI, 1) = 1
-                """, supplier_code, supplier_invoice)
-                if cursor.fetchone():
-                    raise ValueError(
-                        "Số hóa đơn nhà cung cấp này đã được ghi nhận cho nhà cung cấp đã chọn."
-                    )
-            import_code = self._next_import_code(cursor)
-
-            # Khóa nhà cung cấp và xác minh trạng thái ngay trong transaction.
-            # Nếu NCC bị ngừng sử dụng khi biểu mẫu còn mở, không được tạo phiếu.
-            cursor.execute("""
-                SELECT 1
-                FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)
-                WHERE MANCC = ? AND ISNULL(IS_DELETED, 0) = 0
-            """, supplier_code)
-            if cursor.fetchone() is None:
-                raise LookupError("Nhà cung cấp không tồn tại hoặc đã ngừng sử dụng.")
 
             cursor.execute("""
-                INSERT INTO dbo.PHIEU_NHAP
-                    (MAPN, NGAYNHAP, LOAIPHIEUNHAP, SHDNCC,
-                     TONGTRIGIA, MANV, MANCC, TRANGTHAI)
-                VALUES (?, SYSDATETIME(), ?, ?, ?, ?, ?, 1)
-            """, import_code, payload["import_type"], supplier_invoice,
-                 payload["total"], employee_code, supplier_code)
+                DECLARE @SupplierCode VARCHAR(20) = ?;
+                DECLARE @SupplierInvoice VARCHAR(50) = ?;
+                DECLARE @ImportType NVARCHAR(50) = ?;
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                DECLARE @Details NVARCHAR(MAX) = ?;
 
-            for item in payload["items"]:
-                code = item["product_code"]
-                quantity = item["quantity"]
-                price = item["price"]
-                cursor.execute("""
-                    UPDATE dbo.SAN_PHAM
-                    SET GIANHAP = CAST((
-                        CAST(ISNULL(SLTON, 0) AS DECIMAL(18, 2))
-                        * CAST(ISNULL(GIANHAP, 0) AS DECIMAL(18, 2))
-                        + CAST(? AS DECIMAL(18, 2)) * CAST(? AS DECIMAL(10, 0))
-                    ) / NULLIF(
-                        CAST(ISNULL(SLTON, 0) AS DECIMAL(18, 2))
-                        + CAST(? AS DECIMAL(18, 2)), 0
-                    ) AS DECIMAL(15, 2)),
-                    SLTON = ISNULL(SLTON, 0) + ?
-                    WHERE MASP = ? AND ISNULL(IS_DELETED, 0) = 0
-                """, price, quantity, quantity, quantity, code)
-                if cursor.rowcount != 1:
-                    raise LookupError(
-                        f"Không tìm thấy sản phẩm {code} hoặc sản phẩm đã ngừng sử dụng."
-                    )
-                cursor.execute("""
-                    INSERT INTO dbo.CHI_TIET_PHIEU_NHAP
-                        (MAPN, MASP, DONGIA, SOLUONG, VAT)
-                    VALUES (?, ?, ?, ?, ?)
-                """, import_code, code, price, quantity, item["vat"])
+                EXEC dbo.sp_TaoPhieuNhap
+                    @MANCC = @SupplierCode,
+                    @SHDNCC = @SupplierInvoice,
+                    @LOAIPHIEUNHAP = @ImportType,
+                    @MANV = @EmployeeCode,
+                    @ChiTietJson = @Details;
+            """,
+                payload["supplier_code"],
+                payload.get("supplier_invoice"),
+                payload["import_type"],
+                employee_code,
+                details_json,
+            )
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã phiếu nhập.")
+            import_code = str(row[0])
             conn.commit()
             return import_code
         except Exception:
@@ -565,137 +542,20 @@ class PhieuNhapRepository:
             cursor.close()
 
     def cancel_import(self, import_code, username, role, is_admin=False):
-        """Hủy phiếu và hoàn tác tồn kho/giá nhập trong cùng transaction."""
+        """Gọi Stored Procedure kiểm tra lịch sử và hoàn tác nhập kho/giá vốn."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            # Chỉ principal SQL Admin/Quản lý được hủy; bỏ qua role truyền từ UI.
             cursor.execute("""
-                SELECT CASE
-                    WHEN USER_NAME() = N'admin' THEN 1
-                    WHEN IS_ROLEMEMBER(N'rl_QuanLy') = 1
-                     AND EXISTS (
-                         SELECT 1 FROM dbo.NHAN_VIEN
-                         WHERE MANV = USER_NAME()
-                           AND MANV = ? AND VAITRO = N'Quản lý'
-                     )
-                    THEN 1 ELSE 0
-                END
-            """, str(username or "").strip())
-            permission = cursor.fetchone()
-            if permission is None or int(permission[0] or 0) != 1:
-                raise PermissionError("Chỉ Quản lý/Admin được hủy phiếu nhập.")
-
-            cursor.execute("""
-                SELECT TRANGTHAI, NGAYNHAP
-                FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAPN = ?
-            """, import_code)
-            header = cursor.fetchone()
-            if header is None:
-                raise LookupError("Không tìm thấy phiếu nhập.")
-            if int(header[0] or 0) != 1:
-                raise ValueError("Phiếu nhập đã bị hủy trước đó.")
-
-            cursor.execute("""
-                SELECT MASP, SUM(ISNULL(SOLUONG, 0)),
-                       SUM(ISNULL(SOLUONG, 0) * ISNULL(DONGIA, 0))
-                FROM dbo.CHI_TIET_PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
-                WHERE MAPN = ?
-                GROUP BY MASP
-                ORDER BY MASP
-            """, import_code)
-            details = cursor.fetchall()
-            if not details:
-                raise ValueError("Phiếu nhập không có chi tiết sản phẩm.")
-
-            # Khóa tất cả sản phẩm theo thứ tự mã để tuần tự hóa với bán hàng/nhập hàng.
-            # Giữ khóa đến commit: giao dịch kho khác không thể chen vào sau bước kiểm tra lịch sử.
-            product_snapshots = {}
-            for detail in details:
-                product_code = str(detail[0])
-                cursor.execute("""
-                    SELECT ISNULL(SLTON, 0), ISNULL(GIANHAP, 0)
-                    FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
-                    WHERE MASP = ?
-                """, product_code)
-                product = cursor.fetchone()
-                if product is None:
-                    raise LookupError(f"Không tìm thấy sản phẩm {product_code}.")
-                product_snapshots[product_code] = {
-                    "stock": int(product[0] or 0),
-                    "average_cost": Decimal(str(product[1] or 0)),
-                }
-
-            # Chỉ kiểm tra lịch sử sau khi đã giữ khóa sản phẩm.
-            for detail in details:
-                product_code = str(detail[0])
-                if self._has_later_stock_movement(
-                    cursor, import_code, product_code, header[1]
-                ):
-                    raise ValueError(
-                        f"Không thể hủy phiếu nhập vì sản phẩm {product_code} "
-                        "đã có giao dịch kho phát sinh sau phiếu này."
-                    )
-
-            new_balances = {}
-            for detail in details:
-                product_code = str(detail[0])
-                quantity = int(detail[1] or 0)
-                import_value = Decimal(str(detail[2] or 0))
-                if quantity <= 0:
-                    raise ValueError(f"Số lượng nhập của {product_code} không hợp lệ.")
-
-                snapshot = product_snapshots[product_code]
-                current_stock = snapshot["stock"]
-                current_average = snapshot["average_cost"]
-                new_stock = current_stock - quantity
-                if new_stock < 0:
-                    raise ValueError(
-                        f"Không thể hủy phiếu vì tồn kho {product_code} không còn đủ "
-                        f"{quantity} sản phẩm để hoàn tác."
-                    )
-
-                # Đảo giá trị của chính lần nhập này khỏi giá trị tồn hiện tại.
-                # Không tính lại toàn bộ lịch sử vì tồn kho có thể từng về 0,
-                # khiến giá bình quân của chu kỳ tồn trước không còn liên quan.
-                remaining_value = (
-                    Decimal(current_stock) * current_average - import_value
-                )
-                rounding_tolerance = (
-                    Decimal(max(current_stock, 1)) * Decimal("0.005")
-                    + Decimal("0.01")
-                )
-                if remaining_value < -rounding_tolerance:
-                    raise ValueError(
-                        f"Không thể xác định lại giá nhập bình quân của sản phẩm {product_code}; "
-                        "dữ liệu giá vốn hiện tại không nhất quán."
-                    )
-                if remaining_value < 0:
-                    remaining_value = Decimal("0")
-                new_average = (
-                    (remaining_value / Decimal(new_stock)).quantize(
-                        Decimal("0.01"), rounding=ROUND_HALF_UP
-                    )
-                    if new_stock > 0 else Decimal("0.00")
-                )
-                new_balances[product_code] = (new_stock, new_average)
-
-            for product_code, (new_stock, new_average) in new_balances.items():
-                cursor.execute("""
-                    UPDATE dbo.SAN_PHAM
-                    SET SLTON = ?, GIANHAP = ?
-                    WHERE MASP = ?
-                """, new_stock, new_average, product_code)
-                if cursor.rowcount != 1:
-                    raise RuntimeError(f"Không thể cập nhật tồn kho sản phẩm {product_code}.")
-
-            cursor.execute("""
-                UPDATE dbo.PHIEU_NHAP SET TRANGTHAI = 0
-                WHERE MAPN = ? AND TRANGTHAI = 1
-            """, import_code)
-            if cursor.rowcount != 1:
-                raise RuntimeError("Không thể cập nhật trạng thái phiếu nhập.")
+                DECLARE @ImportCode VARCHAR(20) = ?;
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                EXEC dbo.sp_HuyPhieuNhap
+                    @MAPN = @ImportCode,
+                    @MANV = @EmployeeCode;
+            """, str(import_code), str(username or "").strip())
+            row = cursor.fetchone()
+            if row is None or not bool(row[0]):
+                raise RuntimeError("Stored Procedure không xác nhận hủy phiếu nhập.")
             conn.commit()
             return True
         except Exception:
