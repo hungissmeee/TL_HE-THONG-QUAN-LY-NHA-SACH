@@ -60,7 +60,7 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_DanhSachNhaCungCapChoPhieuNhap")
+            cursor.execute("EXEC dbo.sp_DanhSachNhaCungCap @ChiChoPhieuNhap = 1")
             return [
                 (str(row[0]), str(row[1] or ""))
                 for row in cursor.fetchall()
