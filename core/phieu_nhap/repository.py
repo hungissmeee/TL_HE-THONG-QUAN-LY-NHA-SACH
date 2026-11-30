@@ -53,12 +53,11 @@ class PhieuNhapRepository:
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT SP.MASP, SP.TENSP, SP.DVT, SP.GIANHAP,
-                       SP.SLTON, SP.VAT, SP.BARCODE, S.ISBN
-                FROM dbo.SAN_PHAM SP
-                LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-                WHERE ISNULL(SP.IS_DELETED, 0) = 0
-                ORDER BY SP.TENSP, SP.MASP
+                SELECT MASP, TENSP, DVT, GIANHAP,
+                       SLTON, VAT, BARCODE, ISBN
+                FROM dbo.vw_ThongTinSanPham
+                WHERE IS_DELETED = 0
+                ORDER BY TENSP, MASP
             """)
             keys = ("masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn")
             return [dict(zip(keys, row)) for row in cursor.fetchall()]
@@ -70,25 +69,23 @@ class PhieuNhapRepository:
         cursor = conn.cursor()
         try:
             sql = """
-                SELECT PN.MAPN, PN.NGAYNHAP, PN.MANV, NV.TENNV,
-                       PN.MANCC, NCC.TENNCC, PN.LOAIPHIEUNHAP,
-                       PN.SHDNCC, PN.TONGTRIGIA, ISNULL(PN.TRANGTHAI, 1)
-                FROM dbo.PHIEU_NHAP PN
-                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
-                LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
-                WHERE PN.NGAYNHAP >= ?
-                  AND PN.NGAYNHAP < DATEADD(DAY, 1, CAST(? AS date))
+                SELECT V.MAPN, V.NGAYNHAP, V.MANV, V.TENNV,
+                       V.MANCC, V.TENNCC, V.LOAIPHIEUNHAP,
+                       V.SHDNCC, V.TONGTRIGIA, ISNULL(V.TRANGTHAI, 1)
+                FROM dbo.vw_DanhSachPhieuNhap V
+                WHERE V.NGAYNHAP >= ?
+                  AND V.NGAYNHAP < DATEADD(DAY, 1, CAST(? AS date))
             """
             params = [start_date, end_date]
             keyword = str(keyword or "").strip()
             if keyword:
                 like = f"%{keyword}%"
                 sql += """
-                    AND (PN.MAPN LIKE ? OR PN.SHDNCC LIKE ? OR PN.MANV LIKE ?
-                         OR NV.TENNV LIKE ? OR PN.MANCC LIKE ? OR NCC.TENNCC LIKE ?)
+                    AND (V.MAPN LIKE ? OR V.SHDNCC LIKE ? OR V.MANV LIKE ?
+                         OR V.TENNV LIKE ? OR V.MANCC LIKE ? OR V.TENNCC LIKE ?)
                 """
                 params.extend([like] * 6)
-            sql += " ORDER BY PN.NGAYNHAP DESC, PN.MAPN DESC"
+            sql += " ORDER BY V.NGAYNHAP DESC, V.MAPN DESC"
             cursor.execute(sql, *params)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
@@ -116,11 +113,10 @@ class PhieuNhapRepository:
                 row
             ))
             cursor.execute("""
-                SELECT CT.MASP, SP.TENSP, SP.DVT, CT.SOLUONG, CT.DONGIA, CT.VAT
-                FROM dbo.CHI_TIET_PHIEU_NHAP CT
-                LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
-                WHERE CT.MAPN = ?
-                ORDER BY SP.TENSP, CT.MASP
+                SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
+                FROM dbo.vw_ChiTietPhieuNhap
+                WHERE MAPN = ?
+                ORDER BY TENSP, MASP
             """, import_code)
             items = [
                 dict(zip(("masp", "tensp", "dvt", "quantity", "price", "vat"), detail))
