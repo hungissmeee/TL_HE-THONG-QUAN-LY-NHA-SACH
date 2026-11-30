@@ -202,7 +202,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_shift_creation_allows_custom_and_overnight_hours(self):
         source = self._procedure(self.sql, "sp_TaoCa")
-        self.assertIn("@SOCA NOT IN (1, 2, 3)", source)
+        self.assertIn("@SOCA IS NULL OR @SOCA NOT IN (1, 2, 3)", source)
         self.assertIn("@TGMO = @TGDONG", source)
         self.assertNotIn("@TGMO >= @TGDONG", source)
 
@@ -219,6 +219,8 @@ class SqlServerObjectTests(unittest.TestCase):
         source = migration.read_text(encoding="utf-8-sig")
         self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE", source)
         self.assertIn("CHECK (TGMO <> TGDONG)", source)
+        self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_SOCA_DUONG", source)
+        self.assertIn("CHECK (SOCA BETWEEN 1 AND 3)", source)
 
     def test_product_save_serializes_new_and_existing_product_writes(self):
         source = self._procedure(self.sql, "sp_LuuSanPham")
