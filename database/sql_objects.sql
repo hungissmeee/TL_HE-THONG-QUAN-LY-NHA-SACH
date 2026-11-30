@@ -2677,260 +2677,14 @@ GO
    3. WORK SHIFT READ MODELS - STORED PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachCaNhanVien
-    @MANV VARCHAR(20),
-    @LaKeToan BIT = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
 
-    SELECT
-        C.MACA,
-        C.SOCA,
-        C.NGAYLAM_NGAY,
-        C.TGMO,
-        C.TGDONG,
-        COUNT(DISTINCT L.MANV) AS EmployeeCount,
-        CASE
-            WHEN MAX(CASE WHEN L.MANV = @MANV THEN 1 ELSE 0 END) = 1
-            THEN 1 ELSE 0
-        END AS IsRegistered,
-        C.TMCUOICA,
-        CASE WHEN @Now >= C.EndAt THEN 1 ELSE 0 END AS IsEnded
-    FROM dbo.vw_ThongTinCaLamViec C
-    LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-    WHERE C.TGMO IS NOT NULL
-      AND C.TGDONG IS NOT NULL
-      AND (
-            (@Now >= C.StartAt AND @Now < C.EndAt)
-            OR (@LaKeToan = 1 AND @Now >= C.EndAt AND C.TMCUOICA IS NULL)
-      )
-    GROUP BY C.MACA, C.SOCA, C.NGAYLAM_NGAY, C.TGMO, C.TGDONG,
-             C.TMCUOICA, C.EndAt
-    ORDER BY C.NGAYLAM_NGAY DESC, C.SOCA;
-END;
-GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_TomTatCaLamViecQuanLy
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-    DECLARE @Today DATE = CONVERT(DATE, @Now);
-
-    SELECT
-        @Now AS SERVER_TIME,
-        COUNT(DISTINCT C.MACA) AS ACTIVE_SHIFTS,
-        COUNT(DISTINCT L.MANV) AS ACTIVE_EMPLOYEES,
-        (
-            SELECT COUNT(*)
-            FROM dbo.CA_LAM_VIEC
-            WHERE NGAYLAM >= @Today
-              AND NGAYLAM < DATEADD(DAY, 1, @Today)
-        ) AS TODAY_SHIFTS
-    FROM dbo.vw_ThongTinCaLamViec C
-    LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-    WHERE @Now >= C.StartAt AND @Now < C.EndAt;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_LichSuCaLamViec
-    @Period VARCHAR(10),
-    @StartDate DATE = NULL,
-    @EndDate DATE = NULL,
-    @Keyword NVARCHAR(200) = N''
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-    DECLARE @Today DATE = CONVERT(DATE, @Now);
-    SET @Keyword = COALESCE(@Keyword, N'');
-
-    IF @Period IS NULL OR @Period NOT IN (
-        'all', 'today', 'yesterday', '7days', '30days',
-        'this_week', 'this_month', 'last_month', 'this_year', 'custom'
-    )
-        THROW 52301, N'Khoảng thời gian lịch sử ca không hợp lệ.', 1;
-
-    IF @Period = 'custom'
-       AND (@StartDate IS NULL OR @EndDate IS NULL OR @StartDate > @EndDate)
-        THROW 52302, N'Ngày lọc lịch sử ca không hợp lệ.', 1;
-
-    SELECT
-        C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-        COUNT(DISTINCT L.MANV), C.TMDAUCA, C.TMCUOICA,
-        CASE
-            WHEN @Now >= C.StartAt AND @Now < C.EndAt
-                THEN N'Đang diễn ra'
-            WHEN @Now < C.StartAt
-                THEN N'Sắp bắt đầu'
-            ELSE N'Đã kết thúc'
-        END AS ShiftStatus
-    FROM dbo.vw_ThongTinCaLamViec C
-    LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-    WHERE (
-        @Period = 'all'
-        OR (
-            @Period = 'today'
-            AND C.NGAYLAM >= @Today
-            AND C.NGAYLAM < DATEADD(DAY, 1, @Today)
-        )
-        OR (
-            @Period = 'yesterday'
-            AND C.NGAYLAM >= DATEADD(DAY, -1, @Today)
-            AND C.NGAYLAM < @Today
-        )
-        OR (
-            @Period = '7days'
-            AND C.NGAYLAM >= DATEADD(DAY, -6, @Today)
-            AND C.NGAYLAM < DATEADD(DAY, 1, @Today)
-        )
-        OR (
-            @Period = '30days'
-            AND C.NGAYLAM >= DATEADD(DAY, -29, @Today)
-            AND C.NGAYLAM < DATEADD(DAY, 1, @Today)
-        )
-        OR (
-            @Period = 'this_week'
-            AND C.NGAYLAM >= DATEADD(
-                DAY,
-                -(DATEDIFF(DAY, DATEFROMPARTS(1900, 1, 1), @Today) % 7),
-                @Today
-            )
-            AND C.NGAYLAM < DATEADD(DAY, 1, @Today)
-        )
-        OR (
-            @Period = 'this_month'
-            AND C.NGAYLAM >= DATEFROMPARTS(YEAR(@Now), MONTH(@Now), 1)
-            AND C.NGAYLAM < DATEADD(DAY, 1, @Today)
-        )
-        OR (
-            @Period = 'last_month'
-            AND C.NGAYLAM >= DATEADD(
-                MONTH, -1, DATEFROMPARTS(YEAR(@Now), MONTH(@Now), 1)
-            )
-            AND C.NGAYLAM < DATEFROMPARTS(YEAR(@Now), MONTH(@Now), 1)
-        )
-        OR (
-            @Period = 'this_year'
-            AND C.NGAYLAM >= DATEFROMPARTS(YEAR(@Now), 1, 1)
-            AND C.NGAYLAM < DATEADD(DAY, 1, @Today)
-        )
-        OR (
-            @Period = 'custom'
-            AND C.NGAYLAM >= @StartDate
-            AND C.NGAYLAM < DATEADD(DAY, 1, @EndDate)
-        )
-    )
-    AND (
-        @Keyword = N''
-        OR CAST(C.MACA AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
-        OR CAST(C.SOCA AS NVARCHAR(10)) LIKE N'%' + @Keyword + N'%'
-        OR EXISTS (
-            SELECT 1
-            FROM dbo.LAMCA LS
-            INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LS.MANV
-            WHERE LS.MACA = C.MACA
-              AND (
-                  CAST(NV.MANV AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
-                  OR COALESCE(NV.TENNV, N'') LIKE N'%' + @Keyword + N'%'
-              )
-        )
-    )
-    GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-             C.TMDAUCA, C.TMCUOICA, C.StartAt, C.EndAt
-    ORDER BY C.NGAYLAM DESC, C.SOCA DESC;
-END;
-GO
 
 /* =========================================================
    3. INVOICE READ / VALIDATION PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinNhanVienVaCaHienTai
-    @MANV VARCHAR(20),
-    @LaAdmin BIT = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
 
-    IF @LaAdmin = 1
-    BEGIN
-        SELECT
-            NV.MANV,
-            CASE
-                WHEN NV.MANV IS NULL THEN N'Admin'
-                ELSE COALESCE(NV.TENNV, NV.MANV)
-            END AS TENNV,
-            COALESCE(NV.VAITRO, N'Quản trị hệ thống') AS VAITRO,
-            CAST(NULL AS INT) AS MACA,
-            CAST(NULL AS INT) AS SOCA,
-            CAST(NULL AS DATETIME) AS NGAYLAM,
-            CAST(NULL AS TIME) AS TGMO,
-            CAST(NULL AS TIME) AS TGDONG
-        FROM (VALUES (1)) AS V(N)
-        LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = @MANV;
-        RETURN;
-    END;
-
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-    SELECT TOP (1)
-        NV.MANV, NV.TENNV, NV.VAITRO,
-        C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG
-    FROM dbo.NHAN_VIEN NV
-    INNER JOIN dbo.LAMCA L ON L.MANV = NV.MANV
-    INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA
-    WHERE NV.MANV = @MANV
-      AND C.NGAYLAM_NGAY = CONVERT(DATE, @Now)
-      AND @Now >= C.StartAt
-      AND @Now < C.EndAt
-      AND C.TMCUOICA IS NULL
-    ORDER BY C.SOCA;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachHoaDon
-    @TuNgay DATE,
-    @DenNgay DATE,
-    @TuKhoa NVARCHAR(100) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
-        THROW 51128, N'Khoảng ngày lọc hóa đơn không hợp lệ.', 1;
-
-    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
-
-    SELECT
-        V.MAHD, V.NGAYLAP, V.MANV, V.TENNV,
-        V.MACA, V.SOCA, V.TIENKHACHDUA,
-        V.TONG_THANH_TOAN, V.TRANGTHAI
-    FROM dbo.vw_DanhSachHoaDon V
-    WHERE V.NGAYLAP >= @TuNgay
-      AND V.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
-      AND (
-          @TuKhoa IS NULL
-          OR V.MAHD LIKE N'%' + @TuKhoa + N'%'
-          OR V.MANV LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
-          OR CONVERT(NVARCHAR(20), V.MACA) LIKE N'%' + @TuKhoa + N'%'
-          OR CONVERT(NVARCHAR(20), V.SOCA) LIKE N'%' + @TuKhoa + N'%'
-          OR V.MAKM LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENKM LIKE N'%' + @TuKhoa + N'%'
-          OR EXISTS (
-              SELECT 1
-              FROM dbo.CHI_TIET_HOA_DON CT
-              INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
-              WHERE CT.MAHD = V.MAHD
-                AND (CT.MASP LIKE N'%' + @TuKhoa + N'%'
-                     OR SP.TENSP LIKE N'%' + @TuKhoa + N'%')
-          )
-      )
-    ORDER BY V.NGAYLAP DESC, V.MAHD DESC;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_KiemTraGiaVaVATHoaDon
     @ChiTietJson NVARCHAR(MAX),
@@ -3082,112 +2836,12 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_DongHangHoaDonDoiTra
-    @MAHD VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
 
-    SELECT
-        CT.MASP,
-        COALESCE(SP.TENSP, N'(Sản phẩm không còn trong danh mục)'),
-        COALESCE(SP.DVT, N''),
-        COALESCE(CT.SOLUONG, 0),
-        COALESCE(R.DA_XU_LY, 0),
-        COALESCE(R.DA_HOAN_TIEN, 0),
-        COALESCE(CT.DONGIA, 0)
-    FROM dbo.CHI_TIET_HOA_DON CT
-    LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
-    OUTER APPLY (
-        SELECT
-            SUM(COALESCE(CTDT.SOLUONG, 0)) AS DA_XU_LY,
-            SUM(
-                CASE WHEN ISNULL(CTDT.HINH_THUC_XU_LY, 0) = 0
-                     THEN COALESCE(CTDT.SOLUONG, 0)
-                     ELSE 0 END
-            ) AS DA_HOAN_TIEN
-        FROM dbo.PHIEU_DOI_TRA PDT
-        INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
-        WHERE PDT.MAHD = CT.MAHD
-          AND CTDT.MASP = CT.MASP
-    ) R
-    WHERE CT.MAHD = @MAHD
-    ORDER BY CT.MASP;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachPhieuDoiTra
-    @TuNgay DATE,
-    @DenNgay DATE,
-    @TuKhoa NVARCHAR(100) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
-        THROW 51830, N'Khoảng ngày lọc phiếu đổi trả không hợp lệ.', 1;
-
-    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
-
-    SELECT
-        PDT.MAPDT, PDT.NGAY_DOI_TRA, COALESCE(PDT.MAHD, ''),
-        COALESCE(NV.TENNV, PDT.MANV, ''), COALESCE(PDT.LY_DO, ''),
-        COALESCE(CT.TONG_SOLUONG, 0), COALESCE(PDT.TONG_TIEN_HOAN, 0)
-    FROM dbo.PHIEU_DOI_TRA PDT
-    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PDT.MANV
-    OUTER APPLY (
-        SELECT SUM(COALESCE(CTDT.SOLUONG, 0)) AS TONG_SOLUONG
-        FROM dbo.CHI_TIET_DOI_TRA CTDT
-        WHERE CTDT.MAPDT = PDT.MAPDT
-    ) CT
-    WHERE PDT.NGAY_DOI_TRA >= @TuNgay
-      AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
-      AND (
-          @TuKhoa IS NULL
-          OR PDT.MAPDT LIKE N'%' + @TuKhoa + N'%'
-          OR PDT.MAHD LIKE N'%' + @TuKhoa + N'%'
-          OR PDT.MANV LIKE N'%' + @TuKhoa + N'%'
-          OR NV.TENNV LIKE N'%' + @TuKhoa + N'%'
-          OR PDT.LY_DO LIKE N'%' + @TuKhoa + N'%'
-      )
-    ORDER BY PDT.NGAY_DOI_TRA DESC, PDT.MAPDT DESC;
-END;
-GO
 
 /* =========================================================
    3. IMPORT READ / STOCK HISTORY PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachPhieuNhap
-    @TuNgay DATE,
-    @DenNgay DATE,
-    @TuKhoa NVARCHAR(100) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
-        THROW 51430, N'Khoảng ngày lọc phiếu nhập không hợp lệ.', 1;
-
-    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
-
-    SELECT
-        V.MAPN, V.NGAYNHAP, V.MANV, V.TENNV,
-        V.MANCC, V.TENNCC, V.LOAIPHIEUNHAP,
-        V.SHDNCC, V.TONGTRIGIA, ISNULL(V.TRANGTHAI, 1)
-    FROM dbo.vw_DanhSachPhieuNhap V
-    WHERE V.NGAYNHAP >= @TuNgay
-      AND V.NGAYNHAP < DATEADD(DAY, 1, @DenNgay)
-      AND (
-          @TuKhoa IS NULL
-          OR V.MAPN LIKE N'%' + @TuKhoa + N'%'
-          OR V.SHDNCC LIKE N'%' + @TuKhoa + N'%'
-          OR V.MANV LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
-          OR V.MANCC LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENNCC LIKE N'%' + @TuKhoa + N'%'
-      )
-    ORDER BY V.NGAYNHAP DESC, V.MAPN DESC;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_KiemTraLichSuKhoSauPhieuNhap
     @MAPN VARCHAR(20),
@@ -3270,46 +2924,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMai
-    @TuKhoa NVARCHAR(200) = NULL,
-    @HienThiDaXoa BIT = 0,
-    @ChiDangApDung BIT = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-    IF @ChiDangApDung = 1
-    BEGIN
-        SELECT MAKM, TENKM, TYLEGIAM
-        FROM dbo.vw_DanhSachKhuyenMai
-        WHERE NGAYBD <= @Now
-          AND NGAYKT >= @Now
-          AND IS_DELETED = 0
-        ORDER BY TENKM;
-        RETURN;
-    END;
-
-    IF USER_NAME() <> N'admin'
-       AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
-        THROW 52551, N'Chỉ quản lý được phép xem toàn bộ danh sách khuyến mãi.', 1;
-
-    SELECT
-        MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
-        IS_DELETED, TRANGTHAI
-    FROM dbo.vw_DanhSachKhuyenMai
-    WHERE (@HienThiDaXoa = 1 OR IS_DELETED = 0)
-      AND (
-          @TuKhoa IS NULL
-          OR MAKM LIKE N'%' + @TuKhoa + N'%'
-          OR TENKM LIKE N'%' + @TuKhoa + N'%'
-      )
-    ORDER BY
-        CASE WHEN IS_DELETED = 0 THEN 0 ELSE 1 END,
-        NGAYBD DESC, MAKM DESC;
-END;
-GO
 CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaKhuyenMai
 AS
 BEGIN
@@ -3531,51 +3145,6 @@ GO
    3. PRODUCT READ / LOOKUP PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham
-    @TuKhoa NVARCHAR(200) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
-
-    SELECT
-        V.MASP, V.TENSP, V.LOAI_SAN_PHAM,
-        V.DVT, V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
-    FROM dbo.vw_ThongTinSanPham V
-    WHERE V.IS_DELETED = 0
-      AND (
-          @TuKhoa IS NULL
-          OR V.MASP LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENSP LIKE N'%' + @TuKhoa + N'%'
-          OR V.BARCODE LIKE N'%' + @TuKhoa + N'%'
-          OR V.DVT LIKE N'%' + @TuKhoa + N'%'
-          OR V.LOAI_SAN_PHAM LIKE N'%' + @TuKhoa + N'%'
-          OR V.ISBN LIKE N'%' + @TuKhoa + N'%'
-          OR V.MANXB LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENNXB LIKE N'%' + @TuKhoa + N'%'
-          OR EXISTS (
-              SELECT 1
-              FROM dbo.THUOC_TG TTG
-              INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-              WHERE TTG.MASP = V.MASP
-                AND (TG.MATG LIKE N'%' + @TuKhoa + N'%'
-                     OR TG.TENTG LIKE N'%' + @TuKhoa + N'%')
-          )
-          OR EXISTS (
-              SELECT 1
-              FROM dbo.THUOC_TL TTL
-              INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-              WHERE TTL.MASP = V.MASP
-                AND (TL.MATL LIKE N'%' + @TuKhoa + N'%'
-                     OR TL.TENTL LIKE N'%' + @TuKhoa + N'%')
-          )
-          OR V.MATH LIKE N'%' + @TuKhoa + N'%'
-          OR V.TENTH LIKE N'%' + @TuKhoa + N'%'
-          OR V.XUATXU LIKE N'%' + @TuKhoa + N'%'
-      )
-    ORDER BY V.MASP;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_QuyenSanPhamHienTai
 AS
@@ -3656,63 +3225,6 @@ GO
    3. CATALOG READ / CODE PREVIEW PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachDanhMuc
-    @Loai VARCHAR(20),
-    @TuKhoa NVARCHAR(200) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
-
-    IF @Loai = 'authors'
-    BEGIN
-        SELECT MATG, TENTG
-        FROM dbo.TAC_GIA
-        WHERE ISNULL(IS_DELETED, 0) = 0
-          AND (@TuKhoa IS NULL OR MATG LIKE N'%' + @TuKhoa + N'%'
-               OR TENTG LIKE N'%' + @TuKhoa + N'%')
-        ORDER BY MATG;
-        RETURN;
-    END;
-
-    IF @Loai = 'genres'
-    BEGIN
-        SELECT MATL, TENTL
-        FROM dbo.THE_LOAI
-        WHERE ISNULL(IS_DELETED, 0) = 0
-          AND (@TuKhoa IS NULL OR MATL LIKE N'%' + @TuKhoa + N'%'
-               OR TENTL LIKE N'%' + @TuKhoa + N'%')
-        ORDER BY MATL;
-        RETURN;
-    END;
-
-    IF @Loai = 'publishers'
-    BEGIN
-        SELECT MANXB, TENNXB, DIACHI
-        FROM dbo.NHA_XUAT_BAN
-        WHERE ISNULL(IS_DELETED, 0) = 0
-          AND (@TuKhoa IS NULL OR MANXB LIKE N'%' + @TuKhoa + N'%'
-               OR TENNXB LIKE N'%' + @TuKhoa + N'%'
-               OR DIACHI LIKE N'%' + @TuKhoa + N'%')
-        ORDER BY MANXB;
-        RETURN;
-    END;
-
-    IF @Loai = 'brands'
-    BEGIN
-        SELECT MATH, TENTH, XUATXU
-        FROM dbo.THUONG_HIEU
-        WHERE ISNULL(IS_DELETED, 0) = 0
-          AND (@TuKhoa IS NULL OR MATH LIKE N'%' + @TuKhoa + N'%'
-               OR TENTH LIKE N'%' + @TuKhoa + N'%'
-               OR XUATXU LIKE N'%' + @TuKhoa + N'%')
-        ORDER BY MATH;
-        RETURN;
-    END;
-
-    THROW 53701, N'Loại danh mục không hợp lệ.', 1;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaDanhMuc
     @Loai VARCHAR(20),
@@ -3813,15 +3325,6 @@ GO
    cột đang được ReportCenterPage sử dụng.
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhanVienBaoCao
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT MANV, COALESCE(TENNV, N'')
-    FROM dbo.NHAN_VIEN
-    ORDER BY TENNV, MANV;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanHangNgay
     @TuNgay DATE,
@@ -4797,22 +4300,8 @@ GO
    ========================================================= */
 
 GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_TomTatCaLamViecQuanLy TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_LichSuCaLamViec TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLyDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DongHangHoaDonDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachPhieuDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachPhieuDoiTra TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_XacNhanCaHienTai TO rl_QuanLy;
@@ -4855,9 +4344,6 @@ GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
 
-GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_KiemTraLichSuKhoSauPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraLichSuKhoSauPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_KiemTraLichSuKhoSauPhieuNhap TO rl_KeToan;
@@ -4871,8 +4357,6 @@ GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DanhSachNhanVienBaoCao TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachNhanVienBaoCao TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_BaoCaoBanHangNgay TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_BaoCaoBanHangNgay TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_BaoCaoDoanhSoTheoKy TO rl_QuanLy;
@@ -4908,10 +4392,6 @@ GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_NhanVienKho;
@@ -4927,8 +4407,6 @@ GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
 
 GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLy TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DuKienMaKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_NhanVienKho;
@@ -4939,10 +4417,6 @@ GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;
 
-GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_QuanLy;
