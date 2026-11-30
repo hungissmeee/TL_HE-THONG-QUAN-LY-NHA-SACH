@@ -3662,6 +3662,601 @@ BEGIN
 END;
 GO
 
+
+/* =========================================================
+   3. EMPLOYEE / SQL LOGIN READ PROCEDURES
+   ========================================================= */
+
+CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaNhanVien
+    @KhoaBang BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @LastNumber BIGINT;
+    IF @KhoaBang = 1
+    BEGIN
+        SELECT @LastNumber = COALESCE(
+            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18))), 0
+        )
+        FROM dbo.NHAN_VIEN WITH (TABLOCKX, HOLDLOCK)
+        WHERE UPPER(LEFT(MANV, 2)) = 'NV'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18)) IS NOT NULL;
+    END
+    ELSE
+    BEGIN
+        SELECT @LastNumber = COALESCE(
+            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18))), 0
+        )
+        FROM dbo.NHAN_VIEN
+        WHERE UPPER(LEFT(MANV, 2)) = 'NV'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18)) IS NOT NULL;
+    END;
+
+    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+    DECLARE @Code VARCHAR(20) = 'NV' + CASE
+        WHEN LEN(@Number) < 3
+            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+        ELSE @Number
+    END;
+
+    IF LEN(@Code) > 20
+        THROW 53601, N'Mã nhân viên vượt quá 20 ký tự.', 1;
+
+    SELECT @Code AS MANV;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhanVien
+    @TuKhoa NVARCHAR(200) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    SELECT MANV, TENNV, VAITRO, SDT
+    FROM dbo.NHAN_VIEN
+    WHERE @TuKhoa IS NULL
+       OR MANV LIKE N'%' + @TuKhoa + N'%'
+       OR TENNV LIKE N'%' + @TuKhoa + N'%'
+    ORDER BY MANV;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongTinNhanVien
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT MANV, TENNV, VAITRO, SDT
+    FROM dbo.NHAN_VIEN
+    WHERE MANV = @MANV;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongTinQuyenTaiKhoanNhanVien
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        NV.MANV, NV.TENNV, NV.VAITRO, NV.SDT,
+        CASE WHEN SP.principal_id IS NOT NULL THEN 1 ELSE 0 END AS ACCOUNT_EXISTS,
+        CASE WHEN SP.principal_id IS NOT NULL
+                   AND SP.is_disabled = 0 THEN 1 ELSE 0 END AS ACCOUNT_ENABLED
+    FROM dbo.NHAN_VIEN NV
+    LEFT JOIN sys.server_principals SP
+        ON LOWER(SP.name) = LOWER(NV.MANV)
+       AND SP.type = 'S'
+    WHERE NV.MANV = @MANV;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachVaiTroCSDLNhanVien
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT R.name
+    FROM sys.database_role_members DRM
+    INNER JOIN sys.database_principals R
+        ON R.principal_id = DRM.role_principal_id
+    INNER JOIN sys.database_principals U
+        ON U.principal_id = DRM.member_principal_id
+    WHERE LOWER(U.name) = LOWER(@MANV)
+    ORDER BY R.name;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_KiemTraTaiKhoanSQLNhanVien
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        CASE WHEN EXISTS (
+            SELECT 1 FROM sys.server_principals WHERE name = @MANV
+        ) THEN 1 ELSE 0 END AS SERVER_PRINCIPAL_EXISTS,
+        CASE WHEN EXISTS (
+            SELECT 1 FROM sys.database_principals WHERE name = @MANV
+        ) THEN 1 ELSE 0 END AS DATABASE_PRINCIPAL_EXISTS,
+        CASE WHEN EXISTS (
+            SELECT 1
+            FROM sys.server_principals
+            WHERE name = @MANV AND type = 'S'
+        ) THEN 1 ELSE 0 END AS SQL_LOGIN_EXISTS,
+        (
+            SELECT TOP (1) is_disabled
+            FROM sys.server_principals
+            WHERE name = @MANV AND type = 'S'
+        ) AS IS_DISABLED;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_LayTenCSDLHienTai
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT DB_NAME() AS DATABASE_NAME;
+END;
+GO
+
+
+/* =========================================================
+   3. PRODUCT READ / LOOKUP PROCEDURES
+   ========================================================= */
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPham
+    @TuKhoa NVARCHAR(200) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    SELECT
+        V.MASP, V.TENSP, V.LOAI_SAN_PHAM,
+        V.DVT, V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
+    FROM dbo.vw_ThongTinSanPham V
+    WHERE V.IS_DELETED = 0
+      AND (
+          @TuKhoa IS NULL
+          OR V.MASP LIKE N'%' + @TuKhoa + N'%'
+          OR V.TENSP LIKE N'%' + @TuKhoa + N'%'
+          OR V.BARCODE LIKE N'%' + @TuKhoa + N'%'
+          OR V.DVT LIKE N'%' + @TuKhoa + N'%'
+          OR V.LOAI_SAN_PHAM LIKE N'%' + @TuKhoa + N'%'
+          OR V.ISBN LIKE N'%' + @TuKhoa + N'%'
+          OR V.MANXB LIKE N'%' + @TuKhoa + N'%'
+          OR V.TENNXB LIKE N'%' + @TuKhoa + N'%'
+          OR EXISTS (
+              SELECT 1
+              FROM dbo.THUOC_TG TTG
+              INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+              WHERE TTG.MASP = V.MASP
+                AND (TG.MATG LIKE N'%' + @TuKhoa + N'%'
+                     OR TG.TENTG LIKE N'%' + @TuKhoa + N'%')
+          )
+          OR EXISTS (
+              SELECT 1
+              FROM dbo.THUOC_TL TTL
+              INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+              WHERE TTL.MASP = V.MASP
+                AND (TL.MATL LIKE N'%' + @TuKhoa + N'%'
+                     OR TL.TENTL LIKE N'%' + @TuKhoa + N'%')
+          )
+          OR V.MATH LIKE N'%' + @TuKhoa + N'%'
+          OR V.TENTH LIKE N'%' + @TuKhoa + N'%'
+          OR V.XUATXU LIKE N'%' + @TuKhoa + N'%'
+      )
+    ORDER BY V.MASP;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongTinSanPham
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        MASP, TENSP, LOAI_SAN_PHAM, DVT,
+        GIANHAP, GIABAN, SLTON, VAT, BARCODE
+    FROM dbo.vw_ThongTinSanPham
+    WHERE MASP = @MASP AND IS_DELETED = 0;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ThongTinSanPhamChoSua
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT
+        MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT,
+        LOAI_SAN_PHAM, ISBN, NAMXB, MANXB,
+        NGAYSX, MATH, BARCODE
+    FROM dbo.vw_ThongTinSanPham
+    WHERE MASP = @MASP AND IS_DELETED = 0;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTacGiaCuaSanPham
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT MATG
+    FROM dbo.THUOC_TG
+    WHERE MASP = @MASP
+    ORDER BY MATG;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTheLoaiCuaSanPham
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT MATL
+    FROM dbo.THUOC_TL
+    WHERE MASP = @MASP
+    ORDER BY MATL;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaXuatBanChoSanPham
+    @MANXB_DangChon VARCHAR(20) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT MANXB, TENNXB, ISNULL(IS_DELETED, 0)
+    FROM dbo.NHA_XUAT_BAN
+    WHERE ISNULL(IS_DELETED, 0) = 0
+       OR (@MANXB_DangChon IS NOT NULL AND MANXB = @MANXB_DangChon)
+    ORDER BY TENNXB;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTacGiaChoSanPham
+    @SelectedAuthorsJson NVARCHAR(MAX) = N'[]'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF ISJSON(@SelectedAuthorsJson) <> 1
+        THROW 53230, N'Danh sách tác giả đã chọn không phải JSON hợp lệ.', 1;
+
+    SELECT TG.MATG, TG.TENTG, ISNULL(TG.IS_DELETED, 0)
+    FROM dbo.TAC_GIA TG
+    WHERE ISNULL(TG.IS_DELETED, 0) = 0
+       OR EXISTS (
+            SELECT 1
+            FROM OPENJSON(@SelectedAuthorsJson) J
+            WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = TG.MATG
+       )
+    ORDER BY TG.TENTG;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTheLoaiChoSanPham
+    @SelectedGenresJson NVARCHAR(MAX) = N'[]'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF ISJSON(@SelectedGenresJson) <> 1
+        THROW 53231, N'Danh sách thể loại đã chọn không phải JSON hợp lệ.', 1;
+
+    SELECT TL.MATL, TL.TENTL, ISNULL(TL.IS_DELETED, 0)
+    FROM dbo.THE_LOAI TL
+    WHERE ISNULL(TL.IS_DELETED, 0) = 0
+       OR EXISTS (
+            SELECT 1
+            FROM OPENJSON(@SelectedGenresJson) J
+            WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = TL.MATL
+       )
+    ORDER BY TL.TENTL;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachThuongHieuChoSanPham
+    @MATH_DangChon VARCHAR(20) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT MATH, TENTH, ISNULL(IS_DELETED, 0)
+    FROM dbo.THUONG_HIEU
+    WHERE ISNULL(IS_DELETED, 0) = 0
+       OR (@MATH_DangChon IS NOT NULL AND MATH = @MATH_DangChon)
+    ORDER BY TENTH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ChiTietSachSanPham
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT S.ISBN, S.NAMXB, NXB.TENNXB
+    FROM dbo.SACH S
+    LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+    WHERE S.MASP = @MASP;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTenTacGiaCuaSanPham
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT TG.TENTG
+    FROM dbo.THUOC_TG TTG
+    INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+    WHERE TTG.MASP = @MASP
+    ORDER BY TG.TENTG;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTenTheLoaiCuaSanPham
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT TL.TENTL
+    FROM dbo.THUOC_TL TTL
+    INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+    WHERE TTL.MASP = @MASP
+    ORDER BY TL.TENTL;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ChiTietSanPhamKhac
+    @MASP VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT SPK.NGAYSX, TH.TENTH, TH.XUATXU
+    FROM dbo.SAN_PHAM_KHAC SPK
+    LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+    WHERE SPK.MASP = @MASP;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_QuyenSanPhamHienTai
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+    DECLARE @CanEditSalePrice BIT = 0;
+
+    IF LOWER(@Login) = N'admin'
+       OR (
+           IS_ROLEMEMBER(N'rl_QuanLy') = 1
+           AND EXISTS (
+               SELECT 1
+               FROM dbo.NHAN_VIEN
+               WHERE LOWER(MANV) = LOWER(@Login)
+                 AND VAITRO = N'Quản lý'
+           )
+       )
+        SET @CanEditSalePrice = 1;
+
+    SELECT
+        CASE WHEN HAS_PERMS_BY_NAME(
+            'dbo.sp_LuuSanPham', 'OBJECT', 'EXECUTE'
+        ) = 1 THEN 1 ELSE 0 END AS CAN_ADD,
+        CASE WHEN HAS_PERMS_BY_NAME(
+            'dbo.sp_LuuSanPham', 'OBJECT', 'EXECUTE'
+        ) = 1 THEN 1 ELSE 0 END AS CAN_EDIT,
+        CASE WHEN HAS_PERMS_BY_NAME(
+            'dbo.sp_XoaMemSanPham', 'OBJECT', 'EXECUTE'
+        ) = 1 THEN 1 ELSE 0 END AS CAN_DELETE,
+        @CanEditSalePrice AS CAN_EDIT_SALE_PRICE;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaSanPham
+    @KhoaBang BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @LastNumber BIGINT;
+    IF @KhoaBang = 1
+    BEGIN
+        SELECT @LastNumber = COALESCE(
+            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
+        )
+        FROM dbo.SAN_PHAM WITH (TABLOCKX, HOLDLOCK)
+        WHERE UPPER(LEFT(MASP, 2)) = 'SP'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
+    END
+    ELSE
+    BEGIN
+        SELECT @LastNumber = COALESCE(
+            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
+        )
+        FROM dbo.SAN_PHAM
+        WHERE UPPER(LEFT(MASP, 2)) = 'SP'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
+    END;
+
+    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+    DECLARE @Code VARCHAR(20) = 'SP' + CASE
+        WHEN LEN(@Number) < 3
+            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+        ELSE @Number
+    END;
+
+    IF LEN(@Code) > 20
+        THROW 53232, N'Mã sản phẩm vượt quá 20 ký tự.', 1;
+
+    SELECT @Code AS MASP;
+END;
+GO
+
+
+/* =========================================================
+   3. CATALOG READ / CODE PREVIEW PROCEDURES
+   ========================================================= */
+
+CREATE OR ALTER PROCEDURE dbo.sp_DanhSachDanhMuc
+    @Loai VARCHAR(20),
+    @TuKhoa NVARCHAR(200) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    IF @Loai = 'authors'
+    BEGIN
+        SELECT MATG, TENTG
+        FROM dbo.TAC_GIA
+        WHERE ISNULL(IS_DELETED, 0) = 0
+          AND (@TuKhoa IS NULL OR MATG LIKE N'%' + @TuKhoa + N'%'
+               OR TENTG LIKE N'%' + @TuKhoa + N'%')
+        ORDER BY MATG;
+        RETURN;
+    END;
+
+    IF @Loai = 'genres'
+    BEGIN
+        SELECT MATL, TENTL
+        FROM dbo.THE_LOAI
+        WHERE ISNULL(IS_DELETED, 0) = 0
+          AND (@TuKhoa IS NULL OR MATL LIKE N'%' + @TuKhoa + N'%'
+               OR TENTL LIKE N'%' + @TuKhoa + N'%')
+        ORDER BY MATL;
+        RETURN;
+    END;
+
+    IF @Loai = 'publishers'
+    BEGIN
+        SELECT MANXB, TENNXB, DIACHI
+        FROM dbo.NHA_XUAT_BAN
+        WHERE ISNULL(IS_DELETED, 0) = 0
+          AND (@TuKhoa IS NULL OR MANXB LIKE N'%' + @TuKhoa + N'%'
+               OR TENNXB LIKE N'%' + @TuKhoa + N'%'
+               OR DIACHI LIKE N'%' + @TuKhoa + N'%')
+        ORDER BY MANXB;
+        RETURN;
+    END;
+
+    IF @Loai = 'brands'
+    BEGIN
+        SELECT MATH, TENTH, XUATXU
+        FROM dbo.THUONG_HIEU
+        WHERE ISNULL(IS_DELETED, 0) = 0
+          AND (@TuKhoa IS NULL OR MATH LIKE N'%' + @TuKhoa + N'%'
+               OR TENTH LIKE N'%' + @TuKhoa + N'%'
+               OR XUATXU LIKE N'%' + @TuKhoa + N'%')
+        ORDER BY MATH;
+        RETURN;
+    END;
+
+    THROW 53701, N'Loại danh mục không hợp lệ.', 1;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaDanhMuc
+    @Loai VARCHAR(20),
+    @KhoaBang BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @Prefix VARCHAR(3);
+    DECLARE @LastNumber BIGINT = 0;
+
+    IF @Loai = 'authors'
+    BEGIN
+        SET @Prefix = 'TG';
+        IF @KhoaBang = 1
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18))), 0)
+            FROM dbo.TAC_GIA WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MATG, 2)) = 'TG'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18)) IS NOT NULL;
+        ELSE
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18))), 0)
+            FROM dbo.TAC_GIA
+            WHERE UPPER(LEFT(MATG, 2)) = 'TG'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18)) IS NOT NULL;
+    END
+    ELSE IF @Loai = 'genres'
+    BEGIN
+        SET @Prefix = 'TL';
+        IF @KhoaBang = 1
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18))), 0)
+            FROM dbo.THE_LOAI WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MATL, 2)) = 'TL'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18)) IS NOT NULL;
+        ELSE
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18))), 0)
+            FROM dbo.THE_LOAI
+            WHERE UPPER(LEFT(MATL, 2)) = 'TL'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18)) IS NOT NULL;
+    END
+    ELSE IF @Loai = 'publishers'
+    BEGIN
+        SET @Prefix = 'NXB';
+        IF @KhoaBang = 1
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17))), 0)
+            FROM dbo.NHA_XUAT_BAN WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MANXB, 3)) = 'NXB'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17)) IS NOT NULL;
+        ELSE
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17))), 0)
+            FROM dbo.NHA_XUAT_BAN
+            WHERE UPPER(LEFT(MANXB, 3)) = 'NXB'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17)) IS NOT NULL;
+    END
+    ELSE IF @Loai = 'brands'
+    BEGIN
+        SET @Prefix = 'TH';
+        IF @KhoaBang = 1
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18))), 0)
+            FROM dbo.THUONG_HIEU WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MATH, 2)) = 'TH'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18)) IS NOT NULL;
+        ELSE
+            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18))), 0)
+            FROM dbo.THUONG_HIEU
+            WHERE UPPER(LEFT(MATH, 2)) = 'TH'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18)) IS NOT NULL;
+    END
+    ELSE
+        THROW 53702, N'Loại danh mục không hợp lệ.', 1;
+
+    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+    DECLARE @Code VARCHAR(20) = @Prefix + CASE
+        WHEN LEN(@Number) < 3
+            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+        ELSE @Number
+    END;
+
+    IF LEN(@Code) > 20
+        THROW 53703, N'Mã danh mục vượt quá 20 ký tự.', 1;
+
+    SELECT @Code AS MA;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_QuyenXoaMemDanhMuc
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT CASE WHEN HAS_PERMS_BY_NAME(
+        'dbo.sp_XoaMemDanhMuc', 'OBJECT', 'EXECUTE'
+    ) = 1 THEN 1 ELSE 0 END AS CAN_SOFT_DELETE;
+END;
+GO
+
 /* =========================================================
    4. REPORT READ MODELS - STORED PROCEDURES
    Tập trung truy vấn báo cáo ở SQL Server; giữ nguyên hợp đồng
@@ -4798,6 +5393,62 @@ GRANT EXECUTE ON dbo.sp_BaoCaoTheKho TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_BaoCaoTheKho TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_BaoCaoCaLamViec TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_BaoCaoCaLamViec TO rl_KeToan;
+
+GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_KeToan;
+
+
+GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ThongTinSanPhamChoSua TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ThongTinSanPhamChoSua TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachTacGiaCuaSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachTacGiaCuaSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiCuaSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiCuaSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachNhaXuatBanChoSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachNhaXuatBanChoSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachTacGiaChoSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachTacGiaChoSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiChoSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiChoSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachThuongHieuChoSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachThuongHieuChoSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_DuKienMaSanPham TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DuKienMaSanPham TO rl_NhanVienKho;
+
 GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_XoaMemSanPham TO rl_QuanLy;
@@ -4820,6 +5471,15 @@ GRANT EXECUTE ON dbo.sp_DuKienMaNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;
+
+GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_ThuNgan;
+GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_DanhSachDanhMuc TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_QuanLy;
+
 GRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThemDanhMuc TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;
