@@ -2891,21 +2891,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMaiDangApDung
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-    SELECT MAKM, TENKM, TYLEGIAM
-    FROM dbo.vw_DanhSachKhuyenMai
-    WHERE NGAYBD <= @Now
-      AND NGAYKT >= @Now
-      AND IS_DELETED = 0
-    ORDER BY TENKM;
-END;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachHoaDon
     @TuNgay DATE,
     @DenNgay DATE,
@@ -3172,18 +3157,6 @@ GO
    3. IMPORT READ / STOCK HISTORY PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCapChoPhieuNhap
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT MANCC, TENNCC
-    FROM dbo.NHA_CUNG_CAP
-    WHERE ISNULL(IS_DELETED, 0) = 0
-    ORDER BY TENNCC, MANCC;
-END;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachPhieuNhap
     @TuNgay DATE,
     @DenNgay DATE,
@@ -3299,11 +3272,27 @@ GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMai
     @TuKhoa NVARCHAR(200) = NULL,
-    @HienThiDaXoa BIT = 0
+    @HienThiDaXoa BIT = 0,
+    @ChiDangApDung BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
     SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    IF @ChiDangApDung = 1
+    BEGIN
+        SELECT MAKM, TENKM, TYLEGIAM
+        FROM dbo.vw_DanhSachKhuyenMai
+        WHERE NGAYBD <= SYSDATETIME()
+          AND NGAYKT >= SYSDATETIME()
+          AND IS_DELETED = 0
+        ORDER BY TENKM;
+        RETURN;
+    END;
+
+    IF USER_NAME() <> N'admin'
+       AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+        THROW 52551, N'Chỉ quản lý được phép xem toàn bộ danh sách khuyến mãi.', 1;
 
     SELECT
         MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
@@ -3320,7 +3309,6 @@ BEGIN
         NGAYBD DESC, MAKM DESC;
 END;
 GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaKhuyenMai
 AS
 BEGIN
@@ -3350,11 +3338,26 @@ GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCap
     @TuKhoa NVARCHAR(200) = NULL,
-    @HienThiNgung BIT = 0
+    @HienThiNgung BIT = 0,
+    @ChiChoPhieuNhap BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
     SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
+
+    IF @ChiChoPhieuNhap = 1
+    BEGIN
+        IF USER_NAME() <> N'admin'
+           AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+           AND ISNULL(IS_ROLEMEMBER(N'rl_NhanVienKho'), 0) <> 1
+            THROW 52552, N'Không có quyền xem nhà cung cấp cho phiếu nhập.', 1;
+
+        SELECT MANCC, TENNCC
+        FROM dbo.NHA_CUNG_CAP
+        WHERE ISNULL(IS_DELETED, 0) = 0
+        ORDER BY TENNCC, MANCC;
+        RETURN;
+    END;
 
     SELECT
         MANCC, TENNCC, SDT, DIACHI, MST, IS_DELETED
@@ -3373,7 +3376,6 @@ BEGIN
         TENNCC, MANCC;
 END;
 GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaNhaCungCap
 AS
 BEGIN
@@ -4802,8 +4804,6 @@ GRANT EXECUTE ON dbo.sp_TomTatCaLamViecQuanLy TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_LichSuCaLamViec TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMaiDangApDung TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMaiDangApDung TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_KeToan;
@@ -4854,8 +4854,6 @@ GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
 
-GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCapChoPhieuNhap TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCapChoPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_KeToan;
@@ -4929,6 +4927,7 @@ GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLy TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DuKienMaKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_NhanVienKho;
