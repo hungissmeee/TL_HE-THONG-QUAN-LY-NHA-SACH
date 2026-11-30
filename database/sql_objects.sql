@@ -2677,25 +2677,6 @@ GO
    3. WORK SHIFT READ MODELS - STORED PROCEDURES
    ========================================================= */
 
-CREATE OR ALTER PROCEDURE dbo.sp_LayVaiTroNhanVien
-    @MANV VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT VAITRO
-    FROM dbo.NHAN_VIEN
-    WHERE MANV = @MANV;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_LayThoiGianMayChu
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT SYSDATETIME();
-END;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachCaNhanVien
     @MANV VARCHAR(20),
     @LaKeToan BIT = 0
@@ -2751,23 +2732,6 @@ BEGIN
     FROM dbo.vw_ThongTinCaLamViec C
     LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
     WHERE @Now >= C.StartAt AND @Now < C.EndAt;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachCaDangDienRa
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-    SELECT
-        C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-        COUNT(DISTINCT L.MANV), C.TMCUOICA
-    FROM dbo.vw_ThongTinCaLamViec C
-    LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-    WHERE @Now >= C.StartAt AND @Now < C.EndAt
-    GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG, C.TMCUOICA
-    ORDER BY C.SOCA;
 END;
 GO
 
@@ -2880,46 +2844,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_ChiTietCaLamViec
-    @MACA INT
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-    SELECT
-        C.MACA, C.SOCA, C.NGAYLAM_NGAY,
-        C.TGMO, C.TGDONG,
-        COUNT(DISTINCT L.MANV),
-        C.TMDAUCA, C.TMCUOICA,
-        CASE
-            WHEN C.TMCUOICA IS NOT NULL THEN N'Đã chốt'
-            WHEN @Now < C.StartAt THEN N'Sắp bắt đầu'
-            WHEN @Now < C.EndAt THEN N'Đang diễn ra'
-            ELSE N'Đã kết thúc'
-        END
-    FROM dbo.vw_ThongTinCaLamViec C
-    LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-    WHERE C.MACA = @MACA
-    GROUP BY C.MACA, C.SOCA, C.NGAYLAM_NGAY, C.TGMO, C.TGDONG,
-             C.TMDAUCA, C.TMCUOICA, C.StartAt, C.EndAt;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhanVienTrongCa
-    @MACA INT
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT NV.MANV, NV.TENNV, NV.VAITRO, NV.SDT
-    FROM dbo.LAMCA LC
-    INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LC.MANV
-    WHERE LC.MACA = @MACA
-    ORDER BY NV.MANV;
-END;
-GO
-
-
 /* =========================================================
    3. INVOICE READ / VALIDATION PROCEDURES
    ========================================================= */
@@ -3020,41 +2944,6 @@ BEGIN
           )
       )
     ORDER BY V.NGAYLAP DESC, V.MAHD DESC;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinHoaDon
-    @MAHD VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        HD.MAHD, HD.NGAYLAP, HD.TIENKHACHDUA,
-        HD.TRANGTHAI, HD.MANV, NV.TENNV, NV.VAITRO,
-        HD.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
-        HD.MAKM, KM.TENKM, KM.TYLEGIAM
-    FROM dbo.HOA_DON HD
-    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
-    LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
-    LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-    WHERE HD.MAHD = @MAHD;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ChiTietDongHoaDon
-    @MAHD VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        CT.MASP, SP.TENSP, SP.DVT,
-        CT.DONGIA, CT.SOLUONG, CT.VAT
-    FROM dbo.CHI_TIET_HOA_DON CT
-    LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
-    WHERE CT.MAHD = @MAHD
-    ORDER BY CT.MASP;
 END;
 GO
 
@@ -3208,38 +3097,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachHoaDonDuDieuKienDoiTra
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Today DATE = CONVERT(DATE, SYSDATETIME());
-
-    SELECT MAHD, NGAYLAP
-    FROM dbo.HOA_DON
-    WHERE ISNULL(TRANGTHAI, 0) = 1
-      AND NGAYLAP >= @Today
-      AND NGAYLAP < DATEADD(DAY, 1, @Today)
-    ORDER BY NGAYLAP DESC, MAHD DESC;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinHoaDonDoiTra
-    @MAHD VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Today DATE = CONVERT(DATE, SYSDATETIME());
-
-    SELECT HD.NGAYLAP, COALESCE(KM.TYLEGIAM, 0) AS TYLEGIAM
-    FROM dbo.HOA_DON HD
-    LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-    WHERE HD.MAHD = @MAHD
-      AND ISNULL(HD.TRANGTHAI, 0) = 1
-      AND HD.NGAYLAP >= @Today
-      AND HD.NGAYLAP < DATEADD(DAY, 1, @Today);
-END;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DongHangHoaDonDoiTra
     @MAHD VARCHAR(20)
 AS
@@ -3311,98 +3168,9 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinPhieuDoiTra
-    @MAPDT VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        PDT.MAPDT, PDT.NGAY_DOI_TRA, PDT.LY_DO,
-        PDT.TONG_TIEN_HOAN, PDT.MAHD, PDT.MANV,
-        COALESCE(NV.TENNV, N''), HD.NGAYLAP
-    FROM dbo.PHIEU_DOI_TRA PDT
-    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PDT.MANV
-    LEFT JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
-    WHERE PDT.MAPDT = @MAPDT;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ChiTietDongDoiTra
-    @MAPDT VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        CT.MASP,
-        COALESCE(SP.TENSP, N'(Sản phẩm không còn trong danh mục)'),
-        CT.SOLUONG, CT.TINHTRANGHANG, CT.HINH_THUC_XU_LY
-    FROM dbo.CHI_TIET_DOI_TRA CT
-    LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
-    WHERE CT.MAPDT = @MAPDT
-    ORDER BY CT.MASP;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachSanPhamXoaMemChoHoan
-    @MaSanPhamJson NVARCHAR(MAX)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    IF ISJSON(@MaSanPhamJson) <> 1
-        THROW 51831, N'Danh sách mã sản phẩm không phải JSON hợp lệ.', 1;
-
-    DECLARE @Codes TABLE (MASP VARCHAR(20) NOT NULL PRIMARY KEY);
-
-    INSERT INTO @Codes (MASP)
-    SELECT DISTINCT CONVERT(VARCHAR(20), [value])
-    FROM OPENJSON(@MaSanPhamJson)
-    WHERE NULLIF(LTRIM(RTRIM([value])), N'') IS NOT NULL;
-
-    SELECT SP.MASP, SP.TENSP
-    FROM dbo.SAN_PHAM SP
-    INNER JOIN @Codes C ON C.MASP = SP.MASP
-    WHERE ISNULL(SP.IS_DELETED, 0) = 1
-    ORDER BY SP.TENSP, SP.MASP;
-END;
-GO
-
-
 /* =========================================================
    3. IMPORT READ / STOCK HISTORY PROCEDURES
    ========================================================= */
-
-CREATE OR ALTER PROCEDURE dbo.sp_NhanVienLapPhieuNhap
-    @MANV VARCHAR(20),
-    @LaAdmin BIT = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    IF @LaAdmin = 1
-    BEGIN
-        SELECT
-            NV.MANV,
-            CASE
-                WHEN NV.MANV IS NULL THEN N'Admin'
-                ELSE COALESCE(NV.TENNV, NV.MANV)
-            END AS TENNV,
-            CASE
-                WHEN NV.MANV IS NULL THEN N'Quản lý'
-                ELSE COALESCE(NV.VAITRO, N'')
-            END AS VAITRO
-        FROM (VALUES (1)) AS V(N)
-        LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = @MANV;
-        RETURN;
-    END;
-
-    SELECT MANV, TENNV, VAITRO
-    FROM dbo.NHAN_VIEN
-    WHERE MANV = @MANV;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCapChoPhieuNhap
 AS
@@ -3445,36 +3213,6 @@ BEGIN
           OR V.TENNCC LIKE N'%' + @TuKhoa + N'%'
       )
     ORDER BY V.NGAYNHAP DESC, V.MAPN DESC;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinPhieuNhap
-    @MAPN VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        PN.MAPN, PN.NGAYNHAP, PN.LOAIPHIEUNHAP, PN.SHDNCC,
-        PN.TONGTRIGIA, PN.MANV, NV.TENNV, PN.MANCC,
-        NCC.TENNCC, NCC.SDT, NCC.DIACHI, NCC.MST, PN.TRANGTHAI
-    FROM dbo.PHIEU_NHAP PN
-    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
-    LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
-    WHERE PN.MAPN = @MAPN;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ChiTietPhieuNhap
-    @MAPN VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
-    FROM dbo.vw_ChiTietPhieuNhap
-    WHERE MAPN = @MAPN
-    ORDER BY TENSP, MASP;
 END;
 GO
 
@@ -3583,20 +3321,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinKhuyenMai
-    @MAKM VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
-        IS_DELETED, TRANGTHAI
-    FROM dbo.vw_DanhSachKhuyenMai
-    WHERE MAKM = @MAKM;
-END;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaKhuyenMai
 AS
 BEGIN
@@ -3647,18 +3371,6 @@ BEGIN
     ORDER BY
         CASE WHEN ISNULL(IS_DELETED, 0) = 0 THEN 0 ELSE 1 END,
         TENNCC, MANCC;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinNhaCungCap
-    @MANCC VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT MANCC, TENNCC, SDT, DIACHI, MST, ISNULL(IS_DELETED, 0)
-    FROM dbo.NHA_CUNG_CAP
-    WHERE MANCC = @MANCC;
 END;
 GO
 
@@ -3750,18 +3462,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinNhanVien
-    @MANV VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT MANV, TENNV, VAITRO, SDT
-    FROM dbo.NHAN_VIEN
-    WHERE MANV = @MANV;
-END;
-GO
-
 CREATE OR ALTER PROCEDURE dbo.sp_ThongTinQuyenTaiKhoanNhanVien
     @MANV VARCHAR(20)
 AS
@@ -3824,15 +3524,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_LayTenCSDLHienTai
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT DB_NAME() AS DATABASE_NAME;
-END;
-GO
-
-
 /* =========================================================
    3. PRODUCT READ / LOOKUP PROCEDURES
    ========================================================= */
@@ -3880,177 +3571,6 @@ BEGIN
           OR V.XUATXU LIKE N'%' + @TuKhoa + N'%'
       )
     ORDER BY V.MASP;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinSanPham
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        MASP, TENSP, LOAI_SAN_PHAM, DVT,
-        GIANHAP, GIABAN, SLTON, VAT, BARCODE
-    FROM dbo.vw_ThongTinSanPham
-    WHERE MASP = @MASP AND IS_DELETED = 0;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ThongTinSanPhamChoSua
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT
-        MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT,
-        LOAI_SAN_PHAM, ISBN, NAMXB, MANXB,
-        NGAYSX, MATH, BARCODE
-    FROM dbo.vw_ThongTinSanPham
-    WHERE MASP = @MASP AND IS_DELETED = 0;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTacGiaCuaSanPham
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT MATG
-    FROM dbo.THUOC_TG
-    WHERE MASP = @MASP
-    ORDER BY MATG;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTheLoaiCuaSanPham
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT MATL
-    FROM dbo.THUOC_TL
-    WHERE MASP = @MASP
-    ORDER BY MATL;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaXuatBanChoSanPham
-    @MANXB_DangChon VARCHAR(20) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT MANXB, TENNXB, ISNULL(IS_DELETED, 0)
-    FROM dbo.NHA_XUAT_BAN
-    WHERE ISNULL(IS_DELETED, 0) = 0
-       OR (@MANXB_DangChon IS NOT NULL AND MANXB = @MANXB_DangChon)
-    ORDER BY TENNXB;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTacGiaChoSanPham
-    @SelectedAuthorsJson NVARCHAR(MAX) = N'[]'
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF ISJSON(@SelectedAuthorsJson) <> 1
-        THROW 53230, N'Danh sách tác giả đã chọn không phải JSON hợp lệ.', 1;
-
-    SELECT TG.MATG, TG.TENTG, ISNULL(TG.IS_DELETED, 0)
-    FROM dbo.TAC_GIA TG
-    WHERE ISNULL(TG.IS_DELETED, 0) = 0
-       OR EXISTS (
-            SELECT 1
-            FROM OPENJSON(@SelectedAuthorsJson) J
-            WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = TG.MATG
-       )
-    ORDER BY TG.TENTG;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTheLoaiChoSanPham
-    @SelectedGenresJson NVARCHAR(MAX) = N'[]'
-AS
-BEGIN
-    SET NOCOUNT ON;
-    IF ISJSON(@SelectedGenresJson) <> 1
-        THROW 53231, N'Danh sách thể loại đã chọn không phải JSON hợp lệ.', 1;
-
-    SELECT TL.MATL, TL.TENTL, ISNULL(TL.IS_DELETED, 0)
-    FROM dbo.THE_LOAI TL
-    WHERE ISNULL(TL.IS_DELETED, 0) = 0
-       OR EXISTS (
-            SELECT 1
-            FROM OPENJSON(@SelectedGenresJson) J
-            WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = TL.MATL
-       )
-    ORDER BY TL.TENTL;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachThuongHieuChoSanPham
-    @MATH_DangChon VARCHAR(20) = NULL
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    SELECT MATH, TENTH, ISNULL(IS_DELETED, 0)
-    FROM dbo.THUONG_HIEU
-    WHERE ISNULL(IS_DELETED, 0) = 0
-       OR (@MATH_DangChon IS NOT NULL AND MATH = @MATH_DangChon)
-    ORDER BY TENTH;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ChiTietSachSanPham
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT S.ISBN, S.NAMXB, NXB.TENNXB
-    FROM dbo.SACH S
-    LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-    WHERE S.MASP = @MASP;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTenTacGiaCuaSanPham
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT TG.TENTG
-    FROM dbo.THUOC_TG TTG
-    INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-    WHERE TTG.MASP = @MASP
-    ORDER BY TG.TENTG;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_DanhSachTenTheLoaiCuaSanPham
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT TL.TENTL
-    FROM dbo.THUOC_TL TTL
-    INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-    WHERE TTL.MASP = @MASP
-    ORDER BY TL.TENTL;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_ChiTietSanPhamKhac
-    @MASP VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SELECT SPK.NGAYSX, TH.TENTH, TH.XUATXU
-    FROM dbo.SAN_PHAM_KHAC SPK
-    LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
-    WHERE SPK.MASP = @MASP;
 END;
 GO
 
@@ -5274,25 +4794,12 @@ GO
    ========================================================= */
 
 GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_LayVaiTroNhanVien TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_LayVaiTroNhanVien TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_LayVaiTroNhanVien TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_LayVaiTroNhanVien TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_LayThoiGianMayChu TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_LayThoiGianMayChu TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_LayThoiGianMayChu TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_LayThoiGianMayChu TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachCaNhanVien TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_TomTatCaLamViecQuanLy TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachCaDangDienRa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_LichSuCaLamViec TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ChiTietCaLamViec TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachNhanVienTrongCa TO rl_QuanLy;
-
-
 GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongTinNhanVienVaCaHienTai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMaiDangApDung TO rl_QuanLy;
@@ -5302,23 +4809,9 @@ GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachHoaDon TO rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLyDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachHoaDonDuDieuKienDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinHoaDonDoiTra TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DongHangHoaDonDoiTra TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuDoiTra TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuDoiTra TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ThongTinPhieuDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinPhieuDoiTra TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ChiTietDongDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ChiTietDongDoiTra TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DanhSachSanPhamXoaMemChoHoan TO rl_QuanLy;
-
-GRANT EXECUTE ON dbo.sp_ThongTinHoaDon TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinHoaDon TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_ThongTinHoaDon TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ChiTietDongHoaDon TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ChiTietDongHoaDon TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_ChiTietDongHoaDon TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_XacNhanCaHienTai TO rl_QuanLy;
@@ -5361,20 +4854,11 @@ GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;
 
-GRANT EXECUTE ON dbo.sp_NhanVienLapPhieuNhap TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_NhanVienLapPhieuNhap TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_NhanVienLapPhieuNhap TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCapChoPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCapChoPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachPhieuNhap TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ThongTinPhieuNhap TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinPhieuNhap TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ThongTinPhieuNhap TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ChiTietPhieuNhap TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ChiTietPhieuNhap TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ChiTietPhieuNhap TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_KiemTraLichSuKhoSauPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraLichSuKhoSauPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_KiemTraLichSuKhoSauPhieuNhap TO rl_KeToan;
@@ -5425,50 +4909,10 @@ GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachNhanVien TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ThongTinNhanVien TO rl_KeToan;
-
-
 GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachSanPham TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ThongTinSanPham TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ThongTinSanPhamChoSua TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinSanPhamChoSua TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachTacGiaCuaSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachTacGiaCuaSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiCuaSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiCuaSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachNhaXuatBanChoSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachNhaXuatBanChoSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachTacGiaChoSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachTacGiaChoSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiChoSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachTheLoaiChoSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachThuongHieuChoSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachThuongHieuChoSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ChiTietSachSanPham TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTacGiaCuaSanPham TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_DanhSachTenTheLoaiCuaSanPham TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ChiTietSanPhamKhac TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_NhanVienKho;
@@ -5485,14 +4929,10 @@ GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLy TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DuKienMaKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_NhanVienKho;
-GRANT EXECUTE ON dbo.sp_ThongTinNhaCungCap TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_DuKienMaNhaCungCap TO rl_QuanLy;
 
 GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
