@@ -689,6 +689,10 @@ class SqlServerObjectTests(unittest.TestCase):
 
         permission = self._procedure(self.sql, "sp_QuyenXoaMemDanhMuc")
         self.assertIn("HAS_PERMS_BY_NAME", permission)
+        for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
+            self.assertIn(
+                f"GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO {role}", self.sql
+            )
 
     def test_catalog_repository_does_not_keep_inline_reads_or_dynamic_table_names(self):
         source = self.repository_sources["core/danh_muc/repository.py"]
