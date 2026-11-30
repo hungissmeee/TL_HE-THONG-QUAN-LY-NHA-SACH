@@ -1,6 +1,7 @@
 """Unit tests for phieu nhap functionality."""
 
 import unittest
+from pathlib import Path
 from tests._test_support import *
 
 
@@ -128,30 +129,45 @@ class ImportServiceTests(unittest.TestCase):
                 "PN000001", items, "NV001", "Quản lý"
             )
 
-    def test_create_import_requires_active_supplier_under_transaction_lock(self):
+    def test_create_import_calls_procedure_with_supplier_and_inventory_checks(self):
         import inspect
 
-        source = inspect.getsource(PhieuNhapRepository.create_import)
-        supplier_check = source.index('FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)')
-        voucher_insert = source.index('INSERT INTO dbo.PHIEU_NHAP')
-        self.assertLess(supplier_check, voucher_insert)
-        self.assertIn('WHERE MANCC = ? AND ISNULL(IS_DELETED, 0) = 0', source)
-        self.assertIn('Nhà cung cấp không tồn tại hoặc đã ngừng sử dụng.', source)
+        repository_source = inspect.getsource(PhieuNhapRepository.create_import)
+        self.assertIn("EXEC dbo.sp_TaoPhieuNhap", repository_source)
+        self.assertIn("json.dumps", repository_source)
 
-    def test_cancel_import_locks_products_before_history_check_and_reverses_import_value(self):
+        sql_path = Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+        sql = sql_path.read_text(encoding="utf-8-sig")
+        procedure = sql.split(
+            "CREATE OR ALTER PROCEDURE dbo.sp_TaoPhieuNhap", 1
+        )[1].split("\nGO", 1)[0]
+        self.assertIn("FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)", procedure)
+        self.assertIn("WHERE MANCC = @MANCC AND IS_DELETED = 0", procedure)
+        self.assertIn("BEGIN TRANSACTION", procedure)
+        self.assertIn("UPDATE SP", procedure)
+        self.assertIn("GIANHAP", procedure)
+        self.assertIn("SLTON = SP.SLTON + I.SOLUONG", procedure)
+
+    def test_cancel_import_calls_procedure_that_locks_products_and_reverses_average_cost(self):
         import inspect
 
-        source = inspect.getsource(PhieuNhapRepository.cancel_import)
-        lock_position = source.index('FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)')
-        history_position = source.index('self._has_later_stock_movement(')
-        update_position = source.index('UPDATE dbo.SAN_PHAM')
-        self.assertLess(lock_position, history_position)
-        self.assertLess(history_position, update_position)
-        self.assertIn('SUM(ISNULL(SOLUONG, 0) * ISNULL(DONGIA, 0))', source)
-        self.assertIn('Decimal(current_stock) * current_average - import_value', source)
-        self.assertIn('ROUND_HALF_UP', source)
-        self.assertNotIn('OUTER APPLY', source)
-        self.assertNotIn('AVG_COST', source)
+        repository_source = inspect.getsource(PhieuNhapRepository.cancel_import)
+        self.assertIn("EXEC dbo.sp_HuyPhieuNhap", repository_source)
+
+        sql_path = Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
+        sql = sql_path.read_text(encoding="utf-8-sig")
+        procedure = sql.split(
+            "CREATE OR ALTER PROCEDURE dbo.sp_HuyPhieuNhap", 1
+        )[1].split("\nGO", 1)[0]
+        product_lock = procedure.index("FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)")
+        history_check = procedure.index("FROM dbo.HOA_DON HD")
+        stock_reversal = procedure.index("UPDATE SP")
+        self.assertLess(product_lock, history_check)
+        self.assertLess(history_check, stock_reversal)
+        self.assertIn("GIA_TRI_NHAP", procedure)
+        self.assertIn("GIA_TRI_CON_LAI", procedure)
+        self.assertIn("GIANHAP_MOI", procedure)
+        self.assertIn("ROLLBACK TRANSACTION", procedure)
 
     def test_cancel_import_normalizes_code(self):
         self.assertTrue(self.service.cancel_import(" PN000001 ", "NV001", ""))
