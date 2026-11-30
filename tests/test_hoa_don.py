@@ -226,11 +226,10 @@ class InvoiceSafetyTests(unittest.TestCase):
         )
 
         sql = connection.query_cursor.sql
-        self.assertIn("FROM dbo.vw_DanhSachHoaDon V", sql)
-        self.assertIn("V.TONG_THANH_TOAN", sql)
+        self.assertIn("EXEC dbo.sp_DanhSachHoaDon", sql)
         self.assertEqual(
             connection.query_cursor.params,
-            ("2026-11-01", "2026-11-29"),
+            ("2026-11-01", "2026-11-29", None),
         )
 
     def test_invoice_list_rounding_matches_half_up_discount_calculation(self):
@@ -249,63 +248,65 @@ class InvoiceSafetyTests(unittest.TestCase):
     def test_cart_price_and_vat_are_revalidated_before_invoice_save(self):
         class SequentialCursor:
             def __init__(self, rows):
-                self.rows = iter(rows)
+                self.rows = rows
                 self.sql = []
+                self.params = []
 
             def execute(self, sql, *params):
-                self.sql.append((sql, params))
+                self.sql.append(sql)
+                self.params.append(params)
                 return self
 
-            def fetchone(self):
-                return next(self.rows)
+            def fetchall(self):
+                return self.rows
 
-        cursor = SequentialCursor([
-            ("100.00", "8.00", "50.00"),
-            ("15.00",),
-        ])
+        cursor = SequentialCursor([("SP001", "50.00")])
         cart = {
             "SP001": {"price": Decimal("100.00"), "vat": Decimal("8.00")}
         }
 
-        CreateInvoiceDialog._assert_cart_prices_unchanged(
+        snapshots = CreateInvoiceDialog._assert_cart_prices_unchanged(
             cursor, cart, "KM01", Decimal("15.00")
         )
-        self.assertEqual(len(cursor.sql), 2)
-        self.assertIn("ISNULL(IS_DELETED, 0) = 0", cursor.sql[0][0])
-        self.assertIn("SYSDATETIME()", cursor.sql[1][0])
+        self.assertEqual(snapshots, {"SP001": Decimal("50.00")})
+        self.assertEqual(len(cursor.sql), 1)
+        self.assertIn("EXEC dbo.sp_KiemTraGiaVaVATHoaDon", cursor.sql[0])
+        import json
+        details = json.loads(cursor.params[0][0])
+        self.assertEqual(details, [{
+            "product_code": "SP001", "price": "100.00", "vat": "8.00"
+        }])
+        self.assertEqual(cursor.params[0][1:], ("KM01", Decimal("15.00")))
 
     def test_cart_price_change_rejects_invoice_save(self):
         class SequentialCursor:
             def execute(self, sql, *params):
-                return self
-
-            def fetchone(self):
-                return ("125.00", "8.00")
+                self.sql = sql
+                raise RuntimeError("Giá bán hoặc VAT đã thay đổi.")
 
         cart = {
             "SP001": {"price": Decimal("100.00"), "vat": Decimal("8.00")}
         }
-        with self.assertRaises(RuntimeError):
+        cursor = SequentialCursor()
+        with self.assertRaisesRegex(RuntimeError, "Giá bán"):
             CreateInvoiceDialog._assert_cart_prices_unchanged(
-                SequentialCursor(), cart, None, Decimal("0")
+                cursor, cart, None, Decimal("0")
             )
+        self.assertIn("EXEC dbo.sp_KiemTraGiaVaVATHoaDon", cursor.sql)
 
     def test_expired_promotion_rejects_invoice_save(self):
         class SequentialCursor:
-            def __init__(self):
-                self.calls = 0
-
             def execute(self, sql, *params):
-                self.calls += 1
-                return self
+                self.sql = sql
+                self.params = params
+                raise RuntimeError("Khuyến mãi đã hết hạn hoặc đổi tỷ lệ.")
 
-            def fetchone(self):
-                return None
-
-        with self.assertRaises(RuntimeError):
+        cursor = SequentialCursor()
+        with self.assertRaisesRegex(RuntimeError, "Khuyến mãi"):
             CreateInvoiceDialog._assert_cart_prices_unchanged(
-                SequentialCursor(), {}, "KM01", Decimal("10.00")
+                cursor, {}, "KM01", Decimal("10.00")
             )
+        self.assertIn("EXEC dbo.sp_KiemTraGiaVaVATHoaDon", cursor.sql)
 
     def test_active_shift_validation_queries_current_database_state(self):
         cursor = self.ShiftCursor((12,))
@@ -315,9 +316,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         CreateInvoiceDialog._assert_active_shift(cursor, employee, shift)
 
         self.assertEqual(cursor.params, ("NV01", 12))
-        self.assertIn("SYSDATETIME()", cursor.sql)
-        self.assertIn("C.TMCUOICA IS NULL", cursor.sql)
-        self.assertIn("dbo.LAMCA", cursor.sql)
+        self.assertEqual(cursor.sql, "EXEC dbo.sp_XacNhanCaHienTai ?, ?")
 
     def test_active_shift_validation_rejects_expired_or_unregistered_shift(self):
         cursor = self.ShiftCursor(None)
