@@ -95,6 +95,10 @@ class ReturnRepository:
         discount_rate = Decimal(str(header[1] or 0))
         items = []
         for row in self._fetch_all("""
+            IF USER_NAME() <> N'admin'
+               AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+                THROW 51832, N'Chỉ quản lý được phép tra cứu dòng hàng đổi trả.', 1;
+
             SELECT CT.MASP,
                    COALESCE(SP.TENSP, N'(Sản phẩm không còn trong danh mục)'),
                    COALESCE(SP.DVT, N''), COALESCE(CT.SOLUONG, 0),
