@@ -256,6 +256,10 @@ class CaLamViecRepository:
             start_date = end_date = date.today().isoformat()
 
         return self._fetch_all("""
+            IF USER_NAME() <> N'admin'
+               AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+                THROW 52301, N'Chỉ quản lý được phép xem lịch sử ca.', 1;
+
             DECLARE @Now DATETIME2(7) = SYSDATETIME();
             DECLARE @Today DATE = CONVERT(DATE, @Now);
             DECLARE @Period VARCHAR(10) = ?;
