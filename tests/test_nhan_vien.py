@@ -221,24 +221,22 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
         conn.username = "admin"
         return NhanVienRepository(conn), cursor, conn
 
-    def test_employee_list_and_detail_use_procedures(self):
+
+    def test_employee_list_and_detail_use_direct_selects(self):
         repository, cursor, _ = self.repository(
-            all_results=[[("NV001", "Nguyễn Văn A", "Thu ngân", "0900")]],
+            all_results=[[
+                ("NV001", "Nguyễn Văn A", "Thu ngân", "0900")
+            ]],
             one_results=[("NV001", "Nguyễn Văn A", "Thu ngân", "0900")],
         )
         rows = repository.list_employees(" Nguyễn ")
         self.assertEqual(rows[0][0], "NV001")
-        self.assertEqual(
-            cursor.commands[-1],
-            ("EXEC dbo.sp_DanhSachNhanVien ?", ("Nguyễn",)),
-        )
+        self.assertIn("FROM dbo.NHAN_VIEN", cursor.commands[-1][0])
+        self.assertEqual(cursor.commands[-1][1], ("Nguyễn",))
         detail = repository.get_employee(" NV001 ")
         self.assertEqual(detail[0], "NV001")
-        self.assertEqual(
-            cursor.commands[-1],
-            ("EXEC dbo.sp_ThongTinNhanVien ?", ("NV001",)),
-        )
-
+        self.assertIn("FROM dbo.NHAN_VIEN", cursor.commands[-1][0])
+        self.assertEqual(cursor.commands[-1][1], ("NV001",))
     def test_preview_employee_code_uses_procedure(self):
         repository, cursor, conn = self.repository(one_results=[("NV004",)])
         self.assertEqual(repository.preview_next_employee_code(), "NV004")
