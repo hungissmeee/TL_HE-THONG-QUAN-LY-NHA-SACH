@@ -19,14 +19,13 @@ class KhuyenMaiRepository:
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "EXEC dbo.sp_LayVaiTroNhanVien ?",
+                "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
                 str(username or "").strip(),
             )
             row = cursor.fetchone()
             return str(row[0] or "").strip() if row else ""
         finally:
             cursor.close()
-
     @staticmethod
     def _require_manager(cursor):
         """Kiểm tra quyền ở database qua Stored Procedure."""
@@ -54,15 +53,17 @@ class KhuyenMaiRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_ThongTinKhuyenMai ?",
-                str(promotion_code),
-            )
+            cursor.execute("""
+                SELECT
+                    MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
+                    IS_DELETED, TRANGTHAI
+                FROM dbo.vw_DanhSachKhuyenMai
+                WHERE MAKM = ?;
+            """, str(promotion_code))
             row = cursor.fetchone()
             return tuple(row) if row else None
         finally:
             cursor.close()
-
     def preview_next_code(self):
         conn = self._connection()
         cursor = conn.cursor()
