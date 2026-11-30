@@ -1,8 +1,5 @@
 """Repository SQL cho chương trình khuyến mãi."""
 
-from datetime import datetime
-from decimal import Decimal
-
 from core.sql_support import resolve_connection
 
 
@@ -22,7 +19,7 @@ class KhuyenMaiRepository:
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
+                "EXEC dbo.sp_LayVaiTroNhanVien ?",
                 str(username or "").strip(),
             )
             row = cursor.fetchone()
@@ -31,15 +28,10 @@ class KhuyenMaiRepository:
             cursor.close()
 
     @staticmethod
+    @staticmethod
     def _require_manager(cursor):
-        """Kiểm tra quyền ở database, không dựa vào trạng thái nút UI."""
-        cursor.execute("""
-            SELECT CASE
-                WHEN USER_NAME() = N'admin'
-                  OR IS_ROLEMEMBER(N'rl_QuanLy') = 1
-                THEN 1 ELSE 0
-            END
-        """)
+        """Kiểm tra quyền ở database qua Stored Procedure."""
+        cursor.execute("EXEC dbo.sp_KiemTraQuyenQuanLy")
         row = cursor.fetchone()
         if row is None or int(row[0] or 0) != 1:
             raise PermissionError(
@@ -50,33 +42,11 @@ class KhuyenMaiRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            sql = """
-                SELECT
-                    MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
-                    ISNULL(IS_DELETED, 0) AS IS_DELETED,
-                    CASE
-                        WHEN ISNULL(IS_DELETED, 0) = 1 THEN N'Đã xóa'
-                        WHEN NGAYBD > SYSDATETIME() THEN N'Sắp diễn ra'
-                        WHEN NGAYKT < SYSDATETIME() THEN N'Đã kết thúc'
-                        ELSE N'Đang áp dụng'
-                    END AS TRANGTHAI
-                FROM dbo.CHUONG_TRINH_KM
-                WHERE 1 = 1
-            """
-            params = []
-            if not show_deleted:
-                sql += " AND ISNULL(IS_DELETED, 0) = 0"
-            keyword = str(keyword or "").strip()
-            if keyword:
-                like = f"%{keyword}%"
-                sql += " AND (MAKM LIKE ? OR TENKM LIKE ?)"
-                params.extend([like, like])
-            sql += """
-                ORDER BY
-                    CASE WHEN ISNULL(IS_DELETED, 0) = 0 THEN 0 ELSE 1 END,
-                    NGAYBD DESC, MAKM DESC
-            """
-            cursor.execute(sql, *params)
+            cursor.execute(
+                "EXEC dbo.sp_DanhSachKhuyenMai ?, ?",
+                str(keyword or "").strip() or None,
+                int(bool(show_deleted)),
+            )
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -85,47 +55,26 @@ class KhuyenMaiRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                SELECT MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
-                       ISNULL(IS_DELETED, 0),
-                       CASE
-                           WHEN ISNULL(IS_DELETED, 0) = 1 THEN N'Đã xóa'
-                           WHEN NGAYBD > SYSDATETIME() THEN N'Sắp diễn ra'
-                           WHEN NGAYKT < SYSDATETIME() THEN N'Đã kết thúc'
-                           ELSE N'Đang áp dụng'
-                       END
-                FROM dbo.CHUONG_TRINH_KM
-                WHERE MAKM = ?
-            """, promotion_code)
+            cursor.execute(
+                "EXEC dbo.sp_ThongTinKhuyenMai ?",
+                str(promotion_code),
+            )
             row = cursor.fetchone()
             return tuple(row) if row else None
         finally:
             cursor.close()
-
-    @staticmethod
-    def _next_code(cursor):
-        cursor.execute("""
-            SELECT COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
-            )
-            FROM dbo.CHUONG_TRINH_KM WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL
-        """)
-        last_number = int(cursor.fetchone()[0] or 0)
-        code = f"KM{last_number + 1:06d}"
-        if len(code) > 20:
-            raise ValueError("Mã khuyến mãi vượt quá 20 ký tự.")
-        return code
 
     def preview_next_code(self):
         conn = self._connection()
         cursor = conn.cursor()
         try:
             self._require_manager(cursor)
-            code = self._next_code(cursor)
+            cursor.execute("EXEC dbo.sp_DuKienMaKhuyenMai")
+            row = cursor.fetchone()
+            if row is None or not row[0]:
+                raise RuntimeError("Stored Procedure không trả về mã khuyến mãi dự kiến.")
             conn.commit()
-            return code
+            return str(row[0])
         except Exception:
             conn.rollback()
             raise
