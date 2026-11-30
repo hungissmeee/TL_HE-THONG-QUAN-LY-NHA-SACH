@@ -17,11 +17,32 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_NhanVienLapPhieuNhap ?, ?",
-                str(username or "").strip(),
-                int(bool(is_admin)),
-            )
+            cursor.execute("""
+                DECLARE @EmployeeCode VARCHAR(20) = ?;
+                DECLARE @IsAdmin BIT = ?;
+
+                IF @IsAdmin = 1
+                BEGIN
+                    SELECT
+                        NV.MANV,
+                        CASE
+                            WHEN NV.MANV IS NULL THEN N'Admin'
+                            ELSE COALESCE(NV.TENNV, NV.MANV)
+                        END AS TENNV,
+                        CASE
+                            WHEN NV.MANV IS NULL THEN N'Quản lý'
+                            ELSE COALESCE(NV.VAITRO, N'')
+                        END AS VAITRO
+                    FROM (VALUES (1)) AS V(N)
+                    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = @EmployeeCode;
+                END
+                ELSE
+                BEGIN
+                    SELECT MANV, TENNV, VAITRO
+                    FROM dbo.NHAN_VIEN
+                    WHERE MANV = @EmployeeCode;
+                END;
+            """, str(username or "").strip(), int(bool(is_admin)))
             row = cursor.fetchone()
             if row is None and not is_admin:
                 raise LookupError(
@@ -34,7 +55,6 @@ class PhieuNhapRepository:
             }
         finally:
             cursor.close()
-
     def list_suppliers_for_import(self):
         conn = self._connection()
         cursor = conn.cursor()
@@ -81,10 +101,16 @@ class PhieuNhapRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_ThongTinPhieuNhap ?",
-                str(import_code),
-            )
+            cursor.execute("""
+                SELECT
+                    PN.MAPN, PN.NGAYNHAP, PN.LOAIPHIEUNHAP, PN.SHDNCC,
+                    PN.TONGTRIGIA, PN.MANV, NV.TENNV, PN.MANCC,
+                    NCC.TENNCC, NCC.SDT, NCC.DIACHI, NCC.MST, PN.TRANGTHAI
+                FROM dbo.PHIEU_NHAP PN
+                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
+                LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
+                WHERE PN.MAPN = ?;
+            """, str(import_code))
             row = cursor.fetchone()
             if row is None:
                 raise LookupError("Không tìm thấy phiếu nhập.")
@@ -95,10 +121,12 @@ class PhieuNhapRepository:
                 row,
             ))
 
-            cursor.execute(
-                "EXEC dbo.sp_ChiTietPhieuNhap ?",
-                str(import_code),
-            )
+            cursor.execute("""
+                SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
+                FROM dbo.vw_ChiTietPhieuNhap
+                WHERE MAPN = ?
+                ORDER BY TENSP, MASP;
+            """, str(import_code))
             items = [
                 dict(zip(
                     ("masp", "tensp", "dvt", "quantity", "price", "vat"),
@@ -139,7 +167,6 @@ class PhieuNhapRepository:
             return {"header": header, "items": items}
         finally:
             cursor.close()
-
     @staticmethod
     def _assert_header_edit_permission(status, username, role, is_admin=False):
         """Quản lý/nhân viên kho được sửa thông tin chung trên phiếu còn hiệu lực."""
