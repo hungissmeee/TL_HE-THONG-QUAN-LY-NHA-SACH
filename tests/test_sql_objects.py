@@ -554,9 +554,9 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_employee_repository_uses_procedures_for_all_read_queries(self):
         source = self.repository_sources["core/nhan_vien/repository.py"]
-        self.assertNotRegex(source, r"\\bSELECT\\b")
+        self.assertNotRegex(source, r"\bSELECT\b")
         self.assertNotRegex(source, r"\\bFROM\\s+(?:dbo|sys)\\.")
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         self.assertEqual(called, {
             "sp_DuKienMaNhanVien",
             "sp_DanhSachNhanVien",
@@ -574,6 +574,87 @@ class SqlServerObjectTests(unittest.TestCase):
             "ALTER LOGIN", "DROP USER", "DROP LOGIN",
         ):
             self.assertIn(ddl, source)
+
+    def test_product_read_and_lookup_procedures_are_installed_and_granted(self):
+        all_roles = ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan")
+        edit_roles = ("rl_QuanLy", "rl_NhanVienKho")
+        code_roles = ("rl_QuanLy", "rl_NhanVienKho")
+        expected = {
+            "sp_DanhSachSanPham": all_roles,
+            "sp_ThongTinSanPham": all_roles,
+            "sp_ThongTinSanPhamChoSua": edit_roles,
+            "sp_DanhSachTacGiaCuaSanPham": edit_roles,
+            "sp_DanhSachTheLoaiCuaSanPham": edit_roles,
+            "sp_DanhSachNhaXuatBanChoSanPham": edit_roles,
+            "sp_DanhSachTacGiaChoSanPham": edit_roles,
+            "sp_DanhSachTheLoaiChoSanPham": edit_roles,
+            "sp_DanhSachThuongHieuChoSanPham": edit_roles,
+            "sp_ChiTietSachSanPham": all_roles,
+            "sp_DanhSachTenTacGiaCuaSanPham": all_roles,
+            "sp_DanhSachTenTheLoaiCuaSanPham": all_roles,
+            "sp_ChiTietSanPhamKhac": all_roles,
+            "sp_QuyenSanPhamHienTai": all_roles,
+            "sp_DuKienMaSanPham": code_roles,
+        }
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "020_move_product_reads_to_sql_objects.sql"
+        )
+        for name, roles in expected.items():
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+                for role in roles:
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+
+        listing = self._procedure(self.sql, "sp_DanhSachSanPham")
+        self.assertIn("vw_ThongTinSanPham", listing)
+        self.assertIn("V.ISBN LIKE", listing)
+        self.assertIn("THUOC_TG", listing)
+        self.assertIn("THUOC_TL", listing)
+
+        selected_authors = self._procedure(self.sql, "sp_DanhSachTacGiaChoSanPham")
+        self.assertIn("OPENJSON(@SelectedAuthorsJson)", selected_authors)
+        self.assertIn("ISNULL(TG.IS_DELETED, 0) = 0", selected_authors)
+        self.assertIn("TRY_CONVERT(VARCHAR(20), J.[value])", selected_authors)
+
+        selected_genres = self._procedure(self.sql, "sp_DanhSachTheLoaiChoSanPham")
+        self.assertIn("OPENJSON(@SelectedGenresJson)", selected_genres)
+        self.assertIn("ISNULL(TL.IS_DELETED, 0) = 0", selected_genres)
+
+        permissions = self._procedure(self.sql, "sp_QuyenSanPhamHienTai")
+        self.assertIn("HAS_PERMS_BY_NAME", permissions)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", permissions)
+        self.assertIn("VAITRO = N'Quản lý'", permissions)
+
+        code = self._procedure(self.sql, "sp_DuKienMaSanPham")
+        self.assertIn("IF @KhoaBang = 1", code)
+        self.assertIn("WITH (TABLOCKX, HOLDLOCK)", code)
+
+    def test_product_repository_uses_procedures_without_inline_sql_reads(self):
+        source = self.repository_sources["core/san_pham/repository.py"]
+        self.assertNotRegex(source, r"\\bSELECT\\b")
+        self.assertNotRegex(source, r"\b(?:FROM|JOIN)\s+dbo\.")
+        expected = {
+            "sp_DanhSachSanPham",
+            "sp_ThongTinSanPham",
+            "sp_ThongTinSanPhamChoSua",
+            "sp_DanhSachTacGiaCuaSanPham",
+            "sp_DanhSachTheLoaiCuaSanPham",
+            "sp_DanhSachNhaXuatBanChoSanPham",
+            "sp_DanhSachTacGiaChoSanPham",
+            "sp_DanhSachTheLoaiChoSanPham",
+            "sp_DanhSachThuongHieuChoSanPham",
+            "sp_ChiTietSachSanPham",
+            "sp_DanhSachTenTacGiaCuaSanPham",
+            "sp_DanhSachTenTheLoaiCuaSanPham",
+            "sp_ChiTietSanPhamKhac",
+            "sp_QuyenSanPhamHienTai",
+            "sp_DuKienMaSanPham",
+            "sp_LuuSanPham",
+            "sp_XoaMemSanPham",
+        }
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertEqual(called, expected)
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
