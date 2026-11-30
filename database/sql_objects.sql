@@ -4961,9 +4961,9 @@ GO
 
 /* =========================================================
    5. LEAST PRIVILEGE - WRITE THROUGH STORED PROCEDURES ONLY
-   Keep SELECT permissions on base tables for the legacy read
-   queries; remove direct DML grants after app repositories have
-   been migrated to the stored procedures above.
+   Keep the SELECT permissions required by parameterized repository
+   reads and views. Revoke direct DML so business writes go through
+   the authorized Stored Procedures above.
    ========================================================= */
 
 -- Manager
