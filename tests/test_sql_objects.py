@@ -415,7 +415,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_import_repository_uses_procedures_except_shared_product_view(self):
         source = self.repository_sources["core/phieu_nhap/repository.py"]
-        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         expected = {
             "sp_NhanVienLapPhieuNhap",
             "sp_DanhSachNhaCungCapChoPhieuNhap",
@@ -429,8 +429,8 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_HuyPhieuNhap",
         }
         self.assertEqual(called, expected)
-        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.(?!vw_)")
-        self.assertNotRegex(source, r"\\bJOIN\\s+dbo\\.")
+        self.assertNotRegex(source, r"\bFROM\s+dbo\.(?!vw_)")
+        self.assertNotRegex(source, r"\bJOIN\s+dbo\.")
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
