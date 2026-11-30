@@ -249,7 +249,7 @@ class ImportRepositoryProcedureTests(unittest.TestCase):
         )
         self.assertEqual(
             cursor.calls[-1],
-            ("EXEC dbo.sp_DanhSachNhaCungCapChoPhieuNhap", ()),
+            ("EXEC dbo.sp_DanhSachNhaCungCap @ChiChoPhieuNhap = 1", ()),
         )
 
         rows = repository.list_imports("2026-11-01", "2026-11-30", " PN ")
