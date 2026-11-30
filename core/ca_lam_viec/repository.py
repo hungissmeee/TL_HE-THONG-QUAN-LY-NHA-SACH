@@ -15,83 +15,41 @@ class CaLamViecRepository:
     def _connection(self):
         return resolve_connection(self.connection_source)
 
-    def get_employee_role(self, username):
-        if str(username or "").strip().casefold() == "admin":
-            return "Quản trị hệ thống"
+    def _fetch_all(self, sql, params=()):
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
-                str(username or "").strip(),
-            )
-            row = cursor.fetchone()
-            if row is None:
-                raise LookupError("Không tìm thấy hồ sơ nhân viên đang đăng nhập.")
-            return str(row[0] or "").strip()
-        finally:
-            cursor.close()
-
-    def get_server_time(self):
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("SELECT SYSDATETIME()")
-            return cursor.fetchone()[0]
-        finally:
-            cursor.close()
-
-    def list_employee_shifts(self, username, is_accountant=False):
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("""
-                SELECT
-                    C.MACA,
-                    C.SOCA,
-                    CAST(C.NGAYLAM AS DATE) AS NGAYLAM,
-                    C.TGMO,
-                    C.TGDONG,
-                    COUNT(DISTINCT L.MANV) AS EmployeeCount,
-                    CASE
-                        WHEN MAX(CASE WHEN L.MANV = ? THEN 1 ELSE 0 END) = 1
-                        THEN 1 ELSE 0
-                    END AS IsRegistered,
-                    C.TMCUOICA,
-                    CASE WHEN SYSDATETIME() >= T.EndAt THEN 1 ELSE 0 END AS IsEnded
-                FROM dbo.CA_LAM_VIEC C
-                CROSS APPLY (
-                    SELECT
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        ) AS StartAt,
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                            DATEADD(
-                                DAY,
-                                CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                            )
-                        ) AS EndAt
-                ) T
-                LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-                WHERE C.TGMO IS NOT NULL
-                  AND C.TGDONG IS NOT NULL
-                  AND (
-                        (SYSDATETIME() >= T.StartAt AND SYSDATETIME() < T.EndAt)
-                        OR
-                        (? = 1 AND SYSDATETIME() >= T.EndAt AND C.TMCUOICA IS NULL)
-                  )
-                GROUP BY C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
-                         C.TMCUOICA, T.EndAt
-                ORDER BY C.NGAYLAM DESC, C.SOCA;
-            """, str(username or ""), int(bool(is_accountant)))
+            cursor.execute(sql, params)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
+
+    def _fetch_one(self, sql, params=()):
+        rows = self._fetch_all(sql, params)
+        return rows[0] if rows else None
+
+    def get_employee_role(self, username):
+        if str(username or "").strip().casefold() == "admin":
+            return "Quản trị hệ thống"
+        row = self._fetch_one(
+            "EXEC dbo.sp_LayVaiTroNhanVien ?",
+            (str(username or "").strip(),),
+        )
+        if row is None:
+            raise LookupError("Không tìm thấy hồ sơ nhân viên đang đăng nhập.")
+        return str(row[0] or "").strip()
+
+    def get_server_time(self):
+        row = self._fetch_one("EXEC dbo.sp_LayThoiGianMayChu")
+        if row is None:
+            raise RuntimeError("Stored Procedure không trả về thời gian máy chủ.")
+        return row[0]
+
+    def list_employee_shifts(self, username, is_accountant=False):
+        return self._fetch_all(
+            "EXEC dbo.sp_DanhSachCaNhanVien ?, ?",
+            (str(username or "").strip(), int(bool(is_accountant))),
+        )
 
     def register_current_shift(self, shift_id, username):
         """Gọi Stored Procedure đăng ký ca với kiểm tra thời gian và ca trùng."""
@@ -178,85 +136,18 @@ class CaLamViecRepository:
             cursor.close()
 
     def get_manager_summary(self):
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("SELECT SYSDATETIME()")
-            server_now = cursor.fetchone()[0]
-            cursor.execute("""
-                SELECT
-                    COUNT(DISTINCT C.MACA),
-                    COUNT(DISTINCT L.MANV)
-                FROM dbo.CA_LAM_VIEC C
-                CROSS APPLY (
-                    SELECT
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        ) AS StartAt,
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                            DATEADD(
-                                DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                            )
-                        ) AS EndAt
-                ) T
-                LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-                WHERE SYSDATETIME() >= T.StartAt AND SYSDATETIME() < T.EndAt
-            """)
-            active = cursor.fetchone()
-            cursor.execute("""
-                SELECT COUNT(*)
-                FROM dbo.CA_LAM_VIEC
-                WHERE NGAYLAM >= CONVERT(date, SYSDATETIME())
-                  AND NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-            """)
-            today_count = int(cursor.fetchone()[0] or 0)
-            return {
-                "server_time": server_now,
-                "active_shifts": int(active[0] or 0),
-                "active_employees": int(active[1] or 0),
-                "today_shifts": today_count,
-            }
-        finally:
-            cursor.close()
+        row = self._fetch_one("EXEC dbo.sp_TomTatCaLamViecQuanLy")
+        if row is None:
+            raise RuntimeError("Stored Procedure không trả về tổng quan ca làm việc.")
+        return {
+            "server_time": row[0],
+            "active_shifts": int(row[1] or 0),
+            "active_employees": int(row[2] or 0),
+            "today_shifts": int(row[3] or 0),
+        }
 
     def list_current_shifts(self):
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("""
-                SELECT
-                    C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-                    COUNT(DISTINCT L.MANV), C.TMCUOICA
-                FROM dbo.CA_LAM_VIEC C
-                CROSS APPLY (
-                    SELECT
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        ) AS StartAt,
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                            DATEADD(
-                                DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                            )
-                        ) AS EndAt
-                ) T
-                LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-                WHERE SYSDATETIME() >= T.StartAt AND SYSDATETIME() < T.EndAt
-                GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG, C.TMCUOICA
-                ORDER BY C.SOCA
-            """)
-            return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
+        return self._fetch_all("EXEC dbo.sp_DanhSachCaDangDienRa")
 
     def list_shift_history(
         self, period="all", start_date=None, end_date=None, keyword=""
@@ -268,6 +159,9 @@ class CaLamViecRepository:
             raise ValueError("Khoảng thời gian lịch sử ca không hợp lệ.")
 
         keyword = str(keyword or "").strip()
+        if len(keyword) > 200:
+            raise ValueError("Từ khóa tìm kiếm lịch sử ca không được vượt quá 200 ký tự.")
+
         if period == "custom":
             from datetime import date
 
@@ -280,198 +174,35 @@ class CaLamViecRepository:
                 raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
             start_date, end_date = start.isoformat(), end.isoformat()
         else:
-            # Câu SQL luôn có đủ bốn tham số cố định cho mọi mốc lọc.
-            # Hai ngày này chỉ được sử dụng khi @Period = 'custom'.
+            # Tham số ngày vẫn được truyền đủ; SQL chỉ dùng chúng cho period=custom.
             from datetime import date
-            today = date.today().isoformat()
-            start_date = end_date = today
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("""
-                DECLARE
-                    @Period VARCHAR(10) = ?,
-                    @StartDate DATE = ?,
-                    @EndDate DATE = ?,
-                    @Keyword NVARCHAR(200) = ?;
-                SELECT
-                    C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-                    COUNT(DISTINCT L.MANV), C.TMDAUCA, C.TMCUOICA,
-                    CASE
-                        WHEN SYSDATETIME() >= T.StartAt AND SYSDATETIME() < T.EndAt
-                            THEN N'Đang diễn ra'
-                        WHEN SYSDATETIME() < T.StartAt
-                            THEN N'Sắp bắt đầu'
-                        ELSE N'Đã kết thúc'
-                    END AS ShiftStatus
-                FROM dbo.CA_LAM_VIEC C
-                CROSS APPLY (
-                    SELECT
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        ) AS StartAt,
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                            DATEADD(
-                                DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                            )
-                        ) AS EndAt
-                ) T
-                LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-                WHERE (
-                    @Period = 'all'
-                    OR (
-                        @Period = 'today'
-                        AND C.NGAYLAM >= CONVERT(date, SYSDATETIME())
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
-                        @Period = 'yesterday'
-                        AND C.NGAYLAM >= DATEADD(day, -1, CONVERT(date, SYSDATETIME()))
-                        AND C.NGAYLAM < CONVERT(date, SYSDATETIME())
-                    )
-                    OR (
-                        @Period = '7days'
-                        AND C.NGAYLAM >= DATEADD(day, -6, CONVERT(date, SYSDATETIME()))
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
-                        @Period = '30days'
-                        AND C.NGAYLAM >= DATEADD(day, -29, CONVERT(date, SYSDATETIME()))
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
-                        @Period = 'this_week'
-                        AND C.NGAYLAM >= DATEADD(
-                            day,
-                            -(DATEDIFF(
-                                day, DATEFROMPARTS(1900, 1, 1),
-                                CONVERT(date, SYSDATETIME())
-                            ) % 7),
-                            CONVERT(date, SYSDATETIME())
-                        )
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
-                        @Period = 'this_month'
-                        AND C.NGAYLAM >= DATEFROMPARTS(
-                            YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1
-                        )
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
-                        @Period = 'last_month'
-                        AND C.NGAYLAM >= DATEADD(
-                            month, -1,
-                            DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)
-                        )
-                        AND C.NGAYLAM < DATEFROMPARTS(
-                            YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1
-                        )
-                    )
-                    OR (
-                        @Period = 'this_year'
-                        AND C.NGAYLAM >= DATEFROMPARTS(YEAR(SYSDATETIME()), 1, 1)
-                        AND C.NGAYLAM < DATEADD(day, 1, CONVERT(date, SYSDATETIME()))
-                    )
-                    OR (
-                        @Period = 'custom'
-                        AND C.NGAYLAM >= @StartDate
-                        AND C.NGAYLAM < DATEADD(day, 1, @EndDate)
-                    )
-                ) AND (
-                    @Keyword = N''
-                    OR CAST(C.MACA AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
-                    OR CAST(C.SOCA AS NVARCHAR(10)) LIKE N'%' + @Keyword + N'%'
-                    OR EXISTS (
-                        SELECT 1
-                        FROM dbo.LAMCA LS
-                        INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LS.MANV
-                        WHERE LS.MACA = C.MACA
-                          AND (
-                              CAST(NV.MANV AS NVARCHAR(50)) LIKE N'%' + @Keyword + N'%'
-                              OR COALESCE(NV.TENNV, N'') LIKE N'%' + @Keyword + N'%'
-                          )
-                    )
-                )
-                GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-                         C.TMDAUCA, C.TMCUOICA, T.StartAt, T.EndAt
-                ORDER BY C.NGAYLAM DESC, C.SOCA DESC
-            """, (period, start_date, end_date, keyword))
-            return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
+            start_date = end_date = date.today().isoformat()
+
+        return self._fetch_all(
+            "EXEC dbo.sp_LichSuCaLamViec ?, ?, ?, ?",
+            (period, start_date, end_date, keyword),
+        )
 
     def get_shift_detail(self, shift_id):
         """Lấy thông tin gốc của một ca để mở từ các mã ca liên kết."""
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("""
-                SELECT
-                    C.MACA, C.SOCA, CAST(C.NGAYLAM AS DATE),
-                    C.TGMO, C.TGDONG,
-                    COUNT(DISTINCT L.MANV),
-                    C.TMDAUCA, C.TMCUOICA,
-                    CASE
-                        WHEN C.TMCUOICA IS NOT NULL THEN N'Đã chốt'
-                        WHEN SYSDATETIME() < T.StartAt THEN N'Sắp bắt đầu'
-                        WHEN SYSDATETIME() < T.EndAt THEN N'Đang diễn ra'
-                        ELSE N'Đã kết thúc'
-                    END
-                FROM dbo.CA_LAM_VIEC C
-                CROSS APPLY (
-                    SELECT
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        ) AS StartAt,
-                        DATEADD(
-                            SECOND,
-                            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                            DATEADD(
-                                DAY,
-                                CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                            )
-                        ) AS EndAt
-                ) T
-                LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-                WHERE C.MACA = ?
-                GROUP BY C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
-                         C.TMDAUCA, C.TMCUOICA, T.StartAt, T.EndAt
-            """, int(shift_id))
-            row = cursor.fetchone()
-            if row is None:
-                return None
-            return {
-                "maca": row[0], "soca": row[1], "ngaylam": row[2],
-                "tgmo": row[3], "tgdong": row[4],
-                "so_nhan_vien": row[5], "tien_dau_ca": row[6],
-                "tien_cuoi_ca": row[7], "trang_thai": row[8],
-            }
-        finally:
-            cursor.close()
+        row = self._fetch_one(
+            "EXEC dbo.sp_ChiTietCaLamViec ?",
+            (int(shift_id),),
+        )
+        if row is None:
+            return None
+        return {
+            "maca": row[0], "soca": row[1], "ngaylam": row[2],
+            "tgmo": row[3], "tgdong": row[4],
+            "so_nhan_vien": row[5], "tien_dau_ca": row[6],
+            "tien_cuoi_ca": row[7], "trang_thai": row[8],
+        }
 
     def get_shift_roster(self, shift_id):
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("""
-                SELECT NV.MANV, NV.TENNV, NV.VAITRO, NV.SDT
-                FROM dbo.LAMCA LC
-                INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LC.MANV
-                WHERE LC.MACA = ?
-                ORDER BY NV.MANV
-            """, int(shift_id))
-            return [tuple(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
+        return self._fetch_all(
+            "EXEC dbo.sp_DanhSachNhanVienTrongCa ?",
+            (int(shift_id),),
+        )
 
     def delete_shift(self, shift_id):
         """Gọi Stored Procedure kiểm tra điều kiện và xóa ca làm việc."""
