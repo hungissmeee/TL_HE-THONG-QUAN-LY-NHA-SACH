@@ -18,12 +18,14 @@ class NhaCungCapRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_LayVaiTroNhanVien ?", username)
+            cursor.execute(
+                "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
+                username,
+            )
             row = cursor.fetchone()
             return str(row[0] or "") if row else ""
         finally:
             cursor.close()
-
     def list_suppliers(self, keyword="", show_inactive=False):
         """Lấy danh sách nhà cung cấp qua Stored Procedure."""
         conn = resolve_connection(self.connection_source)
@@ -42,15 +44,16 @@ class NhaCungCapRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_ThongTinNhaCungCap ?",
-                str(supplier_code),
-            )
+            cursor.execute("""
+                SELECT MANCC, TENNCC, SDT, DIACHI, MST,
+                       ISNULL(IS_DELETED, 0)
+                FROM dbo.NHA_CUNG_CAP
+                WHERE MANCC = ?;
+            """, str(supplier_code))
             row = cursor.fetchone()
             return tuple(row) if row else None
         finally:
             cursor.close()
-
     def preview_next_code(self):
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
