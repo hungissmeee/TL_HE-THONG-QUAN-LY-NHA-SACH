@@ -220,10 +220,8 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
                 },
             },
         )
-        self.assertEqual(
-            cursor.calls[0],
-            ("SELECT", ("NV01",)),
-        )
+        self.assertIn("FROM dbo.NHAN_VIEN NV", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[0][1], ("NV01",))
 
     def test_admin_without_employee_record_gets_system_fallback(self):
         repository, cursor = self.make_repository(
@@ -239,7 +237,7 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
                 "active_shift": None,
             },
         )
-        self.assertEqual(cursor.calls[0][1], ("admin", 1))
+        self.assertEqual(cursor.calls[0][1], ("admin",))
 
     def test_missing_active_shift_rejects_invoice_creation(self):
         repository, _ = self.make_repository(one=None)
@@ -257,10 +255,8 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
             repository.list_active_promotions(),
             [("KM01", "Khuyến mãi", Decimal("10.00"))],
         )
-        self.assertEqual(
-            cursor.calls[-1],
-            ("SELECT", ()),
-        )
+        self.assertIn("FROM dbo.CHUONG_TRINH_KM", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ())
 
     def test_invoice_detail_uses_direct_header_and_shared_line_view(self):
         header = (
