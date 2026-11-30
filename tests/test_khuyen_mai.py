@@ -138,14 +138,12 @@ class PromotionRepositoryProcedureTests(unittest.TestCase):
         connection = self.CaptureConnection(cursor)
         return KhuyenMaiRepository(connection), cursor, connection
 
-    def test_employee_role_uses_shared_procedure(self):
+
+    def test_employee_role_uses_direct_select(self):
         repository, cursor, _ = self.repository(one_results=[("Quản lý",)])
         self.assertEqual(repository.get_employee_role("NV01"), "Quản lý")
-        self.assertEqual(
-            cursor.calls,
-            [("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",))],
-        )
-
+        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NV01",))
     def test_manager_check_uses_authorization_procedure(self):
         cursor = self.CaptureCursor(one_results=[(1,)])
         KhuyenMaiRepository._require_manager(cursor)
@@ -168,18 +166,16 @@ class PromotionRepositoryProcedureTests(unittest.TestCase):
             ("EXEC dbo.sp_DanhSachKhuyenMai ?, ?", ("KM", 1)),
         )
 
-    def test_promotion_detail_uses_procedure(self):
+
+    def test_promotion_detail_uses_shared_view(self):
         row = (
             "KM001", "Khuyến mãi", Decimal("10.00"),
             datetime(2026, 11, 1), datetime(2026, 11, 30), 0, "Đang áp dụng"
         )
         repository, cursor, _ = self.repository(one_results=[row])
         self.assertEqual(repository.get_promotion("KM001"), row)
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_ThongTinKhuyenMai ?", ("KM001",)),
-        )
-
+        self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("KM001",))
     def test_preview_code_runs_manager_check_and_code_procedure(self):
         repository, cursor, connection = self.repository(
             one_results=[(1,), ("KM000123",)]
