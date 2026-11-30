@@ -160,6 +160,43 @@ class SqlServerObjectTests(unittest.TestCase):
             source.index("WHERE BARCODE = @BARCODE"),
         )
 
+    def test_purchase_mutations_share_a_lock_before_the_import_header_lock(self):
+        names = (
+            "sp_TaoPhieuNhap",
+            "sp_HuyPhieuNhap",
+            "sp_SuaThongTinPhieuNhap",
+            "sp_SuaChiTietPhieuNhap",
+        )
+        for name in names:
+            with self.subTest(procedure=name):
+                source = self._procedure(self.sql, name)
+                self.assertIn("@Resource = N'CSDLQLNHASACH:PhieuNhap'", source)
+                lock_pos = source.index("sys.sp_getapplock")
+                row_pos = source.find("FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)")
+                self.assertGreaterEqual(row_pos, 0)
+                self.assertLess(lock_pos, row_pos)
+
+    def test_return_create_and_delete_share_one_lock(self):
+        for name in ("sp_TaoPhieuDoiTra", "sp_XoaPhieuDoiTra"):
+            with self.subTest(procedure=name):
+                source = self._procedure(self.sql, name)
+                self.assertIn("@Resource = N'CSDLQLNHASACH:PhieuDoiTra'", source)
+                self.assertLess(
+                    source.index("sys.sp_getapplock"),
+                    source.find("FROM dbo.PHIEU_DOI_TRA WITH (UPDLOCK, HOLDLOCK)")
+                    if "FROM dbo.PHIEU_DOI_TRA WITH (UPDLOCK, HOLDLOCK)" in source
+                    else source.find("FROM dbo.HOA_DON HD WITH (UPDLOCK, HOLDLOCK)"),
+                )
+
+    def test_product_save_serializes_new_and_existing_product_writes(self):
+        source = self._procedure(self.sql, "sp_LuuSanPham")
+        self.assertIn("@Resource = N'CSDLQLNHASACH:SanPham'", source)
+        self.assertLess(
+            source.index("sys.sp_getapplock"),
+            source.index("IF @BARCODE IS NOT NULL AND EXISTS"),
+        )
+        self.assertNotIn("TABLOCKX", source)
+
     def test_sql_procedures_enforce_service_level_business_validation(self):
         invoice = self._procedure(self.sql, "sp_TaoHoaDon")
         purchase = self._procedure(self.sql, "sp_TaoPhieuNhap")

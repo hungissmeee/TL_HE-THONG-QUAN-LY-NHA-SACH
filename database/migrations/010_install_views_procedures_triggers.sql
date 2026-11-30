@@ -293,7 +293,7 @@ BEGIN
         -- Cấp mã trước khi khóa sản phẩm/khuyến mãi để tránh đảo thứ tự khóa
         -- với sp_HuyHoaDon và các giao dịch cập nhật sản phẩm.
         EXEC @CodeLockResult = sys.sp_getapplock
-            @Resource = N'CSDLQLNHASACH:NextMAHD',
+            @Resource = N'CSDLQLNHASACH:HoaDon',
             @LockMode = 'Exclusive',
             @LockOwner = 'Transaction',
             @LockTimeout = 15000;
@@ -379,6 +379,15 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
+
+        DECLARE @CodeLockResult INT;
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:HoaDon',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51116, N'Không thể khóa quy trình hóa đơn do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
@@ -509,7 +518,7 @@ BEGIN
         -- Cấp mã trước khi khóa nhà cung cấp, phiếu nhập và sản phẩm.
         -- Khóa ứng dụng tránh deadlock với thao tác sửa/hủy phiếu nhập.
         EXEC @CodeLockResult = sys.sp_getapplock
-            @Resource = N'CSDLQLNHASACH:NextMAPN',
+            @Resource = N'CSDLQLNHASACH:PhieuNhap',
             @LockMode = 'Exclusive',
             @LockOwner = 'Transaction',
             @LockTimeout = 15000;
@@ -601,6 +610,15 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
+
+        DECLARE @CodeLockResult INT;
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:PhieuNhap',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51415, N'Không thể khóa quy trình phiếu nhập do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
@@ -748,6 +766,15 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        DECLARE @CodeLockResult INT;
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:PhieuNhap',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51415, N'Không thể khóa quy trình phiếu nhập do đang có giao dịch khác. Vui lòng thử lại.', 1;
+
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @TrangThai BIT;
@@ -816,6 +843,15 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
+
+        DECLARE @CodeLockResult INT;
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:PhieuNhap',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51415, N'Không thể khóa quy trình phiếu nhập do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
@@ -1069,7 +1105,7 @@ BEGIN
 
         -- Cấp mã phiếu trước khi khóa hóa đơn, chi tiết và tồn kho.
         EXEC @CodeLockResult = sys.sp_getapplock
-            @Resource = N'CSDLQLNHASACH:NextMAPDT',
+            @Resource = N'CSDLQLNHASACH:PhieuDoiTra',
             @LockMode = 'Exclusive',
             @LockOwner = 'Transaction',
             @LockTimeout = 15000;
@@ -1287,6 +1323,15 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
+
+        DECLARE @CodeLockResult INT;
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:PhieuDoiTra',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51907, N'Không thể khóa quy trình đổi trả do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
         IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
             THROW 51901, N'Chỉ Admin được xóa phiếu đổi trả.', 1;
@@ -2057,13 +2102,21 @@ BEGIN
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        DECLARE @CodeLockResult INT;
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:SanPham',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 53216, N'Không thể khóa quy trình sản phẩm do đang có giao dịch khác. Vui lòng thử lại.', 1;
+
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @IsManager BIT = 0;
         DECLARE @IsWarehouse BIT = 0;
         DECLARE @IsCreate BIT = CASE WHEN @MASP IS NULL OR LTRIM(RTRIM(@MASP)) = '' THEN 1 ELSE 0 END;
         DECLARE @Code VARCHAR(20);
-        DECLARE @CodeLockResult INT;
 
         IF @IsAdmin = 0
         BEGIN
@@ -2101,15 +2154,6 @@ BEGIN
 
         IF @IsCreate = 1
         BEGIN
-            -- Chỉ tuần tự hóa thao tác sinh mã; không khóa độc quyền toàn bảng SAN_PHAM.
-            EXEC @CodeLockResult = sys.sp_getapplock
-                @Resource = N'CSDLQLNHASACH:NextMASP',
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 15000;
-            IF @CodeLockResult < 0
-                THROW 53215, N'Không thể cấp mã sản phẩm do đang có giao dịch khác. Vui lòng thử lại.', 1;
-
             DECLARE @NextProduct BIGINT;
             SELECT @NextProduct = COALESCE(
                 MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
