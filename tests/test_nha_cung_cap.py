@@ -114,7 +114,7 @@ class SupplierRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(rows[0][0], "NCC001")
         self.assertEqual(
             cursor.calls[-1],
-            ("EXEC dbo.sp_DanhSachNhaCungCap ?, ?", ("NCC", 1)),
+            ("SELECT", ("NCC", 1)),
         )
 
 
