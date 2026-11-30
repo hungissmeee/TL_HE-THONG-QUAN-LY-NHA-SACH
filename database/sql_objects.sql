@@ -1170,10 +1170,6 @@ BEGIN
             SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
         ) ExpectedOut;
 
-        SELECT @ExpectedStockOut = COUNT(*) FROM (
-            SELECT MASP FROM @Items WHERE HINH_THUC_XU_LY = 1 GROUP BY MASP
-        ) ExpectedOut;
-
         ;WITH StockOut AS (
             SELECT MASP, SUM(SOLUONG) AS SOLUONG
             FROM @Items
@@ -1227,7 +1223,8 @@ BEGIN
             @MAPDT AS MAPDT,
             @MAHD AS MAHD,
             @TienHoan AS TONG_TIEN_HOAN,
-            (SELECT MASP FROM @Restores R
+            (SELECT R.MASP AS MASP
+             FROM @Restores R
              INNER JOIN @Items I ON I.MASP = R.MASP
              WHERE I.TINHTRANGHANG = 1 AND I.HINH_THUC_XU_LY = 0
              FOR JSON PATH) AS RESTORED_JSON;
