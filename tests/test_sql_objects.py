@@ -1,0 +1,135 @@
+"""Static contract tests for the SQL Server data-access migration."""
+
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SQL_FILE = ROOT / "database" / "sql_objects.sql"
+MIGRATION_FILE = (
+    ROOT / "database" / "migrations" / "010_install_views_procedures_triggers.sql"
+)
+REPOSITORIES = (
+    "core/hoa_don/repository.py",
+    "core/phieu_nhap/repository.py",
+    "core/doi_tra/repository.py",
+    "core/ca_lam_viec/repository.py",
+    "core/san_pham/repository.py",
+    "core/nha_cung_cap/repository.py",
+    "core/khuyen_mai/repository.py",
+    "core/danh_muc/repository.py",
+    "core/nhan_vien/repository.py",
+    "core/bao_cao/repository.py",
+)
+
+
+def read_sql(path):
+    return path.read_text(encoding="utf-8-sig")
+
+
+class SqlServerObjectTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sql = read_sql(SQL_FILE)
+        cls.repository_sources = {
+            path: (ROOT / path).read_text(encoding="utf-8-sig")
+            for path in REPOSITORIES
+        }
+
+    def test_expected_views_triggers_and_procedures_are_installed(self):
+        views = set(re.findall(
+            r"CREATE\\s+OR\\s+ALTER\\s+VIEW\\s+dbo\\.(\\w+)",
+            self.sql,
+            re.IGNORECASE,
+        ))
+        triggers = set(re.findall(
+            r"CREATE\\s+OR\\s+ALTER\\s+TRIGGER\\s+dbo\\.(\\w+)",
+            self.sql,
+            re.IGNORECASE,
+        ))
+        procedures = set(re.findall(
+            r"CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.(\\w+)",
+            self.sql,
+            re.IGNORECASE,
+        ))
+
+        self.assertGreaterEqual(len(views), 7)
+        self.assertEqual(len(triggers), 2)
+        self.assertGreaterEqual(len(procedures), 20)
+        self.assertIn("vw_ThongTinSanPham", views)
+        self.assertIn("vw_DanhSachHoaDon", views)
+        self.assertIn("vw_DanhSachPhieuNhap", views)
+        self.assertIn("trg_CTHD_TruTonKho", triggers)
+        self.assertIn("trg_CTDT_KiemTraSoLuongTra", triggers)
+        self.assertIn("sp_TaoHoaDon", procedures)
+        self.assertIn("sp_TaoPhieuNhap", procedures)
+        self.assertIn("sp_TaoPhieuDoiTra", procedures)
+        self.assertIn("sp_ThongKeDoanhThu", procedures)
+
+    def test_every_repository_procedure_call_has_a_definition(self):
+        procedures = {
+            name.lower()
+            for name in re.findall(
+                r"CREATE\\s+OR\\s+ALTER\\s+PROCEDURE\\s+dbo\\.(\\w+)",
+                self.sql,
+                re.IGNORECASE,
+            )
+        }
+        called = set()
+        for source in self.repository_sources.values():
+            called.update(
+                name.lower()
+                for name in re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE)
+            )
+        self.assertTrue(called)
+        self.assertEqual(called - procedures, set())
+
+    def test_core_repositories_do_not_write_directly_to_business_tables(self):
+        direct_dml = re.compile(
+            r"\\b(?:INSERT\\s+INTO\\s+dbo\\.|UPDATE\\s+dbo\\.|"
+            r"DELETE\\s+FROM\\s+dbo\\.)",
+            re.IGNORECASE,
+        )
+        for path, source in self.repository_sources.items():
+            with self.subTest(path=path):
+                self.assertIsNone(direct_dml.search(source))
+
+    def test_inventory_triggers_enforce_stock_and_return_limits(self):
+        stock_trigger = self.sql.split(
+            "CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho", 1
+        )[1].split("\\nGO", 1)[0]
+        return_trigger = self.sql.split(
+            "CREATE OR ALTER TRIGGER dbo.trg_CTDT_KiemTraSoLuongTra", 1
+        )[1].split("\\nGO", 1)[0]
+        self.assertIn("SUM(SOLUONG)", stock_trigger)
+        self.assertIn("SP.SLTON >= CT.SOLUONG", stock_trigger)
+        self.assertIn("THROW", stock_trigger)
+        self.assertIn("SOLUONG_DA_XU_LY", return_trigger)
+        self.assertIn("R.SOLUONG_DA_XU_LY > HD.SOLUONG", return_trigger)
+        self.assertIn("THROW", return_trigger)
+
+    def test_procedure_only_write_permissions_are_enforced(self):
+        self.assertIn(
+            "REVOKE INSERT ON OBJECT::dbo.HOA_DON FROM rl_ThuNgan",
+            self.sql,
+        )
+        self.assertIn(
+            "REVOKE UPDATE ON OBJECT::dbo.SAN_PHAM (SLTON) FROM rl_ThuNgan",
+            self.sql,
+        )
+        self.assertIn(
+            "GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan",
+            self.sql,
+        )
+        self.assertIn(
+            "GRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho",
+            self.sql,
+        )
+
+    def test_installation_script_and_migration_stay_identical(self):
+        self.assertEqual(read_sql(SQL_FILE), read_sql(MIGRATION_FILE))
+
+
+if __name__ == "__main__":
+    unittest.main()
