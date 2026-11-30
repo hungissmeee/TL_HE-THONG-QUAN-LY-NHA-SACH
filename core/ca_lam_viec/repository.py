@@ -32,19 +32,17 @@ class CaLamViecRepository:
         if str(username or "").strip().casefold() == "admin":
             return "Quản trị hệ thống"
         row = self._fetch_one(
-            "EXEC dbo.sp_LayVaiTroNhanVien ?",
+            "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
             (str(username or "").strip(),),
         )
         if row is None:
             raise LookupError("Không tìm thấy hồ sơ nhân viên đang đăng nhập.")
         return str(row[0] or "").strip()
-
     def get_server_time(self):
-        row = self._fetch_one("EXEC dbo.sp_LayThoiGianMayChu")
+        row = self._fetch_one("SELECT SYSDATETIME()")
         if row is None:
-            raise RuntimeError("Stored Procedure không trả về thời gian máy chủ.")
+            raise RuntimeError("SQL Server không trả về thời gian máy chủ.")
         return row[0]
-
     def list_employee_shifts(self, username, is_accountant=False):
         return self._fetch_all(
             "EXEC dbo.sp_DanhSachCaNhanVien ?, ?",
@@ -147,8 +145,19 @@ class CaLamViecRepository:
         }
 
     def list_current_shifts(self):
-        return self._fetch_all("EXEC dbo.sp_DanhSachCaDangDienRa")
+        return self._fetch_all("""
+            DECLARE @Now DATETIME2(7) = SYSDATETIME();
 
+            SELECT
+                C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
+                COUNT(DISTINCT L.MANV), C.TMCUOICA
+            FROM dbo.vw_ThongTinCaLamViec C
+            LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
+            WHERE @Now >= C.StartAt AND @Now < C.EndAt
+            GROUP BY
+                C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG, C.TMCUOICA
+            ORDER BY C.SOCA;
+        """)
     def list_shift_history(
         self, period="all", start_date=None, end_date=None, keyword=""
     ):
@@ -185,10 +194,27 @@ class CaLamViecRepository:
 
     def get_shift_detail(self, shift_id):
         """Lấy thông tin gốc của một ca để mở từ các mã ca liên kết."""
-        row = self._fetch_one(
-            "EXEC dbo.sp_ChiTietCaLamViec ?",
-            (int(shift_id),),
-        )
+        row = self._fetch_one("""
+            DECLARE @Now DATETIME2(7) = SYSDATETIME();
+
+            SELECT
+                C.MACA, C.SOCA, C.NGAYLAM_NGAY,
+                C.TGMO, C.TGDONG,
+                COUNT(DISTINCT L.MANV),
+                C.TMDAUCA, C.TMCUOICA,
+                CASE
+                    WHEN C.TMCUOICA IS NOT NULL THEN N'Đã chốt'
+                    WHEN @Now < C.StartAt THEN N'Sắp bắt đầu'
+                    WHEN @Now < C.EndAt THEN N'Đang diễn ra'
+                    ELSE N'Đã kết thúc'
+                END
+            FROM dbo.vw_ThongTinCaLamViec C
+            LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
+            WHERE C.MACA = ?
+            GROUP BY
+                C.MACA, C.SOCA, C.NGAYLAM_NGAY, C.TGMO, C.TGDONG,
+                C.TMDAUCA, C.TMCUOICA, C.StartAt, C.EndAt;
+        """, (int(shift_id),))
         if row is None:
             return None
         return {
@@ -197,13 +223,14 @@ class CaLamViecRepository:
             "so_nhan_vien": row[5], "tien_dau_ca": row[6],
             "tien_cuoi_ca": row[7], "trang_thai": row[8],
         }
-
     def get_shift_roster(self, shift_id):
-        return self._fetch_all(
-            "EXEC dbo.sp_DanhSachNhanVienTrongCa ?",
-            (int(shift_id),),
-        )
-
+        return self._fetch_all("""
+            SELECT NV.MANV, NV.TENNV, NV.VAITRO, NV.SDT
+            FROM dbo.LAMCA LC
+            INNER JOIN dbo.NHAN_VIEN NV ON NV.MANV = LC.MANV
+            WHERE LC.MACA = ?
+            ORDER BY NV.MANV;
+        """, (int(shift_id),))
     def delete_shift(self, shift_id):
         """Gọi Stored Procedure kiểm tra điều kiện và xóa ca làm việc."""
         conn = self._connection()
