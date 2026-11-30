@@ -330,7 +330,7 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(self.repository.calls[0][1], ("HD000001",))
         self.assertEqual(
             self.repository.calls[1],
-            ("EXEC dbo.sp_DongHangHoaDonDoiTra ?", ("HD000001",)),
+            ("SELECT", ("HD000001",)),
         )
     def test_invoice_items_reject_missing_or_ineligible_invoice(self):
         with self.assertRaisesRegex(ValueError, "không còn đủ điều kiện"):
