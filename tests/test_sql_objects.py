@@ -188,6 +188,18 @@ class SqlServerObjectTests(unittest.TestCase):
                     else source.find("FROM dbo.HOA_DON HD WITH (UPDLOCK, HOLDLOCK)"),
                 )
 
+    def test_return_flags_are_validated_before_bit_conversion(self):
+        source = self._procedure(self.sql, "sp_TaoPhieuDoiTra")
+        validation = source.index("FROM OPENJSON(@ChiTietJson) AS Item")
+        insert_items = source.index("INSERT INTO @Items", validation)
+        validation_source = source[validation:insert_items]
+
+        self.assertIn("[type] = 2", validation_source)
+        self.assertIn("[value] IN (N'0', N'1')", validation_source)
+        self.assertIn("CONDITION_COUNT", validation_source)
+        self.assertIn("ACTION_COUNT", validation_source)
+        self.assertLess(validation, insert_items)
+
     def test_product_save_serializes_new_and_existing_product_writes(self):
         source = self._procedure(self.sql, "sp_LuuSanPham")
         self.assertIn("@Resource = N'CSDLQLNHASACH:SanPham'", source)
