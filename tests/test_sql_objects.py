@@ -54,13 +54,14 @@ class SqlServerObjectTests(unittest.TestCase):
             re.IGNORECASE,
         ))
 
-        self.assertGreaterEqual(len(views), 8)
+        self.assertGreaterEqual(len(views), 9)
         self.assertEqual(len(triggers), 2)
         self.assertGreaterEqual(len(procedures), 20)
         self.assertIn("vw_ThongTinSanPham", views)
         self.assertIn("vw_DanhSachHoaDon", views)
         self.assertIn("vw_DanhSachPhieuNhap", views)
         self.assertIn("vw_ThongTinCaLamViec", views)
+        self.assertIn("vw_DanhSachKhuyenMai", views)
         self.assertIn("trg_CTHD_TruTonKho", triggers)
         self.assertIn("trg_CTDT_KiemTraSoLuongTra", triggers)
         self.assertIn("sp_TaoHoaDon", procedures)
@@ -431,6 +432,77 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertEqual(called, expected)
         self.assertNotRegex(source, r"\bFROM\s+dbo\.(?!vw_)")
         self.assertNotRegex(source, r"\bJOIN\s+dbo\.")
+
+    def test_promotion_and_supplier_read_objects_are_installed_and_granted(self):
+        promotion_roles = {
+            "sp_KiemTraQuyenQuanLy": ("rl_QuanLy",),
+            "sp_DanhSachKhuyenMai": ("rl_QuanLy",),
+            "sp_ThongTinKhuyenMai": ("rl_QuanLy",),
+            "sp_DuKienMaKhuyenMai": ("rl_QuanLy",),
+        }
+        supplier_roles = {
+            "sp_DanhSachNhaCungCap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_ThongTinNhaCungCap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
+            "sp_DuKienMaNhaCungCap": ("rl_QuanLy",),
+        }
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "018_move_supplier_promotion_reads_to_sql_objects.sql"
+        )
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachKhuyenMai", self.sql)
+        self.assertIn("GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy", self.sql)
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachKhuyenMai", migration)
+
+        for name, roles in {**promotion_roles, **supplier_roles}.items():
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+                for role in roles:
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+
+        active = self._procedure(self.sql, "sp_DanhSachKhuyenMaiDangApDung")
+        self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", active)
+        self.assertIn("IS_DELETED = 0", active)
+
+        permission = self._procedure(self.sql, "sp_KiemTraQuyenQuanLy")
+        self.assertIn("USER_NAME() = N'admin'", permission)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy') = 1", permission)
+
+        next_promotion = self._procedure(self.sql, "sp_DuKienMaKhuyenMai")
+        self.assertIn("TABLOCKX, HOLDLOCK", next_promotion)
+        self.assertIn("SUBSTRING(MAKM, 3, 18)", next_promotion)
+        next_supplier = self._procedure(self.sql, "sp_DuKienMaNhaCungCap")
+        self.assertIn("SUBSTRING(MANCC, 4, 17)", next_supplier)
+        self.assertNotIn("TABLOCKX", next_supplier)
+
+    def test_promotion_repository_uses_procedures_only(self):
+        source = self.repository_sources["core/khuyen_mai/repository.py"]
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertEqual(called, {
+            "sp_LayVaiTroNhanVien",
+            "sp_KiemTraQuyenQuanLy",
+            "sp_DanhSachKhuyenMai",
+            "sp_ThongTinKhuyenMai",
+            "sp_DuKienMaKhuyenMai",
+            "sp_TaoKhuyenMai",
+            "sp_DoiTenKhuyenMai",
+            "sp_XoaMemKhuyenMai",
+        })
+        self.assertNotRegex(source, r"\\bSELECT\\b")
+        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.")
+
+    def test_supplier_repository_uses_procedures_only(self):
+        source = self.repository_sources["core/nha_cung_cap/repository.py"]
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertEqual(called, {
+            "sp_LayVaiTroNhanVien",
+            "sp_DanhSachNhaCungCap",
+            "sp_ThongTinNhaCungCap",
+            "sp_DuKienMaNhaCungCap",
+            "sp_LuuNhaCungCap",
+            "sp_DoiTrangThaiNhaCungCap",
+        })
+        self.assertNotRegex(source, r"\\bSELECT\\b")
+        self.assertNotRegex(source, r"\\bFROM\\s+dbo\\.")
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
