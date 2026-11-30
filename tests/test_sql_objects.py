@@ -259,10 +259,10 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("ACTIVE_EMPLOYEES", summary)
         self.assertIn("TODAY_SHIFTS", summary)
 
+
     def test_invoice_read_procedures_are_installed_and_granted(self):
         roles = {
             "sp_ThongTinNhanVienVaCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
-            "sp_DanhSachKhuyenMaiDangApDung": ("rl_QuanLy", "rl_ThuNgan"),
             "sp_DanhSachHoaDon": ("rl_QuanLy", "rl_ThuNgan", "rl_KeToan"),
             "sp_KiemTraGiaVaVATHoaDon": ("rl_QuanLy", "rl_ThuNgan"),
             "sp_XacNhanCaHienTai": ("rl_QuanLy", "rl_ThuNgan"),
@@ -277,6 +277,22 @@ class SqlServerObjectTests(unittest.TestCase):
                     self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
                 self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
 
+        self.assertNotIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMaiDangApDung",
+            self.sql,
+        )
+        self.assertIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhuyenMaiDangApDung",
+            migration,
+        )
+        migration_023 = read_sql(
+            ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
+        )
+        self.assertIn(
+            "DROP PROCEDURE IF EXISTS dbo.sp_DanhSachKhuyenMaiDangApDung",
+            migration_023,
+        )
+
         for name in ("sp_ThongTinHoaDon", "sp_ChiTietDongHoaDon"):
             self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
 
@@ -284,6 +300,16 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("@LaAdmin = 1", employee)
         self.assertIn("vw_ThongTinCaLamViec", employee)
         self.assertIn("C.TMCUOICA IS NULL", employee)
+
+        active_promotions = self._procedure(self.sql, "sp_DanhSachKhuyenMai")
+        self.assertIn("@ChiDangApDung BIT = 0", active_promotions)
+        self.assertIn("IF @ChiDangApDung = 1", active_promotions)
+        self.assertIn("SELECT MAKM, TENKM, TYLEGIAM", active_promotions)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", active_promotions)
+        self.assertIn(
+            "GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_ThuNgan",
+            self.sql,
+        )
 
         check_cart = self._procedure(self.sql, "sp_KiemTraGiaVaVATHoaDon")
         self.assertIn("WITH (UPDLOCK, HOLDLOCK)", check_cart)
@@ -301,7 +327,7 @@ class SqlServerObjectTests(unittest.TestCase):
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
         expected = {
             "sp_ThongTinNhanVienVaCaHienTai",
-            "sp_DanhSachKhuyenMaiDangApDung",
+            "sp_DanhSachKhuyenMai",
             "sp_DanhSachHoaDon",
             "sp_KiemTraGiaVaVATHoaDon",
             "sp_XacNhanCaHienTai",
@@ -309,6 +335,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "sp_HuyHoaDon",
         }
         self.assertEqual(called, expected)
+        self.assertIn("@ChiDangApDung = 1", source)
         self.assertIn("FROM dbo.HOA_DON HD", source)
         self.assertIn("FROM dbo.vw_ChiTietHoaDon", source)
     def test_return_read_procedures_are_installed_and_granted(self):
