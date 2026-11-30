@@ -222,7 +222,7 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(
             cursor.calls[0],
-            ("EXEC dbo.sp_ThongTinNhanVienVaCaHienTai ?, ?", ("NV01", 0)),
+            ("SELECT", ("NV01",)),
         )
 
     def test_admin_without_employee_record_gets_system_fallback(self):
