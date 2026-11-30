@@ -21,7 +21,6 @@ REPOSITORIES = (
     "core/danh_muc/repository.py",
     "core/nhan_vien/repository.py",
     "core/bao_cao/repository.py",
-    "core/ca_lam_viec/repository.py",
 )
 
 
