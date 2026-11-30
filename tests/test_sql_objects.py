@@ -369,9 +369,9 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn(".cursor()", source)
         self.assertIn("self.service.ensure_manager", source)
 
+
     def test_import_read_procedures_are_installed_and_granted(self):
         roles = {
-            "sp_DanhSachNhaCungCapChoPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho"),
             "sp_DanhSachPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
             "sp_KiemTraLichSuKhoSauPhieuNhap": ("rl_QuanLy", "rl_NhanVienKho", "rl_KeToan"),
         }
@@ -385,10 +385,30 @@ class SqlServerObjectTests(unittest.TestCase):
                     self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
                 self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
 
-        for name in ("sp_NhanVienLapPhieuNhap", "sp_ThongTinPhieuNhap", "sp_ChiTietPhieuNhap"):
-            self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+        self.assertNotIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCapChoPhieuNhap",
+            self.sql,
+        )
+        self.assertIn(
+            "CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCapChoPhieuNhap",
+            migration,
+        )
+        migration_023 = read_sql(
+            ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
+        )
+        self.assertIn(
+            "DROP PROCEDURE IF EXISTS dbo.sp_DanhSachNhaCungCapChoPhieuNhap",
+            migration_023,
+        )
+
+        supplier_list = self._procedure(self.sql, "sp_DanhSachNhaCungCap")
+        self.assertIn("@ChiChoPhieuNhap BIT = 0", supplier_list)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", supplier_list)
+        self.assertIn("IS_ROLEMEMBER(N'rl_NhanVienKho')", supplier_list)
+        self.assertIn("WHERE ISNULL(IS_DELETED, 0) = 0", supplier_list)
 
         source = self.repository_sources["core/phieu_nhap/repository.py"]
+        self.assertIn("EXEC dbo.sp_DanhSachNhaCungCap @ChiChoPhieuNhap = 1", source)
         self.assertIn("IF @IsAdmin = 1", source)
         self.assertIn("LEFT JOIN dbo.NHAN_VIEN", source)
         self.assertIn("FROM dbo.vw_ChiTietPhieuNhap", source)
@@ -400,10 +420,11 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("PDT.NGAY_DOI_TRA > @NgayNhap", history)
         self.assertIn("ISNULL(CT_DT.TINHTRANGHANG, 0) = 1", history)
         self.assertIn("ISNULL(CT_DT.HINH_THUC_XU_LY, 0) = 1", history)
+
     def test_promotion_and_supplier_read_objects_are_installed_and_granted(self):
         promotion_roles = {
             "sp_KiemTraQuyenQuanLy": ("rl_QuanLy",),
-            "sp_DanhSachKhuyenMai": ("rl_QuanLy",),
+            "sp_DanhSachKhuyenMai": ("rl_QuanLy", "rl_ThuNgan"),
             "sp_DuKienMaKhuyenMai": ("rl_QuanLy",),
         }
         supplier_roles = {
@@ -412,6 +433,9 @@ class SqlServerObjectTests(unittest.TestCase):
         }
         migration = read_sql(
             ROOT / "database" / "migrations" / "018_move_supplier_promotion_reads_to_sql_objects.sql"
+        )
+        migration_023 = read_sql(
+            ROOT / "database" / "migrations" / "023_merge_promotion_supplier_list_procedures.sql"
         )
         self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachKhuyenMai", self.sql)
         self.assertIn("GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy", self.sql)
@@ -427,9 +451,26 @@ class SqlServerObjectTests(unittest.TestCase):
         for name in ("sp_ThongTinKhuyenMai", "sp_ThongTinNhaCungCap"):
             self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
 
-        active = self._procedure(self.sql, "sp_DanhSachKhuyenMaiDangApDung")
-        self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", active)
-        self.assertIn("IS_DELETED = 0", active)
+        for obsolete in (
+            "sp_DanhSachKhuyenMaiDangApDung",
+            "sp_DanhSachNhaCungCapChoPhieuNhap",
+        ):
+            self.assertNotIn(
+                f"CREATE OR ALTER PROCEDURE dbo.{obsolete}", self.sql
+            )
+            self.assertIn(f"DROP PROCEDURE IF EXISTS dbo.{obsolete}", migration_023)
+
+        active = self._procedure(self.sql, "sp_DanhSachKhuyenMai")
+        self.assertIn("@ChiDangApDung BIT = 0", active)
+        self.assertIn("IF @ChiDangApDung = 1", active)
+        self.assertIn("SELECT MAKM, TENKM, TYLEGIAM", active)
+        self.assertIn("NGAYBD <= @Now", active)
+        self.assertIn("NGAYKT >= @Now", active)
+        self.assertIn("IS_ROLEMEMBER(N'rl_QuanLy')", active)
+        self.assertIn(
+            "GRANT EXECUTE ON dbo.sp_DanhSachKhuyenMai TO rl_ThuNgan",
+            self.sql,
+        )
 
         permission = self._procedure(self.sql, "sp_KiemTraQuyenQuanLy")
         self.assertIn("USER_NAME() = N'admin'", permission)
@@ -441,7 +482,6 @@ class SqlServerObjectTests(unittest.TestCase):
         next_supplier = self._procedure(self.sql, "sp_DuKienMaNhaCungCap")
         self.assertIn("SUBSTRING(MANCC, 4, 17)", next_supplier)
         self.assertNotIn("TABLOCKX", next_supplier)
-
     def test_promotion_repository_uses_direct_detail_reads(self):
         source = self.repository_sources["core/khuyen_mai/repository.py"]
         called = set(re.findall(r"\bEXEC\s+dbo\.(\w+)", source, re.IGNORECASE))
