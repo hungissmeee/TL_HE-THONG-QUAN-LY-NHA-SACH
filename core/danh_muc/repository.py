@@ -26,22 +26,32 @@ class CatalogRepository:
 
     def list_records(self, keyword=""):
         """Lấy danh sách theo loại danh mục đã cấu hình."""
-        columns_by_type = {
-            "authors": ("MATG", "TENTG"),
-            "genres": ("MATL", "TENTL"),
-            "publishers": ("MANXB", "TENNXB", "DIACHI"),
-            "brands": ("MATH", "TENTH", "XUATXU"),
+        config_by_type = {
+            "authors": ("TAC_GIA", ("MATG", "TENTG")),
+            "genres": ("THE_LOAI", ("MATL", "TENTL")),
+            "publishers": ("NHA_XUAT_BAN", ("MANXB", "TENNXB", "DIACHI")),
+            "brands": ("THUONG_HIEU", ("MATH", "TENTH", "XUATXU")),
         }
-        columns = columns_by_type[self.catalog_type]
+        table, columns = config_by_type[self.catalog_type]
+        keyword = str(keyword or "").strip() or None
+        search_columns = columns
 
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachDanhMuc ?, ?",
-                self.catalog_type,
-                str(keyword or "").strip() or None,
+            where = " OR ".join(
+                f"{column} LIKE N'%' + @Keyword + N'%'" for column in search_columns
             )
+            cursor.execute(f"""
+                DECLARE @Keyword NVARCHAR(200) = ?;
+                SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
+
+                SELECT {", ".join(columns)}
+                FROM dbo.{table}
+                WHERE ISNULL(IS_DELETED, 0) = 0
+                  AND (@Keyword IS NULL OR {where})
+                ORDER BY {columns[0]};
+            """, keyword)
             return [dict(zip(columns, row)) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -51,18 +61,26 @@ class CatalogRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
-                self.catalog_type,
-                0,
-            )
+            code_config = {
+                "authors": ("TAC_GIA", "MATG", "TG", 3),
+                "genres": ("THE_LOAI", "MATL", "TL", 3),
+                "publishers": ("NHA_XUAT_BAN", "MANXB", "NXB", 4),
+                "brands": ("THUONG_HIEU", "MATH", "TH", 3),
+            }
+            table, column, prefix, start = code_config[self.catalog_type]
+            cursor.execute(f"""
+                SELECT COALESCE(MAX(
+                    TRY_CONVERT(BIGINT, SUBSTRING({column}, {start}, 18))
+                ), 0) + 1
+                FROM dbo.{table}
+                WHERE UPPER(LEFT({column}, {start - 1})) = ? 
+                  AND TRY_CONVERT(BIGINT, SUBSTRING({column}, {start}, 18)) IS NOT NULL;
+            """, prefix)
             row = cursor.fetchone()
-            if row is None or not row[0]:
-                raise RuntimeError("Stored Procedure không trả về mã danh mục dự kiến.")
-            conn.commit()
-            return str(row[0])
+            if row is None or row[0] is None:
+                raise RuntimeError("SQL Server không trả về số mã danh mục dự kiến.")
+            return prefix + str(int(row[0])).zfill(3)
         except Exception:
-            conn.rollback()
             raise
         finally:
             cursor.close()
