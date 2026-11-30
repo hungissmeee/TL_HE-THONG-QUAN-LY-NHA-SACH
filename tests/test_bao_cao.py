@@ -193,430 +193,99 @@ class ReportServiceTests(unittest.TestCase):
             ],
         )
 
-    def test_daily_sales_sql_uses_invoice_level_refund_total_and_outer_alias(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
 
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
+class ReportRepositoryProcedureTests(unittest.TestCase):
+    """Repository báo cáo chỉ gọi thủ tục; tham số giữ đúng thứ tự."""
 
-        repository = CaptureRepository()
-        repository.daily_sales_report(
-            "2026-01-01", "2026-01-31", "NV01", "HD"
-        )
-        self.assertIn("ReturnHeaders AS", repository.sql)
-        self.assertIn("I.TENNV LIKE ?", repository.sql)
-        self.assertNotIn("NV.TENNV LIKE ?", repository.sql)
-        self.assertIn("SUM(COALESCE(TONG_TIEN_HOAN, 0))", repository.sql)
-        self.assertNotIn("ReturnLines AS", repository.sql)
-        self.assertNotIn("SO_PHIEU_TRA", repository.sql)
+    class CaptureRepository(BaoCaoRepository):
+        def __init__(self):
+            self.calls = []
+
+        def _fetch_all(self, sql, params=()):
+            self.calls.append((sql, tuple(params)))
+            return []
+
+    def setUp(self):
+        self.repository = self.CaptureRepository()
+
+    def assertProcedureCall(self, method, args, procedure, params):
+        getattr(self.repository, method)(*args)
+        expected_sql = f"EXEC dbo.{procedure}"
+        if params:
+            expected_sql += " " + ", ".join("?" for _ in params)
         self.assertEqual(
-            repository.params,
-            ("2026-01-01", "2026-01-31", "NV01",
-             "%HD%", "%HD%", "%HD%", "%HD%"),
+            self.repository.calls[-1],
+            (expected_sql, tuple(params)),
         )
 
-    def test_daily_sales_projection_matches_pos_report_column_order(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.daily_sales_report("2026-01-01", "2026-01-31", None, "NV01")
-        select = repository.sql.split("FROM InvoiceLines I", 1)[0]
-        ordered_tokens = [
-            "SELECT I.MAHD, I.NGAYLAP, I.SO_LUONG, I.TIEN_HANG,",
-            "ROUND(I.TIEN_HANG * I.TYLEGIAM / 100.0, 2)",
-            "AS THUC_THU",
-            "COALESCE(RH.TIEN_HOAN, 0)",
-            "AS DOANH_THU_SAU_HOAN",
-            "I.TENNV,",
-            "N'Bán hàng'",
+    def test_all_report_queries_are_delegated_to_procedures(self):
+        cases = [
+            ("employees", (), "sp_DanhSachNhanVienBaoCao", ()),
+            ("daily_sales_report", ("2026-01-01", "2026-01-31", "NV01", "HD"),
+             "sp_BaoCaoBanHangNgay", ("2026-01-01", "2026-01-31", "NV01", "HD")),
+            ("sales_by_period_report", ("2026-01-01", "2026-01-31", "month"),
+             "sp_BaoCaoDoanhSoTheoKy", ("2026-01-01", "2026-01-31", "month")),
+            ("cash_flow_report", ("2026-01-01", "2026-01-31", "year"),
+             "sp_BaoCaoDongTien", ("2026-01-01", "2026-01-31", "year")),
+            ("revenue_report", ("2026-01-01", "2026-01-31", "day"),
+             "sp_ThongKeDoanhThu", ("2026-01-01", "2026-01-31", "day")),
+            ("revenue_by_shift_report", ("2026-01-01", "2026-01-31"),
+             "sp_BaoCaoDoanhThuTheoCa", ("2026-01-01", "2026-01-31")),
+            ("sales_by_employee_report", ("2026-01-01", "2026-01-31", "NV"),
+             "sp_BaoCaoDoanhSoNhanVien", ("2026-01-01", "2026-01-31", "NV")),
+            ("sales_by_product_report", ("2026-01-01", "2026-01-31", "BOOK"),
+             "sp_BaoCaoDoanhSoSanPham", ("2026-01-01", "2026-01-31", "BOOK")),
+            ("promotion_report", ("2026-01-01", "2026-01-31", "KM"),
+             "sp_BaoCaoKhuyenMai", ("2026-01-01", "2026-01-31", "KM")),
+            ("return_detail_report", ("2026-01-01", "2026-01-31", "PDT"),
+             "sp_BaoCaoChiTietDoiTra", ("2026-01-01", "2026-01-31", "PDT")),
+            ("import_detail_report", ("2026-01-01", "2026-01-31", "PN"),
+             "sp_BaoCaoChiTietNhap", ("2026-01-01", "2026-01-31", "PN")),
+            ("import_product_report", ("2026-01-01", "2026-01-31", "BOOK"),
+             "sp_BaoCaoNhapTheoSanPham", ("2026-01-01", "2026-01-31", "BOOK")),
+            ("import_supplier_report", ("2026-01-01", "2026-01-31", "NCC"),
+             "sp_BaoCaoNhapTheoNhaCungCap", ("2026-01-01", "2026-01-31", "NCC")),
+            ("current_inventory_report", (10, "low", "BOOK"),
+             "sp_BaoCaoTonKho", (10, "low", "BOOK")),
+            ("stock_movement_report", ("2026-01-01", "2026-01-31", "BOOK"),
+             "sp_BaoCaoBienDongKho", ("2026-01-01", "2026-01-31", "BOOK")),
+            ("stock_card_report", ("2026-01-01", "2026-01-31", "BOOK"),
+             "sp_BaoCaoTheKho", ("2026-01-01", "2026-01-31", "BOOK")),
+            ("shift_report", ("2026-01-01", "2026-01-31"),
+             "sp_BaoCaoCaLamViec", ("2026-01-01", "2026-01-31")),
         ]
-        positions = [select.index(token) for token in ordered_tokens]
-        self.assertEqual(positions, sorted(positions))
-        self.assertNotIn("AS TIEN_THUA", select)
-        self.assertNotIn("SO_DONG", select)
+        for method, args, procedure, params in cases:
+            with self.subTest(method=method):
+                before = len(self.repository.calls)
+                self.assertProcedureCall(method, args, procedure, params)
+                self.assertEqual(len(self.repository.calls), before + 1)
+
+    def test_empty_optional_filters_are_passed_as_null(self):
+        self.repository.daily_sales_report("2026-01-01", "2026-01-31")
         self.assertEqual(
-            repository.params,
-            ("2026-01-01", "2026-01-31",
-             "%NV01%", "%NV01%", "%NV01%", "%NV01%"),
-        )
-
-    def test_import_detail_projection_puts_product_and_amount_before_extra_fields(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                return []
-
-        repository = CaptureRepository()
-        repository.import_detail_report("2026-01-01", "2026-01-31")
-        select = repository.sql.split("FROM dbo.PHIEU_NHAP PN", 1)[0]
-        ordered_tokens = [
-            "SELECT PN.MAPN, PN.NGAYNHAP",
-            "COALESCE(NCC.TENNCC, PN.MANCC, N''), CT.MASP",
-            "COALESCE(SP.TENSP, N''), COALESCE(SP.DVT, N''),",
-            "COALESCE(CT.SOLUONG, 0), COALESCE(CT.DONGIA, 0)",
-            "COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0)",
-            "COALESCE(PN.SHDNCC, N''), COALESCE(NV.TENNV, PN.MANV, N'')",
-        ]
-        positions = [select.index(token) for token in ordered_tokens]
-        self.assertEqual(positions, sorted(positions))
-
-    def test_current_inventory_projection_starts_with_quantity_and_stock_value(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.current_inventory_report(5, "all", "BOOK")
-        self.assertIn("ROW_NUMBER() OVER", repository.sql)
-        self.assertIn("AS STT", repository.sql)
-        self.assertIn(
-            "COALESCE(SP.SLTON, 0) * COALESCE(SP.GIANHAP, 0)",
-            repository.sql,
-        )
-        self.assertEqual(
-            repository.params,
-            (5, "%BOOK%", "%BOOK%", "%BOOK%"),
-        )
-
-    def test_import_product_report_uses_only_persisted_purchase_values(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.import_product_report(
-            "2026-01-01", "2026-01-31", "BOOK"
-        )
-        self.assertIn("SUM(CT.SOLUONG)", repository.sql)
-        self.assertIn("SUM(CT.SOLUONG * CT.DONGIA)", repository.sql)
-        self.assertIn("COUNT(DISTINCT PN.MAPN)", repository.sql)
-        self.assertIn("PN.TRANGTHAI", repository.sql)
-        self.assertNotIn("CHIETKHAU", repository.sql.upper())
-        self.assertNotIn("TRALAI", repository.sql.upper())
-        self.assertEqual(
-            repository.params,
-            ("2026-01-01", "2026-01-31",
-             "%BOOK%", "%BOOK%", "%BOOK%", "%BOOK%"),
-        )
-
-    def test_sales_product_projection_matches_product_report_column_order(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = ()
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.sales_by_product_report("2026-01-01", "2026-01-31")
-        select = repository.sql.split("FROM dbo.SAN_PHAM SP", 1)[0]
-        self.assertIn(
-            "SELECT SP.MASP, COALESCE(SP.TENSP, N''), COALESCE(SP.DVT, N''),",
-            select,
-        )
-        self.assertIn(
-            "COALESCE(SP.BARCODE, N''), COALESCE(BK.ISBN, N'')",
-            select,
-        )
-        self.assertIn("InvoiceLineBase AS", repository.sql)
-        self.assertIn("InvoiceLineRunning AS", repository.sql)
-        self.assertIn("InvoiceLineDiscount AS", repository.sql)
-        self.assertIn("AllocatedDiscount AS", repository.sql)
-        self.assertIn(
-            "ROUND(TIEN_HANG_HD * TYLEGIAM / 100.0, 2) AS TIEN_GIAM_HD",
-            repository.sql,
-        )
-        self.assertIn("TIEN_HANG_LUY_KE", repository.sql)
-        self.assertIn("TIEN_HANG_TRUOC", repository.sql)
-        self.assertIn("CAST(TIEN_GIAM_HD AS DECIMAL(18, 2))", repository.sql)
-        self.assertIn("SUM(TIEN_HANG_DONG - TIEN_GIAM_DONG) AS DOANH_THU_THUAN", repository.sql)
-        self.assertIn("SUM(SO_LUONG) AS SL_BAN", repository.sql)
-        self.assertNotIn(
-            "COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0)\n                        * (1 - COALESCE(KM.TYLEGIAM, 0) / 100.0)",
-            repository.sql,
-        )
-        self.assertEqual(repository.sql.count("?"), 4)
-        self.assertEqual(
-            repository.params,
-            ("2026-01-01", "2026-01-31", "2026-01-01", "2026-01-31"),
-        )
-
-    def test_stock_movement_uses_historical_opening_and_return_date_adjustments(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.stock_movement_report(
-            "2026-11-01", "2026-11-28", "SP001"
-        )
-        self.assertIn("M.NGAY < B.START_DATE", repository.sql)
-        self.assertIn("N'Phiếu đổi trả' AS LOAI_CHUNG_TU", repository.sql)
-        self.assertIn("PDT.NGAY_DOI_TRA", repository.sql)
-        self.assertIn("CT.GIAVON", repository.sql)
-        self.assertIn("CTHD.GIAVON", repository.sql)
-        self.assertIn("CTDT.HINH_THUC_XU_LY = 0", repository.sql)
-        self.assertIn("CTDT.TINHTRANGHANG = 1", repository.sql)
-        self.assertIn("CTDT.HINH_THUC_XU_LY = 1", repository.sql)
-        self.assertIn("COALESCE(M.TON_DAU, 0)", repository.sql)
-        self.assertIn("+ COALESCE(M.SL_NHAP, 0)", repository.sql)
-        self.assertIn("- COALESCE(M.SL_XUAT, 0)", repository.sql)
-        self.assertNotIn("SP.SLTON", repository.sql)
-        self.assertNotIn("ReturnByInvoiceProduct", repository.sql)
-        self.assertEqual(
-            repository.params,
-            ("2026-11-01", "2026-11-28", "%SP001%", "%SP001%", "%SP001%"),
-        )
-
-    def test_stock_card_hides_products_without_documents_in_selected_period(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.stock_card_report("2026-11-01", "2026-11-28", "SP001")
-
-        # Products without a voucher in the selected period must not appear.
-        self.assertIn("FROM PeriodMovements PM", repository.sql)
-        self.assertIn("WHERE PM.MASP = SP.MASP", repository.sql)
-        self.assertIn("PM.CHUNG_TU", repository.sql)
-        self.assertIn("P.CHUNG_TU", repository.sql)
-        self.assertIn("IS NOT NULL", repository.sql)
-
-        # Keep the opening balance row for products that do have period vouchers.
-        self.assertIn("N'Số dư đầu kỳ' AS DIEN_GIAI", repository.sql)
-        self.assertIn("O.TON_DAU AS TON_SAU", repository.sql)
-        self.assertIn("O.TON_DAU * COALESCE(SP.GIANHAP, 0) AS GT_TON", repository.sql)
-        self.assertIn("0 AS SORT_ORDER", repository.sql)
-        self.assertIn("UNION ALL", repository.sql)
-        self.assertNotIn("SP.SLTON", repository.sql)
-        self.assertEqual(
-            repository.params,
-            ("2026-11-01", "2026-11-28", "%SP001%", "%SP001%", "%SP001%"),
-        )
-
-    def test_shift_report_binds_all_six_date_placeholders(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.shift_report("2026-11-01", "2026-11-30")
-        self.assertEqual(repository.sql.count("?"), 6)
-        self.assertEqual(
-            repository.params,
+            self.repository.calls[-1],
             (
-                "2026-11-01", "2026-11-30",
-                "2026-11-01", "2026-11-30",
-                "2026-11-01", "2026-11-30",
+                "EXEC dbo.sp_BaoCaoBanHangNgay ?, ?, ?, ?",
+                ("2026-01-01", "2026-01-31", None, None),
             ),
         )
-        self.assertIn("FROM dbo.CA_LAM_VIEC C", repository.sql)
-        self.assertIn("LEFT JOIN Sales S ON S.MACA = C.MACA", repository.sql)
-        self.assertIn("LEFT JOIN Returns R ON R.MACA = C.MACA", repository.sql)
-
-    def test_cash_flow_report_aggregates_sales_imports_and_refunds(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.cash_flow_report("2026-01-01", "2026-01-31", "month")
-        self.assertIn("FROM dbo.HOA_DON HD", repository.sql)
-        self.assertIn("PN.TONGTRIGIA", repository.sql)
-        self.assertIn("FROM dbo.PHIEU_DOI_TRA PDT", repository.sql)
-        self.assertIn("PDT.TONG_TIEN_HOAN", repository.sql)
-        self.assertIn("ISNULL(PN.TRANGTHAI, 1) = 1", repository.sql)
-        self.assertNotIn("TIENKHACHDUA", repository.sql)
-        self.assertEqual(repository.sql.count("?"), 6)
+        self.repository.current_inventory_report()
         self.assertEqual(
-            repository.params,
-            (
-                "2026-01-01", "2026-01-31",
-                "2026-01-01", "2026-01-31",
-                "2026-01-01", "2026-01-31",
-            ),
+            self.repository.calls[-1],
+            ("EXEC dbo.sp_BaoCaoTonKho ?, ?, ?", (5, "all", None)),
         )
 
-    def test_revenue_report_delegates_to_procedure_with_seven_column_contract(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.revenue_report("2026-01-01", "2026-01-31", "month")
-
-        self.assertEqual(
-            repository.sql,
-            "EXEC dbo.sp_ThongKeDoanhThu ?, ?, ?",
-        )
-        self.assertEqual(
-            repository.params,
-            ("2026-01-01", "2026-01-31", "month"),
-        )
-
-        sql_path = Path(__file__).resolve().parents[1] / "database" / "sql_objects.sql"
-        sql = sql_path.read_text(encoding="utf-8-sig")
-        procedure = sql.split(
-            "CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu", 1
-        )[1].split("\nGO", 1)[0]
-
-        projection_start = procedure.rindex("    SELECT\n        P.KY,")
-        projection = procedure[projection_start:]
-        expected_columns = [
-            "P.KY",
-            "COALESCE(S.SL_BAN, 0) AS SL_BAN",
-            "COALESCE(S.DOANH_THU_BAN, 0) AS DOANH_THU_BAN",
-            "COALESCE(S.GIA_VON, 0) + COALESCE(D.DIEU_CHINH_GIA_VON, 0) AS GIA_VON",
-            "COALESCE(D.GT_HANG_HONG, 0) AS GT_HANG_HONG",
-            "COALESCE(R.TIEN_HOAN, 0) AS TIEN_HOAN",
-            "AS LOI_NHUAN_UOC_TINH",
-        ]
-        positions = [projection.index(column) for column in expected_columns]
-        self.assertEqual(positions, sorted(positions))
-        self.assertEqual(len(expected_columns), 7)
-        self.assertIn("CTDT.HINH_THUC_XU_LY", procedure)
-        self.assertIn("CTDT.TINHTRANGHANG", procedure)
-        self.assertIn("SUM(TONG_TIEN_HOAN) AS TIEN_HOAN", procedure)
-        self.assertNotIn("ShiftCash AS", procedure)
-        self.assertNotIn("TIEN_MAT_THUC_TE", procedure)
-
-    def test_revenue_by_shift_groups_invoices_and_returns_by_original_invoice_shift(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.revenue_by_shift_report("2026-01-01", "2026-01-31")
-        self.assertIn("HD.MACA", repository.sql)
-        self.assertIn("C.SOCA", repository.sql)
-        self.assertIn("PDT.MAHD", repository.sql)
-        self.assertIn("INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD", repository.sql)
-        self.assertIn("CT.GIAVON", repository.sql)
-        self.assertIn("CTHD.GIAVON", repository.sql)
-        self.assertNotIn("SP.GIANHAP", repository.sql)
-        self.assertIn("CAST(PDT.NGAY_DOI_TRA AS date)", repository.sql)
-        self.assertIn("CTDT.TINHTRANGHANG", repository.sql)
-        self.assertIn("CTDT.HINH_THUC_XU_LY", repository.sql)
-        self.assertIn("P.DOANH_THU - P.GIA_VON", repository.sql)
-        self.assertEqual(repository.sql.count("?"), 6)
-        self.assertEqual(
-            repository.params,
-            (
-                "2026-01-01", "2026-01-31",
-                "2026-01-01", "2026-01-31",
-                "2026-01-01", "2026-01-31",
-            ),
-        )
-
-    def test_employee_report_does_not_multiply_return_header_amounts(self):
-        class CaptureRepository(BaoCaoRepository):
-            def __init__(self):
-                self.sql = ""
-                self.params = None
-
-            def _fetch_all(self, sql, params=()):
-                self.sql = sql
-                self.params = params
-                return []
-
-        repository = CaptureRepository()
-        repository.sales_by_employee_report("2026-01-01", "2026-01-31")
-        self.assertIn("ReturnHeaders AS", repository.sql)
-        self.assertNotIn("ReturnLines AS", repository.sql)
-        self.assertIn("SUM(COALESCE(PDT.TONG_TIEN_HOAN, 0))", repository.sql)
-        self.assertIn("INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD", repository.sql)
-        self.assertIn("GROUP BY HD.MANV", repository.sql)
-        self.assertEqual(
-            repository.params,
-            ("2026-01-01", "2026-01-31",
-             "2026-01-01", "2026-01-31"),
-        )
+    def test_report_repository_contains_no_inline_business_selects(self):
+        source = Path(__file__).resolve().parents[1] / "core" / "bao_cao" / "repository.py"
+        code = source.read_text(encoding="utf-8-sig").upper()
+        self.assertNotIn("FROM DBO.", code)
+        self.assertNotIn("WITH INVOICETOTALS", code)
+        self.assertNotIn("WITH BOUNDS", code)
+        self.assertIn("EXEC DBO.SP_BAOCAOTHEKHO", code)
 
 
 class ReportCenterTests(unittest.TestCase):
     """Kiểm tra trung tâm báo cáo thống nhất và danh mục POS."""
-
-    def test_employee_return_totals_are_attributed_to_original_invoice_seller(self):
-        import inspect
-        from core.bao_cao.repository import BaoCaoRepository
-
-        source = inspect.getsource(BaoCaoRepository.sales_by_employee_report)
-        self.assertIn("SELECT HD.MANV", source)
-        self.assertIn("FROM dbo.PHIEU_DOI_TRA PDT", source)
-        self.assertIn("INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD", source)
-        self.assertIn("GROUP BY HD.MANV", source)
-        self.assertNotIn(
-            "SELECT MANV, SUM(COALESCE(TONG_TIEN_HOAN, 0))",
-            source,
-        )
 
     def test_daily_sales_totals_skip_cancelled_invoices_without_hiding_rows(self):
         import inspect
