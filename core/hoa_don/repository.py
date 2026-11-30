@@ -16,15 +16,49 @@ class HoaDonRepository:
         return resolve_connection(self.connection_source)
 
     def get_employee_and_active_shift(self, username, is_admin=False):
-        """Lấy hồ sơ nhân viên và ca hiện tại từ Stored Procedure."""
+        """Lấy hồ sơ nhân viên và ca hiện tại bằng SELECT có tham số."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_ThongTinNhanVienVaCaHienTai ?, ?",
-                str(username or "").strip(),
-                int(bool(is_admin)),
-            )
+            if is_admin:
+                cursor.execute("""
+                    SELECT
+                        NV.MANV,
+                        CASE WHEN NV.MANV IS NULL THEN N'Admin'
+                             ELSE COALESCE(NV.TENNV, NV.MANV) END,
+                        COALESCE(NV.VAITRO, N'Quản trị hệ thống'),
+                        CAST(NULL AS INT), CAST(NULL AS INT),
+                        CAST(NULL AS DATETIME), CAST(NULL AS TIME), CAST(NULL AS TIME)
+                    FROM (VALUES (1)) AS V(N)
+                    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = ?;
+                """, str(username or "").strip())
+            else:
+                cursor.execute("""
+                    DECLARE @Now DATETIME2(7) = SYSDATETIME();
+                    DECLARE @EmployeeCode VARCHAR(20) = ?;
+                    SELECT TOP (1)
+                        NV.MANV, NV.TENNV, NV.VAITRO,
+                        C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG
+                    FROM dbo.NHAN_VIEN NV
+                    INNER JOIN dbo.LAMCA L ON L.MANV = NV.MANV
+                    INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
+                    CROSS APPLY (
+                        SELECT
+                            DATEADD(SECOND,
+                                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)) AS StartAt,
+                            DATEADD(SECOND,
+                                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                                DATEADD(DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                                    CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2))) AS EndAt
+                    ) ShiftTime
+                    WHERE NV.MANV = @EmployeeCode
+                      AND CAST(C.NGAYLAM AS DATE) = CONVERT(DATE, @Now)
+                      AND @Now >= ShiftTime.StartAt
+                      AND @Now < ShiftTime.EndAt
+                      AND C.TMCUOICA IS NULL
+                    ORDER BY C.SOCA;
+                """, str(username or "").strip())
             row = cursor.fetchone()
             if row is None:
                 raise PermissionError(
