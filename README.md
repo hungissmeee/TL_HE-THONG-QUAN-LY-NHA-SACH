@@ -434,7 +434,7 @@ Tệp database/sql_objects.sql có thể chạy lại để cập nhật các Vi
 
 ### 7.5. Cập nhật cơ sở dữ liệu đã tồn tại
 
-Trước khi nâng cấp database đang sử dụng:
+Trước khi nâng cấp database đang sử dụng, hãy đóng ứng dụng trên tất cả máy trạm. Trong toàn bộ quá trình cập nhật mã ứng dụng và chạy migration 013–023, không khởi chạy lại ứng dụng cho đến khi hoàn tất cả hai phía.
 
 1. Sao lưu database và ghi nhận chính xác các migration đã áp dụng.
 2. Kiểm tra schema hiện tại và xác nhận database đã có các bảng, cột, khóa và dữ liệu nền mà migration yêu cầu.
@@ -443,8 +443,8 @@ Trước khi nâng cấp database đang sử dụng:
 5. Áp dụng migration 011 rồi 012 theo thứ tự. Migration 012 khôi phục lịch cố định ba ca và sẽ dừng/rollback nếu dữ liệu hiện tại có số ca hoặc khung giờ ngoài lịch quy định. Không tự sửa dữ liệu lịch sử; cần rà soát và xử lý dữ liệu không hợp lệ trước khi chạy lại.
 6. Áp dụng các migration 013 đến 021 theo thứ tự tăng dần để cập nhật các nhóm báo cáo, ca, hóa đơn, đổi trả, nhập hàng, nhà cung cấp/khuyến mãi, nhân viên, sản phẩm và danh mục.
 7. Sau khi cập nhật ứng dụng sang phiên bản sử dụng SELECT/View cho các truy vấn đọc đơn giản, áp dụng migration 022 để xóa 31 Stored Procedure đọc đơn giản không còn được ứng dụng gọi. Không áp dụng migration 022 trước khi cập nhật mã nguồn ứng dụng.
-8. Cập nhật ứng dụng sang phiên bản gọi hai chế độ của `sp_DanhSachKhuyenMai` và `sp_DanhSachNhaCungCap`, sau đó áp dụng migration 023 để hợp nhất các danh sách. Không áp dụng migration 023 trước khi cập nhật mã ứng dụng vì migration sẽ xóa hai tên thủ tục cũ. Migration 023 giữ nguyên quyền: thu ngân chỉ xem khuyến mãi đang áp dụng; chế độ chọn nhà cung cấp cho phiếu nhập chỉ dành cho quản lý và nhân viên kho.
-9. Kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
+8. Áp dụng migration 023 sau khi mã nguồn ứng dụng mới đã được triển khai. Không áp dụng migration 023 trước khi cập nhật mã ứng dụng vì migration sẽ xóa hai tên thủ tục cũ. Migration 023 giữ nguyên quyền: thu ngân chỉ xem khuyến mãi đang áp dụng; chế độ chọn nhà cung cấp cho phiếu nhập chỉ dành cho quản lý và nhân viên kho.
+9. Khởi chạy lại ứng dụng, kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
 Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database đã áp dụng một migration trước đó, cần xác minh nội dung thực tế của đối tượng SQL và dữ liệu trước khi quyết định chạy lại. Đặc biệt, nếu migration 012 phiên bản cũ đã chạy, hãy chạy phiên bản hiện tại sau khi kiểm tra dữ liệu để bổ sung CHECK constraint lịch ca cố định. Nếu migration 015 từng chạy thất bại, hãy chạy lại phiên bản đã sửa sau khi bảo đảm migration 014 đã hoàn tất.
 
