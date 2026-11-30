@@ -687,6 +687,293 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_SuaThongTinPhieuNhap
+    @MAPN VARCHAR(20),
+    @MANCC VARCHAR(20),
+    @SHDNCC VARCHAR(50) = NULL,
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+        DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
+        DECLARE @TrangThai BIT;
+
+        IF @IsAdmin = 0
+        BEGIN
+            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+               OR NOT (
+                    (IS_ROLEMEMBER(N'rl_QuanLy') = 1
+                     AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = @MANV AND VAITRO = N'Quản lý'))
+                    OR
+                    (IS_ROLEMEMBER(N'rl_NhanVienKho') = 1
+                     AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = @MANV AND VAITRO = N'Nhân viên kho'))
+               )
+                THROW 51601, N'Chỉ Quản lý, Nhân viên kho hoặc Admin được sửa thông tin phiếu nhập.', 1;
+        END;
+
+        SELECT @TrangThai = TRANGTHAI
+        FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAPN = @MAPN;
+
+        IF @TrangThai IS NULL
+            THROW 51602, N'Không tìm thấy phiếu nhập.', 1;
+        IF @TrangThai <> 1
+            THROW 51603, N'Phiếu nhập đã bị hủy, không được chỉnh sửa.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)
+            WHERE MANCC = @MANCC AND IS_DELETED = 0
+        )
+            THROW 51604, N'Nhà cung cấp không tồn tại hoặc đã ngừng sử dụng.', 1;
+
+        IF @SHDNCC IS NOT NULL AND EXISTS (
+            SELECT 1
+            FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAPN <> @MAPN AND MANCC = @MANCC
+              AND SHDNCC = @SHDNCC AND TRANGTHAI = 1
+        )
+            THROW 51605, N'Số hóa đơn nhà cung cấp này đã được ghi nhận.', 1;
+
+        UPDATE dbo.PHIEU_NHAP
+           SET MANCC = @MANCC, SHDNCC = @SHDNCC
+        WHERE MAPN = @MAPN AND TRANGTHAI = 1;
+
+        IF @@ROWCOUNT <> 1
+            THROW 51606, N'Không thể cập nhật thông tin phiếu nhập.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_SuaChiTietPhieuNhap
+    @MAPN VARCHAR(20),
+    @MANV VARCHAR(20),
+    @ChiTietJson NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+        DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
+        DECLARE @TrangThai BIT;
+        DECLARE @NgayNhap DATETIME;
+        DECLARE @TongTriGia DECIMAL(15,2);
+
+        IF @IsAdmin = 0
+        BEGIN
+            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+               OR NOT (
+                    (IS_ROLEMEMBER(N'rl_QuanLy') = 1
+                     AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = @MANV AND VAITRO = N'Quản lý'))
+                    OR
+                    (IS_ROLEMEMBER(N'rl_NhanVienKho') = 1
+                     AND EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV = @MANV AND VAITRO = N'Nhân viên kho'))
+               )
+                THROW 51701, N'Chỉ Quản lý, Nhân viên kho hoặc Admin được sửa chi tiết phiếu nhập.', 1;
+        END;
+
+        IF ISJSON(@ChiTietJson) <> 1
+            THROW 51702, N'Danh sách chi tiết phiếu nhập không phải JSON hợp lệ.', 1;
+
+        SELECT @TrangThai = TRANGTHAI, @NgayNhap = NGAYNHAP
+        FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAPN = @MAPN;
+
+        IF @TrangThai IS NULL
+            THROW 51703, N'Không tìm thấy phiếu nhập.', 1;
+        IF @TrangThai <> 1
+            THROW 51704, N'Phiếu nhập đã bị hủy, không được chỉnh sửa.', 1;
+
+        DECLARE @NewItems TABLE (
+            MASP VARCHAR(20) NOT NULL PRIMARY KEY,
+            SOLUONG INT NOT NULL,
+            DONGIA DECIMAL(15,2) NOT NULL,
+            VAT DECIMAL(5,2) NOT NULL
+        );
+        DECLARE @OldItems TABLE (
+            MASP VARCHAR(20) NOT NULL PRIMARY KEY,
+            SOLUONG INT NOT NULL,
+            DONGIA DECIMAL(15,2) NOT NULL
+        );
+
+        INSERT INTO @NewItems (MASP, SOLUONG, DONGIA, VAT)
+        SELECT MASP, SOLUONG, DONGIA, VAT
+        FROM OPENJSON(@ChiTietJson)
+        WITH (
+            MASP VARCHAR(20) '$.product_code',
+            SOLUONG INT '$.quantity',
+            DONGIA DECIMAL(15,2) '$.price',
+            VAT DECIMAL(5,2) '$.vat'
+        );
+
+        IF NOT EXISTS (SELECT 1 FROM @NewItems)
+            THROW 51705, N'Phiếu nhập phải có ít nhất một sản phẩm.', 1;
+        IF (SELECT COUNT(*) FROM @NewItems) <> (SELECT COUNT(*) FROM OPENJSON(@ChiTietJson))
+            THROW 51706, N'Chi tiết phiếu nhập bị trùng mã hoặc thiếu dữ liệu.', 1;
+        IF EXISTS (SELECT 1 FROM @NewItems WHERE SOLUONG <= 0 OR DONGIA <= 0 OR VAT < 0 OR VAT > 100)
+            THROW 51707, N'Số lượng, đơn giá hoặc VAT của chi tiết phiếu nhập không hợp lệ.', 1;
+
+        INSERT INTO @OldItems (MASP, SOLUONG, DONGIA)
+        SELECT MASP, SOLUONG, DONGIA
+        FROM dbo.CHI_TIET_PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAPN = @MAPN;
+
+        IF NOT EXISTS (SELECT 1 FROM @OldItems)
+            THROW 51708, N'Không tìm thấy chi tiết cũ của phiếu nhập.', 1;
+
+        DECLARE @Affected TABLE (
+            MASP VARCHAR(20) NOT NULL PRIMARY KEY,
+            TON_HIEN_TAI INT NOT NULL,
+            GIANHAP_HIEN_TAI DECIMAL(15,2) NOT NULL,
+            IS_DELETED BIT NOT NULL,
+            SL_CU INT NOT NULL,
+            GIA_CU DECIMAL(15,2) NOT NULL,
+            SL_MOI INT NOT NULL,
+            GIA_MOI DECIMAL(15,2) NOT NULL,
+            VAT_MOI DECIMAL(5,2) NULL
+        );
+
+        INSERT INTO @Affected
+            (MASP, TON_HIEN_TAI, GIANHAP_HIEN_TAI, IS_DELETED,
+             SL_CU, GIA_CU, SL_MOI, GIA_MOI, VAT_MOI)
+        SELECT
+            A.MASP, SP.SLTON, SP.GIANHAP, SP.IS_DELETED,
+            COALESCE(O.SOLUONG, 0), COALESCE(O.DONGIA, 0),
+            COALESCE(N.SOLUONG, 0), COALESCE(N.DONGIA, 0), N.VAT
+        FROM (
+            SELECT MASP FROM @OldItems
+            UNION
+            SELECT MASP FROM @NewItems
+        ) A
+        INNER JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK) ON SP.MASP = A.MASP
+        LEFT JOIN @OldItems O ON O.MASP = A.MASP
+        LEFT JOIN @NewItems N ON N.MASP = A.MASP;
+
+        IF (SELECT COUNT(*) FROM @Affected) <>
+           (SELECT COUNT(*) FROM (SELECT MASP FROM @OldItems UNION SELECT MASP FROM @NewItems) X)
+            THROW 51709, N'Không tìm thấy sản phẩm liên quan đến phiếu nhập.', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM @Affected
+            WHERE IS_DELETED = 1 AND SL_CU = 0
+        )
+            THROW 51710, N'Không thể thêm sản phẩm đã ngừng sử dụng vào phiếu nhập.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM @Affected A
+            WHERE EXISTS (
+                SELECT 1
+                FROM dbo.PHIEU_NHAP PN
+                INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
+                WHERE PN.MAPN <> @MAPN AND PN.TRANGTHAI = 1
+                  AND CT.MASP = A.MASP AND PN.NGAYNHAP > @NgayNhap
+                UNION ALL
+                SELECT 1
+                FROM dbo.HOA_DON HD
+                INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
+                WHERE HD.TRANGTHAI = 1 AND CT.MASP = A.MASP
+                  AND HD.NGAYLAP > @NgayNhap
+                UNION ALL
+                SELECT 1
+                FROM dbo.PHIEU_DOI_TRA PDT
+                INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = PDT.MAPDT
+                WHERE CT.MASP = A.MASP AND PDT.NGAY_DOI_TRA > @NgayNhap
+                  AND (CT.TINHTRANGHANG = 1 OR CT.HINH_THUC_XU_LY = 1)
+            )
+        )
+            THROW 51711, N'Không thể sửa chi tiết vì sản phẩm đã có giao dịch kho phát sinh sau phiếu nhập.', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM @Affected
+            WHERE TON_HIEN_TAI - SL_CU + SL_MOI < 0
+        )
+            THROW 51712, N'Tồn kho sau điều chỉnh sẽ âm.', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM @Affected
+            WHERE CAST(TON_HIEN_TAI AS DECIMAL(18,2)) * GIANHAP_HIEN_TAI
+                    - CAST(SL_CU AS DECIMAL(18,2)) * GIA_CU
+                < -(CAST(CASE WHEN TON_HIEN_TAI > 0 THEN TON_HIEN_TAI ELSE 1 END AS DECIMAL(18,2)) * 0.005 + 0.01)
+        )
+            THROW 51713, N'Giá vốn hiện tại không nhất quán; không thể tính lại giá nhập bình quân.', 1;
+
+        UPDATE SP
+           SET SLTON = A.TON_HIEN_TAI - A.SL_CU + A.SL_MOI,
+               GIANHAP = CASE
+                   WHEN A.TON_HIEN_TAI - A.SL_CU + A.SL_MOI > 0
+                   THEN CAST(ROUND((
+                       CASE
+                           WHEN CAST(A.TON_HIEN_TAI AS DECIMAL(18,2)) * A.GIANHAP_HIEN_TAI
+                                - CAST(A.SL_CU AS DECIMAL(18,2)) * A.GIA_CU < 0
+                           THEN 0
+                           ELSE CAST(A.TON_HIEN_TAI AS DECIMAL(18,2)) * A.GIANHAP_HIEN_TAI
+                                - CAST(A.SL_CU AS DECIMAL(18,2)) * A.GIA_CU
+                       END
+                       + CAST(A.SL_MOI AS DECIMAL(18,2)) * A.GIA_MOI
+                   ) / (A.TON_HIEN_TAI - A.SL_CU + A.SL_MOI), 2) AS DECIMAL(15,2))
+                   ELSE 0
+               END
+        FROM dbo.SAN_PHAM SP
+        INNER JOIN @Affected A ON A.MASP = SP.MASP;
+
+        DELETE CT
+        FROM dbo.CHI_TIET_PHIEU_NHAP CT
+        LEFT JOIN @NewItems N ON N.MASP = CT.MASP
+        WHERE CT.MAPN = @MAPN AND N.MASP IS NULL;
+
+        UPDATE CT
+           SET CT.SOLUONG = N.SOLUONG,
+               CT.DONGIA = N.DONGIA,
+               CT.VAT = N.VAT
+        FROM dbo.CHI_TIET_PHIEU_NHAP CT
+        INNER JOIN @NewItems N ON N.MASP = CT.MASP
+        WHERE CT.MAPN = @MAPN;
+
+        INSERT INTO dbo.CHI_TIET_PHIEU_NHAP (MAPN, MASP, DONGIA, SOLUONG, VAT)
+        SELECT @MAPN, N.MASP, N.DONGIA, N.SOLUONG, N.VAT
+        FROM @NewItems N
+        WHERE NOT EXISTS (
+            SELECT 1 FROM dbo.CHI_TIET_PHIEU_NHAP CT
+            WHERE CT.MAPN = @MAPN AND CT.MASP = N.MASP
+        );
+
+        SELECT @TongTriGia = SUM(CAST(SOLUONG * DONGIA AS DECIMAL(28,2)))
+        FROM @NewItems;
+
+        UPDATE dbo.PHIEU_NHAP
+           SET TONGTRIGIA = @TongTriGia
+        WHERE MAPN = @MAPN AND TRANGTHAI = 1;
+
+        IF @@ROWCOUNT <> 1
+            THROW 51714, N'Không thể cập nhật tổng trị giá phiếu nhập.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu
     @TuNgay DATE,
     @DenNgay DATE,
@@ -837,7 +1124,7 @@ GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
 GO
