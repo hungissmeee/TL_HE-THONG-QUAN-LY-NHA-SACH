@@ -1660,11 +1660,10 @@ BEGIN
                 THROW 52201, N'Chỉ Quản lý hoặc Admin được tạo ca làm việc.', 1;
         END;
 
-        IF @SOCA IS NULL OR @SOCA NOT IN (1, 2, 3)
-           OR @TGMO IS NULL OR @TGDONG IS NULL
+        IF @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
            OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
-           OR @TGMO = @TGDONG
-            THROW 52202, N'Số ca phải từ 1 đến 3; giờ mở và giờ đóng phải khác nhau.', 1;
+           OR @TGMO >= @TGDONG
+            THROW 52202, N'Thông tin ca làm việc không hợp lệ.', 1;
 
         IF EXISTS (
             SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
