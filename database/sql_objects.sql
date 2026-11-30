@@ -7,6 +7,14 @@
 USE CSDLQLNHASACH;
 GO
 
+-- OPENJSON yêu cầu compatibility level 130; CREATE OR ALTER yêu cầu SQL Server 2016 SP1+.
+DECLARE @DatabaseCompatibilityLevel INT =
+    (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME());
+
+IF @DatabaseCompatibilityLevel < 130
+    THROW 53000, N'CSDLQLNHASACH cần compatibility level tối thiểu 130 để dùng OPENJSON.', 1;
+GO
+
 /* =========================================================
    1. READ MODELS - VIEWS
    ========================================================= */
