@@ -415,7 +415,7 @@ Mở SQL Server Management Studio (SSMS) hoặc công cụ quản trị SQL Serv
 2. Thay chuỗi mật khẩu mẫu NHAP_MAT_KHAU_CUA_BAN trong lệnh tạo Login Admin bằng mật khẩu do người triển khai tự chọn.
 3. Chạy toàn bộ script trên một SQL Server instance mới, chưa có database CSDLQLNHASACH.
 4. Kiểm tra database, các bảng, role và Login/User Admin đã được tạo.
-5. Chạy tiếp tệp database/sql_objects.sql trên cùng database. Tệp này tạo các View, Stored Procedure, Trigger và cấp quyền SELECT/EXECUTE cho các role của ứng dụng.
+5. Chạy tiếp tệp database/sql_objects.sql trên cùng database. Tệp này tạo các View, Stored Procedure, Trigger và cấp quyền SELECT/EXECUTE cho các role của ứng dụng. SQL Server cần phiên bản 2016 SP1 trở lên và database compatibility level tối thiểu 130 (được script kiểm tra trước khi tạo đối tượng).
 6. Không chạy lại nguyên script tạo database trên một database đang tồn tại. Script khởi tạo được thiết kế cho lần cài đặt mới và không tạo dữ liệu mẫu.
 
 Script tự tạo SQL Server Login admin nếu Login chưa tồn tại. Nếu Login admin đã có, script giữ nguyên mật khẩu hiện tại. Script cũng tạo Database User admin, đưa vào db_owner, cấp quyền quản lý Login và tạo hồ sơ Admin trong bảng NHAN_VIEN.
