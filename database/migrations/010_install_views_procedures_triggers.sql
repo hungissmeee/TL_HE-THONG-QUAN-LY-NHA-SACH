@@ -217,6 +217,7 @@ BEGIN
         DECLARE @TienGiam DECIMAL(15,2);
         DECLARE @TongThanhToan DECIMAL(15,2);
         DECLARE @MAHD VARCHAR(20);
+        DECLARE @CodeLockResult INT;
 
         DECLARE @Items TABLE (
             MASP VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -243,7 +244,7 @@ BEGIN
 
         IF EXISTS (
             SELECT 1 FROM @Items
-            WHERE SOLUONG <= 0 OR DONGIA < 0 OR VAT < 0 OR VAT > 100
+            WHERE SOLUONG <= 0 OR DONGIA <= 0 OR VAT < 0 OR VAT > 100
         )
             THROW 51104, N'Số lượng, đơn giá hoặc VAT trong chi tiết hóa đơn không hợp lệ.', 1;
 
@@ -289,6 +290,28 @@ BEGIN
                 THROW 51110, N'Nhân viên chưa đăng ký ca đang diễn ra hoặc ca đã được chốt.', 1;
         END;
 
+        -- Cấp mã trước khi khóa sản phẩm/khuyến mãi để tránh đảo thứ tự khóa
+        -- với sp_HuyHoaDon và các giao dịch cập nhật sản phẩm.
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:NextMAHD',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51115, N'Không thể cấp mã hóa đơn do đang có giao dịch khác. Vui lòng thử lại.', 1;
+
+        SELECT @MAHD = 'HD' + RIGHT(
+            '000000' + CONVERT(VARCHAR(18), COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18))), 0
+            ) + 1), 6
+        )
+        FROM dbo.HOA_DON
+        WHERE UPPER(LEFT(MAHD, 2)) = 'HD'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18)) IS NOT NULL;
+
+        IF LEN(@MAHD) > 20
+            THROW 51114, N'Đã vượt giới hạn độ dài mã hóa đơn.', 1;
+
         IF EXISTS (
             SELECT 1
             FROM @Items I
@@ -324,18 +347,6 @@ BEGIN
 
         IF @TIENKHACHDUA < @TongThanhToan
             THROW 51113, N'Tiền khách đưa không đủ thanh toán hóa đơn.', 1;
-
-        SELECT @MAHD = 'HD' + RIGHT(
-            '000000' + CONVERT(VARCHAR(18), COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18))), 0
-            ) + 1), 6
-        )
-        FROM dbo.HOA_DON WITH (TABLOCKX, HOLDLOCK)
-        WHERE UPPER(LEFT(MAHD, 2)) = 'HD'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18)) IS NOT NULL;
-
-        IF LEN(@MAHD) > 20
-            THROW 51114, N'Đã vượt giới hạn độ dài mã hóa đơn.', 1;
 
         INSERT INTO dbo.HOA_DON
             (MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI, MANV, MAKM, MACA)
@@ -450,6 +461,7 @@ BEGIN
         DECLARE @TongTriGia DECIMAL(15,2);
         DECLARE @ExpectedProducts INT;
         DECLARE @UpdatedProducts INT;
+        DECLARE @CodeLockResult INT;
 
         DECLARE @Items TABLE (
             MASP VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -490,6 +502,32 @@ BEGIN
         ELSE
             SET @MANV = CASE WHEN @MANV IS NULL THEN NULL ELSE 'admin' END;
 
+        SET @SHDNCC = NULLIF(LTRIM(RTRIM(@SHDNCC)), '');
+        IF NULLIF(LTRIM(RTRIM(@LOAIPHIEUNHAP)), N'') IS NULL
+            THROW 51412, N'Loại phiếu nhập không được để trống.', 1;
+
+        -- Cấp mã trước khi khóa nhà cung cấp, phiếu nhập và sản phẩm.
+        -- Khóa ứng dụng tránh deadlock với thao tác sửa/hủy phiếu nhập.
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:NextMAPN',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51413, N'Không thể cấp mã phiếu nhập do đang có giao dịch khác. Vui lòng thử lại.', 1;
+
+        SELECT @MAPN = 'PN' + RIGHT(
+            '000000' + CONVERT(VARCHAR(18), COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18))), 0
+            ) + 1), 6
+        )
+        FROM dbo.PHIEU_NHAP
+        WHERE UPPER(LEFT(MAPN, 2)) = 'PN'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18)) IS NOT NULL;
+
+        IF LEN(@MAPN) > 20
+            THROW 51414, N'Đã vượt giới hạn độ dài mã phiếu nhập.', 1;
+
         IF NOT EXISTS (
             SELECT 1 FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)
             WHERE MANCC = @MANCC AND IS_DELETED = 0
@@ -512,15 +550,6 @@ BEGIN
 
         SELECT @TongTriGia = SUM(CAST(SOLUONG * DONGIA AS DECIMAL(28,2)))
         FROM @Items;
-
-        SELECT @MAPN = 'PN' + RIGHT(
-            '000000' + CONVERT(VARCHAR(18), COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18))), 0
-            ) + 1), 6
-        )
-        FROM dbo.PHIEU_NHAP WITH (TABLOCKX, HOLDLOCK)
-        WHERE UPPER(LEFT(MAPN, 2)) = 'PN'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18)) IS NOT NULL;
 
         INSERT INTO dbo.PHIEU_NHAP
             (MAPN, NGAYNHAP, LOAIPHIEUNHAP, SHDNCC,
@@ -1018,6 +1047,7 @@ BEGIN
         DECLARE @MAPDT VARCHAR(20);
         DECLARE @ExpectedStockOut INT = 0;
         DECLARE @UpdatedStockOut INT = 0;
+        DECLARE @CodeLockResult INT;
 
         IF @IsAdmin = 0
         BEGIN
@@ -1036,6 +1066,27 @@ BEGIN
             THROW 51802, N'Lý do đổi trả không hợp lệ.', 1;
         IF ISJSON(@ChiTietJson) <> 1 OR ISJSON(@RestoreJson) <> 1
             THROW 51803, N'Dữ liệu chi tiết hoặc danh sách khôi phục không phải JSON hợp lệ.', 1;
+
+        -- Cấp mã phiếu trước khi khóa hóa đơn, chi tiết và tồn kho.
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'CSDLQLNHASACH:NextMAPDT',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 15000;
+        IF @CodeLockResult < 0
+            THROW 51816, N'Không thể cấp mã phiếu đổi trả do đang có giao dịch khác. Vui lòng thử lại.', 1;
+
+        SELECT @MAPDT = 'PDT' + RIGHT(
+            '000000' + CONVERT(VARCHAR(18), COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18))), 0
+            ) + 1), 6
+        )
+        FROM dbo.PHIEU_DOI_TRA
+        WHERE UPPER(LEFT(MAPDT, 3)) = 'PDT'
+          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18)) IS NOT NULL;
+
+        IF LEN(@MAPDT) > 20
+            THROW 51817, N'Đã vượt giới hạn độ dài mã phiếu đổi trả.', 1;
 
         SELECT
             @NgayHoaDon = HD.NGAYLAP,
@@ -1197,15 +1248,6 @@ BEGIN
                IS_DELETED = 0
         FROM dbo.SAN_PHAM SP
         INNER JOIN StockIn I ON I.MASP = SP.MASP;
-
-        SELECT @MAPDT = 'PDT' + RIGHT(
-            '000000' + CONVERT(VARCHAR(18), COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18))), 0
-            ) + 1), 6
-        )
-        FROM dbo.PHIEU_DOI_TRA WITH (TABLOCKX, HOLDLOCK)
-        WHERE UPPER(LEFT(MAPDT, 3)) = 'PDT'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18)) IS NOT NULL;
 
         INSERT INTO dbo.PHIEU_DOI_TRA
             (MAPDT, NGAY_DOI_TRA, LY_DO, TONG_TIEN_HOAN, MAHD, MANV)
@@ -2021,6 +2063,7 @@ BEGIN
         DECLARE @IsWarehouse BIT = 0;
         DECLARE @IsCreate BIT = CASE WHEN @MASP IS NULL OR LTRIM(RTRIM(@MASP)) = '' THEN 1 ELSE 0 END;
         DECLARE @Code VARCHAR(20);
+        DECLARE @CodeLockResult INT;
 
         IF @IsAdmin = 0
         BEGIN
@@ -2056,10 +2099,37 @@ BEGIN
         IF ISJSON(@AuthorsJson) <> 1 OR ISJSON(@GenresJson) <> 1
             THROW 53204, N'Danh sách tác giả hoặc thể loại không phải JSON hợp lệ.', 1;
 
+        IF @IsCreate = 1
+        BEGIN
+            -- Chỉ tuần tự hóa thao tác sinh mã; không khóa độc quyền toàn bảng SAN_PHAM.
+            EXEC @CodeLockResult = sys.sp_getapplock
+                @Resource = N'CSDLQLNHASACH:NextMASP',
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 15000;
+            IF @CodeLockResult < 0
+                THROW 53215, N'Không thể cấp mã sản phẩm do đang có giao dịch khác. Vui lòng thử lại.', 1;
+
+            DECLARE @NextProduct BIGINT;
+            SELECT @NextProduct = COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
+            ) + 1
+            FROM dbo.SAN_PHAM
+            WHERE UPPER(LEFT(MASP, 2)) = 'SP'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
+
+            SET @Code = 'SP' + CASE
+                WHEN @NextProduct < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(18), @NextProduct), 3)
+                ELSE CONVERT(VARCHAR(18), @NextProduct)
+            END;
+        END
+        ELSE
+            SET @Code = @MASP;
+
         IF @BARCODE IS NOT NULL AND EXISTS (
             SELECT 1 FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
             WHERE BARCODE = @BARCODE
-              AND (@MASP IS NULL OR MASP <> @MASP)
+              AND MASP <> @Code
         )
             THROW 53205, N'Mã vạch đã được gán cho một sản phẩm khác.', 1;
 
@@ -2080,44 +2150,79 @@ BEGIN
         BEGIN
             IF NULLIF(LTRIM(RTRIM(@MANXB)), '') IS NULL
                 THROW 53206, N'Vui lòng chọn nhà xuất bản.', 1;
-            IF NOT EXISTS (SELECT 1 FROM dbo.NHA_XUAT_BAN WHERE MANXB = @MANXB)
-                THROW 53207, N'Nhà xuất bản không tồn tại.', 1;
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.NHA_XUAT_BAN NXB WITH (UPDLOCK, HOLDLOCK)
+                WHERE NXB.MANXB = @MANXB
+                  AND (
+                      ISNULL(NXB.IS_DELETED, 0) = 0
+                      OR (
+                          @IsCreate = 0
+                          AND EXISTS (
+                              SELECT 1 FROM dbo.SACH S
+                              WHERE S.MASP = @MASP AND S.MANXB = @MANXB
+                          )
+                      )
+                  )
+            )
+                THROW 53207, N'Nhà xuất bản không tồn tại hoặc đã ngừng sử dụng.', 1;
+
             IF EXISTS (
-                SELECT 1 FROM @Authors A
-                LEFT JOIN dbo.TAC_GIA T ON T.MATG = A.MATG
+                SELECT 1
+                FROM @Authors A
+                LEFT JOIN dbo.TAC_GIA T WITH (UPDLOCK, HOLDLOCK)
+                    ON T.MATG = A.MATG
                 WHERE T.MATG IS NULL
+                   OR (
+                       ISNULL(T.IS_DELETED, 0) = 1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM dbo.THUOC_TG TTG
+                           WHERE TTG.MASP = @MASP AND TTG.MATG = A.MATG
+                       )
+                   )
             )
-                THROW 53208, N'Danh sách tác giả chứa mã không tồn tại.', 1;
+                THROW 53208, N'Tác giả không tồn tại hoặc đã ngừng sử dụng; chỉ được giữ liên kết cũ.', 1;
+
             IF EXISTS (
-                SELECT 1 FROM @Genres G
-                LEFT JOIN dbo.THE_LOAI T ON T.MATL = G.MATL
+                SELECT 1
+                FROM @Genres G
+                LEFT JOIN dbo.THE_LOAI T WITH (UPDLOCK, HOLDLOCK)
+                    ON T.MATL = G.MATL
                 WHERE T.MATL IS NULL
+                   OR (
+                       ISNULL(T.IS_DELETED, 0) = 1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM dbo.THUOC_TL TTL
+                           WHERE TTL.MASP = @MASP AND TTL.MATL = G.MATL
+                       )
+                   )
             )
-                THROW 53209, N'Danh sách thể loại chứa mã không tồn tại.', 1;
+                THROW 53209, N'Thể loại không tồn tại hoặc đã ngừng sử dụng; chỉ được giữ liên kết cũ.', 1;
         END
         ELSE
         BEGIN
             IF NULLIF(LTRIM(RTRIM(@MATH)), '') IS NULL
                 THROW 53210, N'Vui lòng chọn thương hiệu.', 1;
-            IF NOT EXISTS (SELECT 1 FROM dbo.THUONG_HIEU WHERE MATH = @MATH)
-                THROW 53211, N'Thương hiệu không tồn tại.', 1;
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.THUONG_HIEU TH WITH (UPDLOCK, HOLDLOCK)
+                WHERE TH.MATH = @MATH
+                  AND (
+                      ISNULL(TH.IS_DELETED, 0) = 0
+                      OR (
+                          @IsCreate = 0
+                          AND EXISTS (
+                              SELECT 1 FROM dbo.SAN_PHAM_KHAC SPK
+                              WHERE SPK.MASP = @MASP AND SPK.MATH = @MATH
+                          )
+                      )
+                  )
+            )
+                THROW 53211, N'Thương hiệu không tồn tại hoặc đã ngừng sử dụng.', 1;
         END;
 
         IF @IsCreate = 1
         BEGIN
-            DECLARE @NextProduct BIGINT;
-            SELECT @NextProduct = COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
-            ) + 1
-            FROM dbo.SAN_PHAM WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MASP, 2)) = 'SP'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
-
-            SET @Code = 'SP' + CASE
-                WHEN @NextProduct < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(18), @NextProduct), 3)
-                ELSE CONVERT(VARCHAR(18), @NextProduct)
-            END;
-
             INSERT INTO dbo.SAN_PHAM
                 (MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT, IS_DELETED, BARCODE)
             VALUES

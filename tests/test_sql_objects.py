@@ -131,5 +131,50 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertEqual(read_sql(SQL_FILE), read_sql(MIGRATION_FILE))
 
 
+    @staticmethod
+    def _procedure(sql, name):
+        start = sql.index(f"CREATE OR ALTER PROCEDURE dbo.{name}")
+        end = sql.index("\nGO", start)
+        return sql[start:end]
+
+    def test_document_codes_use_transaction_scoped_locks_before_row_locks(self):
+        cases = {
+            "sp_TaoHoaDon": "WITH (UPDLOCK, HOLDLOCK)",
+            "sp_TaoPhieuNhap": "WITH (UPDLOCK, HOLDLOCK)",
+            "sp_TaoPhieuDoiTra": "WITH (UPDLOCK, HOLDLOCK)",
+        }
+        for name, row_lock in cases.items():
+            with self.subTest(procedure=name):
+                source = self._procedure(self.sql, name)
+                self.assertIn("sys.sp_getapplock", source)
+                self.assertLess(source.index("sys.sp_getapplock"), source.index(row_lock))
+                self.assertNotIn("TABLOCKX", source)
+                self.assertIn("@LockOwner = 'Transaction'", source)
+
+    def test_product_code_generation_does_not_take_a_table_exclusive_lock(self):
+        source = self._procedure(self.sql, "sp_LuuSanPham")
+        self.assertIn("sys.sp_getapplock", source)
+        self.assertNotIn("TABLOCKX", source)
+        self.assertLess(
+            source.index("sys.sp_getapplock"),
+            source.index("WHERE BARCODE = @BARCODE"),
+        )
+
+    def test_sql_procedures_enforce_service_level_business_validation(self):
+        invoice = self._procedure(self.sql, "sp_TaoHoaDon")
+        purchase = self._procedure(self.sql, "sp_TaoPhieuNhap")
+        product = self._procedure(self.sql, "sp_LuuSanPham")
+
+        self.assertRegex(invoice, r"DONGIA\s*<=\s*0")
+        self.assertIn(
+            "NULLIF(LTRIM(RTRIM(@LOAIPHIEUNHAP)), N'') IS NULL",
+            purchase,
+        )
+        self.assertIn("ISNULL(NXB.IS_DELETED, 0) = 0", product)
+        self.assertIn("ISNULL(T.IS_DELETED, 0) = 1", product)
+        self.assertIn("TTG.MASP = @MASP AND TTG.MATG = A.MATG", product)
+        self.assertIn("TTL.MASP = @MASP AND TTL.MATL = G.MATL", product)
+        self.assertIn("SPK.MASP = @MASP AND SPK.MATH = @MATH", product)
+
 if __name__ == "__main__":
     unittest.main()
