@@ -21,6 +21,7 @@ REPOSITORIES = (
     "core/danh_muc/repository.py",
     "core/nhan_vien/repository.py",
     "core/bao_cao/repository.py",
+    "core/ca_lam_viec/repository.py",
 )
 
 
@@ -54,12 +55,13 @@ class SqlServerObjectTests(unittest.TestCase):
             re.IGNORECASE,
         ))
 
-        self.assertGreaterEqual(len(views), 7)
+        self.assertGreaterEqual(len(views), 8)
         self.assertEqual(len(triggers), 2)
         self.assertGreaterEqual(len(procedures), 20)
         self.assertIn("vw_ThongTinSanPham", views)
         self.assertIn("vw_DanhSachHoaDon", views)
         self.assertIn("vw_DanhSachPhieuNhap", views)
+        self.assertIn("vw_ThongTinCaLamViec", views)
         self.assertIn("trg_CTHD_TruTonKho", triggers)
         self.assertIn("trg_CTDT_KiemTraSoLuongTra", triggers)
         self.assertIn("sp_TaoHoaDon", procedures)
@@ -176,6 +178,91 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("FROM PeriodMovements PM", stock_card)
         self.assertIn("N'Số dư đầu kỳ' AS DIEN_GIAI", stock_card)
         self.assertIn("P.TON_SAU", stock_card)
+
+    def test_shift_read_procedures_are_installed_and_granted(self):
+        names_for_all_roles = (
+            "sp_LayVaiTroNhanVien",
+            "sp_LayThoiGianMayChu",
+            "sp_DanhSachCaNhanVien",
+        )
+        names_for_manager = (
+            "sp_TomTatCaLamViecQuanLy",
+            "sp_DanhSachCaDangDienRa",
+            "sp_LichSuCaLamViec",
+            "sp_ChiTietCaLamViec",
+            "sp_DanhSachNhanVienTrongCa",
+        )
+        for name in names_for_all_roles:
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                for role in ("rl_QuanLy", "rl_ThuNgan", "rl_NhanVienKho", "rl_KeToan"):
+                    self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO {role}", self.sql)
+
+        for name in names_for_manager:
+            with self.subTest(procedure=name):
+                self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
+                self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_QuanLy", self.sql)
+
+        view = self.sql.split(
+            "CREATE OR ALTER VIEW dbo.vw_ThongTinCaLamViec", 1
+        )[1].split("\\nGO", 1)[0]
+        self.assertIn("AS StartAt", view)
+        self.assertIn("AS EndAt", view)
+        self.assertIn("CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END", view)
+
+        migration = read_sql(
+            ROOT / "database" / "migrations" / "014_move_shift_reads_to_sql_objects.sql"
+        )
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_ThongTinCaLamViec", migration)
+        for name in names_for_all_roles + names_for_manager:
+            self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", migration)
+
+    def test_shift_read_procedures_preserve_accountant_and_history_rules(self):
+        employee_shifts = self._procedure(self.sql, "sp_DanhSachCaNhanVien")
+        self.assertIn("@LaKeToan = 1", employee_shifts)
+        self.assertIn("@Now >= C.EndAt", employee_shifts)
+        self.assertIn("C.TMCUOICA IS NULL", employee_shifts)
+        self.assertIn("@Now >= C.StartAt AND @Now < C.EndAt", employee_shifts)
+        self.assertIn("MAX(CASE WHEN L.MANV = @MANV THEN 1 ELSE 0 END)", employee_shifts)
+
+        history = self._procedure(self.sql, "sp_LichSuCaLamViec")
+        for period in (
+            "'all'", "'today'", "'yesterday'", "'7days'", "'30days'",
+            "'this_week'", "'this_month'", "'last_month'", "'this_year'", "'custom'",
+        ):
+            self.assertIn(period, history)
+        self.assertIn("@StartDate > @EndDate", history)
+        self.assertIn("NV.MANV", history)
+        self.assertIn("NV.TENNV", history)
+        self.assertIn("N'Đang diễn ra'", history)
+        self.assertIn("N'Sắp bắt đầu'", history)
+        self.assertIn("N'Đã kết thúc'", history)
+
+        summary = self._procedure(self.sql, "sp_TomTatCaLamViecQuanLy")
+        self.assertIn("SERVER_TIME", summary)
+        self.assertIn("ACTIVE_SHIFTS", summary)
+        self.assertIn("ACTIVE_EMPLOYEES", summary)
+        self.assertIn("TODAY_SHIFTS", summary)
+
+    def test_shift_repository_uses_procedures_without_inline_reads(self):
+        source = self.repository_sources["core/ca_lam_viec/repository.py"]
+        self.assertNotRegex(source, r"\\b(?:FROM|SELECT)\\s+dbo\\.")
+        expected = {
+            "sp_LayVaiTroNhanVien",
+            "sp_LayThoiGianMayChu",
+            "sp_DanhSachCaNhanVien",
+            "sp_TomTatCaLamViecQuanLy",
+            "sp_DanhSachCaDangDienRa",
+            "sp_LichSuCaLamViec",
+            "sp_ChiTietCaLamViec",
+            "sp_DanhSachNhanVienTrongCa",
+            "sp_DangKyCa",
+            "sp_ChotCa",
+            "sp_TaoCa",
+            "sp_XoaCa",
+        }
+        called = set(re.findall(r"\\bEXEC\\s+dbo\\.(\\w+)", source, re.IGNORECASE))
+        self.assertEqual(called, expected)
 
     def test_inventory_triggers_enforce_stock_and_return_limits(self):
         stock_trigger = self.sql.split(
