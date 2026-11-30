@@ -1302,6 +1302,286 @@ BEGIN
 END;
 GO
 
+CREATE OR ALTER PROCEDURE dbo.sp_DangKyCa
+    @MACA INT,
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> LOWER(COALESCE(@MANV, ''))
+            THROW 52001, N'Tài khoản SQL Server không khớp với mã nhân viên.', 1;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM dbo.NHAN_VIEN
+            WHERE MANV = @MANV
+        )
+            THROW 52002, N'Không tìm thấy hồ sơ nhân viên.', 1;
+
+        DECLARE @WorkDate DATE;
+        DECLARE @StartTime TIME(7);
+        DECLARE @EndTime TIME(7);
+        DECLARE @StartAt DATETIME2;
+        DECLARE @EndAt DATETIME2;
+        DECLARE @Now DATETIME2 = SYSDATETIME();
+        DECLARE @ClosingCash DECIMAL(15,2);
+
+        SELECT
+            @WorkDate = CAST(NGAYLAM AS DATE),
+            @StartTime = TGMO,
+            @EndTime = TGDONG,
+            @ClosingCash = TMCUOICA
+        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        WHERE MACA = @MACA;
+
+        IF @WorkDate IS NULL OR @StartTime IS NULL OR @EndTime IS NULL
+            THROW 52003, N'Không tìm thấy ca hoặc ca chưa được cấu hình giờ làm.', 1;
+
+        SET @StartAt = DATEADD(
+            SECOND, DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @StartTime),
+            CAST(@WorkDate AS DATETIME2)
+        );
+        SET @EndAt = DATEADD(
+            SECOND, DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @EndTime),
+            DATEADD(DAY, CASE WHEN @EndTime <= @StartTime THEN 1 ELSE 0 END,
+                CAST(@WorkDate AS DATETIME2))
+        );
+
+        IF NOT (@Now >= @StartAt AND @Now < @EndAt)
+            THROW 52004, N'Chỉ được đăng ký ca đang diễn ra tại thời điểm hiện tại.', 1;
+        IF @ClosingCash IS NOT NULL
+            THROW 52005, N'Ca này đã được chốt, không thể đăng ký thêm.', 1;
+        IF EXISTS (
+            SELECT 1 FROM dbo.LAMCA WITH (UPDLOCK, HOLDLOCK)
+            WHERE MANV = @MANV AND MACA = @MACA
+        )
+            THROW 52006, N'Bạn đã đăng ký ca này rồi.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.LAMCA L
+            INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
+            CROSS APPLY (
+                SELECT
+                    DATEADD(
+                        SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
+                    ) AS ExistingStartAt,
+                    DATEADD(
+                        SECOND,
+                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                        DATEADD(DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2))
+                    ) AS ExistingEndAt
+            ) ExistingShift
+            WHERE L.MANV = @MANV
+              AND C.MACA <> @MACA
+              AND @StartAt < ExistingShift.ExistingEndAt
+              AND @EndAt > ExistingShift.ExistingStartAt
+        )
+            THROW 52007, N'Ca này bị trùng thời gian với ca bạn đã đăng ký.', 1;
+
+        INSERT INTO dbo.LAMCA (MANV, MACA) VALUES (@MANV, @MACA);
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_ChotCa
+    @MACA INT,
+    @MANV VARCHAR(20),
+    @TMCUOICA DECIMAL(15,2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
+        DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
+        DECLARE @WorkDate DATE;
+        DECLARE @StartTime TIME(7);
+        DECLARE @EndTime TIME(7);
+        DECLARE @EndAt DATETIME2;
+        DECLARE @ExistingCash DECIMAL(15,2);
+
+        IF @TMCUOICA IS NULL OR @TMCUOICA < 0
+            THROW 52101, N'Tiền cuối ca phải là số không âm.', 1;
+
+        IF @IsAdmin = 0
+        BEGIN
+            IF LOWER(@Login) <> LOWER(COALESCE(@MANV, ''))
+               OR IS_ROLEMEMBER(N'rl_KeToan') <> 1
+               OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = @MANV AND VAITRO = N'Kế toán'
+               )
+                THROW 52102, N'Chỉ Kế toán hoặc Admin được chốt tiền cuối ca.', 1;
+        END;
+
+        SELECT
+            @WorkDate = CAST(NGAYLAM AS DATE),
+            @StartTime = TGMO,
+            @EndTime = TGDONG,
+            @ExistingCash = TMCUOICA
+        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        WHERE MACA = @MACA;
+
+        IF @WorkDate IS NULL OR @StartTime IS NULL OR @EndTime IS NULL
+            THROW 52103, N'Ca làm việc không còn tồn tại hoặc thiếu thời gian hợp lệ.', 1;
+
+        SET @EndAt = DATEADD(
+            SECOND,
+            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @EndTime),
+            DATEADD(DAY, CASE WHEN @EndTime <= @StartTime THEN 1 ELSE 0 END,
+                CAST(@WorkDate AS DATETIME2))
+        );
+
+        IF SYSDATETIME() < @EndAt
+            THROW 52104, N'Chỉ được ghi tiền sau khi ca đã kết thúc.', 1;
+        IF @ExistingCash IS NOT NULL
+            THROW 52105, N'Tiền cuối ca đã được ghi. Mỗi ca chỉ được chốt một lần.', 1;
+
+        UPDATE dbo.CA_LAM_VIEC
+           SET TMCUOICA = @TMCUOICA
+        WHERE MACA = @MACA AND TMCUOICA IS NULL;
+
+        IF @@ROWCOUNT <> 1
+            THROW 52106, N'Không thể chốt ca. Vui lòng tải lại dữ liệu.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_TaoCa
+    @SOCA INT,
+    @TGMO TIME(7),
+    @TGDONG TIME(7),
+    @NGAYLAM DATE,
+    @TMDAUCA DECIMAL(15,2),
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+        BEGIN
+            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(COALESCE(@MANV, ''))
+               OR IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+               OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = @MANV AND VAITRO = N'Quản lý'
+               )
+                THROW 52201, N'Chỉ Quản lý hoặc Admin được tạo ca làm việc.', 1;
+        END;
+
+        IF @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
+           OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
+           OR @TGMO >= @TGDONG
+            THROW 52202, N'Thông tin ca làm việc không hợp lệ.', 1;
+
+        IF EXISTS (
+            SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+            WHERE CAST(NGAYLAM AS DATE) = @NGAYLAM AND SOCA = @SOCA
+        )
+            THROW 52203, N'Số ca đã tồn tại trong ngày đã chọn.', 1;
+
+        INSERT INTO dbo.CA_LAM_VIEC
+            (SOCA, TGMO, TGDONG, NGAYLAM, TMDAUCA, TMCUOICA)
+        OUTPUT INSERTED.MACA
+        VALUES (@SOCA, @TGMO, @TGDONG, @NGAYLAM, @TMDAUCA, NULL);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_XoaCa
+    @MACA INT,
+    @MANV VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin'
+        BEGIN
+            IF LOWER(ORIGINAL_LOGIN()) <> LOWER(COALESCE(@MANV, ''))
+               OR IS_ROLEMEMBER(N'rl_QuanLy') <> 1
+               OR NOT EXISTS (
+                    SELECT 1 FROM dbo.NHAN_VIEN
+                    WHERE MANV = @MANV AND VAITRO = N'Quản lý'
+               )
+                THROW 52301, N'Chỉ Quản lý hoặc Admin được xóa ca làm việc.', 1;
+        END;
+
+        DECLARE @StartAt DATETIME2;
+        DECLARE @ClosingCash DECIMAL(15,2);
+
+        SELECT
+            @StartAt = DATEADD(
+                SECOND,
+                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), TGMO),
+                CAST(CAST(NGAYLAM AS DATE) AS DATETIME2)
+            ),
+            @ClosingCash = TMCUOICA
+        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        WHERE MACA = @MACA;
+
+        IF @StartAt IS NULL
+            THROW 52302, N'Ca làm việc không còn tồn tại.', 1;
+        IF @StartAt <= SYSDATETIME() OR @ClosingCash IS NOT NULL
+            THROW 52303, N'Chỉ được xóa ca chưa bắt đầu và chưa chốt tiền cuối ca.', 1;
+        IF EXISTS (
+            SELECT 1 FROM dbo.HOA_DON WITH (UPDLOCK, HOLDLOCK)
+            WHERE MACA = @MACA
+        )
+            THROW 52304, N'Không thể xóa ca vì đã có hóa đơn liên kết.', 1;
+
+        DELETE FROM dbo.CA_LAM_VIEC WHERE MACA = @MACA;
+        IF @@ROWCOUNT <> 1
+            THROW 52305, N'Không thể xóa ca làm việc đã chọn.', 1;
+
+        COMMIT TRANSACTION;
+        SELECT CAST(1 AS BIT) AS SUCCESS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_ThongKeDoanhThu
     @TuNgay DATE,
     @DenNgay DATE,
@@ -1451,7 +1731,7 @@ GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_ChiTietDoiTra TO rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_TaoHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_ThuNgan;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_DangKyCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_ChotCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaCa TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_HuyHoaDon TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_TaoPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_HuyPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaThongTinPhieuNhap TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;\nGRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;\nGRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;\nGRANT EXECUTE ON dbo.sp_XoaPhieuDoiTra TO rl_QuanLy;
