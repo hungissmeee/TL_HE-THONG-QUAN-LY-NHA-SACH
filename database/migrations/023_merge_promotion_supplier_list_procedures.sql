@@ -4,6 +4,8 @@
     Result columns remain the same for each call mode. Role checks preserve the
     former permissions on the two specialized list procedures.
 */
+USE CSDLQLNHASACH;
+GO
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 GO
