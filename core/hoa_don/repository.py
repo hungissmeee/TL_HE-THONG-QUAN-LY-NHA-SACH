@@ -52,14 +52,13 @@ class HoaDonRepository:
         cursor = conn.cursor()
         try:
             cursor.execute(
-                "EXEC dbo.sp_LayVaiTroNhanVien ?",
+                "SELECT VAITRO FROM dbo.NHAN_VIEN WHERE MANV = ?",
                 str(username or "").strip(),
             )
             row = cursor.fetchone()
             return str(row[0] or "").strip() if row else ""
         finally:
             cursor.close()
-
     def list_active_promotions(self):
         conn = self._connection()
         cursor = conn.cursor()
@@ -103,7 +102,18 @@ class HoaDonRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_ThongTinHoaDon ?", str(invoice_code))
+            cursor.execute("""
+                SELECT
+                    HD.MAHD, HD.NGAYLAP, HD.TIENKHACHDUA,
+                    HD.TRANGTHAI, HD.MANV, NV.TENNV, NV.VAITRO,
+                    HD.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
+                    HD.MAKM, KM.TENKM, KM.TYLEGIAM
+                FROM dbo.HOA_DON HD
+                LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
+                LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
+                LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
+                WHERE HD.MAHD = ?;
+            """, str(invoice_code))
             row = cursor.fetchone()
             if row is None:
                 raise LookupError("Không tìm thấy hóa đơn.")
@@ -114,7 +124,12 @@ class HoaDonRepository:
                 row,
             ))
 
-            cursor.execute("EXEC dbo.sp_ChiTietDongHoaDon ?", str(invoice_code))
+            cursor.execute("""
+                SELECT MASP, TENSP, DVT, DONGIA, SOLUONG, VAT
+                FROM dbo.vw_ChiTietHoaDon
+                WHERE MAHD = ?
+                ORDER BY MASP;
+            """, str(invoice_code))
             items = []
             for item in cursor.fetchall():
                 items.append({
@@ -128,7 +143,6 @@ class HoaDonRepository:
             return {"header": header, "items": items}
         finally:
             cursor.close()
-
     @staticmethod
     def assert_cart_prices_unchanged(cursor, cart, promotion_code, expected_discount_rate):
         """Đối chiếu giá/VAT/khuyến mãi qua Stored Procedure; trả lại ảnh chụp giá vốn."""
