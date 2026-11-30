@@ -97,5 +97,104 @@ class PromotionServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.deleted, "KM001")
 
 
+
+class PromotionRepositoryProcedureTests(unittest.TestCase):
+    class CaptureCursor:
+        def __init__(self, one_results=None, all_results=None):
+            self.one_results = list(one_results or [])
+            self.all_results = list(all_results or [])
+            self.calls = []
+
+        def execute(self, sql, *params):
+            self.calls.append((sql, params))
+            return self
+
+        def fetchone(self):
+            return self.one_results.pop(0) if self.one_results else None
+
+        def fetchall(self):
+            return self.all_results.pop(0) if self.all_results else []
+
+        def close(self):
+            pass
+
+    class CaptureConnection:
+        def __init__(self, cursor):
+            self._cursor = cursor
+            self.committed = False
+            self.rolled_back = False
+
+        def cursor(self):
+            return self._cursor
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+    def repository(self, one_results=None, all_results=None):
+        cursor = self.CaptureCursor(one_results, all_results)
+        connection = self.CaptureConnection(cursor)
+        return KhuyenMaiRepository(connection), cursor, connection
+
+    def test_employee_role_uses_shared_procedure(self):
+        repository, cursor, _ = self.repository(one_results=[("Quản lý",)])
+        self.assertEqual(repository.get_employee_role("NV01"), "Quản lý")
+        self.assertEqual(
+            cursor.calls,
+            [("EXEC dbo.sp_LayVaiTroNhanVien ?", ("NV01",))],
+        )
+
+    def test_manager_check_uses_authorization_procedure(self):
+        cursor = self.CaptureCursor(one_results=[(1,)])
+        KhuyenMaiRepository._require_manager(cursor)
+        self.assertEqual(
+            cursor.calls,
+            [("EXEC dbo.sp_KiemTraQuyenQuanLy", ())],
+        )
+
+    def test_promotion_list_passes_keyword_and_deleted_filter(self):
+        repository, cursor, _ = self.repository(
+            all_results=[[
+                ("KM001", "Khuyến mãi", Decimal("10.00"),
+                 datetime(2026, 11, 1), datetime(2026, 11, 30), 0, "Đang áp dụng")
+            ]]
+        )
+        rows = repository.list_promotions(" KM ", show_deleted=True)
+        self.assertEqual(rows[0][0], "KM001")
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_DanhSachKhuyenMai ?, ?", ("KM", 1)),
+        )
+
+    def test_promotion_detail_uses_procedure(self):
+        row = (
+            "KM001", "Khuyến mãi", Decimal("10.00"),
+            datetime(2026, 11, 1), datetime(2026, 11, 30), 0, "Đang áp dụng"
+        )
+        repository, cursor, _ = self.repository(one_results=[row])
+        self.assertEqual(repository.get_promotion("KM001"), row)
+        self.assertEqual(
+            cursor.calls[-1],
+            ("EXEC dbo.sp_ThongTinKhuyenMai ?", ("KM001",)),
+        )
+
+    def test_preview_code_runs_manager_check_and_code_procedure(self):
+        repository, cursor, connection = self.repository(
+            one_results=[(1,), ("KM000123",)]
+        )
+        self.assertEqual(repository.preview_next_code(), "KM000123")
+        self.assertEqual(
+            [call[0] for call in cursor.calls],
+            [
+                "EXEC dbo.sp_KiemTraQuyenQuanLy",
+                "EXEC dbo.sp_DuKienMaKhuyenMai",
+            ],
+        )
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+
+
 if __name__ == "__main__":
     unittest.main()
