@@ -161,10 +161,9 @@ class PromotionRepositoryProcedureTests(unittest.TestCase):
         )
         rows = repository.list_promotions(" KM ", show_deleted=True)
         self.assertEqual(rows[0][0], "KM001")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_DanhSachKhuyenMai ?, ?", ("KM", 1)),
-        )
+        self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("KM", 1))
+        self.assertIn("EXEC dbo.sp_KiemTraQuyenQuanLy", cursor.calls[-2][0])
 
 
     def test_promotion_detail_uses_shared_view(self):
