@@ -42,11 +42,19 @@ class KhuyenMaiRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DanhSachKhuyenMai ?, ?",
-                str(keyword or "").strip() or None,
-                int(bool(show_deleted)),
-            )
+            self._require_manager(cursor)
+            cursor.execute("""
+                DECLARE @Keyword NVARCHAR(200) = ?;
+                DECLARE @ShowDeleted BIT = ?;
+                SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
+                SELECT MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED, TRANGTHAI
+                FROM dbo.vw_DanhSachKhuyenMai
+                WHERE (@ShowDeleted = 1 OR IS_DELETED = 0)
+                  AND (@Keyword IS NULL OR MAKM LIKE N'%' + @Keyword + N'%'
+                       OR TENKM LIKE N'%' + @Keyword + N'%')
+                ORDER BY CASE WHEN IS_DELETED = 0 THEN 0 ELSE 1 END,
+                         NGAYBD DESC, MAKM DESC;
+            """, str(keyword or "").strip() or None, int(bool(show_deleted)))
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
