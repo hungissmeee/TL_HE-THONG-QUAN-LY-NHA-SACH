@@ -35,13 +35,13 @@ function Sort({label,active,direction,onClick}:{label:string;active:boolean;dire
 function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void}){
  const [look,setLook]=useState<Lookups|null>(null),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState("");
  const [search,setSearch]=useState(""),[promotion,setPromotion]=useState(""),[cash,setCash]=useState("");
- const [cart,setCart]=useState<Record<string,{product:Product;quantity:number}>>({});
+ const [cart,setCart]=useState<Record<string,{product:Product;quantity:string}>>({});
  useEffect(()=>{let live=true;apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)}).catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
  const matches=useMemo(()=>{const q=search.trim().toLocaleLowerCase("vi");return q?(look?.products||[]).filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||""].some(x=>x.toLocaleLowerCase("vi").includes(q))).slice(0,10):[]},[search,look]);
- const subtotal=Object.values(cart).reduce((s,x)=>s+num(x.product.price)*x.quantity,0);
+ const subtotal=Object.values(cart).reduce((s,x)=>s+num(x.product.price)*num(x.quantity),0);
  const rate=num(look?.promotions.find(p=>p.code===promotion)?.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
  const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
- function add(p:Product){const n=(cart[p.masp]?.quantity||0)+1;if(n>p.stock){setError("Không đủ tồn kho: "+p.tensp);return}setError("");setCart(old=>({...old,[p.masp]:{product:p,quantity:n}}));setSearch("")}
+ function add(p:Product){const n=num(cart[p.masp]?.quantity)+1;if(n>p.stock){setError("Không đủ tồn kho: "+p.tensp);return}setError("");setCart(old=>({...old,[p.masp]:{product:p,quantity:String(n)}}));setSearch("")}
  function addFromSearch(){
   const term=search.trim().toLocaleLowerCase("vi");
   if(!term){setError("Vui lòng nhập mã, tên, mã vạch hoặc ISBN sản phẩm.");return;}
@@ -52,8 +52,30 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
   if(candidates.length>1){setError("Có nhiều sản phẩm phù hợp. Hãy chọn một kết quả trong danh sách gợi ý.");return;}
   setError("Không tìm thấy sản phẩm còn hàng phù hợp.");
  }
- function qty(code:string,value:number){const line=cart[code];if(!line)return;if(value<1){setCart(old=>{const n={...old};delete n[code];return n})}else if(value>line.product.stock)setError("Sản phẩm "+code+" không đủ tồn kho.");else setCart(old=>({...old,[code]:{...old[code],quantity:value}}))}
- async function submit(e:FormEvent){e.preventDefault();setError("");if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}if(!cash.trim()||!Number.isFinite(cashNum)||cashNum<total){setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");return}setSaving(true);try{const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify({items:Object.entries(cart).map(([product_code,x])=>({product_code,quantity:x.quantity})),promotion_code:promotion||null,cash:cashNum.toFixed(2)})});saved(r.mahd)}catch(e){setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.")}finally{setSaving(false)}}
+ function qty(code:string,value:string){
+  const line=cart[code];if(!line)return;
+  if(value===""){setCart(old=>({...old,[code]:{...old[code],quantity:""}}));return;}
+  const number=Number(value);
+  if(!Number.isFinite(number))return;
+  if(number>line.product.stock){setError("Sản phẩm "+code+" không đủ tồn kho.");return;}
+  setCart(old=>({...old,[code]:{...old[code],quantity:value}}));
+ }
+ function removeCartLine(code:string){setCart(old=>{const next={...old};delete next[code];return next});setError("");}
+ function validateCart():boolean{
+  for(const [code,line] of Object.entries(cart)){
+   const quantity=Number(line.quantity);
+   if(!Number.isInteger(quantity)||quantity<1){
+    setError("Số lượng sản phẩm "+code+" phải là số nguyên lớn hơn hoặc bằng 1.");
+    return false;
+   }
+   if(quantity>line.product.stock){
+    setError("Sản phẩm "+code+" không đủ tồn kho.");
+    return false;
+   }
+  }
+  return true;
+ }
+ async function submit(e:FormEvent){e.preventDefault();setError("");if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}if(!validateCart())return;if(!cash.trim()||!Number.isFinite(cashNum)||cashNum<total){setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");return}setSaving(true);try{const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify({items:Object.entries(cart).map(([product_code,x])=>({product_code,quantity:Number(x.quantity)})),promotion_code:promotion||null,cash:cashNum.toFixed(2)})});saved(r.mahd)}catch(e){setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.")}finally{setSaving(false)}}
  return <section className="pos-page-shell invoice-pos-page" aria-label="Lập hóa đơn"><div className="pos-page-header"><div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div><button type="button" className="secondary-button" onClick={close} disabled={saving}><X size={16}/> Quay lại danh sách</button></div><div className="pos-page-content">
  
  {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}>
@@ -67,7 +89,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
   <section className="pos-panel pos-cart-panel">
    <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+x.quantity,0)} sản phẩm</span></div>
    <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
-   {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td>{x.product.tensp}</td><td>{money(x.product.price)}</td><td>{num(x.product.vat)}%</td><td><input aria-label={"Số lượng "+code} type="number" min="1" max={x.product.stock} value={x.quantity} onChange={e=>qty(code,Number(e.target.value))}/></td><td>{money(num(x.product.price)*x.quantity)}</td><td><button type="button" className="small-icon-button" onClick={()=>qty(code,0)} title="Bỏ"><X size={15}/></button></td></tr>)}
+   {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td>{x.product.tensp}</td><td>{money(x.product.price)}</td><td>{num(x.product.vat)}%</td><td><input aria-label={"Số lượng "+code} type="number" min="1" max={x.product.stock} step="1" inputMode="numeric" value={x.quantity} onChange={e=>qty(code,e.target.value)} onBlur={e=>{const value=e.currentTarget.value;if(value===""||Number(value)<1)qty(code,"1");}}/></td><td>{money(num(x.product.price)*x.quantity)}</td><td><button type="button" className="small-icon-button" onClick={()=>removeCartLine(code)} title="Bỏ"><X size={15}/></button></td></tr>)}
    {!Object.keys(cart).length&&<tr><td colSpan={7} className="empty-cell">Chưa có sản phẩm trong giỏ hàng.</td></tr>}</tbody></table></div></div>
   </section>
  </section>
