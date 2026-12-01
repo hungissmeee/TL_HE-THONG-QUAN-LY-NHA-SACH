@@ -505,7 +505,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         </tr></thead>
         <tbody>
           {loading && history.length === 0 ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
-            : sortedHistory.length === 0 ? <tr><td colSpan={10} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
+            : sortedHistory.length === 0 ? <tr><td colSpan={9} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
             : sortedHistory.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
               <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
