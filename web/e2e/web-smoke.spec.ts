@@ -145,8 +145,12 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByText("Tồn đầu kỳ")).toBeVisible();
   await expect(page.getByText("Nhập trong kỳ")).toBeVisible();
   const stockTable = page.locator(".report-table-stock-movement");
+  await expect(stockTable.locator("thead tr")).toHaveCount(2);
   await expect(stockTable.locator("thead tr").first().locator("th")).toHaveCount(5);
   await expect(stockTable.locator("thead tr").nth(1).locator("th")).toHaveCount(8);
+  await expect(stockTable.locator("thead tr").first().locator("th").first()).toHaveAttribute("colspan", "3");
+  await expect(stockTable.locator("thead tr").first().locator("th").first()).toHaveAttribute("rowspan", "2");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Thông tin hàng hóa");
   await expect(stockTable.locator("thead tr").first()).toContainText("Tồn đầu kỳ");
   await expect(stockTable.locator("thead tr").first()).toContainText("Nhập trong kỳ");
   await expect(stockTable.locator("thead tr").first()).toContainText("Xuất trong kỳ");
