@@ -155,8 +155,9 @@ function addFromSearch(){
    {notice&&<div className="inline-notice">{notice}</div>}<ErrorText message={error}/>
    <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Đóng</button>{initial&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>void saveHeader()}>{saving?"Đang lưu...":"Lưu thông tin chung"}</button>}{(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}</div>
   </form>
-  {addingSupplier&&<QuickSupplierForm onClose={()=>setAddingSupplier(false)} onSaved={item=>{setSupplierOptions(old=>[...old,item]);chooseSupplier(item);setAddingSupplier(false);}}/>}
- </Modal>;
+ </Modal>
+ {addingSupplier&&<QuickSupplierForm onClose={()=>setAddingSupplier(false)} onSaved={item=>{setSupplierOptions(old=>[...old,item]);chooseSupplier(item);setAddingSupplier(false);}}/>}
+</>;
 }
 
 export function ImportsPage(){
