@@ -278,8 +278,27 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
                 fmt = date_format
             if value is None:
                 worksheet.write_blank(row_index, col, None, fmt)
+            elif col in payload["date_cols"] and isinstance(value, str):
+                # Date cells are stored as Excel dates, not formula-capable text.
+                try:
+                    parsed_date = datetime.fromisoformat(value)
+                except ValueError:
+                    worksheet.write_string(row_index, col, value, fmt)
+                else:
+                    date_cell_format = (
+                        workbook.add_format({"num_format": "dd/mm/yyyy hh:mm"})
+                        if "T" in value or " " in value
+                        else date_format
+                    )
+                    worksheet.write_datetime(row_index, col, parsed_date, date_cell_format)
+            elif isinstance(value, bool):
+                worksheet.write_boolean(row_index, col, value, fmt)
+            elif isinstance(value, (int, float)):
+                worksheet.write_number(row_index, col, value, fmt)
             else:
-                worksheet.write(row_index, col, _excel_value(value), fmt)
+                # Explicit write_string prevents spreadsheet formula injection
+                # from product names, suppliers, or other user-managed text.
+                worksheet.write_string(row_index, col, str(value), fmt)
 
     total_row = len(rows) + 3
     if payload["sum_cols"]:
