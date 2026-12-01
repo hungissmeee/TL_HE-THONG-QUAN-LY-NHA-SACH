@@ -57,11 +57,35 @@ function dateRange(preset: string): readonly [string, string] {
   return [iso(start), iso(end)];
 }
 
+function formatReportDate(value: unknown, includeTime = true): string {
+  const text = String(value ?? "");
+  const date = new Date(text);
+  if (Number.isNaN(date.getTime())) return text;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const day = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+  if (!includeTime || /^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return day;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatReportMoney(value: number): string {
+  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value) + " đ";
+}
+
 function displayValue(value: unknown, column: number, report: ReportData): string {
   if (value === null || value === undefined || value === "") return "";
+  if (report.period && column === 0) {
+    const date = new Date(String(value));
+    if (!Number.isNaN(date.getTime())) {
+      if (report.period_value === "year") return String(date.getFullYear());
+      if (report.period_value === "month") {
+        return `${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
+      }
+      return formatReportDate(value, false);
+    }
+  }
   if (report.money_cols.includes(column)) {
     const number = Number(value);
-    return Number.isFinite(number) ? new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(number) : String(value);
+    return Number.isFinite(number) ? formatReportMoney(number) : String(value);
   }
   if (report.percent_cols.includes(column)) {
     const number = Number(value);
@@ -69,20 +93,20 @@ function displayValue(value: unknown, column: number, report: ReportData): strin
   }
   if (report.number_cols.includes(column)) {
     const number = Number(value);
-    return Number.isFinite(number) ? new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(number) : String(value);
+    return Number.isFinite(number) ? new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(number) : String(value);
   }
-  if (report.date_cols.includes(column)) {
-    const text = String(value);
-    const date = new Date(text);
-    if (!Number.isNaN(date.getTime())) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return date.toLocaleDateString("vi-VN");
-      return date.toLocaleString("vi-VN");
-    }
-  }
+  if (report.date_cols.includes(column)) return formatReportDate(value);
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
 
+function formatReportPeriod(startDate: string, endDate: string): string {
+  const format = (value: string) => {
+    const [year, month, day] = value.split("-");
+    return year && month && day ? `${day}/${month}/${year}` : value;
+  };
+  return `KỲ BÁO CÁO: ${format(startDate)} – ${format(endDate)}`;
+}
 function totalRows(report: ReportData): unknown[][] {
   if (report.key !== "daily_sales") return report.rows;
   return report.rows.filter(row => String(row[10] ?? "").trim().toLocaleLowerCase("vi") === "hợp lệ");
@@ -171,7 +195,7 @@ export function ReportsPage() {
 
   const sortedRows = useMemo(() => {
     if (!report) return [];
-    if (!sort) return report.rows;
+    if (!sort || report.key === "stock_card") return report.rows;
     return [...report.rows].sort((left, right) => {
       const a = left[sort.column];
       const b = right[sort.column];
@@ -186,6 +210,7 @@ export function ReportsPage() {
   }, [report, sort]);
 
   function toggleSort(column: number) {
+    if (reportKey === "stock_card") return;
     setSort(current => current?.column === column
       ? { column, direction: current.direction === "asc" ? "desc" : "asc" }
       : { column, direction: "asc" });
@@ -239,7 +264,7 @@ export function ReportsPage() {
   let nextGroupColumn = 0;
   groupHeaders.forEach((group, index) => {
     for (let column = nextGroupColumn; column < group.start; column += 1) {
-      groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}><button type="button" className="report-sort" onClick={() => toggleSort(column)}>{report?.headers[column]}<span>{sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button></th>);
+      groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}>{reportKey === "stock_card" ? report?.headers[column] : <button type="button" className="report-sort" onClick={() => toggleSort(column)}>{report?.headers[column]}<span>{sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}</th>);
     }
     groupHeaderCells.push(<th key={"group-" + index} colSpan={group.end - group.start + 1}>{group.label}</th>);
     nextGroupColumn = group.end + 1;
@@ -336,25 +361,36 @@ export function ReportsPage() {
 
     <div className="report-heading">
       <div><h2>{report?.title || activeGroup?.items.find(item => item.key === reportKey)?.title || "Trung tâm báo cáo"}</h2>
-        <p>{noDate ? "TỒN KHO TẠI THỜI ĐIỂM HIỆN TẠI" : startDate + " – " + endDate}</p>
+        <p>{noDate ? "TỒN KHO TẠI THỜI ĐIỂM HIỆN TẠI" : formatReportPeriod(startDate, endDate)}</p>
       </div>
       <span>{report ? report.rows.length.toLocaleString("vi-VN") + " dòng" : ""}</span>
     </div>
 
     <div className="table-card report-table-card">
       <div className="table-scroll report-table-scroll">
-        <table className="data-table report-table">
+        <table className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
           <thead>
             {groupHeaders.length > 0 && <tr className="report-group-row">{groupHeaderCells}</tr>}
             <tr>{(report?.headers || []).map((header, index) => groupHeaders.length > 0 && !groupedColumns.has(index) ? null : <th key={index}>
-              <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>
+              {reportKey === "stock_card" ? header : <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}
             </th>)}</tr>
           </thead>
           <tbody>
             {loading ? <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>Đang tải dữ liệu...</td></tr>
-              : sortedRows.length ? sortedRows.map((row, rowIndex) => <tr key={rowIndex}>
-                {report?.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
-              </tr>)
+              : sortedRows.length ? sortedRows.map((row, rowIndex) => {
+                const openingBalance = report?.key === "stock_card"
+                  && row.length >= 14
+                  && String(row[5] ?? "").trim() === "Số dư đầu kỳ";
+                if (openingBalance) {
+                  const productLabel = `${String(row[0] ?? "").trim()} - ${String(row[1] ?? "").trim()}`;
+                  return <tr key={rowIndex} className="stock-card-opening-row">
+                    <td colSpan={report?.headers.length || 14} title={productLabel}>{productLabel}</td>
+                  </tr>;
+                }
+                return <tr key={rowIndex}>
+                  {report?.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
+                </tr>;
+              })
               : <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>{report ? "Không có dữ liệu phù hợp." : "Chọn báo cáo để xem dữ liệu."}</td></tr>}
           </tbody>
           {report && <tfoot><tr>{report.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""}>
