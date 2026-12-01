@@ -142,8 +142,8 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByLabel("Tình trạng kho")).toBeVisible();
   await reportType.selectOption("stock_movement");
   await expect(page.getByText("Thông tin hàng hóa")).toBeVisible();
-  await expect(page.getByText("Đầu kỳ")).toBeVisible();
-  await expect(page.getByText("Nhập kho trong kỳ")).toBeVisible();
+  await expect(page.getByText("Tồn đầu kỳ")).toBeVisible();
+  await expect(page.getByText("Nhập trong kỳ")).toBeVisible();
   const stockTable = page.locator(".report-table-stock-movement");
   await expect(stockTable.locator("thead tr").first().locator("th")).toHaveCount(5);
   await expect(stockTable.locator("thead tr").nth(1).locator("th")).toHaveCount(8);
@@ -216,21 +216,47 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
   await page.getByRole("button", { name: "Mở menu" }).click();
   await expect(sidebar).toHaveClass(/sidebar-open/);
   await expect(page.locator(".app-shell > .sidebar-backdrop")).toBeVisible();
-  const openLayout = await sidebar.evaluate(element => {
-    const rect = element.getBoundingClientRect();
-    return { left: rect.left, right: rect.right, width: rect.width };
-  });
-  expect(openLayout.left).toBe(0);
-  expect(openLayout.width).toBeGreaterThan(0);
-  expect(openLayout.right).toBeLessThanOrEqual(330);
+  await expect.poll(async () => {
+    const rect = await sidebar.evaluate(element => element.getBoundingClientRect());
+    return Math.abs(rect.left) < 1 && rect.width > 0 && rect.right <= 330;
+  }, { timeout: 1500 }).toBe(true);
 
   await page.locator(".app-shell > .sidebar-backdrop").click({ position: { x: 380, y: 100 } });
-  const closedAgain = await sidebar.evaluate(element => element.getBoundingClientRect().right);
-  expect(closedAgain).toBeLessThanOrEqual(0);
+  await expect.poll(async () => {
+    return await sidebar.evaluate(element => element.getBoundingClientRect().right <= 0);
+  }, { timeout: 1500 }).toBe(true);
 
   await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
+  const mobileButtonLayout = await page.evaluate(() => {
+    const groups = [
+      document.querySelector(".report-toolbar .toolbar-actions"),
+      document.querySelector(".report-filters"),
+    ].filter((element): element is HTMLElement => Boolean(element));
+    const issues: string[] = [];
+    for (const group of groups) {
+      const groupRect = group.getBoundingClientRect();
+      if (group.scrollWidth > group.clientWidth + 1) issues.push("horizontal overflow: " + group.className);
+      const controls = Array.from(group.children).filter((element): element is HTMLElement => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      for (let i = 0; i < controls.length; i += 1) {
+        const a = controls[i].getBoundingClientRect();
+        if (a.left < groupRect.left - 1 || a.right > groupRect.right + 1) {
+          issues.push("control outside group: " + controls[i].className);
+        }
+        for (let j = i + 1; j < controls.length; j += 1) {
+          const b = controls[j].getBoundingClientRect();
+          const overlaps = a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+          if (overlaps) issues.push("overlapping controls: " + group.className);
+        }
+      }
+    }
+    return issues;
+  });
+  expect(mobileButtonLayout).toEqual([]);
   const canScrollHorizontally = await page.locator(".report-table-scroll").evaluate(
     element => element.scrollWidth > element.clientWidth,
   );
