@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, FilePlus2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type ImportRow={mapn:string;ngaynhap:string;manv:string|null;tennv:string|null;mancc:string;tenncc:string;loai:string;shdncc:string|null;total:number|string;status:number};
 type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null};
@@ -178,9 +179,9 @@ function addFromSearch(){
 }
 
 export function ImportsPage(){
- const today=new Date();const [startDate,setStartDate]=useState(localDate(new Date(today.getFullYear(),today.getMonth(),1)));const [endDate,setEndDate]=useState(localDate(today));const [quick,setQuick]=useState("this_month");
- const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");const [items,setItems]=useState<ImportRow[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
- const [sortKey,setSortKey]=useState<SortKey>("ngaynhap");const [direction,setDirection]=useState<Direction>("desc");
+ const today=new Date();const [startDate,setStartDate]=usePersistentState("bookhub.pageState.imports.startDate",()=>localDate(new Date(today.getFullYear(),today.getMonth(),1)));const [endDate,setEndDate]=usePersistentState("bookhub.pageState.imports.endDate",()=>localDate(today));const [quick,setQuick]=usePersistentState("bookhub.pageState.imports.quick","this_month");
+ const [keyword,setKeyword]=usePersistentState("bookhub.pageState.imports.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.imports.query","");const [items,setItems]=useState<ImportRow[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+ const [sortKey,setSortKey]=usePersistentState<SortKey>("bookhub.pageState.imports.sortKey","ngaynhap");const [direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.imports.direction","desc");
  const [lookups,setLookups]=useState<Lookups|null>(null);const [canCreate,setCanCreate]=useState(false);
  const [detail,setDetail]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
  const [editor,setEditor]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);const [creating,setCreating]=useState(false);
@@ -193,7 +194,7 @@ export function ImportsPage(){
   catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải phiếu nhập.");}
   finally{setLoading(false);}
  },[]);
- useEffect(()=>{void load("",startDate,endDate);},[load]);
+ useEffect(()=>{void load(query,startDate,endDate);},[load]);
  useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(()=>setCanCreate(false));},[]);
  async function loadLookups(){if(lookups)return lookups;const result=await apiRequest<Lookups>("/api/v1/imports/lookups");setLookups(result);return result;}
  async function openCreate(){setError("");try{await loadLookups();setCreating(true);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu lập phiếu.");}}
