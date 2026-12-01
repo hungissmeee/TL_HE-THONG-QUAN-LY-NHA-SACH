@@ -5,6 +5,7 @@ import {
   Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X,
 } from "lucide-react";
 import { api, type AuthResponse, type User } from "./api";
+import { CatalogPage, ProductsPage } from "./BusinessPages";
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
@@ -155,7 +156,7 @@ export default function App() {
       <div className="page-content">
         {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         <div className="page-heading"><div><div className="page-eyebrow">BOOKHUB</div><h1>{pageTitles[active]}</h1></div></div>
-        {active === "home" ? <HomePage user={auth.user} /> : <PlaceholderPage title={pageTitles[active]} />}
+        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
   </div>;

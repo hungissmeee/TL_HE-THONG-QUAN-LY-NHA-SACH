@@ -1,1 +1,212 @@
-"""API sản phẩm; mọi quy tắc nghiệp vụ tiếp tục do core Service và SQL objects xử lý."""\n\nfrom datetime import date\nfrom decimal import Decimal\nimport logging\nfrom typing import Literal\n\nfrom fastapi import APIRouter, Depends, HTTPException, Query\nfrom pydantic import BaseModel, ConfigDict, Field\n\nfrom backend.app import AuthenticatedContext, get_authenticated_context\nfrom backend.routes.common import require_page, service_error\nfrom core.san_pham.repository import ProductHasStockError, SanPhamRepository\nfrom core.san_pham.service import SanPhamService\n\nlogger = logging.getLogger("bookhub.web.products")\nrouter = APIRouter(prefix="/api/v1/products", tags=["products"])\n\n\nclass ProductWrite(BaseModel):\n    model_config = ConfigDict(extra="forbid")\n    tensp: str = Field(min_length=1, max_length=150)\n    dvt: str = Field(min_length=1, max_length=30)\n    giaban: Decimal\n    vat: Decimal = Decimal("0")\n    barcode: str | None = Field(default=None, max_length=50)\n    product_type: Literal["book", "other"]\n    isbn: str | None = Field(default=None, max_length=20)\n    namxb: int | None = Field(default=None, ge=0, le=9999)\n    manxb: str | None = Field(default=None, max_length=20)\n    authors: list[str] = Field(default_factory=list, max_length=100)\n    genres: list[str] = Field(default_factory=list, max_length=100)\n    ngaysx: date | None = None\n    math: str | None = Field(default=None, max_length=20)\n\n\ndef _service(context: AuthenticatedContext) -> SanPhamService:\n    return SanPhamService(SanPhamRepository(context.db))\n\n\ndef _json_product(product: dict | None) -> dict | None:\n    if product is None:\n        return None\n    result = dict(product)\n    for key in ("selected_author_codes", "selected_genre_codes"):\n        if key in result:\n            result[key] = sorted(result[key] or [])\n    return result\n\n\n@router.get("")\ndef list_products(\n    keyword: str = Query(default="", max_length=200),\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    try:\n        return {"items": _service(context).list_products(keyword), "keyword": keyword.strip()}\n    except Exception as exc:\n        logger.exception("Không thể tải danh sách sản phẩm")\n        raise service_error(exc) from exc\n\n\n@router.get("/permissions")\ndef product_permissions(context: AuthenticatedContext = Depends(get_authenticated_context)):\n    require_page(context, "products")\n    try:\n        return _service(context).get_permissions()\n    except Exception as exc:\n        logger.exception("Không thể đọc quyền sản phẩm")\n        raise service_error(exc) from exc\n\n\n@router.get("/next-code")\ndef next_product_code(context: AuthenticatedContext = Depends(get_authenticated_context)):\n    require_page(context, "products")\n    try:\n        return {"code": _service(context).preview_next_product_code()}\n    except Exception as exc:\n        logger.exception("Không thể sinh mã sản phẩm dự kiến")\n        raise service_error(exc) from exc\n\n\n@router.get("/lookups")\ndef product_lookups(\n    selected_publisher: str | None = None,\n    selected_brand: str | None = None,\n    selected_author_codes: list[str] = Query(default=[]),\n    selected_genre_codes: list[str] = Query(default=[]),\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    try:\n        data = _service(context).get_lookup_data(\n            selected_publisher=selected_publisher,\n            selected_brand=selected_brand,\n            selected_author_codes=selected_author_codes,\n            selected_genre_codes=selected_genre_codes,\n        )\n        mappings = {\n            "publishers": ("code", "name", "is_deleted"),\n            "authors": ("code", "name", "is_deleted"),\n            "genres": ("code", "name", "is_deleted"),\n            "brands": ("code", "name", "is_deleted"),\n        }\n        result = {}\n        for key, names in mappings.items():\n            result[key] = [dict(zip(names, row)) for row in data.get(key, [])]\n        return result\n    except Exception as exc:\n        logger.exception("Không thể tải dữ liệu tra cứu sản phẩm")\n        raise service_error(exc) from exc\n\n\n@router.get("/{product_code}/edit")\ndef get_product_for_edit(\n    product_code: str,\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    try:\n        permissions = _service(context).get_permissions()\n        if not permissions.get("can_edit"):\n            raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa sản phẩm.")\n        product = _service(context).get_product_for_edit(product_code)\n        return {"item": _json_product(product), "permissions": permissions}\n    except HTTPException:\n        raise\n    except Exception as exc:\n        logger.exception("Không thể tải sản phẩm để chỉnh sửa")\n        raise service_error(exc) from exc\n\n\n@router.get("/{product_code}")\ndef get_product_detail(\n    product_code: str,\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    try:\n        product = _service(context).get_product_detail(product_code)\n        if product is None:\n            raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")\n        return {"item": product, "permissions": _service(context).get_permissions()}\n    except HTTPException:\n        raise\n    except Exception as exc:\n        logger.exception("Không thể tải chi tiết sản phẩm")\n        raise service_error(exc) from exc\n\n\n@router.post("")\ndef create_product(\n    payload: ProductWrite,\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    service = _service(context)\n    try:\n        permissions = service.get_permissions()\n        if not permissions.get("can_add"):\n            raise HTTPException(status_code=403, detail="Bạn không có quyền thêm sản phẩm.")\n        code = service.save_product(payload.model_dump(), product_code=None)\n        return {"created": True, "product_code": code}\n    except HTTPException:\n        raise\n    except Exception as exc:\n        logger.exception("Không thể thêm sản phẩm")\n        raise service_error(exc) from exc\n\n\n@router.put("/{product_code}")\ndef update_product(\n    product_code: str,\n    payload: ProductWrite,\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    service = _service(context)\n    try:\n        permissions = service.get_permissions()\n        if not permissions.get("can_edit"):\n            raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa sản phẩm.")\n        code = service.save_product(payload.model_dump(), product_code=product_code)\n        return {"updated": True, "product_code": code}\n    except HTTPException:\n        raise\n    except Exception as exc:\n        logger.exception("Không thể cập nhật sản phẩm %s", product_code)\n        raise service_error(exc) from exc\n\n\n@router.delete("/{product_code}")\ndef delete_product(\n    product_code: str,\n    context: AuthenticatedContext = Depends(get_authenticated_context),\n):\n    require_page(context, "products")\n    service = _service(context)\n    try:\n        permissions = service.get_permissions()\n        if not permissions.get("can_delete"):\n            raise HTTPException(status_code=403, detail="Bạn không có quyền xóa sản phẩm.")\n        name = service.soft_delete_product(product_code)\n        return {"deleted": True, "product_code": product_code, "product_name": name}\n    except ProductHasStockError as exc:\n        raise HTTPException(status_code=409, detail=str(exc)) from exc\n    except HTTPException:\n        raise\n    except Exception as exc:\n        logger.exception("Không thể xóa mềm sản phẩm %s", product_code)\n        raise service_error(exc) from exc\n
+"""API sản phẩm; mọi quy tắc nghiệp vụ tiếp tục do core Service và SQL objects xử lý."""
+
+from datetime import date
+from decimal import Decimal
+import logging
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.routes.common import require_page, service_error
+from core.san_pham.repository import ProductHasStockError, SanPhamRepository
+from core.san_pham.service import SanPhamService
+
+logger = logging.getLogger("bookhub.web.products")
+router = APIRouter(prefix="/api/v1/products", tags=["products"])
+
+
+class ProductWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tensp: str = Field(min_length=1, max_length=150)
+    dvt: str = Field(min_length=1, max_length=30)
+    giaban: Decimal
+    vat: Decimal = Decimal("0")
+    barcode: str | None = Field(default=None, max_length=50)
+    product_type: Literal["book", "other"]
+    isbn: str | None = Field(default=None, max_length=20)
+    namxb: int | None = Field(default=None, ge=0, le=9999)
+    manxb: str | None = Field(default=None, max_length=20)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    genres: list[str] = Field(default_factory=list, max_length=100)
+    ngaysx: date | None = None
+    math: str | None = Field(default=None, max_length=20)
+
+
+def _service(context: AuthenticatedContext) -> SanPhamService:
+    return SanPhamService(SanPhamRepository(context.db))
+
+
+def _json_product(product: dict | None) -> dict | None:
+    if product is None:
+        return None
+    result = dict(product)
+    for key in ("selected_author_codes", "selected_genre_codes"):
+        if key in result:
+            result[key] = sorted(result[key] or [])
+    return result
+
+
+@router.get("")
+def list_products(
+    keyword: str = Query(default="", max_length=200),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    try:
+        return {"items": _service(context).list_products(keyword), "keyword": keyword.strip()}
+    except Exception as exc:
+        logger.exception("Không thể tải danh sách sản phẩm")
+        raise service_error(exc) from exc
+
+
+@router.get("/permissions")
+def product_permissions(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    require_page(context, "products")
+    try:
+        return _service(context).get_permissions()
+    except Exception as exc:
+        logger.exception("Không thể đọc quyền sản phẩm")
+        raise service_error(exc) from exc
+
+
+@router.get("/next-code")
+def next_product_code(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    require_page(context, "products")
+    try:
+        return {"code": _service(context).preview_next_product_code()}
+    except Exception as exc:
+        logger.exception("Không thể sinh mã sản phẩm dự kiến")
+        raise service_error(exc) from exc
+
+
+@router.get("/lookups")
+def product_lookups(
+    selected_publisher: str | None = None,
+    selected_brand: str | None = None,
+    selected_author_codes: list[str] = Query(default=[]),
+    selected_genre_codes: list[str] = Query(default=[]),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    try:
+        data = _service(context).get_lookup_data(
+            selected_publisher=selected_publisher,
+            selected_brand=selected_brand,
+            selected_author_codes=selected_author_codes,
+            selected_genre_codes=selected_genre_codes,
+        )
+        mappings = {
+            "publishers": ("code", "name", "is_deleted"),
+            "authors": ("code", "name", "is_deleted"),
+            "genres": ("code", "name", "is_deleted"),
+            "brands": ("code", "name", "is_deleted"),
+        }
+        result = {}
+        for key, names in mappings.items():
+            result[key] = [dict(zip(names, row)) for row in data.get(key, [])]
+        return result
+    except Exception as exc:
+        logger.exception("Không thể tải dữ liệu tra cứu sản phẩm")
+        raise service_error(exc) from exc
+
+
+@router.get("/{product_code}/edit")
+def get_product_for_edit(
+    product_code: str,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    try:
+        permissions = _service(context).get_permissions()
+        if not permissions.get("can_edit"):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa sản phẩm.")
+        product = _service(context).get_product_for_edit(product_code)
+        return {"item": _json_product(product), "permissions": permissions}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể tải sản phẩm để chỉnh sửa")
+        raise service_error(exc) from exc
+
+
+@router.get("/{product_code}")
+def get_product_detail(
+    product_code: str,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    try:
+        product = _service(context).get_product_detail(product_code)
+        if product is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
+        return {"item": product, "permissions": _service(context).get_permissions()}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể tải chi tiết sản phẩm")
+        raise service_error(exc) from exc
+
+
+@router.post("")
+def create_product(
+    payload: ProductWrite,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    service = _service(context)
+    try:
+        permissions = service.get_permissions()
+        if not permissions.get("can_add"):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền thêm sản phẩm.")
+        code = service.save_product(payload.model_dump(), product_code=None)
+        return {"created": True, "product_code": code}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể thêm sản phẩm")
+        raise service_error(exc) from exc
+
+
+@router.put("/{product_code}")
+def update_product(
+    product_code: str,
+    payload: ProductWrite,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    service = _service(context)
+    try:
+        permissions = service.get_permissions()
+        if not permissions.get("can_edit"):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa sản phẩm.")
+        code = service.save_product(payload.model_dump(), product_code=product_code)
+        return {"updated": True, "product_code": code}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể cập nhật sản phẩm %s", product_code)
+        raise service_error(exc) from exc
+
+
+@router.delete("/{product_code}")
+def delete_product(
+    product_code: str,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    service = _service(context)
+    try:
+        permissions = service.get_permissions()
+        if not permissions.get("can_delete"):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền xóa sản phẩm.")
+        name = service.soft_delete_product(product_code)
+        return {"deleted": True, "product_code": product_code, "product_name": name}
+    except ProductHasStockError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể xóa mềm sản phẩm %s", product_code)
+        raise service_error(exc) from exc

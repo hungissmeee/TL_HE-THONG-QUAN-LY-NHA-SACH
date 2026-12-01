@@ -1,0 +1,231 @@
+import { FormEvent, useCallback, useEffect, useState, type ReactNode } from "react";
+import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { apiRequest } from "./api";
+
+type CatalogKey = "authors" | "genres" | "publishers" | "brands";
+type CatalogItem = { code: string; name: string; extra: string | null };
+type CatalogResponse = { items: CatalogItem[]; permissions: { can_add: boolean; can_edit: boolean; can_delete: boolean } };
+type LookupItem = { code: string; name: string; is_deleted: boolean };
+type Product = {
+  masp: string; tensp: string; loai: string; dvt: string;
+  gianhap: number | string | null; giaban: number | string | null; slton: number;
+  vat: number | string | null; barcode: string | null;
+  isbn?: string | null; namxb?: number | null; manxb?: string | null;
+  ngaysx?: string | null; math?: string | null;
+  authors?: string[]; genres?: string[];
+  selected_author_codes?: string[]; selected_genre_codes?: string[];
+  ten_nxb?: string; brand_name?: string; brand_origin?: string;
+};
+type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boolean; can_edit_sale_price: boolean };
+type ProductWrite = {
+  tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
+  product_type: "book" | "other"; isbn: string | null; namxb: number | null;
+  manxb: string | null; authors: string[]; genres: string[];
+  ngaysx: string | null; math: string | null;
+};
+const labels: Record<CatalogKey,string> = {authors:"Tác giả",genres:"Thể loại",publishers:"Nhà xuất bản",brands:"Thương hiệu"};
+const extraLabels: Record<CatalogKey,string> = {authors:"",genres:"",publishers:"Địa chỉ",brands:"Xuất xứ"};
+const codeLabels: Record<CatalogKey,string> = {authors:"Mã tác giả",genres:"Mã thể loại",publishers:"Mã NXB",brands:"Mã thương hiệu"};
+const nameLabels: Record<CatalogKey,string> = {authors:"Tên tác giả",genres:"Tên thể loại",publishers:"Tên nhà xuất bản",brands:"Tên thương hiệu"};
+const descriptions: Record<CatalogKey,string> = {
+  authors:"Quản lý thông tin tác giả được sử dụng khi khai báo sách.",
+  genres:"Quản lý thể loại và liên kết thể loại với sách.",
+  publishers:"Quản lý nhà xuất bản và thông tin địa chỉ.",
+  brands:"Quản lý thương hiệu và xuất xứ sản phẩm khác."
+};
+function ErrorMessage({message,onClose}:{message:string;onClose?:()=>void}) {
+  return message ? <div className="business-error"><AlertCircle size={16}/><span>{message}</span>{onClose && <button onClick={onClose} aria-label="Đóng"><X size={15}/></button>}</div> : null;
+}
+function Loading({label="Đang tải dữ liệu..."}:{label?:string}) { return <div className="business-loading"><LoaderCircle size={19} className="spin"/>{label}</div>; }
+function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}) {
+  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button></header>{children}</section></div>;
+}
+function money(value:Product["giaban"]):string {
+  if(value===null||value===undefined||value==="")return "—";
+  const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
+}
+
+export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
+  const [items,setItems]=useState<CatalogItem[]>([]);
+  const [permissions,setPermissions]=useState<CatalogResponse["permissions"]>({can_add:false,can_edit:false,can_delete:false});
+  const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");
+  const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+  const [editing,setEditing]=useState<CatalogItem|null>(null);const [adding,setAdding]=useState(false);
+  const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);
+  const load=useCallback(async(term:string)=>{
+    setLoading(true);setError("");
+    try{const result=await apiRequest<CatalogResponse>("/api/v1/catalogs/"+catalogType+"?keyword="+encodeURIComponent(term));setItems(result.items);setPermissions(result.permissions);}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải danh mục.");}
+    finally{setLoading(false);}
+  },[catalogType]);
+  useEffect(()=>{void load("");setQuery("");setKeyword("");},[load]);
+  function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
+  async function save(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();const form=new FormData(e.currentTarget);const name=String(form.get("name")||"").trim();const extra=String(form.get("extra")||"").trim()||null;
+    if(!name){setError("Vui lòng nhập tên danh mục.");return;}
+    setSaving(true);setError("");
+    try{
+      if(editing)await apiRequest("/api/v1/catalogs/"+catalogType+"/"+encodeURIComponent(editing.code),{method:"PUT",body:JSON.stringify({name,extra})});
+      else await apiRequest("/api/v1/catalogs/"+catalogType,{method:"POST",body:JSON.stringify({name,extra})});
+      setAdding(false);setEditing(null);await load(query);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu danh mục.");}
+    finally{setSaving(false);}
+  }
+  async function remove(){
+    if(!confirmDelete)return;setSaving(true);setError("");
+    try{await apiRequest("/api/v1/catalogs/"+catalogType+"/"+encodeURIComponent(confirmDelete.code),{method:"DELETE"});setConfirmDelete(null);await load(query);}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể xóa danh mục.");}
+    finally{setSaving(false);}
+  }
+  return <section className="business-page">
+    <div className="business-toolbar"><p className="business-description">{descriptions[catalogType]}</p><div className="toolbar-actions">
+      {permissions.can_add&&<button className="primary-button action-button" onClick={()=>setAdding(true)}><Plus size={16}/>Thêm {labels[catalogType].toLowerCase()}</button>}
+      <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
+    </div></div>
+    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
+    <ErrorMessage message={error} onClose={()=>setError("")}/>
+    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table"><thead><tr><th>{codeLabels[catalogType]}</th><th>{nameLabels[catalogType]}</th>{extraLabels[catalogType]&&<th>{extraLabels[catalogType]}</th>}<th className="actions-heading">Thao tác</th></tr></thead><tbody>
+      {items.map(item=><tr key={item.code}><td className="code-cell">{item.code}</td><td>{item.name}</td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}<td><div className="row-actions">
+        {permissions.can_edit&&<button className="small-icon-button" title="Chỉnh sửa" onClick={()=>setEditing(item)}><Pencil size={15}/></button>}
+        {permissions.can_delete&&<button className="small-icon-button danger-icon" title="Xóa mềm" onClick={()=>setConfirmDelete(item)}><Trash2 size={15}/></button>}
+      </div></td></tr>)}
+      {!items.length&&<tr><td colSpan={extraLabels[catalogType]?4:3} className="empty-cell">Không có dữ liệu phù hợp.</td></tr>}
+    </tbody></table></div>}<footer className="table-footer">Tổng số: {items.length}</footer></div>
+    {(adding||editing)&&<Modal title={adding?"Thêm "+labels[catalogType].toLowerCase():"Chỉnh sửa "+labels[catalogType].toLowerCase()} onClose={()=>{setAdding(false);setEditing(null);}}>
+      <form className="business-form" onSubmit={save}>
+        {editing&&<label>Mã danh mục<input value={editing.code} readOnly/></label>}
+        <label>{nameLabels[catalogType]}<input name="name" defaultValue={editing?.name||""} maxLength={100} required autoFocus/></label>
+        {extraLabels[catalogType]&&<label>{extraLabels[catalogType]}<input name="extra" defaultValue={editing?.extra||""} maxLength={catalogType==="publishers"?255:100}/></label>}
+        <div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>{setAdding(false);setEditing(null);}}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":"Lưu"}</button></div>
+      </form>
+    </Modal>}
+    {confirmDelete&&<Modal title="Xác nhận xóa mềm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><p>Bạn có chắc muốn xóa <strong>{confirmDelete.code} – {confirmDelete.name}</strong>?</p><p>Bản ghi sẽ được đánh dấu xóa mềm, không bị xóa vật lý khỏi cơ sở dữ liệu.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={saving} onClick={()=>void remove()}>{saving?"Đang xử lý...":"Xóa mềm"}</button></div></div></Modal>}
+  </section>;
+}
+
+function LookupChecks({label,items,selected,onChange}:{label:string;items:LookupItem[];selected:string[];onChange:(next:string[])=>void}) {
+  const [filter,setFilter]=useState("");
+  const filtered=items.filter(x=>(x.code+" "+x.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
+  function toggle(code:string){onChange(selected.includes(code)?selected.filter(x=>x!==code):[...selected,code]);}
+  return <div className="lookup-field"><div className="lookup-label">{label}</div><input className="lookup-search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder={"Tìm "+label.toLowerCase()+"..."}/><div className="lookup-options">
+    {filtered.map(item=><label className="lookup-option" key={item.code}><input type="checkbox" checked={selected.includes(item.code)} disabled={item.is_deleted&&!selected.includes(item.code)} onChange={()=>toggle(item.code)}/><span>{item.name}</span><small>{item.code}{item.is_deleted?" · Ngừng sử dụng (liên kết cũ)":""}</small></label>)}
+    {!filtered.length&&<span className="muted-small">Không tìm thấy.</span>}
+  </div></div>;
+}
+
+function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:()=>void}) {
+  const isEdit=product!==null;
+  const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[]});
+  const [type,setType]=useState<"book"|"other">(product?.loai==="Sản phẩm khác"?"other":"book");
+  const [publisher,setPublisher]=useState(product?.manxb||"");const [brand,setBrand]=useState(product?.math||"");
+  const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
+  const [nextCode,setNextCode]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
+  useEffect(()=>{
+    let alive=true;
+    async function init(){
+      setLoading(true);
+      try{
+        const params=new URLSearchParams();
+        if(product?.manxb)params.set("selected_publisher",product.manxb);
+        if(product?.math)params.set("selected_brand",product.math);
+        (product?.selected_author_codes||[]).forEach(x=>params.append("selected_author_codes",x));
+        (product?.selected_genre_codes||[]).forEach(x=>params.append("selected_genre_codes",x));
+        const [data,code]=await Promise.all([
+          apiRequest<Record<string,LookupItem[]>>("/api/v1/products/lookups?"+params.toString()),
+          isEdit?Promise.resolve({code:product.masp}):apiRequest<{code:string}>("/api/v1/products/next-code")
+        ]);
+        if(alive){setLookups(data);setNextCode(code.code);}
+      }catch(reason){if(alive)setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu biểu mẫu.");}
+      finally{if(alive)setLoading(false);}
+    }
+    void init();return()=>{alive=false;};
+  },[product,isEdit]);
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();const form=new FormData(e.currentTarget);const val=(key:string)=>String(form.get(key)||"").trim();
+    const name=val("tensp"),unit=val("dvt"),sale=val("giaban"),vat=val("vat");
+    if(!name||!unit||!sale){setError("Vui lòng nhập tên sản phẩm, đơn vị tính và giá bán.");return;}
+    if(type==="book"&&!publisher){setError("Vui lòng chọn nhà xuất bản.");return;}
+    if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
+    const year=val("namxb");
+    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null};
+    setSaving(true);setError("");
+    try{
+      if(isEdit)await apiRequest("/api/v1/products/"+encodeURIComponent(product.masp),{method:"PUT",body:JSON.stringify(payload)});
+      else await apiRequest("/api/v1/products",{method:"POST",body:JSON.stringify(payload)});
+      onSaved();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu sản phẩm.");}
+    finally{setSaving(false);}
+  }
+  return <Modal title={isEdit?"Chỉnh sửa sản phẩm "+product.masp:"Thêm sản phẩm mới"} onClose={onClose} wide>
+    {loading?<Loading label="Đang tải mã và dữ liệu tra cứu..."/>:<form className="business-form product-form" onSubmit={submit}>
+      <ErrorMessage message={error}/>
+      <div className="form-grid">
+        <label>Mã sản phẩm<input value={nextCode} readOnly/></label>
+        <label>Loại sản phẩm<select value={type} disabled={isEdit} onChange={e=>setType(e.target.value as "book"|"other")}><option value="book">Sách</option><option value="other">Sản phẩm khác</option></select></label>
+        <label className="span-2">Tên sản phẩm<input name="tensp" defaultValue={product?.tensp||""} maxLength={150} required/></label>
+        <label>Mã vạch<input name="barcode" defaultValue={product?.barcode||""} maxLength={50}/></label>
+        <label>Đơn vị tính<input name="dvt" defaultValue={product?.dvt||""} maxLength={30} required/></label>
+        <label>Giá nhập (tự động)<input value={product?money(product.gianhap):"Được tính từ phiếu nhập"} readOnly/></label>
+        <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={product?.giaban??""} readOnly={isEdit&&!permissions.can_edit_sale_price} required/></label>
+        <label>Số lượng tồn (tự động)<input value={product?.slton??"0"} readOnly/></label>
+        <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={product?.vat??"0"}/></label>
+      </div>
+      {type==="book"?<div className="subform-section"><h3>Thông tin sách</h3><div className="form-grid">
+        <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
+        <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
+        <label className="span-2">Nhà xuất bản<select value={publisher} onChange={e=>setPublisher(e.target.value)}><option value="">Chọn nhà xuất bản</option>{lookups.publishers.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label>
+      </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
+      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):""}/></label><label>Thương hiệu<select value={brand} onChange={e=>setBrand(e.target.value)}><option value="">Chọn thương hiệu</option>{lookups.brands.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label></div></div>}
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":isEdit?"Lưu thay đổi":"Thêm sản phẩm"}</button></div>
+    </form>}
+  </Modal>;
+}
+
+export function ProductsPage() {
+  const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
+  const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+  const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
+  const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);
+  const load=useCallback(async(term:string)=>{
+    setLoading(true);setError("");
+    try{const [list,rights]=await Promise.all([apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(term)),apiRequest<ProductPermissions>("/api/v1/products/permissions")]);setItems(list.items);setPermissions(rights);}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm.");}
+    finally{setLoading(false);}
+  },[]);
+  useEffect(()=>{void load("");},[load]);
+  function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
+  async function openDetail(code:string){
+    setError("");try{const result=await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code));setDetail(result.item);setPermissions(result.permissions);}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết sản phẩm.");}
+  }
+  async function openEdit(code:string){
+    setError("");try{const result=await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code)+"/edit");setEditing(result.item);setFormOpen(true);setDetail(null);setPermissions(result.permissions);}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm để sửa.");}
+  }
+  async function remove(){
+    if(!confirmDelete)return;setBusy(true);setError("");
+    try{await apiRequest("/api/v1/products/"+encodeURIComponent(confirmDelete.masp),{method:"DELETE"});setConfirmDelete(null);setDetail(null);await load(query);}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể xóa sản phẩm.");}
+    finally{setBusy(false);}
+  }
+  return <section className="business-page">
+    <div className="business-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
+      {permissions.can_add&&<button className="primary-button action-button" onClick={()=>{setEditing(null);setFormOpen(true);}}><Plus size={16}/>Thêm sản phẩm</button>}
+      <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
+    </div></div>
+    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
+    <ErrorMessage message={error} onClose={()=>setError("")}/>
+    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr><th>Mã sản phẩm</th><th>Tên sản phẩm</th><th>Loại sản phẩm</th><th>Đơn vị tính</th><th className="number-cell">Giá nhập</th><th className="number-cell">Giá bán</th><th className="number-cell">Số lượng tồn</th><th className="number-cell">VAT (%)</th><th>Mã vạch</th><th>Thao tác</th></tr></thead><tbody>
+      {items.map(item=><tr key={item.masp}><td className="code-cell">{item.masp}</td><td className="product-name-cell"><button className="table-link" onClick={()=>void openDetail(item.masp)}>{item.tensp}</button></td><td>{item.loai}</td><td>{item.dvt}</td><td className="number-cell">{money(item.gianhap)}</td><td className="number-cell">{money(item.giaban)}</td><td className="number-cell">{item.slton}</td><td className="number-cell">{money(item.vat)}</td><td>{item.barcode||"—"}</td><td><div className="row-actions">
+        {permissions.can_edit&&<button className="small-icon-button" title="Chỉnh sửa" onClick={()=>void openEdit(item.masp)}><Pencil size={15}/></button>}
+        {permissions.can_delete&&<button className="small-icon-button danger-icon" title="Xóa mềm" onClick={()=>setConfirmDelete(item)}><Trash2 size={15}/></button>}
+      </div></td></tr>)}
+      {!items.length&&<tr><td colSpan={10} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
+    </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
+    {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={()=>{setFormOpen(false);setEditing(null);void load(query);}}/>}
+    {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><div className="detail-content"><div className="detail-grid">
+      {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+    </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" onClick={()=>void openEdit(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
+    {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}
+  </section>;
+}
