@@ -17,7 +17,7 @@ from backend.session_store import SessionConfigurationError, SessionStore, decry
 from backend.settings import Settings
 from backend.sql_identity import IdentityError, connect_as_sql_login, read_sql_principal
 
-logger = logging.getLogger("bookhub.web")
+logger = logging.getLogger("bookstore.web")
 
 
 class LoginRequest(BaseModel):

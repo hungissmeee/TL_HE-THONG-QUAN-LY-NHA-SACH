@@ -22,13 +22,13 @@ class SessionStoreError(RuntimeError):
 def _fernet(key: str) -> Fernet:
     if not key:
         raise SessionConfigurationError(
-            "Thiếu BOOKHUB_SESSION_ENCRYPTION_KEY; chưa thể tạo phiên đăng nhập an toàn."
+            "Thiếu BOOKSTORE_SESSION_ENCRYPTION_KEY; chưa thể tạo phiên đăng nhập an toàn."
         )
     try:
         return Fernet(key.encode("ascii"))
     except (ValueError, TypeError, UnicodeEncodeError) as exc:
         raise SessionConfigurationError(
-            "BOOKHUB_SESSION_ENCRYPTION_KEY không hợp lệ."
+            "BOOKSTORE_SESSION_ENCRYPTION_KEY không hợp lệ."
         ) from exc
 
 
@@ -52,7 +52,7 @@ class SessionStore:
 
     @staticmethod
     def _session_key(session_id: str) -> str:
-        return f"bookhub:web:session:{session_id}"
+        return f"bookstore:web:session:{session_id}"
 
     def _write(self, session_id: str, record: dict[str, Any]) -> None:
         remaining = int(record.get("expires_at", 0)) - int(time.time())
@@ -133,7 +133,7 @@ class SessionStore:
         digest = hashlib.sha256(
             f"{username.casefold()}|{client_ip}".encode("utf-8")
         ).hexdigest()
-        return f"bookhub:web:login-failures:{digest}"
+        return f"bookstore:web:login-failures:{digest}"
 
     def is_login_rate_limited(
         self, username: str, client_ip: str, limit: int = 5

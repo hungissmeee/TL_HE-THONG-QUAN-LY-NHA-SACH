@@ -10,7 +10,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện kế 
 4. Tại thư mục `web`, chạy `npm install` rồi `npm run dev`.
 5. Mở `http://127.0.0.1:5173` và đăng nhập bằng SQL Login được cấp.
 
-Vite proxy các request `/api` tới `http://127.0.0.1:8000`; có thể đổi bằng `BOOKHUB_API_TARGET`.
+Vite proxy các request `/api` tới `http://127.0.0.1:8000`; có thể đổi bằng `BOOKSTORE_API_TARGET`.
 
 ## Responsive
 

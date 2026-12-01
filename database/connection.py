@@ -16,14 +16,14 @@ class Database:
         self.username = None
 
         # Cấu hình có thể thay đổi theo máy triển khai mà không sửa mã nguồn.
-        self.server = os.getenv("BOOKHUB_SQL_SERVER", r"localhost")
-        self.database = os.getenv("BOOKHUB_SQL_DATABASE", DB_NAME)
+        self.server = os.getenv("BOOKSTORE_SQL_SERVER", r"localhost")
+        self.database = os.getenv("BOOKSTORE_SQL_DATABASE", DB_NAME)
         self.driver = os.getenv(
-            "BOOKHUB_SQL_DRIVER", "ODBC Driver 18 for SQL Server"
+            "BOOKSTORE_SQL_DRIVER", "ODBC Driver 18 for SQL Server"
         )
-        self.encrypt = os.getenv("BOOKHUB_SQL_ENCRYPT", "yes")
+        self.encrypt = os.getenv("BOOKSTORE_SQL_ENCRYPT", "yes")
         self.trust_server_certificate = os.getenv(
-            "BOOKHUB_TRUST_SERVER_CERTIFICATE", "yes"
+            "BOOKSTORE_TRUST_SERVER_CERTIFICATE", "yes"
         )
 
     @staticmethod

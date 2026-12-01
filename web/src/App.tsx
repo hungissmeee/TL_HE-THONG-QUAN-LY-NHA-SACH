@@ -137,8 +137,8 @@ export default function App() {
       setMenuOpen(false);
       setNotice("Phiên đăng nhập đã hết hạn hoặc quyền SQL Server đã thay đổi. Vui lòng đăng nhập lại.");
     };
-    window.addEventListener("bookhub:session-expired", handleSessionExpired);
-    return () => window.removeEventListener("bookhub:session-expired", handleSessionExpired);
+    window.addEventListener("bookstore:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("bookstore:session-expired", handleSessionExpired);
   }, []);
   useEffect(() => {
     let alive = true;

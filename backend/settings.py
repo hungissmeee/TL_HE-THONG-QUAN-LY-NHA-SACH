@@ -25,16 +25,16 @@ class Settings:
     def from_env(cls) -> "Settings":
         origins = tuple(
             item.strip()
-            for item in os.getenv("BOOKHUB_WEB_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+            for item in os.getenv("BOOKSTORE_WEB_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
             if item.strip()
         )
         return cls(
-            redis_url=os.getenv("BOOKHUB_REDIS_URL", "redis://localhost:6379/0"),
-            session_encryption_key=os.getenv("BOOKHUB_SESSION_ENCRYPTION_KEY", ""),
-            session_cookie_name=os.getenv("BOOKHUB_SESSION_COOKIE", "bookhub_session"),
-            csrf_cookie_name=os.getenv("BOOKHUB_CSRF_COOKIE", "bookhub_csrf"),
-            session_idle_seconds=max(60, int(os.getenv("BOOKHUB_SESSION_IDLE_SECONDS", "1800"))),
-            session_absolute_seconds=max(300, int(os.getenv("BOOKHUB_SESSION_ABSOLUTE_SECONDS", "28800"))),
-            cookie_secure=_as_bool(os.getenv("BOOKHUB_COOKIE_SECURE"), False),
+            redis_url=os.getenv("BOOKSTORE_REDIS_URL", "redis://localhost:6379/0"),
+            session_encryption_key=os.getenv("BOOKSTORE_SESSION_ENCRYPTION_KEY", ""),
+            session_cookie_name=os.getenv("BOOKSTORE_SESSION_COOKIE", "bookstore_session"),
+            csrf_cookie_name=os.getenv("BOOKSTORE_CSRF_COOKIE", "bookstore_csrf"),
+            session_idle_seconds=max(60, int(os.getenv("BOOKSTORE_SESSION_IDLE_SECONDS", "1800"))),
+            session_absolute_seconds=max(300, int(os.getenv("BOOKSTORE_SESSION_ABSOLUTE_SECONDS", "28800"))),
+            cookie_secure=_as_bool(os.getenv("BOOKSTORE_COOKIE_SECURE"), False),
             allowed_origins=origins,
         )

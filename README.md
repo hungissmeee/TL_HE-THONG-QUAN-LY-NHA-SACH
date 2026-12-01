@@ -475,20 +475,20 @@ Các biến cấu hình:
 
 | Biến | Ý nghĩa | Giá trị mẫu |
 |---|---|---|
-| BOOKHUB_SQL_SERVER | Tên máy chủ hoặc SQL Server instance | localhost |
-| BOOKHUB_SQL_DATABASE | Tên database | CSDLQLNHASACH |
-| BOOKHUB_SQL_DRIVER | Tên ODBC Driver | ODBC Driver 18 for SQL Server |
-| BOOKHUB_SQL_ENCRYPT | Bật/tắt mã hóa kết nối | yes |
-| BOOKHUB_TRUST_SERVER_CERTIFICATE | Có tin cậy chứng chỉ máy chủ hay không | yes |
+| BOOKSTORE_SQL_SERVER | Tên máy chủ hoặc SQL Server instance | localhost |
+| BOOKSTORE_SQL_DATABASE | Tên database | CSDLQLNHASACH |
+| BOOKSTORE_SQL_DRIVER | Tên ODBC Driver | ODBC Driver 18 for SQL Server |
+| BOOKSTORE_SQL_ENCRYPT | Bật/tắt mã hóa kết nối | yes |
+| BOOKSTORE_TRUST_SERVER_CERTIFICATE | Có tin cậy chứng chỉ máy chủ hay không | yes |
 
 Windows PowerShell:
 
 ~~~powershell
-$env:BOOKHUB_SQL_SERVER = "localhost"
-$env:BOOKHUB_SQL_DATABASE = "CSDLQLNHASACH"
-$env:BOOKHUB_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
-$env:BOOKHUB_SQL_ENCRYPT = "yes"
-$env:BOOKHUB_TRUST_SERVER_CERTIFICATE = "yes"
+$env:BOOKSTORE_SQL_SERVER = "localhost"
+$env:BOOKSTORE_SQL_DATABASE = "CSDLQLNHASACH"
+$env:BOOKSTORE_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
+$env:BOOKSTORE_SQL_ENCRYPT = "yes"
+$env:BOOKSTORE_TRUST_SERVER_CERTIFICATE = "yes"
 
 python main.py
 ~~~
@@ -496,18 +496,18 @@ python main.py
 Linux/macOS:
 
 ~~~bash
-export BOOKHUB_SQL_SERVER="localhost"
-export BOOKHUB_SQL_DATABASE="CSDLQLNHASACH"
-export BOOKHUB_SQL_DRIVER="ODBC Driver 18 for SQL Server"
-export BOOKHUB_SQL_ENCRYPT="yes"
-export BOOKHUB_TRUST_SERVER_CERTIFICATE="yes"
+export BOOKSTORE_SQL_SERVER="localhost"
+export BOOKSTORE_SQL_DATABASE="CSDLQLNHASACH"
+export BOOKSTORE_SQL_DRIVER="ODBC Driver 18 for SQL Server"
+export BOOKSTORE_SQL_ENCRYPT="yes"
+export BOOKSTORE_TRUST_SERVER_CERTIFICATE="yes"
 
 python main.py
 ~~~
 
 Thay localhost bằng tên máy chủ/instance SQL Server thực tế nếu database không chạy trên máy đang mở ứng dụng.
 
-Trong môi trường production, nên sử dụng chứng chỉ máy chủ được hệ điều hành tin cậy và đặt BOOKHUB_TRUST_SERVER_CERTIFICATE=no. Giá trị yes trong ví dụ chỉ nhằm hỗ trợ môi trường phát triển có chứng chỉ tự ký.
+Trong môi trường production, nên sử dụng chứng chỉ máy chủ được hệ điều hành tin cậy và đặt BOOKSTORE_TRUST_SERVER_CERTIFICATE=no. Giá trị yes trong ví dụ chỉ nhằm hỗ trợ môi trường phát triển có chứng chỉ tự ký.
 
 ### 7.7. Khởi chạy ứng dụng
 

@@ -41,10 +41,10 @@ Tài liệu OpenAPI: `/api/docs`.
 2. Cài dependencies: `pip install -r backend/requirements.txt`.
 3. Cấu hình các biến trong `backend/.env.example` ở môi trường chạy. Không commit file .env thật.
 4. Sinh khóa Fernet: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-5. Chạy Redis và đặt `BOOKHUB_SESSION_ENCRYPTION_KEY` cùng cấu hình SQL Server.
+5. Chạy Redis và đặt `BOOKSTORE_SESSION_ENCRYPTION_KEY` cùng cấu hình SQL Server.
 6. Từ thư mục gốc chạy: `uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload`.
 
-Mặc định cookie Secure tắt để phát triển localhost. Khi triển khai thật bắt buộc dùng HTTPS và đặt `BOOKHUB_COOKIE_SECURE=true`. Chỉ cho phép các origin frontend cụ thể; không cấu hình wildcard khi dùng credentials.
+Mặc định cookie Secure tắt để phát triển localhost. Khi triển khai thật bắt buộc dùng HTTPS và đặt `BOOKSTORE_COOKIE_SECURE=true`. Chỉ cho phép các origin frontend cụ thể; không cấu hình wildcard khi dùng credentials.
 
 ## Giới hạn và kiểm thử
 
