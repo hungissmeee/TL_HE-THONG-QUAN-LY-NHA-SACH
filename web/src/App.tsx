@@ -249,7 +249,7 @@ export default function App() {
   if (checking) return <main className="loading-screen"><div className="loading-spinner" /><span>Đang kiểm tra phiên đăng nhập...</span></main>;
   if (!auth) return <><LoginScreen onLogin={(result) => { clearSavedActivePage(); setAuth(result); setActive("home"); setNotice(""); }} />{notice && <div className="connection-notice"><AlertCircle size={16} />{notice}</div>}</>;
   function navigateTo(page: PageKey) {
-    if (!auth.permissions.includes(page)) return;
+    if (!auth || !auth.permissions.includes(page)) return;
     saveActivePage(page);
     setActive(page);
   }
