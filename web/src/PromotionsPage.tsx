@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Eye, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
+import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
 import { apiRequest } from "./api";
 
 type Promotion = {
@@ -57,7 +57,7 @@ function PromotionForm({ code, onClose, onSaved }: { code: string; onClose: () =
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
-  const [rate, setRate] = useState("10");
+  const [rate, setRate] = useState("0");
   const now = new Date();
   const defaultStart = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const defaultEndDate = new Date(now.getTime() + 30 * 86400000);
@@ -253,7 +253,7 @@ export function PromotionsPage() {
       <form className="search-bar" onSubmit={search}>
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm theo mã hoặc tên khuyến mãi..."/></div>
         <button className="secondary-button" type="submit">Tìm kiếm</button>
-        <label className="muted"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện khuyến mãi đã ngừng</label>
+        <label className="muted"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã xóa</label>
       </form>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(keyword.trim(), showInactive)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
@@ -275,16 +275,14 @@ export function PromotionsPage() {
             <th><SortHead label="Bắt đầu" active={sortKey === "ngaybd"} direction={direction} onClick={() => changeSort("ngaybd")}/></th>
             <th><SortHead label="Kết thúc" active={sortKey === "ngaykt"} direction={direction} onClick={() => changeSort("ngaykt")}/></th>
             <th><SortHead label="Trạng thái" active={sortKey === "trangthai"} direction={direction} onClick={() => changeSort("trangthai")}/></th>
-            <th>Thao tác</th>
           </tr></thead>
           <tbody>
-            {loading ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+            {loading ? <tr><td colSpan={6} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
               : sorted.length === 0 ? <tr><td colSpan={7} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
-              : sorted.map(item => <tr key={item.makm}>
+              : sorted.map(item => <tr key={item.makm} onDoubleClick={() => void openDetail(item.makm)} className="interactive-row">
                 <td>{item.makm}</td><td>{item.tenkm}</td><td>{formatRate(item.tylegiam)}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
                 <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
-                <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Xem " + item.makm} onClick={() => void openDetail(item.makm)}><Eye size={15}/></button></td>
               </tr>)}
           </tbody>
         </table>
