@@ -340,7 +340,7 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
 
   await workspace.getByLabel("Tìm sản phẩm").fill("SP000009");
   await workspace.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
-  await workspace.getByLabel("Nhà cung cấp").fill("Nhà cung cấp thử nghiệm");
+  await workspace.getByRole("textbox", { name: "Nhà cung cấp", exact: true }).fill("Nhà cung cấp thử nghiệm");
   await workspace.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
   await workspace.getByRole("button", { name: "Lập phiếu nhập" }).click();
 
