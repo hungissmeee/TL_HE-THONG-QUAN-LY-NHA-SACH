@@ -1,6 +1,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type ReportItem = { key: string; title: string; search?: boolean; period?: boolean; no_date?: boolean; stock_filter?: boolean };
 type ReportGroup = { title: string; items: ReportItem[] };
@@ -129,21 +130,21 @@ function buildQuery(filters: {
 
 export function ReportsPage() {
   const [groups, setGroups] = useState<ReportGroup[]>([]);
-  const [reportKey, setReportKey] = useState("");
+  const [reportKey, setReportKey] = usePersistentState("bookhub.pageState.reports.reportKey", "");
   const [report, setReport] = useState<ReportData | null>(null);
-  const [startDate, setStartDate] = useState(firstOfMonthIso());
-  const [endDate, setEndDate] = useState(todayIso());
-  const [datePreset, setDatePreset] = useState("this_month");
-  const [period, setPeriod] = useState("day");
-  const [keyword, setKeyword] = useState("");
-  const [threshold, setThreshold] = useState(5);
-  const [stockStatus, setStockStatus] = useState("all");
+  const [startDate, setStartDate] = usePersistentState("bookhub.pageState.reports.startDate", firstOfMonthIso);
+  const [endDate, setEndDate] = usePersistentState("bookhub.pageState.reports.endDate", todayIso);
+  const [datePreset, setDatePreset] = usePersistentState("bookhub.pageState.reports.datePreset", "this_month");
+  const [period, setPeriod] = usePersistentState("bookhub.pageState.reports.period", "day");
+  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.reports.keyword", "");
+  const [threshold, setThreshold] = usePersistentState("bookhub.pageState.reports.threshold", 5);
+  const [stockStatus, setStockStatus] = usePersistentState("bookhub.pageState.reports.stockStatus", "all");
   const [loadingGroups, setLoadingGroups] = useState(true);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [sort, setSort] = useState<SortState | null>(null);
+  const [sort, setSort] = usePersistentState<SortState | null>("bookhub.pageState.reports.sort", null);
 
   useEffect(() => {
     let alive = true;
@@ -152,7 +153,7 @@ export function ReportsPage() {
         if (!alive) return;
         setGroups(result.groups || []);
         const first = result.groups?.[0]?.items?.[0]?.key;
-        if (first) setReportKey(first);
+        if (first && !reportKey) setReportKey(first);
       })
       .catch(reason => {
         if (alive) setError(reason instanceof Error ? reason.message : "Không thể tải danh mục báo cáo.");
@@ -188,7 +189,7 @@ export function ReportsPage() {
   }, [reportKey, startDate, endDate, keyword, queryFor]);
 
   useEffect(() => {
-    if (reportKey && !loadingGroups) { setKeyword(""); void loadReport(true); }
+    if (reportKey && !loadingGroups) { void loadReport(); }
     // Chỉ tự tải khi đổi loại báo cáo; thay đổi bộ lọc chờ người dùng bấm Xem báo cáo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportKey, loadingGroups]);
