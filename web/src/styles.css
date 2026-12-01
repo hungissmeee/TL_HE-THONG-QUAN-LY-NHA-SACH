@@ -1247,3 +1247,81 @@
   }
 }
 
+/* Keep the return cart readable: compact fixed column ratios and scroll inside the table */
+.return-cart-card {
+  width: 100%;
+  min-width: 0;
+}
+.return-cart-card .table-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-x: contain;
+}
+.return-cart-table {
+  width: 100%;
+  min-width: 1060px;
+  table-layout: fixed;
+}
+.return-cart-table th:nth-child(1),
+.return-cart-table td:nth-child(1) { width: 100px; }
+.return-cart-table th:nth-child(2),
+.return-cart-table td:nth-child(2) { width: 270px; }
+.return-cart-table th:nth-child(3),
+.return-cart-table td:nth-child(3) { width: 80px; }
+.return-cart-table th:nth-child(4),
+.return-cart-table td:nth-child(4) { width: 90px; }
+.return-cart-table th:nth-child(5),
+.return-cart-table td:nth-child(5) { width: 80px; }
+.return-cart-table th:nth-child(6),
+.return-cart-table td:nth-child(6) { width: 120px; }
+.return-cart-table th:nth-child(7),
+.return-cart-table td:nth-child(7) { width: 160px; }
+.return-cart-table th:nth-child(8),
+.return-cart-table td:nth-child(8) { width: 160px; }
+.return-cart-table th {
+  white-space: normal;
+  line-height: 1.35;
+  vertical-align: middle;
+}
+.return-cart-table td {
+  vertical-align: middle;
+}
+.return-cart-table td:nth-child(2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.return-cart-table td:nth-child(n+3):nth-child(-n+5) {
+  text-align: center;
+  white-space: nowrap;
+}
+.return-cart-table input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+}
+.return-cart-table select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 22px 6px 7px;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 850px) {
+  .return-cart-card .table-scroll {
+    max-height: 440px;
+  }
+}
+
