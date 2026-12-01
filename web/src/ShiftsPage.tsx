@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
 import { apiRequest, type User } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type Direction = "asc" | "desc";
 type ManagerSortKey = "maca" | "ngaylam" | "soca" | "tgmo" | "tgdong" | "so_nhan_vien" | "tien_dau_ca" | "tien_cuoi_ca" | "trang_thai";
@@ -349,11 +350,11 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
   const [summary, setSummary] = useState<ManagerSummary | null>(null);
   const [current, setCurrent] = useState<ManagerShift[]>([]);
   const [history, setHistory] = useState<ManagerShift[]>([]);
-  const [period, setPeriod] = useState<ShiftPeriod>("this_month");
-  const [startDate, setStartDate] = useState(localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
-  const [endDate, setEndDate] = useState(localDate(today));
-  const [keyword, setKeyword] = useState("");
-  const [query, setQuery] = useState("");
+  const [period, setPeriod] = usePersistentState<ShiftPeriod>("bookhub.pageState.managerShifts.period", "this_month");
+  const [startDate, setStartDate] = usePersistentState("bookhub.pageState.managerShifts.startDate", () => localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [endDate, setEndDate] = usePersistentState("bookhub.pageState.managerShifts.endDate", () => localDate(today));
+  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.managerShifts.keyword", "");
+  const [query, setQuery] = usePersistentState("bookhub.pageState.managerShifts.query", "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -361,8 +362,8 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
   const [detail, setDetail] = useState<ShiftDetail | null>(null);
   const [roster, setRoster] = useState<RosterEmployee[]>([]);
   const [closing, setClosing] = useState<ShiftDetail | null>(null);
-  const [sortKey, setSortKey] = useState<ManagerSortKey>("ngaylam");
-  const [direction, setDirection] = useState<Direction>("desc");
+  const [sortKey, setSortKey] = usePersistentState<ManagerSortKey>("bookhub.pageState.managerShifts.sortKey", "ngaylam");
+  const [direction, setDirection] = usePersistentState<Direction>("bookhub.pageState.managerShifts.direction", "desc");
 
   const sortedHistory = useMemo(
     () => [...history].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
