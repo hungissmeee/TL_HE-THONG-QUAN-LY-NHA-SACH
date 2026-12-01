@@ -952,82 +952,77 @@
   }
 }
 
-/* Full-screen POS workspace while keeping the left navigation visible */
-.app-shell:has(.pos-page-shell) {
+/* POS workspace covers the complete viewport, including the sidebar and topbar */
+.pos-page-shell {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 1000 !important;
   display: flex;
+  flex-direction: column;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  max-height: 100dvh !important;
+  margin: 0 !important;
+  padding: 22px 24px 24px !important;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: var(--bg, #141B26);
+}
+.pos-page-header {
   width: 100%;
-  min-height: 100dvh;
+  flex: 0 0 auto;
 }
-.app-shell:has(.pos-page-shell) > .sidebar {
-  display: flex !important;
-  position: sticky;
-  top: 0;
-  left: auto;
-  right: auto;
-  bottom: auto;
-  z-index: 2;
-  flex: 0 0 235px;
-  width: 235px;
-  min-width: 235px;
-  height: 100dvh;
-  min-height: 0;
-  align-self: flex-start;
-  overflow: hidden;
-}
-.app-shell:has(.pos-page-shell) > .sidebar-backdrop {
-  display: none !important;
-}
-.app-shell:has(.pos-page-shell) > .main-area {
-  flex: 1 1 auto;
-  width: auto;
+.pos-page-content {
+  width: 100%;
   min-width: 0;
-  min-height: 100dvh;
-  margin: 0;
-}
-.app-shell:has(.pos-page-shell) > .main-area > .topbar {
-  display: none;
-}
-.app-shell:has(.pos-page-shell) > .main-area > .page-content {
-  width: 100%;
   max-width: none;
-  min-height: 100dvh;
-  margin: 0;
-  padding: 18px 20px 24px;
+  flex: 1 1 auto;
 }
-.app-shell:has(.pos-page-shell) .pos-page-shell {
+.pos-page-content > .business-form.pos-layout {
   width: 100%;
-  min-height: calc(100dvh - 42px);
-  padding: 0 0 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 370px);
 }
-@media (max-width: 1100px) {
-  .app-shell:has(.pos-page-shell) > .sidebar {
-    position: sticky;
-    transform: none;
-    visibility: visible;
-    flex: 0 0 220px;
-    width: 220px;
-    min-width: 220px;
-    height: 100dvh;
-  }
+.pos-page-content .pos-side {
+  position: sticky;
+  top: 14px;
+}
+.pos-page-content .pos-cart-card .table-scroll {
+  max-height: min(58dvh, 620px);
 }
 @media (max-width: 850px) {
-  .app-shell:has(.pos-page-shell) > .sidebar {
-    flex-basis: 190px;
-    width: 190px;
-    min-width: 190px;
+  .pos-page-shell {
+    padding: 16px 14px 18px !important;
+  }
+  .pos-page-content > .business-form.pos-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pos-page-content .pos-side {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 620px) {
-  .app-shell:has(.pos-page-shell) > .sidebar {
-    flex-basis: 150px;
-    width: 150px;
-    min-width: 150px;
+  .pos-page-shell {
+    padding: 12px 11px 16px !important;
   }
-  .app-shell:has(.pos-page-shell) > .main-area > .page-content {
-    padding: 12px 11px 16px;
+  .pos-page-header {
+    align-items: flex-start;
   }
-  .app-shell:has(.pos-page-shell) .pos-page-shell {
-    min-height: calc(100dvh - 28px);
+  .pos-page-header h2 {
+    font-size: 18px;
+  }
+  .pos-page-header .secondary-button {
+    flex: 0 0 auto;
+    font-size: 11px;
+  }
+  .pos-page-content > .business-form.pos-layout {
+    padding: 0;
+  }
+  .pos-page-content .pos-side {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-
