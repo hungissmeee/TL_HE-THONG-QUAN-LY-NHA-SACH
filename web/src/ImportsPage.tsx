@@ -30,7 +30,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
  const existing=new Set(lines.map(x=>x.product_code));
  const total=lines.reduce((sum,x)=>sum+Number(x.price||0)*Number(x.quantity||0),0);
  function addProduct(code:string){const p=lookups.products.find(x=>x.masp===code);if(!p||existing.has(code))return;setLines(old=>[...old,{product_code:code,quantity:1,price:String(p.price||0),vat:String(p.vat||0)}]);setFilter("");}
- function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){setLines(old=>old.map(x=>x.product_code===code?{...x,[field]:value}:x));}
+ function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){setLines(old=>old.map(x=>{if(x.product_code!==code)return x;if(field==="quantity")return {...x,quantity:Number(value)};if(field==="price")return {...x,price:value};return {...x,vat:value};}));}
  async function save(){
   if(!supplier){setError("Vui lòng chọn nhà cung cấp đang hoạt động.");return;}
   if((!initial||canEditDetails)&&!lines.length){setError("Phiếu nhập phải có ít nhất một sản phẩm.");return;}
