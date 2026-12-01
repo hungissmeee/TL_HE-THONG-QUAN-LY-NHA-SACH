@@ -694,6 +694,17 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await expect(workspace).toHaveCount(0);
   const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
   await expect(detail).toBeVisible();
+  const thermalReceipt = page.locator(".invoice-print-receipt");
+  await expect(thermalReceipt).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(thermalReceipt).toBeVisible();
+  await expect(detail).toBeHidden();
+  const receiptWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
+  expect(receiptWidth).toBeGreaterThan(270);
+  expect(receiptWidth).toBeLessThan(290);
+  await expect(thermalReceipt.getByText("TỔNG THANH TOÁN")).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+  await expect(detail).toBeVisible();
   await expect(page.locator(".sidebar")).toBeVisible();
   expect(submitted).toMatchObject({
     items: [{ product_code: "SP000001", quantity: 1 }],
