@@ -13,7 +13,7 @@ Frontend dùng đường dẫn API tương đối `/api`, vì vậy không cần
 
 ## Điều kiện
 
-1. Có hostname DDNS đầy đủ, ví dụ `ten-may.ddns.net`, cập nhật đúng IP WAN hiện tại.
+1. Có hostname DDNS đầy đủ, ví dụ `qhung.ddns.net`, cập nhật đúng IP WAN hiện tại.
 2. DNS từ mạng ngoài phân giải hostname về IP WAN.
 3. Router có thể chuyển tiếp TCP 80 và 443 đến máy chạy Caddy.
 4. Máy chủ có IP LAN cố định.
@@ -64,17 +64,13 @@ Giữ `--workers 1`: session và giới hạn đăng nhập sai hiện lưu tron
 
 ## Cấu hình Caddy
 
-Tệp mẫu nằm ở `deploy/Caddyfile`. Đặt hai biến môi trường cho tiến trình Caddy:
-
-- `BOOKSTORE_DOMAIN`: hostname DDNS đầy đủ, ví dụ `ten-may.ddns.net` (không thêm `http://` hoặc `https://`).
-- `BOOKSTORE_WEB_ROOT`: đường dẫn tuyệt đối tới thư mục `web/dist`.
+Tệp mẫu nằm ở `deploy/Caddyfile`. Hostname đã được cố định trong `deploy/Caddyfile` là `qhung.ddns.net`. Đặt biến môi trường `BOOKSTORE_WEB_ROOT` cho tiến trình Caddy, là đường dẫn tuyệt đối tới thư mục `web/dist`.
 
 Ví dụ Linux:
 
 ```bash
-export BOOKSTORE_DOMAIN="ten-may.ddns.net"
 export BOOKSTORE_WEB_ROOT="/opt/bookstore/web/dist"
-sudo -E caddy run --config deploy/Caddyfile
+sudo --preserve-env=BOOKSTORE_WEB_ROOT caddy run --config deploy/Caddyfile
 ```
 
 Đây là lệnh chạy thử ở foreground. Khi vận hành lâu dài, cài Caddy thành service để tự khởi động cùng máy chủ và cấp quyền đọc thư mục `web/dist` cho user chạy Caddy. Khi chạy Caddy dưới systemd, cần đặt hai biến trên trong môi trường của chính service; biến export ở terminal không tự truyền sang systemd service.
