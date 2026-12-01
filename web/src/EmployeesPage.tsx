@@ -265,7 +265,7 @@ export function EmployeesPage() {
 
     <div className="table-card">
       <div className="table-footer"><Users size={15}/> Tổng số nhân viên: {items.length}</div>
-      <div className="table-scroll"><table className="data-table">
+      <div className="table-scroll"><table className="data-table employee-list-table">
         <thead><tr>
           <th><SortHead label="Mã nhân viên" active={sortKey === "manv"} direction={direction} onClick={() => changeSort("manv")}/></th>
           <th><SortHead label="Họ tên" active={sortKey === "tennv"} direction={direction} onClick={() => changeSort("tennv")}/></th>
