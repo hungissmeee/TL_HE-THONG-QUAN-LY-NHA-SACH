@@ -253,6 +253,7 @@ export function PromotionsPage() {
       <form className="search-bar" onSubmit={search}>
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm theo mã hoặc tên khuyến mãi..."/></div>
         <button className="secondary-button" type="submit">Tìm kiếm</button>
+        <button type="button" className="text-button" onClick={() => {setKeyword("");void load("",showInactive);}}>Xóa tìm kiếm</button>
         <label className="muted"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã xóa</label>
       </form>
       <div className="toolbar-actions">
