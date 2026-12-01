@@ -55,15 +55,43 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  async function submit(e:FormEvent){e.preventDefault();setError("");if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}if(!cash.trim()||!Number.isFinite(cashNum)||cashNum<total){setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");return}setSaving(true);try{const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify({items:Object.entries(cart).map(([product_code,x])=>({product_code,quantity:x.quantity})),promotion_code:promotion||null,cash:cashNum.toFixed(2)})});saved(r.mahd)}catch(e){setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.")}finally{setSaving(false)}}
  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label="Lập hóa đơn">
  <header className="modal-header"><h2>Lập hóa đơn bán hàng</h2><button className="icon-button" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
- {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form" onSubmit={submit}>
- <div className="invoice-info-grid"><label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label><label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label><label>Khuyến mãi<select value={promotion} onChange={e=>setPromotion(e.target.value)}><option value="">Không áp dụng</option>{look.promotions.map(p=><option key={p.code} value={p.code}>{p.name} ({num(p.discount_rate)}%)</option>)}</select></label></div>
- <label>Tìm sản phẩm<input autoFocus value={search} onChange={e=>{setSearch(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Mã, tên, mã vạch hoặc ISBN..."/></label><p className="muted-small">Chọn một gợi ý hoặc nhập chính xác mã sản phẩm, mã vạch, ISBN rồi nhấn Enter.</p>
- {matches.length>0&&<div className="invoice-product-results">{matches.map(p=><button type="button" key={p.masp} onClick={()=>add(p)}><strong>{p.masp} · {p.tensp}</strong><small>{p.dvt||"—"} · Tồn {p.stock} · {money(p.price)} · VAT {num(p.vat)}%</small></button>)}</div>}
- <div className="table-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
- {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td>{x.product.tensp}</td><td>{money(x.product.price)}</td><td>{num(x.product.vat)}%</td><td><input aria-label={"Số lượng "+code} type="number" min="1" max={x.product.stock} value={x.quantity} onChange={e=>qty(code,Number(e.target.value))}/></td><td>{money(num(x.product.price)*x.quantity)}</td><td><button type="button" className="small-icon-button" onClick={()=>qty(code,0)} title="Bỏ"><X size={15}/></button></td></tr>)}
- {!Object.keys(cart).length&&<tr><td colSpan={7} className="empty-cell">Chưa có sản phẩm trong giỏ hàng.</td></tr>}</tbody></table></div></div>
- <div className="invoice-payment-grid"><label>Tiền khách đưa<input value={cash} onChange={e=>setCash(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label><div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá ({rate}%)</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div><div><span>Tiền thừa</span><strong>{money(change)}</strong></div></div></div>
- {error&&<div className="business-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
+ {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}>
+ <section className="pos-main">
+  <div className="pos-panel pos-product-panel">
+   <div className="pos-panel-heading"><div><h3>Chọn sản phẩm</h3><p>Tìm theo mã, tên, mã vạch hoặc ISBN rồi thêm vào giỏ hàng</p></div><span className="pos-count">{Object.keys(cart).length} sản phẩm</span></div>
+   <label className="pos-search-field"><span>Tìm sản phẩm</span><div className="pos-search-control"><Search size={17}/><input aria-label="Tìm sản phẩm" autoFocus value={search} onChange={e=>{setSearch(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Nhập mã, tên, mã vạch hoặc ISBN..."/></div></label>
+   <p className="pos-helper">Chọn một gợi ý hoặc nhập chính xác mã sản phẩm, mã vạch, ISBN rồi nhấn Enter.</p>
+   {matches.length>0&&<div className="invoice-product-results pos-product-results">{matches.map(p=><button type="button" key={p.masp} onClick={()=>add(p)}><strong>{p.masp} · {p.tensp}</strong><small>{p.dvt||"—"} · Tồn {p.stock} · {money(p.price)} · VAT {num(p.vat)}%</small></button>)}</div>}
+  </div>
+  <section className="pos-panel pos-cart-panel">
+   <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+x.quantity,0)} sản phẩm</span></div>
+   <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
+   {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td>{x.product.tensp}</td><td>{money(x.product.price)}</td><td>{num(x.product.vat)}%</td><td><input aria-label={"Số lượng "+code} type="number" min="1" max={x.product.stock} value={x.quantity} onChange={e=>qty(code,Number(e.target.value))}/></td><td>{money(num(x.product.price)*x.quantity)}</td><td><button type="button" className="small-icon-button" onClick={()=>qty(code,0)} title="Bỏ"><X size={15}/></button></td></tr>)}
+   {!Object.keys(cart).length&&<tr><td colSpan={7} className="empty-cell">Chưa có sản phẩm trong giỏ hàng.</td></tr>}</tbody></table></div></div>
+  </section>
+ </section>
+ <aside className="pos-side">
+  <section className="pos-panel pos-info-panel">
+   <div className="pos-panel-heading"><div><h3>Thông tin hóa đơn</h3><p>Nhân viên, ca làm việc và ưu đãi</p></div></div>
+   <div className="pos-fields">
+    <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
+    <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
+    <label>Khuyến mãi<select value={promotion} onChange={e=>setPromotion(e.target.value)}><option value="">Không áp dụng</option>{look.promotions.map(p=><option key={p.code} value={p.code}>{p.name} ({num(p.discount_rate)}%)</option>)}</select></label>
+   </div>
+  </section>
+  <section className="pos-panel pos-checkout-panel">
+   <div className="pos-panel-heading"><div><h3>Thanh toán</h3><p>Kiểm tra số tiền trước khi lưu hóa đơn</p></div></div>
+   <div className="invoice-totals pos-totals">
+    <div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div>
+    <div><span>Giảm giá ({rate}%)</span><strong>− {money(discount)}</strong></div>
+    <div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>
+   </div>
+   <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" value={cash} onChange={e=>setCash(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
+   <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div>
+   {error&&<div className="business-error pos-error">{error}</div>}
+   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
+  </section>
+ </aside>
  </form>}
  {error&&!look&&<div className="business-error">{error}</div>}</section></div>
 }
