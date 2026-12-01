@@ -1714,3 +1714,142 @@
   }
 }
 
+/* Consistent base styling for controls across every module */
+:root {
+  color-scheme: dark;
+  --control-bg: #263448;
+  --control-bg-hover: #2D3D53;
+  --control-border: #46546A;
+  --control-border-focus: #6E9ED8;
+  --control-text: #F3F4F6;
+  --control-muted: #91A1B6;
+}
+input,
+select,
+textarea {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  color: var(--control-text);
+  background-color: var(--control-bg);
+  outline: none;
+  transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+}
+input:not([type="checkbox"]):not([type="radio"]):hover,
+select:hover,
+textarea:hover {
+  border-color: #60748F;
+  background-color: var(--control-bg-hover);
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--control-border-focus);
+  box-shadow: 0 0 0 3px rgba(110,158,216,.16);
+}
+input::placeholder,
+textarea::placeholder {
+  color: #8291A5;
+  opacity: 1;
+}
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+  color: #91A1B6;
+  border-color: #354256;
+  background: #202938;
+  opacity: .78;
+}
+input[readonly] {
+  color: #AAB7C8;
+  background: #202938;
+}
+select {
+  padding-right: 32px;
+  color-scheme: dark;
+  cursor: pointer;
+}
+select option {
+  color: #F3F4F6;
+  background: #202938;
+}
+textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: #6E9ED8;
+  cursor: pointer;
+}
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"] {
+  color-scheme: dark;
+}
+label {
+  min-width: 0;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #6E9ED8;
+  outline-offset: 2px;
+}
+/* Fill previously unstyled POS layout variants */
+.import-pos-page .pos-layout,
+.invoice-pos-page .pos-layout {
+  min-width: 0;
+}
+.import-pos-page .pos-info-panel,
+.invoice-pos-page .pos-info-panel {
+  min-width: 0;
+}
+.invoice-pos-page .pos-product-panel {
+  min-width: 0;
+}
+.return-pos-page .return-pos-side {
+  min-width: 0;
+  align-content: start;
+}
+.return-pos-page .return-reason-panel {
+  min-width: 0;
+}
+.return-pos-page .return-reason-field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  color: #C9D5E3;
+  font-size: 12px;
+  font-weight: 650;
+}
+.return-pos-page .return-reason-field input {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    max-width: 100%;
+  }
+}
+
