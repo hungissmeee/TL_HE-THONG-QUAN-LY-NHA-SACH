@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { apiRequest } from "./api";
 
@@ -235,7 +235,7 @@ export function ReportsPage() {
   groupHeaders.forEach(group => {
     for (let column = group.start; column <= group.end; column += 1) groupedColumns.add(column);
   });
-  const groupHeaderCells: React.ReactNode[] = [];
+  const groupHeaderCells: ReactNode[] = [];
   let nextGroupColumn = 0;
   groupHeaders.forEach((group, index) => {
     for (let column = nextGroupColumn; column < group.start; column += 1) {
