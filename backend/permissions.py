@@ -1,0 +1,38 @@
+"""Chính sách trang web được đồng bộ từ ui/permissions.py của ứng dụng desktop."""
+
+ROLE_PAGE_ACCESS = {
+    "Quản lý": (
+        "home", "products", "suppliers", "imports", "invoices",
+        "returns", "promotions", "authors", "genres", "publishers", "brands",
+        "shifts", "report_center",
+    ),
+    "Thu ngân": ("home", "products", "invoices", "shifts"),
+    "Nhân viên kho": (
+        "home", "products", "suppliers", "imports", "authors",
+        "genres", "publishers", "brands", "shifts",
+    ),
+    "Kế toán": (
+        "home", "products", "suppliers", "imports", "invoices",
+        "returns", "shifts", "report_center",
+    ),
+}
+
+ALL_PAGE_KEYS = frozenset(
+    page for pages in ROLE_PAGE_ACCESS.values() for page in pages
+) | {"employees"}
+
+SQL_ROLE_TO_DISPLAY = {
+    "rl_QuanLy": "Quản lý",
+    "rl_ThuNgan": "Thu ngân",
+    "rl_NhanVienKho": "Nhân viên kho",
+    "rl_KeToan": "Kế toán",
+}
+
+
+def permissions_for(username: str, role: str) -> list[str]:
+    if str(username or "").strip().casefold() == "admin":
+        return sorted(ALL_PAGE_KEYS)
+    for role_name, pages in ROLE_PAGE_ACCESS.items():
+        if role_name.casefold() == str(role or "").strip().casefold():
+            return sorted(pages)
+    return ["home"]
