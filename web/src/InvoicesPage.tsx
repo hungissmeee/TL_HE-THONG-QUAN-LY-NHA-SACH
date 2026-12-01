@@ -77,7 +77,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 }
 
 export function InvoicesPage(){
- const now=new Date(),[from,setFrom]=useState(iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=useState(iso(now));
+ const now=new Date(),[from,setFrom]=useState(iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=useState(iso(now)),[quick,setQuick]=useState("this_month");
  const [keyword,setKeyword]=useState(""),[query,setQuery]=useState(""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false),[canCancel,setCanCancel]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
  const [sortKey,setSortKey]=useState<keyof Invoice>("ngaylap"),[direction,setDirection]=useState<Direction>("desc");
