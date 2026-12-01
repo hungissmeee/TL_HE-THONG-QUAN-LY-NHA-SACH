@@ -9,9 +9,9 @@ permissions:
   contents: read
 jobs:
   build:
-    name: TypeScript check và Vite build
+    name: TypeScript, Vite build và Playwright E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -19,9 +19,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Install dependencies
         working-directory: web
         run: npm install
       - name: Build frontend
         working-directory: web
         run: npm run build
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: web
+        run: npm run test:e2e
