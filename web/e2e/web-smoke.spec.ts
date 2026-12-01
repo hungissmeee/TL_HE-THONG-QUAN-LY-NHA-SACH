@@ -585,3 +585,57 @@ test("manager opens a historical shift detail from its code link", async ({ page
   await expect(dialog.getByText("Nhân viên đăng ký ca (2)")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Xóa ca" })).toBeVisible();
 });
+
+
+test("promotion creation accepts a valid 20 percent discount", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  let created = false;
+  await page.route("**/api/v1/promotions**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/promotions/next-code" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: "KM000777" }) });
+    }
+    if (url.pathname === "/api/v1/promotions" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: created ? [{
+          makm: "KM000777", tenkm: "Khuyến mãi 20 phần trăm", tylegiam: "20.00",
+          ngaybd: "2026-12-01T10:00:00", ngaykt: "2026-12-31T10:00:00",
+          is_deleted: false, trangthai: "Đang áp dụng",
+        }] : [],
+        keyword: "", show_inactive: false, permissions: { can_manage: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/promotions" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        created: true, makm: "KM000777",
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
+      detail: "Unexpected promotion API: " + request.method() + " " + url.pathname,
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hóa đơn" }).click().catch(() => undefined);
+  await page.getByRole("button", { name: "Khuyến mãi" }).click();
+  await page.getByRole("button", { name: "Thêm khuyến mãi" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Thêm chương trình khuyến mãi" });
+  await dialog.getByLabel("Tên chương trình *").fill("Khuyến mãi 20 phần trăm");
+  await dialog.getByLabel("Tỷ lệ giảm (%) *").fill("20");
+  await expect(dialog.getByLabel("Tỷ lệ giảm (%) *")).toHaveValue("20");
+  await dialog.getByRole("button", { name: "Tạo khuyến mãi" }).click();
+
+  await expect(page.getByText("Đã tạo chương trình khuyến mãi.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /KM000777.*Khuyến mãi 20 phần trăm.*20,00%/ })).toBeVisible();
+  expect(submitted).toMatchObject({
+    name: "Khuyến mãi 20 phần trăm",
+    discount_rate: "20.00",
+  });
+  expect(submitted?.start_at).toEqual(expect.any(String));
+  expect(submitted?.end_at).toEqual(expect.any(String));
+});
