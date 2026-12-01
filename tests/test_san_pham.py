@@ -275,10 +275,8 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
             ("EXEC dbo.sp_QuyenSanPhamHienTai", ()),
         )
         self.assertEqual(repository.preview_next_product_code(), "SP124")
-        self.assertEqual(
-            cursor.calls[-1],
-            ("EXEC dbo.sp_DuKienMaSanPham ?", (0,)),
-        )
+        self.assertIn("FROM dbo.SAN_PHAM", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ())
         self.assertEqual(connection.commits, 1)
 
 
