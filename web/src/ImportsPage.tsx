@@ -1,0 +1,120 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Eye, FilePlus2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { apiRequest } from "./api";
+
+type ImportRow={mapn:string;ngaynhap:string;manv:string|null;tennv:string|null;mancc:string;tenncc:string;loai:string;shdncc:string|null;total:number|string;status:number};
+type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null};
+type Supplier={code:string;name:string};
+type Line={product_code:string;quantity:number;price:string;vat:string};
+type Header={mapn:string;ngaynhap:string;loai:string;shdncc:string|null;total:number|string;manv:string|null;tennv:string|null;mancc:string;tenncc:string;status:number;has_later_stock_movement?:boolean;history_check_incomplete?:boolean};
+type DetailLine={masp:string;tensp:string;dvt:string;quantity:number;price:number|string;vat:number|string;has_later_movement?:boolean};
+type Permissions={can_edit_header:boolean;can_edit_details:boolean;can_cancel:boolean;has_later_stock_movement:boolean;history_check_incomplete:boolean};
+type Lookups={employee:{manv:string|null;tennv:string;vaitro:string};suppliers:Supplier[];products:Product[];import_types:string[]};
+type SortKey=keyof ImportRow;type Direction="asc"|"desc";
+
+function money(value:number|string|null|undefined){return Number(value||0).toLocaleString("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});}
+function dateOnly(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString("vi-VN");}
+function localDate(d:Date){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function compare(a:unknown,b:unknown){if(a==null||a==="")return b==null||b===""?0:1;if(b==null||b==="")return -1;const x=String(a),y=String(b);if(/^-?\d+(?:\.\d+)?$/.test(x)&&/^-?\d+(?:\.\d+)?$/.test(y))return Number(x)-Number(y);return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(x,y);}
+function SortHead({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;}
+function Modal({title,children,onClose,wide=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true"><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></div>;}
+function ErrorText({message}:{message:string}){return message?<div className="business-error"><AlertCircle size={15}/>{message}</div>:null;}
+
+function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:Lookups;initial?:{header:Header;items:DetailLine[];permissions:Permissions};onClose:()=>void;onSaved:()=>void;canEditDetails:boolean}){
+ const [supplier,setSupplier]=useState(initial?.header.mancc||lookups.suppliers[0]?.code||"");
+ const [invoice,setInvoice]=useState(initial?.header.shdncc||"");
+ const [type,setType]=useState(initial?.header.loai||lookups.import_types[0]);
+ const [lines,setLines]=useState<Line[]>(initial?.items.map(x=>({product_code:x.masp,quantity:x.quantity,price:String(x.price),vat:String(x.vat)}))||[]);
+ const [filter,setFilter]=useState("");const [error,setError]=useState("");const [saving,setSaving]=useState(false);
+ const products=lookups.products.filter(x=>(x.masp+" "+x.tensp+" "+(x.barcode||"")+" "+(x.isbn||"")).toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
+ const existing=new Set(lines.map(x=>x.product_code));
+ const total=lines.reduce((sum,x)=>sum+Number(x.price||0)*Number(x.quantity||0),0);
+ function addProduct(code:string){const p=lookups.products.find(x=>x.masp===code);if(!p||existing.has(code))return;setLines(old=>[...old,{product_code:code,quantity:1,price:String(p.price||0),vat:String(p.vat||0)}]);setFilter("");}
+ function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){setLines(old=>old.map(x=>x.product_code===code?{...x,[field]:value}:x));}
+ async function save(){
+  if(!supplier){setError("Vui lòng chọn nhà cung cấp đang hoạt động.");return;}
+  if((!initial||canEditDetails)&&!lines.length){setError("Phiếu nhập phải có ít nhất một sản phẩm.");return;}
+  if(lines.some(x=>!Number.isInteger(Number(x.quantity))||Number(x.quantity)<=0||!Number.isFinite(Number(x.price))||Number(x.price)<=0||!Number.isFinite(Number(x.vat))||Number(x.vat)<0||Number(x.vat)>100)){setError("Số lượng, đơn giá hoặc VAT có giá trị không hợp lệ.");return;}
+  setSaving(true);setError("");
+  try{
+   if(initial){
+    await apiRequest("/api/v1/imports/"+encodeURIComponent(initial.header.mapn)+"/header",{method:"PUT",body:JSON.stringify({supplier_code:supplier,supplier_invoice:invoice.trim()||null})});
+    if(canEditDetails)await apiRequest("/api/v1/imports/"+encodeURIComponent(initial.header.mapn)+"/details",{method:"PUT",body:JSON.stringify({items:lines.map(x=>({...x,quantity:Number(x.quantity)}))})});
+   }else{
+    await apiRequest("/api/v1/imports",{method:"POST",body:JSON.stringify({supplier_code:supplier,supplier_invoice:invoice.trim()||null,import_type:type,items:lines.map(x=>({...x,quantity:Number(x.quantity)}))})});
+   }
+   onSaved();
+  }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu phiếu nhập.");}
+  finally{setSaving(false);}
+ }
+ return <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={onClose} wide>
+  <form className="business-form import-editor" onSubmit={e=>{e.preventDefault();void save();}}>
+   <div className="form-grid">
+    <label>Nhân viên lập<input value={lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
+    <label>Nhà cung cấp<select value={supplier} onChange={e=>setSupplier(e.target.value)}>{lookups.suppliers.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</select></label>
+    {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
+    <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>setInvoice(e.target.value)} maxLength={50}/></label>
+   </div>
+   {(!initial||canEditDetails)?<section className="import-lines">
+    <h3>Sản phẩm nhập kho</h3>
+    {!initial&&<><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Tìm theo mã, tên, mã vạch hoặc ISBN..."/>{filter&&<div className="import-product-results">{products.slice(0,15).map(x=><button type="button" key={x.masp} disabled={existing.has(x.masp)} onClick={()=>addProduct(x.masp)}><strong>{x.masp}</strong> · {x.tensp}<small>Giá nhập hiện tại: {money(x.price)}</small></button>)}</div>}</>}
+    <div className="table-scroll"><table className="data-table import-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá nhập (đã gồm VAT)</th><th>VAT (%)</th><th>Thành tiền</th><th/></tr></thead><tbody>
+     {lines.map(line=>{const p=lookups.products.find(x=>x.masp===line.product_code);return <tr key={line.product_code}><td>{line.product_code}</td><td>{p?.tensp||line.product_code}</td><td>{p?.dvt||"—"}</td><td><input aria-label={"Số lượng "+line.product_code} type="number" min="1" step="1" value={line.quantity} onChange={e=>updateLine(line.product_code,"quantity",e.target.value)}/></td><td><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td><td><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td><td>{money(Number(line.price||0)*Number(line.quantity||0))}</td><td><button type="button" className="small-icon-button danger-icon" onClick={()=>setLines(old=>old.filter(x=>x.product_code!==line.product_code))}><Trash2 size={14}/></button></td></tr>;})}
+     {!lines.length&&<tr><td colSpan={8} className="empty-cell">Chưa có sản phẩm trong phiếu.</td></tr>}
+    </tbody></table></div><div className="import-total">Tổng giá trị: <strong>{money(total)} đ</strong></div>
+   </section>:<div className="inline-notice">Không thể sửa chi tiết vì sản phẩm đã phát sinh giao dịch kho sau phiếu nhập. Bạn vẫn có thể sửa thông tin chung.</div>}
+   <ErrorText message={error}/>
+   <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Đóng</button><button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":initial?"Lưu thay đổi":"Lập phiếu nhập"}</button></div>
+  </form>
+ </Modal>;
+}
+
+export function ImportsPage(){
+ const today=new Date();const [startDate,setStartDate]=useState(localDate(new Date(today.getFullYear(),today.getMonth(),1)));const [endDate,setEndDate]=useState(localDate(today));
+ const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");const [items,setItems]=useState<ImportRow[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+ const [sortKey,setSortKey]=useState<SortKey>("ngaynhap");const [direction,setDirection]=useState<Direction>("desc");
+ const [lookups,setLookups]=useState<Lookups|null>(null);const [canCreate,setCanCreate]=useState(false);
+ const [detail,setDetail]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
+ const [editor,setEditor]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);const [creating,setCreating]=useState(false);
+ const [confirmCancel,setConfirmCancel]=useState<string|null>(null);const [busy,setBusy]=useState(false);
+ const sorted=useMemo(()=>[...items].sort((a,b)=>compare(a[sortKey],b[sortKey])*(direction==="asc"?1:-1)),[items,sortKey,direction]);
+ const load=useCallback(async(term:string,from:string,to:string)=>{
+  if(!from||!to||from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return;}
+  setLoading(true);setError("");
+  try{const result=await apiRequest<{items:ImportRow[]}>("/api/v1/imports?start_date="+from+"&end_date="+to+"&keyword="+encodeURIComponent(term));setItems(result.items);}
+  catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải phiếu nhập.");}
+  finally{setLoading(false);}
+ },[]);
+ useEffect(()=>{void load("",startDate,endDate);},[load]);
+ useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(()=>setCanCreate(false));},[]);
+ async function loadLookups(){if(lookups)return lookups;const result=await apiRequest<Lookups>("/api/v1/imports/lookups");setLookups(result);return result;}
+ async function openCreate(){setError("");try{await loadLookups();setCreating(true);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu lập phiếu.");}}
+ async function openDetail(code:string){setError("");try{const result=await apiRequest<{header:Header;items:DetailLine[];permissions:Permissions}>("/api/v1/imports/"+encodeURIComponent(code));setDetail(result);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết phiếu nhập.");}}
+ async function openEdit(){if(!detail)return;try{const data=lookups||await loadLookups();setLookups(data);setEditor(detail);setDetail(null);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu chỉnh sửa.");}}
+ async function cancel(){if(!confirmCancel)return;setBusy(true);setError("");try{await apiRequest("/api/v1/imports/"+encodeURIComponent(confirmCancel)+"/cancel",{method:"POST"});setConfirmCancel(null);setDetail(null);await load(query,startDate,endDate);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể hủy phiếu nhập.");}finally{setBusy(false);}}
+ function sort(key:SortKey){if(sortKey===key)setDirection(v=>v==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc");}}
+ return <section className="business-page">
+  <div className="business-toolbar"><p className="business-description">Theo dõi chứng từ nhập kho, tồn kho và giá nhập bình quân. Việc sửa/hủy phụ thuộc lịch sử giao dịch sau thời điểm nhập.</p><div className="toolbar-actions">{canCreate&&<button className="primary-button action-button" onClick={()=>void openCreate()}><FilePlus2 size={16}/>Lập phiếu nhập</button>}<button className="secondary-button action-button" onClick={()=>void load(query,startDate,endDate)}><RefreshCw size={15}/>Làm mới</button></div></div>
+  <form className="search-bar import-filter" onSubmit={e=>{e.preventDefault();const term=keyword.trim();setQuery(term);void load(term,startDate,endDate);}}>
+   <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã phiếu, số HĐ NCC, nhà cung cấp hoặc nhân viên..."/></div>
+   <label>Từ ngày<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)}/></label><label>Đến ngày<input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
+   <button className="secondary-button">Lọc</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");const from="1753-01-01",to=localDate(new Date());setStartDate(from);setEndDate(to);void load("",from,to);}}>Toàn bộ</button>
+  </form><ErrorText message={error}/>
+  <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải phiếu nhập...</div>:<div className="table-scroll"><table className="data-table"><thead><tr>
+   <th><SortHead label="Mã phiếu" active={sortKey==="mapn"} direction={direction} onClick={()=>sort("mapn")}/></th><th><SortHead label="Ngày nhập" active={sortKey==="ngaynhap"} direction={direction} onClick={()=>sort("ngaynhap")}/></th>
+   <th><SortHead label="Nhà cung cấp" active={sortKey==="tenncc"} direction={direction} onClick={()=>sort("tenncc")}/></th><th><SortHead label="Nhân viên lập" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th>
+   <th><SortHead label="Loại phiếu" active={sortKey==="loai"} direction={direction} onClick={()=>sort("loai")}/></th><th><SortHead label="Số HĐ NCC" active={sortKey==="shdncc"} direction={direction} onClick={()=>sort("shdncc")}/></th>
+   <th><SortHead label="Tổng giá trị" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><SortHead label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th><th>Thao tác</th>
+  </tr></thead><tbody>{sorted.map(x=><tr key={x.mapn}><td className="code-cell">{x.mapn}</td><td>{dateOnly(x.ngaynhap)}</td><td>{x.tenncc} ({x.mancc})</td><td>{x.tennv||x.manv||"Admin"}</td><td>{x.loai}</td><td>{x.shdncc||"—"}</td><td className="number-cell">{money(x.total)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Có hiệu lực":"Đã hủy"}</span></td><td><button className="small-icon-button" title="Xem chi tiết" onClick={()=>void openDetail(x.mapn)}><Eye size={15}/></button></td></tr>)}{!items.length&&<tr><td colSpan={9} className="empty-cell">Không có phiếu nhập phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số phiếu nhập: {items.length}</footer></div>
+  {detail&&<Modal title={"Chi tiết phiếu nhập "+detail.header.mapn} onClose={()=>setDetail(null)} wide><div className="detail-content">
+   <div className="detail-grid">{[["Ngày nhập",dateOnly(detail.header.ngaynhap)],["Loại phiếu",detail.header.loai],["Nhà cung cấp",detail.header.tenncc+" ("+detail.header.mancc+")"],["Số HĐ NCC",detail.header.shdncc||"—"],["Nhân viên lập",detail.header.tennv||detail.header.manv||"Admin"],["Trạng thái",detail.header.status===1?"Có hiệu lực":"Đã hủy"],["Tổng giá trị",money(detail.header.total)+" đ"]].map(([k,v])=><div className="detail-field" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
+   {detail.permissions.history_check_incomplete&&<div className="inline-notice">Không đủ quyền đọc lịch sử đổi trả để xác minh việc sửa/hủy chi tiết; hệ thống đã khóa an toàn các thao tác này.</div>}
+   {detail.permissions.has_later_stock_movement&&<div className="inline-notice">Sản phẩm trong phiếu đã phát sinh giao dịch kho tiếp theo. Không thể sửa chi tiết hoặc hủy phiếu này.</div>}
+   <div className="table-scroll"><table className="data-table"><thead><tr><th>Mã SP</th><th>Tên sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá đã gồm VAT</th><th>VAT (%)</th><th>Thành tiền</th></tr></thead><tbody>{detail.items.map(x=><tr key={x.masp}><td>{x.masp}</td><td>{x.tensp}</td><td>{x.dvt}</td><td>{x.quantity}</td><td>{money(x.price)}</td><td>{money(x.vat)}</td><td>{money(Number(x.price)*x.quantity)}</td></tr>)}</tbody></table></div>
+   <div className="modal-actions">{detail.permissions.can_edit_header&&<button className="secondary-button" onClick={()=>void openEdit()}><Pencil size={15}/>Chỉnh sửa</button>}{detail.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirmCancel(detail.header.mapn)}><Trash2 size={15}/>Hủy phiếu nhập</button>}<button className="secondary-button" onClick={()=>window.print()}><Printer size={15}/>In</button><button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div>
+  </div></Modal>}
+  {creating&&lookups&&<ImportEditor lookups={lookups} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);void load(query,startDate,endDate);}} canEditDetails={true}/>}
+  {editor&&lookups&&<ImportEditor lookups={lookups} initial={editor} canEditDetails={editor.permissions.can_edit_details} onClose={()=>setEditor(null)} onSaved={()=>{setEditor(null);void load(query,startDate,endDate);}}/>}
+  {confirmCancel&&<Modal title="Xác nhận hủy phiếu nhập" onClose={()=>setConfirmCancel(null)}><div className="confirm-content"><p>Bạn có chắc muốn hủy phiếu nhập <strong>{confirmCancel}</strong>?</p><p>SQL Server sẽ kiểm tra lịch sử giao dịch và hoàn tác tồn kho/giá nhập trong một giao dịch. Nếu không đủ điều kiện, toàn bộ thao tác sẽ bị từ chối.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmCancel(null)}>Không hủy</button><button className="danger-button" disabled={busy} onClick={()=>void cancel()}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></Modal>}
+ </section>;
+}

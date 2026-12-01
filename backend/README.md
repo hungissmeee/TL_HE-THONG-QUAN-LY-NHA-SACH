@@ -1,6 +1,6 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu) và nhà cung cấp. Các phân hệ chứng từ, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp và phiếu nhập. Các phân hệ chứng từ, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
@@ -42,6 +42,13 @@ Từ phiên bản này, toàn bộ cấu hình môi trường sử dụng tiền
 | GET | `/api/v1/suppliers/{supplier_code}` | Chi tiết nhà cung cấp |
 | POST/PUT | `/api/v1/suppliers` và `/api/v1/suppliers/{supplier_code}` | Thêm/cập nhật nhà cung cấp (Quản lý/Admin) |
 | PATCH | `/api/v1/suppliers/{supplier_code}/status` | Ngừng hoạt động/kích hoạt lại (Quản lý/Admin) |
+| GET | `/api/v1/imports` | Tìm kiếm phiếu nhập theo ngày và từ khóa |
+| GET | `/api/v1/imports/lookups` | Dữ liệu nhà cung cấp, sản phẩm và nhân viên để lập phiếu |
+| GET | `/api/v1/imports/{import_code}` | Chi tiết phiếu, lịch sử kho và quyền sửa/hủy |
+| POST | `/api/v1/imports` | Lập phiếu nhập và cập nhật tồn kho qua Stored Procedure |
+| PUT | `/api/v1/imports/{import_code}/header` | Sửa nhà cung cấp/số hóa đơn NCC |
+| PUT | `/api/v1/imports/{import_code}/details` | Sửa chi tiết, tồn kho và giá nhập bình quân |
+| POST | `/api/v1/imports/{import_code}/cancel` | Hủy phiếu và hoàn tác tồn kho theo điều kiện SQL |
 
 Tài liệu OpenAPI: `/api/docs`.
 

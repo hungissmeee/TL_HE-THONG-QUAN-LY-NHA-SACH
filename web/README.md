@@ -23,8 +23,9 @@ Vite proxy các request `/api` tới `http://127.0.0.1:8000`; có thể đổi b
 - **Sản phẩm:** tìm kiếm, sắp xếp cột, xem chi tiết, thêm, chỉnh sửa và xóa mềm. Biểu mẫu phân biệt sách/sản phẩm khác; giá nhập và tồn kho chỉ đọc; quyền sửa giá bán do backend trả về.
 - **Danh mục:** tác giả, thể loại, nhà xuất bản và thương hiệu; tìm kiếm, sắp xếp, xem chi tiết, thêm, sửa và xóa mềm theo quyền SQL.
 - **Nhà cung cấp:** tìm kiếm, lọc nhà cung cấp ngừng hoạt động, sắp xếp, xem chi tiết, thêm, chỉnh sửa, ngừng hoạt động và kích hoạt lại. Quản lý/Admin có quyền ghi; Nhân viên kho và Kế toán chỉ xem.
+- **Phiếu nhập:** lọc theo ngày và từ khóa, xem chi tiết, lập phiếu nhiều sản phẩm, sửa thông tin chung/chi tiết theo lịch sử kho, hủy phiếu theo quyền và điều kiện hoàn tác tồn kho.
 - **Xác thực:** SQL Login, khôi phục trạng thái phiên, đăng xuất, thông báo khi session hết hạn/identity bị thu hồi; CSRF cookie được đọc theo tên backend trả về.
 
 ## Phân hệ chưa chuyển
 
-Hóa đơn, đổi trả, khuyến mãi, phiếu nhập, báo cáo, nhân viên và ca làm việc hiện vẫn là placeholder. Không dùng dữ liệu mẫu để giả lập nghiệp vụ. Cần kiểm thử giao diện ở các kích thước màn hình thực tế và kiểm thử tích hợp với SQL Server trước khi triển khai production.
+Hóa đơn, đổi trả, khuyến mãi, báo cáo, nhân viên và ca làm việc hiện vẫn là placeholder. Không dùng dữ liệu mẫu để giả lập nghiệp vụ. Cần kiểm thử giao diện ở các kích thước màn hình thực tế và kiểm thử tích hợp với SQL Server trước khi triển khai production.

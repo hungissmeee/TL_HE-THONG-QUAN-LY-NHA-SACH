@@ -7,9 +7,10 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from backend.routes import catalogs, products, suppliers
+from backend.routes import catalogs, imports, products, suppliers
 from backend.routes.common import require_page
 from backend.routes.products import ProductWrite
+from backend.routes.imports import ImportCreate, ImportDetailsWrite
 from core.catalog_config import CATALOGS
 from core.san_pham.repository import ProductHasStockError
 
@@ -58,6 +59,45 @@ class FakeProductService:
     def soft_delete_product(self, code):
         self.deleted = code
         return "Sách thử"
+
+
+class FakeImportService:
+    def __init__(self):
+        self.created = None
+        self.updated_header = None
+        self.updated_details = None
+        self.cancelled = None
+
+    def get_employee(self, username, is_admin=False):
+        return {"manv": None if is_admin else username, "tennv": "Admin" if is_admin else "Nhân viên A", "vaitro": "Quản lý"}
+
+    def list_suppliers_for_import(self):
+        return [("NCC001", "Nhà cung cấp A")]
+
+    def list_products_for_import(self):
+        return [{"masp": "SP001", "tensp": "Sách A", "dvt": "Cuốn", "price": Decimal("100"), "stock": 2, "vat": Decimal("8")}]
+
+    def list_imports(self, start_date, end_date, keyword=""):
+        return [("PN001", start_date, "NV001", "Nhân viên A", "NCC001", "NCC A", "Nhập mua", "HD01", Decimal("200"), 1)]
+
+    def get_import_detail(self, code, username=None, is_admin=False):
+        return {"header": {"mapn": code, "status": 1, "has_later_stock_movement": False}, "items": [{"masp": "SP001", "quantity": 2, "price": Decimal("100"), "vat": Decimal("8"), "has_later_movement": False}]}
+
+    def create_import(self, payload):
+        self.created = payload
+        return "PN002"
+
+    def update_import_header(self, *args):
+        self.updated_header = args
+        return True
+
+    def update_import_details(self, *args):
+        self.updated_details = args
+        return True
+
+    def cancel_import(self, *args):
+        self.cancelled = args
+        return True
 
 
 class FakeSupplierService:
@@ -177,6 +217,67 @@ class BusinessRouteContractTests(unittest.TestCase):
             result = suppliers.update_supplier_status("NCC001", payload, self.supplier_context())
         self.assertEqual(result, {"updated": True, "mancc": "NCC001", "is_deleted": True})
         self.assertEqual(service.status, ("NCC001", True))
+
+    def import_context(self, role="Quản lý", permissions=None, username="tester"):
+        return SimpleNamespace(db=object(), principal={
+            "user": {"username": username, "employee_code": "NV001", "role": role},
+            "permissions": permissions or ["home", "imports"],
+        })
+
+    def test_import_list_requires_import_page_permission(self):
+        with self.assertRaises(HTTPException) as raised:
+            imports.list_imports(date(2026, 12, 1), date(2026, 12, 1), "", self.import_context("Thu ngân", ["home"]))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_import_list_maps_rows(self):
+        service = FakeImportService()
+        with patch.object(imports, "_service", return_value=service):
+            result = imports.list_imports(date(2026, 12, 1), date(2026, 12, 1), "PN", self.import_context())
+        self.assertEqual(result["items"][0]["mapn"], "PN001")
+        self.assertEqual(result["items"][0]["status"], 1)
+
+    def test_import_create_uses_logged_in_employee(self):
+        service = FakeImportService()
+        payload = ImportCreate(supplier_code="NCC001", import_type="Nhập mua", items=[{"product_code": "SP001", "quantity": 2, "price": "100", "vat": "8"}])
+        with patch.object(imports, "_service", return_value=service):
+            result = imports.create_import(payload, self.import_context("Nhân viên kho"))
+        self.assertEqual(result, {"created": True, "mapn": "PN002"})
+        self.assertEqual(service.created["employee_code"], "NV001")
+
+    def test_import_create_rejects_cashier(self):
+        payload = ImportCreate(supplier_code="NCC001", import_type="Nhập mua", items=[{"product_code": "SP001", "quantity": 1, "price": "10"}])
+        with patch.object(imports, "_service", return_value=FakeImportService()):
+            with self.assertRaises(HTTPException) as raised:
+                imports.create_import(payload, self.import_context("Thu ngân"))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_import_detail_disables_edit_details_and_cancel_after_later_stock_movement(self):
+        service = FakeImportService()
+        service.get_import_detail = lambda code, username=None, is_admin=False: {
+            "header": {"mapn": code, "status": 1, "has_later_stock_movement": True},
+            "items": [{"masp": "SP001", "has_later_movement": True}],
+        }
+        with patch.object(imports, "_service", return_value=service):
+            result = imports.get_import_detail("PN001", self.import_context())
+        self.assertTrue(result["permissions"]["can_edit_header"])
+        self.assertFalse(result["permissions"]["can_edit_details"])
+        self.assertFalse(result["permissions"]["can_cancel"])
+
+    def test_import_header_and_details_updates_delegate_to_service(self):
+        service = FakeImportService()
+        header = imports.ImportHeaderWrite(supplier_code="NCC001", supplier_invoice="HD02")
+        details = ImportDetailsWrite(items=[{"product_code": "SP001", "quantity": 3, "price": "100", "vat": "8"}])
+        with patch.object(imports, "_service", return_value=service):
+            self.assertTrue(imports.update_import_header("PN001", header, self.import_context())["updated"])
+            self.assertTrue(imports.update_import_details("PN001", details, self.import_context())["updated"])
+        self.assertEqual(service.updated_header[0], "PN001")
+        self.assertEqual(service.updated_details[0], "PN001")
+
+    def test_import_cancel_is_manager_only(self):
+        with patch.object(imports, "_service", return_value=FakeImportService()):
+            with self.assertRaises(HTTPException) as raised:
+                imports.cancel_import("PN001", self.import_context("Nhân viên kho"))
+        self.assertEqual(raised.exception.status_code, 403)
 
     def test_page_permission_is_required(self):
         with self.assertRaises(HTTPException) as raised:
