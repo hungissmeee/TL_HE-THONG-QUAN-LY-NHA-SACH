@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.settings import Settings
 from backend.session_store import SessionStore
+from backend.routes.reports import _build_workbook
 from core.bao_cao.service import BaoCaoService
 
 
@@ -132,6 +133,25 @@ class ReportsApiTests(unittest.TestCase):
     def test_unknown_report_returns_404(self):
         response = self._get_as(self.manager, "/api/v1/reports/not-a-report")
         self.assertEqual(response.status_code, 404)
+
+    def test_excel_export_writes_user_text_as_text_and_dates_as_dates(self):
+        payload = {
+            "title": "Báo cáo thử",
+            "headers": ["Ngày", "Tên hàng"],
+            "rows": [["2026-12-01T10:30:00", '=HYPERLINK("https://example.test","open")']],
+            "money_cols": [],
+            "number_cols": [],
+            "date_cols": [0],
+            "percent_cols": [],
+            "sum_cols": [],
+        }
+        with ZipFile(_build_workbook("sample", payload)) as archive:
+            worksheet = archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            shared_strings = archive.read("xl/sharedStrings.xml").decode("utf-8")
+        self.assertNotIn("<f>", worksheet)
+        self.assertIn("HYPERLINK", shared_strings)
+        self.assertIn("A4", worksheet)
+        self.assertIn("B4", worksheet)
 
     def test_excel_export_returns_valid_xlsx_zip(self):
         self._authenticate(self.manager)
