@@ -1,6 +1,6 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập và hóa đơn. Các phân hệ đổi trả, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn và khuyến mãi. Các phân hệ đổi trả, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
@@ -50,6 +50,13 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 | GET | `/api/v1/invoices/{invoice_code}` | Chi tiết hóa đơn |
 | POST | `/api/v1/invoices` | Lập hóa đơn, kiểm tra lại giá/VAT/khuyến mãi và tồn kho trong SQL |
 | POST | `/api/v1/invoices/{invoice_code}/cancel` | Hủy hóa đơn và hoàn tồn kho nếu không có phiếu đổi trả |
+| GET | `/api/v1/promotions` | Tìm kiếm khuyến mãi, lọc cả chương trình đã ngừng áp dụng |
+| GET | `/api/v1/promotions/permissions` | Quyền quản lý khuyến mãi |
+| GET | `/api/v1/promotions/next-code` | Mã khuyến mãi dự kiến (Quản lý/Admin) |
+| GET | `/api/v1/promotions/{promotion_code}` | Chi tiết khuyến mãi |
+| POST | `/api/v1/promotions` | Tạo khuyến mãi; tỷ lệ giảm và thời hạn cố định sau khi tạo |
+| PATCH | `/api/v1/promotions/{promotion_code}/name` | Đổi tên, không thay đổi tỷ lệ giảm/thời hạn |
+| PATCH | `/api/v1/promotions/{promotion_code}/status` | Ngừng áp dụng khuyến mãi; không sửa lịch sử hóa đơn |
 | GET | `/api/v1/imports/lookups` | Dữ liệu nhà cung cấp, sản phẩm và nhân viên để lập phiếu |
 | GET | `/api/v1/imports/{import_code}` | Chi tiết phiếu, lịch sử kho và quyền sửa/hủy |
 | POST | `/api/v1/imports` | Lập phiếu nhập và cập nhật tồn kho qua Stored Procedure |
