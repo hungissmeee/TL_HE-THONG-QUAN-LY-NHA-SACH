@@ -69,6 +69,19 @@ async function mockManagerSession(page: import("@playwright/test").Page) {
   }));
 }
 
+test("restores the last active module after browser reload", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("bookhub.activePage"))).toBe("products");
+
+  await page.reload();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
+  await expect(page.getByRole("button", { name: "Sản phẩm", exact: true })).toHaveClass(/nav-item-active/);
+});
+
 test("reports page loads report rows, totals and downloads XLSX", async ({ page }) => {
   await mockManagerSession(page);
   await page.route("**/api/v1/reports", route => route.fulfill({
