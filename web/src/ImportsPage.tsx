@@ -91,6 +91,15 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
  const existing=new Set(lines.map(x=>x.product_code));
  const total=lines.reduce((sum,x)=>sum+Number(x.price||0)*Number(x.quantity||0),0);
  function addProduct(code:string){const p=lookups.products.find(x=>x.masp===code);if(!p||existing.has(code))return;setLines(old=>[...old,{product_code:code,quantity:1,price:String(p.price||0),vat:String(p.vat||0)}]);setFilter("");}
+function addFromSearch(){
+  const term=filter.trim().toLocaleLowerCase("vi");
+  if(!term){setError("Vui lòng nhập mã, tên, mã vạch hoặc ISBN sản phẩm.");return;}
+  const exact=lookups.products.filter(x=>[x.masp,x.barcode||"",x.isbn||""].some(value=>value.toLocaleLowerCase("vi")===term));
+  const candidates=exact.length?exact:products;
+  if(candidates.length===1){addProduct(candidates[0].masp);setError("");return;}
+  if(candidates.length>1){setError("Có nhiều sản phẩm phù hợp. Hãy chọn một kết quả trong danh sách gợi ý.");return;}
+  setError("Không tìm thấy sản phẩm phù hợp.");
+}
  function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){setLines(old=>old.map(x=>{if(x.product_code!==code)return x;if(field==="quantity")return {...x,quantity:Number(value)};if(field==="price")return {...x,price:value};return {...x,vat:value};}));}
  async function saveHeader(){
   if(!initial||!supplier){setError("Vui lòng chọn nhà cung cấp.");return;}
@@ -134,7 +143,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
    </div>
    {(!initial||canEditDetails)?<section className="import-lines">
     <h3>Sản phẩm nhập kho</h3>
-    {!initial&&<><input value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Tìm theo mã, tên, mã vạch hoặc ISBN..."/>{filter&&<div className="import-product-results">{products.slice(0,15).map(x=><button type="button" key={x.masp} disabled={existing.has(x.masp)} onClick={()=>addProduct(x.masp)}><strong>{x.masp}</strong> · {x.tensp}<small>Giá nhập hiện tại: {money(x.price)}</small></button>)}</div>}</>}
+    {!initial&&<><input value={filter} onChange={e=>{setFilter(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Tìm theo mã, tên, mã vạch hoặc ISBN..."/>{filter&&<div className="import-product-results">{products.slice(0,15).map(x=><button type="button" key={x.masp} disabled={existing.has(x.masp)} onClick={()=>addProduct(x.masp)}><strong>{x.masp}</strong> · {x.tensp}<small>Giá nhập hiện tại: {money(x.price)}</small></button>)}</div>}</>}
     <div className="table-scroll"><table className="data-table import-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá nhập (đã gồm VAT)</th><th>VAT (%)</th><th>Thành tiền</th><th/></tr></thead><tbody>
      {lines.map(line=>{const p=lookups.products.find(x=>x.masp===line.product_code);return <tr key={line.product_code}><td>{line.product_code}</td><td>{p?.tensp||line.product_code}</td><td>{p?.dvt||"—"}</td><td><input aria-label={"Số lượng "+line.product_code} type="number" min="1" step="1" value={line.quantity} onChange={e=>updateLine(line.product_code,"quantity",e.target.value)}/></td><td><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td><td><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td><td>{money(Number(line.price||0)*Number(line.quantity||0))}</td><td><button type="button" className="small-icon-button danger-icon" onClick={()=>setLines(old=>old.filter(x=>x.product_code!==line.product_code))}><Trash2 size={14}/></button></td></tr>;})}
      {!lines.length&&<tr><td colSpan={8} className="empty-cell">Chưa có sản phẩm trong phiếu.</td></tr>}
