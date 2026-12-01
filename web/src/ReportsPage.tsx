@@ -241,7 +241,7 @@ export function ReportsPage() {
       </label>
       <label>Loại báo cáo
         <select value={reportKey} onChange={event => setReportKey(event.target.value)}>
-          {groups.flatMap(group => group.items).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+          {(activeGroup?.items || []).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
         </select>
       </label>
       {!noDate && <>
