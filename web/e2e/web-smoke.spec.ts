@@ -99,7 +99,7 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
       ...dailySales,
       key: "stock_movement",
       title: "BÁO CÁO NHẬP – XUẤT – TỒN KHO",
-      headers: ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng đầu", "Giá trị đầu", "Số lượng nhập", "Giá trị nhập", "Số lượng xuất", "Giá trị xuất", "Số lượng cuối", "Giá trị cuối"],
+      headers: ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng", "Giá trị*", "Số lượng", "Giá trị", "Số lượng", "Giá trị*", "Số lượng", "Giá trị*"],
       rows: [["SP000001", "Sách thử nghiệm", "Quyển", 1, 10000, 3, 30000, 2, 20000, 2, 20000]],
       money_cols: [4, 6, 8, 10], number_cols: [3, 5, 7, 9], date_cols: [], percent_cols: [], sum_cols: [3,4,5,6,7,8,9,10],
       no_date: false, search: true, group_headers: [
@@ -144,6 +144,11 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByText("Thông tin hàng hóa")).toBeVisible();
   await expect(page.getByText("Đầu kỳ")).toBeVisible();
   await expect(page.getByText("Nhập kho trong kỳ")).toBeVisible();
+  const stockTable = page.locator(".report-table-stock-movement");
+  await expect(stockTable.locator("thead tr").first().locator("th")).toHaveCount(5);
+  await expect(stockTable.locator("thead tr").nth(1).locator("th")).toHaveCount(11);
+  await expect(stockTable.locator("tbody tr").first().locator("td").nth(4)).toHaveText("10.000 đ");
+  await expect(stockTable.locator("tfoot tr td").first()).toHaveText("TỔNG CỘNG");
 });
 
 test("password dialog validates confirmation and submits current SQL password change", async ({ page }) => {
