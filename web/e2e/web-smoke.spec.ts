@@ -620,7 +620,6 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Hóa đơn" }).click().catch(() => undefined);
   await page.getByRole("button", { name: "Khuyến mãi" }).click();
   await page.getByRole("button", { name: "Thêm khuyến mãi" }).click();
 
@@ -638,4 +637,46 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
   });
   expect(submitted?.start_at).toEqual(expect.any(String));
   expect(submitted?.end_at).toEqual(expect.any(String));
+});
+
+
+test("shift creation accepts a valid opening cash amount", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  await page.route("**/api/v1/shifts/manager**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/shifts/manager/summary") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        server_time: "2026-12-01T10:00:00", active_shifts: 0, active_employees: 0, today_shifts: 0,
+      }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/current") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/history") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ maca: 78 }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
+      detail: "Unexpected shift API: " + request.method() + " " + url.pathname,
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ca làm việc" }).click();
+  await page.getByRole("button", { name: "Thêm ca" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tạo ca làm việc" });
+  await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
+  await dialog.getByRole("button", { name: "Tạo ca" }).click();
+
+  await expect(page.getByText(/Đã tạo ca 1 ngày/)).toBeVisible();
+  expect(submitted).toMatchObject({
+    shift_number: 1,
+    opening_cash: "20.00",
+  });
+  expect(submitted?.work_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
