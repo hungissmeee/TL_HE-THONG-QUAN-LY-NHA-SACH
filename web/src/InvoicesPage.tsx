@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null};
 type Promotion={code:string;name:string;discount_rate:number|string};
@@ -118,12 +119,12 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 }
 
 export function InvoicesPage(){
- const now=new Date(),[from,setFrom]=useState(iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=useState(iso(now)),[quick,setQuick]=useState("this_month");
- const [keyword,setKeyword]=useState(""),[query,setQuery]=useState(""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
+ const now=new Date(),[from,setFrom]=usePersistentState("bookhub.pageState.invoices.from",()=>iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=usePersistentState("bookhub.pageState.invoices.to",()=>iso(now)),[quick,setQuick]=usePersistentState("bookhub.pageState.invoices.quick","this_month");
+ const [keyword,setKeyword]=usePersistentState("bookhub.pageState.invoices.keyword",""),[query,setQuery]=usePersistentState("bookhub.pageState.invoices.query",""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
- const [sortKey,setSortKey]=useState<keyof Invoice>("ngaylap"),[direction,setDirection]=useState<Direction>("desc");
+ const [sortKey,setSortKey]=usePersistentState<keyof Invoice>("bookhub.pageState.invoices.sortKey","ngaylap"),[direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.invoices.direction","desc");
  const load=useCallback(async(term:string,start:string,end:string)=>{setLoading(true);setError("");try{const r=await apiRequest<{items:Invoice[];permissions:{can_create:boolean}}>("/api/v1/invoices?start_date="+encodeURIComponent(start)+"&end_date="+encodeURIComponent(end)+"&keyword="+encodeURIComponent(term));setItems(r.items);setCanCreate(r.permissions.can_create)}catch(e){setError(e instanceof Error?e.message:"Không thể tải danh sách hóa đơn.")}finally{setLoading(false)}},[]);
- useEffect(()=>{void load("",from,to)},[load]);
+ useEffect(()=>{void load(query,from,to)},[load]);
  const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction]);
  function search(e:FormEvent){e.preventDefault();if(from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return}setQuick("custom");setQuery(keyword.trim());void load(keyword.trim(),from,to)}
  function applyQuick(preset:string){setQuick(preset);if(preset==="custom")return;const [start,end]=dateRange(preset);setFrom(start);setTo(end);void load(query,start,end)}
