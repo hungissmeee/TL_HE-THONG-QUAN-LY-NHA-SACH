@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type CatalogKey = "authors" | "genres" | "publishers" | "brands";
 type CatalogItem = { code: string; name: string; extra: string | null };
@@ -61,11 +62,11 @@ type ProductSortKey = "masp"|"tensp"|"loai"|"dvt"|"gianhap"|"giaban"|"slton"|"va
 export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [items,setItems]=useState<CatalogItem[]>([]);
   const [permissions,setPermissions]=useState<CatalogResponse["permissions"]>({can_add:false,can_edit:false,can_delete:false});
-  const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");
+  const [keyword,setKeyword]=usePersistentState("bookhub.pageState.catalogs."+catalogType+".keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.catalogs."+catalogType+".query","");
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [editing,setEditing]=useState<CatalogItem|null>(null);const [adding,setAdding]=useState(false);const [codePreview,setCodePreview]=useState("");
   const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);const [viewing,setViewing]=useState<CatalogItem|null>(null);
-  const [sortKey,setSortKey]=useState<keyof CatalogItem>("code");const [sortDirection,setSortDirection]=useState<SortDirection>("asc");
+  const [sortKey,setSortKey]=usePersistentState<keyof CatalogItem>("bookhub.pageState.catalogs."+catalogType+".sortKey","code");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.catalogs."+catalogType+".sortDirection","asc");
   const sortedItems=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
   function toggleSort(key:keyof CatalogItem){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const load=useCallback(async(term:string)=>{
@@ -74,7 +75,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải danh mục.");}
     finally{setLoading(false);}
   },[catalogType]);
-  useEffect(()=>{void load("");setQuery("");setKeyword("");},[load]);
+  useEffect(()=>{void load(query);},[load]);
   function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
   async function openAdd(){setError("");try{const result=await apiRequest<{code:string}>("/api/v1/catalogs/"+catalogType+"/next-code");setCodePreview(result.code);}catch(reason){setCodePreview("");setError(reason instanceof Error?reason.message:"Không thể tạo mã danh mục dự kiến.");}setAdding(true);}
   async function save(e:FormEvent<HTMLFormElement>){
@@ -208,10 +209,10 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
 
 export function ProductsPage() {
   const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
-  const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+  const [keyword,setKeyword]=usePersistentState("bookhub.pageState.products.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.products.query","");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
   const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);
-  const [sortKey,setSortKey]=useState<ProductSortKey>("masp");const [sortDirection,setSortDirection]=useState<SortDirection>("asc");
+  const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
   const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const load=useCallback(async(term:string)=>{
@@ -220,7 +221,7 @@ export function ProductsPage() {
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm.");}
     finally{setLoading(false);}
   },[]);
-  useEffect(()=>{void load("");},[load]);
+  useEffect(()=>{void load(query);},[load]);
   function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
   async function openDetail(code:string){
     setError("");try{const result=await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code));setDetail(result.item);setPermissions(result.permissions);}
