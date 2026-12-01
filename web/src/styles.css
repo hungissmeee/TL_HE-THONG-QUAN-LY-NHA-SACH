@@ -3357,3 +3357,8 @@ textarea:focus-visible {
   }
 }
 
+/* Keep nested confirmation dialogs above their parent on mobile as well. */
+.modal-backdrop.confirm-overlay {
+  z-index: 80;
+}
+
