@@ -287,7 +287,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
     return {
       maca: item.maca, soca: item.soca, ngaylam: item.ngaylam, tgmo: item.tgmo, tgdong: item.tgdong,
       so_nhan_vien: item.so_nhan_vien, trang_thai: item.is_ended ? "Đã kết thúc" : "Đang diễn ra",
-      tien_cuoi_ca: item.tien_cuoi_ca, is_registered: item.is_registered,
+      tien_dau_ca: null, tien_cuoi_ca: item.tien_cuoi_ca, is_registered: item.is_registered,
     };
   }
 
