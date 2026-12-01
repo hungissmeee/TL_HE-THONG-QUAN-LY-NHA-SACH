@@ -1,0 +1,301 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { apiRequest } from "./api";
+
+type ReportItem = { key: string; title: string };
+type ReportGroup = { title: string; items: ReportItem[] };
+type ReportGroupsResponse = { groups: ReportGroup[] };
+type ReportData = {
+  key: string;
+  title: string;
+  headers: string[];
+  rows: unknown[][];
+  money_cols: number[];
+  number_cols: number[];
+  date_cols: number[];
+  percent_cols: number[];
+  sum_cols: number[];
+  period: boolean;
+  period_value: string;
+  no_date: boolean;
+};
+
+type SortState = { column: number; direction: "asc" | "desc" };
+
+function todayIso(): string {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 10);
+}
+
+function firstOfMonthIso(): string {
+  return todayIso().slice(0, 8) + "01";
+}
+
+function displayValue(value: unknown, column: number, report: ReportData): string {
+  if (value === null || value === undefined || value === "") return "";
+  if (report.money_cols.includes(column)) {
+    const number = Number(value);
+    return Number.isFinite(number) ? new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(number) : String(value);
+  }
+  if (report.percent_cols.includes(column)) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : String(value);
+  }
+  if (report.number_cols.includes(column)) {
+    const number = Number(value);
+    return Number.isFinite(number) ? new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(number) : String(value);
+  }
+  if (report.date_cols.includes(column)) {
+    const text = String(value);
+    const date = new Date(text);
+    if (!Number.isNaN(date.getTime())) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return date.toLocaleDateString("vi-VN");
+      return date.toLocaleString("vi-VN");
+    }
+  }
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function totalRows(report: ReportData): unknown[][] {
+  if (report.key !== "daily_sales") return report.rows;
+  return report.rows.filter(row => String(row[10] ?? "").trim().toLocaleLowerCase("vi") === "hợp lệ");
+}
+
+function buildQuery(reportKey: string, filters: {
+  startDate: string; endDate: string; period: string; keyword: string; threshold: number; status: string;
+}, noDate: boolean): string {
+  const params = new URLSearchParams();
+  if (!noDate) {
+    params.set("start_date", filters.startDate);
+    params.set("end_date", filters.endDate);
+  }
+  params.set("period", filters.period);
+  params.set("keyword", filters.keyword.trim());
+  params.set("threshold", String(filters.threshold));
+  params.set("status", filters.status);
+  return params.toString();
+}
+
+export function ReportsPage() {
+  const [groups, setGroups] = useState<ReportGroup[]>([]);
+  const [reportKey, setReportKey] = useState("");
+  const [report, setReport] = useState<ReportData | null>(null);
+  const [startDate, setStartDate] = useState(firstOfMonthIso());
+  const [endDate, setEndDate] = useState(todayIso());
+  const [period, setPeriod] = useState("day");
+  const [keyword, setKeyword] = useState("");
+  const [threshold, setThreshold] = useState(5);
+  const [stockStatus, setStockStatus] = useState("all");
+  const [loadingGroups, setLoadingGroups] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [sort, setSort] = useState<SortState | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    apiRequest<ReportGroupsResponse>("/api/v1/reports")
+      .then(result => {
+        if (!alive) return;
+        setGroups(result.groups || []);
+        const first = result.groups?.[0]?.items?.[0]?.key;
+        if (first) setReportKey(first);
+      })
+      .catch(reason => {
+        if (alive) setError(reason instanceof Error ? reason.message : "Không thể tải danh mục báo cáo.");
+      })
+      .finally(() => { if (alive) setLoadingGroups(false); });
+    return () => { alive = false; };
+  }, []);
+
+  const queryFor = useCallback((noDate: boolean) => buildQuery(reportKey, {
+    startDate, endDate, period, keyword, threshold, status: stockStatus,
+  }, noDate), [reportKey, startDate, endDate, period, keyword, threshold, stockStatus]);
+
+  const loadReport = useCallback(async () => {
+    if (!reportKey) return;
+    if (startDate > endDate && report?.no_date !== true) {
+      setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const noDate = report?.key === reportKey ? report.no_date : reportKey === "current_inventory";
+      const result = await apiRequest<ReportData>("/api/v1/reports/" + encodeURIComponent(reportKey) + "?" + queryFor(noDate));
+      setReport(result);
+      setSort(null);
+    } catch (reason) {
+      setReport(null);
+      setError(reason instanceof Error ? reason.message : "Không thể tải dữ liệu báo cáo.");
+    } finally {
+      setLoading(false);
+    }
+  }, [reportKey, startDate, endDate, report, queryFor]);
+
+  useEffect(() => {
+    if (reportKey && !loadingGroups) void loadReport();
+  }, [reportKey, loadingGroups, loadReport]);
+
+  const sortedRows = useMemo(() => {
+    if (!report) return [];
+    if (!sort) return report.rows;
+    return [...report.rows].sort((left, right) => {
+      const a = left[sort.column];
+      const b = right[sort.column];
+      if (a == null || a === "") return b == null || b === "" ? 0 : 1;
+      if (b == null || b === "") return -1;
+      const an = Number(a), bn = Number(b);
+      const comparison = Number.isFinite(an) && Number.isFinite(bn)
+        ? an - bn
+        : new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(String(a), String(b));
+      return sort.direction === "asc" ? comparison : -comparison;
+    });
+  }, [report, sort]);
+
+  function toggleSort(column: number) {
+    setSort(current => current?.column === column
+      ? { column, direction: current.direction === "asc" ? "desc" : "asc" }
+      : { column, direction: "asc" });
+  }
+
+  async function exportExcel() {
+    if (!reportKey) return;
+    if (report && !report.no_date && startDate > endDate) {
+      setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
+      return;
+    }
+    setExporting(true);
+    setError("");
+    try {
+      const noDate = report?.key === reportKey ? report.no_date : reportKey === "current_inventory";
+      const response = await fetch("/api/v1/reports/" + encodeURIComponent(reportKey) + "/export.xlsx?" + queryFor(noDate), {
+        method: "GET", credentials: "include",
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({})) as { detail?: string };
+        throw new Error(payload.detail || "Không thể xuất Excel (" + response.status + ").");
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const fileName = disposition.match(/filename="?([^";]+)"?/i)?.[1] || "bao_cao.xlsx";
+      anchor.href = objectUrl;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+      setNotice("Đã tạo tệp Excel.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể xuất Excel.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const activeGroup = groups.find(group => group.items.some(item => item.key === reportKey));
+  const noDate = report?.key === reportKey ? report.no_date : reportKey === "current_inventory";
+  const totals = useMemo(() => {
+    if (!report) return new Map<number, number>();
+    const rows = totalRows(report);
+    return new Map(report.sum_cols.map(column => [
+      column,
+      rows.reduce((sum, row) => {
+        const number = Number(row[column] ?? 0);
+        return sum + (Number.isFinite(number) ? number : 0);
+      }, 0),
+    ]));
+  }, [report]);
+
+  if (loadingGroups) return <div className="business-loading"><LoaderCircle className="spin" size={19}/>Đang tải danh mục báo cáo...</div>;
+
+  return <section className="business-page report-page">
+    <div className="business-toolbar report-toolbar">
+      <p className="business-description">Tra cứu báo cáo nghiệp vụ. Dữ liệu được tổng hợp từ SQL Server theo quyền của tài khoản hiện tại.</p>
+      <div className="toolbar-actions">
+        <button className="secondary-button action-button" onClick={() => void loadReport()} disabled={loading || !reportKey}>
+          {loading ? <LoaderCircle className="spin" size={15}/> : <RefreshCw size={15}/>}Làm mới
+        </button>
+        <button className="primary-button action-button" onClick={() => void exportExcel()} disabled={exporting || !reportKey}>
+          {exporting ? <LoaderCircle className="spin" size={15}/> : <Download size={15}/>}Xuất Excel
+        </button>
+      </div>
+    </div>
+
+    <div className="report-filters">
+      <label>Nhóm báo cáo
+        <select value={activeGroup?.title || ""} onChange={event => {
+          const next = groups.find(group => group.title === event.target.value);
+          if (next?.items[0]) setReportKey(next.items[0].key);
+        }}>
+          {groups.map(group => <option key={group.title} value={group.title}>{group.title}</option>)}
+        </select>
+      </label>
+      <label>Loại báo cáo
+        <select value={reportKey} onChange={event => setReportKey(event.target.value)}>
+          {groups.flatMap(group => group.items).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
+        </select>
+      </label>
+      {!noDate && <>
+        <label>Từ ngày<input type="date" value={startDate} max={endDate || undefined} onChange={event => setStartDate(event.target.value)}/></label>
+        <label>Đến ngày<input type="date" value={endDate} min={startDate || undefined} onChange={event => setEndDate(event.target.value)}/></label>
+      </>}
+      {report?.period && <label>Tổng hợp
+        <select value={period} onChange={event => setPeriod(event.target.value)}>
+          <option value="day">Theo ngày</option><option value="month">Theo tháng</option><option value="year">Theo năm</option>
+        </select>
+      </label>}
+      {report?.key === "current_inventory" && <>
+        <label>Tình trạng kho
+          <select value={stockStatus} onChange={event => setStockStatus(event.target.value)}>
+            <option value="all">Tất cả hàng hóa</option><option value="low">Sắp hết hàng</option><option value="out">Hết hàng</option>
+          </select>
+        </label>
+        <label>Ngưỡng sắp hết
+          <input type="number" min={1} max={100000} value={threshold} onChange={event => setThreshold(Math.max(1, Math.min(100000, Number(event.target.value) || 1)))}/>
+        </label>
+      </>}
+      <label className="report-keyword"><span>Từ khóa</span>
+        <span className="search-input-wrap"><Search size={15}/><input value={keyword} maxLength={100} onChange={event => setKeyword(event.target.value)} placeholder="Mã, tên hoặc chứng từ..."/></span>
+      </label>
+      <button className="primary-button report-apply" onClick={() => void loadReport()} disabled={loading || !reportKey}>Xem báo cáo</button>
+    </div>
+
+    {error && <div className="business-error"><AlertCircle size={16}/><span>{error}</span></div>}
+    {notice && <div className="employee-admin-note">{notice}</div>}
+
+    <div className="report-heading">
+      <div><h2>{report?.title || activeGroup?.items.find(item => item.key === reportKey)?.title || "Trung tâm báo cáo"}</h2>
+        <p>{noDate ? "TỒN KHO TẠI THỜI ĐIỂM HIỆN TẠI" : startDate + " – " + endDate}</p>
+      </div>
+      <span>{report ? report.rows.length.toLocaleString("vi-VN") + " dòng" : ""}</span>
+    </div>
+
+    <div className="table-card report-table-card">
+      <div className="table-scroll report-table-scroll">
+        <table className="data-table report-table">
+          <thead><tr>{(report?.headers || []).map((header, index) => <th key={index}>
+            <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>
+          </th>)}</tr></thead>
+          <tbody>
+            {loading ? <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>Đang tải dữ liệu...</td></tr>
+              : sortedRows.length ? sortedRows.map((row, rowIndex) => <tr key={rowIndex}>
+                {report?.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
+              </tr>)
+              : <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>{report ? "Không có dữ liệu phù hợp." : "Chọn báo cáo để xem dữ liệu."}</td></tr>}
+          </tbody>
+          {report && <tfoot><tr>{report.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""}>
+            {column === 0 ? "TỔNG CỘNG" : totals.has(column) ? displayValue(totals.get(column), column, report) : ""}
+          </td>)}</tr></tfoot>}
+        </table>
+      </div>
+    </div>
+    {report?.key === "daily_sales" && <p className="report-footnote">Hóa đơn đã hủy vẫn hiển thị để tra cứu nhưng không được cộng vào dòng tổng cộng.</p>}
+  </section>;
+}
