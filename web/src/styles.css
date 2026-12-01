@@ -3362,3 +3362,240 @@ textarea:focus-visible {
   z-index: 80;
 }
 
+/* Thermal receipt: dedicated 80mm paper layout (74mm printable width). */
+.invoice-print-receipt {
+  display: none;
+}
+@page {
+  size: 80mm auto;
+  margin: 0;
+}
+@media print {
+  html,
+  body,
+  #root {
+    width: 80mm !important;
+    min-width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .invoice-print-backdrop,
+  .invoice-print-backdrop * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .invoice-print-receipt,
+  .invoice-print-receipt * {
+    display: revert;
+    visibility: visible !important;
+    box-sizing: border-box;
+    color: #111 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .invoice-print-receipt {
+    display: block !important;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 74mm !important;
+    min-width: 74mm !important;
+    max-width: 74mm !important;
+    margin: 0 !important;
+    padding: 2mm 1.5mm 3mm !important;
+    border: 0 !important;
+    background: #fff !important;
+    color: #111 !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 8.5pt !important;
+    font-weight: 400;
+    line-height: 1.28 !important;
+    overflow: visible !important;
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .invoice-print-receipt .receipt-header {
+    display: block;
+    margin: 0 0 3mm;
+    text-align: center;
+  }
+
+  .invoice-print-receipt .receipt-header h1 {
+    margin: 0 0 1mm;
+    font-size: 11pt !important;
+    font-weight: 800;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .invoice-print-receipt .receipt-header h2 {
+    margin: 0;
+    font-size: 10pt !important;
+    font-weight: 800;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .invoice-print-receipt .receipt-meta {
+    display: block;
+    margin: 0;
+    font-size: 8pt !important;
+    line-height: 1.35;
+  }
+
+  .invoice-print-receipt .receipt-meta p,
+  .invoice-print-receipt .receipt-promotion,
+  .invoice-print-receipt .receipt-note {
+    display: block;
+    margin: 0 0 1mm;
+    font-size: inherit !important;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .invoice-print-receipt .receipt-divider {
+    display: block;
+    height: 0;
+    margin: 2mm 0;
+    border: 0;
+    border-top: .25mm dashed #333;
+  }
+
+  .invoice-print-receipt h3 {
+    display: block;
+    margin: 0 0 1mm;
+    font-size: 8.5pt !important;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+
+  .invoice-print-receipt .receipt-items,
+  .invoice-print-receipt .receipt-summary {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    border-collapse: collapse !important;
+    border-spacing: 0 !important;
+    font-size: 8pt !important;
+    line-height: 1.25;
+  }
+
+  .invoice-print-receipt .receipt-items tbody {
+    display: table-row-group !important;
+  }
+
+  .invoice-print-receipt .receipt-items tr,
+  .invoice-print-receipt .receipt-summary tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .invoice-print-receipt .receipt-items td,
+  .invoice-print-receipt .receipt-summary td {
+    display: table-cell !important;
+    min-width: 0 !important;
+    padding: 1mm 0 !important;
+    border: 0 !important;
+    vertical-align: top;
+    color: #111 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+
+  .invoice-print-receipt .receipt-item-name td {
+    padding-top: 2mm !important;
+    padding-bottom: .5mm !important;
+  }
+
+  .invoice-print-receipt .receipt-item-name strong,
+  .invoice-print-receipt .receipt-item-name small {
+    display: block !important;
+    margin: 0 0 .5mm;
+    font-size: inherit !important;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .invoice-print-receipt .receipt-item-name strong {
+    font-size: 8.5pt !important;
+    font-weight: 800;
+  }
+
+  .invoice-print-receipt .receipt-item-name small {
+    font-size: 7.5pt !important;
+  }
+
+  .invoice-print-receipt .receipt-item-price td {
+    padding: .5mm 0 1.5mm !important;
+    border-bottom: .2mm dashed #999 !important;
+  }
+
+  .invoice-print-receipt .receipt-item-price td:first-child {
+    width: 68% !important;
+    text-align: left;
+  }
+
+  .invoice-print-receipt .receipt-amount,
+  .invoice-print-receipt .receipt-summary td:last-child {
+    width: 32% !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+    overflow-wrap: normal !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .invoice-print-receipt .receipt-summary td:first-child {
+    width: 68% !important;
+    text-align: left !important;
+    padding-right: 2mm !important;
+  }
+
+  .invoice-print-receipt .receipt-total td {
+    padding-top: 2mm !important;
+    border-top: .3mm solid #111 !important;
+    font-size: 9pt !important;
+    font-weight: 800 !important;
+  }
+
+  .invoice-print-receipt .receipt-empty {
+    text-align: center;
+  }
+
+  .invoice-print-receipt .receipt-footer {
+    display: block !important;
+    margin-top: 3mm;
+    text-align: center;
+    line-height: 1.4;
+  }
+
+  .invoice-print-receipt .receipt-footer strong,
+  .invoice-print-receipt .receipt-footer span {
+    display: block !important;
+    margin: 0 0 .5mm;
+    font-size: 8.5pt !important;
+  }
+
+  .invoice-print-receipt .receipt-footer strong {
+    font-weight: 800;
+  }
+
+  .invoice-print-receipt * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
