@@ -118,3 +118,25 @@ test("password dialog validates confirmation and submits current SQL password ch
     confirm_password: "new-password",
   });
 });
+
+test("mobile navigation opens drawer and report table keeps horizontal scrolling", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await mockManagerSession(page);
+  await page.route(url => new URL(url).pathname === "/api/v1/reports", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
+  }));
+  await page.route(url => new URL(url).pathname === "/api/v1/reports/daily_sales", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(dailySales),
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await expect(page.getByText("HD000001")).toBeVisible();
+  const canScrollHorizontally = await page.locator(".report-table-scroll").evaluate(
+    element => element.scrollWidth > element.clientWidth,
+  );
+  expect(canScrollHorizontally).toBeTruthy();
+  await context.close();
+});
