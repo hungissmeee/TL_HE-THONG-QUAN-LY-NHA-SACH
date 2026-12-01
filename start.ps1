@@ -44,6 +44,9 @@ if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_module
     Push-Location $WebDirectory
     try {
         npm install
+        if ($LASTEXITCODE -ne 0) {
+            throw "Khong cai duoc dependencies frontend."
+        }
     }
     finally {
         Pop-Location
