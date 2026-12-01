@@ -311,19 +311,20 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   await page.goto("/");
   await page.getByRole("button", { name: "Phiếu nhập" }).click();
   await page.getByRole("button", { name: "Lập phiếu nhập" }).click();
-  const dialog = page.getByRole("dialog", { name: "Lập phiếu nhập" });
-  await expect(dialog.locator(".pos-main")).toBeVisible();
-  await expect(dialog.locator(".pos-side")).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Tổng kết phiếu nhập" })).toBeVisible();
+  const workspace = page.locator(".import-pos-page");
+  await expect(workspace).toBeVisible();
+  await expect(workspace.locator(".pos-main")).toBeVisible();
+  await expect(workspace.locator(".pos-side")).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Tổng kết phiếu nhập" })).toBeVisible();
 
-  await dialog.getByLabel("Tìm sản phẩm").fill("SP000009");
-  await dialog.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
-  await dialog.getByLabel("Nhà cung cấp").fill("Nhà cung cấp thử nghiệm");
-  await dialog.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
-  await dialog.getByRole("button", { name: "Lập phiếu nhập" }).click();
+  await workspace.getByLabel("Tìm sản phẩm").fill("SP000009");
+  await workspace.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
+  await workspace.getByLabel("Nhà cung cấp").fill("Nhà cung cấp thử nghiệm");
+  await workspace.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
+  await workspace.getByRole("button", { name: "Lập phiếu nhập" }).click();
 
-  await expect(dialog).toHaveCount(0);
+  await expect(workspace).toHaveCount(0);
   expect(submitted).toMatchObject({
     supplier_code: "NCC000009",
     import_type: "Nhập mua",
@@ -509,21 +510,23 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await page.goto("/");
   await page.getByRole("button", { name: "Hóa đơn" }).click();
   await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
-  const dialog = page.getByRole("dialog", { name: "Lập hóa đơn" });
-  await expect(dialog.locator(".pos-main")).toBeVisible();
-  await expect(dialog.locator(".pos-side")).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Thanh toán" })).toBeVisible();
-  await dialog.getByLabel("Tìm sản phẩm").fill("SP000001");
-  await dialog.getByLabel("Tìm sản phẩm").press("Enter");
-  await expect(dialog.getByText("Sách thử nghiệm")).toBeVisible();
-  await dialog.getByLabel("Tiền khách đưa").fill("9000");
-  await dialog.getByRole("button", { name: "Lưu hóa đơn" }).click();
-  await expect(dialog.getByText("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.")).toBeVisible();
+  const workspace = page.locator(".invoice-pos-page");
+  await expect(workspace).toBeVisible();
+  await expect(workspace.locator(".pos-main")).toBeVisible();
+  await expect(workspace.locator(".pos-side")).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Thanh toán" })).toBeVisible();
+  await workspace.getByLabel("Tìm sản phẩm").fill("SP000001");
+  await workspace.getByLabel("Tìm sản phẩm").press("Enter");
+  await expect(workspace.getByText("Sách thử nghiệm")).toBeVisible();
+  await workspace.getByLabel("Tiền khách đưa").fill("9000");
+  await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await expect(workspace.getByText("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.")).toBeVisible();
   expect(submitted).toBeNull();
 
-  await dialog.getByLabel("Tiền khách đưa").fill("10000");
-  await dialog.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await workspace.getByLabel("Tiền khách đưa").fill("10000");
+  await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await expect(workspace).toHaveCount(0);
   const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
   await expect(detail).toBeVisible();
   expect(submitted).toMatchObject({
