@@ -22,15 +22,15 @@ const reportGroups = {
     {
       title: "BÁO CÁO BÁN HÀNG",
       items: [
-        { key: "daily_sales", title: "Báo cáo cuối ngày" },
-        { key: "sales_time", title: "Bán hàng theo thời gian" },
+        { key: "daily_sales", title: "Báo cáo cuối ngày", search: true },
+        { key: "sales_time", title: "Bán hàng theo thời gian", period: true },
       ],
     },
     {
       title: "BÁO CÁO HÀNG HÓA / KHO",
       items: [
-        { key: "current_inventory", title: "Tồn kho hiện tại" },
-        { key: "stock_movement", title: "Báo cáo nhập xuất tồn" },
+        { key: "current_inventory", title: "Tồn kho hiện tại", no_date: true, search: true, stock_filter: true },
+        { key: "stock_movement", title: "Báo cáo nhập xuất tồn", search: true },
       ],
     },
   ],
@@ -82,17 +82,33 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   }));
   await page.route(url => {
     const pathname = new URL(url).pathname;
-    return pathname === "/api/v1/reports/daily_sales" || pathname === "/api/v1/reports/current_inventory";
+    return ["/api/v1/reports/daily_sales", "/api/v1/reports/current_inventory", "/api/v1/reports/stock_movement"].includes(pathname);
   }, route => {
-    const isInventory = new URL(route.request().url()).pathname.endsWith("/current_inventory");
+    const pathname = new URL(route.request().url()).pathname;
+    const isInventory = pathname.endsWith("/current_inventory");
+    const isStockMovement = pathname.endsWith("/stock_movement");
     const payload = isInventory ? {
       ...dailySales,
       key: "current_inventory",
       title: "BÁO CÁO TỒN KHO HIỆN TẠI",
-      headers: ["Mã hàng", "Tên hàng hóa", "Số lượng tồn"],
-      rows: [["SP000001", "Sách thử nghiệm", 12]],
-      money_cols: [], number_cols: [2], date_cols: [], percent_cols: [], sum_cols: [2],
-      no_date: true,
+      headers: ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Số lượng tồn", "Giá trị tồn"],
+      rows: [[1, "SP000001", "Sách thử nghiệm", "Quyển", 12, 180000]],
+      money_cols: [5], number_cols: [0, 4], date_cols: [], percent_cols: [], sum_cols: [4, 5],
+      no_date: true, search: true, stock_filter: true, group_headers: [],
+    } : isStockMovement ? {
+      ...dailySales,
+      key: "stock_movement",
+      title: "BÁO CÁO NHẬP – XUẤT – TỒN KHO",
+      headers: ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng đầu", "Giá trị đầu", "Số lượng nhập", "Giá trị nhập", "Số lượng xuất", "Giá trị xuất", "Số lượng cuối", "Giá trị cuối"],
+      rows: [["SP000001", "Sách thử nghiệm", "Quyển", 1, 10000, 3, 30000, 2, 20000, 2, 20000]],
+      money_cols: [4, 6, 8, 10], number_cols: [3, 5, 7, 9], date_cols: [], percent_cols: [], sum_cols: [3,4,5,6,7,8,9,10],
+      no_date: false, search: true, group_headers: [
+        { start: 0, end: 2, label: "Thông tin hàng hóa" },
+        { start: 3, end: 4, label: "Đầu kỳ" },
+        { start: 5, end: 6, label: "Nhập kho trong kỳ" },
+        { start: 7, end: 8, label: "Xuất kho trong kỳ" },
+        { start: 9, end: 10, label: "Cuối kỳ" },
+      ],
     } : dailySales;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
   });
@@ -100,6 +116,10 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await page.goto("/");
   await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("this_month");
+  await expect(page.getByLabel("Từ khóa")).toBeVisible();
+  await page.getByLabel("Lọc nhanh").selectOption("yesterday");
+  await expect(page.getByLabel("Đến ngày")).not.toHaveValue("");
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
   await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
@@ -118,6 +138,12 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(reportType.locator("option").nth(0)).toHaveText("Tồn kho hiện tại");
   await expect(reportType.locator("option").nth(1)).toHaveText("Báo cáo nhập xuất tồn");
   await expect(page.getByText("SP000001")).toBeVisible();
+  await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
+  await expect(page.getByLabel("Tình trạng kho")).toBeVisible();
+  await reportType.selectOption("stock_movement");
+  await expect(page.getByText("Thông tin hàng hóa")).toBeVisible();
+  await expect(page.getByText("Đầu kỳ")).toBeVisible();
+  await expect(page.getByText("Nhập kho trong kỳ")).toBeVisible();
 });
 
 test("password dialog validates confirmation and submits current SQL password change", async ({ page }) => {
