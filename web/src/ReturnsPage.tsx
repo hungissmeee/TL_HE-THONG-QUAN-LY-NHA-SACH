@@ -457,7 +457,7 @@ export function ReturnsPage() {
     <ErrorText message={error}/>
     <div className="table-card">
       <div className="table-footer">Tổng số phiếu đổi trả: {items.length}</div>
-      <div className="table-scroll"><table className="data-table">
+      <div className="table-scroll"><table className="data-table return-list-table">
         <thead><tr>
           <th><SortHead label="Mã phiếu" active={sortKey === "mapdt"} direction={direction} onClick={() => changeSort("mapdt")}/></th>
           <th><SortHead label="Ngày đổi trả" active={sortKey === "ngay"} direction={direction} onClick={() => changeSort("ngay")}/></th>
