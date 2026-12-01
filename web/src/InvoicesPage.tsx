@@ -139,7 +139,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  </section>
  
  </div>
- {previewOpen&&data&&!loading&&<div className="modal-backdrop invoice-preview-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPreviewOpen(false)}}>
+ {previewOpen&&data&&!loading&&<div className="modal-backdrop invoice-preview-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPreviewOpen(false)}}>
   <section className="invoice-preview-dialog" role="dialog" aria-modal="true" aria-label="Xem trước hóa đơn">
    <header className="invoice-preview-header">
     <div><h2>Xem trước hóa đơn</h2><p>Khổ giấy nhiệt 80mm · Kiểm tra nội dung trước khi in</p></div>
