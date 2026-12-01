@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, FilePlus2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 
@@ -32,8 +32,48 @@ function SortHead({label,active,direction,onClick}:{label:string;active:boolean;
 function Modal({title,children,onClose,wide=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true"><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></div>;}
 function ErrorText({message}:{message:string}){return message?<div className="business-error"><AlertCircle size={15}/>{message}</div>:null;}
 
+function QuickSupplierForm({onClose,onSaved}:{onClose:()=>void;onSaved:(supplier:Supplier)=>void}){
+ const [code,setCode]=useState("");
+ const [name,setName]=useState("");
+ const [phone,setPhone]=useState("");
+ const [address,setAddress]=useState("");
+ const [tax,setTax]=useState("");
+ const [error,setError]=useState("");
+ const [saving,setSaving]=useState(false);
+ useEffect(()=>{let alive=true;apiRequest<{code:string}>("/api/v1/suppliers/next-code").then(result=>{if(alive)setCode(result.code)}).catch(reason=>{if(alive)setError(reason instanceof Error?reason.message:"Mã sẽ được tạo tự động khi lưu.")});return()=>{alive=false}},[]);
+ async function submit(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!name.trim()){setError("Vui lòng nhập tên nhà cung cấp.");return;}
+  setSaving(true);setError("");
+  try{
+   const result=await apiRequest<{supplier_code:string}>("/api/v1/suppliers",{method:"POST",body:JSON.stringify({name:name.trim(),phone:phone.trim()||null,address:address.trim()||null,tax:tax.trim()||null})});
+   onSaved({code:result.supplier_code,name:name.trim()});
+  }catch(reason){setError(reason instanceof Error?reason.message:"Không thể thêm nhà cung cấp.");}
+  finally{setSaving(false);}
+ }
+ return <Modal title="Thêm nhà cung cấp" onClose={onClose}>
+  <form className="business-form" onSubmit={submit}>
+   <label>Mã nhà cung cấp<input value={code||"Tự động khi lưu"} readOnly/></label>
+   <label>Tên nhà cung cấp *<input value={name} onChange={e=>setName(e.target.value)} maxLength={100} required autoFocus/></label>
+   <label>Số điện thoại<input value={phone} onChange={e=>setPhone(e.target.value)} maxLength={15}/></label>
+   <label>Địa chỉ<input value={address} onChange={e=>setAddress(e.target.value)} maxLength={255}/></label>
+   <label>Mã số thuế<input value={tax} onChange={e=>setTax(e.target.value)} maxLength={20}/></label>
+   <ErrorText message={error}/>
+   <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Hủy</button><button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":"Thêm nhà cung cấp"}</button></div>
+  </form>
+ </Modal>;
+}
+
 function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:Lookups;initial?:{header:Header;items:DetailLine[];permissions:Permissions};onClose:()=>void;onSaved:()=>void;canEditDetails:boolean}){
- const [supplier,setSupplier]=useState(initial?.header.mancc||lookups.suppliers[0]?.code||"");
+ const initialSupplierOptions=initial&&!lookups.suppliers.some(x=>x.code===initial.header.mancc)?[...lookups.suppliers,{code:initial.header.mancc,name:initial.header.tenncc}]:lookups.suppliers;
+ const defaultSupplier=initial?.header.mancc||lookups.suppliers[0]?.code||"";
+ const selectedSupplier=initialSupplierOptions.find(x=>x.code===defaultSupplier);
+ const [supplierOptions,setSupplierOptions]=useState<Supplier[]>(initialSupplierOptions);
+ const [supplier,setSupplier]=useState(defaultSupplier);
+ const [supplierSearch,setSupplierSearch]=useState(selectedSupplier?selectedSupplier.name+" ("+selectedSupplier.code+")":"");
+ const [addingSupplier,setAddingSupplier]=useState(false);
+ const canManageSuppliers=["quản lý","quản trị hệ thống"].includes(lookups.employee.vaitro.trim().toLocaleLowerCase("vi"));
+ const filteredSuppliers=supplierOptions.filter(x=>(x.code+" "+x.name).toLocaleLowerCase("vi").includes(supplierSearch.trim().toLocaleLowerCase("vi")));
  const [invoice,setInvoice]=useState(initial?.header.shdncc||"");
  const [savedSupplier,setSavedSupplier]=useState(initial?.header.mancc||"");
  const [savedInvoice,setSavedInvoice]=useState(initial?.header.shdncc||"");
@@ -41,7 +81,12 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
  const [type,setType]=useState(initial?.header.loai||lookups.import_types[0]);
  const [lines,setLines]=useState<Line[]>(initial?.items.map(x=>({product_code:x.masp,quantity:x.quantity,price:String(x.price),vat:String(x.vat)}))||[]);
  const [filter,setFilter]=useState("");const [error,setError]=useState("");const [saving,setSaving]=useState(false);
- const supplierOptions=initial&&!lookups.suppliers.some(x=>x.code===initial.header.mancc)?[...lookups.suppliers,{code:initial.header.mancc,name:initial.header.tenncc}]:lookups.suppliers;
+ function chooseSupplier(item:Supplier){setSupplier(item.code);setSupplierSearch(item.name+" ("+item.code+")");setNotice("");}
+ function resolveSupplier(){
+  const term=supplierSearch.trim().toLocaleLowerCase("vi");
+  const match=supplierOptions.find(x=>x.code.toLocaleLowerCase("vi")===term||x.name.toLocaleLowerCase("vi")===term||(x.name+" ("+x.code+")").toLocaleLowerCase("vi")===term);
+  if(match)chooseSupplier(match);
+ }
  const products=lookups.products.filter(x=>(x.masp+" "+x.tensp+" "+(x.barcode||"")+" "+(x.isbn||"")).toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
  const existing=new Set(lines.map(x=>x.product_code));
  const total=lines.reduce((sum,x)=>sum+Number(x.price||0)*Number(x.quantity||0),0);
@@ -79,7 +124,11 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
   <form className="business-form import-editor" onSubmit={e=>{e.preventDefault();void save();}}>
    <div className="form-grid">
     <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
-    <label>Nhà cung cấp<select value={supplier} onChange={e=>{setSupplier(e.target.value);setNotice("");}}>{supplierOptions.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</select></label>
+    <div className="import-supplier-field">
+      <label>Nhà cung cấp<input value={supplierSearch} onChange={e=>{setSupplierSearch(e.target.value);setSupplier("");setNotice("");}} onBlur={resolveSupplier} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(filteredSuppliers.length===1)chooseSupplier(filteredSuppliers[0]);else resolveSupplier();}}} placeholder="Nhập mã hoặc tên nhà cung cấp để tìm..."/></label>
+      {canManageSuppliers&&<button type="button" className="text-button import-add-supplier" onClick={()=>setAddingSupplier(true)}>+ Nhà cung cấp</button>}
+      {supplierSearch.trim()&&!supplierOptions.some(x=>x.code===supplier&&supplierSearch===x.name+" ("+x.code+")")&&<div className="import-supplier-results">{filteredSuppliers.slice(0,10).map(x=><button type="button" key={x.code} onMouseDown={e=>e.preventDefault()} onClick={()=>chooseSupplier(x)}><strong>{x.code}</strong> · {x.name}</button>)}</div>}
+    </div>
     {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
     <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>{setInvoice(e.target.value);setNotice("");}} maxLength={50}/></label>
    </div>
@@ -94,6 +143,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
    {notice&&<div className="inline-notice">{notice}</div>}<ErrorText message={error}/>
    <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Đóng</button>{initial&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>void saveHeader()}>{saving?"Đang lưu...":"Lưu thông tin chung"}</button>}{(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}</div>
   </form>
+  {addingSupplier&&<QuickSupplierForm onClose={()=>setAddingSupplier(false)} onSaved={item=>{setSupplierOptions(old=>[...old,item]);chooseSupplier(item);setAddingSupplier(false);}}/>}
  </Modal>;
 }
 
