@@ -134,10 +134,12 @@ function addFromSearch(){
    <div className="form-grid">
     <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
     <div className="import-supplier-field">
-      <label>Nhà cung cấp<input value={supplierSearch} onChange={e=>{setSupplierSearch(e.target.value);setSupplier("");setNotice("");}} onBlur={resolveSupplier} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(filteredSuppliers.length===1)chooseSupplier(filteredSuppliers[0]);else resolveSupplier();}}} placeholder="Nhập mã hoặc tên nhà cung cấp để tìm..."/></label>
-      {canManageSuppliers&&<button type="button" className="text-button import-add-supplier" onClick={()=>setAddingSupplier(true)}>+ Nhà cung cấp</button>}
+      <div className="import-supplier-entry">
+       <label>Nhà cung cấp<input value={supplierSearch} onChange={e=>{setSupplierSearch(e.target.value);setSupplier("");setNotice("");}} onBlur={resolveSupplier} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(filteredSuppliers.length===1)chooseSupplier(filteredSuppliers[0]);else resolveSupplier();}}} placeholder="Nhập mã hoặc tên nhà cung cấp để tìm..."/></label>
+       {canManageSuppliers&&<button type="button" className="text-button import-add-supplier" onClick={()=>setAddingSupplier(true)}>+ Nhà cung cấp</button>}
+      </div>
       {supplierSearch.trim()&&!supplierOptions.some(x=>x.code===supplier&&supplierSearch===x.name+" ("+x.code+")")&&<div className="import-supplier-results">{filteredSuppliers.slice(0,10).map(x=><button type="button" key={x.code} onMouseDown={e=>e.preventDefault()} onClick={()=>chooseSupplier(x)}><strong>{x.code}</strong> · {x.name}</button>)}</div>}
-    </div>
+     </div>
     {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
     <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>{setInvoice(e.target.value);setNotice("");}} maxLength={50}/></label>
    </div>
