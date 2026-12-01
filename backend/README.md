@@ -1,6 +1,6 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi, đổi trả, quản lý nhân viên và ca làm việc. Báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi, đổi trả, quản lý nhân viên, ca làm việc và trung tâm báo cáo.
 
 ## Kiến trúc xác thực
 
@@ -87,7 +87,7 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 | PUT | `/api/v1/imports/{import_code}/details` | Sửa chi tiết, tồn kho và giá nhập bình quân |
 | POST | `/api/v1/imports/{import_code}/cancel` | Hủy phiếu và hoàn tác tồn kho theo điều kiện SQL |
 
-Tài liệu OpenAPI: `/api/docs`.
+## Báo cáo\n\n| Method | Endpoint | Mục đích |\n|---|---|---|\n| GET | `/api/v1/reports` | Danh sách nhóm và mẫu báo cáo (Quản lý/Kế toán/Admin) |\n| GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |\n| GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |\n\nCác khóa báo cáo: `daily_sales`, `sales_time`, `sales_employee`, `sales_product`, `promotion`, `revenue`, `revenue_by_shift`, `stock_movement`, `stock_card`, `current_inventory`, `import_detail`, `import_product`, `import_supplier`, `return_detail`, `shift`.\n\nTài liệu OpenAPI: `/api/docs`.
 
 ## Chạy local
 
