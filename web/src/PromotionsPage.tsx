@@ -95,7 +95,7 @@ function PromotionForm({ code, onClose, onSaved }: { code: string; onClose: () =
       <label>Tỷ lệ giảm (%) *<input type="number" min="0" max="100" step="0.01" value={rate} onChange={event => setRate(event.target.value)} required/></label>
       <label>Thời gian bắt đầu *<input type="datetime-local" value={startAt} onChange={event => setStartAt(event.target.value)} required/></label>
       <label>Thời gian kết thúc *<input type="datetime-local" value={endAt} onChange={event => setEndAt(event.target.value)} required/></label>
-      <p className="muted">Tỷ lệ giảm và thời hạn được cố định sau khi tạo. Sau này chỉ có thể đổi tên hoặc ngừng áp dụng chương trình.</p>
+      <p className="supplier-filter">Tỷ lệ giảm và thời hạn được cố định sau khi tạo. Sau này chỉ có thể đổi tên hoặc ngừng áp dụng chương trình.</p>
       {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
@@ -283,7 +283,7 @@ export function PromotionsPage() {
               : sorted.map(item => <tr key={item.makm}>
                 <td>{item.makm}</td><td>{item.tenkm}</td><td>{formatRate(item.tylegiam)}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
-                <td><span className={item.is_deleted ? "supplier-status-inactive" : "supplier-status-active"}>{item.trangthai}</span></td>
+                <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
                 <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Xem " + item.makm} onClick={() => void openDetail(item.makm)}><Eye size={15}/></button></td>
               </tr>)}
           </tbody>
