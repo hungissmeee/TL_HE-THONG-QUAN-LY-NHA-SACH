@@ -478,6 +478,7 @@ test("return creation calculates preview and persists selected returned quantity
   await mockManagerSession(page);
   let created = false;
   let submitted: Record<string, unknown> | null = null;
+  let previewCalls = 0;
   const invoiceItems = {
     invoice_code: "HD000001",
     invoice_date: "2026-12-01T09:00:00",
@@ -508,8 +509,12 @@ test("return creation calculates preview and persists selected returned quantity
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(invoiceItems) });
     }
     if (url.pathname === "/api/v1/returns/preview" && request.method() === "POST") {
+      previewCalls += 1;
+      if (previewCalls > 1) await new Promise(resolve => setTimeout(resolve, 600));
+      const quantity = (request.postDataJSON() as { items: Array<{ quantity: number }> }).items[0].quantity;
+      const refund = quantity * 10000;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
-        invoice_code: "HD000001", before_total: 20000, after_total: 10000, total_refund: 10000,
+        invoice_code: "HD000001", before_total: 20000, after_total: 20000 - refund, total_refund: refund,
         deleted_products_to_restore: [],
       }) });
     }
@@ -531,6 +536,17 @@ test("return creation calculates preview and persists selected returned quantity
   await dialog.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
   await dialog.getByLabel("Số lượng trả SP000001").fill("1");
   await expect(dialog.getByText("Tiền hoàn dự kiến")).toBeVisible();
+  await expect(dialog.getByText("10.000,00 đ")).toBeVisible();
+
+  await dialog.getByLabel("Số lượng trả SP000001").fill("2");
+  const saveReturn = dialog.getByRole("button", { name: "Đang tính tiền..." });
+  await expect(saveReturn).toBeDisabled();
+  await expect(dialog.getByText("10.000,00 đ")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeEnabled();
+  await expect(dialog.getByText("20.000,00 đ")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeEnabled();
+  await dialog.getByLabel("Số lượng trả SP000001").fill("1");
+  await expect(dialog.getByText("10.000,00 đ")).toBeVisible();
   await dialog.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
   await expect(page.getByText("Đã lập phiếu DT000777 cho hóa đơn HD000001. Tổng tiền hoàn: 10.000,00 đ.")).toBeVisible();
   expect(submitted).toMatchObject({
