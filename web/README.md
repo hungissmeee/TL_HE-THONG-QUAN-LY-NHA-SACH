@@ -1,23 +1,29 @@
-# BookHub Web – Giai đoạn 2 (Frontend shell)
+# BookHub Web
 
-Frontend dùng React, TypeScript, Vite và lucide-react. Giao diện kế thừa palette từ ui/styles.py, sidebar 235px và nhóm điều hướng từ ui/main_windows.py.
+Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện kế thừa palette từ `ui/styles.py`, điều hướng từ `ui/main_windows.py` và gọi FastAPI; trình duyệt không kết nối trực tiếp SQL Server.
 
 ## Chạy local
 
-1. Chạy Redis và FastAPI theo hướng dẫn ở backend/README.md.
-2. Cài Node.js 20 trở lên.
-3. Tại thư mục web chạy npm install.
-4. Chạy npm run dev.
-5. Mở http://127.0.0.1:5173.
+1. Cài SQL Server ODBC Driver 18 và Redis; cấu hình backend theo `backend/README.md`.
+2. Chạy FastAPI tại `http://127.0.0.1:8000`.
+3. Cài Node.js 20 trở lên.
+4. Tại thư mục `web`, chạy `npm install` rồi `npm run dev`.
+5. Mở `http://127.0.0.1:5173` và đăng nhập bằng SQL Login được cấp.
 
-Vite proxy các request /api tới http://127.0.0.1:8000; có thể đổi bằng biến môi trường BOOKHUB_API_TARGET.
+Vite proxy các request `/api` tới `http://127.0.0.1:8000`; có thể đổi bằng `BOOKHUB_API_TARGET`.
 
 ## Responsive
 
 - Desktop trên 1100px: sidebar cố định 235px.
 - Tablet và màn hình nhỏ hơn: sidebar chuyển thành drawer có lớp nền che.
-- Mobile tối đa 640px: giảm padding, điều chỉnh topbar và nội dung; không scale toàn bộ trang.
+- Mobile tối đa 640px: giảm padding, điều chỉnh topbar và nội dung; bảng dữ liệu giữ khả năng cuộn ngang để không làm mất cột.
 
-## Phạm vi
+## Phân hệ đã nối API
 
-Đã có màn hình đăng nhập SQL Login, khung điều hướng theo quyền backend, thông tin nhân viên, trang tổng quan, trạng thái tải/lỗi và đăng xuất. Các trang nghiệp vụ hiện chỉ là placeholder; chưa giả lập dữ liệu hay tuyên bố đã chuyển nghiệp vụ. Từng phân hệ sẽ được nối API/service lần lượt ở các giai đoạn sau.
+- **Sản phẩm:** tìm kiếm, sắp xếp cột, xem chi tiết, thêm, chỉnh sửa và xóa mềm. Biểu mẫu phân biệt sách/sản phẩm khác; giá nhập và tồn kho chỉ đọc; quyền sửa giá bán do backend trả về.
+- **Danh mục:** tác giả, thể loại, nhà xuất bản và thương hiệu; tìm kiếm, sắp xếp, xem chi tiết, thêm, sửa và xóa mềm theo quyền SQL.
+- **Xác thực:** SQL Login, khôi phục trạng thái phiên, đăng xuất, thông báo khi session hết hạn/identity bị thu hồi; CSRF cookie được đọc theo tên backend trả về.
+
+## Phân hệ chưa chuyển
+
+Hóa đơn, đổi trả, khuyến mãi, nhà cung cấp, phiếu nhập, báo cáo, nhân viên và ca làm việc hiện vẫn là placeholder. Không dùng dữ liệu mẫu để giả lập nghiệp vụ. Cần kiểm thử giao diện ở các kích thước màn hình thực tế và kiểm thử tích hợp với SQL Server trước khi triển khai production.

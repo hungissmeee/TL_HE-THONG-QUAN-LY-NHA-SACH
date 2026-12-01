@@ -64,12 +64,29 @@ class WebApiTests(unittest.TestCase):
     def test_login_sets_httponly_session_and_never_returns_password(self):
         response, connect = self._successful_login()
         self.assertTrue(response.json()["authenticated"])
+        self.assertEqual(response.json()["csrf_cookie_name"], "bookhub_csrf")
         self.assertNotIn("correct-password", response.text)
         self.assertIn("bookhub_session", response.cookies)
         self.assertIn("bookhub_csrf", response.cookies)
         self.assertIn("httponly", response.headers["set-cookie"].casefold())
         connect.assert_called_once_with("NV001", "correct-password")
         self.db.close.assert_called_once()
+
+    def test_configurable_csrf_cookie_name_is_returned_and_accepted(self):
+        custom = Settings(
+            redis_url="redis://unused", session_encryption_key=self.key,
+            session_cookie_name="bookhub_session", csrf_cookie_name="custom_csrf",
+            session_idle_seconds=1800, session_absolute_seconds=28800,
+            cookie_secure=False, allowed_origins=("http://localhost:5173",),
+        )
+        client = TestClient(create_app(custom, MemoryRedis()))
+        with patch("backend.app.connect_as_sql_login", return_value=self.db), patch("backend.app.read_sql_principal", return_value=self.principal):
+            response = client.post("/api/v1/auth/login", json={"username": "NV001", "password": "correct-password"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["csrf_cookie_name"], "custom_csrf")
+        token = client.cookies.get("custom_csrf")
+        logged_out = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": token})
+        self.assertEqual(logged_out.status_code, 200, logged_out.text)
 
     def test_me_reopens_sql_connection_as_same_login(self):
         self._successful_login()

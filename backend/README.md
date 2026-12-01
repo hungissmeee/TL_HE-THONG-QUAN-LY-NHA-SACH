@@ -1,15 +1,15 @@
-# BookHub Web API – Giai đoạn 1
+# BookHub Web API
 
-Backend được xây dựng bằng FastAPI. Giai đoạn này triển khai nền tảng xác thực SQL Login, quản lý phiên và các endpoint kiểm tra trạng thái; chưa chuyển các phân hệ nghiệp vụ.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm và API bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu). Các phân hệ chứng từ, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
 - Mỗi lần đăng nhập, backend mở kết nối SQL Server bằng chính SQL Login do nhân viên cung cấp.
-- Backend kiểm tra `ORIGINAL_LOGIN()`, membership của các database role và hồ sơ `NHAN_VIEN`. Admin phải là SQL Login `admin` thuộc `db_owner`; nhân viên phải thuộc đúng một trong bốn role ứng dụng.
+- Backend kiểm tra `ORIGINAL_LOGIN()`, membership của database role và hồ sơ `NHAN_VIEN`; vai trò trong hồ sơ nhân viên phải khớp vai trò SQL. Admin phải là SQL Login `admin` thuộc `db_owner` và hồ sơ mang vai trò Quản trị hệ thống.
 - Session ID ngẫu nhiên được gửi trong cookie `HttpOnly`; dữ liệu phiên lưu ở Redis.
 - Mật khẩu SQL được mã hóa bằng Fernet trước khi lưu trong Redis. Khóa mã hóa chỉ nằm ở biến môi trường phía máy chủ.
 - Mỗi request đã xác thực sẽ giải mã thông tin phía server, mở kết nối SQL bằng đúng danh tính đó và kiểm tra lại SQL role. Không dùng một SQL service account chung.
-- Request thay đổi dữ liệu phải gửi CSRF token qua header `X-CSRF-Token` và cookie double-submit.
+- Request thay đổi dữ liệu phải gửi CSRF token qua header `X-CSRF-Token` và cookie double-submit. Tên cookie được backend trả về cho frontend.
 - Kết nối SQL được đóng sau request. Không chia sẻ connection giữa các phiên người dùng.
 
 ## API hiện có
@@ -22,6 +22,16 @@ Backend được xây dựng bằng FastAPI. Giai đoạn này triển khai nề
 | GET | `/api/v1/auth/me` | Lấy người dùng/role/quyền hiện tại |
 | POST | `/api/v1/auth/change-password` | Đổi mật khẩu SQL Login hiện tại |
 | POST | `/api/v1/auth/logout` | Thu hồi session |
+| GET | `/api/v1/products` | Danh sách/tìm kiếm sản phẩm |
+| GET | `/api/v1/products/permissions` | Quyền thao tác sản phẩm |
+| GET | `/api/v1/products/next-code` | Mã sản phẩm dự kiến |
+| GET | `/api/v1/products/lookups` | Dữ liệu tra cứu biểu mẫu |
+| GET | `/api/v1/products/{product_code}` | Chi tiết sản phẩm |
+| GET | `/api/v1/products/{product_code}/edit` | Dữ liệu phục vụ chỉnh sửa |
+| POST/PUT/DELETE | `/api/v1/products` và `/api/v1/products/{product_code}` | Thêm, sửa, xóa mềm sản phẩm |
+| GET | `/api/v1/catalogs/{catalog_type}` | Danh sách/tìm kiếm danh mục |
+| GET | `/api/v1/catalogs/{catalog_type}/next-code` | Mã danh mục dự kiến |
+| POST/PUT/DELETE | `/api/v1/catalogs/{catalog_type}` và `.../{record_code}` | Thêm, sửa, xóa mềm danh mục |
 
 Tài liệu OpenAPI: `/api/docs`.
 
@@ -36,10 +46,10 @@ Tài liệu OpenAPI: `/api/docs`.
 
 Mặc định cookie Secure tắt để phát triển localhost. Khi triển khai thật bắt buộc dùng HTTPS và đặt `BOOKHUB_COOKIE_SECURE=true`. Chỉ cho phép các origin frontend cụ thể; không cấu hình wildcard khi dùng credentials.
 
-## Giới hạn hiện tại
+## Giới hạn và kiểm thử
 
 - Redis là thành phần bắt buộc; không có fallback session in-memory.
 - Thời gian không hoạt động mặc định 30 phút; thời hạn tuyệt đối 8 giờ.
 - Giới hạn 5 lần đăng nhập sai / username / IP trong 60 giây.
-- API nghiệp vụ, giao diện React và kiểm thử tích hợp với SQL Server sẽ được triển khai ở các giai đoạn tiếp theo.
-- CI chạy unit/API tests với SQL và Redis giả lập; cần kiểm thử trên SQL Server thật trước khi triển khai production.
+- CI chạy unit/API tests với SQL và Redis giả lập; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
+- Trước production cần chạy script/migration trên database thử nghiệm, kiểm tra quyền từng SQL role, stored procedure và luồng đăng nhập/CRUD bằng tài khoản SQL thực.

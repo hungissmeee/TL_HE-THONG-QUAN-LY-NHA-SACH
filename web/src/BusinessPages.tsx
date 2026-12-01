@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState, type ReactNode } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 
@@ -45,6 +45,18 @@ function money(value:Product["giaban"]):string {
   if(value===null||value===undefined||value==="")return "—";
   const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
 }
+type SortDirection = "asc" | "desc";
+function compareSortValues(left:unknown,right:unknown):number {
+  if(left===null||left===undefined||left==="")return right===null||right===undefined||right===""?0:1;
+  if(right===null||right===undefined||right==="")return -1;
+  const a=String(left),b=String(right);
+  if(/^-?\\d+(?:\\.\\d+)?$/.test(a)&&/^-?\\d+(?:\\.\\d+)?$/.test(b))return Number(a)-Number(b);
+  return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(a,b);
+}
+function SortHeader({label,active,direction,onClick}:{label:string;active:boolean;direction:SortDirection;onClick:()=>void}) {
+  return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span aria-hidden="true">{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;
+}
+type ProductSortKey = "masp"|"tensp"|"loai"|"dvt"|"gianhap"|"giaban"|"slton"|"vat"|"barcode";
 
 export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [items,setItems]=useState<CatalogItem[]>([]);
@@ -52,7 +64,10 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [editing,setEditing]=useState<CatalogItem|null>(null);const [adding,setAdding]=useState(false);const [codePreview,setCodePreview]=useState("");
-  const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);
+  const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);const [viewing,setViewing]=useState<CatalogItem|null>(null);
+  const [sortKey,setSortKey]=useState<keyof CatalogItem>("code");const [sortDirection,setSortDirection]=useState<SortDirection>("asc");
+  const sortedItems=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
+  function toggleSort(key:keyof CatalogItem){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const load=useCallback(async(term:string)=>{
     setLoading(true);setError("");
     try{const result=await apiRequest<CatalogResponse>("/api/v1/catalogs/"+catalogType+"?keyword="+encodeURIComponent(term));setItems(result.items);setPermissions(result.permissions);}
@@ -86,8 +101,9 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
-    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table"><thead><tr><th>{codeLabels[catalogType]}</th><th>{nameLabels[catalogType]}</th>{extraLabels[catalogType]&&<th>{extraLabels[catalogType]}</th>}<th className="actions-heading">Thao tác</th></tr></thead><tbody>
-      {items.map(item=><tr key={item.code}><td className="code-cell">{item.code}</td><td>{item.name}</td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}<td><div className="row-actions">
+    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}<th className="actions-heading">Thao tác</th></tr></thead><tbody>
+      {sortedItems.map(item=><tr key={item.code} onDoubleClick={()=>setViewing(item)}><td className="code-cell">{item.code}</td><td><button className="table-link" onClick={()=>setViewing(item)}>{item.name}</button></td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}<td><div className="row-actions">
+        <button className="small-icon-button" title="Xem chi tiết" onClick={()=>setViewing(item)}>ⓘ</button>
         {permissions.can_edit&&<button className="small-icon-button" title="Chỉnh sửa" onClick={()=>setEditing(item)}><Pencil size={15}/></button>}
         {permissions.can_delete&&<button className="small-icon-button danger-icon" title="Xóa mềm" onClick={()=>setConfirmDelete(item)}><Trash2 size={15}/></button>}
       </div></td></tr>)}
@@ -100,6 +116,17 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
         {extraLabels[catalogType]&&<label>{extraLabels[catalogType]}<input name="extra" defaultValue={editing?.extra||""} maxLength={catalogType==="publishers"?255:100}/></label>}
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>{setAdding(false);setEditing(null);}}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":"Lưu"}</button></div>
       </form>
+    </Modal>}
+    {viewing&&<Modal title={"Chi tiết "+labels[catalogType].toLowerCase()} onClose={()=>setViewing(null)}>
+      <div className="detail-content"><div className="detail-grid">
+        <div className="detail-field"><span>{codeLabels[catalogType]}</span><strong>{viewing.code}</strong></div>
+        <div className="detail-field"><span>{nameLabels[catalogType]}</span><strong>{viewing.name}</strong></div>
+        {extraLabels[catalogType]&&<div className="detail-field"><span>{extraLabels[catalogType]}</span><strong>{viewing.extra||"—"}</strong></div>}
+      </div><div className="modal-actions">
+        {permissions.can_edit&&<button className="secondary-button" onClick={()=>{setEditing(viewing);setViewing(null);}}><Pencil size={15}/>Chỉnh sửa</button>}
+        {permissions.can_delete&&<button className="danger-button" onClick={()=>{setConfirmDelete(viewing);setViewing(null);}}><Trash2 size={15}/>Xóa mềm</button>}
+        <button className="secondary-button" onClick={()=>setViewing(null)}>Đóng</button>
+      </div></div>
     </Modal>}
     {confirmDelete&&<Modal title="Xác nhận xóa mềm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><p>Bạn có chắc muốn xóa <strong>{confirmDelete.code} – {confirmDelete.name}</strong>?</p><p>Bản ghi sẽ được đánh dấu xóa mềm, không bị xóa vật lý khỏi cơ sở dữ liệu.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={saving} onClick={()=>void remove()}>{saving?"Đang xử lý...":"Xóa mềm"}</button></div></div></Modal>}
   </section>;
@@ -188,6 +215,9 @@ export function ProductsPage() {
   const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
   const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);
+  const [sortKey,setSortKey]=useState<ProductSortKey>("masp");const [sortDirection,setSortDirection]=useState<SortDirection>("asc");
+  const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
+  function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const load=useCallback(async(term:string)=>{
     setLoading(true);setError("");
     try{const [list,rights]=await Promise.all([apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(term)),apiRequest<ProductPermissions>("/api/v1/products/permissions")]);setItems(list.items);setPermissions(rights);}
@@ -217,8 +247,8 @@ export function ProductsPage() {
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
-    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr><th>Mã sản phẩm</th><th>Tên sản phẩm</th><th>Loại sản phẩm</th><th>Đơn vị tính</th><th className="number-cell">Giá nhập</th><th className="number-cell">Giá bán</th><th className="number-cell">Số lượng tồn</th><th className="number-cell">VAT (%)</th><th>Mã vạch</th><th>Thao tác</th></tr></thead><tbody>
-      {items.map(item=><tr key={item.masp}><td className="code-cell">{item.masp}</td><td className="product-name-cell"><button className="table-link" onClick={()=>void openDetail(item.masp)}>{item.tensp}</button></td><td>{item.loai}</td><td>{item.dvt}</td><td className="number-cell">{money(item.gianhap)}</td><td className="number-cell">{money(item.giaban)}</td><td className="number-cell">{item.slton}</td><td className="number-cell">{money(item.vat)}</td><td>{item.barcode||"—"}</td><td><div className="row-actions">
+    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr><th><SortHeader label="Mã sản phẩm" active={sortKey==="masp"} direction={sortDirection} onClick={()=>toggleSort("masp")}/></th><th><SortHeader label="Tên sản phẩm" active={sortKey==="tensp"} direction={sortDirection} onClick={()=>toggleSort("tensp")}/></th><th><SortHeader label="Loại sản phẩm" active={sortKey==="loai"} direction={sortDirection} onClick={()=>toggleSort("loai")}/></th><th><SortHeader label="Đơn vị tính" active={sortKey==="dvt"} direction={sortDirection} onClick={()=>toggleSort("dvt")}/></th><th className="number-cell"><SortHeader label="Giá nhập" active={sortKey==="gianhap"} direction={sortDirection} onClick={()=>toggleSort("gianhap")}/></th><th className="number-cell"><SortHeader label="Giá bán" active={sortKey==="giaban"} direction={sortDirection} onClick={()=>toggleSort("giaban")}/></th><th className="number-cell"><SortHeader label="Số lượng tồn" active={sortKey==="slton"} direction={sortDirection} onClick={()=>toggleSort("slton")}/></th><th className="number-cell"><SortHeader label="VAT (%)" active={sortKey==="vat"} direction={sortDirection} onClick={()=>toggleSort("vat")}/></th><th><SortHeader label="Mã vạch" active={sortKey==="barcode"} direction={sortDirection} onClick={()=>toggleSort("barcode")}/></th><th>Thao tác</th></tr></thead><tbody>
+      {sortedProducts.map(item=><tr key={item.masp}><td className="code-cell">{item.masp}</td><td className="product-name-cell"><button className="table-link" onClick={()=>void openDetail(item.masp)}>{item.tensp}</button></td><td>{item.loai}</td><td>{item.dvt}</td><td className="number-cell">{money(item.gianhap)}</td><td className="number-cell">{money(item.giaban)}</td><td className="number-cell">{item.slton}</td><td className="number-cell">{money(item.vat)}</td><td>{item.barcode||"—"}</td><td><div className="row-actions">
         {permissions.can_edit&&<button className="small-icon-button" title="Chỉnh sửa" onClick={()=>void openEdit(item.masp)}><Pencil size={15}/></button>}
         {permissions.can_delete&&<button className="small-icon-button danger-icon" title="Xóa mềm" onClick={()=>setConfirmDelete(item)}><Trash2 size={15}/></button>}
       </div></td></tr>)}

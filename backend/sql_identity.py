@@ -68,6 +68,10 @@ def read_sql_principal(db: Database, expected_username: str) -> dict:
         if str(employee[0] or "").strip().casefold() != actual_login.casefold():
             raise IdentityError("Mã nhân viên không khớp SQL Login.")
 
+        employee_role = str(employee[2] or "").strip()
+        if employee_role.casefold() != role.casefold():
+            raise IdentityError("Vai trò trong hồ sơ nhân viên không khớp vai trò SQL Server.")
+
         user = {
             "username": actual_login,
             "employee_code": str(employee[0]),

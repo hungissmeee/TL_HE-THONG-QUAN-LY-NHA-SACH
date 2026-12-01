@@ -131,6 +131,16 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
+    const handleSessionExpired = () => {
+      setAuth(null);
+      setActive("home");
+      setMenuOpen(false);
+      setNotice("Phiên đăng nhập đã hết hạn hoặc quyền SQL Server đã thay đổi. Vui lòng đăng nhập lại.");
+    };
+    window.addEventListener("bookhub:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("bookhub:session-expired", handleSessionExpired);
+  }, []);
+  useEffect(() => {
     let alive = true;
     api.me().then((result) => { if (alive) setAuth(result); }).catch((error: unknown) => {
       const status = (error as { status?: number })?.status;

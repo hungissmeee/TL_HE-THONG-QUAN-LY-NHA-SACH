@@ -5,8 +5,10 @@ export interface User {
   role: string;
   phone: string | null;
 }
-export interface AuthResponse { authenticated: boolean; user: User; permissions: string[]; }
+export interface AuthResponse { authenticated: boolean; user: User; permissions: string[]; csrf_cookie_name?: string; }
 interface ApiErrorBody { detail?: string; }
+
+let csrfCookieName = "bookhub_csrf";
 
 function readCookie(name: string): string | null {
   const prefix = encodeURIComponent(name) + "=";
@@ -19,7 +21,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const method = (init.method || "GET").toUpperCase();
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const csrf = readCookie("bookhub_csrf");
+    const csrf = readCookie(csrfCookieName);
     if (csrf) headers.set("X-CSRF-Token", csrf);
   }
   let response: Response;
@@ -30,6 +32,9 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
   const payload = await response.json().catch(() => ({})) as ApiErrorBody & T;
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/api/v1/auth/") && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("bookhub:session-expired"));
+    }
     const error = new Error(typeof payload.detail === "string" ? payload.detail : "Yêu cầu thất bại (" + response.status + ").") as Error & { status?: number };
     error.status = response.status;
     throw error;
@@ -37,8 +42,13 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   return payload;
 }
 
+function rememberCsrfCookieName(result: AuthResponse): AuthResponse {
+  if (result.csrf_cookie_name?.trim()) csrfCookieName = result.csrf_cookie_name;
+  return result;
+}
+
 export const api = {
-  login: (username: string, password: string) => apiRequest<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
-  me: () => apiRequest<AuthResponse>("/api/v1/auth/me"),
+  login: async (username: string, password: string) => rememberCsrfCookieName(await apiRequest<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) })),
+  me: async () => rememberCsrfCookieName(await apiRequest<AuthResponse>("/api/v1/auth/me")),
   logout: () => apiRequest<{ authenticated: false }>("/api/v1/auth/logout", { method: "POST" }),
 };

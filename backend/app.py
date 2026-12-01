@@ -85,7 +85,7 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
             logger.exception("Không thể thu hồi session không còn hợp lệ")
         if db is not None:
             db.close()
-        raise HTTPException(status_code=403, detail="Tài khoản không còn quyền truy cập hệ thống.") from exc
+        raise HTTPException(status_code=401, detail="Phiên đăng nhập không còn hợp lệ hoặc quyền SQL Server đã thay đổi.") from exc
     except SessionConfigurationError as exc:
         try:
             store.revoke(session_id)
@@ -180,11 +180,11 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
 
         response.set_cookie(key=app.state.settings.session_cookie_name, value=session_id, max_age=app.state.settings.session_absolute_seconds, httponly=True, secure=app.state.settings.cookie_secure, samesite="lax", path="/")
         response.set_cookie(key=app.state.settings.csrf_cookie_name, value=csrf_token, max_age=app.state.settings.session_absolute_seconds, httponly=False, secure=app.state.settings.cookie_secure, samesite="lax", path="/")
-        return {"authenticated": True, "user": principal["user"], "permissions": principal["permissions"], "csrf_header": "X-CSRF-Token"}
+        return {"authenticated": True, "user": principal["user"], "permissions": principal["permissions"], "csrf_header": "X-CSRF-Token", "csrf_cookie_name": app.state.settings.csrf_cookie_name}
 
     @app.get("/api/v1/auth/me", tags=["authentication"])
     def me(context: AuthenticatedContext = Depends(get_authenticated_context)):
-        return {"authenticated": True, "user": context.principal["user"], "permissions": context.principal["permissions"]}
+        return {"authenticated": True, "user": context.principal["user"], "permissions": context.principal["permissions"], "csrf_cookie_name": app.state.settings.csrf_cookie_name}
 
     @app.post("/api/v1/auth/change-password", tags=["authentication"])
     def change_password(payload: ChangePasswordRequest, context: AuthenticatedContext = Depends(get_authenticated_context)):
