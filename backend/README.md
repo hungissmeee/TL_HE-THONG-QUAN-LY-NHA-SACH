@@ -1,6 +1,6 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi, đổi trả và quản lý nhân viên. Các phân hệ đổi trả, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi, đổi trả, quản lý nhân viên và ca làm việc. Báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
@@ -70,6 +70,16 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 | GET | `/api/v1/employees/{employee_code}` | Chi tiết hồ sơ và trạng thái SQL Login (chỉ Admin) |
 | PATCH | `/api/v1/employees/{employee_code}/role` | Cập nhật vai trò SQL Server và hồ sơ (chỉ Admin) |
 | PATCH | `/api/v1/employees/{employee_code}/status` | Kích hoạt/ngưng SQL Login (chỉ Admin) |
+| GET | `/api/v1/shifts/my` | Ca đang diễn ra của nhân viên; Kế toán thấy thêm ca đã kết thúc chưa chốt |
+| POST | `/api/v1/shifts/{shift_id}/register` | Đăng ký ca đang diễn ra; SQL kiểm tra trùng ca và trạng thái |
+| POST | `/api/v1/shifts/{shift_id}/closing-cash` | Ghi tiền cuối ca một lần (Kế toán/Admin) |
+| GET | `/api/v1/shifts/manager/summary` | Tổng quan ca đang diễn ra và số nhân viên (Quản lý/Admin) |
+| GET | `/api/v1/shifts/manager/current` | Danh sách ca đang diễn ra |
+| GET | `/api/v1/shifts/manager/history` | Lọc lịch sử ca theo thời gian/từ khóa |
+| POST | `/api/v1/shifts/manager` | Tạo ca 1/2/3 theo giờ cố định 07–12, 12–17, 17–22 |
+| GET | `/api/v1/shifts/manager/{shift_id}` | Chi tiết ca |
+| GET | `/api/v1/shifts/manager/{shift_id}/roster` | Danh sách nhân viên đăng ký trong ca |
+| DELETE | `/api/v1/shifts/manager/{shift_id}` | Xóa ca chưa bắt đầu và chưa có hóa đơn (Quản lý/Admin) |
 | GET | `/api/v1/imports/lookups` | Dữ liệu nhà cung cấp, sản phẩm và nhân viên để lập phiếu |
 | GET | `/api/v1/imports/{import_code}` | Chi tiết phiếu, lịch sử kho và quyền sửa/hủy |
 | POST | `/api/v1/imports` | Lập phiếu nhập và cập nhật tồn kho qua Stored Procedure |
