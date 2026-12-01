@@ -321,6 +321,7 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
 });
 
 test("import list opens detail with a single row click", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   const queries: string[] = [];
   await page.route("**/api/v1/imports/lookups", route => route.fulfill({
