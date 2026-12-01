@@ -1671,3 +1671,46 @@
   }
 }
 
+/* Custom scrollbar for the sidebar menu only */
+.app-shell > .sidebar .sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: #46566D transparent;
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+.app-shell > .sidebar .sidebar-nav::-webkit-scrollbar {
+  width: 7px;
+}
+.app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-track {
+  margin: 5px 0;
+  border-radius: 999px;
+  background: transparent;
+}
+.app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-thumb {
+  min-height: 34px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #46566D;
+  background-clip: padding-box;
+}
+.app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-thumb:hover {
+  background: #7187A3;
+  background-clip: padding-box;
+}
+.app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-thumb:active {
+  background: #91A8C4;
+  background-clip: padding-box;
+}
+.app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-corner {
+  background: transparent;
+}
+@media (max-width: 560px) {
+  .app-shell > .sidebar .sidebar-nav {
+    scrollbar-width: thin;
+    scrollbar-color: #46566D transparent;
+  }
+  .app-shell > .sidebar .sidebar-nav::-webkit-scrollbar {
+    width: 5px;
+  }
+}
+
