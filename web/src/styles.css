@@ -61,7 +61,7 @@
 .report-table-card{min-width:0}
 .report-table-scroll{max-height:calc(100vh - 350px);min-height:220px}
 .report-table{min-width:100%;width:max-content}
-.report-table th{position:sticky;top:0;z-index:2}
+.report-table th{position:sticky;top:0;z-index:2}.report-table thead tr:first-child th{background:#29374B;text-align:center}.report-table thead tr:nth-child(2) th{top:34px;background:#29374B}.report-table .report-group-row th{height:34px;min-height:34px;border-bottom:0;color:#E5E7EB;font-weight:750}
 .report-table td,.report-table th{min-width:100px}
 .report-table tfoot{position:sticky;bottom:0;z-index:1}
 .report-table tfoot td{height:42px;padding:9px 12px;border-top:2px solid #536174;color:#F3F4F6;background:#29374B;font-weight:800}
