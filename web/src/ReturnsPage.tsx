@@ -459,10 +459,10 @@ export function ReturnsPage() {
           <th><SortHead label="Tiền hoàn" active={sortKey === "refund"} direction={direction} onClick={() => changeSort("refund")}/></th>
         </tr></thead>
         <tbody>
-          {loading ? <tr><td colSpan={8} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+          {loading ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : sorted.length === 0 ? <tr><td colSpan={7} className="empty-cell">Không có phiếu đổi trả trong khoảng ngày đã chọn.</td></tr>
             : sorted.map(item => <tr key={item.mapdt} onDoubleClick={() => void openDetail(item.mapdt)} className="interactive-row">
-              <td>{item.mapdt}</td><td>{dateTime(item.ngay)}</td><td>{item.mahd}</td>
+              <td><button className="table-link" onClick={() => void openDetail(item.mapdt)}>{item.mapdt}</button></td><td>{dateTime(item.ngay)}</td><td>{item.mahd}</td>
               <td>{item.tennv}</td><td>{item.reason}</td><td>{item.quantity}</td><td>{money(item.refund)} đ</td>
               
             </tr>)}
