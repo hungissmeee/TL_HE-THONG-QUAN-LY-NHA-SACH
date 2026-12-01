@@ -50,7 +50,7 @@ function compareSortValues(left:unknown,right:unknown):number {
   if(left===null||left===undefined||left==="")return right===null||right===undefined||right===""?0:1;
   if(right===null||right===undefined||right==="")return -1;
   const a=String(left),b=String(right);
-  if(/^-?\\d+(?:\\.\\d+)?$/.test(a)&&/^-?\\d+(?:\\.\\d+)?$/.test(b))return Number(a)-Number(b);
+  if(/^-?\d+(?:\.\d+)?$/.test(a)&&/^-?\d+(?:\.\d+)?$/.test(b))return Number(a)-Number(b);
   return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(a,b);
 }
 function SortHeader({label,active,direction,onClick}:{label:string;active:boolean;direction:SortDirection;onClick:()=>void}) {
