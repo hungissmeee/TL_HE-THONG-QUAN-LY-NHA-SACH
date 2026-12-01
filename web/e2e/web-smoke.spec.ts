@@ -275,3 +275,131 @@ test("import list matches desktop quick filters, columns and double-click detail
   await page.getByRole("row", { name: /PN000001/ }).dblclick();
   await expect(page.getByText("Chi tiết phiếu nhập PN000001")).toBeVisible();
 });
+
+
+test("product creation completes lookup, validation and save flow", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  let created = false;
+  await page.route("**/api/v1/products**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.pathname === "/api/v1/products/permissions" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true,
+      }) });
+    }
+    if (url.pathname === "/api/v1/products/next-code" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: "SP000777" }) });
+    }
+    if (url.pathname === "/api/v1/products/lookups" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        publishers: [{ code: "NXB001", name: "NXB Thử nghiệm", is_deleted: false }],
+        authors: [], genres: [], brands: [],
+      }) });
+    }
+    if (url.pathname === "/api/v1/products" && method === "GET") {
+      const items = created ? [{
+        masp: "SP000777", tensp: "Sách kiểm thử", loai: "Sách", dvt: "Quyển",
+        gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
+      }] : [];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items, keyword: "" }) });
+    }
+    if (url.pathname === "/api/v1/products" && method === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, product_code: "SP000777" }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected product API: " + method + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sản phẩm" }).click();
+  await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
+  const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
+  await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
+  await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
+  await dialog.getByLabel("Đơn vị tính").fill("Quyển");
+  await dialog.getByLabel("Giá bán").fill("25000");
+  await dialog.getByLabel("Nhà xuất bản").selectOption("NXB001");
+  await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
+
+  await expect(page.getByText("Sách kiểm thử")).toBeVisible();
+  expect(submitted).toMatchObject({
+    tensp: "Sách kiểm thử",
+    dvt: "Quyển",
+    giaban: "25000",
+    product_type: "book",
+    manxb: "NXB001",
+    authors: [],
+    genres: [],
+  });
+});
+
+test("supplier creation and deactivate/reactivate flow updates the list", async ({ page }) => {
+  await mockManagerSession(page);
+  let supplier = {
+    mancc: "NCC000777", tenncc: "Nhà cung cấp kiểm thử", sdt: "0900000777",
+    diachi: "Đà Nẵng", mst: null, is_deleted: false,
+  };
+  let saved = false;
+  let statusCalls = 0;
+  await page.route("**/api/v1/suppliers**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.pathname === "/api/v1/suppliers/next-code" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: supplier.mancc }) });
+    }
+    if (url.pathname === "/api/v1/suppliers" && method === "GET") {
+      const includeInactive = url.searchParams.get("show_inactive") === "true";
+      const items = saved && (includeInactive || !supplier.is_deleted) ? [supplier] : [];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items, keyword: url.searchParams.get("keyword") || "",
+        show_inactive: includeInactive, permissions: { can_manage: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/suppliers" && method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      supplier = { ...supplier, tenncc: String(body.name), sdt: body.phone ? String(body.phone) : null,
+        diachi: body.address ? String(body.address) : null, mst: body.tax ? String(body.tax) : null };
+      saved = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, supplier_code: supplier.mancc }) });
+    }
+    if (url.pathname === "/api/v1/suppliers/" + supplier.mancc && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: supplier, permissions: { can_manage: true } }) });
+    }
+    if (url.pathname === "/api/v1/suppliers/" + supplier.mancc + "/status" && method === "PATCH") {
+      const body = request.postDataJSON() as { inactive: boolean };
+      supplier = { ...supplier, is_deleted: body.inactive };
+      statusCalls += 1;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, mancc: supplier.mancc, is_deleted: supplier.is_deleted }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected supplier API: " + method + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Nhà cung cấp" }).click();
+  await page.getByRole("button", { name: "Thêm nhà cung cấp" }).click();
+  const dialog = page.getByRole("dialog", { name: "Thêm nhà cung cấp" });
+  await dialog.getByLabel("Tên nhà cung cấp").fill("Nhà cung cấp kiểm thử");
+  await dialog.getByLabel("Số điện thoại").fill("0900000777");
+  await dialog.getByLabel("Địa chỉ").fill("Đà Nẵng");
+  await dialog.getByRole("button", { name: "Thêm nhà cung cấp" }).click();
+  await expect(page.getByRole("button", { name: "Nhà cung cấp kiểm thử" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Nhà cung cấp kiểm thử" }).click();
+  const detail = page.getByRole("dialog", { name: "Chi tiết nhà cung cấp" });
+  await detail.getByRole("button", { name: "Ngừng hoạt động" }).click();
+  await page.getByRole("dialog", { name: "Xác nhận trạng thái nhà cung cấp" }).getByRole("button", { name: "Ngừng hoạt động" }).click();
+  await expect(page.getByText("Không có nhà cung cấp phù hợp.")).toBeVisible();
+  expect(statusCalls).toBe(1);
+
+  await page.getByLabel("Hiện cả nhà cung cấp đã ngừng hoạt động").check();
+  await expect(page.getByRole("button", { name: "Nhà cung cấp kiểm thử" })).toBeVisible();
+  await page.getByRole("button", { name: "Nhà cung cấp kiểm thử" }).click();
+  await page.getByRole("dialog", { name: "Chi tiết nhà cung cấp" }).getByRole("button", { name: "Kích hoạt lại" }).click();
+  await page.getByRole("dialog", { name: "Xác nhận trạng thái nhà cung cấp" }).getByRole("button", { name: "Kích hoạt lại" }).click();
+  expect(statusCalls).toBe(2);
+});
