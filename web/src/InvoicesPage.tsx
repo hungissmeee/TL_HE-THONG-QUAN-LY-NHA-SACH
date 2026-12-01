@@ -120,7 +120,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
 }
 
 function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancelled:()=>void}){
- const [data,setData]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState(false);
+ const [data,setData]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState(false),[previewOpen,setPreviewOpen]=useState(false);
  const load=useCallback(async()=>{setLoading(true);try{setData(await apiRequest<Detail>("/api/v1/invoices/"+encodeURIComponent(code)))}catch(e){setError(e instanceof Error?e.message:"Không thể tải chi tiết.")}finally{setLoading(false)}},[code]);
  useEffect(()=>{void load()},[load]);
  const subtotal=data?.items.reduce((s,x)=>s+num(x.price)*x.quantity,0)||0,rate=num(data?.header.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
@@ -133,11 +133,20 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td>{x.tensp}</td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>
  <div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Tổng thanh toán</span><strong>{money(total)}</strong></div><div><span>Tiền khách đưa</span><strong>{money(data.header.cash)}</strong></div><div><span>Tiền thừa</span><strong>{money(num(data.header.cash)-total)}</strong></div></div>
  </div>}
- {error&&<div className="business-error">{error}</div>}{data&&<div className="modal-actions no-print">{data.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirm(true)}><Ban size={15}/>Hủy hóa đơn</button>}<button className="secondary-button" onClick={()=>window.print()}><Printer size={15}/>In hóa đơn</button><button className="secondary-button" onClick={close}>Đóng</button></div>}
+ {error&&<div className="business-error">{error}</div>}{data&&<div className="modal-actions no-print">{data.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirm(true)}><Ban size={15}/>Hủy hóa đơn</button>}<button className="secondary-button" onClick={()=>setPreviewOpen(true)}><Printer size={15}/>Xem trước hóa đơn</button><button className="secondary-button" onClick={close}>Đóng</button></div>}
 
 
  </section>
- {data&&!loading&&<article className="invoice-print-receipt" aria-label={"Bản in hóa đơn 80mm "+code}>
+ 
+ </div>
+ {previewOpen&&data&&!loading&&<div className="modal-backdrop invoice-preview-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPreviewOpen(false)}}>
+  <section className="invoice-preview-dialog" role="dialog" aria-modal="true" aria-label="Xem trước hóa đơn">
+   <header className="invoice-preview-header">
+    <div><h2>Xem trước hóa đơn</h2><p>Khổ giấy nhiệt 80mm · Kiểm tra nội dung trước khi in</p></div>
+    <button type="button" className="icon-button" aria-label="Đóng xem trước" onClick={()=>setPreviewOpen(false)}><X size={18}/></button>
+   </header>
+   <div className="invoice-preview-scroll">
+    <article className="invoice-print-receipt invoice-preview-paper" aria-label={"Bản in hóa đơn 80mm "+code}>
   <header className="receipt-header">
    <h1>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</h1>
    <h2>HÓA ĐƠN BÁN HÀNG</h2>
@@ -186,8 +195,14 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
    <strong>Cảm ơn quý khách!</strong>
    <span>Hẹn gặp lại quý khách.</span>
   </footer>
- </article>}
- </div>
+ </article>
+   </div>
+   <footer className="invoice-preview-actions">
+    <button type="button" className="secondary-button" onClick={()=>setPreviewOpen(false)}>Quay lại</button>
+    <button type="button" className="primary-button" onClick={()=>window.print()}><Printer size={15}/>In hóa đơn</button>
+   </footer>
+  </section>
+ </div>}
   {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
  </>
 }
