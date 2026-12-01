@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.settings import Settings
 from backend.session_store import SessionStore
-from backend.routes.reports import _build_workbook
+from backend.routes.reports import REPORTS, _build_workbook, _payload
 from core.bao_cao.service import BaoCaoService
 
 
@@ -83,9 +83,32 @@ class ReportsApiTests(unittest.TestCase):
         self.assertIn("daily_sales", report_keys)
         self.assertIn("current_inventory", report_keys)
         self.assertIn("stock_card", report_keys)
+        daily_sales = next(item for group in groups for item in group["items"] if item["key"] == "daily_sales")
+        sales_time = next(item for group in groups for item in group["items"] if item["key"] == "sales_time")
+        inventory = next(item for group in groups for item in group["items"] if item["key"] == "current_inventory")
+        self.assertTrue(daily_sales["search"])
+        self.assertTrue(sales_time["period"])
+        self.assertTrue(inventory["no_date"])
+        self.assertTrue(inventory["stock_filter"])
 
         denied = self._get_as(self.cashier, "/api/v1/reports")
         self.assertEqual(denied.status_code, 403)
+
+    def test_grouped_report_payload_preserves_desktop_column_groups(self):
+        payload = _payload("stock_movement", REPORTS["stock_movement"], [], "day")
+        self.assertEqual(
+            payload["group_headers"],
+            [
+                {"start": 0, "end": 2, "label": "Thông tin hàng hóa"},
+                {"start": 3, "end": 4, "label": "Đầu kỳ"},
+                {"start": 5, "end": 6, "label": "Nhập kho trong kỳ"},
+                {"start": 7, "end": 8, "label": "Xuất kho trong kỳ"},
+                {"start": 9, "end": 10, "label": "Cuối kỳ"},
+            ],
+        )
+        revenue = _payload("revenue", REPORTS["revenue"], [], "month")
+        self.assertEqual(revenue["headers"][0], "Tháng")
+        self.assertEqual(revenue["group_headers"][0]["label"], "BÁN HÀNG")
 
     def test_daily_sales_report_maps_rows_and_preserves_cancelled_records(self):
         self._authenticate(self.manager)
