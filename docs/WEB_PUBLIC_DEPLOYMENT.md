@@ -73,7 +73,7 @@ export BOOKSTORE_WEB_ROOT="/opt/bookstore/web/dist"
 sudo --preserve-env=BOOKSTORE_WEB_ROOT caddy run --config deploy/Caddyfile
 ```
 
-Đây là lệnh chạy thử ở foreground. Khi vận hành lâu dài, cài Caddy thành service để tự khởi động cùng máy chủ và cấp quyền đọc thư mục `web/dist` cho user chạy Caddy. Khi chạy Caddy dưới systemd, cần đặt hai biến trên trong môi trường của chính service; biến export ở terminal không tự truyền sang systemd service.
+Đây là lệnh chạy thử ở foreground. Khi vận hành lâu dài, cài Caddy thành service để tự khởi động cùng máy chủ và cấp quyền đọc thư mục `web/dist` cho user chạy Caddy. Khi chạy Caddy dưới systemd, cần đặt biến `BOOKSTORE_WEB_ROOT` trong môi trường của chính service; biến export ở terminal không tự truyền sang systemd service.
 
 Caddy tự xin và gia hạn chứng chỉ HTTPS cho hostname nếu DNS trỏ đúng và challenge từ Internet tới được máy chủ qua cổng 80/443. Không cần tự tạo hoặc mua chứng chỉ SSL. Khi chứng chỉ chưa được cấp, kiểm tra DNS, port forwarding, firewall và log Caddy.
 
