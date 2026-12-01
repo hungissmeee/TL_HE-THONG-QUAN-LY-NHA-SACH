@@ -36,14 +36,6 @@ function formatDateTime(value: string): string {
   return date.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function toLocalInput(value: string): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 16);
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 16);
-}
-
 function SortHead({ label, active, direction, onClick }: {
   label: string; active: boolean; direction: Direction; onClick: () => void;
 }) {
@@ -258,10 +250,10 @@ export function PromotionsPage() {
 
   return <section className="business-page">
     <div className="business-toolbar">
-      <form className="search-form" onSubmit={search}>
+      <form className="search-bar" onSubmit={search}>
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm theo mã hoặc tên khuyến mãi..."/></div>
         <button className="secondary-button" type="submit">Tìm kiếm</button>
-        <label className="check-filter"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện khuyến mãi đã ngừng</label>
+        <label className="muted"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện khuyến mãi đã ngừng</label>
       </form>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(keyword.trim(), showInactive)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
@@ -273,7 +265,7 @@ export function PromotionsPage() {
     {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
 
     <div className="table-card">
-      <div className="table-card-heading"><div><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div></div>
+      <div className="table-footer"><div><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div></div>
       <div className="table-scroll">
         <table className="data-table">
           <thead><tr>
@@ -291,7 +283,7 @@ export function PromotionsPage() {
               : sorted.map(item => <tr key={item.makm}>
                 <td>{item.makm}</td><td>{item.tenkm}</td><td>{formatRate(item.tylegiam)}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
-                <td><span className={"status-pill " + (item.is_deleted ? "status-inactive" : "status-active")}>{item.trangthai}</span></td>
+                <td><span className={item.is_deleted ? "supplier-status-inactive" : "supplier-status-active"}>{item.trangthai}</span></td>
                 <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Xem " + item.makm} onClick={() => void openDetail(item.makm)}><Eye size={15}/></button></td>
               </tr>)}
           </tbody>
