@@ -313,6 +313,10 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   await page.getByRole("button", { name: "Lập phiếu nhập" }).click();
   const workspace = page.locator(".import-pos-page");
   await expect(workspace).toBeVisible();
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await expect(page.locator(".topbar")).toBeHidden();
+  const importWorkspaceWidth = await page.locator(".main-area").evaluate(element => element.getBoundingClientRect().width);
+  expect(importWorkspaceWidth).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.95));
   await expect(workspace.locator(".pos-main")).toBeVisible();
   await expect(workspace.locator(".pos-side")).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
@@ -325,6 +329,7 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   await workspace.getByRole("button", { name: "Lập phiếu nhập" }).click();
 
   await expect(workspace).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toBeVisible();
   expect(submitted).toMatchObject({
     supplier_code: "NCC000009",
     import_type: "Nhập mua",
@@ -512,6 +517,10 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
   const workspace = page.locator(".invoice-pos-page");
   await expect(workspace).toBeVisible();
+  await expect(page.locator(".sidebar")).toBeHidden();
+  await expect(page.locator(".topbar")).toBeHidden();
+  const invoiceWorkspaceWidth = await page.locator(".main-area").evaluate(element => element.getBoundingClientRect().width);
+  expect(invoiceWorkspaceWidth).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.95));
   await expect(workspace.locator(".pos-main")).toBeVisible();
   await expect(workspace.locator(".pos-side")).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
@@ -529,6 +538,7 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await expect(workspace).toHaveCount(0);
   const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
   await expect(detail).toBeVisible();
+  await expect(page.locator(".sidebar")).toBeVisible();
   expect(submitted).toMatchObject({
     items: [{ product_code: "SP000001", quantity: 1 }],
     promotion_code: null,
