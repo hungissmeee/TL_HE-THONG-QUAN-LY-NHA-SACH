@@ -65,7 +65,7 @@ File `.env` đã được Git ignore. Chỉ commit `.env.example`, không commit
 
 ## 3. Chạy backend và frontend trên Windows
 
-Sau khi cài `python-dotenv` từ requirements và `npm install`, mở PowerShell tại thư mục gốc:
+Mở PowerShell tại thư mục gốc. Script tự kiểm tra dependencies backend và tự chạy `npm install` nếu thư mục `web/node_modules` chưa tồn tại:
 
 ```powershell
 .\start.ps1
