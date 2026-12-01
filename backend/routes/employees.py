@@ -1,6 +1,7 @@
 """API hồ sơ nhân viên và quản lý SQL Login; chỉ tài khoản Admin được truy cập."""
 
 import logging
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -45,6 +46,15 @@ def _require_admin(context: AuthenticatedContext) -> None:
     username = str((context.principal.get("user") or {}).get("username") or "").strip()
     if username.casefold() != "admin":
         raise HTTPException(status_code=403, detail="Chỉ tài khoản Admin được quản lý nhân viên và tài khoản SQL Server.")
+
+
+def _validate_employee_payload(payload: EmployeeCreate) -> None:
+    if not payload.name.strip():
+        raise HTTPException(status_code=422, detail="Vui lòng nhập họ tên nhân viên.")
+    if payload.phone and not re.fullmatch(r"[0-9+(). -]+", payload.phone.strip()):
+        raise HTTPException(status_code=422, detail="Số điện thoại không hợp lệ.")
+    if payload.password != payload.confirm_password:
+        raise HTTPException(status_code=422, detail="Mật khẩu xác nhận không khớp.")
 
 
 def _employee(row) -> dict:
@@ -92,6 +102,7 @@ def create_employee(
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     _require_admin(context)
+    _validate_employee_payload(payload)
     try:
         code = _service(context).create_employee(payload.model_dump())
         return {"created": True, "manv": code}
