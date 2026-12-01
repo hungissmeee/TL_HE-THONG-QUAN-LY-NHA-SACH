@@ -313,13 +313,15 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   await page.getByRole("button", { name: "Lập phiếu nhập" }).click();
   const workspace = page.locator(".import-pos-page");
   await expect(workspace).toBeVisible();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  const importAppWidth = await page.locator(".app-shell").evaluate(element => element.getBoundingClientRect().width);
-  const importSidebarWidth = await page.locator(".sidebar").evaluate(element => element.getBoundingClientRect().width);
-  const importWorkspaceWidth = await page.locator(".main-area").evaluate(element => element.getBoundingClientRect().width);
-  expect(importAppWidth).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
-  expect(importSidebarWidth).toBeGreaterThan(0);
-  expect(importWorkspaceWidth).toBeGreaterThan(importAppWidth - 300);
+  const importOverlayBounds = await workspace.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
+  });
+  expect(importOverlayBounds.left).toBe(0);
+  expect(importOverlayBounds.top).toBe(0);
+  expect(importOverlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
+  expect(importOverlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
+  expect(importOverlayBounds.zIndex).toBeGreaterThan(100);
   await expect(workspace.locator(".pos-main")).toBeVisible();
   await expect(workspace.locator(".pos-side")).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
@@ -520,13 +522,15 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
   const workspace = page.locator(".invoice-pos-page");
   await expect(workspace).toBeVisible();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  const invoiceAppWidth = await page.locator(".app-shell").evaluate(element => element.getBoundingClientRect().width);
-  const invoiceSidebarWidth = await page.locator(".sidebar").evaluate(element => element.getBoundingClientRect().width);
-  const invoiceWorkspaceWidth = await page.locator(".main-area").evaluate(element => element.getBoundingClientRect().width);
-  expect(invoiceAppWidth).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
-  expect(invoiceSidebarWidth).toBeGreaterThan(0);
-  expect(invoiceWorkspaceWidth).toBeGreaterThan(invoiceAppWidth - 300);
+  const invoiceOverlayBounds = await workspace.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
+  });
+  expect(invoiceOverlayBounds.left).toBe(0);
+  expect(invoiceOverlayBounds.top).toBe(0);
+  expect(invoiceOverlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
+  expect(invoiceOverlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
+  expect(invoiceOverlayBounds.zIndex).toBeGreaterThan(100);
   await expect(workspace.locator(".pos-main")).toBeVisible();
   await expect(workspace.locator(".pos-side")).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
