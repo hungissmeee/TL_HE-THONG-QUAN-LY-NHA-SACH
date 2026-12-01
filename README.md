@@ -1,3 +1,8 @@
+> Repository giữ ứng dụng desktop PySide6 làm mốc nghiệp vụ. Phiên bản web đang được phát triển trên nhánh `refactor-web`, sử dụng React + TypeScript, FastAPI và SQL Server.
+>
+> **Chạy phiên bản web:** chuyển sang `refactor-web`, cài `backend/requirements.txt`, cấu hình biến môi trường theo `backend/.env.example`, chạy `uvicorn backend.app:app --host 127.0.0.1 --port 8000`; trong thư mục `web` chạy `npm install` và `npm run dev`. Chi tiết xem [web/README.md](web/README.md) và [backend/README.md](backend/README.md). Phiên bản web hiện dùng session trong RAM của một worker; chưa nên triển khai nhiều worker/instance.
+
+
 # Hệ thống quản lý nhà sách
 
 Ứng dụng desktop hỗ trợ quản lý hoạt động của nhà sách, được xây dựng bằng **Python**, **PySide6** và **Microsoft SQL Server**. Hệ thống tập trung vào quản lý hàng hóa, nhập kho, bán hàng, đổi trả, nhân viên, ca làm việc, khuyến mãi và báo cáo.
