@@ -328,8 +328,8 @@ function EmployeeShiftsPage({ user }: { user: User }) {
         <tbody>
           {loading ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : items.length === 0 ? <tr><td colSpan={9} className="empty-cell">Hiện không có ca phù hợp để hiển thị.</td></tr>
-            : items.map(item => <tr key={item.maca} onDoubleClick={() => setSelected(item)} className="interactive-row">
-              <td><button className="table-link" onClick={() => setSelected(item)}>{item.maca}</button></td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
+            : items.map(item => <tr key={item.maca} onClick={() => setSelected(item)} className="interactive-row">
+              <td><button className="table-link" onClick={event => { event.stopPropagation(); setSelected(item); }}>{item.maca}</button></td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td><ShiftStatus value={item.is_ended ? "Đã kết thúc" : "Đang diễn ra"}/></td>
               <td>{item.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</td><td>{money(item.tien_cuoi_ca)}</td>
@@ -466,8 +466,8 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <tbody>
           {loading && !summary ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : current.length === 0 ? <tr><td colSpan={7} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
-            : current.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
-              <td><button className="table-link" onClick={() => void openDetail(item.maca)}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+            : current.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
+              <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
               <td>{item.so_nhan_vien}</td><td>{money(item.tien_cuoi_ca)}</td>
             </tr>)}
@@ -506,8 +506,8 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <tbody>
           {loading && history.length === 0 ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : sortedHistory.length === 0 ? <tr><td colSpan={9} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
-            : sortedHistory.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
-              <td><button type="button" className="table-link" onClick={() => void openDetail(item.maca)}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+            : sortedHistory.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
+              <td><button type="button" className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td>{money(item.tien_dau_ca)} đ</td>
               <td>{item.tien_cuoi_ca == null ? "Chưa ghi" : money(item.tien_cuoi_ca) + " đ"}</td>
