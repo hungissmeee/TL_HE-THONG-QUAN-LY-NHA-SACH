@@ -241,10 +241,12 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
     from backend.routes.products import router as products_router
     from backend.routes.suppliers import router as suppliers_router
     from backend.routes.imports import router as imports_router
+    from backend.routes.invoices import router as invoices_router
     app.include_router(products_router)
     app.include_router(catalogs_router)
     app.include_router(suppliers_router)
     app.include_router(imports_router)
+    app.include_router(invoices_router)
 
     return app
 

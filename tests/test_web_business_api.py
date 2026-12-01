@@ -7,10 +7,11 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from backend.routes import catalogs, imports, products, suppliers
+from backend.routes import catalogs, imports, invoices, products, suppliers
 from backend.routes.common import require_page
 from backend.routes.products import ProductWrite
 from backend.routes.imports import ImportCreate, ImportDetailsWrite
+from backend.routes.invoices import InvoiceCreate
 from core.catalog_config import CATALOGS
 from core.san_pham.repository import ProductHasStockError
 
@@ -59,6 +60,44 @@ class FakeProductService:
     def soft_delete_product(self, code):
         self.deleted = code
         return "Sách thử"
+
+
+class FakeInvoiceService:
+    def __init__(self):
+        self.created = None
+        self.cancelled = None
+
+    def get_employee_and_active_shift(self, username, is_admin=False):
+        return {
+            "employee": {"manv": None if is_admin else username, "tennv": "Admin" if is_admin else "Nhân viên A", "vaitro": "Quản lý"},
+            "active_shift": None if is_admin else {"maca": 10, "soca": 1},
+        }
+
+    def list_active_promotions(self):
+        return [("KM01", "Khuyến mãi 10%", Decimal("10"))]
+
+    def list_available_products(self):
+        return [
+            {"masp": "SP001", "tensp": "Sách A", "dvt": "Cuốn", "price": Decimal("100"), "stock": 4, "vat": Decimal("8"), "barcode": "123", "isbn": "978000"},
+            {"masp": "SP002", "tensp": "Sách B", "dvt": "Cuốn", "price": Decimal("50"), "stock": 3, "vat": Decimal("0"), "barcode": None, "isbn": None},
+        ]
+
+    def list_invoices(self, start_date, end_date, keyword=""):
+        return [("HD001", start_date, "NV001", "Nhân viên A", 10, 1, Decimal("300"), Decimal("225"), 1)]
+
+    def get_invoice_detail(self, code):
+        return {
+            "header": {"mahd": code, "status": 1, "cash": Decimal("300"), "discount_rate": Decimal("10"), "makm": "KM01", "tenkm": "Khuyến mãi"},
+            "items": [{"masp": "SP001", "tensp": "Sách A", "dvt": "Cuốn", "price": Decimal("100"), "quantity": 2, "vat": Decimal("8")}],
+        }
+
+    def create_invoice(self, payload, is_admin=False):
+        self.created = (payload, is_admin)
+        return "HD002"
+
+    def cancel_invoice(self, code, username, role, is_admin=False):
+        self.cancelled = (code, username, role, is_admin)
+        return True
 
 
 class FakeImportService:
@@ -278,6 +317,97 @@ class BusinessRouteContractTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 imports.cancel_import("PN001", self.import_context("Nhân viên kho"))
         self.assertEqual(raised.exception.status_code, 403)
+
+    def invoice_context(self, role="Thu ngân", permissions=None, username="tester"):
+        return SimpleNamespace(db=object(), principal={
+            "user": {"username": username, "role": role},
+            "permissions": permissions or ["home", "invoices"],
+        })
+
+    def test_invoice_list_maps_rows_and_permissions(self):
+        service = FakeInvoiceService()
+        with patch.object(invoices, "_service", return_value=service):
+            result = invoices.list_invoices(date(2026, 12, 1), date(2026, 12, 1), "", self.invoice_context())
+        self.assertEqual(result["items"][0]["mahd"], "HD001")
+        self.assertTrue(result["permissions"]["can_create"])
+        self.assertFalse(result["permissions"]["can_cancel"])
+
+    def test_invoice_list_requires_page_permission(self):
+        with self.assertRaises(HTTPException) as raised:
+            invoices.list_invoices(date(2026, 12, 1), date(2026, 12, 1), "", self.invoice_context("Nhân viên kho", ["home"]))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_invoice_lookups_returns_shift_products_and_promotions(self):
+        service = FakeInvoiceService()
+        with patch.object(invoices, "_service", return_value=service):
+            result = invoices.invoice_lookups(self.invoice_context())
+        self.assertEqual(result["employee"]["manv"], "tester")
+        self.assertEqual(result["active_shift"]["maca"], 10)
+        self.assertEqual(result["products"][0]["masp"], "SP001")
+        self.assertEqual(result["promotions"][0]["discount_rate"], Decimal("10"))
+
+    def test_invoice_create_uses_server_prices_vat_shift_and_promotion(self):
+        service = FakeInvoiceService()
+        payload = InvoiceCreate(cash="250", promotion_code="KM01", items=[{"product_code": "SP001", "quantity": 2}])
+        with patch.object(invoices, "_service", return_value=service):
+            result = invoices.create_invoice(payload, self.invoice_context())
+        self.assertEqual(result, {"created": True, "mahd": "HD002"})
+        created, is_admin = service.created
+        self.assertEqual(created["cart"]["SP001"]["price"], Decimal("100"))
+        self.assertEqual(created["cart"]["SP001"]["vat"], Decimal("8"))
+        self.assertEqual(created["active_shift"]["maca"], 10)
+        self.assertEqual(created["discount_rate"], Decimal("10"))
+        self.assertFalse(is_admin)
+
+    def test_invoice_create_rejects_employee_without_active_shift(self):
+        service = FakeInvoiceService()
+        service.get_employee_and_active_shift = lambda username, is_admin=False: (_ for _ in ()).throw(PermissionError("Chưa có ca"))
+        payload = InvoiceCreate(cash="250", items=[{"product_code": "SP001", "quantity": 1}])
+        with patch.object(invoices, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                invoices.create_invoice(payload, self.invoice_context())
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertIsNone(service.created)
+
+    def test_invoice_create_rejects_invalid_promotion_and_duplicate_products(self):
+        service = FakeInvoiceService()
+        bad_promotion = InvoiceCreate(cash="250", promotion_code="KM404", items=[{"product_code": "SP001", "quantity": 1}])
+        with patch.object(invoices, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                invoices.create_invoice(bad_promotion, self.invoice_context())
+        self.assertEqual(raised.exception.status_code, 409)
+        duplicated = InvoiceCreate(cash="500", items=[{"product_code": "SP001", "quantity": 1}, {"product_code": "SP001", "quantity": 1}])
+        with patch.object(invoices, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                invoices.create_invoice(duplicated, self.invoice_context())
+        self.assertEqual(raised.exception.status_code, 422)
+
+    def test_invoice_create_rejects_product_unavailable(self):
+        service = FakeInvoiceService()
+        payload = InvoiceCreate(cash="500", items=[{"product_code": "SP999", "quantity": 1}])
+        with patch.object(invoices, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                invoices.create_invoice(payload, self.invoice_context())
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_invoice_cancel_is_manager_or_admin_only(self):
+        service = FakeInvoiceService()
+        with patch.object(invoices, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                invoices.cancel_invoice("HD001", self.invoice_context("Thu ngân"))
+        self.assertEqual(raised.exception.status_code, 403)
+        with patch.object(invoices, "_service", return_value=service):
+            result = invoices.cancel_invoice("HD001", self.invoice_context("Quản lý"))
+        self.assertEqual(result, {"cancelled": True, "mahd": "HD001"})
+        self.assertEqual(service.cancelled[:3], ("HD001", "tester", "Quản lý"))
+
+    def test_invoice_detail_exposes_cancel_only_for_manager(self):
+        service = FakeInvoiceService()
+        with patch.object(invoices, "_service", return_value=service):
+            manager = invoices.get_invoice_detail("HD001", self.invoice_context("Quản lý"))
+            cashier = invoices.get_invoice_detail("HD001", self.invoice_context("Thu ngân"))
+        self.assertTrue(manager["permissions"]["can_cancel"])
+        self.assertFalse(cashier["permissions"]["can_cancel"])
 
     def test_page_permission_is_required(self):
         with self.assertRaises(HTTPException) as raised:
