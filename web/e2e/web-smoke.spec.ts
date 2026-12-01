@@ -103,6 +103,11 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByText("HD000002")).toBeVisible();
   await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
 
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất Excel" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("bookstore_daily_sales.xlsx");
+
   const reportType = page.getByLabel("Loại báo cáo");
   await expect(reportType.locator("option")).toHaveCount(2);
   await expect(reportType.locator("option").nth(0)).toHaveText("Báo cáo cuối ngày");
@@ -112,11 +117,6 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(reportType.locator("option").nth(0)).toHaveText("Tồn kho hiện tại");
   await expect(reportType.locator("option").nth(1)).toHaveText("Báo cáo nhập xuất tồn");
   await expect(page.getByText("SP000001")).toBeVisible();
-
-  const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Xuất Excel" }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe("bookstore_daily_sales.xlsx");
 });
 
 test("password dialog validates confirmation and submits current SQL password change", async ({ page }) => {
