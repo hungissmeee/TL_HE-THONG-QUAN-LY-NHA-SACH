@@ -240,11 +240,6 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
     }
 
 
-def _excel_value(value):
-    if isinstance(value, Decimal):
-        return float(value)
-    return value
-
 
 def _build_workbook(report_key: str, payload: dict) -> BytesIO:
     output = BytesIO()
@@ -256,6 +251,7 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
     number_format = workbook.add_format({"num_format": "#,##0.##"})
     percent_format = workbook.add_format({"num_format": '0.00"%"'})
     date_format = workbook.add_format({"num_format": "dd/mm/yyyy"})
+    datetime_format = workbook.add_format({"num_format": "dd/mm/yyyy hh:mm"})
     total_format = workbook.add_format({"bold": True, "top": 1, "num_format": "#,##0;[Red]-#,##0"})
 
     worksheet.merge_range(0, 0, 0, max(0, len(payload["headers"]) - 1), payload["title"], title_format)
@@ -285,11 +281,7 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
                 except ValueError:
                     worksheet.write_string(row_index, col, value, fmt)
                 else:
-                    date_cell_format = (
-                        workbook.add_format({"num_format": "dd/mm/yyyy hh:mm"})
-                        if "T" in value or " " in value
-                        else date_format
-                    )
+                    date_cell_format = datetime_format if "T" in value or " " in value else date_format
                     worksheet.write_datetime(row_index, col, parsed_date, date_cell_format)
             elif isinstance(value, bool):
                 worksheet.write_boolean(row_index, col, value, fmt)
