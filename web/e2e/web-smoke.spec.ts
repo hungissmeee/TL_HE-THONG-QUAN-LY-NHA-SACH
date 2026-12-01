@@ -79,7 +79,7 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
-  await expect(page.getByText("TỔNG CỘNG")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Xuất Excel" }).click();
