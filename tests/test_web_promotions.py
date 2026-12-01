@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from backend.app import create_app
 from backend.routes import promotions
 
 
@@ -58,6 +59,12 @@ class FakePromotionService:
 
 
 class PromotionRouteTests(unittest.TestCase):
+    def test_promotion_routes_are_registered_in_fastapi(self):
+        schema = create_app().openapi()
+        self.assertIn("/api/v1/promotions", schema["paths"])
+        self.assertIn("/api/v1/promotions/{promotion_code}/name", schema["paths"])
+        self.assertIn("/api/v1/promotions/{promotion_code}/status", schema["paths"])
+
     def test_list_maps_status_and_permissions(self):
         service = FakePromotionService()
         with patch.object(promotions, "_service", return_value=service):
