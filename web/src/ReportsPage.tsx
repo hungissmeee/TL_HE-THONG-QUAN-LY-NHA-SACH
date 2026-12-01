@@ -63,7 +63,7 @@ function formatReportDate(value: unknown, includeTime = true): string {
   if (Number.isNaN(date.getTime())) return text;
   const pad = (part: number) => String(part).padStart(2, "0");
   const day = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
-  if (!includeTime || /^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return day;
+  if (!includeTime || /^\d{4}-\d{2}-\d{2}$/.test(text)) return day;
   return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
