@@ -40,7 +40,8 @@ function Loading({label="Đang tải dữ liệu..."}:{label?:string}) { return 
 function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}) {
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button></header>{children}</section></div>;
 }
-function localToday():string { const now=new Date();const month=String(now.getMonth()+1).padStart(2,"0");const day=String(now.getDate()).padStart(2,"0");return now.getFullYear()+"-"+month+"-"+day; }\nfunction money(value:Product["giaban"]):string {
+function localToday():string { const now=new Date();const month=String(now.getMonth()+1).padStart(2,"0");const day=String(now.getDate()).padStart(2,"0");return now.getFullYear()+"-"+month+"-"+day; }
+function money(value:Product["giaban"]):string {
   if(value===null||value===undefined||value==="")return "—";
   const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
 }
@@ -59,7 +60,8 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     finally{setLoading(false);}
   },[catalogType]);
   useEffect(()=>{void load("");setQuery("");setKeyword("");},[load]);
-  function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}\n  async function openAdd(){setError("");try{const result=await apiRequest<{code:string}>("/api/v1/catalogs/"+catalogType+"/next-code");setCodePreview(result.code);}catch(reason){setCodePreview("");setError(reason instanceof Error?reason.message:"Không thể tạo mã danh mục dự kiến.");}setAdding(true);}
+  function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
+  async function openAdd(){setError("");try{const result=await apiRequest<{code:string}>("/api/v1/catalogs/"+catalogType+"/next-code");setCodePreview(result.code);}catch(reason){setCodePreview("");setError(reason instanceof Error?reason.message:"Không thể tạo mã danh mục dự kiến.");}setAdding(true);}
   async function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=new FormData(e.currentTarget);const name=String(form.get("name")||"").trim();const extra=String(form.get("extra")||"").trim()||null;
     if(!name){setError("Vui lòng nhập tên danh mục.");return;}
