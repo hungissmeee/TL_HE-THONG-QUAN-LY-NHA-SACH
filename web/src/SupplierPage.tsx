@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Ban, Eye, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
+import { Ban, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
 
 type Supplier = {
@@ -260,20 +260,15 @@ export function SuppliersPage() {
             <th><SortButton label="Địa chỉ" active={sortKey==="diachi"} direction={sortDirection} onClick={()=>toggleSort("diachi")}/></th>
             <th><SortButton label="Mã số thuế" active={sortKey==="mst"} direction={sortDirection} onClick={()=>toggleSort("mst")}/></th>
             <th><SortButton label="Trạng thái" active={sortKey==="is_deleted"} direction={sortDirection} onClick={()=>toggleSort("is_deleted")}/></th>
-            <th className="actions-heading">Thao tác</th>
           </tr></thead>
           <tbody>
-            {sortedItems.map(item => <tr key={item.mancc}>
+            {sortedItems.map(item => <tr key={item.mancc} onDoubleClick={() => void openDetail(item.mancc)} className="interactive-row">
               <td className="code-cell">{item.mancc}</td>
               <td><button className="table-link" onClick={()=>void openDetail(item.mancc)}>{item.tenncc}</button></td>
               <td>{item.sdt || "—"}</td><td>{item.diachi || "—"}</td><td>{item.mst || "—"}</td>
               <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.is_deleted ? "Ngừng hoạt động" : "Đang hoạt động"}</span></td>
-              <td><div className="row-actions">
-                <button className="small-icon-button" title="Xem chi tiết" onClick={()=>void openDetail(item.mancc)}><Eye size={15}/></button>
-                {canManage && !item.is_deleted && <button className="small-icon-button" title="Chỉnh sửa" onClick={()=>void openEdit(item)}><Pencil size={15}/></button>}
-              </div></td>
             </tr>)}
-            {!items.length && <tr><td colSpan={7} className="empty-cell">Không có nhà cung cấp phù hợp.</td></tr>}
+            {!items.length && <tr><td colSpan={6} className="empty-cell">Không có nhà cung cấp phù hợp.</td></tr>}
           </tbody>
         </table>
       </div>}
