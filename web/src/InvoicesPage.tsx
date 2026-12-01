@@ -126,7 +126,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  const subtotal=data?.items.reduce((s,x)=>s+num(x.price)*x.quantity,0)||0,rate=num(data?.header.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
  async function cancel(){setBusy(true);setError("");try{await apiRequest("/api/v1/invoices/"+encodeURIComponent(code)+"/cancel",{method:"POST"});cancelled()}catch(e){setError(e instanceof Error?e.message:"Không thể hủy hóa đơn.")}finally{setBusy(false)}}
  return <>
- <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
+ <div className="modal-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
  <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{data.header.tenkm||data.header.makm} ({rate}%)</strong></div>}</div>
@@ -135,7 +135,59 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  </div>}
  {error&&<div className="business-error">{error}</div>}{data&&<div className="modal-actions no-print">{data.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirm(true)}><Ban size={15}/>Hủy hóa đơn</button>}<button className="secondary-button" onClick={()=>window.print()}><Printer size={15}/>In hóa đơn</button><button className="secondary-button" onClick={close}>Đóng</button></div>}
 
- </section></div>
+
+ </section>
+ {data&&!loading&&<article className="invoice-print-receipt" aria-label={"Bản in hóa đơn 80mm "+code}>
+  <header className="receipt-header">
+   <h1>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</h1>
+   <h2>HÓA ĐƠN BÁN HÀNG</h2>
+  </header>
+  <div className="receipt-meta">
+   <p><b>Mã hóa đơn:</b> {data.header.mahd}</p>
+   <p><b>Ngày, giờ lập:</b> {dateText(data.header.ngaylap)}</p>
+   <p><b>Nhân viên:</b> {data.header.tennv||"Admin"}</p>
+   <p><b>Mã nhân viên:</b> {data.header.manv||"—"}</p>
+   <p><b>Vai trò:</b> {data.header.vaitro||"—"}</p>
+   <p><b>Trạng thái:</b> {data.header.status===0?"ĐÃ HỦY":data.header.status===1?"ĐÃ THANH TOÁN":"KHÔNG XÁC ĐỊNH"}</p>
+   <p><b>Ca làm việc:</b><br/>{data.header.maca!==null?<>Ca {data.header.soca} | Mã ca: {data.header.maca}<br/>Ngày ca: {data.header.ngaylam||"—"}<br/>Giờ ca: {data.header.tgmo||"—"} - {data.header.tgdong||"—"}</>:"Không có thông tin ca"}</p>
+  </div>
+  {data.header.makm&&<p className="receipt-promotion"><b>Khuyến mãi:</b> {data.header.tenkm||data.header.makm} ({money(rate)}%)</p>}
+  <div className="receipt-divider"/>
+  <h3>CHI TIẾT SẢN PHẨM</h3>
+  <p className="receipt-note">Đơn giá đã bao gồm VAT.</p>
+  <table className="receipt-items">
+   <colgroup><col style={{width:"68%"}}/><col style={{width:"32%"}}/></colgroup>
+   {data.items.map(item=><tbody key={item.masp}>
+    <tr className="receipt-item-name"><td colSpan={2}>
+     <strong>{item.tensp}</strong>
+     <small>Mã: {item.masp} | ĐVT: {item.dvt||"—"}</small>
+     <small>VAT: {money(item.vat)}% (đã gồm trong đơn giá)</small>
+    </td></tr>
+    <tr className="receipt-item-price">
+     <td>{item.quantity} x {money(item.price)}</td>
+     <td className="receipt-amount">{money(num(item.price)*item.quantity)}</td>
+    </tr>
+   </tbody>)}
+   {!data.items.length&&<tbody><tr><td colSpan={2} className="receipt-empty">Không có sản phẩm</td></tr></tbody>}
+  </table>
+  <div className="receipt-divider"/>
+  <table className="receipt-summary">
+   <colgroup><col style={{width:"68%"}}/><col style={{width:"32%"}}/></colgroup>
+   <tbody>
+    <tr><td>Tiền hàng (đã gồm VAT)</td><td>{money(subtotal)}</td></tr>
+    <tr><td>Giảm giá</td><td>−{money(discount)}</td></tr>
+    <tr className="receipt-total"><td>TỔNG THANH TOÁN</td><td>{money(total)}</td></tr>
+    <tr><td>Tiền khách đưa</td><td>{money(data.header.cash)}</td></tr>
+    <tr><td>Tiền thừa</td><td>{money(num(data.header.cash)-total)}</td></tr>
+   </tbody>
+  </table>
+  <div className="receipt-divider"/>
+  <footer className="receipt-footer">
+   <strong>Cảm ơn quý khách!</strong>
+   <span>Hẹn gặp lại quý khách.</span>
+  </footer>
+ </article>}
+ </div>
   {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
  </>
 }
