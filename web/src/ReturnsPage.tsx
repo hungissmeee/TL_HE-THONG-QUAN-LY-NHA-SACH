@@ -59,7 +59,7 @@ function compare(a: unknown, b: unknown): number {
   if (a == null || a === "") return b == null || b === "" ? 0 : 1;
   if (b == null || b === "") return -1;
   const x = String(a); const y = String(b);
-  if (/^-?\\d+(?:\\.\\d+)?$/.test(x) && /^-?\\d+(?:\\.\\d+)?$/.test(y)) return Number(x) - Number(y);
+  if (/^-?\d+(?:\.\d+)?$/.test(x) && /^-?\d+(?:\.\d+)?$/.test(y)) return Number(x) - Number(y);
   return new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(x, y);
 }
 function money(value: number | string): string {
