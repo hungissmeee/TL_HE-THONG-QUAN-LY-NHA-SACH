@@ -703,12 +703,20 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   const previewWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
   expect(previewWidth).toBeGreaterThan(270);
   expect(previewWidth).toBeLessThan(290);
-  await expect(thermalReceipt.getByText("TỔNG THANH TOÁN")).toBeVisible();
+  await expect(thermalReceipt.getByRole("heading", { name: "PHIẾU THANH TOÁN" })).toBeVisible();
+  await expect(thermalReceipt.locator(".receipt-items thead th")).toHaveText(["Món", "SL", "Đ.Giá", "CK", "T.Tiền"]);
+  await expect(thermalReceipt.locator(".receipt-items tbody tr")).toHaveCount(1);
+  await expect(thermalReceipt.locator(".receipt-product-name strong")).toHaveText("Sách thử nghiệm");
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Thành tiền:");
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Giảm giá:");
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Tổng cộng:");
+  const previewFont = await thermalReceipt.evaluate(element => getComputedStyle(element).fontFamily);
+  expect(previewFont).toContain("Tahoma");
 
   await page.emulateMedia({ media: "print" });
   await expect(thermalReceipt).toBeVisible();
   await expect(detail).toBeHidden();
-  await expect(preview.getByText("TỔNG THANH TOÁN")).toBeVisible();
+  await expect(preview.getByText("Tổng cộng:")).toBeVisible();
   const printWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
   expect(printWidth).toBeGreaterThan(270);
   expect(printWidth).toBeLessThan(290);
