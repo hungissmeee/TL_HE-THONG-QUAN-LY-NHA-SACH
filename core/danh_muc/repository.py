@@ -61,14 +61,35 @@ class CatalogRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute(
-                "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
-                self.catalog_type,
-                0,
-            )
+            code_config = {
+                "authors": ("TAC_GIA", "MATG", "TG", 3),
+                "genres": ("THE_LOAI", "MATL", "TL", 3),
+                "publishers": ("NHA_XUAT_BAN", "MANXB", "NXB", 4),
+                "brands": ("THUONG_HIEU", "MATH", "TH", 3),
+            }
+            table, column, prefix, number_start = code_config[self.catalog_type]
+            cursor.execute(f"""
+                IF USER_NAME() <> N'admin'
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_NhanVienKho'), 0) <> 1
+                    THROW 53704, N'Không có quyền xem mã danh mục dự kiến.', 1;
+
+                DECLARE @LastNumber BIGINT;
+                SELECT @LastNumber = COALESCE(
+                    MAX(TRY_CONVERT(BIGINT, SUBSTRING({column}, {number_start}, 18))), 0
+                )
+                FROM dbo.{table}
+                WHERE UPPER(LEFT({column}, {number_start - 1})) = ?
+                  AND TRY_CONVERT(BIGINT, SUBSTRING({column}, {number_start}, 18)) IS NOT NULL;
+
+                DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+                SELECT ? + CASE WHEN LEN(@Number) < 3
+                    THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+                    ELSE @Number END;
+            """, prefix, prefix)
             row = cursor.fetchone()
             if row is None or not row[0]:
-                raise RuntimeError("Stored Procedure không trả về mã danh mục dự kiến.")
+                raise RuntimeError("SQL Server không trả về mã danh mục dự kiến.")
             conn.commit()
             return str(row[0])
         except Exception:
