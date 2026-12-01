@@ -466,12 +466,20 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
 
   await dialog.getByLabel("Tiền khách đưa").fill("10000");
   await dialog.getByRole("button", { name: "Lưu hóa đơn" }).click();
-  await expect(page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" })).toBeVisible();
+  const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
+  await expect(detail).toBeVisible();
   expect(submitted).toMatchObject({
     items: [{ product_code: "SP000001", quantity: 1 }],
     promotion_code: null,
     cash: "10000.00",
   });
+
+  await detail.getByRole("button", { name: "Hủy hóa đơn" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Xác nhận hủy hóa đơn" });
+  await expect(confirmation).toBeVisible();
+  expect(await page.locator(".confirm-overlay").evaluate(el => getComputedStyle(el).zIndex)).toBe("80");
+  await confirmation.getByRole("button", { name: "Không" }).click();
+  await expect(confirmation).toHaveCount(0);
 });
 
 test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {
