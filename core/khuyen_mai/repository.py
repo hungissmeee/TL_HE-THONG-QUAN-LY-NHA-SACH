@@ -80,10 +80,23 @@ class KhuyenMaiRepository:
         cursor = conn.cursor()
         try:
             self._require_manager(cursor)
-            cursor.execute("EXEC dbo.sp_DuKienMaKhuyenMai")
+            cursor.execute("""
+                DECLARE @LastNumber BIGINT;
+                SELECT @LastNumber = COALESCE(
+                    MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
+                )
+                FROM dbo.CHUONG_TRINH_KM
+                WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
+                  AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
+
+                DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+                SELECT 'KM' + CASE WHEN LEN(@Number) < 6
+                    THEN REPLICATE('0', 6 - LEN(@Number)) + @Number
+                    ELSE @Number END;
+            """)
             row = cursor.fetchone()
             if row is None or not row[0]:
-                raise RuntimeError("Stored Procedure không trả về mã khuyến mãi dự kiến.")
+                raise RuntimeError("SQL Server không trả về mã khuyến mãi dự kiến.")
             conn.commit()
             return str(row[0])
         except Exception:
