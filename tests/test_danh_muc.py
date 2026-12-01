@@ -79,13 +79,9 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
             catalog_type="publishers", one=("NXB004",)
         )
         self.assertEqual(repository.preview_next_code(), "NXB004")
-        self.assertEqual(
-            cursor.calls,
-            [(
-                "EXEC dbo.sp_DuKienMaDanhMuc ?, ?",
-                ("publishers", 0),
-            )],
-        )
+        self.assertEqual(len(cursor.calls), 1)
+        self.assertIn("FROM dbo.NHA_XUAT_BAN", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[0][1], ("NXB", "NXB"))
         self.assertEqual(connection.commits, 1)
         self.assertEqual(connection.rollbacks, 0)
 
