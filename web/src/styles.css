@@ -314,3 +314,125 @@
   }
 }
 
+/* Consistent column sizing for remaining management screens */
+.employee-list-table,
+.supplier-list-table,
+.promotion-list-table,
+.shift-overview-table,
+.shift-current-table,
+.shift-history-table,
+.shift-roster-table,
+.import-detail-table,
+.invoice-detail-table,
+.return-detail-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.employee-list-table { min-width: 680px; }
+.employee-list-table th:nth-child(1) { width: 150px; }
+.employee-list-table th:nth-child(2) { width: 260px; }
+.employee-list-table th:nth-child(3) { width: 150px; }
+.employee-list-table th:nth-child(4) { width: 170px; }
+
+.supplier-list-table { min-width: 1050px; }
+.supplier-list-table th:nth-child(1) { width: 125px; }
+.supplier-list-table th:nth-child(2) { width: 230px; }
+.supplier-list-table th:nth-child(3) { width: 145px; }
+.supplier-list-table th:nth-child(4) { width: 260px; }
+.supplier-list-table th:nth-child(5) { width: 150px; }
+.supplier-list-table th:nth-child(6) { width: 140px; }
+
+.promotion-list-table { min-width: 1000px; }
+.promotion-list-table th:nth-child(1) { width: 155px; }
+.promotion-list-table th:nth-child(2) { width: 245px; }
+.promotion-list-table th:nth-child(3) { width: 125px; }
+.promotion-list-table th:nth-child(4) { width: 150px; }
+.promotion-list-table th:nth-child(5) { width: 150px; }
+.promotion-list-table th:nth-child(6) { width: 145px; }
+
+.shift-roster-table { min-width: 620px; }
+.shift-roster-table th:nth-child(1) { width: 140px; }
+.shift-roster-table th:nth-child(2) { width: 220px; }
+.shift-roster-table th:nth-child(3) { width: 130px; }
+.shift-roster-table th:nth-child(4) { width: 130px; }
+
+.shift-overview-table { min-width: 1120px; }
+.shift-overview-table th:nth-child(1) { width: 130px; }
+.shift-overview-table th:nth-child(2) { width: 75px; }
+.shift-overview-table th:nth-child(3) { width: 130px; }
+.shift-overview-table th:nth-child(4) { width: 100px; }
+.shift-overview-table th:nth-child(5) { width: 100px; }
+.shift-overview-table th:nth-child(6) { width: 125px; }
+.shift-overview-table th:nth-child(7) { width: 150px; }
+.shift-overview-table th:nth-child(8) { width: 130px; }
+.shift-overview-table th:nth-child(9) { width: 160px; }
+
+.shift-current-table { min-width: 980px; }
+.shift-current-table th:nth-child(1) { width: 135px; }
+.shift-current-table th:nth-child(2) { width: 145px; }
+.shift-current-table th:nth-child(3) { width: 85px; }
+.shift-current-table th:nth-child(4) { width: 100px; }
+.shift-current-table th:nth-child(5) { width: 100px; }
+.shift-current-table th:nth-child(6) { width: 145px; }
+.shift-current-table th:nth-child(7) { width: 180px; }
+
+.shift-history-table { min-width: 1100px; }
+.shift-history-table th:nth-child(1) { width: 130px; }
+.shift-history-table th:nth-child(2) { width: 140px; }
+.shift-history-table th:nth-child(3) { width: 80px; }
+.shift-history-table th:nth-child(4) { width: 100px; }
+.shift-history-table th:nth-child(5) { width: 100px; }
+.shift-history-table th:nth-child(6) { width: 130px; }
+.shift-history-table th:nth-child(7) { width: 150px; }
+.shift-history-table th:nth-child(8) { width: 150px; }
+.shift-history-table th:nth-child(9) { width: 160px; }
+
+.import-detail-table { min-width: 1000px; }
+.import-detail-table th:nth-child(1) { width: 100px; }
+.import-detail-table th:nth-child(2) { width: 250px; }
+.import-detail-table th:nth-child(3) { width: 85px; }
+.import-detail-table th:nth-child(4) { width: 100px; }
+.import-detail-table th:nth-child(5) { width: 190px; }
+.import-detail-table th:nth-child(6) { width: 100px; }
+.import-detail-table th:nth-child(7) { width: 150px; }
+
+.invoice-detail-table { min-width: 1000px; }
+.invoice-detail-table th:nth-child(1) { width: 100px; }
+.invoice-detail-table th:nth-child(2) { width: 250px; }
+.invoice-detail-table th:nth-child(3) { width: 90px; }
+.invoice-detail-table th:nth-child(4) { width: 180px; }
+.invoice-detail-table th:nth-child(5) { width: 90px; }
+.invoice-detail-table th:nth-child(6) { width: 100px; }
+.invoice-detail-table th:nth-child(7) { width: 160px; }
+
+.return-detail-table { min-width: 760px; }
+.return-detail-table th:nth-child(1) { width: 120px; }
+.return-detail-table th:nth-child(2) { width: 260px; }
+.return-detail-table th:nth-child(3) { width: 110px; }
+.return-detail-table th:nth-child(4) { width: 150px; }
+.return-detail-table th:nth-child(5) { width: 180px; }
+
+.employee-list-table th,
+.employee-list-table td,
+.supplier-list-table th,
+.supplier-list-table td,
+.promotion-list-table th,
+.promotion-list-table td,
+.shift-roster-table th,
+.shift-roster-table td,
+.shift-overview-table th,
+.shift-overview-table td,
+.shift-current-table th,
+.shift-current-table td,
+.shift-history-table th,
+.shift-history-table td,
+.import-detail-table th,
+.import-detail-table td,
+.invoice-detail-table th,
+.invoice-detail-table td,
+.return-detail-table th,
+.return-detail-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
