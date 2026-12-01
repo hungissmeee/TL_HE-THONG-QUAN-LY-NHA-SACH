@@ -1,6 +1,6 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm và API bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu). Các phân hệ chứng từ, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu) và nhà cung cấp. Các phân hệ chứng từ, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
@@ -36,6 +36,12 @@ Từ phiên bản này, toàn bộ cấu hình môi trường sử dụng tiền
 | GET | `/api/v1/catalogs/{catalog_type}` | Danh sách/tìm kiếm danh mục |
 | GET | `/api/v1/catalogs/{catalog_type}/next-code` | Mã danh mục dự kiến |
 | POST/PUT/DELETE | `/api/v1/catalogs/{catalog_type}` và `.../{record_code}` | Thêm, sửa, xóa mềm danh mục |
+| GET | `/api/v1/suppliers` | Tìm kiếm nhà cung cấp, lọc cả trạng thái ngừng hoạt động |
+| GET | `/api/v1/suppliers/permissions` | Quyền quản lý nhà cung cấp |
+| GET | `/api/v1/suppliers/next-code` | Mã nhà cung cấp dự kiến (Quản lý/Admin) |
+| GET | `/api/v1/suppliers/{supplier_code}` | Chi tiết nhà cung cấp |
+| POST/PUT | `/api/v1/suppliers` và `/api/v1/suppliers/{supplier_code}` | Thêm/cập nhật nhà cung cấp (Quản lý/Admin) |
+| PATCH | `/api/v1/suppliers/{supplier_code}/status` | Ngừng hoạt động/kích hoạt lại (Quản lý/Admin) |
 
 Tài liệu OpenAPI: `/api/docs`.
 

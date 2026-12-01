@@ -13,3 +13,8 @@
 @media(max-width:640px){.page-content{padding:16px 11px 20px}.modal-backdrop{padding:8px}.business-modal{max-height:96dvh}.business-form,.confirm-content,.detail-content{padding:13px}.toolbar-actions .action-button{flex:1}.search-bar button{flex:1}}
 
 .table-sort-button{display:inline-flex;align-items:center;gap:7px;padding:0;border:0;color:inherit;background:transparent;font:inherit;letter-spacing:inherit;cursor:pointer}.table-sort-button span{color:#91A1B6;font-size:12px}.table-sort-button:hover{color:#fff}
+
+.supplier-filter{display:inline-flex;align-items:center;gap:9px;margin:0 0 14px;color:var(--muted,#AAB7C8);font-size:13px}.supplier-filter input{width:16px;height:16px;accent-color:var(--accent,#5B8DEF)}
+.supplier-status{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;font-size:12px;white-space:nowrap}
+.supplier-status-active{color:#83D6AE;background:rgba(43,160,105,.14)}
+.supplier-status-inactive{color:#E4B86B;background:rgba(196,139,42,.14)}

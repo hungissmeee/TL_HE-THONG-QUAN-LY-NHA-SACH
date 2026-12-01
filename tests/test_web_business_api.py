@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from backend.routes import catalogs, products
+from backend.routes import catalogs, products, suppliers
 from backend.routes.common import require_page
 from backend.routes.products import ProductWrite
 from core.catalog_config import CATALOGS
@@ -60,6 +60,31 @@ class FakeProductService:
         return "Sách thử"
 
 
+class FakeSupplierService:
+    def __init__(self, supplier=None):
+        self.supplier = supplier or ("NCC001", "Nhà cung cấp A", "0900000000", "Huế", "MST001", 0)
+        self.saved = None
+        self.status = None
+
+    def list_suppliers(self, keyword="", show_inactive=False):
+        rows = [self.supplier]
+        return rows if show_inactive or not bool(self.supplier[5]) else []
+
+    def get_supplier(self, code):
+        return self.supplier if code == self.supplier[0] else None
+
+    def preview_next_code(self):
+        return "NCC002"
+
+    def save_supplier(self, data, supplier_code=None):
+        self.saved = (data, supplier_code)
+        return supplier_code or "NCC002"
+
+    def set_supplier_status(self, code, inactive):
+        self.status = (code, inactive)
+        return code == self.supplier[0] and bool(inactive) != bool(self.supplier[5])
+
+
 class FakeCatalogService:
     def __init__(self):
         self.created = None
@@ -89,6 +114,70 @@ class FakeCatalogService:
 
 
 class BusinessRouteContractTests(unittest.TestCase):
+    def supplier_context(self, role="Quản lý", permissions=None):
+        return context(
+            role=role,
+            permissions=permissions or ["home", "suppliers"],
+        )
+
+    def test_supplier_list_returns_status_and_role_permissions(self):
+        service = FakeSupplierService()
+        with patch.object(suppliers, "_service", return_value=service):
+            result = suppliers.list_suppliers("NCC", True, self.supplier_context("Nhân viên kho"))
+        self.assertEqual(result["items"][0]["mancc"], "NCC001")
+        self.assertTrue(result["items"][0]["is_deleted"] is False)
+        self.assertFalse(result["permissions"]["can_manage"])
+
+    def test_supplier_list_rejects_user_without_page_permission(self):
+        with self.assertRaises(HTTPException) as raised:
+            suppliers.list_suppliers("", False, self.supplier_context("Thu ngân", ["home"]))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_supplier_create_is_manager_only_and_uses_shared_service(self):
+        service = FakeSupplierService()
+        payload = suppliers.SupplierWrite(name=" Nhà cung cấp mới ", phone="0900", address="Huế", tax="MST")
+        with patch.object(suppliers, "_service", return_value=service):
+            result = suppliers.create_supplier(payload, self.supplier_context())
+        self.assertEqual(result, {"created": True, "supplier_code": "NCC002"})
+        self.assertEqual(service.saved[1], None)
+        self.assertEqual(service.saved[0]["name"], " Nhà cung cấp mới ")
+
+    def test_supplier_create_rejects_warehouse_user(self):
+        service = FakeSupplierService()
+        payload = suppliers.SupplierWrite(name="Nhà cung cấp mới")
+        with patch.object(suppliers, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                suppliers.create_supplier(payload, self.supplier_context("Nhân viên kho"))
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertIsNone(service.saved)
+
+    def test_supplier_update_rejects_inactive_supplier(self):
+        inactive = ("NCC001", "NCC", None, None, None, 1)
+        service = FakeSupplierService(inactive)
+        payload = suppliers.SupplierWrite(name="Tên mới")
+        with patch.object(suppliers, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                suppliers.update_supplier("NCC001", payload, self.supplier_context())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIsNone(service.saved)
+
+    def test_supplier_status_change_requires_manager(self):
+        service = FakeSupplierService()
+        payload = suppliers.SupplierStatusWrite(inactive=True)
+        with patch.object(suppliers, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                suppliers.update_supplier_status("NCC001", payload, self.supplier_context("Kế toán"))
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertIsNone(service.status)
+
+    def test_supplier_status_change_preserves_history_via_service(self):
+        service = FakeSupplierService()
+        payload = suppliers.SupplierStatusWrite(inactive=True)
+        with patch.object(suppliers, "_service", return_value=service):
+            result = suppliers.update_supplier_status("NCC001", payload, self.supplier_context())
+        self.assertEqual(result, {"updated": True, "mancc": "NCC001", "is_deleted": True})
+        self.assertEqual(service.status, ("NCC001", True))
+
     def test_page_permission_is_required(self):
         with self.assertRaises(HTTPException) as raised:
             require_page(context(permissions=["home"]), "products")
