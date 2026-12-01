@@ -29,7 +29,7 @@ function dateRange(preset:string){
 }
 function compare(a:unknown,b:unknown){if(a==null||a==="")return b==null||b===""?0:1;if(b==null||b==="")return -1;const x=String(a),y=String(b);if(/^-?\d+(?:\.\d+)?$/.test(x)&&/^-?\d+(?:\.\d+)?$/.test(y))return Number(x)-Number(y);return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(x,y);}
 function SortHead({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;}
-function Modal({title,children,onClose,wide=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true"><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></div>;}
+function Modal({title,children,onClose,wide=false,pos=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean;pos?:boolean}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide ":"")+(pos?"pos-modal":"")} role="dialog" aria-modal="true"><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></div>;}
 function ErrorText({message}:{message:string}){return message?<div className="business-error"><AlertCircle size={15}/>{message}</div>:null;}
 
 function QuickSupplierForm({onClose,onSaved}:{onClose:()=>void;onSaved:(supplier:Supplier)=>void}){
@@ -130,30 +130,47 @@ function addFromSearch(){
   finally{setSaving(false);}
  }
  return <>
-  <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={onClose} wide>
-  <form className="business-form import-editor" onSubmit={e=>{e.preventDefault();void save();}}>
-   <div className="form-grid">
-    <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
-    <div className="import-supplier-field">
-      <div className="import-supplier-entry">
-       <label>Nhà cung cấp<input value={supplierSearch} onChange={e=>{setSupplierSearch(e.target.value);setSupplier("");setNotice("");}} onBlur={resolveSupplier} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(filteredSuppliers.length===1)chooseSupplier(filteredSuppliers[0]);else resolveSupplier();}}} placeholder="Nhập mã hoặc tên nhà cung cấp để tìm..."/></label>
-       {canManageSuppliers&&<button type="button" className="text-button import-add-supplier" onClick={()=>setAddingSupplier(true)}>+ Nhà cung cấp</button>}
+  <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={onClose} wide pos>
+  <form className="business-form import-editor pos-layout" onSubmit={e=>{e.preventDefault();void save();}}>
+   <section className="pos-main">
+    {(!initial||canEditDetails)?<section className="pos-panel pos-cart-panel import-lines">
+     <div className="pos-panel-heading"><div><h3>Sản phẩm nhập kho</h3><p>Thêm sản phẩm, cập nhật số lượng, đơn giá nhập và VAT</p></div><span className="pos-count">{lines.length} mặt hàng</span></div>
+     {!initial&&<><label className="pos-search-field"><span>Tìm sản phẩm</span><div className="pos-search-control"><Search size={17}/><input aria-label="Tìm sản phẩm" value={filter} onChange={e=>{setFilter(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Nhập mã, tên, mã vạch hoặc ISBN..."/></div></label><p className="pos-helper">Chọn một kết quả để thêm vào phiếu. Sản phẩm đã có trong giỏ sẽ được khóa lựa chọn.</p>{filter&&<div className="import-product-results pos-product-results">{products.slice(0,15).map(x=><button type="button" key={x.masp} disabled={existing.has(x.masp)} onClick={()=>addProduct(x.masp)}><strong>{x.masp}</strong> · {x.tensp}<small>Giá nhập hiện tại: {money(x.price)}</small></button>)}</div>}</>}
+     <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table import-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá nhập (đã gồm VAT)</th><th>VAT (%)</th><th>Thành tiền</th><th/></tr></thead><tbody>
+      {lines.map(line=>{const p=lookups.products.find(x=>x.masp===line.product_code);return <tr key={line.product_code}><td>{line.product_code}</td><td>{p?.tensp||line.product_code}</td><td>{p?.dvt||"—"}</td><td><input aria-label={"Số lượng "+line.product_code} type="number" min="1" step="1" value={line.quantity} onChange={e=>updateLine(line.product_code,"quantity",e.target.value)}/></td><td><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td><td><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td><td>{money(Number(line.price||0)*Number(line.quantity||0))}</td><td><button type="button" className="small-icon-button danger-icon" aria-label={"Xóa "+line.product_code} onClick={()=>setLines(old=>old.filter(x=>x.product_code!==line.product_code))}><Trash2 size={14}/></button></td></tr>;})}
+      {!lines.length&&<tr><td colSpan={8} className="empty-cell">Chưa có sản phẩm trong phiếu.</td></tr>}
+     </tbody></table></div></div>
+    </section>:<div className="inline-notice">Không thể sửa chi tiết vì sản phẩm đã phát sinh giao dịch kho sau phiếu nhập. Bạn vẫn có thể sửa thông tin chung.</div>}
+   </section>
+   <aside className="pos-side">
+    <section className="pos-panel pos-info-panel">
+     <div className="pos-panel-heading"><div><h3>Thông tin phiếu nhập</h3><p>Thông tin nhân viên và chứng từ nhà cung cấp</p></div></div>
+     <div className="pos-fields">
+      <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
+      <div className="import-supplier-field">
+       <div className="import-supplier-entry">
+        <label>Nhà cung cấp<input aria-label="Nhà cung cấp" value={supplierSearch} onChange={e=>{setSupplierSearch(e.target.value);setSupplier("");setNotice("");}} onBlur={resolveSupplier} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(filteredSuppliers.length===1)chooseSupplier(filteredSuppliers[0]);else resolveSupplier();}}} placeholder="Nhập mã hoặc tên nhà cung cấp..."/></label>
+        {canManageSuppliers&&<button type="button" className="text-button import-add-supplier" onClick={()=>setAddingSupplier(true)}>+ Thêm</button>}
+       </div>
+       {supplierSearch.trim()&&!supplierOptions.some(x=>x.code===supplier&&supplierSearch===x.name+" ("+x.code+")")&&<div className="import-supplier-results">{filteredSuppliers.slice(0,10).map(x=><button type="button" key={x.code} onMouseDown={e=>e.preventDefault()} onClick={()=>chooseSupplier(x)}><strong>{x.code}</strong> · {x.name}</button>)}</div>}
       </div>
-      {supplierSearch.trim()&&!supplierOptions.some(x=>x.code===supplier&&supplierSearch===x.name+" ("+x.code+")")&&<div className="import-supplier-results">{filteredSuppliers.slice(0,10).map(x=><button type="button" key={x.code} onMouseDown={e=>e.preventDefault()} onClick={()=>chooseSupplier(x)}><strong>{x.code}</strong> · {x.name}</button>)}</div>}
+      {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
+      <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>{setInvoice(e.target.value);setNotice("");}} maxLength={50} placeholder="Nhập số hóa đơn (nếu có)"/></label>
      </div>
-    {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
-    <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>{setInvoice(e.target.value);setNotice("");}} maxLength={50}/></label>
-   </div>
-   {(!initial||canEditDetails)?<section className="import-lines">
-    <h3>Sản phẩm nhập kho</h3>
-    {!initial&&<><input value={filter} onChange={e=>{setFilter(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Tìm theo mã, tên, mã vạch hoặc ISBN..."/>{filter&&<div className="import-product-results">{products.slice(0,15).map(x=><button type="button" key={x.masp} disabled={existing.has(x.masp)} onClick={()=>addProduct(x.masp)}><strong>{x.masp}</strong> · {x.tensp}<small>Giá nhập hiện tại: {money(x.price)}</small></button>)}</div>}</>}
-    <div className="table-scroll"><table className="data-table import-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá nhập (đã gồm VAT)</th><th>VAT (%)</th><th>Thành tiền</th><th/></tr></thead><tbody>
-     {lines.map(line=>{const p=lookups.products.find(x=>x.masp===line.product_code);return <tr key={line.product_code}><td>{line.product_code}</td><td>{p?.tensp||line.product_code}</td><td>{p?.dvt||"—"}</td><td><input aria-label={"Số lượng "+line.product_code} type="number" min="1" step="1" value={line.quantity} onChange={e=>updateLine(line.product_code,"quantity",e.target.value)}/></td><td><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td><td><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td><td>{money(Number(line.price||0)*Number(line.quantity||0))}</td><td><button type="button" className="small-icon-button danger-icon" onClick={()=>setLines(old=>old.filter(x=>x.product_code!==line.product_code))}><Trash2 size={14}/></button></td></tr>;})}
-     {!lines.length&&<tr><td colSpan={8} className="empty-cell">Chưa có sản phẩm trong phiếu.</td></tr>}
-    </tbody></table></div><div className="import-total">Tổng giá trị: <strong>{money(total)} đ</strong></div>
-   </section>:<div className="inline-notice">Không thể sửa chi tiết vì sản phẩm đã phát sinh giao dịch kho sau phiếu nhập. Bạn vẫn có thể sửa thông tin chung.</div>}
-   {notice&&<div className="inline-notice">{notice}</div>}<ErrorText message={error}/>
-   <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Đóng</button>{initial&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>void saveHeader()}>{saving?"Đang lưu...":"Lưu thông tin chung"}</button>}{(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}</div>
+    </section>
+    <section className="pos-panel pos-checkout-panel">
+     <div className="pos-panel-heading"><div><h3>Tổng kết phiếu nhập</h3><p>Giá trị hàng hóa trước khi ghi nhận</p></div></div>
+     <div className="pos-summary-stat"><span>Tổng mặt hàng</span><strong>{lines.length}</strong></div>
+     <div className="pos-import-total"><span>Tổng giá trị nhập</span><strong>{money(total)}</strong></div>
+     {notice&&<div className="inline-notice">{notice}</div>}
+     {error&&<div className="business-error pos-error"><AlertCircle size={15}/>{error}</div>}
+     <div className="pos-actions pos-actions-stack">
+      <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Đóng</button>
+      {initial&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>void saveHeader()}>{saving?"Đang lưu...":"Lưu thông tin chung"}</button>}
+      {(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={saving||(!initial&&!lines.length)}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}
+     </div>
+    </section>
+   </aside>
   </form>
  </Modal>
  {addingSupplier&&<QuickSupplierForm onClose={()=>setAddingSupplier(false)} onSaved={item=>{setSupplierOptions(old=>[...old,item]);chooseSupplier(item);setAddingSupplier(false);}}/>}
