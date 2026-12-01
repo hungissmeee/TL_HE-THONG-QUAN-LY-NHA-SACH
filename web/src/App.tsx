@@ -17,28 +17,28 @@ import { ReportsPage } from "./ReportsPage";
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
-type NavGroup = { title: string; items: NavItem[] };
+type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
 const navGroups: NavGroup[] = [
-  { title: "TỔNG QUAN", items: [{ key: "home", label: "Tổng quan", icon: Home }] },
-  { title: "BÁN HÀNG", items: [
+  { key: "overview", title: "TỔNG QUAN", expanded: true, items: [{ key: "home", label: "Tổng quan", icon: Home }] },
+  { key: "sales", title: "BÁN HÀNG", expanded: true, items: [
     { key: "invoices", label: "Hóa đơn", icon: FileText },
     { key: "returns", label: "Đổi trả", icon: RotateCcw },
     { key: "promotions", label: "Khuyến mãi", icon: Percent },
   ] },
-  { title: "QUẢN LÝ KHO", items: [
+  { key: "inventory", title: "QUẢN LÝ KHO", expanded: true, items: [
     { key: "products", label: "Sản phẩm", icon: Package },
     { key: "suppliers", label: "Nhà cung cấp", icon: Building2 },
     { key: "imports", label: "Phiếu nhập", icon: FileInput },
   ] },
-  { title: "QUẢN LÝ DANH MỤC", items: [
+  { key: "catalogs", title: "QUẢN LÝ DANH MỤC", expanded: false, items: [
     { key: "authors", label: "Tác giả", icon: UserRound },
     { key: "genres", label: "Thể loại", icon: Tags },
     { key: "publishers", label: "Nhà xuất bản", icon: BookOpen },
     { key: "brands", label: "Thương hiệu", icon: Boxes },
   ] },
-  { title: "BÁO CÁO", items: [{ key: "report_center", label: "Trung tâm báo cáo", icon: FileBarChart }] },
-  { title: "QUẢN LÝ NHÂN SỰ", items: [
+  { key: "reports", title: "BÁO CÁO", expanded: false, items: [{ key: "report_center", label: "Trung tâm báo cáo", icon: FileBarChart }] },
+  { key: "people", title: "QUẢN LÝ NHÂN SỰ", expanded: true, items: [
     { key: "employees", label: "Nhân viên", icon: Users },
     { key: "shifts", label: "Ca làm việc", icon: ClipboardList },
   ] },
@@ -85,6 +85,9 @@ function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePass
   onLogout: () => void; onChangePassword: () => void; open: boolean; onClose: () => void;
 }) {
   const permissionSet = useMemo(() => new Set(permissions), [permissions]);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(
+    () => Object.fromEntries(navGroups.map(group => [group.key, group.expanded])),
+  );
   return <>
     {open && <button className="sidebar-backdrop" aria-label="Đóng menu" onClick={onClose} />}
     <aside className={"sidebar " + (open ? "sidebar-open" : "")}>
@@ -97,9 +100,17 @@ function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePass
         {navGroups.map((group) => {
           const visibleItems = group.items.filter((item) => permissionSet.has(item.key));
           if (!visibleItems.length) return null;
-          return <section className="nav-group" key={group.title}>
-            <div className="nav-group-title">{group.title}</div>
-            {visibleItems.map(({ key, label, icon: Icon }) => <button key={key} className={"nav-item " + (active === key ? "nav-item-active" : "")} onClick={() => { onNavigate(key); onClose(); }}>
+          return <section className="nav-group" key={group.key}>
+            <button
+              type="button"
+              className="nav-group-toggle"
+              aria-expanded={Boolean(expanded[group.key])}
+              onClick={() => setExpanded(old => ({ ...old, [group.key]: !old[group.key] }))}
+            >
+              <span>{group.title}</span>
+              <ChevronDown size={14} className={expanded[group.key] ? "nav-group-chevron expanded" : "nav-group-chevron"} />
+            </button>
+            {expanded[group.key] && visibleItems.map(({ key, label, icon: Icon }) => <button key={key} className={"nav-item " + (active === key ? "nav-item-active" : "")} onClick={() => { onNavigate(key); onClose(); }}>
               <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
             </button>)}
           </section>;
@@ -108,7 +119,7 @@ function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePass
       <div className="sidebar-bottom">
         <div className="profile-card">
           <div className="avatar">{(user.employee_name || user.username).slice(0, 1).toUpperCase()}</div>
-          <div className="profile-copy"><div className="profile-name">{user.employee_name || user.username}</div><div className="profile-meta">{user.employee_code} · {user.role}</div></div>
+          <div className="profile-copy"><div className="profile-name">{user.employee_name || user.username}</div><div className="profile-meta">{user.employee_code}</div><div className="profile-meta">{user.role}</div>{user.phone && <div className="profile-meta">{user.phone}</div>}</div>
         </div>
         <button className="account-button" onClick={onChangePassword}><LockKeyhole size={15} />Đổi mật khẩu</button>
         <button className="logout-button" onClick={onLogout}><LogOut size={16} />Đăng xuất</button>
@@ -122,7 +133,6 @@ function HomePage({ user }: { user: User }) {
     <div className="welcome-icon"><Warehouse size={25} /></div>
     <h2>Chào mừng đến với hệ thống quản lý nhà sách!</h2>
     <p>Xin chào {user.employee_name || user.username}. Chọn chức năng ở thanh bên để bắt đầu làm việc.</p>
-    <div className="welcome-note">Các phân hệ nghiệp vụ sẽ được chuyển đổi lần lượt và đối chiếu với ứng dụng desktop.</div>
   </section>;
 }
 function ChangePasswordModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: (message: string) => void }) {
