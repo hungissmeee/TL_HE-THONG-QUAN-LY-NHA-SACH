@@ -246,7 +246,7 @@ export function ReportsPage() {
   });
   if (report) {
     for (let column = nextGroupColumn; column < report.headers.length; column += 1) {
-      groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}>{report.headers[column]}</th>);
+      groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}><button type="button" className="report-sort" onClick={() => toggleSort(column)}>{report.headers[column]}<span>{sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button></th>);
     }
   }
   const totals = useMemo(() => {
