@@ -1,94 +1,130 @@
-# Triển khai Web qua DDNS và Internet
+# Chạy thử nghiệm Web qua DDNS bằng Vite (HTTP)
 
 ## Kiến trúc
 
-Sử dụng Caddy phục vụ frontend đã build và reverse proxy API:
+Dùng Vite dev server trực tiếp trên TCP 80. Không dùng Caddy, reverse proxy riêng, SSL hoặc HTTPS cho cấu hình thử nghiệm này.
 
-- TCP 80: nhận HTTP và chuyển hướng sang HTTPS.
-- TCP 443: phục vụ React và API qua HTTPS.
+- Vite: lắng nghe `0.0.0.0:80`, phục vụ giao diện React.
+- Vite proxy: chuyển request `/api/*` đến FastAPI.
 - FastAPI: chỉ lắng nghe `127.0.0.1:8000`.
-- SQL Server: không mở cổng SQL ra Internet.
+- SQL Server: backend kết nối nội bộ; tuyệt đối không mở cổng SQL Server ra Internet.
 
-Frontend dùng đường dẫn API tương đối `/api`, vì vậy không cần cấu hình domain riêng trong React hoặc bật CORS khi frontend và backend cùng hostname.
+Hostname thử nghiệm: `http://qhung.ddns.net`.
 
-## Điều kiện
+**Cảnh báo:** HTTP truyền mật khẩu SQL Login và cookie session không mã hóa. Vite dev server không được thiết kế để làm máy chủ Internet production. Chỉ dùng dữ liệu giả lập và tài khoản thử nghiệm, không dùng tài khoản Admin thật hoặc Wi-Fi công cộng.
 
-1. Có hostname DDNS đầy đủ, ví dụ `qhung.ddns.net`, cập nhật đúng IP WAN hiện tại.
-2. DNS từ mạng ngoài phân giải hostname về IP WAN.
-3. Router có thể chuyển tiếp TCP 80 và 443 đến máy chạy Caddy.
-4. Máy chủ có IP LAN cố định.
-5. IP WAN phải truy cập được từ Internet. Nếu router nằm sau CGNAT, port forwarding thông thường sẽ không hoạt động.
+## 1. Cài dependencies
 
-## Cấu hình router và firewall
+Tại thư mục gốc repository:
 
-Tạo hai quy tắc chuyển tiếp:
-
-| Giao thức | Cổng ngoài | Máy đích trong LAN | Cổng đích |
-|---|---:|---|---:|
-| TCP | 80 | IP LAN máy chủ | 80 |
-| TCP | 443 | IP LAN máy chủ | 443 |
-
-Cho phép TCP 80/443 trên firewall máy chủ. Không chuyển tiếp TCP 8000, 5173 hoặc 1433 (SQL Server) ra Internet.
-
-## Build frontend
-
-Từ thư mục `web`:
-
-```bash
-npm ci
-npm run build
+```powershell
+python -m pip install -r backend/requirements.txt
 ```
 
-Kết quả nằm trong `web/dist`. Không chạy Vite dev server trên Internet.
+Tại thư mục `web`:
 
-## Chạy backend
+```powershell
+npm install
+```
 
-Cấu hình biến môi trường trong môi trường chạy backend:
+## 2. Tạo file cấu hình
 
-```text
-BOOKSTORE_COOKIE_SECURE=true
+Sao chép `.env.example` ở thư mục gốc thành `.env`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Mở `.env` và cập nhật tối thiểu:
+
+```dotenv
+BOOKSTORE_VITE_HOST=0.0.0.0
+BOOKSTORE_VITE_PORT=80
+BOOKSTORE_VITE_STRICT_PORT=true
+BOOKSTORE_VITE_ALLOWED_HOSTS=qhung.ddns.net,localhost,127.0.0.1
+BOOKSTORE_API_TARGET=http://127.0.0.1:8000
+
+BOOKSTORE_API_HOST=127.0.0.1
+BOOKSTORE_API_PORT=8000
+BOOKSTORE_API_WORKERS=1
+BOOKSTORE_API_PROXY_HEADERS=false
+
+BOOKSTORE_COOKIE_SECURE=false
 BOOKSTORE_WEB_ALLOWED_ORIGINS=
-BOOKSTORE_SESSION_IDLE_SECONDS=1800
-BOOKSTORE_SESSION_ABSOLUTE_SECONDS=28800
+
+BOOKSTORE_SQL_SERVER=localhost
+BOOKSTORE_SQL_DATABASE=CSDLQLNHASACH
+BOOKSTORE_SQL_DRIVER=ODBC Driver 18 for SQL Server
+BOOKSTORE_SQL_ENCRYPT=yes
+BOOKSTORE_TRUST_SERVER_CERTIFICATE=yes
 ```
 
-Đồng thời cấu hình các biến `BOOKSTORE_SQL_*` theo SQL Server thực tế. Với môi trường production, nên dùng chứng chỉ SQL Server được tin cậy và đặt `BOOKSTORE_TRUST_SERVER_CERTIFICATE=no`.
+Nếu SQL Server ở máy khác, thay `BOOKSTORE_SQL_SERVER` bằng đúng máy/instance mà backend có thể truy cập. Không ghi mật khẩu SQL nhân viên vào file cấu hình; người dùng đăng nhập qua biểu mẫu.
 
-Chạy từ thư mục gốc dự án:
+File `.env` đã được Git ignore. Chỉ commit `.env.example`, không commit `.env`.
 
-```bash
-python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+## 3. Chạy backend và frontend trên Windows
+
+Sau khi cài `python-dotenv` từ requirements và `npm install`, mở PowerShell tại thư mục gốc:
+
+```powershell
+.\start.ps1
 ```
 
-Giữ `--workers 1`: session và giới hạn đăng nhập sai hiện lưu trong RAM của một tiến trình. Khởi động lại backend sẽ làm người dùng phải đăng nhập lại.
+Lần chạy đầu tiên, nếu chưa có `.env`, script tự sao chép `.env.example` thành `.env` rồi dừng để bạn kiểm tra/cập nhật cấu hình. Chạy lại `.\start.ps1` để mở hai cửa sổ PowerShell:
 
-## Cấu hình Caddy
+- Backend chạy `python -m backend`, nạp file `.env`, phục vụ tại `127.0.0.1:8000`.
+- Frontend chạy `npm run dev` trong thư mục `web`, Vite nạp cùng file `.env`, phục vụ tại `0.0.0.0:80`.
 
-Tệp mẫu nằm ở `deploy/Caddyfile`. Hostname đã được cố định trong `deploy/Caddyfile` là `qhung.ddns.net`. Đặt biến môi trường `BOOKSTORE_WEB_ROOT` cho tiến trình Caddy, là đường dẫn tuyệt đối tới thư mục `web/dist`.
+Giữ cả hai cửa sổ mở. Dừng từng tiến trình bằng `Ctrl+C`.
 
-Ví dụ Linux:
+Nếu PowerShell chặn script, chạy `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` một lần hoặc chỉ cho phiên hiện tại dùng `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
 
-```bash
-export BOOKSTORE_WEB_ROOT="/opt/bookstore/web/dist"
-sudo --preserve-env=BOOKSTORE_WEB_ROOT caddy run --config deploy/Caddyfile
+## 4. Kiểm tra cổng 80 trên Windows
+
+Cổng 80 có thể đang được IIS, World Wide Web Publishing Service hoặc chương trình khác sử dụng. Kiểm tra trước khi chạy:
+
+```powershell
+Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue
 ```
 
-Đây là lệnh chạy thử ở foreground. Khi vận hành lâu dài, cài Caddy thành service để tự khởi động cùng máy chủ và cấp quyền đọc thư mục `web/dist` cho user chạy Caddy. Khi chạy Caddy dưới systemd, cần đặt biến `BOOKSTORE_WEB_ROOT` trong môi trường của chính service; biến export ở terminal không tự truyền sang systemd service.
+Nếu có tiến trình đang chiếm cổng, xác định PID bằng:
 
-Caddy tự xin và gia hạn chứng chỉ HTTPS cho hostname nếu DNS trỏ đúng và challenge từ Internet tới được máy chủ qua cổng 80/443. Không cần tự tạo hoặc mua chứng chỉ SSL. Khi chứng chỉ chưa được cấp, kiểm tra DNS, port forwarding, firewall và log Caddy.
+```powershell
+netstat -ano | findstr LISTENING | findstr ":80"
+```
 
-## Kiểm tra
+Dừng/đổi cổng ứng dụng đang chiếm cổng 80, hoặc chọn cổng khác trong `.env` và cập nhật port forwarding tương ứng. Có thể cần chạy PowerShell bằng quyền Administrator tùy cấu hình Windows.
 
-1. Trên máy chủ, backend phải phản hồi tại `http://127.0.0.1:8000/api/v1/health/live`.
-2. Mở hostname từ mạng ngoài, ví dụ dùng 4G/5G thay vì cùng Wi-Fi.
-3. Truy cập `https://<hostname-ddns>`; HTTP phải chuyển hướng sang HTTPS.
-4. Xác nhận login hoạt động và cookie session có thuộc tính Secure.
-5. Kiểm tra cổng 8000 và cổng SQL Server không truy cập được từ Internet.
+## 5. Mở firewall và router
 
-## Giới hạn và lưu ý bảo mật
+Chạy PowerShell bằng quyền Administrator để thêm firewall rule:
 
-- DDNS chỉ cập nhật bản ghi DNS theo IP; nó không tự mở cổng router và không vượt qua CGNAT.
-- Nếu ISP dùng CGNAT hoặc chặn kết nối vào, cần dùng tunnel (ví dụ Cloudflare Tunnel) hoặc VPS làm reverse proxy.
-- Không gửi mật khẩu SQL qua HTTP thuần, không log mật khẩu và không mở SQL Server trực tiếp cho Internet.
-- Backend hiện giữ mật khẩu SQL Login trong RAM để kết nối theo danh tính từng nhân viên; session cũng ở RAM. Cần đánh giá bảo mật, backup, giám sát và phương án vận hành trước khi dùng với dữ liệu thật.
-- Cấu hình hiện tại phù hợp một máy backend/worker, chưa phù hợp chạy nhiều instance.
+```powershell
+New-NetFirewallRule -DisplayName "Bookstore Vite HTTP 80" -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow
+```
+
+Đặt máy tính có IP LAN cố định (DHCP reservation), rồi cấu hình router port forwarding:
+
+| Protocol | External port | Internal IP | Internal port |
+|---|---:|---|---:|
+| TCP | 80 | IP LAN máy Windows | 80 |
+
+Không mở các cổng `5173`, `8000` hoặc SQL Server (thường là `1433`) ra Internet. Không tạo port forwarding cho các cổng này.
+
+## 6. Truy cập và kiểm tra
+
+1. Tại máy chủ, mở `http://127.0.0.1:80`.
+2. Trên mạng ngoài (ví dụ điện thoại tắt Wi-Fi, dùng 4G/5G), mở `http://qhung.ddns.net`.
+3. Kiểm tra API proxy: `http://qhung.ddns.net/api/v1/health/live`.
+4. Đăng nhập bằng một tài khoản SQL thử nghiệm.
+5. Không đưa mật khẩu thật qua mạng HTTP công cộng.
+
+DDNS chỉ cập nhật bản ghi DNS về IP WAN; nó không tự mở port và không vượt qua CGNAT. Nếu router ở sau CGNAT hoặc ISP chặn kết nối vào, port forwarding sẽ không thể hoạt động.
+
+## 7. Giới hạn
+
+- Vite dev server phục vụ module phát triển, không phải deployment production; có thể để lộ nội dung mã nguồn frontend và không có hardening như web server production.
+- HTTP không có mã hóa đường truyền. Mật khẩu SQL Login, cookie session và dữ liệu nghiệp vụ có thể bị nghe lén/chỉnh sửa trên đường truyền.
+- Session và giới hạn đăng nhập sai nằm trong RAM backend. Giữ `BOOKSTORE_API_WORKERS=1`; khởi động lại backend làm người dùng phải đăng nhập lại.
+- Không chạy server trên máy đang chứa dữ liệu nhạy cảm hoặc công khai với người lạ.
