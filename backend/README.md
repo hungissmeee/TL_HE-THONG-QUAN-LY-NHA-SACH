@@ -1,4 +1,4 @@
-# BookHub Web API
+# API – Hệ thống quản lý nhà sách
 
 Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm và API bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu). Các phân hệ chứng từ, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 

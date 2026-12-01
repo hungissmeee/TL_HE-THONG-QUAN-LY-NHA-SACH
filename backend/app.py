@@ -1,4 +1,4 @@
-"""FastAPI entry point cho BookHub Web API."""
+"""FastAPI entry point cho Hệ thống quản lý nhà sách."""
 
 from __future__ import annotations
 
@@ -114,7 +114,7 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
 
 
 def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
-    app = FastAPI(title="BookHub API", version="1.0.0", description="REST API cho hệ thống quản lý nhà sách.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
+    app = FastAPI(title="Hệ thống quản lý nhà sách", version="1.0.0", description="API cho Hệ thống quản lý nhà sách.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
     app.state.settings = settings or Settings.from_env()
     client = redis_client or redis.Redis.from_url(app.state.settings.redis_url, decode_responses=True)
     app.state.redis = client

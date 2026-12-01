@@ -1,4 +1,4 @@
-# BookHub Web
+# Hệ thống quản lý nhà sách
 
 Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện kế thừa palette từ `ui/styles.py`, điều hướng từ `ui/main_windows.py` và gọi FastAPI; trình duyệt không kết nối trực tiếp SQL Server.
 
