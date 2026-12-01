@@ -170,6 +170,19 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(stockTable.locator("thead tr").first()).toContainText("Tồn cuối kỳ");
   await expect(stockTable.locator("tbody tr").first().locator("td").nth(4)).toHaveText("10.000 đ");
   await expect(stockTable.locator("tfoot tr td").first()).toHaveText("TỔNG CỘNG");
+
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
+  await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
+  await page.getByRole("button", { name: "BÁO CÁO" }).click();
+  await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await expect(page.getByLabel("Loại báo cáo")).toHaveValue("stock_movement");
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
+
+  await page.reload();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Trung tâm báo cáo");
+  await expect(page.getByLabel("Loại báo cáo")).toHaveValue("stock_movement");
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
 });
 
 test("password dialog validates confirmation and submits current SQL password change", async ({ page }) => {
