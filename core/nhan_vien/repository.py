@@ -47,10 +47,23 @@ class NhanVienRepository:
         conn = self._require_admin()
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_DuKienMaNhanVien ?", 0)
+            cursor.execute("""
+                DECLARE @LastNumber BIGINT;
+                SELECT @LastNumber = COALESCE(
+                    MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18))), 0
+                )
+                FROM dbo.NHAN_VIEN
+                WHERE UPPER(LEFT(MANV, 2)) = 'NV'
+                  AND TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18)) IS NOT NULL;
+
+                DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+                SELECT 'NV' + CASE WHEN LEN(@Number) < 3
+                    THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+                    ELSE @Number END;
+            """)
             row = cursor.fetchone()
             if row is None or not row[0]:
-                raise RuntimeError("Stored Procedure không trả về mã nhân viên dự kiến.")
+                raise RuntimeError("SQL Server không trả về mã nhân viên dự kiến.")
             conn.commit()
             return str(row[0])
         except Exception:
