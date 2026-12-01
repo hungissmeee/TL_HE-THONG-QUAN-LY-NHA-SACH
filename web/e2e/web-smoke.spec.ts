@@ -187,7 +187,7 @@ test("password dialog validates confirmation and submits current SQL password ch
   });
 });
 
-test("sidebar remains fixed to the left on narrow screens and report table scrolls internally", async ({ browser }) => {
+test("mobile sidebar collapses into a drawer and main content uses full width", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await mockManagerSession(page);
@@ -202,15 +202,32 @@ test("sidebar remains fixed to the left on narrow screens and report table scrol
   const sidebar = page.locator(".app-shell > .sidebar");
   const main = page.locator(".app-shell > .main-area");
   await expect(sidebar).toBeVisible();
-  const layout = await page.evaluate(() => {
+  await expect(page.getByRole("button", { name: "Mở menu" })).toBeVisible();
+
+  const closedLayout = await page.evaluate(() => {
     const side = document.querySelector(".app-shell > .sidebar")!.getBoundingClientRect();
     const content = document.querySelector(".app-shell > .main-area")!.getBoundingClientRect();
-    return { sideLeft: side.left, sideRight: side.right, sideWidth: side.width, mainLeft: content.left, mainWidth: content.width, viewportWidth: window.innerWidth };
+    return { sideRight: side.right, mainLeft: content.left, mainWidth: content.width, viewportWidth: window.innerWidth };
   });
-  expect(layout.sideLeft).toBe(0);
-  expect(layout.sideWidth).toBeGreaterThan(0);
-  expect(layout.mainLeft).toBeCloseTo(layout.sideRight, 0);
-  expect(layout.mainWidth + layout.sideWidth).toBeCloseTo(layout.viewportWidth, 0);
+  expect(closedLayout.sideRight).toBeLessThanOrEqual(0);
+  expect(closedLayout.mainLeft).toBe(0);
+  expect(closedLayout.mainWidth).toBeGreaterThanOrEqual(closedLayout.viewportWidth * 0.99);
+
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await expect(sidebar).toHaveClass(/sidebar-open/);
+  await expect(page.locator(".app-shell > .sidebar-backdrop")).toBeVisible();
+  const openLayout = await sidebar.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, width: rect.width };
+  });
+  expect(openLayout.left).toBe(0);
+  expect(openLayout.width).toBeGreaterThan(0);
+  expect(openLayout.right).toBeLessThanOrEqual(330);
+
+  await page.locator(".app-shell > .sidebar-backdrop").click({ position: { x: 380, y: 100 } });
+  const closedAgain = await sidebar.evaluate(element => element.getBoundingClientRect().right);
+  expect(closedAgain).toBeLessThanOrEqual(0);
+
   await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
