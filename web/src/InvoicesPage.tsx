@@ -29,6 +29,21 @@ function parseCash(raw:string){
  return Number(value);
 }
 function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
+function receiptMoney(value:unknown){return new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(num(value))}
+function allocateLineDiscounts(grossCents:number[],discount:number):number[]{
+ const totalCents=grossCents.reduce((sum,value)=>sum+value,0);
+ const targetCents=Math.max(0,Math.min(Math.round(discount*100),totalCents));
+ if(!totalCents||!targetCents)return grossCents.map(()=>0);
+ const shares=grossCents.map((gross,index)=>{
+  const exact=targetCents*gross/totalCents;
+  const cents=Math.floor(exact);
+  return {index,cents,remainder:exact-cents};
+ });
+ let remaining=targetCents-shares.reduce((sum,item)=>sum+item.cents,0);
+ const order=[...shares].sort((a,b)=>b.remainder-a.remainder||a.index-b.index);
+ for(let index=0;index<remaining;index+=1)shares[order[index].index].cents+=1;
+ return shares.sort((a,b)=>a.index-b.index).map(item=>item.cents);
+}
 function dateRange(preset:string){const today=new Date(),end=new Date(today);let start=new Date(today);if(preset==="yesterday"){start.setDate(today.getDate()-1);end.setDate(today.getDate()-1)}else if(preset==="last_7_days")start.setDate(today.getDate()-6);else if(preset==="last_30_days")start.setDate(today.getDate()-29);else if(preset==="this_week")start.setDate(today.getDate()-((today.getDay()+6)%7));else if(preset==="this_month")start=new Date(today.getFullYear(),today.getMonth(),1);else if(preset==="last_month"){const last=new Date(today.getFullYear(),today.getMonth(),0);start=new Date(last.getFullYear(),last.getMonth(),1);end.setTime(last.getTime())}else if(preset==="this_year")start=new Date(today.getFullYear(),0,1);else if(preset==="all")start=new Date(1753,0,1);return [iso(start),iso(end)] as const}
 function Sort({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>}
 
@@ -123,7 +138,9 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  const [data,setData]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState(false),[previewOpen,setPreviewOpen]=useState(false);
  const load=useCallback(async()=>{setLoading(true);try{setData(await apiRequest<Detail>("/api/v1/invoices/"+encodeURIComponent(code)))}catch(e){setError(e instanceof Error?e.message:"Không thể tải chi tiết.")}finally{setLoading(false)}},[code]);
  useEffect(()=>{void load()},[load]);
- const subtotal=data?.items.reduce((s,x)=>s+num(x.price)*x.quantity,0)||0,rate=num(data?.header.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
+ const grossLineCents=data?.items.map(item=>Math.round(num(item.price)*item.quantity*100))||[];
+ const subtotal=grossLineCents.reduce((sum,value)=>sum+value,0)/100,rate=num(data?.header.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount),change=num(data?.header.cash)-total;
+ const lineDiscountCents=allocateLineDiscounts(grossLineCents,discount);
  async function cancel(){setBusy(true);setError("");try{await apiRequest("/api/v1/invoices/"+encodeURIComponent(code)+"/cancel",{method:"POST"});cancelled()}catch(e){setError(e instanceof Error?e.message:"Không thể hủy hóa đơn.")}finally{setBusy(false)}}
  return <>
  <div className="modal-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
@@ -149,51 +166,50 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
     <article className="invoice-print-receipt invoice-preview-paper" aria-label={"Bản in hóa đơn 80mm "+code}>
   <header className="receipt-header">
    <h1>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</h1>
-   <h2>HÓA ĐƠN BÁN HÀNG</h2>
+   <h2>PHIẾU THANH TOÁN</h2>
   </header>
   <div className="receipt-meta">
-   <p><b>Mã hóa đơn:</b> {data.header.mahd}</p>
-   <p><b>Ngày, giờ lập:</b> {dateText(data.header.ngaylap)}</p>
-   <p><b>Nhân viên:</b> {data.header.tennv||"Admin"}</p>
-   <p><b>Mã nhân viên:</b> {data.header.manv||"—"}</p>
-   <p><b>Vai trò:</b> {data.header.vaitro||"—"}</p>
-   <p><b>Trạng thái:</b> {data.header.status===0?"ĐÃ HỦY":data.header.status===1?"ĐÃ THANH TOÁN":"KHÔNG XÁC ĐỊNH"}</p>
-   <p><b>Ca làm việc:</b><br/>{data.header.maca!==null?<>Ca {data.header.soca} | Mã ca: {data.header.maca}<br/>Ngày ca: {data.header.ngaylam||"—"}<br/>Giờ ca: {data.header.tgmo||"—"} - {data.header.tgdong||"—"}</>:"Không có thông tin ca"}</p>
+   <div className="receipt-meta-line">
+    <span><b>HĐ:</b> {data.header.mahd}</span>
+    <span><b>Ngày lập:</b> {dateText(data.header.ngaylap)}</span>
+   </div>
+   <p><b>Nhân viên:</b> {data.header.tennv||"Admin"}{data.header.manv?" ("+data.header.manv+")":""}</p>
+   {data.header.makm&&<p><b>Khuyến mãi:</b> {data.header.tenkm||data.header.makm} ({receiptMoney(rate)}%)</p>}
+   <p className="receipt-vat-note">Đơn giá đã bao gồm VAT.</p>
   </div>
-  {data.header.makm&&<p className="receipt-promotion"><b>Khuyến mãi:</b> {data.header.tenkm||data.header.makm} ({money(rate)}%)</p>}
-  <div className="receipt-divider"/>
-  <h3>CHI TIẾT SẢN PHẨM</h3>
-  <p className="receipt-note">Đơn giá đã bao gồm VAT.</p>
   <table className="receipt-items">
-   <colgroup><col style={{width:"68%"}}/><col style={{width:"32%"}}/></colgroup>
-   {data.items.map(item=><tbody key={item.masp}>
-    <tr className="receipt-item-name"><td colSpan={2}>
-     <strong>{item.tensp}</strong>
-     <small>Mã: {item.masp} | ĐVT: {item.dvt||"—"}</small>
-     <small>VAT: {money(item.vat)}% (đã gồm trong đơn giá)</small>
-    </td></tr>
-    <tr className="receipt-item-price">
-     <td>{item.quantity} x {money(item.price)}</td>
-     <td className="receipt-amount">{money(num(item.price)*item.quantity)}</td>
-    </tr>
-   </tbody>)}
-   {!data.items.length&&<tbody><tr><td colSpan={2} className="receipt-empty">Không có sản phẩm</td></tr></tbody>}
-  </table>
-  <div className="receipt-divider"/>
-  <table className="receipt-summary">
-   <colgroup><col style={{width:"68%"}}/><col style={{width:"32%"}}/></colgroup>
+   <colgroup><col style={{width:"42%"}}/><col style={{width:"8%"}}/><col style={{width:"17%"}}/><col style={{width:"14%"}}/><col style={{width:"19%"}}/></colgroup>
+   <thead><tr><th>Món</th><th>SL</th><th>Đ.Giá</th><th>CK</th><th>T.Tiền</th></tr></thead>
    <tbody>
-    <tr><td>Tiền hàng (đã gồm VAT)</td><td>{money(subtotal)}</td></tr>
-    <tr><td>Giảm giá</td><td>−{money(discount)}</td></tr>
-    <tr className="receipt-total"><td>TỔNG THANH TOÁN</td><td>{money(total)}</td></tr>
-    <tr><td>Tiền khách đưa</td><td>{money(data.header.cash)}</td></tr>
-    <tr><td>Tiền thừa</td><td>{money(num(data.header.cash)-total)}</td></tr>
+    {data.items.map((item,index)=>{
+     const gross=(grossLineCents[index]||0)/100;
+     const lineDiscount=(lineDiscountCents[index]||0)/100;
+     return <tr key={item.masp}>
+      <td className="receipt-product-name"><strong>{item.tensp}</strong><small>{item.masp}{item.dvt?" · "+item.dvt:""}</small></td>
+      <td className="receipt-number">{item.quantity}</td>
+      <td className="receipt-number">{receiptMoney(item.price)}</td>
+      <td className="receipt-number">{receiptMoney(lineDiscount)}</td>
+      <td className="receipt-number receipt-amount">{receiptMoney(gross-lineDiscount)}</td>
+     </tr>;
+    })}
+    {!data.items.length&&<tr><td colSpan={5} className="receipt-empty">Không có sản phẩm</td></tr>}
    </tbody>
   </table>
-  <div className="receipt-divider"/>
+  <div className="receipt-footer-grid">
+   <div className="receipt-date">{dateText(data.header.ngaylap)}</div>
+   <table className="receipt-summary">
+    <tbody>
+     <tr><td>Thành tiền:</td><td>{receiptMoney(subtotal)}</td></tr>
+     <tr><td>Giảm giá:</td><td>{receiptMoney(discount)}</td></tr>
+     <tr className="receipt-total"><td>Tổng cộng:</td><td>{receiptMoney(total)}</td></tr>
+     <tr><td>Khách đưa:</td><td>{receiptMoney(data.header.cash)}</td></tr>
+     <tr><td>Tiền thừa:</td><td>{receiptMoney(change)}</td></tr>
+    </tbody>
+   </table>
+  </div>
   <footer className="receipt-footer">
-   <strong>Cảm ơn quý khách!</strong>
-   <span>Hẹn gặp lại quý khách.</span>
+   <strong>Cảm ơn quý khách, hẹn gặp lại!</strong>
+   <span>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</span>
   </footer>
  </article>
    </div>
