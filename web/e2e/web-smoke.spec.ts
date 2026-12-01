@@ -541,3 +541,47 @@ test("return creation calculates preview and persists selected returned quantity
   });
   await expect(page.getByRole("row", { name: /DT000777/ })).toBeVisible();
 });
+
+
+test("manager opens a historical shift detail from its code link", async ({ page }) => {
+  await mockManagerSession(page);
+  const shift = {
+    maca: 77, ngaylam: "2026-12-02", soca: 1, tgmo: "07:00:00", tgdong: "12:00:00",
+    so_nhan_vien: 2, tien_dau_ca: 100000, tien_cuoi_ca: null, trang_thai: "Sắp bắt đầu",
+  };
+  await page.route("**/api/v1/shifts/manager**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/v1/shifts/manager/summary") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        server_time: "2026-12-01T10:00:00", active_shifts: 0, active_employees: 0, today_shifts: 1,
+      }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/current") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/history") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [shift] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/77") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: shift }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/77/roster") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: [
+          { manv: "NV001", tennv: "Nhân viên 1", vaitro: "Thu ngân", sdt: null },
+          { manv: "NV002", tennv: "Nhân viên 2", vaitro: "Nhân viên kho", sdt: "0900000002" },
+        ],
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected shift API: " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ca làm việc" }).click();
+  const row = page.getByRole("row", { name: /77.*02\/12\/2026/ });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "77" }).click();
+  const dialog = page.getByRole("dialog", { name: "Chi tiết ca 77" });
+  await expect(dialog.getByText("Nhân viên đăng ký ca (2)")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Xóa ca" })).toBeVisible();
+});
