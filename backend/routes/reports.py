@@ -33,6 +33,11 @@ REPORTS = {
         "headers": ["Thời gian", "SL đơn bán", "Tổng tiền hàng", "Giảm giá HĐ", "Doanh số", "Tiền hoàn", "Doanh số sau hoàn theo kỳ"],
         "money_cols": [2, 3, 4, 5, 6], "number_cols": [1], "date_cols": [0],
         "sum_cols": [1, 2, 3, 4, 5, 6], "period": True,
+        "group_headers": [
+            (1, 2, "BÁN HÀNG"),
+            (3, 5, "GIÁ VỐN & HOÀN TRẢ"),
+            (6, 6, "KẾT QUẢ"),
+        ],
     },
     "sales_employee": {
         "title": "BÁO CÁO BÁN HÀNG THEO NHÂN VIÊN",
@@ -68,6 +73,12 @@ REPORTS = {
         "headers": ["Ngày", "Ca", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận"],
         "money_cols": [3, 4, 5, 6, 7], "number_cols": [2], "date_cols": [0],
         "sum_cols": [2, 3, 4, 5, 6, 7],
+        "group_headers": [
+            (0, 1, "CA LÀM VIỆC"),
+            (2, 4, "BÁN HÀNG & GIÁ VỐN"),
+            (5, 6, "HOÀN TRẢ"),
+            (7, 7, "KẾT QUẢ"),
+        ],
     },
     "stock_movement": {
         "title": "BÁO CÁO NHẬP – XUẤT – TỒN KHO",
@@ -75,6 +86,13 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng", "Giá trị*", "Số lượng", "Giá trị", "Số lượng", "Giá trị*", "Số lượng", "Giá trị*"],
         "number_cols": [3, 5, 7, 9], "money_cols": [4, 6, 8, 10],
         "sum_cols": list(range(3, 11)), "search": True,
+        "group_headers": [
+            (0, 2, "Thông tin hàng hóa"),
+            (3, 4, "Đầu kỳ"),
+            (5, 6, "Nhập kho trong kỳ"),
+            (7, 8, "Xuất kho trong kỳ"),
+            (9, 10, "Cuối kỳ"),
+        ],
     },
     "stock_card": {
         "title": "BÁO CÁO XUẤT NHẬP TỒN CHI TIẾT (THẺ KHO)",
@@ -82,6 +100,13 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "Ngày chứng từ", "Số chứng từ", "Loại chứng từ", "Diễn giải", "ĐVT", "Đơn giá", "Số lượng", "Giá trị", "Số lượng", "Giá trị", "Số lượng", "Giá trị*"],
         "number_cols": [8, 10, 12], "money_cols": [7, 9, 11, 13],
         "date_cols": [2], "sum_cols": [8, 9, 10, 11], "search": True,
+        "group_headers": [
+            (0, 1, "Thông tin hàng hóa"),
+            (2, 7, "Thông tin chứng từ"),
+            (8, 9, "Nhập kho"),
+            (10, 11, "Xuất kho"),
+            (12, 13, "Tồn kho"),
+        ],
     },
     "current_inventory": {
         "title": "BÁO CÁO TỒN KHO HIỆN TẠI",
@@ -237,6 +262,12 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
         "period": bool(definition.get("period")),
         "period_value": period,
         "no_date": bool(definition.get("no_date")),
+        "search": bool(definition.get("search")),
+        "stock_filter": bool(definition.get("stock_filter")),
+        "group_headers": [
+            {"start": start, "end": end, "label": label}
+            for start, end, label in definition.get("group_headers", [])
+        ],
     }
 
 
