@@ -13,7 +13,7 @@ from backend.routes.common import require_page, service_error
 from core.san_pham.repository import ProductHasStockError, SanPhamRepository
 from core.san_pham.service import SanPhamService
 
-logger = logging.getLogger("bookhub.web.products")
+logger = logging.getLogger("bookstore.web.products")
 router = APIRouter(prefix="/api/v1/products", tags=["products"])
 
 

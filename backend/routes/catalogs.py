@@ -10,7 +10,7 @@ from core.catalog_config import CATALOGS
 from core.danh_muc.repository import CatalogRepository
 from core.danh_muc.service import CatalogService
 
-logger = logging.getLogger("bookhub.web.catalogs")
+logger = logging.getLogger("bookstore.web.catalogs")
 router = APIRouter(prefix="/api/v1/catalogs", tags=["catalogs"])
 
 

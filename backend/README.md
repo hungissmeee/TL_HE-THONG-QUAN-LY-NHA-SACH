@@ -12,6 +12,10 @@ Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác t
 - Request thay đổi dữ liệu phải gửi CSRF token qua header `X-CSRF-Token` và cookie double-submit. Tên cookie được backend trả về cho frontend.
 - Kết nối SQL được đóng sau request. Không chia sẻ connection giữa các phiên người dùng.
 
+## Đổi namespace kỹ thuật sang BOOKSTORE
+
+Từ phiên bản này, toàn bộ cấu hình môi trường sử dụng tiền tố `BOOKSTORE_*` (ví dụ `BOOKSTORE_SQL_SERVER`, `BOOKSTORE_REDIS_URL`, `BOOKSTORE_SESSION_ENCRYPTION_KEY`). Các biến cũ `BOOKHUB_*` không còn được đọc. Khi nâng cấp môi trường hiện tại, cần đổi tên các biến trong môi trường chạy và giữ nguyên giá trị cấu hình tương ứng, đặc biệt là giá trị khóa Fernet. Tên cookie và tiền tố khóa Redis mặc định cũng đã đổi sang `bookstore`; các session cũ không được nhận diện và người dùng cần đăng nhập lại. Không cần xóa thủ công các key Redis cũ; chúng tự hết hạn theo TTL trước đó.
+
 ## API hiện có
 
 | Method | Endpoint | Mục đích |
