@@ -1,6 +1,6 @@
 > Repository giữ ứng dụng desktop PySide6 làm mốc nghiệp vụ. Phiên bản web đang được phát triển trên nhánh `refactor-web`, sử dụng React + TypeScript, FastAPI và SQL Server.
 >
-> **Chạy phiên bản web:** chuyển sang `refactor-web`, cài `backend/requirements.txt`, cấu hình biến môi trường theo `backend/.env.example`, chạy `uvicorn backend.app:app --host 127.0.0.1 --port 8000`; trong thư mục `web` chạy `npm install` và `npm run dev`. Chi tiết xem [web/README.md](web/README.md) và [backend/README.md](backend/README.md). Phiên bản web hiện dùng session trong RAM của một worker; chưa nên triển khai nhiều worker/instance.
+> **Chạy bản web thử nghiệm:** checkout nhánh `refactor-web`, cài `python -m pip install -r backend/requirements.txt` và `npm install` trong `web`; sao chép file gốc `.env.example` thành `.env`, chỉnh cấu hình SQL Server, sau đó chạy `.`\\`start.ps1` trên Windows để mở FastAPI và Vite. Mẫu thử nghiệm dùng Vite HTTP cổng 80, hostname `qhung.ddns.net`, proxy API về FastAPI cổng 8000. HTTP không mã hóa mật khẩu/cookie; chỉ sử dụng tài khoản và dữ liệu thử nghiệm. Chi tiết xem [web/README.md](web/README.md) và [backend/README.md](backend/README.md). Backend hiện lưu session trong RAM và chỉ hỗ trợ một worker.
 
 
 # Hệ thống quản lý nhà sách
