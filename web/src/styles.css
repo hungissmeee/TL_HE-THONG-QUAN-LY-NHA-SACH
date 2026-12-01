@@ -125,3 +125,192 @@
 .quick-date-filter option{color:#E5E7EB;background:#202938}
 @media(max-width:700px){.quick-date-filter{flex:1 1 42%;min-width:0}.quick-date-filter select{width:100%}}
 
+.data-table th,
+.data-table td {
+  border-right: 1px solid #39465A;
+  vertical-align: middle;
+}
+.data-table th:last-child,
+.data-table td:last-child {
+  border-right: 0;
+}
+
+.invoice-list-table,
+.import-list-table,
+.product-table,
+.return-list-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.invoice-list-table { min-width: 1155px; }
+.invoice-list-table th:nth-child(1) { width: 135px; }
+.invoice-list-table th:nth-child(2) { width: 150px; }
+.invoice-list-table th:nth-child(3) { width: 220px; }
+.invoice-list-table th:nth-child(4) { width: 110px; }
+.invoice-list-table th:nth-child(5) { width: 85px; }
+.invoice-list-table th:nth-child(6) { width: 160px; }
+.invoice-list-table th:nth-child(7) { width: 160px; }
+.invoice-list-table th:nth-child(8) { width: 135px; }
+
+.import-list-table { min-width: 1235px; }
+.import-list-table th:nth-child(1) { width: 125px; }
+.import-list-table th:nth-child(2) { width: 145px; }
+.import-list-table th:nth-child(3) { width: 220px; }
+.import-list-table th:nth-child(4) { width: 180px; }
+.import-list-table th:nth-child(5) { width: 125px; }
+.import-list-table th:nth-child(6) { width: 160px; }
+.import-list-table th:nth-child(7) { width: 150px; }
+.import-list-table th:nth-child(8) { width: 130px; }
+
+.product-table { min-width: 1285px; }
+.product-table th:nth-child(1) { width: 110px; }
+.product-table th:nth-child(2) { width: 250px; }
+.product-table th:nth-child(3) { width: 130px; }
+.product-table th:nth-child(4) { width: 100px; }
+.product-table th:nth-child(5) { width: 150px; }
+.product-table th:nth-child(6) { width: 150px; }
+.product-table th:nth-child(7) { width: 125px; }
+.product-table th:nth-child(8) { width: 90px; }
+.product-table th:nth-child(9) { width: 180px; }
+
+.return-list-table { min-width: 1130px; }
+.return-list-table th:nth-child(1) { width: 130px; }
+.return-list-table th:nth-child(2) { width: 160px; }
+.return-list-table th:nth-child(3) { width: 130px; }
+.return-list-table th:nth-child(4) { width: 200px; }
+.return-list-table th:nth-child(5) { width: 240px; }
+.return-list-table th:nth-child(6) { width: 100px; }
+.return-list-table th:nth-child(7) { width: 170px; }
+
+.invoice-cart-table,
+.import-cart-table,
+.return-cart-table {
+  width: 100%;
+  table-layout: fixed;
+}
+.invoice-cart-table { min-width: 920px; }
+.invoice-cart-table th:nth-child(1) { width: 95px; }
+.invoice-cart-table th:nth-child(2) { width: 230px; }
+.invoice-cart-table th:nth-child(3) { width: 170px; }
+.invoice-cart-table th:nth-child(4) { width: 70px; }
+.invoice-cart-table th:nth-child(5) { width: 90px; }
+.invoice-cart-table th:nth-child(6) { width: 150px; }
+.invoice-cart-table th:nth-child(7) { width: 64px; }
+
+.import-cart-table { min-width: 1020px; }
+.import-cart-table th:nth-child(1) { width: 90px; }
+.import-cart-table th:nth-child(2) { width: 220px; }
+.import-cart-table th:nth-child(3) { width: 85px; }
+.import-cart-table th:nth-child(4) { width: 100px; }
+.import-cart-table th:nth-child(5) { width: 185px; }
+.import-cart-table th:nth-child(6) { width: 80px; }
+.import-cart-table th:nth-child(7) { width: 150px; }
+.import-cart-table th:nth-child(8) { width: 64px; }
+
+.return-cart-table th:nth-child(1) { width: 100px; }
+.return-cart-table th:nth-child(2) { width: 220px; }
+.return-cart-table th:nth-child(3) { width: 85px; }
+.return-cart-table th:nth-child(4) { width: 85px; }
+.return-cart-table th:nth-child(5) { width: 85px; }
+.return-cart-table th:nth-child(6) { width: 90px; }
+.return-cart-table th:nth-child(7) { width: 190px; }
+.return-cart-table th:nth-child(8) { width: 220px; }
+
+.invoice-list-table th,
+.invoice-list-table td,
+.import-list-table th,
+.import-list-table td,
+.product-table th,
+.product-table td,
+.return-list-table th,
+.return-list-table td,
+.invoice-cart-table th,
+.invoice-cart-table td,
+.import-cart-table th,
+.import-cart-table td,
+.return-cart-table th,
+.return-cart-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.import-filter {
+  width: 100%;
+  row-gap: 10px;
+}
+.import-filter .search-input-wrap {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+.import-filter > label:not(.quick-date-filter) {
+  flex: 0 1 155px;
+  min-width: 125px;
+}
+.import-filter > label select,
+.import-filter > label input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #46546A;
+  border-radius: 5px;
+  color: #E5E7EB;
+  background-color: #263448;
+  color-scheme: dark;
+}
+.import-filter > label select {
+  padding-right: 34px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23AAB7C8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px;
+  cursor: pointer;
+}
+.import-filter > label select:focus,
+.import-filter > label input[type="date"]:focus {
+  border-color: #60A5FA;
+  outline: 2px solid rgba(96,165,250,.28);
+  outline-offset: 1px;
+}
+.invoice-search-bar {
+  width: 100%;
+  row-gap: 10px;
+}
+.invoice-search-bar .search-input-wrap {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+.invoice-search-bar > label:not(.invoice-quick-filter) {
+  flex: 0 1 145px;
+  min-width: 125px;
+}
+.invoice-search-bar > label input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  color-scheme: dark;
+}
+.business-toolbar > .search-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .import-filter > label:not(.quick-date-filter) {
+    flex: 1 1 42%;
+    min-width: 0;
+  }
+  .import-filter .search-input-wrap {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .invoice-search-bar .search-input-wrap {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .invoice-search-bar > label:not(.invoice-quick-filter) {
+    flex: 1 1 42%;
+    min-width: 0;
+  }
+}
+
