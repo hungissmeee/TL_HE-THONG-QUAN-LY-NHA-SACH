@@ -952,3 +952,42 @@
   }
 }
 
+/* Immersive POS mode: the workspace temporarily takes over the whole app */
+.app-shell:has(.pos-page-shell) {
+  display: block;
+  min-height: 100dvh;
+}
+.app-shell:has(.pos-page-shell) > .sidebar,
+.app-shell:has(.pos-page-shell) > .sidebar-backdrop {
+  display: none !important;
+}
+.app-shell:has(.pos-page-shell) > .main-area {
+  width: 100%;
+  min-width: 0;
+  min-height: 100dvh;
+  margin: 0;
+}
+.app-shell:has(.pos-page-shell) > .main-area > .topbar {
+  display: none;
+}
+.app-shell:has(.pos-page-shell) > .main-area > .page-content {
+  width: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 18px 22px 24px;
+}
+.app-shell:has(.pos-page-shell) .pos-page-shell {
+  width: 100%;
+  min-height: calc(100dvh - 42px);
+  padding: 0 0 12px;
+}
+@media (max-width: 620px) {
+  .app-shell:has(.pos-page-shell) > .main-area > .page-content {
+    padding: 12px 11px 16px;
+  }
+  .app-shell:has(.pos-page-shell) .pos-page-shell {
+    min-height: calc(100dvh - 28px);
+  }
+}
+
