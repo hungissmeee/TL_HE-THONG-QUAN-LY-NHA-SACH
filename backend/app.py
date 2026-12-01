@@ -197,6 +197,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.promotions import router as promotions_router
     from backend.routes.returns import router as returns_router
     from backend.routes.employees import router as employees_router
+    from backend.routes.shifts import router as shifts_router
     app.include_router(products_router)
     app.include_router(catalogs_router)
     app.include_router(suppliers_router)
@@ -205,6 +206,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(promotions_router)
     app.include_router(returns_router)
     app.include_router(employees_router)
+    app.include_router(shifts_router)
 
     return app
 
