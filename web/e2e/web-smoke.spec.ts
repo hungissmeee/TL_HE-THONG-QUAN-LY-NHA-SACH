@@ -178,7 +178,7 @@ test("password dialog validates confirmation and submits current SQL password ch
   });
 });
 
-test("mobile navigation opens drawer and report table keeps horizontal scrolling", async ({ browser }) => {
+test("sidebar remains fixed to the left on narrow screens and report table scrolls internally", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   await mockManagerSession(page);
@@ -190,7 +190,18 @@ test("mobile navigation opens drawer and report table keeps horizontal scrolling
   }));
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Mở menu" }).click();
+  const sidebar = page.locator(".app-shell > .sidebar");
+  const main = page.locator(".app-shell > .main-area");
+  await expect(sidebar).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const side = document.querySelector(".app-shell > .sidebar")!.getBoundingClientRect();
+    const content = document.querySelector(".app-shell > .main-area")!.getBoundingClientRect();
+    return { sideLeft: side.left, sideRight: side.right, sideWidth: side.width, mainLeft: content.left, mainWidth: content.width, viewportWidth: window.innerWidth };
+  });
+  expect(layout.sideLeft).toBe(0);
+  expect(layout.sideWidth).toBeGreaterThan(0);
+  expect(layout.mainLeft).toBeCloseTo(layout.sideRight, 0);
+  expect(layout.mainWidth + layout.sideWidth).toBeCloseTo(layout.viewportWidth, 0);
   await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
