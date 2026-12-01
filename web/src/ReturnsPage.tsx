@@ -75,6 +75,20 @@ function dateTime(value: string | null | undefined): string {
 function localDate(value: Date): string {
   return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
 }
+function dateRange(preset: string): readonly [string, string] {
+  const today = new Date();
+  const end = new Date(today);
+  let start = new Date(today);
+  if (preset === "yesterday") { start.setDate(today.getDate() - 1); end.setDate(today.getDate() - 1); }
+  else if (preset === "last_7_days") start.setDate(today.getDate() - 6);
+  else if (preset === "last_30_days") start.setDate(today.getDate() - 29);
+  else if (preset === "this_week") start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  else if (preset === "this_month") start = new Date(today.getFullYear(), today.getMonth(), 1);
+  else if (preset === "last_month") { const last = new Date(today.getFullYear(), today.getMonth(), 0); start = new Date(last.getFullYear(), last.getMonth(), 1); end.setTime(last.getTime()); }
+  else if (preset === "this_year") start = new Date(today.getFullYear(), 0, 1);
+  else if (preset === "all") start = new Date(1753, 0, 1);
+  return [localDate(start), localDate(end)];
+}
 function Modal({ title, children, onClose, wide = false }: {
   title: string; children: React.ReactNode; onClose: () => void; wide?: boolean;
 }) {
@@ -99,6 +113,7 @@ function SortHead({ label, active, direction, onClick }: {
 function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
   const [invoices, setInvoices] = useState<ReturnInvoice[]>([]);
   const [invoiceCode, setInvoiceCode] = useState("");
+  const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceData, setInvoiceData] = useState<InvoiceItemsResponse | null>(null);
   const [lines, setLines] = useState<ReturnLine[]>([]);
   const [reason, setReason] = useState("");
@@ -115,7 +130,10 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
       .then(result => {
         if (cancelled) return;
         setInvoices(result.items);
-        if (result.items.length) setInvoiceCode(result.items[0].mahd);
+        if (result.items.length) {
+          setInvoiceCode(result.items[0].mahd);
+          setInvoiceSearch(result.items[0].mahd + " | " + dateTime(result.items[0].ngaylap));
+        }
       })
       .catch(reason => {
         if (!cancelled) setError(reason instanceof Error ? reason.message : "Không thể tải hóa đơn đủ điều kiện.");
@@ -142,6 +160,25 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
       .finally(() => { if (!cancelled) setLoadingItems(false); });
     return () => { cancelled = true; };
   }, [invoiceCode]);
+
+  const filteredInvoices = invoices.filter(item =>
+    (item.mahd + " " + dateTime(item.ngaylap)).toLocaleLowerCase("vi").includes(invoiceSearch.trim().toLocaleLowerCase("vi"))
+  );
+
+  function chooseInvoice(item: ReturnInvoice) {
+    setInvoiceCode(item.mahd);
+    setInvoiceSearch(item.mahd + " | " + dateTime(item.ngaylap));
+  }
+
+  function selectTypedInvoice() {
+    const typed = invoiceSearch.trim().toLocaleLowerCase("vi");
+    const match = invoices.find(item =>
+      item.mahd.toLocaleLowerCase("vi") === typed ||
+      (item.mahd + " | " + dateTime(item.ngaylap)).toLocaleLowerCase("vi") === typed
+    );
+    if (match) chooseInvoice(match);
+    else if (typed) setInvoiceCode("");
+  }
 
   const selected = useMemo<SelectedLine[]>(
     () => lines.filter(line => line.quantity > 0).map(line => ({
@@ -230,10 +267,8 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
     <div className="business-form return-creator">
       <div className="form-grid">
         <label>Hóa đơn gốc *
-          <select value={invoiceCode} onChange={event => setInvoiceCode(event.target.value)} disabled={loadingInvoices || !invoices.length}>
-            {invoices.map(item => <option key={item.mahd} value={item.mahd}>{item.mahd} | {dateTime(item.ngaylap)}</option>)}
-            {!loadingInvoices && invoices.length === 0 && <option value="">Không có hóa đơn đủ điều kiện hôm nay</option>}
-          </select>
+          <input value={invoiceSearch} onChange={event => { setInvoiceSearch(event.target.value); setInvoiceCode(""); }} onBlur={selectTypedInvoice} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); selectTypedInvoice(); } }} disabled={loadingInvoices || !invoices.length} placeholder="Nhập mã hóa đơn để tìm..."/>
+          {invoiceSearch.trim() && !invoices.some(item => item.mahd === invoiceCode) && <div className="return-invoice-results">{filteredInvoices.slice(0, 8).map(item => <button type="button" key={item.mahd} onMouseDown={event => event.preventDefault()} onClick={() => chooseInvoice(item)}><strong>{item.mahd}</strong><small>{dateTime(item.ngaylap)}</small></button>)}</div>}
         </label>
         <label>Lý do đổi trả *
           <input value={reason} onChange={event => setReason(event.target.value)} maxLength={255} placeholder="Nhập lý do đổi trả"/>
@@ -314,6 +349,7 @@ export function ReturnsPage() {
   const today = new Date();
   const [startDate, setStartDate] = useState(localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
   const [endDate, setEndDate] = useState(localDate(today));
+  const [quick, setQuick] = useState("this_month");
   const [keyword, setKeyword] = useState("");
   const [items, setItems] = useState<ReturnRow[]>([]);
   const [permissions, setPermissions] = useState<ReturnPermissions>({ can_create: false, can_delete: false });
@@ -349,6 +385,13 @@ export function ReturnsPage() {
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void load(startDate, endDate, keyword.trim());
+  }
+  function applyQuick(preset: string) {
+    setQuick(preset);
+    if (preset === "custom") return;
+    const [from, to] = dateRange(preset);
+    setStartDate(from); setEndDate(to);
+    void load(from, to, keyword.trim());
   }
 
   async function openDetail(code: string) {
@@ -389,9 +432,11 @@ export function ReturnsPage() {
     <div className="business-toolbar">
       <form className="search-bar import-filter" onSubmit={search}>
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm mã phiếu, mã hóa đơn, lý do hoặc nhân viên..."/></div>
-        <label>Từ ngày<input type="date" value={startDate} onChange={event => setStartDate(event.target.value)}/></label>
-        <label>Đến ngày<input type="date" value={endDate} onChange={event => setEndDate(event.target.value)}/></label>
+        <label>Lọc nhanh<select value={quick} onChange={event => applyQuick(event.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label>
+        <label>Từ ngày<input type="date" value={startDate} onChange={event => {setStartDate(event.target.value);setQuick("custom");}}/></label>
+        <label>Đến ngày<input type="date" value={endDate} onChange={event => {setEndDate(event.target.value);setQuick("custom");}}/></label>
         <button className="secondary-button" type="submit">Tìm kiếm</button>
+        <button type="button" className="text-button" onClick={() => {setKeyword("");setQuick("all");const [from,to]=dateRange("all");setStartDate(from);setEndDate(to);void load(from,to,"");}}>Xóa lọc</button>
       </form>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(startDate, endDate, keyword.trim())} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
@@ -412,15 +457,14 @@ export function ReturnsPage() {
           <th><SortHead label="Lý do" active={sortKey === "reason"} direction={direction} onClick={() => changeSort("reason")}/></th>
           <th><SortHead label="Số lượng" active={sortKey === "quantity"} direction={direction} onClick={() => changeSort("quantity")}/></th>
           <th><SortHead label="Tiền hoàn" active={sortKey === "refund"} direction={direction} onClick={() => changeSort("refund")}/></th>
-          <th>Thao tác</th>
         </tr></thead>
         <tbody>
           {loading ? <tr><td colSpan={8} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
-            : sorted.length === 0 ? <tr><td colSpan={8} className="empty-cell">Không có phiếu đổi trả trong khoảng ngày đã chọn.</td></tr>
-            : sorted.map(item => <tr key={item.mapdt}>
+            : sorted.length === 0 ? <tr><td colSpan={7} className="empty-cell">Không có phiếu đổi trả trong khoảng ngày đã chọn.</td></tr>
+            : sorted.map(item => <tr key={item.mapdt} onDoubleClick={() => void openDetail(item.mapdt)} className="interactive-row">
               <td>{item.mapdt}</td><td>{dateTime(item.ngay)}</td><td>{item.mahd}</td>
               <td>{item.tennv}</td><td>{item.reason}</td><td>{item.quantity}</td><td>{money(item.refund)} đ</td>
-              <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Xem " + item.mapdt} onClick={() => void openDetail(item.mapdt)}><Eye size={15}/></button></td>
+              
             </tr>)}
         </tbody>
       </table></div>
