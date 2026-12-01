@@ -127,10 +127,9 @@ class SupplierRepositoryProcedureTests(unittest.TestCase):
             one_results=[("NCC124",)]
         )
         self.assertEqual(repository.preview_next_code(), "NCC124")
-        self.assertEqual(
-            cursor.calls,
-            [("EXEC dbo.sp_DuKienMaNhaCungCap", ())],
-        )
+        self.assertEqual(len(cursor.calls), 1)
+        self.assertIn("FROM dbo.NHA_CUNG_CAP", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[0][1], ())
         self.assertTrue(connection.committed)
         self.assertFalse(connection.rolled_back)
 
