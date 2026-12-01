@@ -4,7 +4,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện kế 
 
 ## Chạy local
 
-1. Cài SQL Server ODBC Driver 18 và Redis; cấu hình backend theo `backend/README.md`.
+1. Cài SQL Server ODBC Driver 18; cấu hình backend theo `backend/README.md`. Backend hiện lưu session trong RAM nên không cần Redis.
 2. Chạy FastAPI tại `http://127.0.0.1:8000`.
 3. Cài Node.js 20 trở lên.
 4. Tại thư mục `web`, chạy `npm install` rồi `npm run dev`.
@@ -25,8 +25,9 @@ Vite proxy các request `/api` tới `http://127.0.0.1:8000`; có thể đổi b
 - **Nhà cung cấp:** tìm kiếm, lọc nhà cung cấp ngừng hoạt động, sắp xếp, xem chi tiết, thêm, chỉnh sửa, ngừng hoạt động và kích hoạt lại. Quản lý/Admin có quyền ghi; Nhân viên kho và Kế toán chỉ xem.
 - **Phiếu nhập:** lọc theo ngày và từ khóa, xem chi tiết, lập phiếu nhiều sản phẩm, sửa thông tin chung/chi tiết theo lịch sử kho, hủy phiếu theo quyền và điều kiện hoàn tác tồn kho.
 - **Hóa đơn:** lọc theo ngày/từ khóa, xem và in chi tiết, lập hóa đơn với giỏ hàng, ca hiện tại, khuyến mãi, tiền khách đưa; hủy theo quyền và điều kiện đổi trả. Giá/VAT/khuyến mãi/tồn kho được xác nhận lại trong Stored Procedure.
+- **Khuyến mãi:** tìm kiếm, lọc chương trình đã ngừng, sắp xếp, xem chi tiết, tạo mới, đổi tên và ngừng áp dụng. Tỷ lệ giảm và thời hạn được cố định sau khi tạo; không hỗ trợ chỉnh sửa hoặc kích hoạt lại.
 - **Xác thực:** SQL Login, khôi phục trạng thái phiên, đăng xuất, thông báo khi session hết hạn/identity bị thu hồi; CSRF cookie được đọc theo tên backend trả về.
 
 ## Phân hệ chưa chuyển
 
-Đổi trả, khuyến mãi, báo cáo, nhân viên và ca làm việc hiện vẫn là placeholder. Không dùng dữ liệu mẫu để giả lập nghiệp vụ. Cần kiểm thử giao diện ở các kích thước màn hình thực tế và kiểm thử tích hợp với SQL Server trước khi triển khai production.
+Đổi trả, báo cáo, nhân viên và ca làm việc hiện vẫn là placeholder. Không dùng dữ liệu mẫu để giả lập nghiệp vụ. Cần kiểm thử giao diện ở các kích thước màn hình thực tế và kiểm thử tích hợp với SQL Server trước khi triển khai production.
