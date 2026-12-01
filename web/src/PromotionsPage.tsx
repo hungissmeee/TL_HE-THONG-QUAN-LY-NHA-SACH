@@ -21,7 +21,7 @@ function compare(a: unknown, b: unknown): number {
   if (b == null || b === "") return -1;
   const left = String(a);
   const right = String(b);
-  if (/^-?\\d+(?:\\.\\d+)?$/.test(left) && /^-?\\d+(?:\\.\\d+)?$/.test(right)) return Number(left) - Number(right);
+  if (/^-?\d+(?:\.\d+)?$/.test(left) && /^-?\d+(?:\.\d+)?$/.test(right)) return Number(left) - Number(right);
   return new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(left, right);
 }
 
@@ -70,7 +70,7 @@ function PromotionForm({ code, onClose, onSaved }: { code: string; onClose: () =
     const cleanName = name.trim();
     const numericRate = Number(rate);
     if (!cleanName) { setError("Vui lòng nhập tên chương trình."); return; }
-    if (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100 || !/^\\d+(?:\\.\\d{1,2})?$/.test(rate)) {
+    if (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(rate)) {
       setError("Tỷ lệ giảm phải từ 0 đến 100%, tối đa 2 chữ số thập phân."); return;
     }
     if (!startAt || !endAt || new Date(endAt) <= new Date(startAt)) {
