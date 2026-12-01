@@ -75,6 +75,11 @@ function saveActivePage(page: PageKey): void {
 function clearSavedActivePage(): void {
   try {
     window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+    const pageStatePrefix = "bookhub.pageState.";
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith(pageStatePrefix)) window.localStorage.removeItem(key);
+    }
   } catch {
     // Ignore storage restrictions during logout/session expiry.
   }
