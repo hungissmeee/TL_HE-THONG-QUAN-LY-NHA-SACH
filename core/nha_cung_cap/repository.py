@@ -72,10 +72,27 @@ class NhaCungCapRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_DuKienMaNhaCungCap")
+            cursor.execute("""
+                IF USER_NAME() <> N'admin'
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+                    THROW 52553, N'Chỉ quản lý được xem mã nhà cung cấp dự kiến.', 1;
+
+                DECLARE @LastNumber BIGINT;
+                SELECT @LastNumber = COALESCE(
+                    MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17))), 0
+                )
+                FROM dbo.NHA_CUNG_CAP
+                WHERE UPPER(LEFT(MANCC, 3)) = 'NCC'
+                  AND TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17)) IS NOT NULL;
+
+                DECLARE @Number VARCHAR(17) = CONVERT(VARCHAR(17), @LastNumber + 1);
+                SELECT 'NCC' + CASE WHEN LEN(@Number) < 3
+                    THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+                    ELSE @Number END;
+            """)
             row = cursor.fetchone()
             if row is None or not row[0]:
-                raise RuntimeError("Stored Procedure không trả về mã nhà cung cấp dự kiến.")
+                raise RuntimeError("SQL Server không trả về mã nhà cung cấp dự kiến.")
             conn.commit()
             return str(row[0])
         except Exception:
