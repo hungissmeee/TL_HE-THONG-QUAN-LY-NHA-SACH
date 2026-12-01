@@ -342,7 +342,7 @@ function ReturnDetail({ data, onClose, onDelete }: {
       </div>
       <h3 className="return-detail-heading">Chi tiết sản phẩm</h3>
       <div className="table-scroll">
-        <table className="data-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Số lượng</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
+        <table className="data-table return-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Số lượng</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
           <tbody>{data.items.map((item, index) => <tr key={item.masp + "-" + index}><td>{item.masp}</td><td>{item.tensp}</td><td>{item.quantity}</td><td>{item.condition}</td><td>{item.action}</td></tr>)}</tbody>
         </table>
       </div>
