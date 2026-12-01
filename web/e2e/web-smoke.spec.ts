@@ -172,3 +172,78 @@ test("mobile navigation opens drawer and report table keeps horizontal scrolling
   expect(canScrollHorizontally).toBeTruthy();
   await context.close();
 });
+
+test("import list matches desktop quick filters, columns and double-click detail", async ({ page }) => {
+  await mockManagerSession(page);
+  const queries: string[] = [];
+  await page.route("**/api/v1/imports/lookups", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      employee: { manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý" },
+      suppliers: [{ code: "NCC000001", name: "Nhà cung cấp thử nghiệm" }],
+      products: [],
+      import_types: ["Nhập mua", "Nhập bổ sung", "Nhập khác"],
+    }),
+  }));
+  await page.route(url => new URL(url).pathname === "/api/v1/imports", route => {
+    queries.push(new URL(route.request().url()).search);
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [{
+          mapn: "PN000001",
+          ngaynhap: "2026-12-01T09:00:00",
+          manv: "QL001",
+          tennv: "Quản lý thử nghiệm",
+          mancc: "NCC000001",
+          tenncc: "Nhà cung cấp thử nghiệm",
+          loai: "Nhập mua",
+          shdncc: "HD-NCC-001",
+          total: 150000,
+          status: 1,
+        }],
+      }),
+    });
+  });
+  await page.route("**/api/v1/imports/PN000001", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      header: {
+        mapn: "PN000001",
+        ngaynhap: "2026-12-01T09:00:00",
+        loai: "Nhập mua",
+        shdncc: "HD-NCC-001",
+        total: 150000,
+        manv: "QL001",
+        tennv: "Quản lý thử nghiệm",
+        mancc: "NCC000001",
+        tenncc: "Nhà cung cấp thử nghiệm",
+        status: 1,
+        has_later_stock_movement: false,
+        history_check_incomplete: false,
+      },
+      items: [{
+        masp: "SP000001", tensp: "Sách thử nghiệm", dvt: "Quyển",
+        quantity: 10, price: 15000, vat: 0, has_later_movement: false,
+      }],
+      permissions: {
+        can_edit_header: true, can_edit_details: true, can_cancel: true,
+        has_later_stock_movement: false, history_check_incomplete: false,
+      },
+    }),
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Phiếu nhập" }).click();
+  const quickFilter = page.getByLabel("Lọc nhanh");
+  await expect(quickFilter).toHaveValue("this_month");
+  await quickFilter.selectOption("yesterday");
+  await expect.poll(() => queries.some(query => query.includes("start_date=") && query.includes("end_date="))).toBeTruthy();
+  await expect(page.getByRole("columnheader")).toHaveCount(8);
+  await expect(page.getByRole("columnheader", { name: "Thao tác" })).toHaveCount(0);
+  await page.getByRole("row", { name: /PN000001/ }).dblclick();
+  await expect(page.getByText("Chi tiết phiếu nhập PN000001")).toBeVisible();
+});
