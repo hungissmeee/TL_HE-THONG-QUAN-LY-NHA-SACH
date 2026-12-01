@@ -78,7 +78,16 @@ def _require_manager(context: AuthenticatedContext) -> tuple[str, bool]:
 
 
 def _selected_items(items: list[ReturnItemWrite]) -> list[dict]:
-    return [item.model_dump() for item in items]
+    selected = [item.model_dump() for item in items]
+    seen = set()
+    for item in selected:
+        code = str(item["product_code"]).strip()
+        if code in seen:
+            raise ValueError(f"Sản phẩm {code} bị chọn nhiều lần.")
+        seen.add(code)
+        if item["action"] == 1 and item["condition"] != 0:
+            raise ValueError(f"Sản phẩm {code}: chỉ được đổi hàng khi hàng trả đã hỏng.")
+    return selected
 
 
 def _return_row(row) -> dict:
