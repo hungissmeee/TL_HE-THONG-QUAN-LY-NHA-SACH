@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 /**
  * Keeps small UI preferences (filters, selected report, sort order) while a page
@@ -20,17 +20,20 @@ export function usePersistentState<T>(
       : initialValue;
   });
 
+  const valueRef = useRef(value);
+
   const setPersistentValue = useCallback<Dispatch<SetStateAction<T>>>((nextValue) => {
     const next = typeof nextValue === "function"
-      ? (nextValue as (previous: T) => T)(value)
+      ? (nextValue as (previous: T) => T)(valueRef.current)
       : nextValue;
+    valueRef.current = next;
     try {
       window.localStorage.setItem(key, JSON.stringify(next));
     } catch {
       // The page remains fully usable if the browser blocks storage.
     }
     setValue(next);
-  }, [key, value]);
+  }, [key]);
 
   return [value, setPersistentValue];
 }
