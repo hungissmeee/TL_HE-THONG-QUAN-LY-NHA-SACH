@@ -277,6 +277,60 @@ test("import list opens detail with a single row click", async ({ page }) => {
 });
 
 
+
+test("purchase receipt creation uses POS cart and supplier summary layout", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  const product = {
+    masp: "SP000009", tensp: "Sách nhập thử", dvt: "Quyển",
+    price: 12000, stock: 20, vat: 0, barcode: "8930000000009", isbn: null,
+  };
+  await page.route("**/api/v1/imports**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/imports/lookups" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        employee: { manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý" },
+        suppliers: [{ code: "NCC000009", name: "Nhà cung cấp thử nghiệm" }],
+        products: [product],
+        import_types: ["Nhập mua", "Nhập bổ sung", "Nhập khác"],
+      }) });
+    }
+    if (url.pathname === "/api/v1/imports" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/imports" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, mapn: "PN000009" }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
+      detail: "Unexpected import API: " + request.method() + " " + url.pathname,
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Phiếu nhập" }).click();
+  await page.getByRole("button", { name: "Lập phiếu nhập" }).click();
+  const dialog = page.getByRole("dialog", { name: "Lập phiếu nhập" });
+  await expect(dialog.locator(".pos-main")).toBeVisible();
+  await expect(dialog.locator(".pos-side")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Tổng kết phiếu nhập" })).toBeVisible();
+
+  await dialog.getByLabel("Tìm sản phẩm").fill("SP000009");
+  await dialog.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
+  await dialog.getByLabel("Nhà cung cấp").fill("Nhà cung cấp thử nghiệm");
+  await dialog.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
+  await dialog.getByRole("button", { name: "Lập phiếu nhập" }).click();
+
+  await expect(dialog).toHaveCount(0);
+  expect(submitted).toMatchObject({
+    supplier_code: "NCC000009",
+    import_type: "Nhập mua",
+    items: [{ product_code: "SP000009", quantity: 1, price: "12000", vat: "0" }],
+  });
+});
+
 test("product creation completes lookup, validation and save flow", async ({ page }) => {
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
@@ -456,6 +510,10 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await page.getByRole("button", { name: "Hóa đơn" }).click();
   await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
   const dialog = page.getByRole("dialog", { name: "Lập hóa đơn" });
+  await expect(dialog.locator(".pos-main")).toBeVisible();
+  await expect(dialog.locator(".pos-side")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Thanh toán" })).toBeVisible();
   await dialog.getByLabel("Tìm sản phẩm").fill("SP000001");
   await dialog.getByLabel("Tìm sản phẩm").press("Enter");
   await expect(dialog.getByText("Sách thử nghiệm")).toBeVisible();
