@@ -88,7 +88,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 
 export function InvoicesPage(){
  const now=new Date(),[from,setFrom]=useState(iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=useState(iso(now)),[quick,setQuick]=useState("this_month");
- const [keyword,setKeyword]=useState(""),[query,setQuery]=useState(""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false),[canCancel,setCanCancel]=useState(false);
+ const [keyword,setKeyword]=useState(""),[query,setQuery]=useState(""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
  const [sortKey,setSortKey]=useState<keyof Invoice>("ngaylap"),[direction,setDirection]=useState<Direction>("desc");
  const load=useCallback(async(term:string,start:string,end:string)=>{setLoading(true);setError("");try{const r=await apiRequest<{items:Invoice[];permissions:{can_create:boolean}}>("/api/v1/invoices?start_date="+encodeURIComponent(start)+"&end_date="+encodeURIComponent(end)+"&keyword="+encodeURIComponent(term));setItems(r.items);setCanCreate(r.permissions.can_create)}catch(e){setError(e instanceof Error?e.message:"Không thể tải danh sách hóa đơn.")}finally{setLoading(false)}},[]);
