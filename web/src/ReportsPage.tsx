@@ -117,7 +117,7 @@ export function ReportsPage() {
 
   const loadReport = useCallback(async () => {
     if (!reportKey) return;
-    if (startDate > endDate && report?.no_date !== true) {
+    if (startDate > endDate && reportKey !== "current_inventory") {
       setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
       return;
     }
@@ -125,7 +125,7 @@ export function ReportsPage() {
     setError("");
     setNotice("");
     try {
-      const noDate = report?.key === reportKey ? report.no_date : reportKey === "current_inventory";
+      const noDate = reportKey === "current_inventory";
       const result = await apiRequest<ReportData>("/api/v1/reports/" + encodeURIComponent(reportKey) + "?" + queryFor(noDate));
       setReport(result);
       setSort(null);
@@ -135,7 +135,7 @@ export function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [reportKey, startDate, endDate, report, queryFor]);
+  }, [reportKey, startDate, endDate, queryFor]);
 
   useEffect(() => {
     if (reportKey && !loadingGroups) void loadReport();
@@ -165,7 +165,7 @@ export function ReportsPage() {
 
   async function exportExcel() {
     if (!reportKey) return;
-    if (report && !report.no_date && startDate > endDate) {
+    if (reportKey !== "current_inventory" && startDate > endDate) {
       setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
       return;
     }
