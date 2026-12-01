@@ -256,9 +256,10 @@ export function ReportsPage() {
   const activeItem = activeGroup?.items.find(item => item.key === reportKey);
   const noDate = activeItem?.no_date ?? reportKey === "current_inventory";
   const groupHeaders = report?.group_headers || [];
-  const groupedColumns = new Set<number>();
-  groupHeaders.forEach(group => {
-    for (let column = group.start; column <= group.end; column += 1) groupedColumns.add(column);
+  const detailColumns = new Set<number>();
+  groupHeaders.forEach((group, index) => {
+    if (reportKey === "stock_movement" && index === 0) return;
+    for (let column = group.start; column <= group.end; column += 1) detailColumns.add(column);
   });
   const groupHeaderCells: ReactNode[] = [];
   let nextGroupColumn = 0;
@@ -266,7 +267,8 @@ export function ReportsPage() {
     for (let column = nextGroupColumn; column < group.start; column += 1) {
       groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}>{reportKey === "stock_card" ? report?.headers[column] : <button type="button" className="report-sort" onClick={() => toggleSort(column)}>{report?.headers[column]}<span>{sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}</th>);
     }
-    groupHeaderCells.push(<th key={"group-" + index} colSpan={group.end - group.start + 1}>{group.label}</th>);
+    const isStockMovementProductGroup = reportKey === "stock_movement" && index === 0;
+    groupHeaderCells.push(<th key={"group-" + index} colSpan={group.end - group.start + 1} rowSpan={isStockMovementProductGroup ? 2 : undefined}>{group.label}</th>);
     nextGroupColumn = group.end + 1;
   });
   if (report) {
@@ -371,7 +373,7 @@ export function ReportsPage() {
         <table className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
           <thead>
             {groupHeaders.length > 0 && <tr className="report-group-row">{groupHeaderCells}</tr>}
-            <tr>{(report?.headers || []).map((header, index) => groupHeaders.length > 0 && !groupedColumns.has(index) ? null : <th key={index}>
+            <tr>{(report?.headers || []).map((header, index) => groupHeaders.length > 0 && !detailColumns.has(index) ? null : <th key={index}>
               {reportKey === "stock_card" ? header : <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}
             </th>)}</tr>
           </thead>
