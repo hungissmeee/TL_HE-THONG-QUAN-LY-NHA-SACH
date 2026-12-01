@@ -109,3 +109,19 @@
  .invoice-modal>.modal-actions{padding:10px 12px}
 }
 
+/* Styled quick date selector used on the returns page */
+.quick-date-filter{display:grid;flex:0 0 145px;gap:5px;min-width:135px;color:#AAB7C8;font-size:12px;font-weight:600}
+.quick-date-filter select{
+ width:100%;min-width:0;min-height:38px;padding:7px 34px 7px 10px;
+ appearance:none;-webkit-appearance:none;
+ border:1px solid #46546A;border-radius:5px;
+ color:#E5E7EB;background-color:#263448;color-scheme:dark;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23AAB7C8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;background-position:right 10px center;background-size:14px;
+ cursor:pointer;transition:border-color .15s ease,background-color .15s ease
+}
+.quick-date-filter select:hover{border-color:#7186A2;background-color:#2B3B52}
+.quick-date-filter select:focus{border-color:#60A5FA;outline:2px solid rgba(96,165,250,.28);outline-offset:1px}
+.quick-date-filter option{color:#E5E7EB;background:#202938}
+@media(max-width:700px){.quick-date-filter{flex:1 1 42%;min-width:0}.quick-date-filter select{width:100%}}
+
