@@ -53,11 +53,16 @@ class SessionStoreTests(unittest.TestCase):
             self.assertIsNone(store.load(sid))
 
     def test_failed_login_counter_resets_after_one_minute(self):
-        for _ in range(5):
-            self.store.register_login_failure("NV001", "127.0.0.1")
-        self.assertTrue(self.store.is_login_rate_limited("NV001", "127.0.0.1"))
+        with patch("backend.session_store.time.time", return_value=1000):
+            for _ in range(5):
+                self.store.register_login_failure("NV001", "127.0.0.1")
+            self.assertTrue(
+                self.store.is_login_rate_limited("NV001", "127.0.0.1")
+            )
         with patch("backend.session_store.time.time", return_value=1061):
-            self.assertFalse(self.store.is_login_rate_limited("NV001", "127.0.0.1"))
+            self.assertFalse(
+                self.store.is_login_rate_limited("NV001", "127.0.0.1")
+            )
 
 
 if __name__ == "__main__":
