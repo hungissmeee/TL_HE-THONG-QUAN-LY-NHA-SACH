@@ -132,7 +132,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         (product?.selected_genre_codes||[]).forEach(x=>params.append("selected_genre_codes",x));
         const [data,code]=await Promise.all([
           apiRequest<Record<string,LookupItem[]>>("/api/v1/products/lookups?"+params.toString()),
-          isEdit?Promise.resolve({code:product.masp}):apiRequest<{code:string}>("/api/v1/products/next-code")
+          product?Promise.resolve({code:product.masp}):apiRequest<{code:string}>("/api/v1/products/next-code")
         ]);
         if(alive){setLookups(data);setNextCode(code.code);}
       }catch(reason){if(alive)setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu biểu mẫu.");}
@@ -166,7 +166,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>Mã vạch<input name="barcode" defaultValue={product?.barcode||""} maxLength={50}/></label>
         <label>Đơn vị tính<input name="dvt" defaultValue={product?.dvt||""} maxLength={30} required/></label>
         <label>Giá nhập (tự động)<input value={product?money(product.gianhap):"Được tính từ phiếu nhập"} readOnly/></label>
-        <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={product?.giaban??""} readOnly={isEdit&&!permissions.can_edit_sale_price} required/></label>
+        <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={product?.giaban??"0"} readOnly={!permissions.can_edit_sale_price} required/></label>
         <label>Số lượng tồn (tự động)<input value={product?.slton??"0"} readOnly/></label>
         <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={product?.vat??"0"}/></label>
       </div>
