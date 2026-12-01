@@ -99,7 +99,7 @@ Cấu hình web dùng chung một file môi trường ở thư mục gốc repos
 4. Từ thư mục gốc chạy `python -m backend`; backend tự nạp `.env` và lắng nghe theo `BOOKSTORE_API_HOST/PORT`.
 5. Tại thư mục `web`, chạy `npm install` một lần, sau đó `npm run dev`; Vite cũng đọc file `.env` ở thư mục gốc.
 
-Trên Windows có thể chạy `.`\\`start.ps1` tại thư mục gốc để tự mở hai cửa sổ PowerShell cho backend và Vite. Nếu chưa có `.env`, script sao chép từ `.env.example` rồi dừng để người triển khai chỉnh cấu hình trước khi chạy lại.
+Trên Windows có thể chạy `.\start.ps1` tại thư mục gốc để tự mở hai cửa sổ PowerShell cho backend và Vite. Nếu chưa có `.env`, script sao chép từ `.env.example` rồi dừng để người triển khai chỉnh cấu hình trước khi chạy lại.
 
 Với cấu hình thử nghiệm trong `.env.example`, Vite lắng nghe `0.0.0.0:80`, phục vụ frontend và proxy `/api` về FastAPI `127.0.0.1:8000`. Chỉ chuyển tiếp TCP 80 đến máy phát triển; không mở cổng 8000, 5173 hoặc SQL Server ra Internet.
 
