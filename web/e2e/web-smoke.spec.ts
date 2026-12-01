@@ -539,5 +539,5 @@ test("return creation calculates preview and persists selected returned quantity
     items: [{ product_code: "SP000001", quantity: 1, condition: 1, action: 0 }],
     confirmed_restore_codes: [],
   });
-  await expect(page.getByText("DT000777")).toBeVisible();
+  await expect(page.getByRole("row", { name: /DT000777/ })).toBeVisible();
 });
