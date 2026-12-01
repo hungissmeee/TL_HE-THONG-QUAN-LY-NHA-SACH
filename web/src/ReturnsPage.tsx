@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type ReturnRow = {
   mapdt: string;
@@ -395,10 +396,10 @@ function ReturnDetail({ data, onClose, onDelete }: {
 
 export function ReturnsPage() {
   const today = new Date();
-  const [startDate, setStartDate] = useState(localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
-  const [endDate, setEndDate] = useState(localDate(today));
-  const [quick, setQuick] = useState("this_month");
-  const [keyword, setKeyword] = useState("");
+  const [startDate, setStartDate] = usePersistentState("bookhub.pageState.returns.startDate", () => localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [endDate, setEndDate] = usePersistentState("bookhub.pageState.returns.endDate", () => localDate(today));
+  const [quick, setQuick] = usePersistentState("bookhub.pageState.returns.quick", "this_month");
+  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.returns.keyword", "");
   const [items, setItems] = useState<ReturnRow[]>([]);
   const [permissions, setPermissions] = useState<ReturnPermissions>({ can_create: false, can_delete: false });
   const [loading, setLoading] = useState(true);
@@ -406,8 +407,8 @@ export function ReturnsPage() {
   const [notice, setNotice] = useState("");
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<ReturnDetailData | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>("ngay");
-  const [direction, setDirection] = useState<Direction>("desc");
+  const [sortKey, setSortKey] = usePersistentState<SortKey>("bookhub.pageState.returns.sortKey", "ngay");
+  const [direction, setDirection] = usePersistentState<Direction>("bookhub.pageState.returns.direction", "desc");
 
   const sorted = useMemo(
     () => [...items].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
@@ -428,7 +429,7 @@ export function ReturnsPage() {
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void load(startDate, endDate, ""); }, [load]);
+  useEffect(() => { void load(startDate, endDate, keyword.trim()); }, [load]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
