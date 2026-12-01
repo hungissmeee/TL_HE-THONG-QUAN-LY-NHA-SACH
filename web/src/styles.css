@@ -1969,3 +1969,157 @@ textarea:focus-visible {
 .report-table-stock-card .report-group-row + tr th { position: sticky; top: 34px; z-index: 3; }
 .report-table-stock-card tfoot { position: sticky; bottom: 0; z-index: 4; }
 
+/* Mobile/tablet navigation: collapse the sidebar into a slide-in drawer */
+@media (max-width: 850px) {
+  .app-shell {
+    display: block !important;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .app-shell > .sidebar {
+    position: fixed !important;
+    inset: 0 auto 0 0 !important;
+    z-index: 121 !important;
+    display: flex !important;
+    flex-direction: column;
+    width: min(292px, calc(100vw - 54px)) !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 54px);
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh;
+    padding: 18px 12px 13px;
+    overflow: hidden;
+    transform: translateX(-105%) !important;
+    visibility: visible !important;
+    transition: transform .22s ease !important;
+    box-shadow: 16px 0 40px rgba(0,0,0,.34);
+  }
+
+  .app-shell > .sidebar.sidebar-open {
+    transform: translateX(0) !important;
+  }
+
+  .app-shell > .sidebar .sidebar-brand {
+    flex: 0 0 auto;
+    padding: 0 42px 18px 7px;
+  }
+
+  .app-shell > .sidebar .sidebar-brand-title {
+    font-size: 23px;
+  }
+
+  .app-shell > .sidebar .sidebar-brand-subtitle {
+    font-size: 11px;
+  }
+
+  .app-shell > .sidebar .sidebar-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .app-shell > .sidebar .nav-group-toggle {
+    font-size: 11px;
+    padding: 7px 8px;
+  }
+
+  .app-shell > .sidebar .nav-item {
+    min-height: 42px;
+    gap: 10px;
+    padding: 9px 11px;
+    font-size: 13px;
+  }
+
+  .app-shell > .sidebar .nav-item > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app-shell > .sidebar .sidebar-bottom {
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding-top: 10px;
+  }
+
+  .app-shell > .sidebar .profile-card {
+    align-items: center;
+    padding: 9px 8px;
+  }
+
+  .app-shell > .sidebar .profile-name,
+  .app-shell > .sidebar .profile-meta {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app-shell > .sidebar .account-button,
+  .app-shell > .sidebar .logout-button {
+    min-height: 40px;
+    font-size: 12px;
+  }
+
+  .app-shell > .sidebar .sidebar-close {
+    display: inline-grid !important;
+    position: absolute;
+    top: -2px;
+    right: -37px;
+    z-index: 2;
+  }
+
+  .app-shell > .sidebar-backdrop {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 120 !important;
+    display: block !important;
+    width: 100vw;
+    height: 100dvh;
+    border: 0;
+    background: rgba(4, 9, 16, .62);
+    backdrop-filter: blur(2px);
+  }
+
+  .app-shell > .main-area {
+    display: flex;
+    width: 100% !important;
+    min-width: 0;
+    min-height: 100dvh;
+    margin: 0 !important;
+  }
+
+  .app-shell > .main-area .menu-toggle {
+    display: inline-grid !important;
+    flex: 0 0 36px;
+  }
+
+  .app-shell > .main-area > .page-content {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    padding: 17px 15px 22px;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell > .sidebar {
+    width: min(276px, calc(100vw - 48px)) !important;
+    max-width: calc(100vw - 48px);
+    padding: 14px 10px 11px;
+  }
+
+  .app-shell > .main-area > .topbar {
+    height: 54px;
+    min-height: 54px;
+    gap: 8px;
+    padding: 0 11px;
+  }
+
+  .app-shell > .main-area > .page-content {
+    padding: 14px 10px 18px;
+  }
+}
+
