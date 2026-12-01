@@ -66,6 +66,11 @@ REPORTS = {
         "headers": ["Ngày", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận"],
         "money_cols": [2, 3, 4, 5, 6], "number_cols": [1], "date_cols": [0],
         "sum_cols": [1, 2, 3, 4, 5, 6], "period": True,
+        "group_headers": [
+            (1, 2, "BÁN HÀNG"),
+            (3, 5, "GIÁ VỐN & HOÀN TRẢ"),
+            (6, 6, "KẾT QUẢ"),
+        ],
     },
     "revenue_by_shift": {
         "title": "BÁO CÁO DOANH THU THEO CA",
