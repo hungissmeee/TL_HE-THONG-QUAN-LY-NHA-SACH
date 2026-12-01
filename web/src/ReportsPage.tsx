@@ -63,7 +63,7 @@ function totalRows(report: ReportData): unknown[][] {
   return report.rows.filter(row => String(row[10] ?? "").trim().toLocaleLowerCase("vi") === "hợp lệ");
 }
 
-function buildQuery(reportKey: string, filters: {
+function buildQuery(filters: {
   startDate: string; endDate: string; period: string; keyword: string; threshold: number; status: string;
 }, noDate: boolean): string {
   const params = new URLSearchParams();
@@ -111,7 +111,7 @@ export function ReportsPage() {
     return () => { alive = false; };
   }, []);
 
-  const queryFor = useCallback((noDate: boolean) => buildQuery(reportKey, {
+  const queryFor = useCallback((noDate: boolean) => buildQuery({
     startDate, endDate, period, keyword, threshold, status: stockStatus,
   }, noDate), [reportKey, startDate, endDate, period, keyword, threshold, stockStatus]);
 
