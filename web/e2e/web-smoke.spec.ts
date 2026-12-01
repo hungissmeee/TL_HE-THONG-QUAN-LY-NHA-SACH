@@ -403,3 +403,141 @@ test("supplier creation and deactivate/reactivate flow updates the list", async 
   await page.getByRole("dialog", { name: "Xác nhận trạng thái nhà cung cấp" }).getByRole("button", { name: "Kích hoạt lại" }).click();
   expect(statusCalls).toBe(2);
 });
+
+
+test("invoice creation adds a product, validates cash and opens saved detail", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  let created = false;
+  const product = {
+    masp: "SP000001", tensp: "Sách thử nghiệm", dvt: "Quyển",
+    price: 10000, stock: 5, vat: 0, barcode: "8930000000001", isbn: "9780000000001",
+  };
+  await page.route("**/api/v1/invoices**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/invoices/lookups" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        employee: { manv: "QL001", tennv: "Quản lý thử nghiệm" },
+        active_shift: { maca: 10, soca: 1, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00" },
+        products: [product], promotions: [], can_create: true,
+      }) });
+    }
+    if (url.pathname === "/api/v1/invoices" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: created ? [{
+          mahd: "HD000777", ngaylap: "2026-12-01T10:00:00", manv: "QL001", tennv: "Quản lý thử nghiệm",
+          maca: 10, soca: 1, cash: 10000, total: 10000, status: 1,
+        }] : [],
+        permissions: { can_create: true, can_cancel: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/invoices" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, mahd: "HD000777" }) });
+    }
+    if (url.pathname === "/api/v1/invoices/HD000777" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        header: {
+          mahd: "HD000777", ngaylap: "2026-12-01T10:00:00", cash: 10000, status: 1,
+          manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý",
+          maca: 10, soca: 1, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00",
+          makm: null, tenkm: null, discount_rate: 0,
+        },
+        items: [{ masp: product.masp, tensp: product.tensp, dvt: product.dvt, price: 10000, quantity: 1, vat: 0 }],
+        permissions: { can_cancel: true },
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected invoice API: " + request.method() + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Hóa đơn" }).click();
+  await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
+  const dialog = page.getByRole("dialog", { name: "Lập hóa đơn" });
+  await dialog.getByLabel("Tìm sản phẩm").fill("SP000001");
+  await dialog.getByLabel("Tìm sản phẩm").press("Enter");
+  await expect(dialog.getByText("Sách thử nghiệm")).toBeVisible();
+  await dialog.getByLabel("Tiền khách đưa").fill("9000");
+  await dialog.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await expect(dialog.getByText("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.")).toBeVisible();
+  expect(submitted).toBeNull();
+
+  await dialog.getByLabel("Tiền khách đưa").fill("10000");
+  await dialog.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await expect(page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" })).toBeVisible();
+  expect(submitted).toMatchObject({
+    items: [{ product_code: "SP000001", quantity: 1 }],
+    promotion_code: null,
+    cash: "10000.00",
+  });
+});
+
+test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {
+  await mockManagerSession(page);
+  let created = false;
+  let submitted: Record<string, unknown> | null = null;
+  const invoiceItems = {
+    invoice_code: "HD000001",
+    invoice_date: "2026-12-01T09:00:00",
+    discount_rate: 0,
+    items: [{
+      product_code: "SP000001", product_name: "Sách thử nghiệm", unit: "Quyển",
+      purchased: 2, processed: 0, refunded: 0, remaining: 2, original_price: 10000,
+    }],
+  };
+  await page.route("**/api/v1/returns**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/returns" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: created ? [{
+          mapdt: "DT000777", ngay: "2026-12-01T11:00:00", mahd: "HD000001",
+          tennv: "Quản lý thử nghiệm", reason: "Sách bị lỗi", quantity: 1, refund: 10000,
+        }] : [],
+        permissions: { can_create: true, can_delete: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/returns/eligible-invoices" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: [{ mahd: "HD000001", ngaylap: "2026-12-01T09:00:00" }],
+      }) });
+    }
+    if (url.pathname === "/api/v1/returns/invoice/HD000001/items" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(invoiceItems) });
+    }
+    if (url.pathname === "/api/v1/returns/preview" && request.method() === "POST") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        invoice_code: "HD000001", before_total: 20000, after_total: 10000, total_refund: 10000,
+        deleted_products_to_restore: [],
+      }) });
+    }
+    if (url.pathname === "/api/v1/returns" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        created: true, mapdt: "DT000777", mahd: "HD000001", total_refund: 10000, restored_products: [],
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected return API: " + request.method() + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đổi trả" }).click();
+  await page.getByRole("button", { name: "Lập phiếu đổi trả" }).click();
+  const dialog = page.getByRole("dialog", { name: "Lập phiếu đổi trả" });
+  await expect(dialog.getByLabel("Hóa đơn gốc")).toHaveValue(/HD000001/);
+  await dialog.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
+  await dialog.getByLabel("Số lượng trả SP000001").fill("1");
+  await expect(dialog.getByText("Tiền hoàn dự kiến")).toBeVisible();
+  await dialog.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
+  await expect(page.getByText("Đã lập phiếu DT000777 cho hóa đơn HD000001. Tổng tiền hoàn: 10.000,00 đ.")).toBeVisible();
+  expect(submitted).toMatchObject({
+    invoice_code: "HD000001",
+    reason: "Sách bị lỗi",
+    items: [{ product_code: "SP000001", quantity: 1, condition: 1, action: 0 }],
+    confirmed_restore_codes: [],
+  });
+  await expect(page.getByText("DT000777")).toBeVisible();
+});
