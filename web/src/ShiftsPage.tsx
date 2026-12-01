@@ -193,8 +193,8 @@ function ClosingCash({ shift, onClose, onSaved }: {
   </Modal>;
 }
 
-function EmployeeShiftDetail({ shift, canRegister, canClose, onClose, onRegister, onClosingCash }: {
-  shift: ShiftDetail; canRegister: boolean; canClose: boolean; onClose: () => void;
+function EmployeeShiftDetail({ shift, canRegister, canClose, busy, onClose, onRegister, onClosingCash }: {
+  shift: ShiftDetail; canRegister: boolean; canClose: boolean; busy: boolean; onClose: () => void;
   onRegister: () => void; onClosingCash: () => void;
 }) {
   return <Modal title={"Chi tiết ca làm việc " + shift.maca} onClose={onClose}>
@@ -210,7 +210,7 @@ function EmployeeShiftDetail({ shift, canRegister, canClose, onClose, onRegister
         <div className="detail-field"><span>Tiền cuối ca</span><strong>{money(shift.tien_cuoi_ca)}</strong></div>
       </div>
       <div className="modal-actions">
-        {canRegister && <button className="primary-button" onClick={onRegister}><CheckCircle2 size={15}/>Đăng ký ca</button>}
+        {canRegister && <button className="primary-button" onClick={onRegister} disabled={busy}><CheckCircle2 size={15}/>{busy ? "Đang đăng ký..." : "Đăng ký ca"}</button>}
         {canClose && <button className="primary-button" onClick={onClosingCash}>Ghi tiền cuối ca</button>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
       </div>
@@ -337,7 +337,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
         </tbody>
       </table></div>
     </div>
-    {selected && <EmployeeShiftDetail shift={detailFor(selected)} canRegister={!selected.is_ended && !selected.is_registered && selected.tien_cuoi_ca == null} canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null} onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
+    {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} canRegister={!selected.is_ended && !selected.is_registered && selected.tien_cuoi_ca == null} canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null} onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={message => {
       setClosing(null); setNotice(message); void load();
     }}/>}
