@@ -181,13 +181,9 @@ class PromotionRepositoryProcedureTests(unittest.TestCase):
             one_results=[(1,), ("KM000123",)]
         )
         self.assertEqual(repository.preview_next_code(), "KM000123")
-        self.assertEqual(
-            [call[0] for call in cursor.calls],
-            [
-                "EXEC dbo.sp_KiemTraQuyenQuanLy",
-                "EXEC dbo.sp_DuKienMaKhuyenMai",
-            ],
-        )
+        self.assertEqual(cursor.calls[0], ("EXEC dbo.sp_KiemTraQuyenQuanLy", ()))
+        self.assertIn("FROM dbo.CHUONG_TRINH_KM", cursor.calls[1][0])
+        self.assertEqual(cursor.calls[1][1], ())
         self.assertTrue(connection.committed)
         self.assertFalse(connection.rolled_back)
 
