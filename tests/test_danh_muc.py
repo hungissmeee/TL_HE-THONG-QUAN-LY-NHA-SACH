@@ -100,10 +100,8 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(service.preview_next_code(), "TL002")
         self.assertEqual(cursor.calls[0][1], ("văn",))
         self.assertIn("FROM dbo.THE_LOAI", cursor.calls[0][0])
-        self.assertEqual(
-            cursor.calls[1],
-            ("EXEC dbo.sp_DuKienMaDanhMuc ?, ?", ("genres", 0)),
-        )
+        self.assertIn("FROM dbo.THE_LOAI", cursor.calls[1][0])
+        self.assertEqual(cursor.calls[1][1], ("TL", "TL"))
 
     def test_soft_delete_permission_comes_from_procedure(self):
         repository, cursor, _ = self.repository(one=(1,))
