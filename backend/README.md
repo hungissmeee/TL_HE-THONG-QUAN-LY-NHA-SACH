@@ -89,14 +89,23 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 
 ## Báo cáo\n\n| Method | Endpoint | Mục đích |\n|---|---|---|\n| GET | `/api/v1/reports` | Danh sách nhóm và mẫu báo cáo (Quản lý/Kế toán/Admin) |\n| GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |\n| GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |\n\nCác khóa báo cáo: `daily_sales`, `sales_time`, `sales_employee`, `sales_product`, `promotion`, `revenue`, `revenue_by_shift`, `stock_movement`, `stock_card`, `current_inventory`, `import_detail`, `import_product`, `import_supplier`, `return_detail`, `shift`.\n\nTài liệu OpenAPI: `/api/docs`.
 
-## Chạy local
+## Chạy local / thử nghiệm qua Internet
+
+Cấu hình web dùng chung một file môi trường ở thư mục gốc repository:
 
 1. Cài SQL Server ODBC Driver 18.
-2. Cài dependencies: `pip install -r backend/requirements.txt`.
-3. Cấu hình SQL Server và các biến cần thiết trong `backend/.env.example` ở môi trường chạy. Không commit file `.env` thật.
-4. Từ thư mục gốc chạy: `uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload`.
+2. Cài dependencies backend: `python -m pip install -r backend/requirements.txt`.
+3. Sao chép `.env.example` ở thư mục gốc thành `.env`, sau đó chỉnh `BOOKSTORE_SQL_SERVER` và các thiết lập SQL Server phù hợp. Không commit file `.env`.
+4. Từ thư mục gốc chạy `python -m backend`; backend tự nạp `.env` và lắng nghe theo `BOOKSTORE_API_HOST/PORT`.
+5. Tại thư mục `web`, chạy `npm install` một lần, sau đó `npm run dev`; Vite cũng đọc file `.env` ở thư mục gốc.
 
-Mặc định cookie Secure tắt để phát triển localhost. Khi triển khai thật bắt buộc dùng HTTPS và đặt `BOOKSTORE_COOKIE_SECURE=true`. Chỉ cho phép các origin frontend cụ thể; không cấu hình wildcard khi dùng credentials.
+Trên Windows có thể chạy `.`\\`start.ps1` tại thư mục gốc để tự mở hai cửa sổ PowerShell cho backend và Vite. Nếu chưa có `.env`, script sao chép từ `.env.example` rồi dừng để người triển khai chỉnh cấu hình trước khi chạy lại.
+
+Với cấu hình thử nghiệm trong `.env.example`, Vite lắng nghe `0.0.0.0:80`, phục vụ frontend và proxy `/api` về FastAPI `127.0.0.1:8000`. Chỉ chuyển tiếp TCP 80 đến máy phát triển; không mở cổng 8000, 5173 hoặc SQL Server ra Internet.
+
+HTTP thuần không mã hóa mật khẩu SQL Login hoặc cookie trên mạng. Chỉ dùng tài khoản và dữ liệu thử nghiệm, không dùng Admin thật hay mạng công cộng. Vite dev server không phải máy chủ production.
+
+Không bật CORS wildcard khi sử dụng credentials. Khi frontend và API được truy cập cùng hostname qua Vite proxy, không cần CORS origin riêng.
 
 ## Giới hạn và kiểm thử
 
