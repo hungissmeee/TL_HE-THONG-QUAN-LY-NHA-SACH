@@ -620,25 +620,35 @@ test("return creation calculates preview and persists selected returned quantity
   await page.goto("/");
   await page.getByRole("button", { name: "Đổi trả" }).click();
   await page.getByRole("button", { name: "Lập phiếu đổi trả" }).click();
-  const dialog = page.getByRole("dialog", { name: "Lập phiếu đổi trả" });
-  await expect(dialog.getByLabel("Hóa đơn gốc")).toHaveValue(/HD000001/);
-  await dialog.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
-  await dialog.getByLabel("Số lượng trả SP000001").fill("1");
-  await expect(dialog.getByText("Tiền hoàn dự kiến")).toBeVisible();
-  const refundAmount = dialog.locator(".return-preview strong").nth(2);
+  const workspace = page.locator(".return-pos-page");
+  await expect(workspace).toBeVisible();
+  const overlayBounds = await workspace.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
+  });
+  expect(overlayBounds.left).toBe(0);
+  expect(overlayBounds.top).toBe(0);
+  expect(overlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
+  expect(overlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
+  await expect(workspace.getByLabel("Hóa đơn gốc")).toHaveValue(/HD000001/);
+  await workspace.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
+  await workspace.getByLabel("Số lượng trả SP000001").fill("1");
+  await expect(workspace.getByText("Tiền hoàn dự kiến")).toBeVisible();
+  const refundAmount = workspace.locator(".return-summary-values strong").nth(2);
   await expect(refundAmount).toHaveText("10.000,00 đ");
 
-  await dialog.getByLabel("Số lượng trả SP000001").fill("2");
-  const saveReturn = dialog.getByRole("button", { name: "Đang tính tiền..." });
+  await workspace.getByLabel("Số lượng trả SP000001").fill("2");
+  const saveReturn = workspace.getByRole("button", { name: "Đang tính tiền..." });
   await expect(saveReturn).toBeDisabled();
-  await expect(dialog.locator(".return-preview")).toHaveCount(0);
-  await expect(dialog.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeEnabled();
+  await expect(workspace.locator(".return-summary-values")).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "Xác nhận lập phiếu" })).toBeEnabled();
   await expect(refundAmount).toHaveText("20.000,00 đ");
-  await expect(dialog.getByRole("button", { name: "Lưu phiếu đổi trả" })).toBeEnabled();
-  await dialog.getByLabel("Số lượng trả SP000001").fill("1");
+  await expect(workspace.getByRole("button", { name: "Xác nhận lập phiếu" })).toBeEnabled();
+  await workspace.getByLabel("Số lượng trả SP000001").fill("1");
   await expect(refundAmount).toHaveText("10.000,00 đ");
-  await dialog.getByRole("button", { name: "Lưu phiếu đổi trả" }).click();
+  await workspace.getByRole("button", { name: "Xác nhận lập phiếu" }).click();
   await expect(page.getByText("Đã lập phiếu DT000777 cho hóa đơn HD000001. Tổng tiền hoàn: 10.000,00 đ.")).toBeVisible();
+  await expect(workspace).toHaveCount(0);
   expect(submitted).toMatchObject({
     invoice_code: "HD000001",
     reason: "Sách bị lỗi",
