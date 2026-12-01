@@ -1,0 +1,534 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Lock, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
+import { apiRequest, type User } from "./api";
+
+type Direction = "asc" | "desc";
+type ManagerSortKey = "maca" | "ngaylam" | "soca" | "tgmo" | "tgdong" | "so_nhan_vien" | "tien_dau_ca" | "tien_cuoi_ca" | "trang_thai";
+
+type EmployeeShift = {
+  maca: number; soca: number; ngaylam: string; tgmo: string; tgdong: string;
+  so_nhan_vien: number; is_registered: boolean; tien_cuoi_ca: number | string | null; is_ended: boolean;
+};
+type EmployeeShiftsResponse = {
+  server_time: string; items: EmployeeShift[];
+  permissions: { can_register: boolean; can_record_closing_cash: boolean };
+  accountant_view: boolean;
+};
+type ManagerSummary = {
+  server_time: string; active_shifts: number; active_employees: number; today_shifts: number;
+};
+type ManagerShift = {
+  maca: number; ngaylam: string; soca: number; tgmo: string; tgdong: string;
+  so_nhan_vien: number; tien_dau_ca: number | string | null; tien_cuoi_ca: number | string | null; trang_thai: string;
+};
+type ShiftDetail = {
+  maca: number; soca: number; ngaylam: string; tgmo: string; tgdong: string;
+  so_nhan_vien: number; tien_dau_ca: number | string | null; tien_cuoi_ca: number | string | null; trang_thai: string;
+  is_registered?: boolean;
+};
+type RosterEmployee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
+type ShiftPeriod = "all" | "today" | "yesterday" | "7days" | "30days" | "this_week" | "this_month" | "last_month" | "this_year" | "custom";
+
+const periods: Array<{ value: ShiftPeriod; label: string }> = [
+  { value: "today", label: "Hôm nay" },
+  { value: "yesterday", label: "Hôm qua" },
+  { value: "7days", label: "7 ngày qua" },
+  { value: "30days", label: "30 ngày qua" },
+  { value: "this_week", label: "Tuần này" },
+  { value: "this_month", label: "Tháng này" },
+  { value: "last_month", label: "Tháng trước" },
+  { value: "this_year", label: "Năm nay" },
+  { value: "all", label: "Toàn bộ" },
+  { value: "custom", label: "Tùy chỉnh" },
+];
+const shiftTimes: Record<number, string> = {
+  1: "07:00 – 12:00",
+  2: "12:00 – 17:00",
+  3: "17:00 – 22:00",
+};
+
+function localDate(value: Date): string {
+  return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
+}
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const parsed = String(value).slice(0, 10).split("-");
+  if (parsed.length !== 3) return String(value);
+  return parsed[2] + "/" + parsed[1] + "/" + parsed[0];
+}
+function formatTime(value: string | null | undefined): string {
+  return value ? String(value).slice(0, 5) : "—";
+}
+function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("vi-VN", {
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  });
+}
+function money(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "Chưa ghi";
+  return Number(value).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function compare(a: unknown, b: unknown): number {
+  if (a == null || a === "") return b == null || b === "" ? 0 : 1;
+  if (b == null || b === "") return -1;
+  const left = String(a); const right = String(b);
+  if (/^-?\\d+(?:\\.\\d+)?$/.test(left) && /^-?\\d+(?:\\.\\d+)?$/.test(right)) return Number(left) - Number(right);
+  return new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(left, right);
+}
+function Modal({ title, children, onClose, wide = false }: {
+  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean;
+}) {
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className={"business-modal " + (wide ? "business-modal-wide" : "")} role="dialog" aria-modal="true" aria-label={title}>
+      <header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>
+      {children}
+    </section>
+  </div>;
+}
+function ErrorText({ message }: { message: string }) {
+  return message ? <div className="business-error"><AlertCircle size={15}/>{message}</div> : null;
+}
+function SortHead({ label, active, direction, onClick }: {
+  label: string; active: boolean; direction: Direction; onClick: () => void;
+}) {
+  return <button type="button" className="table-sort-button" onClick={onClick}>
+    {label}<span aria-hidden="true">{active ? (direction === "asc" ? "↑" : "↓") : "↕"}</span>
+  </button>;
+}
+function ShiftStatus({ value }: { value: string }) {
+  const style = value === "Đang diễn ra" ? "shift-status-live" : value === "Sắp bắt đầu" ? "shift-status-upcoming" : "shift-status-ended";
+  return <span className={"shift-status " + style}>{value}</span>;
+}
+
+function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
+  const [shiftNumber, setShiftNumber] = useState("1");
+  const [workDate, setWorkDate] = useState(localDate(new Date()));
+  const [openingCash, setOpeningCash] = useState("0");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cash = Number(openingCash);
+    if (!Number.isFinite(cash) || cash < 0 || !/^\\d+(?:\\.\\d{1,2})?$/.test(openingCash.trim())) {
+      setError("Tiền đầu ca phải là số không âm, tối đa 2 chữ số thập phân."); return;
+    }
+    if (!workDate) { setError("Vui lòng chọn ngày làm."); return; }
+    setSaving(true); setError("");
+    try {
+      const result = await apiRequest<{ maca: number }>("/api/v1/shifts/manager", {
+        method: "POST",
+        body: JSON.stringify({ shift_number: Number(shiftNumber), work_date: workDate, opening_cash: cash.toFixed(2) }),
+      });
+      onSaved("Đã tạo ca " + shiftNumber + " ngày " + formatDate(workDate) + " (mã ca " + result.maca + ").");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tạo ca làm việc.");
+    } finally { setSaving(false); }
+  }
+  return <Modal title="Tạo ca làm việc" onClose={onClose}>
+    <form className="business-form" onSubmit={submit}>
+      <label>Số ca *
+        <select value={shiftNumber} onChange={event => setShiftNumber(event.target.value)}>
+          <option value="1">Ca 1 (07:00 – 12:00)</option>
+          <option value="2">Ca 2 (12:00 – 17:00)</option>
+          <option value="3">Ca 3 (17:00 – 22:00)</option>
+        </select>
+      </label>
+      <label>Ngày làm *
+        <input type="date" min={localDate(new Date())} value={workDate} onChange={event => setWorkDate(event.target.value)}/>
+      </label>
+      <label>Giờ mở<input value={shiftTimes[Number(shiftNumber)].split(" – ")[0]} readOnly/></label>
+      <label>Giờ đóng<input value={shiftTimes[Number(shiftNumber)].split(" – ")[1]} readOnly/></label>
+      <label>Tiền đầu ca (VNĐ) *
+        <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
+      </label>
+      <p className="muted">Mỗi ngày chỉ có một ca 1, một ca 2 và một ca 3. Khung giờ là cố định và không thể thay đổi.</p>
+      <ErrorText message={error}/>
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
+        <button type="submit" className="primary-button" disabled={saving}>{saving ? "Đang tạo..." : "Tạo ca"}</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function ClosingCash({ shift, onClose, onSaved }: {
+  shift: ShiftDetail; onClose: () => void; onSaved: (message: string) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cash = Number(amount);
+    if (!amount.trim() || !Number.isFinite(cash) || cash < 0 || !/^\\d+(?:\\.\\d{1,2})?$/.test(amount.trim())) {
+      setError("Tiền cuối ca phải là số không âm, tối đa 2 chữ số thập phân."); return;
+    }
+    if (!window.confirm("Xác nhận ghi tiền cuối ca " + shift.maca + " là " + money(cash) + " VNĐ? Mỗi ca chỉ được ghi một lần.")) return;
+    setSaving(true); setError("");
+    try {
+      await apiRequest("/api/v1/shifts/" + shift.maca + "/closing-cash", {
+        method: "POST", body: JSON.stringify({ closing_cash: cash.toFixed(2) }),
+      });
+      onSaved("Đã ghi tiền cuối ca " + shift.maca + ": " + money(cash) + " VNĐ.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể ghi tiền cuối ca.");
+    } finally { setSaving(false); }
+  }
+  return <Modal title={"Ghi tiền cuối ca " + shift.maca} onClose={onClose}>
+    <form className="business-form" onSubmit={submit}>
+      <div className="inline-notice">Ca {shift.soca} · {formatDate(shift.ngaylam)} · {formatTime(shift.tgmo)} – {formatTime(shift.tgdong)}</div>
+      <label>Tổng tiền mặt cuối ca (VNĐ) *
+        <input type="number" min="0" step="0.01" autoFocus value={amount} onChange={event => setAmount(event.target.value)} placeholder="Nhập tổng tiền mặt"/>
+      </label>
+      <p className="muted">Số tiền được ghi cho toàn bộ ca, không phải riêng một nhân viên. Sau khi lưu sẽ không thể ghi lại ca này.</p>
+      <ErrorText message={error}/>
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
+        <button type="submit" className="primary-button" disabled={saving}>{saving ? "Đang ghi..." : "Xác nhận chốt ca"}</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+function EmployeeShiftDetail({ shift, canRegister, canClose, onClose, onRegister, onClosingCash }: {
+  shift: ShiftDetail; canRegister: boolean; canClose: boolean; onClose: () => void;
+  onRegister: () => void; onClosingCash: () => void;
+}) {
+  return <Modal title={"Chi tiết ca làm việc " + shift.maca} onClose={onClose}>
+    <div className="detail-content">
+      <div className="detail-grid">
+        <div className="detail-field"><span>Mã ca</span><strong>{shift.maca}</strong></div>
+        <div className="detail-field"><span>Ca</span><strong>Ca {shift.soca}</strong></div>
+        <div className="detail-field"><span>Ngày làm</span><strong>{formatDate(shift.ngaylam)}</strong></div>
+        <div className="detail-field"><span>Giờ làm</span><strong>{formatTime(shift.tgmo)} – {formatTime(shift.tgdong)}</strong></div>
+        <div className="detail-field"><span>Số nhân viên</span><strong>{shift.so_nhan_vien}</strong></div>
+        <div className="detail-field"><span>Trạng thái ca</span><strong><ShiftStatus value={shift.trang_thai}/></strong></div>
+        {shift.is_registered !== undefined && <div className="detail-field"><span>Đăng ký</span><strong>{shift.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</strong></div>}
+        <div className="detail-field"><span>Tiền cuối ca</span><strong>{money(shift.tien_cuoi_ca)}</strong></div>
+      </div>
+      <div className="modal-actions">
+        {canRegister && <button className="primary-button" onClick={onRegister}><CheckCircle2 size={15}/>Đăng ký ca</button>}
+        {canClose && <button className="primary-button" onClick={onClosingCash}>Ghi tiền cuối ca</button>}
+        <button className="secondary-button" onClick={onClose}>Đóng</button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+function ManagerShiftDetail({ shift, roster, isAdmin, onClose, onDelete, onClosingCash }: {
+  shift: ShiftDetail; roster: RosterEmployee[]; isAdmin: boolean; onClose: () => void;
+  onDelete: () => void; onClosingCash: () => void;
+}) {
+  const canDelete = shift.trang_thai === "Sắp bắt đầu";
+  const canClose = isAdmin && shift.trang_thai === "Đã kết thúc" && shift.tien_cuoi_ca == null;
+  return <Modal title={"Chi tiết ca " + shift.maca} onClose={onClose} wide>
+    <div className="detail-content">
+      <div className="detail-grid">
+        <div className="detail-field"><span>Mã ca</span><strong>{shift.maca}</strong></div>
+        <div className="detail-field"><span>Ca</span><strong>Ca {shift.soca}</strong></div>
+        <div className="detail-field"><span>Ngày làm</span><strong>{formatDate(shift.ngaylam)}</strong></div>
+        <div className="detail-field"><span>Giờ làm</span><strong>{formatTime(shift.tgmo)} – {formatTime(shift.tgdong)}</strong></div>
+        <div className="detail-field"><span>Số nhân viên</span><strong>{shift.so_nhan_vien}</strong></div>
+        <div className="detail-field"><span>Trạng thái</span><strong><ShiftStatus value={shift.trang_thai}/></strong></div>
+        <div className="detail-field"><span>Tiền đầu ca</span><strong>{money(shift.tien_dau_ca)} đ</strong></div>
+        <div className="detail-field"><span>Tiền cuối ca</span><strong>{money(shift.tien_cuoi_ca)}{shift.tien_cuoi_ca == null ? "" : " đ"}</strong></div>
+      </div>
+      <h3 className="shift-roster-heading">Nhân viên đăng ký ca ({roster.length})</h3>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead><tr><th>Mã nhân viên</th><th>Họ tên</th><th>Vai trò</th><th>Số điện thoại</th></tr></thead>
+          <tbody>
+            {roster.length === 0 ? <tr><td colSpan={4} className="empty-cell">Chưa có nhân viên đăng ký ca này.</td></tr>
+              : roster.map(item => <tr key={item.manv}><td>{item.manv}</td><td>{item.tennv}</td><td>{item.vaitro}</td><td>{item.sdt || "—"}</td></tr>)}
+          </tbody>
+        </table>
+      </div>
+      <div className="modal-actions">
+        {canClose && <button className="primary-button" onClick={onClosingCash}>Ghi tiền cuối ca</button>}
+        {canDelete && <button className="danger-button" onClick={onDelete}><Trash2 size={15}/>Xóa ca</button>}
+        <button className="secondary-button" onClick={onClose}>Đóng</button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+function EmployeeShiftsPage({ user }: { user: User }) {
+  const isAccountant = user.role === "Kế toán";
+  const [items, setItems] = useState<EmployeeShift[]>([]);
+  const [serverTime, setServerTime] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [selected, setSelected] = useState<EmployeeShift | null>(null);
+  const [closing, setClosing] = useState<ShiftDetail | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const result = await apiRequest<EmployeeShiftsResponse>("/api/v1/shifts/my");
+      setItems(result.items);
+      setServerTime(result.server_time);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tải ca làm việc.");
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  function detailFor(item: EmployeeShift): ShiftDetail {
+    return {
+      maca: item.maca, soca: item.soca, ngaylam: item.ngaylam, tgmo: item.tgmo, tgdong: item.tgdong,
+      so_nhan_vien: item.so_nhan_vien, trang_thai: item.is_ended ? "Đã kết thúc" : "Đang diễn ra",
+      tien_cuoi_ca: item.tien_cuoi_ca, is_registered: item.is_registered,
+    };
+  }
+
+  async function register(item: EmployeeShift) {
+    if (!window.confirm("Đăng ký ca " + item.soca + " ngày " + formatDate(item.ngaylam) + "?")) return;
+    setBusy(true); setError("");
+    try {
+      await apiRequest("/api/v1/shifts/" + item.maca + "/register", { method: "POST" });
+      setSelected(null);
+      setNotice("Đã đăng ký ca " + item.maca + ".");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể đăng ký ca.");
+    } finally { setBusy(false); }
+  }
+
+  function openClosing(item: EmployeeShift) {
+    setSelected(null);
+    setClosing(detailFor(item));
+  }
+
+  return <section className="business-page">
+    <div className="shift-page-intro">
+      <div><strong>Tài khoản: {user.employee_name || user.username} · {user.role}</strong><span>Thời gian SQL Server: {serverTime ? formatDateTime(serverTime) : "Đang tải..."}</span></div>
+      <button className="secondary-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
+    </div>
+    <div className="inline-notice">
+      {isAccountant
+        ? "Bạn chỉ đăng ký ca đang diễn ra. Kế toán còn có thể xem ca đã kết thúc chưa ghi tiền cuối ca và ghi một lần."
+        : "Chỉ hiển thị ca đang diễn ra tại thời điểm hiện tại. Bạn chỉ có thể đăng ký ca đang diễn ra."}
+    </div>
+    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    <ErrorText message={error}/>
+    <div className="table-card">
+      <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : isAccountant ? "Ca đang diễn ra và ca chờ kế toán ghi tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th><th>Thao tác</th></tr></thead>
+        <tbody>
+          {loading ? <tr><td colSpan={10} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+            : items.length === 0 ? <tr><td colSpan={10} className="empty-cell">Hiện không có ca phù hợp để hiển thị.</td></tr>
+            : items.map(item => <tr key={item.maca}>
+              <td>{item.maca}</td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
+              <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
+              <td><ShiftStatus value={item.is_ended ? "Đã kết thúc" : "Đang diễn ra"}/></td>
+              <td>{item.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</td><td>{money(item.tien_cuoi_ca)}</td>
+              <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Chi tiết ca " + item.maca} onClick={() => setSelected(item)} disabled={busy}>Xem</button></td>
+            </tr>)}
+        </tbody>
+      </table></div>
+    </div>
+    {selected && <EmployeeShiftDetail shift={detailFor(selected)} canRegister={!selected.is_ended && !selected.is_registered && selected.tien_cuoi_ca == null} canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null} onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
+    {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={message => {
+      setClosing(null); setNotice(message); void load();
+    }}/>}
+  </section>;
+}
+
+function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
+  const today = new Date();
+  const [summary, setSummary] = useState<ManagerSummary | null>(null);
+  const [current, setCurrent] = useState<ManagerShift[]>([]);
+  const [history, setHistory] = useState<ManagerShift[]>([]);
+  const [period, setPeriod] = useState<ShiftPeriod>("this_month");
+  const [startDate, setStartDate] = useState(localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [endDate, setEndDate] = useState(localDate(today));
+  const [keyword, setKeyword] = useState("");
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [detail, setDetail] = useState<ShiftDetail | null>(null);
+  const [roster, setRoster] = useState<RosterEmployee[]>([]);
+  const [closing, setClosing] = useState<ShiftDetail | null>(null);
+  const [sortKey, setSortKey] = useState<ManagerSortKey>("ngaylam");
+  const [direction, setDirection] = useState<Direction>("desc");
+
+  const sortedHistory = useMemo(
+    () => [...history].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
+    [history, sortKey, direction],
+  );
+
+  const load = useCallback(async (term: string, selectedPeriod: ShiftPeriod, from: string, to: string) => {
+    if (selectedPeriod === "custom" && (!from || !to || from > to)) {
+      setError("Ngày bắt đầu không được lớn hơn ngày kết thúc."); return;
+    }
+    setLoading(true); setError("");
+    try {
+      const historyParams = new URLSearchParams({ period: selectedPeriod, keyword: term });
+      if (selectedPeriod === "custom") {
+        historyParams.set("start_date", from);
+        historyParams.set("end_date", to);
+      }
+      const [nextSummary, nextCurrent, nextHistory] = await Promise.all([
+        apiRequest<ManagerSummary>("/api/v1/shifts/manager/summary"),
+        apiRequest<{ items: ManagerShift[] }>("/api/v1/shifts/manager/current"),
+        apiRequest<{ items: ManagerShift[] }>("/api/v1/shifts/manager/history?" + historyParams.toString()),
+      ]);
+      setSummary(nextSummary); setCurrent(nextCurrent.items); setHistory(nextHistory.items);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tải dữ liệu ca làm việc.");
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    void load("", period, startDate, endDate);
+    const timer = window.setInterval(() => { void load(query, period, startDate, endDate); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [load, period, startDate, endDate]);
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = keyword.trim();
+    setQuery(term);
+    void load(term, period, startDate, endDate);
+  }
+
+  async function openDetail(maca: number) {
+    setError("");
+    try {
+      const [detailResult, rosterResult] = await Promise.all([
+        apiRequest<{ item: ShiftDetail }>("/api/v1/shifts/manager/" + maca),
+        apiRequest<{ items: RosterEmployee[] }>("/api/v1/shifts/manager/" + maca + "/roster"),
+      ]);
+      setDetail(detailResult.item); setRoster(rosterResult.items);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tải chi tiết ca làm việc.");
+    }
+  }
+
+  async function deleteSelected() {
+    if (!detail) return;
+    if (!window.confirm("Xóa ca " + detail.maca + "? Chỉ có thể xóa ca chưa bắt đầu và chưa có hóa đơn liên kết. Các lượt đăng ký ca cũng sẽ bị xóa.")) return;
+    setError("");
+    try {
+      await apiRequest("/api/v1/shifts/manager/" + detail.maca, { method: "DELETE" });
+      const code = detail.maca;
+      setDetail(null); setRoster([]);
+      setNotice("Đã xóa ca " + code + ".");
+      await load(query, period, startDate, endDate);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể xóa ca.");
+    }
+  }
+
+  function changeSort(key: ManagerSortKey) {
+    if (sortKey === key) setDirection(old => old === "asc" ? "desc" : "asc");
+    else { setSortKey(key); setDirection("asc"); }
+  }
+
+  function refresh(message: string) {
+    setCreating(false); setClosing(null); setDetail(null); setNotice(message);
+    void load(query, period, startDate, endDate);
+  }
+
+  return <section className="business-page">
+    <div className="business-toolbar">
+      <div className="shift-page-intro">
+        <div><strong>Quản lý lịch ca</strong><span>Thời gian SQL Server: {summary ? formatDateTime(summary.server_time) : "Đang tải..."}</span></div>
+      </div>
+      <div className="toolbar-actions">
+        <button className="secondary-button" onClick={() => void load(query, period, startDate, endDate)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
+        <button className="primary-button" onClick={() => setCreating(true)}><Plus size={16}/>Thêm ca</button>
+      </div>
+    </div>
+    {summary && <div className="shift-stat-grid">
+      <div className="shift-stat-card"><Clock3 size={18}/><span>Ca đang diễn ra</span><strong>{summary.active_shifts}</strong></div>
+      <div className="shift-stat-card"><Users size={18}/><span>Nhân viên đang làm</span><strong>{summary.active_employees}</strong></div>
+      <div className="shift-stat-card"><CalendarClock size={18}/><span>Ca trong ngày</span><strong>{summary.today_shifts}</strong></div>
+    </div>}
+    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    <ErrorText message={error}/>
+
+    <div className="table-card">
+      <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th><th>Thao tác</th></tr></thead>
+        <tbody>
+          {loading && !summary ? <tr><td colSpan={8} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
+            : current.length === 0 ? <tr><td colSpan={8} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
+            : current.map(item => <tr key={item.maca}>
+              <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+              <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
+              <td>{item.so_nhan_vien}</td><td>{money(item.tien_cuoi_ca)}</td>
+              <td><button className="small-icon-button" onClick={() => void openDetail(item.maca)}>Chi tiết</button></td>
+            </tr>)}
+        </tbody>
+      </table></div>
+    </div>
+
+    <div className="table-card">
+      <div className="table-footer"><CalendarClock size={15}/> Lịch làm việc và lịch sử ca · {history.length} ca</div>
+      <form className="search-bar import-filter shift-history-filter" onSubmit={search}>
+        <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm mã ca, số ca, mã nhân viên hoặc tên nhân viên..."/></div>
+        <label>Lọc nhanh
+          <select value={period} onChange={event => setPeriod(event.target.value as ShiftPeriod)}>
+            {periods.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </label>
+        {period === "custom" && <>
+          <label>Từ ngày<input type="date" value={startDate} onChange={event => setStartDate(event.target.value)}/></label>
+          <label>Đến ngày<input type="date" value={endDate} onChange={event => setEndDate(event.target.value)}/></label>
+        </>}
+        <button className="secondary-button" type="submit">Tìm kiếm</button>
+        <button className="text-button" type="button" onClick={() => { setKeyword(""); setQuery(""); setPeriod("all"); void load("", "all", startDate, endDate); }}>Xóa lọc</button>
+      </form>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr>
+          <th><SortHead label="Mã ca" active={sortKey === "maca"} direction={direction} onClick={() => changeSort("maca")}/></th>
+          <th><SortHead label="Ngày làm" active={sortKey === "ngaylam"} direction={direction} onClick={() => changeSort("ngaylam")}/></th>
+          <th><SortHead label="Ca" active={sortKey === "soca"} direction={direction} onClick={() => changeSort("soca")}/></th>
+          <th><SortHead label="Giờ mở" active={sortKey === "tgmo"} direction={direction} onClick={() => changeSort("tgmo")}/></th>
+          <th><SortHead label="Giờ đóng" active={sortKey === "tgdong"} direction={direction} onClick={() => changeSort("tgdong")}/></th>
+          <th><SortHead label="Số nhân viên" active={sortKey === "so_nhan_vien"} direction={direction} onClick={() => changeSort("so_nhan_vien")}/></th>
+          <th><SortHead label="Tiền đầu ca" active={sortKey === "tien_dau_ca"} direction={direction} onClick={() => changeSort("tien_dau_ca")}/></th>
+          <th><SortHead label="Tiền cuối ca" active={sortKey === "tien_cuoi_ca"} direction={direction} onClick={() => changeSort("tien_cuoi_ca")}/></th>
+          <th><SortHead label="Trạng thái" active={sortKey === "trang_thai"} direction={direction} onClick={() => changeSort("trang_thai")}/></th>
+          <th>Thao tác</th>
+        </tr></thead>
+        <tbody>
+          {loading && history.length === 0 ? <tr><td colSpan={10} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
+            : sortedHistory.length === 0 ? <tr><td colSpan={10} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
+            : sortedHistory.map(item => <tr key={item.maca}>
+              <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+              <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
+              <td>{money(item.tien_dau_ca)} đ</td>
+              <td>{item.tien_cuoi_ca == null ? "Chưa ghi" : money(item.tien_cuoi_ca) + " đ"}</td>
+              <td><ShiftStatus value={item.trang_thai}/></td>
+              <td><button className="small-icon-button" onClick={() => void openDetail(item.maca)}>Chi tiết</button></td>
+            </tr>)}
+        </tbody>
+      </table></div>
+    </div>
+
+    {creating && <CreateShift onClose={() => setCreating(false)} onSaved={refresh}/>}
+    {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={refresh}/>}
+    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} onClose={() => { setDetail(null); setRoster([]); }} onDelete={() => void deleteSelected()} onClosingCash={() => { setClosing(detail); setDetail(null); }}/>}
+  </section>;
+}
+
+export function ShiftsPage({ user }: { user: User }) {
+  const manager = user.username.toLowerCase() === "admin" || user.role === "Quản lý";
+  return manager ? <ManagerShiftsPage isAdmin={user.username.toLowerCase() === "admin"}/> : <EmployeeShiftsPage user={user}/>;
+}
