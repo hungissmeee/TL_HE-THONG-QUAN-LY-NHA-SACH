@@ -1,0 +1,120 @@
+import { expect, test } from "@playwright/test";
+
+const manager = {
+  authenticated: true,
+  user: {
+    username: "QL001",
+    employee_code: "QL001",
+    employee_name: "Quản lý thử nghiệm",
+    role: "Quản lý",
+    phone: null,
+  },
+  permissions: [
+    "home", "products", "suppliers", "imports", "invoices", "returns",
+    "promotions", "authors", "genres", "publishers", "brands",
+    "shifts", "report_center",
+  ],
+  csrf_cookie_name: "bookstore_csrf",
+};
+
+const reportGroups = {
+  groups: [{
+    title: "BÁO CÁO BÁN HÀNG",
+    items: [
+      { key: "daily_sales", title: "Báo cáo cuối ngày" },
+      { key: "sales_time", title: "Bán hàng theo thời gian" },
+    ],
+  }],
+};
+
+const dailySales = {
+  key: "daily_sales",
+  title: "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
+  headers: [
+    "Mã chứng từ", "Thời gian", "SL sản phẩm", "Doanh thu", "Giảm giá",
+    "Thực thu", "Tiền hoàn", "Doanh thu sau hoàn", "Nhân viên", "Ca",
+    "Trạng thái", "Loại chứng từ",
+  ],
+  rows: [
+    ["HD000001", "2026-12-01T10:00:00", 2, 200, 0, 200, 0, 200, "NV001", "Ca 1", "Hợp lệ", "Bán hàng"],
+    ["HD000002", "2026-12-01T10:30:00", 1, 100, 0, 0, 0, 0, "NV001", "Ca 1", "Đã hủy", "Bán hàng"],
+  ],
+  money_cols: [3, 4, 5, 6, 7],
+  number_cols: [2],
+  date_cols: [1],
+  percent_cols: [],
+  sum_cols: [2, 3, 4, 5, 6, 7],
+  period: false,
+  period_value: "day",
+  no_date: false,
+};
+
+async function mockManagerSession(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    document.cookie = "bookstore_csrf=e2e-csrf-token; path=/; SameSite=Lax";
+  });
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(manager),
+  }));
+}
+
+test("reports page loads report rows, totals and downloads XLSX", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/reports", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
+  }));
+  await page.route("**/api/v1/reports/daily_sales/export.xlsx*", route => route.fulfill({
+    status: 200,
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    headers: { "Content-Disposition": 'attachment; filename="bookstore_daily_sales.xlsx"' },
+    body: Buffer.from("e2e-xlsx-file"),
+  }));
+  await page.route("**/api/v1/reports/daily_sales*", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(dailySales),
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await expect(page.getByText("HD000001")).toBeVisible();
+  await expect(page.getByText("HD000002")).toBeVisible();
+  await expect(page.getByText("TỔNG CỘNG")).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất Excel" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("bookstore_daily_sales.xlsx");
+});
+
+test("password dialog validates confirmation and submits current SQL password change", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, string> | null = null;
+  await page.route("**/api/v1/auth/change-password", async route => {
+    submitted = route.request().postDataJSON() as Record<string, string>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ changed: true, message: "Đổi mật khẩu thành công." }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
+  const dialog = page.getByRole("dialog", { name: "Đổi mật khẩu" });
+  await dialog.getByLabel("Mật khẩu hiện tại").fill("old-password");
+  await dialog.getByLabel("Mật khẩu mới", { exact: true }).fill("new-password");
+  await dialog.getByLabel("Xác nhận mật khẩu mới").fill("different-password");
+  await dialog.getByRole("button", { name: "Đổi mật khẩu" }).click();
+  await expect(dialog.getByText("Mật khẩu mới xác nhận không khớp.")).toBeVisible();
+  expect(submitted).toBeNull();
+
+  await dialog.getByLabel("Xác nhận mật khẩu mới").fill("new-password");
+  await dialog.getByRole("button", { name: "Đổi mật khẩu" }).click();
+  await expect(page.getByText("Đổi mật khẩu thành công.")).toBeVisible();
+  expect(submitted).toEqual({
+    current_password: "old-password",
+    new_password: "new-password",
+    confirm_password: "new-password",
+  });
+});
