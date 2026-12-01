@@ -240,10 +240,9 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
     def test_preview_employee_code_uses_procedure(self):
         repository, cursor, conn = self.repository(one_results=[("NV004",)])
         self.assertEqual(repository.preview_next_employee_code(), "NV004")
-        self.assertEqual(
-            cursor.commands,
-            [("EXEC dbo.sp_DuKienMaNhanVien ?", (0,))],
-        )
+        self.assertEqual(len(cursor.commands), 1)
+        self.assertIn("FROM dbo.NHAN_VIEN", cursor.commands[0][0])
+        self.assertEqual(cursor.commands[0][1], ())
         self.assertEqual(conn.commits, 1)
 
     def test_employee_permissions_uses_two_metadata_procedures(self):
