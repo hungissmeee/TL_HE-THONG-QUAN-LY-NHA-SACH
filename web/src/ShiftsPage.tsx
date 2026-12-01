@@ -238,7 +238,7 @@ function ManagerShiftDetail({ shift, roster, isAdmin, onClose, onDelete, onClosi
       </div>
       <h3 className="shift-roster-heading">Nhân viên đăng ký ca ({roster.length})</h3>
       <div className="table-scroll">
-        <table className="data-table">
+        <table className="data-table shift-roster-table">
           <thead><tr><th>Mã nhân viên</th><th>Họ tên</th><th>Vai trò</th><th>Số điện thoại</th></tr></thead>
           <tbody>
             {roster.length === 0 ? <tr><td colSpan={4} className="empty-cell">Chưa có nhân viên đăng ký ca này.</td></tr>
@@ -323,7 +323,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
     <ErrorText message={error}/>
     <div className="table-card">
       <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : isAccountant ? "Ca đang diễn ra và ca chờ kế toán ghi tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
-      <div className="table-scroll"><table className="data-table">
+      <div className="table-scroll"><table className="data-table shift-overview-table">
         <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
           {loading ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
@@ -461,7 +461,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
     <div className="table-card">
       <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
-      <div className="table-scroll"><table className="data-table">
+      <div className="table-scroll"><table className="data-table shift-current-table">
         <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
           {loading && !summary ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
@@ -491,7 +491,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <button className="secondary-button" type="submit">Tìm kiếm</button>
         <button className="text-button" type="button" onClick={() => { setKeyword(""); setQuery(""); setPeriod("all"); void load("", "all", startDate, endDate); }}>Xóa lọc</button>
       </form>
-      <div className="table-scroll"><table className="data-table">
+      <div className="table-scroll"><table className="data-table shift-history-table">
         <thead><tr>
           <th><SortHead label="Mã ca" active={sortKey === "maca"} direction={direction} onClick={() => changeSort("maca")}/></th>
           <th><SortHead label="Ngày làm" active={sortKey === "ngaylam"} direction={direction} onClick={() => changeSort("ngaylam")}/></th>
