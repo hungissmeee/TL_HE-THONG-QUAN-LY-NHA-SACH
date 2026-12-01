@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Eye, LoaderCircle, Lock, LockOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
+import { AlertCircle, LoaderCircle, Lock, LockOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
 import { apiRequest } from "./api";
 
 type Employee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
@@ -46,7 +46,7 @@ function CreateEmployee({ code, onClose, onSaved }: {
   code: string; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const [name, setName] = useState("");
-  const [role, setRole] = useState<EmployeeRole>("Thu ngân");
+  const [role, setRole] = useState<EmployeeRole | "">("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -56,6 +56,7 @@ function CreateEmployee({ code, onClose, onSaved }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim()) { setError("Vui lòng nhập họ tên nhân viên."); return; }
+    if (!role) { setError("Vui lòng chọn vai trò nhân viên."); return; }
     if (phone.trim() && !/^[0-9+(). -]+$/.test(phone.trim())) { setError("Số điện thoại không hợp lệ."); return; }
     if (!password) { setError("Vui lòng nhập mật khẩu."); return; }
     if (password !== confirmPassword) { setError("Mật khẩu xác nhận không khớp."); return; }
@@ -80,7 +81,8 @@ function CreateEmployee({ code, onClose, onSaved }: {
       <label>Mã nhân viên<input value={code || "Tự động khi lưu"} readOnly/></label>
       <label>Họ tên nhân viên *<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus/></label>
       <label>Vai trò *
-        <select value={role} onChange={event => setRole(event.target.value as EmployeeRole)}>
+        <select value={role} onChange={event => setRole(event.target.value as EmployeeRole | "")}>
+          <option value="">-- Chọn vai trò --</option>
           {roles.map(item => <option key={item} value={item}>{item}</option>)}
         </select>
       </label>
@@ -269,14 +271,12 @@ export function EmployeesPage() {
           <th><SortHead label="Họ tên" active={sortKey === "tennv"} direction={direction} onClick={() => changeSort("tennv")}/></th>
           <th><SortHead label="Vai trò" active={sortKey === "vaitro"} direction={direction} onClick={() => changeSort("vaitro")}/></th>
           <th><SortHead label="Số điện thoại" active={sortKey === "sdt"} direction={direction} onClick={() => changeSort("sdt")}/></th>
-          <th>Thao tác</th>
-        </tr></thead>
+          </tr></thead>
         <tbody>
-          {loading ? <tr><td colSpan={5} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+          {loading ? <tr><td colSpan={4} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : sorted.length === 0 ? <tr><td colSpan={5} className="empty-cell">Không tìm thấy nhân viên phù hợp.</td></tr>
-            : sorted.map(item => <tr key={item.manv}>
+            : sorted.map(item => <tr key={item.manv} onDoubleClick={() => void openDetail(item.manv)} className="interactive-row">
               <td>{item.manv}</td><td>{item.tennv}</td><td>{item.vaitro}</td><td>{item.sdt || "—"}</td>
-              <td><button className="small-icon-button" title="Xem chi tiết và quản lý tài khoản" aria-label={"Xem " + item.manv} onClick={() => void openDetail(item.manv)}><Eye size={15}/></button></td>
             </tr>)}
         </tbody>
       </table></div>
