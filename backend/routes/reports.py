@@ -357,7 +357,20 @@ def _report_parameters(
 @router.get("")
 def list_reports(context: AuthenticatedContext = Depends(get_authenticated_context)):
     require_page(context, "report_center")
-    return {"groups": REPORT_GROUPS}
+    groups = []
+    for group in REPORT_GROUPS:
+        items = []
+        for item in group["items"]:
+            definition = _get_report(item["key"])
+            items.append({
+                **item,
+                "search": bool(definition.get("search")),
+                "period": bool(definition.get("period")),
+                "no_date": bool(definition.get("no_date")),
+                "stock_filter": bool(definition.get("stock_filter")),
+            })
+        groups.append({"title": group["title"], "items": items})
+    return {"groups": groups}
 
 
 @router.get("/{report_key}/export.xlsx")
