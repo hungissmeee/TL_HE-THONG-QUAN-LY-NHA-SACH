@@ -252,7 +252,7 @@ export function SuppliersPage() {
     {error && <div className="business-error"><span>{error}</span><button onClick={() => setError("")} aria-label="Đóng"><X size={15}/></button></div>}
     <div className="table-card">
       {loading ? <div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div> : <div className="table-scroll">
-        <table className="data-table">
+        <table className="data-table supplier-list-table">
           <thead><tr>
             <th><SortButton label="Mã NCC" active={sortKey==="mancc"} direction={sortDirection} onClick={()=>toggleSort("mancc")}/></th>
             <th><SortButton label="Tên nhà cung cấp" active={sortKey==="tenncc"} direction={sortDirection} onClick={()=>toggleSort("tenncc")}/></th>
