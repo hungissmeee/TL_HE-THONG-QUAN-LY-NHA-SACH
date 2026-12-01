@@ -2123,3 +2123,255 @@ textarea:focus-visible {
   }
 }
 
+/* Mobile action layout: prevent toolbars, forms and dialogs from overlapping */
+@media (max-width: 760px) {
+  .business-page,
+  .business-toolbar,
+  .business-toolbar > *,
+  .toolbar-actions,
+  .search-bar,
+  .report-filters,
+  .modal-actions,
+  .detail-content,
+  .confirm-content {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .business-toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .business-toolbar > .business-description,
+  .business-toolbar > .shift-page-intro {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr));
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .toolbar-actions > button,
+  .toolbar-actions > a,
+  .toolbar-actions > .action-button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    height: auto;
+    padding: 9px 10px;
+    justify-content: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .toolbar-actions svg,
+  .modal-actions svg,
+  .pos-actions svg {
+    flex: 0 0 auto;
+  }
+
+  .search-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .search-bar > .search-input-wrap {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .search-bar > label {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .search-bar > button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 40px;
+    height: auto;
+    padding: 8px 9px;
+    justify-content: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  .search-bar > .text-button {
+    border: 1px solid #46546A;
+    border-radius: 5px;
+  }
+
+  .search-bar .quick-date-filter,
+  .search-bar.import-filter > label,
+  .search-bar.invoice-search-bar > label {
+    min-width: 0;
+    flex: initial;
+  }
+
+  .import-filter > label,
+  .invoice-search-bar > label {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .import-filter input[type="date"],
+  .invoice-search-bar input[type="date"],
+  .import-filter select,
+  .invoice-search-bar select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .modal-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    justify-content: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .modal-actions > button,
+  .modal-actions > a {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    height: auto;
+    margin: 0;
+    padding: 9px 8px;
+    justify-content: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .row-actions {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .employee-account-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .employee-account-actions > button {
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .import-supplier-entry {
+    align-items: stretch;
+  }
+
+  .import-supplier-entry > label {
+    min-width: 0;
+  }
+
+  .import-supplier-entry .import-add-supplier {
+    align-self: end;
+    max-width: 90px;
+    white-space: normal;
+  }
+
+  .pos-page-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .pos-page-header > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-page-header > button {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    white-space: normal;
+  }
+
+  .pos-actions > button {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .report-toolbar .toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .shift-page-intro {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .toolbar-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-bar > .search-input-wrap {
+    grid-column: 1;
+  }
+
+  .modal-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .employee-account-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-toolbar .toolbar-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-supplier-entry {
+    flex-direction: column;
+  }
+
+  .import-supplier-entry .import-add-supplier {
+    align-self: stretch;
+    max-width: none;
+  }
+}
+
