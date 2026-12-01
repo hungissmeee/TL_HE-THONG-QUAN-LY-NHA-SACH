@@ -65,13 +65,13 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await page.route("**/api/v1/reports", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
   }));
-  await page.route("**/api/v1/reports/daily_sales/export.xlsx*", route => route.fulfill({
+  await page.route(url => new URL(url).pathname === "/api/v1/reports/daily_sales/export.xlsx", route => route.fulfill({
     status: 200,
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     headers: { "Content-Disposition": 'attachment; filename="bookstore_daily_sales.xlsx"' },
     body: Buffer.from("e2e-xlsx-file"),
   }));
-  await page.route("**/api/v1/reports/daily_sales*", route => route.fulfill({
+  await page.route(url => new URL(url).pathname === "/api/v1/reports/daily_sales", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(dailySales),
   }));
 
