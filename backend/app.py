@@ -237,6 +237,11 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
         response.delete_cookie(settings.csrf_cookie_name, path="/", httponly=False, secure=settings.cookie_secure, samesite="lax")
         return {"authenticated": False}
 
+    from backend.routes.catalogs import router as catalogs_router
+    from backend.routes.products import router as products_router
+    app.include_router(products_router)
+    app.include_router(catalogs_router)
+
     return app
 
 
