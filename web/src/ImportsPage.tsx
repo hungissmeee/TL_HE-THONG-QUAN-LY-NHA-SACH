@@ -129,7 +129,8 @@ function addFromSearch(){
   }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu phiếu nhập.");}
   finally{setSaving(false);}
  }
- return <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={onClose} wide>
+ return <>
+  <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={onClose} wide>
   <form className="business-form import-editor" onSubmit={e=>{e.preventDefault();void save();}}>
    <div className="form-grid">
     <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
