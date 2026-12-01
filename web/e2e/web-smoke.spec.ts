@@ -201,7 +201,7 @@ test("mobile navigation opens drawer and report table keeps horizontal scrolling
   await context.close();
 });
 
-test("import list matches desktop quick filters, columns and double-click detail", async ({ page }) => {
+test("import list opens detail with a single row click", async ({ page }) => {
   await mockManagerSession(page);
   const queries: string[] = [];
   await page.route("**/api/v1/imports/lookups", route => route.fulfill({
@@ -272,7 +272,7 @@ test("import list matches desktop quick filters, columns and double-click detail
   await expect.poll(() => queries.some(query => query.includes("start_date=") && query.includes("end_date="))).toBeTruthy();
   await expect(page.getByRole("columnheader")).toHaveCount(8);
   await expect(page.getByRole("columnheader", { name: "Thao tác" })).toHaveCount(0);
-  await page.getByRole("row", { name: /PN000001/ }).dblclick();
+  await page.getByRole("row", { name: /PN000001/ }).getByText("Nhập mua").click();
   await expect(page.getByText("Chi tiết phiếu nhập PN000001")).toBeVisible();
 });
 
