@@ -23,23 +23,39 @@ function ErrorText({message}:{message:string}){return message?<div className="bu
 function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:Lookups;initial?:{header:Header;items:DetailLine[];permissions:Permissions};onClose:()=>void;onSaved:()=>void;canEditDetails:boolean}){
  const [supplier,setSupplier]=useState(initial?.header.mancc||lookups.suppliers[0]?.code||"");
  const [invoice,setInvoice]=useState(initial?.header.shdncc||"");
+ const [savedSupplier,setSavedSupplier]=useState(initial?.header.mancc||"");
+ const [savedInvoice,setSavedInvoice]=useState(initial?.header.shdncc||"");
+ const [notice,setNotice]=useState("");
  const [type,setType]=useState(initial?.header.loai||lookups.import_types[0]);
  const [lines,setLines]=useState<Line[]>(initial?.items.map(x=>({product_code:x.masp,quantity:x.quantity,price:String(x.price),vat:String(x.vat)}))||[]);
  const [filter,setFilter]=useState("");const [error,setError]=useState("");const [saving,setSaving]=useState(false);
+ const supplierOptions=initial&&!lookups.suppliers.some(x=>x.code===initial.header.mancc)?[...lookups.suppliers,{code:initial.header.mancc,name:initial.header.tenncc}]:lookups.suppliers;
  const products=lookups.products.filter(x=>(x.masp+" "+x.tensp+" "+(x.barcode||"")+" "+(x.isbn||"")).toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
  const existing=new Set(lines.map(x=>x.product_code));
  const total=lines.reduce((sum,x)=>sum+Number(x.price||0)*Number(x.quantity||0),0);
  function addProduct(code:string){const p=lookups.products.find(x=>x.masp===code);if(!p||existing.has(code))return;setLines(old=>[...old,{product_code:code,quantity:1,price:String(p.price||0),vat:String(p.vat||0)}]);setFilter("");}
  function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){setLines(old=>old.map(x=>{if(x.product_code!==code)return x;if(field==="quantity")return {...x,quantity:Number(value)};if(field==="price")return {...x,price:value};return {...x,vat:value};}));}
+ async function saveHeader(){
+  if(!initial||!supplier){setError("Vui lòng chọn nhà cung cấp.");return;}
+  const nextInvoice=invoice.trim();
+  if(supplier===savedSupplier&&nextInvoice===savedInvoice){setNotice("Thông tin chung chưa thay đổi.");return;}
+  setSaving(true);setError("");setNotice("");
+  try{
+   await apiRequest("/api/v1/imports/"+encodeURIComponent(initial.header.mapn)+"/header",{method:"PUT",body:JSON.stringify({supplier_code:supplier,supplier_invoice:nextInvoice||null})});
+   setSavedSupplier(supplier);setSavedInvoice(nextInvoice);setNotice("Đã lưu thông tin chung. Bạn có thể tiếp tục lưu chi tiết hàng hóa.");
+  }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu thông tin chung.");}
+  finally{setSaving(false);}
+ }
  async function save(){
   if(!supplier){setError("Vui lòng chọn nhà cung cấp đang hoạt động.");return;}
+  if(initial&&(supplier!==savedSupplier||invoice.trim()!==savedInvoice)){setError("Thông tin chung đã thay đổi. Hãy bấm 'Lưu thông tin chung' trước khi lưu chi tiết.");return;}
   if((!initial||canEditDetails)&&!lines.length){setError("Phiếu nhập phải có ít nhất một sản phẩm.");return;}
   if(lines.some(x=>!Number.isInteger(Number(x.quantity))||Number(x.quantity)<=0||!Number.isFinite(Number(x.price))||Number(x.price)<=0||!Number.isFinite(Number(x.vat))||Number(x.vat)<0||Number(x.vat)>100)){setError("Số lượng, đơn giá hoặc VAT có giá trị không hợp lệ.");return;}
   setSaving(true);setError("");
   try{
    if(initial){
-    await apiRequest("/api/v1/imports/"+encodeURIComponent(initial.header.mapn)+"/header",{method:"PUT",body:JSON.stringify({supplier_code:supplier,supplier_invoice:invoice.trim()||null})});
     if(canEditDetails)await apiRequest("/api/v1/imports/"+encodeURIComponent(initial.header.mapn)+"/details",{method:"PUT",body:JSON.stringify({items:lines.map(x=>({...x,quantity:Number(x.quantity)}))})});
+    else {setError("Phiếu này chỉ cho phép sửa thông tin chung.");return;}
    }else{
     await apiRequest("/api/v1/imports",{method:"POST",body:JSON.stringify({supplier_code:supplier,supplier_invoice:invoice.trim()||null,import_type:type,items:lines.map(x=>({...x,quantity:Number(x.quantity)}))})});
    }
@@ -50,10 +66,10 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
  return <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={onClose} wide>
   <form className="business-form import-editor" onSubmit={e=>{e.preventDefault();void save();}}>
    <div className="form-grid">
-    <label>Nhân viên lập<input value={lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
-    <label>Nhà cung cấp<select value={supplier} onChange={e=>setSupplier(e.target.value)}>{lookups.suppliers.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</select></label>
+    <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
+    <label>Nhà cung cấp<select value={supplier} onChange={e=>{setSupplier(e.target.value);setNotice("");}}>{supplierOptions.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</select></label>
     {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
-    <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>setInvoice(e.target.value)} maxLength={50}/></label>
+    <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>{setInvoice(e.target.value);setNotice("");}} maxLength={50}/></label>
    </div>
    {(!initial||canEditDetails)?<section className="import-lines">
     <h3>Sản phẩm nhập kho</h3>
@@ -63,8 +79,8 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
      {!lines.length&&<tr><td colSpan={8} className="empty-cell">Chưa có sản phẩm trong phiếu.</td></tr>}
     </tbody></table></div><div className="import-total">Tổng giá trị: <strong>{money(total)} đ</strong></div>
    </section>:<div className="inline-notice">Không thể sửa chi tiết vì sản phẩm đã phát sinh giao dịch kho sau phiếu nhập. Bạn vẫn có thể sửa thông tin chung.</div>}
-   <ErrorText message={error}/>
-   <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Đóng</button><button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":initial?"Lưu thay đổi":"Lập phiếu nhập"}</button></div>
+   {notice&&<div className="inline-notice">{notice}</div>}<ErrorText message={error}/>
+   <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Đóng</button>{initial&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>void saveHeader()}>{saving?"Đang lưu...":"Lưu thông tin chung"}</button>}{(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={saving}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}</div>
   </form>
  </Modal>;
 }
