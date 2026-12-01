@@ -311,10 +311,28 @@ class SanPhamRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("EXEC dbo.sp_DuKienMaSanPham ?", 0)
+            cursor.execute("""
+                IF USER_NAME() <> N'admin'
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1
+                   AND ISNULL(IS_ROLEMEMBER(N'rl_NhanVienKho'), 0) <> 1
+                    THROW 53233, N'Không có quyền xem mã sản phẩm dự kiến.', 1;
+
+                DECLARE @LastNumber BIGINT;
+                SELECT @LastNumber = COALESCE(
+                    MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
+                )
+                FROM dbo.SAN_PHAM
+                WHERE UPPER(LEFT(MASP, 2)) = 'SP'
+                  AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
+
+                DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
+                SELECT 'SP' + CASE WHEN LEN(@Number) < 3
+                    THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
+                    ELSE @Number END;
+            """)
             row = cursor.fetchone()
             if row is None or not row[0]:
-                raise RuntimeError("Stored Procedure không trả về mã sản phẩm dự kiến.")
+                raise RuntimeError("SQL Server không trả về mã sản phẩm dự kiến.")
             conn.commit()
             return str(row[0])
         except Exception:
