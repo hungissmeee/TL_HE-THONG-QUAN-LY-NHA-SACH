@@ -121,6 +121,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
   const [loadingItems, setLoadingItems] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<ReturnPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [error, setError] = useState("");
 
@@ -166,6 +167,9 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
   );
 
   function chooseInvoice(item: ReturnInvoice) {
+    if (invoiceCode !== item.mahd) {
+      setInvoiceData(null); setLines([]); setPreview(null); setPreviewing(false); setPreviewError("");
+    }
     setInvoiceCode(item.mahd);
     setInvoiceSearch(item.mahd + " | " + dateTime(item.ngaylap));
   }
@@ -191,16 +195,17 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
 
   useEffect(() => {
     if (!invoiceCode || selected.length === 0) {
-      setPreview(null); setPreviewError("");
+      setPreview(null); setPreviewing(false); setPreviewError("");
       return;
     }
     if (selected.some(item => item.action === 1 && item.condition !== 0)) {
-      setPreview(null);
+      setPreview(null); setPreviewing(false);
       setPreviewError("Chỉ được đổi sản phẩm cùng mã khi hàng trả đã hỏng.");
       return;
     }
     let cancelled = false;
     setPreview(null);
+    setPreviewing(true);
     setPreviewError("");
     apiRequest<ReturnPreview>("/api/v1/returns/preview", {
       method: "POST", body: JSON.stringify({ invoice_code: invoiceCode, items: selected }),
@@ -211,11 +216,14 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
         setPreview(null);
         setPreviewError(reason instanceof Error ? reason.message : "Không thể tính tiền hoàn.");
       }
+    }).finally(() => {
+      if (!cancelled) setPreviewing(false);
     });
     return () => { cancelled = true; };
   }, [invoiceCode, selectedJson]);
 
   function updateLine(code: string, field: "quantity" | "condition" | "action", value: string) {
+    setPreview(null); setPreviewError(""); setPreviewing(true);
     setLines(old => old.map(line => {
       if (line.product_code !== code) return line;
       if (field === "quantity") return { ...line, quantity: Math.max(0, Math.min(line.remaining, Math.trunc(Number(value) || 0))) };
@@ -310,8 +318,8 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
       <ErrorText message={error}/>
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Đóng</button>
-        <button type="button" className="primary-button" disabled={saving || loadingInvoices || loadingItems || !selected.length || !preview} onClick={() => void submit()}>
-          {saving ? "Đang lập phiếu..." : "Lưu phiếu đổi trả"}
+        <button type="button" className="primary-button" disabled={saving || previewing || loadingInvoices || loadingItems || !selected.length || !preview} onClick={() => void submit()}>
+          {saving ? "Đang lập phiếu..." : previewing ? "Đang tính tiền..." : "Lưu phiếu đổi trả"}
         </button>
       </div>
     </div>
