@@ -37,8 +37,9 @@ if (-not (Test-Path $Python)) {
 Write-Host "Kiem tra dependencies backend..."
 & $Python -c "import dotenv, fastapi, uvicorn, pyodbc"
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Dang cai dependencies backend tu backend\\requirements.txt..."
-    & $Python -m pip install -r (Join-Path $ProjectRoot "backend\\requirements.txt")
+    $BackendRequirements = Join-Path (Join-Path $ProjectRoot "backend") "requirements.txt"
+    Write-Host "Dang cai dependencies backend tu $BackendRequirements..."
+    & $Python -m pip install -r $BackendRequirements
     if ($LASTEXITCODE -ne 0) {
         throw "Khong cai duoc dependencies backend."
     }
