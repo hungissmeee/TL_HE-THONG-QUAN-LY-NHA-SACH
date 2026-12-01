@@ -262,9 +262,9 @@ export function SuppliersPage() {
             <th><SortButton label="Trạng thái" active={sortKey==="is_deleted"} direction={sortDirection} onClick={()=>toggleSort("is_deleted")}/></th>
           </tr></thead>
           <tbody>
-            {sortedItems.map(item => <tr key={item.mancc} onDoubleClick={() => void openDetail(item.mancc)} className="interactive-row">
+            {sortedItems.map(item => <tr key={item.mancc} onClick={() => void openDetail(item.mancc)} className="interactive-row">
               <td className="code-cell">{item.mancc}</td>
-              <td><button className="table-link" onClick={()=>void openDetail(item.mancc)}>{item.tenncc}</button></td>
+              <td><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.mancc);}}>{item.tenncc}</button></td>
               <td>{item.sdt || "—"}</td><td>{item.diachi || "—"}</td><td>{item.mst || "—"}</td>
               <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.is_deleted ? "Ngừng hoạt động" : "Đang hoạt động"}</span></td>
             </tr>)}
