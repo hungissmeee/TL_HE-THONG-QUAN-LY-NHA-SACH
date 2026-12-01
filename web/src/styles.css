@@ -524,3 +524,345 @@
   }
 }
 
+/* POS layout shared by invoice creation and purchase receipt entry */
+.pos-modal {
+  width: min(1460px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pos-modal > .modal-header {
+  flex: 0 0 auto;
+}
+.pos-modal > .business-form.pos-layout {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.invoice-modal.pos-modal {
+  width: min(1460px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+}
+.pos-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 350px;
+  align-items: start;
+  gap: 16px;
+  padding: 18px;
+}
+.invoice-create-form.pos-layout,
+.import-editor.pos-layout {
+  gap: 16px;
+}
+.pos-main,
+.pos-side {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.pos-side {
+  position: sticky;
+  top: 0;
+}
+.pos-panel {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #39465A;
+  border-radius: 8px;
+  background: #1B2431;
+}
+.pos-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+.pos-panel-heading h3 {
+  margin: 0;
+  color: #F3F4F6;
+  font-size: 15px;
+  font-weight: 750;
+}
+.pos-panel-heading p {
+  margin: 4px 0 0;
+  color: #91A1B6;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.pos-count {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border: 1px solid #435168;
+  border-radius: 999px;
+  color: #C9D8E8;
+  background: #263448;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pos-fields {
+  display: grid;
+  gap: 12px;
+}
+.pos-fields > label,
+.pos-search-field,
+.pos-cash-field {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: #C9D5E3;
+  font-size: 12px;
+  font-weight: 650;
+}
+.pos-fields input,
+.pos-fields select,
+.pos-cash-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 39px;
+  padding: 8px 10px;
+  border: 1px solid #46546A;
+  border-radius: 5px;
+  color: #F3F4F6;
+  background: #263448;
+}
+.pos-fields input[readonly] {
+  color: #AAB7C8;
+  background: #202938;
+}
+.pos-search-control {
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 1px solid #52647D;
+  border-radius: 6px;
+  color: #9FB3CC;
+  background: #202938;
+}
+.pos-search-control:focus-within {
+  border-color: #60A5FA;
+  outline: 2px solid rgba(96,165,250,.2);
+}
+.pos-search-control input {
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+  padding: 8px 0;
+  border: 0;
+  outline: 0;
+  color: #F3F4F6;
+  background: transparent;
+}
+.pos-search-control input:focus {
+  outline: 0;
+}
+.pos-search-control input::placeholder {
+  color: #8291A5;
+}
+.pos-helper {
+  margin: 7px 0 0;
+  color: #91A1B6;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.pos-product-results {
+  max-height: 240px;
+  margin-top: 10px;
+}
+.pos-cart-panel {
+  display: grid;
+  gap: 0;
+}
+.pos-cart-card {
+  min-width: 0;
+  border-color: #435168;
+}
+.pos-cart-card .table-scroll {
+  max-height: min(48dvh, 430px);
+  overflow: auto;
+}
+.pos-cart-card .data-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.pos-cart-card .data-table td {
+  vertical-align: middle;
+}
+.pos-cart-card .empty-cell {
+  white-space: normal;
+}
+.pos-summary-stat,
+.pos-import-total,
+.pos-change-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pos-summary-stat {
+  padding: 9px 0 12px;
+  border-bottom: 1px solid #39465A;
+  color: #AAB7C8;
+  font-size: 12px;
+}
+.pos-summary-stat strong {
+  color: #E5E7EB;
+  font-size: 14px;
+}
+.pos-import-total {
+  align-items: flex-start;
+  padding: 14px 0;
+  color: #B9C7D8;
+  font-size: 12px;
+}
+.pos-import-total strong {
+  color: #F3F4F6;
+  font-size: 20px;
+  font-weight: 800;
+  text-align: right;
+}
+.pos-totals {
+  padding: 2px 0 12px;
+  border-bottom: 1px solid #39465A;
+}
+.pos-totals > div {
+  align-items: flex-start;
+  font-size: 12px;
+}
+.pos-totals .invoice-grand-total {
+  margin-top: 3px;
+  padding: 12px 10px;
+  border: 1px solid #435168;
+  border-radius: 6px;
+  background: #263448;
+}
+.pos-totals .invoice-grand-total strong {
+  color: #FFFFFF;
+  font-size: 20px;
+}
+.pos-cash-field {
+  margin-top: 13px;
+}
+.pos-cash-field input {
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pos-change-row {
+  margin-top: 12px;
+  padding: 10px 0 2px;
+  color: #AAB7C8;
+  font-size: 12px;
+}
+.pos-change-row strong {
+  color: #83D6AE;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.pos-error {
+  margin-top: 12px;
+}
+.pos-actions {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  gap: 8px;
+  margin-top: 15px;
+}
+.pos-actions > button {
+  min-width: 0;
+  justify-content: center;
+}
+.pos-actions-stack {
+  grid-template-columns: 1fr;
+}
+.pos-actions-stack > button {
+  width: 100%;
+}
+.import-editor .import-supplier-field {
+  position: relative;
+}
+.import-editor .import-supplier-entry {
+  align-items: end;
+}
+.import-editor .import-supplier-entry > label {
+  min-width: 0;
+}
+.import-editor .import-add-supplier {
+  min-height: 39px;
+  padding: 7px 9px;
+}
+.import-editor .import-supplier-results {
+  z-index: 5;
+  max-height: 190px;
+}
+.import-editor .import-lines {
+  gap: 12px;
+}
+.import-editor .import-cart-table input {
+  width: 100%;
+  min-width: 68px;
+  min-height: 34px;
+  padding: 6px 7px;
+}
+.import-editor .pos-cart-card .data-table {
+  min-width: 1020px;
+}
+.import-editor .pos-cart-card .data-table th:last-child,
+.import-editor .pos-cart-card .data-table td:last-child {
+  width: 54px;
+}
+@media (max-width: 1050px) {
+  .pos-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 12px;
+    padding: 14px;
+  }
+  .pos-panel {
+    padding: 12px;
+  }
+}
+@media (max-width: 850px) {
+  .pos-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pos-side {
+    position: static;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .pos-side .pos-checkout-panel {
+    align-self: stretch;
+  }
+}
+@media (max-width: 620px) {
+  .pos-modal,
+  .invoice-modal.pos-modal {
+    width: calc(100vw - 12px);
+    max-height: calc(100dvh - 12px);
+  }
+  .pos-layout {
+    gap: 10px;
+    padding: 10px;
+  }
+  .pos-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pos-panel {
+    padding: 11px;
+  }
+  .pos-actions {
+    grid-template-columns: 1fr;
+  }
+  .pos-cart-card .table-scroll {
+    max-height: 42dvh;
+  }
+}
+
