@@ -268,7 +268,7 @@ export function PromotionsPage() {
     <div className="table-card">
       <div className="table-footer"><div><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div></div>
       <div className="table-scroll">
-        <table className="data-table">
+        <table className="data-table promotion-list-table">
           <thead><tr>
             <th><SortHead label="Mã khuyến mãi" active={sortKey === "makm"} direction={direction} onClick={() => changeSort("makm")}/></th>
             <th><SortHead label="Tên chương trình" active={sortKey === "tenkm"} direction={direction} onClick={() => changeSort("tenkm")}/></th>
