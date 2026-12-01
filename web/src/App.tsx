@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList,
   FileBarChart, FileInput, FileText, Home, LogOut, Menu, Package,
-  Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X,
+  Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { api, type AuthResponse, type User } from "./api";
 import { CatalogPage, ProductsPage } from "./BusinessPages";
@@ -13,6 +13,7 @@ import { PromotionsPage } from "./PromotionsPage";
 import { ReturnsPage } from "./ReturnsPage";
 import { EmployeesPage } from "./EmployeesPage";
 import { ShiftsPage } from "./ShiftsPage";
+import { ReportsPage } from "./ReportsPage";
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
@@ -79,9 +80,9 @@ function LoginScreen({ onLogin }: { onLogin: (result: AuthResponse) => void }) {
   </main>;
 }
 
-function Sidebar({ user, permissions, active, onNavigate, onLogout, open, onClose }: {
+function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePassword, open, onClose }: {
   user: User; permissions: string[]; active: PageKey; onNavigate: (key: PageKey) => void;
-  onLogout: () => void; open: boolean; onClose: () => void;
+  onLogout: () => void; onChangePassword: () => void; open: boolean; onClose: () => void;
 }) {
   const permissionSet = useMemo(() => new Set(permissions), [permissions]);
   return <>
@@ -109,6 +110,7 @@ function Sidebar({ user, permissions, active, onNavigate, onLogout, open, onClos
           <div className="avatar">{(user.employee_name || user.username).slice(0, 1).toUpperCase()}</div>
           <div className="profile-copy"><div className="profile-name">{user.employee_name || user.username}</div><div className="profile-meta">{user.employee_code} · {user.role}</div></div>
         </div>
+        <button className="account-button" onClick={onChangePassword}><LockKeyhole size={15} />Đổi mật khẩu</button>
         <button className="logout-button" onClick={onLogout}><LogOut size={16} />Đăng xuất</button>
       </div>
     </aside>
@@ -123,6 +125,38 @@ function HomePage({ user }: { user: User }) {
     <div className="welcome-note">Các phân hệ nghiệp vụ sẽ được chuyển đổi lần lượt và đối chiếu với ứng dụng desktop.</div>
   </section>;
 }
+function ChangePasswordModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: (message: string) => void }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError("");
+    if (next !== confirm) { setError("Mật khẩu mới xác nhận không khớp."); return; }
+    if (next === current) { setError("Mật khẩu mới phải khác mật khẩu hiện tại."); return; }
+    setSaving(true);
+    try {
+      const result = await api.changePassword(current, next, confirm);
+      setCurrent(""); setNext(""); setConfirm(""); onSuccess(result.message);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể đổi mật khẩu."); }
+    finally { setSaving(false); }
+  }
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose(); }}>
+    <section className="business-modal" role="dialog" aria-modal="true" aria-label="Đổi mật khẩu">
+      <header className="modal-header"><h2>Đổi mật khẩu SQL Server</h2><button className="icon-button" onClick={onClose} aria-label="Đóng" disabled={saving}><X size={18}/></button></header>
+      <form className="business-form" onSubmit={submit}>
+        <label>Mật khẩu hiện tại<input type="password" value={current} onChange={event => setCurrent(event.target.value)} autoComplete="current-password" maxLength={128} required autoFocus/></label>
+        <label>Mật khẩu mới<input type="password" value={next} onChange={event => setNext(event.target.value)} autoComplete="new-password" maxLength={128} required/></label>
+        <label>Xác nhận mật khẩu mới<input type="password" value={confirm} onChange={event => setConfirm(event.target.value)} autoComplete="new-password" maxLength={128} required/></label>
+        <p className="muted">Mật khẩu được đổi trực tiếp trên SQL Server. Phiên đăng nhập hiện tại sẽ tiếp tục hoạt động nếu SQL Server xác nhận thành công.</p>
+        {error && <div className="business-error"><AlertCircle size={15}/><span>{error}</span></div>}
+        <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Hủy</button><button type="submit" className="primary-button" disabled={saving || !current || !next || !confirm}>{saving ? "Đang đổi..." : "Đổi mật khẩu"}</button></div>
+      </form>
+    </section>
+  </div>;
+}
+
 function PlaceholderPage({ title }: { title: string }) {
   return <section className="module-placeholder">
     <div className="placeholder-icon"><Package size={24} /></div>
@@ -137,6 +171,7 @@ export default function App() {
   const [active, setActive] = useState<PageKey>("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   useEffect(() => {
     const handleSessionExpired = () => {
       setAuth(null);
@@ -163,7 +198,7 @@ export default function App() {
   if (checking) return <main className="loading-screen"><div className="loading-spinner" /><span>Đang kiểm tra phiên đăng nhập...</span></main>;
   if (!auth) return <><LoginScreen onLogin={(result) => { setAuth(result); setNotice(""); }} />{notice && <div className="connection-notice"><AlertCircle size={16} />{notice}</div>}</>;
   return <div className="app-shell">
-    <Sidebar user={auth.user} permissions={auth.permissions} active={active} onNavigate={setActive} onLogout={logout} open={menuOpen} onClose={() => setMenuOpen(false)} />
+    <Sidebar user={auth.user} permissions={auth.permissions} active={active} onNavigate={setActive} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-area">
       <header className="topbar">
         <button className="icon-button menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
@@ -173,8 +208,9 @@ export default function App() {
       <div className="page-content">
         {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         <div className="page-heading"><div><h1>{pageTitles[active]}</h1></div></div>
-        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
+    {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}
   </div>;
 }
