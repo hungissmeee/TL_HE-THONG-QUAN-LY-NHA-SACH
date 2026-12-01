@@ -2924,32 +2924,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaKhuyenMai
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    DECLARE @LastNumber BIGINT;
-    SELECT @LastNumber = COALESCE(
-        MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
-    )
-    FROM dbo.CHUONG_TRINH_KM WITH (TABLOCKX, HOLDLOCK)
-    WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
-      AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
-
-    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
-    DECLARE @Code VARCHAR(20) = 'KM' + CASE
-        WHEN LEN(@Number) < 6
-            THEN REPLICATE('0', 6 - LEN(@Number)) + @Number
-        ELSE @Number
-    END;
-
-    IF LEN(@Code) > 20
-        THROW 52501, N'Mã khuyến mãi vượt quá 20 ký tự.', 1;
-
-    SELECT @Code AS MAKM;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_DanhSachNhaCungCap
     @TuKhoa NVARCHAR(200) = NULL,
@@ -2989,32 +2963,6 @@ BEGIN
     ORDER BY
         CASE WHEN ISNULL(IS_DELETED, 0) = 0 THEN 0 ELSE 1 END,
         TENNCC, MANCC;
-END;
-GO
-CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaNhaCungCap
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    DECLARE @LastNumber BIGINT;
-    SELECT @LastNumber = COALESCE(
-        MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17))), 0
-    )
-    FROM dbo.NHA_CUNG_CAP
-    WHERE UPPER(LEFT(MANCC, 3)) = 'NCC'
-      AND TRY_CONVERT(BIGINT, SUBSTRING(MANCC, 4, 17)) IS NOT NULL;
-
-    DECLARE @Number VARCHAR(17) = CONVERT(VARCHAR(17), @LastNumber + 1);
-    DECLARE @Code VARCHAR(20) = 'NCC' + CASE
-        WHEN LEN(@Number) < 3
-            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
-        ELSE @Number
-    END;
-
-    IF LEN(@Code) > 20
-        THROW 52502, N'Mã nhà cung cấp đã vượt quá 20 ký tự.', 1;
-
-    SELECT @Code AS MANCC;
 END;
 GO
 
@@ -3180,45 +3128,6 @@ BEGIN
 END;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaSanPham
-    @KhoaBang BIT = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    DECLARE @LastNumber BIGINT;
-    IF @KhoaBang = 1
-    BEGIN
-        SELECT @LastNumber = COALESCE(
-            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
-        )
-        FROM dbo.SAN_PHAM WITH (TABLOCKX, HOLDLOCK)
-        WHERE UPPER(LEFT(MASP, 2)) = 'SP'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
-    END
-    ELSE
-    BEGIN
-        SELECT @LastNumber = COALESCE(
-            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18))), 0
-        )
-        FROM dbo.SAN_PHAM
-        WHERE UPPER(LEFT(MASP, 2)) = 'SP'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MASP, 3, 18)) IS NOT NULL;
-    END;
-
-    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
-    DECLARE @Code VARCHAR(20) = 'SP' + CASE
-        WHEN LEN(@Number) < 3
-            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
-        ELSE @Number
-    END;
-
-    IF LEN(@Code) > 20
-        THROW 53232, N'Mã sản phẩm vượt quá 20 ký tự.', 1;
-
-    SELECT @Code AS MASP;
-END;
-GO
 
 
 /* =========================================================
@@ -3226,88 +3135,6 @@ GO
    ========================================================= */
 
 
-CREATE OR ALTER PROCEDURE dbo.sp_DuKienMaDanhMuc
-    @Loai VARCHAR(20),
-    @KhoaBang BIT = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    DECLARE @Prefix VARCHAR(3);
-    DECLARE @LastNumber BIGINT = 0;
-
-    IF @Loai = 'authors'
-    BEGIN
-        SET @Prefix = 'TG';
-        IF @KhoaBang = 1
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18))), 0)
-            FROM dbo.TAC_GIA WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MATG, 2)) = 'TG'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18)) IS NOT NULL;
-        ELSE
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18))), 0)
-            FROM dbo.TAC_GIA
-            WHERE UPPER(LEFT(MATG, 2)) = 'TG'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MATG, 3, 18)) IS NOT NULL;
-    END
-    ELSE IF @Loai = 'genres'
-    BEGIN
-        SET @Prefix = 'TL';
-        IF @KhoaBang = 1
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18))), 0)
-            FROM dbo.THE_LOAI WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MATL, 2)) = 'TL'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18)) IS NOT NULL;
-        ELSE
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18))), 0)
-            FROM dbo.THE_LOAI
-            WHERE UPPER(LEFT(MATL, 2)) = 'TL'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MATL, 3, 18)) IS NOT NULL;
-    END
-    ELSE IF @Loai = 'publishers'
-    BEGIN
-        SET @Prefix = 'NXB';
-        IF @KhoaBang = 1
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17))), 0)
-            FROM dbo.NHA_XUAT_BAN WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MANXB, 3)) = 'NXB'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17)) IS NOT NULL;
-        ELSE
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17))), 0)
-            FROM dbo.NHA_XUAT_BAN
-            WHERE UPPER(LEFT(MANXB, 3)) = 'NXB'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MANXB, 4, 17)) IS NOT NULL;
-    END
-    ELSE IF @Loai = 'brands'
-    BEGIN
-        SET @Prefix = 'TH';
-        IF @KhoaBang = 1
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18))), 0)
-            FROM dbo.THUONG_HIEU WITH (TABLOCKX, HOLDLOCK)
-            WHERE UPPER(LEFT(MATH, 2)) = 'TH'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18)) IS NOT NULL;
-        ELSE
-            SELECT @LastNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18))), 0)
-            FROM dbo.THUONG_HIEU
-            WHERE UPPER(LEFT(MATH, 2)) = 'TH'
-              AND TRY_CONVERT(BIGINT, SUBSTRING(MATH, 3, 18)) IS NOT NULL;
-    END
-    ELSE
-        THROW 53702, N'Loại danh mục không hợp lệ.', 1;
-
-    DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
-    DECLARE @Code VARCHAR(20) = @Prefix + CASE
-        WHEN LEN(@Number) < 3
-            THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
-        ELSE @Number
-    END;
-
-    IF LEN(@Code) > 20
-        THROW 53703, N'Mã danh mục vượt quá 20 ký tự.', 1;
-
-    SELECT @Code AS MA;
-END;
-GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_QuyenXoaMemDanhMuc
 AS
@@ -4396,8 +4223,6 @@ GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_QuyenSanPhamHienTai TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DuKienMaSanPham TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DuKienMaSanPham TO rl_NhanVienKho;
 
 GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_LuuSanPham TO rl_NhanVienKho;
@@ -4407,18 +4232,14 @@ GRANT EXECUTE ON dbo.sp_DoiTrangThaiNhaCungCap TO rl_QuanLy;
 
 GRANT SELECT ON dbo.vw_DanhSachKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLy TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DuKienMaKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_DanhSachNhaCungCap TO rl_KeToan;
-GRANT EXECUTE ON dbo.sp_DuKienMaNhaCungCap TO rl_QuanLy;
 
 GRANT EXECUTE ON dbo.sp_TaoKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_DoiTenKhuyenMai TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_XoaMemKhuyenMai TO rl_QuanLy;
 
-GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_DuKienMaDanhMuc TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_ThuNgan;
 GRANT EXECUTE ON dbo.sp_QuyenXoaMemDanhMuc TO rl_NhanVienKho;
