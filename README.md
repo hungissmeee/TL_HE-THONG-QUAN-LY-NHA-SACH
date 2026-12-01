@@ -436,7 +436,7 @@ Tệp database/sql_objects.sql có thể chạy lại để cập nhật các Vi
 
 ### 7.5. Cập nhật cơ sở dữ liệu đã tồn tại
 
-Trước khi nâng cấp database đang sử dụng, hãy đóng ứng dụng trên tất cả máy trạm. Trong toàn bộ quá trình cập nhật mã ứng dụng và chạy migration 013–025, không khởi chạy lại ứng dụng cho đến khi hoàn tất cả hai phía.
+Trước khi nâng cấp database đang sử dụng, hãy đóng ứng dụng trên tất cả máy trạm. Trong toàn bộ quá trình cập nhật mã ứng dụng và chạy migration 013–026, không khởi chạy lại ứng dụng cho đến khi hoàn tất cả hai phía.
 
 1. Sao lưu database và ghi nhận chính xác các migration đã áp dụng.
 2. Kiểm tra schema hiện tại và xác nhận database đã có các bảng, cột, khóa và dữ liệu nền mà migration yêu cầu.
@@ -448,7 +448,8 @@ Trước khi nâng cấp database đang sử dụng, hãy đóng ứng dụng tr
 8. Áp dụng migration 023 sau khi mã nguồn ứng dụng mới đã được triển khai. Không áp dụng migration 023 trước khi cập nhật mã ứng dụng vì migration sẽ xóa hai tên thủ tục cũ. Migration 023 giữ nguyên quyền: thu ngân chỉ xem khuyến mãi đang áp dụng; chế độ chọn nhà cung cấp cho phiếu nhập chỉ dành cho quản lý và nhân viên kho.
 9. Áp dụng migration 024 để xóa các Stored Procedure chỉ đọc đã được chuyển vào repository. Migration này loại bỏ các thủ tục đọc danh sách nhân viên báo cáo, danh mục, sản phẩm, hóa đơn, phiếu nhập, đổi trả, truy vấn ca và thông tin nhân viên/ca hiện tại. Chỉ áp dụng sau khi phiên bản ứng dụng mới đã được triển khai.
 10. Áp dụng migration 025 để xóa bốn Stored Procedure chỉ dùng để xem trước mã khuyến mãi, nhà cung cấp, sản phẩm và danh mục. Các Stored Procedure ghi dữ liệu vẫn tự cấp mã chính thức trong giao dịch/khóa riêng.
-11. Khởi chạy lại ứng dụng, kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
+11. Áp dụng migration 026 để khóa quy tắc: Nhân viên kho không được truyền giá bán khác 0 khi tạo sản phẩm; Quản lý/Admin có thể thiết lập giá bán.
+12. Khởi chạy lại ứng dụng, kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
 
 Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database đã áp dụng một migration trước đó, cần xác minh nội dung thực tế của đối tượng SQL và dữ liệu trước khi quyết định chạy lại. Đặc biệt, nếu migration 012 phiên bản cũ đã chạy, hãy chạy phiên bản hiện tại sau khi kiểm tra dữ liệu để bổ sung CHECK constraint lịch ca cố định. Nếu migration 015 từng chạy thất bại, hãy chạy lại phiên bản đã sửa sau khi bảo đảm migration 014 đã hoàn tất.
 
@@ -464,6 +465,7 @@ Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database 
 | 023_merge_promotion_supplier_list_procedures.sql | Hợp nhất hai chế độ liệt kê khuyến mãi và hai chế độ liệt kê nhà cung cấp vào các Stored Procedure dùng chung, có kiểm tra role. |
 | 024_move_remaining_reads_to_app.sql | Xóa các Stored Procedure chỉ đọc đã được chuyển sang SELECT có tham số trong repository; không thay đổi dữ liệu nghiệp vụ. |
 | 025_move_code_previews_to_app.sql | Xóa bốn Stored Procedure chỉ dùng xem trước mã; các thao tác ghi vẫn tự cấp mã chính thức trong transaction. |
+| 026_enforce_warehouse_product_price_permission.sql | Bổ sung kiểm tra quyền giá bán ngay trong Stored Procedure tạo/cập nhật sản phẩm. |
 
 Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Thử trên bản sao database trước khi triển khai thật.
 

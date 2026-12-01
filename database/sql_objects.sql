@@ -2237,6 +2237,10 @@ BEGIN
            OR @VAT IS NULL OR @VAT < 0 OR @VAT > 100
             THROW 53202, N'Tên, đơn vị tính, giá bán hoặc VAT không hợp lệ.', 1;
 
+        -- Nhân viên kho chỉ được tạo sản phẩm với giá bán 0; Quản lý/Admin thiết lập giá sau.
+        IF @IsCreate = 1 AND @IsManager = 0 AND @GIABAN <> 0
+            THROW 53217, N'Chỉ Quản lý hoặc Admin được thiết lập giá bán khi tạo sản phẩm.', 1;
+
         IF @LOAI NOT IN ('book', 'other')
             THROW 53203, N'Loại sản phẩm không hợp lệ.', 1;
 

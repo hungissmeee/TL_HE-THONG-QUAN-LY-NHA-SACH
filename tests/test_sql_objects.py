@@ -529,6 +529,28 @@ class SqlServerObjectTests(unittest.TestCase):
             readme.index("025_move_code_previews_to_app.sql"),
         )
 
+    def test_warehouse_cannot_set_sale_price_on_product_creation(self):
+        migration_010 = read_sql(MIGRATION_FILE)
+        migration_026 = read_sql(
+            ROOT / "database" / "migrations" / "026_enforce_warehouse_product_price_permission.sql"
+        )
+        expected_guard = (
+            "IF @IsCreate = 1 AND @IsManager = 0 AND @GIABAN <> 0"
+        )
+        for source_name, source in (
+            ("fresh install SQL objects", self.sql),
+            ("initial SQL migration", migration_010),
+            ("migration 026", migration_026),
+        ):
+            with self.subTest(source=source_name):
+                procedure = self._procedure(source, "sp_LuuSanPham")
+                self.assertIn(expected_guard, procedure)
+                self.assertIn("THROW 53217", procedure)
+                self.assertIn(
+                    "GIABAN = CASE WHEN @IsManager = 1 THEN @GIABAN ELSE GIABAN END",
+                    procedure,
+                )
+
     @staticmethod
     def _procedure(sql, name):
         declaration = re.search(
