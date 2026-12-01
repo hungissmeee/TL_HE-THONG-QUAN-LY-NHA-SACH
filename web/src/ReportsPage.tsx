@@ -372,10 +372,28 @@ export function ReportsPage() {
       <div className="table-scroll report-table-scroll">
         <table className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
           <thead>
-            {groupHeaders.length > 0 && <tr className="report-group-row">{groupHeaderCells}</tr>}
-            <tr>{(report?.headers || []).map((header, index) => groupHeaders.length > 0 && !detailColumns.has(index) ? null : <th key={index}>
-              {reportKey === "stock_card" ? header : <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}
-            </th>)}</tr>
+            {reportKey === "stock_movement" ? <>
+              <tr className="report-group-row report-stock-movement-groups">
+                <th colSpan={3} rowSpan={2}>Thông tin hàng hóa</th>
+                <th colSpan={2}>Tồn đầu kỳ</th>
+                <th colSpan={2}>Nhập trong kỳ</th>
+                <th colSpan={2}>Xuất trong kỳ</th>
+                <th colSpan={2}>Tồn cuối kỳ</th>
+              </tr>
+              <tr className="report-subgroup-row">
+                {(report?.headers || []).slice(3, 11).map((header, index) => {
+                  const column = index + 3;
+                  return <th key={column}>
+                    <button type="button" className="report-sort" onClick={() => toggleSort(column)}>{header}<span>{sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>
+                  </th>;
+                })}
+              </tr>
+            </> : <>
+              {groupHeaders.length > 0 && <tr className="report-group-row">{groupHeaderCells}</tr>}
+              <tr>{(report?.headers || []).map((header, index) => groupHeaders.length > 0 && !detailColumns.has(index) ? null : <th key={index}>
+                {reportKey === "stock_card" ? header : <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}
+              </th>)}</tr>
+            </>}
           </thead>
           <tbody>
             {loading ? <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>Đang tải dữ liệu...</td></tr>
