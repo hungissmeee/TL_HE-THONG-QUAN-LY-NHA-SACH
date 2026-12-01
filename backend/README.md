@@ -1,6 +1,6 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn và khuyến mãi. Các phân hệ đổi trả, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả. Các phân hệ đổi trả, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
@@ -57,6 +57,13 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 | POST | `/api/v1/promotions` | Tạo khuyến mãi; tỷ lệ giảm và thời hạn cố định sau khi tạo |
 | PATCH | `/api/v1/promotions/{promotion_code}/name` | Đổi tên, không thay đổi tỷ lệ giảm/thời hạn |
 | PATCH | `/api/v1/promotions/{promotion_code}/status` | Ngừng áp dụng khuyến mãi; không sửa lịch sử hóa đơn |
+| GET | `/api/v1/returns` | Tìm phiếu đổi trả theo ngày và từ khóa (Quản lý/Admin/Kế toán) |
+| GET | `/api/v1/returns/eligible-invoices` | Hóa đơn còn hiệu lực phát sinh trong ngày (Quản lý/Admin) |
+| GET | `/api/v1/returns/invoice/{invoice_code}/items` | Dòng hàng, số lượng đã xử lý và số lượng còn lại |
+| POST | `/api/v1/returns/preview` | Tính trước tiền hoàn và sản phẩm cần xác nhận khôi phục |
+| POST | `/api/v1/returns` | Lập phiếu đổi trả qua Stored Procedure, cập nhật tồn kho trong transaction |
+| GET | `/api/v1/returns/{return_code}` | Chi tiết phiếu đổi trả |
+| DELETE | `/api/v1/returns/{return_code}` | Xóa phiếu và đảo tồn kho (chỉ Admin) |
 | GET | `/api/v1/imports/lookups` | Dữ liệu nhà cung cấp, sản phẩm và nhân viên để lập phiếu |
 | GET | `/api/v1/imports/{import_code}` | Chi tiết phiếu, lịch sử kho và quyền sửa/hủy |
 | POST | `/api/v1/imports` | Lập phiếu nhập và cập nhật tồn kho qua Stored Procedure |
