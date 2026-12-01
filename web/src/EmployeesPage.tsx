@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Lock, LockOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type Employee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
 type EmployeeAccount = {
@@ -180,16 +181,16 @@ function EmployeeDetail({ employee, onClose, onChanged }: {
 
 export function EmployeesPage() {
   const [items, setItems] = useState<Employee[]>([]);
-  const [keyword, setKeyword] = useState("");
-  const [query, setQuery] = useState("");
+  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.employees.keyword", "");
+  const [query, setQuery] = usePersistentState("bookhub.pageState.employees.query", "");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [codePreview, setCodePreview] = useState("");
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<EmployeeDetailResponse | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>("manv");
-  const [direction, setDirection] = useState<Direction>("asc");
+  const [sortKey, setSortKey] = usePersistentState<SortKey>("bookhub.pageState.employees.sortKey", "manv");
+  const [direction, setDirection] = usePersistentState<Direction>("bookhub.pageState.employees.direction", "asc");
 
   const sorted = useMemo(
     () => [...items].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
@@ -206,7 +207,7 @@ export function EmployeesPage() {
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void load(""); }, [load]);
+  useEffect(() => { void load(query); }, [load]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
