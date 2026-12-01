@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type Supplier = {
   mancc: string;
@@ -129,9 +130,9 @@ function SupplierDetailModal({ supplier, canManage, onEdit, onToggleStatus, onCl
 export function SuppliersPage() {
   const [items, setItems] = useState<Supplier[]>([]);
   const [canManage, setCanManage] = useState(false);
-  const [keyword, setKeyword] = useState("");
-  const [query, setQuery] = useState("");
-  const [showInactive, setShowInactive] = useState(false);
+  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.suppliers.keyword", "");
+  const [query, setQuery] = usePersistentState("bookhub.pageState.suppliers.query", "");
+  const [showInactive, setShowInactive] = usePersistentState("bookhub.pageState.suppliers.showInactive", false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<Supplier | null>(null);
@@ -140,8 +141,8 @@ export function SuppliersPage() {
   const [viewing, setViewing] = useState<Supplier | null>(null);
   const [confirmStatus, setConfirmStatus] = useState<Supplier | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sortKey, setSortKey] = useState<SupplierSortKey>("mancc");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [sortKey, setSortKey] = usePersistentState<SupplierSortKey>("bookhub.pageState.suppliers.sortKey", "mancc");
+  const [sortDirection, setSortDirection] = usePersistentState<SortDirection>("bookhub.pageState.suppliers.sortDirection", "asc");
   const sortedItems = useMemo(
     () => [...items].sort((a, b) => compareValues(a[sortKey], b[sortKey]) * (sortDirection === "asc" ? 1 : -1)),
     [items, sortKey, sortDirection],
@@ -163,7 +164,7 @@ export function SuppliersPage() {
     }
   }, []);
 
-  useEffect(() => { void load("", false); }, [load]);
+  useEffect(() => { void load(query, showInactive); }, [load]);
 
   function search(event: FormEvent) {
     event.preventDefault();
