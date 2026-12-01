@@ -324,16 +324,15 @@ function EmployeeShiftsPage({ user }: { user: User }) {
     <div className="table-card">
       <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : isAccountant ? "Ca đang diễn ra và ca chờ kế toán ghi tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
       <div className="table-scroll"><table className="data-table">
-        <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th><th>Thao tác</th></tr></thead>
+        <thead><tr><th>Mã ca</th><th>Ca</th><th>Ngày làm</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Trạng thái ca</th><th>Đăng ký</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
-          {loading ? <tr><td colSpan={10} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
-            : items.length === 0 ? <tr><td colSpan={10} className="empty-cell">Hiện không có ca phù hợp để hiển thị.</td></tr>
-            : items.map(item => <tr key={item.maca}>
+          {loading ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+            : items.length === 0 ? <tr><td colSpan={9} className="empty-cell">Hiện không có ca phù hợp để hiển thị.</td></tr>
+            : items.map(item => <tr key={item.maca} onDoubleClick={() => setSelected(item)} className="interactive-row">
               <td>{item.maca}</td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td><ShiftStatus value={item.is_ended ? "Đã kết thúc" : "Đang diễn ra"}/></td>
               <td>{item.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</td><td>{money(item.tien_cuoi_ca)}</td>
-              <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Chi tiết ca " + item.maca} onClick={() => setSelected(item)} disabled={busy}>Xem</button></td>
             </tr>)}
         </tbody>
       </table></div>
@@ -463,15 +462,14 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
     <div className="table-card">
       <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
       <div className="table-scroll"><table className="data-table">
-        <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th><th>Thao tác</th></tr></thead>
+        <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
-          {loading && !summary ? <tr><td colSpan={8} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
+          {loading && !summary ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : current.length === 0 ? <tr><td colSpan={8} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
-            : current.map(item => <tr key={item.maca}>
+            : current.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
               <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
               <td>{item.so_nhan_vien}</td><td>{money(item.tien_cuoi_ca)}</td>
-              <td><button className="small-icon-button" onClick={() => void openDetail(item.maca)}>Chi tiết</button></td>
             </tr>)}
         </tbody>
       </table></div>
@@ -504,18 +502,16 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
           <th><SortHead label="Tiền đầu ca" active={sortKey === "tien_dau_ca"} direction={direction} onClick={() => changeSort("tien_dau_ca")}/></th>
           <th><SortHead label="Tiền cuối ca" active={sortKey === "tien_cuoi_ca"} direction={direction} onClick={() => changeSort("tien_cuoi_ca")}/></th>
           <th><SortHead label="Trạng thái" active={sortKey === "trang_thai"} direction={direction} onClick={() => changeSort("trang_thai")}/></th>
-          <th>Thao tác</th>
         </tr></thead>
         <tbody>
           {loading && history.length === 0 ? <tr><td colSpan={10} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : sortedHistory.length === 0 ? <tr><td colSpan={10} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
-            : sortedHistory.map(item => <tr key={item.maca}>
+            : sortedHistory.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
               <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td>{money(item.tien_dau_ca)} đ</td>
               <td>{item.tien_cuoi_ca == null ? "Chưa ghi" : money(item.tien_cuoi_ca) + " đ"}</td>
               <td><ShiftStatus value={item.trang_thai}/></td>
-              <td><button className="small-icon-button" onClick={() => void openDetail(item.maca)}>Chi tiết</button></td>
             </tr>)}
         </tbody>
       </table></div>
