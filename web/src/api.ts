@@ -14,7 +14,7 @@ function readCookie(name: string): string | null {
   return item ? decodeURIComponent(item.slice(prefix.length)) : null;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const method = (init.method || "GET").toUpperCase();
@@ -36,8 +36,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return payload;
 }
+
 export const api = {
-  login: (username: string, password: string) => request<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
-  me: () => request<AuthResponse>("/api/v1/auth/me"),
-  logout: () => request<{ authenticated: false }>("/api/v1/auth/logout", { method: "POST" }),
+  login: (username: string, password: string) => apiRequest<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  me: () => apiRequest<AuthResponse>("/api/v1/auth/me"),
+  logout: () => apiRequest<{ authenticated: false }>("/api/v1/auth/logout", { method: "POST" }),
 };
