@@ -75,7 +75,7 @@ function compare(a: unknown, b: unknown): number {
   if (a == null || a === "") return b == null || b === "" ? 0 : 1;
   if (b == null || b === "") return -1;
   const left = String(a); const right = String(b);
-  if (/^-?\\d+(?:\\.\\d+)?$/.test(left) && /^-?\\d+(?:\\.\\d+)?$/.test(right)) return Number(left) - Number(right);
+  if (/^-?\d+(?:\.\d+)?$/.test(left) && /^-?\d+(?:\.\d+)?$/.test(right)) return Number(left) - Number(right);
   return new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(left, right);
 }
 function Modal({ title, children, onClose, wide = false }: {
@@ -112,7 +112,7 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cash = Number(openingCash);
-    if (!Number.isFinite(cash) || cash < 0 || !/^\\d+(?:\\.\\d{1,2})?$/.test(openingCash.trim())) {
+    if (!Number.isFinite(cash) || cash < 0 || !/^\d+(?:\.\d{1,2})?$/.test(openingCash.trim())) {
       setError("Tiền đầu ca phải là số không âm, tối đa 2 chữ số thập phân."); return;
     }
     if (!workDate) { setError("Vui lòng chọn ngày làm."); return; }
@@ -163,7 +163,7 @@ function ClosingCash({ shift, onClose, onSaved }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cash = Number(amount);
-    if (!amount.trim() || !Number.isFinite(cash) || cash < 0 || !/^\\d+(?:\\.\\d{1,2})?$/.test(amount.trim())) {
+    if (!amount.trim() || !Number.isFinite(cash) || cash < 0 || !/^\d+(?:\.\d{1,2})?$/.test(amount.trim())) {
       setError("Tiền cuối ca phải là số không âm, tối đa 2 chữ số thập phân."); return;
     }
     if (!window.confirm("Xác nhận ghi tiền cuối ca " + shift.maca + " là " + money(cash) + " VNĐ? Mỗi ca chỉ được ghi một lần.")) return;
