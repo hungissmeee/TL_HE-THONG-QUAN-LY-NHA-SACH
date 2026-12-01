@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Lock, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
+import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
 import { apiRequest, type User } from "./api";
 
 type Direction = "asc" | "desc";
@@ -393,16 +393,15 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
   }, []);
 
   useEffect(() => {
-    void load("", period, startDate, endDate);
+    void load(query, period, startDate, endDate);
     const timer = window.setInterval(() => { void load(query, period, startDate, endDate); }, 30000);
     return () => window.clearInterval(timer);
-  }, [load, period, startDate, endDate]);
+  }, [load, query, period, startDate, endDate]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const term = keyword.trim();
     setQuery(term);
-    void load(term, period, startDate, endDate);
   }
 
   async function openDetail(maca: number) {
