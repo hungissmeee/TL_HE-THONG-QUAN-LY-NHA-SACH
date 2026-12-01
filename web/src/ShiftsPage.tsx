@@ -507,7 +507,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
           {loading && history.length === 0 ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : sortedHistory.length === 0 ? <tr><td colSpan={9} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
             : sortedHistory.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
-              <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+              <td><button type="button" className="table-link" onClick={() => void openDetail(item.maca)}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td>{money(item.tien_dau_ca)} đ</td>
               <td>{item.tien_cuoi_ca == null ? "Chưa ghi" : money(item.tien_cuoi_ca) + " đ"}</td>
