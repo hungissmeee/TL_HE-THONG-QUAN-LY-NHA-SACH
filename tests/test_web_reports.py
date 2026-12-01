@@ -100,10 +100,10 @@ class ReportsApiTests(unittest.TestCase):
             payload["group_headers"],
             [
                 {"start": 0, "end": 2, "label": "Thông tin hàng hóa"},
-                {"start": 3, "end": 4, "label": "Đầu kỳ"},
-                {"start": 5, "end": 6, "label": "Nhập kho trong kỳ"},
-                {"start": 7, "end": 8, "label": "Xuất kho trong kỳ"},
-                {"start": 9, "end": 10, "label": "Cuối kỳ"},
+                {"start": 3, "end": 4, "label": "Tồn đầu kỳ"},
+                {"start": 5, "end": 6, "label": "Nhập trong kỳ"},
+                {"start": 7, "end": 8, "label": "Xuất trong kỳ"},
+                {"start": 9, "end": 10, "label": "Tồn cuối kỳ"},
             ],
         )
         revenue = _payload("revenue", REPORTS["revenue"], [], "month")
