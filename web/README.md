@@ -8,7 +8,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 2. Từ thư mục gốc, cài dependencies backend: `python -m pip install -r backend/requirements.txt`.
 3. Sao chép `.env.example` ở thư mục gốc thành `.env`; cập nhật các biến `BOOKSTORE_SQL_*` cho SQL Server thực tế. File `.env` bị Git bỏ qua.
 4. Trong thư mục `web`, chạy `npm install` một lần.
-5. Từ thư mục gốc chạy `python -m backend` và từ `web` chạy `npm run dev`. Trên Windows có thể dùng `.`\\`start.ps1` để mở cả hai tiến trình.
+5. Từ thư mục gốc chạy `python -m backend` và từ `web` chạy `npm run dev`. Trên Windows có thể dùng `.\start.ps1` để mở cả hai tiến trình.
 
 Vite nạp cấu hình từ file `.env` ở thư mục gốc. Mẫu mặc định cho thử nghiệm DDNS dùng `BOOKSTORE_VITE_HOST=0.0.0.0`, `BOOKSTORE_VITE_PORT=80` và hostname `qhung.ddns.net`. Request `/api` được proxy về FastAPI tại `127.0.0.1:8000`; trình duyệt chỉ gọi cùng origin, không kết nối SQL Server trực tiếp.
 
