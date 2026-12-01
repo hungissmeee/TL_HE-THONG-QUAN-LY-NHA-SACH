@@ -272,58 +272,97 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
     } finally { setSaving(false); }
   }
 
-  return <Modal title="Lập phiếu đổi trả" onClose={onClose} wide>
-    <div className="business-form return-creator">
-      <div className="form-grid">
-        <label>Hóa đơn gốc *
-          <input value={invoiceSearch} onChange={event => { setInvoiceSearch(event.target.value); setInvoiceCode(""); }} onBlur={selectTypedInvoice} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); selectTypedInvoice(); } }} disabled={loadingInvoices || !invoices.length} placeholder="Nhập mã hóa đơn để tìm..."/>
-          {invoiceSearch.trim() && !invoices.some(item => item.mahd === invoiceCode) && <div className="return-invoice-results">{filteredInvoices.slice(0, 8).map(item => <button type="button" key={item.mahd} onMouseDown={event => event.preventDefault()} onClick={() => chooseInvoice(item)}><strong>{item.mahd}</strong><small>{dateTime(item.ngaylap)}</small></button>)}</div>}
-        </label>
-        <label>Lý do đổi trả *
-          <input value={reason} onChange={event => setReason(event.target.value)} maxLength={255} placeholder="Nhập lý do đổi trả"/>
-        </label>
-      </div>
-      {loadingInvoices && <div className="empty-cell"><LoaderCircle size={16}/> Đang tải hóa đơn...</div>}
-      {invoiceData && <div className="inline-notice">
-        Hóa đơn lập lúc {dateTime(invoiceData.invoice_date)} · Tỷ lệ giảm trên hóa đơn: {money(invoiceData.discount_rate)}%
-      </div>}
-      {loadingItems ? <div className="empty-cell"><LoaderCircle size={16}/> Đang tải sản phẩm...</div> :
-        invoiceData && <section className="return-lines">
-          <h3>Sản phẩm cần xử lý</h3>
-          <div className="table-scroll">
-            <table className="data-table return-cart-table">
-              <thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đã mua</th><th>Đã xử lý</th><th>Còn lại</th><th>Số lượng</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
-              <tbody>
-                {lines.map(line => <tr key={line.product_code}>
-                  <td>{line.product_code}</td><td>{line.product_name}</td><td>{line.purchased}</td><td>{line.processed}</td><td>{line.remaining}</td>
-                  <td><input aria-label={"Số lượng trả " + line.product_code} type="number" min="0" max={line.remaining} step="1" value={line.quantity} onChange={event => updateLine(line.product_code, "quantity", event.target.value)}/></td>
-                  <td><select aria-label={"Tình trạng " + line.product_code} value={line.condition} onChange={event => updateLine(line.product_code, "condition", event.target.value)}><option value={1}>Còn nguyên vẹn</option><option value={0}>Đã hỏng</option></select></td>
-                  <td><select aria-label={"Hình thức " + line.product_code} value={line.action} onChange={event => updateLine(line.product_code, "action", event.target.value)}><option value={0}>Hoàn tiền</option><option value={1}>Đổi cùng mã</option></select></td>
-                </tr>)}
-              </tbody>
-            </table>
-          </div>
-        </section>}
-      {previewError && <ErrorText message={previewError}/>}
-      {preview && <>
-        <div className="return-preview">
-          <div><span>Tổng trước khi trả</span><strong>{money(preview.before_total)} đ</strong></div>
-          <div><span>Tổng sau khi trả</span><strong>{money(preview.after_total)} đ</strong></div>
-          <div><span>Tiền hoàn dự kiến</span><strong>{money(preview.total_refund)} đ</strong></div>
-        </div>
-        {preview.deleted_products_to_restore.length > 0 && <div className="inline-notice">
-          Sản phẩm đã ngừng kinh doanh sẽ được yêu cầu xác nhận khôi phục trước khi hoàn hàng.
-        </div>}
-      </>}
-      <ErrorText message={error}/>
-      <div className="modal-actions">
-        <button type="button" className="secondary-button" onClick={onClose}>Đóng</button>
-        <button type="button" className="primary-button" disabled={saving || previewing || loadingInvoices || loadingItems || !selected.length || !preview} onClick={() => void submit()}>
-          {saving ? "Đang lập phiếu..." : previewing ? "Đang tính tiền..." : "Lưu phiếu đổi trả"}
-        </button>
+  const selectedQuantity = selected.reduce((sum, item) => sum + item.quantity, 0);
+  return <section className="pos-page-shell return-pos-page" aria-label="Lập phiếu đổi trả">
+    <div className="pos-page-header">
+      <div><h2>Lập phiếu đổi trả</h2><p>Chọn hóa đơn gốc, xác định hàng trả và kiểm tra khoản hoàn trước khi lưu</p></div>
+      <button type="button" className="secondary-button" onClick={onClose} disabled={saving}><X size={16}/> Quay lại danh sách</button>
+    </div>
+    <div className="pos-page-content">
+      <div className="business-form pos-layout return-pos-layout">
+        <section className="pos-main">
+          <section className="pos-panel return-invoice-panel">
+            <div className="pos-panel-heading">
+              <div><h3>Hóa đơn gốc</h3><p>Tìm theo mã hóa đơn để tải các mặt hàng còn đủ điều kiện đổi trả</p></div>
+              {invoiceCode && <span className="pos-count">{invoiceCode}</span>}
+            </div>
+            <label className="pos-search-field">
+              <span>Tìm hóa đơn gốc *</span>
+              <div className="pos-search-control"><Search size={17}/><input aria-label="Hóa đơn gốc" value={invoiceSearch} onChange={event => { setInvoiceSearch(event.target.value); setInvoiceCode(""); }} onBlur={selectTypedInvoice} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); selectTypedInvoice(); } }} disabled={loadingInvoices || !invoices.length} placeholder="Nhập mã hóa đơn..."/></div>
+              {invoiceSearch.trim() && !invoices.some(item => item.mahd === invoiceCode) && <div className="return-invoice-results">{filteredInvoices.slice(0, 8).map(item => <button type="button" key={item.mahd} onMouseDown={event => event.preventDefault()} onClick={() => chooseInvoice(item)}><strong>{item.mahd}</strong><small>{dateTime(item.ngaylap)}</small></button>)}</div>}
+            </label>
+            {loadingInvoices && <div className="return-loading"><LoaderCircle size={16} className="spin"/> Đang tải hóa đơn đủ điều kiện...</div>}
+            {invoiceData && <div className="return-invoice-banner">
+              <div><span>Hóa đơn</span><strong>{invoiceData.invoice_code}</strong></div>
+              <div><span>Ngày lập</span><strong>{dateTime(invoiceData.invoice_date)}</strong></div>
+              <div><span>Giảm giá gốc</span><strong>{money(invoiceData.discount_rate)}%</strong></div>
+            </div>}
+            {!loadingInvoices && !invoices.length && <div className="return-empty-state">Không có hóa đơn nào đủ điều kiện đổi trả.</div>}
+          </section>
+
+          <section className="pos-panel return-lines-panel">
+            <div className="pos-panel-heading">
+              <div><h3>Sản phẩm trong hóa đơn</h3><p>Đối chiếu số lượng đã mua, đã xử lý và số lượng còn có thể trả</p></div>
+              <span className="pos-count">{selected.length} dòng · {selectedQuantity} sản phẩm trả</span>
+            </div>
+            {loadingItems ? <div className="return-loading"><LoaderCircle size={16} className="spin"/> Đang tải sản phẩm...</div> :
+              invoiceData ? <div className="table-card pos-cart-card return-cart-card">
+                <div className="table-scroll">
+                  <table className="data-table return-cart-table">
+                    <thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đã mua</th><th>Đã xử lý</th><th>Còn lại</th><th>Số lượng trả</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
+                    <tbody>
+                      {lines.map(line => <tr key={line.product_code} className={line.quantity > 0 ? "return-selected-row" : ""}>
+                        <td className="code-cell">{line.product_code}</td><td>{line.product_name}</td><td>{line.purchased}</td><td>{line.processed}</td><td>{line.remaining}</td>
+                        <td><input aria-label={"Số lượng trả " + line.product_code} type="number" min="0" max={line.remaining} step="1" value={line.quantity} onChange={event => updateLine(line.product_code, "quantity", event.target.value)}/></td>
+                        <td><select aria-label={"Tình trạng " + line.product_code} value={line.condition} onChange={event => updateLine(line.product_code, "condition", event.target.value)}><option value={1}>Còn nguyên vẹn</option><option value={0}>Đã hỏng</option></select></td>
+                        <td><select aria-label={"Hình thức " + line.product_code} value={line.action} onChange={event => updateLine(line.product_code, "action", event.target.value)}><option value={0}>Hoàn tiền</option><option value={1}>Đổi cùng mã</option></select></td>
+                      </tr>)}
+                      {!lines.length && <tr><td colSpan={8} className="empty-cell">Hóa đơn này không còn sản phẩm đủ điều kiện đổi trả.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </div> : <div className="return-empty-state">Chọn hóa đơn gốc để hiển thị các mặt hàng có thể xử lý.</div>}
+          </section>
+        </section>
+
+        <aside className="pos-side return-pos-side">
+          <section className="pos-panel return-reason-panel">
+            <div className="pos-panel-heading"><div><h3>Thông tin xử lý</h3><p>Ghi rõ nguyên nhân khách trả hàng</p></div></div>
+            <label className="pos-fields return-reason-field">Lý do đổi trả *
+              <input aria-label="Lý do đổi trả" value={reason} onChange={event => setReason(event.target.value)} maxLength={255} placeholder="Ví dụ: Sách bị lỗi, in thiếu trang..."/>
+            </label>
+            <div className="return-policy-hint">Mỗi mặt hàng cần chọn tình trạng thực tế. Hàng đổi cùng mã chỉ áp dụng khi sản phẩm trả đã hỏng.</div>
+          </section>
+
+          <section className="pos-panel return-summary-panel">
+            <div className="pos-panel-heading"><div><h3>Tổng kết đổi trả</h3><p>Giá trị được hệ thống tính từ hóa đơn gốc</p></div></div>
+            <div className="return-summary-stats">
+              <div><span>Dòng hàng chọn</span><strong>{selected.length}</strong></div>
+              <div><span>Tổng số lượng trả</span><strong>{selectedQuantity}</strong></div>
+            </div>
+            {previewing && <div className="return-loading"><LoaderCircle size={15} className="spin"/> Đang tính tiền hoàn...</div>}
+            {previewError && <ErrorText message={previewError}/>}
+            {preview && <>
+              <div className="return-summary-values">
+                <div><span>Tổng trước khi trả</span><strong>{money(preview.before_total)} đ</strong></div>
+                <div><span>Tổng sau khi trả</span><strong>{money(preview.after_total)} đ</strong></div>
+                <div className="return-refund-total"><span>Tiền hoàn dự kiến</span><strong>{money(preview.total_refund)} đ</strong></div>
+              </div>
+              {preview.deleted_products_to_restore.length > 0 && <div className="inline-notice">Sản phẩm đã ngừng kinh doanh sẽ yêu cầu xác nhận khôi phục trước khi hoàn hàng.</div>}
+            </>}
+            {!preview && !previewing && !previewError && <div className="return-summary-empty">Chọn số lượng trả ở bảng bên trái để tính khoản hoàn dự kiến.</div>}
+            <ErrorText message={error}/>
+            <div className="pos-actions pos-actions-stack return-pos-actions">
+              <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Quay lại danh sách</button>
+              <button type="button" className="primary-button" disabled={saving || previewing || loadingInvoices || loadingItems || !selected.length || !preview || !reason.trim()} onClick={() => void submit()}>
+                {saving ? "Đang lập phiếu..." : previewing ? "Đang tính tiền..." : "Xác nhận lập phiếu"}
+              </button>
+            </div>
+          </section>
+        </aside>
       </div>
     </div>
-  </Modal>;
+  </section>;
 }
 
 function ReturnDetail({ data, onClose, onDelete }: {
