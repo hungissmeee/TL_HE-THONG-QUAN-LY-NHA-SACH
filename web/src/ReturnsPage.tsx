@@ -1,0 +1,438 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Eye, LoaderCircle, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { apiRequest } from "./api";
+
+type ReturnRow = {
+  mapdt: string;
+  ngay: string;
+  mahd: string;
+  tennv: string;
+  reason: string;
+  quantity: number;
+  refund: number | string;
+};
+type ReturnPermissions = { can_create: boolean; can_delete: boolean };
+type ReturnListResponse = { items: ReturnRow[]; permissions: ReturnPermissions };
+type ReturnInvoice = { mahd: string; ngaylap: string };
+type InvoiceItem = {
+  product_code: string;
+  product_name: string;
+  unit: string;
+  purchased: number;
+  processed: number;
+  refunded: number;
+  remaining: number;
+  original_price: number | string;
+};
+type InvoiceItemsResponse = {
+  invoice_code: string;
+  invoice_date: string;
+  discount_rate: number | string;
+  items: InvoiceItem[];
+};
+type ReturnLine = InvoiceItem & { quantity: number; condition: 0 | 1; action: 0 | 1 };
+type SelectedLine = { product_code: string; quantity: number; condition: 0 | 1; action: 0 | 1 };
+type RestoreProduct = { product_code: string; product_name: string };
+type ReturnPreview = {
+  total_refund: number | string;
+  before_total: number | string;
+  after_total: number | string;
+  deleted_products_to_restore: RestoreProduct[];
+};
+type ReturnHeader = {
+  mapdt: string;
+  ngay: string;
+  reason: string;
+  refund: number | string;
+  mahd: string;
+  manv: string;
+  tennv: string;
+  ngay_hd: string | null;
+};
+type ReturnDetailData = { header: ReturnHeader; items: Array<{
+  masp: string; tensp: string; quantity: number; condition: string; action: string;
+}>; permissions: { can_delete: boolean } };
+type Direction = "asc" | "desc";
+type SortKey = "mapdt" | "ngay" | "mahd" | "tennv" | "reason" | "quantity" | "refund";
+
+function compare(a: unknown, b: unknown): number {
+  if (a == null || a === "") return b == null || b === "" ? 0 : 1;
+  if (b == null || b === "") return -1;
+  const x = String(a); const y = String(b);
+  if (/^-?\\d+(?:\\.\\d+)?$/.test(x) && /^-?\\d+(?:\\.\\d+)?$/.test(y)) return Number(x) - Number(y);
+  return new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(x, y);
+}
+function money(value: number | string): string {
+  return Number(value || 0).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function dateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("vi-VN", {
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+function dateOnly(value: string): string {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString("vi-VN");
+}
+function localDate(value: Date): string {
+  return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
+}
+function Modal({ title, children, onClose, wide = false }: {
+  title: string; children: React.ReactNode; onClose: () => void; wide?: boolean;
+}) {
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className={"business-modal " + (wide ? "business-modal-wide" : "")} role="dialog" aria-modal="true" aria-label={title}>
+      <header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>
+      {children}
+    </section>
+  </div>;
+}
+function ErrorText({ message }: { message: string }) {
+  return message ? <div className="business-error"><AlertCircle size={15}/>{message}</div> : null;
+}
+function SortHead({ label, active, direction, onClick }: {
+  label: string; active: boolean; direction: Direction; onClick: () => void;
+}) {
+  return <button type="button" className="table-sort-button" onClick={onClick}>
+    {label}<span aria-hidden="true">{active ? (direction === "asc" ? "↑" : "↓") : "↕"}</span>
+  </button>;
+}
+
+function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
+  const [invoices, setInvoices] = useState<ReturnInvoice[]>([]);
+  const [invoiceCode, setInvoiceCode] = useState("");
+  const [invoiceData, setInvoiceData] = useState<InvoiceItemsResponse | null>(null);
+  const [lines, setLines] = useState<ReturnLine[]>([]);
+  const [reason, setReason] = useState("");
+  const [loadingInvoices, setLoadingInvoices] = useState(true);
+  const [loadingItems, setLoadingItems] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState<ReturnPreview | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<{ items: ReturnInvoice[] }>("/api/v1/returns/eligible-invoices")
+      .then(result => {
+        if (cancelled) return;
+        setInvoices(result.items);
+        if (result.items.length) setInvoiceCode(result.items[0].mahd);
+      })
+      .catch(reason => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : "Không thể tải hóa đơn đủ điều kiện.");
+      })
+      .finally(() => { if (!cancelled) setLoadingInvoices(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!invoiceCode) {
+      setInvoiceData(null); setLines([]); setPreview(null); return;
+    }
+    let cancelled = false;
+    setLoadingItems(true); setError(""); setPreview(null);
+    apiRequest<InvoiceItemsResponse>("/api/v1/returns/invoice/" + encodeURIComponent(invoiceCode) + "/items")
+      .then(result => {
+        if (cancelled) return;
+        setInvoiceData(result);
+        setLines(result.items.map(item => ({ ...item, quantity: 0, condition: 1, action: 0 })));
+      })
+      .catch(reason => {
+        if (!cancelled) { setInvoiceData(null); setLines([]); setError(reason instanceof Error ? reason.message : "Không thể tải sản phẩm trong hóa đơn."); }
+      })
+      .finally(() => { if (!cancelled) setLoadingItems(false); });
+    return () => { cancelled = true; };
+  }, [invoiceCode]);
+
+  const selected = useMemo<SelectedLine[]>(
+    () => lines.filter(line => line.quantity > 0).map(line => ({
+      product_code: line.product_code, quantity: line.quantity,
+      condition: line.condition, action: line.action,
+    })),
+    [lines],
+  );
+  const selectedJson = useMemo(() => JSON.stringify(selected), [selected]);
+
+  useEffect(() => {
+    if (!invoiceCode || selected.length === 0) {
+      setPreview(null); setPreviewError("");
+      return;
+    }
+    if (selected.some(item => item.action === 1 && item.condition !== 0)) {
+      setPreview(null);
+      setPreviewError("Chỉ được đổi sản phẩm cùng mã khi hàng trả đã hỏng.");
+      return;
+    }
+    let cancelled = false;
+    setPreviewError("");
+    apiRequest<ReturnPreview>("/api/v1/returns/preview", {
+      method: "POST", body: JSON.stringify({ invoice_code: invoiceCode, items: selected }),
+    }).then(result => {
+      if (!cancelled) { setPreview(result); setPreviewError(""); }
+    }).catch(reason => {
+      if (!cancelled) {
+        setPreview(null);
+        setPreviewError(reason instanceof Error ? reason.message : "Không thể tính tiền hoàn.");
+      }
+    });
+    return () => { cancelled = true; };
+  }, [invoiceCode, selectedJson]);
+
+  function updateLine(code: string, field: "quantity" | "condition" | "action", value: string) {
+    setLines(old => old.map(line => {
+      if (line.product_code !== code) return line;
+      if (field === "quantity") return { ...line, quantity: Math.max(0, Math.min(line.remaining, Math.trunc(Number(value) || 0))) };
+      if (field === "condition") return { ...line, condition: Number(value) as 0 | 1 };
+      return { ...line, action: Number(value) as 0 | 1 };
+    }));
+  }
+
+  async function submit() {
+    if (!invoiceCode) { setError("Vui lòng chọn hóa đơn."); return; }
+    if (!reason.trim()) { setError("Vui lòng nhập lý do đổi trả."); return; }
+    if (!selected.length) { setError("Vui lòng chọn ít nhất một sản phẩm cần xử lý."); return; }
+    if (selected.some(item => item.action === 1 && item.condition !== 0)) {
+      setError("Chỉ được đổi sản phẩm cùng mã khi hàng trả đã hỏng."); return;
+    }
+    if (!preview) { setError(previewError || "Chưa tính được tiền hoàn. Vui lòng kiểm tra lại các dòng hàng."); return; }
+
+    let confirmedRestoreCodes: string[] = [];
+    const restoreProducts = preview.deleted_products_to_restore || [];
+    if (restoreProducts.length) {
+      const listing = restoreProducts.map(item => "• " + item.product_name + " (" + item.product_code + ")").join("\n");
+      const confirmed = window.confirm(
+        "Các sản phẩm sau đã ngừng kinh doanh hoặc bị xóa mềm:\n\n" + listing +
+        "\n\nHoàn hàng nguyên vẹn sẽ khôi phục sản phẩm và cộng lại tồn kho. Bạn có chắc chắn muốn tiếp tục?",
+      );
+      if (!confirmed) return;
+      confirmedRestoreCodes = restoreProducts.map(item => item.product_code);
+    }
+
+    setSaving(true); setError("");
+    try {
+      const result = await apiRequest<{ mapdt: string; mahd: string; total_refund: number | string; restored_products: string[] }>(
+        "/api/v1/returns",
+        { method: "POST", body: JSON.stringify({
+          invoice_code: invoiceCode, reason: reason.trim(), items: selected,
+          confirmed_restore_codes: confirmedRestoreCodes,
+        }) },
+      );
+      const restored = result.restored_products?.length
+        ? " Đã khôi phục sản phẩm: " + result.restored_products.join(", ") + "."
+        : "";
+      onSaved("Đã lập phiếu " + result.mapdt + " cho hóa đơn " + result.mahd +
+        ". Tổng tiền hoàn: " + money(result.total_refund) + " đ." + restored);
+    } catch (reasonValue) {
+      setError(reasonValue instanceof Error ? reasonValue.message : "Không thể lập phiếu đổi trả.");
+    } finally { setSaving(false); }
+  }
+
+  return <Modal title="Lập phiếu đổi trả" onClose={onClose} wide>
+    <div className="business-form return-creator">
+      <div className="form-grid">
+        <label>Hóa đơn gốc *
+          <select value={invoiceCode} onChange={event => setInvoiceCode(event.target.value)} disabled={loadingInvoices || !invoices.length}>
+            {invoices.map(item => <option key={item.mahd} value={item.mahd}>{item.mahd} | {dateTime(item.ngaylap)}</option>)}
+            {!loadingInvoices && invoices.length === 0 && <option value="">Không có hóa đơn đủ điều kiện hôm nay</option>}
+          </select>
+        </label>
+        <label>Lý do đổi trả *
+          <input value={reason} onChange={event => setReason(event.target.value)} maxLength={255} placeholder="Nhập lý do đổi trả"/>
+        </label>
+      </div>
+      {loadingInvoices && <div className="empty-cell"><LoaderCircle size={16}/> Đang tải hóa đơn...</div>}
+      {invoiceData && <div className="inline-notice">
+        Hóa đơn lập lúc {dateTime(invoiceData.invoice_date)} · Tỷ lệ giảm trên hóa đơn: {money(invoiceData.discount_rate)}%
+      </div>}
+      {loadingItems ? <div className="empty-cell"><LoaderCircle size={16}/> Đang tải sản phẩm...</div> :
+        invoiceData && <section className="return-lines">
+          <h3>Sản phẩm cần xử lý</h3>
+          <div className="table-scroll">
+            <table className="data-table return-cart-table">
+              <thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đã mua</th><th>Đã xử lý</th><th>Còn lại</th><th>Số lượng</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
+              <tbody>
+                {lines.map(line => <tr key={line.product_code}>
+                  <td>{line.product_code}</td><td>{line.product_name}</td><td>{line.purchased}</td><td>{line.processed}</td><td>{line.remaining}</td>
+                  <td><input aria-label={"Số lượng trả " + line.product_code} type="number" min="0" max={line.remaining} step="1" value={line.quantity} onChange={event => updateLine(line.product_code, "quantity", event.target.value)}/></td>
+                  <td><select aria-label={"Tình trạng " + line.product_code} value={line.condition} onChange={event => updateLine(line.product_code, "condition", event.target.value)}><option value={1}>Còn nguyên vẹn</option><option value={0}>Đã hỏng</option></select></td>
+                  <td><select aria-label={"Hình thức " + line.product_code} value={line.action} onChange={event => updateLine(line.product_code, "action", event.target.value)}><option value={0}>Hoàn tiền</option><option value={1}>Đổi cùng mã</option></select></td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
+        </section>}
+      {previewError && <ErrorText message={previewError}/>}
+      {preview && <>
+        <div className="return-preview">
+          <div><span>Tổng trước khi trả</span><strong>{money(preview.before_total)} đ</strong></div>
+          <div><span>Tổng sau khi trả</span><strong>{money(preview.after_total)} đ</strong></div>
+          <div><span>Tiền hoàn dự kiến</span><strong>{money(preview.total_refund)} đ</strong></div>
+        </div>
+        {preview.deleted_products_to_restore.length > 0 && <div className="inline-notice">
+          Sản phẩm đã ngừng kinh doanh sẽ được yêu cầu xác nhận khôi phục trước khi hoàn hàng.
+        </div>}
+      </>}
+      <ErrorText message={error}/>
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" onClick={onClose}>Đóng</button>
+        <button type="button" className="primary-button" disabled={saving || loadingInvoices || loadingItems || !selected.length || !preview} onClick={() => void submit()}>
+          {saving ? "Đang lập phiếu..." : "Lưu phiếu đổi trả"}
+        </button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+function ReturnDetail({ data, onClose, onDelete }: {
+  data: ReturnDetailData; onClose: () => void; onDelete: () => void;
+}) {
+  const header = data.header;
+  return <Modal title={"Chi tiết phiếu " + header.mapdt} onClose={onClose} wide>
+    <div className="detail-content">
+      <div className="detail-grid">
+        <div className="detail-field"><span>Mã phiếu</span><strong>{header.mapdt}</strong></div>
+        <div className="detail-field"><span>Ngày xử lý</span><strong>{dateTime(header.ngay)}</strong></div>
+        <div className="detail-field"><span>Hóa đơn gốc</span><strong>{header.mahd} · {dateTime(header.ngay_hd)}</strong></div>
+        <div className="detail-field"><span>Nhân viên xử lý</span><strong>{header.tennv} ({header.manv})</strong></div>
+        <div className="detail-field"><span>Lý do</span><strong>{header.reason}</strong></div>
+        <div className="detail-field"><span>Tổng tiền hoàn</span><strong>{money(header.refund)} đ</strong></div>
+      </div>
+      <h3 className="return-detail-heading">Chi tiết sản phẩm</h3>
+      <div className="table-scroll">
+        <table className="data-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Số lượng</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
+          <tbody>{data.items.map((item, index) => <tr key={item.masp + "-" + index}><td>{item.masp}</td><td>{item.tensp}</td><td>{item.quantity}</td><td>{item.condition}</td><td>{item.action}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <div className="modal-actions">
+        {data.permissions.can_delete && <button className="danger-button" onClick={onDelete}><Trash2 size={15}/>Xóa phiếu và đảo tồn kho</button>}
+        <button className="secondary-button" onClick={onClose}>Đóng</button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+export function ReturnsPage() {
+  const today = new Date();
+  const [startDate, setStartDate] = useState(localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [endDate, setEndDate] = useState(localDate(today));
+  const [keyword, setKeyword] = useState("");
+  const [items, setItems] = useState<ReturnRow[]>([]);
+  const [permissions, setPermissions] = useState<ReturnPermissions>({ can_create: false, can_delete: false });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [detail, setDetail] = useState<ReturnDetailData | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey>("ngay");
+  const [direction, setDirection] = useState<Direction>("desc");
+
+  const sorted = useMemo(
+    () => [...items].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
+    [items, sortKey, direction],
+  );
+
+  const load = useCallback(async (from: string, to: string, term: string) => {
+    if (!from || !to || from > to) { setError("Ngày bắt đầu không được lớn hơn ngày kết thúc."); return; }
+    setLoading(true); setError("");
+    try {
+      const result = await apiRequest<ReturnListResponse>(
+        "/api/v1/returns?start_date=" + from + "&end_date=" + to + "&keyword=" + encodeURIComponent(term),
+      );
+      setItems(result.items);
+      setPermissions(result.permissions);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tải danh sách phiếu đổi trả.");
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(startDate, endDate, ""); }, [load]);
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void load(startDate, endDate, keyword.trim());
+  }
+
+  async function openDetail(code: string) {
+    setError("");
+    try {
+      const result = await apiRequest<ReturnDetailData>("/api/v1/returns/" + encodeURIComponent(code));
+      setDetail(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể tải chi tiết phiếu đổi trả.");
+    }
+  }
+
+  async function deleteCurrentReturn() {
+    if (!detail) return;
+    const code = detail.header.mapdt;
+    const confirmed = window.confirm(
+      "Xóa phiếu " + code + "? Hệ thống sẽ đảo ngược biến động tồn kho do phiếu tạo ra. " +
+      "Khoản tiền đã hoàn thực tế cho khách không tự được thu hồi.",
+    );
+    if (!confirmed) return;
+    setError("");
+    try {
+      await apiRequest("/api/v1/returns/" + encodeURIComponent(code), { method: "DELETE" });
+      setDetail(null);
+      setNotice("Đã xóa phiếu " + code + " và đảo biến động tồn kho.");
+      await load(startDate, endDate, keyword.trim());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể xóa phiếu đổi trả.");
+    }
+  }
+
+  function changeSort(key: SortKey) {
+    if (sortKey === key) setDirection(old => old === "asc" ? "desc" : "asc");
+    else { setSortKey(key); setDirection("asc"); }
+  }
+
+  return <section className="business-page">
+    <div className="business-toolbar">
+      <form className="search-bar import-filter" onSubmit={search}>
+        <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm mã phiếu, mã hóa đơn, lý do hoặc nhân viên..."/></div>
+        <label>Từ ngày<input type="date" value={startDate} onChange={event => setStartDate(event.target.value)}/></label>
+        <label>Đến ngày<input type="date" value={endDate} onChange={event => setEndDate(event.target.value)}/></label>
+        <button className="secondary-button" type="submit">Tìm kiếm</button>
+      </form>
+      <div className="toolbar-actions">
+        <button className="secondary-button" onClick={() => void load(startDate, endDate, keyword.trim())} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
+        {permissions.can_create && <button className="primary-button" onClick={() => setCreating(true)}><Plus size={16}/>Lập phiếu đổi trả</button>}
+      </div>
+    </div>
+
+    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    <ErrorText message={error}/>
+    <div className="table-card">
+      <div className="table-footer">Tổng số phiếu đổi trả: {items.length}</div>
+      <div className="table-scroll"><table className="data-table">
+        <thead><tr>
+          <th><SortHead label="Mã phiếu" active={sortKey === "mapdt"} direction={direction} onClick={() => changeSort("mapdt")}/></th>
+          <th><SortHead label="Ngày đổi trả" active={sortKey === "ngay"} direction={direction} onClick={() => changeSort("ngay")}/></th>
+          <th><SortHead label="Mã hóa đơn" active={sortKey === "mahd"} direction={direction} onClick={() => changeSort("mahd")}/></th>
+          <th><SortHead label="Nhân viên" active={sortKey === "tennv"} direction={direction} onClick={() => changeSort("tennv")}/></th>
+          <th><SortHead label="Lý do" active={sortKey === "reason"} direction={direction} onClick={() => changeSort("reason")}/></th>
+          <th><SortHead label="Số lượng" active={sortKey === "quantity"} direction={direction} onClick={() => changeSort("quantity")}/></th>
+          <th><SortHead label="Tiền hoàn" active={sortKey === "refund"} direction={direction} onClick={() => changeSort("refund")}/></th>
+          <th>Thao tác</th>
+        </tr></thead>
+        <tbody>
+          {loading ? <tr><td colSpan={8} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+            : sorted.length === 0 ? <tr><td colSpan={8} className="empty-cell">Không có phiếu đổi trả trong khoảng ngày đã chọn.</td></tr>
+            : sorted.map(item => <tr key={item.mapdt}>
+              <td>{item.mapdt}</td><td>{dateTime(item.ngay)}</td><td>{item.mahd}</td>
+              <td>{item.tennv}</td><td>{item.reason}</td><td>{item.quantity}</td><td>{money(item.refund)} đ</td>
+              <td><button className="small-icon-button" title="Xem chi tiết" aria-label={"Xem " + item.mapdt} onClick={() => void openDetail(item.mapdt)}><Eye size={15}/></button></td>
+            </tr>)}
+        </tbody>
+      </table></div>
+    </div>
+    {creating && <ReturnCreator onClose={() => setCreating(false)} onSaved={message => {
+      setCreating(false); setNotice(message); void load(startDate, endDate, keyword.trim());
+    }}/>}
+    {detail && <ReturnDetail data={detail} onClose={() => setDetail(null)} onDelete={() => void deleteCurrentReturn()}/>}
+  </section>;
+}
