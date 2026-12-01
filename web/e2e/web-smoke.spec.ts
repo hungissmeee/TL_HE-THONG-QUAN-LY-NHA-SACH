@@ -696,15 +696,28 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await expect(detail).toBeVisible();
   const thermalReceipt = page.locator(".invoice-print-receipt");
   await expect(thermalReceipt).toBeHidden();
+  await detail.getByRole("button", { name: "Xem trước hóa đơn" }).click();
+  const preview = page.getByRole("dialog", { name: "Xem trước hóa đơn" });
+  await expect(preview).toBeVisible();
+  await expect(thermalReceipt).toBeVisible();
+  const previewWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
+  expect(previewWidth).toBeGreaterThan(270);
+  expect(previewWidth).toBeLessThan(290);
+  await expect(thermalReceipt.getByText("TỔNG THANH TOÁN")).toBeVisible();
+
   await page.emulateMedia({ media: "print" });
   await expect(thermalReceipt).toBeVisible();
   await expect(detail).toBeHidden();
-  const receiptWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
-  expect(receiptWidth).toBeGreaterThan(270);
-  expect(receiptWidth).toBeLessThan(290);
-  await expect(thermalReceipt.getByText("TỔNG THANH TOÁN")).toBeVisible();
+  await expect(preview.getByText("TỔNG THANH TOÁN")).toBeVisible();
+  const printWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
+  expect(printWidth).toBeGreaterThan(270);
+  expect(printWidth).toBeLessThan(290);
+
   await page.emulateMedia({ media: "screen" });
   await expect(detail).toBeVisible();
+  await expect(preview).toBeVisible();
+  await preview.getByRole("button", { name: "Đóng xem trước" }).click();
+  await expect(preview).toHaveCount(0);
   await expect(page.locator(".sidebar")).toBeVisible();
   expect(submitted).toMatchObject({
     items: [{ product_code: "SP000001", quantity: 1 }],
