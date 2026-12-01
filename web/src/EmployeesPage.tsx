@@ -274,9 +274,9 @@ export function EmployeesPage() {
           </tr></thead>
         <tbody>
           {loading ? <tr><td colSpan={4} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
-            : sorted.length === 0 ? <tr><td colSpan={5} className="empty-cell">Không tìm thấy nhân viên phù hợp.</td></tr>
+            : sorted.length === 0 ? <tr><td colSpan={4} className="empty-cell">Không tìm thấy nhân viên phù hợp.</td></tr>
             : sorted.map(item => <tr key={item.manv} onDoubleClick={() => void openDetail(item.manv)} className="interactive-row">
-              <td>{item.manv}</td><td>{item.tennv}</td><td>{item.vaitro}</td><td>{item.sdt || "—"}</td>
+              <td><button className="table-link" onClick={() => void openDetail(item.manv)}>{item.manv}</button></td><td>{item.tennv}</td><td>{item.vaitro}</td><td>{item.sdt || "—"}</td>
             </tr>)}
         </tbody>
       </table></div>
