@@ -465,9 +465,9 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
           {loading && !summary ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
-            : current.length === 0 ? <tr><td colSpan={8} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
+            : current.length === 0 ? <tr><td colSpan={7} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
             : current.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
-              <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+              <td><button className="table-link" onClick={() => void openDetail(item.maca)}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
               <td>{item.so_nhan_vien}</td><td>{money(item.tien_cuoi_ca)}</td>
             </tr>)}
@@ -504,7 +504,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
           <th><SortHead label="Trạng thái" active={sortKey === "trang_thai"} direction={direction} onClick={() => changeSort("trang_thai")}/></th>
         </tr></thead>
         <tbody>
-          {loading && history.length === 0 ? <tr><td colSpan={10} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
+          {loading && history.length === 0 ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : sortedHistory.length === 0 ? <tr><td colSpan={10} className="empty-cell">Không có ca trong khoảng thời gian đã chọn.</td></tr>
             : sortedHistory.map(item => <tr key={item.maca} onDoubleClick={() => void openDetail(item.maca)} className="interactive-row">
               <td>{item.maca}</td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
