@@ -104,10 +104,10 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
       money_cols: [4, 6, 8, 10], number_cols: [3, 5, 7, 9], date_cols: [], percent_cols: [], sum_cols: [3,4,5,6,7,8,9,10],
       no_date: false, search: true, group_headers: [
         { start: 0, end: 2, label: "Thông tin hàng hóa" },
-        { start: 3, end: 4, label: "Đầu kỳ" },
-        { start: 5, end: 6, label: "Nhập kho trong kỳ" },
-        { start: 7, end: 8, label: "Xuất kho trong kỳ" },
-        { start: 9, end: 10, label: "Cuối kỳ" },
+        { start: 3, end: 4, label: "Tồn đầu kỳ" },
+        { start: 5, end: 6, label: "Nhập trong kỳ" },
+        { start: 7, end: 8, label: "Xuất trong kỳ" },
+        { start: 9, end: 10, label: "Tồn cuối kỳ" },
       ],
     } : dailySales;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
@@ -146,7 +146,11 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByText("Nhập kho trong kỳ")).toBeVisible();
   const stockTable = page.locator(".report-table-stock-movement");
   await expect(stockTable.locator("thead tr").first().locator("th")).toHaveCount(5);
-  await expect(stockTable.locator("thead tr").nth(1).locator("th")).toHaveCount(11);
+  await expect(stockTable.locator("thead tr").nth(1).locator("th")).toHaveCount(8);
+  await expect(stockTable.locator("thead tr").first()).toContainText("Tồn đầu kỳ");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Nhập trong kỳ");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Xuất trong kỳ");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Tồn cuối kỳ");
   await expect(stockTable.locator("tbody tr").first().locator("td").nth(4)).toHaveText("10.000 đ");
   await expect(stockTable.locator("tfoot tr td").first()).toHaveText("TỔNG CỘNG");
 });
