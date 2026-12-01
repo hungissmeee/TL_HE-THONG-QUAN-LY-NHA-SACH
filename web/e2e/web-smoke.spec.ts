@@ -98,6 +98,7 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   });
 
   await page.goto("/");
+  await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
@@ -164,6 +165,7 @@ test("mobile navigation opens drawer and report table keeps horizontal scrolling
 
   await page.goto("/");
   await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
   const canScrollHorizontally = await page.locator(".report-table-scroll").evaluate(
