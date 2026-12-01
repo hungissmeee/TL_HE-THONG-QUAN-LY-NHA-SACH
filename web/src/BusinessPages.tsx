@@ -40,7 +40,7 @@ function Loading({label="Đang tải dữ liệu..."}:{label?:string}) { return 
 function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}) {
   return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button></header>{children}</section></div>;
 }
-function money(value:Product["giaban"]):string {
+function localToday():string { const now=new Date();const month=String(now.getMonth()+1).padStart(2,"0");const day=String(now.getDate()).padStart(2,"0");return now.getFullYear()+"-"+month+"-"+day; }\nfunction money(value:Product["giaban"]):string {
   if(value===null||value===undefined||value==="")return "—";
   const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
 }
@@ -50,7 +50,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [permissions,setPermissions]=useState<CatalogResponse["permissions"]>({can_add:false,can_edit:false,can_delete:false});
   const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");
   const [loading,setLoading]=useState(true);const [error,setError]=useState("");
-  const [editing,setEditing]=useState<CatalogItem|null>(null);const [adding,setAdding]=useState(false);
+  const [editing,setEditing]=useState<CatalogItem|null>(null);const [adding,setAdding]=useState(false);const [codePreview,setCodePreview]=useState("");
   const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);
   const load=useCallback(async(term:string)=>{
     setLoading(true);setError("");
@@ -59,7 +59,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     finally{setLoading(false);}
   },[catalogType]);
   useEffect(()=>{void load("");setQuery("");setKeyword("");},[load]);
-  function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
+  function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}\n  async function openAdd(){setError("");try{const result=await apiRequest<{code:string}>("/api/v1/catalogs/"+catalogType+"/next-code");setCodePreview(result.code);}catch(reason){setCodePreview("");setError(reason instanceof Error?reason.message:"Không thể tạo mã danh mục dự kiến.");}setAdding(true);}
   async function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=new FormData(e.currentTarget);const name=String(form.get("name")||"").trim();const extra=String(form.get("extra")||"").trim()||null;
     if(!name){setError("Vui lòng nhập tên danh mục.");return;}
@@ -79,7 +79,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   }
   return <section className="business-page">
     <div className="business-toolbar"><p className="business-description">{descriptions[catalogType]}</p><div className="toolbar-actions">
-      {permissions.can_add&&<button className="primary-button action-button" onClick={()=>setAdding(true)}><Plus size={16}/>Thêm {labels[catalogType].toLowerCase()}</button>}
+      {permissions.can_add&&<button className="primary-button action-button" onClick={()=>void openAdd()}><Plus size={16}/>Thêm {labels[catalogType].toLowerCase()}</button>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
@@ -93,7 +93,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     </tbody></table></div>}<footer className="table-footer">Tổng số: {items.length}</footer></div>
     {(adding||editing)&&<Modal title={adding?"Thêm "+labels[catalogType].toLowerCase():"Chỉnh sửa "+labels[catalogType].toLowerCase()} onClose={()=>{setAdding(false);setEditing(null);}}>
       <form className="business-form" onSubmit={save}>
-        {editing&&<label>Mã danh mục<input value={editing.code} readOnly/></label>}
+        {(editing||adding)&&<label>{codeLabels[catalogType]}<input value={editing?.code||codePreview} readOnly placeholder="Mã do hệ thống tự tạo"/></label>}
         <label>{nameLabels[catalogType]}<input name="name" defaultValue={editing?.name||""} maxLength={100} required autoFocus/></label>
         {extraLabels[catalogType]&&<label>{extraLabels[catalogType]}<input name="extra" defaultValue={editing?.extra||""} maxLength={catalogType==="publishers"?255:100}/></label>}
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>{setAdding(false);setEditing(null);}}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":"Lưu"}</button></div>
@@ -175,7 +175,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
         <label className="span-2">Nhà xuất bản<select value={publisher} onChange={e=>setPublisher(e.target.value)}><option value="">Chọn nhà xuất bản</option>{lookups.publishers.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label>
       </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
-      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):""}/></label><label>Thương hiệu<select value={brand} onChange={e=>setBrand(e.target.value)}><option value="">Chọn thương hiệu</option>{lookups.brands.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label></div></div>}
+      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):localToday()}/></label><label>Thương hiệu<select value={brand} onChange={e=>setBrand(e.target.value)}><option value="">Chọn thương hiệu</option>{lookups.brands.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label></div></div>}
       <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":isEdit?"Lưu thay đổi":"Thêm sản phẩm"}</button></div>
     </form>}
   </Modal>;
