@@ -1,149 +1,125 @@
-"""Redis-backed session store; SQL password is encrypted before persistence."""
+"""Phiên đăng nhập và giới hạn đăng nhập sai trong bộ nhớ backend.
 
+Store này phù hợp với một tiến trình FastAPI duy nhất. Mật khẩu SQL cần để mở
+lại kết nối theo từng request chỉ tồn tại trong RAM và không được gửi đến client.
+"""
 from __future__ import annotations
 
 import hashlib
-import json
 import secrets
+import threading
 import time
 from typing import Any
 
-from cryptography.fernet import Fernet, InvalidToken
-
-
-class SessionConfigurationError(RuntimeError):
-    """Missing or invalid encryption configuration."""
-
-
-class SessionStoreError(RuntimeError):
-    """Session data could not be serialized or persisted safely."""
-
-
-def _fernet(key: str) -> Fernet:
-    if not key:
-        raise SessionConfigurationError(
-            "Thiếu BOOKSTORE_SESSION_ENCRYPTION_KEY; chưa thể tạo phiên đăng nhập an toàn."
-        )
-    try:
-        return Fernet(key.encode("ascii"))
-    except (ValueError, TypeError, UnicodeEncodeError) as exc:
-        raise SessionConfigurationError(
-            "BOOKSTORE_SESSION_ENCRYPTION_KEY không hợp lệ."
-        ) from exc
-
-
-def encrypt_sql_password(password: str, key: str) -> str:
-    return _fernet(key).encrypt(password.encode("utf-8")).decode("ascii")
-
-
-def decrypt_sql_password(token: str, key: str) -> str:
-    try:
-        return _fernet(key).decrypt(token.encode("ascii")).decode("utf-8")
-    except (InvalidToken, ValueError, UnicodeEncodeError) as exc:
-        raise SessionConfigurationError(
-            "Không thể giải mã thông tin phiên đăng nhập."
-        ) from exc
-
 
 class SessionStore:
-    def __init__(self, redis_client: Any, settings: Any):
-        self.redis = redis_client
+    """Thread-safe in-memory session and login rate-limit store."""
+
+    def __init__(self, settings: Any):
         self.settings = settings
+        self._sessions: dict[str, dict[str, Any]] = {}
+        self._login_failures: dict[str, tuple[int, float]] = {}
+        self._lock = threading.RLock()
 
-    @staticmethod
-    def _session_key(session_id: str) -> str:
-        return f"bookstore:web:session:{session_id}"
+    def _prune_expired_locked(self, now: float) -> None:
+        idle_limit = self.settings.session_idle_seconds
+        expired = [
+            sid for sid, record in self._sessions.items()
+            if now >= record["expires_at"] or now - record["last_seen_at"] >= idle_limit
+        ]
+        for sid in expired:
+            self._sessions.pop(sid, None)
+        expired_failures = [
+            key for key, (_, deadline) in self._login_failures.items()
+            if now >= deadline
+        ]
+        for key in expired_failures:
+            self._login_failures.pop(key, None)
 
-    def _write(self, session_id: str, record: dict[str, Any]) -> None:
-        remaining = int(record.get("expires_at", 0)) - int(time.time())
-        if remaining <= 0:
-            self.revoke(session_id)
-            return
-        ttl = min(self.settings.session_idle_seconds, remaining)
-        self.redis.setex(
-            self._session_key(session_id),
-            ttl,
-            json.dumps(record, ensure_ascii=False),
-        )
-
-    def create(
-        self, username: str, password: str, principal: dict[str, Any]
-    ) -> tuple[str, str, dict[str, Any]]:
-        now = int(time.time())
+    def create(self, username: str, password: str, principal: dict[str, Any]):
+        now = time.time()
         session_id = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)
         record = {
             "username": username,
-            "encrypted_sql_password": encrypt_sql_password(
-                password, self.settings.session_encryption_key
-            ),
+            "sql_password": password,
             "principal": principal,
             "csrf_token": csrf_token,
-            "created_at": now,
+            "created_at": int(now),
+            "last_seen_at": now,
             "expires_at": now + self.settings.session_absolute_seconds,
         }
-        self._write(session_id, record)
-        return session_id, csrf_token, record
+        with self._lock:
+            self._prune_expired_locked(now)
+            self._sessions[session_id] = record
+        return session_id, csrf_token, dict(record)
 
     def load(self, session_id: str) -> dict[str, Any] | None:
-        key = self._session_key(session_id)
-        raw = self.redis.get(key)
-        if raw is None:
-            return None
-        try:
-            record = json.loads(raw)
-            if not isinstance(record, dict):
-                raise ValueError("Session record must be an object.")
-            if not record.get("username") or not record.get("encrypted_sql_password"):
-                raise ValueError("Session record is incomplete.")
-            remaining = int(record.get("expires_at", 0)) - int(time.time())
-        except (TypeError, ValueError, json.JSONDecodeError):
-            self.redis.delete(key)
-            return None
-        if remaining <= 0:
-            self.redis.delete(key)
-            return None
-        self.redis.expire(key, min(self.settings.session_idle_seconds, remaining))
-        return record
+        now = time.time()
+        with self._lock:
+            record = self._sessions.get(session_id)
+            if record is None:
+                return None
+            if (
+                now >= record["expires_at"]
+                or now - record["last_seen_at"] >= self.settings.session_idle_seconds
+            ):
+                self._sessions.pop(session_id, None)
+                return None
+            record["last_seen_at"] = now
+            return dict(record)
 
-    def update_principal(
-        self, session_id: str, record: dict[str, Any], principal: dict[str, Any]
-    ) -> None:
-        record["principal"] = principal
-        self._write(session_id, record)
+    def update_principal(self, session_id: str, record: dict[str, Any], principal: dict[str, Any]) -> None:
+        with self._lock:
+            stored = self._sessions.get(session_id)
+            if stored is not None:
+                stored["principal"] = principal
+                record["principal"] = principal
 
-    def rotate_sql_password(
-        self,
-        session_id: str,
-        record: dict[str, Any],
-        new_password: str,
-        principal: dict[str, Any],
-    ) -> None:
-        record["encrypted_sql_password"] = encrypt_sql_password(
-            new_password, self.settings.session_encryption_key
-        )
-        record["principal"] = principal
-        self._write(session_id, record)
+    def rotate_sql_password(self, session_id: str, record: dict[str, Any], new_password: str, principal: dict[str, Any]) -> None:
+        with self._lock:
+            stored = self._sessions.get(session_id)
+            if stored is None:
+                raise RuntimeError("Phiên đăng nhập đã hết hạn.")
+            stored["sql_password"] = new_password
+            stored["principal"] = principal
+            record["sql_password"] = new_password
+            record["principal"] = principal
 
     def revoke(self, session_id: str) -> None:
-        self.redis.delete(self._session_key(session_id))
+        with self._lock:
+            self._sessions.pop(session_id, None)
 
     @staticmethod
     def _failure_key(username: str, client_ip: str) -> str:
-        digest = hashlib.sha256(
+        return hashlib.sha256(
             f"{username.casefold()}|{client_ip}".encode("utf-8")
         ).hexdigest()
-        return f"bookstore:web:login-failures:{digest}"
 
-    def is_login_rate_limited(
-        self, username: str, client_ip: str, limit: int = 5
-    ) -> bool:
-        return int(self.redis.get(self._failure_key(username, client_ip)) or 0) >= limit
+    def is_login_rate_limited(self, username: str, client_ip: str, limit: int = 5) -> bool:
+        key = self._failure_key(username, client_ip)
+        now = time.time()
+        with self._lock:
+            current = self._login_failures.get(key)
+            if current is None:
+                return False
+            count, expires_at = current
+            if now >= expires_at:
+                self._login_failures.pop(key, None)
+                return False
+            return count >= limit
 
     def register_login_failure(self, username: str, client_ip: str) -> None:
         key = self._failure_key(username, client_ip)
-        if int(self.redis.incr(key)) == 1:
-            self.redis.expire(key, 60)
+        now = time.time()
+        with self._lock:
+            current = self._login_failures.get(key)
+            if current is None or now >= current[1]:
+                self._login_failures[key] = (1, now + 60)
+            else:
+                self._login_failures[key] = (current[0] + 1, current[1])
 
     def clear_login_failures(self, username: str, client_ip: str) -> None:
-        self.redis.delete(self._failure_key(username, client_ip))
+        key = self._failure_key(username, client_ip)
+        with self._lock:
+            self._login_failures.pop(key, None)

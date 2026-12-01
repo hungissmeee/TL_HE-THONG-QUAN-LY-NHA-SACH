@@ -1,27 +1,29 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên Redis, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập và hóa đơn. Các phân hệ đổi trả, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
+Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập và hóa đơn. Các phân hệ đổi trả, khuyến mãi, nhân sự, ca làm việc và báo cáo vẫn đang được chuyển đổi theo từng giai đoạn.
 
 ## Kiến trúc xác thực
 
 - Mỗi lần đăng nhập, backend mở kết nối SQL Server bằng chính SQL Login do nhân viên cung cấp.
 - Backend kiểm tra `ORIGINAL_LOGIN()`, membership của database role và hồ sơ `NHAN_VIEN`; vai trò trong hồ sơ nhân viên phải khớp vai trò SQL. Admin phải là SQL Login `admin` thuộc `db_owner` và hồ sơ mang vai trò Quản trị hệ thống.
-- Session ID ngẫu nhiên được gửi trong cookie `HttpOnly`; dữ liệu phiên lưu ở Redis.
-- Mật khẩu SQL được mã hóa bằng Fernet trước khi lưu trong Redis. Khóa mã hóa chỉ nằm ở biến môi trường phía máy chủ.
-- Mỗi request đã xác thực sẽ giải mã thông tin phía server, mở kết nối SQL bằng đúng danh tính đó và kiểm tra lại SQL role. Không dùng một SQL service account chung.
+- Session ID ngẫu nhiên được gửi trong cookie `HttpOnly`; dữ liệu phiên được lưu trong RAM của tiến trình backend.
+- Mật khẩu SQL được giữ trong RAM phía máy chủ để backend mở lại kết nối bằng đúng SQL Login ở từng request; không gửi về trình duyệt và không ghi xuống cơ sở dữ liệu.
+- Phiên hết hạn sau 30 phút không hoạt động hoặc tối đa 8 giờ; phiên sẽ mất khi backend khởi động lại.
+- Chạy một tiến trình backend duy nhất (một worker). Không chạy nhiều worker/replica vì các tiến trình không chia sẻ bộ nhớ phiên.
+- Mỗi request đã xác thực sẽ đọc thông tin đăng nhập từ session phía server, mở kết nối SQL bằng đúng danh tính đó và kiểm tra lại SQL role. Không dùng một SQL service account chung.
 - Request thay đổi dữ liệu phải gửi CSRF token qua header `X-CSRF-Token` và cookie double-submit. Tên cookie được backend trả về cho frontend.
 - Kết nối SQL được đóng sau request. Không chia sẻ connection giữa các phiên người dùng.
 
 ## Đổi namespace kỹ thuật sang BOOKSTORE
 
-Từ phiên bản này, toàn bộ cấu hình môi trường sử dụng tiền tố `BOOKSTORE_*` (ví dụ `BOOKSTORE_SQL_SERVER`, `BOOKSTORE_REDIS_URL`, `BOOKSTORE_SESSION_ENCRYPTION_KEY`). Các biến cũ `BOOKHUB_*` không còn được đọc. Khi nâng cấp môi trường hiện tại, cần đổi tên các biến trong môi trường chạy và giữ nguyên giá trị cấu hình tương ứng, đặc biệt là giá trị khóa Fernet. Tên cookie và tiền tố khóa Redis mặc định cũng đã đổi sang `bookstore`; các session cũ không được nhận diện và người dùng cần đăng nhập lại. Không cần xóa thủ công các key Redis cũ; chúng tự hết hạn theo TTL trước đó.
+Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (ví dụ `BOOKSTORE_SQL_SERVER`, `BOOKSTORE_SESSION_IDLE_SECONDS`). Các biến cũ `BOOKHUB_*` không còn được đọc. Sau khi chuyển từ Redis sang bộ nhớ tiến trình, không còn cần cấu hình URL Redis hoặc khóa Fernet. Các phiên đã tạo bằng phiên bản cũ không được sử dụng lại; người dùng cần đăng nhập lại sau khi triển khai phiên bản này. Các phiên mới cũng sẽ mất khi backend khởi động lại.
 
 ## API hiện có
 
 | Method | Endpoint | Mục đích |
 |---|---|---|
 | GET | `/api/v1/health/live` | Liveness check |
-| GET | `/api/v1/health/ready` | Kiểm tra Redis |
+| GET | `/api/v1/health/ready` | Kiểm tra backend và session store trong RAM |
 | POST | `/api/v1/auth/login` | Xác thực SQL Login và tạo session |
 | GET | `/api/v1/auth/me` | Lấy người dùng/role/quyền hiện tại |
 | POST | `/api/v1/auth/change-password` | Đổi mật khẩu SQL Login hiện tại |
@@ -59,19 +61,18 @@ Tài liệu OpenAPI: `/api/docs`.
 
 ## Chạy local
 
-1. Cài SQL Server ODBC Driver 18 và Redis.
+1. Cài SQL Server ODBC Driver 18.
 2. Cài dependencies: `pip install -r backend/requirements.txt`.
-3. Cấu hình các biến trong `backend/.env.example` ở môi trường chạy. Không commit file .env thật.
-4. Sinh khóa Fernet: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-5. Chạy Redis và đặt `BOOKSTORE_SESSION_ENCRYPTION_KEY` cùng cấu hình SQL Server.
-6. Từ thư mục gốc chạy: `uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload`.
+3. Cấu hình SQL Server và các biến cần thiết trong `backend/.env.example` ở môi trường chạy. Không commit file `.env` thật.
+4. Từ thư mục gốc chạy: `uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload`.
 
 Mặc định cookie Secure tắt để phát triển localhost. Khi triển khai thật bắt buộc dùng HTTPS và đặt `BOOKSTORE_COOKIE_SECURE=true`. Chỉ cho phép các origin frontend cụ thể; không cấu hình wildcard khi dùng credentials.
 
 ## Giới hạn và kiểm thử
 
-- Redis là thành phần bắt buộc; không có fallback session in-memory.
+- Không cần Redis hoặc dịch vụ lưu phiên bên ngoài.
 - Thời gian không hoạt động mặc định 30 phút; thời hạn tuyệt đối 8 giờ.
-- Giới hạn 5 lần đăng nhập sai / username / IP trong 60 giây.
-- CI chạy unit/API tests với SQL và Redis giả lập; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
+- Giới hạn 5 lần đăng nhập sai / username / IP trong 60 giây, lưu trong RAM.
+- Phù hợp với một tiến trình backend. Nếu cần nhiều worker hoặc nhiều máy chủ, cần chuyển sang kho session dùng chung.
+- CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
 - Trước production cần chạy script/migration trên database thử nghiệm, kiểm tra quyền từng SQL role, stored procedure và luồng đăng nhập/CRUD bằng tài khoản SQL thực.

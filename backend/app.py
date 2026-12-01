@@ -7,13 +7,11 @@ import secrets
 from dataclasses import dataclass
 from typing import Generator
 
-import redis
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from redis.exceptions import RedisError
 
-from backend.session_store import SessionConfigurationError, SessionStore, decrypt_sql_password
+from backend.session_store import SessionStore
 from backend.settings import Settings
 from backend.sql_identity import IdentityError, connect_as_sql_login, read_sql_principal
 
@@ -62,11 +60,7 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
     session_id = request.cookies.get(settings.session_cookie_name)
     if not session_id:
         raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
-    try:
-        session = store.load(session_id)
-    except RedisError as exc:
-        logger.exception("Không thể đọc session store")
-        raise HTTPException(status_code=503, detail="Dịch vụ phiên đăng nhập tạm thời không khả dụng.") from exc
+    session = store.load(session_id)
     if session is None:
         raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
     if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
@@ -74,34 +68,20 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
 
     db = None
     try:
-        password = decrypt_sql_password(session["encrypted_sql_password"], settings.session_encryption_key)
+        password = session["sql_password"]
         db = connect_as_sql_login(session["username"], password)
         principal = read_sql_principal(db, session["username"])
         store.update_principal(session_id, session, principal)
     except IdentityError as exc:
-        try:
-            store.revoke(session_id)
-        except RedisError:
-            logger.exception("Không thể thu hồi session không còn hợp lệ")
+        store.revoke(session_id)
         if db is not None:
             db.close()
         raise HTTPException(status_code=401, detail="Phiên đăng nhập không còn hợp lệ hoặc quyền SQL Server đã thay đổi.") from exc
-    except SessionConfigurationError as exc:
-        try:
-            store.revoke(session_id)
-        except RedisError:
-            logger.exception("Không thể thu hồi session lỗi cấu hình")
-        if db is not None:
-            db.close()
-        raise HTTPException(status_code=401, detail="Phiên đăng nhập không hợp lệ.") from exc
     except Exception as exc:
         if db is not None:
             db.close()
         if _is_sql_authentication_error(exc):
-            try:
-                store.revoke(session_id)
-            except RedisError:
-                logger.exception("Không thể thu hồi session đã bị SQL Server từ chối")
+            store.revoke(session_id)
             raise HTTPException(status_code=401, detail="Tài khoản đã bị vô hiệu hóa hoặc phiên SQL không còn hợp lệ.") from exc
         logger.exception("Không thể xác thực lại SQL identity cho request")
         raise HTTPException(status_code=503, detail="Không thể xác thực với SQL Server lúc này.") from exc
@@ -113,12 +93,10 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
             db.close()
 
 
-def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
+def create_app(settings: Settings | None = None, session_store: SessionStore | None = None) -> FastAPI:
     app = FastAPI(title="Hệ thống quản lý nhà sách", version="1.0.0", description="API cho Hệ thống quản lý nhà sách.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
     app.state.settings = settings or Settings.from_env()
-    client = redis_client or redis.Redis.from_url(app.state.settings.redis_url, decode_responses=True)
-    app.state.redis = client
-    app.state.session_store = SessionStore(client, app.state.settings)
+    app.state.session_store = session_store or SessionStore(app.state.settings)
     if app.state.settings.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token"])
 
@@ -128,49 +106,30 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
 
     @app.get("/api/v1/health/ready", tags=["health"])
     def readiness():
-        try:
-            app.state.redis.ping()
-        except RedisError as exc:
-            raise HTTPException(status_code=503, detail="Session store chưa sẵn sàng.") from exc
-        return {"status": "ready"}
+        # Phiên được lưu trong RAM; SQL được kiểm tra khi login và khi xử lý request.
+        return {"status": "ready", "session_store": "memory"}
 
     @app.post("/api/v1/auth/login", tags=["authentication"])
     def login(payload: LoginRequest, request: Request, response: Response):
         username, ip = payload.username.strip(), _client_ip(request)
         if not username:
             raise HTTPException(status_code=422, detail="Vui lòng nhập tài khoản.")
-        try:
-            if app.state.session_store.is_login_rate_limited(username, ip):
-                raise HTTPException(status_code=429, detail="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 60 giây.")
-        except RedisError as exc:
-            logger.exception("Session store không khả dụng khi đăng nhập")
-            raise HTTPException(status_code=503, detail="Dịch vụ đăng nhập tạm thời không khả dụng.") from exc
+        if app.state.session_store.is_login_rate_limited(username, ip):
+            raise HTTPException(status_code=429, detail="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 60 giây.")
 
         db = None
         try:
             db = connect_as_sql_login(username, payload.password)
             principal = read_sql_principal(db, username)
             session_id, csrf_token, _ = app.state.session_store.create(username, payload.password, principal)
-            try:
-                app.state.session_store.clear_login_failures(username, ip)
-            except RedisError:
-                logger.exception("Không thể xóa bộ đếm đăng nhập sai")
+            app.state.session_store.clear_login_failures(username, ip)
         except IdentityError as exc:
             raise HTTPException(status_code=403, detail="Tài khoản chưa được cấp quyền hoặc chưa có hồ sơ nhân viên.") from exc
-        except SessionConfigurationError as exc:
-            logger.exception("Cấu hình mã hóa session không hợp lệ")
-            raise HTTPException(status_code=503, detail="Backend chưa được cấu hình khóa mã hóa phiên đăng nhập.") from exc
         except HTTPException:
             raise
-        except RedisError as exc:
-            logger.exception("Redis lỗi khi tạo session")
-            raise HTTPException(status_code=503, detail="Không thể tạo phiên đăng nhập lúc này.") from exc
         except Exception as exc:
             if _is_sql_authentication_error(exc):
-                try:
-                    app.state.session_store.register_login_failure(username, ip)
-                except RedisError:
-                    logger.exception("Không thể ghi nhận lần đăng nhập thất bại")
+                app.state.session_store.register_login_failure(username, ip)
                 raise HTTPException(status_code=401, detail="Tài khoản hoặc mật khẩu không chính xác.") from exc
             logger.exception("Lỗi khi tạo phiên đăng nhập SQL Server")
             raise HTTPException(status_code=503, detail="Không thể kết nối hoặc xác thực với SQL Server.") from exc
@@ -192,7 +151,7 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
             raise HTTPException(status_code=422, detail="Mật khẩu mới xác nhận không khớp.")
         if payload.new_password == payload.current_password:
             raise HTTPException(status_code=422, detail="Mật khẩu mới phải khác mật khẩu hiện tại.")
-        stored_password = decrypt_sql_password(context.session["encrypted_sql_password"], app.state.settings.session_encryption_key)
+        stored_password = context.session["sql_password"]
         if not secrets.compare_digest(payload.current_password, stored_password):
             raise HTTPException(status_code=401, detail="Mật khẩu hiện tại không chính xác.")
 
@@ -209,10 +168,7 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
             principal = read_sql_principal(verification_db, username)
             app.state.session_store.rotate_sql_password(context.session_id, context.session, payload.new_password, principal)
         except Exception as exc:
-            try:
-                app.state.session_store.revoke(context.session_id)
-            except RedisError:
-                logger.exception("Không thể thu hồi session sau khi đổi mật khẩu")
+            app.state.session_store.revoke(context.session_id)
             logger.exception("Đổi mật khẩu SQL thành công nhưng không thể cập nhật session")
             raise HTTPException(status_code=503, detail="Mật khẩu SQL đã được thay đổi. Vui lòng đăng nhập lại bằng mật khẩu mới.") from exc
         finally:
@@ -225,14 +181,10 @@ def create_app(settings: Settings | None = None, redis_client=None) -> FastAPI:
         settings = app.state.settings
         session_id = request.cookies.get(settings.session_cookie_name)
         if session_id:
-            try:
-                session = app.state.session_store.load(session_id)
-                if session is not None:
-                    _check_csrf(request, session, settings)
-                app.state.session_store.revoke(session_id)
-            except RedisError as exc:
-                logger.exception("Không thể thu hồi session")
-                raise HTTPException(status_code=503, detail="Không thể kết thúc phiên đăng nhập lúc này.") from exc
+            session = app.state.session_store.load(session_id)
+            if session is not None:
+                _check_csrf(request, session, settings)
+            app.state.session_store.revoke(session_id)
         response.delete_cookie(settings.session_cookie_name, path="/", httponly=True, secure=settings.cookie_secure, samesite="lax")
         response.delete_cookie(settings.csrf_cookie_name, path="/", httponly=False, secure=settings.cookie_secure, samesite="lax")
         return {"authenticated": False}
