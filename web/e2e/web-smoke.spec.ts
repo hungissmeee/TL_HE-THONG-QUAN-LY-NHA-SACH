@@ -18,13 +18,22 @@ const manager = {
 };
 
 const reportGroups = {
-  groups: [{
-    title: "BÁO CÁO BÁN HÀNG",
-    items: [
-      { key: "daily_sales", title: "Báo cáo cuối ngày" },
-      { key: "sales_time", title: "Bán hàng theo thời gian" },
-    ],
-  }],
+  groups: [
+    {
+      title: "BÁO CÁO BÁN HÀNG",
+      items: [
+        { key: "daily_sales", title: "Báo cáo cuối ngày" },
+        { key: "sales_time", title: "Bán hàng theo thời gian" },
+      ],
+    },
+    {
+      title: "BÁO CÁO HÀNG HÓA / KHO",
+      items: [
+        { key: "current_inventory", title: "Tồn kho hiện tại" },
+        { key: "stock_movement", title: "Báo cáo nhập xuất tồn" },
+      ],
+    },
+  ],
 };
 
 const dailySales = {
@@ -71,15 +80,38 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
     headers: { "Content-Disposition": 'attachment; filename="bookstore_daily_sales.xlsx"' },
     body: Buffer.from("e2e-xlsx-file"),
   }));
-  await page.route(url => new URL(url).pathname === "/api/v1/reports/daily_sales", route => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify(dailySales),
-  }));
+  await page.route(url => {
+    const pathname = new URL(url).pathname;
+    return pathname === "/api/v1/reports/daily_sales" || pathname === "/api/v1/reports/current_inventory";
+  }, route => {
+    const isInventory = new URL(route.request().url()).pathname.endsWith("/current_inventory");
+    const payload = isInventory ? {
+      ...dailySales,
+      key: "current_inventory",
+      title: "BÁO CÁO TỒN KHO HIỆN TẠI",
+      headers: ["Mã hàng", "Tên hàng hóa", "Số lượng tồn"],
+      rows: [["SP000001", "Sách thử nghiệm", 12]],
+      money_cols: [], number_cols: [2], date_cols: [], percent_cols: [], sum_cols: [2],
+      no_date: true,
+    } : dailySales;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
 
   await page.goto("/");
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
   await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
+
+  const reportType = page.getByLabel("Loại báo cáo");
+  await expect(reportType.locator("option")).toHaveCount(2);
+  await expect(reportType.locator("option").nth(0)).toHaveText("Báo cáo cuối ngày");
+  await expect(reportType.locator("option").nth(1)).toHaveText("Bán hàng theo thời gian");
+  await page.getByLabel("Nhóm báo cáo").selectOption("BÁO CÁO HÀNG HÓA / KHO");
+  await expect(reportType.locator("option")).toHaveCount(2);
+  await expect(reportType.locator("option").nth(0)).toHaveText("Tồn kho hiện tại");
+  await expect(reportType.locator("option").nth(1)).toHaveText("Báo cáo nhập xuất tồn");
+  await expect(page.getByText("SP000001")).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Xuất Excel" }).click();
