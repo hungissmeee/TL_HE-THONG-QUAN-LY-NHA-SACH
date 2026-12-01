@@ -280,8 +280,8 @@ export function PromotionsPage() {
           <tbody>
             {loading ? <tr><td colSpan={6} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
               : sorted.length === 0 ? <tr><td colSpan={6} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
-              : sorted.map(item => <tr key={item.makm} onDoubleClick={() => void openDetail(item.makm)} className="interactive-row">
-                <td><button className="table-link" onClick={() => void openDetail(item.makm)}>{item.makm}</button></td><td>{item.tenkm}</td><td>{formatRate(item.tylegiam)}</td>
+              : sorted.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
+                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}</td><td>{formatRate(item.tylegiam)}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
                 <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
               </tr>)}
