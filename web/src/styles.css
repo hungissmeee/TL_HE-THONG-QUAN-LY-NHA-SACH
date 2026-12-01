@@ -3387,10 +3387,30 @@ textarea:focus-visible {
     visibility: hidden !important;
   }
 
-  .invoice-print-backdrop,
-  .invoice-print-backdrop * {
+  /* Keep the backdrop in the print tree: hiding its display would also
+     suppress the receipt nested inside it. Hide only the on-screen detail modal. */
+  .invoice-print-backdrop {
+    display: block !important;
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 80mm !important;
+    min-width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+    visibility: hidden !important;
+  }
+
+  .invoice-print-backdrop > .invoice-modal {
     display: none !important;
     visibility: hidden !important;
+  }
+
+  .invoice-print-backdrop > .invoice-print-receipt,
+  .invoice-print-backdrop > .invoice-print-receipt * {
+    visibility: visible !important;
   }
 
   .invoice-print-receipt,
