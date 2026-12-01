@@ -212,12 +212,10 @@ export default function App() {
     <main className="main-area">
       <header className="topbar">
         <button className="icon-button menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
-        <div className="breadcrumbs"><span>Nhà sách</span><ChevronDown size={13} className="breadcrumb-chevron" /><strong>{pageTitles[active]}</strong></div>
-        <div className="topbar-user"><span className="status-dot" />{auth.user.employee_name || auth.user.username}</div>
+        <h1 className="topbar-page-title">{pageTitles[active]}</h1>
       </header>
       <div className="page-content">
         {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
-        <div className="page-heading"><div><h1>{pageTitles[active]}</h1></div></div>
         {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
