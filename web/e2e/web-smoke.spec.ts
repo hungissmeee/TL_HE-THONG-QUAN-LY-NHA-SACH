@@ -384,7 +384,8 @@ test("import list opens detail with a single row click", async ({ page }) => {
   }));
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Phiếu nhập" }).click();
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Phiếu nhập", exact: true }).click();
   const quickFilter = page.getByLabel("Lọc nhanh");
   await expect(quickFilter).toHaveValue("this_month");
   await quickFilter.selectOption("yesterday");
@@ -429,7 +430,8 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Phiếu nhập" }).click();
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Phiếu nhập", exact: true }).click();
   await page.getByRole("button", { name: "Lập phiếu nhập" }).click();
   const workspace = page.locator(".import-pos-page");
   await expect(workspace).toBeVisible();
@@ -641,7 +643,8 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Hóa đơn" }).click();
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Hóa đơn", exact: true }).click();
   await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
   const workspace = page.locator(".invoice-pos-page");
   await expect(workspace).toBeVisible();
@@ -744,7 +747,8 @@ test("return creation calculates preview and persists selected returned quantity
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Đổi trả" }).click();
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Đổi trả", exact: true }).click();
   await page.getByRole("button", { name: "Lập phiếu đổi trả" }).click();
   const workspace = page.locator(".return-pos-page");
   await expect(workspace).toBeVisible();
