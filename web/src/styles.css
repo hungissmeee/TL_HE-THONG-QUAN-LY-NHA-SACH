@@ -1853,3 +1853,92 @@ textarea:focus-visible {
   }
 }
 
+/* Single-frame search controls: the wrapper owns the border and background */
+.search-input-wrap,
+.pos-search-control {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 40px;
+  height: auto;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #46546A;
+  border-radius: 6px;
+  color: #AAB7C8;
+  background: #202938;
+  box-shadow: none;
+  transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+}
+.search-input-wrap:hover,
+.pos-search-control:hover {
+  border-color: #60748F;
+  background: #202938;
+}
+.search-input-wrap:focus-within,
+.pos-search-control:focus-within {
+  border-color: #6E9ED8;
+  background: #202938;
+  box-shadow: 0 0 0 3px rgba(110,158,216,.14);
+  outline: none;
+}
+.search-input-wrap > svg,
+.pos-search-control > svg {
+  flex: 0 0 auto;
+  color: #91A8C4;
+}
+.search-input-wrap > input,
+.pos-search-control > input,
+.search-input-wrap input:not([type="checkbox"]):not([type="radio"]),
+.pos-search-control input:not([type="checkbox"]):not([type="radio"]) {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0 !important;
+  height: 38px;
+  margin: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: #E5E7EB;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  appearance: none;
+}
+.search-input-wrap > input:hover,
+.search-input-wrap > input:focus,
+.pos-search-control > input:hover,
+.pos-search-control > input:focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.search-input-wrap > input::placeholder,
+.pos-search-control > input::placeholder {
+  color: #8291A5;
+  opacity: 1;
+}
+/* Standalone lookup fields keep one consistent frame without a nested wrapper. */
+.lookup-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border: 1px solid #46546A;
+  border-radius: 6px;
+  color: #E5E7EB;
+  background: #202938;
+}
+.lookup-search:hover {
+  border-color: #60748F;
+  background: #202938;
+}
+.lookup-search:focus {
+  border-color: #6E9ED8;
+  box-shadow: 0 0 0 3px rgba(110,158,216,.14);
+}
+
