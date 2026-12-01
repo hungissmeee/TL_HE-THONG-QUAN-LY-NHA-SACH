@@ -15,6 +15,18 @@ type SortKey=keyof ImportRow;type Direction="asc"|"desc";
 function money(value:number|string|null|undefined){return Number(value||0).toLocaleString("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});}
 function dateOnly(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString("vi-VN");}
 function localDate(d:Date){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function dateRange(preset:string){
+ const today=new Date(),end=new Date(today);let start=new Date(today);
+ if(preset==="yesterday"){start.setDate(today.getDate()-1);end.setDate(today.getDate()-1);}
+ else if(preset==="last_7_days")start.setDate(today.getDate()-6);
+ else if(preset==="last_30_days")start.setDate(today.getDate()-29);
+ else if(preset==="this_week")start.setDate(today.getDate()-((today.getDay()+6)%7));
+ else if(preset==="this_month")start=new Date(today.getFullYear(),today.getMonth(),1);
+ else if(preset==="last_month"){const last=new Date(today.getFullYear(),today.getMonth(),0);start=new Date(last.getFullYear(),last.getMonth(),1);end.setTime(last.getTime());}
+ else if(preset==="this_year")start=new Date(today.getFullYear(),0,1);
+ else if(preset==="all")start=new Date(1753,0,1);
+ return [localDate(start),localDate(end)] as const;
+}
 function compare(a:unknown,b:unknown){if(a==null||a==="")return b==null||b===""?0:1;if(b==null||b==="")return -1;const x=String(a),y=String(b);if(/^-?\d+(?:\.\d+)?$/.test(x)&&/^-?\d+(?:\.\d+)?$/.test(y))return Number(x)-Number(y);return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(x,y);}
 function SortHead({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;}
 function Modal({title,children,onClose,wide=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean}){return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true"><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></div>;}
@@ -86,7 +98,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
 }
 
 export function ImportsPage(){
- const today=new Date();const [startDate,setStartDate]=useState(localDate(new Date(today.getFullYear(),today.getMonth(),1)));const [endDate,setEndDate]=useState(localDate(today));
+ const today=new Date();const [startDate,setStartDate]=useState(localDate(new Date(today.getFullYear(),today.getMonth(),1)));const [endDate,setEndDate]=useState(localDate(today));const [quick,setQuick]=useState("this_month");
  const [keyword,setKeyword]=useState("");const [query,setQuery]=useState("");const [items,setItems]=useState<ImportRow[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
  const [sortKey,setSortKey]=useState<SortKey>("ngaynhap");const [direction,setDirection]=useState<Direction>("desc");
  const [lookups,setLookups]=useState<Lookups|null>(null);const [canCreate,setCanCreate]=useState(false);
@@ -109,19 +121,25 @@ export function ImportsPage(){
  async function openEdit(){if(!detail)return;try{const data=lookups||await loadLookups();setLookups(data);setEditor(detail);setDetail(null);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu chỉnh sửa.");}}
  async function cancel(){if(!confirmCancel)return;setBusy(true);setError("");try{await apiRequest("/api/v1/imports/"+encodeURIComponent(confirmCancel)+"/cancel",{method:"POST"});setConfirmCancel(null);setDetail(null);await load(query,startDate,endDate);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể hủy phiếu nhập.");}finally{setBusy(false);}}
  function sort(key:SortKey){if(sortKey===key)setDirection(v=>v==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc");}}
+  function applyQuick(preset:string){
+    setQuick(preset);
+    if(preset==="custom")return;
+    const [from,to]=dateRange(preset);
+    setStartDate(from);setEndDate(to);void load(query,from,to);
+  }
  return <section className="business-page">
   <div className="business-toolbar"><p className="business-description">Theo dõi chứng từ nhập kho, tồn kho và giá nhập bình quân. Việc sửa/hủy phụ thuộc lịch sử giao dịch sau thời điểm nhập.</p><div className="toolbar-actions">{canCreate&&<button className="primary-button action-button" onClick={()=>void openCreate()}><FilePlus2 size={16}/>Lập phiếu nhập</button>}<button className="secondary-button action-button" onClick={()=>void load(query,startDate,endDate)}><RefreshCw size={15}/>Làm mới</button></div></div>
   <form className="search-bar import-filter" onSubmit={e=>{e.preventDefault();const term=keyword.trim();setQuery(term);void load(term,startDate,endDate);}}>
    <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã phiếu, số HĐ NCC, nhà cung cấp hoặc nhân viên..."/></div>
-   <label>Từ ngày<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)}/></label><label>Đến ngày<input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
-   <button className="secondary-button">Lọc</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");const from="1753-01-01",to=localDate(new Date());setStartDate(from);setEndDate(to);void load("",from,to);}}>Toàn bộ</button>
+   <label>Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={startDate} onChange={e=>{setStartDate(e.target.value);setQuick("custom");}}/></label><label>Đến ngày<input type="date" value={endDate} onChange={e=>{setEndDate(e.target.value);setQuick("custom");}}/></label>
+   <button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");applyQuick("all");}}>Xóa lọc</button>
   </form><ErrorText message={error}/>
   <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải phiếu nhập...</div>:<div className="table-scroll"><table className="data-table"><thead><tr>
    <th><SortHead label="Mã phiếu" active={sortKey==="mapn"} direction={direction} onClick={()=>sort("mapn")}/></th><th><SortHead label="Ngày nhập" active={sortKey==="ngaynhap"} direction={direction} onClick={()=>sort("ngaynhap")}/></th>
    <th><SortHead label="Nhà cung cấp" active={sortKey==="tenncc"} direction={direction} onClick={()=>sort("tenncc")}/></th><th><SortHead label="Nhân viên lập" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th>
    <th><SortHead label="Loại phiếu" active={sortKey==="loai"} direction={direction} onClick={()=>sort("loai")}/></th><th><SortHead label="Số HĐ NCC" active={sortKey==="shdncc"} direction={direction} onClick={()=>sort("shdncc")}/></th>
-   <th><SortHead label="Tổng giá trị" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><SortHead label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th><th>Thao tác</th>
-  </tr></thead><tbody>{sorted.map(x=><tr key={x.mapn}><td className="code-cell">{x.mapn}</td><td>{dateOnly(x.ngaynhap)}</td><td>{x.tenncc} ({x.mancc})</td><td>{x.tennv||x.manv||"Admin"}</td><td>{x.loai}</td><td>{x.shdncc||"—"}</td><td className="number-cell">{money(x.total)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Có hiệu lực":"Đã hủy"}</span></td><td><button className="small-icon-button" title="Xem chi tiết" onClick={()=>void openDetail(x.mapn)}><Eye size={15}/></button></td></tr>)}{!items.length&&<tr><td colSpan={9} className="empty-cell">Không có phiếu nhập phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số phiếu nhập: {items.length}</footer></div>
+   <th><SortHead label="Tổng giá trị" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><SortHead label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th>
+  </tr></thead><tbody>{sorted.map(x=><tr key={x.mapn} onDoubleClick={()=>void openDetail(x.mapn)} className="interactive-row"><td className="code-cell">{x.mapn}</td><td>{dateOnly(x.ngaynhap)}</td><td>{x.tenncc} ({x.mancc})</td><td>{x.tennv||x.manv||"Admin"}</td><td>{x.loai}</td><td>{x.shdncc||"—"}</td><td className="number-cell">{money(x.total)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Có hiệu lực":"Đã hủy"}</span></td></tr>)}{!items.length&&<tr><td colSpan={8} className="empty-cell">Không có phiếu nhập phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số phiếu nhập: {items.length}</footer></div>
   {detail&&<Modal title={"Chi tiết phiếu nhập "+detail.header.mapn} onClose={()=>setDetail(null)} wide><div className="detail-content">
    <div className="detail-grid">{[["Ngày nhập",dateOnly(detail.header.ngaynhap)],["Loại phiếu",detail.header.loai],["Nhà cung cấp",detail.header.tenncc+" ("+detail.header.mancc+")"],["Số HĐ NCC",detail.header.shdncc||"—"],["Nhân viên lập",detail.header.tennv||detail.header.manv||"Admin"],["Trạng thái",detail.header.status===1?"Có hiệu lực":"Đã hủy"],["Tổng giá trị",money(detail.header.total)+" đ"]].map(([k,v])=><div className="detail-field" key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
    {detail.permissions.history_check_incomplete&&<div className="inline-notice">Không đủ quyền đọc lịch sử đổi trả để xác minh việc sửa/hủy chi tiết; hệ thống đã khóa an toàn các thao tác này.</div>}
