@@ -666,6 +666,23 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await workspace.getByLabel("Tìm sản phẩm").fill("SP000001");
   await workspace.getByLabel("Tìm sản phẩm").press("Enter");
   await expect(workspace.getByText("Sách thử nghiệm")).toBeVisible();
+
+  const cartRow = workspace.locator(".invoice-cart-table tbody tr").filter({ hasText: "SP000001" });
+  const quantityInput = workspace.getByLabel("Số lượng SP000001");
+  await expect(cartRow).toHaveCount(1);
+  await quantityInput.click();
+  await quantityInput.press("Control+A");
+  await quantityInput.press("Backspace");
+  await expect(quantityInput).toHaveValue("");
+  await expect(cartRow).toHaveCount(1);
+  await quantityInput.press("Delete");
+  await expect(quantityInput).toHaveValue("");
+  await expect(cartRow).toHaveCount(1);
+  await quantityInput.fill("1");
+  await quantityInput.blur();
+  await expect(quantityInput).toHaveValue("1");
+  await expect(cartRow).toHaveCount(1);
+
   await workspace.getByLabel("Tiền khách đưa").fill("9000");
   await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
   await expect(workspace.getByText("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.")).toBeVisible();
