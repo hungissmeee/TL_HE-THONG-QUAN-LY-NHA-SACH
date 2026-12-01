@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
 
 type Promotion = {
   makm: string;
@@ -167,8 +168,8 @@ function PromotionDetail({ promotion, canManage, onClose, onRename, onDeactivate
 export function PromotionsPage() {
   const [items, setItems] = useState<Promotion[]>([]);
   const [canManage, setCanManage] = useState(false);
-  const [keyword, setKeyword] = useState("");
-  const [showInactive, setShowInactive] = useState(false);
+  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.promotions.keyword", "");
+  const [showInactive, setShowInactive] = usePersistentState("bookhub.pageState.promotions.showInactive", false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -177,8 +178,8 @@ export function PromotionsPage() {
   const [creating, setCreating] = useState(false);
   const [viewing, setViewing] = useState<Promotion | null>(null);
   const [renaming, setRenaming] = useState<Promotion | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>("ngaybd");
-  const [direction, setDirection] = useState<Direction>("desc");
+  const [sortKey, setSortKey] = usePersistentState<SortKey>("bookhub.pageState.promotions.sortKey", "ngaybd");
+  const [direction, setDirection] = usePersistentState<Direction>("bookhub.pageState.promotions.direction", "desc");
 
   const sorted = useMemo(
     () => [...items].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
@@ -198,7 +199,7 @@ export function PromotionsPage() {
     } finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { void load("", false); }, [load]);
+  useEffect(() => { void load(keyword.trim(), showInactive); }, [load]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
