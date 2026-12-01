@@ -11,6 +11,7 @@ import { ImportsPage } from "./ImportsPage";
 import { InvoicesPage } from "./InvoicesPage";
 import { PromotionsPage } from "./PromotionsPage";
 import { ReturnsPage } from "./ReturnsPage";
+import { EmployeesPage } from "./EmployeesPage";
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
@@ -171,7 +172,7 @@ export default function App() {
       <div className="page-content">
         {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         <div className="page-heading"><div><h1>{pageTitles[active]}</h1></div></div>
-        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
   </div>;
