@@ -174,8 +174,7 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
   await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
   await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
-  await page.getByRole("button", { name: "BÁO CÁO" }).click();
-  await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await page.getByRole("button", { name: "Trung tâm báo cáo", exact: true }).click();
   await expect(page.getByLabel("Loại báo cáo")).toHaveValue("stock_movement");
   await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
 
@@ -256,8 +255,10 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
     return await sidebar.evaluate(element => element.getBoundingClientRect().right <= 0);
   }, { timeout: 1500 }).toBe(true);
 
-  await page.getByRole("button", { name: "BÁO CÁO" }).click();
-  await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await expect(sidebar).toHaveClass(/sidebar-open/);
+  await page.getByRole("button", { name: "BÁO CÁO", exact: true }).click();
+  await page.getByRole("button", { name: "Trung tâm báo cáo", exact: true }).click();
   await expect(page.getByText("HD000001")).toBeVisible();
   const mobileButtonLayout = await page.evaluate(() => {
     const groups = [
