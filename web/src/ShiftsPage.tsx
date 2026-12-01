@@ -329,7 +329,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
           {loading ? <tr><td colSpan={9} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
             : items.length === 0 ? <tr><td colSpan={9} className="empty-cell">Hiện không có ca phù hợp để hiển thị.</td></tr>
             : items.map(item => <tr key={item.maca} onDoubleClick={() => setSelected(item)} className="interactive-row">
-              <td>{item.maca}</td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
+              <td><button className="table-link" onClick={() => setSelected(item)}>{item.maca}</button></td><td>Ca {item.soca}</td><td>{formatDate(item.ngaylam)}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td><td>{item.so_nhan_vien}</td>
               <td><ShiftStatus value={item.is_ended ? "Đã kết thúc" : "Đang diễn ra"}/></td>
               <td>{item.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</td><td>{money(item.tien_cuoi_ca)}</td>
