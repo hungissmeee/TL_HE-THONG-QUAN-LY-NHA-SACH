@@ -34,6 +34,16 @@ if (-not (Test-Path $Python)) {
     $Python = $PythonCommand.Source
 }
 
+Write-Host "Kiem tra dependencies backend..."
+& $Python -c "import dotenv, fastapi, uvicorn, pyodbc"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Dang cai dependencies backend tu backend\\requirements.txt..."
+    & $Python -m pip install -r (Join-Path $ProjectRoot "backend\\requirements.txt")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Khong cai duoc dependencies backend."
+    }
+}
+
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
