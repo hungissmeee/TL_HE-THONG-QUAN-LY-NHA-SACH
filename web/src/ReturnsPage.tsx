@@ -200,6 +200,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
       return;
     }
     let cancelled = false;
+    setPreview(null);
     setPreviewError("");
     apiRequest<ReturnPreview>("/api/v1/returns/preview", {
       method: "POST", body: JSON.stringify({ invoice_code: invoiceCode, items: selected }),
