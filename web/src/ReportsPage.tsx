@@ -137,11 +137,11 @@ export function ReportsPage() {
     return () => { alive = false; };
   }, []);
 
-  const queryFor = useCallback((noDate: boolean) => buildQuery({
-    startDate, endDate, period, keyword, threshold, status: stockStatus,
+  const queryFor = useCallback((noDate: boolean, keywordOverride = keyword) => buildQuery({
+    startDate, endDate, period, keyword: keywordOverride, threshold, status: stockStatus,
   }, noDate), [reportKey, startDate, endDate, period, keyword, threshold, stockStatus]);
 
-  const loadReport = useCallback(async () => {
+  const loadReport = useCallback(async (clearKeyword = false) => {
     if (!reportKey) return;
     if (startDate > endDate && reportKey !== "current_inventory") {
       setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");
@@ -152,7 +152,7 @@ export function ReportsPage() {
     setNotice("");
     try {
       const noDate = reportKey === "current_inventory";
-      const result = await apiRequest<ReportData>("/api/v1/reports/" + encodeURIComponent(reportKey) + "?" + queryFor(noDate));
+      const result = await apiRequest<ReportData>("/api/v1/reports/" + encodeURIComponent(reportKey) + "?" + queryFor(noDate, clearKeyword ? "" : keyword));
       setReport(result);
       setSort(null);
     } catch (reason) {
@@ -161,10 +161,10 @@ export function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [reportKey, startDate, endDate, queryFor]);
+  }, [reportKey, startDate, endDate, keyword, queryFor]);
 
   useEffect(() => {
-    if (reportKey && !loadingGroups) { setKeyword(""); void loadReport(); }
+    if (reportKey && !loadingGroups) { setKeyword(""); void loadReport(true); }
     // Chỉ tự tải khi đổi loại báo cáo; thay đổi bộ lọc chờ người dùng bấm Xem báo cáo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportKey, loadingGroups]);
@@ -239,7 +239,7 @@ export function ReportsPage() {
   let nextGroupColumn = 0;
   groupHeaders.forEach((group, index) => {
     for (let column = nextGroupColumn; column < group.start; column += 1) {
-      groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}>{report?.headers[column]}</th>);
+      groupHeaderCells.push(<th key={"ungrouped-" + column} rowSpan={2}><button type="button" className="report-sort" onClick={() => toggleSort(column)}>{report?.headers[column]}<span>{sort?.column === column ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button></th>);
     }
     groupHeaderCells.push(<th key={"group-" + index} colSpan={group.end - group.start + 1}>{group.label}</th>);
     nextGroupColumn = group.end + 1;
