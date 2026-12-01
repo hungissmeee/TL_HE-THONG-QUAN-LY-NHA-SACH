@@ -2,16 +2,19 @@
 
 Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi FastAPI; trình duyệt không kết nối trực tiếp SQL Server.
 
-## Chạy local
+## Chạy thử nghiệm
 
 1. Cài Python 3.11+, Node.js 20+, SQL Server và Microsoft ODBC Driver 18.
-2. Cài dependencies backend: `pip install -r backend/requirements.txt`.
-3. Cấu hình các biến môi trường theo `backend/.env.example`. Không commit file `.env` thật.
-4. Từ thư mục gốc chạy backend: `uvicorn backend.app:app --host 127.0.0.1 --port 8000 --reload`.
-5. Tại thư mục `web`, chạy `npm install` rồi `npm run dev`.
-6. Mở `http://127.0.0.1:5173` và đăng nhập bằng SQL Login được cấp.
+2. Từ thư mục gốc, cài dependencies backend: `python -m pip install -r backend/requirements.txt`.
+3. Sao chép `.env.example` ở thư mục gốc thành `.env`; cập nhật các biến `BOOKSTORE_SQL_*` cho SQL Server thực tế. File `.env` bị Git bỏ qua.
+4. Trong thư mục `web`, chạy `npm install` một lần.
+5. Từ thư mục gốc chạy `python -m backend` và từ `web` chạy `npm run dev`. Trên Windows có thể dùng `.`\\`start.ps1` để mở cả hai tiến trình.
 
-Vite proxy request `/api` đến `http://127.0.0.1:8000`; có thể đổi bằng `BOOKSTORE_API_TARGET`. Tài liệu API tại `/api/docs`.
+Vite nạp cấu hình từ file `.env` ở thư mục gốc. Mẫu mặc định cho thử nghiệm DDNS dùng `BOOKSTORE_VITE_HOST=0.0.0.0`, `BOOKSTORE_VITE_PORT=80` và hostname `qhung.ddns.net`. Request `/api` được proxy về FastAPI tại `127.0.0.1:8000`; trình duyệt chỉ gọi cùng origin, không kết nối SQL Server trực tiếp.
+
+Nếu chạy local và muốn giữ cổng 5173, sửa `BOOKSTORE_VITE_HOST=127.0.0.1` và `BOOKSTORE_VITE_PORT=5173` trong `.env`.
+
+Lưu ý: Vite dev server chỉ dành cho thử nghiệm, không phải máy chủ production. HTTP thuần gửi mật khẩu SQL Login và cookie không mã hóa; không dùng tài khoản/dữ liệu thật hoặc mạng công cộng. Tài liệu API tại `/api/docs` (đi qua Vite proxy).
 
 ## Responsive
 
@@ -31,7 +34,7 @@ Vite proxy request `/api` đến `http://127.0.0.1:8000`; có thể đổi bằn
 - **Đổi trả:** tra cứu, xem, lập phiếu, xem trước tiền hoàn và xử lý tồn kho.
 - **Nhân viên:** Admin tìm kiếm, xem, tạo hồ sơ cùng SQL Login, cập nhật vai trò và khóa/mở tài khoản.
 - **Ca làm việc:** xem/đăng ký ca, quản lý lịch, lịch sử, danh sách nhân viên và chốt tiền cuối ca theo quyền.
-- **Trung tâm báo cáo:** 16 mẫu báo cáo bán hàng, doanh thu, kho, nhập hàng, đổi trả và ca làm việc; lọc ngày/từ khóa/kỳ, sắp xếp bảng, tổng cộng và xuất Excel.
+- **Trung tâm báo cáo:** 15 mẫu báo cáo bán hàng, doanh thu, kho, nhập hàng, đổi trả và ca làm việc; lọc ngày/từ khóa/kỳ, sắp xếp bảng, tổng cộng và xuất Excel.
 - **Tài khoản:** đổi mật khẩu SQL Login từ giao diện, giữ phiên hiện tại sau khi SQL Server xác nhận thành công.
 - **Xác thực:** SQL Login riêng từng nhân viên, cookie session HttpOnly, CSRF token, kiểm tra lại SQL identity/role ở mỗi request và thu hồi session khi đăng xuất hoặc identity bị vô hiệu hóa.
 
@@ -39,5 +42,5 @@ Vite proxy request `/api` đến `http://127.0.0.1:8000`; có thể đổi bằn
 
 - Session hiện được lưu trong RAM của một tiến trình backend. Không chạy nhiều worker/replica; restart backend làm mất phiên. Trước khi triển khai nhiều worker hoặc production nhiều instance, cần chuyển session store sang kho dùng chung và hoàn thiện bảo vệ thông tin xác thực SQL.
 - CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
-- Chưa có bộ kiểm thử trình duyệt Playwright. Cần kiểm tra luồng thao tác ở desktop 1600×750, tablet và mobile.
+- Đã có bộ kiểm thử trình duyệt Playwright chạy trong GitHub Actions; vẫn cần kiểm tra thực tế trên các thiết bị và trình duyệt mục tiêu.
 - Trước production cần thử migration/object SQL trên database thử nghiệm, xác nhận quyền của cả năm nhóm tài khoản và đối chiếu kết quả báo cáo với ứng dụng desktop.
