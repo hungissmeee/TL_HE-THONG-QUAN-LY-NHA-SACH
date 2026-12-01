@@ -292,6 +292,31 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
     element => element.scrollWidth > element.clientWidth,
   );
   expect(canScrollHorizontally).toBeTruthy();
+
+  for (const width of [320, 360, 390, 430, 560, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const filterLayout = await page.locator(".report-filters").evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const controls = Array.from(element.querySelectorAll("label, button")).filter(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      return controls.map(node => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, within: rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 };
+      });
+    });
+    expect(filterLayout.every(item => item.within)).toBeTruthy();
+    for (let a = 0; a < filterLayout.length; a += 1) {
+      for (let b = a + 1; b < filterLayout.length; b += 1) {
+        const first = filterLayout[a], second = filterLayout[b];
+        const overlap = first.left < second.right - 1 && first.right > second.left + 1
+          && first.top < second.bottom - 1 && first.bottom > second.top + 1;
+        expect(overlap, `overlapping report controls at viewport width ${width}`).toBeFalsy();
+      }
+    }
+  }
   await context.close();
 });
 
@@ -373,6 +398,7 @@ test("import list opens detail with a single row click", async ({ page }) => {
 
 
 test("purchase receipt creation uses POS cart and supplier summary layout", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
   const product = {
@@ -420,6 +446,8 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   await expect(workspace.locator(".pos-side")).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Tổng kết phiếu nhập" })).toBeVisible();
+  expect(await workspace.locator(".pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
   await workspace.getByLabel("Tìm sản phẩm").fill("SP000009");
   await workspace.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
@@ -565,6 +593,7 @@ test("supplier creation and deactivate/reactivate flow updates the list", async 
 
 
 test("invoice creation adds a product, validates cash and opens saved detail", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
   let created = false;
@@ -629,6 +658,8 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await expect(workspace.locator(".pos-side")).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
   await expect(workspace.getByRole("heading", { name: "Thanh toán" })).toBeVisible();
+  expect(await workspace.locator(".pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await workspace.getByLabel("Tìm sản phẩm").fill("SP000001");
   await workspace.getByLabel("Tìm sản phẩm").press("Enter");
   await expect(workspace.getByText("Sách thử nghiệm")).toBeVisible();
@@ -658,6 +689,7 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
 });
 
 test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   let created = false;
   let submitted: Record<string, unknown> | null = null;
@@ -725,6 +757,8 @@ test("return creation calculates preview and persists selected returned quantity
   expect(overlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
   expect(overlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
   await expect(workspace.getByLabel("Hóa đơn gốc")).toHaveValue(/HD000001/);
+  expect(await workspace.locator(".return-pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await workspace.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
   await workspace.getByLabel("Số lượng trả SP000001").fill("1");
   await expect(workspace.getByText("Tiền hoàn dự kiến")).toBeVisible();
