@@ -2375,3 +2375,985 @@ textarea:focus-visible {
   }
 }
 
+/* ==========================================================================
+   Mobile layout normalization
+   Keep this block last so it is the single source of truth for small screens.
+   ========================================================================== */
+@media (max-width: 850px) {
+  html,
+  body,
+  #root {
+    width: 100%;
+    min-width: 320px;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .app-shell,
+  .app-shell > .main-area,
+  .app-shell > .main-area > .page-content,
+  .business-page,
+  .report-page {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .app-shell > .main-area {
+    margin: 0 !important;
+    padding: 0;
+  }
+
+  .app-shell > .main-area > .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: 54px;
+    min-height: 54px;
+    gap: 9px;
+    padding: 0 12px;
+    box-sizing: border-box;
+  }
+
+  .app-shell > .main-area > .topbar .menu-toggle {
+    display: inline-grid !important;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    padding: 0;
+    place-items: center;
+  }
+
+  .topbar-page-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    font-size: 17px;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-shell > .main-area > .page-content {
+    min-height: calc(100dvh - 54px);
+    padding: 14px 12px calc(22px + env(safe-area-inset-bottom));
+    overflow-x: clip;
+  }
+
+  .business-page {
+    display: grid;
+    gap: 12px;
+  }
+
+  .business-toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .business-toolbar > *,
+  .business-description,
+  .shift-page-intro {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .toolbar-actions > button,
+  .toolbar-actions > a,
+  .toolbar-actions > .action-button,
+  .business-toolbar > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    height: auto;
+    margin: 0;
+    padding: 9px 10px;
+    gap: 7px;
+    line-height: 1.3;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .toolbar-actions svg,
+  .modal-actions svg,
+  .pos-actions svg {
+    flex: 0 0 auto;
+  }
+
+  .search-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search-bar > *,
+  .search-bar > label,
+  .search-bar .search-input-wrap {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .search-bar > .search-input-wrap,
+  .search-bar > .lookup-search,
+  .search-bar > .report-keyword {
+    grid-column: 1 / -1;
+  }
+
+  .search-bar .search-input-wrap {
+    min-height: 42px;
+    height: auto;
+  }
+
+  .search-bar .search-input-wrap input {
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
+
+  .search-bar > label {
+    display: grid;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .search-bar > label input,
+  .search-bar > label select,
+  .search-bar > button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    height: auto;
+    box-sizing: border-box;
+  }
+
+  .search-bar > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 8px 9px;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .search-bar > .text-button {
+    border: 1px solid #46546A;
+    border-radius: 5px;
+  }
+
+  .import-filter > label,
+  .invoice-search-bar > label,
+  .shift-history-filter > label {
+    min-width: 0;
+    flex: initial;
+  }
+
+  .import-filter input[type="date"],
+  .invoice-search-bar input[type="date"],
+  .import-filter select,
+  .invoice-search-bar select,
+  .shift-history-filter select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .report-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+    padding: 11px;
+    box-sizing: border-box;
+  }
+
+  .report-filters > label {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .report-filters input,
+  .report-filters select,
+  .report-filters .search-input-wrap,
+  .report-apply {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    box-sizing: border-box;
+  }
+
+  .report-keyword {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .report-toolbar .toolbar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .report-toolbar .action-button {
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .report-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .report-heading > div,
+  .report-heading h2,
+  .report-heading p {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .table-card {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .table-scroll,
+  .report-table-scroll,
+  .pos-cart-card .table-scroll {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-gutter: auto;
+  }
+
+  .table-scroll > table,
+  .report-table-scroll > table {
+    width: max-content;
+    min-width: 100%;
+    max-width: none;
+  }
+
+  .data-table {
+    max-width: none;
+  }
+
+  .data-table th,
+  .data-table td {
+    white-space: nowrap;
+  }
+
+  .data-table td.empty-cell,
+  .data-table td[colspan] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .table-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    line-height: 1.4;
+  }
+
+  .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .small-icon-button,
+  .icon-button {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    z-index: 60;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    padding: 10px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .business-modal,
+  .business-modal-wide,
+  .invoice-modal,
+  .confirm-overlay .business-modal {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border-radius: 9px;
+    box-sizing: border-box;
+  }
+
+  .business-modal {
+    overflow: hidden;
+  }
+
+  .modal-header {
+    flex: 0 0 auto;
+    min-width: 0;
+    padding: 11px 13px;
+  }
+
+  .modal-header h2 {
+    min-width: 0;
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .business-form,
+  .confirm-content,
+  .detail-content,
+  .invoice-detail-content {
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .business-form label,
+  .detail-field,
+  .detail-grid,
+  .form-grid,
+  .lookup-grid,
+  .lookup-field,
+  .subform-section {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .form-grid,
+  .lookup-grid,
+  .detail-grid,
+  .invoice-info-grid,
+  .invoice-payment-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .form-grid .span-2 {
+    grid-column: auto;
+  }
+
+  .business-form input,
+  .business-form select,
+  .business-form textarea,
+  .detail-content input,
+  .detail-content select,
+  .detail-content textarea {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+
+  .business-form textarea {
+    min-height: 96px;
+  }
+
+  .modal-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    justify-content: stretch;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    box-sizing: border-box;
+  }
+
+  .modal-actions > button,
+  .modal-actions > a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 42px;
+    height: auto;
+    margin: 0;
+    padding: 9px 8px;
+    line-height: 1.3;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .employee-role-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 9px;
+  }
+
+  .employee-account-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+
+  .employee-account-actions > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .shift-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .shift-stat-card {
+    min-width: 0;
+    grid-template-columns: 20px minmax(0, 1fr);
+    padding: 11px;
+  }
+
+  .shift-stat-card strong {
+    font-size: clamp(18px, 5vw, 22px);
+  }
+
+  .shift-history-filter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .shift-history-filter .search-input-wrap {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .shift-history-filter > label {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .shift-history-filter > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    white-space: normal;
+  }
+
+  .product-form .lookup-grid,
+  .product-form .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-form .form-grid .span-2 {
+    grid-column: auto;
+  }
+
+  .import-supplier-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 8px;
+  }
+
+  .import-supplier-entry > label {
+    min-width: 0;
+  }
+
+  .import-supplier-entry .import-add-supplier {
+    min-width: 72px;
+    min-height: 42px;
+    max-width: none;
+    align-self: end;
+    white-space: normal;
+  }
+
+  /* POS uses a vertical mobile workflow: product/cart first, summary/actions last. */
+  .pos-page-shell {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 1000 !important;
+    display: flex;
+    flex-direction: column;
+    width: 100% !important;
+    min-width: 0;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)) !important;
+    overflow-x: clip;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    box-sizing: border-box;
+  }
+
+  .pos-page-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    justify-content: stretch;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+    padding: 0 0 11px;
+  }
+
+  .pos-page-header > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pos-page-header h2 {
+    font-size: 18px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-page-header p {
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-page-header > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    white-space: normal;
+  }
+
+  .pos-page-content {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  .pos-page-content > .business-form.pos-layout,
+  .business-form.pos-layout,
+  .pos-layout,
+  .return-pos-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) !important;
+    align-items: stretch;
+    gap: 10px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    margin: 0;
+  }
+
+  .pos-main,
+  .pos-side,
+  .pos-panel,
+  .pos-product-panel,
+  .pos-info-panel,
+  .pos-checkout-panel,
+  .return-pos-side,
+  .return-pos-page .pos-main {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    position: static;
+  }
+
+  .pos-side,
+  .pos-page-content .pos-side,
+  .return-pos-page .pos-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .pos-panel,
+  .return-pos-page .pos-panel {
+    padding: 12px;
+    box-sizing: border-box;
+  }
+
+  .pos-panel-heading {
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .pos-panel-heading > div {
+    min-width: 0;
+  }
+
+  .pos-panel-heading h3 {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-panel-heading p {
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-count {
+    flex: 0 0 auto;
+    max-width: 42%;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .pos-fields,
+  .pos-fields > label,
+  .pos-search-field,
+  .pos-cash-field {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pos-fields input,
+  .pos-fields select,
+  .pos-cash-field input,
+  .pos-search-control,
+  .pos-search-control input {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+
+  .pos-search-control {
+    min-height: 44px;
+  }
+
+  .pos-search-control input {
+    min-height: 42px;
+  }
+
+  .pos-product-results,
+  .invoice-product-results,
+  .import-product-results,
+  .return-invoice-results,
+  .import-supplier-results {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    max-height: 220px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pos-product-results > button,
+  .invoice-product-results > button,
+  .import-product-results > button {
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .pos-cart-card {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pos-cart-card .table-scroll {
+    width: 100%;
+    max-width: 100%;
+    max-height: min(44dvh, 380px);
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pos-cart-card .data-table {
+    width: max-content;
+    min-width: 720px;
+  }
+
+  .pos-cart-card input,
+  .pos-cart-card select {
+    min-height: 38px;
+    font-size: 16px;
+  }
+
+  .pos-actions,
+  .pos-actions-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .pos-actions > button,
+  .pos-actions-stack > button {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .return-invoice-banner {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding: 10px;
+  }
+
+  .return-invoice-banner > div {
+    min-width: 0;
+  }
+
+  .return-invoice-banner strong {
+    overflow-wrap: anywhere;
+  }
+
+  .return-summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .return-summary-values > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .return-summary-values strong {
+    max-width: 52vw;
+    overflow-wrap: anywhere;
+  }
+
+  .return-cart-card .table-scroll {
+    width: 100%;
+    max-width: 100%;
+    max-height: min(48dvh, 420px);
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .return-cart-table {
+    width: max-content;
+    min-width: 1080px;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell > .main-area > .page-content {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .toolbar-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-toolbar .toolbar-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .report-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-keyword {
+    grid-column: auto;
+  }
+
+  .report-apply {
+    width: 100%;
+  }
+
+  .search-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-bar > .search-input-wrap,
+  .search-bar > .lookup-search {
+    grid-column: 1;
+  }
+
+  .modal-actions,
+  .employee-account-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shift-stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shift-history-filter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shift-history-filter .search-input-wrap {
+    grid-column: 1;
+  }
+
+  .employee-role-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-supplier-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-supplier-entry .import-add-supplier {
+    width: 100%;
+  }
+
+  .return-invoice-banner,
+  .return-summary-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pos-page-shell {
+    padding-right: 9px !important;
+    padding-left: 9px !important;
+  }
+
+  .pos-panel,
+  .return-pos-page .pos-panel {
+    padding: 10px;
+  }
+
+  .pos-page-header h2 {
+    font-size: 17px;
+  }
+
+  .modal-backdrop {
+    padding: 7px;
+  }
+
+  .business-modal,
+  .business-modal-wide,
+  .invoice-modal,
+  .confirm-overlay .business-modal {
+    max-height: calc(100dvh - 14px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 380px) {
+  .app-shell > .main-area > .topbar {
+    gap: 6px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .topbar-page-title {
+    font-size: 15px;
+  }
+
+  .app-shell > .main-area > .page-content {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .business-description {
+    font-size: 12px;
+  }
+
+  .toolbar-actions,
+  .report-toolbar .toolbar-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shift-stat-card {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+
+  .return-summary-values > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .return-summary-values strong {
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .pos-count {
+    max-width: 38%;
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+
+  .modal-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
