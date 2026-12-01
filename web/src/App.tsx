@@ -50,6 +50,36 @@ const pageTitles: Record<PageKey, string> = {
   brands:"Thương hiệu", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc",
 };
 
+const ACTIVE_PAGE_STORAGE_KEY = "bookhub.activePage";
+
+function restoreActivePage(permissions: string[]): PageKey {
+  try {
+    const saved = window.localStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
+    if (saved && Object.prototype.hasOwnProperty.call(pageTitles, saved) && permissions.includes(saved)) {
+      return saved as PageKey;
+    }
+  } catch {
+    // Storage may be disabled by the browser; use the default page.
+  }
+  return "home";
+}
+
+function saveActivePage(page: PageKey): void {
+  try {
+    window.localStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, page);
+  } catch {
+    // Navigation still works when browser storage is unavailable.
+  }
+}
+
+function clearSavedActivePage(): void {
+  try {
+    window.localStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+  } catch {
+    // Ignore storage restrictions during logout/session expiry.
+  }
+}
+
 function LoginScreen({ onLogin }: { onLogin: (result: AuthResponse) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -184,6 +214,7 @@ export default function App() {
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   useEffect(() => {
     const handleSessionExpired = () => {
+      clearSavedActivePage();
       setAuth(null);
       setActive("home");
       setMenuOpen(false);
@@ -194,7 +225,12 @@ export default function App() {
   }, []);
   useEffect(() => {
     let alive = true;
-    api.me().then((result) => { if (alive) setAuth(result); }).catch((error: unknown) => {
+    api.me().then((result) => {
+      if (alive) {
+        setAuth(result);
+        setActive(restoreActivePage(result.permissions));
+      }
+    }).catch((error: unknown) => {
       const status = (error as { status?: number })?.status;
       if (alive && status !== 401) setNotice(error instanceof Error ? error.message : "Không thể kiểm tra phiên đăng nhập.");
     }).finally(() => { if (alive) setChecking(false); });
@@ -202,13 +238,19 @@ export default function App() {
   }, []);
   useEffect(() => { if (auth && !auth.permissions.includes(active)) setActive("home"); }, [auth, active]);
   async function logout() {
-    try { await api.logout(); setAuth(null); setActive("home"); setNotice(""); }
+    try { await api.logout(); clearSavedActivePage(); setAuth(null); setActive("home"); setNotice(""); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Không thể đăng xuất."); }
   }
   if (checking) return <main className="loading-screen"><div className="loading-spinner" /><span>Đang kiểm tra phiên đăng nhập...</span></main>;
-  if (!auth) return <><LoginScreen onLogin={(result) => { setAuth(result); setNotice(""); }} />{notice && <div className="connection-notice"><AlertCircle size={16} />{notice}</div>}</>;
+  if (!auth) return <><LoginScreen onLogin={(result) => { clearSavedActivePage(); setAuth(result); setActive("home"); setNotice(""); }} />{notice && <div className="connection-notice"><AlertCircle size={16} />{notice}</div>}</>;
+  function navigateTo(page: PageKey) {
+    if (!auth.permissions.includes(page)) return;
+    saveActivePage(page);
+    setActive(page);
+  }
+
   return <div className="app-shell">
-    <Sidebar user={auth.user} permissions={auth.permissions} active={active} onNavigate={setActive} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
+    <Sidebar user={auth.user} permissions={auth.permissions} active={active} onNavigate={navigateTo} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-area">
       <header className="topbar">
         <button className="icon-button menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
