@@ -1,0 +1,162 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList,
+  FileBarChart, FileInput, FileText, Home, LogOut, Menu, Package,
+  Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X,
+} from "lucide-react";
+import { api, type AuthResponse, type User } from "./api";
+
+type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
+type NavItem = { key: PageKey; label: string; icon: typeof Home };
+type NavGroup = { title: string; items: NavItem[] };
+
+const navGroups: NavGroup[] = [
+  { title: "TỔNG QUAN", items: [{ key: "home", label: "Tổng quan", icon: Home }] },
+  { title: "BÁN HÀNG", items: [
+    { key: "invoices", label: "Hóa đơn", icon: FileText },
+    { key: "returns", label: "Đổi trả", icon: RotateCcw },
+    { key: "promotions", label: "Khuyến mãi", icon: Percent },
+  ] },
+  { title: "QUẢN LÝ KHO", items: [
+    { key: "products", label: "Sản phẩm", icon: Package },
+    { key: "suppliers", label: "Nhà cung cấp", icon: Building2 },
+    { key: "imports", label: "Phiếu nhập", icon: FileInput },
+  ] },
+  { title: "QUẢN LÝ DANH MỤC", items: [
+    { key: "authors", label: "Tác giả", icon: UserRound },
+    { key: "genres", label: "Thể loại", icon: Tags },
+    { key: "publishers", label: "Nhà xuất bản", icon: BookOpen },
+    { key: "brands", label: "Thương hiệu", icon: Boxes },
+  ] },
+  { title: "BÁO CÁO", items: [{ key: "report_center", label: "Trung tâm báo cáo", icon: FileBarChart }] },
+  { title: "QUẢN LÝ NHÂN SỰ", items: [
+    { key: "employees", label: "Nhân viên", icon: Users },
+    { key: "shifts", label: "Ca làm việc", icon: ClipboardList },
+  ] },
+];
+const pageTitles: Record<PageKey, string> = {
+  home:"Tổng quan", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
+  products:"Sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập",
+  authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
+  brands:"Thương hiệu", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc",
+};
+
+function LoginScreen({ onLogin }: { onLogin: (result: AuthResponse) => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setSubmitting(true);
+    try { onLogin(await api.login(username.trim(), password)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Đăng nhập không thành công."); }
+    finally { setSubmitting(false); }
+  }
+  return <main className="login-screen">
+    <form className="login-card" onSubmit={submit}>
+      <div className="brand-mark"><BookOpen size={27} strokeWidth={2.2} /></div>
+      <div className="login-heading">HỆ THỐNG</div>
+      <div className="login-subtitle">QUẢN LÝ NHÀ SÁCH</div>
+      <div className="login-divider" />
+      <h1>Đăng nhập</h1>
+      <p className="muted">Sử dụng tài khoản SQL Server được cấp cho bạn.</p>
+      <label htmlFor="username">Tài khoản</label>
+      <input id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Nhập tài khoản" required autoFocus />
+      <label htmlFor="password">Mật khẩu</label>
+      <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Nhập mật khẩu" required />
+      {error && <div className="form-error"><AlertCircle size={16} />{error}</div>}
+      <button className="primary-button login-button" type="submit" disabled={submitting || !username.trim() || !password}>{submitting ? "Đang xác thực..." : "Đăng nhập"}</button>
+      <p className="login-footnote">Phiên đăng nhập được bảo vệ bởi hệ thống.</p>
+    </form>
+  </main>;
+}
+
+function Sidebar({ user, permissions, active, onNavigate, onLogout, open, onClose }: {
+  user: User; permissions: string[]; active: PageKey; onNavigate: (key: PageKey) => void;
+  onLogout: () => void; open: boolean; onClose: () => void;
+}) {
+  const permissionSet = useMemo(() => new Set(permissions), [permissions]);
+  return <>
+    {open && <button className="sidebar-backdrop" aria-label="Đóng menu" onClick={onClose} />}
+    <aside className={"sidebar " + (open ? "sidebar-open" : "")}>
+      <div className="sidebar-brand">
+        <div className="sidebar-brand-title">HỆ THỐNG</div>
+        <div className="sidebar-brand-subtitle">QUẢN LÝ NHÀ SÁCH</div>
+        <button className="icon-button sidebar-close" aria-label="Đóng menu" onClick={onClose}><X size={19} /></button>
+      </div>
+      <nav className="sidebar-nav" aria-label="Điều hướng chính">
+        {navGroups.map((group) => {
+          const visibleItems = group.items.filter((item) => permissionSet.has(item.key));
+          if (!visibleItems.length) return null;
+          return <section className="nav-group" key={group.title}>
+            <div className="nav-group-title">{group.title}</div>
+            {visibleItems.map(({ key, label, icon: Icon }) => <button key={key} className={"nav-item " + (active === key ? "nav-item-active" : "")} onClick={() => { onNavigate(key); onClose(); }}>
+              <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
+            </button>)}
+          </section>;
+        })}
+      </nav>
+      <div className="sidebar-bottom">
+        <div className="profile-card">
+          <div className="avatar">{(user.employee_name || user.username).slice(0, 1).toUpperCase()}</div>
+          <div className="profile-copy"><div className="profile-name">{user.employee_name || user.username}</div><div className="profile-meta">{user.employee_code} · {user.role}</div></div>
+        </div>
+        <button className="logout-button" onClick={onLogout}><LogOut size={16} />Đăng xuất</button>
+      </div>
+    </aside>
+  </>;
+}
+
+function HomePage({ user }: { user: User }) {
+  return <section className="welcome-panel">
+    <div className="welcome-icon"><Warehouse size={25} /></div>
+    <h2>Chào mừng đến với hệ thống quản lý nhà sách!</h2>
+    <p>Xin chào {user.employee_name || user.username}. Chọn chức năng ở thanh bên để bắt đầu làm việc.</p>
+    <div className="welcome-note">Các phân hệ nghiệp vụ sẽ được chuyển đổi lần lượt và đối chiếu với ứng dụng desktop.</div>
+  </section>;
+}
+function PlaceholderPage({ title }: { title: string }) {
+  return <section className="module-placeholder">
+    <div className="placeholder-icon"><Package size={24} /></div>
+    <h2>{title}</h2>
+    <p>Khung giao diện đã sẵn sàng. Chức năng và dữ liệu của phân hệ này sẽ được kết nối ở giai đoạn tiếp theo.</p>
+  </section>;
+}
+
+export default function App() {
+  const [auth, setAuth] = useState<AuthResponse | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [active, setActive] = useState<PageKey>("home");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    let alive = true;
+    api.me().then((result) => { if (alive) setAuth(result); }).catch((error: unknown) => {
+      const status = (error as { status?: number })?.status;
+      if (alive && status !== 401) setNotice(error instanceof Error ? error.message : "Không thể kiểm tra phiên đăng nhập.");
+    }).finally(() => { if (alive) setChecking(false); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => { if (auth && !auth.permissions.includes(active)) setActive("home"); }, [auth, active]);
+  async function logout() {
+    try { await api.logout(); setAuth(null); setActive("home"); setNotice(""); }
+    catch (error) { setNotice(error instanceof Error ? error.message : "Không thể đăng xuất."); }
+  }
+  if (checking) return <main className="loading-screen"><div className="loading-spinner" /><span>Đang kiểm tra phiên đăng nhập...</span></main>;
+  if (!auth) return <><LoginScreen onLogin={(result) => { setAuth(result); setNotice(""); }} />{notice && <div className="connection-notice"><AlertCircle size={16} />{notice}</div>}</>;
+  return <div className="app-shell">
+    <Sidebar user={auth.user} permissions={auth.permissions} active={active} onNavigate={setActive} onLogout={logout} open={menuOpen} onClose={() => setMenuOpen(false)} />
+    <main className="main-area">
+      <header className="topbar">
+        <button className="icon-button menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
+        <div className="breadcrumbs"><span>Nhà sách</span><ChevronDown size={13} className="breadcrumb-chevron" /><strong>{pageTitles[active]}</strong></div>
+        <div className="topbar-user"><span className="status-dot" />{auth.user.employee_name || auth.user.username}</div>
+      </header>
+      <div className="page-content">
+        {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
+        <div className="page-heading"><div><div className="page-eyebrow">BOOKHUB</div><h1>{pageTitles[active]}</h1></div></div>
+        {active === "home" ? <HomePage user={auth.user} /> : <PlaceholderPage title={pageTitles[active]} />}
+      </div>
+    </main>
+  </div>;
+}
