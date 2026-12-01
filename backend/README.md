@@ -1,6 +1,6 @@
 # BookHub Web API – Giai đoạn 1
 
-Backend được xây dựng bằng FastAPI. Giai đoạn này chỉ triển khai nền tảng xác thực SQL Login, quản lý phiên và các endpoint kiểm tra trạng thái; chưa chuyển các phân hệ nghiệp vụ.
+Backend được xây dựng bằng FastAPI. Giai đoạn này triển khai nền tảng xác thực SQL Login, quản lý phiên và các endpoint kiểm tra trạng thái; chưa chuyển các phân hệ nghiệp vụ.
 
 ## Kiến trúc xác thực
 
@@ -20,6 +20,7 @@ Backend được xây dựng bằng FastAPI. Giai đoạn này chỉ triển kha
 | GET | `/api/v1/health/ready` | Kiểm tra Redis |
 | POST | `/api/v1/auth/login` | Xác thực SQL Login và tạo session |
 | GET | `/api/v1/auth/me` | Lấy người dùng/role/quyền hiện tại |
+| POST | `/api/v1/auth/change-password` | Đổi mật khẩu SQL Login hiện tại |
 | POST | `/api/v1/auth/logout` | Thu hồi session |
 
 Tài liệu OpenAPI: `/api/docs`.
@@ -40,5 +41,5 @@ Mặc định cookie Secure tắt để phát triển localhost. Khi triển kha
 - Redis là thành phần bắt buộc; không có fallback session in-memory.
 - Thời gian không hoạt động mặc định 30 phút; thời hạn tuyệt đối 8 giờ.
 - Giới hạn 5 lần đăng nhập sai / username / IP trong 60 giây.
-- API nghiệp vụ, đổi mật khẩu web, giao diện React và kiểm thử tích hợp với SQL Server sẽ được triển khai ở các giai đoạn tiếp theo.
-- Cần kiểm thử trên SQL Server thật trước khi triển khai production; GitHub API không cung cấp môi trường SQL Server để chạy integration test.
+- API nghiệp vụ, giao diện React và kiểm thử tích hợp với SQL Server sẽ được triển khai ở các giai đoạn tiếp theo.
+- CI chạy unit/API tests với SQL và Redis giả lập; cần kiểm thử trên SQL Server thật trước khi triển khai production.
