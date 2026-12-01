@@ -139,7 +139,9 @@ export function ReportsPage() {
 
   useEffect(() => {
     if (reportKey && !loadingGroups) void loadReport();
-  }, [reportKey, loadingGroups, loadReport]);
+    // Chỉ tự tải khi đổi loại báo cáo; thay đổi bộ lọc chờ người dùng bấm Xem báo cáo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportKey, loadingGroups]);
 
   const sortedRows = useMemo(() => {
     if (!report) return [];
@@ -172,7 +174,7 @@ export function ReportsPage() {
     setExporting(true);
     setError("");
     try {
-      const noDate = report?.key === reportKey ? report.no_date : reportKey === "current_inventory";
+      const noDate = reportKey === "current_inventory";
       const response = await fetch("/api/v1/reports/" + encodeURIComponent(reportKey) + "/export.xlsx?" + queryFor(noDate), {
         method: "GET", credentials: "include",
       });
@@ -200,7 +202,7 @@ export function ReportsPage() {
   }
 
   const activeGroup = groups.find(group => group.items.some(item => item.key === reportKey));
-  const noDate = report?.key === reportKey ? report.no_date : reportKey === "current_inventory";
+  const noDate = reportKey === "current_inventory";
   const totals = useMemo(() => {
     if (!report) return new Map<number, number>();
     const rows = totalRows(report);
@@ -246,12 +248,12 @@ export function ReportsPage() {
         <label>Từ ngày<input type="date" value={startDate} max={endDate || undefined} onChange={event => setStartDate(event.target.value)}/></label>
         <label>Đến ngày<input type="date" value={endDate} min={startDate || undefined} onChange={event => setEndDate(event.target.value)}/></label>
       </>}
-      {report?.period && <label>Tổng hợp
+      {(reportKey === "sales_time" || reportKey === "revenue") && <label>Tổng hợp
         <select value={period} onChange={event => setPeriod(event.target.value)}>
           <option value="day">Theo ngày</option><option value="month">Theo tháng</option><option value="year">Theo năm</option>
         </select>
       </label>}
-      {report?.key === "current_inventory" && <>
+      {reportKey === "current_inventory" && <>
         <label>Tình trạng kho
           <select value={stockStatus} onChange={event => setStockStatus(event.target.value)}>
             <option value="all">Tất cả hàng hóa</option><option value="low">Sắp hết hàng</option><option value="out">Hết hàng</option>
