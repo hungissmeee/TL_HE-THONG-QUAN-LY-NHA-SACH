@@ -1942,3 +1942,30 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px rgba(110,158,216,.14);
 }
 
+/* Inventory reports follow the desktop report column proportions */
+.report-table-stock-movement { min-width: 1260px !important; }
+.report-table-stock-movement th:nth-child(1), .report-table-stock-movement td:nth-child(1) { min-width: 112px !important; width: 112px; }
+.report-table-stock-movement th:nth-child(2), .report-table-stock-movement td:nth-child(2) { min-width: 168px !important; width: 168px; }
+.report-table-stock-movement th:nth-child(3), .report-table-stock-movement td:nth-child(3) { min-width: 82px !important; width: 82px; }
+.report-table-stock-movement th:nth-child(n+4), .report-table-stock-movement td:nth-child(n+4) { min-width: 132px !important; width: 132px; }
+.report-table-stock-movement td.number-cell { text-align: right; white-space: nowrap; }
+
+.report-table-stock-card { min-width: 1680px !important; }
+.report-table-stock-card th:nth-child(1), .report-table-stock-card td:nth-child(1) { min-width: 112px !important; width: 112px; }
+.report-table-stock-card th:nth-child(2), .report-table-stock-card td:nth-child(2) { min-width: 168px !important; width: 168px; }
+.report-table-stock-card th:nth-child(3), .report-table-stock-card td:nth-child(3) { min-width: 132px !important; width: 132px; }
+.report-table-stock-card th:nth-child(4), .report-table-stock-card td:nth-child(4) { min-width: 112px !important; width: 112px; }
+.report-table-stock-card th:nth-child(5), .report-table-stock-card td:nth-child(5) { min-width: 140px !important; width: 140px; }
+.report-table-stock-card th:nth-child(6), .report-table-stock-card td:nth-child(6) { min-width: 180px !important; width: 180px; }
+.report-table-stock-card th:nth-child(7), .report-table-stock-card td:nth-child(7) { min-width: 82px !important; width: 82px; }
+.report-table-stock-card th:nth-child(n+8), .report-table-stock-card td:nth-child(n+8) { min-width: 132px !important; width: 132px; }
+.report-table-stock-card td.number-cell { text-align: right; white-space: nowrap; }
+.report-table-stock-card .stock-card-opening-row td {
+  min-width: 0 !important; width: auto !important; max-width: none;
+  padding: 10px 14px; color: #EAF0F5; background: #29374B;
+  font-weight: 750; text-align: left; white-space: normal;
+}
+.report-table-stock-card .report-group-row th { position: sticky; top: 0; z-index: 4; }
+.report-table-stock-card .report-group-row + tr th { position: sticky; top: 34px; z-index: 3; }
+.report-table-stock-card tfoot { position: sticky; bottom: 0; z-index: 4; }
+
