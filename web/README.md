@@ -27,6 +27,7 @@ Vite proxy các request `/api` tới `http://127.0.0.1:8000`; có thể đổi b
 - **Hóa đơn:** lọc theo ngày/từ khóa, xem và in chi tiết, lập hóa đơn với giỏ hàng, ca hiện tại, khuyến mãi, tiền khách đưa; hủy theo quyền và điều kiện đổi trả. Giá/VAT/khuyến mãi/tồn kho được xác nhận lại trong Stored Procedure.
 - **Khuyến mãi:** tìm kiếm, lọc chương trình đã ngừng, sắp xếp, xem chi tiết, tạo mới, đổi tên và ngừng áp dụng. Tỷ lệ giảm và thời hạn được cố định sau khi tạo; không hỗ trợ chỉnh sửa hoặc kích hoạt lại.
 - **Đổi trả:** tra cứu phiếu theo ngày/từ khóa, xem chi tiết, lập phiếu từ hóa đơn trong ngày, xem trước tiền hoàn, xác nhận khôi phục sản phẩm ngừng kinh doanh và xóa phiếu/đảo tồn kho chỉ dành cho Admin.
+- **Nhân viên:** chỉ Admin được tìm kiếm, xem hồ sơ/tình trạng SQL Login, tạo nhân viên cùng SQL Login, cập nhật vai trò SQL và khóa/mở tài khoản. Không có chức năng xóa hồ sơ nhân viên.
 - **Xác thực:** SQL Login, khôi phục trạng thái phiên, đăng xuất, thông báo khi session hết hạn/identity bị thu hồi; CSRF cookie được đọc theo tên backend trả về.
 
 ## Phân hệ chưa chuyển
