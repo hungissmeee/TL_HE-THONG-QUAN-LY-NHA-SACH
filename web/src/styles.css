@@ -6249,9 +6249,7 @@ textarea:focus-visible {
   gap: 2px;
   overflow: auto;
   padding: 5px;
-  border: 1px solid #39465A;
   border-radius: 5px;
-  background: #1B2431;
   box-shadow: 0 12px 28px rgba(0, 0, 0, .2);
 }
 .product-form .lookup-combobox-option {
