@@ -171,7 +171,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
         aria-expanded={open}
         aria-controls="publisher-options"
         value={open?filter:(selectedItem?.name||"")}
-        placeholder="Tìm hoặc chọn nhà xuất bản..."
+        placeholder={"Tìm hoặc chọn "+label.toLowerCase()+"..."}
         onFocus={()=>{if(!open){setFilter("");setOpen(true);}}}
         onChange={event=>{setFilter(event.target.value);setOpen(true);}}
         onBlur={event=>{
@@ -183,10 +183,6 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
           else if(event.key==="Enter"&&open&&filtered.length){event.preventDefault();choose(filtered[0].code);}
         }}
       />
-      <div className="lookup-combobox-actions">
-        {selectedItem&&<button type="button" className="lookup-combobox-icon-button" aria-label="Bỏ chọn nhà xuất bản" title="Bỏ chọn" onMouseDown={event=>event.preventDefault()} onClick={()=>{onChange("");setFilter("");setOpen(true);}}><X size={14}/></button>}
-        <button type="button" className="lookup-combobox-icon-button" aria-label="Mở danh sách nhà xuất bản" title="Mở danh sách" onMouseDown={event=>event.preventDefault()} onClick={()=>{setFilter("");setOpen(value=>!value);}}>⌄</button>
-      </div>
       {open&&<div className="lookup-options lookup-combobox-options" id="publisher-options" role="listbox">
         {filtered.map(item=><button
           type="button"
