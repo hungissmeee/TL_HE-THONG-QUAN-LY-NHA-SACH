@@ -1,0 +1,980 @@
+import { expect, test } from "@playwright/test";
+
+const manager = {
+  authenticated: true,
+  user: {
+    username: "QL001",
+    employee_code: "QL001",
+    employee_name: "Quản lý thử nghiệm",
+    role: "Quản lý",
+    phone: null,
+  },
+  permissions: [
+    "home", "products", "suppliers", "imports", "invoices", "returns",
+    "promotions", "authors", "genres", "publishers", "brands",
+    "shifts", "report_center",
+  ],
+  csrf_cookie_name: "bookstore_csrf",
+};
+
+const reportGroups = {
+  groups: [
+    {
+      title: "BÁO CÁO BÁN HÀNG",
+      items: [
+        { key: "daily_sales", title: "Báo cáo cuối ngày", search: true },
+        { key: "sales_time", title: "Bán hàng theo thời gian", period: true },
+      ],
+    },
+    {
+      title: "BÁO CÁO HÀNG HÓA / KHO",
+      items: [
+        { key: "current_inventory", title: "Tồn kho hiện tại", no_date: true, search: true, stock_filter: true },
+        { key: "stock_movement", title: "Báo cáo nhập xuất tồn", search: true },
+      ],
+    },
+  ],
+};
+
+const dailySales = {
+  key: "daily_sales",
+  title: "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
+  headers: [
+    "Mã chứng từ", "Thời gian", "SL sản phẩm", "Doanh thu", "Giảm giá",
+    "Thực thu", "Tiền hoàn", "Doanh thu sau hoàn", "Nhân viên", "Ca",
+    "Trạng thái", "Loại chứng từ",
+  ],
+  rows: [
+    ["HD000001", "2026-12-01T10:00:00", 2, 200, 0, 200, 0, 200, "NV001", "Ca 1", "Hợp lệ", "Bán hàng"],
+    ["HD000002", "2026-12-01T10:30:00", 1, 100, 0, 0, 0, 0, "NV001", "Ca 1", "Đã hủy", "Bán hàng"],
+  ],
+  money_cols: [3, 4, 5, 6, 7],
+  number_cols: [2],
+  date_cols: [1],
+  percent_cols: [],
+  sum_cols: [2, 3, 4, 5, 6, 7],
+  period: false,
+  period_value: "day",
+  no_date: false,
+};
+
+async function mockManagerSession(page: import("@playwright/test").Page) {
+  await page.addInitScript(() => {
+    document.cookie = "bookstore_csrf=e2e-csrf-token; path=/; SameSite=Lax";
+  });
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(manager),
+  }));
+}
+
+test("restores the last active module after browser reload", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("bookhub.activePage"))).toBe("products");
+
+  await page.reload();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
+  await expect(page.getByRole("button", { name: "Sản phẩm", exact: true })).toHaveClass(/nav-item-active/);
+});
+
+test("reports page loads report rows, totals and downloads XLSX", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/reports", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
+  }));
+  await page.route(url => new URL(url).pathname === "/api/v1/reports/daily_sales/export.xlsx", route => route.fulfill({
+    status: 200,
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    headers: { "Content-Disposition": 'attachment; filename="bookstore_daily_sales.xlsx"' },
+    body: Buffer.from("e2e-xlsx-file"),
+  }));
+  await page.route(url => {
+    const pathname = new URL(url).pathname;
+    return ["/api/v1/reports/daily_sales", "/api/v1/reports/current_inventory", "/api/v1/reports/stock_movement"].includes(pathname);
+  }, route => {
+    const pathname = new URL(route.request().url()).pathname;
+    const isInventory = pathname.endsWith("/current_inventory");
+    const isStockMovement = pathname.endsWith("/stock_movement");
+    const payload = isInventory ? {
+      ...dailySales,
+      key: "current_inventory",
+      title: "BÁO CÁO TỒN KHO HIỆN TẠI",
+      headers: ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Số lượng tồn", "Giá trị tồn"],
+      rows: [[1, "SP000001", "Sách thử nghiệm", "Quyển", 12, 180000]],
+      money_cols: [5], number_cols: [0, 4], date_cols: [], percent_cols: [], sum_cols: [4, 5],
+      no_date: true, search: true, stock_filter: true, group_headers: [],
+    } : isStockMovement ? {
+      ...dailySales,
+      key: "stock_movement",
+      title: "BÁO CÁO NHẬP – XUẤT – TỒN KHO",
+      headers: ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng", "Giá trị*", "Số lượng", "Giá trị", "Số lượng", "Giá trị*", "Số lượng", "Giá trị*"],
+      rows: [["SP000001", "Sách thử nghiệm", "Quyển", 1, 10000, 3, 30000, 2, 20000, 2, 20000]],
+      money_cols: [4, 6, 8, 10], number_cols: [3, 5, 7, 9], date_cols: [], percent_cols: [], sum_cols: [3,4,5,6,7,8,9,10],
+      no_date: false, search: true, group_headers: [
+        { start: 0, end: 2, label: "Thông tin hàng hóa" },
+        { start: 3, end: 4, label: "Tồn đầu kỳ" },
+        { start: 5, end: 6, label: "Nhập trong kỳ" },
+        { start: 7, end: 8, label: "Xuất trong kỳ" },
+        { start: 9, end: 10, label: "Tồn cuối kỳ" },
+      ],
+    } : dailySales;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "BÁO CÁO" }).click();
+  await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("this_month");
+  await expect(page.getByLabel("Từ khóa")).toBeVisible();
+  await page.getByLabel("Lọc nhanh").selectOption("yesterday");
+  await expect(page.getByLabel("Đến ngày")).not.toHaveValue("");
+  await expect(page.getByText("HD000001")).toBeVisible();
+  await expect(page.getByText("HD000002")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất Excel" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("bookstore_daily_sales.xlsx");
+
+  const reportType = page.getByLabel("Loại báo cáo");
+  await expect(reportType.locator("option")).toHaveCount(2);
+  await expect(reportType.locator("option").nth(0)).toHaveText("Báo cáo cuối ngày");
+  await expect(reportType.locator("option").nth(1)).toHaveText("Bán hàng theo thời gian");
+  await page.getByLabel("Nhóm báo cáo").selectOption("BÁO CÁO HÀNG HÓA / KHO");
+  await expect(reportType.locator("option")).toHaveCount(2);
+  await expect(reportType.locator("option").nth(0)).toHaveText("Tồn kho hiện tại");
+  await expect(reportType.locator("option").nth(1)).toHaveText("Báo cáo nhập xuất tồn");
+  await expect(page.getByText("SP000001")).toBeVisible();
+  await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
+  await expect(page.getByLabel("Tình trạng kho")).toBeVisible();
+  await reportType.selectOption("stock_movement");
+  await expect(page.getByText("Thông tin hàng hóa")).toBeVisible();
+  await expect(page.getByText("Tồn đầu kỳ")).toBeVisible();
+  await expect(page.getByText("Nhập trong kỳ")).toBeVisible();
+  const stockTable = page.locator(".report-table-stock-movement");
+  await expect(stockTable.locator("thead tr")).toHaveCount(2);
+  await expect(stockTable.locator("thead tr").first().locator("th")).toHaveCount(5);
+  await expect(stockTable.locator("thead tr").nth(1).locator("th")).toHaveCount(8);
+  await expect(stockTable.locator("thead tr").first().locator("th").first()).toHaveAttribute("colspan", "3");
+  await expect(stockTable.locator("thead tr").first().locator("th").first()).toHaveAttribute("rowspan", "2");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Thông tin hàng hóa");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Tồn đầu kỳ");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Nhập trong kỳ");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Xuất trong kỳ");
+  await expect(stockTable.locator("thead tr").first()).toContainText("Tồn cuối kỳ");
+  await expect(stockTable.locator("tbody tr").first().locator("td").nth(4)).toHaveText("10.000 đ");
+  await expect(stockTable.locator("tfoot tr td").first()).toHaveText("TỔNG CỘNG");
+
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
+  await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Sản phẩm");
+  await page.getByRole("button", { name: "Trung tâm báo cáo", exact: true }).click();
+  await expect(page.getByLabel("Loại báo cáo")).toHaveValue("stock_movement");
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
+
+  await page.reload();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Trung tâm báo cáo");
+  await expect(page.getByLabel("Loại báo cáo")).toHaveValue("stock_movement");
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("yesterday");
+});
+
+test("password dialog validates confirmation and submits current SQL password change", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, string> | null = null;
+  await page.route("**/api/v1/auth/change-password", async route => {
+    submitted = route.request().postDataJSON() as Record<string, string>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ changed: true, message: "Đổi mật khẩu thành công." }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
+  const dialog = page.getByRole("dialog", { name: "Đổi mật khẩu" });
+  await dialog.getByLabel("Mật khẩu hiện tại").fill("old-password");
+  await dialog.getByLabel("Mật khẩu mới", { exact: true }).fill("new-password");
+  await dialog.getByLabel("Xác nhận mật khẩu mới").fill("different-password");
+  await dialog.getByRole("button", { name: "Đổi mật khẩu" }).click();
+  await expect(dialog.getByText("Mật khẩu mới xác nhận không khớp.")).toBeVisible();
+  expect(submitted).toBeNull();
+
+  await dialog.getByLabel("Xác nhận mật khẩu mới").fill("new-password");
+  await dialog.getByRole("button", { name: "Đổi mật khẩu" }).click();
+  await expect(page.getByText("Đổi mật khẩu thành công.")).toBeVisible();
+  expect(submitted).toEqual({
+    current_password: "old-password",
+    new_password: "new-password",
+    confirm_password: "new-password",
+  });
+});
+
+test("mobile sidebar collapses into a drawer and main content uses full width", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await mockManagerSession(page);
+  await page.route(url => new URL(url).pathname === "/api/v1/reports", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
+  }));
+  await page.route(url => new URL(url).pathname === "/api/v1/reports/daily_sales", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify(dailySales),
+  }));
+
+  await page.goto("/");
+  const sidebar = page.locator(".app-shell > .sidebar");
+  const main = page.locator(".app-shell > .main-area");
+  await expect(sidebar).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mở menu" })).toBeVisible();
+
+  const closedLayout = await page.evaluate(() => {
+    const side = document.querySelector(".app-shell > .sidebar")!.getBoundingClientRect();
+    const content = document.querySelector(".app-shell > .main-area")!.getBoundingClientRect();
+    return { sideRight: side.right, mainLeft: content.left, mainWidth: content.width, viewportWidth: window.innerWidth };
+  });
+  expect(closedLayout.sideRight).toBeLessThanOrEqual(0);
+  expect(closedLayout.mainLeft).toBe(0);
+  expect(closedLayout.mainWidth).toBeGreaterThanOrEqual(closedLayout.viewportWidth * 0.99);
+
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await expect(sidebar).toHaveClass(/sidebar-open/);
+  await expect(page.locator(".app-shell > .sidebar-backdrop")).toBeVisible();
+  await expect.poll(async () => {
+    const rect = await sidebar.evaluate(element => element.getBoundingClientRect());
+    return Math.abs(rect.left) < 1 && rect.width > 0 && rect.right <= 330;
+  }, { timeout: 1500 }).toBe(true);
+
+  await page.locator(".app-shell > .sidebar-backdrop").click({ position: { x: 380, y: 100 } });
+  await expect.poll(async () => {
+    return await sidebar.evaluate(element => element.getBoundingClientRect().right <= 0);
+  }, { timeout: 1500 }).toBe(true);
+
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await expect(sidebar).toHaveClass(/sidebar-open/);
+  await page.getByRole("button", { name: "BÁO CÁO", exact: true }).click();
+  await page.getByRole("button", { name: "Trung tâm báo cáo", exact: true }).click();
+  await expect(page.getByText("HD000001")).toBeVisible();
+  const mobileButtonLayout = await page.evaluate(() => {
+    const groups = [
+      document.querySelector(".report-toolbar .toolbar-actions"),
+      document.querySelector(".report-filters"),
+    ].filter((element): element is HTMLElement => Boolean(element));
+    const issues: string[] = [];
+    for (const group of groups) {
+      const groupRect = group.getBoundingClientRect();
+      if (group.scrollWidth > group.clientWidth + 1) issues.push("horizontal overflow: " + group.className);
+      const controls = Array.from(group.children).filter((element): element is HTMLElement => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      for (let i = 0; i < controls.length; i += 1) {
+        const a = controls[i].getBoundingClientRect();
+        if (a.left < groupRect.left - 1 || a.right > groupRect.right + 1) {
+          issues.push("control outside group: " + controls[i].className);
+        }
+        for (let j = i + 1; j < controls.length; j += 1) {
+          const b = controls[j].getBoundingClientRect();
+          const overlaps = a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+          if (overlaps) issues.push("overlapping controls: " + group.className);
+        }
+      }
+    }
+    return issues;
+  });
+  expect(mobileButtonLayout).toEqual([]);
+  const canScrollHorizontally = await page.locator(".report-table-scroll").evaluate(
+    element => element.scrollWidth > element.clientWidth,
+  );
+  expect(canScrollHorizontally).toBeTruthy();
+
+  for (const width of [320, 360, 390, 430, 560, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const filterLayout = await page.locator(".report-filters").evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const controls = Array.from(element.querySelectorAll("label, button")).filter(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      return controls.map(node => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, within: rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 };
+      });
+    });
+    expect(filterLayout.every(item => item.within)).toBeTruthy();
+    for (let a = 0; a < filterLayout.length; a += 1) {
+      for (let b = a + 1; b < filterLayout.length; b += 1) {
+        const first = filterLayout[a], second = filterLayout[b];
+        const overlap = first.left < second.right - 1 && first.right > second.left + 1
+          && first.top < second.bottom - 1 && first.bottom > second.top + 1;
+        expect(overlap, `overlapping report controls at viewport width ${width}`).toBeFalsy();
+      }
+    }
+  }
+  await context.close();
+});
+
+test("import list opens detail with a single row click", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockManagerSession(page);
+  const queries: string[] = [];
+  await page.route("**/api/v1/imports/lookups", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      employee: { manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý" },
+      suppliers: [{ code: "NCC000001", name: "Nhà cung cấp thử nghiệm" }],
+      products: [],
+      import_types: ["Nhập mua", "Nhập bổ sung", "Nhập khác"],
+    }),
+  }));
+  await page.route(url => new URL(url).pathname === "/api/v1/imports", route => {
+    queries.push(new URL(route.request().url()).search);
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [{
+          mapn: "PN000001",
+          ngaynhap: "2026-12-01T09:00:00",
+          manv: "QL001",
+          tennv: "Quản lý thử nghiệm",
+          mancc: "NCC000001",
+          tenncc: "Nhà cung cấp thử nghiệm",
+          loai: "Nhập mua",
+          shdncc: "HD-NCC-001",
+          total: 150000,
+          status: 1,
+        }],
+      }),
+    });
+  });
+  await page.route("**/api/v1/imports/PN000001", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      header: {
+        mapn: "PN000001",
+        ngaynhap: "2026-12-01T09:00:00",
+        loai: "Nhập mua",
+        shdncc: "HD-NCC-001",
+        total: 150000,
+        manv: "QL001",
+        tennv: "Quản lý thử nghiệm",
+        mancc: "NCC000001",
+        tenncc: "Nhà cung cấp thử nghiệm",
+        status: 1,
+        has_later_stock_movement: false,
+        history_check_incomplete: false,
+      },
+      items: [{
+        masp: "SP000001", tensp: "Sách thử nghiệm", dvt: "Quyển",
+        quantity: 10, price: 15000, vat: 0, has_later_movement: false,
+      }],
+      permissions: {
+        can_edit_header: true, can_edit_details: true, can_cancel: true,
+        has_later_stock_movement: false, history_check_incomplete: false,
+      },
+    }),
+  }));
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Phiếu nhập", exact: true }).click();
+  const quickFilter = page.getByLabel("Lọc nhanh");
+  await expect(quickFilter).toHaveValue("this_month");
+  await quickFilter.selectOption("yesterday");
+  await expect.poll(() => queries.some(query => query.includes("start_date=") && query.includes("end_date="))).toBeTruthy();
+  await expect(page.getByRole("columnheader")).toHaveCount(8);
+  await expect(page.getByRole("columnheader", { name: "Thao tác" })).toHaveCount(0);
+  await page.getByRole("row", { name: /PN000001/ }).getByText("Nhập mua").click();
+  await expect(page.getByText("Chi tiết phiếu nhập PN000001")).toBeVisible();
+});
+
+
+
+test("purchase receipt creation uses POS cart and supplier summary layout", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  const product = {
+    masp: "SP000009", tensp: "Sách nhập thử", dvt: "Quyển",
+    price: 12000, stock: 20, vat: 0, barcode: "8930000000009", isbn: null,
+  };
+  await page.route("**/api/v1/imports**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/imports/lookups" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        employee: { manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý" },
+        suppliers: [{ code: "NCC000009", name: "Nhà cung cấp thử nghiệm" }],
+        products: [product],
+        import_types: ["Nhập mua", "Nhập bổ sung", "Nhập khác"],
+      }) });
+    }
+    if (url.pathname === "/api/v1/imports" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/imports" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, mapn: "PN000009" }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
+      detail: "Unexpected import API: " + request.method() + " " + url.pathname,
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Phiếu nhập", exact: true }).click();
+  await page.getByRole("button", { name: "Lập phiếu nhập" }).click();
+  const workspace = page.locator(".import-pos-page");
+  await expect(workspace).toBeVisible();
+  const importOverlayBounds = await workspace.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
+  });
+  expect(importOverlayBounds.left).toBe(0);
+  expect(importOverlayBounds.top).toBe(0);
+  expect(importOverlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
+  expect(importOverlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
+  expect(importOverlayBounds.zIndex).toBeGreaterThan(100);
+  await expect(workspace.locator(".pos-main")).toBeVisible();
+  await expect(workspace.locator(".pos-side")).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Sản phẩm nhập kho" })).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Tổng kết phiếu nhập" })).toBeVisible();
+  expect(await workspace.locator(".pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await workspace.getByLabel("Tìm sản phẩm").fill("SP000009");
+  await workspace.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
+  await workspace.getByRole("textbox", { name: "Nhà cung cấp", exact: true }).fill("Nhà cung cấp thử nghiệm");
+  await workspace.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
+  await workspace.getByRole("button", { name: "Lập phiếu nhập" }).click();
+
+  await expect(workspace).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toBeVisible();
+  expect(submitted).toMatchObject({
+    supplier_code: "NCC000009",
+    import_type: "Nhập mua",
+    items: [{ product_code: "SP000009", quantity: 1, price: "12000", vat: "0" }],
+  });
+});
+
+test("product creation completes lookup, validation and save flow", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  let created = false;
+  await page.route("**/api/v1/products**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.pathname === "/api/v1/products/permissions" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true,
+      }) });
+    }
+    if (url.pathname === "/api/v1/products/next-code" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: "SP000777" }) });
+    }
+    if (url.pathname === "/api/v1/products/lookups" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        publishers: [{ code: "NXB001", name: "NXB Thử nghiệm", is_deleted: false }],
+        authors: [], genres: [], brands: [],
+      }) });
+    }
+    if (url.pathname === "/api/v1/products" && method === "GET") {
+      const items = created ? [{
+        masp: "SP000777", tensp: "Sách kiểm thử", loai: "Sách", dvt: "Quyển",
+        gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
+      }] : [];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items, keyword: "" }) });
+    }
+    if (url.pathname === "/api/v1/products" && method === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, product_code: "SP000777" }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected product API: " + method + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sản phẩm" }).click();
+  await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
+  const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
+  await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
+  await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
+  await dialog.getByLabel("Đơn vị tính").fill("Quyển");
+  await dialog.getByLabel("Giá bán").fill("25000");
+  await dialog.getByLabel("Nhà xuất bản").selectOption("NXB001");
+  await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
+
+  await expect(page.getByText("Sách kiểm thử")).toBeVisible();
+  expect(submitted).toMatchObject({
+    tensp: "Sách kiểm thử",
+    dvt: "Quyển",
+    giaban: "25000",
+    product_type: "book",
+    manxb: "NXB001",
+    authors: [],
+    genres: [],
+  });
+});
+
+test("supplier creation and deactivate/reactivate flow updates the list", async ({ page }) => {
+  await mockManagerSession(page);
+  let supplier = {
+    mancc: "NCC000777", tenncc: "Nhà cung cấp kiểm thử", sdt: "0900000777",
+    diachi: "Đà Nẵng", mst: null, is_deleted: false,
+  };
+  let saved = false;
+  let statusCalls = 0;
+  await page.route("**/api/v1/suppliers**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.pathname === "/api/v1/suppliers/next-code" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: supplier.mancc }) });
+    }
+    if (url.pathname === "/api/v1/suppliers" && method === "GET") {
+      const includeInactive = url.searchParams.get("show_inactive") === "true";
+      const items = saved && (includeInactive || !supplier.is_deleted) ? [supplier] : [];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items, keyword: url.searchParams.get("keyword") || "",
+        show_inactive: includeInactive, permissions: { can_manage: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/suppliers" && method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      supplier = { ...supplier, tenncc: String(body.name), sdt: body.phone ? String(body.phone) : null,
+        diachi: body.address ? String(body.address) : null, mst: body.tax ? String(body.tax) : null };
+      saved = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, supplier_code: supplier.mancc }) });
+    }
+    if (url.pathname === "/api/v1/suppliers/" + supplier.mancc && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: supplier, permissions: { can_manage: true } }) });
+    }
+    if (url.pathname === "/api/v1/suppliers/" + supplier.mancc + "/status" && method === "PATCH") {
+      const body = request.postDataJSON() as { inactive: boolean };
+      supplier = { ...supplier, is_deleted: body.inactive };
+      statusCalls += 1;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, mancc: supplier.mancc, is_deleted: supplier.is_deleted }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected supplier API: " + method + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Nhà cung cấp" }).click();
+  await page.getByRole("button", { name: "Thêm nhà cung cấp" }).click();
+  const dialog = page.getByRole("dialog", { name: "Thêm nhà cung cấp" });
+  await dialog.getByLabel("Tên nhà cung cấp").fill("Nhà cung cấp kiểm thử");
+  await dialog.getByLabel("Số điện thoại").fill("0900000777");
+  await dialog.getByLabel("Địa chỉ").fill("Đà Nẵng");
+  await dialog.getByRole("button", { name: "Thêm nhà cung cấp" }).click();
+  await expect(page.getByRole("button", { name: "Nhà cung cấp kiểm thử" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Nhà cung cấp kiểm thử" }).click();
+  const detail = page.getByRole("dialog", { name: "Chi tiết nhà cung cấp" });
+  await detail.getByRole("button", { name: "Ngừng hoạt động" }).click();
+  await page.getByRole("dialog", { name: "Xác nhận trạng thái nhà cung cấp" }).getByRole("button", { name: "Ngừng hoạt động" }).click();
+  await expect(page.getByText("Không có nhà cung cấp phù hợp.")).toBeVisible();
+  expect(statusCalls).toBe(1);
+
+  await page.getByLabel("Hiện cả nhà cung cấp đã ngừng hoạt động").check();
+  await expect(page.getByRole("button", { name: "Nhà cung cấp kiểm thử" })).toBeVisible();
+  await page.getByRole("button", { name: "Nhà cung cấp kiểm thử" }).click();
+  await page.getByRole("dialog", { name: "Chi tiết nhà cung cấp" }).getByRole("button", { name: "Kích hoạt lại" }).click();
+  await page.getByRole("dialog", { name: "Xác nhận trạng thái nhà cung cấp" }).getByRole("button", { name: "Kích hoạt lại" }).click();
+  expect(statusCalls).toBe(2);
+});
+
+
+test("invoice creation adds a product, validates cash and opens saved detail", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  let created = false;
+  const product = {
+    masp: "SP000001", tensp: "Sách thử nghiệm", dvt: "Quyển",
+    price: 10000, stock: 5, vat: 0, barcode: "8930000000001", isbn: "9780000000001",
+  };
+  await page.route("**/api/v1/invoices**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/invoices/lookups" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        employee: { manv: "QL001", tennv: "Quản lý thử nghiệm" },
+        active_shift: { maca: 10, soca: 1, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00" },
+        products: [product], promotions: [], can_create: true,
+      }) });
+    }
+    if (url.pathname === "/api/v1/invoices" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: created ? [{
+          mahd: "HD000777", ngaylap: "2026-12-01T10:00:00", manv: "QL001", tennv: "Quản lý thử nghiệm",
+          maca: 10, soca: 1, cash: 10000, total: 10000, status: 1,
+        }] : [],
+        permissions: { can_create: true, can_cancel: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/invoices" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, mahd: "HD000777" }) });
+    }
+    if (url.pathname === "/api/v1/invoices/HD000777" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        header: {
+          mahd: "HD000777", ngaylap: "2026-12-01T10:00:00", cash: 10000, status: 1,
+          manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý",
+          maca: 10, soca: 1, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00",
+          makm: null, tenkm: null, discount_rate: 0,
+        },
+        items: [{ masp: product.masp, tensp: product.tensp, dvt: product.dvt, price: 10000, quantity: 1, vat: 0 }],
+        permissions: { can_cancel: true },
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected invoice API: " + request.method() + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Hóa đơn", exact: true }).click();
+  await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
+  const workspace = page.locator(".invoice-pos-page");
+  await expect(workspace).toBeVisible();
+  const invoiceOverlayBounds = await workspace.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
+  });
+  expect(invoiceOverlayBounds.left).toBe(0);
+  expect(invoiceOverlayBounds.top).toBe(0);
+  expect(invoiceOverlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
+  expect(invoiceOverlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
+  expect(invoiceOverlayBounds.zIndex).toBeGreaterThan(100);
+  await expect(workspace.locator(".pos-main")).toBeVisible();
+  await expect(workspace.locator(".pos-side")).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Giỏ hàng" })).toBeVisible();
+  await expect(workspace.getByRole("heading", { name: "Thanh toán" })).toBeVisible();
+  expect(await workspace.locator(".pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await workspace.getByLabel("Tìm sản phẩm").fill("SP000001");
+  await workspace.getByLabel("Tìm sản phẩm").press("Enter");
+  await expect(workspace.getByText("Sách thử nghiệm")).toBeVisible();
+
+  const cartRow = workspace.locator(".invoice-cart-table tbody tr").filter({ hasText: "SP000001" });
+  const quantityInput = workspace.getByLabel("Số lượng SP000001");
+  await expect(cartRow).toHaveCount(1);
+  await quantityInput.click();
+  await quantityInput.press("Control+A");
+  await quantityInput.press("Backspace");
+  await expect(quantityInput).toHaveValue("");
+  await expect(cartRow).toHaveCount(1);
+  await quantityInput.press("Delete");
+  await expect(quantityInput).toHaveValue("");
+  await expect(cartRow).toHaveCount(1);
+  await quantityInput.fill("1");
+  await quantityInput.blur();
+  await expect(quantityInput).toHaveValue("1");
+  await expect(cartRow).toHaveCount(1);
+
+  await workspace.getByLabel("Tiền khách đưa").fill("9000");
+  await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await expect(workspace.getByText("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.")).toBeVisible();
+  expect(submitted).toBeNull();
+
+  await workspace.getByLabel("Tiền khách đưa").fill("10000");
+  await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
+  await expect(workspace).toHaveCount(0);
+  const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
+  await expect(detail).toBeVisible();
+  const thermalReceipt = page.locator(".invoice-print-receipt");
+  await expect(thermalReceipt).toBeHidden();
+  await detail.getByRole("button", { name: "Xem trước hóa đơn" }).click();
+  const preview = page.getByRole("dialog", { name: "Xem trước hóa đơn" });
+  await expect(preview).toBeVisible();
+  await expect(thermalReceipt).toBeVisible();
+  const previewWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
+  expect(previewWidth).toBeGreaterThan(270);
+  expect(previewWidth).toBeLessThan(290);
+  await expect(thermalReceipt.getByRole("heading", { name: "PHIẾU THANH TOÁN" })).toBeVisible();
+  await expect(thermalReceipt.locator(".receipt-items thead th")).toHaveText(["Món", "SL", "Đ.Giá", "CK", "T.Tiền"]);
+  await expect(thermalReceipt.locator(".receipt-items tbody tr")).toHaveCount(1);
+  await expect(thermalReceipt.locator(".receipt-product-name strong")).toHaveText("Sách thử nghiệm");
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Thành tiền:");
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Giảm giá:");
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Tổng cộng:");
+  const previewFont = await thermalReceipt.evaluate(element => getComputedStyle(element).fontFamily);
+  expect(previewFont).toContain("Tahoma");
+
+  await page.emulateMedia({ media: "print" });
+  await expect(thermalReceipt).toBeVisible();
+  await expect(detail).toBeHidden();
+  await expect(preview.getByText("Tổng cộng:")).toBeVisible();
+  const printWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
+  expect(printWidth).toBeGreaterThan(270);
+  expect(printWidth).toBeLessThan(290);
+
+  await page.emulateMedia({ media: "screen" });
+  await expect(detail).toBeVisible();
+  await expect(preview).toBeVisible();
+  await preview.getByRole("button", { name: "Đóng xem trước" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toBeVisible();
+  expect(submitted).toMatchObject({
+    items: [{ product_code: "SP000001", quantity: 1 }],
+    promotion_code: null,
+    cash: "10000.00",
+  });
+
+  await detail.getByRole("button", { name: "Hủy hóa đơn" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Xác nhận hủy hóa đơn" });
+  await expect(confirmation).toBeVisible();
+  expect(await page.locator(".confirm-overlay").evaluate(el => getComputedStyle(el).zIndex)).toBe("80");
+  await confirmation.getByRole("button", { name: "Không" }).click();
+  await expect(confirmation).toHaveCount(0);
+});
+
+test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockManagerSession(page);
+  let created = false;
+  let submitted: Record<string, unknown> | null = null;
+  let previewCalls = 0;
+  const invoiceItems = {
+    invoice_code: "HD000001",
+    invoice_date: "2026-12-01T09:00:00",
+    discount_rate: 0,
+    items: [{
+      product_code: "SP000001", product_name: "Sách thử nghiệm", unit: "Quyển",
+      purchased: 2, processed: 0, refunded: 0, remaining: 2, original_price: 10000,
+    }],
+  };
+  await page.route("**/api/v1/returns**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/returns" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: created ? [{
+          mapdt: "DT000777", ngay: "2026-12-01T11:00:00", mahd: "HD000001",
+          tennv: "Quản lý thử nghiệm", reason: "Sách bị lỗi", quantity: 1, refund: 10000,
+        }] : [],
+        permissions: { can_create: true, can_delete: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/returns/eligible-invoices" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: [{ mahd: "HD000001", ngaylap: "2026-12-01T09:00:00" }],
+      }) });
+    }
+    if (url.pathname === "/api/v1/returns/invoice/HD000001/items" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(invoiceItems) });
+    }
+    if (url.pathname === "/api/v1/returns/preview" && request.method() === "POST") {
+      previewCalls += 1;
+      if (previewCalls > 1) await new Promise(resolve => setTimeout(resolve, 600));
+      const quantity = (request.postDataJSON() as { items: Array<{ quantity: number }> }).items[0].quantity;
+      const refund = quantity * 10000;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        invoice_code: "HD000001", before_total: 20000, after_total: 20000 - refund, total_refund: refund,
+        deleted_products_to_restore: [],
+      }) });
+    }
+    if (url.pathname === "/api/v1/returns" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        created: true, mapdt: "DT000777", mahd: "HD000001", total_refund: 10000, restored_products: [],
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected return API: " + request.method() + " " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở menu" }).click();
+  await page.getByRole("button", { name: "Đổi trả", exact: true }).click();
+  await page.getByRole("button", { name: "Lập phiếu đổi trả" }).click();
+  const workspace = page.locator(".return-pos-page");
+  await expect(workspace).toBeVisible();
+  const overlayBounds = await workspace.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
+  });
+  expect(overlayBounds.left).toBe(0);
+  expect(overlayBounds.top).toBe(0);
+  expect(overlayBounds.width).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerWidth * 0.99));
+  expect(overlayBounds.height).toBeGreaterThanOrEqual(await page.evaluate(() => window.innerHeight * 0.99));
+  await expect(workspace.getByLabel("Hóa đơn gốc")).toHaveValue(/HD000001/);
+  expect(await workspace.locator(".return-pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await workspace.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
+  await workspace.getByLabel("Số lượng trả SP000001").fill("1");
+  await expect(workspace.getByText("Tiền hoàn dự kiến")).toBeVisible();
+  const refundAmount = workspace.locator(".return-summary-values strong").nth(2);
+  await expect(refundAmount).toHaveText("10.000,00 đ");
+
+  await workspace.getByLabel("Số lượng trả SP000001").fill("2");
+  const saveReturn = workspace.getByRole("button", { name: "Đang tính tiền..." });
+  await expect(saveReturn).toBeDisabled();
+  await expect(workspace.locator(".return-summary-values")).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "Xác nhận lập phiếu" })).toBeEnabled();
+  await expect(refundAmount).toHaveText("20.000,00 đ");
+  await expect(workspace.getByRole("button", { name: "Xác nhận lập phiếu" })).toBeEnabled();
+  await workspace.getByLabel("Số lượng trả SP000001").fill("1");
+  await expect(refundAmount).toHaveText("10.000,00 đ");
+  await workspace.getByRole("button", { name: "Xác nhận lập phiếu" }).click();
+  await expect(page.getByText("Đã lập phiếu DT000777 cho hóa đơn HD000001. Tổng tiền hoàn: 10.000,00 đ.")).toBeVisible();
+  await expect(workspace).toHaveCount(0);
+  expect(submitted).toMatchObject({
+    invoice_code: "HD000001",
+    reason: "Sách bị lỗi",
+    items: [{ product_code: "SP000001", quantity: 1, condition: 1, action: 0 }],
+    confirmed_restore_codes: [],
+  });
+  await expect(page.getByRole("row", { name: /DT000777/ })).toBeVisible();
+});
+
+
+test("manager opens a historical shift detail from its code link", async ({ page }) => {
+  await mockManagerSession(page);
+  const shift = {
+    maca: 77, ngaylam: "2026-12-02", soca: 1, tgmo: "07:00:00", tgdong: "12:00:00",
+    so_nhan_vien: 2, tien_dau_ca: 100000, tien_cuoi_ca: null, trang_thai: "Sắp bắt đầu",
+  };
+  await page.route("**/api/v1/shifts/manager**", async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/v1/shifts/manager/summary") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        server_time: "2026-12-01T10:00:00", active_shifts: 0, active_employees: 0, today_shifts: 1,
+      }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/current") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/history") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [shift] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/77") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: shift }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/77/roster") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: [
+          { manv: "NV001", tennv: "Nhân viên 1", vaitro: "Thu ngân", sdt: null },
+          { manv: "NV002", tennv: "Nhân viên 2", vaitro: "Nhân viên kho", sdt: "0900000002" },
+        ],
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Unexpected shift API: " + url.pathname }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ca làm việc" }).click();
+  const row = page.getByRole("row", { name: /77.*02\/12\/2026/ });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "77" }).click();
+  const dialog = page.getByRole("dialog", { name: "Chi tiết ca 77" });
+  await expect(dialog.getByText("Nhân viên đăng ký ca (2)")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Xóa ca" })).toBeVisible();
+});
+
+
+test("promotion creation accepts a valid 20 percent discount", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  let created = false;
+  await page.route("**/api/v1/promotions**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/promotions/next-code" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: "KM000777" }) });
+    }
+    if (url.pathname === "/api/v1/promotions" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        items: created ? [{
+          makm: "KM000777", tenkm: "Khuyến mãi 20 phần trăm", tylegiam: "20.00",
+          ngaybd: "2026-12-01T10:00:00", ngaykt: "2026-12-31T10:00:00",
+          is_deleted: false, trangthai: "Đang áp dụng",
+        }] : [],
+        keyword: "", show_inactive: false, permissions: { can_manage: true },
+      }) });
+    }
+    if (url.pathname === "/api/v1/promotions" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      created = true;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        created: true, makm: "KM000777",
+      }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
+      detail: "Unexpected promotion API: " + request.method() + " " + url.pathname,
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Khuyến mãi" }).click();
+  await page.getByRole("button", { name: "Thêm khuyến mãi" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Thêm chương trình khuyến mãi" });
+  await dialog.getByLabel("Tên chương trình *").fill("Khuyến mãi 20 phần trăm");
+  await dialog.getByLabel("Tỷ lệ giảm (%) *").fill("20");
+  await expect(dialog.getByLabel("Tỷ lệ giảm (%) *")).toHaveValue("20");
+  await dialog.getByRole("button", { name: "Tạo khuyến mãi" }).click();
+
+  await expect(page.getByText("Đã tạo chương trình khuyến mãi.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /KM000777.*Khuyến mãi 20 phần trăm.*20,00%/ })).toBeVisible();
+  expect(submitted).toMatchObject({
+    name: "Khuyến mãi 20 phần trăm",
+    discount_rate: "20.00",
+  });
+  expect(submitted?.start_at).toEqual(expect.any(String));
+  expect(submitted?.end_at).toEqual(expect.any(String));
+});
+
+
+test("shift creation accepts a valid opening cash amount", async ({ page }) => {
+  await mockManagerSession(page);
+  let submitted: Record<string, unknown> | null = null;
+  await page.route("**/api/v1/shifts/manager**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/shifts/manager/summary") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        server_time: "2026-12-01T10:00:00", active_shifts: 0, active_employees: 0, today_shifts: 0,
+      }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/current") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager/history") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    }
+    if (url.pathname === "/api/v1/shifts/manager" && request.method() === "POST") {
+      submitted = request.postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ maca: 78 }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
+      detail: "Unexpected shift API: " + request.method() + " " + url.pathname,
+    }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ca làm việc" }).click();
+  await page.getByRole("button", { name: "Thêm ca" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tạo ca làm việc" });
+  await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
+  await dialog.getByRole("button", { name: "Tạo ca" }).click();
+
+  await expect(page.getByText(/Đã tạo ca 1 ngày/)).toBeVisible();
+  expect(submitted).toMatchObject({
+    shift_number: 1,
+    opening_cash: "20.00",
+  });
+  expect(submitted?.work_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});

@@ -1,0 +1,170 @@
+"""Contract tests for the promotion management HTTP routes."""
+
+import unittest
+from datetime import datetime
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from pydantic import ValidationError
+
+from backend.app import create_app
+from backend.routes import promotions
+
+
+def make_context(role="Quản lý", permissions=None, username="tester"):
+    return SimpleNamespace(
+        db=object(),
+        principal={
+            "user": {"username": username, "role": role},
+            "permissions": permissions if permissions is not None else ["home", "promotions"],
+        },
+    )
+
+
+class FakePromotionService:
+    def __init__(self, row=None):
+        self.row = row or (
+            "KM000001", "Khuyến mãi tháng 12", Decimal("15.50"),
+            datetime(2026, 12, 1, 8, 0), datetime(2026, 12, 31, 23, 59),
+            0, "Đang áp dụng",
+        )
+        self.created = None
+        self.renamed = None
+        self.deactivated = None
+        self.list_args = None
+
+    def list_promotions(self, keyword="", show_deleted=False):
+        self.list_args = (keyword, show_deleted)
+        return [self.row]
+
+    def get_promotion(self, code):
+        return self.row if code == self.row[0] else None
+
+    def preview_next_code(self):
+        return "KM000002"
+
+    def create_promotion(self, data, can_manage=False):
+        self.created = (data, can_manage)
+        return "KM000002"
+
+    def rename_promotion(self, code, name, can_manage=False):
+        self.renamed = (code, name, can_manage)
+        return code
+
+    def soft_delete_promotion(self, code, can_manage=False):
+        self.deactivated = (code, can_manage)
+        return code
+
+
+class PromotionRouteTests(unittest.TestCase):
+    def test_promotion_routes_are_registered_in_fastapi(self):
+        schema = create_app().openapi()
+        self.assertIn("/api/v1/promotions", schema["paths"])
+        self.assertIn("/api/v1/promotions/{promotion_code}/name", schema["paths"])
+        self.assertIn("/api/v1/promotions/{promotion_code}/status", schema["paths"])
+
+    def test_list_maps_status_and_permissions(self):
+        service = FakePromotionService()
+        with patch.object(promotions, "_service", return_value=service):
+            result = promotions.list_promotions("tháng 12", True, make_context())
+        self.assertEqual(result["items"][0]["makm"], "KM000001")
+        self.assertEqual(result["items"][0]["tylegiam"], Decimal("15.50"))
+        self.assertEqual(result["items"][0]["trangthai"], "Đang áp dụng")
+        self.assertTrue(result["permissions"]["can_manage"])
+        self.assertEqual(service.list_args, ("tháng 12", True))
+
+    def test_list_requires_page_permission(self):
+        with self.assertRaises(HTTPException) as raised:
+            promotions.list_promotions("", False, make_context("Kế toán", ["home"]))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_next_code_is_manager_only(self):
+        service = FakePromotionService()
+        with patch.object(promotions, "_service", return_value=service):
+            result = promotions.next_promotion_code(make_context())
+        self.assertEqual(result, {"code": "KM000002"})
+        with self.assertRaises(HTTPException) as raised:
+            promotions.next_promotion_code(make_context("Kế toán"))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_create_uses_fixed_rate_and_date_payload(self):
+        service = FakePromotionService()
+        payload = promotions.PromotionCreate(
+            name="  Khuyến mãi mới  ",
+            discount_rate=Decimal("20.25"),
+            start_at=datetime(2026, 12, 2, 8, 0),
+            end_at=datetime(2026, 12, 30, 22, 0),
+        )
+        with patch.object(promotions, "_service", return_value=service):
+            result = promotions.create_promotion(payload, make_context())
+        self.assertEqual(result, {"created": True, "makm": "KM000002"})
+        self.assertTrue(service.created[1])
+        self.assertEqual(service.created[0]["discount_rate"], Decimal("20.25"))
+
+    def test_create_rejects_non_manager(self):
+        payload = promotions.PromotionCreate(
+            name="Khuyến mãi mới", discount_rate=10,
+            start_at=datetime(2026, 12, 2), end_at=datetime(2026, 12, 3),
+        )
+        with self.assertRaises(HTTPException) as raised:
+            promotions.create_promotion(payload, make_context("Kế toán"))
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def test_get_maps_inactive_promotion_status(self):
+        row = (
+            "KM000001", "Khuyến mãi cũ", Decimal("10.00"),
+            datetime(2026, 1, 1), datetime(2026, 1, 31), 1, "Đã xóa",
+        )
+        service = FakePromotionService(row)
+        with patch.object(promotions, "_service", return_value=service):
+            result = promotions.get_promotion("KM000001", make_context())
+        self.assertTrue(result["item"]["is_deleted"])
+        self.assertEqual(result["item"]["trangthai"], "Ngừng áp dụng")
+
+    def test_rename_delegates_only_the_name(self):
+        service = FakePromotionService()
+        payload = promotions.PromotionRename(name="Tên đã đổi")
+        with patch.object(promotions, "_service", return_value=service):
+            result = promotions.rename_promotion("KM000001", payload, make_context())
+        self.assertEqual(result, {"updated": True, "makm": "KM000001"})
+        self.assertEqual(service.renamed, ("KM000001", "Tên đã đổi", True))
+
+    def test_rename_rejects_inactive_promotion(self):
+        row = (
+            "KM000001", "Đã ngừng", Decimal("10.00"),
+            datetime(2026, 1, 1), datetime(2026, 1, 31), 1, "Đã xóa",
+        )
+        service = FakePromotionService(row)
+        payload = promotions.PromotionRename(name="Tên mới")
+        with patch.object(promotions, "_service", return_value=service):
+            with self.assertRaises(HTTPException) as raised:
+                promotions.rename_promotion("KM000001", payload, make_context())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIsNone(service.renamed)
+
+    def test_rename_schema_does_not_allow_discount_rate_changes(self):
+        with self.assertRaises(ValidationError):
+            promotions.PromotionRename.model_validate({
+                "name": "Tên mới",
+                "discount_rate": 50,
+            })
+
+    def test_deactivate_uses_soft_delete(self):
+        service = FakePromotionService()
+        payload = promotions.PromotionStatusWrite(inactive=True)
+        with patch.object(promotions, "_service", return_value=service):
+            result = promotions.update_promotion_status("KM000001", payload, make_context())
+        self.assertEqual(result, {"updated": True, "makm": "KM000001", "is_deleted": True})
+        self.assertEqual(service.deactivated, ("KM000001", True))
+
+    def test_reactivate_is_not_supported(self):
+        payload = promotions.PromotionStatusWrite(inactive=False)
+        with self.assertRaises(HTTPException) as raised:
+            promotions.update_promotion_status("KM000001", payload, make_context())
+        self.assertEqual(raised.exception.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

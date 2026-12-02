@@ -1,0 +1,306 @@
+"""API ca làm việc; kiểm tra thời gian, đăng ký và chốt tiền do SQL Server đảm nhiệm."""
+
+import logging
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.routes.common import require_page, service_error
+from core.ca_lam_viec.repository import CaLamViecRepository
+from core.ca_lam_viec.service import CaLamViecService
+
+logger = logging.getLogger("bookstore.web.shifts")
+router = APIRouter(prefix="/api/v1/shifts", tags=["shifts"])
+
+ShiftPeriod = Literal[
+    "all", "today", "yesterday", "7days", "30days",
+    "this_week", "this_month", "last_month", "this_year", "custom",
+]
+
+
+class ShiftCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shift_number: int = Field(strict=True, ge=1, le=3)
+    work_date: date
+    opening_cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+
+
+class ClosingCashWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    closing_cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+
+
+def _service(context: AuthenticatedContext) -> CaLamViecService:
+    return CaLamViecService(CaLamViecRepository(context.db))
+
+
+def _identity(context: AuthenticatedContext):
+    user = context.principal.get("user") or {}
+    username = str(user.get("username") or "").strip()
+    role = str(user.get("role") or "").strip()
+    return username, role, username.casefold() == "admin"
+
+
+def _require_page(context: AuthenticatedContext) -> None:
+    require_page(context, "shifts")
+
+
+def _require_manager(context: AuthenticatedContext) -> tuple[str, bool]:
+    _require_page(context)
+    username, role, is_admin = _identity(context)
+    if not (is_admin or role.casefold() == "quản lý"):
+        raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được quản lý lịch ca.")
+    return username, is_admin
+
+
+def _require_employee_shift_user(context: AuthenticatedContext) -> tuple[str, str, bool]:
+    _require_page(context)
+    username, role, is_admin = _identity(context)
+    if is_admin or role.casefold() == "quản lý":
+        raise HTTPException(status_code=403, detail="Chức năng này dành cho nhân viên đăng ký ca.")
+    if role.casefold() not in {"thu ngân", "nhân viên kho", "kế toán"}:
+        raise HTTPException(status_code=403, detail="Vai trò hiện tại không được sử dụng chức năng ca làm việc.")
+    return username, role, is_admin
+
+
+def _require_accountant(context: AuthenticatedContext) -> tuple[str, bool]:
+    _require_page(context)
+    username, role, is_admin = _identity(context)
+    if not (is_admin or role.casefold() == "kế toán"):
+        raise HTTPException(status_code=403, detail="Chỉ Kế toán hoặc Admin được ghi tiền cuối ca.")
+    return username, is_admin
+
+
+def _employee_shift(row) -> dict:
+    return {
+        "maca": int(row[0]),
+        "soca": int(row[1]),
+        "ngaylam": row[2],
+        "tgmo": row[3],
+        "tgdong": row[4],
+        "so_nhan_vien": int(row[5] or 0),
+        "is_registered": bool(row[6]),
+        "tien_cuoi_ca": row[7],
+        "is_ended": bool(row[8]),
+    }
+
+
+def _current_shift(row) -> dict:
+    return {
+        "maca": int(row[0]),
+        "ngaylam": row[1],
+        "soca": int(row[2]),
+        "tgmo": row[3],
+        "tgdong": row[4],
+        "so_nhan_vien": int(row[5] or 0),
+        "tien_cuoi_ca": row[6],
+    }
+
+
+def _history_shift(row) -> dict:
+    return {
+        "maca": int(row[0]),
+        "ngaylam": row[1],
+        "soca": int(row[2]),
+        "tgmo": row[3],
+        "tgdong": row[4],
+        "so_nhan_vien": int(row[5] or 0),
+        "tien_dau_ca": row[6],
+        "tien_cuoi_ca": row[7],
+        "trang_thai": str(row[8] or ""),
+    }
+
+
+@router.get("/my")
+def list_my_shifts(
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    username, role, _ = _require_employee_shift_user(context)
+    is_accountant = role.casefold() == "kế toán"
+    try:
+        service = _service(context)
+        server_time = service.get_server_time()
+        rows = service.list_employee_shifts(username, is_accountant)
+        return {
+            "server_time": server_time,
+            "items": [_employee_shift(row) for row in rows],
+            "permissions": {
+                "can_register": True,
+                "can_record_closing_cash": is_accountant,
+            },
+            "accountant_view": is_accountant,
+        }
+    except Exception as exc:
+        logger.exception("Không thể tải ca làm việc của %s", username)
+        raise service_error(exc) from exc
+
+
+@router.post("/{shift_id}/register")
+def register_shift(
+    shift_id: int,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    username, _, _ = _require_employee_shift_user(context)
+    try:
+        _service(context).register_current_shift(shift_id, username)
+        return {"registered": True, "maca": shift_id}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Không thể đăng ký ca %s cho %s", shift_id, username)
+        raise service_error(exc) from exc
+
+
+@router.post("/{shift_id}/closing-cash")
+def record_closing_cash(
+    shift_id: int,
+    payload: ClosingCashWrite,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    username, _ = _require_accountant(context)
+    try:
+        _service(context).record_closing_cash(shift_id, username, payload.closing_cash)
+        return {"recorded": True, "maca": shift_id, "closing_cash": payload.closing_cash}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Không thể ghi tiền cuối ca %s", shift_id)
+        raise service_error(exc) from exc
+
+
+@router.get("/manager/summary")
+def manager_summary(
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        return _service(context).get_manager_summary()
+    except Exception as exc:
+        logger.exception("Không thể tải tổng quan ca làm việc")
+        raise service_error(exc) from exc
+
+
+@router.get("/manager/current")
+def manager_current_shifts(
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        rows = _service(context).list_current_shifts()
+        return {"items": [_current_shift(row) for row in rows]}
+    except Exception as exc:
+        logger.exception("Không thể tải ca đang diễn ra")
+        raise service_error(exc) from exc
+
+
+@router.get("/manager/history")
+def manager_shift_history(
+    period: ShiftPeriod = Query(default="this_month"),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    keyword: str = Query(default="", max_length=200),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        rows = _service(context).list_shift_history(
+            period,
+            start_date.isoformat() if start_date else None,
+            end_date.isoformat() if end_date else None,
+            keyword,
+        )
+        return {"items": [_history_shift(row) for row in rows], "period": period}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Không thể tải lịch sử ca")
+        raise service_error(exc) from exc
+
+
+@router.post("/manager", status_code=201)
+def create_shift(
+    payload: ShiftCreate,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        shift_id = _service(context).create_shift({
+            "soca": payload.shift_number,
+            "ngaylam": payload.work_date.isoformat(),
+            "tmdauca": payload.opening_cash,
+        }, is_manager=True)
+        return {"created": True, "maca": shift_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Không thể tạo ca số %s ngày %s", payload.shift_number, payload.work_date)
+        raise service_error(exc) from exc
+
+
+@router.get("/manager/{shift_id}")
+def get_shift_detail(
+    shift_id: int,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        detail = _service(context).get_shift_detail(shift_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy ca làm việc.")
+        return {"item": detail}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể tải chi tiết ca %s", shift_id)
+        raise service_error(exc) from exc
+
+
+@router.get("/manager/{shift_id}/roster")
+def get_shift_roster(
+    shift_id: int,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        rows = _service(context).get_shift_roster(shift_id)
+        return {
+            "items": [{
+                "manv": row[0],
+                "tennv": row[1],
+                "vaitro": row[2],
+                "sdt": row[3],
+            } for row in rows],
+        }
+    except Exception as exc:
+        logger.exception("Không thể tải danh sách nhân viên của ca %s", shift_id)
+        raise service_error(exc) from exc
+
+
+@router.delete("/manager/{shift_id}")
+def delete_shift(
+    shift_id: int,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_manager(context)
+    try:
+        _service(context).delete_shift(shift_id, is_manager=True)
+        return {"deleted": True, "maca": shift_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Không thể xóa ca %s", shift_id)
+        raise service_error(exc) from exc
