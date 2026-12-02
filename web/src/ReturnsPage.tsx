@@ -487,7 +487,7 @@ export function ReturnsPage() {
         <button className="secondary-button" type="submit">Tìm kiếm</button>
         <button type="button" className="text-button" onClick={() => {setKeyword("");setQuick("all");const [from,to]=dateRange("all");setStartDate(from);setEndDate(to);void load(from,to,"");}}>Xóa lọc</button>
       </form>
-      <div className="toolbar-actions">
+      <div className="toolbar-actions return-list-actions">
         <button className="secondary-button" onClick={() => void load(startDate, endDate, keyword.trim())} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
         {permissions.can_create && <button className="primary-button" onClick={() => setCreating(true)}><Plus size={16}/>Lập phiếu đổi trả</button>}
       </div>
