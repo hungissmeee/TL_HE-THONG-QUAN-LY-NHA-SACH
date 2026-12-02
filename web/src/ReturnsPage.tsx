@@ -165,7 +165,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
 
   const filteredInvoices = invoices.filter(item =>
     (item.mahd + " " + dateTime(item.ngaylap)).toLocaleLowerCase("vi").includes(invoiceSearch.trim().toLocaleLowerCase("vi"))
-  );
+  ).sort((a, b) => a.mahd.localeCompare(b.mahd, "vi", { numeric: true, sensitivity: "base" }));
 
   function chooseInvoice(item: ReturnInvoice) {
     if (invoiceCode !== item.mahd) {
