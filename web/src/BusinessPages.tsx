@@ -138,9 +138,8 @@ function LookupChecks({label,items,selected,onChange}:{label:string;items:Lookup
       return selectedOrder||compareSortValues(a.code,b.code);
     });
   function toggle(code:string){
-    const isSelected=selected.includes(code);
-    onChange(isSelected?selected.filter(x=>x!==code):[...selected,code]);
-    if(!isSelected)setFilter("");
+    onChange(selected.includes(code)?selected.filter(x=>x!==code):[...selected,code]);
+    setFilter("");
   }
   return <div className="lookup-field"><div className="lookup-label">{label}</div><input className="lookup-search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder={"Tìm "+label.toLowerCase()+"..."}/><div className="lookup-options">
     {filtered.map(item=><label className="lookup-option" key={item.code}><input type="checkbox" checked={selected.includes(item.code)} disabled={item.is_deleted&&!selected.includes(item.code)} onChange={()=>toggle(item.code)}/><span>{item.name}</span><small>{item.code}{item.is_deleted?" · Ngừng sử dụng (liên kết cũ)":""}</small></label>)}
