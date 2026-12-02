@@ -131,7 +131,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
 
 function LookupChecks({label,items,selected,onChange}:{label:string;items:LookupItem[];selected:string[];onChange:(next:string[])=>void}) {
   const [filter,setFilter]=useState("");
-  const filtered=items.filter(x=>(x.code+" "+x.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
+  const filtered=items.filter(x=>(x.code+" "+x.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase())).sort((a,b)=>compareSortValues(a.code,b.code));
   function toggle(code:string){onChange(selected.includes(code)?selected.filter(x=>x!==code):[...selected,code]);}
   return <div className="lookup-field"><div className="lookup-label">{label}</div><input className="lookup-search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder={"Tìm "+label.toLowerCase()+"..."}/><div className="lookup-options">
     {filtered.map(item=><label className="lookup-option" key={item.code}><input type="checkbox" checked={selected.includes(item.code)} disabled={item.is_deleted&&!selected.includes(item.code)} onChange={()=>toggle(item.code)}/><span>{item.name}</span><small>{item.code}{item.is_deleted?" · Ngừng sử dụng (liên kết cũ)":""}</small></label>)}
