@@ -290,7 +290,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
             <label className="pos-search-field">
               <span>Tìm hóa đơn gốc *</span>
               <div className="pos-search-control"><Search size={17}/><input aria-label="Hóa đơn gốc" value={invoiceSearch} onChange={event => { setInvoiceSearch(event.target.value); setInvoiceCode(""); }} onBlur={selectTypedInvoice} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); selectTypedInvoice(); } }} disabled={loadingInvoices || !invoices.length} placeholder="Nhập mã hóa đơn..."/></div>
-              {invoiceSearch.trim() && !invoices.some(item => item.mahd === invoiceCode) && <div className="return-invoice-results">{filteredInvoices.slice(0, 8).map(item => <button type="button" key={item.mahd} onMouseDown={event => event.preventDefault()} onClick={() => chooseInvoice(item)}><strong>{item.mahd}</strong><small>{dateTime(item.ngaylap)}</small></button>)}</div>}
+              {invoiceSearch.trim() && !invoices.some(item => item.mahd === invoiceCode) && <div className="return-invoice-results">{filteredInvoices.map(item => <button type="button" key={item.mahd} onMouseDown={event => event.preventDefault()} onClick={() => chooseInvoice(item)}><strong>{item.mahd}</strong><small>{dateTime(item.ngaylap)}</small></button>)}</div>}
             </label>
             {loadingInvoices && <div className="return-loading"><LoaderCircle size={16} className="spin"/> Đang tải hóa đơn đủ điều kiện...</div>}
             {invoiceData && <div className="return-invoice-banner">
