@@ -6049,3 +6049,51 @@ textarea:focus-visible {
     }
   }
 }
+
+
+/* Keep the sidebar scrollbar tucked against the outer edge. */
+@media screen {
+  .app-shell > .sidebar .sidebar-nav {
+    margin-right: calc(-1 * clamp(7px, .8vw, 12px));
+    padding-right: clamp(7px, .8vw, 12px);
+    scrollbar-gutter: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #46566d transparent;
+  }
+
+  .app-shell > .sidebar .sidebar-nav::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  .app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-track {
+    margin: 7px 0;
+    background: transparent;
+  }
+
+  .app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-thumb {
+    min-height: 36px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: #46566d;
+    background-clip: padding-box;
+  }
+
+  .app-shell > .sidebar .sidebar-nav::-webkit-scrollbar-thumb:hover {
+    background: #7187a3;
+    background-clip: padding-box;
+  }
+
+  @media (max-width: 850px) {
+    .app-shell > .sidebar .sidebar-nav {
+      margin-right: -12px;
+      padding-right: 12px;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .app-shell > .sidebar .sidebar-nav {
+      margin-right: -10px;
+      padding-right: 10px;
+    }
+  }
+}
