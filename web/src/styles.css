@@ -6106,3 +6106,40 @@ textarea:focus-visible {
     scrollbar-gutter: auto !important;
   }
 }
+
+
+/* Compact action buttons on the return-list toolbar. */
+@media screen {
+  .return-list-actions {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .return-list-actions > button {
+    display: inline-flex;
+    flex: 0 0 auto !important;
+    align-items: center;
+    justify-content: center;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    margin: 0;
+    padding: 5px 10px !important;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap !important;
+    overflow-wrap: normal;
+  }
+
+  .return-list-actions > button svg {
+    width: 14px;
+    height: 14px;
+  }
+}
