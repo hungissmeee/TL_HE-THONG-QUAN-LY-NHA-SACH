@@ -478,7 +478,7 @@ export function ReturnsPage() {
   }
 
   return <section className="business-page">
-    <div className="business-toolbar">
+    <div className="business-toolbar return-list-toolbar">
       <form className="search-bar import-filter" onSubmit={search}>
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm mã phiếu, mã hóa đơn, lý do hoặc nhân viên..."/></div>
         <label className="quick-date-filter">Lọc nhanh<select aria-label="Lọc nhanh" value={quick} onChange={event => applyQuick(event.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label>
