@@ -6097,3 +6097,12 @@ textarea:focus-visible {
     }
   }
 }
+
+
+/* Do not reserve an empty scrollbar gutter beside tables. */
+@media screen {
+  .table-scroll,
+  .report-table-scroll {
+    scrollbar-gutter: auto !important;
+  }
+}
