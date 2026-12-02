@@ -74,7 +74,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
  const [supplierSearch,setSupplierSearch]=useState(selectedSupplier?selectedSupplier.name+" ("+selectedSupplier.code+")":"");
  const [addingSupplier,setAddingSupplier]=useState(false);
  const canManageSuppliers=["quản lý","quản trị hệ thống"].includes(lookups.employee.vaitro.trim().toLocaleLowerCase("vi"));
- const filteredSuppliers=supplierOptions.filter(x=>(x.code+" "+x.name).toLocaleLowerCase("vi").includes(supplierSearch.trim().toLocaleLowerCase("vi")));
+ const filteredSuppliers=supplierOptions.filter(x=>(x.code+" "+x.name).toLocaleLowerCase("vi").includes(supplierSearch.trim().toLocaleLowerCase("vi"))).sort((a,b)=>compare(a.code,b.code));
  const [invoice,setInvoice]=useState(initial?.header.shdncc||"");
  const [savedSupplier,setSavedSupplier]=useState(initial?.header.mancc||"");
  const [savedInvoice,setSavedInvoice]=useState(initial?.header.shdncc||"");
@@ -88,7 +88,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails}:{lookups:
   const match=supplierOptions.find(x=>x.code.toLocaleLowerCase("vi")===term||x.name.toLocaleLowerCase("vi")===term||(x.name+" ("+x.code+")").toLocaleLowerCase("vi")===term);
   if(match)chooseSupplier(match);
  }
- const products=lookups.products.filter(x=>(x.masp+" "+x.tensp+" "+(x.barcode||"")+" "+(x.isbn||"")).toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
+ const products=lookups.products.filter(x=>(x.masp+" "+x.tensp+" "+(x.barcode||"")+" "+(x.isbn||"")).toLocaleLowerCase().includes(filter.toLocaleLowerCase())).sort((a,b)=>compare(a.masp,b.masp));
  const existing=new Set(lines.map(x=>x.product_code));
  const total=lines.reduce((sum,x)=>sum+Number(x.price||0)*Number(x.quantity||0),0);
  function addProduct(code:string){const p=lookups.products.find(x=>x.masp===code);if(!p||existing.has(code))return;setLines(old=>[...old,{product_code:code,quantity:1,price:String(p.price||0),vat:String(p.vat||0)}]);setFilter("");}
