@@ -131,12 +131,80 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
 
 function LookupChecks({label,items,selected,onChange}:{label:string;items:LookupItem[];selected:string[];onChange:(next:string[])=>void}) {
   const [filter,setFilter]=useState("");
-  const filtered=items.filter(x=>(x.code+" "+x.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase())).sort((a,b)=>compareSortValues(a.code,b.code));
-  function toggle(code:string){onChange(selected.includes(code)?selected.filter(x=>x!==code):[...selected,code]);}
+  const filtered=items
+    .filter(x=>(x.code+" "+x.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
+    .sort((a,b)=>{
+      const selectedOrder=Number(selected.includes(b.code))-Number(selected.includes(a.code));
+      return selectedOrder||compareSortValues(a.code,b.code);
+    });
+  function toggle(code:string){
+    const isSelected=selected.includes(code);
+    onChange(isSelected?selected.filter(x=>x!==code):[...selected,code]);
+    if(!isSelected)setFilter("");
+  }
   return <div className="lookup-field"><div className="lookup-label">{label}</div><input className="lookup-search" value={filter} onChange={e=>setFilter(e.target.value)} placeholder={"Tìm "+label.toLowerCase()+"..."}/><div className="lookup-options">
     {filtered.map(item=><label className="lookup-option" key={item.code}><input type="checkbox" checked={selected.includes(item.code)} disabled={item.is_deleted&&!selected.includes(item.code)} onChange={()=>toggle(item.code)}/><span>{item.name}</span><small>{item.code}{item.is_deleted?" · Ngừng sử dụng (liên kết cũ)":""}</small></label>)}
     {!filtered.length&&<span className="muted-small">Không tìm thấy.</span>}
   </div></div>;
+}
+
+function LookupSelect({label,items,selected,onChange}:{label:string;items:LookupItem[];selected:string;onChange:(next:string)=>void}) {
+  const [filter,setFilter]=useState("");
+  const [open,setOpen]=useState(false);
+  const selectedItem=items.find(item=>item.code===selected);
+  const filtered=items
+    .filter(item=>(item.code+" "+item.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
+    .sort((a,b)=>compareSortValues(a.code,b.code));
+
+  function choose(code:string){
+    onChange(code);
+    setFilter("");
+    setOpen(false);
+  }
+
+  return <div className={"lookup-combobox"+(open?" is-open":"")}>
+    <div className="lookup-label">{label}</div>
+    <div className="lookup-combobox-control">
+      <input
+        className="lookup-search"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls="publisher-options"
+        value={open?filter:(selectedItem?.name||"")}
+        placeholder="Tìm hoặc chọn nhà xuất bản..."
+        onFocus={()=>{if(!open){setFilter("");setOpen(true);}}}
+        onChange={event=>{setFilter(event.target.value);setOpen(true);}}
+        onBlur={event=>{
+          const nextFocus=event.relatedTarget as Node|null;
+          if(!nextFocus||!event.currentTarget.parentElement?.contains(nextFocus))setOpen(false);
+        }}
+        onKeyDown={event=>{
+          if(event.key==="Escape"){setOpen(false);event.currentTarget.blur();}
+          else if(event.key==="Enter"&&open&&filtered.length){event.preventDefault();choose(filtered[0].code);}
+        }}
+      />
+      <div className="lookup-combobox-actions">
+        {selectedItem&&<button type="button" className="lookup-combobox-icon-button" aria-label="Bỏ chọn nhà xuất bản" title="Bỏ chọn" onMouseDown={event=>event.preventDefault()} onClick={()=>{onChange("");setFilter("");setOpen(true);}}><X size={14}/></button>}
+        <button type="button" className="lookup-combobox-icon-button" aria-label="Mở danh sách nhà xuất bản" title="Mở danh sách" onMouseDown={event=>event.preventDefault()} onClick={()=>{setFilter("");setOpen(value=>!value);}}>⌄</button>
+      </div>
+      {open&&<div className="lookup-options lookup-combobox-options" id="publisher-options" role="listbox">
+        {filtered.map(item=><button
+          type="button"
+          className="lookup-combobox-option"
+          key={item.code}
+          role="option"
+          aria-selected={selected===item.code}
+          onMouseDown={event=>event.preventDefault()}
+          onClick={()=>choose(item.code)}
+        >
+          <span className="lookup-combobox-option-copy"><strong>{item.name}</strong><small>{item.code}{item.is_deleted?" · Ngừng sử dụng (liên kết cũ)":""}</small></span>
+          {selected===item.code&&<span className="lookup-combobox-selected">Đang chọn</span>}
+        </button>)}
+        {!filtered.length&&<span className="muted-small">Không tìm thấy nhà xuất bản.</span>}
+      </div>}
+    </div>
+  </div>;
 }
 
 function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:()=>void}) {
@@ -199,7 +267,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
       {type==="book"?<div className="subform-section"><h3>Thông tin sách</h3><div className="form-grid">
         <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
         <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
-        <label className="span-2">Nhà xuất bản<select value={publisher} onChange={e=>setPublisher(e.target.value)}><option value="">Chọn nhà xuất bản</option>{lookups.publishers.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label>
+        <div className="span-2"><LookupSelect label="Nhà xuất bản" items={lookups.publishers||[]} selected={publisher} onChange={setPublisher}/></div>
       </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
       :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):localToday()}/></label><label>Thương hiệu<select value={brand} onChange={e=>setBrand(e.target.value)}><option value="">Chọn thương hiệu</option>{lookups.brands.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code}){x.is_deleted?" – ngừng sử dụng":""}</option>)}</select></label></div></div>}
       <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":isEdit?"Lưu thay đổi":"Thêm sản phẩm"}</button></div>
