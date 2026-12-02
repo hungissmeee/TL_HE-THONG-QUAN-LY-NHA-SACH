@@ -150,6 +150,7 @@ function LookupChecks({label,items,selected,onChange}:{label:string;items:Lookup
 function LookupSelect({label,items,selected,onChange}:{label:string;items:LookupItem[];selected:string;onChange:(next:string)=>void}) {
   const [filter,setFilter]=useState("");
   const [open,setOpen]=useState(false);
+  const optionsId=label==="Nhà xuất bản"?"publisher-options":"brand-options";
   const selectedItem=items.find(item=>item.code===selected);
   const filtered=items
     .filter(item=>(item.code+" "+item.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
@@ -169,7 +170,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={open}
-        aria-controls="publisher-options"
+        aria-controls={optionsId}
         value={open?filter:(selectedItem?.name||"")}
         placeholder={"Tìm hoặc chọn "+label.toLowerCase()+"..."}
         onFocus={()=>{if(!open){setFilter("");setOpen(true);}}}
@@ -183,7 +184,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
           else if(event.key==="Enter"&&open&&filtered.length){event.preventDefault();choose(filtered[0].code);}
         }}
       />
-      {open&&<div className="lookup-options lookup-combobox-options" id="publisher-options" role="listbox">
+      {open&&<div className="lookup-options lookup-combobox-options" id={optionsId} role="listbox">
         {filtered.map(item=><button
           type="button"
           className="lookup-combobox-option"
@@ -196,7 +197,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
           <span className="lookup-combobox-option-copy"><strong>{item.name}</strong><small>{item.code}{item.is_deleted?" · Ngừng sử dụng (liên kết cũ)":""}</small></span>
           {selected===item.code&&<span className="lookup-combobox-selected">Đang chọn</span>}
         </button>)}
-        {!filtered.length&&<span className="muted-small">Không tìm thấy nhà xuất bản.</span>}
+        {!filtered.length&&<span className="muted-small">Không tìm thấy {label.toLowerCase()}.</span>}
       </div>}
     </div>
   </div>;
