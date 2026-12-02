@@ -6198,3 +6198,101 @@ textarea:focus-visible {
     width: auto;
   }
 }
+
+
+/* Product form: searchable publisher combo box. */
+.product-form .lookup-combobox {
+  position: relative;
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.product-form .lookup-combobox-control {
+  position: relative;
+  min-width: 0;
+}
+.product-form .lookup-combobox-control > .lookup-search {
+  padding-right: 66px;
+}
+.product-form .lookup-combobox-actions {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.product-form .lookup-combobox-icon-button {
+  width: 27px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.product-form .lookup-combobox-icon-button:hover {
+  background: rgba(128, 148, 168, .18);
+}
+.product-form .lookup-combobox-options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: 230px;
+  display: grid;
+  gap: 2px;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid #39465A;
+  border-radius: 5px;
+  background: #1B2431;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .2);
+}
+.product-form .lookup-combobox-option {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.product-form .lookup-combobox-option:hover,
+.product-form .lookup-combobox-option[aria-selected="true"] {
+  background: rgba(128, 148, 168, .18);
+}
+.product-form .lookup-combobox-option-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.product-form .lookup-combobox-option-copy strong {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-form .lookup-combobox-option-copy small {
+  color: inherit;
+  opacity: .7;
+  font-size: 10px;
+}
+.product-form .lookup-combobox-selected {
+  flex: 0 0 auto;
+  color: #5C86B2;
+  font-size: 10px;
+  font-weight: 650;
+}
