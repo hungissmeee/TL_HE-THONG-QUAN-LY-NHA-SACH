@@ -52,7 +52,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  const [search,setSearch]=useState(""),[promotion,setPromotion]=useState(""),[cash,setCash]=useState("");
  const [cart,setCart]=useState<Record<string,{product:Product;quantity:string}>>({});
  useEffect(()=>{let live=true;apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)}).catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
- const matches=useMemo(()=>{const q=search.trim().toLocaleLowerCase("vi");return q?(look?.products||[]).filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||""].some(x=>x.toLocaleLowerCase("vi").includes(q))):[]},[search,look]);
+ const matches=useMemo(()=>{const q=search.trim().toLocaleLowerCase("vi");return q?(look?.products||[]).filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||""].some(x=>x.toLocaleLowerCase("vi").includes(q))).sort((a,b)=>a.masp.localeCompare(b.masp,"vi",{numeric:true,sensitivity:"base"})):[]},[search,look]);
  const subtotal=Object.values(cart).reduce((s,x)=>s+num(x.product.price)*num(x.quantity),0);
  const rate=num(look?.promotions.find(p=>p.code===promotion)?.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
  const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
