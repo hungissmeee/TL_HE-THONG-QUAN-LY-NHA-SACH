@@ -6145,8 +6145,8 @@ textarea:focus-visible {
 }
 
 
-/* Keep the return-list filters and actions aligned on one desktop row. */
-@media screen and (min-width: 761px) {
+/* Keep the return-list filters and actions aligned when the viewport has room. */
+@media screen and (min-width: 1320px) {
   .return-list-toolbar {
     display: flex;
     align-items: flex-end;
