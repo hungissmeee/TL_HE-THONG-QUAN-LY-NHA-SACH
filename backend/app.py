@@ -97,6 +97,11 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app = FastAPI(title="Hệ thống quản lý nhà sách", version="1.0.0", description="API cho Hệ thống quản lý nhà sách.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
     app.state.settings = settings or Settings.from_env()
     app.state.session_store = session_store or SessionStore(app.state.settings)
+    # Storefront uses a separate SQL Login restricted by rl_OnlineStoreApi.
+    from backend.online_database import connect_online_database
+    from backend.online_security import StoreSessionStore
+    app.state.online_db_factory = connect_online_database
+    app.state.store_sessions = StoreSessionStore()
     if app.state.settings.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token"])
 
@@ -199,6 +204,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.employees import router as employees_router
     from backend.routes.shifts import router as shifts_router
     from backend.routes.reports import router as reports_router
+    from backend.routes.storefront import router as storefront_router
     app.include_router(products_router)
     app.include_router(catalogs_router)
     app.include_router(suppliers_router)
@@ -209,6 +215,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(employees_router)
     app.include_router(shifts_router)
     app.include_router(reports_router)
+    app.include_router(storefront_router)
 
     return app
 
