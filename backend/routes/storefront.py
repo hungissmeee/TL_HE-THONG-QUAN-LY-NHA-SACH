@@ -308,7 +308,7 @@ def register_customer(
         _merge_guest_cart(cursor, guest_key, customer_code)
         cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE
-            SET MAKH = ?
+            SET MAKH = ?, SESSION_KEY = NULL
             WHERE SESSION_KEY = ? AND MAKH IS NULL;
         """, customer_code, guest_key)
         connection.commit()
@@ -337,6 +337,10 @@ def login_customer(
     connection=Depends(get_online_db),
 ):
     email = str(payload.email).strip().casefold()
+    client_ip = request.client.host if request.client else "unknown"
+    store = request.app.state.store_sessions
+    if store.is_login_rate_limited(email, client_ip):
+        raise HTTPException(status_code=429, detail="Đăng nhập quá nhiều lần. Vui lòng thử lại sau 15 phút.")
     cursor = connection.cursor()
     try:
         cursor.execute("""
@@ -353,7 +357,9 @@ def login_customer(
             or str(row[6]).upper() != "HOAT_DONG"
             or not verify_password(payload.password, str(row[4]))
         ):
+            store.register_login_failure(email, client_ip)
             raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không chính xác.")
+        store.clear_login_failures(email, client_ip)
         cursor.execute("""
             UPDATE dbo.TAI_KHOAN_KHACH_HANG
             SET LAN_DANG_NHAP_CUOI = SYSUTCDATETIME()
@@ -837,7 +843,7 @@ def create_store_order(
             OUTPUT INSERTED.MATT
             VALUES (?, ?, ?, ?, ?);
         """, order_code, payment_method, "VNPAY" if payment_method == "VNPAY" else None,
-            total, "CHO_THANH_TOAN" if payment_method == "VNPAY" else "COD_CHO_THU")
+            total, "CHO_THANH_TOAN")
         payment_id = int(cursor.fetchone()[0])
 
         cursor.execute("""
