@@ -115,3 +115,69 @@ Không bật CORS wildcard khi sử dụng credentials. Khi frontend và API đ�
 - Phù hợp với một tiến trình backend. Nếu cần nhiều worker hoặc nhiều máy chủ, cần chuyển sang kho session dùng chung.
 - CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
 - Trước production cần chạy script/migration trên database thử nghiệm, kiểm tra quyền từng SQL role, stored procedure và luồng đăng nhập/CRUD bằng tài khoản SQL thực.
+
+
+## BookHub Online (branch `feature/bookhub-online`)
+
+The storefront API is added separately from the employee SQL-login API. The storefront uses a dedicated SQL Login that must be a member only of `rl_OnlineStoreApi`.
+
+### Database setup
+
+1. Back up `CSDLQLNHASACH`.
+2. Apply `database/migrations/027_bookhub_online_foundation.sql`.
+3. Apply `database/migrations/028_online_store_api_role.sql`.
+4. As a DBA, create a dedicated SQL Login and database user. Do not use `admin` or an employee SQL Login:
+
+```sql
+USE master;
+GO
+CREATE LOGIN [bookhub_online]
+WITH PASSWORD = N'<generate-a-strong-secret-outside-source-control>',
+     CHECK_POLICY = ON, CHECK_EXPIRATION = OFF,
+     DEFAULT_DATABASE = [CSDLQLNHASACH];
+GO
+USE CSDLQLNHASACH;
+GO
+CREATE USER [bookhub_online] FOR LOGIN [bookhub_online];
+ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online];
+GO
+```
+
+### Backend environment
+
+Set these variables in the root `.env` (never commit secrets):
+
+- `BOOKSTORE_ONLINE_SQL_USER` and `BOOKSTORE_ONLINE_SQL_PASSWORD`: dedicated SQL service account above.
+- `BOOKSTORE_VNPAY_TMN_CODE` and `BOOKSTORE_VNPAY_HASH_SECRET`: merchant credentials from VNPay.
+- `BOOKSTORE_VNPAY_PAYMENT_URL`: use VNPay sandbox endpoint for testing.
+- `BOOKSTORE_VNPAY_RETURN_URL`: public HTTPS URL ending in `/api/v1/storefront/payments/vnpay/return`.
+- `BOOKSTORE_STOREFRONT_URL`: HTTPS website base URL.
+- `BOOKSTORE_ONLINE_SHIPPING_FEE`: shipping fee in VND.
+
+After applying migration 028, register the IPN URL
+`https://<your-domain>/api/v1/storefront/payments/vnpay/ipn`
+in the VNPay merchant configuration. The browser Return URL is not the payment authority; the signed IPN callback updates payment/order state.
+
+### Storefront endpoints
+
+- `GET /api/v1/storefront/session`: create/refresh guest session and CSRF token.
+- `GET /api/v1/storefront/products`, `GET /api/v1/storefront/products/{slug-or-code}`: public catalog.
+- `POST /api/v1/storefront/auth/register`, `POST /api/v1/storefront/auth/login`, `GET /api/v1/storefront/auth/me`, `POST /api/v1/storefront/auth/logout`.
+- `GET /api/v1/storefront/cart`, `POST /api/v1/storefront/cart/items`, `PATCH /api/v1/storefront/cart/items/{product_code}`, `DELETE /api/v1/storefront/cart/items/{product_code}`.
+- `POST /api/v1/storefront/orders`: create an order with `payment_method=COD` or `VNPAY`. Send `Idempotency-Key` and `X-CSRF-Token`.
+- `GET /api/v1/storefront/orders/{order_code}`: read an order owned by the current guest session/customer.
+- `GET /api/v1/storefront/payments/vnpay/ipn`: configure as the VNPay server-to-server IPN URL.
+- `GET /api/v1/storefront/payments/vnpay/return`: browser return only; it never marks an order paid.
+
+### Payment and stock behavior
+
+- Checkout re-reads product prices and stock from SQL Server; the browser cannot set the final price.
+- Checkout uses a SQL transaction and an application lock to prevent two simultaneous orders overselling the same inventory.
+- A pending VNPay payment holds stock for 15 minutes. COD holds stock for 48 hours.
+- VNPay IPN validates HMAC-SHA512, terminal code, payment reference, order info and amount before changing state.
+- A failed VNPay result cancels the pending order and releases its reservation. A successful IPN marks the payment successful and extends the reservation while the staff fulfilment flow is pending.
+- No card number, CVV, or raw card credentials are stored.
+
+### Current operational limits
+
+Customer sessions and rate-limit counters are in backend memory and require a single FastAPI worker; restart invalidates storefront sessions. Before production, move sessions/rate limits to a shared store, use HTTPS, configure an actual VNPay merchant account and IPN, and implement a scheduled job to expire unpaid reservations. The current backend API does not yet include staff order fulfilment screens or warehouse dispatch automation.
