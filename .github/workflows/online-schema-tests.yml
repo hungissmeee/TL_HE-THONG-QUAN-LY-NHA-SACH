@@ -1,0 +1,32 @@
+name: BookHub Online schema tests
+
+on:
+  push:
+    branches:
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: online-schema-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema-contract:
+    name: Verify BookHub Online migration contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run online schema contract tests
+        run: python -m unittest tests.test_bookhub_online_schema -v
