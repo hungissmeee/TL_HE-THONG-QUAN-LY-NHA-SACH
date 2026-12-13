@@ -46,7 +46,7 @@ class CustomerRegister(BaseModel):
 
 class CustomerLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    email: EmailStr
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=1, max_length=128)
 
 
@@ -412,7 +412,6 @@ def logout_customer(
     response: Response,
     session: dict = Depends(require_store_mutation),
 ):
-    request.app.state.store_sessions.attach_customer(session["session_id"], None) if False else None
     request.app.state.store_sessions.revoke(session["session_id"])
     response.delete_cookie(SESSION_COOKIE, path="/", httponly=True)
     response.delete_cookie(CSRF_COOKIE, path="/", httponly=False)
@@ -689,6 +688,18 @@ def create_store_order(
     cursor = connection.cursor()
     try:
         cursor.execute("""
+            DECLARE @lock_result INT;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = N'BookHubOnline:StockReservation',
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 10000;
+            SELECT @lock_result;
+        """)
+        lock_row = cursor.fetchone()
+        if lock_row is None or int(lock_row[0]) < 0:
+            raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
+        cursor.execute("""
             SELECT MADH, TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN,
                    REQUEST_FINGERPRINT
             FROM dbo.DON_HANG_ONLINE
@@ -719,18 +730,6 @@ def create_store_order(
             connection.commit()
             return result
 
-        cursor.execute("""
-            DECLARE @lock_result INT;
-            EXEC @lock_result = sys.sp_getapplock
-                @Resource = N'BookHubOnline:StockReservation',
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 10000;
-            SELECT @lock_result;
-        """)
-        lock_row = cursor.fetchone()
-        if lock_row is None or int(lock_row[0]) < 0:
-            raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
         cursor.execute("""
             UPDATE dbo.GIU_HANG_DON_HANG
             SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = SYSUTCDATETIME()
