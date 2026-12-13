@@ -107,6 +107,12 @@ class StoreSessionStore:
                 raise RuntimeError("Phiên storefront đã hết hạn.")
             record["customer_code"] = customer_code
 
+    def rotate(self, old_session_id: str, customer_code: str):
+        """Rotate bearer token after authentication to reduce session fixation risk."""
+        new_id, csrf, record = self.create(customer_code)
+        self.revoke(old_session_id)
+        return new_id, csrf, record
+
     def revoke(self, session_id: str | None) -> None:
         if not session_id:
             return
