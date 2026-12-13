@@ -14,6 +14,7 @@ import { ReturnsPage } from "./ReturnsPage";
 import { EmployeesPage } from "./EmployeesPage";
 import { ShiftsPage } from "./ShiftsPage";
 import { ReportsPage } from "./ReportsPage";
+import StorefrontApp from "./StorefrontApp";
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
@@ -210,7 +211,7 @@ function PlaceholderPage({ title }: { title: string }) {
   </section>;
 }
 
-export default function App() {
+function ManagementApp() {
   const [auth, setAuth] = useState<AuthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState<PageKey>("home");
@@ -268,4 +269,11 @@ export default function App() {
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}
   </div>;
+}
+
+/** Route public storefront separately from the employee backoffice. */
+export default function App() {
+  const path = window.location.pathname;
+  if (path === "/shop" || path.startsWith("/shop/")) return <StorefrontApp />;
+  return <ManagementApp />;
 }
