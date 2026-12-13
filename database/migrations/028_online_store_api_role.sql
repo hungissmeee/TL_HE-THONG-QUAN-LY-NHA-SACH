@@ -35,6 +35,25 @@ GO
 IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
     CREATE ROLE rl_OnlineStoreApi AUTHORIZATION dbo;
 GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.GIO_HANG')
+      AND name = N'UX_GIO_HANG_KHACH_HANG_ACTIVE'
+)
+    CREATE UNIQUE INDEX UX_GIO_HANG_KHACH_HANG_ACTIVE
+        ON dbo.GIO_HANG(MAKH)
+        WHERE MAKH IS NOT NULL AND TRANGTHAI = 'DANG_HOAT_DONG';
+GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.GIO_HANG')
+      AND name = N'UX_GIO_HANG_SESSION_ACTIVE'
+)
+    CREATE UNIQUE INDEX UX_GIO_HANG_SESSION_ACTIVE
+        ON dbo.GIO_HANG(SESSION_KEY)
+        WHERE SESSION_KEY IS NOT NULL AND MAKH IS NULL
+          AND TRANGTHAI = 'DANG_HOAT_DONG';
+GO
 
 /*
     Public product query: only sale/public columns are granted.
