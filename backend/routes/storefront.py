@@ -631,6 +631,22 @@ def update_cart_item(
     try:
         cart_id = _ensure_cart(cursor, session)
         cursor.execute("""
+            SELECT SP.SLTON - COALESCE((
+                SELECT SUM(GH.SOLUONG_GIU)
+                FROM dbo.GIU_HANG_DON_HANG GH
+                WHERE GH.MASP = SP.MASP
+                  AND GH.TRANGTHAI = 'DANG_GIU'
+                  AND GH.HAN_GIU > SYSUTCDATETIME()
+            ), 0)
+            FROM dbo.SAN_PHAM SP
+            WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1;
+        """, product_code)
+        stock = cursor.fetchone()
+        if stock is None:
+            raise HTTPException(status_code=404, detail="Sản phẩm đã ngừng bán online.")
+        if payload.quantity > int(stock[0] or 0):
+            raise HTTPException(status_code=409, detail="Số lượng vượt quá tồn khả dụng.")
+        cursor.execute("""
             UPDATE dbo.CHI_TIET_GIO_HANG
             SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
             WHERE MAGH = ? AND MASP = ?;
@@ -733,6 +749,13 @@ def create_store_order(
                         int(payment[0]), Decimal(str(payment[1])),
                         str(existing[0]), request.client.host if request.client else "127.0.0.1",
                     )
+                elif payment and payment[2] == "THANH_CONG":
+                    result["payment_status"] = "THANH_CONG"
+                    result["payment_method"] = "VNPAY"
+                else:
+                    raise HTTPException(status_code=409, detail="Giao dịch VNPay của đơn này đã kết thúc. Hãy tạo đơn hàng mới để thanh toán lại.")
+            else:
+                result["payment_method"] = "COD"
             connection.commit()
             return result
 
