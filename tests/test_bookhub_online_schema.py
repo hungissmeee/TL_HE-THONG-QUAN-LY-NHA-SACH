@@ -1,0 +1,88 @@
+"""Static contract tests for the BookHub Online schema migration."""
+
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "database" / "migrations" / "027_bookhub_online_foundation.sql"
+
+
+class BookHubOnlineSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sql = MIGRATION.read_text(encoding="utf-8-sig")
+
+    def test_migration_is_additive_and_keeps_offline_invoice_tables_untouched(self):
+        self.assertIn("ALTER TABLE dbo.SAN_PHAM ADD", self.sql)
+        self.assertNotRegex(
+            self.sql,
+            r"ALTER\s+TABLE\s+dbo\.(?:HOA_DON|CHI_TIET_HOA_DON)\b",
+        )
+        self.assertIn("dbo.DON_HANG_ONLINE", self.sql)
+        self.assertIn("dbo.HOA_DON", self.sql)  # Documented as a separate channel only.
+
+    def test_required_online_tables_are_created_idempotently(self):
+        expected = {
+            "ANH_SAN_PHAM",
+            "KHACH_HANG",
+            "TAI_KHOAN_KHACH_HANG",
+            "DIA_CHI_KHACH_HANG",
+            "GIO_HANG",
+            "CHI_TIET_GIO_HANG",
+            "DON_HANG_ONLINE",
+            "CHI_TIET_DON_HANG_ONLINE",
+            "LICH_SU_DON_HANG",
+            "GIU_HANG_DON_HANG",
+            "GIAO_DICH_THANH_TOAN",
+            "VAN_DON",
+            "LICH_SU_VAN_DON",
+        }
+        created = set(re.findall(
+            r"IF\s+OBJECT_ID\(N'dbo\.([A-Z_]+)',\s*N'U'\)\s+IS\s+NULL\s+BEGIN\s+CREATE TABLE",
+            self.sql,
+            re.IGNORECASE,
+        ))
+        self.assertEqual(expected, created)
+
+    def test_orders_support_guest_checkout_and_snapshot_shipping_details(self):
+        self.assertIn("MAKH VARCHAR(20) NULL", self.sql)
+        self.assertIn("TEN_NGUOI_NHAN NVARCHAR(150) NOT NULL", self.sql)
+        self.assertIn("DIA_CHI_GIAO_HANG NVARCHAR(255) NOT NULL", self.sql)
+        self.assertIn("TENSP_TAI_THOI_DIEM_DAT NVARCHAR(150) NOT NULL", self.sql)
+
+    def test_payment_and_order_statuses_are_separate(self):
+        self.assertIn("TRANGTHAI VARCHAR(30) NOT NULL", self.sql)
+        self.assertIn("TRANGTHAI_THANH_TOAN VARCHAR(30) NOT NULL", self.sql)
+        self.assertIn("'CHO_XAC_NHAN'", self.sql)
+        self.assertIn("'THANH_CONG'", self.sql)
+        self.assertIn("'DA_HOAN_TIEN'", self.sql)
+
+    def test_reservation_does_not_directly_decrement_stock(self):
+        reservation = self.sql.split("CREATE TABLE dbo.GIU_HANG_DON_HANG", 1)[1]
+        reservation = reservation.split("END;", 1)[0]
+        self.assertIn("SOLUONG_GIU", reservation)
+        self.assertNotRegex(reservation, r"UPDATE\s+dbo\.SAN_PHAM")
+        self.assertIn("IX_GIU_HANG_DH_MASP_TT_HAN", self.sql)
+
+    def test_customer_password_is_stored_as_hash_and_payment_has_no_card_fields(self):
+        self.assertIn("MATKHAU_HASH VARCHAR(255) NOT NULL", self.sql)
+        self.assertNotIn("SO_THE", self.sql.upper())
+        self.assertNotIn("CVV", self.sql.upper())
+        self.assertNotIn("MAT_KHAU", self.sql.upper())
+
+    def test_catalog_and_operational_indexes_are_present(self):
+        for index_name in (
+            "UX_SAN_PHAM_SLUG",
+            "UX_ANH_SAN_PHAM_DAI_DIEN",
+            "UX_TAI_KHOAN_KHACH_HANG_EMAIL",
+            "IX_DH_ONLINE_TRANGTHAI_NGAYDAT",
+            "IX_GDTT_MADH_NGAYTAO",
+            "IX_VAN_DON_MADH_NGAYTAO",
+        ):
+            with self.subTest(index=index_name):
+                self.assertIn(index_name, self.sql)
+
+
+if __name__ == "__main__":
+    unittest.main()
