@@ -151,7 +151,7 @@ Set these variables in the root `.env` (never commit secrets):
 - `BOOKSTORE_VNPAY_TMN_CODE` and `BOOKSTORE_VNPAY_HASH_SECRET`: merchant credentials from VNPay.
 - `BOOKSTORE_VNPAY_PAYMENT_URL`: use VNPay sandbox endpoint for testing.
 - `BOOKSTORE_VNPAY_RETURN_URL`: public HTTPS URL ending in `/api/v1/storefront/payments/vnpay/return`.
-- `BOOKSTORE_STOREFRONT_URL`: HTTPS website base URL.
+- `BOOKSTORE_STOREFRONT_URL`: HTTPS storefront base URL, including `/shop` (for example `https://bookhub.example.com/shop`).
 - `BOOKSTORE_ONLINE_SHIPPING_FEE`: shipping fee in VND.
 
 After applying migration 028, register the IPN URL
