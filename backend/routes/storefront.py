@@ -9,10 +9,12 @@ import uuid
 from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlencode
+import hashlib
+import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.online_security import (
     StoreSessionStore,
@@ -37,8 +39,8 @@ CSRF_COOKIE = "bookstore_store_csrf"
 class CustomerRegister(BaseModel):
     model_config = ConfigDict(extra="forbid")
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr
-    phone: str = Field(min_length=9, max_length=15)
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
     password: str = Field(min_length=10, max_length=128)
 
 
@@ -57,8 +59,8 @@ class CartItemWrite(BaseModel):
 class OrderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     receiver_name: str = Field(min_length=2, max_length=150)
-    receiver_phone: str = Field(min_length=9, max_length=15)
-    receiver_email: EmailStr | None = None
+    receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
+    receiver_email: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     province: str = Field(min_length=1, max_length=100)
     district: str = Field(min_length=1, max_length=100)
     ward: str | None = Field(default=None, max_length=100)
@@ -158,6 +160,61 @@ def _ensure_cart(cursor, session: dict) -> int:
     return int(cursor.fetchone()[0])
 
 
+def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
+    """Merge guest cart into account cart without duplicating product rows."""
+    cursor.execute("""
+        SELECT MAGH FROM dbo.GIO_HANG WITH (UPDLOCK, HOLDLOCK)
+        WHERE SESSION_KEY = ? AND MAKH IS NULL AND TRANGTHAI = 'DANG_HOAT_DONG';
+    """, session_hash)
+    guest_carts = [int(row[0]) for row in cursor.fetchall()]
+    if not guest_carts:
+        return
+    cursor.execute("""
+        SELECT TOP (1) MAGH
+        FROM dbo.GIO_HANG WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAKH = ? AND TRANGTHAI = 'DANG_HOAT_DONG'
+        ORDER BY NGAYCAPNHAT DESC, MAGH DESC;
+    """, customer_code)
+    account_row = cursor.fetchone()
+    account_cart = int(account_row[0]) if account_row else None
+    if account_cart is None:
+        cursor.execute("""
+            UPDATE dbo.GIO_HANG
+            SET MAKH = ?, SESSION_KEY = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
+            WHERE MAGH = ?;
+        """, customer_code, guest_carts[0])
+        account_cart = guest_carts[0]
+        guest_carts = guest_carts[1:]
+    for guest_cart in guest_carts:
+        cursor.execute("""
+            SELECT MASP, SOLUONG FROM dbo.CHI_TIET_GIO_HANG
+            WHERE MAGH = ?;
+        """, guest_cart)
+        for product_code, quantity in cursor.fetchall():
+            cursor.execute("""
+                SELECT SOLUONG FROM dbo.CHI_TIET_GIO_HANG
+                WHERE MAGH = ? AND MASP = ?;
+            """, account_cart, product_code)
+            current = cursor.fetchone()
+            merged_quantity = min(50, int(quantity) + (int(current[0]) if current else 0))
+            if current:
+                cursor.execute("""
+                    UPDATE dbo.CHI_TIET_GIO_HANG
+                    SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+                    WHERE MAGH = ? AND MASP = ?;
+                """, merged_quantity, account_cart, product_code)
+            else:
+                cursor.execute("""
+                    INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
+                    VALUES (?, ?, ?);
+                """, account_cart, product_code, min(50, int(quantity)))
+        cursor.execute("""
+            UPDATE dbo.GIO_HANG
+            SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = SYSUTCDATETIME()
+            WHERE MAGH = ?;
+        """, guest_cart)
+
+
 def _cart_payload(cursor, cart_id: int) -> dict:
     cursor.execute("""
         SELECT
@@ -224,6 +281,7 @@ def storefront_session(request: Request, response: Response):
 def register_customer(
     payload: CustomerRegister,
     request: Request,
+    response: Response,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
@@ -246,19 +304,18 @@ def register_customer(
                 (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, TRANGTHAI)
             VALUES (?, ?, ?, 'HOAT_DONG');
         """, customer_code, email, hash_password(payload.password))
-        # Merge this guest cart into the new customer account.
         guest_key = hash_session_key(session["session_id"])
+        _merge_guest_cart(cursor, guest_key, customer_code)
         cursor.execute("""
-            UPDATE dbo.GIO_HANG
-            SET MAKH = ?, SESSION_KEY = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE SESSION_KEY = ? AND MAKH IS NULL AND TRANGTHAI = 'DANG_HOAT_DONG'
-              AND NOT EXISTS (
-                  SELECT 1 FROM dbo.GIO_HANG C
-                  WHERE C.MAKH = ? AND C.TRANGTHAI = 'DANG_HOAT_DONG'
-              );
-        """, customer_code, guest_key, customer_code)
+            UPDATE dbo.DON_HANG_ONLINE
+            SET MAKH = ?
+            WHERE SESSION_KEY = ? AND MAKH IS NULL;
+        """, customer_code, guest_key)
         connection.commit()
-        request.app.state.store_sessions.attach_customer(session["session_id"], customer_code)
+        new_token, new_csrf, _ = request.app.state.store_sessions.rotate(
+            session["session_id"], customer_code
+        )
+        _set_store_cookies(response, request, new_token, new_csrf)
         return {"registered": True, "customer": {"customer_code": customer_code, "full_name": payload.full_name.strip(), "email": email}}
     except HTTPException:
         connection.rollback()
@@ -275,6 +332,7 @@ def register_customer(
 def login_customer(
     payload: CustomerLogin,
     request: Request,
+    response: Response,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
@@ -302,17 +360,17 @@ def login_customer(
             WHERE MAKH = ?;
         """, row[0])
         guest_key = hash_session_key(session["session_id"])
+        _merge_guest_cart(cursor, guest_key, str(row[0]))
         cursor.execute("""
-            UPDATE dbo.GIO_HANG
-            SET MAKH = ?, SESSION_KEY = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE SESSION_KEY = ? AND MAKH IS NULL AND TRANGTHAI = 'DANG_HOAT_DONG'
-              AND NOT EXISTS (
-                  SELECT 1 FROM dbo.GIO_HANG C
-                  WHERE C.MAKH = ? AND C.TRANGTHAI = 'DANG_HOAT_DONG'
-              );
-        """, row[0], guest_key, row[0])
+            UPDATE dbo.DON_HANG_ONLINE
+            SET MAKH = ?
+            WHERE SESSION_KEY = ? AND MAKH IS NULL;
+        """, row[0], guest_key)
         connection.commit()
-        request.app.state.store_sessions.attach_customer(session["session_id"], str(row[0]))
+        new_token, new_csrf, _ = request.app.state.store_sessions.rotate(
+            session["session_id"], str(row[0])
+        )
+        _set_store_cookies(response, request, new_token, new_csrf)
         return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3]}}
     except HTTPException:
         connection.rollback()
@@ -505,9 +563,16 @@ def add_cart_item(
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT MASP, SLTON
-            FROM dbo.SAN_PHAM
-            WHERE MASP = ? AND IS_DELETED = 0 AND HIEN_THI_ONLINE = 1;
+            SELECT SP.MASP,
+               SP.SLTON - COALESCE((
+                   SELECT SUM(GH.SOLUONG_GIU)
+                   FROM dbo.GIU_HANG_DON_HANG GH
+                   WHERE GH.MASP = SP.MASP
+                     AND GH.TRANGTHAI = 'DANG_GIU'
+                     AND GH.HAN_GIU > SYSUTCDATETIME()
+               ), 0) AS SL_KHA_DUNG
+        FROM dbo.SAN_PHAM SP
+        WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1;
         """, payload.product_code.strip())
         product = cursor.fetchone()
         if product is None:
@@ -610,21 +675,29 @@ def create_store_order(
         raise HTTPException(status_code=422, detail="Idempotency-Key chỉ được chứa chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.")
     if payload.payment_method == "VNPAY":
         try:
-            vnpay_configuration()
+            gateway = vnpay_configuration()
+            if not gateway["return_url"].startswith("https://"):
+                raise VnpayConfigurationError("Return URL must use HTTPS.")
         except VnpayConfigurationError as exc:
-            raise HTTPException(status_code=503, detail="Thanh toán VNPay chưa được cấu hình.") from exc
+            raise HTTPException(status_code=503, detail="Thanh toán VNPay chưa được cấu hình URL HTTPS và thông tin cổng thanh toán.") from exc
 
     session_hash = hash_session_key(session["session_id"])
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
+    request_fingerprint = hashlib.sha256(
+        json.dumps(payload.model_dump(), sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT MADH, TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN
+            SELECT MADH, TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN,
+                   REQUEST_FINGERPRINT
             FROM dbo.DON_HANG_ONLINE
             WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
         """, scoped_idempotency, session_hash)
         existing = cursor.fetchone()
         if existing:
+            if str(existing[3]) != request_fingerprint:
+                raise HTTPException(status_code=409, detail="Idempotency-Key đã được dùng cho nội dung đơn hàng khác.")
             result = {
                 "created": True, "order_code": existing[0],
                 "total": existing[1], "payment_status": existing[2],
@@ -722,11 +795,11 @@ def create_store_order(
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
                 TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
                 GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
-                TONG_THANH_TOAN, IDEMPOTENCY_KEY, SESSION_KEY, NGAYCAPNHAT
+                TONG_THANH_TOAN, IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
             VALUES (
                 ?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, 0, ?, ?, ?, ?, SYSUTCDATETIME()
+                ?, 0, ?, ?, ?, ?, ?, SYSUTCDATETIME()
             );
         """, order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
@@ -734,7 +807,7 @@ def create_store_order(
             payload.province.strip(), payload.district.strip(),
             payload.ward.strip() if payload.ward else None,
             payload.address_detail.strip(), payload.note.strip() if payload.note else None,
-            subtotal, shipping_fee, total, scoped_idempotency, session_hash)
+            subtotal, shipping_fee, total, scoped_idempotency, session_hash, request_fingerprint)
 
         hold_hours = 48 if payload.payment_method == "COD" else 15 / 60
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", int(hold_hours * 60))
