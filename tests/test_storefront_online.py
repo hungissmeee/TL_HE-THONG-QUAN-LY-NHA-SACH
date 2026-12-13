@@ -1,0 +1,85 @@
+"""Unit tests for customer session/password and VNPay signing helpers."""
+
+import os
+import unittest
+from datetime import datetime
+from decimal import Decimal
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+
+from backend.online_security import StoreSessionStore, hash_password, verify_password, hash_session_key
+from backend.vnpay import build_payment_url, sign, verify_response
+
+
+class StorefrontSecurityTests(unittest.TestCase):
+    def test_password_hash_is_salted_and_verified(self):
+        first = hash_password("very-long-customer-password")
+        second = hash_password("very-long-customer-password")
+        self.assertNotEqual(first, second)
+        self.assertTrue(verify_password("very-long-customer-password", first))
+        self.assertFalse(verify_password("incorrect-password", first))
+
+    def test_password_hash_rejects_unknown_algorithm(self):
+        self.assertFalse(verify_password("password", "bcrypt$bad"))
+
+    def test_store_session_rotates_and_revokes_old_token(self):
+        store = StoreSessionStore()
+        old_token, old_csrf, _ = store.create()
+        self.assertIsNotNone(store.load(old_token))
+        new_token, new_csrf, record = store.rotate(old_token, "KH001")
+        self.assertIsNone(store.load(old_token))
+        self.assertNotEqual(old_token, new_token)
+        self.assertNotEqual(old_csrf, new_csrf)
+        self.assertEqual(record["customer_code"], "KH001")
+        self.assertEqual(store.load(new_token)["customer_code"], "KH001")
+
+    def test_session_key_is_not_raw_bearer_token(self):
+        token = "sensitive-session-token"
+        self.assertNotEqual(hash_session_key(token), token)
+        self.assertEqual(len(hash_session_key(token)), 64)
+
+
+class VnpaySignatureTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = patch.dict(os.environ, {
+            "BOOKSTORE_VNPAY_TMN_CODE": "DEMO1234",
+            "BOOKSTORE_VNPAY_HASH_SECRET": "secret-test-key",
+            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+        })
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_valid_signed_response_is_verified(self):
+        params = {
+            "vnp_TmnCode": "DEMO1234",
+            "vnp_TxnRef": "123",
+            "vnp_Amount": "12500000",
+            "vnp_ResponseCode": "00",
+            "vnp_TransactionStatus": "00",
+        }
+        params["vnp_SecureHash"] = sign(params, "secret-test-key")
+        self.assertTrue(verify_response(params, "secret-test-key"))
+        params["vnp_Amount"] = "12500001"
+        self.assertFalse(verify_response(params, "secret-test-key"))
+
+    def test_payment_url_uses_vnpay_amount_minor_units_and_signature(self):
+        url = build_payment_url(
+            123, Decimal("125000"), "DH0001", "127.0.0.1",
+            now=datetime(2026, 12, 14, 10, 0, 0),
+        )
+        query = {key: values[0] for key, values in parse_qs(urlparse(url).query).items()}
+        self.assertEqual(urlparse(url).netloc, "sandbox.vnpayment.vn")
+        self.assertEqual(query["vnp_Amount"], "12500000")
+        self.assertEqual(query["vnp_TxnRef"], "123")
+        self.assertEqual(query["vnp_Version"], "2.1.0")
+        self.assertTrue(verify_response(query, "secret-test-key"))
+
+    def test_vnpay_url_requires_https_return_url(self):
+        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_RETURN_URL": "http://example.test/return"}):
+            with self.assertRaises(Exception):
+                build_payment_url(1, Decimal("1000"), "DH1", "127.0.0.1")
+
+
+if __name__ == "__main__":
+    unittest.main()
