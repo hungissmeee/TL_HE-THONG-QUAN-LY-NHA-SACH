@@ -835,8 +835,9 @@ def create_store_order(
             INSERT INTO dbo.GIAO_DICH_THANH_TOAN
                 (MADH, PHUONG_THUC, CONG_THANH_TOAN, SOTIEN, TRANGTHAI)
             OUTPUT INSERTED.MATT
-            VALUES (?, ?, ?, ?, 'CHO_THANH_TOAN');
-        """, order_code, payment_method, "VNPAY" if payment_method == "VNPAY" else None, total)
+            VALUES (?, ?, ?, ?, ?);
+        """, order_code, payment_method, "VNPAY" if payment_method == "VNPAY" else None,
+            total, "CHO_THANH_TOAN" if payment_method == "VNPAY" else "COD_CHO_THU")
         payment_id = int(cursor.fetchone()[0])
 
         cursor.execute("""
@@ -949,6 +950,10 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         if payment is None or str(payment[4]).upper() != "VNPAY":
             connection.rollback()
             return "01", "Order not found"
+        expected_info = f"Thanh toan don hang {payment[1]}"
+        if params.get("vnp_OrderInfo") != expected_info:
+            connection.rollback()
+            return "01", "Order information mismatch"
         expected_minor = int((Decimal(str(payment[2])) * 100).to_integral_value())
         if amount_minor != expected_minor:
             connection.rollback()
@@ -985,8 +990,21 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
                 SET TRANGTHAI_THANH_TOAN = 'THAT_BAI',
+                    TRANGTHAI = 'DA_HUY',
                     NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = ? AND TRANGTHAI_THANH_TOAN <> 'THANH_CONG';
+            """, payment[1])
+            cursor.execute("""
+                UPDATE dbo.GIU_HANG_DON_HANG
+                SET TRANGTHAI = 'DA_GIAI_PHONG',
+                    NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+            """, payment[1])
+            cursor.execute("""
+                INSERT INTO dbo.LICH_SU_DON_HANG
+                    (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+                VALUES (?, 'CHO_XAC_NHAN', 'DA_HUY', 'HE_THONG', N'VNPAY',
+                        N'Thanh toán trực tuyến không thành công; hàng đã được giải phóng.');
             """, payment[1])
         connection.commit()
         return "00", "Confirm Success"
