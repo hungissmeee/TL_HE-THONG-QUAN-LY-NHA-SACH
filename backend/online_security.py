@@ -66,6 +66,7 @@ class StoreSessionStore:
         self.idle_seconds = max(60, int(idle_seconds))
         self.absolute_seconds = max(300, int(absolute_seconds))
         self._sessions: dict[str, dict[str, Any]] = {}
+        self._login_failures: dict[str, tuple[int, float]] = {}
         self._lock = threading.RLock()
 
     def create(self, customer_code: str | None = None):
@@ -106,6 +107,34 @@ class StoreSessionStore:
             if record is None:
                 raise RuntimeError("Phiên storefront đã hết hạn.")
             record["customer_code"] = customer_code
+
+    def is_login_rate_limited(self, identifier: str, client_ip: str, limit: int = 5) -> bool:
+        key = hashlib.sha256(f"{identifier.casefold()}|{client_ip}".encode("utf-8")).hexdigest()
+        now = time.time()
+        with self._lock:
+            record = self._login_failures.get(key)
+            if record is None:
+                return False
+            count, deadline = record
+            if now >= deadline:
+                self._login_failures.pop(key, None)
+                return False
+            return count >= limit
+
+    def register_login_failure(self, identifier: str, client_ip: str) -> None:
+        key = hashlib.sha256(f"{identifier.casefold()}|{client_ip}".encode("utf-8")).hexdigest()
+        now = time.time()
+        with self._lock:
+            record = self._login_failures.get(key)
+            if record is None or now >= record[1]:
+                self._login_failures[key] = (1, now + 900)
+            else:
+                self._login_failures[key] = (record[0] + 1, record[1])
+
+    def clear_login_failures(self, identifier: str, client_ip: str) -> None:
+        key = hashlib.sha256(f"{identifier.casefold()}|{client_ip}".encode("utf-8")).hexdigest()
+        with self._lock:
+            self._login_failures.pop(key, None)
 
     def rotate(self, old_session_id: str, customer_code: str):
         """Rotate bearer token after authentication to reduce session fixation risk."""
