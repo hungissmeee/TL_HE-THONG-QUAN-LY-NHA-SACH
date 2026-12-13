@@ -20,7 +20,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             r"ALTER\s+TABLE\s+dbo\.(?:HOA_DON|CHI_TIET_HOA_DON)\b",
         )
         self.assertIn("dbo.DON_HANG_ONLINE", self.sql)
-        self.assertIn("dbo.HOA_DON", self.sql)  # Documented as a separate channel only.
+        self.assertIn("Khong sua HOA_DON", self.sql)  # Offline invoice flow remains separate.
 
     def test_required_online_tables_are_created_idempotently(self):
         expected = {
