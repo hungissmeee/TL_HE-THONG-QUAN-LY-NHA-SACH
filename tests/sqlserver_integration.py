@@ -463,6 +463,180 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         finally:
             cursor.close()
 
+        self._run_vnpay_ipn_scenarios(app, stock_before)
+
+
+    def _run_vnpay_ipn_scenarios(self, app, stock_before):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlparse
+
+        from fastapi.testclient import TestClient
+
+        from backend.vnpay import sign
+
+        tmn_code = "CI_DEMO1234"
+        hash_secret = "ci-vnpay-integration-secret"
+        environment = {
+            "BOOKSTORE_VNPAY_TMN_CODE": tmn_code,
+            "BOOKSTORE_VNPAY_HASH_SECRET": hash_secret,
+            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+        }
+
+        def checkout_and_notify(case: str, response_code: str, transaction_status: str):
+            with TestClient(app) as client:
+                session_response = client.get("/api/v1/storefront/session")
+                self.assertEqual(session_response.status_code, 200, session_response.text)
+                csrf = session_response.json()["csrf_token"]
+                headers = {"X-CSRF-Token": csrf}
+                self.assertEqual(client.get("/api/v1/storefront/cart").status_code, 200)
+
+                added = client.post(
+                    "/api/v1/storefront/cart/items",
+                    json={"product_code": "CI-PROD", "quantity": 1},
+                    headers=headers,
+                )
+                self.assertEqual(added.status_code, 200, added.text)
+
+                payload = {
+                    "receiver_name": f"VNPay {case}",
+                    "receiver_phone": "0912345678",
+                    "receiver_email": f"vnpay-{case.lower()}@example.test",
+                    "province": "Thành phố A",
+                    "district": "Quận B",
+                    "ward": "Phường C",
+                    "address_detail": "456 Test Street",
+                    "note": f"VNPay {case} callback integration",
+                    "payment_method": "VNPAY",
+                }
+                headers = {**headers, "Idempotency-Key": f"ci-vnpay-{case.lower()}-001"}
+                order_response = client.post(
+                    "/api/v1/storefront/orders",
+                    json=payload,
+                    headers=headers,
+                )
+                self.assertEqual(order_response.status_code, 201, order_response.text)
+                order = order_response.json()
+                self.assertIn("payment_url", order)
+                payment_url = order["payment_url"]
+                parsed_url = urlparse(payment_url)
+                self.assertEqual(parsed_url.netloc, "sandbox.vnpayment.vn")
+                query = {
+                    key: values[0]
+                    for key, values in parse_qs(parsed_url.query).items()
+                }
+                self.assertEqual(query["vnp_TmnCode"], tmn_code)
+                self.assertEqual(query["vnp_Version"], "2.1.0")
+                payment_id = int(query["vnp_TxnRef"])
+
+                # Sign the callback fields with the CI-only merchant secret.
+                callback = dict(query)
+                callback.pop("vnp_SecureHash", None)
+                callback.pop("vnp_SecureHashType", None)
+                callback.update({
+                    "vnp_ResponseCode": response_code,
+                    "vnp_TransactionStatus": transaction_status,
+                    "vnp_TransactionNo": f"CI-{case}-TXN",
+                })
+                callback["vnp_SecureHash"] = sign(callback, hash_secret)
+
+                if case == "SUCCESS":
+                    bad_signature = dict(callback)
+                    bad_signature["vnp_Amount"] = str(int(bad_signature["vnp_Amount"]) + 100)
+                    bad_signature_response = client.get(
+                        "/api/v1/storefront/payments/vnpay/ipn",
+                        params=bad_signature,
+                    )
+                    self.assertEqual(bad_signature_response.status_code, 200)
+                    self.assertEqual(bad_signature_response.json()["RspCode"], "97")
+
+                    bad_amount = dict(callback)
+                    bad_amount.pop("vnp_SecureHash")
+                    bad_amount["vnp_Amount"] = str(int(bad_amount["vnp_Amount"]) + 100)
+                    bad_amount["vnp_SecureHash"] = sign(bad_amount, hash_secret)
+                    bad_amount_response = client.get(
+                        "/api/v1/storefront/payments/vnpay/ipn",
+                        params=bad_amount,
+                    )
+                    self.assertEqual(bad_amount_response.status_code, 200)
+                    self.assertEqual(bad_amount_response.json()["RspCode"], "04")
+
+                ipn_response = client.get(
+                    "/api/v1/storefront/payments/vnpay/ipn",
+                    params=callback,
+                )
+                self.assertEqual(ipn_response.status_code, 200, ipn_response.text)
+                self.assertEqual(ipn_response.json()["RspCode"], "00", ipn_response.text)
+
+                if case == "SUCCESS":
+                    duplicate = client.get(
+                        "/api/v1/storefront/payments/vnpay/ipn",
+                        params=callback,
+                    )
+                    self.assertEqual(duplicate.status_code, 200)
+                    self.assertEqual(duplicate.json()["RspCode"], "02")
+
+                return order["order_code"], payment_id
+
+        with patch.dict(os.environ, environment, clear=False):
+            success_order, success_payment = checkout_and_notify("SUCCESS", "00", "00")
+            failure_order, failure_payment = checkout_and_notify("FAILURE", "24", "02")
+
+        cursor = self.database.cursor()
+        try:
+            payment = cursor.execute("""
+                SELECT TRANGTHAI, MA_GIAO_DICH_NCC
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MATT = ?;
+            """, success_payment).fetchone()
+            self.assertEqual(payment[0], "THANH_CONG")
+            self.assertEqual(payment[1], "CI-SUCCESS-TXN")
+
+            success_state = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
+                FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+            """, success_order).fetchone()
+            self.assertEqual(success_state[0], "CHO_XAC_NHAN")
+            self.assertEqual(success_state[1], "THANH_CONG")
+
+            success_hold = cursor.execute("""
+                SELECT TRANGTHAI, HAN_GIU
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-PROD';
+            """, success_order).fetchone()
+            self.assertEqual(success_hold[0], "DANG_GIU")
+            forty_seven_hours = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=47)
+            self.assertGreater(success_hold[1], forty_seven_hours)
+
+            failed_payment = cursor.execute("""
+                SELECT TRANGTHAI, MA_GIAO_DICH_NCC
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MATT = ?;
+            """, failure_payment).fetchone()
+            self.assertEqual(failed_payment[0], "THAT_BAI")
+            self.assertEqual(failed_payment[1], "CI-FAILURE-TXN")
+
+            failure_state = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
+                FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+            """, failure_order).fetchone()
+            self.assertEqual(failure_state[0], "DA_HUY")
+            self.assertEqual(failure_state[1], "THAT_BAI")
+
+            failure_hold = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-PROD';
+            """, failure_order).fetchone()
+            self.assertEqual(failure_hold[0], "DA_GIAI_PHONG")
+
+            stock_after = int(cursor.execute(
+                "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
+            ).fetchone()[0])
+            self.assertEqual(stock_after, stock_before, "VNPay callbacks must not deduct stock before staff fulfilment.")
+        finally:
+            cursor.close()
+
 
 if __name__ == "__main__":
-    unittest.main()
