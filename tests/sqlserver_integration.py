@@ -1835,7 +1835,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             """, order_code).fetchone()
             self.assertEqual(order[0], "DA_HOAN_TAT")
             self.assertEqual(order[1], "COD_DA_THU")
-            self.assertEqual(order[2], "ci_warehouse")
+            self.assertEqual(order[2], "ci_manager")
 
             shipment = cursor.execute("""
                 SELECT DON_VI_VAN_CHUYEN, MA_VAN_DON, TRANGTHAI,
