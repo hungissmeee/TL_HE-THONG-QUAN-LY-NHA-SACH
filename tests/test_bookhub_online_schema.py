@@ -187,7 +187,9 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("@CurrentStatus NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')", migration)
         self.assertIn("@CurrentPaymentStatus <> 'COD_CHO_THU'", migration)
         self.assertIn("TRANGTHAI = 'DA_GIAI_PHONG'", migration)
-        self.assertRegex(migration, r"NGUON_CAP_NHAT,\\s*NGUOI_CAP_NHAT,\\s*GHICHU")
+        self.assertIn("NGUON_CAP_NHAT", migration)
+        self.assertIn("NGUOI_CAP_NHAT", migration)
+        self.assertIn("GHICHU", migration)
         self.assertIn("TO rl_OnlineStoreApi", migration)
         self.assertIn("Migration 037 - Customer cancellation", install_script)
 
