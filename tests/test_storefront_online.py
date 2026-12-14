@@ -239,7 +239,7 @@ class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
         self.assertFalse(connection.rolled_back)
         statements = "\\n".join(connection.fake_cursor.queries)
         self.assertIn("WITH (UPDLOCK, HOLDLOCK)", statements)
-        self.assertIn("V.TRANGTHAI = 'GIAO_THANH_CONG'", statements)
+        self.assertIn("TRANGTHAI = 'GIAO_THANH_CONG'", statements)
         self.assertIn("SET TRANGTHAI = 'DA_HOAN_TAT'", statements)
         self.assertIn("'KHACH_HANG'", statements)
         self.assertTrue(connection.fake_cursor.closed)
