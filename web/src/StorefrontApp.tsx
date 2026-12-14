@@ -223,8 +223,7 @@ function OrderView({
     description:string|null;location:string|null;created_at:string;
   };
   const hasDeliverySuccess=Boolean(
-    order.tracking?.history.some(item=>item.status==="GIAO_THANH_CONG")||
-    order.tracking?.status==="GIAO_THANH_CONG"
+    order.tracking?.history.some(item=>item.status==="GIAO_THANH_CONG")
   );
   const timelineEvents:DeliveryTimelineEvent[]=[
     ...order.status_history
