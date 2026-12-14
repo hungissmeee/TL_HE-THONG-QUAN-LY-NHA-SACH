@@ -21,6 +21,8 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 - Catalog, tài khoản khách, giỏ hàng, sổ địa chỉ, checkout COD/VNPay, tra cứu đơn và lịch sử đơn.
 - Idempotency checkout, transaction/locking tồn kho, giữ hàng có hạn và xử lý callback VNPay.
 - IPN callback ghi log chẩn đoán an toàn (mã giao dịch, trạng thái và mã phản hồi; không ghi SecureHash/query string); có smoke-test route và hướng dẫn đăng ký IPN cho tài khoản Developer TEST.
+- Worker nền tự động hoàn tất đơn ở trạng thái `DA_GIAO` sau 24 giờ tính từ `VAN_DON.NGAY_GIAO_THANH_CONG`; sweep chạy theo chu kỳ cấu hình của worker.
+- Khách hàng đã đăng nhập có thể chủ động xác nhận `Hoàn tất đơn` sau khi nhận hàng; endpoint kiểm tra đúng chủ đơn, vận đơn giao thành công và ghi lịch sử. Thao tác lặp được xử lý idempotent.
 - Session khách Shop và Admin lưu SQL Server, token chỉ lưu dạng SHA-256.
 - Mật khẩu SQL nhân viên được lưu dạng Fernet ciphertext, khóa mã hóa ở `.env` ngoài database.
 - Giới hạn đăng nhập và tra cứu đơn khách vãng lai dùng bảng rate-limit SQL; chỉ lưu hash của danh tính bucket.
@@ -28,8 +30,8 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 
 ### Giao diện
 
-- Shop: trang chủ, danh mục, tìm kiếm, chi tiết sách, giỏ hàng, checkout, tài khoản, địa chỉ, đơn hàng, tracking và tra cứu khách vãng lai.
-- Admin: các phân hệ quản trị hiện tại và danh sách/chi tiết đơn online, chuyển trạng thái, COD.
+- Shop: trang chủ, danh mục, tìm kiếm, chi tiết sản phẩm, giỏ hàng, checkout, tài khoản, địa chỉ, đơn hàng, tracking, tra cứu khách vãng lai và nút khách hàng chủ động hoàn tất đơn đã giao.
+- Admin: các phân hệ quản trị hiện tại và danh sách/chi tiết đơn online, xử lý đơn, tạo/cập nhật vận đơn giao hàng nội bộ, cập nhật hành trình và xác nhận COD. Nhân viên không có thao tác hoàn tất đơn thủ công.
 - Caddy phục vụ Shop và Admin qua HTTPS; Admin truy cập tại `/admin/`, dịch vụ nội bộ bind `127.0.0.1:12345`.
 
 ## Các hạng mục cần tiếp tục
@@ -45,7 +47,7 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 
 ### P1 – hoàn thiện nghiệp vụ thương mại
 
-1. Quản trị vận đơn: tạo/cập nhật hãng vận chuyển, mã vận đơn, URL tra cứu và lịch sử tracking từ Admin.
+1. Giao hàng nội bộ: bổ sung phân công nhân viên giao hàng, giao diện tác nghiệp riêng cho người giao và xác nhận bàn giao/nhận hàng (ảnh hoặc chữ ký) nếu quy trình vận hành yêu cầu.
 2. Hậu mãi đơn online: yêu cầu đổi/trả, duyệt, kiểm tra hàng hoàn, cập nhật tồn và ghi nhận hoàn tiền có mã tham chiếu đối soát.
 3. Tài khoản khách: xác minh email, quên/đặt lại mật khẩu, cập nhật hồ sơ và quy trình khóa/mở tài khoản.
 4. Voucher online: mã khuyến mãi, điều kiện, thời hạn, hạn mức, số lượt và chống áp dụng trùng.
@@ -67,6 +69,9 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 - Checkout phải tạo đơn, chi tiết và giữ hàng trong cùng transaction.
 - Hủy/hết hạn giải phóng giữ hàng đúng một lần.
 - Xuất kho giảm tồn vật lý và đổi trạng thái giữ hàng sang `DA_XUAT` cùng transaction.
+- Chỉ vận đơn nội bộ chuyển sang `GIAO_THANH_CONG` mới đưa đơn sang `DA_GIAO`.
+- Từ thời điểm `VAN_DON.NGAY_GIAO_THANH_CONG`, khách hàng có thể chủ động hoàn tất; nếu không thao tác, worker tự chuyển `DA_GIAO` sang `DA_HOAN_TAT` sau 24 giờ. Không cho nhân viên hoàn tất thủ công.
+- Trạng thái thanh toán COD vẫn được đối soát riêng; hoàn tất đơn không tự đồng nghĩa với COD đã thu.
 - VNPay chỉ được xác nhận bởi IPN hợp lệ; Return URL không phải bằng chứng thanh toán thành công.
 - Không hủy đơn đã thanh toán trước khi quy trình hoàn tiền được ghi nhận.
 
@@ -81,5 +86,5 @@ CI xanh là điều kiện cần, không thay cho nghiệm thu trên server th�
 - [ ] Checkout COD/VNPay, callback lặp, hủy đơn, xuất kho và chống oversell được kiểm thử.
 - [ ] Admin phân quyền đúng giữa Quản lý và Nhân viên kho.
 - [x] VNPay Sandbox thành công/thất bại được xác nhận trên tên miền HTTPS và SQL Server.
-- [ ] Quy trình giao hàng nội bộ không cho phép bỏ qua vận đơn khi xác nhận giao thành công hoặc hoàn tất đơn.
+- [ ] Kiểm thử trên SQL Server thật: vận đơn giao thành công, khách chủ động hoàn tất, worker tự hoàn tất sau 24 giờ và hai cơ chế chạy đồng thời không ghi lịch sử trùng.
 - [ ] Quy trình vận đơn, đổi trả và đối soát COD/VNPay có người chịu trách nhiệm và nhật ký kiểm toán.
