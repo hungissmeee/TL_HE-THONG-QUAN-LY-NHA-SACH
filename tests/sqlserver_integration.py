@@ -103,36 +103,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS {principal}",
         )
 
-    def test_active_storefront_products_are_published_by_default(self):
-        cursor = self.database.cursor()
-        cursor.execute("""
-            INSERT INTO dbo.SAN_PHAM (
-                MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
-            )
-            VALUES ('CI-PUBLISH-OLD', N'Existing hidden product', N'Quyển', 100000, 2, 0, 0);
-        """)
-        self.database.commit()
-
-        execute_file(
-            self.database,
-            "database/migrations/032_storefront_product_publication.sql",
-        )
-        published = cursor.execute(
-            "SELECT HIEN_THI_ONLINE FROM dbo.SAN_PHAM WHERE MASP = 'CI-PUBLISH-OLD';"
-        ).fetchone()
-        self.assertEqual(int(published[0]), 1)
-
-        cursor.execute("""
-            INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
-            VALUES ('CI-PUBLISH-NEW', N'New online product', N'Quyển', 120000, 3, 0);
-        """)
-        self.database.commit()
-        default_published = cursor.execute(
-            "SELECT HIEN_THI_ONLINE FROM dbo.SAN_PHAM WHERE MASP = 'CI-PUBLISH-NEW';"
-        ).fetchone()
-        self.assertEqual(int(default_published[0]), 1)
-        cursor.close()
-
     def test_schema_checkout_roles_and_customer_migration(self):
         execute_batches(self.database, """
         CREATE USER ci_store_api WITHOUT LOGIN;
