@@ -1566,7 +1566,12 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         if amount_minor != expected_minor:
             connection.rollback()
             return "04", "Invalid amount"
-        if str(payment[3]).upper() != "CHO_THANH_TOAN":
+        success = (
+            params.get("vnp_ResponseCode") == "00"
+            and params.get("vnp_TransactionStatus") == "00"
+        )
+        payment_status = str(payment[3]).upper()
+        if payment_status not in {"CHO_THANH_TOAN", "HET_HAN"}:
             connection.rollback()
             return "02", "Order already confirmed"
 
@@ -1579,11 +1584,6 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         if order is None:
             connection.rollback()
             return "01", "Order not found"
-
-        success = (
-            params.get("vnp_ResponseCode") == "00"
-            and params.get("vnp_TransactionStatus") == "00"
-        )
         gateway_transaction = str(params.get("vnp_TransactionNo") or "")[:150] or None
 
         if success:
@@ -1751,6 +1751,7 @@ def get_customer_payment_status(
         status_map = {
             "THANH_CONG": "success",
             "THAT_BAI": "failed",
+            "HET_HAN": "expired",
             "CHO_THANH_TOAN": "processing",
             "CHO_HOAN_TIEN": "processing",
             "DA_HOAN_TIEN": "refunded",

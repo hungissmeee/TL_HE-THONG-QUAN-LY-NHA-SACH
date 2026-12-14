@@ -570,6 +570,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self._run_customer_saved_address_scenario(app)
         self._run_vnpay_ipn_scenarios(app, stock_before)
         self._run_expired_vnpay_replay_scenario(app)
+        self._run_vnpay_expiry_worker_scenario(app)
         self._run_staff_order_api_scenario(app, order_code)
         self._run_concurrent_checkout_scenario(app)
         self._run_expired_hold_checkout_scenario(app)
@@ -1191,6 +1192,150 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(active_holds, 2)
         finally:
             cursor.close()
+
+
+    def _run_vnpay_expiry_worker_scenario(self, app):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlparse
+
+        from fastapi.testclient import TestClient
+
+        from backend.online_order_expiry import expire_unpaid_vnpay_orders
+        from backend.vnpay import sign
+
+        environment = {
+            "BOOKSTORE_VNPAY_TMN_CODE": "CI_DEMO1234",
+            "BOOKSTORE_VNPAY_HASH_SECRET": "ci-vnpay-integration-secret",
+            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+            "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
+            "BOOKSTORE_STOREFRONT_URL": "https://bookhub.example.test",
+        }
+        payload = {
+            "receiver_name": "VNPay Expiry Worker",
+            "receiver_phone": "0912345678",
+            "receiver_email": "vnpay-expiry-worker@example.test",
+            "province": "Thành phố A",
+            "district": "Quận B",
+            "ward": "Phường C",
+            "address_detail": "Expiry Worker Street",
+            "note": "Scheduled VNPay timeout integration test",
+            "payment_method": "VNPAY",
+        }
+
+        with patch.dict(os.environ, environment, clear=False):
+            with TestClient(app, follow_redirects=False) as client:
+                session_response = client.get("/api/v1/storefront/session")
+                self.assertEqual(session_response.status_code, 200, session_response.text)
+                csrf = session_response.json()["csrf_token"]
+                self.assertEqual(client.get("/api/v1/storefront/cart").status_code, 200)
+
+                add_response = client.post(
+                    "/api/v1/storefront/cart/items",
+                    json={"product_code": "CI-PROD", "quantity": 1},
+                    headers={"X-CSRF-Token": csrf},
+                )
+                self.assertEqual(add_response.status_code, 200, add_response.text)
+
+                order_response = client.post(
+                    "/api/v1/storefront/orders",
+                    json=payload,
+                    headers={
+                        "X-CSRF-Token": csrf,
+                        "Idempotency-Key": "ci-vnpay-expiry-worker-001",
+                    },
+                )
+                self.assertEqual(order_response.status_code, 201, order_response.text)
+                order = order_response.json()
+                query = {
+                    key: values[0]
+                    for key, values in parse_qs(urlparse(order["payment_url"]).query).items()
+                }
+                payment_id = int(query["vnp_TxnRef"])
+
+                callback = dict(query)
+                callback.pop("vnp_SecureHash", None)
+                callback.pop("vnp_SecureHashType", None)
+                callback.update({
+                    "vnp_ResponseCode": "00",
+                    "vnp_TransactionStatus": "00",
+                    "vnp_TransactionNo": "CI-WORKER-LATE-TXN",
+                })
+                callback["vnp_SecureHash"] = sign(callback, "ci-vnpay-integration-secret")
+
+                safe_order_code = order["order_code"].replace("'", "''")
+                execute_batches(self.database, f"""
+                UPDATE dbo.GIU_HANG_DON_HANG
+                SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+                WHERE MADH = '{safe_order_code}'
+                  AND MASP = 'CI-PROD'
+                  AND TRANGTHAI = 'DANG_GIU';
+                """, "expire VNPay reservation for scheduled worker")
+
+                def connect_as_store_api():
+                    connection = connect("CSDLQLNHASACH", autocommit=False)
+                    cursor = connection.cursor()
+                    try:
+                        cursor.execute("EXECUTE AS USER = N'ci_store_api';")
+                    finally:
+                        cursor.close()
+                    return connection
+
+                self.assertEqual(
+                    expire_unpaid_vnpay_orders(connect_as_store_api, batch_size=10),
+                    1,
+                )
+                self.assertEqual(
+                    expire_unpaid_vnpay_orders(connect_as_store_api, batch_size=10),
+                    0,
+                )
+
+                cursor = self.database.cursor()
+                try:
+                    expired_state = cursor.execute("""
+                        SELECT D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                               P.TRANGTHAI, H.TRANGTHAI
+                        FROM dbo.DON_HANG_ONLINE D
+                        INNER JOIN dbo.GIAO_DICH_THANH_TOAN P ON P.MADH = D.MADH
+                        INNER JOIN dbo.GIU_HANG_DON_HANG H ON H.MADH = D.MADH
+                        WHERE D.MADH = ? AND P.MATT = ? AND H.MASP = 'CI-PROD';
+                    """, order["order_code"], payment_id).fetchone()
+                    self.assertIsNotNone(expired_state)
+                    self.assertEqual(expired_state[0], "DA_HUY")
+                    self.assertEqual(expired_state[1], "HET_HAN")
+                    self.assertEqual(expired_state[2], "HET_HAN")
+                    self.assertEqual(expired_state[3], "HET_HAN")
+                finally:
+                    cursor.close()
+
+                late_ipn = client.get(
+                    "/api/v1/storefront/payments/vnpay/ipn",
+                    params=callback,
+                )
+                self.assertEqual(late_ipn.status_code, 200, late_ipn.text)
+                self.assertEqual(late_ipn.json()["RspCode"], "00", late_ipn.text)
+                payment_status = client.get(f"/api/v1/storefront/payments/{payment_id}")
+                self.assertEqual(payment_status.status_code, 200, payment_status.text)
+                self.assertEqual(payment_status.json()["status"], "processing")
+                self.assertEqual(payment_status.json()["payment_status"], "CHO_HOAN_TIEN")
+
+                cursor = self.database.cursor()
+                try:
+                    reconciled = cursor.execute("""
+                        SELECT D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                               P.TRANGTHAI, P.MA_GIAO_DICH_NCC, H.TRANGTHAI
+                        FROM dbo.DON_HANG_ONLINE D
+                        INNER JOIN dbo.GIAO_DICH_THANH_TOAN P ON P.MADH = D.MADH
+                        INNER JOIN dbo.GIU_HANG_DON_HANG H ON H.MADH = D.MADH
+                        WHERE D.MADH = ? AND P.MATT = ? AND H.MASP = 'CI-PROD';
+                    """, order["order_code"], payment_id).fetchone()
+                    self.assertEqual(reconciled[0], "DA_HUY")
+                    self.assertEqual(reconciled[1], "CHO_HOAN_TIEN")
+                    self.assertEqual(reconciled[2], "CHO_HOAN_TIEN")
+                    self.assertEqual(reconciled[3], "CI-WORKER-LATE-TXN")
+                    self.assertEqual(reconciled[4], "HET_HAN")
+                finally:
+                    cursor.close()
 
 
     def _run_staff_order_api_scenario(self, storefront_app, order_code: str):

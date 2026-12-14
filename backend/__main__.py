@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
+
+from backend.online_order_expiry import run_online_order_expiry_worker
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env", override=False)
@@ -22,16 +25,29 @@ def _as_bool(name: str, default: bool = False) -> bool:
 def main() -> None:
     workers = max(1, int(os.getenv("BOOKSTORE_API_WORKERS", "1")))
 
-    uvicorn.run(
-        "backend.app:app",
-        host=os.getenv("BOOKSTORE_API_HOST", "127.0.0.1"),
-        port=int(os.getenv("BOOKSTORE_API_PORT", "8000")),
-        workers=workers,
-        proxy_headers=_as_bool("BOOKSTORE_API_PROXY_HEADERS", False),
-        forwarded_allow_ips=os.getenv(
-            "BOOKSTORE_API_FORWARDED_ALLOW_IPS", "127.0.0.1"
-        ),
+    stop_event = threading.Event()
+    expiry_worker = threading.Thread(
+        target=run_online_order_expiry_worker,
+        args=(stop_event,),
+        name="bookhub-online-order-expiry",
+        daemon=True,
     )
+    expiry_worker.start()
+
+    try:
+        uvicorn.run(
+            "backend.app:app",
+            host=os.getenv("BOOKSTORE_API_HOST", "127.0.0.1"),
+            port=int(os.getenv("BOOKSTORE_API_PORT", "8000")),
+            workers=workers,
+            proxy_headers=_as_bool("BOOKSTORE_API_PROXY_HEADERS", False),
+            forwarded_allow_ips=os.getenv(
+                "BOOKSTORE_API_FORWARDED_ALLOW_IPS", "127.0.0.1"
+            ),
+        )
+    finally:
+        stop_event.set()
+        expiry_worker.join(timeout=10)
 
 
 if __name__ == "__main__":

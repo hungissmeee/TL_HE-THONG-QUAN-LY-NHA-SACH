@@ -1,0 +1,89 @@
+"""Unit tests for the scheduled online-order expiry transaction."""
+
+import unittest
+
+from backend.online_order_expiry import expire_unpaid_vnpay_orders
+
+
+class FakeCursor:
+    def __init__(self, orders):
+        self.orders = orders
+        self.statements = []
+        self.closed = False
+
+    def execute(self, statement, *params):
+        self.statements.append((statement, params))
+        return self
+
+    def fetchone(self):
+        return (0,)
+
+    def fetchall(self):
+        return list(self.orders)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self, orders):
+        self.fake_cursor = FakeCursor(orders)
+        self.committed = False
+        self.rolled_back = False
+        self.closed = False
+
+    def cursor(self):
+        return self.fake_cursor
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
+
+    def close(self):
+        self.closed = True
+
+
+class OnlineOrderExpiryTests(unittest.TestCase):
+    def test_expiry_sweep_updates_all_related_rows_in_one_transaction(self):
+        connection = FakeConnection([("DH-EXPIRED", "CHO_XAC_NHAN")])
+        expired = expire_unpaid_vnpay_orders(lambda: connection, batch_size=900)
+
+        self.assertEqual(expired, 1)
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+        self.assertTrue(connection.closed)
+        self.assertTrue(connection.fake_cursor.closed)
+
+        statements = "\\n".join(sql for sql, _ in connection.fake_cursor.statements)
+        self.assertIn("BookHubOnline:StockReservation", statements)
+        self.assertIn("P.PHUONG_THUC = 'VNPAY'", statements)
+        self.assertIn("P.TRANGTHAI = 'CHO_THANH_TOAN'", statements)
+        self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", statements)
+        self.assertIn("TRANGTHAI = 'HET_HAN'", statements)
+        self.assertIn("TRANGTHAI = 'DA_GIAI_PHONG'", statements)
+        self.assertIn("TRANGTHAI_THANH_TOAN = 'HET_HAN'", statements)
+        self.assertIn("LICH_SU_DON_HANG", statements)
+        self.assertEqual(connection.fake_cursor.statements[1][1], (500,))
+
+    def test_expiry_sweep_returns_zero_when_no_orders_are_due(self):
+        connection = FakeConnection([])
+        self.assertEqual(expire_unpaid_vnpay_orders(lambda: connection), 0)
+        self.assertTrue(connection.committed)
+        self.assertTrue(connection.closed)
+
+    def test_expiry_sweep_rolls_back_when_application_lock_is_unavailable(self):
+        connection = FakeConnection([])
+        connection.fake_cursor.fetchone = lambda: (-1,)
+
+        with self.assertRaisesRegex(RuntimeError, "khóa xử lý giữ hàng"):
+            expire_unpaid_vnpay_orders(lambda: connection)
+
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(connection.committed)
+        self.assertTrue(connection.closed)
+
+
+if __name__ == "__main__":
+    unittest.main()

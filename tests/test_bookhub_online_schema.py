@@ -114,6 +114,19 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE", migration31)
 
 
+    def test_expired_vnpay_state_can_be_reconciled_after_a_late_ipn(self):
+        migration = (
+            ROOT / "database" / "migrations"
+            / "035_expire_vnpay_orders.sql"
+        ).read_text(encoding="utf-8-sig")
+        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("'HET_HAN'", migration)
+        self.assertIn("CK_DH_ONLINE_TT_THANH_TOAN", migration)
+        self.assertIn("CK_GDTT_TRANGTHAI", migration)
+        self.assertIn("CHO_HOAN_TIEN", migration)
+        self.assertIn("Migration 035 - Expire unpaid VNPay orders", install_script)
+
+
     def test_persistent_session_and_rate_limit_migration_uses_hashed_tokens(self):
         migration = (
             ROOT / "database" / "migrations"
