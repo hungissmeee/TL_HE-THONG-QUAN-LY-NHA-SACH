@@ -44,6 +44,7 @@ async function mockApi(page:import("@playwright/test").Page){
   let currentTrackingStatus=order.tracking?.status||"CHO_LAY_HANG";
   let currentTrackingHistory=[...(order.tracking?.history||[])];
   let cancellationCalls=0;
+  let completionCalls=0;
   const checkoutIdempotencyKeys:string[]=[];
   const orderList:Array<Record<string,unknown>>=[];
   await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
@@ -121,6 +122,15 @@ async function mockApi(page:import("@playwright/test").Page){
         offset,
       });
     }
+    if(path.endsWith("/orders/"+order.order_code+"/complete")&&method==="POST"){
+      completionCalls+=1;
+      if(currentOrderStatus==="DA_HOAN_TAT")
+        return respond({completed:true,already_completed:true,order_code:order.order_code,status:"DA_HOAN_TAT"});
+      if(currentOrderStatus!=="DA_GIAO")
+        return respond({detail:"Chỉ có thể hoàn tất đơn sau khi giao thành công."},409);
+      currentOrderStatus="DA_HOAN_TAT";
+      return respond({completed:true,already_completed:false,order_code:order.order_code,status:currentOrderStatus});
+    }
     if(path.endsWith("/orders/"+order.order_code+"/cancel")&&method==="POST"){
       cancellationCalls+=1;
       if(!["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(currentOrderStatus)||currentPaymentStatus!=="COD_CHO_THU")
@@ -159,6 +169,7 @@ async function mockApi(page:import("@playwright/test").Page){
     getCheckoutIdempotencyKeys:()=>checkoutIdempotencyKeys,
     getPaymentChecks:()=>paymentChecks,
     getCancellationCalls:()=>cancellationCalls,
+    getCompletionCalls:()=>completionCalls,
     setOrderState:(status:string,paymentStatus:string)=>{currentOrderStatus=status;currentPaymentStatus=paymentStatus;},
     setTrackingState:(status:string,description:string)=>{
       currentTrackingStatus=status;
@@ -264,6 +275,30 @@ test("customer can refresh shipment tracking without reloading the order page",a
   await expect(shipmentPanel.locator(".tracking-current-state")).toHaveText("Giao thành công");
   await expect(shipmentPanel.getByText("Đơn hàng đã được giao cho người nhận.")).toBeVisible();
   await expect(shipmentPanel.getByRole("button",{name:"Làm mới hành trình"})).toBeEnabled();
+});
+
+test("customer can complete an order after the internal delivery is confirmed",async({page})=>{
+  const apiState=await mockApi(page);
+  apiState.setOrderState("DA_GIAO","THANH_CONG");
+  page.on("dialog",dialog=>dialog.accept());
+
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
+
+  await page.goto("/orders/DH000001");
+  await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Hoàn tất đơn"})).toBeVisible();
+  await expect(page.getByText(/tự động hoàn tất sau 24 giờ/)).toBeVisible();
+
+  await page.getByRole("button",{name:"Hoàn tất đơn"}).click();
+
+  await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Hoàn tất");
+  await expect(page.getByText(/Đơn hàng đã được hoàn tất/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"Hoàn tất đơn"})).toHaveCount(0);
+  expect(apiState.getCompletionCalls()).toBe(1);
 });
 
 test("customer order history shows carrier, tracking code and shipment status on desktop and mobile",async({page})=>{
