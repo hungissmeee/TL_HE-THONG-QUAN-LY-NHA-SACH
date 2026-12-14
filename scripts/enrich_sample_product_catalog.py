@@ -126,7 +126,7 @@ def _request_text(url: str, timeout: int = 15) -> str | None:
 
 
 def _request_image_is_available(url: str) -> bool:
-    if urlparse(url).scheme not in {"http", "https"}:
+    if len(url) > 1000 or urlparse(url).scheme not in {"http", "https"}:
         return False
     request = Request(
         url,
@@ -420,7 +420,7 @@ def main() -> int:
     parser.add_argument("--skip-images", action="store_true", help="Chỉ tra và cập nhật ISBN.")
     parser.add_argument("--skip-isbn", action="store_true", help="Chỉ tra và cập nhật ảnh.")
     parser.add_argument("--force-isbn", action="store_true", help="Cho phép thay ISBN có checksum hợp lệ nhưng chưa xác minh được.")
-    parser.add_argument("--delay", type=float, default=0.15, help="Khoảng nghỉ giữa các truy vấn HTTP.")
+    parser.add_argument("--delay", type=float, default=0.35, help="Khoảng nghỉ giữa các truy vấn HTTP.")
     args = parser.parse_args()
 
     manifest = read_manifest(args.manifest)
