@@ -117,7 +117,7 @@ const transitions: Record<string, string[]> = {
   DA_XAC_NHAN: ["DANG_CHUAN_BI", "DA_HUY"],
   DANG_CHUAN_BI: ["DANG_GIAO", "DA_HUY"],
   DANG_GIAO: [],
-  DA_GIAO: ["DA_HOAN_TAT"],
+  DA_GIAO: [],
 };
 
 const shipmentStatusNames: Record<string, string> = {
