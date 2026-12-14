@@ -52,8 +52,10 @@ Lưu ý: Vite dev server chỉ dành cho thử nghiệm, không phải máy ch�
 - Trước production cần thử migration/object SQL trên database thử nghiệm, xác nhận quyền của cả năm nhóm tài khoản và đối chiếu kết quả báo cáo với ứng dụng desktop.
 
 
-## Triển khai HTTPS
+## Triển khai HTTP
 
-- Chạy thử local bằng `start.ps1`: Shop port 80 và Admin port 12345 đều là Vite dev server.
-- Triển khai HTTPS: build `dist-shop` và `dist-admin`, chạy FastAPI trên loopback và dùng Caddy theo [hướng dẫn triển khai](../docs/WEB_PUBLIC_DEPLOYMENT.md#8-trien-khai-https-bang-caddy-khuyen-nghi-cho-vnpay-sandbox).
-- Ở chế độ Caddy, Admin port 12345 phục vụ static build và chỉ cho private IP; tuyệt đối không port-forward port 12345.
+- Chỉ sử dụng hai Vite dev server: Shop tại port 80 và Admin tại port 12345.
+- Chạy cả ba tiến trình bằng script `start.ps1`; FastAPI chỉ lắng nghe loopback port 8000.
+- Mở công khai duy nhất TCP port 80 để khách truy cập Shop. Admin port 12345 chỉ cho mạng LAN, không port-forward.
+- Cấu hình DDNS và router/firewall theo [hướng dẫn HTTP](../docs/WEB_PUBLIC_DEPLOYMENT.md).
+- Đây là cấu hình thử nghiệm qua HTTP, không phù hợp để truyền thông tin đăng nhập hoặc dữ liệu thật trên Internet.

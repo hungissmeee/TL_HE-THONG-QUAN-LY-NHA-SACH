@@ -45,7 +45,16 @@ $CurrentEnv = [regex]::Replace(
 $CurrentEnv = $CurrentEnv.Replace('http://localhost:8081', 'http://localhost:12345')
 $CurrentEnv = $CurrentEnv.Replace('http://127.0.0.1:8081', 'http://127.0.0.1:12345')
 
-# HTTP test mode must use a non-Secure cookie.
+# HTTP-only mode: remove old HTTPS/proxy settings left by a previous deployment.
+$CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_DOMAIN\s*=.*$', '')
+$CurrentEnv = [regex]::Replace(
+    $CurrentEnv,
+    '(?im)^(\s*BOOKSTORE_(?:WEB_ALLOWED_ORIGINS|STOREFRONT_URL|VNPAY_RETURN_URL|VNPAY_IPN_URL)\s*=\s*)https://',
+    '$1http://'
+)
+$CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_API_PROXY_HEADERS\s*=\s*(true|1|yes|on)\s*(#.*)?$', 'BOOKSTORE_API_PROXY_HEADERS=false')
+
+# HTTP mode requires non-Secure cookies.
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_COOKIE_SECURE\s*=\s*(true|1|yes|on)\s*(#.*)?$', 'BOOKSTORE_COOKIE_SECURE=false')
 Set-Content -Path $EnvFile -Value $CurrentEnv -NoNewline
 

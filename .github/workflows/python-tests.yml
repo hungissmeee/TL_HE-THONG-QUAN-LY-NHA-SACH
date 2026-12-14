@@ -80,4 +80,4 @@ jobs:
             tests.test_web_shifts \
             tests.test_web_sql_identity \
             tests.test_deployment_config \
-            tests.test_https_deployment_config -v
+            tests.test_http_deployment_config -v
