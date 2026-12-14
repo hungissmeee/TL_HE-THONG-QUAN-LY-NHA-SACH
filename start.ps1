@@ -42,7 +42,7 @@ if ($MissingDefaults.Count -gt 0) {
 }
 
 # Apply HTTP-only settings line by line. This avoids replacement-string interpolation
-# such as $1http://, which is invalid in a PowerShell double-quoted string.
+# avoid special replacement-string variables in PowerShell.
 $UpdatedLines = New-Object 'System.Collections.Generic.List[string]'
 foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     if ($Line -match '^\s*BOOKSTORE_DOMAIN\s*=') {
