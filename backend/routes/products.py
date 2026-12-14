@@ -28,7 +28,7 @@ MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
 
 def _local_product_asset_filename(image_url: str) -> str | None:
     match = re.fullmatch(
-        r"/assets/products/([A-Za-z0-9][A-Za-z0-9._-]*\\.(?:jpe?g|png|webp))",
+        r"/assets/products/([A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp))",
         image_url.strip(),
         re.IGNORECASE,
     )
