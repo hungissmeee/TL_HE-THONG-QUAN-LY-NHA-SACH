@@ -219,7 +219,7 @@ def image_candidate_matches(
     candidate_tokens = set(candidate.split())
 
     model_match = re.search(
-        r"(?i)(?<![a-z0-9])([a-z]{1,8}[- ]?\\d{2,}[a-z0-9-]*)(?![a-z0-9])",
+        r"(?i)(?<![a-z0-9])([a-z]{1,8}[- ]?\d{2,}[a-z0-9-]*)(?![a-z0-9])",
         base_name,
     )
     if model_match:
@@ -386,7 +386,7 @@ class MetadataLookup:
     def __init__(self, delay: float = 0.15):
         self.delay = max(0.0, delay)
         self.book_cache: dict[str, BookMatch | None] = {}
-        self.image_cache: dict[str, str | None] = {}
+        self.image_cache: dict[str, ImageMatch | None] = {}
 
     def _google_search(
         self,
@@ -758,50 +758,54 @@ def main() -> int:
 
             image_match = None
             if not args.skip_images and not product.has_image:
-                if product.is_book and requires_edition_confirmation(manifest_name) and book_match is None:
-                    row["image_result"] = "edition_required"
-                else:
-                    if book_match and book_match.image_url and _request_image_is_available(book_match.image_url):
-                        image_match = ImageMatch(
-                            url=book_match.image_url,
-                            title=book_match.title,
-                            source_url=book_match.source,
-                            source="Verified book catalog record",
-                        )
-                    elif product.is_book and book_match:
-                        image_match = lookup.find_cover_by_isbn(book_match.isbn)
-                    elif not product.is_book:
-                        image_match = lookup.find_image(manifest_name, False)
+                if product.is_book:
+                    cover_isbn = None
+                    if has_valid_current_isbn:
+                        cover_isbn = clean_isbn(product.current_isbn)
+                    elif book_match and (
+                        not product.current_isbn
+                        or replace_allowed
+                        or args.force_isbn
+                        or clean_isbn(book_match.isbn) == clean_isbn(product.current_isbn)
+                    ):
+                        cover_isbn = clean_isbn(book_match.isbn)
 
-                    if image_match:
-                        row["image_url"] = image_match.url
-                        row["image_match_title"] = image_match.title
-                        row["image_source_url"] = image_match.source_url
-                        row["image_source"] = image_match.source
-                        row["image_result"] = (
-                            "google_books_cover"
-                            if "Google Books" in image_match.source
-                            else "verified_catalog_cover"
-                            if image_match.source == "Verified book catalog record"
-                            else "image_search_verified"
-                        )
-                        if args.apply:
-                            cursor.execute("""
-                                INSERT INTO dbo.ANH_SAN_PHAM
-                                    (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
-                                SELECT ?, ?, ?, 0,
-                                    CASE WHEN EXISTS (
-                                        SELECT 1 FROM dbo.ANH_SAN_PHAM
-                                        WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1
-                                    ) THEN 0 ELSE 1 END
-                                WHERE NOT EXISTS (
+                    if cover_isbn:
+                        image_match = lookup.find_cover_by_isbn(cover_isbn)
+                    elif requires_edition_confirmation(manifest_name):
+                        row["image_result"] = "edition_required"
+                else:
+                    image_match = lookup.find_image(manifest_name, False)
+
+                if image_match:
+                    row["image_url"] = image_match.url
+                    row["image_match_title"] = image_match.title
+                    row["image_source_url"] = image_match.source_url
+                    row["image_source"] = image_match.source
+                    row["image_result"] = (
+                        "google_books_cover"
+                        if "Google Books" in image_match.source
+                        else "verified_catalog_cover"
+                        if image_match.source == "Verified book catalog record"
+                        else "image_search_verified"
+                    )
+                    if args.apply:
+                        cursor.execute("""
+                            INSERT INTO dbo.ANH_SAN_PHAM
+                                (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
+                            SELECT ?, ?, ?, 0,
+                                CASE WHEN EXISTS (
                                     SELECT 1 FROM dbo.ANH_SAN_PHAM
-                                    WHERE MASP = ? AND URL_ANH = ?
-                                );
-                            """, product_code, image_match.url, manifest_name, product_code, product_code, image_match.url)
-                        added_images += 1
-                    elif row["image_result"] != "edition_required":
-                        row["image_result"] = "unresolved"
+                                    WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1
+                                ) THEN 0 ELSE 1 END
+                            WHERE NOT EXISTS (
+                                SELECT 1 FROM dbo.ANH_SAN_PHAM
+                                WHERE MASP = ? AND URL_ANH = ?
+                            );
+                        """, product_code, image_match.url, manifest_name, product_code, product_code, image_match.url)
+                    added_images += 1
+                elif row["image_result"] != "edition_required":
+                    row["image_result"] = "unresolved"
             elif product.has_image:
                 row["image_result"] = "existing_image"
 
@@ -831,7 +835,8 @@ def main() -> int:
     write_report(args.report, report)
     matched = sum(
         row["isbn_result"] in {
-            "matched", "verified_existing", "replace_invalid_or_mismatched"
+            "matched", "verified_existing", "replace_invalid_or_mismatched",
+            "filled_from_official_source", "filled_from_lookup",
         }
         for row in report
     )
