@@ -8,7 +8,7 @@ BookHub Online dùng SQL Login dịch vụ riêng, không dùng tài khoản nh�
 
 - SQL Server đang chạy và máy FastAPI truy cập được.
 - Database `CSDLQLNHASACH` tồn tại.
-- Đã chạy migrations `027` đến `031` theo thứ tự.
+- Đã chạy migrations `027` đến `032` theo thứ tự.
 - SQL Server bật SQL Server Authentication (Mixed Mode).
 
 ## 2. Tạo SQL Login dịch vụ
@@ -50,6 +50,8 @@ Kết quả kết nối thành công là JSON có thuộc tính `items` (mảng 
 
 - Lỗi 18456: kiểm tra password, Mixed Mode và trạng thái SQL Login.
 - Không tìm thấy `rl_OnlineStoreApi`: chạy lại migrations 027–031.
+- Shop không hiển thị sản phẩm: chạy migration 032. Migration này công bố các sản phẩm chưa xóa đang có và đặt mặc định hiển thị cho sản phẩm tạo mới.
+- Kiểm tra cờ hiển thị: `SELECT MASP, TENSP, HIEN_THI_ONLINE FROM dbo.SAN_PHAM WHERE ISNULL(IS_DELETED, 0) = 0;`
 - Cannot open database: kiểm tra tên database, quyền user và SQL Server instance.
 - Không tìm thấy ODBC Driver 18: cài Microsoft ODBC Driver 18 trên máy backend.
 
