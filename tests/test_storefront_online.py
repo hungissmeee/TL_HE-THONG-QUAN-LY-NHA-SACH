@@ -7,6 +7,7 @@ from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
+from fastapi import HTTPException
 from starlette.requests import Request
 
 from backend.routes.storefront import (
