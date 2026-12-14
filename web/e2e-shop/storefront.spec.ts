@@ -210,7 +210,7 @@ test("customer can browse a book, view details, add to cart and place a COD gues
 
   const cart = page.getByRole("dialog", { name: "Giỏ hàng" });
   await expect(cart.getByText(product.name)).toBeVisible();
-  await expect(cart.getByText(/150\.000/)).toBeVisible();
+  await expect(cart.locator(".store-cart-summary strong")).toContainText("150.000");
   await cart.getByRole("button", { name: /Tiến hành đặt hàng/ }).click();
 
   const checkout = page.getByRole("dialog", { name: "Đặt hàng" });
