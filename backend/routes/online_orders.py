@@ -91,7 +91,7 @@ def list_online_orders(
         raise HTTPException(status_code=422, detail="Trạng thái đơn hàng không hợp lệ.")
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="Ngày bắt đầu không được lớn hơn ngày kết thúc.")
-    cursor = context.db.get_connection().cursor()
+    cursor = context.db.cursor()
     try:
         cursor.execute("""
             SELECT
@@ -231,7 +231,7 @@ def update_online_order_status(
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hủy đơn online.")
     if payload.status == "DA_HOAN_TAT" and not manager:
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hoàn tất đơn hàng.")
-    db = context.db.get_connection()
+    db = context.db
     cursor = db.cursor()
     try:
         cursor.execute("""
