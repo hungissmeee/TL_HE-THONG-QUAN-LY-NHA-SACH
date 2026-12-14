@@ -2,6 +2,13 @@
 
 Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi FastAPI; trình duyệt không kết nối trực tiếp SQL Server.
 
+## Hai ứng dụng frontend độc lập
+
+- **Quản trị nhân viên:** Vite chạy tại `BOOKSTORE_VITE_PORT` (mặc định `80`), entry `index.html`, source `src/main.tsx`, build output `web/dist-admin`.
+- **Cửa hàng khách hàng:** Vite chạy tại `BOOKSTORE_SHOP_VITE_PORT` (mặc định `8081`), entry `storefront.html`, source `src/storefront-main.tsx`, build output `web/dist-shop`.
+- Cả hai frontend gọi cùng FastAPI tại `BOOKSTORE_API_TARGET` (mặc định `http://127.0.0.1:8000`). Chúng không còn dùng chung một route hoặc một bundle frontend.
+- Chạy riêng bằng `npm run dev:admin` và `npm run dev:shop`; build riêng bằng `npm run build:admin` và `npm run build:shop`.
+
 ## Chạy thử nghiệm
 
 1. Cài Python 3.11+, Node.js 20+, SQL Server và Microsoft ODBC Driver 18.
@@ -9,7 +16,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 3. Trên Windows, từ thư mục gốc chạy ``.\start.ps1``; script tự kiểm tra/cài dependencies backend, cài `web/node_modules` nếu thiếu rồi mở FastAPI và Vite.
 4. Có thể chạy thủ công bằng `python -m backend` tại thư mục gốc và `npm run dev` tại thư mục `web`.
 
-Vite nạp cấu hình từ file `.env` ở thư mục gốc. Mẫu mặc định cho thử nghiệm DDNS dùng `BOOKSTORE_VITE_HOST=0.0.0.0`, `BOOKSTORE_VITE_PORT=80` và hostname `qhung.ddns.net`. Request `/api` được proxy về FastAPI tại `127.0.0.1:8000`; trình duyệt chỉ gọi cùng origin, không kết nối SQL Server trực tiếp.
+Vite nạp cấu hình từ file `.env` ở thư mục gốc. Mẫu mặc định cho thử nghiệm dùng Admin tại `http://localhost:80` và Shop tại `http://localhost:8081`. Cả hai proxy `/api` về FastAPI. Request `/api` được proxy về FastAPI tại `127.0.0.1:8000`; trình duyệt chỉ gọi cùng origin, không kết nối SQL Server trực tiếp.
 
 Nếu chạy local và muốn giữ cổng 5173, sửa `BOOKSTORE_VITE_HOST=127.0.0.1` và `BOOKSTORE_VITE_PORT=5173` trong `.env`.
 
