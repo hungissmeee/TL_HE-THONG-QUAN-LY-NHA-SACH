@@ -268,13 +268,13 @@ test("customer can refresh shipment tracking without reloading the order page",a
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
 
   const shipmentPanel=page.locator(".order-delivery-panel");
-  await expect(shipmentPanel.locator(".delivery-timeline")).toContainText("Đang giao");
+  await expect(shipmentPanel.locator(".delivery-timeline")).toContainText("Đang vận chuyển");
   await expect(shipmentPanel.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
 
   apiState.setTrackingState("GIAO_THANH_CONG","Đơn hàng đã được giao cho người nhận.");
   await shipmentPanel.getByRole("button",{name:"Làm mới hành trình"}).click();
 
-  await expect(shipmentPanel.locator(".delivery-timeline")).toContainText("Giao thành công");
+  await expect(shipmentPanel.locator(".delivery-timeline")).toContainText("Đã giao");
   await expect(shipmentPanel.getByText("Đơn hàng đã được giao cho người nhận.")).toBeVisible();
   await expect(shipmentPanel.getByRole("button",{name:"Làm mới hành trình"})).toBeEnabled();
 });
