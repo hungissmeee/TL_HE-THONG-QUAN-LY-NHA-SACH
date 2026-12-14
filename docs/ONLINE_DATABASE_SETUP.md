@@ -50,7 +50,13 @@ Chạy SSMS bằng tài khoản DBA, chọn database `CSDLQLNHASACH`, rồi th�
 
 Script kiểm tra/cài dependencies, tự tạo khóa session nếu cần và khởi động Backend, Admin, Caddy.
 
-## 5. Kiểm tra dịch vụ
+## 5. Xác minh migration và quyền SQL Login
+
+Sau khi áp dụng migrations 027–034 và tạo login dịch vụ, mở `scripts/verify_online_database.sql` trong SSMS và chạy bằng tài khoản DBA. Đây là script chỉ đọc: không thay đổi schema hoặc dữ liệu. Script kiểm tra các bảng/index của migration 034, membership của `bookhub_online_api`, quyền CRUD trên ba bảng session/rate-limit và xác nhận tài khoản không có các quyền rộng như `db_owner`, `db_datareader`, `db_datawriter` hoặc đọc `HOA_DON`/`SAN_PHAM.GIANHAP`.
+
+Kết quả cuối có `PassedChecks` và `FailedChecks`. Chỉ tiếp tục nghiệm thu khi mọi dòng đều là `PASS`. Nếu có `FAIL`, kiểm tra lại thứ tự migration và `database/setup_online_login.sql`; không cấp thêm `db_owner` để làm cho ứng dụng chạy được.
+
+## 6. Kiểm tra dịch vụ
 
 ```powershell
 Invoke-RestMethod https://qhung.ddns.net/api/v1/health/live
@@ -65,7 +71,7 @@ Invoke-RestMethod https://qhung.ddns.net/api/v1/storefront/genres
 
 Sau khi đăng nhập khách hàng, có thể kiểm tra `/api/v1/storefront/addresses` và `/api/v1/storefront/orders`. Khi chưa đăng nhập, các endpoint này trả 401 là đúng.
 
-## 6. Lỗi thường gặp
+## 7. Lỗi thường gặp
 
 - Lỗi 18456: kiểm tra mật khẩu SQL, Mixed Mode và trạng thái login.
 - Không tìm thấy `rl_OnlineStoreApi`: chạy migration 028.
