@@ -1629,7 +1629,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                     SET TRANGTHAI = 'CHO_HOAN_TIEN',
                         MA_GIAO_DICH_NCC = ?,
                         NGAYCAPNHAT = SYSUTCDATETIME()
-                    WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+                    WHERE MATT = ? AND TRANGTHAI IN ('CHO_THANH_TOAN', 'HET_HAN');
                 """, gateway_transaction, payment_id)
                 cursor.execute("""
                     UPDATE dbo.GIU_HANG_DON_HANG
@@ -1671,7 +1671,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                 SET TRANGTHAI = 'THANH_CONG',
                     MA_GIAO_DICH_NCC = ?,
                     NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+                WHERE MATT = ? AND TRANGTHAI IN ('CHO_THANH_TOAN', 'HET_HAN');
             """, gateway_transaction, payment_id)
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
