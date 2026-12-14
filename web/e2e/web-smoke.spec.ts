@@ -1243,7 +1243,7 @@ test("online orders page creates an internal Lạc Việt shipment and confirms 
     .toHaveText("Đã giao");
   await expect(dialog.locator(".online-shipment-status"))
     .toHaveText("Giao thành công");
-  await expect(dialog.getByText("Mã vận đơn: GHN-000001-UPDATED")).toBeVisible();
+  await expect(dialog.getByText("Mã vận đơn nội bộ: LV-000001-UPDATED")).toBeVisible();
   await expect(dialog.getByText(/tự động hoàn tất sau 24 giờ/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: /Hoàn tất đơn/ })).toHaveCount(0);
   expect(orderStatus).toBe("DA_GIAO");
