@@ -73,21 +73,19 @@ GRANT SELECT ON dbo.THE_LOAI TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.THUONG_HIEU TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.ANH_SAN_PHAM TO rl_OnlineStoreApi;
 
-/* Customer profile: allow only fields required by registration/account pages. */
-GRANT SELECT (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI)
-    ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GRANT INSERT (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI)
-    ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GRANT UPDATE (HOTEN, EMAIL, SDT, TRANGTHAI, NGAYCAPNHAT)
-    ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-
-/* Password hash is readable only by the authentication service role. */
-GRANT SELECT (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, TRANGTHAI)
-    ON dbo.TAI_KHOAN_KHACH_HANG TO rl_OnlineStoreApi;
-GRANT INSERT (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, TRANGTHAI)
-    ON dbo.TAI_KHOAN_KHACH_HANG TO rl_OnlineStoreApi;
-GRANT UPDATE (LAN_DANG_NHAP_CUOI, TRANGTHAI, EMAIL_DA_XAC_THUC)
-    ON dbo.TAI_KHOAN_KHACH_HANG TO rl_OnlineStoreApi;
+/* Customer profile and login are one row in KHACH_HANG.
+   Guest profiles may keep MATKHAU_HASH NULL. */
+GRANT SELECT (
+    MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
+    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GRANT INSERT (
+    MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GRANT UPDATE (
+    HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
+    EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
 
 /* Shopping cart. */
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.GIO_HANG TO rl_OnlineStoreApi;
