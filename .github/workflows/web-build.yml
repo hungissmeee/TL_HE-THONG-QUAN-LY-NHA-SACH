@@ -32,6 +32,9 @@ jobs:
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
-      - name: Run browser tests
+      - name: Run Admin browser tests
         working-directory: web
         run: npm run test:e2e
+      - name: Run Shop browser tests
+        working-directory: web
+        run: npm run test:shop:e2e
