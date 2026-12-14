@@ -69,6 +69,23 @@ class OrderCreate(BaseModel):
     note: str | None = Field(default=None, max_length=500)
     payment_method: Literal["COD", "VNPAY"]
 
+class AddressWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    full_name: str = Field(min_length=2, max_length=150)
+    phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
+    province: str = Field(min_length=1, max_length=100)
+    district: str = Field(min_length=1, max_length=100)
+    ward: str | None = Field(default=None, max_length=100)
+    address_detail: str = Field(min_length=1, max_length=255)
+    note: str | None = Field(default=None, max_length=255)
+    is_default: bool = False
+
+
+class OrderLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order_code: str = Field(min_length=1, max_length=24)
+    receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
+
 
 def get_online_db(request: Request):
     factory = request.app.state.online_db_factory
@@ -431,6 +448,248 @@ def logout_customer(
     response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, secure=cookie_secure, samesite="lax")
     response.delete_cookie(CSRF_COOKIE, path="/", httponly=False, secure=cookie_secure, samesite="lax")
     return {"authenticated": False}
+
+
+def _require_customer_code(session: dict) -> str:
+    customer_code = session.get("customer_code")
+    if not customer_code:
+        raise HTTPException(status_code=401, detail="Vui lòng đăng nhập để sử dụng chức năng này.")
+    return str(customer_code)
+
+
+def _address_record(row) -> dict:
+    return {
+        "address_id": int(row[0]),
+        "full_name": row[1],
+        "phone": row[2],
+        "province": row[3],
+        "district": row[4],
+        "ward": row[5],
+        "address_detail": row[6],
+        "is_default": bool(row[7]),
+        "note": row[8],
+    }
+
+
+@router.get("/addresses")
+def list_customer_addresses(
+    session: dict = Depends(get_store_session),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT MADC, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
+                   QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+            FROM dbo.DIA_CHI_KHACH_HANG
+            WHERE MAKH = ?
+            ORDER BY MACDINH DESC, MADC DESC;
+        """, customer_code)
+        return {"items": [_address_record(row) for row in cursor.fetchall()]}
+    finally:
+        cursor.close()
+
+
+@router.post("/addresses", status_code=201)
+def create_customer_address(
+    payload: AddressWrite,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT COUNT_BIG(*)
+            FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAKH = ?;
+        """, customer_code)
+        is_first = int(cursor.fetchone()[0]) == 0
+        make_default = bool(payload.is_default or is_first)
+        if make_default:
+            cursor.execute("""
+                UPDATE dbo.DIA_CHI_KHACH_HANG
+                SET MACDINH = 0
+                WHERE MAKH = ? AND MACDINH = 1;
+            """, customer_code)
+        cursor.execute("""
+            INSERT INTO dbo.DIA_CHI_KHACH_HANG (
+                MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
+                QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+            )
+            OUTPUT INSERTED.MADC
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, customer_code, payload.full_name.strip(), payload.phone.strip(),
+            payload.province.strip(), payload.district.strip(),
+            payload.ward.strip() or None if payload.ward else None,
+            payload.address_detail.strip(), make_default,
+            payload.note.strip() or None if payload.note else None)
+        address_id = int(cursor.fetchone()[0])
+        connection.commit()
+        return {
+            "item": {
+                "address_id": address_id,
+                "full_name": payload.full_name.strip(),
+                "phone": payload.phone.strip(),
+                "province": payload.province.strip(),
+                "district": payload.district.strip(),
+                "ward": payload.ward.strip() or None if payload.ward else None,
+                "address_detail": payload.address_detail.strip(),
+                "is_default": make_default,
+                "note": payload.note.strip() or None if payload.note else None,
+            }
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể tạo địa chỉ khách hàng")
+        raise HTTPException(status_code=400, detail="Không thể lưu địa chỉ giao hàng.") from exc
+    finally:
+        cursor.close()
+
+
+@router.put("/addresses/{address_id}")
+def update_customer_address(
+    address_id: int,
+    payload: AddressWrite,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT MADC
+            FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+            WHERE MADC = ? AND MAKH = ?;
+        """, address_id, customer_code)
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy địa chỉ.")
+        if payload.is_default:
+            cursor.execute("""
+                UPDATE dbo.DIA_CHI_KHACH_HANG
+                SET MACDINH = 0
+                WHERE MAKH = ? AND MADC <> ? AND MACDINH = 1;
+            """, customer_code, address_id)
+        cursor.execute("""
+            UPDATE dbo.DIA_CHI_KHACH_HANG
+            SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?, TINH_THANH = ?,
+                QUAN_HUYEN = ?, PHUONG_XA = ?, DIACHI_CHI_TIET = ?,
+                MACDINH = ?, GHICHU = ?
+            WHERE MADC = ? AND MAKH = ?;
+        """, payload.full_name.strip(), payload.phone.strip(),
+            payload.province.strip(), payload.district.strip(),
+            payload.ward.strip() or None if payload.ward else None,
+            payload.address_detail.strip(), payload.is_default,
+            payload.note.strip() or None if payload.note else None,
+            address_id, customer_code)
+        connection.commit()
+        return {"item": {
+            "address_id": address_id,
+            "full_name": payload.full_name.strip(),
+            "phone": payload.phone.strip(),
+            "province": payload.province.strip(),
+            "district": payload.district.strip(),
+            "ward": payload.ward.strip() or None if payload.ward else None,
+            "address_detail": payload.address_detail.strip(),
+            "is_default": payload.is_default,
+            "note": payload.note.strip() or None if payload.note else None,
+        }}
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể cập nhật địa chỉ khách hàng")
+        raise HTTPException(status_code=400, detail="Không thể cập nhật địa chỉ giao hàng.") from exc
+    finally:
+        cursor.close()
+
+
+@router.delete("/addresses/{address_id}")
+def delete_customer_address(
+    address_id: int,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT MACDINH
+            FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+            WHERE MADC = ? AND MAKH = ?;
+        """, address_id, customer_code)
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy địa chỉ.")
+        was_default = bool(row[0])
+        cursor.execute("""
+            DELETE FROM dbo.DIA_CHI_KHACH_HANG
+            WHERE MADC = ? AND MAKH = ?;
+        """, address_id, customer_code)
+        if was_default:
+            cursor.execute("""
+                SELECT TOP (1) MADC
+                FROM dbo.DIA_CHI_KHACH_HANG
+                WHERE MAKH = ?
+                ORDER BY MADC DESC;
+            """, customer_code)
+            replacement = cursor.fetchone()
+            if replacement:
+                cursor.execute("""
+                    UPDATE dbo.DIA_CHI_KHACH_HANG
+                    SET MACDINH = 1
+                    WHERE MADC = ? AND MAKH = ?;
+                """, int(replacement[0]), customer_code)
+        connection.commit()
+        return {"deleted": True, "address_id": address_id}
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể xóa địa chỉ khách hàng")
+        raise HTTPException(status_code=400, detail="Không thể xóa địa chỉ giao hàng.") from exc
+    finally:
+        cursor.close()
+
+
+@router.post("/addresses/{address_id}/default")
+def set_default_customer_address(
+    address_id: int,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT MADC
+            FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+            WHERE MADC = ? AND MAKH = ?;
+        """, address_id, customer_code)
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy địa chỉ.")
+        cursor.execute("""
+            UPDATE dbo.DIA_CHI_KHACH_HANG
+            SET MACDINH = CASE WHEN MADC = ? THEN 1 ELSE 0 END
+            WHERE MAKH = ?;
+        """, address_id, customer_code)
+        connection.commit()
+        return {"updated": True, "address_id": address_id}
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể đặt địa chỉ mặc định")
+        raise HTTPException(status_code=400, detail="Không thể đặt địa chỉ mặc định.") from exc
+    finally:
+        cursor.close()
 
 
 @router.get("/genres")
@@ -942,6 +1201,145 @@ def create_store_order(
         cursor.close()
 
 
+@router.get("/orders")
+def list_customer_orders(
+    session: dict = Depends(get_store_session),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT
+                D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                D.TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
+                P.PHUONG_THUC
+            FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT
+                ON CT.MADH = D.MADH
+            OUTER APPLY (
+                SELECT TOP (1) PHUONG_THUC
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MADH = D.MADH
+                ORDER BY MATT DESC
+            ) P
+            WHERE D.MAKH = ?
+            GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
+                     D.TRANGTHAI_THANH_TOAN, D.TONG_THANH_TOAN, P.PHUONG_THUC
+            ORDER BY D.NGAYDAT DESC, D.MADH DESC;
+        """, customer_code)
+        return {"items": [{
+            "order_code": row[0],
+            "created_at": row[1],
+            "status": row[2],
+            "payment_status": row[3],
+            "total": row[4],
+            "line_count": int(row[5] or 0),
+            "payment_method": row[6],
+        } for row in cursor.fetchall()]}
+    finally:
+        cursor.close()
+
+
+def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
+    cursor.execute("""
+        SELECT MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, THANH_TIEN
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE
+        WHERE MADH = ? ORDER BY MASP;
+    """, order_code)
+    items = [{
+        "product_code": x[0], "name": x[1], "unit_price": x[2],
+        "vat": x[3], "quantity": x[4], "line_total": x[5],
+    } for x in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
+               NGUOI_CAP_NHAT, GHICHU, NGAYCAPNHAT
+        FROM dbo.LICH_SU_DON_HANG
+        WHERE MADH = ?
+        ORDER BY NGAYCAPNHAT, MALICH_SU;
+    """, order_code)
+    status_history = [{
+        "previous_status": x[0], "status": x[1], "source": x[2],
+        "updated_by": x[3], "note": x[4], "created_at": x[5],
+    } for x in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT TOP (1) MAVD, DON_VI_VAN_CHUYEN, MA_VAN_DON,
+               URL_TRA_CUU, TRANGTHAI, NGAY_GIAO_THANH_CONG
+        FROM dbo.VAN_DON
+        WHERE MADH = ?
+        ORDER BY NGAYTAO DESC, MAVD DESC;
+    """, order_code)
+    delivery = cursor.fetchone()
+    tracking = None
+    if delivery:
+        cursor.execute("""
+            SELECT TRANGTHAI, MO_TA, DIEM_CAP_NHAT, NGAYCAPNHAT
+            FROM dbo.LICH_SU_VAN_DON
+            WHERE MAVD = ?
+            ORDER BY NGAYCAPNHAT, MALICH_VD;
+        """, int(delivery[0]))
+        tracking_history = [{
+            "status": x[0], "description": x[1],
+            "location": x[2], "created_at": x[3],
+        } for x in cursor.fetchall()]
+        tracking = {
+            "carrier": delivery[1],
+            "tracking_code": delivery[2],
+            "tracking_url": delivery[3],
+            "status": delivery[4],
+            "delivered_at": delivery[5],
+            "history": tracking_history,
+        }
+
+    return {
+        "order_code": row[0], "created_at": row[2],
+        "status": row[3], "payment_status": row[4],
+        "subtotal": row[5], "discount": row[6],
+        "shipping_fee": row[7], "total": row[8],
+        "receiver": {
+            "name": row[9], "phone": row[10], "province": row[11],
+            "district": row[12], "ward": row[13], "address": row[14],
+        },
+        "note": row[15], "payment_method": row[16],
+        "items": items, "status_history": status_history,
+        "tracking": tracking,
+    }
+
+
+@router.post("/orders/lookup")
+def lookup_store_order(
+    payload: OrderLookup,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI,
+                   D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM,
+                   D.PHI_VAN_CHUYEN, D.TONG_THANH_TOAN,
+                   D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
+                   D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
+                   D.GHICHU, P.PHUONG_THUC
+            FROM dbo.DON_HANG_ONLINE D
+            OUTER APPLY (
+                SELECT TOP (1) PHUONG_THUC
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MADH = D.MADH
+                ORDER BY MATT DESC
+            ) P
+            WHERE D.MADH = ? AND D.SDT_NGUOI_NHAN = ?;
+        """, payload.order_code.strip(), payload.receiver_phone.strip())
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng hoặc số điện thoại không chính xác.")
+        return {"item": _store_order_detail_payload(cursor, payload.order_code.strip(), row)}
+    finally:
+        cursor.close()
+
+
 @router.get("/orders/{order_code}")
 def get_store_order(
     order_code: str,
@@ -952,46 +1350,29 @@ def get_store_order(
     try:
         session_hash = hash_session_key(session["session_id"])
         cursor.execute("""
-            SELECT MADH, MAKH, NGAYDAT, TRANGTHAI, TRANGTHAI_THANH_TOAN,
-                   TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
-                   TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, QUAN_HUYEN,
-                   PHUONG_XA, DIA_CHI_GIAO_HANG, GHICHU, PHUONG_THUC_THANH_TOAN
-            FROM dbo.DON_HANG_ONLINE
+            SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI,
+                   D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM,
+                   D.PHI_VAN_CHUYEN, D.TONG_THANH_TOAN,
+                   D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
+                   D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
+                   D.GHICHU, P.PHUONG_THUC
+            FROM dbo.DON_HANG_ONLINE D
             OUTER APPLY (
-                SELECT TOP (1) PHUONG_THUC AS PHUONG_THUC_THANH_TOAN
+                SELECT TOP (1) PHUONG_THUC
                 FROM dbo.GIAO_DICH_THANH_TOAN
-                WHERE MADH = DON_HANG_ONLINE.MADH
+                WHERE MADH = D.MADH
                 ORDER BY MATT DESC
             ) P
-            WHERE MADH = ?
+            WHERE D.MADH = ?
               AND (
-                  (? IS NOT NULL AND MAKH = ?)
-                  OR SESSION_KEY = ?
+                  (? IS NOT NULL AND D.MAKH = ?)
+                  OR D.SESSION_KEY = ?
               );
         """, order_code, session.get("customer_code"), session.get("customer_code"), session_hash)
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
-        cursor.execute("""
-            SELECT MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, THANH_TIEN
-            FROM dbo.CHI_TIET_DON_HANG_ONLINE
-            WHERE MADH = ? ORDER BY MASP;
-        """, order_code)
-        items = [{
-            "product_code": x[0], "name": x[1], "unit_price": x[2],
-            "vat": x[3], "quantity": x[4], "line_total": x[5],
-        } for x in cursor.fetchall()]
-        return {
-            "order_code": row[0], "created_at": row[2],
-            "status": row[3], "payment_status": row[4],
-            "subtotal": row[5], "discount": row[6],
-            "shipping_fee": row[7], "total": row[8],
-            "receiver": {
-                "name": row[9], "phone": row[10], "province": row[11],
-                "district": row[12], "ward": row[13], "address": row[14],
-            },
-            "note": row[15], "payment_method": row[16], "items": items,
-        }
+        return _store_order_detail_payload(cursor, order_code, row)
     finally:
         cursor.close()
 

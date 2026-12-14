@@ -180,6 +180,25 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertEqual(order_count, 1)
 
+        # Customer address operations are available to the storefront API role.
+        self.execute_as("ci_store_api", """
+        INSERT INTO dbo.DIA_CHI_KHACH_HANG (
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
+            QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+        )
+        VALUES (
+            'CI-GUEST', N'Guest Buyer', '0900000000', N'Tỉnh A',
+            N'Quận B', N'Phường C', N'123 Test Street', 1, NULL
+        );
+        UPDATE dbo.DIA_CHI_KHACH_HANG
+        SET DIACHI_CHI_TIET=N'456 Updated Street'
+        WHERE MAKH='CI-GUEST';
+        SELECT MADC, TENNGUOINHAN FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH='CI-GUEST';
+        DELETE FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH='CI-GUEST';
+        SELECT MAVD FROM dbo.VAN_DON;
+        SELECT MALICH_VD FROM dbo.LICH_SU_VAN_DON;
+        """)
+
         # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
         denied_base_inserts = (
             "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",

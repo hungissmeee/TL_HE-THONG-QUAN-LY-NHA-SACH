@@ -8,7 +8,7 @@ BookHub Online dùng SQL Login dịch vụ riêng, không dùng tài khoản nh�
 
 - SQL Server đang chạy và máy FastAPI truy cập được.
 - Database `CSDLQLNHASACH` tồn tại.
-- Đã chạy migrations `027` đến `031` theo thứ tự.
+- Đã chạy migrations `027` đến `031`, sau đó chạy migration `033` để bật sổ địa chỉ và lịch sử vận chuyển cho storefront.
 - SQL Server bật SQL Server Authentication (Mixed Mode).
 
 ## 2. Tạo SQL Login dịch vụ
@@ -41,15 +41,15 @@ Dừng cửa sổ backend bằng Ctrl+C, chạy lại:
 Kiểm tra:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/storefront/products
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/storefront/products`nInvoke-RestMethod http://127.0.0.1:8000/api/v1/storefront/genres
 ```
 
-Kết quả kết nối thành công là JSON có thuộc tính `items` (mảng rỗng vẫn là kết nối thành công).
+Kết quả kết nối thành công là JSON có thuộc tính `items`. Sau khi đăng nhập khách hàng, kiểm tra thêm `/api/v1/storefront/addresses` và `/api/v1/storefront/orders`.
 
 ## 5. Nếu vẫn lỗi
 
 - Lỗi 18456: kiểm tra password, Mixed Mode và trạng thái SQL Login.
-- Không tìm thấy `rl_OnlineStoreApi`: chạy lại migrations 027–031.
+- Không tìm thấy `rl_OnlineStoreApi`: chạy lại migrations 027–031 và 033 theo đúng thứ tự.
 - Cannot open database: kiểm tra tên database, quyền user và SQL Server instance.
 - Không tìm thấy ODBC Driver 18: cài Microsoft ODBC Driver 18 trên máy backend.
 

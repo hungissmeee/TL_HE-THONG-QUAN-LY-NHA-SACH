@@ -114,6 +114,22 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE", migration31)
 
 
+    def test_storefront_customer_addresses_and_order_reads_have_least_privilege_grants(self):
+        migration = (
+            ROOT / "database" / "migrations"
+            / "033_storefront_customer_addresses_and_order_reads.sql"
+        ).read_text(encoding="utf-8-sig")
+        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        self.assertIn(
+            "GRANT SELECT, INSERT, UPDATE, DELETE",
+            migration,
+        )
+        self.assertIn("ON dbo.DIA_CHI_KHACH_HANG TO rl_OnlineStoreApi", migration)
+        self.assertIn("GRANT SELECT ON dbo.VAN_DON TO rl_OnlineStoreApi", migration)
+        self.assertIn("GRANT SELECT ON dbo.LICH_SU_VAN_DON TO rl_OnlineStoreApi", migration)
+        self.assertIn("Migration 033 - Storefront customer address", install_script)
+
+
     def test_customer_account_migration_fails_closed_and_is_atomic(self):
         migration = (
             ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"

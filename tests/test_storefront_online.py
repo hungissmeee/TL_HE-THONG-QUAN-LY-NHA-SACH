@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from starlette.requests import Request
 
-from backend.routes.storefront import list_store_genres, vnpay_return
+from backend.routes.storefront import list_store_genres, router as storefront_router, vnpay_return
 from backend.online_security import (
     StoreSessionStore, hash_password, verify_password, hash_session_key,
 )
@@ -75,6 +75,26 @@ class _FakeGenreConnection:
 
     def cursor(self):
         return self.fake_cursor
+
+
+class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
+    def test_customer_address_and_order_endpoints_are_registered(self):
+        registered = {
+            (route.path, method)
+            for route in storefront_router.routes
+            for method in (route.methods or set())
+        }
+        expected = {
+            ("/api/v1/storefront/addresses", "GET"),
+            ("/api/v1/storefront/addresses", "POST"),
+            ("/api/v1/storefront/addresses/{address_id}", "PUT"),
+            ("/api/v1/storefront/addresses/{address_id}", "DELETE"),
+            ("/api/v1/storefront/addresses/{address_id}/default", "POST"),
+            ("/api/v1/storefront/orders", "GET"),
+            ("/api/v1/storefront/orders/lookup", "POST"),
+            ("/api/v1/storefront/orders/{order_code}", "GET"),
+        }
+        self.assertTrue(expected.issubset(registered))
 
 
 class StorefrontCatalogRouteTests(unittest.TestCase):
