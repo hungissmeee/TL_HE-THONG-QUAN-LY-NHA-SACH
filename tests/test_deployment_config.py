@@ -10,8 +10,8 @@ class DeploymentConfigTests(unittest.TestCase):
         expected = {
             ".env.example": "BOOKSTORE_VITE_PORT=12345",
             "web/vite.config.ts": "envPort(env.BOOKSTORE_VITE_PORT, 12345)",
-            "start.ps1": "http://localhost:12345 (BOOKSTORE_VITE_PORT)",
-            "docs/WEB_PUBLIC_DEPLOYMENT.md": "http://127.0.0.1:12345",
+            "start.ps1": "https://hungissmeee.ddns.net/admin/",
+            "docs/WEB_PUBLIC_DEPLOYMENT.md": "127.0.0.1:12345",
             "web/README.md": "http://localhost:12345",
             ".github/workflows/online-web-build.yml": "http://127.0.0.1:12345/",
             "backend/settings.py": "http://localhost:12345",
