@@ -5,6 +5,7 @@ from scripts.enrich_sample_product_catalog import (
     clean_isbn,
     split_series_volume,
     valid_isbn,
+    find_official_vietnamese_book,
 )
 
 
@@ -101,6 +102,57 @@ class SampleCatalogEnrichmentTests(unittest.TestCase):
             "Bút bi Thiên Long TL-027",
         )
 
+
+
+    def test_split_series_volume_accepts_subtitle_after_volume(self):
+        self.assertEqual(
+            split_series_volume(
+                "One Piece Tập 1: Romance dawn - Bình minh của cuộc phiêu lưu"
+            ),
+            ("One Piece", 1),
+        )
+
+    def test_official_vietnamese_isbn_override_for_one_piece_volumes(self):
+        expected = {
+            1: "9786042403900",
+            2: "9786042323543",
+            3: "9786042323550",
+        }
+        for volume, isbn in expected.items():
+            with self.subTest(volume=volume):
+                match = find_official_vietnamese_book(
+                    f"One Piece - Tập {volume}",
+                    "NXB Kim Đồng",
+                )
+                self.assertIsNotNone(match)
+                self.assertEqual(match.isbn, isbn)
+                self.assertTrue(valid_isbn(match.isbn))
+                self.assertIn("Cục Xuất bản", match.source)
+
+    def test_official_isbn_override_requires_matching_publisher(self):
+        self.assertIsNone(
+            find_official_vietnamese_book(
+                "One Piece - Tập 1",
+                "NXB Trẻ",
+            )
+        )
+
+    def test_google_books_accepts_missing_language_when_publisher_matches(self):
+        items = [{
+            "volumeInfo": {
+                "title": "One Piece Tập 1: Romance dawn",
+                "publisher": "NXB Kim Đồng",
+                "industryIdentifiers": [
+                    {"type": "ISBN_13", "identifier": "9786042042994"}
+                ],
+            },
+        }]
+        match = choose_google_book_match(
+            "One Piece - Tập 1",
+            items,
+            "NXB Kim Đồng",
+        )
+        self.assertIsNotNone(match)
 
 
 if __name__ == "__main__":
