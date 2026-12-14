@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from starlette.requests import Request
 
-from backend.routes.storefront import vnpay_return
+from backend.routes.storefront import list_store_genres, vnpay_return
 from backend.online_security import (
     StoreSessionStore, hash_password, verify_password, hash_session_key,
 )
@@ -51,6 +51,49 @@ class StorefrontSecurityTests(unittest.TestCase):
         token = "sensitive-session-token"
         self.assertNotEqual(hash_session_key(token), token)
         self.assertEqual(len(hash_session_key(token)), 64)
+
+
+class _FakeGenreCursor:
+    def __init__(self):
+        self.query = ""
+        self.closed = False
+
+    def execute(self, query):
+        self.query = query
+        return self
+
+    def fetchall(self):
+        return [("TL001", "Manga", 24), ("TL002", "Fantasy", 0)]
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeGenreConnection:
+    def __init__(self):
+        self.fake_cursor = _FakeGenreCursor()
+
+    def cursor(self):
+        return self.fake_cursor
+
+
+class StorefrontCatalogRouteTests(unittest.TestCase):
+    def test_public_genres_returns_product_counts_and_filters_hidden_products(self):
+        connection = _FakeGenreConnection()
+
+        result = list_store_genres(connection=connection)
+
+        self.assertEqual(
+            result,
+            {"items": [
+                {"code": "TL001", "name": "Manga", "product_count": 24},
+                {"code": "TL002", "name": "Fantasy", "product_count": 0},
+            ]},
+        )
+        self.assertIn("SP.HIEN_THI_ONLINE = 1", connection.fake_cursor.query)
+        self.assertIn("SP.IS_DELETED = 0", connection.fake_cursor.query)
+        self.assertIn("TL.IS_DELETED", connection.fake_cursor.query)
+        self.assertTrue(connection.fake_cursor.closed)
 
 
 class VnpaySignatureTests(unittest.TestCase):

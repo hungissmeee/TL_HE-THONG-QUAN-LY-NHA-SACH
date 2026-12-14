@@ -433,6 +433,41 @@ def logout_customer(
     return {"authenticated": False}
 
 
+@router.get("/genres")
+def list_store_genres(connection=Depends(get_online_db)):
+    """Trả về thể loại còn hoạt động và số sản phẩm đang được công khai online."""
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT
+                TL.MATL,
+                TL.TENTL,
+                COUNT(DISTINCT SP.MASP) AS PRODUCT_COUNT
+            FROM dbo.THE_LOAI TL
+            LEFT JOIN dbo.THUOC_TL TTL
+                ON TTL.MATL = TL.MATL
+            LEFT JOIN dbo.SAN_PHAM SP
+                ON SP.MASP = TTL.MASP
+               AND SP.IS_DELETED = 0
+               AND SP.HIEN_THI_ONLINE = 1
+            WHERE ISNULL(TL.IS_DELETED, 0) = 0
+            GROUP BY TL.MATL, TL.TENTL
+            ORDER BY TL.TENTL, TL.MATL;
+        """)
+        return {
+            "items": [
+                {
+                    "code": row[0],
+                    "name": row[1],
+                    "product_count": int(row[2] or 0),
+                }
+                for row in cursor.fetchall()
+            ]
+        }
+    finally:
+        cursor.close()
+
+
 @router.get("/products")
 def list_store_products(
     keyword: str = Query(default="", max_length=150),

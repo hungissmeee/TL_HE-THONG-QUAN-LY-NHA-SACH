@@ -263,26 +263,49 @@ function StorefrontApp(){
   useEffect(()=>{
     let active=true;
     (async()=>{
+      // Establish the guest session first. Product loading must not depend on
+      // optional cart, account, address, or category requests.
       try{
         await api("/session");
-        const [cartData,account,genreData]=await Promise.all([
-          api<Cart>("/cart"),
-          api<{authenticated:boolean;customer:Customer|null}>("/auth/me"),
-          api<{items:Genre[]}>("/genres"),
-        ]);
         if(!active)return;
-        setCart(cartData);setCustomer(account.customer);setGenres(genreData.items);
+        setReady(true);
+      }catch(reason){
+        if(active)setError(reason instanceof Error?reason.message:"Không thể khởi tạo phiên cửa hàng.");
+        return;
+      }
+
+      const [cartResult,accountResult,genreResult]=await Promise.allSettled([
+        api<Cart>("/cart"),
+        api<{authenticated:boolean;customer:Customer|null}>("/auth/me"),
+        api<{items:Genre[]}>("/genres"),
+      ]);
+      if(!active)return;
+
+      if(cartResult.status==="fulfilled")setCart(cartResult.value);
+      else setError(old=>old||(cartResult.reason instanceof Error?cartResult.reason.message:"Không tải được giỏ hàng."));
+
+      if(genreResult.status==="fulfilled")setGenres(genreResult.value.items);
+      else setError(old=>old||(genreResult.reason instanceof Error?genreResult.reason.message:"Không tải được danh mục sách."));
+
+      if(accountResult.status==="fulfilled"){
+        const account=accountResult.value;
+        setCustomer(account.customer);
         if(account.customer){
           setCheckout(old=>({...old,receiver_name:account.customer!.full_name,
             receiver_phone:account.customer!.phone||"",receiver_email:account.customer!.email}));
-          const addressData=await api<{items:Address[]}>("/addresses");
-          if(!active)return;
-          setAddresses(addressData.items);
-          const primary=addressData.items.find(item=>item.is_default);
-          if(primary)applyAddress(primary);
+          try{
+            const addressData=await api<{items:Address[]}>("/addresses");
+            if(!active)return;
+            setAddresses(addressData.items);
+            const primary=addressData.items.find(item=>item.is_default);
+            if(primary)applyAddress(primary);
+          }catch(reason){
+            if(active)setError(old=>old||(reason instanceof Error?reason.message:"Không tải được địa chỉ giao hàng."));
+          }
         }
-        setReady(true);
-      }catch(reason){if(active)setError(reason instanceof Error?reason.message:"Không thể tải cửa hàng.");}
+      }else{
+        setError(old=>old||(accountResult.reason instanceof Error?accountResult.reason.message:"Không thể kiểm tra tài khoản khách hàng."));
+      }
     })();
     return()=>{active=false;};
   },[]);
