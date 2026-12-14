@@ -66,7 +66,7 @@ const labels:Record<string,string>={
   CHO_LAY_HANG:"Chờ lấy hàng",DA_LAY_HANG:"Đã lấy hàng",DANG_LUU_KHO:"Đang ở kho",
   GIAO_THANH_CONG:"Giao thành công",GIAO_THAT_BAI:"Giao chưa thành công",DA_HOAN_VE:"Đã hoàn về",
 };
-const statusLabel=(v:string)=>labels[v]||v.replaceAll("_"," ");
+const statusLabel=(v:string)=>labels[v]||v.replace(/_/g," ");
 const cookie=(name:string)=>{
   const prefix=encodeURIComponent(name)+"=";
   const item=document.cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(prefix));
@@ -109,7 +109,7 @@ function Field({
 function Header({
   customer,count,search,setSearch,onSearch,
 }:{
-  customer:Customer|null;count:number;search:string;setSearch:(v:string)=>void;onSearch:(e:FormEvent)=>void;
+  customer:Customer|null;count:number;search:string;setSearch:(v:string)=>void;onSearch:(e:FormEvent<HTMLFormElement>)=>void;
 }){
   return <header className="shop-header">
     <div className="shop-topline"><span>Nhà sách trực tuyến BookHub</span><span><Truck size={14}/> Giao hàng toàn quốc · Hỗ trợ khách hàng</span></div>
@@ -237,7 +237,7 @@ function StorefrontApp(){
   const [addressForm,setAddressForm]=useState<AddressForm>(emptyAddress);
   const [editingAddress,setEditingAddress]=useState<number|null>(null);
   const [showAddressForm,setShowAddressForm]=useState(false);
-  const [lookup,setLookup]=useState({order_code:"",receiver_phone:""});
+  const [lookupForm,setLookupForm]=useState({order_code:"",receiver_phone:""});
   const [lookupResult,setLookupResult]=useState<OrderDetail|null>(null);
 
   const count=cart?.item_count||0;
@@ -433,10 +433,10 @@ function StorefrontApp(){
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể đổi địa chỉ mặc định.");}
     finally{setBusy(false);}
   }
-  async function lookup(event:FormEvent<HTMLFormElement>){
+  async function submitLookup(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setLookupResult(null);
     try{
-      const result=await api<{item:OrderDetail}>("/orders/lookup",{method:"POST",body:JSON.stringify(lookup)});
+      const result=await api<{item:OrderDetail}>("/orders/lookup",{method:"POST",body:JSON.stringify(lookupForm)});
       setLookupResult(result.item);setOrder(result.item);
     }catch(reason){setError(reason instanceof Error?reason.message:"Không tìm thấy đơn hàng.");}
     finally{setBusy(false);}
@@ -668,9 +668,9 @@ function StorefrontApp(){
 
       {page==="lookup"&&<section className="shop-page lookup-page">
         <div className="shop-page-heading"><span className="shop-kicker">HỖ TRỢ ĐƠN HÀNG</span><h1>Tra cứu đơn hàng</h1><p>Nhập mã đơn hàng và số điện thoại người nhận để xem tiến trình xử lý.</p></div>
-        <form className="lookup-card shop-form" onSubmit={lookup}><div className="lookup-icon"><ClipboardList size={29}/></div>
-          <Field label="Mã đơn hàng" required value={lookup.order_code} onChange={v=>setLookup(old=>({...old,order_code:v.toUpperCase()}))} placeholder="Ví dụ: DH..."/>
-          <Field label="Số điện thoại nhận hàng" required value={lookup.receiver_phone} onChange={v=>setLookup(old=>({...old,receiver_phone:v}))} placeholder="Số điện thoại khi đặt hàng"/>
+        <form className="lookup-card shop-form" onSubmit={submitLookup}><div className="lookup-icon"><ClipboardList size={29}/></div>
+          <Field label="Mã đơn hàng" required value={lookupForm.order_code} onChange={v=>setLookupForm(old=>({...old,order_code:v.toUpperCase()}))} placeholder="Ví dụ: DH..."/>
+          <Field label="Số điện thoại nhận hàng" required value={lookupForm.receiver_phone} onChange={v=>setLookupForm(old=>({...old,receiver_phone:v}))} placeholder="Số điện thoại khi đặt hàng"/>
           <small>Cần nhập đúng cả mã đơn và số điện thoại đã cung cấp khi đặt hàng.</small>
           <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>{busy?"Đang tra cứu...":"Tra cứu đơn hàng"} <Search size={17}/></button>
         </form>
