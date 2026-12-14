@@ -11,6 +11,7 @@ from starlette.requests import Request
 
 from backend.routes.storefront import (
     OrderCreate,
+    complete_customer_order,
     _process_vnpay_ipn,
     get_store_product,
     list_store_genres,
@@ -180,8 +181,108 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             ("/api/v1/storefront/orders/lookup", "POST"),
             ("/api/v1/storefront/orders/{order_code}", "GET"),
             ("/api/v1/storefront/orders/{order_code}/cancel", "POST"),
+            ("/api/v1/storefront/orders/{order_code}/complete", "POST"),
         }
         self.assertTrue(expected.issubset(registered))
+
+
+class _FakeCustomerCompletionCursor:
+    def __init__(self, rows):
+        self.rows = list(rows)
+        self.queries = []
+        self.params = []
+        self.rowcount = 1
+        self.closed = False
+
+    def execute(self, query, *params):
+        self.queries.append(query)
+        self.params.append(params)
+        return self
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeCustomerCompletionConnection:
+    def __init__(self, rows):
+        self.fake_cursor = _FakeCustomerCompletionCursor(rows)
+        self.committed = False
+        self.rolled_back = False
+
+    def cursor(self):
+        return self.fake_cursor
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
+
+
+class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
+    def test_customer_can_complete_order_after_internal_delivery(self):
+        connection = _FakeCustomerCompletionConnection([("DA_GIAO",), (123,)])
+
+        result = complete_customer_order(
+            "DH-DELIVERED",
+            session={"customer_code": "KH001"},
+            connection=connection,
+        )
+
+        self.assertEqual(result["status"], "DA_HOAN_TAT")
+        self.assertFalse(result["already_completed"])
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+        statements = "\\n".join(connection.fake_cursor.queries)
+        self.assertIn("WITH (UPDLOCK, HOLDLOCK)", statements)
+        self.assertIn("V.TRANGTHAI = 'GIAO_THANH_CONG'", statements)
+        self.assertIn("SET TRANGTHAI = 'DA_HOAN_TAT'", statements)
+        self.assertIn("'KHACH_HANG'", statements)
+        self.assertTrue(connection.fake_cursor.closed)
+
+    def test_auto_completed_order_is_an_idempotent_customer_success(self):
+        connection = _FakeCustomerCompletionConnection([("DA_HOAN_TAT",)])
+
+        result = complete_customer_order(
+            "DH-ALREADY-COMPLETE",
+            session={"customer_code": "KH001"},
+            connection=connection,
+        )
+
+        self.assertTrue(result["completed"])
+        self.assertTrue(result["already_completed"])
+        self.assertEqual(len(connection.fake_cursor.queries), 1)
+        self.assertTrue(connection.committed)
+
+    def test_customer_cannot_complete_order_before_delivery(self):
+        connection = _FakeCustomerCompletionConnection([("DANG_GIAO",)])
+
+        with self.assertRaises(HTTPException) as caught:
+            complete_customer_order(
+                "DH-NOT-DELIVERED",
+                session={"customer_code": "KH001"},
+                connection=connection,
+            )
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertTrue(connection.rolled_back)
+        self.assertEqual(len(connection.fake_cursor.queries), 1)
+
+    def test_customer_cannot_complete_another_customers_order(self):
+        connection = _FakeCustomerCompletionConnection([None])
+
+        with self.assertRaises(HTTPException) as caught:
+            complete_customer_order(
+                "DH-OTHER-CUSTOMER",
+                session={"customer_code": "KH001"},
+                connection=connection,
+            )
+
+        self.assertEqual(caught.exception.status_code, 404)
+        self.assertTrue(connection.rolled_back)
 
 
 class _FakeProductCursor:
