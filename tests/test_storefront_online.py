@@ -2,7 +2,7 @@
 
 import os
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
@@ -88,7 +88,18 @@ class VnpaySignatureTests(unittest.TestCase):
         self.assertEqual(query["vnp_Amount"], "12500000")
         self.assertEqual(query["vnp_TxnRef"], "123")
         self.assertEqual(query["vnp_Version"], "2.1.0")
+        self.assertEqual(query["vnp_CreateDate"], "20261214100000")
+        self.assertEqual(query["vnp_ExpireDate"], "20261214101500")
         self.assertTrue(verify_response(query, "secret-test-key"))
+
+    def test_payment_url_converts_aware_utc_time_to_vietnam_utc_plus_7(self):
+        url = build_payment_url(
+            124, Decimal("1000"), "DH0002", "127.0.0.1",
+            now=datetime(2026, 12, 14, 3, 0, 0, tzinfo=timezone.utc),
+        )
+        query = {key: values[0] for key, values in parse_qs(urlparse(url).query).items()}
+        self.assertEqual(query["vnp_CreateDate"], "20261214100000")
+        self.assertEqual(query["vnp_ExpireDate"], "20261214101500")
 
     def test_vnpay_configuration_requires_https_return_url(self):
         with patch.dict(os.environ, {"BOOKSTORE_VNPAY_RETURN_URL": "http://example.test/return"}):

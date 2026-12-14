@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode, urlsplit
-from zoneinfo import ZoneInfo
 
 
 VN_PAY_SANDBOX_URL = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+VIETNAM_TIMEZONE = timezone(timedelta(hours=7), name="Asia/Ho_Chi_Minh")
 
 
 class VnpayConfigurationError(RuntimeError):
@@ -98,11 +98,13 @@ def build_payment_url(
     if Decimal(amount_minor) != amount_decimal * 100:
         raise ValueError("VNPay chỉ nhận số tiền VND có tối đa hai chữ số thập phân.")
 
-    timezone = ZoneInfo("Asia/Ho_Chi_Minh")
-    local_now = now or datetime.now(timezone)
+    # Vietnam uses UTC+07:00 year-round. A fixed offset avoids requiring the
+    # external IANA tzdata package on Windows Python installations.
+    local_now = now or datetime.now(VIETNAM_TIMEZONE)
     if local_now.tzinfo is None:
-        local_now = local_now.replace(tzinfo=timezone)
-    local_now = local_now.astimezone(timezone)
+        # Naive values passed by callers/tests are interpreted as Vietnam local time.
+        local_now = local_now.replace(tzinfo=VIETNAM_TIMEZONE)
+    local_now = local_now.astimezone(VIETNAM_TIMEZONE)
     expires = local_now + timedelta(minutes=15)
     params = {
         "vnp_Version": "2.1.0",
