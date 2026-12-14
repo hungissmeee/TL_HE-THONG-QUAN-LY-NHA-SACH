@@ -116,7 +116,7 @@ const transitions: Record<string, string[]> = {
   CHO_XAC_NHAN: ["DA_XAC_NHAN", "DA_HUY"],
   DA_XAC_NHAN: ["DANG_CHUAN_BI", "DA_HUY"],
   DANG_CHUAN_BI: ["DANG_GIAO", "DA_HUY"],
-  DANG_GIAO: ["DA_GIAO"],
+  DANG_GIAO: [],
   DA_GIAO: ["DA_HOAN_TAT"],
 };
 
@@ -142,7 +142,6 @@ const actionNames: Record<string, string> = {
   DA_XAC_NHAN: "Xác nhận đơn",
   DANG_CHUAN_BI: "Bắt đầu chuẩn bị",
   DANG_GIAO: "Bàn giao vận chuyển",
-  DA_GIAO: "Xác nhận đã giao",
   DA_HOAN_TAT: "Hoàn tất đơn",
   DA_HUY: "Hủy đơn",
 };
@@ -171,14 +170,14 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
   const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState<OnlineOrderDetail | null>(null);
   const [shipmentDraft, setShipmentDraft] = useState({
-    carrierName: "",
+    carrierName: "Đội giao hàng Lạc Việt",
     trackingCode: "",
     trackingUrl: "",
     shippingFee: "0",
   });
   const [editingShipmentId, setEditingShipmentId] = useState<number | null>(null);
   const [shipmentEditDraft, setShipmentEditDraft] = useState({
-    carrierName: "",
+    carrierName: "Đội giao hàng Lạc Việt",
     trackingCode: "",
     trackingUrl: "",
     shippingFee: "0",
@@ -282,7 +281,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       );
       setNotice("Đã tạo vận đơn.");
       setShipmentDraft({
-        carrierName: "",
+        carrierName: "Đội giao hàng Lạc Việt",
         trackingCode: "",
         trackingUrl: "",
         shippingFee: "0",
@@ -412,7 +411,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       <div className="online-orders-heading">
         <div>
           <h2>Đơn hàng online</h2>
-          <p>Theo dõi đơn hàng từ cửa hàng BookHub.</p>
+          <p>Theo dõi đơn hàng từ Nhà sách Lạc Việt.</p>
         </div>
         <button
           className="secondary-button"
@@ -628,7 +627,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                       <div>
                         <b>{shipment.carrier_name}</b>
                         <small>
-                          Mã vận đơn: {shipment.tracking_code || "Chưa có"}
+                          Mã vận đơn nội bộ: {shipment.tracking_code || "Chưa có"}
                         </small>
                       </div>
                       <span className={"online-shipment-status shipment-" + shipment.status.toLowerCase()}>
@@ -649,7 +648,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                     {editingShipmentId === shipment.id ? (
                       <div className="online-shipment-form">
                         <label>
-                          Đơn vị vận chuyển
+                          Đội giao hàng nội bộ
                           <input
                             value={shipmentEditDraft.carrierName}
                             onChange={(event) =>
@@ -661,7 +660,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                           />
                         </label>
                         <label>
-                          Mã vận đơn
+                          Mã vận đơn nội bộ
                           <input
                             value={shipmentEditDraft.trackingCode}
                             onChange={(event) =>
@@ -673,7 +672,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                           />
                         </label>
                         <label>
-                          Link tra cứu
+                          Link tra cứu nội bộ (nếu có)
                           <input
                             value={shipmentEditDraft.trackingUrl}
                             onChange={(event) =>
@@ -787,7 +786,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                     <b>Tạo vận đơn mới</b>
                     <div className="online-shipment-form">
                       <label>
-                        Đơn vị vận chuyển
+                        Đội giao hàng nội bộ
                         <input
                           value={shipmentDraft.carrierName}
                           onChange={(event) =>
@@ -796,11 +795,11 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                               carrierName: event.target.value,
                             }))
                           }
-                          placeholder="Ví dụ: Giao Hàng Nhanh"
+                          placeholder="Ví dụ: Đội giao hàng Lạc Việt"
                         />
                       </label>
                       <label>
-                        Mã vận đơn
+                        Mã vận đơn nội bộ
                         <input
                           value={shipmentDraft.trackingCode}
                           onChange={(event) =>
@@ -813,7 +812,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                         />
                       </label>
                       <label>
-                        Link tra cứu
+                        Link tra cứu nội bộ (nếu có)
                         <input
                           value={shipmentDraft.trackingUrl}
                           onChange={(event) =>
@@ -900,7 +899,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
 
             <footer className="modal-actions">
               {(transitions[detail.header.status] || [])
-                .filter((nextStatus) => nextStatus !== "DA_HUY" || canManage)
+                .filter((nextStatus) => (nextStatus !== "DA_HUY" || canManage) && (nextStatus !== "DA_HOAN_TAT" || canManage))
                 .map((nextStatus) => (
                   <button
                     key={nextStatus}
