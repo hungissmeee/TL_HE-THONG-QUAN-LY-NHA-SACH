@@ -37,7 +37,7 @@ type OrderSummary = {
 type PaymentStatus = {
   transaction_ref:number;
   order_code:string;
-  status:"success"|"failed"|"processing"|"refunded";
+  status:"success"|"failed"|"processing"|"refunded"|"expired";
   payment_status:string;
 };
 type OrderDetail = {
@@ -67,7 +67,7 @@ const labels:Record<string,string>={
   CHO_XAC_NHAN:"Chờ xác nhận",DA_XAC_NHAN:"Đã xác nhận",DANG_CHUAN_BI:"Đang chuẩn bị",
   DANG_GIAO:"Đang giao",DA_GIAO:"Đã giao",DA_HUY:"Đã hủy",YEU_CAU_HOAN_TRA:"Yêu cầu hoàn trả",
   DA_HOAN_TAT:"Hoàn tất",CHUA_THANH_TOAN:"Chưa thanh toán",CHO_THANH_TOAN:"Chờ thanh toán",
-  THANH_CONG:"Đã thanh toán",THAT_BAI:"Thanh toán thất bại",CHO_HOAN_TIEN:"Chờ hoàn tiền",
+  THANH_CONG:"Đã thanh toán",THAT_BAI:"Thanh toán thất bại",HET_HAN:"Hết hạn thanh toán",CHO_HOAN_TIEN:"Chờ hoàn tiền",
   DA_HOAN_TIEN:"Đã hoàn tiền",COD_CHO_THU:"Thu tiền khi nhận hàng",COD_DA_THU:"Đã thu tiền",
   CHO_LAY_HANG:"Chờ lấy hàng",DA_LAY_HANG:"Đã lấy hàng",DANG_LUU_KHO:"Đang ở kho",
   GIAO_THANH_CONG:"Giao thành công",GIAO_THAT_BAI:"Giao chưa thành công",DA_HOAN_VE:"Đã hoàn về",
@@ -768,6 +768,7 @@ function StorefrontApp(){
           <b>{paymentResult?.status==="success"?"Thanh toán thành công":
             paymentResult?.status==="failed"?"Thanh toán không thành công":
             paymentResult?.status==="refunded"?"Giao dịch đã được hoàn tiền":
+            paymentResult?.status==="expired"?"Đơn hàng hết hạn thanh toán":
             paymentReturnStatus==="invalid"?"Không xác minh được kết quả trả về":
             paymentReturnStatus==="failed"?"VNPay trả về giao dịch không thành công":
             paymentReturnStatus==="success"?"VNPay đã báo thành công – đang đối chiếu":
@@ -779,6 +780,8 @@ function StorefrontApp(){
               ? "Giao dịch được máy chủ ghi nhận thất bại. Bạn có thể xem chi tiết đơn hàng."
               : paymentResult?.status==="refunded"
               ? "Giao dịch đã được hoàn tiền. Xem chi tiết đơn hàng để biết thêm thông tin."
+              : paymentResult?.status==="expired"
+              ? "Thời hạn thanh toán đã kết thúc và giữ hàng đã được giải phóng. Nếu VNPay đã thu tiền muộn, giao dịch sẽ được chuyển sang chờ hoàn tiền."
               : paymentError
               ? paymentError
               : paymentReturnStatus==="failed"
