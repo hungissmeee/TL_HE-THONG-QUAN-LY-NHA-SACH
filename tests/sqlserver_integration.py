@@ -84,8 +84,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         execute_file(
             cls.master,
             "database/script.sql",
-            {"N'ADMIN_PASSWORD'": "N'Q7!xR3#pV9@k'"},
+            {
+                "N'ChangeMe_SQL_2026!'": "N'Q7!xR3#pV9@k'",
+                "N'CHANGE_ME_BookHub_2026!'": "N'Api!Q7xR3pV9#k'",
+            },
         )
+        execute_file(cls.master, "database/sql_objects.sql")
         cls.database = connect("CSDLQLNHASACH")
 
     @classmethod
@@ -104,7 +108,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS {principal}",
         )
 
-    def test_schema_checkout_roles_and_customer_migration(self):
+    def test_schema_checkout_roles_and_customer_account(self):
         execute_batches(self.database, """
         CREATE USER ci_store_api WITHOUT LOGIN;
         CREATE USER ci_manager WITHOUT LOGIN;
@@ -270,68 +274,29 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         finally:
             connection.close()
 
-        # Legacy credentials are copied before the old table is dropped.
-        execute_batches(self.database, """
-        INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
-        VALUES ('CI-LEGACY', N'Legacy Customer', NULL, '0911111111', NULL);
-
-        CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG (
-            MAKH VARCHAR(20) NOT NULL PRIMARY KEY,
-            EMAIL_DANG_NHAP VARCHAR(254) NOT NULL,
-            MATKHAU_HASH VARCHAR(255) NOT NULL,
-            EMAIL_DA_XAC_THUC BIT NOT NULL,
-            LAN_DANG_NHAP_CUOI DATETIME2(3) NULL,
-            TRANGTHAI VARCHAR(20) NOT NULL,
-            CONSTRAINT FK_CI_TAI_KHOAN_KH FOREIGN KEY (MAKH) REFERENCES dbo.KHACH_HANG(MAKH)
-        );
-        INSERT INTO dbo.TAI_KHOAN_KHACH_HANG
-            (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, TRANGTHAI)
-        VALUES
-            ('CI-LEGACY', 'legacy@example.test', 'pbkdf2_sha256$legacy_hash', 1, '2026-12-01T12:00:00', 'HOAT_DONG');
-        """, "prepare legacy customer account")
-        execute_file(self.database, "database/migrations/029_consolidate_customer_account.sql")
-        migrated = self.database.cursor().execute("""
-            SELECT EMAIL, MATKHAU_HASH, EMAIL_DA_XAC_THUC, TRANGTHAI
-            FROM dbo.KHACH_HANG WHERE MAKH='CI-LEGACY';
-        """).fetchone()
-        self.assertEqual(migrated[0], "legacy@example.test")
-        self.assertEqual(migrated[1], "pbkdf2_sha256$legacy_hash")
-        self.assertTrue(bool(migrated[2]))
-        self.assertEqual(migrated[3], "HOAT_DONG")
+        # Customer login fields are part of the fresh-install customer table.
+        customer_columns = {
+            row[0]
+            for row in self.database.cursor().execute("""
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='KHACH_HANG';
+            """).fetchall()
+        }
+        self.assertTrue({
+            "MATKHAU_HASH", "EMAIL_DA_XAC_THUC", "LAN_DANG_NHAP_CUOI"
+        }.issubset(customer_columns))
         self.assertIsNone(self.database.cursor().execute(
             "SELECT OBJECT_ID(N'dbo.TAI_KHOAN_KHACH_HANG',N'U')"
         ).fetchone()[0])
 
-        # Existing account-email collision must stop before copying or dropping the old table.
-        execute_batches(self.database, """
-        INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
-        VALUES
-            ('CI-EXISTING', N'Existing Account', 'collision@example.test', '0922222222', 'existing$hash'),
-            ('CI-CONFLICT', N'Conflicting Account', NULL, '0933333333', NULL);
-
-        CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG (
-            MAKH VARCHAR(20) NOT NULL PRIMARY KEY,
-            EMAIL_DANG_NHAP VARCHAR(254) NOT NULL,
-            MATKHAU_HASH VARCHAR(255) NOT NULL,
-            EMAIL_DA_XAC_THUC BIT NOT NULL,
-            LAN_DANG_NHAP_CUOI DATETIME2(3) NULL,
-            TRANGTHAI VARCHAR(20) NOT NULL,
-            CONSTRAINT FK_CI_TAI_KHOAN_KH FOREIGN KEY (MAKH) REFERENCES dbo.KHACH_HANG(MAKH)
-        );
-        INSERT INTO dbo.TAI_KHOAN_KHACH_HANG
-            (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, TRANGTHAI)
-        VALUES
-            ('CI-CONFLICT', 'COLLISION@example.test', 'conflict$hash', 0, NULL, 'HOAT_DONG');
-        """, "prepare conflicting legacy account")
-        with self.assertRaises(RuntimeError):
-            execute_file(self.database, "database/migrations/029_consolidate_customer_account.sql")
-        self.assertIsNotNone(self.database.cursor().execute(
-            "SELECT OBJECT_ID(N'dbo.TAI_KHOAN_KHACH_HANG',N'U')"
-        ).fetchone()[0])
-        self.assertIsNone(self.database.cursor().execute(
-            "SELECT MATKHAU_HASH FROM dbo.KHACH_HANG WHERE MAKH='CI-CONFLICT'"
-        ).fetchone()[0])
-
+        payment_constraint = self.database.cursor().execute("""
+            SELECT definition FROM sys.check_constraints
+            WHERE parent_object_id = OBJECT_ID(N'dbo.GIAO_DICH_THANH_TOAN')
+              AND name = N'CK_GDTT_TRANGTHAI';
+        """).fetchone()[0]
+        self.assertIn("HET_HAN", payment_constraint)
+        
         # Exercise the real FastAPI storefront router against SQL Server under rl_OnlineStoreApi.
         self._run_storefront_http_checkout()
 

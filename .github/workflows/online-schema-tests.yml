@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   schema-contract:
-    name: Verify BookHub Online migration contract
+    name: Verify BookHub Online consolidated schema contract
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
