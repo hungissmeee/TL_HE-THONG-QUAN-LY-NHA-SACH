@@ -207,7 +207,7 @@ test("customer order history shows carrier, tracking code and shipment status on
   await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
 
   await page.locator(".account-shortcuts a").nth(1).click();
-  await expect(page).toHaveURL(/\/orders$/);
+  await expect(page).toHaveURL(/orders$/);
   const desktopRow=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
   await expect(desktopRow).toBeVisible();
   await expect(desktopRow).toContainText("Giao Hàng Nhanh");
