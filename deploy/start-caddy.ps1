@@ -1,5 +1,7 @@
 param(
-    [switch]$ValidateOnly
+    [switch]$ValidateOnly,
+    [string]$CaddyPath,
+    [string]$LogFile
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,9 +35,20 @@ if (-not (Test-Path (Join-Path $AdminDist "index.html"))) {
     throw "Chua co web\dist-admin\index.html. Hay chay npm run build:admin trong thu muc web."
 }
 
-$CaddyCommand = Get-Command caddy -ErrorAction SilentlyContinue
-if (-not $CaddyCommand) {
-    throw "Khong tim thay Caddy trong PATH. Cai Caddy roi mo PowerShell moi."
+$CaddyCommand = $null
+if ([string]::IsNullOrWhiteSpace($CaddyPath)) {
+    $CaddyCommand = Get-Command caddy -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $CaddyCommand) {
+        throw "Khong tim thay Caddy trong PATH. Cai Caddy hoac truyen -CaddyPath den caddy.exe."
+    }
+    $CaddyExecutable = $CaddyCommand.Source
+}
+else {
+    if (-not (Test-Path -LiteralPath $CaddyPath -PathType Leaf)) {
+        throw "Khong tim thay Caddy executable tai: $CaddyPath"
+    }
+    $CaddyExecutable = (Resolve-Path -LiteralPath $CaddyPath).Path
 }
 
 # Caddy reads only these non-secret process variables from this script.
@@ -44,20 +57,32 @@ $env:BOOKSTORE_SHOP_DIST = (Resolve-Path $ShopDist).Path.Replace("\", "/")
 $env:BOOKSTORE_ADMIN_DIST = (Resolve-Path $AdminDist).Path.Replace("\", "/")
 
 Write-Host "Validating Caddyfile for $Domain ..."
-& $CaddyCommand.Source validate --config $Caddyfile --adapter caddyfile
+& $CaddyExecutable validate --config $Caddyfile --adapter caddyfile
 if ($LASTEXITCODE -ne 0) {
     throw "Caddyfile validation failed."
 }
 
 if ($ValidateOnly) {
     Write-Host "Caddyfile is valid."
-    exit 0
+    return
 }
 
 Write-Host "Starting HTTPS Shop and private Admin listener ..."
 Write-Host "Public Shop: https://$Domain"
 Write-Host "Private Admin: http://<LAN-IP>:12345 (private IPs only)"
-& $CaddyCommand.Source run --config $Caddyfile --adapter caddyfile
+
+if ([string]::IsNullOrWhiteSpace($LogFile)) {
+    & $CaddyExecutable run --config $Caddyfile --adapter caddyfile
+}
+else {
+    $LogDirectory = Split-Path -Parent $LogFile
+    if (-not [string]::IsNullOrWhiteSpace($LogDirectory)) {
+        New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
+    }
+    & $CaddyExecutable run --config $Caddyfile --adapter caddyfile 2>&1 |
+        Tee-Object -FilePath $LogFile -Append
+}
+
 if ($LASTEXITCODE -ne 0) {
-    throw "Caddy exited with an error."
+    throw "Caddy exited with code $LASTEXITCODE."
 }

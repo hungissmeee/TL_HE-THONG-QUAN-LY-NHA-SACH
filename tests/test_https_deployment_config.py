@@ -26,7 +26,23 @@ class HttpsDeploymentConfigTests(unittest.TestCase):
         self.assertIn("BOOKSTORE_DOMAIN", launcher)
         self.assertIn("dist-shop", launcher)
         self.assertIn("dist-admin", launcher)
+        self.assertIn("[string]$CaddyPath", launcher)
+        self.assertIn("Tee-Object -FilePath $LogFile -Append", launcher)
         self.assertNotIn("BOOKSTORE_VNPAY_HASH_SECRET", launcher)
+
+
+    def test_caddy_task_installs_startup_task_without_storing_secrets(self):
+        manager = (ROOT / "deploy" / "manage-caddy-task.ps1").read_text(encoding="utf-8")
+        self.assertIn('New-ScheduledTaskTrigger -AtStartup', manager)
+        self.assertIn('New-ScheduledTaskPrincipal', manager)
+        self.assertIn('-UserId "SYSTEM"', manager)
+        self.assertIn('Register-ScheduledTask', manager)
+        self.assertIn('Start-ScheduledTask', manager)
+        self.assertIn('Unregister-ScheduledTask', manager)
+        self.assertIn('Get-ScheduledTaskInfo', manager)
+        self.assertIn('caddy-task.log', manager)
+        self.assertNotIn('BOOKSTORE_VNPAY_HASH_SECRET', manager)
+        self.assertNotIn('BOOKSTORE_VNPAY_TMN_CODE', manager)
 
     def test_environment_uses_one_https_hostname_for_storefront_and_vnpay(self):
         env = (ROOT / ".env.example").read_text(encoding="utf-8")
@@ -52,6 +68,8 @@ class HttpsDeploymentConfigTests(unittest.TestCase):
         self.assertIn("HMAC-SHA512", guide)
         self.assertIn("BOOKSTORE_COOKIE_SECURE=true", guide)
         self.assertIn("secret giả lập", guide)
+        self.assertIn("manage-caddy-task.ps1", guide)
+        self.assertIn("Task Scheduler", guide)
 
 
 if __name__ == "__main__":

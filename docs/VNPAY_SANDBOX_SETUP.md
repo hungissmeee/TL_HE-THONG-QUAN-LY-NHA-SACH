@@ -78,12 +78,21 @@ Mở PowerShell riêng tại thư mục gốc để chạy backend:
 python -m backend
 ```
 
-Trong PowerShell **Run as Administrator**, chạy Caddy:
+Trong PowerShell **Run as Administrator**, chạy Caddy thủ công:
 
 ```powershell
 .\deploy\start-caddy.ps1 -ValidateOnly
 .\deploy\start-caddy.ps1
 ```
+
+Hoặc cài Caddy tự khởi chạy khi Windows bật máy bằng Task Scheduler:
+
+```powershell
+.\deploy\manage-caddy-task.ps1 -Action Install
+.\deploy\manage-caddy-task.ps1 -Action Status
+```
+
+Lệnh quản lý task: `-Action Start`, `-Action Stop` hoặc `-Action Uninstall`. Đây là scheduled task chạy dưới tài khoản `SYSTEM`, không phải Windows Service; backend vẫn phải được khởi chạy riêng. Xem thêm [hướng dẫn triển khai](WEB_PUBLIC_DEPLOYMENT.md).
 
 Ở chế độ HTTPS production không chạy `start.ps1`, vì script đó mở Vite dev server chiếm port 80 và 12345. Caddy phục vụ static build Shop trên domain công khai, và static build Admin trên port 12345. Admin listener chỉ chấp nhận địa chỉ IP private; không tạo port forwarding cho 12345.
 
@@ -128,4 +137,4 @@ Nếu nhận `97`, kiểm tra lại cặp TMN code/secret của đúng môi trư
 
 - Các test HMAC trong CI dùng secret giả; chúng không chứng minh tài khoản merchant thật đã đăng ký đúng IPN URL.
 - Chưa có giao dịch sandbox đầu-cuối được thực hiện từ merchant account của bạn trong phiên này.
-- Chưa triển khai Caddy thành Windows Service tự khởi động cùng hệ điều hành. Script hiện chạy foreground trong PowerShell; đóng cửa sổ sẽ dừng Caddy.
+- Caddy có thể được tự khởi chạy bằng scheduled task, nhưng đây không phải Windows Service. Task Scheduler chạy dưới tài khoản `SYSTEM`; backend FastAPI vẫn cần một tiến trình riêng và không được tự khởi động bởi task Caddy.

@@ -157,4 +157,27 @@ Cấu hình Vite ở các mục trên chỉ dành cho development/test. Khi cầ
 
 Caddy tự động cấp và gia hạn chứng chỉ cho hostname công khai khi DNS A/AAAA trỏ về máy chủ, TCP 80/443 có thể truy cập từ Internet và tiến trình Caddy lưu được dữ liệu chứng chỉ. Xem [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https). Router chỉ forward TCP 80/443; port 12345 chỉ mở cho LocalSubnet qua Windows Firewall và được Caddy kiểm tra thêm bằng private IP matcher.
 
+### Tự khởi chạy Caddy khi Windows bật máy
+
+Caddy có thể được quản lý bằng Windows Task Scheduler (đây là scheduled task, **không phải Windows Service**). Cách này giúp Caddy chạy trước khi người dùng đăng nhập và tự thử khởi động lại tối đa 5 lần nếu tiến trình lỗi.
+
+Trước khi cài, phải hoàn thành `.env`, build Shop/Admin và cài Caddy; lệnh cài sẽ kiểm tra Caddyfile cùng hai thư mục build trước khi đăng ký task. Mở PowerShell bằng **Run as Administrator** tại thư mục gốc repository:
+
+```powershell
+.\deploy\manage-caddy-task.ps1 -Action Install
+.\deploy\manage-caddy-task.ps1 -Action Status
+```
+
+Các lệnh quản lý:
+
+```powershell
+.\deploy\manage-caddy-task.ps1 -Action Start
+.\deploy\manage-caddy-task.ps1 -Action Stop
+.\deploy\manage-caddy-task.ps1 -Action Uninstall
+```
+
+Task chạy dưới tài khoản hệ thống Windows `SYSTEM`, sử dụng đường dẫn tuyệt đối đến `caddy.exe`, không lưu TMN Code hoặc Hash Secret. Vì vậy hãy đặt repository và bản build trên ổ đĩa cục bộ mà `SYSTEM` có quyền đọc; dữ liệu chứng chỉ Caddy được lưu trong hồ sơ hệ thống, không phải hồ sơ người dùng đang đăng nhập. Log stdout/stderr được ghi vào `deploy/logs/caddy-task.log` (đã được Git ignore).
+
+**Lưu ý:** Task này chỉ tự chạy Caddy. Backend FastAPI vẫn phải được khởi chạy riêng bằng `python -m backend`; Caddy có thể chạy nhưng API sẽ trả lỗi proxy cho đến khi backend hoạt động. Script cài task cũng không tự thay đổi firewall/router.
+
 Chi tiết VNPay merchant sandbox, IPN URL và các bước xác nhận callback nằm trong [VNPAY_SANDBOX_SETUP.md](VNPAY_SANDBOX_SETUP.md).
