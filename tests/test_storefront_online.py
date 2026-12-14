@@ -1,4 +1,4 @@
-"""Unit tests for customer session/password and VNPay signing helpers."""
+"""Tests for storefront security helpers and payment signature construction."""
 
 import os
 import unittest
@@ -7,7 +7,9 @@ from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
-from backend.online_security import StoreSessionStore, hash_password, verify_password, hash_session_key
+from backend.online_security import (
+    StoreSessionStore, hash_password, verify_password, hash_session_key,
+)
 from backend.vnpay import build_payment_url, sign, verify_response
 
 
@@ -33,6 +35,13 @@ class StorefrontSecurityTests(unittest.TestCase):
         self.assertEqual(record["customer_code"], "KH001")
         self.assertEqual(store.load(new_token)["customer_code"], "KH001")
 
+    def test_login_rate_limit_applies_per_email_and_ip(self):
+        store = StoreSessionStore()
+        for _ in range(5):
+            store.register_login_failure("a@example.test", "127.0.0.1")
+        self.assertTrue(store.is_login_rate_limited("a@example.test", "127.0.0.1"))
+        self.assertFalse(store.is_login_rate_limited("a@example.test", "127.0.0.2"))
+
     def test_session_key_is_not_raw_bearer_token(self):
         token = "sensitive-session-token"
         self.assertNotEqual(hash_session_key(token), token)
@@ -41,14 +50,14 @@ class StorefrontSecurityTests(unittest.TestCase):
 
 class VnpaySignatureTests(unittest.TestCase):
     def setUp(self):
-        self.environment = patch.dict(os.environ, {
+        environment = patch.dict(os.environ, {
             "BOOKSTORE_VNPAY_TMN_CODE": "DEMO1234",
             "BOOKSTORE_VNPAY_HASH_SECRET": "secret-test-key",
             "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/shop",
         })
-        self.environment.start()
-        self.addCleanup(self.environment.stop)
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def test_valid_signed_response_is_verified(self):
         params = {
