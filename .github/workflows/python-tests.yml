@@ -8,6 +8,7 @@ on:
       - "refactor-sqlserver"
       - "refactor-web"
       - "refactor/**"
+      - "feature/**"
       - "fix/**"
   pull_request:
     branches:
