@@ -1,4 +1,4 @@
-# Chạy thử nghiệm Web qua DDNS bằng Vite (HTTP)
+# BookHub Online – Chạy thử nghiệm và triển khai HTTPS
 
 ## Kiến trúc
 
@@ -135,3 +135,26 @@ DDNS chỉ cập nhật bản ghi DNS về IP WAN; nó không tự mở port và
 - HTTP không có mã hóa đường truyền. Mật khẩu SQL Login, cookie session và dữ liệu nghiệp vụ có thể bị nghe lén/chỉnh sửa trên đường truyền.
 - Session và giới hạn đăng nhập sai nằm trong RAM backend. Giữ `BOOKSTORE_API_WORKERS=1`; khởi động lại backend làm người dùng phải đăng nhập lại.
 - Không chạy server trên máy đang chứa dữ liệu nhạy cảm hoặc công khai với người lạ.
+
+
+## 8. Triển khai HTTPS bằng Caddy (khuyến nghị cho VNPay Sandbox)
+
+Cấu hình Vite ở các mục trên chỉ dành cho development/test. Khi cần nhận callback VNPay từ Internet, không đưa Vite dev server ra Internet. Dùng Caddy để phục vụ hai bản build tĩnh và reverse-proxy API:
+
+- Public Shop: HTTPS trên hostname `BOOKSTORE_DOMAIN`, phục vụ `web/dist-shop`.
+- API: `/api/*` được proxy đến `127.0.0.1:8000`.
+- Admin: HTTP nội bộ ở port `12345`, phục vụ `web/dist-admin`; Caddy chỉ cho địa chỉ private ranges truy cập. Không port-forward port này.
+- FastAPI vẫn bind `127.0.0.1:8000`; không mở backend/SQL Server trực tiếp.
+
+### Build và chạy
+
+1. Trong `.env`, thay `BOOKSTORE_DOMAIN` bằng hostname công khai của bạn. Cập nhật các URL HTTPS `BOOKSTORE_STOREFRONT_URL`, `BOOKSTORE_VNPAY_RETURN_URL` và `BOOKSTORE_VNPAY_IPN_URL` theo cùng hostname.
+2. Với FastAPI chạy sau Caddy, đặt `BOOKSTORE_API_PROXY_HEADERS=true` và giữ `BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1`. Không tin forwarded headers từ mạng ngoài.
+3. Trong thư mục `web`, chạy `npm install`, `npm run build:admin` và `npm run build:shop`.
+4. Khởi động backend bằng `python -m backend` trong cửa sổ riêng.
+5. Cài Caddy theo [hướng dẫn chính thức](https://caddyserver.com/docs/install), sau đó mở PowerShell Administrator và chạy `.\deploy\start-caddy.ps1 -ValidateOnly`, rồi `.\deploy\start-caddy.ps1`.
+6. Không chạy `start.ps1` đồng thời với Caddy ở chế độ này: Vite dev server sẽ chiếm port 80/12345.
+
+Caddy tự động cấp và gia hạn chứng chỉ cho hostname công khai khi DNS A/AAAA trỏ về máy chủ, TCP 80/443 có thể truy cập từ Internet và tiến trình Caddy lưu được dữ liệu chứng chỉ. Xem [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https). Router chỉ forward TCP 80/443; port 12345 chỉ mở cho LocalSubnet qua Windows Firewall và được Caddy kiểm tra thêm bằng private IP matcher.
+
+Chi tiết VNPay merchant sandbox, IPN URL và các bước xác nhận callback nằm trong [VNPAY_SANDBOX_SETUP.md](VNPAY_SANDBOX_SETUP.md).

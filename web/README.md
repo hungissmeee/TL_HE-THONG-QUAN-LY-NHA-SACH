@@ -50,3 +50,10 @@ Lưu ý: Vite dev server chỉ dành cho thử nghiệm, không phải máy ch�
 - CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
 - Đã có bộ kiểm thử trình duyệt Playwright chạy trong GitHub Actions; vẫn cần kiểm tra thực tế trên các thiết bị và trình duyệt mục tiêu.
 - Trước production cần thử migration/object SQL trên database thử nghiệm, xác nhận quyền của cả năm nhóm tài khoản và đối chiếu kết quả báo cáo với ứng dụng desktop.
+
+
+## Triển khai HTTPS
+
+- Chạy thử local bằng `start.ps1`: Shop port 80 và Admin port 12345 đều là Vite dev server.
+- Triển khai HTTPS: build `dist-shop` và `dist-admin`, chạy FastAPI trên loopback và dùng Caddy theo [hướng dẫn triển khai](../docs/WEB_PUBLIC_DEPLOYMENT.md#8-trien-khai-https-bang-caddy-khuyen-nghi-cho-vnpay-sandbox).
+- Ở chế độ Caddy, Admin port 12345 phục vụ static build và chỉ cho private IP; tuyệt đối không port-forward port 12345.

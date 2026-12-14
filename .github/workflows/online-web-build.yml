@@ -63,3 +63,13 @@ jobs:
           fi
           echo "Shop :80 and Admin :12345 returned their expected entry pages."
 
+      - name: Validate production Caddyfile syntax
+        working-directory: ${{ github.workspace }}
+        run: |
+          docker run --rm \
+            -e BOOKSTORE_DOMAIN=qhung.ddns.net \
+            -e BOOKSTORE_SHOP_DIST=/srv/bookhub/dist-shop \
+            -e BOOKSTORE_ADMIN_DIST=/srv/bookhub/dist-admin \
+            -v "$GITHUB_WORKSPACE/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+

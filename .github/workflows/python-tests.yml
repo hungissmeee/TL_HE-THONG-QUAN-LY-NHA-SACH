@@ -78,4 +78,6 @@ jobs:
             tests.test_web_returns \
             tests.test_web_security \
             tests.test_web_shifts \
-            tests.test_web_sql_identity -v
+            tests.test_web_sql_identity \
+            tests.test_deployment_config \
+            tests.test_https_deployment_config -v

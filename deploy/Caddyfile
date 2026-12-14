@@ -1,0 +1,31 @@
+{$BOOKSTORE_DOMAIN} {
+    encode zstd gzip
+
+    # Public storefront and server-to-server VNPay callbacks.
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    handle {
+        root * "{$BOOKSTORE_SHOP_DIST}"
+        try_files {path} /storefront.html
+        file_server
+    }
+}
+
+# Admin is intentionally plain HTTP on a private-network-only listener.
+# Do not create router port-forwarding for 12345.
+http://:12345 {
+    @outside_private_network not remote_ip private_ranges
+    respond @outside_private_network "Forbidden" 403
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    handle {
+        root * "{$BOOKSTORE_ADMIN_DIST}"
+        try_files {path} /index.html
+        file_server
+    }
+}
