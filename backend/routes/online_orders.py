@@ -377,6 +377,28 @@ def get_online_order(
 
 
 @router.patch("/{order_code}/status")
+def _validate_manual_order_status(status: str) -> None:
+    if status == "DA_GIAO":
+        raise HTTPException(
+            status_code=409,
+            detail="Chỉ vận đơn được xác nhận giao thành công mới có thể chuyển đơn sang trạng thái đã giao.",
+        )
+
+
+def _require_delivered_shipment(cursor, order_code: str) -> None:
+    cursor.execute("""
+        SELECT TOP (1) MAVD
+        FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+        WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG'
+        ORDER BY NGAY_GIAO_THANH_CONG DESC, MAVD DESC;
+    """, order_code)
+    if cursor.fetchone() is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Chỉ có thể hoàn tất đơn hàng sau khi vận đơn nội bộ được xác nhận giao thành công.",
+        )
+
+
 def update_online_order_status(
     order_code: str,
     payload: OrderStatusWrite,
@@ -414,6 +436,9 @@ def update_online_order_status(
         current_status, payment_status = str(order[0]), str(order[1])
         if payload.status not in TRANSITIONS.get(current_status, set()):
             raise HTTPException(status_code=409, detail=f"Không thể chuyển đơn từ {current_status} sang {payload.status}.")
+        _validate_manual_order_status(payload.status)
+        if payload.status == "DA_HOAN_TAT":
+            _require_delivered_shipment(cursor, order_code)
         if payload.status == "DA_HUY":
             if payment_status in {"THANH_CONG", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"}:
                 raise HTTPException(status_code=409, detail="Đơn đã thanh toán online. Hãy xử lý hoàn tiền trước khi hủy.")
