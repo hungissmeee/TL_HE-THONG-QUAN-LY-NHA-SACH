@@ -4473,3 +4473,8 @@ REVOKE UPDATE ON OBJECT::dbo.THUONG_HIEU (TENTH, XUATXU) FROM rl_NhanVienKho;
 REVOKE INSERT ON OBJECT::dbo.LAMCA FROM rl_KeToan;
 REVOKE UPDATE ON OBJECT::dbo.CA_LAM_VIEC (TMCUOICA) FROM rl_KeToan;
 GO
+
+/* Online dispatch deducts physical stock inside the order transaction. */
+GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_QuanLy;
+GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_NhanVienKho;
+GO

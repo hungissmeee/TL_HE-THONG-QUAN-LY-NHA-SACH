@@ -217,6 +217,10 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("@GIABAN <> 0", procedure)
         self.assertIn("THROW 53217", procedure)
 
+    def test_online_dispatch_keeps_column_limited_stock_update_for_fulfilment_roles(self):
+        self.assertIn("GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_QuanLy", self.sql)
+        self.assertIn("GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_NhanVienKho", self.sql)
+
     def test_online_insert_views_are_the_only_insert_route_for_customer_and_order(self):
         for table in ("KHACH_HANG", "DON_HANG_ONLINE"):
             self.assertIn(
