@@ -107,7 +107,7 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await mockApi(page);await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
-  await page.getByRole("button",{name:"Đăng nhập"}).click();
+  await page.locator(".auth-card form.shop-form button[type=submit]").click();
   await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
   await page.locator(".shop-header-action.shop-cart-link").click();
   await expect(page.getByText("Sách kiểm thử BookHub")).toBeVisible();
