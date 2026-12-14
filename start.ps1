@@ -48,7 +48,7 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
         continue
     }
 
-    # Migrate the previous default Admin/Shop ports without overriding custom Admin ports.
+    # Migrate only the previous default Admin port; move the default Shop listener from public port 80 to loopback 5173.
     if ($Line -match '^\s*BOOKSTORE_VITE_PORT\s*=\s*8081\s*(#.*)?$') {
         $Line = $Line.Replace('8081', '12345')
     }
@@ -192,6 +192,6 @@ Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -Argumen
 )
 
 Write-Host "SHOP:  https://qhung.ddns.net (Caddy HTTPS)"
-Write-Host "ADMIN: http://localhost:12345 (chi truy cap trong LAN)"
+Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT; chi truy cap trong LAN)"
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
 Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."

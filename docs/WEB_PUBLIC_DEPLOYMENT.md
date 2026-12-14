@@ -23,7 +23,7 @@ Shop dùng HTTPS nên trình duyệt hỗ trợ `crypto.randomUUID()`. Backend �
 2. Cài Caddy bản Windows từ [trang cài đặt chính thức](https://caddyserver.com/docs/install) hoặc tải binary Windows từ [Caddy releases](https://github.com/caddyserver/caddy/releases).
 3. Chạy `caddy version` trong PowerShell để xác nhận Caddy nằm trong PATH. Có thể đặt `caddy.exe` ngay thư mục gốc repository.
 4. Tên miền `qhung.ddns.net` phải trỏ tới IP WAN hiện tại của router.
-5. Router phải nhận được kết nối từ Internet qua TCP 80 và 443; nếu ISP dùng CGNAT hoặc chặn inbound thì cần xử lý với ISP hoặc dùng tunnel có HTTPS.
+5. Router phải nhận được kết nối từ Internet qua TCP 80 và port 443; nếu ISP dùng CGNAT hoặc chặn inbound thì cần xử lý với ISP hoặc dùng tunnel có HTTPS.
 
 Caddy tự xin và gia hạn chứng chỉ cho tên miền công khai khi DNS đúng và cổng 80/443 có thể truy cập từ Internet. Không cần tự tạo/chép chứng chỉ TLS. Xem [Automatic HTTPS của Caddy](https://caddyserver.com/docs/automatic-https).
 
