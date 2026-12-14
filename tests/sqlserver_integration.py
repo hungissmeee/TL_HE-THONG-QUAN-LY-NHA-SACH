@@ -492,6 +492,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "BOOKSTORE_VNPAY_HASH_SECRET": hash_secret,
             "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
             "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+            "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
         }
 
         def checkout_and_notify(case: str, response_code: str, transaction_status: str):
