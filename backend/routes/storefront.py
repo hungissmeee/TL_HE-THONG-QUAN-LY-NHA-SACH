@@ -296,7 +296,7 @@ def register_customer(
             raise HTTPException(status_code=409, detail="Email đã được sử dụng.")
         customer_code = "KH" + uuid.uuid4().hex[:18].upper()
         cursor.execute("""
-            INSERT INTO dbo.KHACH_HANG
+            INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
                 (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH)
             VALUES (?, ?, ?, ?, 'HOAT_DONG', ?);
         """, customer_code, payload.full_name.strip(), email, payload.phone.strip(),
@@ -813,7 +813,7 @@ def create_store_order(
         customer_code = session.get("customer_code")
         payment_status = "COD_CHO_THU" if payload.payment_method == "COD" else "CHO_THANH_TOAN"
         cursor.execute("""
-            INSERT INTO dbo.DON_HANG_ONLINE (
+            INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
                 MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
                 TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,

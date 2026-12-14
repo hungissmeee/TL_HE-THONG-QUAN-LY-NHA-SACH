@@ -94,6 +94,26 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
                 self.assertIn(index_name, self.sql)
 
 
+    def test_online_api_column_limited_inserts_use_updatable_views(self):
+        migration28 = (
+            ROOT / "database" / "migrations" / "028_online_store_api_role.sql"
+        ).read_text(encoding="utf-8-sig")
+        migration29 = (
+            ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
+        ).read_text(encoding="utf-8-sig")
+        migration31 = (
+            ROOT / "database" / "migrations" / "031_online_store_insert_views.sql"
+        ).read_text(encoding="utf-8-sig")
+        for migration in (migration28, migration29, migration31):
+            self.assertNotIn("GRANT INSERT (", migration.upper())
+        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", migration28)
+        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", migration28)
+        self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO", migration28)
+        self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO", migration28)
+        self.assertIn("REVOKE INSERT ON OBJECT::dbo.KHACH_HANG", migration31)
+        self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE", migration31)
+
+
     def test_customer_account_migration_fails_closed_and_is_atomic(self):
         migration = (
             ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"

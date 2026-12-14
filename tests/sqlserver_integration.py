@@ -115,7 +115,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         # Exercise guest cart, checkout, order lines, reservations, history and payment DML.
         self.execute_as("ci_store_api", """
-        INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
+        INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
         VALUES ('CI-GUEST', N'Guest Buyer', 'guest@example.test', '0900000000', NULL);
 
         DECLARE @CartId BIGINT;
@@ -124,7 +124,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
         VALUES (@CartId, 'CI-PROD', 1);
 
-        INSERT INTO dbo.DON_HANG_ONLINE (
+        INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
             MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
             TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
             TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
@@ -165,6 +165,23 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE WHERE MADH='CI-ORDER'"
         ).fetchone()[0]
         self.assertEqual(order_count, 1)
+
+        # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
+        denied_base_inserts = (
+            "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",
+            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, QUAN_HUYEN, DIA_CHI_GIAO_HANG, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', N'A', N'B', N'C', 0, 0, 0, 0);",
+        )
+        for index, statement in enumerate(denied_base_inserts, start=1):
+            connection = connect("CSDLQLNHASACH")
+            try:
+                with self.assertRaises(RuntimeError):
+                    execute_batches(
+                        connection,
+                        f"EXECUTE AS USER=N'ci_store_api'; {statement} REVERT;",
+                        f"API base-table INSERT denial {index}",
+                    )
+            finally:
+                connection.close()
 
         # The storefront role must not see the wholesale price or write inventory.
         for sql, label in (
