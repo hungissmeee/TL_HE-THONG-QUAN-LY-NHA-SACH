@@ -23,7 +23,7 @@ class Settings:
         origins = tuple(
             item.strip()
             for item in os.getenv(
-                "BOOKSTORE_WEB_ALLOWED_ORIGINS", "http://localhost:5173"
+                "BOOKSTORE_WEB_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8081"
             ).split(",")
             if item.strip()
         )
