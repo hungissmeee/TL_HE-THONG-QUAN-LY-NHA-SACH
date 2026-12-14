@@ -231,7 +231,7 @@ def update_online_order_status(
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hủy đơn online.")
     if payload.status == "DA_HOAN_TAT" and not manager:
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hoàn tất đơn hàng.")
-    db = context.db
+    db = context.db.get_connection()
     cursor = db.cursor()
     try:
         cursor.execute("""
@@ -334,7 +334,7 @@ def mark_cod_collected(
     username, role, is_admin = _require_online_orders(context)
     if not (is_admin or role.casefold() == "quản lý"):
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được xác nhận đã thu COD.")
-    db = context.db
+    db = context.db.get_connection()
     cursor = db.cursor()
     try:
         cursor.execute("""
