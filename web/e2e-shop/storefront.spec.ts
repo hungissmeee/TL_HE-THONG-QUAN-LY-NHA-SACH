@@ -349,9 +349,9 @@ test("customer order history filters by status and order code and paginates",asy
     total:180000,
     line_count:1,
     payment_method:"COD",
-    carrier:index===0?"Giao Hàng Nhanh":null,
-    tracking_code:index===0?"GHN-000001":null,
-    tracking_url:index===0?"https://tracking.example.test/GHN-000001":null,
+    carrier:index===0?"Đội giao hàng Lạc Việt":null,
+    tracking_code:index===0?"LV-000001":null,
+    tracking_url:null,
     shipment_status:index===0?"DANG_GIAO":null,
   })));
 
