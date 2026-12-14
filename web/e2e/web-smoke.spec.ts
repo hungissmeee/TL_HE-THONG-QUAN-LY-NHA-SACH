@@ -983,92 +983,223 @@ test("shift creation accepts a valid opening cash amount", async ({ page }) => {
 });
 
 
-test("online orders page supports viewing and confirming a customer order", async ({ page }) => {
+test("online orders page creates a shipment, updates tracking and confirms delivery", async ({ page }) => {
   await mockManagerSession(page);
   let orderStatus = "CHO_XAC_NHAN";
   const orderCode = "DH000001";
+  type ShipmentMock = {
+    id: number;
+    carrier_name: string;
+    tracking_code: string | null;
+    tracking_url: string | null;
+    shipping_fee: number;
+    status: string;
+    created_at: string;
+    delivered_at: string | null;
+  };
+  let shipment: ShipmentMock | null = null;
+  let shipmentHistory: Array<{
+    status: string;
+    description: string | null;
+    location: string | null;
+    updated_at: string;
+  }> = [];
 
-  await page.route(url => new URL(url).pathname.startsWith("/api/v1/online-orders"), async route => {
-    const request = route.request();
-    const pathname = new URL(request.url()).pathname;
+  await page.route(
+    url => new URL(url).pathname.startsWith("/api/v1/online-orders"),
+    async route => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
 
-    if (pathname === "/api/v1/online-orders" && request.method() === "GET") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          items: [{
+      if (pathname === "/api/v1/online-orders" && request.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [{
+              order_code: orderCode,
+              created_at: "2026-12-14T09:15:00",
+              receiver_name: "Nguyễn An",
+              receiver_phone: "0900000000",
+              total: 180000,
+              status: orderStatus,
+              payment_status: "THANH_CONG",
+              carrier_name: shipment?.carrier_name ?? null,
+              tracking_code: shipment?.tracking_code ?? null,
+              shipment_status: shipment?.status ?? null,
+            }],
+            total: 1,
+          }),
+        });
+        return;
+      }
+
+      if (pathname === `/api/v1/online-orders/${orderCode}/status` && request.method() === "PATCH") {
+        const payload = request.postDataJSON() as { status: string };
+        orderStatus = payload.status;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ updated: true, status: orderStatus }),
+        });
+        return;
+      }
+
+      if (pathname === `/api/v1/online-orders/${orderCode}/shipments` && request.method() === "POST") {
+        const payload = request.postDataJSON() as {
+          carrier_name: string;
+          tracking_code: string | null;
+          tracking_url: string | null;
+          shipping_fee: string;
+        };
+        shipment = {
+          id: 77,
+          carrier_name: payload.carrier_name,
+          tracking_code: payload.tracking_code,
+          tracking_url: payload.tracking_url,
+          shipping_fee: Number(payload.shipping_fee),
+          status: "CHO_LAY_HANG",
+          created_at: "2026-12-14T10:00:00",
+          delivered_at: null,
+        };
+        shipmentHistory = [{
+          status: "CHO_LAY_HANG",
+          description: "Nhân viên tạo vận đơn.",
+          location: null,
+          updated_at: "2026-12-14T10:00:00",
+        }];
+        await route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            created: true,
             order_code: orderCode,
-            created_at: "2026-12-14T09:15:00",
-            receiver_name: "Nguyễn An",
-            receiver_phone: "0900000000",
-            total: 180000,
-            status: orderStatus,
-            payment_status: "THANH_CONG",
-          }],
-          total: 1,
-        }),
-      });
-      return;
-    }
+            shipment_id: shipment.id,
+            status: shipment.status,
+          }),
+        });
+        return;
+      }
 
-    if (pathname === `/api/v1/online-orders/${orderCode}/status` && request.method() === "PATCH") {
-      const payload = request.postDataJSON() as { status: string };
-      orderStatus = payload.status;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ updated: true, status: orderStatus }),
-      });
-      return;
-    }
+      if (
+        shipment &&
+        pathname === `/api/v1/online-orders/${orderCode}/shipments/${shipment.id}` &&
+        request.method() === "PATCH"
+      ) {
+        const payload = request.postDataJSON() as {
+          carrier_name: string;
+          tracking_code: string | null;
+          tracking_url: string | null;
+          shipping_fee: string;
+        };
+        shipment = {
+          ...shipment,
+          carrier_name: payload.carrier_name,
+          tracking_code: payload.tracking_code,
+          tracking_url: payload.tracking_url,
+          shipping_fee: Number(payload.shipping_fee),
+        };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ updated: true, shipment_id: shipment.id }),
+        });
+        return;
+      }
 
-    if (pathname === `/api/v1/online-orders/${orderCode}` && request.method() === "GET") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          header: {
+      if (
+        shipment &&
+        pathname === `/api/v1/online-orders/${orderCode}/shipments/${shipment.id}/status` &&
+        request.method() === "PATCH"
+      ) {
+        const payload = request.postDataJSON() as {
+          status: string;
+          description: string | null;
+          location: string | null;
+        };
+        shipment = {
+          ...shipment,
+          status: payload.status,
+          delivered_at: payload.status === "GIAO_THANH_CONG"
+            ? "2026-12-14T11:00:00"
+            : shipment.delivered_at,
+        };
+        shipmentHistory.unshift({
+          status: payload.status,
+          description: payload.description,
+          location: payload.location,
+          updated_at: "2026-12-14T10:30:00",
+        });
+        if (payload.status === "GIAO_THANH_CONG") orderStatus = "DA_GIAO";
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            updated: true,
             order_code: orderCode,
-            created_at: "2026-12-14T09:15:00",
-            status: orderStatus,
-            payment_status: "THANH_CONG",
-            receiver_name: "Nguyễn An",
-            receiver_phone: "0900000000",
-            receiver_email: "an@example.test",
-            province: "Đà Nẵng",
-            district: "Hải Châu",
-            ward: "Phường Hải Châu 1",
-            address: "12 Nguyễn Văn Linh",
-            note: null,
-            subtotal: 150000,
-            discount: 0,
-            shipping_fee: 30000,
-            total: 180000,
-          },
-          items: [{
-            product_code: "SP000001",
-            product_name: "Sách thử nghiệm",
-            unit_price: 150000,
-            quantity: 1,
-            line_total: 150000,
-          }],
-          payments: [],
-          history: [{
-            from_status: null,
-            to_status: orderStatus,
-            source: "KHACH_HANG",
-            updated_by: null,
-            note: null,
-            updated_at: "2026-12-14T09:15:00",
-          }],
-        }),
-      });
-      return;
-    }
+            shipment_id: shipment.id,
+            status: shipment.status,
+            order_status: orderStatus,
+          }),
+        });
+        return;
+      }
 
-    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Not found" }) });
-  });
+      if (pathname === `/api/v1/online-orders/${orderCode}` && request.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            header: {
+              order_code: orderCode,
+              created_at: "2026-12-14T09:15:00",
+              status: orderStatus,
+              payment_status: "THANH_CONG",
+              receiver_name: "Nguyễn An",
+              receiver_phone: "0900000000",
+              receiver_email: "an@example.test",
+              province: "Đà Nẵng",
+              district: "Hải Châu",
+              ward: "Phường Hải Châu 1",
+              address: "12 Nguyễn Văn Linh",
+              note: null,
+              subtotal: 150000,
+              discount: 0,
+              shipping_fee: 30000,
+              total: 180000,
+            },
+            items: [{
+              product_code: "SP000001",
+              product_name: "Sách thử nghiệm",
+              unit_price: 150000,
+              quantity: 1,
+              line_total: 150000,
+            }],
+            payments: [],
+            history: [{
+              from_status: null,
+              to_status: orderStatus,
+              source: "KHACH_HANG",
+              updated_by: null,
+              note: null,
+              updated_at: "2026-12-14T09:15:00",
+            }],
+            shipments: shipment
+              ? [{ ...shipment, history: shipmentHistory }]
+              : [],
+            permissions: { can_manage: true, can_prepare: true },
+          }),
+        });
+        return;
+      }
+
+      await route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Not found" }),
+      });
+    },
+  );
 
   await page.goto("/");
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
@@ -1083,12 +1214,39 @@ test("online orders page supports viewing and confirming a customer order", asyn
   await expect(dialog.getByText("12 Nguyễn Văn Linh, Phường Hải Châu 1, Hải Châu, Đà Nẵng")).toBeVisible();
 
   await dialog.getByRole("button", { name: "Xác nhận đơn" }).click();
-  await expect(page.getByText("Đã cập nhật trạng thái đơn hàng.")).toBeVisible();
   await expect(dialog.locator(".online-orders-info > div").first().locator("b"))
     .toHaveText("Đã xác nhận");
-  expect(orderStatus).toBe("DA_XAC_NHAN");
-});
+  await dialog.getByRole("button", { name: "Bắt đầu chuẩn bị" }).click();
+  await expect(dialog.locator(".online-orders-info > div").first().locator("b"))
+    .toHaveText("Đang chuẩn bị");
+  await dialog.getByRole("button", { name: "Bàn giao vận chuyển" }).click();
+  await expect(dialog.locator(".online-orders-info > div").first().locator("b"))
+    .toHaveText("Đang giao");
 
+  await dialog.getByLabel("Đơn vị vận chuyển").fill("Giao Hàng Nhanh");
+  await dialog.getByLabel("Mã vận đơn").fill("GHN-000001");
+  await dialog.getByLabel("Link tra cứu").fill("https://tracking.example.test/GHN-000001");
+  await dialog.getByLabel("Phí vận chuyển (VND)").fill("15000");
+  await dialog.getByRole("button", { name: "Tạo vận đơn" }).click();
+  await expect(dialog.getByText("Giao Hàng Nhanh")).toBeVisible();
+  await expect(dialog.getByText("Mã vận đơn: GHN-000001")).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Sửa thông tin vận đơn" }).click();
+  await dialog.getByLabel("Mã vận đơn").fill("GHN-000001-UPDATED");
+  await dialog.getByRole("button", { name: "Lưu thông tin" }).click();
+  await expect(dialog.getByText("Mã vận đơn: GHN-000001-UPDATED")).toBeVisible();
+
+  for (const nextStatus of ["Đã lấy hàng", "Đang lưu kho", "Đang giao", "Giao thành công"]) {
+    await dialog.getByRole("button", { name: nextStatus, exact: true }).click();
+  }
+
+  await expect(dialog.locator(".online-orders-info > div").first().locator("b"))
+    .toHaveText("Đã giao");
+  await expect(dialog.locator(".online-shipment-status"))
+    .toHaveText("Giao thành công");
+  await expect(dialog.getByText("Mã vận đơn: GHN-000001-UPDATED")).toBeVisible();
+  expect(orderStatus).toBe("DA_GIAO");
+});
 test("Admin can create an employee and manage that employee SQL Login", async ({ page }) => {
   await page.addInitScript(() => {
     document.cookie = "bookstore_csrf=e2e-admin-csrf; path=/; SameSite=Lax";
