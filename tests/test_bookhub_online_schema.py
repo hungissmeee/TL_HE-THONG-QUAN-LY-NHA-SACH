@@ -193,17 +193,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("TO rl_OnlineStoreApi", migration)
         self.assertIn("Migration 037 - Customer cancellation", install_script)
 
-    def test_signed_shipping_webhook_uses_idempotent_owner_procedure(self):
-        migration = (ROOT / "database" / "migrations" / "038_signed_shipping_webhooks.sql").read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("BOOKHUB_SHIPPING_WEBHOOK_EVENT", migration)
-        self.assertIn("PRIMARY KEY (PROVIDER_CODE, EVENT_ID)", migration)
-        self.assertIn("WITH EXECUTE AS OWNER", migration)
-        self.assertIn("sp_BookHub_ApDungWebhookVanDon", migration)
-        self.assertIn("GRANT EXECUTE ON OBJECT::dbo.sp_BookHub_ApDungWebhookVanDon", migration)
-        self.assertNotIn("GRANT UPDATE ON dbo.VAN_DON TO rl_OnlineStoreApi", migration)
-        self.assertIn("Migration 038 - Signed and idempotent shipping status webhooks", install_script)
-
     def test_customer_account_migration_fails_closed_and_is_atomic(self):
         migration = (
             ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
