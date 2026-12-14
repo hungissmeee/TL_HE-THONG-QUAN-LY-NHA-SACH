@@ -280,6 +280,7 @@ test("customer can refresh shipment tracking without reloading the order page",a
 test("customer can complete an order after the internal delivery is confirmed",async({page})=>{
   const apiState=await mockApi(page);
   apiState.setOrderState("DA_GIAO","THANH_CONG");
+  apiState.setTrackingState("GIAO_THANH_CONG","Đơn hàng đã giao cho người nhận.");
   page.on("dialog",dialog=>dialog.accept());
 
   await page.goto("/account");
