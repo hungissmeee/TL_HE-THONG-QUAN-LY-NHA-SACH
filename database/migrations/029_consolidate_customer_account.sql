@@ -1,0 +1,79 @@
+/*
+    Migration 029 - Consolidate customer identity into dbo.KHACH_HANG.
+
+    Sau migration nay:
+      - Tai khoan nhan vien van la SQL Login, xu ly boi he thong admin hien tai.
+      - Tai khoan khach hang nam cung ho so KHACH_HANG.
+      - TAI_KHOAN_KHACH_HANG duoc migrate du lieu va drop.
+      - Khach vang lai co the co EMAIL nhung MATKHAU_HASH NULL.
+*/
+USE CSDLQLNHASACH;
+GO
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+GO
+
+IF OBJECT_ID(N'dbo.KHACH_HANG', N'U') IS NULL
+    THROW 52900, N'Khong tim thay dbo.KHACH_HANG. Can chay migration 027 truoc.', 1;
+GO
+
+IF COL_LENGTH(N'dbo.KHACH_HANG', N'MATKHAU_HASH') IS NULL
+    ALTER TABLE dbo.KHACH_HANG ADD MATKHAU_HASH VARCHAR(255) NULL;
+GO
+IF COL_LENGTH(N'dbo.KHACH_HANG', N'EMAIL_DA_XAC_THUC') IS NULL
+BEGIN
+    ALTER TABLE dbo.KHACH_HANG
+        ADD EMAIL_DA_XAC_THUC BIT NOT NULL
+            CONSTRAINT DF_KHACH_HANG_EMAIL_XAC_THUC DEFAULT (0) WITH VALUES;
+END;
+GO
+IF COL_LENGTH(N'dbo.KHACH_HANG', N'LAN_DANG_NHAP_CUOI') IS NULL
+    ALTER TABLE dbo.KHACH_HANG ADD LAN_DANG_NHAP_CUOI DATETIME2(3) NULL;
+GO
+
+IF OBJECT_ID(N'dbo.TAI_KHOAN_KHACH_HANG', N'U') IS NOT NULL
+BEGIN
+    UPDATE KH
+    SET
+        KH.EMAIL = TK.EMAIL_DANG_NHAP,
+        KH.MATKHAU_HASH = TK.MATKHAU_HASH,
+        KH.EMAIL_DA_XAC_THUC = TK.EMAIL_DA_XAC_THUC,
+        KH.LAN_DANG_NHAP_CUOI = TK.LAN_DANG_NHAP_CUOI,
+        KH.TRANGTHAI = CASE
+            WHEN KH.TRANGTHAI <> 'HOAT_DONG' THEN KH.TRANGTHAI
+            WHEN TK.TRANGTHAI IN ('TAM_KHOA', 'DA_KHOA') THEN 'TAM_KHOA'
+            ELSE 'HOAT_DONG'
+        END
+    FROM dbo.KHACH_HANG KH
+    INNER JOIN dbo.TAI_KHOAN_KHACH_HANG TK ON TK.MAKH = KH.MAKH;
+
+    DROP TABLE dbo.TAI_KHOAN_KHACH_HANG;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.KHACH_HANG')
+      AND name = N'UX_KHACH_HANG_ACCOUNT_EMAIL'
+)
+    CREATE UNIQUE INDEX UX_KHACH_HANG_ACCOUNT_EMAIL
+        ON dbo.KHACH_HANG(EMAIL)
+        WHERE EMAIL IS NOT NULL AND MATKHAU_HASH IS NOT NULL;
+GO
+
+/* The public storefront service can read/write only the customer identity columns it needs. */
+GRANT SELECT (
+    MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
+    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GRANT INSERT (
+    MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GRANT UPDATE (
+    HOTEN, EMAIL, SDT, TRANGTHAI,
+    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GO
+
+PRINT N'Migration 029 da gom tai khoan khach hang vao dbo.KHACH_HANG.';
+GO
