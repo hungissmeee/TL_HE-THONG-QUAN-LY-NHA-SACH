@@ -93,7 +93,7 @@ Shop phải chiếm cổng 80; Admin chiếm 12345; FastAPI chiếm 8000 trên l
 |---|---:|---|---:|
 | TCP | 80 | IP LAN máy Windows | 80 |
 
-Không forward 443, 12345, 8000, 5173 hoặc cổng SQL Server (thường là 1433). DDNS chỉ cập nhật tên miền về IP WAN, không tự mở cổng và không vượt qua CGNAT.
+Không forward 12345, 443, 8000, 5173 hoặc cổng SQL Server (thường là 1433). DDNS chỉ cập nhật tên miền về IP WAN, không tự mở cổng và không vượt qua CGNAT.
 
 ## 7. Truy cập và kiểm tra
 
