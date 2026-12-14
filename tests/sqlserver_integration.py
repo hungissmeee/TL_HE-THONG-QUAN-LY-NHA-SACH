@@ -819,7 +819,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 SET TRANGTHAI = 'DANG_CHUAN_BI'
                 WHERE MADH = ? AND MAKH = ?;
             """, prepared_order, customer_code)
-            self.assertEqual(cursor.rowcount, 1)
+            prepared = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.DON_HANG_ONLINE
+                WHERE MADH = ? AND MAKH = ?;
+            """, prepared_order, customer_code).fetchone()
+            self.assertIsNotNone(prepared)
+            self.assertEqual(prepared[0], "DANG_CHUAN_BI")
             self.database.commit()
         finally:
             cursor.close()
