@@ -246,7 +246,7 @@ test("customer can cancel their own unprepared COD order",async({page})=>{
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await page.locator(".account-shortcuts a").nth(1).click();
-  await expect(page).toHaveURL(/\\/orders$/);
+  await expect(page).toHaveURL(/orders$/);
   const row=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
   await expect(row).toBeVisible();
   await row.getByRole("link",{name:"Chi tiết"}).click();
