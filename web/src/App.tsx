@@ -101,8 +101,8 @@ function LoginScreen({ onLogin }: { onLogin: (result: AuthResponse) => void }) {
   return <main className="login-screen">
     <form className="login-card" onSubmit={submit}>
       <div className="brand-mark"><BookOpen size={27} strokeWidth={2.2} /></div>
-      <div className="login-heading">HỆ THỐNG</div>
-      <div className="login-subtitle">QUẢN LÝ NHÀ SÁCH</div>
+      <div className="login-heading">NHÀ SÁCH</div>
+      <div className="login-subtitle">LẠC VIỆT</div>
       <div className="login-divider" />
       <h1>Đăng nhập</h1>
       <p className="muted">Sử dụng tài khoản SQL Server được cấp cho bạn.</p>
@@ -129,8 +129,8 @@ function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePass
     {open && <button className="sidebar-backdrop" aria-label="Đóng menu" onClick={onClose} />}
     <aside className={"sidebar " + (open ? "sidebar-open" : "")}>
       <div className="sidebar-brand">
-        <div className="sidebar-brand-title">HỆ THỐNG</div>
-        <div className="sidebar-brand-subtitle">QUẢN LÝ NHÀ SÁCH</div>
+        <div className="sidebar-brand-title">NHÀ SÁCH</div>
+        <div className="sidebar-brand-subtitle">LẠC VIỆT</div>
         <button className="icon-button sidebar-close" aria-label="Đóng menu" onClick={onClose}><X size={19} /></button>
       </div>
       <nav className="sidebar-nav" aria-label="Điều hướng chính">
@@ -168,7 +168,7 @@ function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePass
 function HomePage({ user }: { user: User }) {
   return <section className="welcome-panel">
     <div className="welcome-icon"><Warehouse size={25} /></div>
-    <h2>Chào mừng đến với hệ thống quản lý nhà sách!</h2>
+    <h2>Chào mừng đến với Nhà sách Lạc Việt!</h2>
     <p>Xin chào {user.employee_name || user.username}. Chọn chức năng ở thanh bên để bắt đầu làm việc.</p>
   </section>;
 }
