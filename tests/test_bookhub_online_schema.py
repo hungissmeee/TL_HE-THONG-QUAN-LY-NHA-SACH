@@ -94,5 +94,25 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
                 self.assertIn(index_name, self.sql)
 
 
+    def test_customer_account_migration_fails_closed_and_is_atomic(self):
+        migration = (
+            ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
+        ).read_text(encoding="utf-8-sig")
+        for error_number in ("52901", "52902", "52903", "52904", "52905", "52906", "52907"):
+            with self.subTest(error=error_number):
+                self.assertIn(f"THROW {error_number}", migration)
+        self.assertIn("BEGIN TRANSACTION", migration)
+        self.assertIn("DROP TABLE dbo.TAI_KHOAN_KHACH_HANG", migration)
+        self.assertLess(
+            migration.index("BEGIN TRANSACTION"),
+            migration.index("DROP TABLE dbo.TAI_KHOAN_KHACH_HANG"),
+        )
+        self.assertLess(
+            migration.index("DROP TABLE dbo.TAI_KHOAN_KHACH_HANG"),
+            migration.index("COMMIT TRANSACTION"),
+        )
+        self.assertIn("ROLLBACK TRANSACTION", migration)
+
+
 if __name__ == "__main__":
     unittest.main()

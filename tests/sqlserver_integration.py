@@ -1,0 +1,286 @@
+"""BookHub Online integration checks against a disposable SQL Server instance."""
+from __future__ import annotations
+
+import os
+import re
+import time
+import unittest
+from pathlib import Path
+
+import pyodbc
+
+ROOT = Path(__file__).resolve().parents[1]
+SQL_SERVER = os.getenv("BOOKHUB_SQLSERVER_SERVER", "127.0.0.1,1433")
+SQL_PASSWORD = os.getenv("BOOKHUB_SQLSERVER_PASSWORD", "")
+
+
+def connect(database: str = "master", timeout: int = 5):
+    if not SQL_PASSWORD:
+        raise RuntimeError("BOOKHUB_SQLSERVER_PASSWORD is required.")
+    connection_string = (
+        "DRIVER={ODBC Driver 18 for SQL Server};"
+        f"SERVER={{{SQL_SERVER}}};"
+        f"DATABASE={{{database}}};"
+        "UID={sa};"
+        f"PWD={{{SQL_PASSWORD}}};"
+        "Encrypt=no;TrustServerCertificate=yes;"
+        f"Connection Timeout={timeout};"
+    )
+    return pyodbc.connect(connection_string, autocommit=True, timeout=timeout)
+
+
+def execute_batches(connection, sql: str, label: str) -> None:
+    batches = [
+        part.strip()
+        for part in re.split(r"(?im)^\s*GO(?:\s+\d+)?\s*(?:--.*)?$", sql)
+        if part.strip()
+    ]
+    for index, batch in enumerate(batches, 1):
+        cursor = connection.cursor()
+        try:
+            cursor.execute(batch)
+            while True:
+                if cursor.description:
+                    cursor.fetchall()
+                if not cursor.nextset():
+                    break
+        except Exception as exc:
+            raise RuntimeError(f"{label}: batch {index}/{len(batches)} failed: {exc}") from exc
+        finally:
+            cursor.close()
+
+
+def execute_file(connection, relative_path: str, replacements: dict[str, str] | None = None):
+    source = (ROOT / relative_path).read_text(encoding="utf-8-sig")
+    for old, new in (replacements or {}).items():
+        if old not in source:
+            raise AssertionError(f"Token {old!r} was not found in {relative_path}.")
+        source = source.replace(old, new)
+    execute_batches(connection, source, relative_path)
+
+
+class BookHubSqlServerIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        deadline = time.monotonic() + 180
+        last_error = None
+        while time.monotonic() < deadline:
+            try:
+                cls.master = connect()
+                break
+            except Exception as exc:
+                last_error = exc
+                time.sleep(3)
+        else:
+            raise RuntimeError(f"SQL Server did not become ready: {last_error}")
+
+        # Use a disposable CI-only password in memory; never alter or commit the placeholder.
+        execute_file(
+            cls.master,
+            "database/script.sql",
+            {"N'ADMIN_PASSWORD'": "N'CI_Admin_Only_2026!'"},
+        )
+        cls.database = connect("CSDLQLNHASACH")
+
+    @classmethod
+    def tearDownClass(cls):
+        for attr in ("database", "master"):
+            connection = getattr(cls, attr, None)
+            if connection is not None:
+                connection.close()
+
+    def execute_as(self, principal: str, sql: str):
+        if not re.fullmatch(r"ci_[a-z_]+", principal):
+            raise ValueError("Invalid test principal.")
+        execute_batches(
+            self.database,
+            f"EXECUTE AS USER=N'{principal}';\n{sql}\nREVERT;",
+            f"EXECUTE AS {principal}",
+        )
+
+    def test_schema_checkout_roles_and_customer_migration(self):
+        execute_batches(self.database, """
+        CREATE USER ci_store_api WITHOUT LOGIN;
+        CREATE USER ci_manager WITHOUT LOGIN;
+        CREATE USER ci_warehouse WITHOUT LOGIN;
+        CREATE USER ci_cashier WITHOUT LOGIN;
+        ALTER ROLE rl_OnlineStoreApi ADD MEMBER ci_store_api;
+        ALTER ROLE rl_QuanLy ADD MEMBER ci_manager;
+        ALTER ROLE rl_NhanVienKho ADD MEMBER ci_warehouse;
+        ALTER ROLE rl_ThuNgan ADD MEMBER ci_cashier;
+
+        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, VAT)
+        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 0);
+        """, "create principals and seed product")
+
+        # Exercise guest cart, checkout, order lines, reservations, history and payment DML.
+        self.execute_as("ci_store_api", """
+        INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
+        VALUES ('CI-GUEST', N'Guest Buyer', 'guest@example.test', '0900000000', NULL);
+
+        DECLARE @CartId BIGINT;
+        INSERT INTO dbo.GIO_HANG (MAKH, SESSION_KEY) VALUES ('CI-GUEST', NULL);
+        SET @CartId = CONVERT(BIGINT, SCOPE_IDENTITY());
+        INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
+        VALUES (@CartId, 'CI-PROD', 1);
+
+        INSERT INTO dbo.DON_HANG_ONLINE (
+            MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+            TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
+            TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
+            GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
+            IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
+        )
+        VALUES (
+            'CI-ORDER', 'CI-GUEST', 'CHO_XAC_NHAN', 'COD_CHO_THU',
+            N'Guest Buyer', '0900000000', 'guest@example.test',
+            N'Tỉnh A', N'Quận B', N'Phường C', N'123 Test Street',
+            NULL, 100000, 0, 30000, 130000,
+            'ci-session:checkout-1', REPLICATE('A',64), REPLICATE('B',64), SYSUTCDATETIME()
+        );
+
+        INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE (
+            MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM, THANH_TIEN
+        )
+        VALUES ('CI-ORDER', 'CI-PROD', N'BookHub integration product', 100000, 0, 1, 0, 100000);
+
+        INSERT INTO dbo.GIU_HANG_DON_HANG (MADH, MASP, SOLUONG_GIU, HAN_GIU, TRANGTHAI)
+        VALUES ('CI-ORDER', 'CI-PROD', 1, DATEADD(hour,1,SYSUTCDATETIME()), 'DANG_GIU');
+
+        INSERT INTO dbo.LICH_SU_DON_HANG (
+            MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU
+        )
+        VALUES ('CI-ORDER', NULL, 'CHO_XAC_NHAN', 'HE_THONG', N'CI', N'Integration test');
+
+        INSERT INTO dbo.GIAO_DICH_THANH_TOAN (MADH, PHUONG_THUC, CONG_THANH_TOAN, SOTIEN, TRANGTHAI)
+        VALUES ('CI-ORDER', 'COD', NULL, 130000, 'CHO_THANH_TOAN');
+
+        UPDATE dbo.GIO_HANG
+        SET TRANGTHAI='DA_CHUYEN_DON', NGAYCAPNHAT=SYSUTCDATETIME()
+        WHERE MAGH=@CartId;
+
+        SELECT MASP, GIABAN FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';
+        """)
+        order_count = self.database.cursor().execute(
+            "SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE WHERE MADH='CI-ORDER'"
+        ).fetchone()[0]
+        self.assertEqual(order_count, 1)
+
+        # The storefront role must not see the wholesale price or write inventory.
+        for sql, label in (
+            ("SELECT GIANHAP FROM dbo.SAN_PHAM;", "API wholesale-price denial"),
+            ("UPDATE dbo.SAN_PHAM SET SLTON=SLTON-1 WHERE MASP='CI-PROD';", "API stock-update denial"),
+        ):
+            connection = connect("CSDLQLNHASACH")
+            try:
+                with self.assertRaises(RuntimeError):
+                    execute_batches(
+                        connection,
+                        f"EXECUTE AS USER=N'ci_store_api'; {sql} REVERT;",
+                        label,
+                    )
+            finally:
+                connection.close()
+
+        # Warehouse may fulfil and deduct stock, but cannot record payment settlement.
+        self.execute_as("ci_warehouse", """
+        UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DANG_CHUAN_BI' WHERE MADH='CI-ORDER';
+        UPDATE dbo.SAN_PHAM SET SLTON=SLTON-1 WHERE MASP='CI-PROD';
+        UPDATE dbo.GIU_HANG_DON_HANG SET TRANGTHAI='DA_XUAT' WHERE MADH='CI-ORDER';
+        """)
+        connection = connect("CSDLQLNHASACH")
+        try:
+            with self.assertRaises(RuntimeError):
+                execute_batches(
+                    connection,
+                    "EXECUTE AS USER=N'ci_warehouse'; UPDATE dbo.GIAO_DICH_THANH_TOAN SET TRANGTHAI='THANH_CONG' WHERE MADH='CI-ORDER'; REVERT;",
+                    "warehouse payment-update denial",
+                )
+        finally:
+            connection.close()
+
+        # Manager may update order and payment status.
+        self.execute_as("ci_manager", """
+        UPDATE dbo.DON_HANG_ONLINE
+        SET TRANGTHAI='DA_XAC_NHAN', TRANGTHAI_THANH_TOAN='COD_DA_THU'
+        WHERE MADH='CI-ORDER';
+        UPDATE dbo.GIAO_DICH_THANH_TOAN
+        SET TRANGTHAI='THANH_CONG'
+        WHERE MADH='CI-ORDER';
+        """)
+        connection = connect("CSDLQLNHASACH")
+        try:
+            with self.assertRaises(RuntimeError):
+                execute_batches(
+                    connection,
+                    "EXECUTE AS USER=N'ci_cashier'; SELECT MADH FROM dbo.DON_HANG_ONLINE; REVERT;",
+                    "cashier online-order read denial",
+                )
+        finally:
+            connection.close()
+
+        # Legacy credentials are copied before the old table is dropped.
+        execute_batches(self.database, """
+        INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
+        VALUES ('CI-LEGACY', N'Legacy Customer', NULL, '0911111111', NULL);
+
+        CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG (
+            MAKH VARCHAR(20) NOT NULL PRIMARY KEY,
+            EMAIL_DANG_NHAP VARCHAR(254) NOT NULL,
+            MATKHAU_HASH VARCHAR(255) NOT NULL,
+            EMAIL_DA_XAC_THUC BIT NOT NULL,
+            LAN_DANG_NHAP_CUOI DATETIME2(3) NULL,
+            TRANGTHAI VARCHAR(20) NOT NULL,
+            CONSTRAINT FK_CI_TAI_KHOAN_KH FOREIGN KEY (MAKH) REFERENCES dbo.KHACH_HANG(MAKH)
+        );
+        INSERT INTO dbo.TAI_KHOAN_KHACH_HANG
+            (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, TRANGTHAI)
+        VALUES
+            ('CI-LEGACY', 'legacy@example.test', 'pbkdf2_sha256$legacy_hash', 1, '2026-12-01T12:00:00', 'HOAT_DONG');
+        """, "prepare legacy customer account")
+        execute_file(self.database, "database/migrations/029_consolidate_customer_account.sql")
+        migrated = self.database.cursor().execute("""
+            SELECT EMAIL, MATKHAU_HASH, EMAIL_DA_XAC_THUC, TRANGTHAI
+            FROM dbo.KHACH_HANG WHERE MAKH='CI-LEGACY';
+        """).fetchone()
+        self.assertEqual(migrated[0], "legacy@example.test")
+        self.assertEqual(migrated[1], "pbkdf2_sha256$legacy_hash")
+        self.assertTrue(bool(migrated[2]))
+        self.assertEqual(migrated[3], "HOAT_DONG")
+        self.assertIsNone(self.database.cursor().execute(
+            "SELECT OBJECT_ID(N'dbo.TAI_KHOAN_KHACH_HANG',N'U')"
+        ).fetchone()[0])
+
+        # Existing account-email collision must stop before copying or dropping the old table.
+        execute_batches(self.database, """
+        INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
+        VALUES
+            ('CI-EXISTING', N'Existing Account', 'collision@example.test', '0922222222', 'existing$hash'),
+            ('CI-CONFLICT', N'Conflicting Account', NULL, '0933333333', NULL);
+
+        CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG (
+            MAKH VARCHAR(20) NOT NULL PRIMARY KEY,
+            EMAIL_DANG_NHAP VARCHAR(254) NOT NULL,
+            MATKHAU_HASH VARCHAR(255) NOT NULL,
+            EMAIL_DA_XAC_THUC BIT NOT NULL,
+            LAN_DANG_NHAP_CUOI DATETIME2(3) NULL,
+            TRANGTHAI VARCHAR(20) NOT NULL,
+            CONSTRAINT FK_CI_TAI_KHOAN_KH FOREIGN KEY (MAKH) REFERENCES dbo.KHACH_HANG(MAKH)
+        );
+        INSERT INTO dbo.TAI_KHOAN_KHACH_HANG
+            (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, TRANGTHAI)
+        VALUES
+            ('CI-CONFLICT', 'COLLISION@example.test', 'conflict$hash', 0, NULL, 'HOAT_DONG');
+        """, "prepare conflicting legacy account")
+        with self.assertRaises(RuntimeError):
+            execute_file(self.database, "database/migrations/029_consolidate_customer_account.sql")
+        self.assertIsNotNone(self.database.cursor().execute(
+            "SELECT OBJECT_ID(N'dbo.TAI_KHOAN_KHACH_HANG',N'U')"
+        ).fetchone()[0])
+        self.assertIsNone(self.database.cursor().execute(
+            "SELECT MATKHAU_HASH FROM dbo.KHACH_HANG WHERE MAKH='CI-CONFLICT'"
+        ).fetchone()[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
