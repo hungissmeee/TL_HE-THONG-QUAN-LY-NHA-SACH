@@ -3,12 +3,12 @@
 ROLE_PAGE_ACCESS = {
     "Quản lý": (
         "home", "products", "suppliers", "imports", "invoices",
-        "returns", "promotions", "authors", "genres", "publishers", "brands",
+        "returns", "promotions", "authors", "genres", "publishers", "brands", "online_orders",
         "shifts", "report_center",
     ),
     "Thu ngân": ("home", "products", "invoices", "shifts"),
     "Nhân viên kho": (
-        "home", "products", "suppliers", "imports", "authors",
+        "home", "products", "suppliers", "imports", "online_orders", "authors",
         "genres", "publishers", "brands", "shifts",
     ),
     "Kế toán": (
@@ -19,7 +19,7 @@ ROLE_PAGE_ACCESS = {
 
 ALL_PAGE_KEYS = frozenset(
     page for pages in ROLE_PAGE_ACCESS.values() for page in pages
-) | {"employees"}
+) | {"employees", "online_orders"}
 
 SQL_ROLE_TO_DISPLAY = {
     "rl_QuanLy": "Quản lý",
