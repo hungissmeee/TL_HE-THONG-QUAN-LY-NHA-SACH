@@ -1512,6 +1512,65 @@ def lookup_store_order(
         cursor.close()
 
 
+@router.post("/orders/{order_code}/cancel")
+def cancel_customer_order(
+    order_code: str,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            "EXEC dbo.sp_HuyDonHangOnline_KhachHang @MADH = ?, @MAKH = ?;",
+            order_code,
+            customer_code,
+        )
+        result = cursor.fetchone()
+        if result is None:
+            connection.rollback()
+            raise HTTPException(status_code=409, detail="Không nhận được kết quả hủy đơn hàng.")
+
+        result_code = str(result[0])
+        previous_status = str(result[1]) if result[1] is not None else None
+        if result_code == "NOT_FOUND":
+            connection.rollback()
+            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
+        if result_code == "BUSY":
+            connection.rollback()
+            raise HTTPException(status_code=409, detail="Kho đang xử lý giao dịch khác. Vui lòng thử lại.")
+        if result_code == "NOT_CANCELLABLE":
+            connection.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Chỉ có thể tự hủy đơn COD đang chờ xác nhận hoặc đã xác nhận "
+                    "khi kho chưa bắt đầu chuẩn bị."
+                ),
+            )
+        if result_code != "CANCELLED":
+            connection.rollback()
+            raise HTTPException(status_code=409, detail="Trạng thái đơn hàng không cho phép tự hủy.")
+
+        connection.commit()
+        return {
+            "cancelled": True,
+            "order_code": order_code,
+            "previous_status": previous_status,
+            "status": "DA_HUY",
+            "payment_status": "THAT_BAI",
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Khách hàng %s không thể hủy đơn %s", customer_code, order_code)
+        raise HTTPException(status_code=500, detail="Không thể hủy đơn hàng. Vui lòng thử lại.") from exc
+    finally:
+        cursor.close()
+
+
 @router.get("/orders/{order_code}")
 def get_store_order(
     order_code: str,

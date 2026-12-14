@@ -160,6 +160,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             ("/api/v1/storefront/orders", "GET"),
             ("/api/v1/storefront/orders/lookup", "POST"),
             ("/api/v1/storefront/orders/{order_code}", "GET"),
+            ("/api/v1/storefront/orders/{order_code}/cancel", "POST"),
         }
         self.assertTrue(expected.issubset(registered))
 

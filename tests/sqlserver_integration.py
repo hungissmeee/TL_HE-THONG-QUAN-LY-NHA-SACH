@@ -568,6 +568,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
         self._run_customer_saved_address_scenario(app)
+        self._run_customer_cancellation_scenario(app)
         self._run_vnpay_ipn_scenarios(app, stock_before)
         self._run_expired_vnpay_replay_scenario(app)
         self._run_vnpay_expiry_worker_scenario(app)
@@ -721,6 +722,218 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(saved[1], "Checkout Address Buyer")
             self.assertEqual(saved[2], "88 Nguyễn Văn Linh")
             self.assertTrue(bool(saved[3]))
+        finally:
+            cursor.close()
+
+
+    def _run_customer_cancellation_scenario(self, app):
+        from fastapi.testclient import TestClient
+
+        registration = {
+            "full_name": "COD Cancellation Buyer",
+            "email": "cod-cancel@example.test",
+            "phone": "0912345678",
+            "password": "BookHub_Cancel_123!",
+        }
+        checkout_payload = {
+            "receiver_name": registration["full_name"],
+            "receiver_phone": registration["phone"],
+            "receiver_email": registration["email"],
+            "province": "Thành phố Đà Nẵng",
+            "district": "Quận Hải Châu",
+            "ward": "Phường Thạch Thang",
+            "address_detail": "99 Nguyễn Văn Linh",
+            "payment_method": "COD",
+        }
+
+        with TestClient(app) as owner:
+            session = owner.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            registration_response = owner.post(
+                "/api/v1/storefront/auth/register",
+                json=registration,
+                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+            )
+            self.assertEqual(
+                registration_response.status_code, 201, registration_response.text
+            )
+            customer_code = registration_response.json()["customer"]["customer_code"]
+            csrf = owner.cookies.get("bookstore_store_csrf")
+            self.assertTrue(csrf)
+
+            def place_cod_order(idempotency_key: str, address: str) -> str:
+                added = owner.post(
+                    "/api/v1/storefront/cart/items",
+                    json={"product_code": "CI-PROD", "quantity": 1},
+                    headers={"X-CSRF-Token": csrf},
+                )
+                self.assertEqual(added.status_code, 200, added.text)
+                payload = dict(checkout_payload)
+                payload["address_detail"] = address
+                placed = owner.post(
+                    "/api/v1/storefront/orders",
+                    json=payload,
+                    headers={
+                        "X-CSRF-Token": csrf,
+                        "Idempotency-Key": idempotency_key,
+                    },
+                )
+                self.assertEqual(placed.status_code, 201, placed.text)
+                return placed.json()["order_code"]
+
+            eligible_order = place_cod_order(
+                "ci-customer-cancel-eligible", "99 Nguyễn Văn Linh"
+            )
+
+            no_csrf = owner.post(
+                f"/api/v1/storefront/orders/{eligible_order}/cancel"
+            )
+            self.assertEqual(no_csrf.status_code, 403, no_csrf.text)
+
+            cancelled = owner.post(
+                f"/api/v1/storefront/orders/{eligible_order}/cancel",
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(cancelled.status_code, 200, cancelled.text)
+            self.assertEqual(cancelled.json()["status"], "DA_HUY")
+            self.assertEqual(cancelled.json()["payment_status"], "THAT_BAI")
+
+            replay = owner.post(
+                f"/api/v1/storefront/orders/{eligible_order}/cancel",
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(replay.status_code, 409, replay.text)
+
+            detail = owner.get(f"/api/v1/storefront/orders/{eligible_order}")
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()["status"], "DA_HUY")
+
+            prepared_order = place_cod_order(
+                "ci-customer-cancel-prepared", "100 Nguyễn Văn Linh"
+            )
+
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.DON_HANG_ONLINE
+                SET TRANGTHAI = 'DANG_CHUAN_BI'
+                WHERE MADH = ? AND MAKH = ?;
+            """, prepared_order, customer_code)
+            self.assertEqual(cursor.rowcount, 1)
+            self.database.commit()
+        finally:
+            cursor.close()
+
+        with TestClient(app) as owner:
+            session = owner.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            login = owner.post(
+                "/api/v1/storefront/auth/login",
+                json={"email": registration["email"], "password": registration["password"]},
+                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+            )
+            self.assertEqual(login.status_code, 200, login.text)
+            csrf = owner.cookies.get("bookstore_store_csrf")
+            self.assertTrue(csrf)
+
+            prepared_cancel = owner.post(
+                f"/api/v1/storefront/orders/{prepared_order}/cancel",
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(prepared_cancel.status_code, 409, prepared_cancel.text)
+            self.assertIn("kho chưa bắt đầu chuẩn bị", prepared_cancel.json()["detail"])
+
+        with TestClient(app) as another_customer:
+            session = another_customer.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            register_other = another_customer.post(
+                "/api/v1/storefront/auth/register",
+                json={
+                    "full_name": "Cancellation Other Buyer",
+                    "email": "cod-cancel-other@example.test",
+                    "phone": "0912345679",
+                    "password": "BookHub_Other_123!",
+                },
+                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+            )
+            self.assertEqual(register_other.status_code, 201, register_other.text)
+            csrf_other = another_customer.cookies.get("bookstore_store_csrf")
+            wrong_owner = another_customer.post(
+                f"/api/v1/storefront/orders/{prepared_order}/cancel",
+                headers={"X-CSRF-Token": csrf_other},
+            )
+            self.assertEqual(wrong_owner.status_code, 404, wrong_owner.text)
+
+        cursor = self.database.cursor()
+        try:
+            order = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
+                FROM dbo.DON_HANG_ONLINE
+                WHERE MADH = ? AND MAKH = ?;
+            """, eligible_order, customer_code).fetchone()
+            self.assertIsNotNone(order)
+            self.assertEqual(order[0], "DA_HUY")
+            self.assertEqual(order[1], "THAT_BAI")
+
+            payment = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MADH = ? AND PHUONG_THUC = 'COD';
+            """, eligible_order).fetchone()
+            self.assertEqual(payment[0], "THAT_BAI")
+
+            hold = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-PROD';
+            """, eligible_order).fetchone()
+            self.assertEqual(hold[0], "DA_GIAI_PHONG")
+
+            history = cursor.execute("""
+                SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT
+                FROM dbo.LICH_SU_DON_HANG
+                WHERE MADH = ? AND TRANGTHAI_MOI = 'DA_HUY';
+            """, eligible_order).fetchone()
+            self.assertIsNotNone(history)
+            self.assertEqual(history[0], "CHO_XAC_NHAN")
+            self.assertEqual(history[1], "DA_HUY")
+            self.assertEqual(history[2], "KHACH_HANG")
+            self.assertEqual(history[3], customer_code)
+
+            prepared_state = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
+                FROM dbo.DON_HANG_ONLINE
+                WHERE MADH = ? AND MAKH = ?;
+            """, prepared_order, customer_code).fetchone()
+            self.assertIsNotNone(prepared_state)
+            self.assertEqual(prepared_state[0], "DANG_CHUAN_BI")
+            self.assertEqual(prepared_state[1], "COD_CHO_THU")
+        finally:
+            cursor.close()
+
+        # The cancellation test order that was prepared is cleaned up so it
+        # cannot keep a reservation in the remaining CI scenarios.
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.DON_HANG_ONLINE
+                SET TRANGTHAI = 'DA_HUY',
+                    TRANGTHAI_THANH_TOAN = 'THAT_BAI',
+                    NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ? AND MAKH = ?;
+            """, prepared_order, customer_code)
+            cursor.execute("""
+                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                SET TRANGTHAI = 'THAT_BAI', NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ? AND PHUONG_THUC = 'COD'
+                  AND TRANGTHAI = 'CHO_THANH_TOAN';
+            """, prepared_order)
+            cursor.execute("""
+                UPDATE dbo.GIU_HANG_DON_HANG
+                SET TRANGTHAI = 'DA_GIAI_PHONG', NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+            """, prepared_order)
+            self.database.commit()
         finally:
             cursor.close()
 

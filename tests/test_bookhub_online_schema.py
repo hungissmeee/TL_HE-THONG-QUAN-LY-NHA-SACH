@@ -175,6 +175,22 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
                 self.assertIn(f"ON dbo.VAN_DON TO {role}", migration)
         self.assertIn("Migration 036 - Allow warehouse and managers", install_script)
 
+    def test_customer_cancellation_uses_owned_cod_order_procedure(self):
+        migration = (
+            ROOT / "database" / "migrations"
+            / "037_customer_cancel_cod_order.sql"
+        ).read_text(encoding="utf-8-sig")
+        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("sp_HuyDonHangOnline_KhachHang", migration)
+        self.assertIn("D.MAKH = @MAKH", migration)
+        self.assertIn("@Resource = N'BookHubOnline:StockReservation'", migration)
+        self.assertIn("@CurrentStatus NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')", migration)
+        self.assertIn("@CurrentPaymentStatus <> 'COD_CHO_THU'", migration)
+        self.assertIn("TRANGTHAI = 'DA_GIAI_PHONG'", migration)
+        self.assertIn("NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU", migration)
+        self.assertIn("TO rl_OnlineStoreApi", migration)
+        self.assertIn("Migration 037 - Customer cancellation", install_script)
+
     def test_customer_account_migration_fails_closed_and_is_atomic(self):
         migration = (
             ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
