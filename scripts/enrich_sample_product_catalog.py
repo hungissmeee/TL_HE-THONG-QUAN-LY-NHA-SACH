@@ -621,7 +621,14 @@ def main() -> int:
                     and (replace_allowed or args.force_isbn)
                 )
                 if can_replace:
-                    row["isbn_result"] = "replace_invalid_or_mismatched"
+                    if not product.current_isbn:
+                        row["isbn_result"] = (
+                            "filled_from_official_source"
+                            if book_match.source.startswith("Cục Xuất bản")
+                            else "filled_from_lookup"
+                        )
+                    else:
+                        row["isbn_result"] = "replace_invalid_or_mismatched"
                     if args.apply:
                         cursor.execute(
                             "UPDATE dbo.SACH SET ISBN = ? WHERE MASP = ?;",
