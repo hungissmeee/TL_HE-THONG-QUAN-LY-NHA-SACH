@@ -142,7 +142,6 @@ const actionNames: Record<string, string> = {
   DA_XAC_NHAN: "Xác nhận đơn",
   DANG_CHUAN_BI: "Bắt đầu chuẩn bị",
   DANG_GIAO: "Bàn giao vận chuyển",
-  DA_HOAN_TAT: "Hoàn tất đơn",
   DA_HUY: "Hủy đơn",
 };
 
@@ -601,6 +600,12 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                   </b>
                 </div>
               </div>
+
+              {detail.header.status === "DA_GIAO" && (
+                <div className="online-shipment-empty">
+                  Đơn sẽ tự động hoàn tất sau 24 giờ kể từ thời điểm giao thành công, hoặc khách hàng có thể chủ động bấm Hoàn tất đơn trên Shop.
+                </div>
+              )}
 
               <h3>Sản phẩm</h3>
               {detail.items.map((item) => (
