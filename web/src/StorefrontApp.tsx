@@ -237,7 +237,7 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
     : product.manufactured_at?("Ngày sản xuất "+String(product.manufactured_at).slice(0,10)):"";
   return <article className="book-card product-card">
     <a className="book-cover" href={"/products/"+encodeURIComponent(key)}
-      aria-label={"Xem sản phẩm: "+product.name}>
+      aria-label={"Xem ảnh bìa sản phẩm "+product.product_code}>
       <img src={productImageUrl(product.product_code,product.image_url)} alt=""
         loading="lazy" onError={handleProductImageError}/>
       <span className="product-type-tag">{typeLabel}</span>
