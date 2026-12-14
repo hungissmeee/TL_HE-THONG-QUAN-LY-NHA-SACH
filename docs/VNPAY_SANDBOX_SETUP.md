@@ -10,7 +10,7 @@ Tài liệu này giữ Shop/Admin chạy HTTP theo cấu hình hiện tại, nh�
 - VNPay Payment URL: HTTPS của VNPay.
 - Return URL và IPN URL: HTTPS công khai, có chứng chỉ TLS hợp lệ và VNPay truy cập được từ Internet.
 
-**Quan trọng:** Tài liệu chính thức VNPay yêu cầu IPN URL có SSL. Vì thế, triển khai chỉ có HTTP không thể hoàn tất luồng VNPay đúng chuẩn. Shop vẫn có thể giữ HTTP; riêng các đường dẫn callback cần một điểm kết thúc TLS (reverse proxy, Cloudflare Tunnel/Proxy hoặc giải pháp HTTPS tương đương) chuyển tiếp đến FastAPI nội bộ. Không cần cài lại Caddy, nhưng không thể bỏ HTTPS ở callback.
+**Quan trọng:** Tài liệu chính thức VNPay nêu rõ IPN URL cần SSL. Vì thế, triển khai chỉ có HTTP không thể hoàn tất luồng VNPay đúng chuẩn và không thể hoạt động đầy đủ. Shop vẫn có thể giữ HTTP; riêng các đường dẫn callback cần một điểm kết thúc TLS (reverse proxy, Cloudflare Tunnel/Proxy hoặc giải pháp HTTPS tương đương) chuyển tiếp đến FastAPI nội bộ. Không cần cài lại Caddy, nhưng không thể bỏ HTTPS ở callback.
 
 ## 2. Cấu hình file .env
 
