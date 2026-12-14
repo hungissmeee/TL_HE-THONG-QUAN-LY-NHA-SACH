@@ -257,8 +257,7 @@ function OrderView({
       <span className="status-pill status-large">{statusLabel(order.status)}</span>
     </div>
     <div className="order-detail-grid">
-      <div className="order-detail-main">
-        <section className="order-panel order-delivery-panel">
+      <section className="order-panel order-delivery-panel">
           <div className="delivery-panel-topline">
             <h2>Địa chỉ nhận hàng</h2>
             <div className="delivery-shipment-meta">
@@ -306,7 +305,8 @@ function OrderView({
               {order.status==="DA_GIAO"&&<p className="delivery-completion-note">Bạn có thể chủ động bấm Hoàn tất đơn sau khi đã nhận đủ hàng. Nếu chưa thao tác, hệ thống sẽ tự động hoàn tất sau 24 giờ kể từ thời điểm giao thành công.</p>}
             </div>
           </div>
-        </section>
+      </section>
+      <div className="order-detail-main">
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
             <div><b>{item.name}</b><small>Mã sản phẩm: {item.product_code} · Số lượng: {item.quantity}</small></div><strong>{money(item.line_total)}</strong>
