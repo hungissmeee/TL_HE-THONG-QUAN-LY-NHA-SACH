@@ -206,7 +206,7 @@ test("customer can browse a book, view details, add to cart and place a COD gues
   await detail.getByRole("button", { name: /Thêm vào giỏ hàng/ }).click();
 
   await expect(page.getByText("Đã thêm sản phẩm vào giỏ hàng.")).toBeVisible();
-  await page.getByRole("button", { name: "Giỏ hàng" }).click();
+  await page.getByRole("button", { name: "Giỏ hàng", exact: true }).click();
 
   const cart = page.getByRole("dialog", { name: "Giỏ hàng" });
   await expect(cart.getByText(product.name)).toBeVisible();
