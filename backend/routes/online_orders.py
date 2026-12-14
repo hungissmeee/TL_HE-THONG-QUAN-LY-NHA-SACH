@@ -91,7 +91,7 @@ def list_online_orders(
         raise HTTPException(status_code=422, detail="Trạng thái đơn hàng không hợp lệ.")
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="Ngày bắt đầu không được lớn hơn ngày kết thúc.")
-    cursor = context.db.cursor()
+    cursor = context.db.get_connection().cursor()
     try:
         cursor.execute("""
             SELECT
@@ -153,7 +153,7 @@ def get_online_order(
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     _require_online_orders(context)
-    cursor = context.db.cursor()
+    cursor = context.db.get_connection().cursor()
     try:
         cursor.execute("""
             SELECT MADH, MAKH, NGAYDAT, TRANGTHAI, TRANGTHAI_THANH_TOAN,
