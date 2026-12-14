@@ -50,6 +50,7 @@ class HttpsDeploymentConfigTests(unittest.TestCase):
         self.assertIn("Return URL", guide)
         self.assertIn("IPN URL", guide)
         self.assertIn("HMAC-SHA512", guide)
+        self.assertIn("BOOKSTORE_COOKIE_SECURE=true", guide)
         self.assertIn("secret giả lập", guide)
 
 

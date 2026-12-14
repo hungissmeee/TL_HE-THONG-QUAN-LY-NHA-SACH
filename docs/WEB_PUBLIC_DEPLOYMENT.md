@@ -149,7 +149,7 @@ Cấu hình Vite ở các mục trên chỉ dành cho development/test. Khi cầ
 ### Build và chạy
 
 1. Trong `.env`, thay `BOOKSTORE_DOMAIN` bằng hostname công khai của bạn. Cập nhật các URL HTTPS `BOOKSTORE_STOREFRONT_URL`, `BOOKSTORE_VNPAY_RETURN_URL` và `BOOKSTORE_VNPAY_IPN_URL` theo cùng hostname.
-2. Với FastAPI chạy sau Caddy, đặt `BOOKSTORE_API_PROXY_HEADERS=true` và giữ `BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1`. Không tin forwarded headers từ mạng ngoài.
+2. Với FastAPI chạy sau Caddy, đặt `BOOKSTORE_API_PROXY_HEADERS=true`, `BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1` và `BOOKSTORE_COOKIE_SECURE=true`. Không tin forwarded headers từ mạng ngoài.
 3. Trong thư mục `web`, chạy `npm install`, `npm run build:admin` và `npm run build:shop`.
 4. Khởi động backend bằng `python -m backend` trong cửa sổ riêng.
 5. Cài Caddy theo [hướng dẫn chính thức](https://caddyserver.com/docs/install), sau đó mở PowerShell Administrator và chạy `.\deploy\start-caddy.ps1 -ValidateOnly`, rồi `.\deploy\start-caddy.ps1`.

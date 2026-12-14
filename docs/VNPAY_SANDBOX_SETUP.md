@@ -30,11 +30,12 @@ BOOKSTORE_API_HOST=127.0.0.1
 BOOKSTORE_API_PORT=8000
 BOOKSTORE_API_PROXY_HEADERS=true
 BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1
+BOOKSTORE_COOKIE_SECURE=true
 ```
 
 `BOOKSTORE_VNPAY_IPN_URL` là biến ghi chú/cấu hình vận hành để đối chiếu với merchant terminal; backend hiện nhận IPN tại route cố định `/api/v1/storefront/payments/vnpay/ipn`. Không gửi `TMN_CODE` hoặc `HASH_SECRET` vào chat, issue hoặc commit. Không commit file `.env`.
 
-Khi đặt FastAPI sau Caddy, bật `BOOKSTORE_API_PROXY_HEADERS=true` và chỉ tin proxy loopback `127.0.0.1`. Backend vẫn bind localhost; không mở port 8000 ra Internet. Caddy sẽ proxy API đến backend qua loopback.
+Khi đặt FastAPI sau Caddy, bật `BOOKSTORE_API_PROXY_HEADERS=true`, đặt `BOOKSTORE_COOKIE_SECURE=true` và chỉ tin proxy loopback `127.0.0.1`. Backend vẫn bind localhost; không mở port 8000 ra Internet. Caddy sẽ proxy API đến backend qua loopback. Không dùng `start.ps1` để chạy production vì script dev sẽ đặt cookie Secure về false.
 
 ## 3. Thuật toán ký và tạo URL thanh toán
 
