@@ -51,30 +51,36 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         app.state.online_db_factory.assert_called_once()
         connection.close.assert_called_once()
 
-    def test_sql_setup_script_uses_least_privilege_role(self):
-        script = (ROOT / "database" / "setup_online_login.sql").read_text(encoding="utf-8")
+    def test_consolidated_sql_script_creates_least_privilege_storefront_login(self):
+        script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
         self.assertIn("CREATE LOGIN [bookhub_online_api]", script)
-        self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER", script)
-        self.assertNotIn("db_owner", script)
-
-    def test_read_only_database_verification_script_checks_migration_and_least_privilege(self):
-        script = (ROOT / "scripts" / "verify_online_database.sql").read_text(encoding="utf-8")
+        self.assertIn("CREATE USER [bookhub_online_api] FOR LOGIN [bookhub_online_api]", script)
+        self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online_api]", script)
+        self.assertIn("ALTER ROLE db_owner ADD MEMBER admin", script)
+        self.assertNotIn("ALTER ROLE db_owner ADD MEMBER [bookhub_online_api]", script)
         self.assertIn("BOOKHUB_WEB_SESSION", script)
         self.assertIn("BOOKHUB_STOREFRONT_SESSION", script)
         self.assertIn("BOOKHUB_RATE_LIMIT", script)
-        self.assertIn("rl_OnlineStoreApi", script)
-        self.assertIn("EXECUTE AS USER = N'bookhub_online_api'", script)
-        self.assertIn("REVERT;", script)
-        self.assertIn("HAS_PERMS_BY_NAME", script)
-        self.assertNotIn("CREATE TABLE", script)
-        self.assertNotIn("ALTER TABLE", script)
-        self.assertNotIn("DROP TABLE", script)
-        self.assertIn("IS_ROLEMEMBER(N'db_owner'", script)
-        self.assertIn("IS_ROLEMEMBER(N'db_datareader'", script)
-        self.assertIn("IS_ROLEMEMBER(N'db_datawriter'", script)
-        self.assertIn("IS_ROLEMEMBER(N'db_ddladmin'", script)
-        self.assertIn("HAS_PERMS_BY_NAME(N'dbo.HOA_DON'", script)
-        self.assertIn("N'GIANHAP', N'COLUMN'", script)
+
+    def test_sql_objects_enforce_customer_insert_views_and_cod_cancellation(self):
+        script = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", script)
+        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", script)
+        self.assertIn("REVOKE INSERT ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi", script)
+        self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE FROM rl_OnlineStoreApi", script)
+        self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi", script)
+        self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi", script)
+        self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", script)
+        self.assertIn("GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang", script)
+
+    def test_install_pair_is_the_only_database_setup_entrypoint(self):
+        database_dir = ROOT / "database"
+        self.assertTrue((database_dir / "script.sql").is_file())
+        self.assertTrue((database_dir / "sql_objects.sql").is_file())
+        self.assertFalse((database_dir / "migrations").exists())
+        self.assertFalse((database_dir / "setup_online_login.sql").exists())
+        self.assertFalse((database_dir / "rollback_shipping_webhook.sql").exists())
+        self.assertFalse((ROOT / "scripts" / "verify_online_database.sql").exists())
 
     def test_start_script_writes_utf8_without_bom(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
