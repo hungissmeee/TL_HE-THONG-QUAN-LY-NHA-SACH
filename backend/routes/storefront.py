@@ -289,21 +289,18 @@ def register_customer(
     cursor = connection.cursor()
     try:
         cursor.execute(
-            "SELECT 1 FROM dbo.TAI_KHOAN_KHACH_HANG WHERE EMAIL_DANG_NHAP = ?;",
+            "SELECT 1 FROM dbo.KHACH_HANG WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL;",
             email,
         )
         if cursor.fetchone():
             raise HTTPException(status_code=409, detail="Email đã được sử dụng.")
         customer_code = "KH" + uuid.uuid4().hex[:18].upper()
         cursor.execute("""
-            INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI)
-            VALUES (?, ?, ?, ?, 'HOAT_DONG');
-        """, customer_code, payload.full_name.strip(), email, payload.phone.strip())
-        cursor.execute("""
-            INSERT INTO dbo.TAI_KHOAN_KHACH_HANG
-                (MAKH, EMAIL_DANG_NHAP, MATKHAU_HASH, TRANGTHAI)
-            VALUES (?, ?, ?, 'HOAT_DONG');
-        """, customer_code, email, hash_password(payload.password))
+            INSERT INTO dbo.KHACH_HANG
+                (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH)
+            VALUES (?, ?, ?, ?, 'HOAT_DONG', ?);
+        """, customer_code, payload.full_name.strip(), email, payload.phone.strip(),
+            hash_password(payload.password))
         guest_key = hash_session_key(session["session_id"])
         _merge_guest_cart(cursor, guest_key, customer_code)
         cursor.execute("""
@@ -344,32 +341,30 @@ def login_customer(
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT KH.MAKH, KH.HOTEN, KH.EMAIL, KH.SDT,
-                   TK.MATKHAU_HASH, TK.TRANGTHAI, KH.TRANGTHAI
-            FROM dbo.TAI_KHOAN_KHACH_HANG TK
-            INNER JOIN dbo.KHACH_HANG KH ON KH.MAKH = TK.MAKH
-            WHERE TK.EMAIL_DANG_NHAP = ?;
+            SELECT MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH, TRANGTHAI
+            FROM dbo.KHACH_HANG
+            WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL;
         """, email)
         row = cursor.fetchone()
         if (
             row is None
             or str(row[5]).upper() != "HOAT_DONG"
-            or str(row[6]).upper() != "HOAT_DONG"
             or not verify_password(payload.password, str(row[4]))
         ):
             store.register_login_failure(email, client_ip)
             raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không chính xác.")
         store.clear_login_failures(email, client_ip)
         cursor.execute("""
-            UPDATE dbo.TAI_KHOAN_KHACH_HANG
-            SET LAN_DANG_NHAP_CUOI = SYSUTCDATETIME()
+            UPDATE dbo.KHACH_HANG
+            SET LAN_DANG_NHAP_CUOI = SYSUTCDATETIME(),
+                NGAYCAPNHAT = SYSUTCDATETIME()
             WHERE MAKH = ?;
         """, row[0])
         guest_key = hash_session_key(session["session_id"])
         _merge_guest_cart(cursor, guest_key, str(row[0]))
         cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE
-            SET MAKH = ?
+            SET MAKH = ?, SESSION_KEY = NULL
             WHERE SESSION_KEY = ? AND MAKH IS NULL;
         """, row[0], guest_key)
         connection.commit()
