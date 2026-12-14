@@ -78,7 +78,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         execute_file(
             cls.master,
             "database/script.sql",
-            {"N'ADMIN_PASSWORD'": "N'CI_Admin_Only_2026!'"},
+            {"N'ADMIN_PASSWORD'": "N'Q7!xR3#pV9@k'"},
         )
         cls.database = connect("CSDLQLNHASACH")
 
