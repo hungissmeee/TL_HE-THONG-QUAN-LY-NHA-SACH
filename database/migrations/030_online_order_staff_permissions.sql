@@ -48,6 +48,8 @@ GRANT UPDATE (TRANGTHAI, NGAYCAPNHAT)
 GRANT UPDATE (TRANGTHAI, NGAYCAPNHAT)
     ON dbo.GIAO_DICH_THANH_TOAN TO rl_QuanLy;
 GRANT INSERT ON dbo.LICH_SU_DON_HANG TO rl_QuanLy;
+/* Manager can also dispatch an order; stock deduction is transaction-locked. */
+GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_QuanLy;
 
 /* Warehouse may prepare/dispatch orders and deduct stock atomically. */
 GRANT UPDATE (TRANGTHAI, MANV_XULY, NGAYCAPNHAT)
