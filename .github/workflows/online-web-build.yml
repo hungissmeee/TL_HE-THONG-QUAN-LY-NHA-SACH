@@ -27,7 +27,7 @@ jobs:
       - run: npm install
       - run: npm run build:admin
       - run: npm run build:shop
-      - name: Smoke test Shop on port 80 and Admin on port 8081
+      - name: Smoke test Shop on port 80 and Admin on port 12345
         shell: bash
         run: |
           set -euo pipefail
@@ -45,7 +45,7 @@ jobs:
 
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:80/ -o /tmp/bookhub-shop.html \
-              && curl -fsS http://127.0.0.1:8081/ -o /tmp/bookhub-admin.html; then
+              && curl -fsS http://127.0.0.1:12345/ -o /tmp/bookhub-admin.html; then
               break
             fi
             sleep 1
@@ -57,9 +57,9 @@ jobs:
             exit 1
           fi
           if ! grep -Fq "Hệ thống quản lý nhà sách" /tmp/bookhub-admin.html; then
-            echo "Admin on port 8081 did not serve index.html"
+            echo "Admin on port 12345 did not serve index.html"
             cat /tmp/bookhub-admin-vite.log
             exit 1
           fi
-          echo "Shop :80 and Admin :8081 returned their expected entry pages."
+          echo "Shop :80 and Admin :12345 returned their expected entry pages."
 

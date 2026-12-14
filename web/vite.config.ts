@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
     build: { outDir: "dist-admin", emptyOutDir: true },
     server: {
       host: env.BOOKSTORE_VITE_HOST || "127.0.0.1",
-      port: envPort(env.BOOKSTORE_VITE_PORT, 8081),
+      port: envPort(env.BOOKSTORE_VITE_PORT, 12345),
       strictPort: envBoolean(env.BOOKSTORE_VITE_STRICT_PORT, true),
       allowedHosts,
       proxy: {
