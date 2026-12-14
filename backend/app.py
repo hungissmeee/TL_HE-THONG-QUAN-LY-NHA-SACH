@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from backend.session_store import SessionStore
 from backend.settings import Settings
+from backend.http_utils import secure_cookie_for_request
 from backend.sql_identity import IdentityError, connect_as_sql_login, read_sql_principal
 
 logger = logging.getLogger("bookstore.web")
@@ -142,8 +143,9 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
             if db is not None:
                 db.close()
 
-        response.set_cookie(key=app.state.settings.session_cookie_name, value=session_id, max_age=app.state.settings.session_absolute_seconds, httponly=True, secure=app.state.settings.cookie_secure, samesite="lax", path="/")
-        response.set_cookie(key=app.state.settings.csrf_cookie_name, value=csrf_token, max_age=app.state.settings.session_absolute_seconds, httponly=False, secure=app.state.settings.cookie_secure, samesite="lax", path="/")
+        cookie_secure = secure_cookie_for_request(request)
+        response.set_cookie(key=app.state.settings.session_cookie_name, value=session_id, max_age=app.state.settings.session_absolute_seconds, httponly=True, secure=cookie_secure, samesite="lax", path="/")
+        response.set_cookie(key=app.state.settings.csrf_cookie_name, value=csrf_token, max_age=app.state.settings.session_absolute_seconds, httponly=False, secure=cookie_secure, samesite="lax", path="/")
         return {"authenticated": True, "user": principal["user"], "permissions": principal["permissions"], "csrf_header": "X-CSRF-Token", "csrf_cookie_name": app.state.settings.csrf_cookie_name}
 
     @app.get("/api/v1/auth/me", tags=["authentication"])
@@ -190,8 +192,9 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
             if session is not None:
                 _check_csrf(request, session, settings)
             app.state.session_store.revoke(session_id)
-        response.delete_cookie(settings.session_cookie_name, path="/", httponly=True, secure=settings.cookie_secure, samesite="lax")
-        response.delete_cookie(settings.csrf_cookie_name, path="/", httponly=False, secure=settings.cookie_secure, samesite="lax")
+        cookie_secure = secure_cookie_for_request(request)
+        response.delete_cookie(settings.session_cookie_name, path="/", httponly=True, secure=cookie_secure, samesite="lax")
+        response.delete_cookie(settings.csrf_cookie_name, path="/", httponly=False, secure=cookie_secure, samesite="lax")
         return {"authenticated": False}
 
     from backend.routes.catalogs import router as catalogs_router
@@ -218,7 +221,6 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(reports_router)
     app.include_router(storefront_router)
     app.include_router(online_orders_router)
-
     return app
 
 

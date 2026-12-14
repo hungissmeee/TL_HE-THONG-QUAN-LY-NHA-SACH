@@ -35,6 +35,7 @@ export default defineConfig(({ mode }) => {
         "/api": {
           target: env.BOOKSTORE_API_TARGET || "http://127.0.0.1:8000",
           changeOrigin: false,
+          headers: { "X-Forwarded-Proto": "http" },
         },
       },
     },

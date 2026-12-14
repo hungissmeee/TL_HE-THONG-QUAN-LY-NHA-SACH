@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: env.BOOKSTORE_SHOP_VITE_HOST || "127.0.0.1",
-      port: Number(env.BOOKSTORE_SHOP_VITE_PORT || 80),
+      port: Number(env.BOOKSTORE_SHOP_VITE_PORT || 5173),
       strictPort: (env.BOOKSTORE_SHOP_VITE_STRICT_PORT || "true").toLowerCase() !== "false",
       allowedHosts,
       proxy: {

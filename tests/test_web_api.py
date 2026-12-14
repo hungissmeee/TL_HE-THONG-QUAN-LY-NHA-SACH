@@ -56,8 +56,25 @@ class WebApiTests(unittest.TestCase):
         self.assertIn("bookstore_session", response.cookies)
         self.assertIn("bookstore_csrf", response.cookies)
         self.assertIn("httponly", response.headers["set-cookie"].casefold())
+        self.assertNotIn("; secure", response.headers["set-cookie"].casefold())
         connect.assert_called_once_with("NV001", "correct-password")
         self.db.close.assert_called_once()
+
+    def test_https_request_sets_secure_session_and_csrf_cookies(self):
+        secure_client = TestClient(self.app, base_url="https://testserver")
+        with patch("backend.app.connect_as_sql_login", return_value=self.db), patch(
+            "backend.app.read_sql_principal", return_value=self.principal
+        ):
+            response = secure_client.post(
+                "/api/v1/auth/login",
+                json={"username": "NV001", "password": "correct-password"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        set_cookie = response.headers["set-cookie"].casefold()
+        self.assertIn("bookstore_session=", set_cookie)
+        self.assertIn("bookstore_csrf=", set_cookie)
+        self.assertEqual(set_cookie.count("; secure"), 2)
 
     def test_configurable_csrf_cookie_name_is_returned_and_accepted(self):
         custom = Settings(

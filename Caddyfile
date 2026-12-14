@@ -1,0 +1,22 @@
+qhung.ddns.net {
+    encode zstd gzip
+
+    # Send API requests directly to FastAPI; preserve the original HTTPS scheme.
+    @api path /api/*
+    handle @api {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    # Serve the compiled customer storefront and support client-side routes.
+    handle {
+        root * ./web/dist-shop
+        try_files {path} /storefront.html
+        file_server
+    }
+
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Strict-Transport-Security "max-age=31536000"
+    }
+}

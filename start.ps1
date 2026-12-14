@@ -41,29 +41,38 @@ if ($MissingDefaults.Count -gt 0) {
     Write-Host "Da bo sung bien moi vao .env va giu nguyen cau hinh da co."
 }
 
-# Keep the Shop/Admin browser URLs on HTTP. VNPay callback URLs are deliberately
-# excluded: VNPay requires an HTTPS Return URL and an SSL-protected IPN endpoint.
+# Keep Admin on LAN HTTP while the public Shop is served by Caddy over HTTPS.
 $UpdatedLines = New-Object 'System.Collections.Generic.List[string]'
 foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     if ($Line -match '^\s*BOOKSTORE_DOMAIN\s*=') {
         continue
     }
 
-    # Migrate only the previous default Admin port. Custom values are preserved.
+    # Migrate the previous default Admin/Shop ports without overriding custom Admin ports.
     if ($Line -match '^\s*BOOKSTORE_VITE_PORT\s*=\s*8081\s*(#.*)?$') {
         $Line = $Line.Replace('8081', '12345')
     }
+    if ($Line -match '^\s*BOOKSTORE_SHOP_VITE_HOST\s*=') {
+        $Line = 'BOOKSTORE_SHOP_VITE_HOST=127.0.0.1'
+    }
+    if ($Line -match '^\s*BOOKSTORE_SHOP_VITE_PORT\s*=\s*80\s*(#.*)?$') {
+        $Line = 'BOOKSTORE_SHOP_VITE_PORT=5173'
+    }
 
-    if ($Line -match '^\s*BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL)\s*=') {
-        $Line = $Line.Replace('https://', 'http://')
+    if ($Line -match '^\s*BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL|VNPAY_RETURN_URL|VNPAY_IPN_URL)\s*=') {
+        $Line = $Line.Replace('http://qhung.ddns.net', 'https://qhung.ddns.net')
     }
 
     if ($Line -match '^\s*BOOKSTORE_API_PROXY_HEADERS\s*=') {
-        $Line = 'BOOKSTORE_API_PROXY_HEADERS=false'
+        $Line = 'BOOKSTORE_API_PROXY_HEADERS=true'
+    }
+    if ($Line -match '^\s*BOOKSTORE_API_FORWARDED_ALLOW_IPS\s*=') {
+        $Line = 'BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1'
     }
 
+    # Cookie Secure is derived from the original request scheme (HTTPS Shop / HTTP Admin).
     if ($Line -match '^\s*BOOKSTORE_COOKIE_SECURE\s*=') {
-        $Line = 'BOOKSTORE_COOKIE_SECURE=false'
+        continue
     }
 
     $UpdatedLines.Add($Line)
@@ -105,6 +114,31 @@ if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_module
     }
 }
 
+$CaddyCommand = Get-Command "caddy.exe" -ErrorAction SilentlyContinue
+$CaddyPath = if ($CaddyCommand) {
+    $CaddyCommand.Source
+} elseif (Test-Path (Join-Path $ProjectRoot "caddy.exe")) {
+    Join-Path $ProjectRoot "caddy.exe"
+} else {
+    throw "Khong tim thay caddy.exe. Hay cai Caddy va them vao PATH, hoac dat caddy.exe tai thu muc goc repository."
+}
+$Caddyfile = Join-Path $ProjectRoot "Caddyfile"
+if (-not (Test-Path -LiteralPath $Caddyfile)) {
+    throw "Khong tim thay Caddyfile tai thu muc goc repository."
+}
+
+Write-Host "Dang build Shop de Caddy phuc vu file tinh..."
+Push-Location $WebDirectory
+try {
+    npm run build:shop
+    if ($LASTEXITCODE -ne 0) {
+        throw "Khong build duoc Shop frontend."
+    }
+}
+finally {
+    Pop-Location
+}
+
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
     $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
@@ -128,22 +162,36 @@ if ($LASTEXITCODE -ne 0) {
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
+$EscapedCaddy = $CaddyPath.Replace("'", "''")
+$EscapedCaddyfile = $Caddyfile.Replace("'", "''")
 $BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
 $AdminCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:admin"
-$ShopCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:shop"
+$CaddyCommandLine = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
 
-Write-Host "Dang mo backend, Admin va Shop trong ba cua so PowerShell rieng..."
+Write-Host "Kiem tra Caddyfile..."
+Push-Location $ProjectRoot
+try {
+    & $CaddyPath validate --config $Caddyfile --adapter caddyfile
+    if ($LASTEXITCODE -ne 0) {
+        throw "Caddyfile khong hop le."
+    }
+}
+finally {
+    Pop-Location
+}
+
+Write-Host "Dang mo backend, Admin va Caddy trong ba cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
 )
-Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
-    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $ShopCommand
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $CaddyCommandLine
 )
 
-Write-Host "SHOP:  http://localhost:80 (BOOKSTORE_SHOP_VITE_PORT)"
-Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT)"
-Write-Host "API:   http://127.0.0.1:8000"
-Write-Host "Dung tung cua so PowerShell bang Ctrl+C khi can."
+Write-Host "SHOP:  https://qhung.ddns.net (Caddy HTTPS)"
+Write-Host "ADMIN: http://localhost:12345 (chi truy cap trong LAN)"
+Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
+Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."
