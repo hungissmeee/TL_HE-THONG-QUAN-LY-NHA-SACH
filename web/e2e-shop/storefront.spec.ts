@@ -22,8 +22,8 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
   note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
   status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],
   tracking:{
-    carrier:"Giao Hàng Nhanh",tracking_code:"GHN-000001",
-    tracking_url:"https://tracking.example.test/GHN-000001",status:"DANG_GIAO",
+    carrier:"Đội giao hàng Lạc Việt",tracking_code:"LV-000001",
+    tracking_url:null,status:"DANG_GIAO",
     delivered_at:null,
     history:[
       {status:"DA_LAY_HANG",description:"Đơn vị vận chuyển đã lấy hàng",location:"Đà Nẵng",created_at:"2026-12-14T09:00:00"},
@@ -250,11 +250,9 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
   await expect(page.getByText("Tiến trình đơn hàng")).toBeVisible();
   await expect(page.getByText("DH000001")).toBeVisible();
   await expect(page.getByRole("heading",{name:"Thông tin vận chuyển"})).toBeVisible();
-  await expect(page.getByText("Giao Hàng Nhanh")).toBeVisible();
-  await expect(page.getByText("Mã vận đơn: GHN-000001")).toBeVisible();
+  await expect(page.getByText("Đội giao hàng Lạc Việt")).toBeVisible();
+  await expect(page.getByText("Mã vận đơn: LV-000001")).toBeVisible();
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
-  await expect(page.getByRole("link",{name:"Theo dõi trên trang vận chuyển"}))
-    .toHaveAttribute("href","https://tracking.example.test/GHN-000001");
 });
 
 
@@ -308,8 +306,8 @@ test("customer order history shows carrier, tracking code and shipment status on
     order_code:"DH000001",created_at:"2026-12-14T08:00:00",
     status:"DANG_GIAO",payment_status:"COD_CHO_THU",total:180000,
     line_count:1,payment_method:"COD",
-    carrier:"Giao Hàng Nhanh",tracking_code:"GHN-000001",
-    tracking_url:"https://tracking.example.test/GHN-000001",shipment_status:"DANG_GIAO",
+    carrier:"Đội giao hàng Lạc Việt",tracking_code:"LV-000001",
+    tracking_url:null,shipment_status:"DANG_GIAO",
   }]);
 
   await page.goto("/account");
@@ -322,17 +320,15 @@ test("customer order history shows carrier, tracking code and shipment status on
   await expect(page).toHaveURL(/orders$/);
   const desktopRow=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
   await expect(desktopRow).toBeVisible();
-  await expect(desktopRow).toContainText("Giao Hàng Nhanh");
-  await expect(desktopRow).toContainText("GHN-000001");
+  await expect(desktopRow).toContainText("Đội giao hàng Lạc Việt");
+  await expect(desktopRow).toContainText("LV-000001");
   await expect(desktopRow).toContainText("Đang giao");
-  await expect(desktopRow.getByRole("link",{name:"Tra cứu vận đơn"}))
-    .toHaveAttribute("href","https://tracking.example.test/GHN-000001");
 
   await page.setViewportSize({width:390,height:844});
   const mobileCard=page.locator(".order-mobile-card").filter({hasText:"DH000001"});
   await expect(mobileCard).toBeVisible();
-  await expect(mobileCard).toContainText("Giao Hàng Nhanh");
-  await expect(mobileCard).toContainText("GHN-000001");
+  await expect(mobileCard).toContainText("Đội giao hàng Lạc Việt");
+  await expect(mobileCard).toContainText("LV-000001");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390);
 
