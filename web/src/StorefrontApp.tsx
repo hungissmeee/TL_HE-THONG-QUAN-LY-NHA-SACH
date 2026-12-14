@@ -393,9 +393,7 @@ function StorefrontApp(){
       });
       if(result.payment_url){window.location.assign(result.payment_url);return;}
       await loadCart();
-      const detailResult=await loadOrder(result.order_code);
-      setOrder(detailResult);setNotice("Đặt hàng thành công. Mã đơn: "+result.order_code);
-      window.history.pushState({},"","/orders/"+result.order_code);
+      go("/orders/"+result.order_code);
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể đặt hàng.");}
     finally{setBusy(false);}
   }
