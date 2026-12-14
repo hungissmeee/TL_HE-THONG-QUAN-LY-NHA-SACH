@@ -405,8 +405,14 @@ def login_customer(
     email = str(payload.email).strip().casefold()
     client_ip = request.client.host if request.client else "unknown"
     store = request.app.state.store_sessions
-    if store.is_login_rate_limited(email, client_ip):
-        raise HTTPException(status_code=429, detail="Đăng nhập quá nhiều lần. Vui lòng thử lại sau 15 phút.")
+    try:
+        if store.is_login_rate_limited(email, client_ip):
+            raise HTTPException(status_code=429, detail="Đăng nhập quá nhiều lần. Vui lòng thử lại sau 15 phút.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Không thể kiểm tra giới hạn đăng nhập khách hàng")
+        raise HTTPException(status_code=503, detail="Dịch vụ đăng nhập tạm thời chưa sẵn sàng.") from exc
     cursor = connection.cursor()
     try:
         cursor.execute("""
@@ -420,7 +426,11 @@ def login_customer(
             or str(row[5]).upper() != "HOAT_DONG"
             or not verify_password(payload.password, str(row[4]))
         ):
-            store.register_login_failure(email, client_ip)
+            try:
+                store.register_login_failure(email, client_ip)
+            except Exception as exc:
+                logger.exception("Không thể ghi nhận lần đăng nhập khách hàng thất bại")
+                raise HTTPException(status_code=503, detail="Không thể cập nhật bảo vệ đăng nhập. Vui lòng thử lại.") from exc
             raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không chính xác.")
         store.clear_login_failures(email, client_ip)
         cursor.execute("""
@@ -1377,9 +1387,25 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
 @router.post("/orders/lookup")
 def lookup_store_order(
     payload: OrderLookup,
+    request: Request,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
+    store = request.app.state.store_sessions
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        blocked = store.consume_lookup_attempt(
+            payload.order_code, payload.receiver_phone, client_ip
+        )
+    except Exception as exc:
+        logger.exception("Không thể kiểm tra giới hạn tra cứu đơn hàng")
+        raise HTTPException(status_code=503, detail="Chức năng tra cứu đơn tạm thời chưa sẵn sàng.") from exc
+    if blocked:
+        raise HTTPException(
+            status_code=429,
+            detail="Bạn đã tra cứu quá nhiều lần. Vui lòng thử lại sau 15 phút.",
+            headers={"Retry-After": "900"},
+        )
     cursor = connection.cursor()
     try:
         cursor.execute("""

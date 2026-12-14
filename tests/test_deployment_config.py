@@ -37,6 +37,21 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertIn("$CurrentEnv = [string]::Join", script)
         self.assertIn("[System.IO.File]::WriteAllText", script)
 
+    def test_session_encryption_key_is_generated_once_and_not_committed(self):
+        script = (ROOT / "start.ps1").read_text(encoding="utf-8")
+        environment = (ROOT / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("BOOKSTORE_SESSION_ENCRYPTION_KEY=", environment)
+        self.assertIn("RandomNumberGenerator", script)
+        self.assertIn("BOOKSTORE_SESSION_ENCRYPTION_KEY", script)
+        self.assertIn(".env", (ROOT / ".gitignore").read_text(encoding="utf-8"))
+
+    def test_backup_script_verifies_database_before_retention_cleanup(self):
+        script = (ROOT / "scripts" / "backup_database.ps1").read_text(encoding="utf-8")
+        self.assertIn("BACKUP DATABASE", script)
+        self.assertIn("RESTORE VERIFYONLY", script)
+        self.assertLess(script.index("RESTORE VERIFYONLY"), script.index("Remove-Item"))
+        self.assertIn("CHECKSUM", script)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,19 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     $UpdatedLines.Add($Line)
 }
 
+# Create a stable Fernet key once and persist it in .env. Never print or commit it.
+$KeyLine = $UpdatedLines | Where-Object { $_ -match '^\s*BOOKSTORE_SESSION_ENCRYPTION_KEY\s*=' } | Select-Object -First 1
+$KeyValue = if ($KeyLine) { ($KeyLine -split '=', 2)[1].Trim().Trim('"').Trim("'") } else { "" }
+if ([string]::IsNullOrWhiteSpace($KeyValue)) {
+    $RandomBytes = New-Object byte[] 32
+    $RandomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $RandomGenerator.GetBytes($RandomBytes) } finally { $RandomGenerator.Dispose() }
+    $KeyValue = [Convert]::ToBase64String($RandomBytes).Replace('+', '-').Replace('/', '_')
+    $UpdatedLines = @($UpdatedLines | Where-Object { $_ -notmatch '^\s*BOOKSTORE_SESSION_ENCRYPTION_KEY\s*=' })
+    $UpdatedLines += "BOOKSTORE_SESSION_ENCRYPTION_KEY=$KeyValue"
+    Write-Host "Da tao khoa ma hoa session va luu trong .env. Hay backup .env an toan."
+}
+
 $CurrentEnv = [string]::Join([Environment]::NewLine, $UpdatedLines.ToArray())
 $Utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 [System.IO.File]::WriteAllText($EnvFile, $CurrentEnv, $Utf8NoBom)
@@ -149,7 +162,7 @@ if (-not (Test-Path $Python)) {
 }
 
 Write-Host "Kiem tra dependencies backend..."
-& $Python -c "import dotenv, fastapi, uvicorn, pyodbc"
+& $Python -c "import dotenv, fastapi, uvicorn, pyodbc, cryptography"
 if ($LASTEXITCODE -ne 0) {
     $BackendRequirements = Join-Path (Join-Path $ProjectRoot "backend") "requirements.txt"
     Write-Host "Dang cai dependencies backend tu $BackendRequirements..."

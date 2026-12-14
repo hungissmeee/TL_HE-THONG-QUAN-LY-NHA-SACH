@@ -20,17 +20,13 @@ def _as_bool(name: str, default: bool = False) -> bool:
 
 
 def main() -> None:
-    workers = int(os.getenv("BOOKSTORE_API_WORKERS", "1"))
-    if workers != 1:
-        raise SystemExit(
-            "BOOKSTORE_API_WORKERS phải bằng 1 vì session hiện lưu trong RAM."
-        )
+    workers = max(1, int(os.getenv("BOOKSTORE_API_WORKERS", "1")))
 
     uvicorn.run(
         "backend.app:app",
         host=os.getenv("BOOKSTORE_API_HOST", "127.0.0.1"),
         port=int(os.getenv("BOOKSTORE_API_PORT", "8000")),
-        workers=1,
+        workers=workers,
         proxy_headers=_as_bool("BOOKSTORE_API_PROXY_HEADERS", False),
         forwarded_allow_ips=os.getenv(
             "BOOKSTORE_API_FORWARDED_ALLOW_IPS", "127.0.0.1"

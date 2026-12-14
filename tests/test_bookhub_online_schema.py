@@ -114,6 +114,25 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE", migration31)
 
 
+    def test_persistent_session_and_rate_limit_migration_uses_hashed_tokens(self):
+        migration = (
+            ROOT / "database" / "migrations"
+            / "034_persistent_sessions_and_rate_limits.sql"
+        ).read_text(encoding="utf-8-sig")
+        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        for table in (
+            "BOOKHUB_WEB_SESSION",
+            "BOOKHUB_STOREFRONT_SESSION",
+            "BOOKHUB_RATE_LIMIT",
+        ):
+            with self.subTest(table=table):
+                self.assertIn(f"CREATE TABLE dbo.{table}", migration)
+                self.assertIn(f"ON dbo.{table} TO rl_OnlineStoreApi", migration)
+        self.assertIn("SQL_PASSWORD_CIPHER", migration)
+        self.assertIn("SESSION_HASH CHAR(64)", migration)
+        self.assertNotIn("CLIENT_IP VARCHAR", migration.upper())
+        self.assertIn("Migration 034 - Persistent BookHub sessions", install_script)
+
     def test_storefront_customer_addresses_and_order_reads_have_least_privilege_grants(self):
         migration = (
             ROOT / "database" / "migrations"

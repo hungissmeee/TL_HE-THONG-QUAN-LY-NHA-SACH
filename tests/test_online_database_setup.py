@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.online_database import connect_online_database
+from backend.online_security import StoreSessionStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,6 +28,7 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         app = create_app()
         connection = Mock()
         app.state.online_db_factory = Mock(return_value=connection)
+        app.state.store_sessions = StoreSessionStore()
         client = TestClient(app)
 
         session = client.get("/api/v1/storefront/session")

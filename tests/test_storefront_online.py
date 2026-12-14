@@ -58,6 +58,25 @@ class StorefrontSecurityTests(unittest.TestCase):
         self.assertNotEqual(hash_session_key(token), token)
         self.assertEqual(len(hash_session_key(token)), 64)
 
+    def test_guest_order_lookup_rate_limit_blocks_repeated_pair_and_ip(self):
+        store = StoreSessionStore()
+        for _ in range(5):
+            self.assertFalse(
+                store.consume_lookup_attempt("DH0001", "0912345678", "203.0.113.10")
+            )
+        self.assertTrue(
+            store.consume_lookup_attempt("DH0001", "0912345678", "203.0.113.10")
+        )
+        # A caller cannot bypass the per-IP ceiling by rotating order codes/phones.
+        blocked = False
+        for index in range(26):
+            blocked = store.consume_lookup_attempt(
+                f"DH{index + 2:04d}", f"09{index + 1:08d}", "203.0.113.10"
+            )
+            if blocked:
+                break
+        self.assertTrue(blocked)
+
 
 class _FakeGenreCursor:
     def __init__(self):

@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
+import time
+import uuid
+from logging.handlers import TimedRotatingFileHandler
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Generator
 
@@ -97,12 +102,46 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
 def create_app(settings: Settings | None = None, session_store: SessionStore | None = None) -> FastAPI:
     app = FastAPI(title="Hệ thống quản lý nhà sách", version="1.0.0", description="API cho Hệ thống quản lý nhà sách.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
     app.state.settings = settings or Settings.from_env()
-    app.state.session_store = session_store or SessionStore(app.state.settings)
-    # Storefront uses a separate SQL Login restricted by rl_OnlineStoreApi.
+    app.state.require_persistent_sessions = session_store is None
+    # Employee sessions store an encrypted SQL password in SQL Server so each
+    # request can reconnect under that employee's own SQL identity.
     from backend.online_database import connect_online_database
     from backend.online_security import StoreSessionStore
     app.state.online_db_factory = connect_online_database
-    app.state.store_sessions = StoreSessionStore()
+    encryption_key = os.getenv("BOOKSTORE_SESSION_ENCRYPTION_KEY", "").strip()
+    app.state.session_store = session_store or SessionStore(
+        app.state.settings,
+        connection_factory=connect_online_database if encryption_key else None,
+        encryption_key=encryption_key or None,
+    )
+    app.state.store_sessions = StoreSessionStore(
+        connection_factory=connect_online_database,
+    )
+
+    # Rotating server logs are useful on Windows, where the app is normally
+    # run in a few PowerShell windows. Never log request bodies, cookies or query strings.
+    log_directory = os.getenv("BOOKSTORE_LOG_DIR", "logs").strip()
+    if log_directory:
+        Path(log_directory).mkdir(parents=True, exist_ok=True)
+        file_handler = TimedRotatingFileHandler(
+            str(Path(log_directory) / f"bookhub-api-{os.getpid()}.log"),
+            when="midnight",
+            backupCount=14,
+            encoding="utf-8",
+            delay=True,
+        )
+        file_handler.setFormatter(logging.Formatter(
+            "%(asctime)s %(levelname)s %(name)s %(message)s"
+        ))
+        root_logger = logging.getLogger()
+        if not any(
+            isinstance(handler, TimedRotatingFileHandler)
+            and getattr(handler, "baseFilename", "").endswith(f"bookhub-api-{os.getpid()}.log")
+            for handler in root_logger.handlers
+        ):
+            root_logger.addHandler(file_handler)
+            if root_logger.level > logging.INFO:
+                root_logger.setLevel(logging.INFO)
     if app.state.settings.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
 
@@ -112,16 +151,74 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
 
     @app.get("/api/v1/health/ready", tags=["health"])
     def readiness():
-        # Phiên được lưu trong RAM; SQL được kiểm tra khi login và khi xử lý request.
-        return {"status": "ready", "session_store": "memory"}
+        if (
+            not app.state.session_store.persistent
+            or not app.state.store_sessions.persistent
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Kho phiên SQL Server chưa được cấu hình. "
+                    "Kiểm tra migration 034 và BOOKSTORE_SESSION_ENCRYPTION_KEY."
+                ),
+            )
+        try:
+            app.state.session_store.ping()
+            app.state.store_sessions.ping()
+        except Exception as exc:
+            logger.exception("BookHub readiness check failed")
+            raise HTTPException(
+                status_code=503,
+                detail="Cơ sở dữ liệu hoặc kho phiên chưa sẵn sàng.",
+            ) from exc
+        return {
+            "status": "ready",
+            "session_store": "sqlserver",
+            "storefront_session_store": "sqlserver",
+        }
+
+    @app.middleware("http")
+    async def request_logging(request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID", "").strip()
+        if not request_id or len(request_id) > 80 or any(ch.isspace() for ch in request_id):
+            request_id = uuid.uuid4().hex
+        started = time.perf_counter()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            response.headers["X-Request-ID"] = request_id
+            return response
+        except Exception:
+            logger.exception(
+                "Unhandled request error request_id=%s method=%s path=%s",
+                request_id, request.method, request.url.path,
+            )
+            raise
+        finally:
+            logging.getLogger("bookstore.access").info(
+                "request_id=%s method=%s path=%s status=%s duration_ms=%.1f",
+                request_id, request.method, request.url.path,
+                status_code, (time.perf_counter() - started) * 1000,
+            )
 
     @app.post("/api/v1/auth/login", tags=["authentication"])
     def login(payload: LoginRequest, request: Request, response: Response):
+        if app.state.require_persistent_sessions and not app.state.session_store.persistent:
+            raise HTTPException(
+                status_code=503,
+                detail="Kho phiên nhân viên chưa sẵn sàng. Chạy start.ps1 để tạo khóa session và kiểm tra migration 034.",
+            )
         username, ip = payload.username.strip(), _client_ip(request)
         if not username:
             raise HTTPException(status_code=422, detail="Vui lòng nhập tài khoản.")
-        if app.state.session_store.is_login_rate_limited(username, ip):
-            raise HTTPException(status_code=429, detail="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 60 giây.")
+        try:
+            limited = app.state.session_store.is_login_rate_limited(username, ip)
+        except Exception as exc:
+            logger.exception("Không thể kiểm tra giới hạn đăng nhập")
+            raise HTTPException(status_code=503, detail="Dịch vụ đăng nhập tạm thời chưa sẵn sàng.") from exc
+        if limited:
+            raise HTTPException(status_code=429, detail="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.")
 
         db = None
         try:
@@ -135,7 +232,11 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
             raise
         except Exception as exc:
             if _is_sql_authentication_error(exc):
-                app.state.session_store.register_login_failure(username, ip)
+                try:
+                    app.state.session_store.register_login_failure(username, ip)
+                except Exception:
+                    logger.exception("Không thể ghi nhận lần đăng nhập thất bại")
+                    raise HTTPException(status_code=503, detail="Không thể cập nhật bảo vệ đăng nhập. Vui lòng thử lại.") from exc
                 raise HTTPException(status_code=401, detail="Tài khoản hoặc mật khẩu không chính xác.") from exc
             logger.exception("Lỗi khi tạo phiên đăng nhập SQL Server")
             raise HTTPException(status_code=503, detail="Không thể kết nối hoặc xác thực với SQL Server.") from exc

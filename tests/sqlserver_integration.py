@@ -1,6 +1,7 @@
 """BookHub Online integration checks against a disposable SQL Server instance."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -340,7 +341,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
+        from cryptography.fernet import Fernet
+
         from backend.online_security import StoreSessionStore, hash_session_key
+        from backend.session_store import SessionStore
+        from backend.settings import Settings
         from backend.routes.storefront import router as storefront_router
 
         def connect_as_store_api():
@@ -354,7 +359,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             return connection
 
         app = FastAPI()
-        app.state.store_sessions = StoreSessionStore()
+        app.state.store_sessions = StoreSessionStore(connection_factory=connect_as_store_api)
         app.state.online_db_factory = connect_as_store_api
         app.include_router(storefront_router)
 
@@ -437,6 +442,79 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             session_token = client.cookies.get("bookstore_store_session")
             self.assertTrue(session_token)
             session_hash = hash_session_key(session_token)
+
+        # A new StoreSessionStore instance (representing another worker/restart)
+        # must be able to load the same session using only the bearer-token hash.
+        restored_store = StoreSessionStore(connection_factory=connect_as_store_api)
+        restored_session = restored_store.load(session_token)
+        self.assertIsNotNone(restored_session)
+        self.assertEqual(restored_session["csrf_token"], csrf_token)
+        self.assertIsNone(restored_session["customer_code"])
+
+        # Customer login failures and guest order lookups are shared across instances.
+        for _ in range(5):
+            restored_store.register_login_failure("rate@example.test", "203.0.113.1")
+        second_store = StoreSessionStore(connection_factory=connect_as_store_api)
+        self.assertTrue(second_store.is_login_rate_limited("rate@example.test", "203.0.113.1"))
+        second_store.clear_login_failures("rate@example.test", "203.0.113.1")
+        for _ in range(5):
+            self.assertFalse(
+                restored_store.consume_lookup_attempt("DH-RATE-1", "0912345678", "203.0.113.2")
+            )
+        self.assertTrue(
+            second_store.consume_lookup_attempt("DH-RATE-1", "0912345678", "203.0.113.2")
+        )
+
+        # Staff session SQL passwords are encrypted at rest; a different worker
+        # can decrypt them only when it has the same external Fernet key.
+        settings = Settings(
+            session_cookie_name="bookstore_session",
+            csrf_cookie_name="bookstore_csrf",
+            session_idle_seconds=60,
+            session_absolute_seconds=300,
+            cookie_secure=True,
+            allowed_origins=(),
+        )
+        encryption_key = Fernet.generate_key().decode("ascii")
+        staff_store_a = SessionStore(
+            settings, connection_factory=connect_as_store_api,
+            encryption_key=encryption_key,
+        )
+        principal = {
+            "user": {"username": "ci_manager", "role": "Quản lý"},
+            "permissions": ["online_orders"],
+        }
+        staff_token, staff_csrf, _ = staff_store_a.create(
+            "ci_manager", "CI-employee-SQL-password", principal
+        )
+        staff_store_b = SessionStore(
+            settings, connection_factory=connect_as_store_api,
+            encryption_key=encryption_key,
+        )
+        staff_session = staff_store_b.load(staff_token)
+        self.assertIsNotNone(staff_session)
+        self.assertEqual(staff_session["sql_password"], "CI-employee-SQL-password")
+        self.assertEqual(staff_session["csrf_token"], staff_csrf)
+        changed_principal = {
+            "user": {"username": "ci_manager", "role": "Quản lý"},
+            "permissions": ["online_orders", "reports"],
+        }
+        staff_store_b.update_principal(staff_token, staff_session, changed_principal)
+        staff_store_b.rotate_sql_password(
+            staff_token, staff_session, "CI-new-SQL-password", changed_principal
+        )
+        self.assertEqual(
+            staff_store_a.load(staff_token)["sql_password"], "CI-new-SQL-password"
+        )
+        session_row = self.database.cursor().execute("""
+            SELECT SESSION_HASH, SQL_PASSWORD_CIPHER
+            FROM dbo.BOOKHUB_WEB_SESSION WHERE SESSION_HASH = ?;
+        """, hashlib.sha256(staff_token.encode("utf-8")).hexdigest()).fetchone()
+        self.assertIsNotNone(session_row)
+        self.assertNotEqual(session_row[0], staff_token)
+        self.assertNotIn("CI-new-SQL-password", session_row[1])
+        staff_store_b.revoke(staff_token)
+        self.assertIsNone(staff_store_a.load(staff_token))
 
         cursor = self.database.cursor()
         try:

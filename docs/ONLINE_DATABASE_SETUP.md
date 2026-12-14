@@ -1,27 +1,26 @@
 # Cấu hình database cho BookHub Online
 
-Thông báo “Phân hệ bán hàng online chưa được cấu hình kết nối cơ sở dữ liệu” xuất hiện khi backend thiếu một hoặc cả hai biến BOOKSTORE_ONLINE_SQL_USER, BOOKSTORE_ONLINE_SQL_PASSWORD, hoặc SQL Login dịch vụ không kết nối được.
+BookHub Online dùng một SQL Login dịch vụ riêng cho Shop. Tài khoản này thuộc role `rl_OnlineStoreApi`, không dùng SQL Login nhân viên và không được cấp `db_owner`.
 
-BookHub Online dùng SQL Login dịch vụ riêng, không dùng tài khoản nhân viên hoặc khách hàng.
+## 1. Kiểm tra SQL Server và migrations
 
-## 1. Kiểm tra database và migrations
-
-- SQL Server đang chạy và máy FastAPI truy cập được.
-- Database CSDLQLNHASACH tồn tại.
-- Đã áp dụng migrations theo đúng thứ tự: 027, 028, 029, 030, 031 và 033. Xem các file trong database/migrations; không bỏ qua migration 033 vì migration này cấp quyền CRUD sổ địa chỉ và đọc thông tin vận đơn/lịch sử tracking.
+- SQL Server đang chạy, máy FastAPI truy cập được và database `CSDLQLNHASACH` tồn tại.
 - SQL Server bật SQL Server Authentication (Mixed Mode).
+- Đã áp dụng migrations theo thứ tự: `027`, `028`, `029`, `030`, `031`, `033`, `034`.
+- Migration 033 cấp quyền sổ địa chỉ/đọc tracking.
+- Migration 034 tạo kho session nhân viên, session khách Shop và bảng giới hạn tần suất dùng chung. Health endpoint `/api/v1/health/ready` sẽ trả 503 nếu chưa kết nối được các bảng này.
 
-Khi dựng database mới, dùng database/script.sql theo hướng dẫn cài đặt tổng thể. Khi cập nhật database hiện hữu, backup trước và chỉ chạy những migration chưa được áp dụng.
+Khi dựng database mới, có thể chạy `database/script.sql` bằng tài khoản DBA. Khi cập nhật database đang dùng, hãy backup trước và chạy từng migration chưa được áp dụng; không chạy lại script khởi tạo database trên database hiện hữu.
 
 ## 2. Tạo SQL Login dịch vụ
 
-Mở database/setup_online_login.sql bằng SSMS. Thay mật khẩu mẫu bằng một mật khẩu ngẫu nhiên mạnh, sau đó chạy toàn bộ script bằng tài khoản DBA.
+Mở `database/setup_online_login.sql` trong SSMS. Thay mật khẩu mẫu bằng mật khẩu ngẫu nhiên mạnh rồi chạy bằng tài khoản DBA.
 
-Script tạo login bookhub_online_api, database user cùng tên và chỉ thêm vào role rl_OnlineStoreApi. Không cấp db_owner.
+Script tạo login `bookhub_online_api`, database user cùng tên và chỉ thêm vào role `rl_OnlineStoreApi`. Không cấp `db_owner`. Không mở cổng SQL Server ra Internet.
 
 ## 3. Cấu hình file .env
 
-Mở file .env ở thư mục gốc và đặt:
+Mở file `.env` ở thư mục gốc và đặt thông tin kết nối:
 
 ```dotenv
 BOOKSTORE_SQL_SERVER=localhost
@@ -30,31 +29,50 @@ BOOKSTORE_ONLINE_SQL_USER=bookhub_online_api
 BOOKSTORE_ONLINE_SQL_PASSWORD="MAT_KHAU_BAN_VUA_TAO"
 ```
 
-Nếu SQL Server ở máy khác, sửa BOOKSTORE_SQL_SERVER thành tên máy/instance mà backend truy cập được. Không commit hoặc gửi file .env.
+Biến `BOOKSTORE_SESSION_ENCRYPTION_KEY` được `start.ps1` tự tạo một lần nếu chưa có. Đây là khóa Fernet dùng mã hóa mật khẩu SQL nhân viên trong bảng session. **Không xóa, thay đổi, commit hoặc gửi khóa này.** Hãy backup `.env` vào nơi bảo mật cùng backup database. Mất khóa khiến các session nhân viên cũ không giải mã được; nhân viên sẽ phải đăng nhập lại sau khi thay khóa.
 
-## 4. Khởi động lại và kiểm tra
+`.env` chứa mật khẩu SQL, khóa mã hóa session và bí mật VNPay. Không commit file này lên GitHub.
 
-Dừng cửa sổ backend bằng Ctrl+C, chạy lại:
+## 4. Áp dụng migration và khởi động
+
+Trên database hiện hữu, chạy lần lượt những migration còn thiếu; đặc biệt là:
+
+```text
+database/migrations/033_storefront_customer_addresses_and_order_reads.sql
+database/migrations/034_persistent_sessions_and_rate_limits.sql
+```
+
+Chạy SSMS bằng tài khoản DBA, chọn database `CSDLQLNHASACH`, rồi thực thi file. Sau đó dừng Backend cũ bằng Ctrl+C và chạy lại:
 
 ```powershell
 .\start.ps1
 ```
 
-Kiểm tra API công khai:
+Script kiểm tra/cài dependencies, tự tạo khóa session nếu cần và khởi động Backend, Admin, Caddy.
+
+## 5. Kiểm tra dịch vụ
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/storefront/products
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/storefront/genres
+Invoke-RestMethod https://qhung.ddns.net/api/v1/health/live
+Invoke-RestMethod https://qhung.ddns.net/api/v1/health/ready
+Invoke-RestMethod https://qhung.ddns.net/api/v1/storefront/products
+Invoke-RestMethod https://qhung.ddns.net/api/v1/storefront/genres
 ```
 
-Kết quả kết nối thành công là JSON có thuộc tính items. Sau khi đăng nhập khách hàng, kiểm tra thêm API /api/v1/storefront/addresses và /api/v1/storefront/orders. Khi chưa đăng nhập, hai API yêu cầu tài khoản có thể trả về 401; đó là hành vi đúng.
+- `live` xác nhận tiến trình FastAPI còn chạy.
+- `ready` xác nhận kết nối SQL và ba bảng session/rate-limit hoạt động.
+- `products` và `genres` xác nhận quyền đọc dữ liệu Shop.
 
-## 5. Nếu vẫn lỗi
+Sau khi đăng nhập khách hàng, có thể kiểm tra `/api/v1/storefront/addresses` và `/api/v1/storefront/orders`. Khi chưa đăng nhập, các endpoint này trả 401 là đúng.
 
-- Lỗi 18456: kiểm tra password, Mixed Mode và trạng thái SQL Login.
-- Không tìm thấy rl_OnlineStoreApi: kiểm tra đã chạy migration 028 chưa.
-- SELECT/INSERT/UPDATE permission denied ở DIA_CHI_KHACH_HANG: chạy migration 033 bằng tài khoản DBA.
-- Cannot open database: kiểm tra tên database, quyền user và SQL Server instance.
+## 6. Lỗi thường gặp
+
+- Lỗi 18456: kiểm tra mật khẩu SQL, Mixed Mode và trạng thái login.
+- Không tìm thấy `rl_OnlineStoreApi`: chạy migration 028.
+- SELECT/INSERT/UPDATE permission denied tại `DIA_CHI_KHACH_HANG`: chạy migration 033.
+- Không tìm thấy `BOOKHUB_WEB_SESSION`, `BOOKHUB_STOREFRONT_SESSION` hoặc `BOOKHUB_RATE_LIMIT`: chạy migration 034.
+- Health readiness trả 503: kiểm tra quyền của `bookhub_online_api`, biến kết nối và migration 034.
+- Cảnh báo không giải mã được session: kiểm tra `BOOKSTORE_SESSION_ENCRYPTION_KEY` có giống khóa đã dùng khi tạo session hay không. Nếu khóa đã mất, đổi khóa mới và yêu cầu nhân viên đăng nhập lại.
 - Không tìm thấy ODBC Driver 18: cài Microsoft ODBC Driver 18 trên máy backend.
 
-Không mở cổng SQL Server ra Internet. Website công khai cần HTTPS; không dùng tài khoản/mật khẩu thật trên môi trường HTTP hoặc máy chủ thử nghiệm không tin cậy.
+Không dùng HTTP công khai cho Shop, không mở port 1433 ra Internet và không đưa thông tin đăng nhập thật vào log.
