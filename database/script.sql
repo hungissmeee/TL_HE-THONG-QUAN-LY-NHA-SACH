@@ -7,11 +7,13 @@
     File tao database, bang, rang buoc, role, login/user admin va cap quyen.
     Khong tao du lieu mau hoac tai khoan nhan vien.
 */
--- 1. Tao database
+-- 1. Tao database (script khoi tao danh cho database moi).
 IF DB_ID(N'CSDLQLNHASACH') IS NULL
     CREATE DATABASE CSDLQLNHASACH;
 ELSE
-    PRINT N'Database CSDLQLNHASACH da ton tai; giu nguyen du lieu hien co.';
+BEGIN
+    THROW 50001, N'Database CSDLQLNHASACH da ton tai. Khong chay lai script khoi tao tren database dang su dung; hay dung migration 027-030 de nang cap.', 1;
+END;
 GO
 
 -- 2. Tao SQL Server Login admin neu chua ton tai
