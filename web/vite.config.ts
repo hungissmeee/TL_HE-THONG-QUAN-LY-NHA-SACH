@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
   return {
     envDir: projectRoot,
     plugins: [react()],
+    build: { outDir: "dist-admin", emptyOutDir: true },
     server: {
       host: env.BOOKSTORE_VITE_HOST || "127.0.0.1",
       port: envPort(env.BOOKSTORE_VITE_PORT, 5173),
