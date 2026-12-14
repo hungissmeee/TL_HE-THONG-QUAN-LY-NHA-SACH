@@ -657,7 +657,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 cursor.close()
 
             customer_orders = client.get(
-                "/api/v1/storefront/orders?limit=1&offset=0&status=CHO_XAC_NHAN&keyword=CI"
+                f"/api/v1/storefront/orders?limit=1&offset=0&status=CHO_XAC_NHAN&keyword={order_code[:2]}"
             )
             self.assertEqual(customer_orders.status_code, 200, customer_orders.text)
             self.assertEqual(customer_orders.json()["total"], 1)
