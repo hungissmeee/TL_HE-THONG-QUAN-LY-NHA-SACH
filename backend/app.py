@@ -151,6 +151,14 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
 
     @app.get("/api/v1/health/ready", tags=["health"])
     def readiness():
+        # Explicitly injected in-memory stores are used by isolated unit tests.
+        # The normal application path always requires persistent SQL sessions.
+        if not app.state.require_persistent_sessions:
+            return {
+                "status": "ready",
+                "session_store": "injected",
+                "storefront_session_store": "injected",
+            }
         if (
             not app.state.session_store.persistent
             or not app.state.store_sessions.persistent

@@ -11,14 +11,14 @@
 |---|---|---|
 | Shop | `https://qhung.ddns.net` | Công khai |
 | HTTP Shop | `http://qhung.ddns.net` | Caddy chuyển sang HTTPS |
-| Admin | `http://IP-LAN-MAY-CHU:12345` | Chỉ mạng LAN |
+| Admin | `http://IP-LAN-MAY-CHU:12345` (trên máy chủ: `http://127.0.0.1:12345`) | Chỉ mạng LAN |
 | API | `127.0.0.1:8000` | Chỉ máy chủ |
 
 Admin hiện vẫn dùng HTTP trong LAN; không đăng nhập Admin trên Wi-Fi công cộng hoặc mạng không tin cậy. Shop công khai bắt buộc HTTPS.
 
 ## 2. Điều kiện trước khi chạy
 
-1. Windows có Python, Node.js, Microsoft ODBC Driver 18 và `sqlcmd`.
+1. Windows có Python, Node.js, Microsoft ODBC Driver 18 và `sqlcmd`. Caddy nhận HTTP challenge trên port 80 và phục vụ HTTPS trên port 443.
 2. Cài Caddy và đảm bảo `caddy version` chạy được trong PowerShell; có thể đặt `caddy.exe` ở thư mục gốc repository.
 3. Tên miền `qhung.ddns.net` trỏ tới IP WAN hiện tại.
 4. Router forward TCP 80 và 443 về máy chủ. Nếu ISP dùng CGNAT hoặc chặn inbound, cần xử lý với ISP hoặc dùng tunnel HTTPS.

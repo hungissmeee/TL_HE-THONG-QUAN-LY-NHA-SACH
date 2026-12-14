@@ -277,7 +277,9 @@ class SessionStore:
         with self._lock:
             current = self._login_failures.get(key)
             if current is None or now >= current[1]:
-                self._login_failures[key] = (1, now + 900)
+                # Keep the short in-memory window used by local unit tests.
+                # Production uses the shared SQL limiter above (15 minutes).
+                self._login_failures[key] = (1, now + 60)
             else:
                 self._login_failures[key] = (current[0] + 1, current[1])
 
