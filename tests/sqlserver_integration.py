@@ -530,18 +530,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order[2], f"{session_hash[:24]}:{idempotency_key}")
             self.assertEqual(order[3], session_hash)
 
-            auto_completed_event = cursor.execute("""
-                SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT
-                FROM dbo.LICH_SU_DON_HANG
-                WHERE MADH = ? AND NGUON_CAP_NHAT = 'HE_THONG'
-                  AND NGUOI_CAP_NHAT = N'BOOKHUB_AUTO_COMPLETE';
-            """, order_code).fetchone()
-            self.assertIsNotNone(auto_completed_event)
-            self.assertEqual(auto_completed_event[0], "DA_GIAO")
-            self.assertEqual(auto_completed_event[1], "DA_HOAN_TAT")
-            self.assertEqual(auto_completed_event[2], "HE_THONG")
-            self.assertEqual(auto_completed_event[3], "BOOKHUB_AUTO_COMPLETE")
-
             hold = cursor.execute("""
                 SELECT SOLUONG_GIU, TRANGTHAI, HAN_GIU
                 FROM dbo.GIU_HANG_DON_HANG
@@ -1878,6 +1866,18 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order_delivery_event[0], "DANG_GIAO")
             self.assertEqual(order_delivery_event[1], "DA_GIAO")
             self.assertEqual(order_delivery_event[2], "NHAN_VIEN")
+
+            auto_completed_event = cursor.execute("""
+                SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT
+                FROM dbo.LICH_SU_DON_HANG
+                WHERE MADH = ? AND NGUON_CAP_NHAT = 'HE_THONG'
+                  AND NGUOI_CAP_NHAT = N'BOOKHUB_AUTO_COMPLETE';
+            """, order_code).fetchone()
+            self.assertIsNotNone(auto_completed_event)
+            self.assertEqual(auto_completed_event[0], "DA_GIAO")
+            self.assertEqual(auto_completed_event[1], "DA_HOAN_TAT")
+            self.assertEqual(auto_completed_event[2], "HE_THONG")
+            self.assertEqual(auto_completed_event[3], "BOOKHUB_AUTO_COMPLETE")
 
             hold = cursor.execute("""
                 SELECT SOLUONG_GIU, TRANGTHAI
