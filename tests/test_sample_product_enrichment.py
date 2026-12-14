@@ -6,6 +6,9 @@ from scripts.enrich_sample_product_catalog import (
     split_series_volume,
     valid_isbn,
     find_official_vietnamese_book,
+    image_candidate_matches,
+    requires_edition_confirmation,
+    MetadataLookup,
 )
 
 
@@ -153,6 +156,78 @@ class SampleCatalogEnrichmentTests(unittest.TestCase):
             "NXB Kim Đồng",
         )
         self.assertIsNotNone(match)
+
+
+    def test_generic_doraemon_and_conan_volumes_require_edition(self):
+        self.assertTrue(requires_edition_confirmation("Doraemon - Tập 1"))
+        self.assertTrue(
+            requires_edition_confirmation("Thám tử lừng danh Conan - Tập 2")
+        )
+        self.assertFalse(requires_edition_confirmation("One Piece - Tập 2"))
+
+    def test_image_search_rejects_ambiguous_book_covers_and_wrong_volumes(self):
+        self.assertFalse(
+            image_candidate_matches(
+                "Doraemon - Tập 1",
+                "Doraemon hoạt hình màu - Tập 1",
+                True,
+            )
+        )
+        self.assertTrue(
+            image_candidate_matches(
+                "One Piece - Tập 1",
+                "One Piece Tập 1: Romance Dawn",
+                True,
+            )
+        )
+        self.assertFalse(
+            image_candidate_matches(
+                "One Piece - Tập 1",
+                "One Piece Tập 2",
+                True,
+            )
+        )
+
+    def test_stationery_image_search_requires_model_code_match(self):
+        self.assertTrue(
+            image_candidate_matches(
+                "Bút bi Thiên Long TL-027 - mực xanh 0.5mm",
+                "Bút bi Thiên Long TL027 màu xanh",
+                False,
+            )
+        )
+        self.assertFalse(
+            image_candidate_matches(
+                "Bút bi Thiên Long TL-027 - mực xanh 0.5mm",
+                "Bút bi Thiên Long TL021 màu xanh",
+                False,
+            )
+        )
+
+    def test_google_books_cover_lookup_requires_exact_isbn(self):
+        lookup = MetadataLookup(delay=0)
+        lookup._google_search = lambda query, restrict_vietnamese=False: [{
+            "volumeInfo": {
+                "title": "One Piece Tập 1",
+                "industryIdentifiers": [
+                    {"type": "ISBN_13", "identifier": "9786042403900"}
+                ],
+                "imageLinks": {
+                    "thumbnail": "https://books.example/one-piece-1.jpg"
+                },
+            }
+        }]
+        import scripts.enrich_sample_product_catalog as enrichment
+        old_check = enrichment._request_image_is_available
+        enrichment._request_image_is_available = lambda url: True
+        try:
+            match = lookup.find_cover_by_isbn("9786042403900")
+        finally:
+            enrichment._request_image_is_available = old_check
+        self.assertIsNotNone(match)
+        self.assertEqual(match.url, "https://books.example/one-piece-1.jpg")
+        self.assertIn("Google Books", match.source)
+
 
 
 if __name__ == "__main__":
