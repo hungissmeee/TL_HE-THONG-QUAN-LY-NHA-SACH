@@ -114,6 +114,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         ALTER ROLE rl_NhanVienKho ADD MEMBER ci_warehouse;
         ALTER ROLE rl_ThuNgan ADD MEMBER ci_cashier;
 
+        -- Online order staff identities must exist because DON_HANG_ONLINE.MANV_XULY
+        -- references NHAN_VIEN.MANV when staff endpoints transition an order.
+        INSERT INTO dbo.NHAN_VIEN (MANV, TENNV, VAITRO, SDT)
+        VALUES
+            ('ci_manager', N'CI Manager', N'Quản lý', '0900000001'),
+            ('ci_warehouse', N'CI Warehouse', N'Nhân viên kho', '0900000002');
+
         INSERT INTO dbo.SAN_PHAM (
             MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
         )
