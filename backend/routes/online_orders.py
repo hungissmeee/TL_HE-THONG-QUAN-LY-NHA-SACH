@@ -376,7 +376,6 @@ def get_online_order(
         cursor.close()
 
 
-@router.patch("/{order_code}/status")
 def _validate_manual_order_status(status: str) -> None:
     if status == "DA_GIAO":
         raise HTTPException(
@@ -399,6 +398,7 @@ def _require_delivered_shipment(cursor, order_code: str) -> None:
         )
 
 
+@router.patch("/{order_code}/status")
 def update_online_order_status(
     order_code: str,
     payload: OrderStatusWrite,
