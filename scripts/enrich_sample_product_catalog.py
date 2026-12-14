@@ -42,8 +42,8 @@ VARIANT_SUFFIX = re.compile(
     flags=re.IGNORECASE,
 )
 VOLUME_SUFFIX = re.compile(
-    r"\s*(?:[-–—,:]\s*)?(?:tập|tap|vol(?:ume)?\.?)\s*0*(\d+)"
-    r"(?:\s*\([^)]*\))?\s*$",
+    r"(?<![a-z0-9])(?:tập|tap|vol(?:ume)?\.?)\s*0*(\d+)"
+    r"(?=$|[\\s:–—,(])",
     flags=re.IGNORECASE,
 )
 
@@ -100,11 +100,64 @@ def valid_isbn(value: str | None) -> bool:
 
 
 def split_series_volume(title: str) -> tuple[str, int | None]:
-    match = VOLUME_SUFFIX.search(str(title or "").strip())
+    text = str(title or "").strip()
+    match = VOLUME_SUFFIX.search(text)
     if not match:
-        return str(title or "").strip(), None
-    series = str(title or "").strip()[:match.start()].strip(" -–—:,")
+        return text, None
+    series = text[:match.start()].strip(" -–—:,")
     return series, int(match.group(1))
+
+
+OFFICIAL_BOOK_ISBNS = {
+    ("one piece", 1): {
+        "isbn": "9786042403900",
+        "title": "One Piece Tập 1: Romance dawn - Bình minh của cuộc phiêu lưu",
+        "publisher": "Kim Đồng",
+        "year": 2026,
+        "source": "Cục Xuất bản - lưu chiểu 30/06/2026 (trang 923)",
+        "source_url": "https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=923",
+    },
+    ("one piece", 2): {
+        "isbn": "9786042323543",
+        "title": "One Piece Tập 2",
+        "publisher": "Kim Đồng",
+        "year": 2023,
+        "source": "Cục Xuất bản - lưu chiểu 14/06/2023 (trang 12287)",
+        "source_url": "https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=12287",
+    },
+    ("one piece", 3): {
+        "isbn": "9786042323550",
+        "title": "One Piece Tập 3",
+        "publisher": "Kim Đồng",
+        "year": 2023,
+        "source": "Cục Xuất bản - lưu chiểu 14/06/2023 (trang 12287)",
+        "source_url": "https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=12287",
+    },
+}
+
+
+def find_official_vietnamese_book(
+    product_name: str,
+    publisher_hint: str | None,
+) -> BookMatch | None:
+    series, volume = split_series_volume(product_name)
+    record = OFFICIAL_BOOK_ISBNS.get((normalize_text(series), volume))
+    publisher = normalize_text(publisher_hint)
+    if not record or "kim dong" not in publisher:
+        return None
+    isbn = record["isbn"]
+    if not valid_isbn(isbn):
+        raise ValueError(f"ISBN trong danh mục nguồn không hợp lệ: {isbn}")
+    return BookMatch(
+        isbn=isbn,
+        image_url=None,
+        title=record["title"],
+        publisher=record["publisher"],
+        language="vi",
+        year=record["year"],
+        score=1.0,
+        source=f'{record["source"]} | {record["source_url"]}',
+    )
 
 
 def canonical_image_query(title: str) -> str:
@@ -170,15 +223,24 @@ def _google_candidate_score(
         return None
 
     language = str(info.get("language") or "").casefold()
-    if language != "vi":
+    if language and language != "vi":
         return None
 
     score = ratio * 0.85 + coverage * 0.15
+    publisher_match = False
     if publisher_hint:
         expected = normalize_text(publisher_hint)
         actual = normalize_text(str(info.get("publisher") or ""))
-        if expected and actual and (expected in actual or actual in expected):
+        publisher_match = bool(
+            expected and actual and (expected in actual or actual in expected)
+        )
+        if publisher_match:
             score += 0.04
+
+    # Google Books sometimes omits language for Vietnamese editions. Accept
+    # that metadata gap only when the title/volume and publisher both match.
+    if not language and not publisher_match:
+        return None
     return min(1.0, score)
 
 
@@ -254,14 +316,20 @@ class MetadataLookup:
         self.book_cache: dict[str, BookMatch | None] = {}
         self.image_cache: dict[str, str | None] = {}
 
-    def _google_search(self, query: str) -> list[dict[str, Any]]:
-        params = urlencode({
+    def _google_search(
+        self,
+        query: str,
+        *,
+        restrict_vietnamese: bool = True,
+    ) -> list[dict[str, Any]]:
+        params = {
             "q": query,
-            "langRestrict": "vi",
             "printType": "books",
             "maxResults": 40,
-        })
-        raw = _request_text(f"{GOOGLE_BOOKS_URL}?{params}")
+        }
+        if restrict_vietnamese:
+            params["langRestrict"] = "vi"
+        raw = _request_text(f"{GOOGLE_BOOKS_URL}?{urlencode(params)}")
         time.sleep(self.delay)
         if not raw:
             return []
@@ -276,15 +344,27 @@ class MetadataLookup:
             return self.book_cache[cache_key]
 
         series, volume = split_series_volume(product_name)
-        query = f'intitle:"{series}"'
-        if volume is not None:
-            query += f' "Tập {volume}"'
-        items = self._google_search(query)
-        match = choose_google_book_match(product_name, items, publisher)
+        if volume is None:
+            queries = [f'intitle:"{series}"']
+        else:
+            queries = [
+                f'intitle:"{series}" "Tập {volume}"',
+                f'"{series}" "Tập {volume}" Eiichiro Oda Kim Đồng',
+                f'{series} {volume} Kim Đồng Eiichiro Oda',
+            ]
 
-        if match is None and volume is not None:
-            items = self._google_search(f'intitle:"{series}" "{volume}"')
-            match = choose_google_book_match(product_name, items, publisher)
+        match = None
+        for query in queries:
+            for restrict_vietnamese in (True, False):
+                items = self._google_search(
+                    query,
+                    restrict_vietnamese=restrict_vietnamese,
+                )
+                match = choose_google_book_match(product_name, items, publisher)
+                if match is not None:
+                    break
+            if match is not None:
+                break
 
         self.book_cache[cache_key] = match
         return match
@@ -473,7 +553,28 @@ def main() -> int:
             replace_allowed = not has_valid_current_isbn
 
             if product.is_book and not args.skip_isbn:
-                if has_valid_current_isbn:
+                official_match = find_official_vietnamese_book(
+                    manifest_name,
+                    product.publisher,
+                )
+                if official_match is not None:
+                    book_match = official_match
+                    row["proposed_isbn"] = official_match.isbn
+                    row["match_title"] = official_match.title
+                    row["publisher"] = official_match.publisher or product.publisher or ""
+                    row["score"] = "1.000"
+                    row["source"] = official_match.source
+                    if clean_isbn(product.current_isbn) == official_match.isbn:
+                        row["isbn_result"] = "verified_existing"
+                        replace_allowed = False
+                    elif has_valid_current_isbn and not args.force_isbn:
+                        row["isbn_result"] = "candidate_found_existing_valid_unverified"
+                        replace_allowed = False
+                    else:
+                        row["isbn_result"] = "official_catalog_match"
+                        replace_allowed = True
+
+                if book_match is None and has_valid_current_isbn:
                     current_isbn = clean_isbn(product.current_isbn)
                     query_items = lookup._google_search("isbn:" + current_isbn)
                     exact_isbn_found = google_results_contain_isbn(query_items, current_isbn)
