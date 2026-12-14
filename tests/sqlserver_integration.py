@@ -14,7 +14,12 @@ SQL_SERVER = os.getenv("BOOKHUB_SQLSERVER_SERVER", "127.0.0.1,1433")
 SQL_PASSWORD = os.getenv("BOOKHUB_SQLSERVER_PASSWORD", "")
 
 
-def connect(database: str = "master", timeout: int = 5):
+def connect(
+    database: str = "master",
+    timeout: int = 5,
+    *,
+    autocommit: bool = True,
+):
     if not SQL_PASSWORD:
         raise RuntimeError("BOOKHUB_SQLSERVER_PASSWORD is required.")
     connection_string = (
@@ -26,7 +31,7 @@ def connect(database: str = "master", timeout: int = 5):
         "Encrypt=no;TrustServerCertificate=yes;"
         f"Connection Timeout={timeout};"
     )
-    return pyodbc.connect(connection_string, autocommit=True, timeout=timeout)
+    return pyodbc.connect(connection_string, autocommit=autocommit, timeout=timeout)
 
 
 def execute_batches(connection, sql: str, label: str) -> None:
@@ -109,8 +114,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         ALTER ROLE rl_NhanVienKho ADD MEMBER ci_warehouse;
         ALTER ROLE rl_ThuNgan ADD MEMBER ci_cashier;
 
-        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
-        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0);
+        INSERT INTO dbo.SAN_PHAM (
+            MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
+        )
+        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0, 1);
         """, "create principals and seed product")
 
         # Exercise guest cart, checkout, order lines, reservations, history and payment DML.
@@ -297,6 +304,164 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertIsNone(self.database.cursor().execute(
             "SELECT MATKHAU_HASH FROM dbo.KHACH_HANG WHERE MAKH='CI-CONFLICT'"
         ).fetchone()[0])
+
+        # Exercise the real FastAPI storefront router against SQL Server under rl_OnlineStoreApi.
+        self._run_storefront_http_checkout()
+
+
+
+    def _run_storefront_http_checkout(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from backend.online_security import StoreSessionStore, hash_session_key
+        from backend.routes.storefront import router as storefront_router
+
+        def connect_as_store_api():
+            # Keep SQL Server's role-based permission checks active for every HTTP request.
+            connection = connect("CSDLQLNHASACH", autocommit=False)
+            cursor = connection.cursor()
+            try:
+                cursor.execute("EXECUTE AS USER = N'ci_store_api';")
+            finally:
+                cursor.close()
+            return connection
+
+        app = FastAPI()
+        app.state.store_sessions = StoreSessionStore()
+        app.state.online_db_factory = connect_as_store_api
+        app.include_router(storefront_router)
+
+        stock_before = int(self.database.cursor().execute(
+            "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
+        ).fetchone()[0])
+
+        payload = {
+            "receiver_name": "HTTP Guest",
+            "receiver_phone": "0912345678",
+            "receiver_email": "http-guest@example.test",
+            "province": "Thành phố A",
+            "district": "Quận B",
+            "ward": "Phường C",
+            "address_detail": "123 Test Street",
+            "note": "FastAPI SQL Server integration",
+            "payment_method": "COD",
+        }
+
+        with TestClient(app) as client:
+            session_response = client.get("/api/v1/storefront/session")
+            self.assertEqual(session_response.status_code, 200, session_response.text)
+            csrf_token = session_response.json()["csrf_token"]
+            headers = {"X-CSRF-Token": csrf_token}
+
+            cart_response = client.get("/api/v1/storefront/cart")
+            self.assertEqual(cart_response.status_code, 200, cart_response.text)
+            self.assertEqual(cart_response.json()["items"], [])
+
+            csrf_rejected = client.post(
+                "/api/v1/storefront/cart/items",
+                json={"product_code": "CI-PROD", "quantity": 2},
+            )
+            self.assertEqual(csrf_rejected.status_code, 403)
+
+            add_response = client.post(
+                "/api/v1/storefront/cart/items",
+                json={"product_code": "CI-PROD", "quantity": 2},
+                headers=headers,
+            )
+            self.assertEqual(add_response.status_code, 200, add_response.text)
+            self.assertEqual(add_response.json()["items"][0]["quantity"], 2)
+
+            idempotency_key = "ci-http-checkout-001"
+            checkout_headers = {**headers, "Idempotency-Key": idempotency_key}
+            order_response = client.post(
+                "/api/v1/storefront/orders",
+                json=payload,
+                headers=checkout_headers,
+            )
+            self.assertEqual(order_response.status_code, 201, order_response.text)
+            first = order_response.json()
+            self.assertTrue(first["created"])
+            self.assertFalse(first["idempotent_replay"])
+            order_code = first["order_code"]
+
+            replay_response = client.post(
+                "/api/v1/storefront/orders",
+                json=payload,
+                headers=checkout_headers,
+            )
+            self.assertEqual(replay_response.status_code, 201, replay_response.text)
+            replay = replay_response.json()
+            self.assertEqual(replay["order_code"], order_code)
+            self.assertTrue(replay["idempotent_replay"])
+
+            changed_payload = dict(payload)
+            changed_payload["receiver_name"] = "Changed Guest"
+            conflict_response = client.post(
+                "/api/v1/storefront/orders",
+                json=changed_payload,
+                headers=checkout_headers,
+            )
+            self.assertEqual(conflict_response.status_code, 409, conflict_response.text)
+
+            detail_response = client.get(f"/api/v1/storefront/orders/{order_code}")
+            self.assertEqual(detail_response.status_code, 200, detail_response.text)
+            self.assertEqual(detail_response.json()["order_code"], order_code)
+
+            session_token = client.cookies.get("bookstore_store_session")
+            self.assertTrue(session_token)
+            session_hash = hash_session_key(session_token)
+
+        cursor = self.database.cursor()
+        try:
+            order = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN,
+                       IDEMPOTENCY_KEY, SESSION_KEY
+                FROM dbo.DON_HANG_ONLINE
+                WHERE MADH = ?;
+            """, order_code).fetchone()
+            self.assertIsNotNone(order)
+            self.assertEqual(order[0], "CHO_XAC_NHAN")
+            self.assertEqual(order[1], "COD_CHO_THU")
+            self.assertEqual(order[2], f"{session_hash[:24]}:{idempotency_key}")
+            self.assertEqual(order[3], session_hash)
+
+            hold = cursor.execute("""
+                SELECT SOLUONG_GIU, TRANGTHAI, HAN_GIU
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-PROD';
+            """, order_code).fetchone()
+            self.assertIsNotNone(hold)
+            self.assertEqual(int(hold[0]), 2)
+            self.assertEqual(hold[1], "DANG_GIU")
+            self.assertGreater(hold[2], __import__("datetime").datetime.utcnow())
+
+            order_count = cursor.execute("""
+                SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE
+                WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
+            """, f"{session_hash[:24]}:{idempotency_key}", session_hash).fetchone()[0]
+            payment_count = cursor.execute(
+                "SELECT COUNT(*) FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH = ?;",
+                order_code,
+            ).fetchone()[0]
+            self.assertEqual(order_count, 1)
+            self.assertEqual(payment_count, 1)
+
+            stock_after = int(cursor.execute(
+                "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
+            ).fetchone()[0])
+            self.assertEqual(stock_after, stock_before, "Reservation must not deduct physical stock.")
+
+            cart_status = cursor.execute("""
+                SELECT TOP (1) TRANGTHAI
+                FROM dbo.GIO_HANG
+                WHERE SESSION_KEY = ? AND MAKH IS NULL
+                ORDER BY MAGH DESC;
+            """, session_hash).fetchone()
+            self.assertIsNotNone(cart_status)
+            self.assertEqual(cart_status[0], "DA_CHUYEN_DON")
+        finally:
+            cursor.close()
 
 
 if __name__ == "__main__":
