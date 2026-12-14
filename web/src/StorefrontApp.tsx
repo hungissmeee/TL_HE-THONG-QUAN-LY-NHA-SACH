@@ -863,51 +863,103 @@ function StorefrontApp(){
           </aside></div>}
       </section>}
 
-      {page==="checkout"&&<section className="shop-page">
-        <div className="shop-page-heading"><span className="shop-kicker">HOÀN TẤT ĐẶT HÀNG</span><h1>Thông tin thanh toán</h1><p>Điền thông tin nhận hàng và chọn phương thức thanh toán.</p></div>
+      {page==="checkout"&&<section className="shop-page checkout-page">
+        <div className="shop-page-heading">
+          <span className="shop-kicker">HOÀN TẤT ĐẶT HÀNG</span>
+          <h1>Thanh toán</h1>
+          <p>Kiểm tra địa chỉ nhận hàng, sản phẩm và phương thức thanh toán trước khi đặt đơn.</p>
+        </div>
         {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={35}/><b>Giỏ hàng chưa có sản phẩm</b><a className="shop-button shop-button-primary" href="/">Chọn sản phẩm</a></div>:
           <form className="checkout-layout" onSubmit={placeOrder}>
-            <div className="checkout-form-column">
-              {customer&&addresses.length>0&&<section className="checkout-panel">
-                <div className="checkout-panel-title"><h2>Chọn địa chỉ đã lưu</h2><a className="shop-text-button" href="/account/addresses">Quản lý địa chỉ</a></div>
+            <section className="checkout-panel checkout-recipient-panel">
+              <div className="checkout-section-heading">
+                <MapPin size={19}/>
+                <div><h2>Địa chỉ nhận hàng</h2><p>Thông tin người nhận và địa chỉ giao đơn hàng.</p></div>
+                {customer&&<a className="shop-text-button" href="/account/addresses">Quản lý địa chỉ</a>}
+              </div>
+              {customer&&addresses.length>0&&<>
+                <div className="checkout-subheading">Chọn địa chỉ đã lưu</div>
                 <div className="checkout-addresses">{addresses.map(address=><label className={"checkout-address "+(selectedAddress===String(address.address_id)?"selected":"")} key={address.address_id}>
                   <input type="radio" name="saved-address" checked={selectedAddress===String(address.address_id)} onChange={()=>applyAddress(address)}/>
                   <span><b>{address.full_name} · {address.phone}</b><small>{address.address_detail}, {address.ward?address.ward+", ":""}{address.district}, {address.province}</small>{address.is_default&&<em>Mặc định</em>}</span>
                 </label>)}</div>
-              </section>}
-              <section className="checkout-panel"><h2>Thông tin người nhận</h2>
-                <div className="checkout-fields">
-                  <Field label="Họ và tên người nhận" required value={checkout.receiver_name} onChange={v=>setCheckout(old=>({...old,receiver_name:v}))}/>
-                  <Field label="Số điện thoại" required value={checkout.receiver_phone} onChange={v=>setCheckout(old=>({...old,receiver_phone:v}))}/>
-                  <Field label="Email nhận thông báo" type="email" wide value={checkout.receiver_email} onChange={v=>setCheckout(old=>({...old,receiver_email:v}))}/>
-                  <Field label="Tỉnh / Thành phố" required value={checkout.province} onChange={v=>setCheckout(old=>({...old,province:v}))}/>
-                  <Field label="Quận / Huyện" required value={checkout.district} onChange={v=>setCheckout(old=>({...old,district:v}))}/>
-                  <Field label="Phường / Xã" value={checkout.ward} onChange={v=>setCheckout(old=>({...old,ward:v}))}/>
-                  <Field label="Địa chỉ chi tiết" required wide value={checkout.address_detail} onChange={v=>setCheckout(old=>({...old,address_detail:v}))}/>
-                  <label className="field field-wide"><span>Ghi chú đơn hàng</span><textarea rows={3} value={checkout.note} onChange={e=>setCheckout(old=>({...old,note:e.target.value}))}/></label>
-                </div>
-                {customer&&<label className="checkout-save-address"><input type="checkbox" checked={checkout.save_address} onChange={e=>setCheckout(old=>({...old,save_address:e.target.checked}))}/> Lưu địa chỉ này vào sổ địa chỉ của tôi</label>}
-              </section>
-              <section className="checkout-panel"><h2>Phương thức thanh toán</h2><div className="checkout-payments">
-                <label className={checkout.payment_method==="COD"?"selected":""}><input type="radio" name="payment" checked={checkout.payment_method==="COD"} onChange={()=>setCheckout(old=>({...old,payment_method:"COD"}))}/>
-                  <span><b>Thanh toán khi nhận hàng (COD)</b><small>Thanh toán khi nhận hàng.</small></span><Truck size={20}/></label>
-                <label className={checkout.payment_method==="VNPAY"?"selected":""}><input type="radio" name="payment" checked={checkout.payment_method==="VNPAY"} onChange={()=>setCheckout(old=>({...old,payment_method:"VNPAY"}))}/>
-                  <span><b>Thanh toán trực tuyến qua VNPay</b><small>Thẻ ngân hàng, ứng dụng ngân hàng hoặc VNPay-QR.</small></span><CreditCard size={20}/></label>
-              </div></section>
+              </>}
+              <div className="checkout-subheading checkout-subheading-form">{customer&&addresses.length>0?"Thông tin địa chỉ đang chọn":"Thông tin người nhận"}</div>
+              <div className="checkout-fields checkout-address-fields">
+                <Field label="Họ và tên người nhận" required value={checkout.receiver_name} onChange={v=>setCheckout(old=>({...old,receiver_name:v}))}/>
+                <Field label="Số điện thoại" required value={checkout.receiver_phone} onChange={v=>setCheckout(old=>({...old,receiver_phone:v}))}/>
+                <Field label="Email nhận thông báo" type="email" value={checkout.receiver_email} onChange={v=>setCheckout(old=>({...old,receiver_email:v}))}/>
+                <Field label="Tỉnh / Thành phố" required value={checkout.province} onChange={v=>setCheckout(old=>({...old,province:v}))}/>
+                <Field label="Quận / Huyện" required value={checkout.district} onChange={v=>setCheckout(old=>({...old,district:v}))}/>
+                <Field label="Phường / Xã" value={checkout.ward} onChange={v=>setCheckout(old=>({...old,ward:v}))}/>
+                <Field label="Địa chỉ chi tiết" required wide value={checkout.address_detail} onChange={v=>setCheckout(old=>({...old,address_detail:v}))}/>
+              </div>
+              {customer&&<label className="checkout-save-address"><input type="checkbox" checked={checkout.save_address} onChange={e=>setCheckout(old=>({...old,save_address:e.target.checked}))}/> Lưu địa chỉ này vào sổ địa chỉ của tôi</label>}
               {!customer&&<p className="checkout-guest-note">Bạn đang đặt hàng với tư cách khách. <a href="/account">Đăng nhập</a> để lưu địa chỉ và xem lịch sử mua hàng.</p>}
+            </section>
+
+            <section className="checkout-panel checkout-products-panel">
+              <div className="checkout-section-heading checkout-products-heading">
+                <ShoppingBag size={19}/>
+                <div><h2>Sản phẩm</h2><p>{cart.item_count} sản phẩm trong đơn hàng</p></div>
+              </div>
+              <div className="checkout-product-table-wrap">
+                <table className="checkout-product-table">
+                  <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Số lượng</th><th>Thành tiền</th></tr></thead>
+                  <tbody>{cart.items.map(item=><tr key={item.product_code}>
+                    <td><div className="checkout-product-info">
+                      {item.image_url?<img src={item.image_url} alt={item.name} loading="lazy"/>:<span className="checkout-product-placeholder"><BookOpen size={21}/></span>}
+                      <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code}</small></span>
+                    </div></td>
+                    <td data-label="Đơn giá">{money(item.unit_price)}</td>
+                    <td data-label="Số lượng">{item.quantity}</td>
+                    <td data-label="Thành tiền"><strong>{money(item.line_total)}</strong></td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="checkout-panel checkout-delivery-panel">
+              <div className="checkout-delivery-summary">
+                <div className="checkout-delivery-title"><Truck size={20}/><div><h2>Phương thức vận chuyển</h2><p>Giao hàng bởi đội ngũ vận chuyển nội bộ.</p></div></div>
+                <div className="checkout-delivery-team"><strong>Đội giao hàng Lạc Việt</strong><span>Phí vận chuyển</span><b>Theo cấu hình cửa hàng</b></div>
+              </div>
+              <label className="field checkout-note-field"><span>Lời nhắn cho nhà sách</span><textarea rows={3} value={checkout.note} onChange={e=>setCheckout(old=>({...old,note:e.target.value}))} placeholder="Ghi chú về đơn hàng hoặc thời gian nhận hàng..."/></label>
+            </section>
+
+            <section className="checkout-panel checkout-payment-panel">
+              <div className="checkout-section-heading">
+                <CreditCard size={19}/>
+                <div><h2>Phương thức thanh toán</h2><p>Chọn cách thanh toán phù hợp cho đơn hàng.</p></div>
+              </div>
+              <div className="checkout-payments">
+                <label className={checkout.payment_method==="COD"?"selected":""}>
+                  <input type="radio" name="payment" checked={checkout.payment_method==="COD"} onChange={()=>setCheckout(old=>({...old,payment_method:"COD"}))}/>
+                  <span><b>Thanh toán khi nhận hàng</b><small>Thanh toán trực tiếp cho nhân viên giao hàng.</small></span><Truck size={22}/>
+                </label>
+                <label className={checkout.payment_method==="VNPAY"?"selected":""}>
+                  <input type="radio" name="payment" checked={checkout.payment_method==="VNPAY"} onChange={()=>setCheckout(old=>({...old,payment_method:"VNPAY"}))}/>
+                  <span><b>Thanh toán trực tuyến qua VNPay</b><small>Thẻ ngân hàng, ứng dụng ngân hàng hoặc VNPay-QR.</small></span><CreditCard size={22}/>
+                </label>
+              </div>
+            </section>
+
+            <section className="checkout-summary checkout-total-panel">
+              <div className="checkout-total-breakdown">
+                <div><span>Tổng tiền hàng ({cart.item_count} sản phẩm)</span><b>{money(subtotal)}</b></div>
+                <div><span>Phí vận chuyển</span><span className="checkout-shipping-note">Được máy chủ tính theo cấu hình cửa hàng</span></div>
+              </div>
+              <div className="checkout-total-final"><span>Tạm tính sản phẩm</span><strong>{money(subtotal)}</strong></div>
+              <small>Phí vận chuyển và tổng thanh toán cuối cùng sẽ được máy chủ tính lại khi tạo đơn hàng.</small>
+              {unavailable&&<p className="shop-inline-error">Có sản phẩm vượt tồn kho. Vui lòng quay lại giỏ hàng để điều chỉnh số lượng.</p>}
               {error&&<p className="shop-inline-error">{error}</p>}
-            </div>
-            <aside className="checkout-summary"><h2>Đơn hàng của bạn</h2>
-              <div className="checkout-summary-items">{cart.items.map(item=><div key={item.product_code}><span>{item.name} <b>× {item.quantity}</b></span><strong>{money(item.line_total)}</strong></div>)}</div>
-              <div className="checkout-summary-line"><span>Tạm tính</span><b>{money(subtotal)}</b></div>
-              <div className="checkout-summary-line"><span>Phí vận chuyển</span><span>Theo cấu hình</span></div>
-              <div className="checkout-summary-total"><span>Tạm tính thanh toán</span><strong>{money(subtotal)}</strong></div>
-              <small>Phí vận chuyển và tổng thanh toán được máy chủ tính lại.</small>
-              <button className="shop-button shop-button-primary shop-button-block" disabled={busy||unavailable}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
-              <a className="shop-text-button" href="/cart"><ArrowLeft size={15}/> Quay lại giỏ hàng</a>
-            </aside>
+              <div className="checkout-footer-actions">
+                <a className="shop-text-button" href="/cart"><ArrowLeft size={15}/> Quay lại giỏ hàng</a>
+                <button className="shop-button shop-button-primary" disabled={busy||unavailable}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
+              </div>
+            </section>
           </form>}
-      </section>}
+      </section>
 
       {page==="account"&&<section className="shop-page account-page">
         <div className="shop-page-heading"><span className="shop-kicker">KHÔNG GIAN CỦA BẠN</span><h1>{customer?"Tài khoản của tôi":"Đăng nhập Lạc Việt"}</h1><p>Quản lý thông tin cá nhân, địa chỉ và lịch sử mua hàng.</p></div>

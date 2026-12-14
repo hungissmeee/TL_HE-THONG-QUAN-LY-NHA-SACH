@@ -210,6 +210,10 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await expect(page).toHaveURL(/\/cart$/);
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
   await expect(page).toHaveURL(/\/checkout$/);
+  await expect(page.getByRole("heading",{name:"Địa chỉ nhận hàng"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Sản phẩm"})).toBeVisible();
+  await expect(page.getByText("Đội giao hàng Lạc Việt")).toBeVisible();
+  await expect(page.getByRole("columnheader",{name:"Đơn giá"})).toBeVisible();
   await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
   await page.getByLabel("Số điện thoại").fill("0912345678");
   await page.getByLabel("Tỉnh / Thành phố").fill("Đà Nẵng");
