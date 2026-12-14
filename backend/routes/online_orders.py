@@ -153,7 +153,7 @@ def get_online_order(
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     _require_online_orders(context)
-    cursor = context.db.get_connection().cursor()
+    cursor = context.db.cursor()
     try:
         cursor.execute("""
             SELECT MADH, MAKH, NGAYDAT, TRANGTHAI, TRANGTHAI_THANH_TOAN,
@@ -334,7 +334,7 @@ def mark_cod_collected(
     username, role, is_admin = _require_online_orders(context)
     if not (is_admin or role.casefold() == "quản lý"):
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được xác nhận đã thu COD.")
-    db = context.db.get_connection()
+    db = context.db
     cursor = db.cursor()
     try:
         cursor.execute("""
