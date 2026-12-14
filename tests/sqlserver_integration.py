@@ -464,6 +464,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
         self._run_vnpay_ipn_scenarios(app, stock_before)
+        self._run_staff_order_api_scenario(app, order_code)
         self._run_concurrent_checkout_scenario(app)
         self._run_expired_hold_checkout_scenario(app)
 
@@ -839,6 +840,127 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                   AND HAN_GIU > SYSUTCDATETIME();
             """).fetchone()[0])
             self.assertEqual(active_holds, 2)
+        finally:
+            cursor.close()
+
+
+    def _run_staff_order_api_scenario(self, storefront_app, order_code: str):
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from backend.app import AuthenticatedContext, get_authenticated_context
+        from backend.routes.online_orders import router as online_orders_router
+
+        def create_staff_app(username: str, display_role: str):
+            if username not in {"ci_warehouse", "ci_manager"}:
+                raise ValueError("Unexpected SQL test user.")
+
+            staff_app = FastAPI()
+            staff_app.include_router(online_orders_router)
+
+            def override_authenticated_context():
+                connection = connect("CSDLQLNHASACH", autocommit=False)
+                cursor = connection.cursor()
+                try:
+                    cursor.execute(f"EXECUTE AS USER = N'{username}';")
+                finally:
+                    cursor.close()
+                context = AuthenticatedContext(
+                    session_id=f"test-{username}",
+                    session={},
+                    db=SimpleNamespace(get_connection=lambda: connection),
+                    principal={
+                        "user": {"username": username, "role": display_role},
+                        "permissions": ["online_orders"],
+                    },
+                )
+                try:
+                    yield context
+                finally:
+                    connection.close()
+
+            staff_app.dependency_overrides[get_authenticated_context] = override_authenticated_context
+            return staff_app
+
+        warehouse_app = create_staff_app("ci_warehouse", "Nhân viên kho")
+        manager_app = create_staff_app("ci_manager", "Quản lý")
+
+        stock_before_fulfilment = int(self.database.cursor().execute(
+            "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
+        ).fetchone()[0])
+
+        with TestClient(warehouse_app) as warehouse:
+            listing = warehouse.get("/api/v1/online-orders")
+            self.assertEqual(listing.status_code, 200, listing.text)
+            detail = warehouse.get(f"/api/v1/online-orders/{order_code}")
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()["header"]["status"], "CHO_XAC_NHAN")
+
+            for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
+                response = warehouse.patch(
+                    f"/api/v1/online-orders/{order_code}/status",
+                    json={"status": status, "note": f"CI warehouse transition {status}"},
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["status"], status)
+
+            # Warehouse may prepare and dispatch, but cannot cancel or collect COD.
+            cancel_denied = warehouse.patch(
+                f"/api/v1/online-orders/{order_code}/status",
+                json={"status": "DA_HUY", "note": "must be manager-only"},
+            )
+            self.assertEqual(cancel_denied.status_code, 403, cancel_denied.text)
+            cod_denied = warehouse.post(f"/api/v1/online-orders/{order_code}/cod-collected")
+            self.assertEqual(cod_denied.status_code, 403, cod_denied.text)
+
+        with TestClient(manager_app) as manager:
+            delivered = manager.patch(
+                f"/api/v1/online-orders/{order_code}/status",
+                json={"status": "DA_GIAO", "note": "CI manager confirmed delivery"},
+            )
+            self.assertEqual(delivered.status_code, 200, delivered.text)
+            self.assertEqual(delivered.json()["status"], "DA_GIAO")
+
+            collected = manager.post(f"/api/v1/online-orders/{order_code}/cod-collected")
+            self.assertEqual(collected.status_code, 200, collected.text)
+            self.assertEqual(collected.json()["payment_status"], "COD_DA_THU")
+
+            completed = manager.patch(
+                f"/api/v1/online-orders/{order_code}/status",
+                json={"status": "DA_HOAN_TAT", "note": "CI manager completed order"},
+            )
+            self.assertEqual(completed.status_code, 200, completed.text)
+
+        cursor = self.database.cursor()
+        try:
+            order = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN, MANV_XULY
+                FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+            """, order_code).fetchone()
+            self.assertEqual(order[0], "DA_HOAN_TAT")
+            self.assertEqual(order[1], "COD_DA_THU")
+            self.assertEqual(order[2], "ci_manager")
+
+            hold = cursor.execute("""
+                SELECT SOLUONG_GIU, TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-PROD';
+            """, order_code).fetchone()
+            self.assertEqual(int(hold[0]), 2)
+            self.assertEqual(hold[1], "DA_XUAT")
+
+            payment = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MADH = ? AND PHUONG_THUC = 'COD';
+            """, order_code).fetchone()
+            self.assertEqual(payment[0], "THANH_CONG")
+
+            stock_after_fulfilment = int(cursor.execute(
+                "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
+            ).fetchone()[0])
+            self.assertEqual(stock_after_fulfilment, stock_before_fulfilment - 2)
         finally:
             cursor.close()
 
