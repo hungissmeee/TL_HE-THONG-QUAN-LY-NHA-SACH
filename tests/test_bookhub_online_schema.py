@@ -26,7 +26,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         expected = {
             "ANH_SAN_PHAM",
             "KHACH_HANG",
-            "TAI_KHOAN_KHACH_HANG",
             "DIA_CHI_KHACH_HANG",
             "GIO_HANG",
             "CHI_TIET_GIO_HANG",
@@ -65,8 +64,19 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertNotRegex(reservation, r"UPDATE\s+dbo\.SAN_PHAM")
         self.assertIn("IX_GIU_HANG_DH_MASP_TT_HAN", self.sql)
 
+    def test_customer_login_is_stored_in_customer_profile_table(self):
+        start = self.sql.index("CREATE TABLE dbo.KHACH_HANG")
+        end = self.sql.index("END;", start)
+        customer_ddl = self.sql[start:end]
+        self.assertIn("MATKHAU_HASH", customer_ddl)
+        self.assertIn("EMAIL_DA_XAC_THUC", customer_ddl)
+        self.assertIn("LAN_DANG_NHAP_CUOI", customer_ddl)
+        self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.sql)
+
     def test_customer_password_is_stored_as_hash_and_payment_has_no_card_fields(self):
-        self.assertIn("MATKHAU_HASH VARCHAR(255) NOT NULL", self.sql)
+        self.assertIn("MATKHAU_HASH VARCHAR(255) NULL", self.sql)
+        self.assertIn("MATKHAU_HASH IS NULL", self.sql)
+        self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.sql)
         self.assertNotIn("SO_THE", self.sql.upper())
         self.assertNotIn("CVV", self.sql.upper())
         self.assertNotIn("MAT_KHAU", self.sql.upper())
@@ -75,7 +85,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         for index_name in (
             "UX_SAN_PHAM_SLUG",
             "UX_ANH_SAN_PHAM_DAI_DIEN",
-            "UX_TAI_KHOAN_KHACH_HANG_EMAIL",
+            "UX_KHACH_HANG_ACCOUNT_EMAIL",
             "IX_DH_ONLINE_TRANGTHAI_NGAYDAT",
             "IX_GDTT_MADH_NGAYTAO",
             "IX_VAN_DON_MADH_NGAYTAO",
