@@ -100,6 +100,22 @@ class SanPhamService:
             payload["math"] = brand
             payload["ngaysx"] = payload.get("ngaysx")
 
+        web_fields = ("short_description", "description", "slug", "show_online")
+        if any(field in payload for field in web_fields):
+            short_description = str(payload.get("short_description") or "").strip() or None
+            description = str(payload.get("description") or "").strip() or None
+            slug = str(payload.get("slug") or "").strip() or None
+            if short_description and len(short_description) > 500:
+                raise ValueError("Mô tả ngắn không được vượt quá 500 ký tự.")
+            if description and len(description) > 50000:
+                raise ValueError("Mô tả chi tiết không được vượt quá 50000 ký tự.")
+            if slug and len(slug) > 180:
+                raise ValueError("Đường dẫn thân thiện không được vượt quá 180 ký tự.")
+            payload["short_description"] = short_description
+            payload["description"] = description
+            payload["slug"] = slug
+            payload["show_online"] = bool(payload.get("show_online", False))
+
         return self.repository.save_product(payload, product_code=product_code)
 
     def soft_delete_product(self, product_code):

@@ -69,6 +69,15 @@ type OnlineOrderDetail = {
     unit_price: number | string;
     quantity: number;
     line_total: number | string;
+    image_url?: string | null;
+    isbn?: string | null;
+    publication_year?: number | null;
+    publisher?: string | null;
+    authors?: string | null;
+    genres?: string | null;
+    brand?: string | null;
+    brand_origin?: string | null;
+    manufactured_at?: string | null;
   }>;
   payments: Array<{
     id: number;
@@ -155,6 +164,17 @@ function formatMoney(value: unknown): string {
 
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("vi-VN");
+}
+function orderItemImage(item: OnlineOrderDetail["items"][number]): string {
+  return item.image_url || "/assets/products/" + encodeURIComponent(item.product_code) + ".webp";
+}
+function orderItemAttributes(item: OnlineOrderDetail["items"][number]): string {
+  return [
+    item.isbn ? "ISBN " + item.isbn : null,
+    item.publication_year ? "Năm XB " + item.publication_year : null,
+    item.publisher, item.authors, item.genres, item.brand, item.brand_origin,
+    item.manufactured_at ? "Ngày SX " + String(item.manufactured_at).slice(0, 10) : null,
+  ].filter(Boolean).join(" · ");
 }
 
 export function OnlineOrdersPage({ user }: { user?: User }) {
@@ -610,11 +630,13 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
               <h3>Sản phẩm</h3>
               {detail.items.map((item) => (
                 <div className="online-orders-item" key={item.product_code}>
-                  <div>
-                    <b>{item.product_name}</b>
-                    <small>
-                      {item.product_code} · Số lượng {item.quantity}
-                    </small>
+                  <div className="online-orders-item-product">
+                    <img src={orderItemImage(item)} alt={item.product_name} loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/>
+                    <span>
+                      <b>{item.product_name}</b>
+                      <small>{item.product_code} · Số lượng {item.quantity}</small>
+                      {orderItemAttributes(item)&&<small>{orderItemAttributes(item)}</small>}
+                    </span>
                   </div>
                   <strong>{formatMoney(item.line_total)}</strong>
                 </div>

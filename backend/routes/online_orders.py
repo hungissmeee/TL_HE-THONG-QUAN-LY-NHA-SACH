@@ -290,14 +290,41 @@ def get_online_order(
         if row is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
         cursor.execute("""
-            SELECT MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT,
-                   SOLUONG, TIEN_GIAM, THANH_TIEN
-            FROM dbo.CHI_TIET_DON_HANG_ONLINE
-            WHERE MADH = ? ORDER BY MASP;
+            SELECT
+                CT.MASP, CT.TENSP_TAI_THOI_DIEM_DAT, CT.DONGIA, CT.VAT,
+                CT.SOLUONG, CT.TIEN_GIAM, CT.THANH_TIEN,
+                S.ISBN, S.NAMXB, NXB.TENNXB,
+                (SELECT STRING_AGG(TG.TENTG, N', ')
+                 FROM dbo.THUOC_TG TTG
+                 INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                 WHERE TTG.MASP = CT.MASP) AS AUTHORS,
+                (SELECT STRING_AGG(TL.TENTL, N', ')
+                 FROM dbo.THUOC_TL TTL
+                 INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                 WHERE TTL.MASP = CT.MASP) AS GENRES,
+                TH.TENTH, TH.XUATXU, SPK.NGAYSX,
+                SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, A.URL_ANH
+            FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+            LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
+            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = CT.MASP
+            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+            LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+            OUTER APPLY (
+                SELECT TOP (1) URL_ANH
+                FROM dbo.ANH_SAN_PHAM
+                WHERE MASP = CT.MASP
+                ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+            ) A
+            WHERE CT.MADH = ? ORDER BY CT.MASP;
         """, order_code)
         items = [{
             "product_code": x[0], "product_name": x[1], "unit_price": x[2],
             "vat": x[3], "quantity": int(x[4]), "discount": x[5], "line_total": x[6],
+            "isbn": x[7], "publication_year": x[8], "publisher": x[9],
+            "authors": x[10], "genres": x[11], "brand": x[12],
+            "brand_origin": x[13], "manufactured_at": x[14],
+            "short_description": x[15], "description": x[16], "image_url": x[17],
         } for x in cursor.fetchall()]
         cursor.execute("""
             SELECT MATT, PHUONG_THUC, CONG_THANH_TOAN, MA_GIAO_DICH_NCC,

@@ -422,3 +422,10 @@ button,input,select,textarea{font-family:inherit}
   .checkout-footer-actions{align-items:stretch;flex-direction:column-reverse}
   .checkout-footer-actions .shop-button{width:100%}
 }
+.product-card-metadata{display:-webkit-box;overflow:hidden;color:#988b8c;font-size:10px;line-height:1.45;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.cart-product-metadata{display:block;max-width:480px;color:var(--muted);font-size:11px;line-height:1.45;white-space:normal}
+.checkout-product-info span small+small{display:block;margin-top:4px;color:var(--muted);font-size:11px;line-height:1.45;white-space:normal}
+.order-item-product{min-width:0;display:flex!important;flex-direction:row!important;align-items:center;gap:11px}
+.order-item-product>img{width:48px;height:62px;flex:0 0 auto;object-fit:contain;border:1px solid #e5e9e4;border-radius:5px;background:#fff;padding:3px}
+.order-item-product>span{min-width:0;display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere}
+.order-item-product span small+small{line-height:1.45;white-space:normal}

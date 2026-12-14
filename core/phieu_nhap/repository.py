@@ -73,13 +73,34 @@ class PhieuNhapRepository:
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT MASP, TENSP, DVT, GIANHAP,
-                       SLTON, VAT, BARCODE, ISBN
-                FROM dbo.vw_ThongTinSanPham
-                WHERE IS_DELETED = 0
-                ORDER BY TENSP, MASP
+                SELECT
+                    V.MASP, V.TENSP, V.DVT, V.GIANHAP,
+                    V.SLTON, V.VAT, V.BARCODE, V.ISBN, V.NAMXB,
+                    V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU,
+                    (SELECT STRING_AGG(TG.TENTG, N', ')
+                     FROM dbo.THUOC_TG TTG
+                     INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                     WHERE TTG.MASP = V.MASP) AS AUTHORS,
+                    (SELECT STRING_AGG(TL.TENTL, N', ')
+                     FROM dbo.THUOC_TL TTL
+                     INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                     WHERE TTL.MASP = V.MASP) AS GENRES,
+                    A.URL_ANH
+                FROM dbo.vw_ThongTinSanPham V
+                OUTER APPLY (
+                    SELECT TOP (1) URL_ANH
+                    FROM dbo.ANH_SAN_PHAM
+                    WHERE MASP = V.MASP
+                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+                ) A
+                WHERE V.IS_DELETED = 0
+                ORDER BY V.TENSP, V.MASP
             """)
-            keys = ("masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn")
+            keys = (
+                "masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn",
+                "publication_year", "publisher", "manufactured_at", "brand",
+                "brand_origin", "authors", "genres", "image_url",
+            )
             return [dict(zip(keys, row)) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -140,18 +161,35 @@ class PhieuNhapRepository:
             ))
 
             cursor.execute("""
-                SELECT MASP, TENSP, DVT, SOLUONG, DONGIA, VAT
-                FROM dbo.vw_ChiTietPhieuNhap
-                WHERE MAPN = ?
-                ORDER BY TENSP, MASP;
+                SELECT
+                    CT.MASP, CT.TENSP, CT.DVT, CT.SOLUONG, CT.DONGIA, CT.VAT,
+                    V.ISBN, V.NAMXB, V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU,
+                    (SELECT STRING_AGG(TG.TENTG, N', ')
+                     FROM dbo.THUOC_TG TTG
+                     INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                     WHERE TTG.MASP = CT.MASP) AS AUTHORS,
+                    (SELECT STRING_AGG(TL.TENTL, N', ')
+                     FROM dbo.THUOC_TL TTL
+                     INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                     WHERE TTL.MASP = CT.MASP) AS GENRES,
+                    A.URL_ANH
+                FROM dbo.vw_ChiTietPhieuNhap CT
+                LEFT JOIN dbo.vw_ThongTinSanPham V ON V.MASP = CT.MASP
+                OUTER APPLY (
+                    SELECT TOP (1) URL_ANH
+                    FROM dbo.ANH_SAN_PHAM
+                    WHERE MASP = CT.MASP
+                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+                ) A
+                WHERE CT.MAPN = ?
+                ORDER BY CT.TENSP, CT.MASP;
             """, str(import_code))
-            items = [
-                dict(zip(
-                    ("masp", "tensp", "dvt", "quantity", "price", "vat"),
-                    detail,
-                ))
-                for detail in cursor.fetchall()
-            ]
+            keys = (
+                "masp", "tensp", "dvt", "quantity", "price", "vat",
+                "isbn", "publication_year", "publisher", "manufactured_at",
+                "brand", "brand_origin", "authors", "genres", "image_url",
+            )
+            items = [dict(zip(keys, detail)) for detail in cursor.fetchall()]
 
             header["has_later_stock_movement"] = False
             if int(header.get("status") or 0) == 1 and items:

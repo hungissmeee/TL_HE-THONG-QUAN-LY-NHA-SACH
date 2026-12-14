@@ -11,6 +11,7 @@ type Product = {
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
+  isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
 };
 type ProductDetail = Product & {
   description:string|null; isbn:string|null; publication_year:number|null;
@@ -19,8 +20,33 @@ type ProductDetail = Product & {
 type CartItem = {
   product_code:string; name:string; slug:string|null; unit_price:number|string;
   quantity:number; image_url:string|null; available_quantity:number; line_total:number|string;
+  isbn?:string|null; publication_year?:number|null; publisher?:string|null;
+  authors?:string|null; genre_names?:string|null; brand?:string|null;
+  brand_origin?:string|null; manufactured_at?:string|null;
+  short_description?:string|null; description?:string|null;
 };
 type Cart = {cart_id:number;items:CartItem[];subtotal:number|string;item_count:number};
+function cartItemAttributes(item:CartItem):string {
+  return [
+    item.isbn?("ISBN "+item.isbn):null,
+    item.publication_year?("Năm XB "+item.publication_year):null,
+    item.publisher,
+    item.authors,
+    item.genre_names,
+    item.brand,
+    item.brand_origin,
+    item.manufactured_at?("Ngày SX "+String(item.manufactured_at).slice(0,10)):null,
+  ].filter(Boolean).join(" · ");
+}
+
+function orderItemAttributes(item:OrderDetail["items"][number]):string {
+  return [
+    item.isbn?("ISBN "+item.isbn):null,
+    item.publication_year?("Năm XB "+item.publication_year):null,
+    item.publisher,item.authors,item.genre_names,item.brand,item.brand_origin,
+    item.manufactured_at?("Ngày SX "+String(item.manufactured_at).slice(0,10)):null,
+  ].filter(Boolean).join(" · ");
+}
 type Customer = {customer_code:string;full_name:string;email:string;phone:string|null};
 type Genre = {code:string;name:string;product_count:number};
 type ProductTypeOption = {code:"book"|"other";name:string;product_count:number};
@@ -50,7 +76,10 @@ type OrderDetail = {
   receiver:{name:string;phone:string;province:string;district:string;ward:string|null;address:string};
   note:string|null;payment_method:string|null;
   items:{product_code:string;name:string;unit_price:number|string;vat:number|string;
-    quantity:number;line_total:number|string}[];
+    quantity:number;line_total:number|string;image_url?:string|null;isbn?:string|null;
+    publication_year?:number|null;publisher?:string|null;authors?:string|null;
+    genre_names?:string|null;brand?:string|null;brand_origin?:string|null;
+    manufactured_at?:string|null;short_description?:string|null;description?:string|null}[];
   status_history:{previous_status:string|null;status:string;source:string;
     updated_by:string|null;note:string|null;created_at:string}[];
   tracking:null|{carrier:string;tracking_code:string|null;tracking_url:string|null;
@@ -199,9 +228,13 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
   const key=product.slug||product.product_code;
   const isBook=product.product_type==="Sách";
   const typeLabel=product.product_type||"Chưa phân loại";
+  const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
   const supportingText=isBook
-    ? [product.authors,product.publisher].filter(Boolean).join(" · ")
+    ? [authorsText,product.publisher].filter(Boolean).join(" · ")
     : [product.brand,product.brand_origin,product.unit].filter(Boolean).join(" · ");
+  const metadataText=isBook
+    ? [product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
+    : product.manufactured_at?("Ngày sản xuất "+String(product.manufactured_at).slice(0,10)):"";
   return <article className="book-card product-card">
     <a className="book-cover" href={"/products/"+encodeURIComponent(key)}>
       <img src={productImageUrl(product.product_code,product.image_url)} alt={product.name}
@@ -212,6 +245,7 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
     <div className="book-card-body">
       <a className="book-title" href={"/products/"+encodeURIComponent(key)}>{product.name}</a>
       <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
+      {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
       <strong className="book-price">{money(product.price)}</strong>
       <div className="book-card-actions"><span>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
         <button disabled={busy||product.stock_quantity<=0} onClick={onAdd} aria-label={"Thêm "+product.name+" vào giỏ"}><ShoppingBag size={15}/> Thêm vào giỏ</button>
@@ -316,7 +350,12 @@ function OrderView({
       <div className="order-detail-main">
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
-            <div><b>{item.name}</b><small>Mã sản phẩm: {item.product_code} · Số lượng: {item.quantity}</small></div><strong>{money(item.line_total)}</strong>
+            <div className="order-item-product">
+              <img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} loading="lazy" onError={handleProductImageError}/>
+              <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code} · Số lượng: {item.quantity}</small>
+                {orderItemAttributes(item)&&<small>{orderItemAttributes(item)}</small>}
+              </span>
+            </div><strong>{money(item.line_total)}</strong>
           </div>)}
         </section>
       </div>
@@ -855,6 +894,7 @@ function StorefrontApp(){
               <a className="cart-line-cover" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}><img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} onError={handleProductImageError}/></a>
               <div className="cart-line-info"><a className="cart-line-title" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.name}</a>
                 <small>Mã sản phẩm: {item.product_code}</small>
+                {cartItemAttributes(item)&&<small className="cart-product-metadata">{cartItemAttributes(item)}</small>}
                 <small>{item.available_quantity>0?"Còn "+item.available_quantity+" sản phẩm":"Tạm hết hàng"}</small>
               </div>
             </div>
@@ -919,7 +959,7 @@ function StorefrontApp(){
                   <tbody>{cart.items.map(item=><tr key={item.product_code}>
                     <td><div className="checkout-product-info">
                       <img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} loading="lazy" onError={handleProductImageError}/>
-                      <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code}</small></span>
+                      <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code}</small>{cartItemAttributes(item)&&<small>{cartItemAttributes(item)}</small>}</span>
                     </div></td>
                     <td data-label="Đơn giá">{money(item.unit_price)}</td>
                     <td data-label="Số lượng">{item.quantity}</td>

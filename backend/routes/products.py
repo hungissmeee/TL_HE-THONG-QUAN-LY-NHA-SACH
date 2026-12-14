@@ -3,9 +3,13 @@
 from datetime import date
 from decimal import Decimal
 import logging
+import re
+import uuid
+from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
@@ -15,6 +19,21 @@ from core.san_pham.service import SanPhamService
 
 logger = logging.getLogger("bookstore.web.products")
 router = APIRouter(prefix="/api/v1/products", tags=["products"])
+PRODUCT_IMAGE_DIRECTORY = (
+    Path(__file__).resolve().parents[2]
+    / "web" / "public" / "assets" / "products"
+)
+MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _product_image_extension(content: bytes) -> tuple[str, str] | None:
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return None
 
 
 class ProductWrite(BaseModel):
@@ -32,6 +51,19 @@ class ProductWrite(BaseModel):
     genres: list[str] = Field(default_factory=list, max_length=100)
     ngaysx: date | None = None
     math: str | None = Field(default=None, max_length=20)
+    short_description: str | None = Field(default=None, max_length=500)
+    description: str | None = Field(default=None, max_length=50000)
+    slug: str | None = Field(default=None, max_length=180)
+    show_online: bool = False
+
+
+def _product_payload(payload: ProductWrite) -> dict:
+    data = payload.model_dump()
+    web_fields = {"short_description", "description", "slug", "show_online"}
+    if not web_fields.intersection(payload.model_fields_set):
+        for field in web_fields:
+            data.pop(field, None)
+    return data
 
 
 def _service(context: AuthenticatedContext) -> SanPhamService:
@@ -112,6 +144,115 @@ def product_lookups(
         raise service_error(exc) from exc
 
 
+@router.get("/images/{filename}", include_in_schema=False)
+def get_product_image(filename: str):
+    """Phục vụ ảnh sản phẩm đã tải lên; tên file chỉ nhận UUID do hệ thống tạo."""
+    if not re.fullmatch(r"[a-f0-9]{32}\.(?:jpg|png|webp)", filename):
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh sản phẩm.")
+    image_path = PRODUCT_IMAGE_DIRECTORY / filename
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh sản phẩm.")
+    media_type = {
+        ".jpg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+    }[image_path.suffix]
+    return FileResponse(
+        image_path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
+
+
+@router.post("/{product_code}/images", status_code=201)
+async def upload_product_image(
+    product_code: str,
+    file: UploadFile = File(...),
+    alt: str = Form(default=""),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    """Lưu một ảnh sản phẩm vào assets và đặt ảnh vừa tải làm ảnh đại diện."""
+    require_page(context, "products")
+    service = _service(context)
+    image_path: Path | None = None
+    connection = None
+    cursor = None
+    try:
+        permissions = service.get_permissions()
+        if not (permissions.get("can_add") or permissions.get("can_edit")):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý ảnh sản phẩm.")
+        product = service.get_product_detail(product_code)
+        if product is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
+
+        content = await file.read(MAX_PRODUCT_IMAGE_BYTES + 1)
+        if not content:
+            raise HTTPException(status_code=422, detail="Tệp ảnh đang trống.")
+        if len(content) > MAX_PRODUCT_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Ảnh sản phẩm không được vượt quá 5 MB.")
+        image_type = _product_image_extension(content)
+        if image_type is None:
+            raise HTTPException(status_code=415, detail="Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP hợp lệ.")
+
+        extension, media_type = image_type
+        filename = uuid.uuid4().hex + extension
+        PRODUCT_IMAGE_DIRECTORY.mkdir(parents=True, exist_ok=True)
+        image_path = PRODUCT_IMAGE_DIRECTORY / filename
+        image_path.write_bytes(content)
+        image_url = f"/api/v1/products/images/{filename}"
+        alt_text = alt.strip()
+        if len(alt_text) > 255:
+            image_path.unlink(missing_ok=True)
+            image_path = None
+            raise HTTPException(status_code=422, detail="Mô tả ảnh không được vượt quá 255 ký tự.")
+
+        repository = SanPhamRepository(context.db)
+        connection = repository._connection()
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT COALESCE(MAX(THUTU), -1) + 1
+            FROM dbo.ANH_SAN_PHAM
+            WHERE MASP = ?;
+        """, product_code)
+        order_number = int(cursor.fetchone()[0])
+        cursor.execute("""
+            UPDATE dbo.ANH_SAN_PHAM
+            SET LA_ANH_DAI_DIEN = 0
+            WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
+        """, product_code)
+        cursor.execute("""
+            INSERT INTO dbo.ANH_SAN_PHAM
+                (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
+            VALUES (?, ?, ?, ?, 1);
+        """, product_code, image_url, alt_text or product.get("tensp"), order_number)
+        connection.commit()
+        return {
+            "uploaded": True,
+            "product_code": product_code,
+            "image_url": image_url,
+            "media_type": media_type,
+            "is_primary": True,
+        }
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        if image_path is not None:
+            image_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        if connection is not None:
+            connection.rollback()
+        if image_path is not None:
+            image_path.unlink(missing_ok=True)
+        logger.exception("Không thể tải ảnh sản phẩm %s", product_code)
+        raise service_error(exc) from exc
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if file is not None:
+            await file.close()
+
+
 @router.get("/{product_code}/edit")
 def get_product_for_edit(
     product_code: str,
@@ -160,7 +301,7 @@ def create_product(
         permissions = service.get_permissions()
         if not permissions.get("can_add"):
             raise HTTPException(status_code=403, detail="Bạn không có quyền thêm sản phẩm.")
-        code = service.save_product(payload.model_dump(), product_code=None)
+        code = service.save_product(_product_payload(payload), product_code=None)
         return {"created": True, "product_code": code}
     except HTTPException:
         raise
@@ -181,7 +322,7 @@ def update_product(
         permissions = service.get_permissions()
         if not permissions.get("can_edit"):
             raise HTTPException(status_code=403, detail="Bạn không có quyền chỉnh sửa sản phẩm.")
-        code = service.save_product(payload.model_dump(), product_code=product_code)
+        code = service.save_product(_product_payload(payload), product_code=product_code)
         return {"updated": True, "product_code": code}
     except HTTPException:
         raise

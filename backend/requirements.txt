@@ -5,3 +5,4 @@ httpx>=0.27,<1
 xlsxwriter>=3.2,<4
 python-dotenv>=1,<2
 cryptography>=42,<47
+python-multipart>=0.0.9,<1

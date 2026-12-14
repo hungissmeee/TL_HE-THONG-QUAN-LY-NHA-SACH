@@ -289,9 +289,24 @@ def _cart_payload(cursor, cart_id: int) -> dict:
         SELECT
             CT.MASP, SP.TENSP, SP.SLUG, SP.GIABAN, SP.VAT,
             CT.SOLUONG, A.URL_ANH,
-            SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG
+            SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG,
+            S.ISBN, S.NAMXB, NXB.TENNXB,
+            (SELECT STRING_AGG(TG.TENTG, N', ')
+             FROM dbo.THUOC_TG TTG
+             INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+             WHERE TTG.MASP = SP.MASP) AS AUTHORS,
+            (SELECT STRING_AGG(TL.TENTL, N', ')
+             FROM dbo.THUOC_TL TTL
+             INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+             WHERE TTL.MASP = SP.MASP) AS GENRES,
+            TH.TENTH, TH.XUATXU, SPK.NGAYSX,
+            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET
         FROM dbo.CHI_TIET_GIO_HANG CT
         INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+        LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
+        LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+        LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+        LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
         OUTER APPLY (
             SELECT TOP (1) URL_ANH
             FROM dbo.ANH_SAN_PHAM
@@ -323,6 +338,16 @@ def _cart_payload(cursor, cart_id: int) -> dict:
             "image_url": row[6],
             "available_quantity": max(0, int(row[7] or 0)),
             "line_total": line_total,
+            "isbn": row[8],
+            "publication_year": row[9],
+            "publisher": row[10],
+            "authors": row[11],
+            "genre_names": row[12],
+            "brand": row[13],
+            "brand_origin": row[14],
+            "manufactured_at": row[15],
+            "short_description": row[16],
+            "description": row[17],
         })
     return {"cart_id": cart_id, "items": items, "subtotal": total, "item_count": sum(x["quantity"] for x in items)}
 
@@ -836,7 +861,13 @@ def list_store_products(
                      ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
                 TH.TENTH AS THUONG_HIEU,
                 TH.XUATXU,
-                SPK.NGAYSX
+                SPK.NGAYSX,
+                S.ISBN,
+                S.NAMXB,
+                (SELECT STRING_AGG(TL.TENTL, N', ')
+                 FROM dbo.THUOC_TL TTL
+                 INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                 WHERE TTL.MASP = SP.MASP) AS THE_LOAI
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -896,6 +927,9 @@ def list_store_products(
             "brand": row[12],
             "brand_origin": row[13],
             "manufactured_at": row[14],
+            "isbn": row[15],
+            "publication_year": row[16],
+            "genre_names": row[17],
         } for row in cursor.fetchall()]
         return {
             "items": items,
@@ -1495,13 +1529,41 @@ def _safe_tracking_url(value) -> str | None:
 
 def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
     cursor.execute("""
-        SELECT MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, THANH_TIEN
-        FROM dbo.CHI_TIET_DON_HANG_ONLINE
-        WHERE MADH = ? ORDER BY MASP;
+        SELECT
+            CT.MASP, CT.TENSP_TAI_THOI_DIEM_DAT, CT.DONGIA, CT.VAT,
+            CT.SOLUONG, CT.THANH_TIEN,
+            S.ISBN, S.NAMXB, NXB.TENNXB,
+            (SELECT STRING_AGG(TG.TENTG, N', ')
+             FROM dbo.THUOC_TG TTG
+             INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+             WHERE TTG.MASP = CT.MASP) AS AUTHORS,
+            (SELECT STRING_AGG(TL.TENTL, N', ')
+             FROM dbo.THUOC_TL TTL
+             INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+             WHERE TTL.MASP = CT.MASP) AS GENRES,
+            TH.TENTH, TH.XUATXU, SPK.NGAYSX,
+            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, A.URL_ANH
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+        LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
+        LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+        LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = CT.MASP
+        LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+        LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+        OUTER APPLY (
+            SELECT TOP (1) URL_ANH
+            FROM dbo.ANH_SAN_PHAM
+            WHERE MASP = CT.MASP
+            ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+        ) A
+        WHERE CT.MADH = ? ORDER BY CT.MASP;
     """, order_code)
     items = [{
         "product_code": x[0], "name": x[1], "unit_price": x[2],
         "vat": x[3], "quantity": x[4], "line_total": x[5],
+        "isbn": x[6], "publication_year": x[7], "publisher": x[8],
+        "authors": x[9], "genre_names": x[10], "brand": x[11],
+        "brand_origin": x[12], "manufactured_at": x[13],
+        "short_description": x[14], "description": x[15], "image_url": x[16],
     } for x in cursor.fetchall()]
 
     cursor.execute("""

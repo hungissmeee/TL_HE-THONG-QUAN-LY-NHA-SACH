@@ -103,9 +103,29 @@ class ReturnRepository:
                    COALESCE(SP.TENSP, N'(Sản phẩm không còn trong danh mục)'),
                    COALESCE(SP.DVT, N''), COALESCE(CT.SOLUONG, 0),
                    COALESCE(R.DA_XU_LY, 0), COALESCE(R.DA_HOAN_TIEN, 0),
-                   COALESCE(CT.DONGIA, 0)
+                   COALESCE(CT.DONGIA, 0),
+                   S.ISBN, S.NAMXB, NXB.TENNXB,
+                   (SELECT STRING_AGG(TG.TENTG, N', ')
+                    FROM dbo.THUOC_TG TTG
+                    INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                    WHERE TTG.MASP = CT.MASP) AS AUTHORS,
+                   (SELECT STRING_AGG(TL.TENTL, N', ')
+                    FROM dbo.THUOC_TL TTL
+                    INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                    WHERE TTL.MASP = CT.MASP) AS GENRES,
+                   TH.TENTH, TH.XUATXU, SPK.NGAYSX, A.URL_ANH
             FROM dbo.CHI_TIET_HOA_DON CT
             LEFT JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+            LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
+            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = CT.MASP
+            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+            OUTER APPLY (
+                SELECT TOP (1) URL_ANH
+                FROM dbo.ANH_SAN_PHAM
+                WHERE MASP = CT.MASP
+                ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+            ) A
             OUTER APPLY (
                 SELECT SUM(COALESCE(CTDT.SOLUONG, 0)) AS DA_XU_LY,
                        SUM(CASE WHEN ISNULL(CTDT.HINH_THUC_XU_LY, 0) = 0
@@ -120,6 +140,7 @@ class ReturnRepository:
             purchased = int(row[3] or 0)
             processed = int(row[4] or 0)
             refunded = int(row[5] or 0)
+            extra = lambda index: row[index] if len(row) > index else None
             items.append({
                 "product_code": str(row[0]),
                 "product_name": str(row[1] or ""),
@@ -129,6 +150,10 @@ class ReturnRepository:
                 "refunded": refunded,
                 "remaining": max(purchased - processed, 0),
                 "original_price": Decimal(str(row[6] or 0)),
+                "isbn": extra(7), "publication_year": extra(8),
+                "publisher": extra(9), "authors": extra(10), "genres": extra(11),
+                "brand": extra(12), "brand_origin": extra(13),
+                "manufactured_at": extra(14), "image_url": extra(15),
             })
         return {
             "invoice_code": str(invoice_code),
@@ -193,14 +218,35 @@ class ReturnRepository:
         items = []
         for item in self._fetch_all("""
             SELECT
-                MASP,
-                COALESCE(TENSP, N'(Sản phẩm không còn trong danh mục)'),
-                SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY
-            FROM dbo.vw_ChiTietDoiTra
-            WHERE MAPDT = ?
-            ORDER BY MASP;
+                CT.MASP,
+                COALESCE(CT.TENSP, N'(Sản phẩm không còn trong danh mục)'),
+                CT.SOLUONG, CT.TINHTRANGHANG, CT.HINH_THUC_XU_LY,
+                S.ISBN, S.NAMXB, NXB.TENNXB,
+                (SELECT STRING_AGG(TG.TENTG, N', ')
+                 FROM dbo.THUOC_TG TTG
+                 INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                 WHERE TTG.MASP = CT.MASP) AS AUTHORS,
+                (SELECT STRING_AGG(TL.TENTL, N', ')
+                 FROM dbo.THUOC_TL TTL
+                 INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                 WHERE TTL.MASP = CT.MASP) AS GENRES,
+                TH.TENTH, TH.XUATXU, SPK.NGAYSX, A.URL_ANH
+            FROM dbo.vw_ChiTietDoiTra CT
+            LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
+            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = CT.MASP
+            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+            OUTER APPLY (
+                SELECT TOP (1) URL_ANH
+                FROM dbo.ANH_SAN_PHAM
+                WHERE MASP = CT.MASP
+                ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+            ) A
+            WHERE CT.MAPDT = ?
+            ORDER BY CT.MASP;
         """, (str(return_code),)):
             condition, action = item[3], item[4]
+            extra = lambda index: item[index] if len(item) > index else None
             items.append({
                 "masp": item[0],
                 "tensp": item[1] or "",
@@ -213,6 +259,10 @@ class ReturnRepository:
                     "Đổi sản phẩm cùng mã" if action is not None and int(action) == 1
                     else "Hoàn tiền" if action is not None else "Chưa ghi nhận"
                 ),
+                "isbn": extra(5), "publication_year": extra(6),
+                "publisher": extra(7), "authors": extra(8), "genres": extra(9),
+                "brand": extra(10), "brand_origin": extra(11),
+                "manufactured_at": extra(12), "image_url": extra(13),
             })
         return {"header": header, "items": items}
 

@@ -120,13 +120,34 @@ class HoaDonRepository:
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                SELECT MASP, TENSP, DVT, GIABAN,
-                       SLTON, VAT, BARCODE, ISBN
-                FROM dbo.vw_ThongTinSanPham
-                WHERE IS_DELETED = 0 AND SLTON > 0
-                ORDER BY TENSP, MASP
+                SELECT
+                    V.MASP, V.TENSP, V.DVT, V.GIABAN,
+                    V.SLTON, V.VAT, V.BARCODE, V.ISBN, V.NAMXB,
+                    V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU,
+                    (SELECT STRING_AGG(TG.TENTG, N', ')
+                     FROM dbo.THUOC_TG TTG
+                     INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                     WHERE TTG.MASP = V.MASP) AS AUTHORS,
+                    (SELECT STRING_AGG(TL.TENTL, N', ')
+                     FROM dbo.THUOC_TL TTL
+                     INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                     WHERE TTL.MASP = V.MASP) AS GENRES,
+                    A.URL_ANH
+                FROM dbo.vw_ThongTinSanPham V
+                OUTER APPLY (
+                    SELECT TOP (1) URL_ANH
+                    FROM dbo.ANH_SAN_PHAM
+                    WHERE MASP = V.MASP
+                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+                ) A
+                WHERE V.IS_DELETED = 0 AND V.SLTON > 0
+                ORDER BY V.TENSP, V.MASP
             """)
-            keys = ("masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn")
+            keys = (
+                "masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn",
+                "publication_year", "publisher", "manufactured_at", "brand",
+                "brand_origin", "authors", "genres", "image_url",
+            )
             return [dict(zip(keys, row)) for row in cursor.fetchall()]
         finally:
             cursor.close()
@@ -197,13 +218,32 @@ class HoaDonRepository:
             ))
 
             cursor.execute("""
-                SELECT MASP, TENSP, DVT, DONGIA, SOLUONG, VAT
-                FROM dbo.vw_ChiTietHoaDon
-                WHERE MAHD = ?
-                ORDER BY MASP;
+                SELECT
+                    CT.MASP, CT.TENSP, CT.DVT, CT.DONGIA, CT.SOLUONG, CT.VAT,
+                    V.ISBN, V.NAMXB, V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU,
+                    (SELECT STRING_AGG(TG.TENTG, N', ')
+                     FROM dbo.THUOC_TG TTG
+                     INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                     WHERE TTG.MASP = CT.MASP) AS AUTHORS,
+                    (SELECT STRING_AGG(TL.TENTL, N', ')
+                     FROM dbo.THUOC_TL TTL
+                     INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+                     WHERE TTL.MASP = CT.MASP) AS GENRES,
+                    A.URL_ANH
+                FROM dbo.vw_ChiTietHoaDon CT
+                LEFT JOIN dbo.vw_ThongTinSanPham V ON V.MASP = CT.MASP
+                OUTER APPLY (
+                    SELECT TOP (1) URL_ANH
+                    FROM dbo.ANH_SAN_PHAM
+                    WHERE MASP = CT.MASP
+                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+                ) A
+                WHERE CT.MAHD = ?
+                ORDER BY CT.MASP;
             """, str(invoice_code))
             items = []
             for item in cursor.fetchall():
+                extra = lambda index: item[index] if len(item) > index else None
                 items.append({
                     "masp": item[0],
                     "tensp": item[1] or "(Sản phẩm đã ngừng lưu thông)",
@@ -211,6 +251,15 @@ class HoaDonRepository:
                     "price": item[3],
                     "quantity": item[4],
                     "vat": item[5],
+                    "isbn": extra(6),
+                    "publication_year": extra(7),
+                    "publisher": extra(8),
+                    "manufactured_at": extra(9),
+                    "brand": extra(10),
+                    "brand_origin": extra(11),
+                    "authors": extra(12),
+                    "genres": extra(13),
+                    "image_url": extra(14),
                 })
             return {"header": header, "items": items}
         finally:

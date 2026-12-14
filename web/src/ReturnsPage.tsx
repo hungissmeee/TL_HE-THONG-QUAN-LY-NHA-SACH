@@ -24,6 +24,15 @@ type InvoiceItem = {
   refunded: number;
   remaining: number;
   original_price: number | string;
+  isbn?: string | null;
+  publication_year?: number | null;
+  publisher?: string | null;
+  authors?: string | null;
+  genres?: string | null;
+  brand?: string | null;
+  brand_origin?: string | null;
+  manufactured_at?: string | null;
+  image_url?: string | null;
 };
 type InvoiceItemsResponse = {
   invoice_code: string;
@@ -52,6 +61,9 @@ type ReturnHeader = {
 };
 type ReturnDetailData = { header: ReturnHeader; items: Array<{
   masp: string; tensp: string; quantity: number; condition: string; action: string;
+  isbn?: string | null; publication_year?: number | null; publisher?: string | null;
+  authors?: string | null; genres?: string | null; brand?: string | null;
+  brand_origin?: string | null; manufactured_at?: string | null; image_url?: string | null;
 }>; permissions: { can_delete: boolean } };
 type Direction = "asc" | "desc";
 type SortKey = "mapdt" | "ngay" | "mahd" | "tennv" | "reason" | "quantity" | "refund";
@@ -62,6 +74,21 @@ function compare(a: unknown, b: unknown): number {
   const x = String(a); const y = String(b);
   if (/^-?\d+(?:\.\d+)?$/.test(x) && /^-?\d+(?:\.\d+)?$/.test(y)) return Number(x) - Number(y);
   return new Intl.Collator("vi", { numeric: true, sensitivity: "base" }).compare(x, y);
+}
+function returnProductImage(code: string, imageUrl?: string | null): string {
+  return imageUrl || "/assets/products/" + encodeURIComponent(code) + ".webp";
+}
+function returnProductAttributes(item: {
+  isbn?: string | null; publication_year?: number | null; publisher?: string | null;
+  authors?: string | null; genres?: string | null; brand?: string | null;
+  brand_origin?: string | null; manufactured_at?: string | null;
+}): string {
+  return [
+    item.isbn ? "ISBN " + item.isbn : null,
+    item.publication_year ? "Năm XB " + item.publication_year : null,
+    item.publisher, item.authors, item.genres, item.brand, item.brand_origin,
+    item.manufactured_at ? "Ngày SX " + String(item.manufactured_at).slice(0, 10) : null,
+  ].filter(Boolean).join(" · ");
 }
 function money(value: number | string): string {
   return Number(value || 0).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -313,7 +340,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
                     <thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đã mua</th><th>Đã xử lý</th><th>Còn lại</th><th>Số lượng trả</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
                     <tbody>
                       {lines.map(line => <tr key={line.product_code} className={line.quantity > 0 ? "return-selected-row" : ""}>
-                        <td className="code-cell">{line.product_code}</td><td>{line.product_name}</td><td>{line.purchased}</td><td>{line.processed}</td><td>{line.remaining}</td>
+                        <td className="code-cell">{line.product_code}</td><td><div className="catalog-cart-product"><img src={returnProductImage(line.product_code,line.image_url)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{line.product_name}{returnProductAttributes(line)&&<small>{returnProductAttributes(line)}</small>}</span></div></td><td>{line.purchased}</td><td>{line.processed}</td><td>{line.remaining}</td>
                         <td><input aria-label={"Số lượng trả " + line.product_code} type="number" min="0" max={line.remaining} step="1" value={line.quantity} onChange={event => updateLine(line.product_code, "quantity", event.target.value)}/></td>
                         <td><select aria-label={"Tình trạng " + line.product_code} value={line.condition} onChange={event => updateLine(line.product_code, "condition", event.target.value)}><option value={1}>Còn nguyên vẹn</option><option value={0}>Đã hỏng</option></select></td>
                         <td><select aria-label={"Hình thức " + line.product_code} value={line.action} onChange={event => updateLine(line.product_code, "action", event.target.value)}><option value={0}>Hoàn tiền</option><option value={1}>Đổi cùng mã</option></select></td>
@@ -383,7 +410,7 @@ function ReturnDetail({ data, onClose, onDelete }: {
       <h3 className="return-detail-heading">Chi tiết sản phẩm</h3>
       <div className="table-scroll">
         <table className="data-table return-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Số lượng</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
-          <tbody>{data.items.map((item, index) => <tr key={item.masp + "-" + index}><td>{item.masp}</td><td>{item.tensp}</td><td>{item.quantity}</td><td>{item.condition}</td><td>{item.action}</td></tr>)}</tbody>
+          <tbody>{data.items.map((item, index) => <tr key={item.masp + "-" + index}><td>{item.masp}</td><td><div className="catalog-cart-product"><img src={returnProductImage(item.masp,item.image_url)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{item.tensp}{returnProductAttributes(item)&&<small>{returnProductAttributes(item)}</small>}</span></div></td><td>{item.quantity}</td><td>{item.condition}</td><td>{item.action}</td></tr>)}</tbody>
         </table>
       </div>
       <div className="modal-actions">

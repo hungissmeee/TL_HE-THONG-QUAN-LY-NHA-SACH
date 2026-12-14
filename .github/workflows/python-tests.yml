@@ -85,6 +85,7 @@ jobs:
             tests.test_session_store \
             tests.test_storefront_online \
             tests.test_online_order_delivery_rules \
+            backend.test_product_image_upload \
             tests.test_bookhub_online_schema \
             tests.test_web_api \
             tests.test_web_business_api \
