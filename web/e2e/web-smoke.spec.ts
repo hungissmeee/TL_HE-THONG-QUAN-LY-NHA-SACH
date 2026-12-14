@@ -983,7 +983,7 @@ test("shift creation accepts a valid opening cash amount", async ({ page }) => {
 });
 
 
-test("online orders page creates a shipment, updates tracking and confirms delivery", async ({ page }) => {
+test("online orders page creates an internal Lạc Việt shipment and confirms delivery", async ({ page }) => {
   await mockManagerSession(page);
   let orderStatus = "CHO_XAC_NHAN";
   const orderCode = "DH000001";
@@ -1223,18 +1223,17 @@ test("online orders page creates a shipment, updates tracking and confirms deliv
   await expect(dialog.locator(".online-orders-info > div").first().locator("b"))
     .toHaveText("Đang giao");
 
-  await dialog.getByLabel("Đơn vị vận chuyển").fill("Giao Hàng Nhanh");
-  await dialog.getByLabel("Mã vận đơn").fill("GHN-000001");
-  await dialog.getByLabel("Link tra cứu").fill("https://tracking.example.test/GHN-000001");
+  await dialog.getByLabel("Đội giao hàng nội bộ").fill("Đội giao hàng Lạc Việt");
+  await dialog.getByLabel("Mã vận đơn nội bộ").fill("LV-000001");
   await dialog.getByLabel("Phí vận chuyển (VND)").fill("15000");
   await dialog.getByRole("button", { name: "Tạo vận đơn" }).click();
-  await expect(dialog.getByText("Giao Hàng Nhanh")).toBeVisible();
-  await expect(dialog.getByText("Mã vận đơn: GHN-000001")).toBeVisible();
+  await expect(dialog.getByText("Đội giao hàng Lạc Việt")).toBeVisible();
+  await expect(dialog.getByText("Mã vận đơn nội bộ: LV-000001")).toBeVisible();
 
   await dialog.getByRole("button", { name: "Sửa thông tin vận đơn" }).click();
-  await dialog.getByLabel("Mã vận đơn").fill("GHN-000001-UPDATED");
+  await dialog.getByLabel("Mã vận đơn nội bộ").fill("LV-000001-UPDATED");
   await dialog.getByRole("button", { name: "Lưu thông tin" }).click();
-  await expect(dialog.getByText("Mã vận đơn: GHN-000001-UPDATED")).toBeVisible();
+  await expect(dialog.getByText("Mã vận đơn nội bộ: LV-000001-UPDATED")).toBeVisible();
 
   for (const nextStatus of ["Đã lấy hàng", "Đang lưu kho", "Đang giao", "Giao thành công"]) {
     await dialog.getByRole("button", { name: nextStatus, exact: true }).click();
@@ -1245,6 +1244,8 @@ test("online orders page creates a shipment, updates tracking and confirms deliv
   await expect(dialog.locator(".online-shipment-status"))
     .toHaveText("Giao thành công");
   await expect(dialog.getByText("Mã vận đơn: GHN-000001-UPDATED")).toBeVisible();
+  await expect(dialog.getByText(/tự động hoàn tất sau 24 giờ/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Hoàn tất đơn/ })).toHaveCount(0);
   expect(orderStatus).toBe("DA_GIAO");
 });
 test("Admin can create an employee and manage that employee SQL Login", async ({ page }) => {
