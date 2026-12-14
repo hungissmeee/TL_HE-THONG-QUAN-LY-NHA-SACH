@@ -103,7 +103,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.state.online_db_factory = connect_online_database
     app.state.store_sessions = StoreSessionStore()
     if app.state.settings.allowed_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token"])
+        app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
 
     @app.get("/api/v1/health/live", tags=["health"])
     def liveness():
@@ -205,6 +205,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.shifts import router as shifts_router
     from backend.routes.reports import router as reports_router
     from backend.routes.storefront import router as storefront_router
+    from backend.routes.online_orders import router as online_orders_router
     app.include_router(products_router)
     app.include_router(catalogs_router)
     app.include_router(suppliers_router)
@@ -216,6 +217,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(shifts_router)
     app.include_router(reports_router)
     app.include_router(storefront_router)
+    app.include_router(online_orders_router)
 
     return app
 
