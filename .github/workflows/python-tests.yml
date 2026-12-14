@@ -84,6 +84,7 @@ jobs:
           python -m unittest \
             tests.test_session_store \
             tests.test_storefront_online \
+            tests.test_online_order_delivery_rules \
             tests.test_bookhub_online_schema \
             tests.test_web_api \
             tests.test_web_business_api \
