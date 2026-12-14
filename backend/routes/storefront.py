@@ -1040,6 +1040,47 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         cursor.close()
 
 
+@router.get("/payments/{transaction_ref}")
+def get_customer_payment_status(
+    transaction_ref: int,
+    session: dict = Depends(get_store_session),
+    connection=Depends(get_online_db),
+):
+    """Return the server-confirmed payment status for the signed VNPay return."""
+    customer_code = session.get("customer_code")
+    session_hash = hash_session_key(session["session_id"])
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT P.MATT, P.MADH, P.PHUONG_THUC, P.TRANGTHAI,
+                   D.TRANGTHAI_THANH_TOAN
+            FROM dbo.GIAO_DICH_THANH_TOAN P
+            INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = P.MADH
+            WHERE P.MATT = ?
+              AND ((? IS NOT NULL AND D.MAKH = ?) OR D.SESSION_KEY = ?);
+        """, transaction_ref, customer_code, customer_code, session_hash)
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch thanh toán.")
+        if str(row[2]).upper() != "VNPAY":
+            raise HTTPException(status_code=404, detail="Giao dịch không thuộc VNPay.")
+        status_map = {
+            "THANH_CONG": "success",
+            "THAT_BAI": "failed",
+            "CHO_THANH_TOAN": "processing",
+            "CHO_HOAN_TIEN": "processing",
+            "DA_HOAN_TIEN": "refunded",
+        }
+        return {
+            "transaction_ref": row[0],
+            "order_code": row[1],
+            "status": status_map.get(str(row[3]).upper(), "processing"),
+            "payment_status": row[4],
+        }
+    finally:
+        cursor.close()
+
+
 @router.get("/payments/vnpay/ipn")
 def vnpay_ipn(request: Request, connection=Depends(get_online_db)):
     params = {key: value for key, value in request.query_params.items()}
