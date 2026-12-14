@@ -2106,5 +2106,132 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
 
+    def test_shipping_webhook_procedure_is_atomic_and_idempotent(self):
+        execute_batches(self.database, """
+        IF DATABASE_PRINCIPAL_ID(N'ci_store_api') IS NULL
+            CREATE USER ci_store_api WITHOUT LOGIN;
+        IF NOT EXISTS (
+            SELECT 1
+            FROM sys.database_role_members RM
+            INNER JOIN sys.database_principals R ON R.principal_id = RM.role_principal_id
+            INNER JOIN sys.database_principals U ON U.principal_id = RM.member_principal_id
+            WHERE R.name = N'rl_OnlineStoreApi' AND U.name = N'ci_store_api'
+        )
+            ALTER ROLE rl_OnlineStoreApi ADD MEMBER ci_store_api;
+
+        DELETE FROM dbo.BOOKHUB_SHIPPING_WEBHOOK_EVENT
+        WHERE PROVIDER_CODE = 'ci_provider' AND EVENT_ID = 'ci_delivery_event_1';
+        DELETE H
+        FROM dbo.LICH_SU_VAN_DON H
+        INNER JOIN dbo.VAN_DON V ON V.MAVD = H.MAVD
+        WHERE V.DON_VI_VAN_CHUYEN = N'CI Carrier'
+          AND V.MA_VAN_DON = 'CI-WHOOK-TRACK';
+        DELETE FROM dbo.VAN_DON
+        WHERE DON_VI_VAN_CHUYEN = N'CI Carrier' AND MA_VAN_DON = 'CI-WHOOK-TRACK';
+        DELETE FROM dbo.LICH_SU_DON_HANG WHERE MADH = 'CI-WHOOK-ORDER';
+        DELETE FROM dbo.DON_HANG_ONLINE WHERE MADH = 'CI-WHOOK-ORDER';
+
+        INSERT INTO dbo.DON_HANG_ONLINE (
+            MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+            TEN_NGUOI_NHAN, SDT_NGUOI_NHAN,
+            TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
+            TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN
+        )
+        VALUES (
+            'CI-WHOOK-ORDER', 'CI-GUEST', 'DANG_GIAO', 'COD_CHO_THU',
+            N'Webhook Buyer', '0900000000',
+            N'Đà Nẵng', N'Hải Châu', N'Thạch Thang', N'Webhook integration test',
+            100000, 0, 30000, 130000
+        );
+
+        INSERT INTO dbo.VAN_DON (
+            MADH, DON_VI_VAN_CHUYEN, MA_VAN_DON, PHI_VAN_CHUYEN, TRANGTHAI
+        )
+        VALUES (
+            'CI-WHOOK-ORDER', N'CI Carrier', 'CI-WHOOK-TRACK', 30000, 'DANG_GIAO'
+        );
+        """, "seed shipping webhook integration case")
+
+        execute_batches(self.database, """
+        DECLARE @First TABLE (
+            RESULT VARCHAR(30), ORDER_CODE VARCHAR(24), SHIPMENT_ID BIGINT,
+            PREVIOUS_STATUS VARCHAR(30), CURRENT_STATUS VARCHAR(30), ORDER_STATUS VARCHAR(30)
+        );
+        DECLARE @Second TABLE (
+            RESULT VARCHAR(30), ORDER_CODE VARCHAR(24), SHIPMENT_ID BIGINT,
+            PREVIOUS_STATUS VARCHAR(30), CURRENT_STATUS VARCHAR(30), ORDER_STATUS VARCHAR(30)
+        );
+        DECLARE @Third TABLE (
+            RESULT VARCHAR(30), ORDER_CODE VARCHAR(24), SHIPMENT_ID BIGINT,
+            PREVIOUS_STATUS VARCHAR(30), CURRENT_STATUS VARCHAR(30), ORDER_STATUS VARCHAR(30)
+        );
+        DECLARE @PayloadHash CHAR(64) = REPLICATE('A', 64);
+        DECLARE @DifferentPayloadHash CHAR(64) = REPLICATE('B', 64);
+
+        EXECUTE AS USER = N'ci_store_api';
+
+        INSERT INTO @First
+        EXEC dbo.sp_BookHub_ApDungWebhookVanDon
+            @ProviderCode = 'ci_provider',
+            @CarrierName = N'CI Carrier',
+            @EventId = 'ci_delivery_event_1',
+            @TrackingCode = 'CI-WHOOK-TRACK',
+            @Status = 'GIAO_THANH_CONG',
+            @Description = N'Đã giao',
+            @Location = N'Đà Nẵng',
+            @PayloadSha256 = @PayloadHash;
+
+        INSERT INTO @Second
+        EXEC dbo.sp_BookHub_ApDungWebhookVanDon
+            @ProviderCode = 'ci_provider',
+            @CarrierName = N'CI Carrier',
+            @EventId = 'ci_delivery_event_1',
+            @TrackingCode = 'CI-WHOOK-TRACK',
+            @Status = 'GIAO_THANH_CONG',
+            @Description = N'Đã giao',
+            @Location = N'Đà Nẵng',
+            @PayloadSha256 = @PayloadHash;
+
+        INSERT INTO @Third
+        EXEC dbo.sp_BookHub_ApDungWebhookVanDon
+            @ProviderCode = 'ci_provider',
+            @CarrierName = N'CI Carrier',
+            @EventId = 'ci_delivery_event_1',
+            @TrackingCode = 'CI-WHOOK-TRACK',
+            @Status = 'GIAO_THANH_CONG',
+            @Description = N'Đã giao',
+            @Location = N'Đà Nẵng',
+            @PayloadSha256 = @DifferentPayloadHash;
+
+        REVERT;
+
+        IF NOT EXISTS (SELECT 1 FROM @First WHERE RESULT = 'UPDATED' AND ORDER_STATUS = 'DA_GIAO')
+            THROW 53810, N'Webhook lan dau khong cap nhat van don va don hang.', 1;
+        IF NOT EXISTS (SELECT 1 FROM @Second WHERE RESULT = 'DUPLICATE')
+            THROW 53811, N'Webhook gui lai khong duoc nhan dien la su kien trung.', 1;
+        IF NOT EXISTS (SELECT 1 FROM @Third WHERE RESULT = 'EVENT_ID_CONFLICT')
+            THROW 53816, N'Event ID tai su dung voi payload khac khong bi tu choi.', 1;
+
+        IF (SELECT COUNT_BIG(*) FROM dbo.BOOKHUB_SHIPPING_WEBHOOK_EVENT
+            WHERE PROVIDER_CODE = 'ci_provider' AND EVENT_ID = 'ci_delivery_event_1') <> 1
+            THROW 53812, N'Su kien webhook bi ghi lap.', 1;
+        IF (SELECT COUNT_BIG(*) FROM dbo.LICH_SU_VAN_DON H
+            INNER JOIN dbo.VAN_DON V ON V.MAVD = H.MAVD
+            WHERE V.MADH = 'CI-WHOOK-ORDER') <> 1
+            THROW 53813, N'Lich su van don bi ghi lap khi gui lai webhook.', 1;
+        IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE
+            WHERE MADH = 'CI-WHOOK-ORDER'
+              AND TRANGTHAI = 'DA_GIAO'
+              AND TRANGTHAI_THANH_TOAN = 'COD_CHO_THU')
+            THROW 53814, N'Webhook da lam thay doi sai trang thai thanh toan.', 1;
+        IF (SELECT COUNT_BIG(*) FROM dbo.LICH_SU_DON_HANG
+            WHERE MADH = 'CI-WHOOK-ORDER'
+              AND TRANGTHAI_CU = 'DANG_GIAO'
+              AND TRANGTHAI_MOI = 'DA_GIAO'
+              AND NGUON_CAP_NHAT = 'HE_THONG') <> 1
+            THROW 53815, N'Lich su dong bo giao hang khong dung.', 1;
+        """, "verify shipping webhook deduplication and order sync")
+
+
 if __name__ == "__main__":
     unittest.main()
