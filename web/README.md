@@ -15,7 +15,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 2. Sao chép `.env.example` ở thư mục gốc thành `.env`; cập nhật các biến `BOOKSTORE_SQL_*` và SQL Login dịch vụ Shop.
 3. Cài Caddy trên Windows và bảo đảm lệnh `caddy version` chạy được trong PowerShell.
 4. Từ thư mục gốc chạy `.\start.ps1`; script build Shop và khởi chạy Backend, Admin và Caddy.
-5. Caddy phục vụ Shop tĩnh qua HTTPS; Admin Vite chỉ mở trong LAN ở port 12345.
+5. Caddy phục vụ Shop tĩnh qua HTTPS; Admin Vite chỉ mở trong LAN ở port 12345. Trên chính máy chủ, Admin có thể mở bằng `http://localhost:12345`.
 
 Chạy thủ công khi phát triển: backend dùng `python -m backend`; Admin dùng `npm run dev:admin`; Shop dev server tùy chọn dùng `npm run dev:shop` trên loopback port 5173. Cả hai Vite server proxy `/api` về FastAPI tại `127.0.0.1:8000`.
 

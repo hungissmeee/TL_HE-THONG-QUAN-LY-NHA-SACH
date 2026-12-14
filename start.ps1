@@ -192,6 +192,6 @@ Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -Argumen
 )
 
 Write-Host "SHOP:  https://qhung.ddns.net (Caddy HTTPS)"
-Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT; chi truy cap trong LAN)"
+Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT) - chi truy cap trong LAN"
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
 Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."
