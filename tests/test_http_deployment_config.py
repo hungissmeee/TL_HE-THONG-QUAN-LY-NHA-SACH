@@ -70,7 +70,7 @@ class HttpDeploymentConfigTests(unittest.TestCase):
         guide = (ROOT / "docs" / "VNPAY_SANDBOX_SETUP.md").read_text(encoding="utf-8")
         self.assertIn("http://qhung.ddns.net/api/v1/storefront/payments/vnpay/return", guide)
         self.assertIn("https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn", guide)
-        self.assertIn("IPN URL cần SSL", guide)
+        self.assertIn("IPN URL cần có SSL", guide)
         self.assertIn("HMAC-SHA512", guide)
         self.assertIn("Return URL là luồng trình duyệt", guide)
 
