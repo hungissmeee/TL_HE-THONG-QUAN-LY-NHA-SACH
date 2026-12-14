@@ -7,6 +7,9 @@ from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
+from starlette.requests import Request
+
+from backend.routes.storefront import vnpay_return
 from backend.online_security import (
     StoreSessionStore, hash_password, verify_password, hash_session_key,
 )
@@ -106,6 +109,42 @@ class VnpaySignatureTests(unittest.TestCase):
         with patch.dict(os.environ, {"BOOKSTORE_VNPAY_PAYMENT_URL": "http://example.test/pay"}):
             with self.assertRaisesRegex(VnpayConfigurationError, "BOOKSTORE_VNPAY_PAYMENT_URL"):
                 configuration()
+
+
+class VnpayReturnRouteTests(unittest.TestCase):
+    def test_verified_return_redirects_to_http_storefront(self):
+        request = Request({
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "https",
+            "path": "/api/v1/storefront/payments/vnpay/return",
+            "raw_path": b"/api/v1/storefront/payments/vnpay/return",
+            "query_string": (
+                b"vnp_TmnCode=DEMO1234&vnp_TxnRef=123"
+                b"&vnp_ResponseCode=00&vnp_TransactionStatus=00"
+            ),
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+            "server": ("bookhub.example.test", 443),
+            "root_path": "",
+        })
+
+        with patch.dict(os.environ, {
+            "BOOKSTORE_STOREFRONT_URL": "http://bookhub.example.test",
+        }):
+            with patch(
+                "backend.routes.storefront.vnpay_configuration",
+                return_value={"tmn_code": "DEMO1234", "secret": "secret-test-key"},
+            ), patch("backend.routes.storefront.verify_response", return_value=True):
+                response = vnpay_return(request)
+
+        self.assertEqual(response.status_code, 302)
+        location = urlparse(response.headers["location"])
+        self.assertEqual(location.scheme, "http")
+        self.assertEqual(location.netloc, "bookhub.example.test")
+        self.assertEqual(parse_qs(location.query)["transaction"], ["123"])
 
 
 if __name__ == "__main__":
