@@ -312,3 +312,5 @@ body{background:#fff;color:var(--shop-ink)}
     grid-template-columns:1fr;gap:17px
   }
 }
+
+.order-detail-grid>.order-delivery-panel{grid-column:1/-1}
