@@ -225,15 +225,21 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
   const [nextCode,setNextCode]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
   const [imageFile,setImageFile]=useState<File|null>(null);
+  const [imageAssetPath,setImageAssetPath]=useState(
+    product?.image_url?.startsWith("/assets/products/")?(product.image_url||""):""
+  );
   const [imageAlt,setImageAlt]=useState(product?.tensp||"");
   const [imagePreview,setImagePreview]=useState<string|null>(product?productImageUrl(product):null);
   const [createdProductCode,setCreatedProductCode]=useState<string|null>(null);
   useEffect(()=>{
-    if(!imageFile){setImagePreview(product?productImageUrl(product):null);return;}
+    if(!imageFile){
+      setImagePreview(imageAssetPath.trim()||(product?productImageUrl(product):null));
+      return;
+    }
     const previewUrl=URL.createObjectURL(imageFile);
     setImagePreview(previewUrl);
     return()=>URL.revokeObjectURL(previewUrl);
-  },[imageFile,product]);
+  },[imageFile,imageAssetPath,product]);
   useEffect(()=>{
     let alive=true;
     async function init(){
@@ -279,6 +285,11 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         imageData.append("file",imageFile);
         imageData.append("alt",imageAlt.trim()||name);
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images",{method:"POST",body:imageData});
+      }else if(imageAssetPath.trim()&&imageAssetPath.trim()!==product?.image_url){
+        await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/primary",{
+          method:"PUT",
+          body:JSON.stringify({image_url:imageAssetPath.trim(),alt:imageAlt.trim()||name})
+        });
       }
       onSaved();
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu sản phẩm hoặc ảnh.");}
@@ -320,9 +331,11 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
             {imagePreview?<img src={imagePreview} alt={imageAlt||product?.tensp||"Ảnh sản phẩm"} onError={handleProductImageError}/>:<span>Chưa có ảnh sản phẩm</span>}
           </div>
           <div className="product-image-fields">
-            <label>Chọn ảnh<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={event=>setImageFile(event.currentTarget.files?.[0]||null)}/></label>
+            <label>Đường dẫn ảnh trong assets<input value={imageAssetPath} maxLength={1000} onChange={event=>{setImageFile(null);setImageAssetPath(event.target.value);}} placeholder="/assets/products/SP001.webp"/></label>
+            <small>Chép ảnh vào web/public/assets/products/, sau đó nhập đường dẫn bắt đầu bằng /assets/products/. Tệp phải có sẵn trong repository.</small>
+            <label>Tải ảnh lên trực tiếp (tuỳ chọn)<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={event=>{const file=event.currentTarget.files?.[0]||null;setImageFile(file);if(file)setImageAssetPath("");}}/></label>
             <label>Mô tả ảnh (ALT)<input value={imageAlt} maxLength={255} onChange={event=>setImageAlt(event.target.value)} placeholder="Mô tả ngắn về ảnh sản phẩm"/></label>
-            <small>Hỗ trợ JPEG, PNG hoặc WebP, tối đa 5 MB. Ảnh mới sẽ được đặt làm ảnh đại diện và lưu trong assets/products.</small>
+            <small>Ảnh tải lên hỗ trợ JPEG, PNG hoặc WebP, tối đa 5 MB. Ảnh tải lên hoặc đường dẫn assets đều được đặt làm ảnh đại diện.</small>
             {imageFile&&<button type="button" className="text-button" onClick={()=>{setImageFile(null);setImageAlt(product?.tensp||"");}}>Bỏ ảnh vừa chọn</button>}
           </div>
         </div>

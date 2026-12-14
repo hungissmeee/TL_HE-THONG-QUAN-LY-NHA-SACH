@@ -31,7 +31,10 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
     ],
   }};
 
-async function mockApi(page:import("@playwright/test").Page){
+async function mockApi(
+  page:import("@playwright/test").Page,
+  options:{withoutTracking?:boolean}={},
+){
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
   let customer:{customer_code:string;full_name:string;email:string;phone:string|null}|null=null;
@@ -41,8 +44,9 @@ async function mockApi(page:import("@playwright/test").Page){
   let paymentChecks=0;
   let currentOrderStatus=order.status;
   let currentPaymentStatus=order.payment_status;
-  let currentTrackingStatus=order.tracking?.status||"CHO_LAY_HANG";
-  let currentTrackingHistory=[...(order.tracking?.history||[])];
+  const tracking=options.withoutTracking?null:order.tracking;
+  let currentTrackingStatus=tracking?.status||"CHO_LAY_HANG";
+  let currentTrackingHistory=[...(tracking?.history||[])];
   let cancellationCalls=0;
   let completionCalls=0;
   const checkoutIdempotencyKeys:string[]=[];
@@ -152,8 +156,8 @@ async function mockApi(page:import("@playwright/test").Page){
     }
     if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond({
       ...order,status:currentOrderStatus,payment_status:currentPaymentStatus,
-      tracking:order.tracking?{
-        ...order.tracking,
+      tracking:tracking?{
+        ...tracking,
         status:currentTrackingStatus,
         history:currentTrackingHistory,
       }:null,
@@ -265,6 +269,21 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
   await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
 });
 
+
+test("guest sees no fabricated carrier when an order has no shipment",async({page})=>{
+  await mockApi(page,{withoutTracking:true});
+  await page.goto("/orders/lookup");
+  await page.getByLabel("Mã đơn hàng").fill("DH000001");
+  await page.getByLabel("Số điện thoại nhận hàng").fill("0912345678");
+  await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
+
+  const panel=page.locator(".order-delivery-panel");
+  await expect(panel.locator(".delivery-carrier-details")).toHaveText("Chưa có vận đơn");
+  await expect(panel.getByText("Đội giao hàng Lạc Việt")).toHaveCount(0);
+  await expect(panel.getByText(/Mã vận đơn/)).toHaveCount(0);
+  await expect(panel.locator(".delivery-timeline-event")).toHaveCount(1);
+  await expect(panel.locator(".delivery-timeline-event").first()).toContainText("Chờ xác nhận");
+});
 
 test("customer can refresh shipment tracking without reloading the order page",async({page})=>{
   const apiState=await mockApi(page);

@@ -26,6 +26,22 @@ PRODUCT_IMAGE_DIRECTORY = (
 MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
 
 
+def _local_product_asset_filename(image_url: str) -> str | None:
+    match = re.fullmatch(
+        r"/assets/products/([A-Za-z0-9][A-Za-z0-9._-]*\\.(?:jpe?g|png|webp))",
+        image_url.strip(),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    filename = match.group(1)
+    asset_root = PRODUCT_IMAGE_DIRECTORY.resolve()
+    asset_path = (PRODUCT_IMAGE_DIRECTORY / filename).resolve()
+    if asset_path.parent != asset_root:
+        return None
+    return filename
+
+
 def _product_image_extension(content: bytes) -> tuple[str, str] | None:
     if content.startswith(b"\xff\xd8\xff"):
         return ".jpg", "image/jpeg"
@@ -34,6 +50,12 @@ def _product_image_extension(content: bytes) -> tuple[str, str] | None:
     if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
         return ".webp", "image/webp"
     return None
+
+
+class ProductPrimaryAssetWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    image_url: str = Field(min_length=1, max_length=1000)
+    alt: str = Field(default="", max_length=255)
 
 
 class ProductWrite(BaseModel):
@@ -251,6 +273,82 @@ async def upload_product_image(
             cursor.close()
         if file is not None:
             await file.close()
+
+
+@router.put("/{product_code}/images/primary")
+def set_primary_product_asset(
+    product_code: str,
+    payload: ProductPrimaryAssetWrite,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    """Gán ảnh đã được quản lý thủ công trong web/public/assets/products."""
+    require_page(context, "products")
+    service = _service(context)
+    connection = None
+    cursor = None
+    try:
+        permissions = service.get_permissions()
+        if not (permissions.get("can_add") or permissions.get("can_edit")):
+            raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý ảnh sản phẩm.")
+
+        product = service.get_product_detail(product_code)
+        if product is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
+
+        image_url = payload.image_url.strip()
+        filename = _local_product_asset_filename(image_url)
+        if filename is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Đường dẫn ảnh phải thuộc /assets/products/ và dùng JPEG, PNG hoặc WebP.",
+            )
+
+        asset_root = PRODUCT_IMAGE_DIRECTORY.resolve()
+        image_path = (PRODUCT_IMAGE_DIRECTORY / filename).resolve()
+        if image_path.parent != asset_root or not image_path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="Không tìm thấy tệp ảnh trong web/public/assets/products.",
+            )
+
+        repository = SanPhamRepository(context.db)
+        connection = repository._connection()
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT COALESCE(MAX(THUTU), -1) + 1
+            FROM dbo.ANH_SAN_PHAM
+            WHERE MASP = ?;
+        """, product_code)
+        order_number = int(cursor.fetchone()[0])
+        cursor.execute("""
+            UPDATE dbo.ANH_SAN_PHAM
+            SET LA_ANH_DAI_DIEN = 0
+            WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
+        """, product_code)
+        cursor.execute("""
+            INSERT INTO dbo.ANH_SAN_PHAM
+                (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
+            VALUES (?, ?, ?, ?, 1);
+        """, product_code, image_url, payload.alt.strip() or product.get("tensp"), order_number)
+        connection.commit()
+        return {
+            "updated": True,
+            "product_code": product_code,
+            "image_url": image_url,
+            "is_primary": True,
+        }
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except Exception as exc:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("Không thể gán ảnh assets cho sản phẩm %s", product_code)
+        raise service_error(exc) from exc
+    finally:
+        if cursor is not None:
+            cursor.close()
 
 
 @router.get("/{product_code}/edit")

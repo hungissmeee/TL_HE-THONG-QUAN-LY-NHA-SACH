@@ -303,11 +303,13 @@ function OrderView({
           <div className="delivery-panel-topline">
             <h2>Địa chỉ nhận hàng</h2>
             <div className="delivery-shipment-meta">
-              <div className="delivery-carrier-details">
-                <b>{order.tracking?.carrier||"Đội giao hàng Lạc Việt"}</b>
-                <span>{order.tracking?.tracking_code?"Mã vận đơn: "+order.tracking.tracking_code:"Chưa có mã vận đơn"}</span>
-                {order.tracking?.tracking_url&&<a href={order.tracking.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn <ArrowRight size={12}/></a>}
-              </div>
+              {order.tracking?
+                <div className="delivery-carrier-details">
+                  {order.tracking.carrier&&<b>{order.tracking.carrier}</b>}
+                  <span>{order.tracking.tracking_code?"Mã vận đơn: "+order.tracking.tracking_code:"Chưa có mã vận đơn"}</span>
+                  {order.tracking.tracking_url&&<a href={order.tracking.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn <ArrowRight size={12}/></a>}
+                </div>
+                :<div className="delivery-carrier-details"><span>Chưa có vận đơn</span></div>}
               {onRefresh&&<button
                 type="button"
                 className="tracking-refresh-button"

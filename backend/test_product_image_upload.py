@@ -1,10 +1,39 @@
 import unittest
 
 from backend.app import create_app
-from backend.routes.products import ProductWrite, _product_image_extension, _product_payload
+from backend.routes.products import (
+    ProductWrite,
+    _local_product_asset_filename,
+    _product_image_extension,
+    _product_payload,
+)
 
 
 class ProductImageValidationTests(unittest.TestCase):
+    def test_accepts_only_local_product_asset_paths(self):
+        self.assertEqual(
+            _local_product_asset_filename("/assets/products/SP001.webp"),
+            "SP001.webp",
+        )
+        self.assertEqual(
+            _local_product_asset_filename("/assets/products/book-cover.final.JPG"),
+            "book-cover.final.JPG",
+        )
+
+    def test_rejects_external_and_unsafe_asset_paths(self):
+        invalid_paths = (
+            "https://example.com/SP001.webp",
+            "//example.com/SP001.webp",
+            "/assets/products/../secret.webp",
+            "/assets/banners/home.webp",
+            "/api/v1/products/images/0123456789abcdef0123456789abcdef.webp",
+            "/assets/products/cover.svg",
+            "/assets/products/cover.webp?download=1",
+        )
+        for path in invalid_paths:
+            with self.subTest(path=path):
+                self.assertIsNone(_local_product_asset_filename(path))
+
     def test_accepts_jpeg_png_and_webp_signatures(self):
         self.assertEqual(
             _product_image_extension(b"\xff\xd8\xff" + b"jpeg-data"),
