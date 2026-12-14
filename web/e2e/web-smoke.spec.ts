@@ -512,7 +512,10 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
   await dialog.getByLabel("Đơn vị tính").fill("Quyển");
   await dialog.getByLabel("Giá bán").fill("25000");
-  await dialog.getByLabel("Nhà xuất bản").selectOption("NXB001");
+  const publisher = dialog.getByRole("combobox", { name: "Nhà xuất bản" });
+  await publisher.fill("NXB Thử nghiệm");
+  await dialog.getByRole("option", { name: /NXB Thử nghiệm/ }).click();
+  await expect(publisher).toHaveValue("NXB Thử nghiệm");
   await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
 
   await expect(page.getByText("Sách kiểm thử")).toBeVisible();
@@ -1081,7 +1084,8 @@ test("online orders page supports viewing and confirming a customer order", asyn
 
   await dialog.getByRole("button", { name: "Xác nhận đơn" }).click();
   await expect(page.getByText("Đã cập nhật trạng thái đơn hàng.")).toBeVisible();
-  await expect(dialog.getByText("Đã xác nhận", { exact: true })).toBeVisible();
+  await expect(dialog.locator(".online-orders-info > div").first().locator("b"))
+    .toHaveText("Đã xác nhận");
   expect(orderStatus).toBe("DA_XAC_NHAN");
 });
 

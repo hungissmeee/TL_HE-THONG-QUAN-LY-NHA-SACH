@@ -151,6 +151,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
   const [filter,setFilter]=useState("");
   const [open,setOpen]=useState(false);
   const optionsId=label==="Nhà xuất bản"?"publisher-options":"brand-options";
+  const inputId=optionsId+"-input";
   const selectedItem=items.find(item=>item.code===selected);
   const filtered=items
     .filter(item=>(item.code+" "+item.name).toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
@@ -163,9 +164,10 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
   }
 
   return <div className={"lookup-combobox"+(open?" is-open":"")}>
-    <div className="lookup-label">{label}</div>
+    <label className="lookup-label" htmlFor={inputId}>{label}</label>
     <div className="lookup-combobox-control">
       <input
+        id={inputId}
         className="lookup-search"
         role="combobox"
         aria-autocomplete="list"
