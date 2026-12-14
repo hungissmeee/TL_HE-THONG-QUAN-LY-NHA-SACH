@@ -2,7 +2,10 @@
 
 import unittest
 
-from backend.online_order_expiry import expire_unpaid_vnpay_orders
+from backend.online_order_expiry import (
+    complete_delivered_online_orders,
+    expire_unpaid_vnpay_orders,
+)
 
 
 class FakeCursor:
@@ -10,6 +13,7 @@ class FakeCursor:
         self.orders = orders
         self.statements = []
         self.closed = False
+        self.rowcount = 1
 
     def execute(self, statement, *params):
         self.statements.append((statement, params))
@@ -71,6 +75,46 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         connection = FakeConnection([])
         self.assertEqual(expire_unpaid_vnpay_orders(lambda: connection), 0)
         self.assertTrue(connection.committed)
+        self.assertTrue(connection.closed)
+
+
+    def test_delivered_order_is_completed_after_24_hours_and_audit_is_written(self):
+        connection = FakeConnection([("DH-DELIVERED",)])
+
+        completed = complete_delivered_online_orders(lambda: connection, batch_size=900)
+
+        self.assertEqual(completed, 1)
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+        self.assertTrue(connection.closed)
+        self.assertTrue(connection.fake_cursor.closed)
+        statements = "\\n".join(sql for sql, _ in connection.fake_cursor.statements)
+        self.assertIn("BookHubOnline:OrderCompletion", statements)
+        self.assertIn("D.TRANGTHAI = 'DA_GIAO'", statements)
+        self.assertIn("V.TRANGTHAI = 'GIAO_THANH_CONG'", statements)
+        self.assertIn("DATEADD(hour, -24, SYSUTCDATETIME())", statements)
+        self.assertIn("SET TRANGTHAI = 'DA_HOAN_TAT'", statements)
+        self.assertIn("BOOKHUB_AUTO_COMPLETE", statements)
+        self.assertIn("sau 24 giờ", statements)
+        self.assertEqual(connection.fake_cursor.statements[1][1], (500,))
+
+    def test_auto_completion_returns_zero_when_no_delivered_orders_are_due(self):
+        connection = FakeConnection([])
+
+        self.assertEqual(complete_delivered_online_orders(lambda: connection), 0)
+        self.assertTrue(connection.committed)
+        self.assertTrue(connection.closed)
+        self.assertEqual(len(connection.fake_cursor.statements), 2)
+
+    def test_auto_completion_rolls_back_when_application_lock_is_unavailable(self):
+        connection = FakeConnection([])
+        connection.fake_cursor.fetchone = lambda: (-1,)
+
+        with self.assertRaisesRegex(RuntimeError, "khóa hoàn tất đơn hàng"):
+            complete_delivered_online_orders(lambda: connection)
+
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(connection.committed)
         self.assertTrue(connection.closed)
 
     def test_expiry_sweep_rolls_back_when_application_lock_is_unavailable(self):
