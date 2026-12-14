@@ -52,3 +52,12 @@
 .orders-pagination>div{display:flex;gap:7px}
 .orders-pagination .shop-button{min-height:32px;padding:0 12px;font-size:10px}
 @media(max-width:600px){.orders-toolbar{align-items:stretch;flex-direction:column}.orders-toolbar select{width:100%}.orders-pagination{align-items:flex-start;flex-direction:column}.orders-pagination>div{width:100%}.orders-pagination button{flex:1;justify-content:center}}
+
+.tracking-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.tracking-panel-heading h2{margin:0}
+.tracking-refresh-button{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;border:1px solid var(--shop-border);border-radius:5px;padding:0 9px;background:#fff;color:#526b5a;font:inherit;font-size:10px;font-weight:650;cursor:pointer}
+.tracking-refresh-button:hover:not(:disabled){border-color:#9bb7a1;background:#f7faf6}
+.tracking-refresh-button:disabled{cursor:wait;opacity:.65}
+.tracking-refresh-spin{animation:tracking-refresh-spin 1s linear infinite}
+@keyframes tracking-refresh-spin{to{transform:rotate(360deg)}}
+@media(max-width:440px){.tracking-panel-heading{align-items:flex-start;flex-direction:column}.tracking-refresh-button{min-height:34px}}

@@ -3,7 +3,7 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight,
   ClipboardList, CreditCard, Home, LogOut, MapPin, Minus, Package,
   Pencil, Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2,
-  Truck, UserRound, X,
+  RefreshCw, Truck, UserRound, X,
 } from "lucide-react";
 
 type Product = {
@@ -194,7 +194,11 @@ function BookCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()=>v
   </article>;
 }
 
-function OrderView({order}:{order:OrderDetail}){
+function OrderView({
+  order,onRefresh,refreshing=false,
+}:{
+  order:OrderDetail;onRefresh?:()=>void;refreshing?:boolean;
+}){
   return <div className="order-detail-page">
     <div className="order-detail-heading">
       <div><span className="shop-kicker">THÔNG TIN ĐƠN HÀNG</span><h1>Đơn hàng {order.order_code}</h1><p>Đặt ngày {dateTime(order.created_at)}</p></div>
@@ -209,7 +213,19 @@ function OrderView({order}:{order:OrderDetail}){
             </li>)}</ol>:<p className="order-muted">Chưa có cập nhật trạng thái.</p>}
         </section>
         <section className="order-panel">
-          <h2>Thông tin vận chuyển</h2>
+          <div className="tracking-panel-heading">
+            <h2>Thông tin vận chuyển</h2>
+            {onRefresh&&<button
+              type="button"
+              className="tracking-refresh-button"
+              onClick={onRefresh}
+              disabled={refreshing}
+              aria-label="Làm mới hành trình"
+            >
+              <RefreshCw size={14} className={refreshing?"tracking-refresh-spin":""}/>
+              {refreshing?"Đang cập nhật...":"Làm mới hành trình"}
+            </button>}
+          </div>
           {order.tracking ? <>
             <div className="tracking-info">
               <b>{order.tracking.carrier}</b>
@@ -270,6 +286,7 @@ function StorefrontApp(){
   const [ordersStatus,setOrdersStatus]=useState("");
   const [ordersKeyword,setOrdersKeyword]=useState("");
   const [order,setOrder]=useState<OrderDetail|null>(null);
+  const [refreshingOrder,setRefreshingOrder]=useState(false);
   const [search,setSearch]=useState(new URLSearchParams(window.location.search).get("q")||"");
   const [sort,setSort]=useState("newest");
   const [genre,setGenre]=useState("");
@@ -315,6 +332,19 @@ function StorefrontApp(){
     const result=await api<OrderDetail>("/orders/"+encodeURIComponent(key));
     setOrder(result);
     return result;
+  }
+  async function refreshOrderDetails(){
+    if(!order||refreshingOrder)return;
+    setRefreshingOrder(true);
+    setError("");
+    try{
+      await loadOrder(order.order_code);
+      setNotice("Đã cập nhật trạng thái và hành trình vận chuyển.");
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể cập nhật hành trình đơn hàng.");
+    }finally{
+      setRefreshingOrder(false);
+    }
   }
   useEffect(()=>{
     let active=true;
@@ -910,7 +940,11 @@ function StorefrontApp(){
       </section>}
 
       {page==="order"&&<section className="shop-page">
-        {loading&&!order?<div className="shop-loading">Đang tải chi tiết đơn hàng...</div>:order?<><OrderView order={order}/>
+        {loading&&!order?<div className="shop-loading">Đang tải chi tiết đơn hàng...</div>:order?<><OrderView
+          order={order}
+          onRefresh={()=>void refreshOrderDetails()}
+          refreshing={refreshingOrder}
+        />
           <div className="order-bottom-actions">
             <a className="shop-button shop-button-outline" href={customer?"/orders":"/orders/lookup"}><ArrowLeft size={16}/> Quay lại</a>
             <div className="order-bottom-action-group">

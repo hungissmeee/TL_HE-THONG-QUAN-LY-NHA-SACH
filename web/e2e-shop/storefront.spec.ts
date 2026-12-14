@@ -35,6 +35,8 @@ async function mockApi(page:import("@playwright/test").Page){
   let paymentChecks=0;
   let currentOrderStatus=order.status;
   let currentPaymentStatus=order.payment_status;
+  let currentTrackingStatus=order.tracking?.status||"CHO_LAY_HANG";
+  let currentTrackingHistory=[...(order.tracking?.history||[])];
   let cancellationCalls=0;
   const checkoutIdempotencyKeys:string[]=[];
   const orderList:Array<Record<string,unknown>>=[];
@@ -125,6 +127,11 @@ async function mockApi(page:import("@playwright/test").Page){
     }
     if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond({
       ...order,status:currentOrderStatus,payment_status:currentPaymentStatus,
+      tracking:order.tracking?{
+        ...order.tracking,
+        status:currentTrackingStatus,
+        history:currentTrackingHistory,
+      }:null,
       status_history:currentOrderStatus==="DA_HUY"
         ? [...order.status_history,{previous_status:"CHO_XAC_NHAN",status:"DA_HUY",source:"KHACH_HANG",updated_by:"KH000001",note:"Khách hàng tự hủy đơn.",created_at:"2026-12-14T08:30:00"}]
         : order.status_history,
@@ -138,6 +145,12 @@ async function mockApi(page:import("@playwright/test").Page){
     getPaymentChecks:()=>paymentChecks,
     getCancellationCalls:()=>cancellationCalls,
     setOrderState:(status:string,paymentStatus:string)=>{currentOrderStatus=status;currentPaymentStatus=paymentStatus;},
+    setTrackingState:(status:string,description:string)=>{
+      currentTrackingStatus=status;
+      currentTrackingHistory=[...currentTrackingHistory,{
+        status,description,location:"Hải Châu",created_at:"2026-12-14T11:00:00",
+      }];
+    },
     setOrderList:(items:unknown[])=>{orderList.splice(0,orderList.length,...items as Array<Record<string,unknown>>);},
   };
 }
@@ -205,6 +218,25 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
     .toHaveAttribute("href","https://tracking.example.test/GHN-000001");
 });
 
+
+test("customer can refresh shipment tracking without reloading the order page",async({page})=>{
+  const apiState=await mockApi(page);
+  await page.goto("/orders/DH000001");
+  await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
+
+  const shipmentPanel=page.locator(".order-panel").filter({
+    has:page.getByRole("heading",{name:"Thông tin vận chuyển"}),
+  });
+  await expect(shipmentPanel.locator(".tracking-current-state")).toHaveText("Đang giao");
+  await expect(shipmentPanel.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
+
+  apiState.setTrackingState("GIAO_THANH_CONG","Đơn hàng đã được giao cho người nhận.");
+  await shipmentPanel.getByRole("button",{name:"Làm mới hành trình"}).click();
+
+  await expect(shipmentPanel.locator(".tracking-current-state")).toHaveText("Giao thành công");
+  await expect(shipmentPanel.getByText("Đơn hàng đã được giao cho người nhận.")).toBeVisible();
+  await expect(shipmentPanel.getByRole("button",{name:"Làm mới hành trình"})).toBeEnabled();
+});
 
 test("customer order history shows carrier, tracking code and shipment status on desktop and mobile",async({page})=>{
   const apiState=await mockApi(page);
