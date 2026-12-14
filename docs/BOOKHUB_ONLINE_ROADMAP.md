@@ -20,6 +20,7 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 
 - Catalog, tài khoản khách, giỏ hàng, sổ địa chỉ, checkout COD/VNPay, tra cứu đơn và lịch sử đơn.
 - Idempotency checkout, transaction/locking tồn kho, giữ hàng có hạn và xử lý callback VNPay.
+- IPN callback ghi log chẩn đoán an toàn (mã giao dịch, trạng thái và mã phản hồi; không ghi SecureHash/query string); có smoke-test route và hướng dẫn đăng ký IPN cho tài khoản Developer TEST.
 - Session khách Shop và Admin lưu SQL Server, token chỉ lưu dạng SHA-256.
 - Mật khẩu SQL nhân viên được lưu dạng Fernet ciphertext, khóa mã hóa ở `.env` ngoài database.
 - Giới hạn đăng nhập và tra cứu đơn khách vãng lai dùng bảng rate-limit SQL; chỉ lưu hash của danh tính bucket.
@@ -35,11 +36,11 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 
 ### P0 – cần nghiệm thu trên máy chủ thật trước khi mở bán
 
-1. Chạy migration 034 sau khi backup database; xác nhận SQL Login dịch vụ có quyền đúng.
+1. Chạy migration 034 sau khi backup database; dùng `scripts/verify_online_database.sql` để xác nhận SQL Login dịch vụ có quyền đúng (script chỉ đọc).
 2. Sao lưu và bảo vệ file `.env`, đặc biệt `BOOKSTORE_SESSION_ENCRYPTION_KEY`; diễn tập backup/restore database.
 3. Kiểm thử Shop/Admin sau restart backend, xác nhận phiên vẫn dùng được và đăng nhập lại nếu bị thu hồi.
 4. Kiểm thử giới hạn tra cứu đơn qua IP thật sau Caddy; kiểm tra `Retry-After` khi vượt ngưỡng.
-5. VNPay sandbox trên tên miền thật: xác minh IPN, callback lặp, sai chữ ký/số tiền và timeout.
+5. VNPay sandbox trên `https://hungissmeee.ddns.net`: đã đồng bộ Payment URL theo Developer TEST và bổ sung log/IPN smoke-test; còn chờ VNPay gắn IPN URL với đúng TmnCode, sau đó mới nghiệm thu callback thật, callback lặp, sai chữ ký/số tiền và timeout.
 6. Thiết lập giám sát uptime bên ngoài và cảnh báo khi readiness lỗi. Log hiện được ghi cục bộ, chưa có hệ thống gom log/alert tập trung.
 
 ### P1 – hoàn thiện nghiệp vụ thương mại
