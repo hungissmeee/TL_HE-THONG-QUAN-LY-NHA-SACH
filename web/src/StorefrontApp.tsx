@@ -220,7 +220,7 @@ function OrderView({
     <div className="order-detail-grid">
       <div className="order-detail-main">
         <section className="order-panel"><h2>Tiến trình đơn hàng</h2>
-          {order.status_history.length?<ol className="order-timeline">{order.status_history.map((item,i)=>
+          {order.status_history.length?<ol className="order-timeline">{order.status_history.slice().reverse().map((item,i)=>
             <li key={item.status+i}><span className="timeline-dot"><Check size={12}/></span>
               <div><b>{statusLabel(item.status)}</b><small>{dateTime(item.created_at)}</small>{item.note&&<p>{item.note}</p>}</div>
             </li>)}</ol>:<p className="order-muted">Chưa có cập nhật trạng thái.</p>}
