@@ -69,6 +69,12 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertNotIn("CREATE TABLE", script)
         self.assertNotIn("ALTER TABLE", script)
         self.assertNotIn("DROP TABLE", script)
+        self.assertIn("IS_ROLEMEMBER(N'db_owner'", script)
+        self.assertIn("IS_ROLEMEMBER(N'db_datareader'", script)
+        self.assertIn("IS_ROLEMEMBER(N'db_datawriter'", script)
+        self.assertIn("IS_ROLEMEMBER(N'db_ddladmin'", script)
+        self.assertIn("HAS_PERMS_BY_NAME(N'dbo.HOA_DON'", script)
+        self.assertIn("N'GIANHAP', N'COLUMN'", script)
 
     def test_start_script_writes_utf8_without_bom(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
