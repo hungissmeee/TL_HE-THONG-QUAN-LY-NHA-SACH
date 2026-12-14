@@ -582,9 +582,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 1,
             )
 
-            session_token = client.cookies.get("bookstore_store_session")
-            self.assertTrue(session_token)
-            session_hash = hash_session_key(session_token)
+            self.assertTrue(client.cookies.get("bookstore_store_session"))
+            # Orders placed before registration were migrated from guest ownership to this account.
+            # Their idempotency and original guest cart remain keyed by the pre-rotation token.
+            session_hash = guest_session_hash
 
         cursor = self.database.cursor()
         try:
