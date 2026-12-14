@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type SyntheticEvent } from "react";
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
   ClipboardList, Gift, Home, LogOut, MapPin, Minus, Package, Pencil, PenLine,
@@ -61,6 +61,13 @@ type OrderDetail = {
 const API="/api/v1/storefront";
 const PAGE_SIZE=24;
 const ORDER_PAGE_SIZE=20;
+const localProductImageUrl=(productCode:string)=>`/assets/products/${encodeURIComponent(productCode)}.webp`;
+const productImageUrl=(productCode:string,imageUrl?:string|null)=>
+  imageUrl?.trim()||localProductImageUrl(productCode);
+const handleProductImageError=(event:SyntheticEvent<HTMLImageElement>)=>{
+  event.currentTarget.onerror=null;
+  event.currentTarget.src="/assets/products/placeholder.svg";
+};
 const orderStatusOptions=[
   ["CHO_XAC_NHAN","Chờ xác nhận"],
   ["DA_XAC_NHAN","Đã xác nhận"],
@@ -197,8 +204,8 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
     : [product.brand,product.brand_origin,product.unit].filter(Boolean).join(" · ");
   return <article className="book-card product-card">
     <a className="book-cover" href={"/products/"+encodeURIComponent(key)}>
-      {product.image_url?<img src={product.image_url} alt={product.name} loading="lazy"/>:
-        <span className="book-placeholder"><Package size={35}/><small>LẠC VIỆT</small></span>}
+      <img src={productImageUrl(product.product_code,product.image_url)} alt={product.name}
+        loading="lazy" onError={handleProductImageError}/>
       <span className="product-type-tag">{typeLabel}</span>
       {product.stock_quantity<=0&&<span className="book-unavailable">Tạm hết hàng</span>}
     </a>
@@ -715,6 +722,9 @@ function StorefrontApp(){
   const detailIsBook=detail?.product_type==="Sách";
   const detailImages=detail?.images||[];
   const selectedProductImage=detailImages[activeImage]||detailImages[0];
+  const detailImageUrl=detail
+    ?productImageUrl(detail.product_code,selectedProductImage?.url||detail.image_url)
+    :"";
 
   return <div className="shop-shell">
     <Header customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
@@ -794,12 +804,12 @@ function StorefrontApp(){
           <div className="product-detail-layout">
             <div className="product-gallery">
               <div className="product-main-image">
-                {selectedProductImage?.url?<img src={selectedProductImage.url} alt={selectedProductImage.alt||detail.name}/>:
-                  <div className="book-placeholder book-placeholder-large"><Package size={64}/><small>LẠC VIỆT</small></div>}
+                <img src={detailImageUrl} alt={selectedProductImage?.alt||detail.name}
+                  onError={handleProductImageError}/>
               </div>
               {detail.images.length>1&&<div className="product-thumbnails">{detail.images.map((im,i)=>
                 <button type="button" className={activeImage===i?"active":""} key={im.url+i} onClick={()=>setActiveImage(i)}>
-                  <img src={im.url} alt={im.alt||detail.name}/>
+                  <img src={im.url} alt={im.alt||detail.name} onError={handleProductImageError}/>
                 </button>)}</div>}
             </div>
             <div className="product-detail-info">
@@ -842,7 +852,7 @@ function StorefrontApp(){
             <div className="cart-table-head"><span>Thông tin sản phẩm</span><span>Đơn giá</span><span>Số lượng</span><span>Thành tiền</span><span/></div>
             {cart.items.map(item=><article className="cart-line" key={item.product_code}>
             <div className="cart-line-product">
-              <a className="cart-line-cover" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.image_url?<img src={item.image_url} alt={item.name}/>:<Package size={26}/>}</a>
+              <a className="cart-line-cover" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}><img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} onError={handleProductImageError}/></a>
               <div className="cart-line-info"><a className="cart-line-title" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.name}</a>
                 <small>Mã sản phẩm: {item.product_code}</small>
                 <small>{item.available_quantity>0?"Còn "+item.available_quantity+" sản phẩm":"Tạm hết hàng"}</small>
@@ -908,7 +918,7 @@ function StorefrontApp(){
                   <thead><tr><th>Sản phẩm</th><th>Đơn giá</th><th>Số lượng</th><th>Thành tiền</th></tr></thead>
                   <tbody>{cart.items.map(item=><tr key={item.product_code}>
                     <td><div className="checkout-product-info">
-                      {item.image_url?<img src={item.image_url} alt={item.name} loading="lazy"/>:<span className="checkout-product-placeholder"><BookOpen size={21}/></span>}
+                      <img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} loading="lazy" onError={handleProductImageError}/>
                       <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code}</small></span>
                     </div></td>
                     <td data-label="Đơn giá">{money(item.unit_price)}</td>
