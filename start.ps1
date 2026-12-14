@@ -10,20 +10,13 @@ if (-not (Test-Path $EnvFile)) {
     exit 0
 }
 
-# Preserve existing SQL settings and append only missing defaults.
 $CurrentEnv = Get-Content -Path $EnvFile -Raw
-$ExistingKeys = @(
-    [regex]::Matches($CurrentEnv, '(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') |
-        ForEach-Object { $_.Groups[1].Value }
-)
+$ExistingKeys = @([regex]::Matches($CurrentEnv, '(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') | ForEach-Object { $_.Groups[1].Value })
 $MissingDefaults = @()
 foreach ($Line in Get-Content -Path $EnvExample) {
     if ($Line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') {
         $Key = $Matches[1]
-        if ($ExistingKeys -notcontains $Key) {
-            $MissingDefaults += $Line
-            $ExistingKeys += $Key
-        }
+        if ($ExistingKeys -notcontains $Key) { $MissingDefaults += $Line; $ExistingKeys += $Key }
     }
 }
 if ($MissingDefaults.Count -gt 0) {
@@ -31,19 +24,15 @@ if ($MissingDefaults.Count -gt 0) {
     $CurrentEnv = $CurrentEnv.TrimEnd([char]13, [char]10) + $Addition
     Write-Host "Da bo sung bien moi vao .env va giu nguyen cau hinh da co."
 }
-
-# Migrate the previous Admin default only; leave custom ports untouched.
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^(\s*BOOKSTORE_VITE_PORT\s*=\s*)8081(\s*(?:#.*)?)$', '112345$2')
 $CurrentEnv = $CurrentEnv.Replace('http://localhost:8081', 'http://localhost:12345')
 $CurrentEnv = $CurrentEnv.Replace('http://127.0.0.1:8081', 'http://127.0.0.1:12345')
-
-# HTTP-only mode.
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_DOMAIN\s*=.*$', '')
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^(\s*BOOKSTORE_(?:WEB_ALLOWED_ORIGINS|STOREFRONT_URL|VNPAY_RETURN_URL|VNPAY_IPN_URL)\s*=\s*)https://', '$1http://')
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_API_PROXY_HEADERS\s*=\s*(true|1|yes|on)\s*(#.*)?$', 'BOOKSTORE_API_PROXY_HEADERS=false')
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_COOKIE_SECURE\s*=\s*(true|1|yes|on)\s*(#.*)?$', 'BOOKSTORE_COOKIE_SECURE=false')
 
-# Windows PowerShell 5.1 Set-Content defaults to UTF-16; python-dotenv expects UTF-8.
+# Write UTF-8 without BOM; Windows PowerShell 5.1 Set-Content defaults to UTF-16.
 $Utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 [System.IO.File]::WriteAllText($EnvFile, $CurrentEnv, $Utf8NoBom)
 
@@ -59,20 +48,15 @@ $WebDirectory = Join-Path $ProjectRoot "web"
 if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_modules"))) {
     Write-Host "Dang cai dependencies frontend..."
     Push-Location $WebDirectory
-    try {
-        npm install
-        if ($LASTEXITCODE -ne 0) { throw "Khong cai duoc dependencies frontend." }
-    }
+    try { npm install; if ($LASTEXITCODE -ne 0) { throw "Khong cai duoc dependencies frontend." } }
     finally { Pop-Location }
 }
-
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
     $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
     if (-not $PythonCommand) { throw "Khong tim thay Python. Hay tao .venv hoac cai Python." }
     $Python = $PythonCommand.Source
 }
-
 Write-Host "Kiem tra dependencies backend..."
 & $Python -c "import dotenv, fastapi, uvicorn, pyodbc"
 if ($LASTEXITCODE -ne 0) {
@@ -81,19 +65,16 @@ if ($LASTEXITCODE -ne 0) {
     & $Python -m pip install -r $BackendRequirements
     if ($LASTEXITCODE -ne 0) { throw "Khong cai duoc dependencies backend." }
 }
-
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
 $BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
 $AdminCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:admin"
 $ShopCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:shop"
-
 Write-Host "Dang mo backend, Admin va Shop trong ba cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @("-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand)
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @("-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand)
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @("-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $ShopCommand)
-
 Write-Host "SHOP:  http://localhost:80 (BOOKSTORE_SHOP_VITE_PORT)"
 Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT)"
 Write-Host "API:   http://127.0.0.1:8000"

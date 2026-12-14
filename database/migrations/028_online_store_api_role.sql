@@ -1,0 +1,132 @@
+/*
+    Migration 028 - Online API role, checkout metadata and least-privilege grants.
+
+    Chay sau migration 027 tren database CSDLQLNHASACH.
+    SQL Login dich vu khong duoc tao tu dong de khong dua password vao source control.
+    DBA tao Login/User rieng theo huong dan trong docs/BOOKHUB_ONLINE_ROADMAP.md.
+*/
+USE CSDLQLNHASACH;
+GO
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+GO
+
+IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
+    THROW 52800, N'Can chay migration 027 truoc migration 028.', 1;
+GO
+
+IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'SESSION_KEY') IS NULL
+    ALTER TABLE dbo.DON_HANG_ONLINE ADD SESSION_KEY VARCHAR(64) NULL;
+GO
+IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'REQUEST_FINGERPRINT') IS NULL
+    ALTER TABLE dbo.DON_HANG_ONLINE ADD REQUEST_FINGERPRINT CHAR(64) NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+      AND name = N'IX_DH_ONLINE_SESSION_KEY'
+)
+    CREATE INDEX IX_DH_ONLINE_SESSION_KEY
+        ON dbo.DON_HANG_ONLINE(SESSION_KEY, NGAYDAT DESC)
+        WHERE SESSION_KEY IS NOT NULL;
+GO
+
+IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
+    CREATE ROLE rl_OnlineStoreApi AUTHORIZATION dbo;
+GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.GIO_HANG')
+      AND name = N'UX_GIO_HANG_KHACH_HANG_ACTIVE'
+)
+    CREATE UNIQUE INDEX UX_GIO_HANG_KHACH_HANG_ACTIVE
+        ON dbo.GIO_HANG(MAKH)
+        WHERE MAKH IS NOT NULL AND TRANGTHAI = 'DANG_HOAT_DONG';
+GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.GIO_HANG')
+      AND name = N'UX_GIO_HANG_SESSION_ACTIVE'
+)
+    CREATE UNIQUE INDEX UX_GIO_HANG_SESSION_ACTIVE
+        ON dbo.GIO_HANG(SESSION_KEY)
+        WHERE SESSION_KEY IS NOT NULL AND MAKH IS NULL
+          AND TRANGTHAI = 'DANG_HOAT_DONG';
+GO
+
+/*
+   SQL Server INSERT permissions are object-level, not column-level.
+   Expose only the intended insertable columns through simple updatable views.
+*/
+CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
+AS
+    SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
+    FROM dbo.KHACH_HANG;
+GO
+CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO
+AS
+    SELECT
+        MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+        TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
+        TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
+        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
+        IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
+    FROM dbo.DON_HANG_ONLINE;
+GO
+
+/*
+    Public product query: only sale/public columns are granted.
+    In particular GIANHAP and internal inventory/accounting columns are NOT granted.
+*/
+GRANT SELECT (
+    MASP, TENSP, DVT, GIABAN, SLTON, VAT, IS_DELETED,
+    HIEN_THI_ONLINE, MO_TA_NGAN, MO_TA_CHI_TIET, SLUG, NGAY_CAP_NHAT_WEB
+) ON dbo.SAN_PHAM TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.SACH TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.SAN_PHAM_KHAC TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.NHA_XUAT_BAN TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.THUOC_TG TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.THUOC_TL TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.TAC_GIA TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.THE_LOAI TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.THUONG_HIEU TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.ANH_SAN_PHAM TO rl_OnlineStoreApi;
+
+/* Customer profile and login are one row in KHACH_HANG.
+   Guest profiles may keep MATKHAU_HASH NULL. */
+GRANT SELECT (
+    MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
+    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
+GRANT UPDATE (
+    HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
+    EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
+) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+
+/* Shopping cart. */
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.GIO_HANG TO rl_OnlineStoreApi;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.CHI_TIET_GIO_HANG TO rl_OnlineStoreApi;
+
+/* Orders: grant only the columns used by storefront checkout/account/IPN. */
+GRANT SELECT (
+    MADH, MAKH, MAKM, NGAYDAT, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+    TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
+    TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
+    GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
+    IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
+) ON dbo.DON_HANG_ONLINE TO rl_OnlineStoreApi;
+GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi;
+GRANT UPDATE (MAKH, SESSION_KEY, TRANGTHAI, TRANGTHAI_THANH_TOAN, NGAYCAPNHAT)
+    ON dbo.DON_HANG_ONLINE TO rl_OnlineStoreApi;
+
+GRANT SELECT, INSERT ON dbo.CHI_TIET_DON_HANG_ONLINE TO rl_OnlineStoreApi;
+GRANT SELECT, INSERT ON dbo.LICH_SU_DON_HANG TO rl_OnlineStoreApi;
+GRANT SELECT, INSERT, UPDATE ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
+
+/* Payment transaction metadata; never store PAN, CVV or card credentials here. */
+GRANT SELECT, INSERT, UPDATE ON dbo.GIAO_DICH_THANH_TOAN TO rl_OnlineStoreApi;
+
+PRINT N'Migration 028 da tao rl_OnlineStoreApi va quyen toi thieu cho storefront.';
+GO

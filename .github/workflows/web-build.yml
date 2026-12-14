@@ -1,0 +1,33 @@
+name: CI - Web frontend
+on:
+  push:
+    branches: ["refactor-web"]
+  pull_request:
+    branches: ["refactor-web"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: TypeScript, Vite build và Playwright E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        working-directory: web
+        run: npm install
+      - name: Build frontend
+        working-directory: web
+        run: npm run build
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: web
+        run: npm run test:e2e

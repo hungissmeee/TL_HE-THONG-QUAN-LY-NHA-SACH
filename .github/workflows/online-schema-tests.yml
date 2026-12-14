@@ -1,0 +1,68 @@
+name: BookHub Online schema tests
+
+on:
+  push:
+    branches:
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: online-schema-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema-contract:
+    name: Verify BookHub Online migration contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run online schema contract tests
+        run: python -m unittest tests.test_bookhub_online_schema -v
+
+  sqlserver-integration:
+    name: Execute fresh install and least-privilege checks on SQL Server
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: "BookHub_CI_SQL_2026!"
+        ports:
+          - 1433:1433
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Microsoft ODBC Driver 18
+        run: |
+          # The GitHub Ubuntu 22.04 runner already provides Microsoft's signed
+          # package source. Remove the legacy duplicate source if left by setup.
+          sudo rm -f /etc/apt/sources.list.d/mssql-release.list
+          sudo apt-get update
+          sudo apt-get install -y unixodbc-dev
+          sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18
+      - name: Install Python ODBC adapter
+        run: python -m pip install --upgrade pip pyodbc -r backend/requirements.txt
+      - name: Run SQL Server integration tests
+        env:
+          BOOKHUB_SQLSERVER_SERVER: 127.0.0.1,1433
+          BOOKHUB_SQLSERVER_PASSWORD: "BookHub_CI_SQL_2026!"
+        run: python -m unittest tests.sqlserver_integration -v

@@ -1,0 +1,192 @@
+"""Unit tests for khuyen mai functionality."""
+
+import unittest
+from tests._test_support import *
+
+
+class FakePromotionRepository(KhuyenMaiRepository):
+    def __init__(self):
+        self.created = None
+        self.renamed = None
+        self.deleted = None
+
+    def create_promotion(self, data):
+        self.created = data
+        return "KM000123"
+
+    def rename_promotion(self, promotion_code, name):
+        self.renamed = (promotion_code, name)
+        return promotion_code
+
+    def soft_delete_promotion(self, promotion_code):
+        self.deleted = promotion_code
+        return promotion_code
+
+
+class PromotionServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.repository = FakePromotionRepository()
+        self.service = KhuyenMaiService(self.repository)
+
+    def valid_data(self):
+        return {
+            "name": "  Khuyến mãi cuối tuần  ",
+            "discount_rate": "15.5",
+            "start_at": datetime(2026, 11, 28, 7, 0),
+            "end_at": datetime(2026, 12, 1, 22, 0),
+        }
+
+    def test_create_promotion_normalizes_fields(self):
+        code = self.service.create_promotion(self.valid_data(), can_manage=True)
+        self.assertEqual(code, "KM000123")
+        self.assertEqual(self.repository.created["name"], "Khuyến mãi cuối tuần")
+        self.assertEqual(self.repository.created["discount_rate"], Decimal("15.50"))
+        self.assertEqual(self.repository.created["start_at"], datetime(2026, 11, 28, 7, 0))
+
+    def test_create_promotion_requires_name(self):
+        data = self.valid_data()
+        data["name"] = " "
+        with self.assertRaisesRegex(ValueError, "không được để trống"):
+            self.service.create_promotion(data, can_manage=True)
+
+    def test_create_promotion_rejects_name_over_database_limit(self):
+        data = self.valid_data()
+        data["name"] = "x" * 101
+        with self.assertRaisesRegex(ValueError, "100 ký tự"):
+            self.service.create_promotion(data, can_manage=True)
+
+    def test_create_promotion_rejects_invalid_discount(self):
+        for rate in ("-0.01", "100.01", "NaN", "Infinity", "invalid"):
+            data = self.valid_data()
+            data["discount_rate"] = rate
+            with self.subTest(rate=rate):
+                with self.assertRaises(ValueError):
+                    self.service.create_promotion(data, can_manage=True)
+
+    def test_create_promotion_accepts_zero_and_one_hundred_percent(self):
+        for rate in ("0", "100"):
+            data = self.valid_data()
+            data["discount_rate"] = rate
+            self.service.create_promotion(data, can_manage=True)
+            self.assertEqual(self.repository.created["discount_rate"], Decimal(rate).quantize(Decimal("0.01")))
+
+    def test_create_promotion_rejects_end_before_start(self):
+        data = self.valid_data()
+        data["end_at"] = datetime(2026, 11, 28, 7, 0)
+        with self.assertRaisesRegex(ValueError, "phải sau"):
+            self.service.create_promotion(data, can_manage=True)
+
+    def test_create_promotion_rejects_timezone_aware_datetime(self):
+        data = self.valid_data()
+        data["start_at"] = "2026-11-28T07:00:00+07:00"
+        with self.assertRaisesRegex(ValueError, "không kèm timezone"):
+            self.service.create_promotion(data, can_manage=True)
+
+    def test_rename_promotion_only_delegates_name(self):
+        self.assertEqual(
+            self.service.rename_promotion(" KM000123 ", "  Đổi tên  ", can_manage=True),
+            "KM000123",
+        )
+        self.assertEqual(self.repository.renamed, ("KM000123", "Đổi tên"))
+
+    def test_soft_delete_promotion_normalizes_code(self):
+        self.assertEqual(
+            self.service.soft_delete_promotion(" KM001 ", can_manage=True),
+            "KM001",
+        )
+        self.assertEqual(self.repository.deleted, "KM001")
+
+
+
+class PromotionRepositoryProcedureTests(unittest.TestCase):
+    class CaptureCursor:
+        def __init__(self, one_results=None, all_results=None):
+            self.one_results = list(one_results or [])
+            self.all_results = list(all_results or [])
+            self.calls = []
+
+        def execute(self, sql, *params):
+            self.calls.append((sql, params))
+            return self
+
+        def fetchone(self):
+            return self.one_results.pop(0) if self.one_results else None
+
+        def fetchall(self):
+            return self.all_results.pop(0) if self.all_results else []
+
+        def close(self):
+            pass
+
+    class CaptureConnection:
+        def __init__(self, cursor):
+            self._cursor = cursor
+            self.committed = False
+            self.rolled_back = False
+
+        def cursor(self):
+            return self._cursor
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+    def repository(self, one_results=None, all_results=None):
+        cursor = self.CaptureCursor(one_results, all_results)
+        connection = self.CaptureConnection(cursor)
+        return KhuyenMaiRepository(connection), cursor, connection
+
+
+    def test_employee_role_uses_direct_select(self):
+        repository, cursor, _ = self.repository(one_results=[("Quản lý",)])
+        self.assertEqual(repository.get_employee_role("NV01"), "Quản lý")
+        self.assertIn("SELECT VAITRO FROM dbo.NHAN_VIEN", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("NV01",))
+    def test_manager_check_uses_authorization_procedure(self):
+        cursor = self.CaptureCursor(one_results=[(1,)])
+        KhuyenMaiRepository._require_manager(cursor)
+        self.assertEqual(
+            cursor.calls,
+            [("EXEC dbo.sp_KiemTraQuyenQuanLy", ())],
+        )
+
+    def test_promotion_list_passes_keyword_and_deleted_filter(self):
+        repository, cursor, _ = self.repository(
+            one_results=[(1,)],
+            all_results=[[
+                ("KM001", "Khuyến mãi", Decimal("10.00"),
+                 datetime(2026, 11, 1), datetime(2026, 11, 30), 0, "Đang áp dụng")
+            ]]
+        )
+        rows = repository.list_promotions(" KM ", show_deleted=True)
+        self.assertEqual(rows[0][0], "KM001")
+        self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("KM", 1))
+        self.assertIn("EXEC dbo.sp_KiemTraQuyenQuanLy", cursor.calls[-2][0])
+
+
+    def test_promotion_detail_uses_shared_view(self):
+        row = (
+            "KM001", "Khuyến mãi", Decimal("10.00"),
+            datetime(2026, 11, 1), datetime(2026, 11, 30), 0, "Đang áp dụng"
+        )
+        repository, cursor, _ = self.repository(one_results=[row])
+        self.assertEqual(repository.get_promotion("KM001"), row)
+        self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", cursor.calls[-1][0])
+        self.assertEqual(cursor.calls[-1][1], ("KM001",))
+    def test_preview_code_runs_manager_check_and_code_procedure(self):
+        repository, cursor, connection = self.repository(
+            one_results=[(1,), ("KM000123",)]
+        )
+        self.assertEqual(repository.preview_next_code(), "KM000123")
+        self.assertEqual(cursor.calls[0], ("EXEC dbo.sp_KiemTraQuyenQuanLy", ()))
+        self.assertIn("FROM dbo.CHUONG_TRINH_KM", cursor.calls[1][0])
+        self.assertEqual(cursor.calls[1][1], ())
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+
+
+if __name__ == "__main__":
+    unittest.main()

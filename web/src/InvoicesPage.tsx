@@ -1,0 +1,247 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
+import { apiRequest } from "./api";
+import { usePersistentState } from "./usePersistentState";
+
+type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null};
+type Promotion={code:string;name:string;discount_rate:number|string};
+type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
+type Invoice={mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
+type Detail={header:{mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string}[];permissions:{can_cancel:boolean}};
+type Direction="asc"|"desc";
+function num(v:unknown){return Number(v||0)}
+function money(v:unknown){return new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:2}).format(num(v))}
+function dateText(v:string){const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString("vi-VN")}
+function iso(d:Date){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function parseCash(raw:string){
+ let value=raw.trim().replace(/\s/g,"");
+ if(!value)return NaN;
+ if(value.includes(".")&&value.includes(",")){
+  if(value.lastIndexOf(",")>value.lastIndexOf("."))value=value.replace(/\./g,"").replace(",",".");
+  else value=value.replace(/,/g,"");
+ }else if(value.includes(",")){
+  const parts=value.split(",");
+  value=parts.length>2||parts[parts.length-1].length===3?value.replace(/,/g,""):value.replace(",",".");
+ }else if(value.includes(".")){
+  const parts=value.split(".");
+  if(parts.length>2||parts[parts.length-1].length===3)value=value.replace(/\./g,"");
+ }
+ return Number(value);
+}
+function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
+function receiptMoney(value:unknown){return new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(num(value))}
+function allocateLineDiscounts(grossCents:number[],discount:number):number[]{
+ const totalCents=grossCents.reduce((sum,value)=>sum+value,0);
+ const targetCents=Math.max(0,Math.min(Math.round(discount*100),totalCents));
+ if(!totalCents||!targetCents)return grossCents.map(()=>0);
+ const shares=grossCents.map((gross,index)=>{
+  const exact=targetCents*gross/totalCents;
+  const cents=Math.floor(exact);
+  return {index,cents,remainder:exact-cents};
+ });
+ let remaining=targetCents-shares.reduce((sum,item)=>sum+item.cents,0);
+ const order=[...shares].sort((a,b)=>b.remainder-a.remainder||a.index-b.index);
+ for(let index=0;index<remaining;index+=1)shares[order[index].index].cents+=1;
+ return shares.sort((a,b)=>a.index-b.index).map(item=>item.cents);
+}
+function dateRange(preset:string){const today=new Date(),end=new Date(today);let start=new Date(today);if(preset==="yesterday"){start.setDate(today.getDate()-1);end.setDate(today.getDate()-1)}else if(preset==="last_7_days")start.setDate(today.getDate()-6);else if(preset==="last_30_days")start.setDate(today.getDate()-29);else if(preset==="this_week")start.setDate(today.getDate()-((today.getDay()+6)%7));else if(preset==="this_month")start=new Date(today.getFullYear(),today.getMonth(),1);else if(preset==="last_month"){const last=new Date(today.getFullYear(),today.getMonth(),0);start=new Date(last.getFullYear(),last.getMonth(),1);end.setTime(last.getTime())}else if(preset==="this_year")start=new Date(today.getFullYear(),0,1);else if(preset==="all")start=new Date(1753,0,1);return [iso(start),iso(end)] as const}
+function Sort({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>}
+
+function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void}){
+ const [look,setLook]=useState<Lookups|null>(null),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState("");
+ const [search,setSearch]=useState(""),[promotion,setPromotion]=useState(""),[cash,setCash]=useState("");
+ const [cart,setCart]=useState<Record<string,{product:Product;quantity:string}>>({});
+ useEffect(()=>{let live=true;apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)}).catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
+ const matches=useMemo(()=>{const q=search.trim().toLocaleLowerCase("vi");return q?(look?.products||[]).filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||""].some(x=>x.toLocaleLowerCase("vi").includes(q))).sort((a,b)=>a.masp.localeCompare(b.masp,"vi",{numeric:true,sensitivity:"base"})):[]},[search,look]);
+ const subtotal=Object.values(cart).reduce((s,x)=>s+num(x.product.price)*num(x.quantity),0);
+ const rate=num(look?.promotions.find(p=>p.code===promotion)?.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
+ const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
+ function add(p:Product){const n=num(cart[p.masp]?.quantity)+1;if(n>p.stock){setError("Không đủ tồn kho: "+p.tensp);return}setError("");setCart(old=>({...old,[p.masp]:{product:p,quantity:String(n)}}));setSearch("")}
+ function addFromSearch(){
+  const term=search.trim().toLocaleLowerCase("vi");
+  if(!term){setError("Vui lòng nhập mã, tên, mã vạch hoặc ISBN sản phẩm.");return;}
+  const products=look?.products||[];
+  const exact=products.filter(p=>[p.masp,p.barcode||"",p.isbn||""].some(value=>value.toLocaleLowerCase("vi")===term));
+  const candidates=exact.length?exact:products.filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||""].some(value=>value.toLocaleLowerCase("vi").includes(term)));
+  if(candidates.length===1){add(candidates[0]);return;}
+  if(candidates.length>1){setError("Có nhiều sản phẩm phù hợp. Hãy chọn một kết quả trong danh sách gợi ý.");return;}
+  setError("Không tìm thấy sản phẩm còn hàng phù hợp.");
+ }
+ function qty(code:string,value:string){
+  const line=cart[code];if(!line)return;
+  if(value===""){setCart(old=>({...old,[code]:{...old[code],quantity:""}}));return;}
+  const number=Number(value);
+  if(!Number.isFinite(number))return;
+  if(number>line.product.stock){setError("Sản phẩm "+code+" không đủ tồn kho.");return;}
+  setCart(old=>({...old,[code]:{...old[code],quantity:value}}));
+ }
+ function removeCartLine(code:string){setCart(old=>{const next={...old};delete next[code];return next});setError("");}
+ function validateCart():boolean{
+  for(const [code,line] of Object.entries(cart)){
+   const quantity=Number(line.quantity);
+   if(!Number.isInteger(quantity)||quantity<1){
+    setError("Số lượng sản phẩm "+code+" phải là số nguyên lớn hơn hoặc bằng 1.");
+    return false;
+   }
+   if(quantity>line.product.stock){
+    setError("Sản phẩm "+code+" không đủ tồn kho.");
+    return false;
+   }
+  }
+  return true;
+ }
+ async function submit(e:FormEvent){e.preventDefault();setError("");if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}if(!validateCart())return;if(!cash.trim()||!Number.isFinite(cashNum)||cashNum<total){setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");return}setSaving(true);try{const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify({items:Object.entries(cart).map(([product_code,x])=>({product_code,quantity:Number(x.quantity)})),promotion_code:promotion||null,cash:cashNum.toFixed(2)})});saved(r.mahd)}catch(e){setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.")}finally{setSaving(false)}}
+ return <section className="pos-page-shell invoice-pos-page" aria-label="Lập hóa đơn"><div className="pos-page-header"><div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div><button type="button" className="secondary-button" onClick={close} disabled={saving}><X size={16}/> Quay lại danh sách</button></div><div className="pos-page-content">
+ 
+ {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}>
+ <section className="pos-main">
+  <div className="pos-panel pos-product-panel">
+   <div className="pos-panel-heading"><div><h3>Chọn sản phẩm</h3><p>Tìm theo mã, tên, mã vạch hoặc ISBN rồi thêm vào giỏ hàng</p></div><span className="pos-count">{Object.keys(cart).length} sản phẩm</span></div>
+   <label className="pos-search-field"><span>Tìm sản phẩm</span><div className="pos-search-control"><Search size={17}/><input aria-label="Tìm sản phẩm" autoFocus value={search} onChange={e=>{setSearch(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Nhập mã, tên, mã vạch hoặc ISBN..."/></div></label>
+   <p className="pos-helper">Chọn một gợi ý hoặc nhập chính xác mã sản phẩm, mã vạch, ISBN rồi nhấn Enter.</p>
+   {matches.length>0&&<div className="invoice-product-results pos-product-results">{matches.map(p=><button type="button" key={p.masp} onClick={()=>add(p)}><strong>{p.masp} · {p.tensp}</strong><small>{p.dvt||"—"} · Tồn {p.stock} · {money(p.price)} · VAT {num(p.vat)}%</small></button>)}</div>}
+  </div>
+  <section className="pos-panel pos-cart-panel">
+   <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+num(x.quantity),0)} sản phẩm</span></div>
+   <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
+   {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td>{x.product.tensp}</td><td>{money(x.product.price)}</td><td>{num(x.product.vat)}%</td><td><input aria-label={"Số lượng "+code} type="number" min="1" max={x.product.stock} step="1" inputMode="numeric" value={x.quantity} onChange={e=>qty(code,e.target.value)} onBlur={e=>{const value=e.currentTarget.value;if(value===""||Number(value)<1)qty(code,"1");}}/></td><td>{money(num(x.product.price)*num(x.quantity))}</td><td><button type="button" className="small-icon-button" onClick={()=>removeCartLine(code)} title="Bỏ"><X size={15}/></button></td></tr>)}
+   {!Object.keys(cart).length&&<tr><td colSpan={7} className="empty-cell">Chưa có sản phẩm trong giỏ hàng.</td></tr>}</tbody></table></div></div>
+  </section>
+ </section>
+ <aside className="pos-side">
+  <section className="pos-panel pos-info-panel">
+   <div className="pos-panel-heading"><div><h3>Thông tin hóa đơn</h3><p>Nhân viên, ca làm việc và ưu đãi</p></div></div>
+   <div className="pos-fields">
+    <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
+    <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
+    <label>Khuyến mãi<select value={promotion} onChange={e=>setPromotion(e.target.value)}><option value="">Không áp dụng</option>{look.promotions.map(p=><option key={p.code} value={p.code}>{p.name} ({num(p.discount_rate)}%)</option>)}</select></label>
+   </div>
+  </section>
+  <section className="pos-panel pos-checkout-panel">
+   <div className="pos-panel-heading"><div><h3>Thanh toán</h3><p>Kiểm tra số tiền trước khi lưu hóa đơn</p></div></div>
+   <div className="invoice-totals pos-totals">
+    <div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div>
+    <div><span>Giảm giá ({rate}%)</span><strong>− {money(discount)}</strong></div>
+    <div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>
+   </div>
+   <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" value={cash} onChange={e=>setCash(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
+   <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div>
+   {error&&<div className="business-error pos-error">{error}</div>}
+   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
+  </section>
+ </aside>
+ </form>}
+ {error&&!look&&<div className="business-error">{error}</div>}</div></section>
+}
+
+function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancelled:()=>void}){
+ const [data,setData]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState(false),[previewOpen,setPreviewOpen]=useState(false);
+ const load=useCallback(async()=>{setLoading(true);try{setData(await apiRequest<Detail>("/api/v1/invoices/"+encodeURIComponent(code)))}catch(e){setError(e instanceof Error?e.message:"Không thể tải chi tiết.")}finally{setLoading(false)}},[code]);
+ useEffect(()=>{void load()},[load]);
+ const grossLineCents=data?.items.map(item=>Math.round(num(item.price)*item.quantity*100))||[];
+ const subtotal=grossLineCents.reduce((sum,value)=>sum+value,0)/100,rate=num(data?.header.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount),change=num(data?.header.cash)-total;
+ const lineDiscountCents=allocateLineDiscounts(grossLineCents,discount);
+ async function cancel(){setBusy(true);setError("");try{await apiRequest("/api/v1/invoices/"+encodeURIComponent(code)+"/cancel",{method:"POST"});cancelled()}catch(e){setError(e instanceof Error?e.message:"Không thể hủy hóa đơn.")}finally{setBusy(false)}}
+ return <>
+ <div className="modal-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
+ <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
+ {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
+ <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{data.header.tenkm||data.header.makm} ({rate}%)</strong></div>}</div>
+ <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td>{x.tensp}</td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>
+ <div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Tổng thanh toán</span><strong>{money(total)}</strong></div><div><span>Tiền khách đưa</span><strong>{money(data.header.cash)}</strong></div><div><span>Tiền thừa</span><strong>{money(num(data.header.cash)-total)}</strong></div></div>
+ </div>}
+ {error&&<div className="business-error">{error}</div>}{data&&<div className="modal-actions no-print">{data.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirm(true)}><Ban size={15}/>Hủy hóa đơn</button>}<button className="secondary-button" onClick={()=>setPreviewOpen(true)}><Printer size={15}/>Xem trước hóa đơn</button><button className="secondary-button" onClick={close}>Đóng</button></div>}
+
+
+ </section>
+ 
+ </div>
+ {previewOpen&&data&&!loading&&<div className="modal-backdrop invoice-preview-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPreviewOpen(false)}}>
+  <section className="invoice-preview-dialog" role="dialog" aria-modal="true" aria-label="Xem trước hóa đơn">
+   <header className="invoice-preview-header">
+    <div><h2>Xem trước hóa đơn</h2><p>Khổ giấy nhiệt 80mm · Kiểm tra nội dung trước khi in</p></div>
+    <button type="button" className="icon-button" aria-label="Đóng xem trước" onClick={()=>setPreviewOpen(false)}><X size={18}/></button>
+   </header>
+   <div className="invoice-preview-scroll">
+    <article className="invoice-print-receipt invoice-preview-paper" aria-label={"Bản in hóa đơn 80mm "+code}>
+  <header className="receipt-header">
+   <h1>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</h1>
+   <h2>PHIẾU THANH TOÁN</h2>
+  </header>
+  <div className="receipt-meta">
+   <div className="receipt-meta-line">
+    <span><b>HĐ:</b> {data.header.mahd}</span>
+    <span><b>Ngày lập:</b> {dateText(data.header.ngaylap)}</span>
+   </div>
+   <p><b>Nhân viên:</b> {data.header.tennv||"Admin"}{data.header.manv?" ("+data.header.manv+")":""}</p>
+   {data.header.makm&&<p><b>Khuyến mãi:</b> {data.header.tenkm||data.header.makm} ({receiptMoney(rate)}%)</p>}
+   <p className="receipt-vat-note">Đơn giá đã bao gồm VAT.</p>
+  </div>
+  <table className="receipt-items">
+   <colgroup><col style={{width:"42%"}}/><col style={{width:"8%"}}/><col style={{width:"17%"}}/><col style={{width:"14%"}}/><col style={{width:"19%"}}/></colgroup>
+   <thead><tr><th>Món</th><th>SL</th><th>Đ.Giá</th><th>CK</th><th>T.Tiền</th></tr></thead>
+   <tbody>
+    {data.items.map((item,index)=>{
+     const gross=(grossLineCents[index]||0)/100;
+     const lineDiscount=(lineDiscountCents[index]||0)/100;
+     return <tr key={item.masp}>
+      <td className="receipt-product-name"><strong>{item.tensp}</strong><small>{item.masp}{item.dvt?" · "+item.dvt:""}</small></td>
+      <td className="receipt-number">{item.quantity}</td>
+      <td className="receipt-number">{receiptMoney(item.price)}</td>
+      <td className="receipt-number">{receiptMoney(lineDiscount)}</td>
+      <td className="receipt-number receipt-amount">{receiptMoney(gross-lineDiscount)}</td>
+     </tr>;
+    })}
+    {!data.items.length&&<tr><td colSpan={5} className="receipt-empty">Không có sản phẩm</td></tr>}
+   </tbody>
+  </table>
+  <div className="receipt-footer-grid">
+   <div className="receipt-date">{dateText(data.header.ngaylap)}</div>
+   <table className="receipt-summary">
+    <tbody>
+     <tr><td>Thành tiền:</td><td>{receiptMoney(subtotal)}</td></tr>
+     <tr><td>Giảm giá:</td><td>{receiptMoney(discount)}</td></tr>
+     <tr className="receipt-total"><td>Tổng cộng:</td><td>{receiptMoney(total)}</td></tr>
+     <tr><td>Khách đưa:</td><td>{receiptMoney(data.header.cash)}</td></tr>
+     <tr><td>Tiền thừa:</td><td>{receiptMoney(change)}</td></tr>
+    </tbody>
+   </table>
+  </div>
+  <footer className="receipt-footer">
+   <strong>Cảm ơn quý khách, hẹn gặp lại!</strong>
+   <span>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</span>
+  </footer>
+ </article>
+   </div>
+   <footer className="invoice-preview-actions">
+    <button type="button" className="secondary-button" onClick={()=>setPreviewOpen(false)}>Quay lại</button>
+    <button type="button" className="primary-button" onClick={()=>window.print()}><Printer size={15}/>In hóa đơn</button>
+   </footer>
+  </section>
+ </div>}
+  {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
+ </>
+}
+
+export function InvoicesPage(){
+ const now=new Date(),[from,setFrom]=usePersistentState("bookhub.pageState.invoices.from",()=>iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=usePersistentState("bookhub.pageState.invoices.to",()=>iso(now)),[quick,setQuick]=usePersistentState("bookhub.pageState.invoices.quick","this_month");
+ const [keyword,setKeyword]=usePersistentState("bookhub.pageState.invoices.keyword",""),[query,setQuery]=usePersistentState("bookhub.pageState.invoices.query",""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
+ const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
+ const [sortKey,setSortKey]=usePersistentState<keyof Invoice>("bookhub.pageState.invoices.sortKey","ngaylap"),[direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.invoices.direction","desc");
+ const load=useCallback(async(term:string,start:string,end:string)=>{setLoading(true);setError("");try{const r=await apiRequest<{items:Invoice[];permissions:{can_create:boolean}}>("/api/v1/invoices?start_date="+encodeURIComponent(start)+"&end_date="+encodeURIComponent(end)+"&keyword="+encodeURIComponent(term));setItems(r.items);setCanCreate(r.permissions.can_create)}catch(e){setError(e instanceof Error?e.message:"Không thể tải danh sách hóa đơn.")}finally{setLoading(false)}},[]);
+ useEffect(()=>{void load(query,from,to)},[load]);
+ const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction]);
+ function search(e:FormEvent){e.preventDefault();if(from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return}setQuick("custom");setQuery(keyword.trim());void load(keyword.trim(),from,to)}
+ function applyQuick(preset:string){setQuick(preset);if(preset==="custom")return;const [start,end]=dateRange(preset);setFrom(start);setTo(end);void load(query,start,end)}
+ function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
+ return <section className="business-page">{creating?<CreateInvoice close={()=>setCreating(false)} saved={code=>{setCreating(false);setNotice("Đã tạo hóa đơn "+code+".");void load(query,from,to);setSelected(code)}}/>:<><div className="business-toolbar"><p className="business-description">Quản lý hóa đơn bán hàng. Giá bán, VAT, khuyến mãi, ca làm việc và tồn kho được SQL Server xác nhận lại khi lưu.</p><div className="toolbar-actions">{canCreate&&<button className="primary-button action-button" onClick={()=>setCreating(true)}><Plus size={16}/>Tạo hóa đơn</button>}<button className="secondary-button action-button" onClick={()=>void load(query,from,to)}><RefreshCw size={15}/>Làm mới</button></div></div>
+ <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã hóa đơn, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div><label className="invoice-quick-filter">Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setQuick("custom")}}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>{setTo(e.target.value);setQuick("custom")}}/></label><button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [start,end]=dateRange("all");setFrom(start);setTo(end);void load("",start,end)}}>Xóa lọc</button></form>
+ {error&&<div className="business-error">{error}</div>}{notice&&<div className="inline-notice">{notice}</div>}
+ <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div>:<div className="table-scroll"><table className="data-table invoice-list-table"><thead><tr>
+ <th><Sort label="Mã hóa đơn" active={sortKey==="mahd"} direction={direction} onClick={()=>sort("mahd")}/></th><th><Sort label="Ngày lập" active={sortKey==="ngaylap"} direction={direction} onClick={()=>sort("ngaylap")}/></th><th><Sort label="Nhân viên" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th><th><Sort label="Mã ca" active={sortKey==="maca"} direction={direction} onClick={()=>sort("maca")}/></th><th><Sort label="Số ca" active={sortKey==="soca"} direction={direction} onClick={()=>sort("soca")}/></th><th><Sort label="Tổng thanh toán" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><Sort label="Tiền khách đưa" active={sortKey==="cash"} direction={direction} onClick={()=>sort("cash")}/></th><th><Sort label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th></tr></thead><tbody>
+ {sorted.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
+ {!sorted.length&&<tr><td colSpan={8} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
+ 
+ {selected&&<InvoiceDetail code={selected} close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy hóa đơn "+selected+" và hoàn tồn kho.");void load(query,from,to)}}/>}
+ </>}</section>
+}
