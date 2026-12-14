@@ -10,7 +10,7 @@ type Product = {
   product_code:string; name:string; slug:string|null; short_description:string|null;
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
-  brand:string|null; brand_origin:string|null; manufactured_at:string|null; barcode:string|null;
+  brand:string|null; brand_origin:string|null; manufactured_at:string|null;
 };
 type ProductDetail = Product & {
   description:string|null; isbn:string|null; publication_year:number|null;
@@ -757,7 +757,6 @@ function StorefrontApp(){
                 {detailIsBook&&detail.genres.length>0&&<div><dt>Thể loại</dt><dd>{detail.genres.join(", ")}</dd></div>}
                 {!detailIsBook&&detail.brand_origin&&<div><dt>Xuất xứ</dt><dd>{detail.brand_origin}</dd></div>}
                 {!detailIsBook&&detail.manufactured_at&&<div><dt>Ngày sản xuất</dt><dd>{dateTime(detail.manufactured_at)}</dd></div>}
-                {!detailIsBook&&detail.barcode&&<div><dt>Mã vạch</dt><dd>{detail.barcode}</dd></div>}
               </dl>
               <div className="product-purchase-row">
                 <div className="product-detail-quantity"><span>Số lượng</span>

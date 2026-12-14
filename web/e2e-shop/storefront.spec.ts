@@ -2,12 +2,12 @@ import { expect, test } from "@playwright/test";
 
 const product={product_code:"SP000001",name:"Sách kiểm thử Lạc Việt",slug:"sach-kiem-thu-lac-viet",
   short_description:"Mô tả ngắn",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",
-  authors:"Tác giả thử nghiệm",unit:"Cuốn",product_type:"Sách",brand:null,brand_origin:null,manufactured_at:null,barcode:"9786040000001"};
+  authors:"Tác giả thử nghiệm",unit:"Cuốn",product_type:"Sách",brand:null,brand_origin:null,manufactured_at:null};
 const detail={...product,description:"Mô tả chi tiết",isbn:"9786040000001",publication_year:2026,
   authors:["Tác giả thử nghiệm"],genres:["Công nghệ"],images:[]};
 const otherProduct={...product,product_code:"SP000002",name:"Bộ bút màu Lạc Việt",slug:"bo-but-mau-lac-viet",
   publisher:null,authors:null,unit:"Hộp",product_type:"Sản phẩm khác",brand:"Lạc Việt",brand_origin:"Việt Nam",
-  manufactured_at:"2026-01-01",barcode:"8930000000002"};
+  manufactured_at:"2026-01-01"};
 const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học tập và sáng tạo.",isbn:null,
   publication_year:null,authors:[],genres:[],images:[]};
 const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
@@ -187,7 +187,6 @@ test("non-book products use generic attributes instead of book metadata",async({
   await page.getByRole("link",{name:"Bộ bút màu Lạc Việt"}).click();
   await expect(page.getByRole("heading",{name:"Bộ bút màu Lạc Việt"})).toBeVisible();
   await expect(page.getByText("Thương hiệu: Lạc Việt")).toBeVisible();
-  await expect(page.getByText("Mã vạch")).toBeVisible();
   await expect(page.getByText("Đơn vị tính")).toBeVisible();
   await expect(page.getByText("ISBN")).toHaveCount(0);
   await expect(page.getByText("Nhà xuất bản")).toHaveCount(0);

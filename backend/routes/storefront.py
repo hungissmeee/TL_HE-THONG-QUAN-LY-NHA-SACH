@@ -836,8 +836,7 @@ def list_store_products(
                      ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
                 TH.TENTH AS THUONG_HIEU,
                 TH.XUATXU,
-                SPK.NGAYSX,
-                SP.BARCODE
+                SPK.NGAYSX
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -866,7 +865,6 @@ def list_store_products(
                        JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
                        WHERE TTG.MASP = SP.MASP AND TG.TENTG LIKE N'%' + ? + N'%'
                    )
-                   OR SP.BARCODE LIKE N'%' + ? + N'%'
                    OR TH.TENTH LIKE N'%' + ? + N'%'
                    OR TH.XUATXU LIKE N'%' + ? + N'%')
               AND (? IS NULL
@@ -879,7 +877,7 @@ def list_store_products(
             ORDER BY {order_by}
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
         """, search_term, search_term, search_term, search_term, search_term,
-            search_term, search_term, search_term,
+            search_term, search_term,
             product_type, product_type, product_type,
             genre, genre, offset, limit)
         items = [{
@@ -898,7 +896,6 @@ def list_store_products(
             "brand": row[12],
             "brand_origin": row[13],
             "manufactured_at": row[14],
-            "barcode": row[15],
         } for row in cursor.fetchall()]
         return {
             "items": items,
@@ -926,7 +923,6 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
                      WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
                      ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
-                SP.BARCODE
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -972,7 +968,7 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 "stock_quantity": row[8], "isbn": row[9], "publication_year": row[10],
                 "publisher": row[11], "manufactured_at": row[12],
                 "brand": row[13], "brand_origin": row[14],
-                "product_type": row[15], "barcode": row[16],
+                "product_type": row[15],
                 "authors": authors, "genres": genres, "images": images,
             }
         }

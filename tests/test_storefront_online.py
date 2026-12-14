@@ -11,6 +11,7 @@ from starlette.requests import Request
 
 from backend.routes.storefront import (
     OrderCreate,
+    get_store_product,
     list_store_genres,
     list_store_products,
     router as storefront_router,
@@ -198,11 +199,11 @@ class _FakeProductCursor:
             return [(
                 "SP002", "Bộ bút màu", "bo-but-mau", "Mô tả", 85000, 0, 12, None,
                 None, None, "Hộp", "Sản phẩm khác", "Lạc Việt", "Việt Nam",
-                None, "8930000000002",
+                None,
             )]
         return [(
             "SP001", "Sách", "sach", "Mô tả", 100000, 0, 3, None,
-            "NXB", "Tác giả", "Cuốn", "Sách", None, None, None, "9780000000001",
+            "NXB", "Tác giả", "Cuốn", "Sách", None, None, None,
         )]
 
     def close(self):
@@ -212,6 +213,37 @@ class _FakeProductCursor:
 class _FakeProductConnection:
     def __init__(self):
         self.fake_cursor = _FakeProductCursor()
+
+    def cursor(self):
+        return self.fake_cursor
+
+
+class _FakeProductDetailCursor:
+    def __init__(self):
+        self.queries = []
+        self.closed = False
+
+    def execute(self, query, *params):
+        self.queries.append(query)
+        return self
+
+    def fetchone(self):
+        return (
+            "SP002", "Bộ bút màu", "bo-but-mau", "Mô tả ngắn",
+            "Mô tả chi tiết", "Hộp", 85000, 0, 12,
+            None, None, None, None, "Lạc Việt", "Việt Nam", "Sản phẩm khác",
+        )
+
+    def fetchall(self):
+        return []
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeProductDetailConnection:
+    def __init__(self):
+        self.fake_cursor = _FakeProductDetailCursor()
 
     def cursor(self):
         return self.fake_cursor
@@ -250,12 +282,27 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
         self.assertEqual(item["unit"], "Hộp")
         self.assertEqual(item["brand"], "Lạc Việt")
         self.assertEqual(item["brand_origin"], "Việt Nam")
-        self.assertEqual(item["barcode"], "8930000000002")
         self.assertIn("SPK.MASP", connection.fake_cursor.query)
         self.assertIn("TH.TENTH", connection.fake_cursor.query)
-        self.assertIn("SP.BARCODE", connection.fake_cursor.query)
+        self.assertNotIn("SP.BARCODE", connection.fake_cursor.query)
+        self.assertNotIn("barcode", item)
+        self.assertEqual(len(connection.fake_cursor.params), 14)
         self.assertIn("'other' AND SPK.MASP IS NOT NULL", connection.fake_cursor.query)
         self.assertIn("other", connection.fake_cursor.params)
+        self.assertTrue(connection.fake_cursor.closed)
+
+    def test_product_detail_uses_only_columns_granted_to_storefront(self):
+        connection = _FakeProductDetailConnection()
+
+        result = get_store_product("bo-but-mau", connection=connection)
+
+        self.assertEqual(result["item"]["product_type"], "Sản phẩm khác")
+        self.assertEqual(result["item"]["brand"], "Lạc Việt")
+        self.assertEqual(result["item"]["brand_origin"], "Việt Nam")
+        self.assertEqual(result["item"]["unit"], "Hộp")
+        self.assertNotIn("barcode", result["item"])
+        self.assertNotIn("BARCODE", connection.fake_cursor.queries[0])
+        self.assertNotIn("GIANHAP", connection.fake_cursor.queries[0])
         self.assertTrue(connection.fake_cursor.closed)
 
     def test_public_genres_returns_product_counts_and_filters_hidden_products(self):
