@@ -114,6 +114,8 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await page.goto("/account/addresses");
   await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
   await page.getByRole("button",{name:/Thêm địa chỉ/}).click();
+  await page.getByLabel("Tỉnh / Thành phố").fill("Đà Nẵng");
+  await page.getByLabel("Quận / Huyện").fill("Hải Châu");
   await page.getByLabel("Địa chỉ chi tiết").last().fill("88 Lê Lợi");
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
   await expect(page.getByText("88 Lê Lợi")).toBeVisible();
