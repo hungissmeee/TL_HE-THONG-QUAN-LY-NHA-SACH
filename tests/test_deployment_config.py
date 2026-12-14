@@ -25,8 +25,8 @@ class DeploymentConfigTests(unittest.TestCase):
 
     def test_start_script_migrates_only_the_previous_default_port(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
-        self.assertIn("BOOKSTORE_VITE_PORT\\s*=\\s*)8081", script)
-        self.assertIn("'\112345$2'", script)
+        self.assertIn(r"(?im)^(\s*BOOKSTORE_VITE_PORT\s*=\s*)8081", script)
+        self.assertIn("'\u0024{1}12345$2'", script)
 
 
 if __name__ == "__main__":
