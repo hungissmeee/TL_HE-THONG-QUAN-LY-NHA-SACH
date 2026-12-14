@@ -236,8 +236,9 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
     ? [product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+String(product.manufactured_at).slice(0,10)):"";
   return <article className="book-card product-card">
-    <a className="book-cover" href={"/products/"+encodeURIComponent(key)}>
-      <img src={productImageUrl(product.product_code,product.image_url)} alt={product.name}
+    <a className="book-cover" href={"/products/"+encodeURIComponent(key)}
+      aria-label={"Xem sản phẩm: "+product.name}>
+      <img src={productImageUrl(product.product_code,product.image_url)} alt=""
         loading="lazy" onError={handleProductImageError}/>
       <span className="product-type-tag">{typeLabel}</span>
       {product.stock_quantity<=0&&<span className="book-unavailable">Tạm hết hàng</span>}

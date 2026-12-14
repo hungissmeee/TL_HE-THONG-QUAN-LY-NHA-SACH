@@ -98,7 +98,7 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("CREATE USER [bookhub_online_api] FOR LOGIN [bookhub_online_api]", self.script)
         self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online_api]", self.script)
         self.assertIn("ALTER ROLE db_owner ADD MEMBER admin", self.script)
-        self.assertIn("CHANGE_ME_BookHub_2026!", self.script)
+        self.assertIn("ChangeMe_Service_2026!", self.script)
 
     def test_customer_accounts_are_stored_in_the_customer_profile(self):
         start = self.script.index("CREATE TABLE dbo.KHACH_HANG")

@@ -124,7 +124,7 @@ The storefront API is added separately from the employee SQL-login API. The stor
 Run the consolidated SQL files in this order, using a SQL Server DBA account:
 
 1. Open `database/script.sql`.
-2. Replace `ChangeMe_SQL_2026!` and `CHANGE_ME_BookHub_2026!` with two different strong passwords.
+2. Replace `ChangeMe_SQL_2026!` and `ChangeMe_Service_2026!` with two different strong passwords.
 3. Execute the complete script on a SQL Server instance where `CSDLQLNHASACH` does not already exist. It creates the employee roles and Admin login, plus the `bookhub_online_api` SQL Login and database user. The service account is added only to `rl_OnlineStoreApi`.
 4. Execute `database/sql_objects.sql` on `CSDLQLNHASACH`. This installs the Views, Stored Procedures, Triggers, and final object permissions.
 5. Set the matching service-account credentials in the root `.env`:

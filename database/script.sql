@@ -40,7 +40,7 @@ GO
 IF SUSER_ID(N'bookhub_online_api') IS NULL
 BEGIN
     CREATE LOGIN [bookhub_online_api]
-    WITH PASSWORD = N'CHANGE_ME_BookHub_2026!',
+    WITH PASSWORD = N'ChangeMe_Service_2026!',
          CHECK_POLICY = ON,
          CHECK_EXPIRATION = OFF,
          DEFAULT_DATABASE = [CSDLQLNHASACH];

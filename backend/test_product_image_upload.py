@@ -1,5 +1,6 @@
 import unittest
 
+from backend.app import create_app
 from backend.routes.products import ProductWrite, _product_image_extension, _product_payload
 
 

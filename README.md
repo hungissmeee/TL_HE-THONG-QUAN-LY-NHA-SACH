@@ -414,7 +414,7 @@ Bộ cài đặt SQL được gom vào đúng hai tệp:
 Thực hiện trên một database mới bằng tài khoản DBA:
 
 1. Mở `database/script.sql`.
-2. Thay `ChangeMe_SQL_2026!` và `CHANGE_ME_BookHub_2026!` bằng hai mật khẩu mạnh riêng biệt. Không dùng cùng một mật khẩu cho Admin và tài khoản dịch vụ Shop.
+2. Thay `ChangeMe_SQL_2026!` và `ChangeMe_Service_2026!` bằng hai mật khẩu mạnh riêng biệt. Không dùng cùng một mật khẩu cho Admin và tài khoản dịch vụ Shop.
 3. Chạy toàn bộ `script.sql` trên SQL Server instance chưa có database `CSDLQLNHASACH`.
 4. Kiểm tra database, các bảng, role, Login/User Admin và Login/User `bookhub_online_api` đã được tạo.
 5. Chạy tiếp toàn bộ `database/sql_objects.sql` trên database `CSDLQLNHASACH`.

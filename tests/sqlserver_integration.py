@@ -86,7 +86,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "database/script.sql",
             {
                 "N'ChangeMe_SQL_2026!'": "N'Q7!xR3#pV9@k'",
-                "N'CHANGE_ME_BookHub_2026!'": "N'Api!Q7xR3pV9#k'",
+                "N'ChangeMe_Service_2026!'": "N'Api!Q7xR3pV9#k'",
             },
         )
         execute_file(cls.master, "database/sql_objects.sql")

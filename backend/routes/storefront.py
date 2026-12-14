@@ -927,9 +927,9 @@ def list_store_products(
             "brand": row[12],
             "brand_origin": row[13],
             "manufactured_at": row[14],
-            "isbn": row[15],
-            "publication_year": row[16],
-            "genre_names": row[17],
+            "isbn": row[15] if len(row) > 15 else None,
+            "publication_year": row[16] if len(row) > 16 else None,
+            "genre_names": row[17] if len(row) > 17 else None,
         } for row in cursor.fetchall()]
         return {
             "items": items,

@@ -143,9 +143,9 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("NGUON_CAP_NHAT", procedure)
         self.assertIn("NGUOI_CAP_NHAT", procedure)
         self.assertIn("GHICHU", procedure)
-        self.assertIn(
-            "GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang TO rl_OnlineStoreApi",
+        self.assertRegex(
             self.objects,
+            r"GRANT EXECUTE ON OBJECT::dbo\.sp_HuyDonHangOnline_KhachHang\s+TO rl_OnlineStoreApi",
         )
 
     def test_product_online_metadata_and_image_roles_are_in_the_install_script(self):
