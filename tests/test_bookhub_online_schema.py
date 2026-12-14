@@ -134,5 +134,16 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("ROLLBACK TRANSACTION", migration)
 
 
+    def test_customer_address_book_migration_grants_scoped_crud_and_unique_default(self):
+        migration = (
+            ROOT / "database" / "migrations" / "032_customer_address_book.sql"
+        ).read_text(encoding="utf-8-sig")
+        self.assertIn("UX_DIA_CHI_KHACH_HANG_MA_KH_DEFAULT", migration)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE", migration)
+        self.assertIn("GRANT SELECT ON OBJECT::dbo.VAN_DON", migration)
+        self.assertIn("THROW 53200", migration)
+        self.assertIn("THROW 53201", migration)
+
+
 if __name__ == "__main__":
     unittest.main()

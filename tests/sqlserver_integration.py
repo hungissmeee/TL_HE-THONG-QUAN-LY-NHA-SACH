@@ -173,6 +173,22 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         SET TRANGTHAI='DA_CHUYEN_DON', NGAYCAPNHAT=SYSUTCDATETIME()
         WHERE MAGH=@CartId;
 
+
+        INSERT INTO dbo.DIA_CHI_KHACH_HANG (
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
+            QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+        )
+        VALUES ('CI-GUEST', N'Guest Buyer', '0900000000', N'Tỉnh A',
+                N'Quận B', N'Phường C', N'123 Test Street', 1, NULL);
+        DECLARE @AddressId BIGINT = CONVERT(BIGINT, SCOPE_IDENTITY());
+        UPDATE dbo.DIA_CHI_KHACH_HANG
+        SET DIACHI_CHI_TIET=N'Updated test address'
+        WHERE MADC=@AddressId AND MAKH='CI-GUEST';
+        SELECT MADC FROM dbo.DIA_CHI_KHACH_HANG
+        WHERE MADC=@AddressId AND MAKH='CI-GUEST';
+        DELETE dbo.DIA_CHI_KHACH_HANG
+        WHERE MADC=@AddressId AND MAKH='CI-GUEST';
+
         SELECT MASP, GIABAN FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';
         """)
         order_count = self.database.cursor().execute(
@@ -415,6 +431,153 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail_response.status_code, 200, detail_response.text)
             self.assertEqual(detail_response.json()["order_code"], order_code)
 
+
+            lookup_response = client.post(
+                "/api/v1/storefront/orders/lookup",
+                json={"order_code": order_code, "receiver_phone": payload["receiver_phone"]},
+                headers=headers,
+            )
+            self.assertEqual(lookup_response.status_code, 200, lookup_response.text)
+            self.assertEqual(lookup_response.json()["item"]["order_code"], order_code)
+            self.assertTrue(lookup_response.json()["item"]["status_history"])
+
+            register_response = client.post(
+                "/api/v1/storefront/auth/register",
+                json={
+                    "full_name": "CI Online Customer",
+                    "email": "ci-online-customer@example.test",
+                    "phone": "0987654321",
+                    "password": "BookHub_CI_Account_2026!",
+                },
+                headers=headers,
+            )
+            self.assertEqual(register_response.status_code, 201, register_response.text)
+            customer_code = register_response.json()["customer"]["customer_code"]
+            customer_headers = {
+                "X-CSRF-Token": client.cookies.get("bookstore_store_csrf")
+            }
+
+            first_address_response = client.post(
+                "/api/v1/storefront/addresses",
+                json={
+                    "full_name": "CI Online Customer",
+                    "phone": "0987654321",
+                    "province": "Đà Nẵng",
+                    "district": "Hải Châu",
+                    "ward": "Thạch Thang",
+                    "address_detail": "12 Nguyễn Văn Linh",
+                    "note": "Địa chỉ mặc định",
+                    "is_default": False,
+                },
+                headers=customer_headers,
+            )
+            self.assertEqual(first_address_response.status_code, 201, first_address_response.text)
+            first_address_id = first_address_response.json()["item"]["address_id"]
+            self.assertTrue(first_address_response.json()["item"]["is_default"])
+
+            second_address_response = client.post(
+                "/api/v1/storefront/addresses",
+                json={
+                    "full_name": "CI Online Customer",
+                    "phone": "0987654321",
+                    "province": "Đà Nẵng",
+                    "district": "Thanh Khê",
+                    "ward": "Vĩnh Trung",
+                    "address_detail": "25 Hàm Nghi",
+                    "note": "",
+                    "is_default": True,
+                },
+                headers=customer_headers,
+            )
+            self.assertEqual(second_address_response.status_code, 201, second_address_response.text)
+            second_address_id = second_address_response.json()["item"]["address_id"]
+            self.assertTrue(second_address_response.json()["item"]["is_default"])
+
+            address_list = client.get("/api/v1/storefront/addresses")
+            self.assertEqual(address_list.status_code, 200, address_list.text)
+            self.assertEqual(len(address_list.json()["items"]), 2)
+            self.assertEqual(
+                sum(1 for item in address_list.json()["items"] if item["is_default"]),
+                1,
+            )
+
+            update_address_response = client.put(
+                f"/api/v1/storefront/addresses/{first_address_id}",
+                json={
+                    "full_name": "CI Online Customer",
+                    "phone": "0987654321",
+                    "province": "Đà Nẵng",
+                    "district": "Hải Châu",
+                    "ward": "Thạch Thang",
+                    "address_detail": "99 Nguyễn Văn Linh",
+                    "note": "Đã cập nhật",
+                    "is_default": False,
+                },
+                headers=customer_headers,
+            )
+            self.assertEqual(update_address_response.status_code, 200, update_address_response.text)
+            self.assertEqual(update_address_response.json()["item"]["address_detail"], "99 Nguyễn Văn Linh")
+
+            delete_default_response = client.delete(
+                f"/api/v1/storefront/addresses/{second_address_id}",
+                headers=customer_headers,
+            )
+            self.assertEqual(delete_default_response.status_code, 200, delete_default_response.text)
+            remaining_addresses = client.get("/api/v1/storefront/addresses").json()["items"]
+            self.assertEqual(len(remaining_addresses), 1)
+            self.assertTrue(remaining_addresses[0]["is_default"])
+
+            account_cart_add = client.post(
+                "/api/v1/storefront/cart/items",
+                json={"product_code": "CI-PROD", "quantity": 1},
+                headers=customer_headers,
+            )
+            self.assertEqual(account_cart_add.status_code, 200, account_cart_add.text)
+            account_cart = client.get("/api/v1/storefront/cart")
+            self.assertEqual(account_cart.status_code, 200, account_cart.text)
+            self.assertEqual(account_cart.json()["items"][0]["quantity"], 1)
+
+            order_history = client.get("/api/v1/storefront/orders")
+            self.assertEqual(order_history.status_code, 200, order_history.text)
+            self.assertGreaterEqual(len(order_history.json()["items"]), 1)
+            self.assertEqual(order_history.json()["items"][0]["order_code"], order_code)
+            authenticated_order_detail = client.get(f"/api/v1/storefront/orders/{order_code}")
+            self.assertEqual(authenticated_order_detail.status_code, 200, authenticated_order_detail.text)
+
+            # Another account must receive a different active cart.
+            with TestClient(app) as second_client:
+                second_session = second_client.get("/api/v1/storefront/session")
+                second_csrf = second_session.json()["csrf_token"]
+                second_headers = {"X-CSRF-Token": second_csrf}
+                second_registration = second_client.post(
+                    "/api/v1/storefront/auth/register",
+                    json={
+                        "full_name": "Second CI Customer",
+                        "email": "ci-second-customer@example.test",
+                        "phone": "0977777777",
+                        "password": "BookHub_CI_Account_2026!",
+                    },
+                    headers=second_headers,
+                )
+                self.assertEqual(second_registration.status_code, 201, second_registration.text)
+                second_headers = {
+                    "X-CSRF-Token": second_client.cookies.get("bookstore_store_csrf")
+                }
+                second_add = second_client.post(
+                    "/api/v1/storefront/cart/items",
+                    json={"product_code": "CI-PROD", "quantity": 3},
+                    headers=second_headers,
+                )
+                self.assertEqual(second_add.status_code, 200, second_add.text)
+                self.assertEqual(
+                    second_client.get("/api/v1/storefront/cart").json()["items"][0]["quantity"],
+                    3,
+                )
+            self.assertEqual(
+                client.get("/api/v1/storefront/cart").json()["items"][0]["quantity"],
+                1,
+            )
+
             session_token = client.cookies.get("bookstore_store_session")
             self.assertTrue(session_token)
             session_hash = hash_session_key(session_token)
@@ -432,6 +595,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order[1], "COD_CHO_THU")
             self.assertEqual(order[2], f"{session_hash[:24]}:{idempotency_key}")
             self.assertEqual(order[3], session_hash)
+
+            address_count = cursor.execute(
+                "SELECT COUNT(*) FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH = ?;",
+                customer_code,
+            ).fetchone()[0]
+            self.assertEqual(address_count, 1)
+            active_cart_owner = cursor.execute("""
+                SELECT TOP (1) MAKH
+                FROM dbo.GIO_HANG
+                WHERE MAKH = ? AND TRANGTHAI = 'DANG_HOAT_DONG'
+                ORDER BY MAGH DESC;
+            """, customer_code).fetchone()
+            self.assertIsNotNone(active_cart_owner)
+            self.assertEqual(active_cart_owner[0], customer_code)
 
             hold = cursor.execute("""
                 SELECT SOLUONG_GIU, TRANGTHAI, HAN_GIU
