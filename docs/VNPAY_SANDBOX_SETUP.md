@@ -14,6 +14,8 @@ BOOKSTORE_VNPAY_IPN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/
 
 `BOOKSTORE_VNPAY_TMN_CODE` và `BOOKSTORE_VNPAY_HASH_SECRET` phải là cặp khóa TEST được cấp trong email đăng ký. Không ghi hai giá trị này vào Git, log, ảnh chụp hoặc ticket.
 
+Ứng dụng tạo và xác minh chữ ký giao dịch bằng **HMAC-SHA512**; mọi callback chỉ được xử lý sau khi kiểm tra chữ ký, TmnCode, mã giao dịch, nội dung đơn và số tiền.
+
 Return URL và IPN URL có vai trò khác nhau:
 
 - Return URL là trình duyệt khách hàng quay về sau khi thanh toán; chỉ dùng hiển thị kết quả.
