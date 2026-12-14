@@ -155,7 +155,10 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
     def test_product_list_reports_stock_after_active_reservations(self):
         connection = _FakeProductConnection()
 
-        result = list_store_products(connection=connection)
+        result = list_store_products(
+            keyword="", genre=None, sort="newest", limit=24, offset=0,
+            connection=connection,
+        )
 
         self.assertEqual(result["items"][0]["stock_quantity"], 3)
         self.assertIn("SP.SLTON - COALESCE(H.GIU, 0)", connection.fake_cursor.query)
