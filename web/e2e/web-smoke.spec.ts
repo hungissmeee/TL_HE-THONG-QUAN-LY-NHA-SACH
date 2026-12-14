@@ -12,7 +12,7 @@ const manager = {
   permissions: [
     "home", "products", "suppliers", "imports", "invoices", "returns",
     "promotions", "authors", "genres", "publishers", "brands",
-    "shifts", "report_center",
+    "shifts", "report_center", "online_orders",
   ],
   csrf_cookie_name: "bookstore_csrf",
 };
@@ -977,4 +977,221 @@ test("shift creation accepts a valid opening cash amount", async ({ page }) => {
     opening_cash: "20.00",
   });
   expect(submitted?.work_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+
+
+test("online orders page supports viewing and confirming a customer order", async ({ page }) => {
+  await mockManagerSession(page);
+  let orderStatus = "CHO_XAC_NHAN";
+  const orderCode = "DH000001";
+
+  await page.route(url => new URL(url).pathname.startsWith("/api/v1/online-orders"), async route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+
+    if (pathname === "/api/v1/online-orders" && request.method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [{
+            order_code: orderCode,
+            created_at: "2026-12-14T09:15:00",
+            receiver_name: "Nguyễn An",
+            receiver_phone: "0900000000",
+            total: 180000,
+            status: orderStatus,
+            payment_status: "THANH_CONG",
+          }],
+          total: 1,
+        }),
+      });
+      return;
+    }
+
+    if (pathname === `/api/v1/online-orders/${orderCode}/status` && request.method() === "PATCH") {
+      const payload = request.postDataJSON() as { status: string };
+      orderStatus = payload.status;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ updated: true, status: orderStatus }),
+      });
+      return;
+    }
+
+    if (pathname === `/api/v1/online-orders/${orderCode}` && request.method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          header: {
+            order_code: orderCode,
+            created_at: "2026-12-14T09:15:00",
+            status: orderStatus,
+            payment_status: "THANH_CONG",
+            receiver_name: "Nguyễn An",
+            receiver_phone: "0900000000",
+            receiver_email: "an@example.test",
+            province: "Đà Nẵng",
+            district: "Hải Châu",
+            ward: "Phường Hải Châu 1",
+            address: "12 Nguyễn Văn Linh",
+            note: null,
+            subtotal: 150000,
+            discount: 0,
+            shipping_fee: 30000,
+            total: 180000,
+          },
+          items: [{
+            product_code: "SP000001",
+            product_name: "Sách thử nghiệm",
+            unit_price: 150000,
+            quantity: 1,
+            line_total: 150000,
+          }],
+          payments: [],
+          history: [{
+            from_status: null,
+            to_status: orderStatus,
+            source: "KHACH_HANG",
+            updated_by: null,
+            note: null,
+            updated_at: "2026-12-14T09:15:00",
+          }],
+        }),
+      });
+      return;
+    }
+
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Not found" }) });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await expect(page.locator(".topbar-page-title")).toHaveText("Đơn hàng online");
+  await expect(page.getByText(orderCode)).toBeVisible();
+  await expect(page.getByText("Nguyễn An")).toBeVisible();
+
+  await page.getByRole("button", { name: new RegExp(orderCode) }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: `Đơn ${orderCode}` })).toBeVisible();
+  await expect(dialog.getByText("Sách thử nghiệm")).toBeVisible();
+  await expect(dialog.getByText("12 Nguyễn Văn Linh, Phường Hải Châu 1, Hải Châu, Đà Nẵng")).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Xác nhận đơn" }).click();
+  await expect(page.getByText("Đã cập nhật trạng thái đơn hàng.")).toBeVisible();
+  await expect(dialog.getByText("Đã xác nhận", { exact: true })).toBeVisible();
+  expect(orderStatus).toBe("DA_XAC_NHAN");
+});
+
+test("Admin can create an employee and manage that employee SQL Login", async ({ page }) => {
+  await page.addInitScript(() => {
+    document.cookie = "bookstore_csrf=e2e-admin-csrf; path=/; SameSite=Lax";
+  });
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      authenticated: true,
+      user: {
+        username: "admin",
+        employee_code: "admin",
+        employee_name: "Quản trị hệ thống",
+        role: "Quản trị hệ thống",
+        phone: null,
+      },
+      permissions: ["home", "employees"],
+      csrf_cookie_name: "bookstore_csrf",
+    }),
+  }));
+
+  const employees = [{
+    manv: "NV001", tennv: "Nhân viên hiện tại", vaitro: "Thu ngân", sdt: "0900000001",
+  }];
+  let employeeRole = "Nhân viên kho";
+  let accountEnabled = true;
+  await page.route(url => new URL(url).pathname.startsWith("/api/v1/employees"), async route => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+
+    if (pathname === "/api/v1/employees" && request.method() === "GET") {
+      await route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({
+          items: employees,
+          permissions: { can_manage_accounts: true, can_create: true },
+        }),
+      });
+      return;
+    }
+    if (pathname === "/api/v1/employees/next-code" && request.method() === "GET") {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: "NV002" }) });
+      return;
+    }
+    if (pathname === "/api/v1/employees" && request.method() === "POST") {
+      const payload = request.postDataJSON() as { name: string; role: string; phone: string | null };
+      employeeRole = payload.role;
+      employees.push({ manv: "NV002", tennv: payload.name, vaitro: employeeRole, sdt: payload.phone });
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ manv: "NV002" }) });
+      return;
+    }
+    if (pathname === "/api/v1/employees/NV002" && request.method() === "GET") {
+      await route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({
+          item: employees[1],
+          account: {
+            ...employees[1],
+            account_exists: true,
+            account_enabled: accountEnabled,
+          },
+          permissions: { can_manage_accounts: true },
+        }),
+      });
+      return;
+    }
+    if (pathname === "/api/v1/employees/NV002/role" && request.method() === "PATCH") {
+      employeeRole = (request.postDataJSON() as { role: string }).role;
+      employees[1].vaitro = employeeRole;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true }) });
+      return;
+    }
+    if (pathname === "/api/v1/employees/NV002/status" && request.method() === "PATCH") {
+      accountEnabled = (request.postDataJSON() as { enabled: boolean }).enabled;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, enabled: accountEnabled }) });
+      return;
+    }
+    await route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Not found" }) });
+  });
+
+  page.on("dialog", dialog => dialog.accept());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Nhân viên", exact: true }).click();
+  await page.getByRole("button", { name: "Thêm nhân viên", exact: true }).click();
+
+  const createDialog = page.getByRole("dialog", { name: "Thêm nhân viên và tài khoản SQL" });
+  await expect(createDialog.getByLabel("Mã nhân viên")).toHaveValue("NV002");
+  await createDialog.getByLabel(/Họ tên nhân viên/).fill("Nhân viên kiểm thử");
+  await createDialog.getByLabel(/Vai trò/).selectOption("Nhân viên kho");
+  await createDialog.getByLabel(/Số điện thoại/).fill("0900000002");
+  await createDialog.getByLabel(/Mật khẩu SQL Login/).fill("Test_SQL_Login_123!");
+  await createDialog.getByLabel(/Xác nhận mật khẩu/).fill("Test_SQL_Login_123!");
+  await createDialog.getByRole("button", { name: "Tạo nhân viên" }).click();
+
+  await expect(page.getByText("Đã tạo nhân viên NV002 và SQL Login tương ứng.")).toBeVisible();
+  await page.getByRole("button", { name: "NV002", exact: true }).click();
+
+  const detail = page.getByRole("dialog", { name: "Chi tiết nhân viên NV002" });
+  await expect(detail.getByText("Đang hoạt động")).toBeVisible();
+  await detail.getByLabel("Vai trò SQL Server").selectOption("Kế toán");
+  await detail.getByRole("button", { name: "Cập nhật vai trò" }).click();
+  await expect(page.getByText("Đã cập nhật vai trò NV002 thành Kế toán.")).toBeVisible();
+  expect(employeeRole).toBe("Kế toán");
+
+  await page.getByRole("button", { name: "NV002", exact: true }).click();
+  await page.getByRole("dialog", { name: "Chi tiết nhân viên NV002" })
+    .getByRole("button", { name: "Ngưng hoạt động tài khoản" }).click();
+  await expect(page.getByText("Đã ngưng hoạt động tài khoản NV002.")).toBeVisible();
+  expect(accountEnabled).toBe(false);
 });

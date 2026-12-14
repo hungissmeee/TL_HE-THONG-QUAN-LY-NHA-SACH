@@ -1,9 +1,13 @@
 name: CI - Web frontend
 on:
   push:
-    branches: ["refactor-web"]
+    branches:
+      - "refactor-web"
+      - "feature/**"
   pull_request:
-    branches: ["refactor-web"]
+    branches:
+      - "refactor-web"
+      - main
   workflow_dispatch:
 permissions:
   contents: read
