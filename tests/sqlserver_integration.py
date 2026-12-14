@@ -464,6 +464,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
         self._run_vnpay_ipn_scenarios(app, stock_before)
+        self._run_concurrent_checkout_scenario(app)
 
 
     def _run_vnpay_ipn_scenarios(self, app, stock_before):
@@ -635,6 +636,111 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
             ).fetchone()[0])
             self.assertEqual(stock_after, stock_before, "VNPay callbacks must not deduct stock before staff fulfilment.")
+        finally:
+            cursor.close()
+
+
+    def _run_concurrent_checkout_scenario(self, app):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from fastapi.testclient import TestClient
+
+        # This product has three units. Two independent carts each request two;
+        # only one checkout should be able to reserve stock successfully.
+        execute_batches(self.database, """
+        INSERT INTO dbo.SAN_PHAM (
+            MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
+        )
+        VALUES ('CI-RACE', N'Concurrent checkout product', N'Quyển', 50000, 3, 0, 1);
+        """, "seed concurrent checkout product")
+
+        checkout_barrier = Barrier(2, timeout=20)
+
+        def prepare_and_checkout(worker_number: int):
+            with TestClient(app) as client:
+                session_response = client.get("/api/v1/storefront/session")
+                if session_response.status_code != 200:
+                    return session_response
+                csrf_token = session_response.json()["csrf_token"]
+                headers = {"X-CSRF-Token": csrf_token}
+
+                cart_response = client.get("/api/v1/storefront/cart")
+                if cart_response.status_code != 200:
+                    return cart_response
+
+                add_response = client.post(
+                    "/api/v1/storefront/cart/items",
+                    json={"product_code": "CI-RACE", "quantity": 2},
+                    headers=headers,
+                )
+                if add_response.status_code != 200:
+                    return add_response
+
+                # Ensure both independent guest carts are ready before either checkout.
+                checkout_barrier.wait()
+                payload = {
+                    "receiver_name": f"Concurrent Guest {worker_number}",
+                    "receiver_phone": "0912345678",
+                    "receiver_email": f"race-{worker_number}@example.test",
+                    "province": "Thành phố A",
+                    "district": "Quận B",
+                    "ward": "Phường C",
+                    "address_detail": f"{worker_number} Race Street",
+                    "note": "Concurrent checkout integration test",
+                    "payment_method": "COD",
+                }
+                return client.post(
+                    "/api/v1/storefront/orders",
+                    json=payload,
+                    headers={
+                        **headers,
+                        "Idempotency-Key": f"ci-race-order-{worker_number}",
+                    },
+                )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(prepare_and_checkout, worker_number)
+                for worker_number in (1, 2)
+            ]
+            responses = [future.result(timeout=45) for future in futures]
+
+        statuses = sorted(response.status_code for response in responses)
+        self.assertEqual(statuses, [201, 409], [response.text for response in responses])
+        successful = next(response for response in responses if response.status_code == 201)
+        successful_order = successful.json()["order_code"]
+
+        cursor = self.database.cursor()
+        try:
+            stock = int(cursor.execute(
+                "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-RACE';"
+            ).fetchone()[0])
+            self.assertEqual(stock, 3, "Concurrent holds must not decrement physical stock.")
+
+            active_reserved = cursor.execute("""
+                SELECT COALESCE(SUM(SOLUONG_GIU), 0)
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MASP = 'CI-RACE'
+                  AND TRANGTHAI = 'DANG_GIU'
+                  AND HAN_GIU > SYSUTCDATETIME();
+            """).fetchone()[0]
+            self.assertEqual(int(active_reserved), 2)
+
+            orders = cursor.execute("""
+                SELECT COUNT(*)
+                FROM dbo.DON_HANG_ONLINE
+                WHERE IDEMPOTENCY_KEY LIKE '%ci-race-order-%';
+            """).fetchone()[0]
+            self.assertEqual(orders, 1)
+
+            winning_hold = cursor.execute("""
+                SELECT SOLUONG_GIU, TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-RACE';
+            """, successful_order).fetchone()
+            self.assertIsNotNone(winning_hold)
+            self.assertEqual(int(winning_hold[0]), 2)
+            self.assertEqual(winning_hold[1], "DANG_GIU")
         finally:
             cursor.close()
 
