@@ -5,9 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run build:admin && npm run build:shop",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "dev:admin": "vite --config vite.config.ts",
+    "dev:shop": "vite --config vite.shop.config.ts",
+    "build:admin": "tsc -b && vite build --config vite.config.ts",
+    "build:shop": "tsc -b && vite build --config vite.shop.config.ts"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
