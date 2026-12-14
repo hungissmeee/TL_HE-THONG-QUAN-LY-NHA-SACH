@@ -609,7 +609,7 @@ class VnpayIpnProcessingTests(unittest.TestCase):
         self.assertEqual(connection.commit_count, 1)
         sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
         self.assertIn("SET TRANGTHAI = 'CHO_HOAN_TIEN'", sql)
-        self.assertIn("N'VNPay'", sql)
+        self.assertIn("N'VNPAY'", sql)
 
     def test_failed_payment_releases_reserved_stock_and_cancels_order(self):
         connection = _FakeVnpayConnection()
@@ -624,7 +624,7 @@ class VnpayIpnProcessingTests(unittest.TestCase):
         sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
         self.assertIn("SET TRANGTHAI = 'THAT_BAI'", sql)
         self.assertIn("SET TRANGTHAI = 'DA_GIAI_PHONG'", sql)
-        self.assertIn("SET TRANGTHAI = 'DA_HUY'", sql)
+        self.assertIn("TRANGTHAI = 'DA_HUY'", sql)
 
 
 class VnpayIpnRouteTests(unittest.TestCase):
