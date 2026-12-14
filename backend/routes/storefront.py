@@ -79,7 +79,15 @@ def get_online_db(request: Request):
         raise
     except RuntimeError as exc:
         logger.warning("Online database configuration is incomplete: %s", exc)
-        raise HTTPException(status_code=503, detail="Phân hệ bán hàng online chưa được cấu hình kết nối cơ sở dữ liệu.") from exc
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Phân hệ bán hàng online chưa được cấu hình kết nối cơ sở dữ liệu. "
+                "Hãy tạo SQL Login bookhub_online_api, thêm vào role rl_OnlineStoreApi "
+                "theo docs/ONLINE_DATABASE_SETUP.md, điền BOOKSTORE_ONLINE_SQL_USER/PASSWORD "
+                "vào file .env rồi khởi động lại backend."
+            ),
+        ) from exc
     except Exception as exc:
         logger.exception("Không thể kết nối cơ sở dữ liệu storefront")
         raise HTTPException(status_code=503, detail="Không thể kết nối cơ sở dữ liệu bán hàng online.") from exc

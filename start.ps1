@@ -55,7 +55,71 @@ $CurrentEnv = [regex]::Replace(
 $CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_API_PROXY_HEADERS\s*=\s*(true|1|yes|on)\s*(#.*)?$', 'BOOKSTORE_API_PROXY_HEADERS=false')
 
 # HTTP mode requires non-Secure cookies.
-$CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_COOKIE_SECURE\s*=\s*(true|1|yes|on)\s*(#.*)?$', 'BOOKSTORE_COOKIE_SECURE=false')
+$CurrentEnv = [regex]::Replace($CurrentEnv, '(?im)^\s*BOOKSTORE_COOKIE_SECURE\s*=\s*(true|1|yes|on)\s*(#.*)?
+
+
+$WebDirectory = Join-Path $ProjectRoot "web"
+if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_modules"))) {
+    Write-Host "Dang cai dependencies frontend..."
+    Push-Location $WebDirectory
+    try {
+        npm install
+        if ($LASTEXITCODE -ne 0) {
+            throw "Khong cai duoc dependencies frontend."
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+$Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+if (-not (Test-Path $Python)) {
+    $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $PythonCommand) {
+        throw "Khong tim thay Python. Hay tao .venv hoac cai Python."
+    }
+    $Python = $PythonCommand.Source
+}
+
+Write-Host "Kiem tra dependencies backend..."
+& $Python -c "import dotenv, fastapi, uvicorn, pyodbc"
+if ($LASTEXITCODE -ne 0) {
+    $BackendRequirements = Join-Path (Join-Path $ProjectRoot "backend") "requirements.txt"
+    Write-Host "Dang cai dependencies backend tu $BackendRequirements..."
+    & $Python -m pip install -r $BackendRequirements
+    if ($LASTEXITCODE -ne 0) {
+        throw "Khong cai duoc dependencies backend."
+    }
+}
+
+$EscapedRoot = $ProjectRoot.Replace("'", "''")
+$EscapedWeb = $WebDirectory.Replace("'", "''")
+$EscapedPython = $Python.Replace("'", "''")
+$BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
+$AdminCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:admin"
+$ShopCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:shop"
+
+Write-Host "Dang mo backend, Admin va Shop trong ba cua so PowerShell rieng..."
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
+)
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
+)
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $ShopCommand
+)
+
+Write-Host "SHOP:  http://localhost:80 (BOOKSTORE_SHOP_VITE_PORT)"
+Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT)"
+Write-Host "API:   http://127.0.0.1:8000"
+Write-Host "Dung tung cua so PowerShell bang Ctrl+C khi can."
+, 'BOOKSTORE_COOKIE_SECURE=false')
+
+# Keep .env readable by python-dotenv under Windows PowerShell 5.1.
+$Utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+[System.IO.File]::WriteAllText($EnvFile, $CurrentEnv, $Utf8NoBom)
 Set-Content -Path $EnvFile -Value $CurrentEnv -NoNewline
 
 $WebDirectory = Join-Path $ProjectRoot "web"
