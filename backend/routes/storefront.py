@@ -71,12 +71,11 @@ class OrderCreate(BaseModel):
 
 def get_online_db(request: Request):
     factory = request.app.state.online_db_factory
-    connection = None
     try:
+        # Only exceptions raised while opening SQL are database connection errors.
+        # Exceptions raised by endpoint code after yield (e.g. RequestValidationError)
+        # must be allowed to reach FastAPI unchanged.
         connection = factory()
-        yield connection
-    except HTTPException:
-        raise
     except RuntimeError as exc:
         logger.warning("Online database configuration is incomplete: %s", exc)
         raise HTTPException(
@@ -90,13 +89,18 @@ def get_online_db(request: Request):
         ) from exc
     except Exception as exc:
         logger.exception("Không thể kết nối cơ sở dữ liệu storefront")
-        raise HTTPException(status_code=503, detail="Không thể kết nối cơ sở dữ liệu bán hàng online.") from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Không thể kết nối cơ sở dữ liệu bán hàng online.",
+        ) from exc
+
+    try:
+        yield connection
     finally:
-        if connection is not None:
-            try:
-                connection.close()
-            except Exception:
-                logger.exception("Không thể đóng kết nối storefront")
+        try:
+            connection.close()
+        except Exception:
+            logger.exception("Không thể đóng kết nối storefront")
 
 
 def get_store_session(request: Request) -> dict:

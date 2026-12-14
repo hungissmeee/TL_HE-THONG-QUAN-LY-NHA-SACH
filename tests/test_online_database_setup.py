@@ -23,6 +23,32 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertIn("bookhub_online_api", response.json()["detail"])
         self.assertIn("rl_OnlineStoreApi", response.json()["detail"])
 
+    def test_invalid_customer_password_returns_422_not_database_503(self):
+        app = create_app()
+        connection = Mock()
+        app.state.online_db_factory = Mock(return_value=connection)
+        client = TestClient(app)
+
+        session = client.get("/api/v1/storefront/session")
+        self.assertEqual(session.status_code, 200, session.text)
+        csrf = session.json()["csrf_token"]
+
+        response = client.post(
+            "/api/v1/storefront/auth/register",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "full_name": "Test Customer",
+                "email": "customer@example.test",
+                "phone": "0912345678",
+                "password": "short",
+            },
+        )
+
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn("string_too_short", response.text)
+        app.state.online_db_factory.assert_called_once()
+        connection.close.assert_called_once()
+
     def test_sql_setup_script_uses_least_privilege_role(self):
         script = (ROOT / "database" / "setup_online_login.sql").read_text(encoding="utf-8")
         self.assertIn("CREATE LOGIN [bookhub_online_api]", script)
