@@ -252,7 +252,8 @@ function OrderView({
               {item.description&&<span>{item.description}</span>}
               <small>{[item.location,dateTime(item.created_at)].filter(Boolean).join(" · ")}</small>
             </div>) : <p className="order-muted">Đơn vị vận chuyển chưa gửi cập nhật hành trình.</p>}
-          </> : <p className="order-muted">Đơn hàng chưa có vận đơn. Thông tin đơn vị vận chuyển sẽ xuất hiện tại đây sau khi đơn được bàn giao.</p>}
+          </> : <p className="order-muted">Đơn hàng chưa có vận đơn. Thông tin giao hàng sẽ xuất hiện tại đây sau khi đơn được bàn giao cho Đội giao hàng Lạc Việt.</p>}
+          {order.status==="DA_GIAO"&&<p className="order-muted">Bạn có thể chủ động bấm Hoàn tất đơn sau khi đã nhận đủ hàng. Nếu chưa thao tác, hệ thống sẽ tự động hoàn tất sau 24 giờ kể từ thời điểm giao thành công.</p>}
         </section>
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
@@ -625,6 +626,20 @@ function StorefrontApp(){
       setNotice("Đã hủy đơn hàng "+order.order_code+". Phần giữ hàng đã được giải phóng.");
     }catch(reason){
       setError(reason instanceof Error?reason.message:"Không thể hủy đơn hàng.");
+    }finally{setBusy(false);}
+  }
+
+  async function completeCustomerOrder(){
+    if(!order)return;
+    if(!window.confirm("Xác nhận bạn đã nhận đủ hàng và muốn hoàn tất đơn "+order.order_code+"?"))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await api("/orders/"+encodeURIComponent(order.order_code)+"/complete",{method:"POST"});
+      const refreshed=await loadOrder(order.order_code);
+      setOrder(refreshed);
+      setNotice("Đơn hàng đã được hoàn tất. Cảm ơn bạn đã mua sắm tại Lạc Việt!");
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể hoàn tất đơn hàng.");
     }finally{setBusy(false);}
   }
 
@@ -1041,6 +1056,10 @@ function StorefrontApp(){
               {customer&&["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(order.status)&&order.payment_status==="COD_CHO_THU"&&
                 <button type="button" className="shop-button shop-button-danger" disabled={busy} onClick={()=>void cancelCustomerOrder()}>
                   {busy?"Đang hủy...":"Hủy đơn hàng"}
+                </button>}
+              {customer&&order.status==="DA_GIAO"&&
+                <button type="button" className="shop-button shop-button-primary" disabled={busy} onClick={()=>void completeCustomerOrder()}>
+                  {busy?"Đang xử lý...":"Hoàn tất đơn"}
                 </button>}
               {customer&&["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(order.status)&&order.payment_status!=="COD_CHO_THU"&&
                 <small className="order-cancel-note">Đơn này chưa đủ điều kiện tự hủy. Đơn thanh toán trực tuyến cần được kiểm tra hoàn tiền trước khi hủy.</small>}
