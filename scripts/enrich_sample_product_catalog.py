@@ -70,6 +70,14 @@ class BookMatch:
     source: str
 
 
+@dataclass(frozen=True)
+class ImageMatch:
+    url: str
+    title: str
+    source_url: str
+    source: str
+
+
 def normalize_text(value: str | None) -> str:
     value = unicodedata.normalize("NFKD", str(value or "").casefold())
     value = "".join(ch for ch in value if not unicodedata.combining(ch))
@@ -164,6 +172,70 @@ def canonical_image_query(title: str) -> str:
     """Collapse sample variations such as ink color and pack-size suffixes."""
     base = VARIANT_SUFFIX.sub("", str(title or "").strip())
     return base or str(title or "").strip()
+
+
+def requires_edition_confirmation(product_name: str) -> bool:
+    """Generic Doraemon/Conan volume names do not identify a specific edition."""
+    series, volume = split_series_volume(product_name)
+    if volume is None:
+        return False
+    return normalize_text(series) in {
+        "doraemon",
+        "tham tu lung danh conan",
+    }
+
+
+def image_candidate_matches(
+    product_name: str,
+    candidate_text: str,
+    is_book: bool,
+) -> bool:
+    """Require a visible title/model match before accepting an image result."""
+    candidate = normalize_text(candidate_text)
+    if not candidate:
+        return False
+
+    if is_book:
+        if requires_edition_confirmation(product_name):
+            return False
+        series, volume = split_series_volume(product_name)
+        required_words = normalize_text(series).split()
+        if not required_words or not all(word in candidate.split() for word in required_words):
+            return False
+        if volume is not None:
+            volume_patterns = (
+                f"tap {volume}",
+                f"tap {volume:02d}",
+                f"vol {volume}",
+                f"volume {volume}",
+            )
+            if not any(pattern in candidate for pattern in volume_patterns):
+                return False
+        return True
+
+    base_name = canonical_image_query(product_name)
+    base_normalized = normalize_text(base_name)
+    source_tokens = set(base_normalized.split())
+    candidate_tokens = set(candidate.split())
+
+    model_match = re.search(
+        r"(?i)(?<![a-z0-9])([a-z]{1,8}[- ]?\\d{2,}[a-z0-9-]*)(?![a-z0-9])",
+        base_name,
+    )
+    if model_match:
+        model_code = normalize_text(model_match.group(1))
+        return bool(model_code and model_code in candidate)
+
+    informative = {
+        token for token in source_tokens
+        if token not in {"but", "bi", "san", "pham", "hop", "muc", "loai"}
+        and len(token) > 1
+    }
+    if not informative:
+        return False
+    overlap = len(informative & candidate_tokens) / len(informative)
+    return overlap >= 0.8
+
 
 
 def _request_text(url: str, timeout: int = 15) -> str | None:
@@ -369,9 +441,35 @@ class MetadataLookup:
         self.book_cache[cache_key] = match
         return match
 
-    def find_image(self, product_name: str, is_book: bool) -> str | None:
+    def find_cover_by_isbn(self, isbn: str) -> ImageMatch | None:
+        cleaned = clean_isbn(isbn)
+        if not valid_isbn(cleaned):
+            return None
+        items = self._google_search("isbn:" + cleaned, restrict_vietnamese=False)
+        for item in items:
+            info = item.get("volumeInfo") or {}
+            if not google_results_contain_isbn([item], cleaned):
+                continue
+            links = info.get("imageLinks") or {}
+            candidate = str(
+                links.get("thumbnail") or links.get("smallThumbnail") or ""
+            ).replace("http://", "https://", 1)
+            if candidate and _request_image_is_available(candidate):
+                return ImageMatch(
+                    url=candidate,
+                    title=str(info.get("title") or ""),
+                    source_url=f"https://books.google.com/books?vid=ISBN{cleaned}",
+                    source="Google Books ISBN match",
+                )
+        return None
+
+    def find_image(self, product_name: str, is_book: bool) -> ImageMatch | None:
+        # Book covers are only accepted from an ISBN-specific catalog match.
+        if is_book:
+            return None
+
         query_name = canonical_image_query(product_name)
-        cache_key = normalize_text(query_name) + ("|cover" if is_book else "|product")
+        cache_key = normalize_text(query_name) + "|product"
         if cache_key in self.image_cache:
             return self.image_cache[cache_key]
 
@@ -379,10 +477,9 @@ class MetadataLookup:
             self.image_cache[cache_key] = None
             return None
 
-        suffix = " bìa sách tiếng Việt" if is_book else " sản phẩm"
-        params = urlencode({"q": f'"{query_name}"{suffix}', "form": "HDRSC2"})
+        params = urlencode({"q": f'"{query_name}" sản phẩm', "form": "HDRSC2"})
         raw = _request_text(f"{BING_IMAGES_URL}?{params}", timeout=20)
-        image_url = None
+        image_match = None
 
         if raw:
             for match in re.finditer(r'\bm="([^"]+)"', raw):
@@ -391,17 +488,30 @@ class MetadataLookup:
                     data = json.loads(payload)
                 except (ValueError, TypeError):
                     continue
+
+                title = str(data.get("t") or data.get("title") or "")
+                description = str(data.get("desc") or data.get("description") or "")
+                page_url = str(data.get("purl") or data.get("sourceUrl") or "")
+                candidate_text = " ".join((title, description, page_url))
+                if not image_candidate_matches(product_name, candidate_text, False):
+                    continue
+
                 candidate = str(
                     data.get("murl") or data.get("contentUrl") or ""
                 ).replace("&amp;", "&")
                 if candidate.startswith(("https://", "http://")):
                     if _request_image_is_available(candidate):
-                        image_url = candidate
+                        image_match = ImageMatch(
+                            url=candidate,
+                            title=title or description,
+                            source_url=page_url,
+                            source="Bing Images title/model match",
+                        )
                         break
 
         time.sleep(self.delay)
-        self.image_cache[cache_key] = image_url
-        return image_url
+        self.image_cache[cache_key] = image_match
+        return image_match
 
 
 def read_manifest(path: Path) -> list[tuple[str, str]]:
@@ -483,7 +593,8 @@ def write_report(path: Path, rows: list[dict[str, Any]]) -> None:
     fields = [
         "product_code", "manifest_name", "database_name", "status",
         "current_isbn", "proposed_isbn", "isbn_result", "image_url",
-        "image_result", "source", "match_title", "publisher", "score",
+        "image_result", "image_match_title", "image_source_url",
+        "image_source", "source", "match_title", "publisher", "score",
     ]
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
@@ -529,6 +640,9 @@ def main() -> int:
                 "isbn_result": "not_applicable",
                 "image_url": "",
                 "image_result": "not_checked",
+                "image_match_title": "",
+                "image_source_url": "",
+                "image_source": "",
                 "source": "",
                 "match_title": "",
                 "publisher": product.publisher if product else "",
@@ -597,7 +711,13 @@ def main() -> int:
                         replace_allowed = False
                         row["isbn_result"] = "existing_isbn_not_verifiable"
 
-                if book_match is None:
+                if book_match is None and requires_edition_confirmation(manifest_name):
+                    row["isbn_result"] = (
+                        "existing_isbn_not_verifiable"
+                        if has_valid_current_isbn
+                        else "edition_required"
+                    )
+                elif book_match is None:
                     candidate = lookup.find_book(manifest_name, product.publisher)
                     if candidate:
                         book_match = candidate
@@ -636,36 +756,56 @@ def main() -> int:
                         )
                     changed_isbns += 1
 
-            image_url = None
+            image_match = None
             if not args.skip_images and not product.has_image:
-                if book_match and book_match.image_url and _request_image_is_available(book_match.image_url):
-                    image_url = book_match.image_url
-                    row["image_result"] = "google_books_cover"
+                if product.is_book and requires_edition_confirmation(manifest_name) and book_match is None:
+                    row["image_result"] = "edition_required"
                 else:
-                    image_url = lookup.find_image(manifest_name, product.is_book)
-                    row["image_result"] = "image_search" if image_url else "unresolved"
+                    if book_match and book_match.image_url and _request_image_is_available(book_match.image_url):
+                        image_match = ImageMatch(
+                            url=book_match.image_url,
+                            title=book_match.title,
+                            source_url=book_match.source,
+                            source="Verified book catalog record",
+                        )
+                    elif product.is_book and book_match:
+                        image_match = lookup.find_cover_by_isbn(book_match.isbn)
+                    elif not product.is_book:
+                        image_match = lookup.find_image(manifest_name, False)
 
-                if image_url:
-                    row["image_url"] = image_url
-                    if args.apply:
-                        cursor.execute("""
-                            INSERT INTO dbo.ANH_SAN_PHAM
-                                (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
-                            SELECT ?, ?, ?, 0,
-                                CASE WHEN EXISTS (
+                    if image_match:
+                        row["image_url"] = image_match.url
+                        row["image_match_title"] = image_match.title
+                        row["image_source_url"] = image_match.source_url
+                        row["image_source"] = image_match.source
+                        row["image_result"] = (
+                            "google_books_cover"
+                            if "Google Books" in image_match.source
+                            else "verified_catalog_cover"
+                            if image_match.source == "Verified book catalog record"
+                            else "image_search_verified"
+                        )
+                        if args.apply:
+                            cursor.execute("""
+                                INSERT INTO dbo.ANH_SAN_PHAM
+                                    (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
+                                SELECT ?, ?, ?, 0,
+                                    CASE WHEN EXISTS (
+                                        SELECT 1 FROM dbo.ANH_SAN_PHAM
+                                        WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1
+                                    ) THEN 0 ELSE 1 END
+                                WHERE NOT EXISTS (
                                     SELECT 1 FROM dbo.ANH_SAN_PHAM
-                                    WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1
-                                ) THEN 0 ELSE 1 END
-                            WHERE NOT EXISTS (
-                                SELECT 1 FROM dbo.ANH_SAN_PHAM
-                                WHERE MASP = ? AND URL_ANH = ?
-                            );
-                        """, product_code, image_url, manifest_name, product_code, product_code, image_url)
-                    added_images += 1
+                                    WHERE MASP = ? AND URL_ANH = ?
+                                );
+                            """, product_code, image_match.url, manifest_name, product_code, product_code, image_match.url)
+                        added_images += 1
+                    elif row["image_result"] != "edition_required":
+                        row["image_result"] = "unresolved"
             elif product.has_image:
                 row["image_result"] = "existing_image"
 
-            if row["isbn_result"] in {"unresolved", "existing_isbn_mismatch", "existing_isbn_not_verifiable", "candidate_found_existing_valid_unverified"} or row["image_result"] == "unresolved":
+            if row["isbn_result"] in {"unresolved", "edition_required", "existing_isbn_mismatch", "existing_isbn_not_verifiable", "candidate_found_existing_valid_unverified"} or row["image_result"] in {"unresolved", "edition_required"}:
                 row["status"] = "review"
             else:
                 row["status"] = "ready"
@@ -697,7 +837,7 @@ def main() -> int:
     )
     unresolved = sum(
         row["isbn_result"] in {
-            "unresolved", "existing_isbn_not_verifiable",
+            "unresolved", "edition_required", "existing_isbn_not_verifiable",
             "candidate_found_existing_valid_unverified",
         }
         for row in report
