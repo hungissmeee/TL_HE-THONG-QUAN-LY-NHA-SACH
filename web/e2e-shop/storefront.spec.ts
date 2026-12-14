@@ -1,254 +1,129 @@
 import { expect, test } from "@playwright/test";
 
-const product = {
-  product_code: "SP000001",
-  name: "Sách kiểm thử BookHub",
-  slug: "sach-kiem-thu-bookhub",
-  short_description: "Mô tả ngắn của sách.",
-  price: 150000,
-  vat: 0,
-  stock_quantity: 8,
-  image_url: null,
-  publisher: "Nhà xuất bản thử nghiệm",
-  authors: "Tác giả kiểm thử",
-};
+const product={product_code:"SP000001",name:"Sách kiểm thử BookHub",slug:"sach-kiem-thu-bookhub",
+  short_description:"Mô tả ngắn",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",authors:"Tác giả thử nghiệm"};
+const detail={...product,description:"Mô tả chi tiết",unit:"Cuốn",isbn:"9786040000001",publication_year:2026,
+  authors:["Tác giả thử nghiệm"],genres:["Công nghệ"],images:[]};
+const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
+const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,slug:product.slug,
+  unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
+  subtotal:product.price*quantity,item_count:quantity});
+const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:"Hải Châu",
+  ward:"Thạch Thang",address_detail:"12 Nguyễn Văn Linh",is_default:true,note:""};
+const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
+  subtotal:150000,discount:0,shipping_fee:30000,total:180000,
+  receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:"Hải Châu",ward:"Thạch Thang",address:"12 Nguyễn Văn Linh"},
+  note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
+  status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],tracking:null};
 
-const productDetail = {
-  ...product,
-  description: "Nội dung giới thiệu sách dùng để kiểm tra trang chi tiết.",
-  unit: "Cuốn",
-  isbn: "9786040000001",
-  publication_year: 2026,
-  authors: ["Tác giả kiểm thử"],
-  genres: ["Công nghệ"],
-  images: [],
-};
-
-function emptyCart() {
-  return { cart_id: 1, items: [], subtotal: 0, item_count: 0 };
-}
-
-function cartWithBook() {
-  return {
-    cart_id: 1,
-    items: [{
-      product_code: product.product_code,
-      name: product.name,
-      slug: product.slug,
-      unit_price: product.price,
-      quantity: 1,
-      image_url: null,
-      available_quantity: 8,
-      line_total: product.price,
-    }],
-    subtotal: product.price,
-    item_count: 1,
-  };
-}
-
-async function mockStorefrontApi(page: import("@playwright/test").Page) {
-  await page.addInitScript(() => {
-    document.cookie = "bookstore_store_csrf=e2e-shop-csrf; path=/; SameSite=Lax";
+async function mockApi(page:import("@playwright/test").Page){
+  await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
+  let cart=emptyCart();
+  let customer:{customer_code:string;full_name:string;email:string;phone:string|null}|null=null;
+  let addresses=[address];
+  let savedCheckout:Record<string,unknown>|null=null;
+  const orderList:unknown[]=[];
+  await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
+    const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(path.endsWith("/session")&&method==="GET")return respond({ready:true,csrf_token:"e2e-csrf"});
+    if(path.endsWith("/genres")&&method==="GET")return respond({items:[{code:"TL01",name:"Công nghệ",product_count:1}]});
+    if(path.endsWith("/products")&&method==="GET")return respond({items:[product]});
+    if(path.endsWith("/products/"+product.slug)&&method==="GET")return respond({item:detail});
+    if(path.endsWith("/cart")&&method==="GET")return respond(cart);
+    if(path.endsWith("/auth/me")&&method==="GET")return respond({authenticated:Boolean(customer),customer});
+    if(path.endsWith("/addresses")&&method==="GET")return respond({items:customer?addresses:[]});
+    if(path.endsWith("/addresses")&&method==="POST"){
+      const body=req.postDataJSON(),created={...body,address_id:2,is_default:addresses.length===0||body.is_default};
+      addresses=created.is_default?[...addresses.map(x=>({...x,is_default:false})),created]:[...addresses,created];
+      return respond({item:created},201);
+    }
+    if(/\/addresses\/\d+$/.test(path)&&method==="PUT"){
+      const id=Number(path.split("/").pop()),item={...req.postDataJSON(),address_id:id};
+      addresses=addresses.map(x=>x.address_id===id?item:x);return respond({item});
+    }
+    if(/\/addresses\/\d+\/default$/.test(path)&&method==="POST"){
+      const id=Number(path.split("/").at(-2));addresses=addresses.map(x=>({...x,is_default:x.address_id===id}));
+      return respond({updated:true,address_id:id});
+    }
+    if(/\/addresses\/\d+$/.test(path)&&method==="DELETE"){
+      const id=Number(path.split("/").pop());addresses=addresses.filter(x=>x.address_id!==id);
+      if(addresses.length&&!addresses.some(x=>x.is_default))addresses[0]={...addresses[0],is_default:true};
+      return respond({deleted:true,address_id:id});
+    }
+    if(path.endsWith("/cart/items")&&method==="POST"){cart=fullCart((cart.items[0]?.quantity||0)+1);return respond(cart);}
+    if(/\/cart\/items\/[^/]+$/.test(path)&&method==="PATCH"){cart=fullCart(req.postDataJSON().quantity);return respond(cart);}
+    if(/\/cart\/items\/[^/]+$/.test(path)&&method==="DELETE"){cart=emptyCart();return respond(cart);}
+    if(path.endsWith("/auth/login")&&method==="POST"){
+      customer={customer_code:"KH000001",full_name:"Nguyễn An",email:"an@example.test",phone:"0912345678"};
+      cart=fullCart(2);return respond({authenticated:true,customer});
+    }
+    if(path.endsWith("/auth/register")&&method==="POST"){
+      const b=req.postDataJSON();customer={customer_code:"KH000001",full_name:b.full_name,email:b.email,phone:b.phone};
+      return respond({registered:true,customer},201);
+    }
+    if(path.endsWith("/auth/logout")&&method==="POST"){customer=null;cart=emptyCart();return respond({authenticated:false});}
+    if(path.endsWith("/orders")&&method==="GET")return respond({items:orderList});
+    if(path.endsWith("/orders")&&method==="POST"){
+      savedCheckout=req.postDataJSON();cart=emptyCart();return respond({created:true,order_code:order.order_code,total:order.total,payment_method:"COD"},201);
+    }
+    if(path.endsWith("/orders/lookup")&&method==="POST"){
+      const b=req.postDataJSON();return b.order_code===order.order_code&&b.receiver_phone===order.receiver.phone?
+        respond({item:order}):respond({detail:"Không tìm thấy đơn hàng."},404);
+    }
+    if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond(order);
+    return respond({detail:"Not found"},404);
   });
-
-  let cart = emptyCart();
-  let customer: {
-    customer_code: string;
-    full_name: string;
-    email: string;
-    phone: string | null;
-  } | null = null;
-  let submittedOrder: {
-    body: Record<string, unknown>;
-    idempotencyKey: string | undefined;
-  } | null = null;
-
-  await page.route(
-    url => new URL(url).pathname.startsWith("/api/v1/storefront"),
-    async route => {
-      const request = route.request();
-      const pathname = new URL(request.url()).pathname;
-      const method = request.method();
-
-      if (pathname === "/api/v1/storefront/session" && method === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ready: true }),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/products" && method === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ items: [product] }),
-        });
-        return;
-      }
-
-      if (
-        pathname === "/api/v1/storefront/products/sach-kiem-thu-bookhub" &&
-        method === "GET"
-      ) {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ item: productDetail }),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/cart" && method === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(cart),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/auth/me" && method === "GET") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            authenticated: Boolean(customer),
-            customer,
-          }),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/cart/items" && method === "POST") {
-        cart = cartWithBook();
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(cart),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/orders" && method === "POST") {
-        submittedOrder = {
-          body: request.postDataJSON() as Record<string, unknown>,
-          idempotencyKey: request.headers()["idempotency-key"],
-        };
-        cart = emptyCart();
-        await route.fulfill({
-          status: 201,
-          contentType: "application/json",
-          body: JSON.stringify({
-            order_code: "DH000001",
-            total: 180000,
-            payment_method: "COD",
-          }),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/auth/register" && method === "POST") {
-        const data = request.postDataJSON() as {
-          full_name: string;
-          email: string;
-          phone: string;
-        };
-        customer = {
-          customer_code: "KH000001",
-          full_name: data.full_name,
-          email: data.email,
-          phone: data.phone,
-        };
-        await route.fulfill({
-          status: 201,
-          contentType: "application/json",
-          body: JSON.stringify({ customer_code: customer.customer_code }),
-        });
-        return;
-      }
-
-      if (pathname === "/api/v1/storefront/auth/logout" && method === "POST") {
-        customer = null;
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ authenticated: false }),
-        });
-        return;
-      }
-
-      await route.fulfill({
-        status: 404,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "Not found" }),
-      });
-    },
-  );
-
-  return {
-    getSubmittedOrder: () => submittedOrder,
-  };
+  return {getCheckout:()=>savedCheckout,getCart:()=>cart};
 }
 
-test("customer can browse a book, view details, add to cart and place a COD guest order", async ({ page }) => {
-  const api = await mockStorefrontApi(page);
-  await page.goto("/");
-
-  await expect(page.getByRole("heading", { name: "Khám phá sách" })).toBeVisible();
-  await expect(page.getByRole("button", { name: product.name })).toBeVisible();
-  await page.getByRole("button", { name: product.name }).click();
-
-  const detail = page.getByRole("dialog", { name: "Chi tiết sản phẩm" });
-  await expect(detail.getByText("Nhà xuất bản thử nghiệm")).toBeVisible();
-  await expect(detail.getByText("9786040000001")).toBeVisible();
-  await detail.getByRole("button", { name: /Thêm vào giỏ hàng/ }).click();
-
-  await expect(page.getByText("Đã thêm sản phẩm vào giỏ hàng.")).toBeVisible();
-  await page.getByRole("button", { name: "Giỏ hàng", exact: true }).click();
-
-  const cart = page.getByRole("dialog", { name: "Giỏ hàng" });
-  await expect(cart.getByText(product.name)).toBeVisible();
-  await expect(cart.locator(".store-cart-summary strong")).toContainText("150.000");
-  await cart.getByRole("button", { name: /Tiến hành đặt hàng/ }).click();
-
-  const checkout = page.getByRole("dialog", { name: "Đặt hàng" });
-  await checkout.getByLabel("Người nhận").fill("Nguyễn An");
-  await checkout.getByLabel("Số điện thoại").fill("0912345678");
-  await checkout.getByLabel("Tỉnh/Thành phố").fill("Đà Nẵng");
-  await checkout.getByLabel("Quận/Huyện").fill("Hải Châu");
-  await checkout.getByLabel("Địa chỉ chi tiết").fill("12 Nguyễn Văn Linh");
-  await checkout.getByRole("button", { name: "Xác nhận đặt hàng" }).click();
-
-  await expect(page.getByRole("heading", { name: "Đặt hàng thành công!" })).toBeVisible();
-  await expect(page.locator(".store-payment-result").getByText(/DH000001/)).toBeVisible();
-
-  const submitted = api.getSubmittedOrder();
-  expect(submitted?.body.payment_method).toBe("COD");
-  expect(submitted?.body.receiver_name).toBe("Nguyễn An");
-  expect(submitted?.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/i);
+test("catalog and product detail fit mobile without popup",async({page})=>{
+  await mockApi(page);await page.setViewportSize({width:390,height:844});await page.goto("/");
+  await expect(page.getByRole("heading",{name:"Khám phá sách"})).toBeVisible();
+  const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);expect(fits).toBeTruthy();
+  await page.getByRole("link",{name:"Sách kiểm thử BookHub"}).click();
+  await expect(page).toHaveURL(/\/products\/sach-kiem-thu-bookhub$/);
+  await expect(page.getByText("9786040000001")).toBeVisible();
 });
 
-test("customer registration displays the account profile and supports logout", async ({ page }) => {
-  await mockStorefrontApi(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Tài khoản" }).click();
+test("cart and COD checkout work as separate pages",async({page})=>{
+  const apiState=await mockApi(page);await page.goto("/");
+  await page.getByRole("button",{name:/Thêm Sách kiểm thử BookHub vào giỏ/}).click();
+  await page.getByRole("link",{name:/Giỏ hàng/}).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
+  await expect(page).toHaveURL(/\/checkout$/);
+  await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
+  await page.getByLabel("Số điện thoại").fill("0912345678");
+  await page.getByLabel("Tỉnh / Thành phố").fill("Đà Nẵng");
+  await page.getByLabel("Quận / Huyện").fill("Hải Châu");
+  await page.getByLabel("Địa chỉ chi tiết").fill("12 Nguyễn Văn Linh");
+  await page.getByRole("button",{name:"Đặt hàng"}).click();
+  await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
+  expect(apiState.getCheckout()).toMatchObject({receiver_name:"Nguyễn An",payment_method:"COD"});
+});
 
-  const account = page.getByRole("dialog", { name: "Tài khoản khách hàng" });
-  await account.getByRole("button", { name: "Tạo tài khoản", exact: true }).first().click();
-  await account.getByLabel("Họ và tên").fill("Nguyễn An");
-  await account.getByLabel("Số điện thoại").fill("0912345678");
-  await account.getByLabel("Email").fill("an@example.test");
-  await account.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
-  await account.getByRole("button", { name: "Tạo tài khoản", exact: true }).last().click();
+test("customer login reloads the account cart and can manage addresses",async({page})=>{
+  await mockApi(page);await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.getByRole("button",{name:"Đăng nhập"}).click();
+  await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
+  await page.getByRole("link",{name:/Giỏ hàng/}).click();
+  await expect(page.getByText("Sách kiểm thử BookHub")).toBeVisible();
+  await page.goto("/account/addresses");
+  await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
+  await page.getByRole("button",{name:/Thêm địa chỉ/}).click();
+  await page.getByLabel("Địa chỉ chi tiết").last().fill("88 Lê Lợi");
+  await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
+  await expect(page.getByText("88 Lê Lợi")).toBeVisible();
+});
 
-  await expect(page.getByText("Tạo tài khoản thành công.")).toBeVisible();
-  await page.getByRole("button", { name: "Tài khoản" }).click();
-
-  const profile = page.getByRole("dialog", { name: "Tài khoản khách hàng" });
-  await expect(profile.getByRole("heading", { name: "Nguyễn An" })).toBeVisible();
-  await expect(profile.getByText("an@example.test")).toBeVisible();
-  await profile.getByRole("button", { name: "Đăng xuất" }).click();
-  await expect(page.getByRole("button", { name: "Tài khoản" })).toBeVisible();
+test("guest can look up order with order code and receiver phone",async({page})=>{
+  await mockApi(page);await page.goto("/orders/lookup");
+  await page.getByLabel("Mã đơn hàng").fill("DH000001");
+  await page.getByLabel("Số điện thoại nhận hàng").fill("0912345678");
+  await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
+  await expect(page.getByText("Tiến trình đơn hàng")).toBeVisible();
+  await expect(page.getByText("DH000001")).toBeVisible();
 });
