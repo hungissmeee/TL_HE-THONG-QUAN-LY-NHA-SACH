@@ -59,8 +59,20 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
         $Line = 'BOOKSTORE_SHOP_VITE_PORT=5173'
     }
 
+    # Migrate the existing local .env to the active public hostname and TEST gateway.
+    $Line = [regex]::Replace(
+        $Line,
+        '(?i)\b[A-Za-z0-9-]+\.ddns\.net\b',
+        'hungissmeee.ddns.net'
+    )
+    $Line = [regex]::Replace(
+        $Line,
+        '(?i)sandbox\.vnpayment\.vn',
+        'sandbox.vnpaytest.vn'
+    )
+
     if ($Line -match '^\s*BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL|VNPAY_RETURN_URL|VNPAY_IPN_URL)\s*=') {
-        $Line = $Line.Replace('http://qhung.ddns.net', 'https://qhung.ddns.net')
+        $Line = $Line.Replace('http://hungissmeee.ddns.net', 'https://hungissmeee.ddns.net')
     }
 
     if ($Line -match '^\s*BOOKSTORE_API_PROXY_HEADERS\s*=') {
@@ -204,7 +216,7 @@ Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -Argumen
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $CaddyCommandLine
 )
 
-Write-Host "SHOP:  https://qhung.ddns.net (Caddy HTTPS)"
+Write-Host "SHOP:  https://hungissmeee.ddns.net (Caddy HTTPS)"
 Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT) - chi truy cap trong LAN"
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
 Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."

@@ -9,8 +9,8 @@
 
 | Phân hệ | Địa chỉ | Phạm vi |
 |---|---|---|
-| Shop | `https://qhung.ddns.net` | Công khai |
-| HTTP Shop | `http://qhung.ddns.net` | Caddy chuyển sang HTTPS |
+| Shop | `https://hungissmeee.ddns.net` | Công khai |
+| HTTP Shop | `http://hungissmeee.ddns.net` | Caddy chuyển sang HTTPS |
 | Admin | `http://IP-LAN-MAY-CHU:12345` (trên máy chủ: `http://127.0.0.1:12345`) | Chỉ mạng LAN |
 | API | `127.0.0.1:8000` | Chỉ máy chủ |
 
@@ -20,7 +20,7 @@ Admin hiện vẫn dùng HTTP trong LAN; không đăng nhập Admin trên Wi-Fi 
 
 1. Windows có Python, Node.js, Microsoft ODBC Driver 18 và `sqlcmd`. Caddy nhận HTTP challenge trên port 80 và phục vụ HTTPS trên port 443.
 2. Cài Caddy và đảm bảo `caddy version` chạy được trong PowerShell; có thể đặt `caddy.exe` ở thư mục gốc repository.
-3. Tên miền `qhung.ddns.net` trỏ tới IP WAN hiện tại.
+3. Tên miền `hungissmeee.ddns.net` trỏ tới IP WAN hiện tại.
 4. Router forward TCP 80 và 443 về máy chủ. Nếu ISP dùng CGNAT hoặc chặn inbound, cần xử lý với ISP hoặc dùng tunnel HTTPS.
 
 Caddy tự xin/gia hạn chứng chỉ khi DNS đúng và cổng 80/443 có thể truy cập từ Internet.
@@ -39,9 +39,9 @@ BOOKSTORE_API_PORT=8000
 BOOKSTORE_API_WORKERS=1
 BOOKSTORE_API_PROXY_HEADERS=true
 BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1
-BOOKSTORE_STOREFRONT_URL=https://qhung.ddns.net
-BOOKSTORE_VNPAY_RETURN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
-BOOKSTORE_VNPAY_IPN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn
+BOOKSTORE_STOREFRONT_URL=https://hungissmeee.ddns.net
+BOOKSTORE_VNPAY_RETURN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
+BOOKSTORE_VNPAY_IPN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
 Khi chạy lần đầu, `start.ps1` tự sinh `BOOKSTORE_SESSION_ENCRYPTION_KEY` và lưu vào `.env`. Khóa này dùng mã hóa mật khẩu SQL nhân viên trong kho session. Không xóa hoặc thay khóa; backup `.env` riêng tư cùng database. Nếu mất khóa, tất cả session nhân viên hiện tại sẽ buộc đăng nhập lại sau khi thay khóa.
@@ -58,8 +58,8 @@ Trên database hiện hữu, backup trước rồi chạy những migration còn
 Có thể kiểm tra health sau khi cập nhật:
 
 ```powershell
-Invoke-RestMethod https://qhung.ddns.net/api/v1/health/live
-Invoke-RestMethod https://qhung.ddns.net/api/v1/health/ready
+Invoke-RestMethod https://hungissmeee.ddns.net/api/v1/health/live
+Invoke-RestMethod https://hungissmeee.ddns.net/api/v1/health/ready
 ```
 
 `ready` phải trả `status=ready`, `session_store=sqlserver` và `storefront_session_store=sqlserver`. Nếu trả 503, kiểm tra quyền SQL Login online, migration 034 và khóa mã hóa trong `.env`.
@@ -106,8 +106,8 @@ Ví dụ chạy backup:
 Cả Return URL và IPN URL đều dùng HTTPS:
 
 ```text
-https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
-https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn
+https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
+https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
 Đăng ký IPN URL chính xác trong Merchant Sandbox. Return URL chỉ hiển thị trạng thái; IPN có chữ ký hợp lệ mới là căn cứ backend cập nhật thanh toán. Kiểm thử sandbox/live trên host thật vẫn cần cấu hình merchant credentials hợp lệ.

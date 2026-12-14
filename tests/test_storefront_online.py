@@ -241,7 +241,7 @@ class VnpaySignatureTests(unittest.TestCase):
         environment = patch.dict(os.environ, {
             "BOOKSTORE_VNPAY_TMN_CODE": "DEMO1234",
             "BOOKSTORE_VNPAY_HASH_SECRET": "secret-test-key",
-            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
             "BOOKSTORE_VNPAY_RETURN_URL": "http://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
             "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
         })
@@ -261,13 +261,20 @@ class VnpaySignatureTests(unittest.TestCase):
         params["vnp_Amount"] = "12500001"
         self.assertFalse(verify_response(params, "secret-test-key"))
 
+    def test_default_payment_endpoint_matches_vnpay_test_registration(self):
+        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_PAYMENT_URL": ""}):
+            self.assertEqual(
+                configuration()["payment_url"],
+                "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
+            )
+
     def test_payment_url_uses_vnpay_amount_minor_units_and_signature(self):
         url = build_payment_url(
             123, Decimal("125000"), "DH0001", "127.0.0.1",
             now=datetime(2026, 12, 14, 10, 0, 0),
         )
         query = {key: values[0] for key, values in parse_qs(urlparse(url).query).items()}
-        self.assertEqual(urlparse(url).netloc, "sandbox.vnpayment.vn")
+        self.assertEqual(urlparse(url).netloc, "sandbox.vnpaytest.vn")
         self.assertEqual(query["vnp_Amount"], "12500000")
         self.assertEqual(query["vnp_TxnRef"], "123")
         self.assertEqual(query["vnp_Version"], "2.1.0")

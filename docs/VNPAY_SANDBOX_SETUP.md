@@ -4,12 +4,12 @@ BookHub sử dụng Caddy để phục vụ Shop qua HTTPS. Cả Return URL và 
 
 ## 1. Sơ đồ địa chỉ
 
-- Shop: `https://qhung.ddns.net`, Caddy nhận TCP 80/443.
+- Shop: `https://hungissmeee.ddns.net`, Caddy nhận TCP 80/443.
 - Admin: `http://IP-LAN:12345`, chỉ truy cập trong mạng LAN.
 - FastAPI: `http://127.0.0.1:8000`, không mở trực tiếp ra Internet.
 - VNPay Payment URL: HTTPS của VNPay.
-- Return URL: `https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return`.
-- IPN URL: `https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn`.
+- Return URL: `https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return`.
+- IPN URL: `https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn`.
 
 Caddy tự xin và gia hạn chứng chỉ cho hostname khi DNS trỏ đúng IP WAN và TCP 80/443 có thể truy cập công khai. Không cần tự quản lý chứng chỉ. Xem [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https).
 
@@ -18,13 +18,13 @@ Caddy tự xin và gia hạn chứng chỉ cho hostname khi DNS trỏ đúng IP 
 Giữ file `.env` tại thư mục gốc. Không commit file này và không gửi TMN Code/Hash Secret cho người khác.
 
 ```dotenv
-BOOKSTORE_STOREFRONT_URL=https://qhung.ddns.net
+BOOKSTORE_STOREFRONT_URL=https://hungissmeee.ddns.net
 
 BOOKSTORE_VNPAY_TMN_CODE=YOUR_TMN_CODE
 BOOKSTORE_VNPAY_HASH_SECRET=YOUR_HASH_SECRET
-BOOKSTORE_VNPAY_PAYMENT_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-BOOKSTORE_VNPAY_RETURN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
-BOOKSTORE_VNPAY_IPN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn
+BOOKSTORE_VNPAY_PAYMENT_URL=https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html
+BOOKSTORE_VNPAY_RETURN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
+BOOKSTORE_VNPAY_IPN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
 Caddy chuyển tiếp đường dẫn `/api/*` trực tiếp đến FastAPI tại `127.0.0.1:8000`. Không mở port 8000 hoặc SQL Server ra Internet.
@@ -40,20 +40,20 @@ Không chuyển trạng thái đơn hàng sang đã thanh toán chỉ dựa trê
 
 BookHub triển khai VNPay API Version 2.1.0 với HMAC-SHA512. Tham số được sắp xếp tăng dần theo tên; checksum tạo trên chuỗi tham số đã URL-encode theo quy định version 2.1.0. Số tiền VND nhân 100 trước khi gửi. Không gửi `vnp_SecureHashType` trong URL thanh toán Version 2.1.0.
 
-Tài liệu chính thức: [Hướng dẫn tích hợp PAY](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) và [chuyển đổi thuật toán HMAC-SHA512](https://sandbox.vnpayment.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
+Tài liệu chính thức: [Hướng dẫn tích hợp PAY](https://sandbox.vnpaytest.vn/apis/docs/thanh-toan-pay/pay.html) và [chuyển đổi thuật toán HMAC-SHA512](https://sandbox.vnpaytest.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
 
 ## 5. Cấu hình Merchant Sandbox
 
 Đăng ký IPN URL trong trang quản trị merchant đúng bằng địa chỉ:
 
 ```text
-https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn
+https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
 Return URL được gửi trong tham số `vnp_ReturnUrl` của yêu cầu thanh toán:
 
 ```text
-https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
+https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
 ```
 
 Đảm bảo cả hai URL được truy cập từ Internet và chứng chỉ TLS hợp lệ trước khi thực hiện giao dịch.
@@ -68,9 +68,9 @@ Từ thư mục gốc:
 
 Sau khi Caddy hoạt động, kiểm tra:
 
-1. Shop truy cập được tại `https://qhung.ddns.net`.
-2. HTTP `http://qhung.ddns.net` tự chuyển sang HTTPS.
-3. Health endpoint `https://qhung.ddns.net/api/v1/health/live` trả về trạng thái `ok`.
+1. Shop truy cập được tại `https://hungissmeee.ddns.net`.
+2. HTTP `http://hungissmeee.ddns.net` tự chuyển sang HTTPS.
+3. Health endpoint `https://hungissmeee.ddns.net/api/v1/health/live` trả về trạng thái `ok`.
 4. Return URL và IPN URL đều dùng HTTPS; gọi Return URL không có tham số phải trả về trang kết quả không hợp lệ hoặc redirect có kiểm soát, không phải lỗi định tuyến 400.
 5. Tạo đơn Sandbox, thanh toán thử và xác nhận trình duyệt quay về `/payment-result?payment=processing&transaction=<MATT>`. `transaction` là mã giao dịch nội bộ trong `GIAO_DICH_THANH_TOAN.MATT`.
 6. Trang kết quả Shop sẽ gọi `GET /api/v1/storefront/payments/{MATT}` nhiều lần trong tối đa 30 giây. Chỉ khi API đọc được trạng thái `THANH_CONG` do IPN ghi vào SQL thì giao diện mới hiển thị “Thanh toán thành công”. Nếu IPN đến chậm, người mua vẫn ở trang kết quả và có thể bấm “Kiểm tra trạng thái lại”.

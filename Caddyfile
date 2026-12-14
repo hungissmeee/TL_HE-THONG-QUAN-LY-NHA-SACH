@@ -1,4 +1,4 @@
-qhung.ddns.net {
+hungissmeee.ddns.net {
     encode zstd gzip
 
     # Send API requests directly to FastAPI; preserve the original HTTPS scheme.

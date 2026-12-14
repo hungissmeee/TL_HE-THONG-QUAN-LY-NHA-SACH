@@ -99,7 +99,7 @@ Cấu hình web dùng chung file `.env` ở thư mục gốc:
 4. Cài Caddy cho Windows và bảo đảm `caddy version` chạy được từ PowerShell.
 5. Chạy `.\start.ps1` tại thư mục gốc. Script build Shop thành file tĩnh, sau đó mở FastAPI, Admin Vite và Caddy.
 
-Caddy phục vụ Shop tại `https://qhung.ddns.net`, chuyển `/api/*` trực tiếp đến FastAPI `127.0.0.1:8000`, và tự động chuyển HTTP sang HTTPS. Router cần forward TCP 80/443 đến máy chạy Caddy. Admin chạy tại `http://IP-LAN:12345`, chỉ cho phép mạng LAN; không forward port 12345, API 8000 hoặc SQL Server.
+Caddy phục vụ Shop tại `https://hungissmeee.ddns.net`, chuyển `/api/*` trực tiếp đến FastAPI `127.0.0.1:8000`, và tự động chuyển HTTP sang HTTPS. Router cần forward TCP 80/443 đến máy chạy Caddy. Admin chạy tại `http://IP-LAN:12345`, chỉ cho phép mạng LAN; không forward port 12345, API 8000 hoặc SQL Server.
 
 FastAPI bật `BOOKSTORE_API_PROXY_HEADERS=true` và chỉ tin proxy loopback `127.0.0.1`. Caddy truyền HTTPS gốc cho Shop; Admin Vite cố định `X-Forwarded-Proto=http`. Backend đặt thuộc tính cookie Secure theo scheme của request để cookie HTTPS của Shop không làm hỏng đăng nhập Admin HTTP nội bộ.
 
