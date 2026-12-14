@@ -89,7 +89,7 @@ test("catalog and product detail fit mobile without popup",async({page})=>{
 test("cart and COD checkout work as separate pages",async({page})=>{
   const apiState=await mockApi(page);await page.goto("/");
   await page.getByRole("button",{name:/Thêm Sách kiểm thử BookHub vào giỏ/}).click();
-  await page.getByRole("link",{name:/Giỏ hàng/}).click();
+  await page.locator(".shop-header-action.shop-cart-link").click();
   await expect(page).toHaveURL(/\/cart$/);
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
   await expect(page).toHaveURL(/\/checkout$/);

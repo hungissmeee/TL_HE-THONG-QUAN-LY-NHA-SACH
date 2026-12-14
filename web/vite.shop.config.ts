@@ -5,9 +5,15 @@ import react from "@vitejs/plugin-react";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 function shopRootEntryPlugin(): Plugin {
-  const rewriteRoot = (request: { url?: string }, _response: unknown, next: () => void) => {
-    if (request.url === "/" || request.url?.startsWith("/?")) {
-      request.url = "/storefront.html";
+  const rewriteShopEntry = (request: { url?: string }, _response: unknown, next: () => void) => {
+    const requestUrl = new URL(request.url || "/", "http://localhost");
+    const pathname = requestUrl.pathname;
+    const isApiOrViteInternal = pathname.startsWith("/api/") || pathname.startsWith("/@");
+    const isStaticAsset = /\\.[a-zA-Z0-9]+$/.test(pathname) || pathname.startsWith("/assets/");
+    // Admin owns index.html. Rewrite every customer-facing SPA route to the
+    // Shop entry, while leaving API, Vite internals and files untouched.
+    if (!isApiOrViteInternal && !isStaticAsset) {
+      request.url = "/storefront.html" + requestUrl.search;
     }
     next();
   };
@@ -15,12 +21,10 @@ function shopRootEntryPlugin(): Plugin {
   return {
     name: "bookhub-shop-root-entry",
     configureServer(server) {
-      // The repository's index.html belongs to Admin. The Shop's public root
-      // must serve storefront.html instead, while keeping the browser URL at "/".
-      server.middlewares.use(rewriteRoot);
+      server.middlewares.use(rewriteShopEntry);
     },
     configurePreviewServer(server) {
-      server.middlewares.use(rewriteRoot);
+      server.middlewares.use(rewriteShopEntry);
     },
   };
 }
