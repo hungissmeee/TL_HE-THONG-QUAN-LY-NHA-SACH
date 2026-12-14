@@ -33,6 +33,9 @@ async function mockApi(page:import("@playwright/test").Page){
   let savedCheckout:Record<string,unknown>|null=null;
   let checkoutAttempts=0;
   let paymentChecks=0;
+  let currentOrderStatus=order.status;
+  let currentPaymentStatus=order.payment_status;
+  let cancellationCalls=0;
   const checkoutIdempotencyKeys:string[]=[];
   const orderList:unknown[]=[];
   await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
@@ -85,6 +88,14 @@ async function mockApi(page:import("@playwright/test").Page){
       });
     }
     if(path.endsWith("/orders")&&method==="GET")return respond({items:orderList});
+    if(path.endsWith("/orders/"+order.order_code+"/cancel")&&method==="POST"){
+      cancellationCalls+=1;
+      if(!["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(currentOrderStatus)||currentPaymentStatus!=="COD_CHO_THU")
+        return respond({detail:"Chỉ có thể tự hủy đơn COD đang chờ xác nhận hoặc đã xác nhận khi kho chưa bắt đầu chuẩn bị."},409);
+      currentOrderStatus="DA_HUY";
+      currentPaymentStatus="THAT_BAI";
+      return respond({cancelled:true,order_code:order.order_code,previous_status:"CHO_XAC_NHAN",status:currentOrderStatus,payment_status:currentPaymentStatus});
+    }
     if(path.endsWith("/orders")&&method==="POST"){
       savedCheckout=req.postDataJSON();
       checkoutIdempotencyKeys.push(req.headers()["idempotency-key"]||"");
@@ -96,7 +107,12 @@ async function mockApi(page:import("@playwright/test").Page){
       const b=req.postDataJSON();return b.order_code===order.order_code&&b.receiver_phone===order.receiver.phone?
         respond({item:order}):respond({detail:"Không tìm thấy đơn hàng."},404);
     }
-    if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond(order);
+    if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond({
+      ...order,status:currentOrderStatus,payment_status:currentPaymentStatus,
+      status_history:currentOrderStatus==="DA_HUY"
+        ? [...order.status_history,{previous_status:"CHO_XAC_NHAN",status:"DA_HUY",source:"KHACH_HANG",updated_by:"KH000001",note:"Khách hàng tự hủy đơn.",created_at:"2026-12-14T08:30:00"}]
+        : order.status_history,
+    });
     return respond({detail:"Not found"},404);
   });
   return {
@@ -104,6 +120,8 @@ async function mockApi(page:import("@playwright/test").Page){
     getCart:()=>cart,
     getCheckoutIdempotencyKeys:()=>checkoutIdempotencyKeys,
     getPaymentChecks:()=>paymentChecks,
+    getCancellationCalls:()=>cancellationCalls,
+    setOrderState:(status:string,paymentStatus:string)=>{currentOrderStatus=status;currentPaymentStatus=paymentStatus;},
     setOrderList:(items:unknown[])=>{orderList.splice(0,orderList.length,...items);},
   };
 }
@@ -211,6 +229,60 @@ test("customer order history shows carrier, tracking code and shipment status on
   await expect(page.getByRole("heading",{name:"Thông tin vận chuyển"})).toBeVisible();
   await expect(page.getByText("Đơn vị vận chuyển đã lấy hàng")).toBeVisible();
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
+});
+
+test("customer can cancel their own unprepared COD order",async({page})=>{
+  const apiState=await mockApi(page);
+  apiState.setOrderList([{
+    order_code:"DH000001",created_at:"2026-12-14T08:00:00",
+    status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",total:180000,
+    line_count:1,payment_method:"COD",carrier:null,tracking_code:null,
+    tracking_url:null,shipment_status:null,
+  }]);
+
+  page.on("dialog",dialog=>dialog.accept());
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.locator(".account-shortcuts a").nth(1).click();
+  await expect(page).toHaveURL(/\\/orders$/);
+  const row=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
+  await expect(row).toBeVisible();
+  await row.getByRole("link",{name:"Chi tiết"}).click();
+
+  await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toBeVisible();
+  await page.getByRole("button",{name:"Hủy đơn hàng"}).click();
+
+  await expect(page.getByRole("status")).toContainText("Đã hủy đơn hàng DH000001");
+  await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Đã hủy");
+  await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toHaveCount(0);
+  expect(apiState.getCancellationCalls()).toBe(1);
+});
+
+test("customer cannot cancel a paid VNPay order",async({page})=>{
+  const apiState=await mockApi(page);
+  apiState.setOrderState("CHO_XAC_NHAN","THANH_CONG");
+  apiState.setOrderList([{
+    order_code:"DH000001",created_at:"2026-12-14T08:00:00",
+    status:"CHO_XAC_NHAN",payment_status:"THANH_CONG",total:180000,
+    line_count:1,payment_method:"VNPAY",carrier:null,tracking_code:null,
+    tracking_url:null,shipment_status:null,
+  }]);
+
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.locator(".account-shortcuts a").nth(1).click();
+  const row=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
+  await row.getByRole("link",{name:"Chi tiết"}).click();
+
+  await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toHaveCount(0);
+  await expect(page.getByText(/Đơn thanh toán trực tuyến cần được kiểm tra hoàn tiền/)).toBeVisible();
+  expect(apiState.getCancellationCalls()).toBe(0);
 });
 
 test("VNPay return waits for IPN confirmation before showing paid",async({page})=>{

@@ -528,6 +528,20 @@ function StorefrontApp(){
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể đổi địa chỉ mặc định.");}
     finally{setBusy(false);}
   }
+  async function cancelCustomerOrder(){
+    if(!order)return;
+    if(!window.confirm("Bạn có chắc muốn hủy đơn hàng "+order.order_code+"?"))return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      await api("/orders/"+encodeURIComponent(order.order_code)+"/cancel",{method:"POST"});
+      const refreshed=await loadOrder(order.order_code);
+      setOrder(refreshed);
+      setNotice("Đã hủy đơn hàng "+order.order_code+". Phần giữ hàng đã được giải phóng.");
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể hủy đơn hàng.");
+    }finally{setBusy(false);}
+  }
+
   async function submitLookup(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setLookupResult(null);
     try{
@@ -837,7 +851,18 @@ function StorefrontApp(){
 
       {page==="order"&&<section className="shop-page">
         {loading&&!order?<div className="shop-loading">Đang tải chi tiết đơn hàng...</div>:order?<><OrderView order={order}/>
-          <div className="order-bottom-actions"><a className="shop-button shop-button-outline" href={customer?"/orders":"/orders/lookup"}><ArrowLeft size={16}/> Quay lại</a><a className="shop-button shop-button-primary" href="/">Tiếp tục mua sắm <ArrowRight size={16}/></a></div>
+          <div className="order-bottom-actions">
+            <a className="shop-button shop-button-outline" href={customer?"/orders":"/orders/lookup"}><ArrowLeft size={16}/> Quay lại</a>
+            <div className="order-bottom-action-group">
+              {customer&&["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(order.status)&&order.payment_status==="COD_CHO_THU"&&
+                <button type="button" className="shop-button shop-button-danger" disabled={busy} onClick={()=>void cancelCustomerOrder()}>
+                  {busy?"Đang hủy...":"Hủy đơn hàng"}
+                </button>}
+              {customer&&["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(order.status)&&order.payment_status!=="COD_CHO_THU"&&
+                <small className="order-cancel-note">Đơn này chưa đủ điều kiện tự hủy. Đơn thanh toán trực tuyến cần được kiểm tra hoàn tiền trước khi hủy.</small>}
+              <a className="shop-button shop-button-primary" href="/">Tiếp tục mua sắm <ArrowRight size={16}/></a>
+            </div>
+          </div>
         </>:<div className="shop-empty shop-empty-card"><Package size={35}/><b>Không thể tải đơn hàng</b><span>Đơn khách vãng lai có thể tra cứu bằng mã đơn và số điện thoại.</span><a className="shop-button shop-button-primary" href="/orders/lookup">Tra cứu đơn hàng</a></div>}
       </section>}
 

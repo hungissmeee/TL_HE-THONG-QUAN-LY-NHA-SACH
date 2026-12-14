@@ -37,3 +37,9 @@
 .order-mobile-shipment{display:flex;flex-direction:column;align-items:flex-start;gap:5px;border-top:1px solid #edf0ec;border-bottom:1px solid #edf0ec;padding:9px 0}
 .tracking-current-state{width:max-content}
 .order-mobile-card .status-pill{width:max-content}
+
+.shop-button-danger{border:1px solid #e5c8c1;background:#fff7f5;color:#a84e3f}
+.shop-button-danger:hover:not(:disabled){border-color:#d9aaa0;background:#fff0ec;color:#8f382e}
+.order-bottom-action-group{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.order-cancel-note{max-width:270px;color:#8a766f;font-size:10px;line-height:1.5}
+@media(max-width:600px){.order-bottom-action-group{width:100%;justify-content:stretch}.order-bottom-action-group>a,.order-bottom-action-group>button{flex:1;justify-content:center}.order-cancel-note{max-width:none;width:100%}}
