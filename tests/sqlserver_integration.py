@@ -656,12 +656,27 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             finally:
                 cursor.close()
 
-            customer_orders = client.get("/api/v1/storefront/orders")
+            customer_orders = client.get(
+                "/api/v1/storefront/orders?limit=1&offset=0&status=CHO_XAC_NHAN&keyword=CI"
+            )
             self.assertEqual(customer_orders.status_code, 200, customer_orders.text)
+            self.assertEqual(customer_orders.json()["total"], 1)
+            self.assertEqual(customer_orders.json()["limit"], 1)
+            self.assertEqual(customer_orders.json()["offset"], 0)
             customer_order = next(
                 item for item in customer_orders.json()["items"]
                 if item["order_code"] == order_code
             )
+
+            second_page = client.get("/api/v1/storefront/orders?limit=1&offset=1")
+            self.assertEqual(second_page.status_code, 200, second_page.text)
+            self.assertEqual(second_page.json()["items"], [])
+            self.assertEqual(second_page.json()["total"], 1)
+
+            unmatched_status = client.get(
+                "/api/v1/storefront/orders?status=NOT_A_STATUS"
+            )
+            self.assertEqual(unmatched_status.status_code, 422, unmatched_status.text)
             self.assertEqual(customer_order["carrier"], "BookHub CI Express")
             self.assertEqual(customer_order["tracking_code"], "CI-CUSTOMER-TRACK-001")
             self.assertEqual(customer_order["shipment_status"], "DANG_GIAO")
@@ -704,6 +719,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 headers={"X-CSRF-Token": session.json()["csrf_token"]},
             )
             self.assertEqual(register_other.status_code, 201, register_other.text)
+            other_order_list = other_customer.get(
+                "/api/v1/storefront/orders?limit=1&offset=0"
+            )
+            self.assertEqual(other_order_list.status_code, 200, other_order_list.text)
+            self.assertEqual(other_order_list.json()["items"], [])
+            self.assertEqual(other_order_list.json()["total"], 0)
+
             forbidden_order = other_customer.get(
                 f"/api/v1/storefront/orders/{order_code}"
             )

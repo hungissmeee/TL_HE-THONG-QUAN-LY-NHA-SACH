@@ -145,6 +145,18 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIsNone(_safe_tracking_url(value))
 
+    def test_customer_order_history_api_has_bounded_pagination_and_customer_scope(self):
+        import inspect
+        from backend.routes.storefront import list_customer_orders
+
+        source = inspect.getsource(list_customer_orders)
+        self.assertIn("limit: int = Query(default=20, ge=1, le=50)", source)
+        self.assertIn("offset: int = Query(default=0, ge=0, le=100000)", source)
+        self.assertIn("WHERE D.MAKH = ?", source)
+        self.assertIn("OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", source)
+        self.assertIn('"total": total', source)
+        self.assertIn("allowed_statuses", source)
+
     def test_customer_address_and_order_endpoints_are_registered(self):
         registered = {
             (route.path, method)

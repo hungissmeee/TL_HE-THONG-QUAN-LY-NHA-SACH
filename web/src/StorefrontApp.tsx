@@ -58,6 +58,17 @@ type OrderDetail = {
 
 const API="/api/v1/storefront";
 const PAGE_SIZE=24;
+const ORDER_PAGE_SIZE=20;
+const orderStatusOptions=[
+  ["CHO_XAC_NHAN","Chờ xác nhận"],
+  ["DA_XAC_NHAN","Đã xác nhận"],
+  ["DANG_CHUAN_BI","Đang chuẩn bị"],
+  ["DANG_GIAO","Đang giao"],
+  ["DA_GIAO","Đã giao"],
+  ["DA_HUY","Đã hủy"],
+  ["YEU_CAU_HOAN_TRA","Yêu cầu hoàn trả"],
+  ["DA_HOAN_TAT","Hoàn tất"],
+] as const;
 const emptyAddress:AddressForm={full_name:"",phone:"",province:"",district:"",ward:"",address_detail:"",note:"",is_default:false};
 const money=(v:number|string|null|undefined)=>new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:0}).format(Number(v||0));
 const dateTime=(v:string|null|undefined)=>{
@@ -254,6 +265,10 @@ function StorefrontApp(){
   const [detail,setDetail]=useState<ProductDetail|null>(null);
   const [addresses,setAddresses]=useState<Address[]>([]);
   const [orders,setOrders]=useState<OrderSummary[]>([]);
+  const [ordersTotal,setOrdersTotal]=useState(0);
+  const [ordersPage,setOrdersPage]=useState(0);
+  const [ordersStatus,setOrdersStatus]=useState("");
+  const [ordersKeyword,setOrdersKeyword]=useState("");
   const [order,setOrder]=useState<OrderDetail|null>(null);
   const [search,setSearch]=useState(new URLSearchParams(window.location.search).get("q")||"");
   const [sort,setSort]=useState("newest");
@@ -378,7 +393,20 @@ function StorefrontApp(){
     }
     if(page==="orders"&&customer){
       setLoading(true);
-      api<{items:OrderSummary[]}>("/orders").then(result=>{if(active)setOrders(result.items);})
+      const params=new URLSearchParams({
+        limit:String(ORDER_PAGE_SIZE),
+        offset:String(ordersPage*ORDER_PAGE_SIZE),
+        keyword:ordersKeyword.trim(),
+      });
+      if(ordersStatus)params.set("status",ordersStatus);
+      api<{items:OrderSummary[];total:number;limit:number;offset:number}>(
+        "/orders?"+params.toString(),
+      ).then(result=>{
+        if(active){
+          setOrders(result.items);
+          setOrdersTotal(result.total);
+        }
+      })
         .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tải được đơn hàng.");})
         .finally(()=>{if(active)setLoading(false);});
     }
@@ -387,7 +415,7 @@ function StorefrontApp(){
         .finally(()=>{if(active)setLoading(false);});
     }
     return()=>{active=false;};
-  },[ready,page,customer,orderKey]);
+  },[ready,page,customer,orderKey,ordersPage,ordersStatus,ordersKeyword]);
   useEffect(()=>{
     if(!ready||page!=="payment")return;
     const params=new URLSearchParams(window.location.search);
@@ -766,8 +794,21 @@ function StorefrontApp(){
 
       {page==="orders"&&<section className="shop-page">
         <div className="shop-page-heading"><span className="shop-kicker">LỊCH SỬ MUA HÀNG</span><h1>Đơn hàng của tôi</h1><p>Theo dõi trạng thái đơn, thanh toán và vận chuyển.</p></div>
-        {!customer?<div className="shop-empty shop-empty-card"><UserRound size={34}/><b>Đăng nhập để xem đơn hàng</b><a className="shop-button shop-button-primary" href="/account">Đăng nhập</a></div>:
-          loading?<div className="shop-loading">Đang tải đơn hàng...</div>:orders.length?
+        {!customer?<div className="shop-empty shop-empty-card"><UserRound size={34}/><b>Đăng nhập để xem đơn hàng</b><a className="shop-button shop-button-primary" href="/account">Đăng nhập</a></div>:<>
+          <div className="orders-toolbar">
+            <label className="orders-search">
+              <Search size={16}/>
+              <input aria-label="Tìm mã đơn hàng" value={ordersKeyword}
+                onChange={event=>{setOrdersKeyword(event.target.value);setOrdersPage(0);}}
+                placeholder="Tìm theo mã đơn hàng"/>
+            </label>
+            <select aria-label="Lọc trạng thái đơn hàng" value={ordersStatus}
+              onChange={event=>{setOrdersStatus(event.target.value);setOrdersPage(0);}}>
+              <option value="">Tất cả trạng thái</option>
+              {orderStatusOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
+          {loading?<div className="shop-loading">Đang tải đơn hàng...</div>:orders.length?
             <div className="orders-table-wrap"><table className="orders-table"><thead><tr><th>Mã đơn</th><th>Ngày đặt</th><th>Trạng thái</th><th>Thanh toán</th><th>Vận chuyển</th><th>Tổng tiền</th><th></th></tr></thead>
               <tbody>{orders.map(item=><tr key={item.order_code}>
                 <td><b>{item.order_code}</b></td>
@@ -795,8 +836,27 @@ function StorefrontApp(){
                 </div>
                 <strong>{money(item.total)}</strong>
                 <a className="shop-button shop-button-outline" href={"/orders/"+item.order_code}>Xem chi tiết</a>
-              </article>)}</div></div>:
-            <div className="shop-empty shop-empty-card"><Package size={34}/><b>Bạn chưa có đơn hàng nào</b><span>Những cuốn sách bạn đặt sẽ xuất hiện tại đây.</span><a className="shop-button shop-button-primary" href="/">Khám phá sách</a></div>}
+              </article>)}</div>
+              <div className="orders-pagination">
+                <span>
+                  Trang {ordersPage+1} / {Math.max(1,Math.ceil(ordersTotal/ORDER_PAGE_SIZE))}
+                  {" · "}{ordersTotal.toLocaleString("vi-VN")} đơn hàng
+                </span>
+                <div>
+                  <button className="shop-button shop-button-outline" disabled={ordersPage===0||loading}
+                    onClick={()=>setOrdersPage(value=>Math.max(0,value-1))}>Trước</button>
+                  <button className="shop-button shop-button-outline"
+                    disabled={(ordersPage+1)*ORDER_PAGE_SIZE>=ordersTotal||loading}
+                    onClick={()=>setOrdersPage(value=>value+1)}>Tiếp</button>
+                </div>
+              </div>
+            </div>:
+            <div className="shop-empty shop-empty-card"><Package size={34}/>
+              <b>{ordersKeyword||ordersStatus?"Không tìm thấy đơn hàng phù hợp":"Bạn chưa có đơn hàng nào"}</b>
+              <span>{ordersKeyword||ordersStatus?"Hãy thử thay đổi từ khóa hoặc trạng thái lọc.":"Những cuốn sách bạn đặt sẽ xuất hiện tại đây."}</span>
+              {!(ordersKeyword||ordersStatus)&&<a className="shop-button shop-button-primary" href="/">Khám phá sách</a>}
+            </div>}
+        </>}
       </section>}
 
       {page==="lookup"&&<section className="shop-page lookup-page">

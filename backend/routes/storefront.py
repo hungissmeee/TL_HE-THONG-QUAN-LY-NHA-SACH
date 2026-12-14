@@ -1326,10 +1326,23 @@ def create_store_order(
 
 @router.get("/orders")
 def list_customer_orders(
+    status: str | None = Query(default=None, max_length=30),
+    keyword: str = Query(default="", max_length=24),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0, le=100000),
     session: dict = Depends(get_store_session),
     connection=Depends(get_online_db),
 ):
     customer_code = _require_customer_code(session)
+    allowed_statuses = {
+        "CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI",
+        "DANG_GIAO", "DA_GIAO", "DA_HUY",
+        "YEU_CAU_HOAN_TRA", "DA_HOAN_TAT",
+    }
+    if status and status not in allowed_statuses:
+        raise HTTPException(status_code=422, detail="Trạng thái đơn hàng không hợp lệ.")
+
+    keyword = keyword.strip()
     cursor = connection.cursor()
     try:
         cursor.execute("""
@@ -1355,24 +1368,43 @@ def list_customer_orders(
                 ORDER BY NGAYTAO DESC, MAVD DESC
             ) V
             WHERE D.MAKH = ?
+              AND (? IS NULL OR D.TRANGTHAI = ?)
+              AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
             GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
                      D.TRANGTHAI_THANH_TOAN, D.TONG_THANH_TOAN, P.PHUONG_THUC,
                      V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI
-            ORDER BY D.NGAYDAT DESC, D.MADH DESC;
-        """, customer_code)
-        return {"items": [{
-            "order_code": row[0],
-            "created_at": row[1],
-            "status": row[2],
-            "payment_status": row[3],
-            "total": row[4],
-            "line_count": int(row[5] or 0),
-            "payment_method": row[6],
-            "carrier": row[7],
-            "tracking_code": row[8],
-            "tracking_url": _safe_tracking_url(row[9]),
-            "shipment_status": row[10],
-        } for row in cursor.fetchall()]}
+            ORDER BY D.NGAYDAT DESC, D.MADH DESC
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+        """, customer_code, status, status, keyword, keyword, offset, limit)
+        rows = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT COUNT_BIG(*)
+            FROM dbo.DON_HANG_ONLINE
+            WHERE MAKH = ?
+              AND (? IS NULL OR TRANGTHAI = ?)
+              AND (? = N'' OR MADH LIKE N'%' + ? + N'%');
+        """, customer_code, status, status, keyword, keyword)
+        total = int(cursor.fetchone()[0])
+
+        return {
+            "items": [{
+                "order_code": row[0],
+                "created_at": row[1],
+                "status": row[2],
+                "payment_status": row[3],
+                "total": row[4],
+                "line_count": int(row[5] or 0),
+                "payment_method": row[6],
+                "carrier": row[7],
+                "tracking_code": row[8],
+                "tracking_url": _safe_tracking_url(row[9]),
+                "shipment_status": row[10],
+            } for row in rows],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
     finally:
         cursor.close()
 

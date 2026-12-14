@@ -37,7 +37,7 @@ async function mockApi(page:import("@playwright/test").Page){
   let currentPaymentStatus=order.payment_status;
   let cancellationCalls=0;
   const checkoutIdempotencyKeys:string[]=[];
-  const orderList:unknown[]=[];
+  const orderList:Array<Record<string,unknown>>=[];
   await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
     const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
@@ -87,7 +87,23 @@ async function mockApi(page:import("@playwright/test").Page){
         payment_status:confirmed?"THANH_CONG":"CHO_THANH_TOAN",
       });
     }
-    if(path.endsWith("/orders")&&method==="GET")return respond({items:orderList});
+    if(path.endsWith("/orders")&&method==="GET"){
+      const url=new URL(req.url());
+      const status=url.searchParams.get("status")||"";
+      const keyword=(url.searchParams.get("keyword")||"").trim().toUpperCase();
+      const limit=Number(url.searchParams.get("limit")||20);
+      const offset=Number(url.searchParams.get("offset")||0);
+      const filtered=orderList.filter(item=>
+        (!status||item.status===status)&&
+        (!keyword||String(item.order_code||"").toUpperCase().includes(keyword))
+      );
+      return respond({
+        items:filtered.slice(offset,offset+limit),
+        total:filtered.length,
+        limit,
+        offset,
+      });
+    }
     if(path.endsWith("/orders/"+order.order_code+"/cancel")&&method==="POST"){
       cancellationCalls+=1;
       if(!["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(currentOrderStatus)||currentPaymentStatus!=="COD_CHO_THU")
@@ -122,7 +138,7 @@ async function mockApi(page:import("@playwright/test").Page){
     getPaymentChecks:()=>paymentChecks,
     getCancellationCalls:()=>cancellationCalls,
     setOrderState:(status:string,paymentStatus:string)=>{currentOrderStatus=status;currentPaymentStatus=paymentStatus;},
-    setOrderList:(items:unknown[])=>{orderList.splice(0,orderList.length,...items);},
+    setOrderList:(items:unknown[])=>{orderList.splice(0,orderList.length,...items as Array<Record<string,unknown>>);},
   };
 }
 
@@ -229,6 +245,54 @@ test("customer order history shows carrier, tracking code and shipment status on
   await expect(page.getByRole("heading",{name:"Thông tin vận chuyển"})).toBeVisible();
   await expect(page.getByText("Đơn vị vận chuyển đã lấy hàng")).toBeVisible();
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
+});
+
+test("customer order history filters by status and order code and paginates",async({page})=>{
+  const apiState=await mockApi(page);
+  apiState.setOrderList(Array.from({length:22},(_,index)=>({
+    order_code:"DH"+String(index+1).padStart(6,"0"),
+    created_at:"2026-12-14T08:00:00",
+    status:index%2===0?"DANG_GIAO":"DA_GIAO",
+    payment_status:"COD_CHO_THU",
+    total:180000,
+    line_count:1,
+    payment_method:"COD",
+    carrier:index===0?"Giao Hàng Nhanh":null,
+    tracking_code:index===0?"GHN-000001":null,
+    tracking_url:index===0?"https://tracking.example.test/GHN-000001":null,
+    shipment_status:index===0?"DANG_GIAO":null,
+  })));
+
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.locator(".account-shortcuts a").nth(1).click();
+  await expect(page).toHaveURL(/orders$/);
+
+  await expect(page.locator(".orders-table tbody tr")).toHaveCount(20);
+  await expect(page.locator(".orders-pagination")).toContainText("Trang 1 / 2");
+  await expect(page.locator(".orders-pagination")).toContainText("22 đơn hàng");
+  await page.locator(".orders-pagination").getByRole("button",{name:"Tiếp"}).click();
+  await expect(page.locator(".orders-table tbody tr")).toHaveCount(2);
+  await expect(page.locator(".orders-pagination")).toContainText("Trang 2 / 2");
+  await page.locator(".orders-pagination").getByRole("button",{name:"Trước"}).click();
+  await expect(page.locator(".orders-table tbody tr")).toHaveCount(20);
+
+  await page.getByLabel("Lọc trạng thái đơn hàng").selectOption("DANG_GIAO");
+  await expect(page.locator(".orders-table tbody tr")).toHaveCount(11);
+  await expect(page.locator(".orders-table tbody tr").first()).toContainText("Đang giao");
+  await expect(page.locator(".orders-pagination")).toContainText("Trang 1 / 1");
+
+  await page.getByLabel("Tìm mã đơn hàng").fill("DH000001");
+  await expect(page.locator(".orders-table tbody tr")).toHaveCount(1);
+  await expect(page.locator(".orders-table tbody tr").first()).toContainText("DH000001");
+  await expect(page.locator(".orders-pagination")).toContainText("1 đơn hàng");
+
+  await page.getByLabel("Tìm mã đơn hàng").fill("DH-NOT-FOUND");
+  await expect(page.getByText("Không tìm thấy đơn hàng phù hợp")).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(1280);
 });
 
 test("customer can cancel their own unprepared COD order",async({page})=>{
