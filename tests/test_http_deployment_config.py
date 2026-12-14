@@ -72,7 +72,7 @@ class HttpDeploymentConfigTests(unittest.TestCase):
         self.assertIn("https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn", guide)
         self.assertIn("IPN URL cần có SSL", guide)
         self.assertIn("HMAC-SHA512", guide)
-        self.assertIn("Return URL là luồng trình duyệt", guide)
+        self.assertIn("Return URL: chuyển hướng trình duyệt", guide)
 
 
 if __name__ == "__main__":
