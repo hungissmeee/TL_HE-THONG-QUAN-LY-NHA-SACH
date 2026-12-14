@@ -23,6 +23,7 @@ async function mockApi(page:import("@playwright/test").Page){
   let addresses=[address];
   let savedCheckout:Record<string,unknown>|null=null;
   let checkoutAttempts=0;
+  let paymentChecks=0;
   const checkoutIdempotencyKeys:string[]=[];
   const orderList:unknown[]=[];
   await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
@@ -65,6 +66,15 @@ async function mockApi(page:import("@playwright/test").Page){
       return respond({registered:true,customer},201);
     }
     if(path.endsWith("/auth/logout")&&method==="POST"){customer=null;cart=emptyCart();return respond({authenticated:false});}
+    if(path.endsWith("/payments/123")&&method==="GET"){
+      paymentChecks+=1;
+      const confirmed=paymentChecks>=2;
+      return respond({
+        transaction_ref:123,order_code:order.order_code,
+        status:confirmed?"success":"processing",
+        payment_status:confirmed?"THANH_CONG":"CHO_THANH_TOAN",
+      });
+    }
     if(path.endsWith("/orders")&&method==="GET")return respond({items:orderList});
     if(path.endsWith("/orders")&&method==="POST"){
       savedCheckout=req.postDataJSON();
@@ -84,6 +94,7 @@ async function mockApi(page:import("@playwright/test").Page){
     getCheckout:()=>savedCheckout,
     getCart:()=>cart,
     getCheckoutIdempotencyKeys:()=>checkoutIdempotencyKeys,
+    getPaymentChecks:()=>paymentChecks,
   };
 }
 
@@ -142,4 +153,14 @@ test("guest can look up order with order code and receiver phone",async({page})=
   await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
   await expect(page.getByText("Tiến trình đơn hàng")).toBeVisible();
   await expect(page.getByText("DH000001")).toBeVisible();
+});
+
+
+test("VNPay return waits for IPN confirmation before showing paid",async({page})=>{
+  const apiState=await mockApi(page);
+  await page.goto("/payment-result?payment=processing&transaction=123");
+  await expect(page.getByText("Thanh toán thành công")).toBeVisible({timeout:10000});
+  await expect(page.getByText(/VNPay đã được máy chủ xác nhận/)).toBeVisible();
+  await expect(page.getByRole("link",{name:"Xem chi tiết đơn hàng"})).toHaveAttribute("href","/orders/DH000001");
+  expect(apiState.getPaymentChecks()).toBeGreaterThanOrEqual(2);
 });

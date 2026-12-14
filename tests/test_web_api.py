@@ -200,7 +200,7 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/health/live").status_code, 200)
         ready = self.client.get("/api/v1/health/ready")
         self.assertEqual(ready.status_code, 200)
-        self.assertEqual(ready.json()["session_store"], "memory")
+        self.assertEqual(ready.json()["session_store"], "injected")
 
 
 if __name__ == "__main__":

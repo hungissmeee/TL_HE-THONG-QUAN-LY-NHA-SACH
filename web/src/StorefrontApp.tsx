@@ -34,6 +34,12 @@ type OrderSummary = {
   order_code:string;created_at:string;status:string;payment_status:string;
   total:number|string;line_count:number;payment_method:string|null;
 };
+type PaymentStatus = {
+  transaction_ref:number;
+  order_code:string;
+  status:"success"|"failed"|"processing"|"refunded";
+  payment_status:string;
+};
 type OrderDetail = {
   order_code:string;created_at:string;status:string;payment_status:string;
   subtotal:number|string;discount:number|string;shipping_fee:number|string;total:number|string;
@@ -259,6 +265,11 @@ function StorefrontApp(){
   const [showAddressForm,setShowAddressForm]=useState(false);
   const [lookupForm,setLookupForm]=useState({order_code:"",receiver_phone:""});
   const [lookupResult,setLookupResult]=useState<OrderDetail|null>(null);
+  const [paymentResult,setPaymentResult]=useState<PaymentStatus|null>(null);
+  const [paymentChecking,setPaymentChecking]=useState(false);
+  const [paymentError,setPaymentError]=useState("");
+  const [paymentRetry,setPaymentRetry]=useState(0);
+  const [paymentReturnStatus,setPaymentReturnStatus]=useState("processing");
 
   const count=cart?.item_count||0;
   const subtotal=Number(cart?.subtotal||0);
@@ -368,17 +379,45 @@ function StorefrontApp(){
     return()=>{active=false;};
   },[ready,page,customer,orderKey]);
   useEffect(()=>{
-    if(!ready)return;
+    if(!ready||page!=="payment")return;
     const params=new URLSearchParams(window.location.search);
-    if(!params.has("payment"))return;
-    const transaction=params.get("transaction");
-    window.history.replaceState({},"",window.location.pathname);
-    if(transaction){
-      api<{status:string;order_code:string}>("/payments/"+encodeURIComponent(transaction))
-        .then(result=>{setNotice("Trạng thái thanh toán: "+statusLabel(result.status));go("/orders/"+result.order_code);})
-        .catch(()=>setNotice("Đã nhận phản hồi thanh toán. Vui lòng tra cứu đơn hàng để kiểm tra trạng thái."));
-    }else setNotice("Đã quay lại từ cổng thanh toán. Vui lòng tra cứu đơn hàng để kiểm tra trạng thái.");
-  },[ready]);
+    const transaction=params.get("transaction")||"";
+    const returnStatus=params.get("payment")||"invalid";
+    setPaymentResult(null);
+    setPaymentError("");
+    setPaymentReturnStatus(returnStatus);
+    if(!/^\d+$/.test(transaction)){
+      setPaymentError("Thông tin giao dịch trả về không hợp lệ. Vui lòng tra cứu đơn hàng.");
+      setPaymentChecking(false);
+      return;
+    }
+
+    let active=true;
+    const checkUntilConfirmed=async()=>{
+      setPaymentChecking(true);
+      for(let attempt=0;attempt<15&&active;attempt++){
+        try{
+          const result=await api<PaymentStatus>("/payments/"+encodeURIComponent(transaction));
+          if(!active)return;
+          setPaymentResult(result);
+          setPaymentError("");
+          if(result.status!=="processing"){
+            setPaymentChecking(false);
+            return;
+          }
+        }catch(reason){
+          if(!active)return;
+          setPaymentError(reason instanceof Error?reason.message:"Chưa thể kiểm tra trạng thái giao dịch.");
+          setPaymentChecking(false);
+          return;
+        }
+        if(attempt<14)await new Promise<void>(resolve=>window.setTimeout(resolve,2000));
+      }
+      if(active)setPaymentChecking(false);
+    };
+    void checkUntilConfirmed();
+    return()=>{active=false;};
+  },[ready,page,paymentRetry]);
 
   function applyAddress(address:Address){
     setSelectedAddress(String(address.address_id));
@@ -494,7 +533,7 @@ function StorefrontApp(){
   const title=page==="home"?"Khám phá sách":page==="product"?(detail?.name||"Chi tiết sách"):
     page==="cart"?"Giỏ hàng":page==="checkout"?"Thanh toán":page==="account"?"Tài khoản":
     page==="addresses"?"Sổ địa chỉ":page==="orders"?"Đơn hàng của tôi":
-    page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":"Không tìm thấy trang";
+    page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":page==="payment"?"Kết quả thanh toán":"Không tìm thấy trang";
 
   return <div className="shop-shell">
     <Header customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
@@ -725,9 +764,34 @@ function StorefrontApp(){
 
       {page==="payment"&&<section className="shop-page">
         <div className="shop-empty shop-empty-card">
-          <CreditCard size={35}/><b>Đang xác nhận thanh toán</b>
-          <span>{notice||"BookHub đang đối chiếu kết quả từ cổng thanh toán. Trạng thái đơn hàng sẽ được lấy từ máy chủ."}</span>
-          <a className="shop-button shop-button-primary" href="/orders/lookup">Tra cứu đơn hàng</a>
+          <CreditCard size={35}/>
+          <b>{paymentResult?.status==="success"?"Thanh toán thành công":
+            paymentResult?.status==="failed"?"Thanh toán không thành công":
+            paymentResult?.status==="refunded"?"Giao dịch đã được hoàn tiền":
+            paymentReturnStatus==="invalid"?"Không xác minh được kết quả trả về":
+            paymentReturnStatus==="failed"?"VNPay trả về giao dịch không thành công":
+            "Đang xác nhận thanh toán"}</b>
+          <span>
+            {paymentResult?.status==="success"
+              ? "VNPay đã được máy chủ xác nhận. Đơn hàng "+paymentResult.order_code+" đã ghi nhận thanh toán."
+              : paymentResult?.status==="failed"
+              ? "Giao dịch được máy chủ ghi nhận thất bại. Bạn có thể xem chi tiết đơn hàng."
+              : paymentResult?.status==="refunded"
+              ? "Giao dịch đã được hoàn tiền. Xem chi tiết đơn hàng để biết thêm thông tin."
+              : paymentError
+              ? paymentError
+              : paymentReturnStatus==="failed"
+              ? "VNPay báo giao dịch không thành công. Trạng thái đơn hàng sẽ được đồng bộ từ máy chủ."
+              : paymentChecking
+              ? "Đã quay lại từ VNPay. BookHub đang chờ IPN hợp lệ và kiểm tra trạng thái tự động. Vui lòng không thanh toán lại trong lúc này."
+              : "Chưa nhận được xác nhận cuối cùng từ VNPay. Giao dịch vẫn đang chờ IPN cập nhật từ máy chủ."}
+          </span>
+          {paymentResult?.order_code&&<a className="shop-button shop-button-primary" href={"/orders/"+encodeURIComponent(paymentResult.order_code)}>Xem chi tiết đơn hàng</a>}
+          {(paymentResult?.status==="processing"||paymentError)&&<button type="button" className="shop-button shop-button-outline"
+            disabled={paymentChecking} onClick={()=>setPaymentRetry(value=>value+1)}>
+            {paymentChecking?"Đang kiểm tra...":"Kiểm tra trạng thái lại"}
+          </button>}
+          {!paymentResult?.order_code&&<a className="shop-button shop-button-outline" href="/orders/lookup">Tra cứu đơn hàng</a>}
         </div>
       </section>}
 

@@ -72,9 +72,10 @@ Sau khi Caddy hoạt động, kiểm tra:
 2. HTTP `http://qhung.ddns.net` tự chuyển sang HTTPS.
 3. Health endpoint `https://qhung.ddns.net/api/v1/health/live` trả về trạng thái `ok`.
 4. Return URL và IPN URL đều dùng HTTPS; gọi Return URL không có tham số phải trả về trang kết quả không hợp lệ hoặc redirect có kiểm soát, không phải lỗi định tuyến 400.
-5. Tạo đơn Sandbox, thanh toán thử và xác nhận trình duyệt quay về `/payment-result`.
-6. Kiểm tra IPN cập nhật `GIAO_DICH_THANH_TOAN` và `DON_HANG_ONLINE`. Nếu IPN không tới được, trạng thái đơn sẽ không được xác nhận.
-7. Thử IPN gọi lại; giao dịch đã xác nhận phải phản hồi mã đã xử lý trước đó thay vì cập nhật lặp.
+5. Tạo đơn Sandbox, thanh toán thử và xác nhận trình duyệt quay về `/payment-result?payment=processing&transaction=<MATT>`. `transaction` là mã giao dịch nội bộ trong `GIAO_DICH_THANH_TOAN.MATT`.
+6. Trang kết quả Shop sẽ gọi `GET /api/v1/storefront/payments/{MATT}` nhiều lần trong tối đa 30 giây. Chỉ khi API đọc được trạng thái `THANH_CONG` do IPN ghi vào SQL thì giao diện mới hiển thị “Thanh toán thành công”. Nếu IPN đến chậm, người mua vẫn ở trang kết quả và có thể bấm “Kiểm tra trạng thái lại”.
+7. Kiểm tra IPN cập nhật `GIAO_DICH_THANH_TOAN` và `DON_HANG_ONLINE`. Return URL chỉ đưa khách quay lại và không tự đổi trạng thái thanh toán. Nếu IPN không tới được, giao dịch vẫn ở trạng thái chờ và giao diện không hiển thị đã thanh toán.
+8. Thử IPN gọi lại; giao dịch đã xác nhận phải phản hồi mã đã xử lý trước đó thay vì cập nhật lặp.
 
 ### Mã phản hồi IPN
 

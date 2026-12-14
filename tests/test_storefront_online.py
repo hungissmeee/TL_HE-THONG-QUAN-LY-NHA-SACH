@@ -311,6 +311,7 @@ class VnpayReturnRouteTests(unittest.TestCase):
         location = urlparse(response.headers["location"])
         self.assertEqual(location.scheme, "http")
         self.assertEqual(location.netloc, "bookhub.example.test")
+        self.assertEqual(parse_qs(location.query)["payment"], ["processing"])
         self.assertEqual(parse_qs(location.query)["transaction"], ["123"])
 
 

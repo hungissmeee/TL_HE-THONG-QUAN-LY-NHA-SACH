@@ -661,6 +661,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
             "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
             "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
+            "BOOKSTORE_STOREFRONT_URL": "https://bookhub.example.test",
         }
 
         def checkout_and_notify(case: str, response_code: str, transaction_status: str):
@@ -720,6 +721,25 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 })
                 callback["vnp_SecureHash"] = sign(callback, hash_secret)
 
+                # Simulate the browser returning from VNPay before the server IPN
+                # arrives. Return must redirect to the Shop and preserve payment ID.
+                return_response = client.get(
+                    "/api/v1/storefront/payments/vnpay/return",
+                    params=callback,
+                )
+                self.assertEqual(return_response.status_code, 302, return_response.text)
+                return_location = urlparse(return_response.headers["location"])
+                self.assertEqual(return_location.netloc, "bookhub.example.test")
+                self.assertEqual(return_location.path, "/payment-result")
+                return_query = parse_qs(return_location.query)
+                expected_return_status = (
+                    "processing"
+                    if response_code == "00" and transaction_status == "00"
+                    else "failed"
+                )
+                self.assertEqual(return_query["payment"], [expected_return_status])
+                self.assertEqual(return_query["transaction"], [str(payment_id)])
+
                 if case == "SUCCESS":
                     bad_signature = dict(callback)
                     bad_signature["vnp_Amount"] = str(int(bad_signature["vnp_Amount"]) + 100)
@@ -747,6 +767,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(ipn_response.status_code, 200, ipn_response.text)
                 self.assertEqual(ipn_response.json()["RspCode"], "00", ipn_response.text)
+
+                # The customer-facing polling endpoint reads server-confirmed DB state.
+                status_response = client.get(
+                    f"/api/v1/storefront/payments/{payment_id}"
+                )
+                self.assertEqual(status_response.status_code, 200, status_response.text)
+                expected_status = "success" if response_code == "00" else "failed"
+                self.assertEqual(status_response.json()["status"], expected_status)
+                self.assertEqual(status_response.json()["order_code"], order["order_code"])
 
                 if case == "SUCCESS":
                     duplicate = client.get(
