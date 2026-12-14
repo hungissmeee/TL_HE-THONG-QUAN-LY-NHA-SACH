@@ -109,9 +109,18 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
+
+  const accountRefresh = await page.reload();
+  expect(accountRefresh?.status()).toBe(200);
+  await expect(page.getByRole("heading",{name:"Tài khoản của tôi"})).toBeVisible();
+
   await page.locator(".shop-header-action.shop-cart-link").click();
   await expect(page.getByText("Sách kiểm thử BookHub")).toBeVisible();
   await page.goto("/account/addresses");
+  await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
+
+  const addressRefresh = await page.reload();
+  expect(addressRefresh?.status()).toBe(200);
   await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
   await page.getByRole("button",{name:/Thêm địa chỉ/}).click();
   await page.getByLabel("Tỉnh / Thành phố").fill("Đà Nẵng");
