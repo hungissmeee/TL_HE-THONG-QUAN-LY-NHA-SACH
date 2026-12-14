@@ -162,6 +162,19 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("Migration 033 - Storefront customer address", install_script)
 
 
+    def test_online_shipment_permissions_are_limited_to_fulfilment_roles(self):
+        migration = (
+            ROOT / "database" / "migrations"
+            / "036_online_order_shipping_permissions.sql"
+        ).read_text(encoding="utf-8-sig")
+        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        for role in ("rl_QuanLy", "rl_NhanVienKho"):
+            with self.subTest(role=role):
+                self.assertIn(f"GRANT INSERT ON dbo.VAN_DON TO {role}", migration)
+                self.assertIn(f"GRANT INSERT ON dbo.LICH_SU_VAN_DON TO {role}", migration)
+                self.assertIn(f"ON dbo.VAN_DON TO {role}", migration)
+        self.assertIn("Migration 036 - Allow warehouse and managers", install_script)
+
     def test_customer_account_migration_fails_closed_and_is_atomic(self):
         migration = (
             ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"

@@ -20,6 +20,28 @@ type OnlineOrder = {
   total: number | string;
   status: string;
   payment_status: string;
+  carrier_name: string | null;
+  tracking_code: string | null;
+  shipment_status: string | null;
+};
+
+type ShipmentStatusHistory = {
+  status: string;
+  description: string | null;
+  location: string | null;
+  updated_at: string;
+};
+
+type OnlineShipment = {
+  id: number;
+  carrier_name: string;
+  tracking_code: string | null;
+  tracking_url: string | null;
+  shipping_fee: number | string;
+  status: string;
+  created_at: string;
+  delivered_at: string | null;
+  history: ShipmentStatusHistory[];
 };
 
 type OnlineOrderDetail = {
@@ -64,6 +86,8 @@ type OnlineOrderDetail = {
     note: string | null;
     updated_at: string;
   }>;
+  shipments: OnlineShipment[];
+  permissions: { can_manage: boolean; can_prepare: boolean };
 };
 
 const statusNames: Record<string, string> = {
@@ -94,6 +118,24 @@ const transitions: Record<string, string[]> = {
   DANG_CHUAN_BI: ["DANG_GIAO", "DA_HUY"],
   DANG_GIAO: ["DA_GIAO"],
   DA_GIAO: ["DA_HOAN_TAT"],
+};
+
+const shipmentStatusNames: Record<string, string> = {
+  CHO_LAY_HANG: "Chờ lấy hàng",
+  DA_LAY_HANG: "Đã lấy hàng",
+  DANG_LUU_KHO: "Đang lưu kho",
+  DANG_GIAO: "Đang giao",
+  GIAO_THANH_CONG: "Giao thành công",
+  GIAO_THAT_BAI: "Giao thất bại",
+  DA_HOAN_VE: "Đã hoàn về",
+};
+
+const shipmentTransitions: Record<string, string[]> = {
+  CHO_LAY_HANG: ["DA_LAY_HANG", "GIAO_THAT_BAI"],
+  DA_LAY_HANG: ["DANG_LUU_KHO", "DANG_GIAO", "GIAO_THAT_BAI"],
+  DANG_LUU_KHO: ["DANG_GIAO", "GIAO_THAT_BAI"],
+  DANG_GIAO: ["GIAO_THANH_CONG", "GIAO_THAT_BAI"],
+  GIAO_THAT_BAI: ["DANG_GIAO", "DA_HOAN_VE"],
 };
 
 const actionNames: Record<string, string> = {
@@ -128,6 +170,19 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState<OnlineOrderDetail | null>(null);
+  const [shipmentDraft, setShipmentDraft] = useState({
+    carrierName: "",
+    trackingCode: "",
+    trackingUrl: "",
+    shippingFee: "0",
+  });
+  const [editingShipmentId, setEditingShipmentId] = useState<number | null>(null);
+  const [shipmentEditDraft, setShipmentEditDraft] = useState({
+    carrierName: "",
+    trackingCode: "",
+    trackingUrl: "",
+    shippingFee: "0",
+  });
 
   const canManage = user?.role === "Quản lý" || user?.role === "Quản trị hệ thống";
 
@@ -202,6 +257,125 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         reason instanceof Error
           ? reason.message
           : "Không thể cập nhật đơn.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createShipment(orderCode: string) {
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest(
+        "/api/v1/online-orders/" + encodeURIComponent(orderCode) + "/shipments",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            carrier_name: shipmentDraft.carrierName.trim(),
+            tracking_code: shipmentDraft.trackingCode.trim() || null,
+            tracking_url: shipmentDraft.trackingUrl.trim() || null,
+            shipping_fee: shipmentDraft.shippingFee || "0",
+            note: "Nhân viên tạo vận đơn.",
+          }),
+        },
+      );
+      setNotice("Đã tạo vận đơn.");
+      setShipmentDraft({
+        carrierName: "",
+        trackingCode: "",
+        trackingUrl: "",
+        shippingFee: "0",
+      });
+      await loadOrders();
+      await openOrder(orderCode);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Không thể tạo vận đơn.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function beginEditShipment(shipment: OnlineShipment) {
+    setEditingShipmentId(shipment.id);
+    setShipmentEditDraft({
+      carrierName: shipment.carrier_name,
+      trackingCode: shipment.tracking_code || "",
+      trackingUrl: shipment.tracking_url || "",
+      shippingFee: String(shipment.shipping_fee || 0),
+    });
+  }
+
+  async function saveShipmentDetails(orderCode: string, shipmentId: number) {
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest(
+        "/api/v1/online-orders/" +
+          encodeURIComponent(orderCode) +
+          "/shipments/" +
+          shipmentId,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            carrier_name: shipmentEditDraft.carrierName.trim(),
+            tracking_code: shipmentEditDraft.trackingCode.trim() || null,
+            tracking_url: shipmentEditDraft.trackingUrl.trim() || null,
+            shipping_fee: shipmentEditDraft.shippingFee || "0",
+          }),
+        },
+      );
+      setEditingShipmentId(null);
+      setNotice("Đã cập nhật thông tin vận đơn.");
+      await loadOrders();
+      await openOrder(orderCode);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Không thể cập nhật thông tin vận đơn.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateShipmentStatus(
+    orderCode: string,
+    shipmentId: number,
+    nextStatus: string,
+  ) {
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest(
+        "/api/v1/online-orders/" +
+          encodeURIComponent(orderCode) +
+          "/shipments/" +
+          shipmentId +
+          "/status",
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: nextStatus,
+            description: "Cập nhật trạng thái vận chuyển.",
+          }),
+        },
+      );
+      setNotice(
+        nextStatus === "GIAO_THANH_CONG"
+          ? "Vận đơn giao thành công. Đơn hàng đã chuyển sang Đã giao."
+          : "Đã cập nhật trạng thái vận đơn.",
+      );
+      await loadOrders();
+      await openOrder(orderCode);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Không thể cập nhật trạng thái vận đơn.",
       );
     } finally {
       setSaving(false);
@@ -337,6 +511,11 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                 <small>
                   {paymentNames[order.payment_status] || order.payment_status}
                 </small>
+                {order.carrier_name && (
+                  <small>
+                    {order.carrier_name} · {order.tracking_code || shipmentStatusNames[order.shipment_status || ""] || "Chưa có mã vận đơn"}
+                  </small>
+                )}
               </div>
               <ChevronRight size={18} />
             </button>
@@ -436,6 +615,241 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                   <strong>{formatMoney(item.line_total)}</strong>
                 </div>
               ))}
+
+              <h3>Vận đơn và theo dõi giao hàng</h3>
+              {detail.shipments.length === 0 ? (
+                <div className="online-shipment-empty">
+                  Chưa tạo vận đơn cho đơn hàng này.
+                </div>
+              ) : (
+                detail.shipments.map((shipment) => (
+                  <section className="online-shipment-card" key={shipment.id}>
+                    <div className="online-shipment-top">
+                      <div>
+                        <b>{shipment.carrier_name}</b>
+                        <small>
+                          Mã vận đơn: {shipment.tracking_code || "Chưa có"}
+                        </small>
+                      </div>
+                      <span className={"online-shipment-status shipment-" + shipment.status.toLowerCase()}>
+                        {shipmentStatusNames[shipment.status] || shipment.status}
+                      </span>
+                    </div>
+
+                    {shipment.tracking_url && (
+                      <a
+                        href={shipment.tracking_url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        Mở trang tra cứu vận đơn
+                      </a>
+                    )}
+
+                    {editingShipmentId === shipment.id ? (
+                      <div className="online-shipment-form">
+                        <label>
+                          Đơn vị vận chuyển
+                          <input
+                            value={shipmentEditDraft.carrierName}
+                            onChange={(event) =>
+                              setShipmentEditDraft((current) => ({
+                                ...current,
+                                carrierName: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          Mã vận đơn
+                          <input
+                            value={shipmentEditDraft.trackingCode}
+                            onChange={(event) =>
+                              setShipmentEditDraft((current) => ({
+                                ...current,
+                                trackingCode: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          Link tra cứu
+                          <input
+                            value={shipmentEditDraft.trackingUrl}
+                            onChange={(event) =>
+                              setShipmentEditDraft((current) => ({
+                                ...current,
+                                trackingUrl: event.target.value,
+                              }))
+                            }
+                            placeholder="https://..."
+                          />
+                        </label>
+                        <label>
+                          Phí vận chuyển (VND)
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={shipmentEditDraft.shippingFee}
+                            onChange={(event) =>
+                              setShipmentEditDraft((current) => ({
+                                ...current,
+                                shippingFee: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                        <div className="online-shipment-actions">
+                          <button
+                            className="primary-button"
+                            disabled={saving || !shipmentEditDraft.carrierName.trim()}
+                            onClick={() =>
+                              void saveShipmentDetails(detail.header.order_code, shipment.id)
+                            }
+                          >
+                            Lưu thông tin
+                          </button>
+                          <button
+                            className="secondary-button"
+                            disabled={saving}
+                            onClick={() => setEditingShipmentId(null)}
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="online-shipment-meta">
+                        <span>Phí vận chuyển: {formatMoney(shipment.shipping_fee)}</span>
+                        {shipment.delivered_at && (
+                          <span>Giao lúc: {formatDateTime(shipment.delivered_at)}</span>
+                        )}
+                      </div>
+                    )}
+
+                    {detail.permissions.can_prepare &&
+                      !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status) &&
+                      editingShipmentId !== shipment.id && (
+                        <button
+                          className="secondary-button"
+                          disabled={saving}
+                          onClick={() => beginEditShipment(shipment)}
+                        >
+                          Sửa thông tin vận đơn
+                        </button>
+                      )}
+
+                    <div className="online-shipment-history">
+                      {shipment.history.map((entry, index) => (
+                        <div className="online-orders-history" key={index}>
+                          <b>{shipmentStatusNames[entry.status] || entry.status}</b>
+                          <small>
+                            {formatDateTime(entry.updated_at)}
+                            {entry.location ? " · " + entry.location : ""}
+                          </small>
+                          {entry.description && <span>{entry.description}</span>}
+                        </div>
+                      ))}
+                    </div>
+
+                    {detail.permissions.can_prepare &&
+                      (shipmentTransitions[shipment.status] || []).length > 0 && (
+                        <div className="online-shipment-actions">
+                          {(shipmentTransitions[shipment.status] || []).map((nextStatus) => (
+                            <button
+                              key={nextStatus}
+                              className={nextStatus === "GIAO_THAT_BAI" || nextStatus === "DA_HOAN_VE" ? "danger-button" : "secondary-button"}
+                              disabled={saving}
+                              onClick={() =>
+                                void updateShipmentStatus(
+                                  detail.header.order_code,
+                                  shipment.id,
+                                  nextStatus,
+                                )
+                              }
+                            >
+                              {shipmentStatusNames[nextStatus]}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                  </section>
+                ))
+              )}
+
+              {detail.permissions.can_prepare &&
+                detail.header.status === "DANG_GIAO" &&
+                !detail.shipments.some(
+                  (shipment) => !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status),
+                ) && (
+                  <section className="online-shipment-create">
+                    <b>Tạo vận đơn mới</b>
+                    <div className="online-shipment-form">
+                      <label>
+                        Đơn vị vận chuyển
+                        <input
+                          value={shipmentDraft.carrierName}
+                          onChange={(event) =>
+                            setShipmentDraft((current) => ({
+                              ...current,
+                              carrierName: event.target.value,
+                            }))
+                          }
+                          placeholder="Ví dụ: Giao Hàng Nhanh"
+                        />
+                      </label>
+                      <label>
+                        Mã vận đơn
+                        <input
+                          value={shipmentDraft.trackingCode}
+                          onChange={(event) =>
+                            setShipmentDraft((current) => ({
+                              ...current,
+                              trackingCode: event.target.value,
+                            }))
+                          }
+                          placeholder="Nhập mã vận đơn"
+                        />
+                      </label>
+                      <label>
+                        Link tra cứu
+                        <input
+                          value={shipmentDraft.trackingUrl}
+                          onChange={(event) =>
+                            setShipmentDraft((current) => ({
+                              ...current,
+                              trackingUrl: event.target.value,
+                            }))
+                          }
+                          placeholder="https://..."
+                        />
+                      </label>
+                      <label>
+                        Phí vận chuyển (VND)
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={shipmentDraft.shippingFee}
+                          onChange={(event) =>
+                            setShipmentDraft((current) => ({
+                              ...current,
+                              shippingFee: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <button
+                      className="primary-button"
+                      disabled={saving || shipmentDraft.carrierName.trim().length < 2}
+                      onClick={() => void createShipment(detail.header.order_code)}
+                    >
+                      Tạo vận đơn
+                    </button>
+                  </section>
+                )}
 
               <div className="online-orders-totals">
                 <span>Tiền hàng</span>

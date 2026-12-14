@@ -1408,13 +1408,76 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cod_denied = warehouse.post(f"/api/v1/online-orders/{order_code}/cod-collected")
             self.assertEqual(cod_denied.status_code, 403, cod_denied.text)
 
-        with TestClient(manager_app) as manager:
-            delivered = manager.patch(
-                f"/api/v1/online-orders/{order_code}/status",
-                json={"status": "DA_GIAO", "note": "CI manager confirmed delivery"},
+        with TestClient(warehouse_app) as warehouse:
+            created_shipment = warehouse.post(
+                f"/api/v1/online-orders/{order_code}/shipments",
+                json={
+                    "carrier_name": "BookHub CI Express",
+                    "tracking_code": "CI-SHIPMENT-0001",
+                    "tracking_url": "https://tracking.example.test/CI-SHIPMENT-0001",
+                    "shipping_fee": "15000",
+                    "note": "CI shipment created",
+                },
             )
+            self.assertEqual(created_shipment.status_code, 201, created_shipment.text)
+            shipment_id = created_shipment.json()["shipment_id"]
+
+            duplicate_active = warehouse.post(
+                f"/api/v1/online-orders/{order_code}/shipments",
+                json={"carrier_name": "Another Carrier", "tracking_code": "CI-SHIPMENT-0002"},
+            )
+            self.assertEqual(duplicate_active.status_code, 409, duplicate_active.text)
+
+            invalid_jump = warehouse.patch(
+                f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}/status",
+                json={"status": "GIAO_THANH_CONG"},
+            )
+            self.assertEqual(invalid_jump.status_code, 409, invalid_jump.text)
+
+            unsafe_url = warehouse.patch(
+                f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}",
+                json={"tracking_url": "javascript:alert(1)"},
+            )
+            self.assertEqual(unsafe_url.status_code, 422, unsafe_url.text)
+
+            details_updated = warehouse.patch(
+                f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}",
+                json={
+                    "tracking_code": "CI-SHIPMENT-0001-UPDATED",
+                    "tracking_url": "https://tracking.example.test/CI-SHIPMENT-0001-UPDATED",
+                },
+            )
+            self.assertEqual(details_updated.status_code, 200, details_updated.text)
+
+            for shipment_status in (
+                "DA_LAY_HANG", "DANG_LUU_KHO", "DANG_GIAO", "GIAO_THANH_CONG"
+            ):
+                tracking_update = warehouse.patch(
+                    f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}/status",
+                    json={
+                        "status": shipment_status,
+                        "description": f"CI shipment update {shipment_status}",
+                        "location": "Da Nang",
+                    },
+                )
+                self.assertEqual(tracking_update.status_code, 200, tracking_update.text)
+
+            tracking_detail = warehouse.get(f"/api/v1/online-orders/{order_code}")
+            self.assertEqual(tracking_detail.status_code, 200, tracking_detail.text)
+            tracking_json = tracking_detail.json()
+            self.assertEqual(tracking_json["header"]["status"], "DA_GIAO")
+            self.assertEqual(len(tracking_json["shipments"]), 1)
+            self.assertEqual(
+                tracking_json["shipments"][0]["tracking_code"],
+                "CI-SHIPMENT-0001-UPDATED",
+            )
+            self.assertEqual(tracking_json["shipments"][0]["status"], "GIAO_THANH_CONG")
+            self.assertEqual(len(tracking_json["shipments"][0]["history"]), 5)
+
+        with TestClient(manager_app) as manager:
+            delivered = manager.get(f"/api/v1/online-orders/{order_code}")
             self.assertEqual(delivered.status_code, 200, delivered.text)
-            self.assertEqual(delivered.json()["status"], "DA_GIAO")
+            self.assertEqual(delivered.json()["header"]["status"], "DA_GIAO")
 
             collected = manager.post(f"/api/v1/online-orders/{order_code}/cod-collected")
             self.assertEqual(collected.status_code, 200, collected.text)
@@ -1435,6 +1498,36 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order[0], "DA_HOAN_TAT")
             self.assertEqual(order[1], "COD_DA_THU")
             self.assertEqual(order[2], "ci_manager")
+
+            shipment = cursor.execute("""
+                SELECT DON_VI_VAN_CHUYEN, MA_VAN_DON, TRANGTHAI,
+                       NGAY_GIAO_THANH_CONG, PHI_VAN_CHUYEN
+                FROM dbo.VAN_DON
+                WHERE MADH = ?;
+            """, order_code).fetchone()
+            self.assertEqual(shipment[0], "BookHub CI Express")
+            self.assertEqual(shipment[1], "CI-SHIPMENT-0001-UPDATED")
+            self.assertEqual(shipment[2], "GIAO_THANH_CONG")
+            self.assertIsNotNone(shipment[3])
+            self.assertEqual(str(shipment[4]), "15000.00")
+
+            shipment_events = int(cursor.execute("""
+                SELECT COUNT_BIG(*)
+                FROM dbo.LICH_SU_VAN_DON LV
+                INNER JOIN dbo.VAN_DON VD ON VD.MAVD = LV.MAVD
+                WHERE VD.MADH = ?;
+            """, order_code).fetchone()[0])
+            self.assertEqual(shipment_events, 5)
+
+            order_delivery_event = cursor.execute("""
+                SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT
+                FROM dbo.LICH_SU_DON_HANG
+                WHERE MADH = ? AND TRANGTHAI_MOI = 'DA_GIAO';
+            """, order_code).fetchone()
+            self.assertIsNotNone(order_delivery_event)
+            self.assertEqual(order_delivery_event[0], "DANG_GIAO")
+            self.assertEqual(order_delivery_event[1], "DA_GIAO")
+            self.assertEqual(order_delivery_event[2], "NHAN_VIEN")
 
             hold = cursor.execute("""
                 SELECT SOLUONG_GIU, TRANGTHAI
