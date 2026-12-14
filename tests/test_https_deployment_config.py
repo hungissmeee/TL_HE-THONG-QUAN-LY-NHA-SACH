@@ -21,8 +21,8 @@ class HttpsDeploymentConfigTests(unittest.TestCase):
 
     def test_caddy_launcher_validates_builds_and_uses_no_secret(self):
         launcher = (ROOT / "deploy" / "start-caddy.ps1").read_text(encoding="utf-8")
-        self.assertIn("caddy validate", launcher)
-        self.assertIn("caddy run", launcher)
+        self.assertIn("validate --config", launcher)
+        self.assertIn("run --config", launcher)
         self.assertIn("BOOKSTORE_DOMAIN", launcher)
         self.assertIn("dist-shop", launcher)
         self.assertIn("dist-admin", launcher)

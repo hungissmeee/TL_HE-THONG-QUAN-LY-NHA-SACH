@@ -36,7 +36,11 @@ BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1
 
 Khi đặt FastAPI sau Caddy, bật `BOOKSTORE_API_PROXY_HEADERS=true` và chỉ tin proxy loopback `127.0.0.1`. Backend vẫn bind localhost; không mở port 8000 ra Internet. Caddy sẽ proxy API đến backend qua loopback.
 
-## 3. Cấu hình callback trên VNPay Sandbox
+## 3. Thuật toán ký và tạo URL thanh toán
+
+BookHub đang triển khai VNPay API **Version 2.1.0** với **HMAC-SHA512**. Các tham số được sắp xếp tăng dần theo tên trước khi ký; số tiền VND được nhân 100 trước khi gửi. Theo tài liệu VNPay cho version 2.1.0, không gửi tham số `vnp_SecureHashType` trong URL thanh toán. Xem [tài liệu chuyển đổi sang Version 2.1.0/HMACSHA512 của VNPay](https://sandbox.vnpayment.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
+
+## 4. Cấu hình callback trên VNPay Sandbox
 
 Trong cấu hình terminal/website merchant sandbox, đặt **IPN URL** đúng bằng:
 
@@ -57,7 +61,7 @@ Hai URL không thay thế cho nhau:
 
 VNPay mô tả IPN là GET và yêu cầu kiểm checksum, tìm giao dịch, đối chiếu số tiền, kiểm trạng thái trước khi cập nhật database và phản hồi lại VNPay. Xem [tài liệu IPN/Return và thuật toán VNPay 2.1.0](https://sandbox.vnpayment.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
 
-## 4. Chạy bản build HTTPS
+## 5. Chạy bản build HTTPS
 
 Từ thư mục `web`:
 
@@ -94,7 +98,7 @@ New-NetFirewallRule -DisplayName "BookHub Caddy HTTP HTTPS" -Direction Inbound -
 New-NetFirewallRule -DisplayName "BookHub Admin LAN 12345" -Direction Inbound -Protocol TCP -LocalPort 12345 -RemoteAddress LocalSubnet -Action Allow
 ```
 
-## 5. Kiểm thử sandbox đầu-cuối
+## 6. Kiểm thử sandbox đầu-cuối
 
 1. Khởi động backend và Caddy; kiểm tra `https://your-domain.example/api/v1/health/live`.
 2. Trên Shop, tạo đơn chọn VNPay. Xác nhận trình duyệt được chuyển đến hostname sandbox `sandbox.vnpayment.vn`.
@@ -119,7 +123,7 @@ New-NetFirewallRule -DisplayName "BookHub Admin LAN 12345" -Direction Inbound -P
 
 Nếu nhận `97`, kiểm tra lại cặp TMN code/secret của đúng môi trường sandbox và không tự thay đổi cách canonicalize chữ ký. Nếu nhận `04`, đối chiếu amount VND với giá trị gửi VNPay nhân 100. Không sửa trạng thái đơn trực tiếp trong SQL để làm cho một giao dịch thử nghiệm trông như thành công.
 
-## 6. Giới hạn còn lại
+## 7. Giới hạn còn lại
 
 - Các test HMAC trong CI dùng secret giả; chúng không chứng minh tài khoản merchant thật đã đăng ký đúng IPN URL.
 - Chưa có giao dịch sandbox đầu-cuối được thực hiện từ merchant account của bạn trong phiên này.
