@@ -651,8 +651,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     )
                     OUTPUT INSERTED.MAVD
                     VALUES (
-                        ?, N'BookHub CI Express', 'CI-CUSTOMER-TRACK-001',
-                        'https://tracking.example.test/CI-CUSTOMER-TRACK-001',
+                        ?, N'Đội giao hàng Lạc Việt', 'LV-CUSTOMER-TRACK-001',
+                        NULL,
                         15000, 'DANG_GIAO'
                     );
                 """, order_code)
@@ -689,19 +689,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "/api/v1/storefront/orders?status=NOT_A_STATUS"
             )
             self.assertEqual(unmatched_status.status_code, 422, unmatched_status.text)
-            self.assertEqual(customer_order["carrier"], "BookHub CI Express")
-            self.assertEqual(customer_order["tracking_code"], "CI-CUSTOMER-TRACK-001")
+            self.assertEqual(customer_order["carrier"], "Đội giao hàng Lạc Việt")
+            self.assertEqual(customer_order["tracking_code"], "LV-CUSTOMER-TRACK-001")
             self.assertEqual(customer_order["shipment_status"], "DANG_GIAO")
-            self.assertEqual(
-                customer_order["tracking_url"],
-                "https://tracking.example.test/CI-CUSTOMER-TRACK-001",
-            )
+            self.assertIsNone(customer_order["tracking_url"])
 
             customer_detail = client.get(f"/api/v1/storefront/orders/{order_code}")
             self.assertEqual(customer_detail.status_code, 200, customer_detail.text)
             tracking = customer_detail.json()["tracking"]
-            self.assertEqual(tracking["carrier"], "BookHub CI Express")
-            self.assertEqual(tracking["tracking_code"], "CI-CUSTOMER-TRACK-001")
+            self.assertEqual(tracking["carrier"], "Đội giao hàng Lạc Việt")
+            self.assertEqual(tracking["tracking_code"], "LV-CUSTOMER-TRACK-001")
             self.assertEqual(tracking["status"], "DANG_GIAO")
             self.assertEqual(len(tracking["history"]), 2)
             self.assertEqual(tracking["history"][-1]["status"], "DANG_GIAO")
