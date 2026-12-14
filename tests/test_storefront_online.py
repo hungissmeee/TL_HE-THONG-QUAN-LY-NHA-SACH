@@ -9,7 +9,13 @@ from urllib.parse import parse_qs, urlparse
 
 from starlette.requests import Request
 
-from backend.routes.storefront import list_store_genres, router as storefront_router, vnpay_return
+from backend.routes.storefront import (
+    OrderCreate,
+    list_store_genres,
+    list_store_products,
+    router as storefront_router,
+    vnpay_return,
+)
 from backend.online_security import (
     StoreSessionStore, hash_password, verify_password, hash_session_key,
 )
@@ -78,6 +84,28 @@ class _FakeGenreConnection:
 
 
 class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
+    def test_order_create_accepts_the_save_address_checkout_field(self):
+        payload = OrderCreate(
+            receiver_name="Nguyễn An",
+            receiver_phone="0912345678",
+            receiver_email="an@example.test",
+            province="Đà Nẵng",
+            district="Hải Châu",
+            ward="Thạch Thang",
+            address_detail="12 Nguyễn Văn Linh",
+            payment_method="COD",
+            save_address=True,
+        )
+        self.assertTrue(payload.save_address)
+        self.assertFalse(OrderCreate(
+            receiver_name="Nguyễn An",
+            receiver_phone="0912345678",
+            province="Đà Nẵng",
+            district="Hải Châu",
+            address_detail="12 Nguyễn Văn Linh",
+            payment_method="COD",
+        ).save_address)
+
     def test_customer_address_and_order_endpoints_are_registered(self):
         registered = {
             (route.path, method)
@@ -97,7 +125,44 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         self.assertTrue(expected.issubset(registered))
 
 
+class _FakeProductCursor:
+    def __init__(self):
+        self.query = ""
+        self.params = ()
+        self.closed = False
+
+    def execute(self, query, *params):
+        self.query = query
+        self.params = params
+        return self
+
+    def fetchall(self):
+        return [("SP001", "Book", "book", "Short", 100000, 0, 3, None, "Publisher", "Author")]
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeProductConnection:
+    def __init__(self):
+        self.fake_cursor = _FakeProductCursor()
+
+    def cursor(self):
+        return self.fake_cursor
+
+
 class StorefrontCatalogRouteTests(unittest.TestCase):
+    def test_product_list_reports_stock_after_active_reservations(self):
+        connection = _FakeProductConnection()
+
+        result = list_store_products(connection=connection)
+
+        self.assertEqual(result["items"][0]["stock_quantity"], 3)
+        self.assertIn("SP.SLTON - COALESCE(H.GIU, 0)", connection.fake_cursor.query)
+        self.assertIn("GH.TRANGTHAI = 'DANG_GIU'", connection.fake_cursor.query)
+        self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", connection.fake_cursor.query)
+        self.assertTrue(connection.fake_cursor.closed)
+
     def test_public_genres_returns_product_counts_and_filters_hidden_products(self):
         connection = _FakeGenreConnection()
 

@@ -85,13 +85,33 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   if(!response.ok)throw new Error(payload.detail||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.");
   return payload;
 }
-function idempotencyKey(){
+const CHECKOUT_IDEMPOTENCY_STORAGE_KEY="bookhub.checkout.idempotency";
+function createIdempotencyKey(){
   const c=globalThis.crypto;
   if(c&&typeof c.randomUUID==="function")return c.randomUUID();
   const bytes=new Uint8Array(16);
   if(c&&typeof c.getRandomValues==="function")c.getRandomValues(bytes);
   else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
   return Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");
+}
+function idempotencyKey(payload:unknown){
+  const fingerprint=JSON.stringify(payload);
+  try{
+    const previous=window.sessionStorage.getItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY);
+    if(previous){
+      const parsed=JSON.parse(previous) as {fingerprint?:string;key?:string};
+      if(parsed.fingerprint===fingerprint&&parsed.key)return parsed.key;
+    }
+    const key=createIdempotencyKey();
+    window.sessionStorage.setItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY,JSON.stringify({fingerprint,key}));
+    return key;
+  }catch{
+    // Browser storage can be disabled; retain graceful checkout functionality.
+    return createIdempotencyKey();
+  }
+}
+function clearCheckoutIdempotencyKey(){
+  try{window.sessionStorage.removeItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY);}catch{/* Ignore storage restrictions. */}
 }
 function go(path:string){window.location.assign(path);}
 function Field({
@@ -206,7 +226,7 @@ function StorefrontApp(){
   const pathname=decodeURIComponent(window.location.pathname.replace(/\/+$/,"")||"/");
   const page=pathname==="/"?"home":pathname==="/cart"?"cart":pathname==="/checkout"?"checkout":
     pathname==="/account"?"account":pathname==="/account/addresses"?"addresses":
-    pathname==="/orders"?"orders":pathname==="/orders/lookup"?"lookup":
+    pathname==="/orders"?"orders":pathname==="/orders/lookup"?"lookup":pathname==="/payment-result"?"payment":
     pathname.startsWith("/products/")?"product":pathname.startsWith("/orders/")?"order":"not-found";
   const productKey=page==="product"?pathname.slice("/products/".length):"";
   const orderKey=page==="order"?pathname.slice("/orders/".length):"";
@@ -348,6 +368,7 @@ function StorefrontApp(){
     return()=>{active=false;};
   },[ready,page,customer,orderKey]);
   useEffect(()=>{
+    if(!ready)return;
     const params=new URLSearchParams(window.location.search);
     if(!params.has("payment"))return;
     const transaction=params.get("transaction");
@@ -357,7 +378,7 @@ function StorefrontApp(){
         .then(result=>{setNotice("Trạng thái thanh toán: "+statusLabel(result.status));go("/orders/"+result.order_code);})
         .catch(()=>setNotice("Đã nhận phản hồi thanh toán. Vui lòng tra cứu đơn hàng để kiểm tra trạng thái."));
     }else setNotice("Đã quay lại từ cổng thanh toán. Vui lòng tra cứu đơn hàng để kiểm tra trạng thái.");
-  },[]);
+  },[ready]);
 
   function applyAddress(address:Address){
     setSelectedAddress(String(address.address_id));
@@ -410,12 +431,14 @@ function StorefrontApp(){
   async function placeOrder(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setNotice("");
     try{
+      const orderPayload={...checkout,save_address:Boolean(customer&&checkout.save_address)};
       const result=await api<{order_code:string;total:number;payment_url?:string}>("/orders",{
-        method:"POST",headers:{"Idempotency-Key":idempotencyKey()},
-        body:JSON.stringify({...checkout,save_address:Boolean(customer&&checkout.save_address)}),
+        method:"POST",headers:{"Idempotency-Key":idempotencyKey(orderPayload)},
+        body:JSON.stringify(orderPayload),
       });
+      // The server confirmed order creation; a later intentional order gets a fresh key.
+      clearCheckoutIdempotencyKey();
       if(result.payment_url){window.location.assign(result.payment_url);return;}
-      await loadCart();
       go("/orders/"+result.order_code);
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể đặt hàng.");}
     finally{setBusy(false);}
@@ -698,6 +721,14 @@ function StorefrontApp(){
           <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>{busy?"Đang tra cứu...":"Tra cứu đơn hàng"} <Search size={17}/></button>
         </form>
         {lookupResult&&<div className="lookup-result"><OrderView order={lookupResult}/></div>}
+      </section>}
+
+      {page==="payment"&&<section className="shop-page">
+        <div className="shop-empty shop-empty-card">
+          <CreditCard size={35}/><b>Đang xác nhận thanh toán</b>
+          <span>{notice||"BookHub đang đối chiếu kết quả từ cổng thanh toán. Trạng thái đơn hàng sẽ được lấy từ máy chủ."}</span>
+          <a className="shop-button shop-button-primary" href="/orders/lookup">Tra cứu đơn hàng</a>
+        </div>
       </section>}
 
       {page==="order"&&<section className="shop-page">

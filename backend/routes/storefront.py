@@ -68,6 +68,8 @@ class OrderCreate(BaseModel):
     address_detail: str = Field(min_length=1, max_length=255)
     note: str | None = Field(default=None, max_length=500)
     payment_method: Literal["COD", "VNPAY"]
+    save_address: bool = False
+
 
 class AddressWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -86,6 +88,43 @@ class OrderLookup(BaseModel):
     order_code: str = Field(min_length=1, max_length=24)
     receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
 
+
+
+def _save_customer_address_from_order(cursor, customer_code: str, payload: OrderCreate) -> None:
+    """Save a checkout address once, inside the order transaction."""
+    ward = payload.ward.strip() if payload.ward and payload.ward.strip() else None
+    cursor.execute("""
+        SELECT TOP (1) MADC
+        FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+        WHERE MAKH = ?
+          AND TENNGUOINHAN = ?
+          AND SDT_NGUOINHAN = ?
+          AND TINH_THANH = ?
+          AND QUAN_HUYEN = ?
+          AND ISNULL(PHUONG_XA, N'') = ISNULL(?, N'')
+          AND DIACHI_CHI_TIET = ?;
+    """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
+        payload.province.strip(), payload.district.strip(), ward, payload.address_detail.strip())
+    if cursor.fetchone() is not None:
+        return
+
+    # The first saved address becomes the default, matching the address-book API.
+    cursor.execute("""
+        SELECT CASE WHEN EXISTS (
+            SELECT 1 FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAKH = ? AND MACDINH = 1
+        ) THEN 0 ELSE 1 END;
+    """, customer_code)
+    is_default = bool(cursor.fetchone()[0])
+    cursor.execute("""
+        INSERT INTO dbo.DIA_CHI_KHACH_HANG (
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
+            QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL);
+    """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
+        payload.province.strip(), payload.district.strip(), ward,
+        payload.address_detail.strip(), is_default)
 
 def get_online_db(request: Request):
     factory = request.app.state.online_db_factory
@@ -747,7 +786,9 @@ def list_store_products(
         cursor.execute(f"""
             SELECT
                 SP.MASP, SP.TENSP, SP.SLUG, SP.MO_TA_NGAN,
-                SP.GIABAN, SP.VAT, SP.SLTON,
+                SP.GIABAN, SP.VAT,
+                CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
+                     THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
                 A.URL_ANH, NXB.TENNXB,
                 (SELECT STRING_AGG(TG.TENTG, N', ')
                  FROM dbo.THUOC_TG TTG
@@ -762,6 +803,13 @@ def list_store_products(
                 WHERE MASP = SP.MASP
                 ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
             ) A
+            OUTER APPLY (
+                SELECT SUM(GH.SOLUONG_GIU) AS GIU
+                FROM dbo.GIU_HANG_DON_HANG GH
+                WHERE GH.MASP = SP.MASP
+                  AND GH.TRANGTHAI = 'DANG_GIU'
+                  AND GH.HAN_GIU > SYSUTCDATETIME()
+            ) H
             WHERE SP.IS_DELETED = 0
               AND SP.HIEN_THI_ONLINE = 1
               AND (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
@@ -797,7 +845,9 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
         cursor.execute("""
             SELECT
                 SP.MASP, SP.TENSP, SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                SP.DVT, SP.GIABAN, SP.VAT, SP.SLTON,
+                SP.DVT, SP.GIABAN, SP.VAT,
+                CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
+                     THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
                 S.ISBN, S.NAMXB, NXB.TENNXB,
                 SPK.NGAYSX, TH.TENTH, TH.XUATXU
             FROM dbo.SAN_PHAM SP
@@ -805,6 +855,13 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
             LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
             LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+            OUTER APPLY (
+                SELECT SUM(GH.SOLUONG_GIU) AS GIU
+                FROM dbo.GIU_HANG_DON_HANG GH
+                WHERE GH.MASP = SP.MASP
+                  AND GH.TRANGTHAI = 'DANG_GIU'
+                  AND GH.HAN_GIU > SYSUTCDATETIME()
+            ) H
             WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
               AND (SP.SLUG = ? OR SP.MASP = ?);
         """, product_key, product_key)
@@ -1171,6 +1228,18 @@ def create_store_order(
             total, "CHO_THANH_TOAN")
         payment_id = int(cursor.fetchone()[0])
 
+        if customer_code and payload.save_address:
+            _save_customer_address_from_order(cursor, str(customer_code), payload)
+
+        payment_url = None
+        if payment_method == "VNPAY":
+            # Build the redirect before COMMIT so a configuration/signing error
+            # cannot leave a persisted order with an HTTP error response.
+            payment_url = build_payment_url(
+                payment_id, total, order_code,
+                request.client.host if request.client else "127.0.0.1",
+            )
+
         cursor.execute("""
             UPDATE dbo.GIO_HANG
             SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = SYSUTCDATETIME()
@@ -1184,11 +1253,8 @@ def create_store_order(
             "total": total, "payment_method": payment_method,
             "payment_status": payment_status, "idempotent_replay": False,
         }
-        if payment_method == "VNPAY":
-            result["payment_url"] = build_payment_url(
-                payment_id, total, order_code,
-                request.client.host if request.client else "127.0.0.1",
-            )
+        if payment_url:
+            result["payment_url"] = payment_url
         return result
     except HTTPException:
         connection.rollback()

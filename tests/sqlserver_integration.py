@@ -489,10 +489,81 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         finally:
             cursor.close()
 
+        self._run_customer_saved_address_scenario(app)
         self._run_vnpay_ipn_scenarios(app, stock_before)
         self._run_staff_order_api_scenario(app, order_code)
         self._run_concurrent_checkout_scenario(app)
         self._run_expired_hold_checkout_scenario(app)
+
+
+    def _run_customer_saved_address_scenario(self, app):
+        from fastapi.testclient import TestClient
+
+        registration = {
+            "full_name": "Checkout Address Buyer",
+            "email": "checkout-address@example.test",
+            "phone": "0912345678",
+            "password": "BookHub_Checkout_123!",
+        }
+        order_payload = {
+            "receiver_name": registration["full_name"],
+            "receiver_phone": registration["phone"],
+            "receiver_email": registration["email"],
+            "province": "Thành phố Đà Nẵng",
+            "district": "Quận Hải Châu",
+            "ward": "Phường Thạch Thang",
+            "address_detail": "88 Nguyễn Văn Linh",
+            "note": "Customer save address integration test",
+            "payment_method": "COD",
+            "save_address": True,
+        }
+
+        with TestClient(app) as client:
+            session = client.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            register = client.post(
+                "/api/v1/storefront/auth/register",
+                json=registration,
+                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+            )
+            self.assertEqual(register.status_code, 201, register.text)
+            customer_code = register.json()["customer"]["customer_code"]
+            csrf = client.cookies.get("bookstore_store_csrf")
+            self.assertTrue(csrf)
+
+            added = client.post(
+                "/api/v1/storefront/cart/items",
+                json={"product_code": "CI-PROD", "quantity": 1},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(added.status_code, 200, added.text)
+
+            order_response = client.post(
+                "/api/v1/storefront/orders",
+                json=order_payload,
+                headers={
+                    "X-CSRF-Token": csrf,
+                    "Idempotency-Key": "ci-customer-save-address",
+                },
+            )
+            self.assertEqual(order_response.status_code, 201, order_response.text)
+            order_code = order_response.json()["order_code"]
+
+        cursor = self.database.cursor()
+        try:
+            saved = cursor.execute("""
+                SELECT A.MAKH, A.TENNGUOINHAN, A.DIACHI_CHI_TIET, A.MACDINH
+                FROM dbo.DIA_CHI_KHACH_HANG A
+                INNER JOIN dbo.DON_HANG_ONLINE D ON D.MAKH = A.MAKH
+                WHERE D.MADH = ? AND A.MAKH = ?;
+            """, order_code, customer_code).fetchone()
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved[0], customer_code)
+            self.assertEqual(saved[1], "Checkout Address Buyer")
+            self.assertEqual(saved[2], "88 Nguyễn Văn Linh")
+            self.assertTrue(bool(saved[3]))
+        finally:
+            cursor.close()
 
 
     def _run_vnpay_ipn_scenarios(self, app, stock_before):
@@ -988,6 +1059,69 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
             ).fetchone()[0])
             self.assertEqual(stock_after_fulfilment, stock_before_fulfilment - 2)
+        finally:
+            cursor.close()
+
+        # Cancelling an unpaid COD order must release stock and close its payment record.
+        with TestClient(storefront_app) as store_client:
+            session = store_client.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            csrf = session.json()["csrf_token"]
+            added = store_client.post(
+                "/api/v1/storefront/cart/items",
+                json={"product_code": "CI-PROD", "quantity": 1},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(added.status_code, 200, added.text)
+            checkout = store_client.post(
+                "/api/v1/storefront/orders",
+                json={
+                    "receiver_name": "Cancelled COD Buyer",
+                    "receiver_phone": "0912345678",
+                    "receiver_email": "cancel-cod@example.test",
+                    "province": "Thành phố A",
+                    "district": "Quận B",
+                    "ward": "Phường C",
+                    "address_detail": "Cancellation Street",
+                    "payment_method": "COD",
+                },
+                headers={
+                    "X-CSRF-Token": csrf,
+                    "Idempotency-Key": "ci-cancel-cod-order",
+                },
+            )
+            self.assertEqual(checkout.status_code, 201, checkout.text)
+            cancelled_order = checkout.json()["order_code"]
+
+        with TestClient(manager_app) as manager:
+            cancellation = manager.patch(
+                f"/api/v1/online-orders/{cancelled_order}/status",
+                json={"status": "DA_HUY", "note": "CI cancellation state test"},
+            )
+            self.assertEqual(cancellation.status_code, 200, cancellation.text)
+
+        cursor = self.database.cursor()
+        try:
+            state = cursor.execute("""
+                SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
+                FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+            """, cancelled_order).fetchone()
+            self.assertEqual(state[0], "DA_HUY")
+            self.assertEqual(state[1], "THAT_BAI")
+
+            transaction = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIAO_DICH_THANH_TOAN
+                WHERE MADH = ? AND PHUONG_THUC = 'COD';
+            """, cancelled_order).fetchone()
+            self.assertEqual(transaction[0], "THAT_BAI")
+
+            released = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-PROD';
+            """, cancelled_order).fetchone()
+            self.assertEqual(released[0], "DA_GIAI_PHONG")
         finally:
             cursor.close()
 

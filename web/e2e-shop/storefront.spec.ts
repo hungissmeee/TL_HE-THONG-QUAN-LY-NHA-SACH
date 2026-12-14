@@ -22,6 +22,8 @@ async function mockApi(page:import("@playwright/test").Page){
   let customer:{customer_code:string;full_name:string;email:string;phone:string|null}|null=null;
   let addresses=[address];
   let savedCheckout:Record<string,unknown>|null=null;
+  let checkoutAttempts=0;
+  const checkoutIdempotencyKeys:string[]=[];
   const orderList:unknown[]=[];
   await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
@@ -65,7 +67,11 @@ async function mockApi(page:import("@playwright/test").Page){
     if(path.endsWith("/auth/logout")&&method==="POST"){customer=null;cart=emptyCart();return respond({authenticated:false});}
     if(path.endsWith("/orders")&&method==="GET")return respond({items:orderList});
     if(path.endsWith("/orders")&&method==="POST"){
-      savedCheckout=req.postDataJSON();cart=emptyCart();return respond({created:true,order_code:order.order_code,total:order.total,payment_method:"COD"},201);
+      savedCheckout=req.postDataJSON();
+      checkoutIdempotencyKeys.push(req.headers()["idempotency-key"]||"");
+      checkoutAttempts+=1;
+      if(checkoutAttempts===1)return respond({detail:"Temporary checkout failure"},503);
+      cart=emptyCart();return respond({created:true,order_code:order.order_code,total:order.total,payment_method:"COD"},201);
     }
     if(path.endsWith("/orders/lookup")&&method==="POST"){
       const b=req.postDataJSON();return b.order_code===order.order_code&&b.receiver_phone===order.receiver.phone?
@@ -74,7 +80,11 @@ async function mockApi(page:import("@playwright/test").Page){
     if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond(order);
     return respond({detail:"Not found"},404);
   });
-  return {getCheckout:()=>savedCheckout,getCart:()=>cart};
+  return {
+    getCheckout:()=>savedCheckout,
+    getCart:()=>cart,
+    getCheckoutIdempotencyKeys:()=>checkoutIdempotencyKeys,
+  };
 }
 
 test("catalog and product detail fit mobile without popup",async({page})=>{
@@ -99,8 +109,12 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await page.getByLabel("Quận / Huyện").fill("Hải Châu");
   await page.getByLabel("Địa chỉ chi tiết").fill("12 Nguyễn Văn Linh");
   await page.getByRole("button",{name:"Đặt hàng"}).click();
+  await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
+  await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   expect(apiState.getCheckout()).toMatchObject({receiver_name:"Nguyễn An",payment_method:"COD"});
+  expect(apiState.getCheckoutIdempotencyKeys()).toHaveLength(2);
+  expect(apiState.getCheckoutIdempotencyKeys()[0]).toBe(apiState.getCheckoutIdempotencyKeys()[1]);
 });
 
 test("customer login reloads the account cart and can manage addresses",async({page})=>{

@@ -268,8 +268,16 @@ def update_online_order_status(
             cursor.execute("""
                 UPDATE dbo.GIAO_DICH_THANH_TOAN
                 SET TRANGTHAI = 'THAT_BAI', NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ? AND PHUONG_THUC = 'VNPAY'
-                  AND TRANGTHAI = 'CHO_THANH_TOAN';
+                WHERE MADH = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+            """, order_code)
+            cursor.execute("""
+                UPDATE dbo.DON_HANG_ONLINE
+                SET TRANGTHAI_THANH_TOAN = 'THAT_BAI',
+                    NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ?
+                  AND TRANGTHAI_THANH_TOAN IN (
+                      'CHUA_THANH_TOAN', 'CHO_THANH_TOAN', 'COD_CHO_THU'
+                  );
             """, order_code)
         elif payload.status == "DA_XAC_NHAN":
             if payment_status == "THAT_BAI":
