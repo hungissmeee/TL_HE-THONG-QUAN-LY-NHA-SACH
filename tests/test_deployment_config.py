@@ -34,8 +34,16 @@ class DeploymentConfigTests(unittest.TestCase):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
         self.assertNotIn("$1http://", script)
         self.assertNotIn("MatchEvaluator", script)
-        self.assertIn("$CurrentEnv = [string]::Join", script)
+        self.assertIn("$CurrentEnv = @($UpdatedLines) -join [Environment]::NewLine", script)
+        self.assertNotIn("$UpdatedLines.ToArray()", script)
         self.assertIn("[System.IO.File]::WriteAllText", script)
+
+    def test_start_script_migrates_public_hostname_and_vnpay_test_endpoint(self):
+        script = (ROOT / "start.ps1").read_text(encoding="utf-8")
+        self.assertIn(r"(?i)\\b[A-Za-z0-9-]+\\.ddns\\.net\\b", script)
+        self.assertIn("'hungissmeee.ddns.net'", script)
+        self.assertIn(r"(?i)sandbox\\.vnpayment\\.vn", script)
+        self.assertIn("'sandbox.vnpaytest.vn'", script)
 
     def test_session_encryption_key_is_generated_once_and_not_committed(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
