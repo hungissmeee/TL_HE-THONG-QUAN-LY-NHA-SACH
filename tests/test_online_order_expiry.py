@@ -62,7 +62,7 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         self.assertIn("P.TRANGTHAI = 'CHO_THANH_TOAN'", statements)
         self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", statements)
         self.assertIn("TRANGTHAI = 'HET_HAN'", statements)
-        self.assertIn("TRANGTHAI = 'DA_GIAI_PHONG'", statements)
+        self.assertIn("ELSE 'DA_GIAI_PHONG'", statements)
         self.assertIn("TRANGTHAI_THANH_TOAN = 'HET_HAN'", statements)
         self.assertIn("LICH_SU_DON_HANG", statements)
         self.assertEqual(connection.fake_cursor.statements[1][1], (500,))
