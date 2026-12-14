@@ -4,7 +4,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 
 ## Hai ứng dụng frontend độc lập
 
-- **Quản trị nhân viên:** Vite chạy tại `BOOKSTORE_VITE_PORT` (mặc định `12345`), entry `index.html`, source `src/main.tsx`, build output `web/dist-admin`.
+- **Quản trị nhân viên:** source `src/main.tsx`, build output `web/dist-admin`; production được phục vụ qua static server loopback tại `127.0.0.1:12345`, Caddy proxy qua HTTPS path `/admin/`. Vite dev server chỉ dùng cho phát triển nội bộ.
 - **Cửa hàng khách hàng:** bản build tĩnh tại `web/dist-shop`, entry `storefront.html`, source `src/shop-main.tsx`; Caddy phục vụ công khai qua HTTPS.
 - Cả hai frontend gọi cùng FastAPI tại `BOOKSTORE_API_TARGET` (mặc định `http://127.0.0.1:8000`). Chúng không còn dùng chung một route hoặc một bundle frontend.
 - Chạy riêng bằng `npm run dev:admin` và `npm run dev:shop`; build riêng bằng `npm run build:admin` và `npm run build:shop`.
@@ -14,8 +14,8 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 1. Cài Python 3.11+, Node.js 20+, SQL Server và Microsoft ODBC Driver 18.
 2. Sao chép `.env.example` ở thư mục gốc thành `.env`; cập nhật các biến `BOOKSTORE_SQL_*` và SQL Login dịch vụ Shop.
 3. Cài Caddy trên Windows và bảo đảm lệnh `caddy version` chạy được trong PowerShell.
-4. Từ thư mục gốc chạy `.\start.ps1`; script build Shop và khởi chạy Backend, Admin và Caddy.
-5. Caddy phục vụ Shop tĩnh qua HTTPS; Admin Vite chỉ mở trong LAN ở port 12345. Trên chính máy chủ, Admin có thể mở bằng `http://localhost:12345`.
+4. Từ thư mục gốc chạy `.\start.ps1`; script build cả Admin và Shop, sau đó khởi chạy Backend, Admin static server và Caddy.
+5. Truy cập Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`. Admin upstream giữ port 12345 nhưng chỉ bind `127.0.0.1`; không mở cổng này ra LAN/Internet.
 
 Chạy thủ công khi phát triển: backend dùng `python -m backend`; Admin dùng `npm run dev:admin`; Shop dev server tùy chọn dùng `npm run dev:shop` trên loopback port 5173. Cả hai Vite server proxy `/api` về FastAPI tại `127.0.0.1:8000`.
 
@@ -53,8 +53,9 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 
 ## Triển khai HTTPS
 
-- Caddy nhận port 80/443, tự chuyển HTTP sang HTTPS, phục vụ `web/dist-shop` và chuyển `/api/*` tới FastAPI.
-- Admin vẫn ở `http://IP-LAN:12345`, chỉ cho phép mạng LAN.
-- Chạy các tiến trình bằng `start.ps1`; script build Shop và mở Backend, Admin, Caddy.
-- Router chỉ forward TCP 80 và 443. Không forward 12345, 8000 hoặc SQL Server.
+- Caddy nhận port 80/443 và cấp TLS cho cả Shop và Admin trên cùng hostname.
+- Shop phục vụ tại `/`; Admin tại `/admin/`; API tại `/api/*`.
+- Admin production static server bind `127.0.0.1:12345`; không đưa Vite HMR/dev server ra Internet.
+- Chạy các tiến trình bằng `start.ps1`; script build Admin/Shop và mở Backend, Admin static server, Caddy.
+- Router chỉ forward TCP 80 và 443. Không forward 12345, 5173, 8000 hoặc SQL Server.
 - Xem [hướng dẫn Caddy/HTTPS](../docs/WEB_PUBLIC_DEPLOYMENT.md).

@@ -14,7 +14,7 @@ function envPort(value: string | undefined, fallback: number): number {
   return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : fallback;
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   // Keep one .env file at the repository root for both Vite and FastAPI.
   const env = loadEnv(mode, projectRoot, "");
   const allowedHosts = (env.BOOKSTORE_VITE_ALLOWED_HOSTS || "localhost,127.0.0.1")
@@ -24,6 +24,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir: projectRoot,
+    base: command === "build" ? "/admin/" : "/",
     plugins: [react()],
     build: { outDir: "dist-admin", emptyOutDir: true },
     server: {

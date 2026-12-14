@@ -41,7 +41,7 @@ if ($MissingDefaults.Count -gt 0) {
     Write-Host "Da bo sung bien moi vao .env va giu nguyen cau hinh da co."
 }
 
-# Keep Admin on LAN HTTP while the public Shop is served by Caddy over HTTPS.
+# Keep local services on loopback. Caddy is the only public entry point.
 $UpdatedLines = New-Object 'System.Collections.Generic.List[string]'
 foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     if ($Line -match '^\s*BOOKSTORE_DOMAIN\s*=') {
@@ -51,6 +51,9 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     # Migrate only the previous default Admin port; move the default Shop listener from public port 80 to loopback 5173.
     if ($Line -match '^\s*BOOKSTORE_VITE_PORT\s*=\s*8081\s*(#.*)?$') {
         $Line = $Line.Replace('8081', '12345')
+    }
+    if ($Line -match '^\s*BOOKSTORE_VITE_HOST\s*=') {
+        $Line = 'BOOKSTORE_VITE_HOST=127.0.0.1'
     }
     if ($Line -match '^\s*BOOKSTORE_SHOP_VITE_HOST\s*=') {
         $Line = 'BOOKSTORE_SHOP_VITE_HOST=127.0.0.1'
@@ -152,9 +155,14 @@ if (-not (Test-Path -LiteralPath $Caddyfile)) {
     throw "Khong tim thay Caddyfile tai thu muc goc repository."
 }
 
-Write-Host "Dang build Shop de Caddy phuc vu file tinh..."
+Write-Host "Dang build Admin va Shop cho Caddy..."
 Push-Location $WebDirectory
 try {
+    npm run build:admin
+    if ($LASTEXITCODE -ne 0) {
+        throw "Khong build duoc Admin frontend."
+    }
+
     npm run build:shop
     if ($LASTEXITCODE -ne 0) {
         throw "Khong build duoc Shop frontend."
@@ -162,6 +170,11 @@ try {
 }
 finally {
     Pop-Location
+}
+
+$AdminBuild = Join-Path $WebDirectory "dist-admin"
+if (-not (Test-Path -LiteralPath (Join-Path $AdminBuild "index.html"))) {
+    throw "Khong tim thay web\dist-admin\index.html sau khi build Admin."
 }
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
@@ -190,7 +203,12 @@ $EscapedPython = $Python.Replace("'", "''")
 $EscapedCaddy = $CaddyPath.Replace("'", "''")
 $EscapedCaddyfile = $Caddyfile.Replace("'", "''")
 $BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
-$AdminCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:admin"
+$AdminServerScript = Join-Path (Join-Path $ProjectRoot 'scripts') 'serve_admin.py'
+if (-not (Test-Path -LiteralPath $AdminServerScript)) {
+    throw "Khong tim thay scripts\serve_admin.py."
+}
+$EscapedAdminServer = $AdminServerScript.Replace("'", "''")
+$AdminCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
 $CaddyCommandLine = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
 
 Write-Host "Kiem tra Caddyfile..."
@@ -205,11 +223,26 @@ finally {
     Pop-Location
 }
 
-Write-Host "Dang mo backend, Admin va Caddy trong ba cua so PowerShell rieng..."
+# Do not spawn duplicate BookHub processes when a previous start is still running.
+$RequiredPorts = @(80, 443, 8000, 12345)
+$PortConflicts = @()
+foreach ($Port in $RequiredPorts) {
+    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    foreach ($Listener in $Listeners) {
+        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
+        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
+        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
+    }
+}
+if ($PortConflicts.Count -gt 0) {
+    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
+}
+
+Write-Host "Dang mo backend, Admin static server va Caddy trong ba cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
-Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
 )
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
@@ -217,6 +250,6 @@ Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -Argumen
 )
 
 Write-Host "SHOP:  https://hungissmeee.ddns.net (Caddy HTTPS)"
-Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT) - chi truy cap trong LAN"
+Write-Host "ADMIN: https://hungissmeee.ddns.net/admin/ (Caddy HTTPS; upstream 127.0.0.1:12345)"
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
 Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."

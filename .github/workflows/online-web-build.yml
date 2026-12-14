@@ -24,16 +24,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - run: npm install
       - run: npm run build:admin
       - run: npm run build:shop
-      - name: Smoke test Shop dev server and Admin on port 12345
+      - name: Smoke test Shop Vite and production Admin server on port 12345
         shell: bash
         run: |
           set -euo pipefail
           ./node_modules/.bin/vite --config vite.shop.config.ts --host 127.0.0.1 --port 5173 > /tmp/bookhub-shop-vite.log 2>&1 &
           SHOP_PID=$!
-          ./node_modules/.bin/vite --config vite.config.ts --host 127.0.0.1 > /tmp/bookhub-admin-vite.log 2>&1 &
+          cd ..
+          python scripts/serve_admin.py > /tmp/bookhub-admin-static.log 2>&1 &
           ADMIN_PID=$!
           cleanup() {
             pkill -TERM -P "$SHOP_PID" 2>/dev/null || true
@@ -45,7 +49,8 @@ jobs:
 
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:5173/ -o /tmp/bookhub-shop.html \
-              && curl -fsS http://127.0.0.1:12345/ -o /tmp/bookhub-admin.html; then
+              && curl -fsS http://127.0.0.1:12345/ -o /tmp/bookhub-admin.html \
+              && curl -fsS http://127.0.0.1:12345/health-check -o /tmp/bookhub-admin-route.html; then
               break
             fi
             sleep 1
@@ -57,10 +62,17 @@ jobs:
             exit 1
           fi
           if ! grep -Fq "Hệ thống quản lý nhà sách" /tmp/bookhub-admin.html; then
-            echo "Admin on port 12345 did not serve index.html"
-            cat /tmp/bookhub-admin-vite.log
+            echo "Production Admin server on port 12345 did not serve index.html"
+            cat /tmp/bookhub-admin-static.log
             exit 1
           fi
-          echo "Shop :5173 and Admin :12345 returned their expected entry pages."
-
-
+          if ! grep -Eq "/admin/assets/.*\.js" /tmp/bookhub-admin.html; then
+            echo "Admin production build does not use the /admin/ asset prefix"
+            cat /tmp/bookhub-admin.html
+            exit 1
+          fi
+          if ! cmp -s /tmp/bookhub-admin.html /tmp/bookhub-admin-route.html; then
+            echo "Unknown Admin routes must fall back to index.html"
+            exit 1
+          fi
+          echo "Shop :5173 and production Admin :12345 passed smoke tests."

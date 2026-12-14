@@ -1,38 +1,37 @@
-# BookHub Online – triển khai HTTPS bằng Caddy trên Windows
+# BookHub Online – triển khai Shop và Admin qua HTTPS bằng Caddy trên Windows
 
-## 1. Kiến trúc
+## 1. Kiến trúc và địa chỉ
 
-- Shop công khai: Caddy lắng nghe TCP 80/443, tự chuyển HTTP sang HTTPS và phục vụ bản build tại `web/dist-shop`.
-- API: Caddy proxy `/api/*` đến FastAPI ở `127.0.0.1:8000`.
-- Admin: Vite lắng nghe `0.0.0.0:12345`, chỉ cho phép truy cập từ LAN qua Windows Firewall.
-- SQL Server: chỉ truy cập nội bộ; tuyệt đối không forward port 1433 ra Internet.
+Cả Shop và Admin dùng chung hostname công khai. Caddy là điểm vào duy nhất từ Internet, tự cấp/gia hạn TLS và phân tuyến theo đường dẫn:
 
-| Phân hệ | Địa chỉ | Phạm vi |
+| Phân hệ | Địa chỉ công khai | Dịch vụ nội bộ |
 |---|---|---|
-| Shop | `https://hungissmeee.ddns.net` | Công khai |
-| HTTP Shop | `http://hungissmeee.ddns.net` | Caddy chuyển sang HTTPS |
-| Admin | `http://IP-LAN-MAY-CHU:12345` (trên máy chủ: `http://127.0.0.1:12345`) | Chỉ mạng LAN |
-| API | `127.0.0.1:8000` | Chỉ máy chủ |
+| Shop | `https://hungissmeee.ddns.net/` | Caddy phục vụ `web/dist-shop` |
+| Admin | `https://hungissmeee.ddns.net/admin/` | Caddy proxy tới `127.0.0.1:12345` |
+| FastAPI | `https://hungissmeee.ddns.net/api/` | Caddy proxy tới `127.0.0.1:8000` |
 
-Admin hiện vẫn dùng HTTP trong LAN; không đăng nhập Admin trên Wi-Fi công cộng hoặc mạng không tin cậy. Shop công khai bắt buộc HTTPS.
+Port `12345` vẫn được giữ nguyên cho Admin, nhưng production không chạy Vite dev server. `start.ps1` build Admin thành tệp tĩnh tại `web/dist-admin`; một static server nhỏ bằng Python chỉ bind `127.0.0.1:12345`. Caddy bỏ prefix `/admin` trước khi proxy. Vite HMR và source dev server không được đưa ra Internet.
+
+Caddy API quản trị nội bộ bị tắt bằng `admin off`. Không mở port 2019, 12345, 5173, 8000 hoặc SQL Server trên router.
 
 ## 2. Điều kiện trước khi chạy
 
-1. Windows có Python, Node.js, Microsoft ODBC Driver 18 và `sqlcmd`. Caddy nhận HTTP challenge trên port 80 và phục vụ HTTPS trên port 443.
-2. Cài Caddy và đảm bảo `caddy version` chạy được trong PowerShell; có thể đặt `caddy.exe` ở thư mục gốc repository.
-3. Tên miền `hungissmeee.ddns.net` trỏ tới IP WAN hiện tại.
-4. Router forward TCP 80 và 443 về máy chủ. Nếu ISP dùng CGNAT hoặc chặn inbound, cần xử lý với ISP hoặc dùng tunnel HTTPS.
+1. Windows có Python, Node.js, Microsoft ODBC Driver 18 và SQL Server.
+2. Cài Caddy, bảo đảm `caddy version` chạy được trong PowerShell.
+3. DNS `hungissmeee.ddns.net` trỏ tới IP WAN hiện tại.
+4. Router forward TCP 80 và 443 về máy Windows chạy Caddy.
+5. Nếu ISP dùng CGNAT hoặc chặn inbound, cần xử lý với ISP hoặc dùng tunnel HTTPS có hỗ trợ hostname này.
 
-Caddy tự xin/gia hạn chứng chỉ khi DNS đúng và cổng 80/443 có thể truy cập từ Internet.
+Caddy tự xin và gia hạn chứng chỉ khi DNS đúng, port 80/443 truy cập được từ Internet và không có dịch vụ khác chiếm các cổng đó.
 
 ## 3. Cấu hình .env và khóa session
 
-Lần chạy đầu, `start.ps1` tạo `.env` từ `.env.example` và dừng để người quản trị điền thông tin SQL. Kiểm tra `BOOKSTORE_ONLINE_SQL_USER` và `BOOKSTORE_ONLINE_SQL_PASSWORD` trước khi chạy lại.
+Giữ file `.env` ở thư mục gốc. `start.ps1` sẽ bổ sung biến còn thiếu từ `.env.example`, giữ lại bí mật hiện có và ép Vite dev host về loopback.
 
-Các giá trị web chính:
+Các cấu hình web chính:
 
 ```dotenv
-BOOKSTORE_VITE_HOST=0.0.0.0
+BOOKSTORE_VITE_HOST=127.0.0.1
 BOOKSTORE_VITE_PORT=12345
 BOOKSTORE_API_HOST=127.0.0.1
 BOOKSTORE_API_PORT=8000
@@ -40,81 +39,105 @@ BOOKSTORE_API_WORKERS=1
 BOOKSTORE_API_PROXY_HEADERS=true
 BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1
 BOOKSTORE_STOREFRONT_URL=https://hungissmeee.ddns.net
-BOOKSTORE_VNPAY_RETURN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
-BOOKSTORE_VNPAY_IPN_URL=https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
+BOOKSTORE_WEB_ALLOWED_ORIGINS=https://hungissmeee.ddns.net
 ```
 
-Khi chạy lần đầu, `start.ps1` tự sinh `BOOKSTORE_SESSION_ENCRYPTION_KEY` và lưu vào `.env`. Khóa này dùng mã hóa mật khẩu SQL nhân viên trong kho session. Không xóa hoặc thay khóa; backup `.env` riêng tư cùng database. Nếu mất khóa, tất cả session nhân viên hiện tại sẽ buộc đăng nhập lại sau khi thay khóa.
+Giữ nguyên `BOOKSTORE_SESSION_ENCRYPTION_KEY`; không xóa, thay đổi hoặc commit khóa này. File `.env` chứa bí mật SQL và VNPay, cần được backup riêng tư cùng database.
 
-Backend lưu session Shop, session Admin và bộ đếm chống dò trong SQL Server, nên session có thể được đọc từ worker khác và không mất khi tiến trình restart. API vẫn mặc định một worker; chỉ tăng `BOOKSTORE_API_WORKERS` sau khi đã kiểm tra tải SQL Server và connection pool.
+Session Admin và Shop được lưu trong SQL Server. Backend chỉ bind loopback port 8000 và chỉ nhận forwarded headers từ Caddy (127.0.0.1).
 
-## 4. Migrations
+## 4. Cập nhật và khởi động
 
-Trên database hiện hữu, backup trước rồi chạy những migration còn thiếu từ `database/migrations`. Các migration BookHub Online mới nhất là:
+Đóng các cửa sổ Backend, Admin và Caddy cũ bằng Ctrl+C. Sau khi pull mã mới, mở PowerShell tại thư mục gốc:
 
-- `033_storefront_customer_addresses_and_order_reads.sql`
-- `034_persistent_sessions_and_rate_limits.sql`
+```powershell
+git pull origin feature/bookhub-online
+.\start.ps1
+```
 
-Có thể kiểm tra health sau khi cập nhật:
+Script sẽ:
+
+1. Cập nhật các biến còn thiếu trong `.env` và giữ nguyên bí mật.
+2. Build Admin (`npm run build:admin`) và Shop (`npm run build:shop`).
+3. Kiểm tra static build Admin đã tồn tại.
+4. Kiểm tra các port 80, 443, 8000, 12345 trước khi mở tiến trình; nếu đang bị chiếm thì dừng với thông báo PID để tránh tạo bản chạy trùng.
+5. Validate Caddyfile.
+6. Mở Backend, Admin static server và Caddy trong ba cửa sổ PowerShell.
+
+Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không chạy `npm run dev:admin` trong cấu hình public production.
+
+## 5. Caddy routing và SSL
+
+- `/api/*` được proxy tới FastAPI `127.0.0.1:8000`.
+- `/admin` redirect sang `/admin/`.
+- `/admin/*` được Caddy strip prefix `/admin` rồi proxy tới static server `127.0.0.1:12345`.
+- Các đường dẫn còn lại do Caddy phục vụ từ `web/dist-shop` và fallback về `storefront.html`.
+- Admin build sử dụng Vite base path `/admin/`, vì vậy URL JS/CSS/assets tiếp tục đúng khi Caddy strip prefix.
+- Caddy tự quản lý certificate HTTPS cho hostname; Shop, Admin và API đều sử dụng cùng TLS origin. Cookie Secure, HttpOnly, SameSite và CSRF tiếp tục do backend quản lý.
+
+Không cần thêm DDNS record hoặc certificate hostname mới.
+
+## 6. Windows Firewall và router
+
+Mở PowerShell quyền Administrator, chỉ tạo rule inbound cho Caddy:
+
+```powershell
+New-NetFirewallRule -DisplayName "BookHub Caddy HTTP HTTPS" -Direction Inbound -Protocol TCP -LocalPort 80,443 -RemoteAddress Any -Action Allow
+```
+
+Nếu trước đây đã tạo rule cho Admin port 12345, xóa rule cũ:
+
+```powershell
+Get-NetFirewallRule -DisplayName "BookHub Admin LAN 12345" -ErrorAction SilentlyContinue |
+    Remove-NetFirewallRule
+```
+
+Router chỉ forward TCP 80 và 443. Không forward 12345, 5173, 8000, 2019 hoặc SQL Server. Admin upstream chỉ bind loopback nên không thể truy cập trực tiếp từ thiết bị LAN/Internet qua IP máy chủ.
+
+## 7. Kiểm tra sau triển khai
+
+Chạy từ máy chủ:
 
 ```powershell
 Invoke-RestMethod https://hungissmeee.ddns.net/api/v1/health/live
 Invoke-RestMethod https://hungissmeee.ddns.net/api/v1/health/ready
+Invoke-WebRequest https://hungissmeee.ddns.net/admin/ -UseBasicParsing
 ```
 
-`ready` phải trả `status=ready`, `session_store=sqlserver` và `storefront_session_store=sqlserver`. Nếu trả 503, kiểm tra quyền SQL Login online, migration 034 và khóa mã hóa trong `.env`.
+Kiểm tra:
+- Shop mở tại `https://hungissmeee.ddns.net/`.
+- Admin mở tại `https://hungissmeee.ddns.net/admin/` và hiển thị màn hình đăng nhập.
+- Đăng nhập bằng SQL Login nhân viên đã được cấp quyền; thử một thao tác GET và một thao tác ghi có CSRF để xác nhận phiên cookie Secure hoạt động.
+- Đăng xuất, đăng nhập lại và kiểm tra session vẫn tồn tại sau khi reload.
+- `/admin` redirect `/admin/`.
+- Port 12345 chỉ nghe trên `127.0.0.1`; không truy cập trực tiếp được từ thiết bị khác.
+- HTTP port 80 chuyển sang HTTPS và trình duyệt nhận certificate hợp lệ.
 
-## 5. Chạy BookHub
-
-Đóng Backend/Admin/Caddy cũ bằng Ctrl+C, sau đó ở thư mục gốc:
+Kiểm tra listener nội bộ:
 
 ```powershell
-.\start.ps1
+Get-NetTCPConnection -State Listen -LocalPort 12345,8000,80,443 |
+    Select-Object LocalAddress,LocalPort,OwningProcess
 ```
 
-Script kiểm tra dependencies, build Shop, validate Caddyfile rồi mở Backend, Admin và Caddy trong ba cửa sổ PowerShell. Giữ các cửa sổ chạy trong thời gian sử dụng.
+Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/443.
 
-Caddy phục vụ tệp tĩnh Shop, fallback các route frontend về `storefront.html`, proxy `/api/*` và tự chuyển HTTP sang HTTPS.
+## 8. Logs, health và backup
 
-## 6. Windows Firewall và router
-
-Mở PowerShell quyền Administrator:
-
-```powershell
-New-NetFirewallRule -DisplayName "BookHub Caddy HTTP HTTPS" -Direction Inbound -Protocol TCP -LocalPort 80,443 -RemoteAddress Any -Action Allow
-New-NetFirewallRule -DisplayName "BookHub Admin LAN 12345" -Direction Inbound -Protocol TCP -LocalPort 12345 -RemoteAddress LocalSubnet -Action Allow
-```
-
-Chỉ forward TCP 80 và 443 đến máy Windows. Không forward 12345, 5173, 8000 hoặc SQL Server. Nếu trước đây có firewall rule cho phép Admin từ mọi IP, hãy xóa rule rộng đó.
-
-## 7. Logs, health và backup
-
-- Backend ghi log luân phiên hằng ngày tại `logs/bookhub-api-<pid>.log` (mỗi worker một file), giữ 14 ngày. Log không ghi request body, cookie, token hay query string.
+- Backend log xoay vòng tại `logs/bookhub-api-<pid>.log`, không ghi body, cookie, token hay query string.
 - `/api/v1/health/live` kiểm tra tiến trình; `/api/v1/health/ready` kiểm tra SQL và kho session/rate-limit.
-- Dùng `scripts/backup_database.ps1` để backup database và chạy `RESTORE VERIFYONLY`. SQL Server service account cần quyền ghi thư mục backup; Windows user chạy script cần quyền SQL BACKUP DATABASE.
-- Đặt script trong Windows Task Scheduler, ví dụ chạy hằng ngày. Giữ bản backup ngoài máy chủ và kiểm tra restore định kỳ vào database riêng; VERIFYONLY không thay thế diễn tập restore.
-- Backup file `.env` riêng tư cùng lúc với database vì trong đó có khóa giải mã session và bí mật tích hợp.
+- Dùng `scripts/backup_database.ps1` để backup và chạy `RESTORE VERIFYONLY`; cần diễn tập restore vào database riêng.
+- Backup `.env` riêng tư cùng database.
 
-Ví dụ chạy backup:
+## 9. VNPay
 
-```powershell
-.\scripts\backup_database.ps1 -SqlServer localhost -BackupDirectory "D:\SQLBackups\BookHub" -RetentionDays 14
-```
-
-## 8. VNPay
-
-Cả Return URL và IPN URL đều dùng HTTPS:
+Return URL và IPN URL không thay đổi:
 
 ```text
 https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
 https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
-Đăng ký IPN URL chính xác trong Merchant Sandbox. Return URL chỉ hiển thị trạng thái; IPN có chữ ký hợp lệ mới là căn cứ backend cập nhật thanh toán. Kiểm thử sandbox/live trên host thật vẫn cần cấu hình merchant credentials hợp lệ.
+## 10. Bảo vệ Admin
 
-## 9. Giới hạn còn lại
-
-- Admin UI là Vite development server, nên vẫn cần giới hạn LAN/VPN/firewall; chưa phải mô hình public production.
-- Backup script có VERIFYONLY nhưng cần diễn tập restore định kỳ.
-- Cần giám sát uptime và thông báo cảnh báo bên ngoài; health endpoints hiện cung cấp dữ liệu để tích hợp Uptime Kuma hoặc hệ thống giám sát khác.
-- Cần kiểm thử thanh toán VNPay thực tế và hoàn thiện nghiệp vụ vận chuyển/đổi trả trước khi mở bán chính thức.
+Admin công khai qua HTTPS nên bất kỳ ai cũng có thể nhìn thấy màn hình đăng nhập; dữ liệu và thao tác vẫn cần SQL Login nhân viên hợp lệ, kiểm tra quyền SQL ở mỗi request, CSRF và giới hạn đăng nhập. Không dùng tài khoản SQL có quyền quản trị database cho người dùng thường. Nếu muốn giới hạn thêm nguồn truy cập, có thể bổ sung VPN hoặc IP allowlist ở Caddy/Firewall.

@@ -1,13 +1,23 @@
+{
+    # The Caddy management API is unnecessary for this single-host deployment.
+    admin off
+}
+
 hungissmeee.ddns.net {
     encode zstd gzip
 
-    # Send API requests directly to FastAPI; preserve the original HTTPS scheme.
+    redir /admin /admin/ 308
+
     @api path /api/*
     handle @api {
         reverse_proxy 127.0.0.1:8000
     }
 
-    # Serve the compiled customer storefront and support client-side routes.
+    # Keep Admin on port 12345 internally; Caddy is the only public entry point.
+    handle_path /admin/* {
+        reverse_proxy 127.0.0.1:12345
+    }
+
     handle {
         root * ./web/dist-shop
         try_files {path} /storefront.html
@@ -16,7 +26,9 @@ hungissmeee.ddns.net {
 
     header {
         X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
         Strict-Transport-Security "max-age=31536000"
     }
 }
