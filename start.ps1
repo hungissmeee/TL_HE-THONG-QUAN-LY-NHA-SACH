@@ -79,16 +79,21 @@ $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
 $BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
-$FrontendCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev"
+$AdminCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:admin"
+$ShopCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:shop"
 
-Write-Host "Dang mo backend va Vite trong hai cua so PowerShell rieng..."
+Write-Host "Dang mo backend, Admin va Shop trong ba cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
-    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $FrontendCommand
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
+)
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $ShopCommand
 )
 
-Write-Host "Frontend: http://qhung.ddns.net"
-Write-Host "Backend noi bo: http://127.0.0.1:8000"
-Write-Host "Dung tung cua so PowerShell backend/frontend bang Ctrl+C khi can."
+Write-Host "ADMIN: http://localhost:80 (BOOKSTORE_VITE_PORT)"
+Write-Host "SHOP:  http://localhost:8081 (BOOKSTORE_SHOP_VITE_PORT)"
+Write-Host "API:   http://127.0.0.1:8000"
+Write-Host "Dung tung cua so PowerShell bang Ctrl+C khi can."
