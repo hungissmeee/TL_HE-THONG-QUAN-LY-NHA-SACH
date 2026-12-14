@@ -57,6 +57,19 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER", script)
         self.assertNotIn("db_owner", script)
 
+    def test_read_only_database_verification_script_checks_migration_and_least_privilege(self):
+        script = (ROOT / "scripts" / "verify_online_database.sql").read_text(encoding="utf-8")
+        self.assertIn("BOOKHUB_WEB_SESSION", script)
+        self.assertIn("BOOKHUB_STOREFRONT_SESSION", script)
+        self.assertIn("BOOKHUB_RATE_LIMIT", script)
+        self.assertIn("rl_OnlineStoreApi", script)
+        self.assertIn("EXECUTE AS USER = N'bookhub_online_api'", script)
+        self.assertIn("REVERT;", script)
+        self.assertIn("HAS_PERMS_BY_NAME", script)
+        self.assertNotIn("CREATE TABLE", script)
+        self.assertNotIn("ALTER TABLE", script)
+        self.assertNotIn("DROP TABLE", script)
+
     def test_start_script_writes_utf8_without_bom(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
         self.assertIn("UTF8Encoding", script)
