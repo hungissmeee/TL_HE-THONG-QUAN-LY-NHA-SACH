@@ -3,7 +3,7 @@
 > **Chạy bản web thử nghiệm:** checkout nhánh `refactor-web`, cài `python -m pip install -r backend/requirements.txt` và `npm install` trong `web`; sao chép file gốc `.env.example` thành `.env`, chỉnh cấu hình SQL Server, sau đó chạy `.\start.ps1` trên Windows để mở FastAPI và Vite. Mẫu thử nghiệm dùng Vite HTTP cổng 80, hostname `hungissmeee.ddns.net`, proxy API về FastAPI cổng 8000. HTTP không mã hóa mật khẩu/cookie; chỉ sử dụng tài khoản và dữ liệu thử nghiệm. Chi tiết xem [web/README.md](web/README.md) và [backend/README.md](backend/README.md). Backend hiện lưu session trong RAM và chỉ hỗ trợ một worker.
 
 
-# Hệ thống quản lý nhà sách
+# Nhà sách Lạc Việt – Hệ thống quản lý
 
 Ứng dụng desktop hỗ trợ quản lý hoạt động của nhà sách, được xây dựng bằng **Python**, **PySide6** và **Microsoft SQL Server**. Hệ thống tập trung vào quản lý hàng hóa, nhập kho, bán hàng, đổi trả, nhân viên, ca làm việc, khuyến mãi và báo cáo.
 
@@ -11,7 +11,7 @@
 
 | Nội dung | Thông tin |
 |---|---|
-| Tên dự án | Hệ thống quản lý nhà sách |
+| Tên dự án | Nhà sách Lạc Việt |
 | Môn học | Công nghệ phần mềm |
 | Ngôn ngữ | Python 3.11 trở lên |
 | Giao diện desktop | PySide6 / Qt |

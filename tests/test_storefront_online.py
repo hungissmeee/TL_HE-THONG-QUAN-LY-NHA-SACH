@@ -82,14 +82,18 @@ class StorefrontSecurityTests(unittest.TestCase):
 class _FakeGenreCursor:
     def __init__(self):
         self.query = ""
+        self.queries = []
         self.closed = False
 
     def execute(self, query):
         self.query = query
+        self.queries.append(query)
         return self
 
     def fetchall(self):
-        return [("TL001", "Manga", 24), ("TL002", "Fantasy", 0)]
+        if "THE_LOAI TL" in self.query:
+            return [("TL001", "Manga", 24), ("TL002", "Fantasy", 0)]
+        return [("book", "Sách", 18), ("other", "Sản phẩm khác", 9)]
 
     def close(self):
         self.closed = True
@@ -190,7 +194,16 @@ class _FakeProductCursor:
         return self
 
     def fetchall(self):
-        return [("SP001", "Book", "book", "Short", 100000, 0, 3, None, "Publisher", "Author")]
+        if "other" in self.params:
+            return [(
+                "SP002", "Bộ bút màu", "bo-but-mau", "Mô tả", 85000, 0, 12, None,
+                None, None, "Hộp", "Sản phẩm khác", "Lạc Việt", "Việt Nam",
+                None, "8930000000002",
+            )]
+        return [(
+            "SP001", "Sách", "sach", "Mô tả", 100000, 0, 3, None,
+            "NXB", "Tác giả", "Cuốn", "Sách", None, None, None, "9780000000001",
+        )]
 
     def close(self):
         self.closed = True
@@ -209,7 +222,7 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
         connection = _FakeProductConnection()
 
         result = list_store_products(
-            keyword="", genre=None, sort="newest", limit=24, offset=0,
+            keyword="", genre=None, product_type=None, sort="newest", limit=24, offset=0,
             connection=connection,
         )
 
@@ -219,6 +232,32 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
         self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", connection.fake_cursor.query)
         self.assertTrue(connection.fake_cursor.closed)
 
+    def test_product_list_returns_generic_fields_and_accepts_product_type_filter(self):
+        connection = _FakeProductConnection()
+
+        result = list_store_products(
+            keyword="",
+            genre=None,
+            product_type="other",
+            sort="newest",
+            limit=24,
+            offset=0,
+            connection=connection,
+        )
+
+        item = result["items"][0]
+        self.assertEqual(item["product_type"], "Sản phẩm khác")
+        self.assertEqual(item["unit"], "Hộp")
+        self.assertEqual(item["brand"], "Lạc Việt")
+        self.assertEqual(item["brand_origin"], "Việt Nam")
+        self.assertEqual(item["barcode"], "8930000000002")
+        self.assertIn("SPK.MASP", connection.fake_cursor.query)
+        self.assertIn("TH.TENTH", connection.fake_cursor.query)
+        self.assertIn("SP.BARCODE", connection.fake_cursor.query)
+        self.assertIn("'other' AND SPK.MASP IS NOT NULL", connection.fake_cursor.query)
+        self.assertIn("other", connection.fake_cursor.params)
+        self.assertTrue(connection.fake_cursor.closed)
+
     def test_public_genres_returns_product_counts_and_filters_hidden_products(self):
         connection = _FakeGenreConnection()
 
@@ -226,14 +265,21 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
 
         self.assertEqual(
             result,
-            {"items": [
-                {"code": "TL001", "name": "Manga", "product_count": 24},
-                {"code": "TL002", "name": "Fantasy", "product_count": 0},
-            ]},
+            {
+                "items": [
+                    {"code": "TL001", "name": "Manga", "product_count": 24},
+                    {"code": "TL002", "name": "Fantasy", "product_count": 0},
+                ],
+                "product_types": [
+                    {"code": "book", "name": "Sách", "product_count": 18},
+                    {"code": "other", "name": "Sản phẩm khác", "product_count": 9},
+                ],
+            },
         )
-        self.assertIn("SP.HIEN_THI_ONLINE = 1", connection.fake_cursor.query)
-        self.assertIn("SP.IS_DELETED = 0", connection.fake_cursor.query)
-        self.assertIn("TL.IS_DELETED", connection.fake_cursor.query)
+        combined_query = "\n".join(connection.fake_cursor.queries)
+        self.assertIn("SP.HIEN_THI_ONLINE = 1", combined_query)
+        self.assertIn("SP.IS_DELETED = 0", combined_query)
+        self.assertIn("TL.IS_DELETED", combined_query)
         self.assertTrue(connection.fake_cursor.closed)
 
 

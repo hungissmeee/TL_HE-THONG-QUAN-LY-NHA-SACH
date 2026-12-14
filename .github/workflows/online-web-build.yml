@@ -56,12 +56,12 @@ jobs:
             sleep 1
           done
 
-          if ! grep -Fq "BookHub – Nhà sách trực tuyến" /tmp/bookhub-shop.html; then
+          if ! grep -Fq "Nhà sách Lạc Việt – Sách và sản phẩm tiện ích" /tmp/bookhub-shop.html; then
             echo "Shop dev server on port 5173 did not serve storefront.html"
             cat /tmp/bookhub-shop-vite.log
             exit 1
           fi
-          if ! grep -Fq "Hệ thống quản lý nhà sách" /tmp/bookhub-admin.html; then
+          if ! grep -Fq "Nhà sách Lạc Việt – Hệ thống quản lý" /tmp/bookhub-admin.html; then
             echo "Production Admin server on port 12345 did not serve index.html"
             cat /tmp/bookhub-admin-static.log
             exit 1

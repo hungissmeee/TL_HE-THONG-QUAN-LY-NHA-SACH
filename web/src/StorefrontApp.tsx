@@ -1,18 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight,
-  ClipboardList, CreditCard, Home, LogOut, MapPin, Minus, Package,
-  Pencil, Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2,
-  RefreshCw, Truck, UserRound, X,
+  ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
+  ClipboardList, Gift, Home, LogOut, MapPin, Minus, Package, Pencil, PenLine,
+  Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
+  Truck, UserRound, X,
 } from "lucide-react";
 
 type Product = {
   product_code:string; name:string; slug:string|null; short_description:string|null;
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
-  publisher:string|null; authors:string|null;
+  publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
+  brand:string|null; brand_origin:string|null; manufactured_at:string|null; barcode:string|null;
 };
 type ProductDetail = Product & {
-  description:string|null; unit:string; isbn:string|null; publication_year:number|null;
+  description:string|null; isbn:string|null; publication_year:number|null;
   authors:string[]; genres:string[]; images:{url:string;alt:string|null;is_primary:boolean}[];
 };
 type CartItem = {
@@ -22,6 +23,7 @@ type CartItem = {
 type Cart = {cart_id:number;items:CartItem[];subtotal:number|string;item_count:number};
 type Customer = {customer_code:string;full_name:string;email:string;phone:string|null};
 type Genre = {code:string;name:string;product_count:number};
+type ProductTypeOption = {code:"book"|"other";name:string;product_count:number};
 type Address = {
   address_id:number;full_name:string;phone:string;province:string;district:string;
   ward:string|null;address_detail:string;is_default:boolean;note:string|null;
@@ -104,7 +106,7 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   if(!response.ok)throw new Error(payload.detail||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.");
   return payload;
 }
-const CHECKOUT_IDEMPOTENCY_STORAGE_KEY="bookhub.checkout.idempotency";
+const CHECKOUT_IDEMPOTENCY_STORAGE_KEY="lacviet.checkout.idempotency";
 function createIdempotencyKey(){
   const c=globalThis.crypto;
   if(c&&typeof c.randomUUID==="function")return c.randomUUID();
@@ -151,15 +153,19 @@ function Header({
   customer:Customer|null;count:number;search:string;setSearch:(v:string)=>void;onSearch:(e:FormEvent<HTMLFormElement>)=>void;
 }){
   return <header className="shop-header">
-    <div className="shop-topline"><span>Nhà sách trực tuyến BookHub</span><span><Truck size={14}/> Giao hàng toàn quốc · Hỗ trợ khách hàng</span></div>
+    <div className="shop-topline">
+      <span>NHÀ SÁCH LẠC VIỆT</span>
+      <span><Truck size={14}/> Giao hàng tận nơi · Hỗ trợ khách hàng</span>
+      <span className="shop-topline-support">Mua sắm an tâm mỗi ngày</span>
+    </div>
     <div className="shop-header-main">
-      <a className="shop-brand" href="/" aria-label="BookHub trang chủ">
-        <span className="shop-brand-mark"><BookOpen size={25}/></span>
-        <span><b>BookHub</b><small>Đọc sách, mở tương lai</small></span>
+      <a className="shop-brand" href="/" aria-label="Nhà sách Lạc Việt - Trang chủ">
+        <span className="shop-brand-mark"><b>LV</b></span>
+        <span><b>NHÀ SÁCH LẠC VIỆT</b><small>Tri thức · Sáng tạo · Tiện ích</small></span>
       </a>
       <form className="shop-search" onSubmit={onSearch}>
-        <Search size={18}/><input aria-label="Tìm kiếm sách" value={search}
-          onChange={e=>setSearch(e.target.value)} placeholder="Tìm sách, tác giả, ISBN..."/>
+        <Search size={18}/><input aria-label="Tìm kiếm sản phẩm" value={search}
+          onChange={e=>setSearch(e.target.value)} placeholder="Tìm sách, văn phòng phẩm, đồ dùng..."/>
         <button type="submit">Tìm kiếm</button>
       </form>
       <div className="shop-header-actions">
@@ -169,23 +175,30 @@ function Header({
       </div>
     </div>
     <nav className="shop-nav">
-      <a href="/"><Home size={15}/> Trang chủ</a><a href="/#store-products">Sách mới</a>
-      <a href="/#genres">Danh mục sách</a><a href="/orders/lookup">Theo dõi đơn hàng</a>
+      <a className="shop-nav-featured" href="/"><Home size={15}/> Trang chủ</a>
+      <a href="/?type=book">Sách</a><a href="/?type=other">Sản phẩm khác</a>
+      <a href="/#store-products">Hàng mới về</a><a href="/orders/lookup">Theo dõi đơn hàng</a>
       <a href="/account">Tài khoản của tôi</a><span className="shop-nav-trust"><ShieldCheck size={15}/> Thanh toán an toàn</span>
     </nav>
   </header>;
 }
-function BookCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()=>void}){
+function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()=>void}){
   const key=product.slug||product.product_code;
-  return <article className="book-card">
+  const isBook=product.product_type==="Sách";
+  const typeLabel=product.product_type||"Chưa phân loại";
+  const supportingText=isBook
+    ? [product.authors,product.publisher].filter(Boolean).join(" · ")
+    : [product.brand,product.brand_origin,product.unit].filter(Boolean).join(" · ");
+  return <article className="book-card product-card">
     <a className="book-cover" href={"/products/"+encodeURIComponent(key)}>
       {product.image_url?<img src={product.image_url} alt={product.name} loading="lazy"/>:
-        <span className="book-placeholder"><BookOpen size={35}/><small>BOOKHUB</small></span>}
+        <span className="book-placeholder"><Package size={35}/><small>LẠC VIỆT</small></span>}
+      <span className="product-type-tag">{typeLabel}</span>
       {product.stock_quantity<=0&&<span className="book-unavailable">Tạm hết hàng</span>}
     </a>
     <div className="book-card-body">
       <a className="book-title" href={"/products/"+encodeURIComponent(key)}>{product.name}</a>
-      <span className="book-author">{product.authors||product.publisher||"Sách và tri thức"}</span>
+      <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
       <strong className="book-price">{money(product.price)}</strong>
       <div className="book-card-actions"><span>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
         <button disabled={busy||product.stock_quantity<=0} onClick={onAdd} aria-label={"Thêm "+product.name+" vào giỏ"}><ShoppingBag size={15}/> Thêm vào giỏ</button>
@@ -243,7 +256,7 @@ function OrderView({
         </section>
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
-            <div><b>{item.name}</b><small>Mã sách: {item.product_code} · Số lượng: {item.quantity}</small></div><strong>{money(item.line_total)}</strong>
+            <div><b>{item.name}</b><small>Mã sản phẩm: {item.product_code} · Số lượng: {item.quantity}</small></div><strong>{money(item.line_total)}</strong>
           </div>)}
         </section>
       </div>
@@ -273,10 +286,12 @@ function StorefrontApp(){
     pathname.startsWith("/products/")?"product":pathname.startsWith("/orders/")?"order":"not-found";
   const productKey=page==="product"?pathname.slice("/products/".length):"";
   const orderKey=page==="order"?pathname.slice("/orders/".length):"";
+  const queryParams=new URLSearchParams(window.location.search);
   const [ready,setReady]=useState(false);
   const [customer,setCustomer]=useState<Customer|null>(null);
   const [cart,setCart]=useState<Cart|null>(null);
   const [genres,setGenres]=useState<Genre[]>([]);
+  const [productTypes,setProductTypes]=useState<ProductTypeOption[]>([]);
   const [products,setProducts]=useState<Product[]>([]);
   const [detail,setDetail]=useState<ProductDetail|null>(null);
   const [addresses,setAddresses]=useState<Address[]>([]);
@@ -287,9 +302,15 @@ function StorefrontApp(){
   const [ordersKeyword,setOrdersKeyword]=useState("");
   const [order,setOrder]=useState<OrderDetail|null>(null);
   const [refreshingOrder,setRefreshingOrder]=useState(false);
-  const [search,setSearch]=useState(new URLSearchParams(window.location.search).get("q")||"");
+  const [search,setSearch]=useState(queryParams.get("q")||"");
   const [sort,setSort]=useState("newest");
-  const [genre,setGenre]=useState("");
+  const [productType,setProductType]=useState<""|"book"|"other">(
+    queryParams.get("type")==="book"||queryParams.get("type")==="other"
+      ?queryParams.get("type") as "book"|"other":""
+  );
+  const [genre,setGenre]=useState(queryParams.get("genre")||"");
+  const [detailQuantity,setDetailQuantity]=useState(1);
+  const [activeImage,setActiveImage]=useState(0);
   const [hasMore,setHasMore]=useState(false);
   const [loading,setLoading]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -323,7 +344,8 @@ function StorefrontApp(){
   async function loadProducts(append=false){
     const offset=append?products.length:0;
     const params=new URLSearchParams({keyword:search.trim(),sort,limit:String(PAGE_SIZE),offset:String(offset)});
-    if(genre)params.set("genre",genre);
+    if(productType)params.set("product_type",productType);
+    if(genre&&productType!=="other")params.set("genre",genre);
     const result=await api<{items:Product[]}>("/products?"+params.toString());
     setProducts(old=>append?[...old,...result.items]:result.items);
     setHasMore(result.items.length===PAGE_SIZE);
@@ -363,15 +385,21 @@ function StorefrontApp(){
       const [cartResult,accountResult,genreResult]=await Promise.allSettled([
         api<Cart>("/cart"),
         api<{authenticated:boolean;customer:Customer|null}>("/auth/me"),
-        api<{items:Genre[]}>("/genres"),
+        api<{items:Genre[];product_types?:ProductTypeOption[]}>("/genres"),
       ]);
       if(!active)return;
 
       if(cartResult.status==="fulfilled")setCart(cartResult.value);
       else setError(old=>old||(cartResult.reason instanceof Error?cartResult.reason.message:"Không tải được giỏ hàng."));
 
-      if(genreResult.status==="fulfilled")setGenres(genreResult.value.items);
-      else setError(old=>old||(genreResult.reason instanceof Error?genreResult.reason.message:"Không tải được danh mục sách."));
+      if(genreResult.status==="fulfilled"){
+        setGenres(genreResult.value.items);
+        setProductTypes(genreResult.value.product_types||[
+          {code:"book",name:"Sách",product_count:0},
+          {code:"other",name:"Sản phẩm khác",product_count:0},
+        ]);
+      }
+      else setError(old=>old||(genreResult.reason instanceof Error?genreResult.reason.message:"Không tải được danh mục sản phẩm."));
 
       if(accountResult.status==="fulfilled"){
         const account=accountResult.value;
@@ -401,15 +429,15 @@ function StorefrontApp(){
     loadProducts().catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tải được sản phẩm.");})
       .finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
-  },[ready,page,search,sort,genre]);
+  },[ready,page,search,sort,genre,productType]);
   useEffect(()=>{
     if(!ready)return;
     let active=true;
     if(page==="product"&&productKey){
       setLoading(true);
       api<{item:ProductDetail}>("/products/"+encodeURIComponent(productKey))
-        .then(result=>{if(active)setDetail(result.item);})
-        .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tìm thấy sách.");})
+        .then(result=>{if(active){setDetail(result.item);setDetailQuantity(1);setActiveImage(0);}})
+        .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tìm thấy sản phẩm.");})
         .finally(()=>{if(active)setLoading(false);});
     }
     return()=>{active=false;};
@@ -493,10 +521,10 @@ function StorefrontApp(){
       province:address.province,district:address.district,ward:address.ward||"",
       address_detail:address.address_detail,note:address.note||""}));
   }
-  async function addToCart(code:string){
+  async function addToCart(code:string,quantity=1){
     setBusy(true);setError("");setNotice("");
-    try{setCart(await api<Cart>("/cart/items",{method:"POST",body:JSON.stringify({product_code:code,quantity:1})}));setNotice("Đã thêm sách vào giỏ hàng.");}
-    catch(reason){setError(reason instanceof Error?reason.message:"Không thể thêm sách vào giỏ.");}
+    try{setCart(await api<Cart>("/cart/items",{method:"POST",body:JSON.stringify({product_code:code,quantity})}));setNotice("Đã thêm sản phẩm vào giỏ hàng.");}
+    catch(reason){setError(reason instanceof Error?reason.message:"Không thể thêm sản phẩm vào giỏ.");}
     finally{setBusy(false);}
   }
   async function changeQuantity(code:string,quantity:number){
@@ -609,13 +637,22 @@ function StorefrontApp(){
     finally{setBusy(false);}
   }
   function submitSearch(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();go("/?q="+encodeURIComponent(search.trim()));
+    event.preventDefault();
+    const params=new URLSearchParams();
+    if(search.trim())params.set("q",search.trim());
+    if(productType)params.set("type",productType);
+    if(genre&&productType!=="other")params.set("genre",genre);
+    go("/"+(params.size?"?"+params.toString():""));
   }
 
-  const title=page==="home"?"Khám phá sách":page==="product"?(detail?.name||"Chi tiết sách"):
+  const title=page==="home"?"Khám phá sản phẩm":page==="product"?(detail?.name||"Chi tiết sản phẩm"):
     page==="cart"?"Giỏ hàng":page==="checkout"?"Thanh toán":page==="account"?"Tài khoản":
     page==="addresses"?"Sổ địa chỉ":page==="orders"?"Đơn hàng của tôi":
     page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":page==="payment"?"Kết quả thanh toán":"Không tìm thấy trang";
+
+  const detailIsBook=detail?.product_type==="Sách";
+  const detailImages=detail?.images||[];
+  const selectedProductImage=detailImages[activeImage]||detailImages[0];
 
   return <div className="shop-shell">
     <Header customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
@@ -627,76 +664,130 @@ function StorefrontApp(){
       {page==="home"&&<>
         <section className="shop-hero">
           <div className="shop-hero-content">
-            <span className="shop-kicker">BOOKHUB · KHÔNG GIAN TRI THỨC</span>
-            <h1>Mở một trang sách.<br/><em>Mở một thế giới.</em></h1>
-            <p>Chọn cuốn sách phù hợp với hành trình của bạn. BookHub mang tri thức đến tận nhà.</p>
-            <div className="shop-hero-actions"><a className="shop-button shop-button-primary" href="#store-products">Khám phá sách <ArrowRight size={17}/></a>
+            <span className="shop-kicker">NHÀ SÁCH LẠC VIỆT · KHÔNG GIAN MUA SẮM</span>
+            <h1>Tri thức mỗi ngày.<br/><em>Niềm vui trong từng lựa chọn.</em></h1>
+            <p>Khám phá sách và nhiều sản phẩm thiết thực cho học tập, công việc và cuộc sống tại Nhà sách Lạc Việt.</p>
+            <div className="shop-hero-actions"><a className="shop-button shop-button-primary" href="#store-products">Khám phá sản phẩm <ArrowRight size={17}/></a>
               <a className="shop-button shop-button-light" href="/orders/lookup">Tra cứu đơn hàng</a></div>
-            <div className="shop-hero-note"><ShieldCheck size={16}/> Đặt hàng thuận tiện · Theo dõi đơn minh bạch</div>
+            <div className="shop-hero-note"><ShieldCheck size={16}/> Sản phẩm rõ thông tin · Đặt hàng thuận tiện · Theo dõi minh bạch</div>
           </div>
-          <div className="shop-hero-visual" aria-hidden="true"><div className="shop-hero-orbit orbit-one"/><div className="shop-hero-orbit orbit-two"/>
-            <div className="shop-hero-book"><BookOpen size={76}/><span>BOOKHUB</span><small>READ · LEARN · GROW</small></div>
-            <span className="shop-hero-sticker">Mỗi cuốn<br/>sách là<br/>một người bạn</span></div>
+          <div className="shop-hero-visual" aria-hidden="true">
+            <div className="shop-hero-orbit orbit-one"/><div className="shop-hero-orbit orbit-two"/>
+            <div className="shop-hero-product-stack">
+              <div className="hero-object hero-book-object"><BookOpen size={54}/><b>LẠC VIỆT</b><small>TRI THỨC</small></div>
+              <div className="hero-object hero-stationery-object"><Pencil size={32}/><PenLine size={30}/></div>
+              <div className="hero-object hero-gift-object"><Gift size={36}/></div>
+            </div>
+            <span className="shop-hero-sticker">Chọn điều<br/>bạn cần<br/>mỗi ngày</span>
+          </div>
         </section>
         <section className="shop-benefits">
-          <div><Truck size={22}/><span><b>Giao hàng toàn quốc</b><small>Nhận sách tại nhà</small></span></div>
+          <div><Truck size={22}/><span><b>Giao hàng tận nơi</b><small>Nhận hàng tiện lợi</small></span></div>
           <div><CreditCard size={22}/><span><b>Thanh toán linh hoạt</b><small>COD hoặc VNPay</small></span></div>
-          <div><Package size={22}/><span><b>Đóng gói cẩn thận</b><small>Nâng niu từng cuốn sách</small></span></div>
-          <div><ShieldCheck size={22}/><span><b>Thông tin minh bạch</b><small>Theo dõi trạng thái đơn</small></span></div>
+          <div><Package size={22}/><span><b>Nhiều nhóm sản phẩm</b><small>Sách và hàng hóa tiện ích</small></span></div>
+          <div><ShieldCheck size={22}/><span><b>Mua sắm an tâm</b><small>Thông tin đơn hàng minh bạch</small></span></div>
         </section>
         <section className="shop-category-section" id="genres">
-          <div className="shop-section-heading"><div><span className="shop-kicker">TÌM THEO SỞ THÍCH</span><h2>Danh mục sách</h2></div></div>
-          <div className="shop-genre-list"><button className={!genre?"active":""} onClick={()=>setGenre("")}>Tất cả sách</button>
-            {genres.map(item=><button key={item.code} className={genre===item.code?"active":""} onClick={()=>setGenre(item.code)}>{item.name}<small>{item.product_count}</small></button>)}</div>
+          <div className="shop-section-heading"><div><span className="shop-kicker">KHÁM PHÁ DANH MỤC</span><h2>Bạn đang tìm gì?</h2></div></div>
+          <div className="shop-type-grid">
+            <button className={!productType?"active":""} onClick={()=>{setProductType("");setGenre("");}}>
+              <span className="shop-type-icon"><ShoppingBag size={22}/></span>
+              <span><b>Tất cả sản phẩm</b><small>Khám phá toàn bộ cửa hàng</small></span>
+              <strong>{productTypes.reduce((total,item)=>total+item.product_count,0)}</strong>
+            </button>
+            {productTypes.map(item=><button key={item.code} className={productType===item.code?"active":""}
+              onClick={()=>{setProductType(item.code);setGenre("");}}>
+              <span className="shop-type-icon">{item.code==="book"?<BookOpen size={22}/>:<Package size={22}/>}</span>
+              <span><b>{item.name}</b><small>{item.code==="book"?"Sách theo nhiều thể loại":"Các sản phẩm khác đang kinh doanh"}</small></span>
+              <strong>{item.product_count}</strong>
+            </button>)}
+          </div>
+          {productType!=="other"&&<div className="shop-genre-block">
+            <div className="shop-genre-heading"><b>Thể loại sách</b><span>Chọn nhanh chủ đề bạn yêu thích</span></div>
+            <div className="shop-genre-list"><button className={!genre?"active":""} onClick={()=>setGenre("")}>Tất cả thể loại</button>
+              {genres.map(item=><button key={item.code} className={genre===item.code?"active":""} onClick={()=>setGenre(item.code)}>{item.name}<small>{item.product_count}</small></button>)}</div>
+          </div>}
         </section>
         <section className="shop-products-section" id="store-products">
           <div className="shop-section-heading shop-products-heading">
-            <div><span className="shop-kicker">{search?"KẾT QUẢ TÌM KIẾM":"GÓC SÁCH BOOKHUB"}</span>
-              <h2>{search?"Sách phù hợp với bạn":genre?(genres.find(x=>x.code===genre)?.name||"Sách theo danh mục"):"Khám phá sách"}</h2>
-              <p>{search?"Từ khóa: "+search:"Chọn sách yêu thích và thêm vào giỏ hàng."}</p></div>
+            <div><span className="shop-kicker">{search?"KẾT QUẢ TÌM KIẾM":"GIAN HÀNG LẠC VIỆT"}</span>
+              <h2>{search?"Sản phẩm phù hợp":genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>
+              <p>{search?"Từ khóa: "+search:"Từ những sản phẩm hay đến các sản phẩm hữu ích cho mỗi ngày."}</p></div>
             <label className="shop-sort">Sắp xếp<select value={sort} onChange={e=>setSort(e.target.value)}>
               <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
-              <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên sách A–Z</option>
+              <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
             </select></label>
           </div>
-          {loading&&products.length===0?<div className="shop-loading">Đang tải danh sách sách...</div>:
-            products.length?<div className="book-grid">{products.map(item=><BookCard key={item.product_code} product={item} busy={busy} onAdd={()=>addToCart(item.product_code)}/>)}</div>:
-              <div className="shop-empty"><BookOpen size={35}/><b>Chưa tìm thấy sách phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sách.</span><a className="shop-button shop-button-outline" href="/">Xem tất cả sách</a></div>}
+          {loading&&products.length===0?<div className="shop-loading">Đang tải sản phẩm...</div>:
+            products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item} busy={busy} onAdd={()=>addToCart(item.product_code)}/>)}</div>:
+              <div className="shop-empty"><Package size={35}/><b>Chưa tìm thấy sản phẩm phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sản phẩm.</span><button className="shop-button shop-button-outline" onClick={()=>{setSearch("");setProductType("");setGenre("");}}>Xem tất cả sản phẩm</button></div>}
           {hasMore&&<div className="shop-load-more"><button className="shop-button shop-button-outline" disabled={loading} onClick={()=>{
-            setLoading(true);loadProducts(true).catch(reason=>setError(reason instanceof Error?reason.message:"Không tải thêm được sách.")).finally(()=>setLoading(false));
-          }}>{loading?"Đang tải...":"Xem thêm sách"} <ChevronDown size={17}/></button></div>}
+            setLoading(true);loadProducts(true).catch(reason=>setError(reason instanceof Error?reason.message:"Không tải thêm được sản phẩm.")).finally(()=>setLoading(false));
+          }}>{loading?"Đang tải...":"Xem thêm sản phẩm"} <ChevronDown size={17}/></button></div>}
         </section>
       </>}
 
-      {page==="product"&&<section className="shop-page">
-        {loading&&!detail?<div className="shop-loading">Đang tải thông tin sách...</div>:detail?
+      {page==="product"&&<section className="shop-page product-page">
+        {loading&&!detail?<div className="shop-loading">Đang tải thông tin sản phẩm...</div>:detail?
           <div className="product-detail-layout">
-            <div className="product-gallery"><div className="product-main-image">
-              {detail.images[0]?.url?<img src={detail.images[0].url} alt={detail.images[0].alt||detail.name}/>:
-                <div className="book-placeholder book-placeholder-large"><BookOpen size={64}/><small>BOOKHUB</small></div>}
-            </div>{detail.images.length>1&&<div className="product-thumbnails">{detail.images.map((im,i)=><img key={im.url+i} src={im.url} alt={im.alt||detail.name}/>)}</div>}</div>
-            <div className="product-detail-info"><span className="shop-kicker">{detail.publisher||"BOOKHUB"}</span>
-              <h1>{detail.name}</h1><p className="product-authors">{detail.authors.join(", ")||"Đang cập nhật tác giả"}</p>
+            <div className="product-gallery">
+              <div className="product-main-image">
+                {selectedProductImage?.url?<img src={selectedProductImage.url} alt={selectedProductImage.alt||detail.name}/>:
+                  <div className="book-placeholder book-placeholder-large"><Package size={64}/><small>LẠC VIỆT</small></div>}
+              </div>
+              {detail.images.length>1&&<div className="product-thumbnails">{detail.images.map((im,i)=>
+                <button type="button" className={activeImage===i?"active":""} key={im.url+i} onClick={()=>setActiveImage(i)}>
+                  <img src={im.url} alt={im.alt||detail.name}/>
+                </button>)}</div>}
+            </div>
+            <div className="product-detail-info">
+              <span className="shop-kicker">{detailIsBook?"SÁCH":detail.brand||"SẢN PHẨM LẠC VIỆT"}</span>
+              <div className="product-detail-type">{detail.product_type||"Chưa phân loại"}</div>
+              <h1>{detail.name}</h1>
+              {detailIsBook&&<p className="product-authors">{detail.authors.join(", ")||detail.publisher||"Thông tin tác giả đang cập nhật"}</p>}
+              {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
               <strong className="product-detail-price">{money(detail.price)}</strong>
               <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · Có thể đặt mua":"Tạm hết hàng"}</span>
               <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>
-              <dl className="product-meta">{detail.isbn&&<div><dt>ISBN</dt><dd>{detail.isbn}</dd></div>}
-                {detail.publication_year&&<div><dt>Năm xuất bản</dt><dd>{detail.publication_year}</dd></div>}
-                {detail.unit&&<div><dt>Đơn vị</dt><dd>{detail.unit}</dd></div>}
-                {detail.genres.length>0&&<div><dt>Thể loại</dt><dd>{detail.genres.join(", ")}</dd></div>}</dl>
-              <button className="shop-button shop-button-primary product-add-button" disabled={busy||detail.stock_quantity<1} onClick={()=>addToCart(detail.product_code)}><ShoppingCart size={18}/> Thêm vào giỏ hàng</button>
-              <a className="shop-text-button" href="/"><ArrowLeft size={15}/> Tiếp tục xem sách</a>
+              <dl className="product-meta">
+                {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}
+                {detailIsBook&&detail.isbn&&<div><dt>ISBN</dt><dd>{detail.isbn}</dd></div>}
+                {detailIsBook&&detail.publication_year&&<div><dt>Năm xuất bản</dt><dd>{detail.publication_year}</dd></div>}
+                {detailIsBook&&detail.publisher&&<div><dt>Nhà xuất bản</dt><dd>{detail.publisher}</dd></div>}
+                {detailIsBook&&detail.genres.length>0&&<div><dt>Thể loại</dt><dd>{detail.genres.join(", ")}</dd></div>}
+                {!detailIsBook&&detail.brand_origin&&<div><dt>Xuất xứ</dt><dd>{detail.brand_origin}</dd></div>}
+                {!detailIsBook&&detail.manufactured_at&&<div><dt>Ngày sản xuất</dt><dd>{dateTime(detail.manufactured_at)}</dd></div>}
+                {!detailIsBook&&detail.barcode&&<div><dt>Mã vạch</dt><dd>{detail.barcode}</dd></div>}
+              </dl>
+              <div className="product-purchase-row">
+                <div className="product-detail-quantity"><span>Số lượng</span>
+                  <div className="cart-quantity">
+                    <button type="button" aria-label="Giảm số lượng sản phẩm" disabled={detailQuantity<=1} onClick={()=>setDetailQuantity(value=>Math.max(1,value-1))}><Minus size={14}/></button>
+                    <b>{detailQuantity}</b>
+                    <button type="button" aria-label="Tăng số lượng sản phẩm" disabled={detailQuantity>=Math.min(50,detail.stock_quantity)} onClick={()=>setDetailQuantity(value=>Math.min(Math.min(50,detail.stock_quantity),value+1))}><Plus size={14}/></button>
+                  </div>
+                </div>
+                <button className="shop-button shop-button-primary product-add-button" disabled={busy||detail.stock_quantity<1} onClick={()=>addToCart(detail.product_code,detailQuantity)}><ShoppingCart size={18}/> Thêm vào giỏ hàng</button>
+              </div>
+              <a className="shop-text-button" href="/"><ArrowLeft size={15}/> Tiếp tục mua sắm</a>
             </div>
-          </div>:<div className="shop-empty"><b>Không tìm thấy sách</b><a href="/">Về trang chủ</a></div>}
+          </div>:<div className="shop-empty"><b>Không tìm thấy sản phẩm</b><a href="/">Về trang chủ</a></div>}
       </section>}
 
-      {page==="cart"&&<section className="shop-page">
-        <div className="shop-page-heading"><span className="shop-kicker">GIỎ HÀNG CỦA BẠN</span><h1>Giỏ hàng</h1><p>{count} sản phẩm đang có trong giỏ.</p></div>
-        {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={40}/><b>Giỏ hàng đang trống</b><span>Hãy khám phá và chọn những cuốn sách bạn yêu thích.</span><a className="shop-button shop-button-primary" href="/">Tiếp tục mua sắm <ArrowRight size={16}/></a></div>:
-          <div className="cart-layout"><div className="cart-lines">{cart.items.map(item=><article className="cart-line" key={item.product_code}>
-            <a className="cart-line-cover" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.image_url?<img src={item.image_url} alt={item.name}/>:<BookOpen size={26}/>}</a>
-            <div className="cart-line-info"><a className="cart-line-title" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.name}</a>
-              <span>{money(item.unit_price)}</span><small>{item.available_quantity>0?"Có thể đặt: "+item.available_quantity:"Tạm hết hàng"}</small></div>
+      {page==="cart"&&<section className="shop-page cart-page">
+        <div className="shop-page-heading"><span className="shop-kicker">GIỎ HÀNG LẠC VIỆT</span><h1>Giỏ hàng</h1><p>{count} sản phẩm đang có trong giỏ.</p></div>
+        {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={40}/><b>Giỏ hàng đang trống</b><span>Khám phá sản phẩm và các sản phẩm đang có tại Lạc Việt.</span><a className="shop-button shop-button-primary" href="/">Tiếp tục mua sắm <ArrowRight size={16}/></a></div>:
+          <div className="cart-layout"><div className="cart-lines">
+            <div className="cart-table-head"><span>Thông tin sản phẩm</span><span>Đơn giá</span><span>Số lượng</span><span>Thành tiền</span><span/></div>
+            {cart.items.map(item=><article className="cart-line" key={item.product_code}>
+            <div className="cart-line-product">
+              <a className="cart-line-cover" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.image_url?<img src={item.image_url} alt={item.name}/>:<Package size={26}/>}</a>
+              <div className="cart-line-info"><a className="cart-line-title" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.name}</a>
+                <small>Mã sản phẩm: {item.product_code}</small>
+                <small>{item.available_quantity>0?"Còn "+item.available_quantity+" sản phẩm":"Tạm hết hàng"}</small>
+              </div>
+            </div>
+            <strong className="cart-line-price">{money(item.unit_price)}</strong>
             <div className="cart-quantity"><button aria-label="Giảm số lượng" disabled={busy||item.quantity<=1} onClick={()=>changeQuantity(item.product_code,item.quantity-1)}><Minus size={14}/></button>
               <b>{item.quantity}</b><button aria-label="Tăng số lượng" disabled={busy||item.quantity>=50||item.quantity>=item.available_quantity} onClick={()=>changeQuantity(item.product_code,item.quantity+1)}><Plus size={14}/></button></div>
             <strong className="cart-line-total">{money(item.line_total)}</strong>
@@ -713,7 +804,7 @@ function StorefrontApp(){
 
       {page==="checkout"&&<section className="shop-page">
         <div className="shop-page-heading"><span className="shop-kicker">HOÀN TẤT ĐẶT HÀNG</span><h1>Thông tin thanh toán</h1><p>Điền thông tin nhận hàng và chọn phương thức thanh toán.</p></div>
-        {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={35}/><b>Giỏ hàng chưa có sản phẩm</b><a className="shop-button shop-button-primary" href="/">Chọn sách</a></div>:
+        {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={35}/><b>Giỏ hàng chưa có sản phẩm</b><a className="shop-button shop-button-primary" href="/">Chọn sản phẩm</a></div>:
           <form className="checkout-layout" onSubmit={placeOrder}>
             <div className="checkout-form-column">
               {customer&&addresses.length>0&&<section className="checkout-panel">
@@ -738,7 +829,7 @@ function StorefrontApp(){
               </section>
               <section className="checkout-panel"><h2>Phương thức thanh toán</h2><div className="checkout-payments">
                 <label className={checkout.payment_method==="COD"?"selected":""}><input type="radio" name="payment" checked={checkout.payment_method==="COD"} onChange={()=>setCheckout(old=>({...old,payment_method:"COD"}))}/>
-                  <span><b>Thanh toán khi nhận hàng (COD)</b><small>Thanh toán cho đơn vị giao hàng khi nhận sách.</small></span><Truck size={20}/></label>
+                  <span><b>Thanh toán khi nhận hàng (COD)</b><small>Thanh toán khi nhận hàng.</small></span><Truck size={20}/></label>
                 <label className={checkout.payment_method==="VNPAY"?"selected":""}><input type="radio" name="payment" checked={checkout.payment_method==="VNPAY"} onChange={()=>setCheckout(old=>({...old,payment_method:"VNPAY"}))}/>
                   <span><b>Thanh toán trực tuyến qua VNPay</b><small>Thẻ ngân hàng, ứng dụng ngân hàng hoặc VNPay-QR.</small></span><CreditCard size={20}/></label>
               </div></section>
@@ -758,9 +849,9 @@ function StorefrontApp(){
       </section>}
 
       {page==="account"&&<section className="shop-page account-page">
-        <div className="shop-page-heading"><span className="shop-kicker">KHÔNG GIAN CỦA BẠN</span><h1>{customer?"Tài khoản của tôi":"Đăng nhập BookHub"}</h1><p>Quản lý thông tin cá nhân, địa chỉ và lịch sử mua hàng.</p></div>
+        <div className="shop-page-heading"><span className="shop-kicker">KHÔNG GIAN CỦA BẠN</span><h1>{customer?"Tài khoản của tôi":"Đăng nhập Lạc Việt"}</h1><p>Quản lý thông tin cá nhân, địa chỉ và lịch sử mua hàng.</p></div>
         {!customer?<div className="auth-card">
-          <div className="auth-intro"><UserRound size={31}/><h2>{authMode==="login"?"Chào mừng trở lại":"Tạo tài khoản BookHub"}</h2>
+          <div className="auth-intro"><UserRound size={31}/><h2>{authMode==="login"?"Chào mừng trở lại":"Tạo tài khoản Lạc Việt"}</h2>
             <p>{authMode==="login"?"Đăng nhập để xem giỏ hàng và theo dõi đơn hàng.":"Lưu địa chỉ và quản lý đơn hàng thuận tiện hơn."}</p></div>
           <div className="auth-tabs"><button type="button" className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setError("");}}>Đăng nhập</button>
             <button type="button" className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setError("");}}>Tạo tài khoản</button></div>
@@ -883,8 +974,8 @@ function StorefrontApp(){
             </div>:
             <div className="shop-empty shop-empty-card"><Package size={34}/>
               <b>{ordersKeyword||ordersStatus?"Không tìm thấy đơn hàng phù hợp":"Bạn chưa có đơn hàng nào"}</b>
-              <span>{ordersKeyword||ordersStatus?"Hãy thử thay đổi từ khóa hoặc trạng thái lọc.":"Những cuốn sách bạn đặt sẽ xuất hiện tại đây."}</span>
-              {!(ordersKeyword||ordersStatus)&&<a className="shop-button shop-button-primary" href="/">Khám phá sách</a>}
+              <span>{ordersKeyword||ordersStatus?"Hãy thử thay đổi từ khóa hoặc trạng thái lọc.":"Những sản phẩm bạn đặt sẽ xuất hiện tại đây."}</span>
+              {!(ordersKeyword||ordersStatus)&&<a className="shop-button shop-button-primary" href="/">Khám phá sản phẩm</a>}
             </div>}
         </>}
       </section>}
@@ -925,9 +1016,9 @@ function StorefrontApp(){
               : paymentReturnStatus==="failed"
               ? "VNPay báo giao dịch không thành công. Trạng thái đơn hàng sẽ được đồng bộ từ máy chủ."
               : paymentReturnStatus==="success"
-              ? "BookHub đã nhận Return báo thành công từ VNPay. Hệ thống đang đối chiếu IPN và trạng thái trong database. Chưa thanh toán lại trong lúc này."
+              ? "Lạc Việt đã nhận Return báo thành công từ VNPay. Hệ thống đang đối chiếu IPN và trạng thái trong database. Chưa thanh toán lại trong lúc này."
               : paymentChecking
-              ? "Đã quay lại từ VNPay. BookHub đang chờ IPN hợp lệ và kiểm tra trạng thái tự động. Vui lòng không thanh toán lại trong lúc này."
+              ? "Đã quay lại từ VNPay. Lạc Việt đang chờ IPN hợp lệ và kiểm tra trạng thái tự động. Vui lòng không thanh toán lại trong lúc này."
               : "Chưa nhận được xác nhận cuối cùng từ VNPay. Giao dịch vẫn đang chờ IPN cập nhật từ máy chủ."}
           </span>
           {paymentResult?.order_code&&<a className="shop-button shop-button-primary" href={"/orders/"+encodeURIComponent(paymentResult.order_code)}>Xem chi tiết đơn hàng</a>}
@@ -963,12 +1054,12 @@ function StorefrontApp(){
       {page==="not-found"&&<section className="shop-page"><div className="shop-empty shop-empty-card"><BookOpen size={35}/><b>Trang bạn tìm không tồn tại</b><a className="shop-button shop-button-primary" href="/">Về trang chủ</a></div></section>}
     </main>
     <footer className="shop-footer">
-      <div className="shop-footer-main"><div className="shop-footer-brand"><span className="shop-brand-mark"><BookOpen size={24}/></span><div><b>BookHub</b><small>Đọc sách, mở tương lai</small></div></div>
-        <p>Không gian mua sắm sách trực tuyến. Cùng bạn nuôi dưỡng thói quen đọc và khám phá tri thức mỗi ngày.</p></div>
+      <div className="shop-footer-main"><div className="shop-footer-brand"><span className="shop-brand-mark"><b>LV</b></span><div><b>Nhà sách Lạc Việt</b><small>Tri thức · Sáng tạo · Tiện ích</small></div></div>
+        <p>Không gian mua sắm sách và nhiều sản phẩm hữu ích cho học tập, công việc và cuộc sống.</p></div>
       <div className="shop-footer-col"><b>Hỗ trợ khách hàng</b><a href="/orders/lookup">Tra cứu đơn hàng</a><a href="/cart">Giỏ hàng</a><a href="/account">Tài khoản</a></div>
       <div className="shop-footer-col"><b>Dịch vụ</b><span>Thanh toán COD và VNPay</span><span>Giao hàng theo cấu hình cửa hàng</span><span>Bảo mật thông tin khách hàng</span></div>
     </footer>
-    <div className="shop-footer-bottom">© {new Date().getFullYear()} BookHub · Nhà sách trực tuyến</div>
+    <div className="shop-footer-bottom">© {new Date().getFullYear()} Nhà sách Lạc Việt · Tri thức, sáng tạo và tiện ích</div>
   </div>;
 }
 export default StorefrontApp;

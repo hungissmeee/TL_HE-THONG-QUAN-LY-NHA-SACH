@@ -1,4 +1,4 @@
-"""FastAPI entry point cho Hệ thống quản lý nhà sách."""
+"""FastAPI entry point cho Nhà sách Lạc Việt."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
 
 
 def create_app(settings: Settings | None = None, session_store: SessionStore | None = None) -> FastAPI:
-    app = FastAPI(title="Hệ thống quản lý nhà sách", version="1.0.0", description="API cho Hệ thống quản lý nhà sách.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
+    app = FastAPI(title="Nhà sách Lạc Việt", version="1.0.0", description="API cho Nhà sách Lạc Việt.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
     app.state.settings = settings or Settings.from_env()
     app.state.require_persistent_sessions = session_store is None
     # Employee sessions store an encrypted SQL password in SQL Server so each

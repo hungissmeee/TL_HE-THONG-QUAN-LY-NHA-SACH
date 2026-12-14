@@ -743,7 +743,7 @@ def set_default_customer_address(
 
 @router.get("/genres")
 def list_store_genres(connection=Depends(get_online_db)):
-    """Trả về thể loại còn hoạt động và số sản phẩm đang được công khai online."""
+    """Trả thể loại sách và nhóm loại sản phẩm đang được công khai online."""
     cursor = connection.cursor()
     try:
         cursor.execute("""
@@ -762,16 +762,40 @@ def list_store_genres(connection=Depends(get_online_db)):
             GROUP BY TL.MATL, TL.TENTL
             ORDER BY TL.TENTL, TL.MATL;
         """)
-        return {
-            "items": [
-                {
-                    "code": row[0],
-                    "name": row[1],
-                    "product_count": int(row[2] or 0),
-                }
-                for row in cursor.fetchall()
-            ]
-        }
+        genres = [
+            {
+                "code": row[0],
+                "name": row[1],
+                "product_count": int(row[2] or 0),
+            }
+            for row in cursor.fetchall()
+        ]
+
+        cursor.execute("""
+            SELECT
+                CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END AS PRODUCT_TYPE,
+                CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END AS TYPE_NAME,
+                COUNT_BIG(DISTINCT SP.MASP) AS PRODUCT_COUNT
+            FROM dbo.SAN_PHAM SP
+            LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
+            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+            WHERE SP.IS_DELETED = 0
+              AND SP.HIEN_THI_ONLINE = 1
+              AND (S.MASP IS NOT NULL OR SPK.MASP IS NOT NULL)
+            GROUP BY
+                CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END,
+                CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END
+            ORDER BY PRODUCT_TYPE;
+        """)
+        product_types = [
+            {
+                "code": row[0],
+                "name": row[1],
+                "product_count": int(row[2] or 0),
+            }
+            for row in cursor.fetchall()
+        ]
+        return {"items": genres, "product_types": product_types}
     finally:
         cursor.close()
 
@@ -780,6 +804,7 @@ def list_store_genres(connection=Depends(get_online_db)):
 def list_store_products(
     keyword: str = Query(default="", max_length=150),
     genre: str | None = Query(default=None, max_length=20),
+    product_type: Literal["book", "other"] | None = Query(default=None),
     sort: Literal["newest", "price_asc", "price_desc", "name"] = "newest",
     limit: int = Query(default=24, ge=1, le=60),
     offset: int = Query(default=0, ge=0, le=10000),
@@ -793,6 +818,7 @@ def list_store_products(
         "name": "SP.TENSP ASC, SP.MASP",
     }[sort]
     try:
+        search_term = keyword.strip()
         cursor.execute(f"""
             SELECT
                 SP.MASP, SP.TENSP, SP.SLUG, SP.MO_TA_NGAN,
@@ -803,10 +829,20 @@ def list_store_products(
                 (SELECT STRING_AGG(TG.TENTG, N', ')
                  FROM dbo.THUOC_TG TTG
                  INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-                 WHERE TTG.MASP = SP.MASP) AS TAC_GIA
+                 WHERE TTG.MASP = SP.MASP) AS TAC_GIA,
+                SP.DVT,
+                CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
+                     WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
+                     ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
+                TH.TENTH AS THUONG_HIEU,
+                TH.XUATXU,
+                SPK.NGAYSX,
+                SP.BARCODE
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
             OUTER APPLY (
                 SELECT TOP (1) URL_ANH
                 FROM dbo.ANH_SAN_PHAM
@@ -829,21 +865,48 @@ def list_store_products(
                        SELECT 1 FROM dbo.THUOC_TG TTG
                        JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
                        WHERE TTG.MASP = SP.MASP AND TG.TENTG LIKE N'%' + ? + N'%'
-                   ))
+                   )
+                   OR SP.BARCODE LIKE N'%' + ? + N'%'
+                   OR TH.TENTH LIKE N'%' + ? + N'%'
+                   OR TH.XUATXU LIKE N'%' + ? + N'%')
+              AND (? IS NULL
+                   OR (? = 'book' AND S.MASP IS NOT NULL)
+                   OR (? = 'other' AND SPK.MASP IS NOT NULL))
               AND (? IS NULL OR EXISTS (
                   SELECT 1 FROM dbo.THUOC_TL TTL
                   WHERE TTL.MASP = SP.MASP AND TTL.MATL = ?
               ))
             ORDER BY {order_by}
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
-        """, keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(), genre, genre, offset, limit)
+        """, search_term, search_term, search_term, search_term, search_term,
+            search_term, search_term, search_term,
+            product_type, product_type, product_type,
+            genre, genre, offset, limit)
         items = [{
-            "product_code": row[0], "name": row[1], "slug": row[2],
-            "short_description": row[3], "price": row[4], "vat": row[5],
-            "stock_quantity": row[6], "image_url": row[7],
-            "publisher": row[8], "authors": row[9],
+            "product_code": row[0],
+            "name": row[1],
+            "slug": row[2],
+            "short_description": row[3],
+            "price": row[4],
+            "vat": row[5],
+            "stock_quantity": row[6],
+            "image_url": row[7],
+            "publisher": row[8],
+            "authors": row[9],
+            "unit": row[10],
+            "product_type": row[11],
+            "brand": row[12],
+            "brand_origin": row[13],
+            "manufactured_at": row[14],
+            "barcode": row[15],
         } for row in cursor.fetchall()]
-        return {"items": items, "limit": limit, "offset": offset, "keyword": keyword}
+        return {
+            "items": items,
+            "limit": limit,
+            "offset": offset,
+            "keyword": keyword,
+            "product_type": product_type,
+        }
     finally:
         cursor.close()
 
@@ -859,7 +922,11 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
                      THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
                 S.ISBN, S.NAMXB, NXB.TENNXB,
-                SPK.NGAYSX, TH.TENTH, TH.XUATXU
+                SPK.NGAYSX, TH.TENTH, TH.XUATXU,
+                CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
+                     WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
+                     ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
+                SP.BARCODE
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -905,6 +972,7 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 "stock_quantity": row[8], "isbn": row[9], "publication_year": row[10],
                 "publisher": row[11], "manufactured_at": row[12],
                 "brand": row[13], "brand_origin": row[14],
+                "product_type": row[15], "barcode": row[16],
                 "authors": authors, "genres": genres, "images": images,
             }
         }

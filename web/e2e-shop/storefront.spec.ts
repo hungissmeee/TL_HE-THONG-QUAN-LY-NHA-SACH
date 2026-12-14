@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-const product={product_code:"SP000001",name:"Sách kiểm thử BookHub",slug:"sach-kiem-thu-bookhub",
-  short_description:"Mô tả ngắn",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",authors:"Tác giả thử nghiệm"};
-const detail={...product,description:"Mô tả chi tiết",unit:"Cuốn",isbn:"9786040000001",publication_year:2026,
+const product={product_code:"SP000001",name:"Sách kiểm thử Lạc Việt",slug:"sach-kiem-thu-lac-viet",
+  short_description:"Mô tả ngắn",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",
+  authors:"Tác giả thử nghiệm",unit:"Cuốn",product_type:"Sách",brand:null,brand_origin:null,manufactured_at:null,barcode:"9786040000001"};
+const detail={...product,description:"Mô tả chi tiết",isbn:"9786040000001",publication_year:2026,
   authors:["Tác giả thử nghiệm"],genres:["Công nghệ"],images:[]};
+const otherProduct={...product,product_code:"SP000002",name:"Bộ bút màu Lạc Việt",slug:"bo-but-mau-lac-viet",
+  publisher:null,authors:null,unit:"Hộp",product_type:"Sản phẩm khác",brand:"Lạc Việt",brand_origin:"Việt Nam",
+  manufactured_at:"2026-01-01",barcode:"8930000000002"};
+const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học tập và sáng tạo.",isbn:null,
+  publication_year:null,authors:[],genres:[],images:[]};
 const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
 const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,slug:product.slug,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
@@ -44,9 +50,18 @@ async function mockApi(page:import("@playwright/test").Page){
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
     const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
     if(path.endsWith("/session")&&method==="GET")return respond({ready:true,csrf_token:"e2e-csrf"});
-    if(path.endsWith("/genres")&&method==="GET")return respond({items:[{code:"TL01",name:"Công nghệ",product_count:1}]});
-    if(path.endsWith("/products")&&method==="GET")return respond({items:[product]});
+    if(path.endsWith("/genres")&&method==="GET")return respond({
+      items:[{code:"TL01",name:"Công nghệ",product_count:1}],
+      product_types:[
+        {code:"book",name:"Sách",product_count:1},
+        {code:"other",name:"Sản phẩm khác",product_count:1},
+      ],
+    });
+    if(path.endsWith("/products")&&method==="GET"){
+      return respond({items:new URL(req.url()).searchParams.get("product_type")==="other"?[otherProduct]:[product]});
+    }
     if(path.endsWith("/products/"+product.slug)&&method==="GET")return respond({item:detail});
+    if(path.endsWith("/products/"+otherProduct.slug)&&method==="GET")return respond({item:otherDetail});
     if(path.endsWith("/cart")&&method==="GET")return respond(cart);
     if(path.endsWith("/auth/me")&&method==="GET")return respond({authenticated:Boolean(customer),customer});
     if(path.endsWith("/addresses")&&method==="GET")return respond({items:customer?addresses:[]});
@@ -157,16 +172,30 @@ async function mockApi(page:import("@playwright/test").Page){
 
 test("catalog and product detail fit mobile without popup",async({page})=>{
   await mockApi(page);await page.setViewportSize({width:390,height:844});await page.goto("/");
-  await expect(page.getByRole("heading",{name:"Khám phá sách"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Sản phẩm nổi bật"})).toBeVisible();
   const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);expect(fits).toBeTruthy();
-  await page.getByRole("link",{name:"Sách kiểm thử BookHub"}).click();
-  await expect(page).toHaveURL(/\/products\/sach-kiem-thu-bookhub$/);
+  await page.getByRole("link",{name:"Sách kiểm thử Lạc Việt"}).click();
+  await expect(page).toHaveURL(/\/products\/sach-kiem-thu-lac-viet$/);
   await expect(page.getByText("9786040000001")).toBeVisible();
+});
+
+test("non-book products use generic attributes instead of book metadata",async({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto("/?type=other");
+  await expect(page.getByRole("heading",{name:"Sản phẩm khác"})).toBeVisible();
+  await page.getByRole("link",{name:"Bộ bút màu Lạc Việt"}).click();
+  await expect(page.getByRole("heading",{name:"Bộ bút màu Lạc Việt"})).toBeVisible();
+  await expect(page.getByText("Thương hiệu: Lạc Việt")).toBeVisible();
+  await expect(page.getByText("Mã vạch")).toBeVisible();
+  await expect(page.getByText("Đơn vị tính")).toBeVisible();
+  await expect(page.getByText("ISBN")).toHaveCount(0);
+  await expect(page.getByText("Nhà xuất bản")).toHaveCount(0);
 });
 
 test("cart and COD checkout work as separate pages",async({page})=>{
   const apiState=await mockApi(page);await page.goto("/");
-  await page.getByRole("button",{name:/Thêm Sách kiểm thử BookHub vào giỏ/}).click();
+  await page.getByRole("button",{name:/Thêm Sách kiểm thử Lạc Việt vào giỏ/}).click();
   await page.locator(".shop-header-action.shop-cart-link").click();
   await expect(page).toHaveURL(/\/cart$/);
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
@@ -192,7 +221,7 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
   await page.locator(".shop-header-action.shop-cart-link").click();
-  await expect(page.getByText("Sách kiểm thử BookHub")).toBeVisible();
+  await expect(page.getByText("Sách kiểm thử Lạc Việt")).toBeVisible();
   await page.goto("/account/addresses");
   await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
   await page.getByRole("button",{name:/Thêm địa chỉ/}).click();

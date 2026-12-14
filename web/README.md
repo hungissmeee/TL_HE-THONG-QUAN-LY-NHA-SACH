@@ -1,4 +1,4 @@
-# Web – Hệ thống quản lý nhà sách
+# Web – Nhà sách Lạc Việt
 
 Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi FastAPI; trình duyệt không kết nối trực tiếp SQL Server.
 
