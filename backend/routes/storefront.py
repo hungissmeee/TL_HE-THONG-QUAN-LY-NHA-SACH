@@ -8,7 +8,7 @@ import re
 import uuid
 from decimal import Decimal
 from typing import Literal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import hashlib
 import json
 
@@ -1336,7 +1336,8 @@ def list_customer_orders(
             SELECT
                 D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                 D.TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
-                P.PHUONG_THUC
+                P.PHUONG_THUC, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
+                V.URL_TRA_CUU, V.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT
                 ON CT.MADH = D.MADH
@@ -1346,9 +1347,17 @@ def list_customer_orders(
                 WHERE MADH = D.MADH
                 ORDER BY MATT DESC
             ) P
+            OUTER APPLY (
+                SELECT TOP (1)
+                    DON_VI_VAN_CHUYEN, MA_VAN_DON, URL_TRA_CUU, TRANGTHAI
+                FROM dbo.VAN_DON
+                WHERE MADH = D.MADH
+                ORDER BY NGAYTAO DESC, MAVD DESC
+            ) V
             WHERE D.MAKH = ?
             GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
-                     D.TRANGTHAI_THANH_TOAN, D.TONG_THANH_TOAN, P.PHUONG_THUC
+                     D.TRANGTHAI_THANH_TOAN, D.TONG_THANH_TOAN, P.PHUONG_THUC,
+                     V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI
             ORDER BY D.NGAYDAT DESC, D.MADH DESC;
         """, customer_code)
         return {"items": [{
@@ -1359,9 +1368,33 @@ def list_customer_orders(
             "total": row[4],
             "line_count": int(row[5] or 0),
             "payment_method": row[6],
+            "carrier": row[7],
+            "tracking_code": row[8],
+            "tracking_url": _safe_tracking_url(row[9]),
+            "shipment_status": row[10],
         } for row in cursor.fetchall()]}
     finally:
         cursor.close()
+
+
+def _safe_tracking_url(value) -> str | None:
+    if value is None:
+        return None
+    candidate = str(value).strip()
+    if not candidate:
+        return None
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    return candidate
 
 
 def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
@@ -1410,7 +1443,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         tracking = {
             "carrier": delivery[1],
             "tracking_code": delivery[2],
-            "tracking_url": delivery[3],
+            "tracking_url": _safe_tracking_url(delivery[3]),
             "status": delivery[4],
             "delivered_at": delivery[5],
             "history": tracking_history,

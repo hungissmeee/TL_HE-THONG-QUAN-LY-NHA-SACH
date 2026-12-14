@@ -33,6 +33,8 @@ type AddressForm = {
 type OrderSummary = {
   order_code:string;created_at:string;status:string;payment_status:string;
   total:number|string;line_count:number;payment_method:string|null;
+  carrier:string|null;tracking_code:string|null;tracking_url:string|null;
+  shipment_status:string|null;
 };
 type PaymentStatus = {
   transaction_ref:number;
@@ -195,15 +197,23 @@ function OrderView({order}:{order:OrderDetail}){
               <div><b>{statusLabel(item.status)}</b><small>{dateTime(item.created_at)}</small>{item.note&&<p>{item.note}</p>}</div>
             </li>)}</ol>:<p className="order-muted">Chưa có cập nhật trạng thái.</p>}
         </section>
-        {order.tracking&&<section className="order-panel"><h2>Thông tin vận chuyển</h2>
-          <div className="tracking-info"><b>{order.tracking.carrier}</b>
-            <span>Mã vận đơn: {order.tracking.tracking_code||"Chưa cập nhật"}</span>
-            {order.tracking.tracking_url&&<a href={order.tracking.tracking_url} target="_blank" rel="noreferrer">Theo dõi trên trang vận chuyển <ArrowRight size={14}/></a>}
-          </div>
-          {order.tracking.history.map((item,i)=><div className="tracking-event" key={item.status+i}>
-            <b>{statusLabel(item.status)}</b><span>{item.description}</span><small>{item.location} · {dateTime(item.created_at)}</small>
-          </div>)}
-        </section>}
+        <section className="order-panel">
+          <h2>Thông tin vận chuyển</h2>
+          {order.tracking ? <>
+            <div className="tracking-info">
+              <b>{order.tracking.carrier}</b>
+              <span>Mã vận đơn: {order.tracking.tracking_code||"Chưa cập nhật"}</span>
+              <span className="tracking-current-state status-pill">{statusLabel(order.tracking.status)}</span>
+              {order.tracking.delivered_at&&<small>Giao thành công lúc {dateTime(order.tracking.delivered_at)}</small>}
+              {order.tracking.tracking_url&&<a href={order.tracking.tracking_url} target="_blank" rel="noopener noreferrer">Theo dõi trên trang vận chuyển <ArrowRight size={14}/></a>}
+            </div>
+            {order.tracking.history.length ? order.tracking.history.map((item,i)=><div className="tracking-event" key={item.status+i}>
+              <b>{statusLabel(item.status)}</b>
+              {item.description&&<span>{item.description}</span>}
+              <small>{[item.location,dateTime(item.created_at)].filter(Boolean).join(" · ")}</small>
+            </div>) : <p className="order-muted">Đơn vị vận chuyển chưa gửi cập nhật hành trình.</p>}
+          </> : <p className="order-muted">Đơn hàng chưa có vận đơn. Thông tin đơn vị vận chuyển sẽ xuất hiện tại đây sau khi đơn được bàn giao.</p>}
+        </section>
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
             <div><b>{item.name}</b><small>Mã sách: {item.product_code} · Số lượng: {item.quantity}</small></div><strong>{money(item.line_total)}</strong>
@@ -741,13 +751,37 @@ function StorefrontApp(){
       </section>}
 
       {page==="orders"&&<section className="shop-page">
-        <div className="shop-page-heading"><span className="shop-kicker">LỊCH SỬ MUA HÀNG</span><h1>Đơn hàng của tôi</h1><p>Theo dõi trạng thái xử lý và thanh toán.</p></div>
+        <div className="shop-page-heading"><span className="shop-kicker">LỊCH SỬ MUA HÀNG</span><h1>Đơn hàng của tôi</h1><p>Theo dõi trạng thái đơn, thanh toán và vận chuyển.</p></div>
         {!customer?<div className="shop-empty shop-empty-card"><UserRound size={34}/><b>Đăng nhập để xem đơn hàng</b><a className="shop-button shop-button-primary" href="/account">Đăng nhập</a></div>:
           loading?<div className="shop-loading">Đang tải đơn hàng...</div>:orders.length?
-            <div className="orders-table-wrap"><table className="orders-table"><thead><tr><th>Mã đơn</th><th>Ngày đặt</th><th>Trạng thái</th><th>Thanh toán</th><th>Tổng tiền</th><th></th></tr></thead>
-              <tbody>{orders.map(item=><tr key={item.order_code}><td><b>{item.order_code}</b></td><td>{dateTime(item.created_at)}</td><td><span className="status-pill">{statusLabel(item.status)}</span></td><td>{statusLabel(item.payment_status)}</td><td><b>{money(item.total)}</b></td><td><a className="shop-text-button" href={"/orders/"+item.order_code}>Chi tiết <ChevronRight size={14}/></a></td></tr>)}</tbody></table>
-              <div className="orders-cards">{orders.map(item=><article className="order-mobile-card" key={item.order_code}><div><b>{item.order_code}</b><span className="status-pill">{statusLabel(item.status)}</span></div>
-                <small>{dateTime(item.created_at)}</small><strong>{money(item.total)}</strong><a className="shop-button shop-button-outline" href={"/orders/"+item.order_code}>Xem chi tiết</a></article>)}</div></div>:
+            <div className="orders-table-wrap"><table className="orders-table"><thead><tr><th>Mã đơn</th><th>Ngày đặt</th><th>Trạng thái</th><th>Thanh toán</th><th>Vận chuyển</th><th>Tổng tiền</th><th></th></tr></thead>
+              <tbody>{orders.map(item=><tr key={item.order_code}>
+                <td><b>{item.order_code}</b></td>
+                <td>{dateTime(item.created_at)}</td>
+                <td><span className="status-pill">{statusLabel(item.status)}</span></td>
+                <td>{statusLabel(item.payment_status)}</td>
+                <td>{item.carrier?<div className="orders-shipment-summary">
+                  <b>{item.carrier}</b>
+                  <small>{item.tracking_code?"Mã vận đơn: "+item.tracking_code:"Chưa có mã vận đơn"}</small>
+                  {item.shipment_status&&<span className="status-pill">{statusLabel(item.shipment_status)}</span>}
+                  {item.tracking_url&&<a href={item.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
+                </div>:<span className="order-muted">Chưa có vận đơn</span>}</td>
+                <td><b>{money(item.total)}</b></td>
+                <td><a className="shop-text-button" href={"/orders/"+item.order_code}>Chi tiết <ChevronRight size={14}/></a></td>
+              </tr>)}</tbody></table>
+              <div className="orders-cards">{orders.map(item=><article className="order-mobile-card" key={item.order_code}>
+                <div><b>{item.order_code}</b><span className="status-pill">{statusLabel(item.status)}</span></div>
+                <small>{dateTime(item.created_at)}</small>
+                <div className="order-mobile-shipment">
+                  {item.carrier?<><b>{item.carrier}</b>
+                    <small>{item.tracking_code?"Mã vận đơn: "+item.tracking_code:"Chưa có mã vận đơn"}</small>
+                    {item.shipment_status&&<span className="status-pill">{statusLabel(item.shipment_status)}</span>}
+                    {item.tracking_url&&<a href={item.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
+                  </>:<small className="order-muted">Chưa có vận đơn</small>}
+                </div>
+                <strong>{money(item.total)}</strong>
+                <a className="shop-button shop-button-outline" href={"/orders/"+item.order_code}>Xem chi tiết</a>
+              </article>)}</div></div>:
             <div className="shop-empty shop-empty-card"><Package size={34}/><b>Bạn chưa có đơn hàng nào</b><span>Những cuốn sách bạn đặt sẽ xuất hiện tại đây.</span><a className="shop-button shop-button-primary" href="/">Khám phá sách</a></div>}
       </section>}
 

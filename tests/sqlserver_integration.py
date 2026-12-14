@@ -629,6 +629,85 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order_response.status_code, 201, order_response.text)
             order_code = order_response.json()["order_code"]
 
+            cursor = self.database.cursor()
+            try:
+                cursor.execute("""
+                    INSERT INTO dbo.VAN_DON (
+                        MADH, DON_VI_VAN_CHUYEN, MA_VAN_DON, URL_TRA_CUU,
+                        PHI_VAN_CHUYEN, TRANGTHAI
+                    )
+                    OUTPUT INSERTED.MAVD
+                    VALUES (
+                        ?, N'BookHub CI Express', 'CI-CUSTOMER-TRACK-001',
+                        'https://tracking.example.test/CI-CUSTOMER-TRACK-001',
+                        15000, 'DANG_GIAO'
+                    );
+                """, order_code)
+                shipment_id = int(cursor.fetchone()[0])
+                cursor.execute("""
+                    INSERT INTO dbo.LICH_SU_VAN_DON
+                        (MAVD, TRANGTHAI, MO_TA, DIEM_CAP_NHAT)
+                    VALUES
+                        (?, 'DA_LAY_HANG', N'Đơn vị vận chuyển đã lấy hàng', N'Đà Nẵng'),
+                        (?, 'DANG_GIAO', N'Đơn hàng đang trên đường giao', N'Hải Châu');
+                """, shipment_id, shipment_id)
+                self.database.commit()
+            finally:
+                cursor.close()
+
+            customer_orders = client.get("/api/v1/storefront/orders")
+            self.assertEqual(customer_orders.status_code, 200, customer_orders.text)
+            customer_order = next(
+                item for item in customer_orders.json()["items"]
+                if item["order_code"] == order_code
+            )
+            self.assertEqual(customer_order["carrier"], "BookHub CI Express")
+            self.assertEqual(customer_order["tracking_code"], "CI-CUSTOMER-TRACK-001")
+            self.assertEqual(customer_order["shipment_status"], "DANG_GIAO")
+            self.assertEqual(
+                customer_order["tracking_url"],
+                "https://tracking.example.test/CI-CUSTOMER-TRACK-001",
+            )
+
+            customer_detail = client.get(f"/api/v1/storefront/orders/{order_code}")
+            self.assertEqual(customer_detail.status_code, 200, customer_detail.text)
+            tracking = customer_detail.json()["tracking"]
+            self.assertEqual(tracking["carrier"], "BookHub CI Express")
+            self.assertEqual(tracking["tracking_code"], "CI-CUSTOMER-TRACK-001")
+            self.assertEqual(tracking["status"], "DANG_GIAO")
+            self.assertEqual(len(tracking["history"]), 2)
+            self.assertEqual(tracking["history"][-1]["status"], "DANG_GIAO")
+
+            guest_lookup = client.post(
+                "/api/v1/storefront/orders/lookup",
+                json={"order_code": order_code, "receiver_phone": registration["phone"]},
+                headers={"X-CSRF-Token": csrf},
+            )
+            self.assertEqual(guest_lookup.status_code, 200, guest_lookup.text)
+            self.assertEqual(
+                guest_lookup.json()["item"]["tracking"]["tracking_code"],
+                "CI-CUSTOMER-TRACK-001",
+            )
+
+        with TestClient(app) as other_customer:
+            session = other_customer.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            register_other = other_customer.post(
+                "/api/v1/storefront/auth/register",
+                json={
+                    "full_name": "Other Customer",
+                    "email": "other-customer@example.test",
+                    "phone": "0912345679",
+                    "password": "BookHub_Other_123!",
+                },
+                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+            )
+            self.assertEqual(register_other.status_code, 201, register_other.text)
+            forbidden_order = other_customer.get(
+                f"/api/v1/storefront/orders/{order_code}"
+            )
+            self.assertEqual(forbidden_order.status_code, 404, forbidden_order.text)
+
         cursor = self.database.cursor()
         try:
             saved = cursor.execute("""

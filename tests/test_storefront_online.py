@@ -125,6 +125,26 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             payment_method="COD",
         ).save_address)
 
+    def test_tracking_url_only_allows_absolute_http_or_https_destinations(self):
+        from backend.routes.storefront import _safe_tracking_url
+
+        self.assertEqual(
+            _safe_tracking_url("https://tracking.example.test/order/1"),
+            "https://tracking.example.test/order/1",
+        )
+        self.assertEqual(
+            _safe_tracking_url("http://tracking.example.test/order/1"),
+            "http://tracking.example.test/order/1",
+        )
+        for value in (
+            "javascript:alert(1)",
+            "//tracking.example.test/order/1",
+            "https://user:secret@tracking.example.test/order/1",
+            "not-a-url",
+        ):
+            with self.subTest(value=value):
+                self.assertIsNone(_safe_tracking_url(value))
+
     def test_customer_address_and_order_endpoints_are_registered(self):
         registered = {
             (route.path, method)
