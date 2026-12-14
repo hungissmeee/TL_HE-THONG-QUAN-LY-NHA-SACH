@@ -530,6 +530,18 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order[2], f"{session_hash[:24]}:{idempotency_key}")
             self.assertEqual(order[3], session_hash)
 
+            auto_completed_event = cursor.execute("""
+                SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT
+                FROM dbo.LICH_SU_DON_HANG
+                WHERE MADH = ? AND NGUON_CAP_NHAT = 'HE_THONG'
+                  AND NGUOI_CAP_NHAT = N'BOOKHUB_AUTO_COMPLETE';
+            """, order_code).fetchone()
+            self.assertIsNotNone(auto_completed_event)
+            self.assertEqual(auto_completed_event[0], "DA_GIAO")
+            self.assertEqual(auto_completed_event[1], "DA_HOAN_TAT")
+            self.assertEqual(auto_completed_event[2], "HE_THONG")
+            self.assertEqual(auto_completed_event[3], "BOOKHUB_AUTO_COMPLETE")
+
             hold = cursor.execute("""
                 SELECT SOLUONG_GIU, TRANGTHAI, HAN_GIU
                 FROM dbo.GIU_HANG_DON_HANG
@@ -1732,9 +1744,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             created_shipment = warehouse.post(
                 f"/api/v1/online-orders/{order_code}/shipments",
                 json={
-                    "carrier_name": "BookHub CI Express",
+                    "carrier_name": "Đội giao hàng Lạc Việt",
                     "tracking_code": "CI-SHIPMENT-0001",
-                    "tracking_url": "https://tracking.example.test/CI-SHIPMENT-0001",
+                    "tracking_url": None,
                     "shipping_fee": "15000",
                     "note": "CI shipment created",
                 },
@@ -1744,7 +1756,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
             duplicate_active = warehouse.post(
                 f"/api/v1/online-orders/{order_code}/shipments",
-                json={"carrier_name": "Another Carrier", "tracking_code": "CI-SHIPMENT-0002"},
+                json={"carrier_name": "Đội giao hàng Lạc Việt", "tracking_code": "CI-SHIPMENT-0002"},
             )
             self.assertEqual(duplicate_active.status_code, 409, duplicate_active.text)
 
@@ -1764,7 +1776,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}",
                 json={
                     "tracking_code": "CI-SHIPMENT-0001-UPDATED",
-                    "tracking_url": "https://tracking.example.test/CI-SHIPMENT-0001-UPDATED",
                 },
             )
             self.assertEqual(details_updated.status_code, 200, details_updated.text)
@@ -1805,9 +1816,31 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
             completed = manager.patch(
                 f"/api/v1/online-orders/{order_code}/status",
-                json={"status": "DA_HOAN_TAT", "note": "CI manager completed order"},
+                json={"status": "DA_HOAN_TAT", "note": "Staff completion must be rejected"},
             )
-            self.assertEqual(completed.status_code, 200, completed.text)
+            self.assertEqual(completed.status_code, 422, completed.text)
+
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.VAN_DON
+                SET NGAY_GIAO_THANH_CONG = DATEADD(hour, -25, SYSUTCDATETIME())
+                WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
+            """, order_code)
+            self.database.commit()
+        finally:
+            cursor.close()
+
+        from backend.online_order_expiry import complete_delivered_online_orders
+
+        completed_count = complete_delivered_online_orders(
+            lambda: connect("CSDLQLNHASACH", autocommit=False)
+        )
+        self.assertEqual(completed_count, 1)
+        second_sweep = complete_delivered_online_orders(
+            lambda: connect("CSDLQLNHASACH", autocommit=False)
+        )
+        self.assertEqual(second_sweep, 0)
 
         cursor = self.database.cursor()
         try:
@@ -1817,7 +1850,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             """, order_code).fetchone()
             self.assertEqual(order[0], "DA_HOAN_TAT")
             self.assertEqual(order[1], "COD_DA_THU")
-            self.assertEqual(order[2], "ci_manager")
+            self.assertEqual(order[2], "ci_warehouse")
 
             shipment = cursor.execute("""
                 SELECT DON_VI_VAN_CHUYEN, MA_VAN_DON, TRANGTHAI,
@@ -1825,7 +1858,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 FROM dbo.VAN_DON
                 WHERE MADH = ?;
             """, order_code).fetchone()
-            self.assertEqual(shipment[0], "BookHub CI Express")
+            self.assertEqual(shipment[0], "Đội giao hàng Lạc Việt")
             self.assertEqual(shipment[1], "CI-SHIPMENT-0001-UPDATED")
             self.assertEqual(shipment[2], "GIAO_THANH_CONG")
             self.assertIsNotNone(shipment[3])
