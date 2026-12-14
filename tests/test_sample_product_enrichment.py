@@ -79,5 +79,29 @@ class SampleCatalogEnrichmentTests(unittest.TestCase):
         self.assertIsNone(choose_google_book_match("One Piece - Tập 1", items))
 
 
+    def test_sample_manifest_has_all_601_product_codes(self):
+        from pathlib import Path
+        manifest = (
+            Path(__file__).resolve().parents[1]
+            / "data"
+            / "sample_product_catalog.tsv"
+        )
+        rows = [
+            line for line in manifest.read_text(encoding="utf-8-sig").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(rows), 601)
+        self.assertTrue(rows[0].startswith("SP001\t"))
+        self.assertTrue(rows[-1].startswith("SP601\t"))
+
+    def test_stationery_variants_share_a_base_image_query(self):
+        from scripts.enrich_sample_product_catalog import canonical_image_query
+        self.assertEqual(
+            canonical_image_query("Bút bi Thiên Long TL-027 - mực xanh 0.5mm"),
+            "Bút bi Thiên Long TL-027",
+        )
+
+
+
 if __name__ == "__main__":
     unittest.main()
