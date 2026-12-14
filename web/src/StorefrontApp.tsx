@@ -88,6 +88,12 @@ const labels:Record<string,string>={
   GIAO_THANH_CONG:"Giao thành công",GIAO_THAT_BAI:"Giao chưa thành công",DA_HOAN_VE:"Đã hoàn về",
 };
 const statusLabel=(v:string)=>labels[v]||v.replace(/_/g," ");
+const timelineDateTime=(v:string|null|undefined)=>{
+  if(!v)return "Đang cập nhật";
+  const d=new Date(v);
+  return Number.isNaN(d.getTime())?String(v):
+    new Intl.DateTimeFormat("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"}).format(d).replace(/\//g,"-");
+};
 const cookie=(name:string)=>{
   const prefix=encodeURIComponent(name)+"=";
   const item=document.cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(prefix));
@@ -212,6 +218,35 @@ function OrderView({
 }:{
   order:OrderDetail;onRefresh?:()=>void;refreshing?:boolean;
 }){
+  type DeliveryTimelineEvent={
+    key:string;kind:"order"|"shipment";status:string;
+    description:string|null;location:string|null;created_at:string;
+  };
+  const hasDeliverySuccess=Boolean(
+    order.tracking?.history.some(item=>item.status==="GIAO_THANH_CONG")||
+    order.tracking?.status==="GIAO_THANH_CONG"
+  );
+  const timelineEvents:DeliveryTimelineEvent[]=[
+    ...order.status_history
+      .filter(item=>!(item.status==="DA_GIAO"&&hasDeliverySuccess))
+      .map((item,i)=>({
+        key:"order-"+item.status+"-"+item.created_at+"-"+i,
+        kind:"order" as const,
+        status:item.status,
+        description:item.note,
+        location:null,
+        created_at:item.created_at,
+      })),
+    ...(order.tracking?.history||[]).map((item,i)=>({
+      key:"shipment-"+item.status+"-"+item.created_at+"-"+i,
+      kind:"shipment" as const,
+      status:item.status,
+      description:item.description,
+      location:item.location,
+      created_at:item.created_at,
+    })),
+  ].sort((a,b)=>(Date.parse(b.created_at)||0)-(Date.parse(a.created_at)||0));
+
   return <div className="order-detail-page">
     <div className="order-detail-heading">
       <div><span className="shop-kicker">THÔNG TIN ĐƠN HÀNG</span><h1>Đơn hàng {order.order_code}</h1><p>Đặt ngày {dateTime(order.created_at)}</p></div>
@@ -219,41 +254,53 @@ function OrderView({
     </div>
     <div className="order-detail-grid">
       <div className="order-detail-main">
-        <section className="order-panel"><h2>Tiến trình đơn hàng</h2>
-          {order.status_history.length?<ol className="order-timeline">{order.status_history.slice().reverse().map((item,i)=>
-            <li key={item.status+i}><span className="timeline-dot"><Check size={12}/></span>
-              <div><b>{statusLabel(item.status)}</b><small>{dateTime(item.created_at)}</small>{item.note&&<p>{item.note}</p>}</div>
-            </li>)}</ol>:<p className="order-muted">Chưa có cập nhật trạng thái.</p>}
-        </section>
-        <section className="order-panel">
-          <div className="tracking-panel-heading">
-            <h2>Thông tin vận chuyển</h2>
-            {onRefresh&&<button
-              type="button"
-              className="tracking-refresh-button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              aria-label="Làm mới hành trình"
-            >
-              <RefreshCw size={14} className={refreshing?"tracking-refresh-spin":""}/>
-              {refreshing?"Đang cập nhật...":"Làm mới hành trình"}
-            </button>}
-          </div>
-          {order.tracking ? <>
-            <div className="tracking-info">
-              <b>{order.tracking.carrier}</b>
-              <span>Mã vận đơn: {order.tracking.tracking_code||"Chưa cập nhật"}</span>
-              <span className="tracking-current-state status-pill">{statusLabel(order.tracking.status)}</span>
-              {order.tracking.delivered_at&&<small>Giao thành công lúc {dateTime(order.tracking.delivered_at)}</small>}
-              {order.tracking.tracking_url&&<a href={order.tracking.tracking_url} target="_blank" rel="noopener noreferrer">Theo dõi trên trang vận chuyển <ArrowRight size={14}/></a>}
+        <section className="order-panel order-delivery-panel">
+          <div className="delivery-panel-topline">
+            <h2>Địa chỉ nhận hàng</h2>
+            <div className="delivery-shipment-meta">
+              <div className="delivery-carrier-details">
+                <b>{order.tracking?.carrier||"Đội giao hàng Lạc Việt"}</b>
+                <span>{order.tracking?.tracking_code?"Mã vận đơn: "+order.tracking.tracking_code:"Chưa có mã vận đơn"}</span>
+                {order.tracking?.tracking_url&&<a href={order.tracking.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn <ArrowRight size={12}/></a>}
+              </div>
+              {onRefresh&&<button
+                type="button"
+                className="tracking-refresh-button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                aria-label="Làm mới hành trình"
+              >
+                <RefreshCw size={13} className={refreshing?"tracking-refresh-spin":""}/>
+                {refreshing?"Đang cập nhật...":"Làm mới"}
+              </button>}
             </div>
-            {order.tracking.history.length ? order.tracking.history.map((item,i)=><div className="tracking-event" key={item.status+i}>
-              <b>{statusLabel(item.status)}</b>
-              {item.description&&<span>{item.description}</span>}
-              <small>{[item.location,dateTime(item.created_at)].filter(Boolean).join(" · ")}</small>
-            </div>) : <p className="order-muted">Đơn vị vận chuyển chưa gửi cập nhật hành trình.</p>}
-          </> : <p className="order-muted">Đơn hàng chưa có vận đơn. Thông tin giao hàng sẽ xuất hiện tại đây sau khi đơn được bàn giao cho Đội giao hàng Lạc Việt.</p>}
-          {order.status==="DA_GIAO"&&<p className="order-muted">Bạn có thể chủ động bấm Hoàn tất đơn sau khi đã nhận đủ hàng. Nếu chưa thao tác, hệ thống sẽ tự động hoàn tất sau 24 giờ kể từ thời điểm giao thành công.</p>}
+          </div>
+          <div className="delivery-panel-body">
+            <div className="delivery-recipient">
+              <b>{order.receiver.name}</b>
+              <span>{order.receiver.phone}</span>
+              <p>{order.receiver.address}, {order.receiver.ward?order.receiver.ward+", ":""}{order.receiver.district}, {order.receiver.province}</p>
+              {order.note&&<small>Ghi chú: {order.note}</small>}
+            </div>
+            <div className="delivery-timeline-column">
+              {timelineEvents.length?<ol className="delivery-timeline">
+                {timelineEvents.map((event,i)=><li className="delivery-timeline-event" key={event.key}>
+                  <span className={"delivery-event-dot "+(i===0?"is-latest ":"")+(event.kind==="shipment"?"is-shipment":"is-order")}>
+                    {event.status==="GIAO_THANH_CONG"||event.status==="DA_HOAN_TAT"
+                      ?<Check size={12}/>
+                      :event.kind==="shipment"?<Truck size={12}/>:<Package size={12}/>}
+                  </span>
+                  <time>{timelineDateTime(event.created_at)}</time>
+                  <div className="delivery-event-content">
+                    <b>{statusLabel(event.status)}</b>
+                    {event.description&&<p>{event.description}</p>}
+                    {event.location&&<small>{event.location}</small>}
+                  </div>
+                </li>)}
+              </ol>:<p className="order-muted">Đơn hàng chưa có cập nhật tiến trình.</p>}
+              {order.status==="DA_GIAO"&&<p className="delivery-completion-note">Bạn có thể chủ động bấm Hoàn tất đơn sau khi đã nhận đủ hàng. Nếu chưa thao tác, hệ thống sẽ tự động hoàn tất sau 24 giờ kể từ thời điểm giao thành công.</p>}
+            </div>
+          </div>
         </section>
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
@@ -262,10 +309,6 @@ function OrderView({
         </section>
       </div>
       <aside className="order-detail-side">
-        <section className="order-panel"><h2>Người nhận</h2><b>{order.receiver.name}</b><span>{order.receiver.phone}</span>
-          <p>{order.receiver.address}, {order.receiver.ward?order.receiver.ward+", ":""}{order.receiver.district}, {order.receiver.province}</p>
-          {order.note&&<small>Ghi chú: {order.note}</small>}
-        </section>
         <section className="order-panel"><h2>Thanh toán</h2>
           <div><span>Phương thức</span><b>{order.payment_method||"Chưa cập nhật"}</b></div>
           <div><span>Trạng thái</span><b>{statusLabel(order.payment_status)}</b></div>
@@ -278,7 +321,6 @@ function OrderView({
     </div>
   </div>;
 }
-
 function StorefrontApp(){
   const pathname=decodeURIComponent(window.location.pathname.replace(/\/+$/,"")||"/");
   const page=pathname==="/"?"home":pathname==="/cart"?"cart":pathname==="/checkout"?"checkout":
