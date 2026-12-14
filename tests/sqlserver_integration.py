@@ -465,6 +465,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         self._run_vnpay_ipn_scenarios(app, stock_before)
         self._run_concurrent_checkout_scenario(app)
+        self._run_expired_hold_checkout_scenario(app)
 
 
     def _run_vnpay_ipn_scenarios(self, app, stock_before):
@@ -741,6 +742,103 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(winning_hold)
             self.assertEqual(int(winning_hold[0]), 2)
             self.assertEqual(winning_hold[1], "DANG_GIU")
+        finally:
+            cursor.close()
+
+
+    def _run_expired_hold_checkout_scenario(self, app):
+        from fastapi.testclient import TestClient
+
+        execute_batches(self.database, """
+        INSERT INTO dbo.SAN_PHAM (
+            MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
+        )
+        VALUES ('CI-EXP', N'Expired hold product', N'Quyển', 25000, 2, 0, 1);
+        """, "seed expired reservation product")
+
+        def place_cod_order(label: str):
+            with TestClient(app) as client:
+                session_response = client.get("/api/v1/storefront/session")
+                self.assertEqual(session_response.status_code, 200, session_response.text)
+                csrf = session_response.json()["csrf_token"]
+                headers = {"X-CSRF-Token": csrf}
+                self.assertEqual(client.get("/api/v1/storefront/cart").status_code, 200)
+
+                add_response = client.post(
+                    "/api/v1/storefront/cart/items",
+                    json={"product_code": "CI-EXP", "quantity": 2},
+                    headers=headers,
+                )
+                self.assertEqual(add_response.status_code, 200, add_response.text)
+
+                response = client.post(
+                    "/api/v1/storefront/orders",
+                    json={
+                        "receiver_name": f"Expired Hold {label}",
+                        "receiver_phone": "0912345678",
+                        "receiver_email": f"expired-{label}@example.test",
+                        "province": "Thành phố A",
+                        "district": "Quận B",
+                        "ward": "Phường C",
+                        "address_detail": f"{label} Expiry Street",
+                        "note": "Expired hold release integration test",
+                        "payment_method": "COD",
+                    },
+                    headers={**headers, "Idempotency-Key": f"ci-expired-hold-{label}"},
+                )
+                return response
+
+        first_response = place_cod_order("FIRST")
+        self.assertEqual(first_response.status_code, 201, first_response.text)
+        first_order = first_response.json()["order_code"]
+
+        # Expire the first hold without changing its state. The next checkout must
+        # mark it HET_HAN before calculating the available quantity.
+        execute_batches(self.database, """
+        UPDATE dbo.GIU_HANG_DON_HANG
+        SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+        WHERE MADH = '""" + first_order.replace("'", "''") + """'
+          AND MASP = 'CI-EXP'
+          AND TRANGTHAI = 'DANG_GIU';
+        """, "expire first reservation")
+
+        second_response = place_cod_order("SECOND")
+        self.assertEqual(second_response.status_code, 201, second_response.text)
+        second_order = second_response.json()["order_code"]
+
+        cursor = self.database.cursor()
+        try:
+            first_hold = cursor.execute("""
+                SELECT TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-EXP';
+            """, first_order).fetchone()
+            self.assertIsNotNone(first_hold)
+            self.assertEqual(first_hold[0], "HET_HAN")
+
+            second_hold = cursor.execute("""
+                SELECT SOLUONG_GIU, TRANGTHAI, HAN_GIU
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-EXP';
+            """, second_order).fetchone()
+            self.assertIsNotNone(second_hold)
+            self.assertEqual(int(second_hold[0]), 2)
+            self.assertEqual(second_hold[1], "DANG_GIU")
+            self.assertGreater(second_hold[2], __import__("datetime").datetime.utcnow())
+
+            physical_stock = int(cursor.execute(
+                "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-EXP';"
+            ).fetchone()[0])
+            self.assertEqual(physical_stock, 2)
+
+            active_holds = int(cursor.execute("""
+                SELECT COALESCE(SUM(SOLUONG_GIU), 0)
+                FROM dbo.GIU_HANG_DON_HANG
+                WHERE MASP = 'CI-EXP'
+                  AND TRANGTHAI = 'DANG_GIU'
+                  AND HAN_GIU > SYSUTCDATETIME();
+            """).fetchone()[0])
+            self.assertEqual(active_holds, 2)
         finally:
             cursor.close()
 
