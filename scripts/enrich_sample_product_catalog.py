@@ -760,13 +760,11 @@ def main() -> int:
             if not args.skip_images and not product.has_image:
                 if product.is_book:
                     cover_isbn = None
-                    if has_valid_current_isbn:
-                        cover_isbn = clean_isbn(product.current_isbn)
-                    elif book_match and (
-                        not product.current_isbn
+                    if book_match is not None and (
+                        not has_valid_current_isbn
+                        or clean_isbn(book_match.isbn) == clean_isbn(product.current_isbn)
                         or replace_allowed
                         or args.force_isbn
-                        or clean_isbn(book_match.isbn) == clean_isbn(product.current_isbn)
                     ):
                         cover_isbn = clean_isbn(book_match.isbn)
 
