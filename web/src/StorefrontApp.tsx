@@ -225,6 +225,11 @@ function OrderView({
   const hasDeliverySuccess=Boolean(
     order.tracking?.history.some(item=>item.status==="GIAO_THANH_CONG")
   );
+  const timelineStatusLabel=(event:DeliveryTimelineEvent)=>{
+    if(event.kind==="shipment"&&event.status==="GIAO_THANH_CONG")return "Đã giao";
+    if(event.kind==="shipment"&&event.status==="DANG_GIAO")return "Đang vận chuyển";
+    return statusLabel(event.status);
+  };
   const timelineEvents:DeliveryTimelineEvent[]=[
     ...order.status_history
       .filter(item=>!(item.status==="DA_GIAO"&&hasDeliverySuccess))
@@ -291,8 +296,9 @@ function OrderView({
                   </span>
                   <time>{timelineDateTime(event.created_at)}</time>
                   <div className="delivery-event-content">
-                    <b>{statusLabel(event.status)}</b>
-                    {event.description&&<p>{event.description}</p>}
+                    <b>{timelineStatusLabel(event)}</b>
+                    {(event.description||(event.status==="GIAO_THANH_CONG"?"Giao hàng thành công":null))&&
+                      <p>{event.description||(event.status==="GIAO_THANH_CONG"?"Giao hàng thành công":null)}</p>}
                     {event.location&&<small>{event.location}</small>}
                   </div>
                 </li>)}
