@@ -1521,6 +1521,177 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         finally:
             cursor.close()
 
+        execute_batches(self.database, """
+        INSERT INTO dbo.SAN_PHAM (
+            MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
+        )
+        VALUES
+            ('CI-DSP-A', N'Dispatch integrity A', N'Quyển', 20000, 5, 0, 1),
+            ('CI-DSP-B', N'Dispatch integrity B', N'Quyển', 25000, 5, 0, 1);
+        """, "seed dispatch integrity products")
+
+        def place_dispatch_test_order(label: str) -> str:
+            with TestClient(storefront_app) as store:
+                session_response = store.get("/api/v1/storefront/session")
+                self.assertEqual(session_response.status_code, 200, session_response.text)
+                csrf = session_response.json()["csrf_token"]
+                self.assertEqual(store.get("/api/v1/storefront/cart").status_code, 200)
+
+                for product_code in ("CI-DSP-A", "CI-DSP-B"):
+                    added = store.post(
+                        "/api/v1/storefront/cart/items",
+                        json={"product_code": product_code, "quantity": 1},
+                        headers={"X-CSRF-Token": csrf},
+                    )
+                    self.assertEqual(added.status_code, 200, added.text)
+
+                checkout_response = store.post(
+                    "/api/v1/storefront/orders",
+                    json={
+                        "receiver_name": f"Dispatch integrity {label}",
+                        "receiver_phone": "0912345678",
+                        "receiver_email": f"dispatch-{label.lower()}@example.test",
+                        "province": "Thành phố A",
+                        "district": "Quận B",
+                        "ward": "Phường C",
+                        "address_detail": f"Dispatch integrity {label}",
+                        "payment_method": "COD",
+                    },
+                    headers={
+                        "X-CSRF-Token": csrf,
+                        "Idempotency-Key": f"ci-dispatch-integrity-{label.lower()}",
+                    },
+                )
+                self.assertEqual(checkout_response.status_code, 201, checkout_response.text)
+                return checkout_response.json()["order_code"]
+
+        def prepare_for_dispatch(test_order_code: str) -> None:
+            with TestClient(warehouse_app) as warehouse:
+                for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
+                    response = warehouse.patch(
+                        f"/api/v1/online-orders/{test_order_code}/status",
+                        json={"status": status, "note": f"CI dispatch integrity {status}"},
+                    )
+                    self.assertEqual(response.status_code, 200, response.text)
+
+        def snapshot_dispatch_stock() -> dict[str, int]:
+            cursor = self.database.cursor()
+            try:
+                rows = cursor.execute("""
+                    SELECT MASP, SLTON
+                    FROM dbo.SAN_PHAM
+                    WHERE MASP IN ('CI-DSP-A', 'CI-DSP-B');
+                """).fetchall()
+                return {str(row[0]): int(row[1]) for row in rows}
+            finally:
+                cursor.close()
+
+        def assert_dispatch_rejected_without_stock_change(
+            test_order_code: str,
+            reason: str,
+            expected_message: str,
+        ) -> None:
+            before = snapshot_dispatch_stock()
+            with TestClient(warehouse_app) as warehouse:
+                response = warehouse.patch(
+                    f"/api/v1/online-orders/{test_order_code}/status",
+                    json={"status": "DANG_GIAO", "note": reason},
+                )
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertIn(expected_message, response.json()["detail"])
+
+            cursor = self.database.cursor()
+            try:
+                state = cursor.execute("""
+                    SELECT TRANGTHAI
+                    FROM dbo.DON_HANG_ONLINE
+                    WHERE MADH = ?;
+                """, test_order_code).fetchone()
+                self.assertIsNotNone(state)
+                self.assertEqual(state[0], "DANG_CHUAN_BI")
+
+                after = snapshot_dispatch_stock()
+                self.assertEqual(after, before, "A rejected dispatch must not decrement any product stock.")
+            finally:
+                cursor.close()
+
+        # Every order line must have a matching reservation. A missing second
+        # reservation must not disappear from an INNER JOIN and allow partial dispatch.
+        missing_hold_order = place_dispatch_test_order("MISSING")
+        prepare_for_dispatch(missing_hold_order)
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                DELETE FROM dbo.GIU_HANG_DON_HANG
+                WHERE MADH = ? AND MASP = 'CI-DSP-B';
+            """, missing_hold_order)
+        finally:
+            cursor.close()
+        assert_dispatch_rejected_without_stock_change(
+            missing_hold_order,
+            "CI missing second reservation",
+            "giữ hàng",
+        )
+
+        # A reservation quantity must be exactly equal to the ordered quantity.
+        wrong_quantity_order = place_dispatch_test_order("QUANTITY")
+        prepare_for_dispatch(wrong_quantity_order)
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.GIU_HANG_DON_HANG
+                SET SOLUONG_GIU = 2
+                WHERE MADH = ? AND MASP = 'CI-DSP-B';
+            """, wrong_quantity_order)
+        finally:
+            cursor.close()
+        assert_dispatch_rejected_without_stock_change(
+            wrong_quantity_order,
+            "CI reservation quantity mismatch",
+            "giữ hàng",
+        )
+
+        # A stale reservation cannot be dispatched even if its row still exists.
+        expired_hold_order = place_dispatch_test_order("EXPIRED")
+        prepare_for_dispatch(expired_hold_order)
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.GIU_HANG_DON_HANG
+                SET HAN_GIU = DATEADD(minute, -1, SYSUTCDATETIME())
+                WHERE MADH = ? AND MASP = 'CI-DSP-B';
+            """, expired_hold_order)
+        finally:
+            cursor.close()
+        assert_dispatch_rejected_without_stock_change(
+            expired_hold_order,
+            "CI expired second reservation",
+            "giữ hàng",
+        )
+
+        # If any product is short, no preceding product may be decremented.
+        insufficient_stock_order = place_dispatch_test_order("STOCK")
+        prepare_for_dispatch(insufficient_stock_order)
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.SAN_PHAM SET SLTON = 0 WHERE MASP = 'CI-DSP-B';
+            """)
+        finally:
+            cursor.close()
+        assert_dispatch_rejected_without_stock_change(
+            insufficient_stock_order,
+            "CI insufficient stock on second product",
+            "Tồn kho sản phẩm CI-DSP-B không đủ",
+        )
+        cursor = self.database.cursor()
+        try:
+            cursor.execute("""
+                UPDATE dbo.SAN_PHAM SET SLTON = 5 WHERE MASP = 'CI-DSP-B';
+            """)
+        finally:
+            cursor.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -285,31 +285,80 @@ def update_online_order_status(
             if payment_status == "CHO_THANH_TOAN":
                 raise HTTPException(status_code=409, detail="Đơn đang chờ thanh toán VNPay.")
         elif payload.status == "DANG_GIAO":
-            if payment_status == "CHO_THANH_TOAN":
-                raise HTTPException(status_code=409, detail="Chưa thể giao đơn khi VNPay chưa xác nhận thanh toán.")
+            if payment_status not in {"THANH_CONG", "COD_CHO_THU", "COD_DA_THU"}:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Thanh toán chưa hợp lệ hoặc chưa được xác nhận. Không thể xuất kho.",
+                )
+
             cursor.execute("""
-                SELECT CT.MASP, CT.SOLUONG, GH.SOLUONG_GIU, GH.HAN_GIU
-                FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
-                INNER JOIN dbo.GIU_HANG_DON_HANG GH
-                    ON GH.MADH = CT.MADH AND GH.MASP = CT.MASP
-                WHERE CT.MADH = ? AND GH.TRANGTHAI = 'DANG_GIU';
+                SELECT
+                    CT.MASP,
+                    CT.SOLUONG,
+                    GH.SOLUONG_GIU,
+                    GH.TRANGTHAI,
+                    CASE
+                        WHEN GH.MASP IS NOT NULL
+                         AND GH.TRANGTHAI = 'DANG_GIU'
+                         AND GH.HAN_GIU > SYSUTCDATETIME()
+                         AND GH.SOLUONG_GIU = CT.SOLUONG
+                         AND SP.MASP IS NOT NULL
+                        THEN 1 ELSE 0
+                    END AS GIU_HANG_HOP_LE,
+                    SP.SLTON
+                FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WITH (UPDLOCK, HOLDLOCK)
+                LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
+                    ON GH.MADH = CT.MADH
+                   AND GH.MASP = CT.MASP
+                LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+                    ON SP.MASP = CT.MASP
+                WHERE CT.MADH = ?
+                ORDER BY CT.MASP;
             """, order_code)
-            holds = cursor.fetchall()
-            if not holds or any(int(x[1]) != int(x[2]) or x[3] <= __import__("datetime").datetime.utcnow() for x in holds):
-                raise HTTPException(status_code=409, detail="Giữ hàng đã hết hạn hoặc không còn hợp lệ. Không thể xuất kho.")
-            for product_code, quantity, held, _ in holds:
+            order_lines = cursor.fetchall()
+            if not order_lines or any(int(line[4] or 0) != 1 for line in order_lines):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Một hoặc nhiều dòng giữ hàng bị thiếu, sai số lượng hoặc đã hết hạn. Không thể xuất kho.",
+                )
+
+            insufficient = next(
+                (
+                    line for line in order_lines
+                    if line[5] is None or int(line[5]) < int(line[1])
+                ),
+                None,
+            )
+            if insufficient is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Tồn kho sản phẩm {insufficient[0]} không đủ để xuất.",
+                )
+
+            for product_code, quantity, _, _, _, _ in order_lines:
                 cursor.execute("""
                     UPDATE dbo.SAN_PHAM
                     SET SLTON = SLTON - ?
                     WHERE MASP = ? AND SLTON >= ?;
                 """, int(quantity), product_code, int(quantity))
                 if cursor.rowcount != 1:
-                    raise HTTPException(status_code=409, detail=f"Tồn kho sản phẩm {product_code} không đủ để xuất.")
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Tồn kho sản phẩm {product_code} vừa thay đổi hoặc không đủ để xuất.",
+                    )
+
             cursor.execute("""
                 UPDATE dbo.GIU_HANG_DON_HANG
                 SET TRANGTHAI = 'DA_XUAT', NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+                WHERE MADH = ?
+                  AND TRANGTHAI = 'DANG_GIU'
+                  AND HAN_GIU > SYSUTCDATETIME();
             """, order_code)
+            if cursor.rowcount != len(order_lines):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Giữ hàng đã thay đổi trong lúc xuất kho. Giao dịch đã được hoàn tác.",
+                )
         cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE
             SET TRANGTHAI = ?, MANV_XULY = ?, NGAYCAPNHAT = SYSUTCDATETIME()
