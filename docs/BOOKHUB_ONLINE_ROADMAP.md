@@ -40,7 +40,7 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 2. Sao lưu và bảo vệ file `.env`, đặc biệt `BOOKSTORE_SESSION_ENCRYPTION_KEY`; diễn tập backup/restore database.
 3. Kiểm thử Shop/Admin sau restart backend, xác nhận phiên vẫn dùng được và đăng nhập lại nếu bị thu hồi.
 4. Kiểm thử giới hạn tra cứu đơn qua IP thật sau Caddy; kiểm tra `Retry-After` khi vượt ngưỡng.
-5. VNPay sandbox trên `https://hungissmeee.ddns.net`: đã đồng bộ Payment URL theo Developer TEST và bổ sung log/IPN smoke-test; còn chờ VNPay gắn IPN URL với đúng TmnCode, sau đó mới nghiệm thu callback thật, callback lặp, sai chữ ký/số tiền và timeout.
+5. VNPay sandbox trên `https://hungissmeee.ddns.net`: code Return/IPN, xác minh chữ ký, số tiền, TmnCode và chống callback lặp đã có; đã bổ sung bài test IPN giả lập và hướng dẫn tại `docs/VNPAY_SANDBOX_SETUP.md`. Còn thao tác khai báo IPN URL cho đúng TmnCode TEST trong hệ thống quản lý merchant/SIT của VNPay và chạy giao dịch Sandbox thật.
 6. Thiết lập giám sát uptime bên ngoài và cảnh báo khi readiness lỗi. Log hiện được ghi cục bộ, chưa có hệ thống gom log/alert tập trung.
 
 ### P1 – hoàn thiện nghiệp vụ thương mại

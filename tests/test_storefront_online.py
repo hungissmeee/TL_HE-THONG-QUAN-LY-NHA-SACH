@@ -11,6 +11,7 @@ from starlette.requests import Request
 
 from backend.routes.storefront import (
     OrderCreate,
+    _process_vnpay_ipn,
     get_store_product,
     list_store_genres,
     list_store_products,
@@ -447,6 +448,183 @@ class VnpayReturnRouteTests(unittest.TestCase):
         self.assertEqual(location.netloc, "bookhub.example.test")
         self.assertEqual(parse_qs(location.query)["payment"], ["success"])
         self.assertEqual(parse_qs(location.query)["transaction"], ["123"])
+
+
+
+class _FakeVnpayCursor:
+    def __init__(
+        self,
+        *,
+        payment_status="CHO_THANH_TOAN",
+        order_status="CHO_XAC_NHAN",
+        order_payment_status="CHO_THANH_TOAN",
+        hold_check=(1, 0),
+    ):
+        self.payment_status = payment_status
+        self.order_status = order_status
+        self.order_payment_status = order_payment_status
+        self.hold_check = hold_check
+        self.current_query = ""
+        self.queries = []
+        self.closed = False
+
+    def execute(self, query, *params):
+        self.current_query = query
+        self.queries.append((query, params))
+        return self
+
+    def fetchone(self):
+        query = self.current_query.casefold()
+        if "select @lock_result" in query:
+            return (0,)
+        if "from dbo.giao_dich_thanh_toan" in query:
+            return (123, "DH123", Decimal("125000"), self.payment_status, "VNPAY")
+        if "from dbo.don_hang_online" in query:
+            return (self.order_status, self.order_payment_status)
+        if "count_big(*)" in query:
+            return self.hold_check
+        raise AssertionError(f"Unexpected fetchone query: {self.current_query}")
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeVnpayConnection:
+    def __init__(self, **kwargs):
+        self.fake_cursor = _FakeVnpayCursor(**kwargs)
+        self.commit_count = 0
+        self.rollback_count = 0
+
+    def cursor(self):
+        return self.fake_cursor
+
+    def commit(self):
+        self.commit_count += 1
+
+    def rollback(self):
+        self.rollback_count += 1
+
+
+class VnpayIpnProcessingTests(unittest.TestCase):
+    def setUp(self):
+        self.config_patch = patch(
+            "backend.routes.storefront.vnpay_configuration",
+            return_value={"tmn_code": "DEMO1234", "secret": "secret-test-key"},
+        )
+        self.config_patch.start()
+        self.addCleanup(self.config_patch.stop)
+        self.signature_patch = patch(
+            "backend.routes.storefront.verify_response",
+            return_value=True,
+        )
+        self.signature_patch.start()
+        self.addCleanup(self.signature_patch.stop)
+
+    @staticmethod
+    def valid_params():
+        return {
+            "vnp_TmnCode": "DEMO1234",
+            "vnp_TxnRef": "123",
+            "vnp_Amount": "12500000",
+            "vnp_OrderInfo": "Thanh toan don hang DH123",
+            "vnp_ResponseCode": "00",
+            "vnp_TransactionStatus": "00",
+            "vnp_TransactionNo": "VNP999999",
+            "vnp_SecureHash": "test-signature",
+        }
+
+    def test_invalid_signature_is_rejected_before_database_access(self):
+        connection = _FakeVnpayConnection()
+        with patch("backend.routes.storefront.verify_response", return_value=False):
+            result = _process_vnpay_ipn(connection, self.valid_params())
+
+        self.assertEqual(result, ("97", "Invalid signature"))
+        self.assertEqual(connection.commit_count, 0)
+        self.assertEqual(connection.rollback_count, 0)
+        self.assertEqual(connection.fake_cursor.queries, [])
+
+    def test_terminal_code_mismatch_is_rejected_before_database_access(self):
+        connection = _FakeVnpayConnection()
+        params = self.valid_params()
+        params["vnp_TmnCode"] = "WRONG001"
+
+        result = _process_vnpay_ipn(connection, params)
+
+        self.assertEqual(result, ("97", "Invalid terminal code"))
+        self.assertEqual(connection.fake_cursor.queries, [])
+
+    def test_amount_mismatch_is_rejected_and_rolled_back(self):
+        connection = _FakeVnpayConnection()
+        params = self.valid_params()
+        params["vnp_Amount"] = "12500001"
+
+        result = _process_vnpay_ipn(connection, params)
+
+        self.assertEqual(result, ("04", "Invalid amount"))
+        self.assertEqual(connection.commit_count, 0)
+        self.assertEqual(connection.rollback_count, 1)
+        self.assertTrue(connection.fake_cursor.closed)
+
+    def test_order_information_mismatch_is_rejected(self):
+        connection = _FakeVnpayConnection()
+        params = self.valid_params()
+        params["vnp_OrderInfo"] = "Wrong order"
+
+        result = _process_vnpay_ipn(connection, params)
+
+        self.assertEqual(result, ("01", "Order information mismatch"))
+        self.assertEqual(connection.rollback_count, 1)
+        self.assertEqual(connection.commit_count, 0)
+
+    def test_successful_ipn_commits_payment_and_keeps_order_for_fulfilment(self):
+        connection = _FakeVnpayConnection()
+
+        result = _process_vnpay_ipn(connection, self.valid_params())
+
+        self.assertEqual(result, ("00", "Confirm Success"))
+        self.assertEqual(connection.commit_count, 1)
+        self.assertEqual(connection.rollback_count, 0)
+        sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
+        self.assertIn("SET TRANGTHAI = 'THANH_CONG'", sql)
+        self.assertIn("SET TRANGTHAI_THANH_TOAN = 'THANH_CONG'", sql)
+        self.assertIn("SET HAN_GIU = DATEADD(hour, 48", sql)
+        self.assertTrue(connection.fake_cursor.closed)
+
+    def test_duplicate_success_callback_is_acknowledged_without_second_update(self):
+        connection = _FakeVnpayConnection(payment_status="THANH_CONG")
+
+        result = _process_vnpay_ipn(connection, self.valid_params())
+
+        self.assertEqual(result, ("02", "Order already confirmed"))
+        self.assertEqual(connection.commit_count, 0)
+        self.assertEqual(connection.rollback_count, 1)
+        self.assertEqual(len(connection.fake_cursor.queries), 2)
+
+    def test_success_after_invalid_reservation_is_marked_for_refund_review(self):
+        connection = _FakeVnpayConnection(hold_check=(1, 1))
+
+        result = _process_vnpay_ipn(connection, self.valid_params())
+
+        self.assertEqual(result, ("00", "Payment received; refund review required"))
+        self.assertEqual(connection.commit_count, 1)
+        sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
+        self.assertIn("SET TRANGTHAI = 'CHO_HOAN_TIEN'", sql)
+        self.assertIn("N'VNPay'", sql)
+
+    def test_failed_payment_releases_reserved_stock_and_cancels_order(self):
+        connection = _FakeVnpayConnection()
+        params = self.valid_params()
+        params["vnp_ResponseCode"] = "24"
+        params["vnp_TransactionStatus"] = "02"
+
+        result = _process_vnpay_ipn(connection, params)
+
+        self.assertEqual(result, ("00", "Confirm Success"))
+        self.assertEqual(connection.commit_count, 1)
+        sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
+        self.assertIn("SET TRANGTHAI = 'THAT_BAI'", sql)
+        self.assertIn("SET TRANGTHAI = 'DA_GIAI_PHONG'", sql)
+        self.assertIn("SET TRANGTHAI = 'DA_HUY'", sql)
 
 
 class VnpayIpnRouteTests(unittest.TestCase):
