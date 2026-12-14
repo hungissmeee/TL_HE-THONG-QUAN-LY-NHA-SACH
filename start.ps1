@@ -91,7 +91,7 @@ if ([string]::IsNullOrWhiteSpace($KeyValue)) {
     Write-Host "Da tao khoa ma hoa session va luu trong .env. Hay backup .env an toan."
 }
 
-$CurrentEnv = [string]::Join([Environment]::NewLine, $UpdatedLines.ToArray())
+$CurrentEnv = @($UpdatedLines) -join [Environment]::NewLine
 $Utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
 [System.IO.File]::WriteAllText($EnvFile, $CurrentEnv, $Utf8NoBom)
 
