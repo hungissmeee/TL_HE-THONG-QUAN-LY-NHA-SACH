@@ -109,8 +109,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         ALTER ROLE rl_NhanVienKho ADD MEMBER ci_warehouse;
         ALTER ROLE rl_ThuNgan ADD MEMBER ci_cashier;
 
-        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, VAT)
-        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 0);
+        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
+        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0);
         """, "create principals and seed product")
 
         # Exercise guest cart, checkout, order lines, reservations, history and payment DML.
