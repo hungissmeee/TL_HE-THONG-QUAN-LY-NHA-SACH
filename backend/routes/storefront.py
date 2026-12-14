@@ -1667,6 +1667,90 @@ def cancel_customer_order(
         cursor.close()
 
 
+@router.post("/orders/{order_code}/complete")
+def complete_customer_order(
+    order_code: str,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT TRANGTHAI
+            FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
+            WHERE MADH = ? AND MAKH = ?;
+        """, order_code, customer_code)
+        order = cursor.fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
+
+        current_status = str(order[0])
+        if current_status == "DA_HOAN_TAT":
+            connection.commit()
+            return {
+                "completed": True,
+                "already_completed": True,
+                "order_code": order_code,
+                "status": "DA_HOAN_TAT",
+            }
+        if current_status != "DA_GIAO":
+            raise HTTPException(
+                status_code=409,
+                detail="Chỉ có thể hoàn tất đơn sau khi vận đơn xác nhận giao thành công.",
+            )
+
+        cursor.execute("""
+            SELECT TOP (1) MAVD
+            FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+            WHERE MADH = ?
+              AND TRANGTHAI = 'GIAO_THANH_CONG'
+              AND NGAY_GIAO_THANH_CONG IS NOT NULL
+            ORDER BY NGAY_GIAO_THANH_CONG DESC, MAVD DESC;
+        """, order_code)
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Đơn hàng chưa có vận đơn xác nhận giao thành công.",
+            )
+
+        cursor.execute("""
+            UPDATE dbo.DON_HANG_ONLINE
+            SET TRANGTHAI = 'DA_HOAN_TAT',
+                NGAYCAPNHAT = SYSUTCDATETIME()
+            WHERE MADH = ? AND MAKH = ? AND TRANGTHAI = 'DA_GIAO';
+        """, order_code, customer_code)
+        if cursor.rowcount != 1:
+            raise HTTPException(
+                status_code=409,
+                detail="Đơn hàng vừa được cập nhật. Vui lòng tải lại trạng thái đơn.",
+            )
+
+        cursor.execute("""
+            INSERT INTO dbo.LICH_SU_DON_HANG
+                (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
+                 NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+            VALUES (?, 'DA_GIAO', 'DA_HOAN_TAT', 'KHACH_HANG', ?,
+                    N'Khách hàng xác nhận đã nhận hàng và hoàn tất đơn.');
+        """, order_code, customer_code)
+        connection.commit()
+        return {
+            "completed": True,
+            "already_completed": False,
+            "order_code": order_code,
+            "status": "DA_HOAN_TAT",
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Khách hàng %s không thể hoàn tất đơn %s", customer_code, order_code)
+        raise HTTPException(status_code=500, detail="Không thể hoàn tất đơn hàng. Vui lòng thử lại.") from exc
+    finally:
+        cursor.close()
+
+
 @router.get("/orders/{order_code}")
 def get_store_order(
     order_code: str,
