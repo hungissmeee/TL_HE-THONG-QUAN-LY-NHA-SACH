@@ -25,7 +25,7 @@ TRANSITIONS = {
     "CHO_XAC_NHAN": {"DA_XAC_NHAN", "DA_HUY"},
     "DA_XAC_NHAN": {"DANG_CHUAN_BI", "DA_HUY"},
     "DANG_CHUAN_BI": {"DANG_GIAO", "DA_HUY"},
-    "DANG_GIAO": {"DA_GIAO"},
+    "DANG_GIAO": set(),
     "DA_GIAO": set(),
     "YEU_CAU_HOAN_TRA": set(),
     "DA_HOAN_TAT": set(),
@@ -36,8 +36,7 @@ TRANSITIONS = {
 class OrderStatusWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal[
-        "DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO",
-        "DA_GIAO", "DA_HOAN_TAT", "DA_HUY",
+        "DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO", "DA_HUY",
     ]
     note: str | None = Field(default=None, max_length=500)
 
