@@ -30,7 +30,7 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 
 - Shop: trang chủ, danh mục, tìm kiếm, chi tiết sách, giỏ hàng, checkout, tài khoản, địa chỉ, đơn hàng, tracking và tra cứu khách vãng lai.
 - Admin: các phân hệ quản trị hiện tại và danh sách/chi tiết đơn online, chuyển trạng thái, COD.
-- Caddy phục vụ Shop qua HTTPS, proxy API; Admin vẫn chỉ nên truy cập qua LAN/VPN.
+- Caddy phục vụ Shop và Admin qua HTTPS; Admin truy cập tại `/admin/`, dịch vụ nội bộ bind `127.0.0.1:12345`.
 
 ## Các hạng mục cần tiếp tục
 
@@ -40,7 +40,7 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 2. Sao lưu và bảo vệ file `.env`, đặc biệt `BOOKSTORE_SESSION_ENCRYPTION_KEY`; diễn tập backup/restore database.
 3. Kiểm thử Shop/Admin sau restart backend, xác nhận phiên vẫn dùng được và đăng nhập lại nếu bị thu hồi.
 4. Kiểm thử giới hạn tra cứu đơn qua IP thật sau Caddy; kiểm tra `Retry-After` khi vượt ngưỡng.
-5. VNPay sandbox trên `https://hungissmeee.ddns.net`: code Return/IPN, xác minh chữ ký, số tiền, TmnCode và chống callback lặp đã có; đã bổ sung bài test IPN giả lập và hướng dẫn tại `docs/VNPAY_SANDBOX_SETUP.md`. Còn thao tác khai báo IPN URL cho đúng TmnCode TEST trong hệ thống quản lý merchant/SIT của VNPay và chạy giao dịch Sandbox thật.
+5. VNPay Sandbox trên `https://hungissmeee.ddns.net`: đã chạy giao dịch thành công và thất bại; SQL Server xác nhận IPN cập nhật đúng `THANH_CONG`/`THAT_BAI`, đơn thành công/đơn hủy và lịch sử. Bộ kiểm thử chữ ký, TmnCode, số tiền, callback lặp và callback giả lập vẫn cần được duy trì.
 6. Thiết lập giám sát uptime bên ngoài và cảnh báo khi readiness lỗi. Log hiện được ghi cục bộ, chưa có hệ thống gom log/alert tập trung.
 
 ### P1 – hoàn thiện nghiệp vụ thương mại
@@ -55,7 +55,7 @@ Migrations 027–034 tạo nền tảng online, tài khoản khách hàng, đị
 
 1. Dashboard doanh thu online/offline, tỷ lệ chuyển đổi, hàng bán chạy, đơn hủy và hiệu quả voucher.
 2. Tìm kiếm nâng cao, đánh giá sách, yêu thích và gợi ý sản phẩm.
-3. Tích hợp hãng vận chuyển qua API, tính phí theo khu vực/trọng lượng và đồng bộ trạng thái.
+3. Phân công nhân viên giao hàng nội bộ, giao diện tác nghiệp cho người giao hàng và xác nhận giao hàng (ảnh/chữ ký) nếu quy trình vận hành yêu cầu.
 4. Tối ưu chỉ mục/truy vấn, phân trang lịch sử, cache catalog và kiểm thử tải.
 5. Tách môi trường staging/production và CI/CD có bước phê duyệt triển khai.
 
@@ -80,5 +80,6 @@ CI xanh là điều kiện cần, không thay cho nghiệm thu trên server th�
 - [ ] Rate-limit hoạt động đúng qua Caddy với IP client thực.
 - [ ] Checkout COD/VNPay, callback lặp, hủy đơn, xuất kho và chống oversell được kiểm thử.
 - [ ] Admin phân quyền đúng giữa Quản lý và Nhân viên kho.
-- [ ] VNPay sandbox được xác nhận trên tên miền HTTPS.
+- [x] VNPay Sandbox thành công/thất bại được xác nhận trên tên miền HTTPS và SQL Server.
+- [ ] Quy trình giao hàng nội bộ không cho phép bỏ qua vận đơn khi xác nhận giao thành công hoặc hoàn tất đơn.
 - [ ] Quy trình vận đơn, đổi trả và đối soát COD/VNPay có người chịu trách nhiệm và nhật ký kiểm toán.
