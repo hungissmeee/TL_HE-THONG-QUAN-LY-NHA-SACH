@@ -665,7 +665,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         }
 
         def checkout_and_notify(case: str, response_code: str, transaction_status: str):
-            with TestClient(app) as client:
+            # Stop at the merchant's 302 response; do not follow to the external
+            # storefront host, which is intentionally not served by this API-only app.
+            with TestClient(app, follow_redirects=False) as client:
                 session_response = client.get("/api/v1/storefront/session")
                 self.assertEqual(session_response.status_code, 200, session_response.text)
                 csrf = session_response.json()["csrf_token"]
@@ -733,7 +735,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(return_location.path, "/payment-result")
                 return_query = parse_qs(return_location.query)
                 expected_return_status = (
-                    "processing"
+                    "success"
                     if response_code == "00" and transaction_status == "00"
                     else "failed"
                 )

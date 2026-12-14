@@ -158,7 +158,9 @@ test("guest can look up order with order code and receiver phone",async({page})=
 
 test("VNPay return waits for IPN confirmation before showing paid",async({page})=>{
   const apiState=await mockApi(page);
-  await page.goto("/payment-result?payment=processing&transaction=123");
+  await page.goto("/payment-result?payment=success&transaction=123");
+  await expect(page.getByText("VNPay đã báo thành công – đang đối chiếu")).toBeVisible();
+  await expect(page.getByText(/đang đối chiếu IPN/)).toBeVisible();
   await expect(page.getByText("Thanh toán thành công")).toBeVisible({timeout:10000});
   await expect(page.getByText(/VNPay đã được máy chủ xác nhận/)).toBeVisible();
   await expect(page.getByRole("link",{name:"Xem chi tiết đơn hàng"})).toHaveAttribute("href","/orders/DH000001");

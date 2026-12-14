@@ -1622,21 +1622,34 @@ def vnpay_return(request: Request):
     except VnpayConfigurationError:
         valid = False
 
-    status = "processing"
-    order_code = ""
-    if valid:
-        try:
-            payment_id = int(params.get("vnp_TxnRef", ""))
-            # TxnRef stores payment ID. Browser return is display-only; IPN updates payment state.
-            if params.get("vnp_ResponseCode") != "00" or params.get("vnp_TransactionStatus") != "00":
-                status = "failed"
-        except (TypeError, ValueError):
-            status = "invalid"
-    else:
-        status = "invalid"
+    transaction_ref = str(params.get("vnp_TxnRef") or "").strip()
+    response_code = str(params.get("vnp_ResponseCode") or "").strip()
+    transaction_status = str(params.get("vnp_TransactionStatus") or "").strip()
 
-    frontend = os.getenv("BOOKSTORE_STOREFRONT_URL", "").strip()
+    # Return is a browser notification. It may tell the customer VNPay's result,
+    # but only the independently verified IPN is allowed to update SQL payment state.
+    if not valid or not transaction_ref.isdigit():
+        status = "invalid"
+    elif response_code == "00" and transaction_status == "00":
+        status = "success"
+    else:
+        status = "failed"
+
+    logger.info(
+        "VNPay browser Return received transaction_ref=%s signature_valid=%s response_code=%s transaction_status=%s",
+        transaction_ref or "missing", bool(valid), response_code or "missing",
+        transaction_status or "missing",
+    )
+
+    frontend = os.getenv("BOOKSTORE_STOREFRONT_URL", "").strip().rstrip("/")
     if not frontend.startswith(("https://", "http://")):
-        return {"verified": bool(valid), "status": status, "message": "Hãy kiểm tra trạng thái đơn hàng trong tài khoản."}
-    query = urlencode({"payment": status, "transaction": params.get("vnp_TxnRef", "")})
-    return RedirectResponse(f"{frontend.rstrip('/')}/payment-result?{query}", status_code=302)
+        logger.error("VNPay Return received but BOOKSTORE_STOREFRONT_URL is invalid")
+        return {
+            "received": True,
+            "verified": bool(valid),
+            "status": status,
+            "transaction_ref": transaction_ref or None,
+            "message": "Đã nhận Return từ VNPay. Hãy kiểm tra trạng thái đơn hàng trong tài khoản.",
+        }
+    query = urlencode({"payment": status, "transaction": transaction_ref})
+    return RedirectResponse(f"{frontend}/payment-result?{query}", status_code=302)

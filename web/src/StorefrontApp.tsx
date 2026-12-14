@@ -770,6 +770,7 @@ function StorefrontApp(){
             paymentResult?.status==="refunded"?"Giao dịch đã được hoàn tiền":
             paymentReturnStatus==="invalid"?"Không xác minh được kết quả trả về":
             paymentReturnStatus==="failed"?"VNPay trả về giao dịch không thành công":
+            paymentReturnStatus==="success"?"VNPay đã báo thành công – đang đối chiếu":
             "Đang xác nhận thanh toán"}</b>
           <span>
             {paymentResult?.status==="success"
@@ -782,6 +783,8 @@ function StorefrontApp(){
               ? paymentError
               : paymentReturnStatus==="failed"
               ? "VNPay báo giao dịch không thành công. Trạng thái đơn hàng sẽ được đồng bộ từ máy chủ."
+              : paymentReturnStatus==="success"
+              ? "BookHub đã nhận Return báo thành công từ VNPay. Hệ thống đang đối chiếu IPN và trạng thái trong database. Chưa thanh toán lại trong lúc này."
               : paymentChecking
               ? "Đã quay lại từ VNPay. BookHub đang chờ IPN hợp lệ và kiểm tra trạng thái tự động. Vui lòng không thanh toán lại trong lúc này."
               : "Chưa nhận được xác nhận cuối cùng từ VNPay. Giao dịch vẫn đang chờ IPN cập nhật từ máy chủ."}
