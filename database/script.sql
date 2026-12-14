@@ -1788,7 +1788,7 @@ GO
 PRINT N'Migration 037 da them thu tuc khach hang tu huy don COD du dieu kien.';
 GO
 
-/* Quan ly catalog online: ISBN va anh san pham mau. */
+/* Migration 038 - Quan ly catalog online: ISBN va anh san pham mau. */
 GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy;
 GO
