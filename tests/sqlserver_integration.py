@@ -699,7 +699,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(guest_lookup.status_code, 200, guest_lookup.text)
             self.assertEqual(
                 guest_lookup.json()["item"]["tracking"]["tracking_code"],
-                "CI-CUSTOMER-TRACK-001",
+                "LV-CUSTOMER-TRACK-001",
             )
 
         with TestClient(app) as other_customer:
