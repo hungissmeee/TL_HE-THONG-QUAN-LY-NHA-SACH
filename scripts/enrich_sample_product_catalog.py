@@ -182,6 +182,17 @@ def _google_candidate_score(
     return min(1.0, score)
 
 
+def google_results_contain_isbn(items: list[dict[str, Any]], isbn: str | None) -> bool:
+    expected = clean_isbn(isbn)
+    if not expected:
+        return False
+    for item in items:
+        for record in (item.get("volumeInfo") or {}).get("industryIdentifiers") or []:
+            if clean_isbn(record.get("identifier")) == expected:
+                return True
+    return False
+
+
 def choose_google_book_match(
     product_name: str,
     items: list[dict[str, Any]],
@@ -456,24 +467,33 @@ def main() -> int:
                 continue
 
             book_match = None
-            replace_allowed = not product.current_isbn or not valid_isbn(product.current_isbn)
+            has_valid_current_isbn = bool(
+                product.current_isbn and valid_isbn(product.current_isbn)
+            )
+            replace_allowed = not has_valid_current_isbn
+
             if product.is_book and not args.skip_isbn:
-                if product.current_isbn and valid_isbn(product.current_isbn):
-                    query_items = lookup._google_search("isbn:" + clean_isbn(product.current_isbn))
-                    verified = choose_google_book_match(manifest_name, query_items, product.publisher)
-                    if verified and clean_isbn(verified.isbn) == clean_isbn(product.current_isbn):
+                if has_valid_current_isbn:
+                    current_isbn = clean_isbn(product.current_isbn)
+                    query_items = lookup._google_search("isbn:" + current_isbn)
+                    exact_isbn_found = google_results_contain_isbn(query_items, current_isbn)
+                    verified = choose_google_book_match(
+                        manifest_name, query_items, product.publisher
+                    )
+                    if exact_isbn_found and verified:
                         book_match = verified
                         replace_allowed = False
                         row["isbn_result"] = "verified_existing"
-                        row["proposed_isbn"] = clean_isbn(product.current_isbn)
+                        row["proposed_isbn"] = current_isbn
                         row["match_title"] = verified.title
                         row["publisher"] = verified.publisher or product.publisher or ""
                         row["score"] = f"{verified.score:.3f}"
                         row["source"] = verified.source
-                    elif query_items:
+                    elif exact_isbn_found:
                         replace_allowed = True
                         row["isbn_result"] = "existing_isbn_mismatch"
                     else:
+                        replace_allowed = False
                         row["isbn_result"] = "existing_isbn_not_verifiable"
 
                 if book_match is None:
@@ -485,16 +505,18 @@ def main() -> int:
                         row["publisher"] = candidate.publisher or product.publisher or ""
                         row["score"] = f"{candidate.score:.3f}"
                         row["source"] = candidate.source
-                        if product.current_isbn and valid_isbn(product.current_isbn) and not replace_allowed and not args.force_isbn:
+                        if has_valid_current_isbn and not replace_allowed and not args.force_isbn:
                             row["isbn_result"] = "candidate_found_existing_valid_unverified"
                         else:
                             row["isbn_result"] = "matched"
-                    elif row["isbn_result"] not in {"existing_isbn_not_verifiable", "existing_isbn_mismatch"}:
+                    elif has_valid_current_isbn and not replace_allowed:
+                        row["isbn_result"] = "existing_isbn_not_verifiable"
+                    else:
                         row["isbn_result"] = "unresolved"
 
                 can_replace = (
                     book_match is not None
-                    and book_match.isbn != product.current_isbn
+                    and clean_isbn(book_match.isbn) != clean_isbn(product.current_isbn)
                     and (replace_allowed or args.force_isbn)
                 )
                 if can_replace:
@@ -535,7 +557,7 @@ def main() -> int:
             elif product.has_image:
                 row["image_result"] = "existing_image"
 
-            if row["isbn_result"] in {"unresolved", "existing_isbn_not_verifiable", "candidate_found_existing_valid_unverified"} or row["image_result"] == "unresolved":
+            if row["isbn_result"] in {"unresolved", "existing_isbn_mismatch", "existing_isbn_not_verifiable", "candidate_found_existing_valid_unverified"} or row["image_result"] == "unresolved":
                 row["status"] = "review"
             else:
                 row["status"] = "ready"
