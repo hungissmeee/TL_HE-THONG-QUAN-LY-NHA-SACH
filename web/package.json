@@ -12,8 +12,7 @@
     "dev:shop": "vite --config vite.shop.config.ts",
     "build:admin": "tsc -b && vite build --config vite.config.ts",
     "build:shop": "tsc -b && vite build --config vite.shop.config.ts",
-    "test:shop:e2e": "playwright test --config playwright.shop.config.ts",
-    "serve:shop": "node ./shop-server.mjs"
+    "test:shop:e2e": "playwright test --config playwright.shop.config.ts"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

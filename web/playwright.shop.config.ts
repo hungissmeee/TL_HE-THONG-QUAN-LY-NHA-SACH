@@ -13,14 +13,9 @@ export default defineConfig({
     ...devices["Desktop Chrome"],
   },
   webServer: {
-    command: "node ./shop-server.mjs",
+    command: "npm run preview -- --config vite.shop.config.ts --host 127.0.0.1 --port 4174 --strictPort",
     url: "http://127.0.0.1:4174",
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
-    env: {
-      BOOKSTORE_SHOP_SERVER_HOST: "127.0.0.1",
-      BOOKSTORE_SHOP_SERVER_PORT: "4174",
-      BOOKSTORE_API_TARGET: "http://127.0.0.1:8000",
-    },
   },
 });

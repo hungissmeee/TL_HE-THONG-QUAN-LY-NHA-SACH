@@ -27,13 +27,11 @@ jobs:
       - run: npm install
       - run: npm run build:admin
       - run: npm run build:shop
-      - name: Check Shop HTTP server syntax
-        run: node --check shop-server.mjs
-      - name: Smoke test Shop HTTP deep-link fallback and Admin on port 12345
+      - name: Smoke test Shop dev server and Admin on port 12345
         shell: bash
         run: |
           set -euo pipefail
-          BOOKSTORE_SHOP_SERVER_HOST=127.0.0.1 BOOKSTORE_SHOP_SERVER_PORT=4173 node shop-server.mjs > /tmp/bookhub-shop-http.log 2>&1 &
+          ./node_modules/.bin/vite --config vite.shop.config.ts --host 127.0.0.1 --port 5173 > /tmp/bookhub-shop-vite.log 2>&1 &
           SHOP_PID=$!
           ./node_modules/.bin/vite --config vite.config.ts --host 127.0.0.1 > /tmp/bookhub-admin-vite.log 2>&1 &
           ADMIN_PID=$!
@@ -46,27 +44,23 @@ jobs:
           trap cleanup EXIT
 
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/ -o /tmp/bookhub-shop.html \
-              && curl -fsS http://127.0.0.1:4173/account -o /tmp/bookhub-account.html \
-              && curl -fsS http://127.0.0.1:4173/orders/lookup -o /tmp/bookhub-orders.html \
+            if curl -fsS http://127.0.0.1:5173/ -o /tmp/bookhub-shop.html \
               && curl -fsS http://127.0.0.1:12345/ -o /tmp/bookhub-admin.html; then
               break
             fi
             sleep 1
           done
 
-          for page in /tmp/bookhub-shop.html /tmp/bookhub-account.html /tmp/bookhub-orders.html; do
-            if ! grep -Fq "BookHub – Nhà sách trực tuyến" "$page"; then
-              echo "Shop did not return storefront.html for $page"
-              cat /tmp/bookhub-shop-http.log
-              exit 1
-            fi
-          done
+          if ! grep -Fq "BookHub – Nhà sách trực tuyến" /tmp/bookhub-shop.html; then
+            echo "Shop dev server on port 5173 did not serve storefront.html"
+            cat /tmp/bookhub-shop-vite.log
+            exit 1
+          fi
           if ! grep -Fq "Hệ thống quản lý nhà sách" /tmp/bookhub-admin.html; then
             echo "Admin on port 12345 did not serve index.html"
             cat /tmp/bookhub-admin-vite.log
             exit 1
           fi
-          echo "Shop HTTP root/account/orders fallback and Admin :12345 are working."
+          echo "Shop :5173 and Admin :12345 returned their expected entry pages."
 
 

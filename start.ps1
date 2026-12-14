@@ -59,20 +59,8 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
         $Line = 'BOOKSTORE_SHOP_VITE_PORT=5173'
     }
 
-    if ($Line -match '^\s*BOOKSTORE_WEB_ALLOWED_ORIGINS\s*=') {
-        $Line = 'BOOKSTORE_WEB_ALLOWED_ORIGINS=http://qhung.ddns.net,http://localhost:12345,http://127.0.0.1:12345,http://localhost:80,http://127.0.0.1:80,http://localhost:5173,http://127.0.0.1:5173'
-    }
-    if ($Line -match '^\s*BOOKSTORE_STOREFRONT_URL\s*=') {
-        $Line = 'BOOKSTORE_STOREFRONT_URL=http://qhung.ddns.net'
-    }
-    if ($Line -match '^\s*BOOKSTORE_VNPAY_RETURN_URL\s*=') {
-        $Line = 'BOOKSTORE_VNPAY_RETURN_URL=http://qhung.ddns.net/api/v1/storefront/payments/vnpay/return'
-    }
-    if ($Line -match '^\s*BOOKSTORE_SHOP_SERVER_HOST\s*=') {
-        $Line = 'BOOKSTORE_SHOP_SERVER_HOST=0.0.0.0'
-    }
-    if ($Line -match '^\s*BOOKSTORE_SHOP_SERVER_PORT\s*=') {
-        $Line = 'BOOKSTORE_SHOP_SERVER_PORT=80'
+    if ($Line -match '^\s*BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL|VNPAY_RETURN_URL|VNPAY_IPN_URL)\s*=') {
+        $Line = $Line.Replace('http://qhung.ddns.net', 'https://qhung.ddns.net')
     }
 
     if ($Line -match '^\s*BOOKSTORE_API_PROXY_HEADERS\s*=') {
@@ -126,6 +114,31 @@ if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_module
     }
 }
 
+$CaddyCommand = Get-Command "caddy.exe" -ErrorAction SilentlyContinue
+$CaddyPath = if ($CaddyCommand) {
+    $CaddyCommand.Source
+} elseif (Test-Path (Join-Path $ProjectRoot "caddy.exe")) {
+    Join-Path $ProjectRoot "caddy.exe"
+} else {
+    throw "Khong tim thay caddy.exe. Hay cai Caddy va them vao PATH, hoac dat caddy.exe tai thu muc goc repository."
+}
+$Caddyfile = Join-Path $ProjectRoot "Caddyfile"
+if (-not (Test-Path -LiteralPath $Caddyfile)) {
+    throw "Khong tim thay Caddyfile tai thu muc goc repository."
+}
+
+Write-Host "Dang build Shop de Caddy phuc vu file tinh..."
+Push-Location $WebDirectory
+try {
+    npm run build:shop
+    if ($LASTEXITCODE -ne 0) {
+        throw "Khong build duoc Shop frontend."
+    }
+}
+finally {
+    Pop-Location
+}
+
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
     $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
@@ -146,56 +159,39 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
-$NodeCommand = Get-Command "node.exe" -ErrorAction SilentlyContinue
-if (-not $NodeCommand) { $NodeCommand = Get-Command "node" -ErrorAction SilentlyContinue }
-if (-not $NodeCommand) { throw "Khong tim thay Node.js. Hay cai Node.js 20+ va mo lai PowerShell." }
-
-Write-Host "Dang build Shop..."
-Push-Location $WebDirectory
-try {
-    npm run build:shop
-    if ($LASTEXITCODE -ne 0) { throw "Khong build duoc Shop frontend." }
-    & $NodeCommand.Source --check (Join-Path $WebDirectory "shop-server.mjs")
-    if ($LASTEXITCODE -ne 0) { throw "Shop HTTP server co loi cu phap." }
-}
-finally { Pop-Location }
-
-# Port 80 is the public HTTP entry point. Stop the old Caddy/Shop process manually first.
-$Port80Listener = @()
-try {
-    $Port80Listener = Get-NetTCPConnection -State Listen -LocalPort 80 -ErrorAction Stop |
-        Select-Object -First 1
-} catch {
-    # Older Windows installations may not expose Get-NetTCPConnection.
-}
-if ($Port80Listener) {
-    throw "Cong 80 dang duoc PID $($Port80Listener.OwningProcess) su dung. Hay dung Caddy/Shop cu roi chay lai .\start.ps1."
-}
-
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
-$EscapedNode = $NodeCommand.Source.Replace("'", "''")
+$EscapedCaddy = $CaddyPath.Replace("'", "''")
+$EscapedCaddyfile = $Caddyfile.Replace("'", "''")
 $BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
 $AdminCommand = "Set-Location -LiteralPath '$EscapedWeb'; npm run dev:admin"
-$ShopCommand = "Set-Location -LiteralPath '$EscapedWeb'; & '$EscapedNode' 'shop-server.mjs'"
+$CaddyCommandLine = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
 
-$env:BOOKSTORE_SHOP_SERVER_HOST = "0.0.0.0"
-$env:BOOKSTORE_SHOP_SERVER_PORT = "80"
-$env:BOOKSTORE_API_TARGET = "http://127.0.0.1:8000"
+Write-Host "Kiem tra Caddyfile..."
+Push-Location $ProjectRoot
+try {
+    & $CaddyPath validate --config $Caddyfile --adapter caddyfile
+    if ($LASTEXITCODE -ne 0) {
+        throw "Caddyfile khong hop le."
+    }
+}
+finally {
+    Pop-Location
+}
 
-Write-Host "Dang mo backend, Admin va Shop HTTP trong ba cua so PowerShell rieng..."
+Write-Host "Dang mo backend, Admin va Caddy trong ba cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
 )
-Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
-    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $ShopCommand
+Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
+    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $CaddyCommandLine
 )
 
-Write-Host "SHOP:  http://qhung.ddns.net (HTTP port 80)"
+Write-Host "SHOP:  https://qhung.ddns.net (Caddy HTTPS)"
 Write-Host "ADMIN: http://localhost:12345 (BOOKSTORE_VITE_PORT) - chi truy cap trong LAN"
-Write-Host "API:   http://127.0.0.1:8000 (chi loopback, Shop proxy /api/*)"
-Write-Host "Giu cua so Shop HTTP mo de phuc vu website; dung bang Ctrl+C."
+Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
+Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."

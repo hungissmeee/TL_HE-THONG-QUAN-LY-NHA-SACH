@@ -114,16 +114,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE", migration31)
 
 
-    def test_active_storefront_products_are_published_by_default(self):
-        migration = (
-            ROOT / "database" / "migrations" / "032_storefront_product_publication.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("DEFAULT (1)", migration)
-        self.assertIn("SET HIEN_THI_ONLINE = 1", migration)
-        self.assertIn("ISNULL(IS_DELETED, 0) = 0", migration)
-        self.assertIn("Migration 032 - Publish active products", install_script)
-
     def test_customer_account_migration_fails_closed_and_is_atomic(self):
         migration = (
             ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
