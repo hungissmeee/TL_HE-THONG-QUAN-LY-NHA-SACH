@@ -247,12 +247,18 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
   await page.getByLabel("Mã đơn hàng").fill("DH000001");
   await page.getByLabel("Số điện thoại nhận hàng").fill("0912345678");
   await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
-  await expect(page.getByText("Tiến trình đơn hàng")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Địa chỉ nhận hàng"})).toBeVisible();
   await expect(page.getByText("DH000001")).toBeVisible();
-  await expect(page.getByRole("heading",{name:"Thông tin vận chuyển"})).toBeVisible();
+  await expect(page.locator(".order-delivery-panel")).toBeVisible();
   await expect(page.getByText("Đội giao hàng Lạc Việt")).toBeVisible();
   await expect(page.getByText("Mã vận đơn: LV-000001")).toBeVisible();
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
+  const timeline=page.locator(".delivery-timeline-event");
+  await expect(timeline).toHaveCount(3);
+  await expect(timeline.nth(0)).toContainText("10:00 14-12-2026");
+  await expect(timeline.nth(1)).toContainText("09:00 14-12-2026");
+  await expect(timeline.nth(2)).toContainText("08:00 14-12-2026");
+  await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
 });
 
 
@@ -261,16 +267,14 @@ test("customer can refresh shipment tracking without reloading the order page",a
   await page.goto("/orders/DH000001");
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
 
-  const shipmentPanel=page.locator(".order-panel").filter({
-    has:page.getByRole("heading",{name:"Thông tin vận chuyển"}),
-  });
-  await expect(shipmentPanel.locator(".tracking-current-state")).toHaveText("Đang giao");
+  const shipmentPanel=page.locator(".order-delivery-panel");
+  await expect(shipmentPanel.locator(".delivery-timeline")).toContainText("Đang giao");
   await expect(shipmentPanel.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
 
   apiState.setTrackingState("GIAO_THANH_CONG","Đơn hàng đã được giao cho người nhận.");
   await shipmentPanel.getByRole("button",{name:"Làm mới hành trình"}).click();
 
-  await expect(shipmentPanel.locator(".tracking-current-state")).toHaveText("Giao thành công");
+  await expect(shipmentPanel.locator(".delivery-timeline")).toContainText("Giao thành công");
   await expect(shipmentPanel.getByText("Đơn hàng đã được giao cho người nhận.")).toBeVisible();
   await expect(shipmentPanel.getByRole("button",{name:"Làm mới hành trình"})).toBeEnabled();
 });
@@ -334,7 +338,7 @@ test("customer order history shows carrier, tracking code and shipment status on
 
   await mobileCard.getByRole("link",{name:"Xem chi tiết"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
-  await expect(page.getByRole("heading",{name:"Thông tin vận chuyển"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Địa chỉ nhận hàng"})).toBeVisible();
   await expect(page.getByText("Đơn vị vận chuyển đã lấy hàng")).toBeVisible();
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
 });
