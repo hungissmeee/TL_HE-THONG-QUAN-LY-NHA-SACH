@@ -1065,8 +1065,7 @@ def vnpay_return(request: Request):
     if valid:
         try:
             payment_id = int(params.get("vnp_TxnRef", ""))
-            # TxnRef stores payment ID; browser return is not allowed to update payment state.
-            order_code = str(params.get("vnp_OrderInfo", "")).replace("Thanh toan don hang ", "")[:24]
+            # TxnRef stores payment ID. Browser return is display-only; IPN updates payment state.
             if params.get("vnp_ResponseCode") != "00" or params.get("vnp_TransactionStatus") != "00":
                 status = "failed"
         except (TypeError, ValueError):
