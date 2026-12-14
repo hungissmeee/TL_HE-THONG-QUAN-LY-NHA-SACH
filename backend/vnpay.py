@@ -18,6 +18,17 @@ class VnpayConfigurationError(RuntimeError):
     pass
 
 
+def _require_http_or_https_url(variable: str, value: str) -> str:
+    parsed = urlsplit(value)
+    if parsed.scheme.casefold() not in {"http", "https"} or not parsed.hostname:
+        raise VnpayConfigurationError(
+            f"{variable} phải là URL HTTP/HTTPS công khai có hostname hợp lệ."
+        )
+    if parsed.username or parsed.password:
+        raise VnpayConfigurationError(f"{variable} không được chứa thông tin đăng nhập trong URL.")
+    return value
+
+
 def _require_https_url(variable: str, value: str) -> str:
     parsed = urlsplit(value)
     if parsed.scheme.casefold() != "https" or not parsed.hostname:
@@ -41,7 +52,9 @@ def configuration() -> dict:
     return_url = os.getenv("BOOKSTORE_VNPAY_RETURN_URL", "").strip()
     ipn_url = os.getenv("BOOKSTORE_VNPAY_IPN_URL", "").strip()
     _require_https_url("BOOKSTORE_VNPAY_PAYMENT_URL", payment_url)
-    _require_https_url("BOOKSTORE_VNPAY_RETURN_URL", return_url)
+    # Return URL is a browser redirect/display endpoint. VNPay's PAY guide
+    # explicitly requires SSL for IPN, not for the browser Return URL.
+    _require_http_or_https_url("BOOKSTORE_VNPAY_RETURN_URL", return_url)
     _require_https_url("BOOKSTORE_VNPAY_IPN_URL", ipn_url)
 
     return {

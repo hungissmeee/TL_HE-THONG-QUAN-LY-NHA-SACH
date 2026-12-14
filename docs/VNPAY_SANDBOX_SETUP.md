@@ -1,20 +1,21 @@
 # Cấu hình VNPay Sandbox cho BookHub Online
 
-Tài liệu này giữ Shop/Admin chạy HTTP theo cấu hình hiện tại, nhưng yêu cầu hai endpoint callback của VNPay chạy qua HTTPS. GitHub Actions chỉ kiểm thử logic ký/xác minh bằng secret giả; CI không thực hiện giao dịch thật với merchant sandbox.
+Shop/Admin tiếp tục chạy HTTP như yêu cầu triển khai hiện tại. Hai callback VNPay có yêu cầu khác nhau: Return URL là trình duyệt quay lại Shop, còn IPN là kết nối server-to-server và VNPay yêu cầu SSL.
 
-## 1. Điều kiện bắt buộc
+## 1. Sơ đồ địa chỉ
 
 - Shop: `http://qhung.ddns.net`, cổng TCP 80.
 - Admin: `http://IP-LAN:12345`, chỉ truy cập trong mạng LAN.
 - FastAPI: `http://127.0.0.1:8000`, không mở trực tiếp ra Internet.
 - VNPay Payment URL: HTTPS của VNPay.
-- Return URL và IPN URL: HTTPS công khai, có chứng chỉ TLS hợp lệ và VNPay truy cập được từ Internet.
+- Return URL: dùng HTTP cổng 80 cùng Shop trong cấu hình này; nếu merchant yêu cầu HTTPS thì phải có TLS listener ở cổng 443.
+- IPN URL: bắt buộc HTTPS công khai, chứng chỉ TLS hợp lệ và VNPay phải truy cập được từ Internet.
 
-**Quan trọng:** Tài liệu chính thức VNPay nêu rõ IPN URL cần SSL. Vì thế, triển khai chỉ có HTTP không thể hoàn tất luồng VNPay đúng chuẩn và không thể hoạt động đầy đủ. Shop vẫn có thể giữ HTTP; riêng các đường dẫn callback cần một điểm kết thúc TLS (reverse proxy, Cloudflare Tunnel/Proxy hoặc giải pháp HTTPS tương đương) chuyển tiếp đến FastAPI nội bộ. Không cần cài lại Caddy, nhưng không thể bỏ HTTPS ở callback.
+Theo tài liệu tích hợp PAY hiện hành, phần IPN ghi rõ “IPN URL cần có SSL”. Phần Return URL được mô tả là nơi xác minh checksum và hiển thị kết quả, không cập nhật trạng thái giao dịch. Vì vậy BookHub không ép Return URL dùng HTTPS khi Shop đang chỉ phục vụ HTTP. Xem [tài liệu VNPay – PAY](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html).
 
 ## 2. Cấu hình file .env
 
-Giữ file `.env` tại thư mục gốc repository. Không commit file này và không gửi TMN Code/Hash Secret cho người khác.
+Giữ file `.env` tại thư mục gốc. Không commit file này và không gửi TMN Code/Hash Secret cho người khác.
 
 ```dotenv
 BOOKSTORE_STOREFRONT_URL=http://qhung.ddns.net
@@ -22,54 +23,42 @@ BOOKSTORE_STOREFRONT_URL=http://qhung.ddns.net
 BOOKSTORE_VNPAY_TMN_CODE=YOUR_TMN_CODE
 BOOKSTORE_VNPAY_HASH_SECRET=YOUR_HASH_SECRET
 BOOKSTORE_VNPAY_PAYMENT_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-BOOKSTORE_VNPAY_RETURN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
+BOOKSTORE_VNPAY_RETURN_URL=http://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
 BOOKSTORE_VNPAY_IPN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
-Chỉ dùng hostname `qhung.ddns.net` cho callback khi hostname này đã được cấu hình HTTPS với chứng chỉ hợp lệ. Nếu dùng hostname HTTPS khác, thay cả hai URL callback bằng hostname đó và cấu hình điểm kết thúc TLS chuyển tiếp đường dẫn `/api/v1/storefront/payments/*` đến backend FastAPI.
+Return URL HTTP đi vào cổng 80, được Shop Vite proxy đường dẫn `/api/*` tới FastAPI nội bộ. Địa chỉ này không cần mở port 443 cho trình duyệt Return.
 
-Các biến có ý nghĩa riêng:
+**IPN vẫn cần HTTPS:** cổng 443 phải có dịch vụ TLS công khai chuyển tiếp đúng đường dẫn `/api/v1/storefront/payments/vnpay/ipn` về FastAPI. Có thể dùng Cloudflare Tunnel/Proxy hoặc reverse proxy TLS khác. Không mở trực tiếp port 8000 hay SQL Server ra Internet. Nếu chưa có HTTPS IPN, VNPay có thể không cập nhật trạng thái thanh toán tại server; đơn sẽ giữ trạng thái chờ và có thể hết hạn giữ hàng.
 
-- `BOOKSTORE_VNPAY_TMN_CODE`: mã Terminal VNPay cấp cho merchant sandbox.
-- `BOOKSTORE_VNPAY_HASH_SECRET`: Hash Secret tương ứng đúng Terminal và môi trường sandbox.
-- `BOOKSTORE_VNPAY_PAYMENT_URL`: endpoint thanh toán sandbox chính thức.
-- `BOOKSTORE_VNPAY_RETURN_URL`: trình duyệt khách hàng được chuyển về endpoint này sau thanh toán.
-- `BOOKSTORE_VNPAY_IPN_URL`: endpoint server-to-server; phải đăng ký cùng URL này trong trang quản trị merchant VNPay.
+## 3. Phân biệt Return URL và IPN URL
 
-`start.ps1` chỉ chuyển URL Shop/Admin về HTTP; không được sửa hai biến VNPay callback. Nếu script phiên bản cũ đã đổi chúng thành HTTP, hãy sửa lại hai dòng trong `.env` thành HTTPS rồi khởi động lại backend.
+- Return URL: chuyển hướng trình duyệt khách hàng về Shop; backend kiểm tra checksum và giao diện hiển thị trạng thái. Return URL không phải nguồn xác nhận trạng thái cuối.
+- IPN URL: VNPay gọi server-to-server; backend kiểm tra checksum, Terminal, mã giao dịch, nội dung đơn, số tiền và trạng thái trước khi cập nhật SQL. URL này phải có SSL và cần đăng ký chính xác trong Merchant Sandbox.
 
-## 3. Ánh xạ HTTPS callback về FastAPI
+Nếu trang quản trị merchant từ chối Return URL HTTP, bạn phải bật HTTPS công khai cho Return URL (TCP 443) hoặc xác nhận yêu cầu URL với VNPay. Không đổi IPN về HTTP.
 
-FastAPI tiếp tục lắng nghe tại `127.0.0.1:8000`. Điểm kết thúc TLS công khai phải chuyển tiếp các request:
+## 4. Thuật toán ký và dữ liệu
 
-- `/api/v1/storefront/payments/vnpay/return`
-- `/api/v1/storefront/payments/vnpay/ipn`
+BookHub triển khai VNPay API Version 2.1.0 với HMAC-SHA512. Tham số được sắp xếp tăng dần theo tên; checksum tạo trên chuỗi tham số đã URL-encode theo quy định version 2.1.0. Số tiền VND nhân 100 trước khi gửi. Không gửi `vnp_SecureHashType` trong URL thanh toán Version 2.1.0.
 
-đến `http://127.0.0.1:8000` trên chính máy chủ. Có thể dùng reverse proxy khác hoặc Cloudflare Tunnel/Proxy nếu domain/DNS của bạn đáp ứng điều kiện. Không mở cổng 8000 ra Internet và không cần đưa Admin ra công khai.
+Tài liệu chính thức: [Hướng dẫn tích hợp PAY](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) và [chuyển đổi thuật toán HMAC-SHA512](https://sandbox.vnpayment.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
 
-Nếu chưa cấu hình được HTTPS cho callback, hãy dùng COD trong lúc thử nghiệm. Không đổi callback về HTTP để vượt qua kiểm tra: VNPay có thể không gọi IPN, khiến đơn không được xác nhận thanh toán chính xác.
+## 5. Cấu hình Merchant Sandbox
 
-## 4. Thuật toán ký và xác minh
-
-BookHub triển khai VNPay API Version 2.1.0 với HMAC-SHA512. Các tham số được sắp xếp tăng dần theo tên trước khi ký; số tiền VND được nhân 100 trước khi gửi. Không gửi tham số `vnp_SecureHashType` trong URL thanh toán Version 2.1.0.
-
-Tài liệu chính thức: [Hướng dẫn tích hợp cổng thanh toán VNPay](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) và [chuyển đổi thuật toán HMAC-SHA512](https://sandbox.vnpayment.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
-
-## 5. Cấu hình trong Merchant Sandbox
-
-Đăng nhập trang quản trị merchant sandbox, cập nhật IPN URL đúng bằng giá trị `BOOKSTORE_VNPAY_IPN_URL`, ví dụ:
+Đăng ký IPN URL trong trang quản trị merchant đúng bằng địa chỉ HTTPS đang trỏ đến FastAPI, ví dụ:
 
 ```text
 https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
-Return URL được gửi trong tham số `vnp_ReturnUrl` khi tạo yêu cầu thanh toán:
+Return URL được gửi trong tham số `vnp_ReturnUrl` của yêu cầu thanh toán. Với cấu hình HTTP Shop:
 
 ```text
-https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
+http://qhung.ddns.net/api/v1/storefront/payments/vnpay/return
 ```
 
-Return URL dùng để đưa khách quay lại Shop. IPN URL dùng để backend nhận kết quả server-to-server, xác minh chữ ký, Terminal, mã giao dịch, nội dung đơn và số tiền trước khi cập nhật SQL. Trạng thái cuối cùng không được xác định chỉ dựa trên trang Return.
+Nếu merchant yêu cầu Return URL HTTPS, không sử dụng ví dụ HTTP ở trên; hãy cấu hình TLS cho cổng 443 và thay URL tương ứng.
 
 ## 6. Chạy và kiểm thử
 
@@ -79,15 +68,16 @@ Từ thư mục gốc:
 .\\start.ps1
 ```
 
-Nếu vừa cập nhật `.env`, khởi động lại backend để nạp biến môi trường mới. Kiểm tra:
+Sau khi sửa `.env`, khởi động lại backend. Kiểm tra:
 
-1. Shop vẫn truy cập được qua HTTP cổng 80; Admin chỉ trong LAN ở cổng 12345.
-2. Hai URL callback mở được qua HTTPS từ mạng Internet và chứng chỉ không báo lỗi.
-3. API health: `https://qhung.ddns.net/api/v1/health/live` nếu HTTPS proxy có route đến API, hoặc kiểm tra nội bộ tại `http://127.0.0.1:8000/api/v1/health/live`.
-4. Tạo đơn thử nghiệm và chọn VNPay; trình duyệt phải được chuyển đến `sandbox.vnpayment.vn`.
-5. Dùng phương thức/thẻ thử nghiệm do merchant sandbox cấp; thử cả giao dịch thành công và bị từ chối/hủy.
-6. Kiểm tra IPN cập nhật `GIAO_DICH_THANH_TOAN` và `DON_HANG_ONLINE`; gửi lại cùng IPN không được tạo trạng thái thanh toán trùng lặp.
-7. Kiểm tra trang Return chỉ hiển thị thông tin; API/SQL sau IPN mới là nguồn xác nhận cuối cùng.
+1. Shop truy cập được tại `http://qhung.ddns.net`.
+2. Return URL HTTP truy cập được qua TCP 80:
+   `http://qhung.ddns.net/api/v1/storefront/payments/vnpay/return`.
+   Khi gọi không có tham số, endpoint vẫn phải phản hồi redirect về Shop (kết quả không hợp lệ) thay vì lỗi 400.
+3. IPN URL HTTPS phải có chứng chỉ hợp lệ và được truy cập từ Internet. Không dùng URL HTTP cho IPN.
+4. Tạo đơn Sandbox, thanh toán thử và xác nhận browser quay về `/payment-result`.
+5. Kiểm tra IPN cập nhật `GIAO_DICH_THANH_TOAN` và `DON_HANG_ONLINE`. Nếu IPN không tới được, trạng thái đơn sẽ không được xác nhận.
+6. Thử IPN gọi lại; giao dịch đã xác nhận phải phản hồi mã đã xử lý trước đó thay vì cập nhật lặp.
 
 ### Mã phản hồi IPN
 
@@ -100,8 +90,8 @@ Nếu vừa cập nhật `.env`, khởi động lại backend để nạp biến
 | 97 | Chữ ký hoặc Terminal không hợp lệ |
 | 99 | Thiếu cấu hình hoặc lỗi xử lý |
 
-## 7. Giới hạn kiểm thử
+## 7. Giới hạn
 
-- Unit test và GitHub Actions dùng dữ liệu/secret giả, không xác nhận merchant account thật đã gọi callback thành công.
-- Chưa có giao dịch sandbox đầu-cuối từ tài khoản merchant của bạn trong phiên làm việc này.
-- HTTP không mã hóa thông tin đăng nhập và cookie. Chỉ dùng dữ liệu thử nghiệm cho website HTTP; HTTPS callback vẫn là yêu cầu bắt buộc của VNPay.
+- GitHub Actions kiểm thử logic VNPay bằng dữ liệu/secret giả; CI không thực hiện giao dịch thật với tài khoản merchant.
+- Chưa có giao dịch sandbox đầu-cuối từ tài khoản của bạn trong phiên này.
+- HTTP không mã hóa dữ liệu đăng nhập/cookie. Chỉ dùng dữ liệu thử nghiệm; IPN vẫn phải dùng HTTPS theo yêu cầu VNPay.

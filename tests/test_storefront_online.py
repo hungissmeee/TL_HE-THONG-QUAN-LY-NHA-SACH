@@ -59,7 +59,7 @@ class VnpaySignatureTests(unittest.TestCase):
             "BOOKSTORE_VNPAY_TMN_CODE": "DEMO1234",
             "BOOKSTORE_VNPAY_HASH_SECRET": "secret-test-key",
             "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+            "BOOKSTORE_VNPAY_RETURN_URL": "http://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
             "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
         })
         environment.start()
@@ -101,8 +101,14 @@ class VnpaySignatureTests(unittest.TestCase):
         self.assertEqual(query["vnp_CreateDate"], "20261214100000")
         self.assertEqual(query["vnp_ExpireDate"], "20261214101500")
 
-    def test_vnpay_configuration_requires_https_return_url(self):
-        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_RETURN_URL": "http://example.test/return"}):
+    def test_vnpay_configuration_allows_http_browser_return_url(self):
+        with patch.dict(os.environ, {
+            "BOOKSTORE_VNPAY_RETURN_URL": "http://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+        }):
+            self.assertEqual(configuration()["return_url"].split(":", 1)[0], "http")
+
+    def test_vnpay_configuration_rejects_invalid_return_url(self):
+        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_RETURN_URL": "ftp://example.test/return"}):
             with self.assertRaisesRegex(VnpayConfigurationError, "BOOKSTORE_VNPAY_RETURN_URL"):
                 configuration()
 
