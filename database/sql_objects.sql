@@ -1,8 +1,8 @@
 /*
-    SQL objects cho CSDLQLNHASACH
-    Chay sau database/script.sql (database moi) hoac migration 009 (database cu).
+    SQL OBJECTS - VIEWS, STORED PROCEDURES, TRIGGERS VA QUYEN
+    Chay sau database/script.sql tren database moi.
     Yeu cau SQL Server 2016 SP1 tro len (CREATE OR ALTER, OPENJSON).
-    File co the chay lai: VIEW, PROCEDURE va TRIGGER duoc CREATE OR ALTER.
+    Co the chay lai de cap nhat cac View, Stored Procedure va Trigger.
 */
 USE CSDLQLNHASACH;
 GO
@@ -163,6 +163,28 @@ SELECT
         ELSE N'Đang áp dụng'
     END AS TRANGTHAI
 FROM dbo.CHUONG_TRINH_KM KM;
+GO
+
+CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
+AS
+    SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
+    FROM dbo.KHACH_HANG;
+GO
+CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO
+AS
+    SELECT
+        MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+        TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
+        TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
+        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
+        IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
+    FROM dbo.DON_HANG_ONLINE;
+GO
+
+REVOKE INSERT ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;
+REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE FROM rl_OnlineStoreApi;
+GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
+GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi;
 GO
 
 /* =========================================================
@@ -4255,6 +4277,127 @@ GRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_SuaDanhMuc TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_XoaMemDanhMuc TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_TaoPhieuDoiTra TO rl_QuanLy;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang
+    @MADH VARCHAR(24),
+    @MAKH VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @CurrentStatus VARCHAR(30);
+    DECLARE @CurrentPaymentStatus VARCHAR(30);
+    DECLARE @LockResult INT;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        EXEC @LockResult = sys.sp_getapplock
+            @Resource = N'BookHubOnline:StockReservation',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 10000;
+
+        IF @LockResult < 0
+        BEGIN
+            ROLLBACK TRANSACTION;
+            SELECT CAST('BUSY' AS VARCHAR(24)) AS RESULT,
+                   CAST(NULL AS VARCHAR(30)) AS PREVIOUS_STATUS;
+            RETURN;
+        END;
+
+        SELECT
+            @CurrentStatus = D.TRANGTHAI,
+            @CurrentPaymentStatus = D.TRANGTHAI_THANH_TOAN
+        FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        WHERE D.MADH = @MADH
+          AND D.MAKH = @MAKH;
+
+        IF @CurrentStatus IS NULL
+        BEGIN
+            ROLLBACK TRANSACTION;
+            SELECT CAST('NOT_FOUND' AS VARCHAR(24)) AS RESULT,
+                   CAST(NULL AS VARCHAR(30)) AS PREVIOUS_STATUS;
+            RETURN;
+        END;
+
+        IF @CurrentStatus NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')
+           OR @CurrentPaymentStatus <> 'COD_CHO_THU'
+           OR NOT EXISTS (
+                SELECT 1
+                FROM dbo.GIAO_DICH_THANH_TOAN GD WITH (UPDLOCK, HOLDLOCK)
+                WHERE GD.MADH = @MADH
+                  AND GD.PHUONG_THUC = 'COD'
+                  AND GD.TRANGTHAI = 'CHO_THANH_TOAN'
+           )
+           OR EXISTS (
+                SELECT 1
+                FROM dbo.VAN_DON VD WITH (UPDLOCK, HOLDLOCK)
+                WHERE VD.MADH = @MADH
+           )
+        BEGIN
+            ROLLBACK TRANSACTION;
+            SELECT CAST('NOT_CANCELLABLE' AS VARCHAR(24)) AS RESULT,
+                   @CurrentStatus AS PREVIOUS_STATUS;
+            RETURN;
+        END;
+
+        UPDATE dbo.DON_HANG_ONLINE
+        SET TRANGTHAI = 'DA_HUY',
+            TRANGTHAI_THANH_TOAN = 'THAT_BAI',
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = @MADH
+          AND MAKH = @MAKH
+          AND TRANGTHAI IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')
+          AND TRANGTHAI_THANH_TOAN = 'COD_CHO_THU';
+
+        IF @@ROWCOUNT <> 1
+        BEGIN
+            ROLLBACK TRANSACTION;
+            SELECT CAST('NOT_CANCELLABLE' AS VARCHAR(24)) AS RESULT,
+                   @CurrentStatus AS PREVIOUS_STATUS;
+            RETURN;
+        END;
+
+        UPDATE dbo.GIAO_DICH_THANH_TOAN
+        SET TRANGTHAI = 'THAT_BAI',
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = @MADH
+          AND PHUONG_THUC = 'COD'
+          AND TRANGTHAI = 'CHO_THANH_TOAN';
+
+        UPDATE dbo.GIU_HANG_DON_HANG
+        SET TRANGTHAI = 'DA_GIAI_PHONG',
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = @MADH
+          AND TRANGTHAI = 'DANG_GIU';
+
+        INSERT INTO dbo.LICH_SU_DON_HANG
+            (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
+             NGUOI_CAP_NHAT, GHICHU)
+        VALUES
+            (@MADH, @CurrentStatus, 'DA_HUY', 'KHACH_HANG',
+             @MAKH, N'Khách hàng tự hủy đơn COD trước khi kho bắt đầu chuẩn bị.');
+
+        COMMIT TRANSACTION;
+
+        SELECT CAST('CANCELLED' AS VARCHAR(24)) AS RESULT,
+               @CurrentStatus AS PREVIOUS_STATUS;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang
+    TO rl_OnlineStoreApi;
+GO
+
 /* Admin is db_owner; these procedures intentionally have no application-role grant. */
 GO
 

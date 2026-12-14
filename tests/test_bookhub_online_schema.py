@@ -1,229 +1,176 @@
-"""Static contract tests for the BookHub Online schema migration."""
+"""Static contract tests for the consolidated BookHub Online schema."""
 
 from pathlib import Path
 import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "database" / "migrations" / "027_bookhub_online_foundation.sql"
+SCRIPT = ROOT / "database" / "script.sql"
+OBJECTS = ROOT / "database" / "sql_objects.sql"
 
 
 class BookHubOnlineSchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.sql = MIGRATION.read_text(encoding="utf-8-sig")
+        cls.script = SCRIPT.read_text(encoding="utf-8-sig")
+        cls.objects = OBJECTS.read_text(encoding="utf-8-sig")
 
-    def test_migration_is_additive_and_keeps_offline_invoice_tables_untouched(self):
-        self.assertIn("ALTER TABLE dbo.SAN_PHAM ADD", self.sql)
+    def test_install_files_contain_the_complete_online_schema(self):
+        self.assertIn("CREATE TABLE dbo.DON_HANG_ONLINE", self.script)
+        self.assertIn("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", self.script)
+        self.assertIn("CREATE TABLE dbo.VAN_DON", self.script)
+        self.assertIn("CREATE TABLE dbo.ANH_SAN_PHAM", self.script)
+        self.assertIn("CREATE TABLE dbo.BOOKHUB_WEB_SESSION", self.script)
+        self.assertIn("CREATE TABLE dbo.BOOKHUB_STOREFRONT_SESSION", self.script)
+        self.assertIn("CREATE TABLE dbo.BOOKHUB_RATE_LIMIT", self.script)
+        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", self.objects)
+        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", self.objects)
+        self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", self.objects)
+        self.assertNotIn("database/migrations", self.script.lower())
+        self.assertNotIn("database/migrations", self.objects.lower())
+
+    def test_online_install_keeps_counter_sales_tables_separate(self):
         self.assertNotRegex(
-            self.sql,
+            self.script,
             r"ALTER\s+TABLE\s+dbo\.(?:HOA_DON|CHI_TIET_HOA_DON)\b",
         )
-        self.assertIn("dbo.DON_HANG_ONLINE", self.sql)
-        self.assertIn("Khong sua HOA_DON", self.sql)  # Offline invoice flow remains separate.
+        self.assertIn("CREATE TABLE dbo.HOA_DON", self.script)
+        self.assertIn("CREATE TABLE dbo.CHI_TIET_HOA_DON", self.script)
+        self.assertIn("CREATE TABLE dbo.DON_HANG_ONLINE", self.script)
 
-    def test_required_online_tables_are_created_idempotently(self):
+    def test_required_online_tables_are_created(self):
         expected = {
-            "ANH_SAN_PHAM",
-            "KHACH_HANG",
-            "DIA_CHI_KHACH_HANG",
-            "GIO_HANG",
-            "CHI_TIET_GIO_HANG",
-            "DON_HANG_ONLINE",
-            "CHI_TIET_DON_HANG_ONLINE",
-            "LICH_SU_DON_HANG",
-            "GIU_HANG_DON_HANG",
-            "GIAO_DICH_THANH_TOAN",
-            "VAN_DON",
-            "LICH_SU_VAN_DON",
+            "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG",
+            "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
+            "CHI_TIET_DON_HANG_ONLINE", "LICH_SU_DON_HANG",
+            "GIU_HANG_DON_HANG", "GIAO_DICH_THANH_TOAN",
+            "VAN_DON", "LICH_SU_VAN_DON",
+            "BOOKHUB_WEB_SESSION", "BOOKHUB_STOREFRONT_SESSION",
+            "BOOKHUB_RATE_LIMIT",
         }
         created = set(re.findall(
-            r"IF\s+OBJECT_ID\(N'dbo\.([A-Z_]+)',\s*N'U'\)\s+IS\s+NULL\s+BEGIN\s+CREATE TABLE",
-            self.sql,
+            r"CREATE\s+TABLE\s+dbo\.([A-Z_]+)",
+            self.script,
             re.IGNORECASE,
         ))
-        self.assertEqual(expected, created)
+        self.assertTrue(expected.issubset(created), expected - created)
+
+    def test_customer_login_is_stored_in_customer_profile_table(self):
+        start = self.script.index("CREATE TABLE dbo.KHACH_HANG")
+        end = self.script.index("END;", start)
+        customer = self.script[start:end]
+        self.assertIn("MATKHAU_HASH VARCHAR(255) NULL", customer)
+        self.assertIn("EMAIL_DA_XAC_THUC", customer)
+        self.assertIn("LAN_DANG_NHAP_CUOI", customer)
+        self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.script)
 
     def test_orders_support_guest_checkout_and_snapshot_shipping_details(self):
-        self.assertIn("MAKH VARCHAR(20) NULL", self.sql)
-        self.assertIn("TEN_NGUOI_NHAN NVARCHAR(150) NOT NULL", self.sql)
-        self.assertIn("DIA_CHI_GIAO_HANG NVARCHAR(255) NOT NULL", self.sql)
-        self.assertIn("TENSP_TAI_THOI_DIEM_DAT NVARCHAR(150) NOT NULL", self.sql)
+        self.assertIn("MAKH VARCHAR(20) NULL", self.script)
+        self.assertIn("TEN_NGUOI_NHAN NVARCHAR(150) NOT NULL", self.script)
+        self.assertIn("DIA_CHI_GIAO_HANG NVARCHAR(255) NOT NULL", self.script)
+        self.assertIn("TENSP_TAI_THOI_DIEM_DAT NVARCHAR(150) NOT NULL", self.script)
+        self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", self.script)
+        self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", self.script)
 
-    def test_payment_and_order_statuses_are_separate(self):
-        self.assertIn("TRANGTHAI VARCHAR(30) NOT NULL", self.sql)
-        self.assertIn("TRANGTHAI_THANH_TOAN VARCHAR(30) NOT NULL", self.sql)
-        self.assertIn("'CHO_XAC_NHAN'", self.sql)
-        self.assertIn("'THANH_CONG'", self.sql)
-        self.assertIn("'DA_HOAN_TIEN'", self.sql)
+    def test_payment_and_order_statuses_include_expiry_and_refund_states(self):
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
+        payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split("END;", 1)[0]
+        self.assertIn("'CHO_XAC_NHAN'", order)
+        self.assertIn("'HET_HAN'", order)
+        self.assertIn("'THANH_CONG'", payment)
+        self.assertIn("'HET_HAN'", payment)
+        self.assertIn("'CHO_HOAN_TIEN'", payment)
+        self.assertIn("'DA_HOAN_TIEN'", payment)
 
     def test_reservation_does_not_directly_decrement_stock(self):
-        reservation = self.sql.split("CREATE TABLE dbo.GIU_HANG_DON_HANG", 1)[1]
+        reservation = self.script.split("CREATE TABLE dbo.GIU_HANG_DON_HANG", 1)[1]
         reservation = reservation.split("END;", 1)[0]
         self.assertIn("SOLUONG_GIU", reservation)
         self.assertNotRegex(reservation, r"UPDATE\s+dbo\.SAN_PHAM")
-        self.assertIn("IX_GIU_HANG_DH_MASP_TT_HAN", self.sql)
+        self.assertIn("IX_GIU_HANG_DH_MASP_TT_HAN", self.script)
 
-    def test_customer_login_is_stored_in_customer_profile_table(self):
-        start = self.sql.index("CREATE TABLE dbo.KHACH_HANG")
-        end = self.sql.index("END;", start)
-        customer_ddl = self.sql[start:end]
-        self.assertIn("MATKHAU_HASH", customer_ddl)
-        self.assertIn("EMAIL_DA_XAC_THUC", customer_ddl)
-        self.assertIn("LAN_DANG_NHAP_CUOI", customer_ddl)
-        self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.sql)
+    def test_customer_and_service_accounts_have_separate_permissions(self):
+        self.assertIn("CREATE LOGIN [bookhub_online_api]", self.script)
+        self.assertIn("CREATE USER [bookhub_online_api] FOR LOGIN [bookhub_online_api]", self.script)
+        self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online_api]", self.script)
+        self.assertIn("GRANT SELECT", self.script)
+        self.assertIn("TO rl_OnlineStoreApi", self.script)
+        self.assertIn("SQL_PASSWORD_CIPHER VARCHAR(1024) NOT NULL", self.script)
+        self.assertIn("SESSION_HASH CHAR(64) NOT NULL", self.script)
+        self.assertNotIn("TAI_KHOAN_KHACH_HANG", self.script)
 
-    def test_customer_password_is_stored_as_hash_and_payment_has_no_card_fields(self):
-        self.assertIn("MATKHAU_HASH VARCHAR(255) NULL", self.sql)
-        self.assertIn("MATKHAU_HASH IS NULL", self.sql)
-        self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.sql)
-        self.assertNotIn("SO_THE", self.sql.upper())
-        self.assertNotIn("CVV", self.sql.upper())
-        self.assertNotIn("MAT_KHAU", self.sql.upper())
+    def test_online_customer_insert_is_limited_by_updatable_views(self):
+        for table in ("KHACH_HANG", "DON_HANG_ONLINE"):
+            self.assertIn(
+                f"REVOKE INSERT ON OBJECT::dbo.{table} FROM rl_OnlineStoreApi",
+                self.objects,
+            )
+        for view in ("VW_ONLINE_KHACH_HANG_TAO", "VW_ONLINE_DON_HANG_TAO"):
+            self.assertIn(f"GRANT INSERT ON OBJECT::dbo.{view} TO rl_OnlineStoreApi", self.objects)
 
-    def test_catalog_and_operational_indexes_are_present(self):
-        for index_name in (
-            "UX_SAN_PHAM_SLUG",
-            "UX_ANH_SAN_PHAM_DAI_DIEN",
-            "UX_KHACH_HANG_ACCOUNT_EMAIL",
-            "IX_DH_ONLINE_TRANGTHAI_NGAYDAT",
-            "IX_GDTT_MADH_NGAYTAO",
-            "IX_VAN_DON_MADH_NGAYTAO",
-        ):
-            with self.subTest(index=index_name):
-                self.assertIn(index_name, self.sql)
-
-
-    def test_online_api_column_limited_inserts_use_updatable_views(self):
-        migration28 = (
-            ROOT / "database" / "migrations" / "028_online_store_api_role.sql"
-        ).read_text(encoding="utf-8-sig")
-        migration29 = (
-            ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
-        ).read_text(encoding="utf-8-sig")
-        migration31 = (
-            ROOT / "database" / "migrations" / "031_online_store_insert_views.sql"
-        ).read_text(encoding="utf-8-sig")
-        for migration in (migration28, migration29, migration31):
-            self.assertNotIn("GRANT INSERT (", migration.upper())
-        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", migration28)
-        self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", migration28)
-        self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO", migration28)
-        self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO", migration28)
-        self.assertIn("REVOKE INSERT ON OBJECT::dbo.KHACH_HANG", migration31)
-        self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE", migration31)
-
-
-    def test_expired_vnpay_state_can_be_reconciled_after_a_late_ipn(self):
-        migration = (
-            ROOT / "database" / "migrations"
-            / "035_expire_vnpay_orders.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("'HET_HAN'", migration)
-        self.assertIn("CK_DH_ONLINE_TT_THANH_TOAN", migration)
-        self.assertIn("CK_GDTT_TRANGTHAI", migration)
-        self.assertIn("CHO_HOAN_TIEN", migration)
-        self.assertIn("Migration 035 - Expire unpaid VNPay orders", install_script)
-
-
-    def test_persistent_session_and_rate_limit_migration_uses_hashed_tokens(self):
-        migration = (
-            ROOT / "database" / "migrations"
-            / "034_persistent_sessions_and_rate_limits.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+    def test_persistent_sessions_and_rate_limit_store_only_hashed_identities(self):
         for table in (
             "BOOKHUB_WEB_SESSION",
             "BOOKHUB_STOREFRONT_SESSION",
             "BOOKHUB_RATE_LIMIT",
         ):
-            with self.subTest(table=table):
-                self.assertIn(f"CREATE TABLE dbo.{table}", migration)
-                self.assertIn(f"ON dbo.{table} TO rl_OnlineStoreApi", migration)
-        self.assertIn("SQL_PASSWORD_CIPHER", migration)
-        self.assertIn("SESSION_HASH CHAR(64)", migration)
-        self.assertNotIn("CLIENT_IP VARCHAR", migration.upper())
-        self.assertIn("Migration 034 - Persistent BookHub sessions", install_script)
+            self.assertIn(f"CREATE TABLE dbo.{table}", self.script)
+            self.assertIn(f"ON dbo.{table} TO rl_OnlineStoreApi", self.script)
+        self.assertIn("SQL_PASSWORD_CIPHER", self.script)
+        self.assertIn("SESSION_HASH CHAR(64)", self.script)
+        self.assertIn("BUCKET_HASH CHAR(64)", self.script)
+        self.assertNotIn("CLIENT_IP VARCHAR", self.script.upper())
 
-    def test_storefront_customer_addresses_and_order_reads_have_least_privilege_grants(self):
-        migration = (
-            ROOT / "database" / "migrations"
-            / "033_storefront_customer_addresses_and_order_reads.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
-        self.assertIn(
-            "GRANT SELECT, INSERT, UPDATE, DELETE",
-            migration,
-        )
-        self.assertIn("ON dbo.DIA_CHI_KHACH_HANG TO rl_OnlineStoreApi", migration)
-        self.assertIn("GRANT SELECT ON dbo.VAN_DON TO rl_OnlineStoreApi", migration)
-        self.assertIn("GRANT SELECT ON dbo.LICH_SU_VAN_DON TO rl_OnlineStoreApi", migration)
-        self.assertIn("Migration 033 - Storefront customer address", install_script)
-
-
-    def test_online_shipment_permissions_are_limited_to_fulfilment_roles(self):
-        migration = (
-            ROOT / "database" / "migrations"
-            / "036_online_order_shipping_permissions.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+    def test_addresses_tracking_and_shipping_roles_are_configured(self):
+        self.assertIn("ON dbo.DIA_CHI_KHACH_HANG TO rl_OnlineStoreApi", self.script)
+        self.assertIn("GRANT SELECT ON dbo.VAN_DON TO rl_OnlineStoreApi", self.script)
+        self.assertIn("GRANT SELECT ON dbo.LICH_SU_VAN_DON TO rl_OnlineStoreApi", self.script)
         for role in ("rl_QuanLy", "rl_NhanVienKho"):
-            with self.subTest(role=role):
-                self.assertIn(f"GRANT INSERT ON dbo.VAN_DON TO {role}", migration)
-                self.assertIn(f"GRANT INSERT ON dbo.LICH_SU_VAN_DON TO {role}", migration)
-                self.assertIn(f"ON dbo.VAN_DON TO {role}", migration)
-        self.assertIn("Migration 036 - Allow warehouse and managers", install_script)
+            self.assertIn(f"GRANT INSERT ON dbo.VAN_DON TO {role}", self.script)
+            self.assertIn(f"GRANT INSERT ON dbo.LICH_SU_VAN_DON TO {role}", self.script)
+            self.assertIn(f"ON dbo.VAN_DON TO {role}", self.script)
 
-    def test_customer_cancellation_uses_owned_cod_order_procedure(self):
-        migration = (
-            ROOT / "database" / "migrations"
-            / "037_customer_cancel_cod_order.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("sp_HuyDonHangOnline_KhachHang", migration)
-        self.assertIn("D.MAKH = @MAKH", migration)
-        self.assertIn("@Resource = N'BookHubOnline:StockReservation'", migration)
-        self.assertIn("@CurrentStatus NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')", migration)
-        self.assertIn("@CurrentPaymentStatus <> 'COD_CHO_THU'", migration)
-        self.assertIn("TRANGTHAI = 'DA_GIAI_PHONG'", migration)
-        self.assertIn("NGUON_CAP_NHAT", migration)
-        self.assertIn("NGUOI_CAP_NHAT", migration)
-        self.assertIn("GHICHU", migration)
-        self.assertIn("TO rl_OnlineStoreApi", migration)
-        self.assertIn("Migration 037 - Customer cancellation", install_script)
-
-    def test_customer_account_migration_fails_closed_and_is_atomic(self):
-        migration = (
-            ROOT / "database" / "migrations" / "029_consolidate_customer_account.sql"
-        ).read_text(encoding="utf-8-sig")
-        for error_number in ("52901", "52902", "52903", "52904", "52905", "52906", "52907"):
-            with self.subTest(error=error_number):
-                self.assertIn(f"THROW {error_number}", migration)
-        self.assertIn("BEGIN TRANSACTION", migration)
-        self.assertIn("DROP TABLE dbo.TAI_KHOAN_KHACH_HANG", migration)
-        self.assertLess(
-            migration.index("BEGIN TRANSACTION"),
-            migration.index("DROP TABLE dbo.TAI_KHOAN_KHACH_HANG"),
+    def test_customer_cod_cancellation_checks_ownership_payment_and_shipment(self):
+        procedure = self.objects.split(
+            "CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", 1
+        )[1].split("\nGO", 1)[0]
+        self.assertIn("D.MAKH = @MAKH", procedure)
+        self.assertIn("@Resource = N'BookHubOnline:StockReservation'", procedure)
+        self.assertIn("@CurrentStatus NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')", procedure)
+        self.assertIn("@CurrentPaymentStatus <> 'COD_CHO_THU'", procedure)
+        self.assertIn("FROM dbo.VAN_DON", procedure)
+        self.assertIn("TRANGTHAI = 'DA_GIAI_PHONG'", procedure)
+        self.assertIn("NGUON_CAP_NHAT", procedure)
+        self.assertIn("NGUOI_CAP_NHAT", procedure)
+        self.assertIn("GHICHU", procedure)
+        self.assertIn(
+            "GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang TO rl_OnlineStoreApi",
+            self.objects,
         )
-        self.assertLess(
-            migration.index("DROP TABLE dbo.TAI_KHOAN_KHACH_HANG"),
-            migration.index("COMMIT TRANSACTION"),
-        )
-        self.assertIn("ROLLBACK TRANSACTION", migration)
 
+    def test_product_online_metadata_and_image_roles_are_in_the_install_script(self):
+        for column in (
+            "MO_TA_NGAN", "MO_TA_CHI_TIET", "SLUG",
+            "HIEN_THI_ONLINE", "NGAY_CAP_NHAT_WEB",
+        ):
+            self.assertIn(column, self.script)
+        self.assertIn("GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy", self.script)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy", self.script)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_NhanVienKho", self.script)
+        self.assertIn("GRANT SELECT ON dbo.ANH_SAN_PHAM TO rl_ThuNgan", self.script)
 
-    def test_sample_catalog_metadata_permissions_are_manager_only(self):
-        migration = (
-            ROOT / "database" / "migrations"
-            / "038_sample_catalog_metadata_permissions.sql"
-        ).read_text(encoding="utf-8-sig")
-        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy", migration)
-        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy", migration)
-        self.assertIn("GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy", install_script)
-        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy", install_script)
-
+    def test_online_catalog_indexes_are_installed(self):
+        for index_name in (
+            "UX_SAN_PHAM_SLUG",
+            "UX_ANH_SAN_PHAM_DAI_DIEN",
+            "UX_KHACH_HANG_ACCOUNT_EMAIL",
+            "UX_DH_ONLINE_IDEMPOTENCY_KEY",
+            "IX_DH_ONLINE_TRANGTHAI_NGAYDAT",
+            "IX_GDTT_MADH_NGAYTAO",
+            "IX_VAN_DON_MADH_NGAYTAO",
+        ):
+            with self.subTest(index=index_name):
+                self.assertIn(index_name, self.script)
 
 
 if __name__ == "__main__":

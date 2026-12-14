@@ -112,49 +112,37 @@ Tài liệu chi tiết: [WEB_PUBLIC_DEPLOYMENT.md](../docs/WEB_PUBLIC_DEPLOYMENT
 - Giới hạn 5 lần đăng nhập sai / username / IP trong 60 giây, lưu trong RAM.
 - Phù hợp với một tiến trình backend. Nếu cần nhiều worker hoặc nhiều máy chủ, cần chuyển sang kho session dùng chung.
 - CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
-- Trước production cần chạy script/migration trên database thử nghiệm, kiểm tra quyền từng SQL role, stored procedure và luồng đăng nhập/CRUD bằng tài khoản SQL thực.
+- Trước production cần chạy hai file SQL cài đặt trên database thử nghiệm, kiểm tra quyền từng SQL role, stored procedure và luồng đăng nhập/CRUD bằng tài khoản SQL thực.
 
 
 ## BookHub Online (branch `feature/bookhub-online`)
 
 The storefront API is added separately from the employee SQL-login API. The storefront uses a dedicated SQL Login that must be a member only of `rl_OnlineStoreApi`.
 
-### Database setup
+### Database setup (fresh database)
 
-1. Back up `CSDLQLNHASACH`.
-2. Apply `database/migrations/027_bookhub_online_foundation.sql`.
-3. Apply `database/migrations/028_online_store_api_role.sql`.
-4. As a DBA, create a dedicated SQL Login and database user. Do not use `admin` or an employee SQL Login:
+Run the consolidated SQL files in this order, using a SQL Server DBA account:
 
-```sql
-USE master;
-GO
-CREATE LOGIN [bookhub_online]
-WITH PASSWORD = N'<generate-a-strong-secret-outside-source-control>',
-     CHECK_POLICY = ON, CHECK_EXPIRATION = OFF,
-     DEFAULT_DATABASE = [CSDLQLNHASACH];
-GO
-USE CSDLQLNHASACH;
-GO
-CREATE USER [bookhub_online] FOR LOGIN [bookhub_online];
-ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online];
-GO
+1. Open `database/script.sql`.
+2. Replace `ChangeMe_SQL_2026!` and `CHANGE_ME_BookHub_2026!` with two different strong passwords.
+3. Execute the complete script on a SQL Server instance where `CSDLQLNHASACH` does not already exist. It creates the employee roles and Admin login, plus the `bookhub_online_api` SQL Login and database user. The service account is added only to `rl_OnlineStoreApi`.
+4. Execute `database/sql_objects.sql` on `CSDLQLNHASACH`. This installs the Views, Stored Procedures, Triggers, and final object permissions.
+5. Set the matching service-account credentials in the root `.env`:
+
+```dotenv
+BOOKSTORE_SQL_SERVER=localhost
+BOOKSTORE_SQL_DATABASE=CSDLQLNHASACH
+BOOKSTORE_ONLINE_SQL_USER=bookhub_online_api
+BOOKSTORE_ONLINE_SQL_PASSWORD="THE_PASSWORD_SET_IN_SCRIPT_SQL"
 ```
 
-### Backend environment
+Do not grant `db_owner` to `bookhub_online_api`. Do not commit the real passwords or `.env`. The server session encryption key remains outside SQL Server in `BOOKSTORE_SESSION_ENCRYPTION_KEY`.
 
-Set these variables in the root `.env` (never commit secrets):
+The two-file install is for a new database only. `script.sql` deliberately stops when `CSDLQLNHASACH` already exists; it is not an in-place upgrade tool. Existing databases must be backed up and moved through a separately reviewed data-transfer plan.
 
-- `BOOKSTORE_ONLINE_SQL_USER` and `BOOKSTORE_ONLINE_SQL_PASSWORD`: dedicated SQL service account above.
-- `BOOKSTORE_VNPAY_TMN_CODE` and `BOOKSTORE_VNPAY_HASH_SECRET`: merchant credentials from VNPay.
-- `BOOKSTORE_VNPAY_PAYMENT_URL`: use VNPay sandbox endpoint for testing.
-- `BOOKSTORE_VNPAY_RETURN_URL`: public HTTPS URL ending in `/api/v1/storefront/payments/vnpay/return`.
-- `BOOKSTORE_STOREFRONT_URL`: HTTPS storefront base URL, including `/shop` (for example `https://bookhub.example.com/shop`).
-- `BOOKSTORE_ONLINE_SHIPPING_FEE`: shipping fee in VND.
-
-After applying migration 028, register the IPN URL
+Register the IPN URL
 `https://<your-domain>/api/v1/storefront/payments/vnpay/ipn`
-in the VNPay merchant configuration. The browser Return URL is not the payment authority; the signed IPN callback updates payment/order state.
+in the VNPay merchant configuration after both SQL files have completed. The browser Return URL is not the payment authority; the signed IPN callback updates payment/order state.
 
 ### Storefront endpoints
 
@@ -178,4 +166,4 @@ in the VNPay merchant configuration. The browser Return URL is not the payment a
 
 ### Current operational limits
 
-Customer sessions and rate-limit counters are in backend memory and require a single FastAPI worker; restart invalidates storefront sessions. Before production, move sessions/rate limits to a shared store, use HTTPS, configure an actual VNPay merchant account and IPN, and implement a scheduled job to expire unpaid reservations. The current backend API does not yet include staff order fulfilment screens or warehouse dispatch automation.
+Customer sessions and rate-limit counters are stored in SQL Server so they can be shared by backend processes. Use HTTPS, configure an actual VNPay merchant account and IPN, and keep the scheduled expiry worker running. The current backend API does not yet include staff order fulfilment screens or warehouse dispatch automation.

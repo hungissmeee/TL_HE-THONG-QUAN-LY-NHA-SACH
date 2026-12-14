@@ -45,10 +45,10 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 
 ## Giới hạn và kiểm thử
 
-- Session hiện được lưu trong RAM của một tiến trình backend. Không chạy nhiều worker/replica; restart backend làm mất phiên. Trước khi triển khai nhiều worker hoặc production nhiều instance, cần chuyển session store sang kho dùng chung và hoàn thiện bảo vệ thông tin xác thực SQL.
+- Session Admin, session khách Shop và rate-limit được lưu trong SQL Server; token session chỉ lưu dưới dạng SHA-256 và mật khẩu SQL nhân viên được mã hóa bằng khóa Fernet nằm ngoài database.
 - CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
 - Đã có bộ kiểm thử trình duyệt Playwright chạy trong GitHub Actions; vẫn cần kiểm tra thực tế trên các thiết bị và trình duyệt mục tiêu.
-- Trước production cần thử migration/object SQL trên database thử nghiệm, xác nhận quyền của cả năm nhóm tài khoản và đối chiếu kết quả báo cáo với ứng dụng desktop.
+- Trước production cần thử `database/script.sql` và `database/sql_objects.sql` trên database thử nghiệm, xác nhận quyền của các role và đối chiếu kết quả báo cáo với ứng dụng desktop.
 
 
 ## Triển khai HTTPS

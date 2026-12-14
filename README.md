@@ -268,25 +268,7 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 ├── database/
 │   ├── connection.py
 │   ├── script.sql
-│   └── migrations/
-│       ├── 008_remove_return_detail_vat.sql
-│       ├── 009_enforce_not_null.sql
-│       ├── 010_install_views_procedures_triggers.sql
-│       ├── 011_allow_flexible_shift_times.sql
-│       ├── 012_restore_fixed_shift_schedule.sql
-│       ├── 013_move_reports_to_stored_procedures.sql
-│       ├── 014_move_shift_reads_to_sql_objects.sql
-│       ├── 015_move_invoice_reads_to_sql_objects.sql
-│       ├── 016_move_return_reads_to_sql_objects.sql
-│       ├── 017_move_import_reads_to_sql_objects.sql
-│       ├── 018_move_supplier_promotion_reads_to_sql_objects.sql
-│       ├── 019_move_employee_reads_to_sql_objects.sql
-│       ├── 020_move_product_reads_to_sql_objects.sql
-│       ├── 021_move_catalog_reads_to_sql_objects.sql
-│       ├── 022_replace_simple_read_procedures_with_select.sql
-│       ├── 023_merge_promotion_supplier_list_procedures.sql
-│       ├── 024_move_remaining_reads_to_app.sql
-│       └── 025_move_code_previews_to_app.sql
+│   └── sql_objects.sql
 ├── core/
 │   ├── bao_cao/
 │   │   ├── repository.py
@@ -363,8 +345,8 @@ Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có b
 |---|---|
 | main.py | Khởi tạo QApplication, cấu hình giao diện, tạo đối tượng Database và mở màn hình đăng nhập. |
 | database/connection.py | Đọc cấu hình môi trường, tạo kết nối SQL Server, đổi mật khẩu và đóng phiên đăng nhập. |
-| database/script.sql | Tạo cơ sở dữ liệu, bảng, khóa, ràng buộc, role, tài khoản Admin và quyền ban đầu. |
-| database/migrations/ | Đồng bộ schema và quyền SQL cho các cơ sở dữ liệu đã triển khai từ phiên bản trước. |
+| database/script.sql | Tạo database, toàn bộ schema, role, SQL Login Admin và SQL Login dịch vụ Shop. |
+| database/sql_objects.sql | Cài đặt View, Stored Procedure, Trigger và quyền truy cập SQL. |
 | ui/ | Nhận thao tác người dùng, hiển thị dữ liệu và gọi Service tương ứng. |
 | core/<phan_he>/service.py | Kiểm tra dữ liệu đầu vào, áp dụng quy tắc nghiệp vụ và điều phối thao tác. |
 | core/<phan_he>/repository.py | Truy vấn và cập nhật SQL Server; xử lý transaction dữ liệu. |
@@ -422,57 +404,34 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ~~~
 
-### 7.4. Tạo cơ sở dữ liệu SQL Server
+### 7.4. Cài đặt cơ sở dữ liệu SQL Server
 
-Mở SQL Server Management Studio (SSMS) hoặc công cụ quản trị SQL Server bằng tài khoản có quyền quản trị.
+Bộ cài đặt SQL được gom vào đúng hai tệp:
 
-1. Mở tệp database/script.sql.
-2. Thay chuỗi mật khẩu mẫu NHAP_MAT_KHAU_CUA_BAN trong lệnh tạo Login Admin bằng mật khẩu do người triển khai tự chọn.
-3. Chạy toàn bộ script trên một SQL Server instance mới, chưa có database CSDLQLNHASACH.
-4. Kiểm tra database, các bảng, role và Login/User Admin đã được tạo.
-5. Chạy tiếp tệp database/sql_objects.sql trên cùng database. Tệp này tạo các View, Stored Procedure, Trigger và cấp quyền SELECT/EXECUTE cho các role của ứng dụng. SQL Server cần phiên bản 2016 SP1 trở lên và database compatibility level tối thiểu 130 (được script kiểm tra trước khi tạo đối tượng).
-6. Không chạy lại nguyên script tạo database trên một database đang tồn tại. Script khởi tạo được thiết kế cho lần cài đặt mới và không tạo dữ liệu mẫu.
+- `database/script.sql`: tạo database, toàn bộ bảng/ràng buộc/index, role, SQL Login Admin, SQL Login dịch vụ Shop và quyền dữ liệu nền.
+- `database/sql_objects.sql`: tạo toàn bộ View, Stored Procedure, Trigger và hoàn thiện quyền truy cập.
 
-Script tự tạo SQL Server Login admin nếu Login chưa tồn tại. Nếu Login admin đã có, script giữ nguyên mật khẩu hiện tại. Script cũng tạo Database User admin, đưa vào db_owner, cấp quyền quản lý Login và tạo hồ sơ Admin trong bảng NHAN_VIEN.
+Thực hiện trên một database mới bằng tài khoản DBA:
 
-Tệp database/sql_objects.sql có thể chạy lại để cập nhật các View, Stored Procedure và Trigger vì sử dụng CREATE OR ALTER. Tệp cũng cấp quyền SELECT/EXECUTE cần thiết và thu hồi quyền ghi trực tiếp trên bảng khỏi các role nghiệp vụ; từ thời điểm này ứng dụng phải ghi dữ liệu qua Stored Procedure. Các truy vấn đọc đơn giản dùng SELECT có tham số hoặc View; Stored Procedure được giữ cho thao tác ghi, kiểm tra giao dịch, báo cáo và các chức năng cần kiểm soát quyền đặc biệt. Nếu chạy lỗi giữa chừng, cần xử lý lỗi rồi chạy lại toàn bộ tệp để hoàn tất các đối tượng còn thiếu.
+1. Mở `database/script.sql`.
+2. Thay `ChangeMe_SQL_2026!` và `CHANGE_ME_BookHub_2026!` bằng hai mật khẩu mạnh riêng biệt. Không dùng cùng một mật khẩu cho Admin và tài khoản dịch vụ Shop.
+3. Chạy toàn bộ `script.sql` trên SQL Server instance chưa có database `CSDLQLNHASACH`.
+4. Kiểm tra database, các bảng, role, Login/User Admin và Login/User `bookhub_online_api` đã được tạo.
+5. Chạy tiếp toàn bộ `database/sql_objects.sql` trên database `CSDLQLNHASACH`.
 
-**Lưu ý:** Không sử dụng mật khẩu mẫu trong môi trường thực tế. Chỉ cấp quyền quản trị SQL Server cho người được ủy quyền.
+Tài khoản `bookhub_online_api` được script tạo và chỉ đưa vào role `rl_OnlineStoreApi`; không cấp `db_owner`. Sau khi thay mật khẩu trong script, đặt cùng mật khẩu vào `BOOKSTORE_ONLINE_SQL_PASSWORD` trong file `.env`, và đặt `BOOKSTORE_ONLINE_SQL_USER=bookhub_online_api`.
 
-### 7.5. Cập nhật cơ sở dữ liệu đã tồn tại
+`sql_objects.sql` dùng `CREATE OR ALTER`, có thể chạy lại để đồng bộ View, Stored Procedure và Trigger. Tệp này cũng cấp quyền thực thi nghiệp vụ, giới hạn INSERT storefront qua các view được phép và thu hồi quyền ghi trực tiếp trên những bảng nghiệp vụ tương ứng. Các thao tác ghi dữ liệu của ứng dụng được thực hiện qua Stored Procedure.
 
-Trước khi nâng cấp database đang sử dụng, hãy đóng ứng dụng trên tất cả máy trạm. Trong toàn bộ quá trình cập nhật mã ứng dụng và chạy migration 013–026, không khởi chạy lại ứng dụng cho đến khi hoàn tất cả hai phía.
+SQL Server cần phiên bản 2016 SP1 trở lên và database compatibility level tối thiểu 130. Bộ script không tạo dữ liệu mẫu hoặc tài khoản nhân viên mẫu; hồ sơ Admin được tạo tự động.
 
-1. Sao lưu database và ghi nhận chính xác các migration đã áp dụng.
-2. Kiểm tra schema hiện tại và xác nhận database đã có các bảng, cột, khóa và dữ liệu nền mà migration yêu cầu.
-3. Đối với database chưa có thay đổi ở migration 008/009, xử lý theo đúng thứ tự 008 rồi 009; migration 009 yêu cầu các cột bắt buộc không còn NULL.
-4. Đảm bảo migration 010 đã cài đặt bộ View, Stored Procedure, Trigger và quyền SQL ban đầu.
-5. Áp dụng migration 011 rồi 012 theo thứ tự. Migration 012 khôi phục lịch cố định ba ca và sẽ dừng/rollback nếu dữ liệu hiện tại có số ca hoặc khung giờ ngoài lịch quy định. Không tự sửa dữ liệu lịch sử; cần rà soát và xử lý dữ liệu không hợp lệ trước khi chạy lại.
-6. Áp dụng các migration 013 đến 021 theo thứ tự tăng dần để cập nhật các nhóm báo cáo, ca, hóa đơn, đổi trả, nhập hàng, nhà cung cấp/khuyến mãi, nhân viên, sản phẩm và danh mục.
-7. Sau khi cập nhật ứng dụng sang phiên bản sử dụng SELECT/View cho các truy vấn đọc đơn giản, áp dụng migration 022 để xóa 31 Stored Procedure đọc đơn giản không còn được ứng dụng gọi. Không áp dụng migration 022 trước khi cập nhật mã nguồn ứng dụng.
-8. Áp dụng migration 023 sau khi mã nguồn ứng dụng mới đã được triển khai. Không áp dụng migration 023 trước khi cập nhật mã ứng dụng vì migration sẽ xóa hai tên thủ tục cũ. Migration 023 giữ nguyên quyền: thu ngân chỉ xem khuyến mãi đang áp dụng; chế độ chọn nhà cung cấp cho phiếu nhập chỉ dành cho quản lý và nhân viên kho.
-9. Áp dụng migration 024 để xóa các Stored Procedure chỉ đọc đã được chuyển vào repository. Migration này loại bỏ các thủ tục đọc danh sách nhân viên báo cáo, danh mục, sản phẩm, hóa đơn, phiếu nhập, đổi trả, truy vấn ca và thông tin nhân viên/ca hiện tại. Chỉ áp dụng sau khi phiên bản ứng dụng mới đã được triển khai.
-10. Áp dụng migration 025 để xóa bốn Stored Procedure chỉ dùng để xem trước mã khuyến mãi, nhà cung cấp, sản phẩm và danh mục. Các Stored Procedure ghi dữ liệu vẫn tự cấp mã chính thức trong giao dịch/khóa riêng.
-11. Áp dụng migration 026 để khóa quy tắc: Nhân viên kho không được truyền giá bán khác 0 khi tạo sản phẩm; Quản lý/Admin có thể thiết lập giá bán.
-12. Khởi chạy lại ứng dụng, kiểm thử đăng nhập theo từng vai trò và các luồng giao dịch chính trước khi đưa vào sử dụng.
+**Không chạy `script.sql` trên database đang tồn tại.** Script sẽ dừng nếu database `CSDLQLNHASACH` đã có. Mật khẩu mẫu chỉ là placeholder, phải thay trước khi thực thi.
 
-Không chạy lại migration chỉ dựa trên số thứ tự. Nếu database đã áp dụng một migration trước đó, cần xác minh nội dung thực tế của đối tượng SQL và dữ liệu trước khi quyết định chạy lại. Đặc biệt, nếu migration 012 phiên bản cũ đã chạy, hãy chạy phiên bản hiện tại sau khi kiểm tra dữ liệu để bổ sung CHECK constraint lịch ca cố định. Nếu migration 015 từng chạy thất bại, hãy chạy lại phiên bản đã sửa sau khi bảo đảm migration 014 đã hoàn tất.
+### 7.5. Cơ sở dữ liệu đã được sử dụng
 
-| Tệp | Nội dung |
-|---|---|
-| 008_remove_return_detail_vat.sql | Xóa VAT không còn sử dụng khỏi chi tiết phiếu đổi trả. |
-| 009_enforce_not_null.sql | Chuyển các cột bắt buộc sang NOT NULL sau khi kiểm tra dữ liệu. |
-| 010_install_views_procedures_triggers.sql | Cài đặt bộ View, Stored Procedure, Trigger và quyền SQL ban đầu. |
-| 011_allow_flexible_shift_times.sql | Thay đổi ràng buộc ca trong giai đoạn hỗ trợ giờ linh hoạt. |
-| 012_restore_fixed_shift_schedule.sql | Khôi phục chính xác ba ca 07:00–12:00, 12:00–17:00 và 17:00–22:00. |
-| 013–021 | Cập nhật truy vấn đọc, View, Stored Procedure và nghiệp vụ theo từng phân hệ. |
-| 022_replace_simple_read_procedures_with_select.sql | Xóa 31 Stored Procedure đọc đơn giản đã được chuyển sang SELECT có tham số hoặc View trong ứng dụng. |
-| 023_merge_promotion_supplier_list_procedures.sql | Hợp nhất hai chế độ liệt kê khuyến mãi và hai chế độ liệt kê nhà cung cấp vào các Stored Procedure dùng chung, có kiểm tra role. |
-| 024_move_remaining_reads_to_app.sql | Xóa các Stored Procedure chỉ đọc đã được chuyển sang SELECT có tham số trong repository; không thay đổi dữ liệu nghiệp vụ. |
-| 025_move_code_previews_to_app.sql | Xóa bốn Stored Procedure chỉ dùng xem trước mã; các thao tác ghi vẫn tự cấp mã chính thức trong transaction. |
-| 026_enforce_warehouse_product_price_permission.sql | Bổ sung kiểm tra quyền giá bán ngay trong Stored Procedure tạo/cập nhật sản phẩm. |
+Bộ cài đặt hiện tại dành cho database mới. Các file nâng cấp từng phần đã được loại bỏ và không còn quy trình tự động cập nhật tại chỗ cho database cũ.
 
-Chạy migration bằng tài khoản DBA hoặc tài khoản có đủ quyền DDL/DCL. Thử trên bản sao database trước khi triển khai thật.
+Không xóa database cũ hoặc chạy script cài đặt mới lên dữ liệu đang hoạt động. Nếu cần triển khai phiên bản này trên một database đã có dữ liệu, hãy backup đầy đủ, tạo database mới bằng hai file cài đặt và lập kế hoạch chuyển dữ liệu có đối chiếu khóa ngoại, trạng thái chứng từ, tồn kho, tài khoản và quyền trước khi chuyển sang sử dụng. Không thay thế database đang vận hành khi chưa kiểm thử phục hồi và đối soát dữ liệu.
 
 ### 7.6. Cấu hình kết nối SQL Server
 
@@ -545,7 +504,7 @@ Bộ kiểm thử được chia thành các nhóm chức năng và kiểm tra h�
 | tests/test_ca_lam_viec.py | Tạo ca, đăng ký ca, tra cứu lịch sử và ghi nhận tiền ca. |
 | tests/test_khuyen_mai.py | Tạo, đổi tên và ngừng khuyến mãi. |
 | tests/test_bao_cao.py | Tổng hợp, lọc và xuất dữ liệu báo cáo. |
-| tests/test_sql_objects.py | Kiểm tra tĩnh định nghĩa View, Stored Procedure, Trigger, quyền và hợp đồng repository/migration. |
+| tests/test_sql_objects.py | Kiểm tra tĩnh hai file SQL cài đặt, View, Stored Procedure, Trigger, quyền và hợp đồng repository. |
 | tests/test_table_sort.py | Hành vi sắp xếp bảng giao diện. |
 
 Chạy kiểm tra tại thư mục gốc:
@@ -555,7 +514,7 @@ python -m compileall -q main.py core database ui tests
 python -m unittest discover -s tests -p "test_*.py" -v
 ~~~
 
-Các test nghiệp vụ Python dùng repository giả lập; test SQL kiểm tra nội dung mã nguồn và migration, không kết nối SQL Server thật. Vì vậy CI không thay thế kiểm thử tích hợp trên database: cần triển khai migration trên một database thử nghiệm, xác nhận các quyền theo từng role và chạy các luồng nhập hàng, bán hàng, đổi trả, tạo ca và báo cáo.
+Các test nghiệp vụ Python dùng repository giả lập; test SQL kiểm tra hợp đồng của hai file cài đặt, không kết nối SQL Server thật. Vì vậy CI không thay thế kiểm thử tích hợp trên database: cần triển khai migration trên một database thử nghiệm, xác nhận các quyền theo từng role và chạy các luồng nhập hàng, bán hàng, đổi trả, tạo ca và báo cáo.
 
 ### CI trên GitHub Actions
 
@@ -573,7 +532,7 @@ GitHub Actions biên dịch mã Python và chạy toàn bộ bộ test được 
 - Số lượng tồn và giá nhập được cập nhật từ giao dịch nhập, bán và đổi trả; không nhập trực tiếp từ biểu mẫu sửa thông tin sản phẩm.
 - Giá vốn được lưu tại chi tiết hóa đơn để báo cáo lịch sử không bị thay đổi khi giá nhập hiện tại thay đổi.
 
-Khi kiểm thử hoặc triển khai nâng cấp, cần sao lưu dữ liệu trước các thao tác migration, hủy chứng từ, xóa tài khoản hoặc xóa phiếu đổi trả.
+Khi bảo trì database, cần sao lưu dữ liệu trước các thao tác thay đổi schema, hủy chứng từ, xóa tài khoản hoặc xóa phiếu đổi trả.
 
 ---
 
@@ -592,7 +551,7 @@ Các hướng sau không phải chức năng đã cam kết có trong phiên b�
 ## 11. Tài liệu tham khảo trong repository
 
 - database/script.sql: tạo cơ sở dữ liệu và quyền SQL Server cho cài đặt mới.
-- database/migrations/: cập nhật database đã tồn tại.
+- database/sql_objects.sql: cài đặt View, Stored Procedure, Trigger và quyền SQL.
 - core/: nghiệp vụ và truy cập dữ liệu.
 - ui/: các màn hình chức năng desktop.
 - tests/: kiểm thử tự động Python.

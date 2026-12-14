@@ -12,7 +12,7 @@ IF DB_ID(N'CSDLQLNHASACH') IS NULL
     CREATE DATABASE CSDLQLNHASACH;
 ELSE
 BEGIN
-    THROW 50001, N'Database CSDLQLNHASACH da ton tai. Khong chay lai script khoi tao tren database dang su dung; hay dung migration 027-030 de nang cap.', 1;
+    THROW 50001, N'Database CSDLQLNHASACH da ton tai. File nay chi dung de cai dat database moi; khong chay tren database dang su dung.', 1;
 END;
 GO
 
@@ -25,7 +25,7 @@ GO
 IF SUSER_ID(N'admin') IS NULL
 BEGIN
     CREATE LOGIN [admin]
-    WITH PASSWORD = N'ADMIN_PASSWORD',
+    WITH PASSWORD = N'ChangeMe_SQL_2026!',
          CHECK_POLICY = ON,
          CHECK_EXPIRATION = OFF,
          DEFAULT_DATABASE = [CSDLQLNHASACH];
@@ -33,6 +33,21 @@ END
 ELSE
 BEGIN
     PRINT N'SQL Server Login admin da ton tai; giu nguyen mat khau hien tai.';
+END;
+GO
+
+-- SQL Login rieng cho storefront. Thay mat khau mau bang mat khau manh truoc khi chay.
+IF SUSER_ID(N'bookhub_online_api') IS NULL
+BEGIN
+    CREATE LOGIN [bookhub_online_api]
+    WITH PASSWORD = N'CHANGE_ME_BookHub_2026!',
+         CHECK_POLICY = ON,
+         CHECK_EXPIRATION = OFF,
+         DEFAULT_DATABASE = [CSDLQLNHASACH];
+END
+ELSE
+BEGIN
+    PRINT N'SQL Server Login bookhub_online_api da ton tai; giu nguyen mat khau hien tai.';
 END;
 GO
 
@@ -466,12 +481,12 @@ GO
 
 /* ================================================================
    BOOKHUB ONLINE - SCHEMA VA QUYEN TRUY CAP
-   Da hop nhat tu migrations 027, 028 va 030.
+   Da hop nhat tu database moi.
    Tai khoan khach hang nam trong KHACH_HANG; nhan vien van dung SQL Login.
    ================================================================ */
 
 /*
-    Migration 027 - Nen tang du lieu thuong mai dien tu BookHub.
+    BookHub Online schema.
 
     Pham vi:
     - Mo rong thong tin san pham de hien thi tren website.
@@ -487,7 +502,7 @@ GO
     - So luong giu hang khong tru truc tiep SAN_PHAM.SLTON.
     - Thoi gian moi duoc luu theo UTC (SYSUTCDATETIME).
 
-    Chay tren database CSDLQLNHASACH sau khi da ap dung migrations 001-026.
+    Phan mo rong nay duoc tao trong bo cai dat database moi.
     Nen sao luu database va thu nghiem tren ban sao truoc khi ap dung production.
 */
 USE CSDLQLNHASACH;
@@ -497,7 +512,7 @@ SET XACT_ABORT ON;
 GO
 
 IF OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
-    THROW 52700, N'Khong tim thay dbo.SAN_PHAM. Hay kiem tra database va migration nen.', 1;
+    THROW 52700, N'Khong tim thay dbo.SAN_PHAM. Hay kiem tra schema co ban.', 1;
 GO
 
 /* 1. Mo rong thong tin san pham cho storefront. */
@@ -711,6 +726,8 @@ BEGIN
         TRANGTHAI_THANH_TOAN VARCHAR(30) NOT NULL
             CONSTRAINT DF_DH_ONLINE_TT_THANH_TOAN DEFAULT ('CHUA_THANH_TOAN'),
         IDEMPOTENCY_KEY VARCHAR(80) NULL,
+        SESSION_KEY VARCHAR(64) NULL,
+        REQUEST_FINGERPRINT CHAR(64) NULL,
         TEN_NGUOI_NHAN NVARCHAR(150) NOT NULL,
         SDT_NGUOI_NHAN VARCHAR(15) NOT NULL,
         EMAIL_NGUOI_NHAN VARCHAR(254) NULL,
@@ -744,7 +761,7 @@ BEGIN
         CONSTRAINT CK_DH_ONLINE_TT_THANH_TOAN CHECK (
             TRANGTHAI_THANH_TOAN IN (
                 'CHUA_THANH_TOAN', 'CHO_THANH_TOAN', 'THANH_CONG',
-                'THAT_BAI', 'CHO_HOAN_TIEN', 'DA_HOAN_TIEN',
+                'THAT_BAI', 'HET_HAN', 'CHO_HOAN_TIEN', 'DA_HOAN_TIEN',
                 'COD_CHO_THU', 'COD_DA_THU'
             )
         ),
@@ -917,7 +934,7 @@ BEGIN
         CONSTRAINT CK_GDTT_TRANGTHAI CHECK (
             TRANGTHAI IN (
                 'CHO_THANH_TOAN', 'THANH_CONG', 'THAT_BAI',
-                'CHO_HOAN_TIEN', 'DA_HOAN_TIEN'
+                'HET_HAN', 'CHO_HOAN_TIEN', 'DA_HOAN_TIEN'
             )
         )
     );
@@ -1015,15 +1032,15 @@ IF NOT EXISTS (
         ON dbo.LICH_SU_VAN_DON(MAVD, NGAYCAPNHAT DESC);
 GO
 
-PRINT N'Migration 027 da hoan tat: da tao nen tang du lieu BookHub Online.';
+PRINT N'Da tao schema BookHub Online.';
 GO
 
 /*
-    Migration 028 - Online API role, checkout metadata and least-privilege grants.
+    Online API role, checkout metadata and least-privilege grants.
 
-    Chay sau migration 027 tren database CSDLQLNHASACH.
-    SQL Login dich vu khong duoc tao tu dong de khong dua password vao source control.
-    DBA tao Login/User rieng theo huong dan trong docs/BOOKHUB_ONLINE_ROADMAP.md.
+    Phan quyen storefront.
+    SQL Login dich vu bookhub_online_api duoc tao boi database/script.sql.
+    Login nay chi thuoc role rl_OnlineStoreApi; thay password mau trong script truoc khi chay.
 */
 USE CSDLQLNHASACH;
 GO
@@ -1032,14 +1049,7 @@ SET XACT_ABORT ON;
 GO
 
 IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
-    THROW 52800, N'Can chay migration 027 truoc migration 028.', 1;
-GO
-
-IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'SESSION_KEY') IS NULL
-    ALTER TABLE dbo.DON_HANG_ONLINE ADD SESSION_KEY VARCHAR(64) NULL;
-GO
-IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'REQUEST_FINGERPRINT') IS NULL
-    ALTER TABLE dbo.DON_HANG_ONLINE ADD REQUEST_FINGERPRINT CHAR(64) NULL;
+    THROW 52800, N'Can tao schema BookHub Online truoc khi cap quyen.', 1;
 GO
 
 IF NOT EXISTS (
@@ -1054,6 +1064,16 @@ GO
 
 IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
     CREATE ROLE rl_OnlineStoreApi AUTHORIZATION dbo;
+GO
+IF USER_ID(N'bookhub_online_api') IS NULL
+    CREATE USER [bookhub_online_api] FOR LOGIN [bookhub_online_api];
+GO
+IF NOT EXISTS (
+    SELECT 1 FROM sys.database_role_members
+    WHERE role_principal_id = DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi')
+      AND member_principal_id = USER_ID(N'bookhub_online_api')
+)
+    ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online_api];
 GO
 IF NOT EXISTS (
     SELECT 1 FROM sys.indexes
@@ -1079,22 +1099,6 @@ GO
    SQL Server INSERT permissions are object-level, not column-level.
    Expose only the intended insertable columns through simple updatable views.
 */
-CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
-AS
-    SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
-    FROM dbo.KHACH_HANG;
-GO
-CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO
-AS
-    SELECT
-        MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
-        TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-        TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
-        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
-        IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
-    FROM dbo.DON_HANG_ONLINE;
-GO
-
 /*
     Public product query: only sale/public columns are granted.
     In particular GIANHAP and internal inventory/accounting columns are NOT granted.
@@ -1119,7 +1123,6 @@ GRANT SELECT (
     MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
     MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
 ) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
 GRANT UPDATE (
     HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
     EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
@@ -1137,7 +1140,6 @@ GRANT SELECT (
     GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
     IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
 ) ON dbo.DON_HANG_ONLINE TO rl_OnlineStoreApi;
-GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi;
 GRANT UPDATE (MAKH, SESSION_KEY, TRANGTHAI, TRANGTHAI_THANH_TOAN, NGAYCAPNHAT)
     ON dbo.DON_HANG_ONLINE TO rl_OnlineStoreApi;
 
@@ -1148,177 +1150,11 @@ GRANT SELECT, INSERT, UPDATE ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
 /* Payment transaction metadata; never store PAN, CVV or card credentials here. */
 GRANT SELECT, INSERT, UPDATE ON dbo.GIAO_DICH_THANH_TOAN TO rl_OnlineStoreApi;
 
-PRINT N'Migration 028 da tao rl_OnlineStoreApi va quyen toi thieu cho storefront.';
+PRINT N'Da tao role rl_OnlineStoreApi va quyen toi thieu cho storefront.';
 GO
 
 /*
-    Migration 029 - Consolidate customer identity into dbo.KHACH_HANG.
-
-    Sau migration nay:
-      - Tai khoan nhan vien van la SQL Login, xu ly boi he thong admin hien tai.
-      - Tai khoan khach hang nam cung ho so KHACH_HANG.
-      - TAI_KHOAN_KHACH_HANG duoc migrate du lieu va drop.
-      - Khach vang lai co the co EMAIL nhung MATKHAU_HASH NULL.
-*/
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
-IF OBJECT_ID(N'dbo.KHACH_HANG', N'U') IS NULL
-    THROW 52900, N'Khong tim thay dbo.KHACH_HANG. Can chay migration 027 truoc.', 1;
-GO
-
-IF COL_LENGTH(N'dbo.KHACH_HANG', N'MATKHAU_HASH') IS NULL
-    ALTER TABLE dbo.KHACH_HANG ADD MATKHAU_HASH VARCHAR(255) NULL;
-GO
-IF COL_LENGTH(N'dbo.KHACH_HANG', N'EMAIL_DA_XAC_THUC') IS NULL
-BEGIN
-    ALTER TABLE dbo.KHACH_HANG
-        ADD EMAIL_DA_XAC_THUC BIT NOT NULL
-            CONSTRAINT DF_KHACH_HANG_EMAIL_XAC_THUC DEFAULT (0) WITH VALUES;
-END;
-GO
-IF COL_LENGTH(N'dbo.KHACH_HANG', N'LAN_DANG_NHAP_CUOI') IS NULL
-    ALTER TABLE dbo.KHACH_HANG ADD LAN_DANG_NHAP_CUOI DATETIME2(3) NULL;
-GO
-
-IF OBJECT_ID(N'dbo.TAI_KHOAN_KHACH_HANG', N'U') IS NOT NULL
-BEGIN
-    /*
-       Fail closed before changing or dropping legacy credentials:
-       - every account must have a matching customer profile;
-       - login email and password hash must be present;
-       - normalized login email must be unique and not collide with another account;
-       - existing profile email/hash conflicts require manual reconciliation;
-       - unknown legacy statuses must never be mapped back to active.
-    */
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.TAI_KHOAN_KHACH_HANG TK
-        LEFT JOIN dbo.KHACH_HANG KH ON KH.MAKH = TK.MAKH
-        WHERE KH.MAKH IS NULL
-    )
-        THROW 52901, N'Migration 029 dung lai: co tai khoan khong con ho so KHACH_HANG tuong ung.', 1;
-
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.TAI_KHOAN_KHACH_HANG
-        WHERE EMAIL_DANG_NHAP IS NULL
-           OR NULLIF(LTRIM(RTRIM(EMAIL_DANG_NHAP)), '') IS NULL
-           OR MATKHAU_HASH IS NULL
-           OR NULLIF(LTRIM(RTRIM(MATKHAU_HASH)), '') IS NULL
-    )
-        THROW 52902, N'Migration 029 dung lai: tai khoan cu co email hoac password hash rong.', 1;
-
-    IF EXISTS (
-        SELECT LOWER(LTRIM(RTRIM(EMAIL_DANG_NHAP)))
-        FROM dbo.TAI_KHOAN_KHACH_HANG
-        GROUP BY LOWER(LTRIM(RTRIM(EMAIL_DANG_NHAP)))
-        HAVING COUNT_BIG(*) > 1
-    )
-        THROW 52903, N'Migration 029 dung lai: email dang nhap bi trung sau khi chuan hoa.', 1;
-
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.TAI_KHOAN_KHACH_HANG TK
-        INNER JOIN dbo.KHACH_HANG KH
-            ON LOWER(LTRIM(RTRIM(KH.EMAIL))) = LOWER(LTRIM(RTRIM(TK.EMAIL_DANG_NHAP)))
-           AND KH.MAKH <> TK.MAKH
-        WHERE KH.MATKHAU_HASH IS NOT NULL
-    )
-        THROW 52904, N'Migration 029 dung lai: email cu xung dot voi tai khoan da dang ky khac.', 1;
-
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.TAI_KHOAN_KHACH_HANG TK
-        INNER JOIN dbo.KHACH_HANG KH ON KH.MAKH = TK.MAKH
-        WHERE KH.EMAIL IS NOT NULL
-          AND LOWER(LTRIM(RTRIM(KH.EMAIL))) <> LOWER(LTRIM(RTRIM(TK.EMAIL_DANG_NHAP)))
-    )
-        THROW 52905, N'Migration 029 dung lai: email ho so khach hang khac email dang nhap cu; can doi soat truoc khi chuyen.', 1;
-
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.TAI_KHOAN_KHACH_HANG TK
-        INNER JOIN dbo.KHACH_HANG KH ON KH.MAKH = TK.MAKH
-        WHERE KH.MATKHAU_HASH IS NOT NULL
-          AND KH.MATKHAU_HASH <> TK.MATKHAU_HASH
-    )
-        THROW 52906, N'Migration 029 dung lai: ho so KHACH_HANG da co password hash khac voi bang tai khoan cu.', 1;
-
-    IF EXISTS (
-        SELECT 1
-        FROM dbo.TAI_KHOAN_KHACH_HANG
-        WHERE TRANGTHAI IS NULL
-           OR UPPER(LTRIM(RTRIM(TRANGTHAI))) NOT IN
-                ('HOAT_DONG', 'TAM_KHOA', 'DA_KHOA', 'NGUNG_HOAT_DONG')
-    )
-        THROW 52907, N'Migration 029 dung lai: co trang thai tai khoan cu chua duoc anh xa an toan.', 1;
-
-    BEGIN TRY
-        BEGIN TRANSACTION;
-
-        UPDATE KH
-        SET
-            KH.EMAIL = LTRIM(RTRIM(TK.EMAIL_DANG_NHAP)),
-            KH.MATKHAU_HASH = TK.MATKHAU_HASH,
-            KH.EMAIL_DA_XAC_THUC = TK.EMAIL_DA_XAC_THUC,
-            KH.LAN_DANG_NHAP_CUOI = TK.LAN_DANG_NHAP_CUOI,
-            KH.TRANGTHAI = CASE
-                WHEN KH.TRANGTHAI <> 'HOAT_DONG' THEN KH.TRANGTHAI
-                WHEN UPPER(LTRIM(RTRIM(TK.TRANGTHAI))) IN ('TAM_KHOA', 'DA_KHOA') THEN 'TAM_KHOA'
-                WHEN UPPER(LTRIM(RTRIM(TK.TRANGTHAI))) = 'NGUNG_HOAT_DONG' THEN 'NGUNG_HOAT_DONG'
-                ELSE 'HOAT_DONG'
-            END
-        FROM dbo.KHACH_HANG KH
-        INNER JOIN dbo.TAI_KHOAN_KHACH_HANG TK ON TK.MAKH = KH.MAKH;
-
-        DROP TABLE dbo.TAI_KHOAN_KHACH_HANG;
-        COMMIT TRANSACTION;
-    END TRY
-    BEGIN CATCH
-        IF XACT_STATE() <> 0
-            ROLLBACK TRANSACTION;
-        THROW;
-    END CATCH;
-END;
-GO
-
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes
-    WHERE object_id = OBJECT_ID(N'dbo.KHACH_HANG')
-      AND name = N'UX_KHACH_HANG_ACCOUNT_EMAIL'
-)
-    CREATE UNIQUE INDEX UX_KHACH_HANG_ACCOUNT_EMAIL
-        ON dbo.KHACH_HANG(EMAIL)
-        WHERE EMAIL IS NOT NULL AND MATKHAU_HASH IS NOT NULL;
-GO
-
-CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
-AS
-    SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
-    FROM dbo.KHACH_HANG;
-GO
-
-/* The public storefront service can read/write only the customer identity columns it needs. */
-GRANT SELECT (
-    MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
-    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
-) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
-GRANT UPDATE (
-    HOTEN, EMAIL, SDT, TRANGTHAI,
-    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
-) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GO
-
-PRINT N'Migration 029 da gom tai khoan khach hang vao dbo.KHACH_HANG.';
-GO
-
-/*
-    Migration 030 - Grant employee roles access to online order fulfilment.
+    Employee roles access to online order fulfilment.
 
     Admin (db_owner) already has full access.
     rl_QuanLy can manage/confirm/cancel orders and COD collection.
@@ -1331,14 +1167,7 @@ SET XACT_ABORT ON;
 GO
 
 IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
-    THROW 53000, N'Can chay migration 027 truoc migration 030.', 1;
-GO
-
-IF DATABASE_PRINCIPAL_ID(N'rl_QuanLy') IS NULL
-    CREATE ROLE rl_QuanLy AUTHORIZATION dbo;
-GO
-IF DATABASE_PRINCIPAL_ID(N'rl_NhanVienKho') IS NULL
-    CREATE ROLE rl_NhanVienKho AUTHORIZATION dbo;
+    THROW 53000, N'Can tao schema BookHub Online truoc khi cap quyen.', 1;
 GO
 
 /* Both roles need read access to order, items, payment status and audit history. */
@@ -1379,56 +1208,11 @@ GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_NhanVienKho;
 GRANT INSERT ON dbo.LICH_SU_DON_HANG TO rl_NhanVienKho;
 GO
 
-PRINT N'Migration 030 da cap quyen quan ly va nhan vien kho xu ly don online.';
+PRINT N'Da cap quyen quan ly va nhan vien kho xu ly don online.';
 GO
 
 /*
-    Migration 031 - Restrict storefront inserts through explicit updatable views.
-
-    SQL Server supports column lists for SELECT/UPDATE/REFERENCES, but INSERT
-    is an object-level permission. Use single-table updatable views to preserve
-    the intended insert-column allow-list without exposing base-table INSERT.
-*/
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-IF OBJECT_ID(N'dbo.KHACH_HANG', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
-    THROW 53100, N'Can chay migrations 027 va 028 truoc migration 031.', 1;
-GO
-IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
-    THROW 53101, N'Khong tim thay role rl_OnlineStoreApi. Can chay migration 028 truoc.', 1;
-GO
-
-CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
-AS
-    SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH
-    FROM dbo.KHACH_HANG;
-GO
-CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO
-AS
-    SELECT
-        MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
-        TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-        TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
-        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
-        IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
-    FROM dbo.DON_HANG_ONLINE;
-GO
-
-REVOKE INSERT ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;
-REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE FROM rl_OnlineStoreApi;
-GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
-GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi;
-GO
-
-PRINT N'Migration 031 da gioi han INSERT storefront qua cac view duoc phep.';
-GO
-
-/*
-    Migration 033 - Storefront customer address and order-read permissions.
+    Storefront customer address and order-read permissions.
 
     The Shop UI already uses customer address CRUD, order history and guest
     order lookup. Keep all data access scoped by MAKH or order code + receiver
@@ -1441,12 +1225,12 @@ SET XACT_ABORT ON;
 GO
 
 IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
-    THROW 53300, N'Can chay migrations 027 va 028 truoc migration 033.', 1;
+    THROW 53300, N'Can tao schema BookHub Online va role storefront truoc.', 1;
 GO
 IF OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG', N'U') IS NULL
    OR OBJECT_ID(N'dbo.VAN_DON', N'U') IS NULL
    OR OBJECT_ID(N'dbo.LICH_SU_VAN_DON', N'U') IS NULL
-    THROW 53301, N'Can chay migration 027 truoc migration 033.', 1;
+    THROW 53301, N'Can tao schema BookHub Online truoc.', 1;
 GO
 
 GRANT SELECT, INSERT, UPDATE, DELETE
@@ -1455,12 +1239,12 @@ GRANT SELECT ON dbo.VAN_DON TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.LICH_SU_VAN_DON TO rl_OnlineStoreApi;
 GO
 
-PRINT N'Migration 033 da cap quyen dia chi khach hang va doc lich su van don cho storefront.';
+PRINT N'Da cap quyen dia chi khach hang va doc lich su van don cho storefront.';
 GO
 
 
 /*
-    Migration 034 - Persistent BookHub sessions and shared rate limiting.
+    Persistent BookHub sessions and shared rate limiting.
     Bearer tokens are stored only as SHA-256 hashes. Employee SQL passwords are
     Fernet-encrypted using a key kept outside SQL Server in the server .env file.
     Rate-limit bucket identities are one-way hashes; no raw IP/email/order data.
@@ -1472,7 +1256,7 @@ SET XACT_ABORT ON;
 GO
 
 IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
-    THROW 53400, N'Can chay migration 028 truoc migration 034.', 1;
+    THROW 53400, N'Can tao role storefront truoc khi tao bang session.', 1;
 GO
 
 IF OBJECT_ID(N'dbo.BOOKHUB_WEB_SESSION', N'U') IS NULL
@@ -1537,73 +1321,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.BOOKHUB_STOREFRONT_SESSION TO rl_Onl
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.BOOKHUB_RATE_LIMIT TO rl_OnlineStoreApi;
 GO
 
-PRINT N'Migration 034 da tao kho phien SQL Server va bang gioi han tan suat dung chung.';
+PRINT N'Da tao kho phien SQL Server va bang gioi han tan suat dung chung.';
 GO
 
 
 /*
-    Migration 035 - Expire unpaid VNPay orders without losing late IPN reconciliation.
+    Allow warehouse and managers to manage online shipments.
 
-    HET_HAN is a timeout state, not proof that the gateway did not collect money.
-    A later successful IPN may move the payment to CHO_HOAN_TIEN.
-*/
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
-IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.GIAO_DICH_THANH_TOAN', N'U') IS NULL
-    THROW 53500, N'Can chay migrations BookHub Online truoc migration 035.', 1;
-GO
-
-BEGIN TRANSACTION;
-
-IF EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
-      AND name = N'CK_DH_ONLINE_TT_THANH_TOAN'
-)
-    ALTER TABLE dbo.DON_HANG_ONLINE
-        DROP CONSTRAINT CK_DH_ONLINE_TT_THANH_TOAN;
-
-ALTER TABLE dbo.DON_HANG_ONLINE WITH CHECK
-    ADD CONSTRAINT CK_DH_ONLINE_TT_THANH_TOAN CHECK (
-        TRANGTHAI_THANH_TOAN IN (
-            'CHUA_THANH_TOAN', 'CHO_THANH_TOAN', 'THANH_CONG',
-            'THAT_BAI', 'HET_HAN', 'CHO_HOAN_TIEN', 'DA_HOAN_TIEN',
-            'COD_CHO_THU', 'COD_DA_THU'
-        )
-    );
-
-IF EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE parent_object_id = OBJECT_ID(N'dbo.GIAO_DICH_THANH_TOAN')
-      AND name = N'CK_GDTT_TRANGTHAI'
-)
-    ALTER TABLE dbo.GIAO_DICH_THANH_TOAN
-        DROP CONSTRAINT CK_GDTT_TRANGTHAI;
-
-ALTER TABLE dbo.GIAO_DICH_THANH_TOAN WITH CHECK
-    ADD CONSTRAINT CK_GDTT_TRANGTHAI CHECK (
-        TRANGTHAI IN (
-            'CHO_THANH_TOAN', 'THANH_CONG', 'THAT_BAI',
-            'HET_HAN', 'CHO_HOAN_TIEN', 'DA_HOAN_TIEN'
-        )
-    );
-
-COMMIT TRANSACTION;
-GO
-
-PRINT N'Migration 035 da them trang thai het han cho don va giao dich VNPay.';
-GO
-
-
-/*
-    Migration 036 - Allow warehouse and managers to manage online shipments.
-
-    Shipment tables were introduced by migration 027. This migration grants only
+    Shipment tables belong to the initial online schema. This section grants only
     the write operations required by the online fulfilment API.
 */
 USE CSDLQLNHASACH;
@@ -1614,12 +1339,12 @@ GO
 
 IF OBJECT_ID(N'dbo.VAN_DON', N'U') IS NULL
    OR OBJECT_ID(N'dbo.LICH_SU_VAN_DON', N'U') IS NULL
-    THROW 53600, N'Can chay migration 027 truoc migration 036.', 1;
+    THROW 53600, N'Can tao schema BookHub Online truoc khi cap quyen.', 1;
 GO
 
 IF DATABASE_PRINCIPAL_ID(N'rl_QuanLy') IS NULL
    OR DATABASE_PRINCIPAL_ID(N'rl_NhanVienKho') IS NULL
-    THROW 53601, N'Can chay migration 030 truoc migration 036.', 1;
+    THROW 53601, N'Can tao cac role nhan vien truoc khi cap quyen.', 1;
 GO
 
 GRANT INSERT ON dbo.VAN_DON TO rl_QuanLy;
@@ -1637,163 +1362,16 @@ GRANT UPDATE (
 GRANT INSERT ON dbo.LICH_SU_VAN_DON TO rl_NhanVienKho;
 GO
 
-PRINT N'Migration 036 da cap quyen tao va cap nhat van don cho Quan ly va Nhan vien kho.';
+PRINT N'Da cap quyen tao va cap nhat van don cho Quan ly va Nhan vien kho.';
 GO
 
 
-/*
-    Migration 037 - Customer cancellation for eligible COD orders.
-
-    A customer can cancel only their own COD order before warehouse preparation.
-    VNPay orders, paid orders, prepared orders and orders with a shipment cannot
-    be cancelled through this endpoint. The procedure owns the transaction and
-    uses the shared stock-reservation application lock.
-*/
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
-IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
-    THROW 53700, N'Can chay migration 028 truoc migration 037.', 1;
-GO
-IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.GIAO_DICH_THANH_TOAN', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.GIU_HANG_DON_HANG', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.LICH_SU_DON_HANG', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.VAN_DON', N'U') IS NULL
-    THROW 53701, N'Can chay migration 027 truoc migration 037.', 1;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang
-    @MADH VARCHAR(24),
-    @MAKH VARCHAR(20)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET XACT_ABORT ON;
-
-    DECLARE @CurrentStatus VARCHAR(30);
-    DECLARE @CurrentPaymentStatus VARCHAR(30);
-    DECLARE @LockResult INT;
-
-    BEGIN TRY
-        BEGIN TRANSACTION;
-
-        EXEC @LockResult = sys.sp_getapplock
-            @Resource = N'BookHubOnline:StockReservation',
-            @LockMode = 'Exclusive',
-            @LockOwner = 'Transaction',
-            @LockTimeout = 10000;
-
-        IF @LockResult < 0
-        BEGIN
-            ROLLBACK TRANSACTION;
-            SELECT CAST('BUSY' AS VARCHAR(24)) AS RESULT,
-                   CAST(NULL AS VARCHAR(30)) AS PREVIOUS_STATUS;
-            RETURN;
-        END;
-
-        SELECT
-            @CurrentStatus = D.TRANGTHAI,
-            @CurrentPaymentStatus = D.TRANGTHAI_THANH_TOAN
-        FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
-        WHERE D.MADH = @MADH
-          AND D.MAKH = @MAKH;
-
-        IF @CurrentStatus IS NULL
-        BEGIN
-            ROLLBACK TRANSACTION;
-            SELECT CAST('NOT_FOUND' AS VARCHAR(24)) AS RESULT,
-                   CAST(NULL AS VARCHAR(30)) AS PREVIOUS_STATUS;
-            RETURN;
-        END;
-
-        IF @CurrentStatus NOT IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')
-           OR @CurrentPaymentStatus <> 'COD_CHO_THU'
-           OR NOT EXISTS (
-                SELECT 1
-                FROM dbo.GIAO_DICH_THANH_TOAN GD WITH (UPDLOCK, HOLDLOCK)
-                WHERE GD.MADH = @MADH
-                  AND GD.PHUONG_THUC = 'COD'
-                  AND GD.TRANGTHAI = 'CHO_THANH_TOAN'
-           )
-           OR EXISTS (
-                SELECT 1
-                FROM dbo.VAN_DON VD WITH (UPDLOCK, HOLDLOCK)
-                WHERE VD.MADH = @MADH
-           )
-        BEGIN
-            ROLLBACK TRANSACTION;
-            SELECT CAST('NOT_CANCELLABLE' AS VARCHAR(24)) AS RESULT,
-                   @CurrentStatus AS PREVIOUS_STATUS;
-            RETURN;
-        END;
-
-        UPDATE dbo.DON_HANG_ONLINE
-        SET TRANGTHAI = 'DA_HUY',
-            TRANGTHAI_THANH_TOAN = 'THAT_BAI',
-            NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = @MADH
-          AND MAKH = @MAKH
-          AND TRANGTHAI IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN')
-          AND TRANGTHAI_THANH_TOAN = 'COD_CHO_THU';
-
-        IF @@ROWCOUNT <> 1
-        BEGIN
-            ROLLBACK TRANSACTION;
-            SELECT CAST('NOT_CANCELLABLE' AS VARCHAR(24)) AS RESULT,
-                   @CurrentStatus AS PREVIOUS_STATUS;
-            RETURN;
-        END;
-
-        UPDATE dbo.GIAO_DICH_THANH_TOAN
-        SET TRANGTHAI = 'THAT_BAI',
-            NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = @MADH
-          AND PHUONG_THUC = 'COD'
-          AND TRANGTHAI = 'CHO_THANH_TOAN';
-
-        UPDATE dbo.GIU_HANG_DON_HANG
-        SET TRANGTHAI = 'DA_GIAI_PHONG',
-            NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = @MADH
-          AND TRANGTHAI = 'DANG_GIU';
-
-        INSERT INTO dbo.LICH_SU_DON_HANG
-            (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
-             NGUOI_CAP_NHAT, GHICHU)
-        VALUES
-            (@MADH, @CurrentStatus, 'DA_HUY', 'KHACH_HANG',
-             @MAKH, N'Khách hàng tự hủy đơn COD trước khi kho bắt đầu chuẩn bị.');
-
-        COMMIT TRANSACTION;
-
-        SELECT CAST('CANCELLED' AS VARCHAR(24)) AS RESULT,
-               @CurrentStatus AS PREVIOUS_STATUS;
-    END TRY
-    BEGIN CATCH
-        IF XACT_STATE() <> 0
-            ROLLBACK TRANSACTION;
-        THROW;
-    END CATCH
-END;
-GO
-
-GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang
-    TO rl_OnlineStoreApi;
-GO
-
-PRINT N'Migration 037 da them thu tuc khach hang tu huy don COD du dieu kien.';
-GO
-
-/* Migration 038 - Quan ly catalog online: ISBN va anh san pham mau. */
+/* Quan ly ISBN va anh san pham mau. */
 GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy;
 GO
 
-/* Migration 039 - Quản lý nội dung hiển thị sản phẩm online và ảnh tại các màn hình nội bộ. */
+/* Quản lý nội dung hiển thị sản phẩm online và ảnh tại các màn hình nội bộ. */
 GRANT UPDATE (MO_TA_NGAN, MO_TA_CHI_TIET, SLUG, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
     ON dbo.SAN_PHAM TO rl_QuanLy;
 GRANT UPDATE (MO_TA_NGAN, MO_TA_CHI_TIET, SLUG, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
