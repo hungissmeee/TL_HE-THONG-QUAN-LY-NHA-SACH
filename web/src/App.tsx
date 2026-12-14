@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList,
-  FileBarChart, FileInput, FileText, Home, LogOut, Menu, Package,
+  FileBarChart, FileInput, FileText, Home, LogOut, Menu, Package, ShoppingBag,
   Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { api, type AuthResponse, type User } from "./api";
@@ -14,15 +14,16 @@ import { ReturnsPage } from "./ReturnsPage";
 import { EmployeesPage } from "./EmployeesPage";
 import { ShiftsPage } from "./ShiftsPage";
 import { ReportsPage } from "./ReportsPage";
-import StorefrontApp from "./StorefrontApp";
+import { OnlineOrdersPage } from "./OnlineOrdersPage";
 
-type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts";
+type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts" | "online_orders";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
 type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
 const navGroups: NavGroup[] = [
   { key: "overview", title: "TỔNG QUAN", expanded: true, items: [{ key: "home", label: "Tổng quan", icon: Home }] },
   { key: "sales", title: "BÁN HÀNG", expanded: true, items: [
+    { key: "online_orders", label: "Đơn hàng online", icon: ShoppingBag },
     { key: "invoices", label: "Hóa đơn", icon: FileText },
     { key: "returns", label: "Đổi trả", icon: RotateCcw },
     { key: "promotions", label: "Khuyến mãi", icon: Percent },
@@ -48,7 +49,7 @@ const pageTitles: Record<PageKey, string> = {
   home:"Tổng quan", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
   products:"Sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập",
   authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
-  brands:"Thương hiệu", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc",
+  brands:"Thương hiệu", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
 };
 
 const ACTIVE_PAGE_STORAGE_KEY = "bookhub.activePage";
@@ -264,16 +265,11 @@ function ManagementApp() {
       </header>
       <div className="page-content">
         {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
-        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}
   </div>;
 }
 
-/** Route public storefront separately from the employee backoffice. */
-export default function App() {
-  const path = window.location.pathname;
-  if (path === "/shop" || path.startsWith("/shop/")) return <StorefrontApp />;
-  return <ManagementApp />;
-}
+export default function App() { return <ManagementApp />; }
