@@ -44,7 +44,7 @@ Tài liệu chính thức: [Hướng dẫn tích hợp PAY](https://sandbox.vnpa
 
 ## 5. Đăng ký IPN cho tài khoản Developer TEST
 
-Email đăng ký Developer TEST cung cấp `TmnCode`, `HashSecret` và URL thanh toán, nhưng không nhất thiết cấp quyền truy cập cổng Merchant để tự chỉnh IPN. Nếu tài khoản không có mục quản lý Terminal/IPN, hãy liên hệ bộ phận kỹ thuật VNPay theo địa chỉ hỗ trợ trong email cấp tài khoản (`kythuattt@vnpay.vn`) và yêu cầu họ khai báo IPN URL cho đúng mã `TmnCode`.
+Email đăng ký Developer TEST cung cấp `TmnCode`, `HashSecret` và URL thanh toán, nhưng không nhất thiết cấp quyền truy cập cổng Merchant để tự chỉnh IPN. Nếu tài khoản không có mục quản lý Terminal/IPN, hãy liên hệ bộ phận kỹ thuật VNPay theo địa chỉ hỗ trợ trong email cấp tài khoản (`kythuatctt@vnpay.vn`) và yêu cầu họ khai báo IPN URL cho đúng mã `TmnCode`.
 
 IPN URL cần đăng ký:
 
