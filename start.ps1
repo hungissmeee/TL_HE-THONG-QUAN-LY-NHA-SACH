@@ -93,7 +93,7 @@ Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -Argume
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $ShopCommand
 )
 
-Write-Host "ADMIN: http://localhost:80 (BOOKSTORE_VITE_PORT)"
-Write-Host "SHOP:  http://localhost:8081 (BOOKSTORE_SHOP_VITE_PORT)"
+Write-Host "SHOP:  http://localhost:80 (BOOKSTORE_SHOP_VITE_PORT)"
+Write-Host "ADMIN: http://localhost:8081 (BOOKSTORE_VITE_PORT)"
 Write-Host "API:   http://127.0.0.1:8000"
 Write-Host "Dung tung cua so PowerShell bang Ctrl+C khi can."
