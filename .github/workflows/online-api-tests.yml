@@ -35,4 +35,4 @@ jobs:
       - name: Compile backend
         run: python -m compileall -q backend
       - name: Run storefront and expiry-worker tests
-        run: python -m unittest tests.test_storefront_online tests.test_online_order_expiry -v
+        run: python -m unittest tests.test_storefront_online tests.test_online_order_expiry tests.test_online_order_delivery_rules -v
