@@ -163,7 +163,22 @@ function StorefrontApp() {
       }
     })();
     if (resultParams.has("payment")) {
-      setPaymentResult(resultParams.get("payment"));
+      const result = resultParams.get("payment");
+      const transaction = resultParams.get("transaction");
+      if (result === "cod") {
+        setPaymentResult("cod");
+      } else if (transaction) {
+        request<{status:string;order_code:string}>(`/payments/${encodeURIComponent(transaction)}`)
+          .then(payment => {
+            if (active) {
+              setOrderCode(payment.order_code);
+              setPaymentResult(payment.status);
+            }
+          })
+          .catch(() => { if (active) setPaymentResult("processing"); });
+      } else {
+        setPaymentResult(result || "invalid");
+      }
       window.history.replaceState({}, "", window.location.pathname);
     }
     return () => { active = false; };
