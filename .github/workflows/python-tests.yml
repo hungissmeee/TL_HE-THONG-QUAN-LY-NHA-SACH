@@ -96,4 +96,5 @@ jobs:
             tests.test_web_sql_identity \
             tests.test_deployment_config \
             tests.test_http_deployment_config \
+            tests.test_admin_static_server \
             tests.test_online_database_setup -v

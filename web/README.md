@@ -17,7 +17,7 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 4. Từ thư mục gốc chạy `.\start.ps1`; script build cả Admin và Shop, sau đó khởi chạy Backend, Admin static server và Caddy.
 5. Truy cập Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`. Admin upstream giữ port 12345 nhưng chỉ bind `127.0.0.1`; không mở cổng này ra LAN/Internet.
 
-Chạy thủ công khi phát triển: backend dùng `python -m backend`; Admin dùng `npm run dev:admin`; Shop dev server tùy chọn dùng `npm run dev:shop` trên loopback port 5173. Cả hai Vite server proxy `/api` về FastAPI tại `127.0.0.1:8000`.
+Chạy thủ công khi phát triển: backend dùng `python -m backend`; Admin dùng `npm run dev:admin` tại `http://localhost:12345`; Shop dev server tùy chọn dùng `npm run dev:shop` trên loopback port 5173. URL HTTP localhost này chỉ dùng cho phát triển, không phải địa chỉ production. Cả hai Vite server proxy `/api` về FastAPI tại `127.0.0.1:8000`.
 
 Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuyển tiếp tới máy chủ để tự cấp/gia hạn TLS. Admin port 12345, API 8000 và SQL Server không được forward ra Internet.
 

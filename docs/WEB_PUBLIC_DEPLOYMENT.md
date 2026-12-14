@@ -22,7 +22,7 @@ Caddy API quản trị nội bộ bị tắt bằng `admin off`. Không mở por
 4. Router forward TCP 80 và 443 về máy Windows chạy Caddy.
 5. Nếu ISP dùng CGNAT hoặc chặn inbound, cần xử lý với ISP hoặc dùng tunnel HTTPS có hỗ trợ hostname này.
 
-Caddy tự xin và gia hạn chứng chỉ khi DNS đúng, port 80/443 truy cập được từ Internet và không có dịch vụ khác chiếm các cổng đó.
+Caddy tự xin và gia hạn chứng chỉ khi DNS đúng, port 80/443 truy cập được từ Internet và không có dịch vụ khác chiếm các cổng đó. Caddy lắng nghe port 80 để chuyển hướng và port 443 để phục vụ HTTPS.
 
 ## 3. Cấu hình .env và khóa session
 
