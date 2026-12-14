@@ -43,7 +43,7 @@ VARIANT_SUFFIX = re.compile(
 )
 VOLUME_SUFFIX = re.compile(
     r"(?<![a-z0-9])(?:tập|tap|vol(?:ume)?\.?)\s*0*(\d+)"
-    r"(?=$|[\\s:–—,(])",
+    r"(?=$|[\s:–—,(])",
     flags=re.IGNORECASE,
 )
 
