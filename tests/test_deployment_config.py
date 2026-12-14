@@ -25,9 +25,17 @@ class DeploymentConfigTests(unittest.TestCase):
 
     def test_start_script_migrates_only_the_previous_default_port(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
-        self.assertIn(r"(?im)^(\s*BOOKSTORE_VITE_PORT\s*=\s*)8081", script)
-        self.assertIn("MatchEvaluator", script)
-        self.assertIn('$Match.Groups[1].Value + "12345" + $Match.Groups[2].Value', script)
+        self.assertIn(r"^\s*BOOKSTORE_VITE_PORT\s*=\s*8081", script)
+        self.assertIn("$Line = $Line.Replace('8081', '12345')", script)
+        self.assertIn("Migrate only the previous default Admin port", script)
+        self.assertNotIn("'112345$2'", script)
+
+    def test_start_script_has_no_incomplete_powershell_expressions(self):
+        script = (ROOT / "start.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("$1http://", script)
+        self.assertNotIn("MatchEvaluator", script)
+        self.assertIn("$CurrentEnv = [string]::Join", script)
+        self.assertIn("[System.IO.File]::WriteAllText", script)
 
 
 if __name__ == "__main__":
