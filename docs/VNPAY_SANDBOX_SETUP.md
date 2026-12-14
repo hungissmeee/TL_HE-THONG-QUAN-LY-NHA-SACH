@@ -42,21 +42,44 @@ BookHub triển khai VNPay API Version 2.1.0 với HMAC-SHA512. Tham số đư�
 
 Tài liệu chính thức: [Hướng dẫn tích hợp PAY](https://sandbox.vnpaytest.vn/apis/docs/thanh-toan-pay/pay.html) và [chuyển đổi thuật toán HMAC-SHA512](https://sandbox.vnpaytest.vn/apis/docs/chuyen-doi-thuat-toan/changeTypeHash.html).
 
-## 5. Cấu hình Merchant Sandbox
+## 5. Đăng ký IPN cho tài khoản Developer TEST
 
-Đăng ký IPN URL trong trang quản trị merchant đúng bằng địa chỉ:
+Email đăng ký Developer TEST cung cấp `TmnCode`, `HashSecret` và URL thanh toán, nhưng không nhất thiết cấp quyền truy cập cổng Merchant để tự chỉnh IPN. Nếu tài khoản không có mục quản lý Terminal/IPN, hãy liên hệ bộ phận kỹ thuật VNPay theo địa chỉ hỗ trợ trong email cấp tài khoản (`kythuattt@vnpay.vn`) và yêu cầu họ khai báo IPN URL cho đúng mã `TmnCode`.
+
+IPN URL cần đăng ký:
 
 ```text
 https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ```
 
-Return URL được gửi trong tham số `vnp_ReturnUrl` của yêu cầu thanh toán:
+Return URL được BookHub gửi kèm trong tham số `vnp_ReturnUrl` khi tạo liên kết thanh toán:
 
 ```text
 https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
 ```
 
-Đảm bảo cả hai URL được truy cập từ Internet và chứng chỉ TLS hợp lệ trước khi thực hiện giao dịch.
+Có thể gửi yêu cầu theo mẫu sau (không đính kèm HashSecret, mật khẩu hoặc dữ liệu thẻ):
+
+```text
+Tiêu đề: Nhờ cấu hình IPN cho tài khoản VNPay Developer TEST
+
+Tôi đã đăng ký tài khoản tích hợp tại https://pay.vnpaytest.vn/dev-registration.
+Nhờ VNPay khai báo/cập nhật IPN URL cho mã TmnCode TEST của tôi:
+
+IPN URL:
+https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
+
+Return URL:
+https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/return
+
+Payment URL đang sử dụng:
+https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html
+
+Vui lòng xác nhận IPN URL đã được gắn với đúng TmnCode và cho biết
+cách kiểm tra callback trên môi trường TEST.
+```
+
+Chỉ kiểm thử giao dịch sau khi VNPay xác nhận IPN đã được gắn với đúng mã TEST. Đảm bảo cả hai URL HTTPS truy cập được từ Internet và chứng chỉ TLS hợp lệ.
 
 ## 6. Chạy và kiểm thử
 
@@ -71,11 +94,25 @@ Sau khi Caddy hoạt động, kiểm tra:
 1. Shop truy cập được tại `https://hungissmeee.ddns.net`.
 2. HTTP `http://hungissmeee.ddns.net` tự chuyển sang HTTPS.
 3. Health endpoint `https://hungissmeee.ddns.net/api/v1/health/live` trả về trạng thái `ok`.
-4. Return URL và IPN URL đều dùng HTTPS; gọi Return URL không có tham số phải trả về trang kết quả không hợp lệ hoặc redirect có kiểm soát, không phải lỗi định tuyến 400.
-5. Tạo đơn Sandbox, thanh toán thử và xác nhận trình duyệt quay về `/payment-result?payment=processing&transaction=<MATT>`. `transaction` là mã giao dịch nội bộ trong `GIAO_DICH_THANH_TOAN.MATT`.
+4. Kiểm tra IPN route từ máy chủ sau khi đã cấu hình TmnCode/HashSecret trong `.env`:
+
+   ```powershell
+   Invoke-RestMethod "https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn"
+   ```
+
+   Request này cố ý không có chữ ký. Khi backend đã nạp đủ cấu hình VNPay và kết nối được SQL Server, kết quả dự kiến là `RspCode=97` (Invalid signature). Đây chỉ là smoke-test kiểm tra route/backend, không phải callback thanh toán và không cập nhật giao dịch.
+5. Xem log callback an toàn trên máy chủ:
+
+   ```powershell
+   Select-String -Path .\logs\bookhub-api-*.log -Pattern "VNPay IPN callback"
+   ```
+
+   Log chỉ ghi mã giao dịch nội bộ, mã kết quả và trạng thái phản hồi; không ghi SecureHash, số thẻ, OTP hoặc toàn bộ query string. Nếu không có log khi thanh toán thật, VNPay chưa gọi tới endpoint này hoặc callback chưa được chuyển tới Caddy.
+6. Tạo đơn Sandbox, thanh toán thử và xác nhận trình duyệt quay về `/payment-result?payment=processing&transaction=<MATT>`. `transaction` là mã giao dịch nội bộ trong `GIAO_DICH_THANH_TOAN.MATT`.
 6. Trang kết quả Shop sẽ gọi `GET /api/v1/storefront/payments/{MATT}` nhiều lần trong tối đa 30 giây. Chỉ khi API đọc được trạng thái `THANH_CONG` do IPN ghi vào SQL thì giao diện mới hiển thị “Thanh toán thành công”. Nếu IPN đến chậm, người mua vẫn ở trang kết quả và có thể bấm “Kiểm tra trạng thái lại”.
-7. Kiểm tra IPN cập nhật `GIAO_DICH_THANH_TOAN` và `DON_HANG_ONLINE`. Return URL chỉ đưa khách quay lại và không tự đổi trạng thái thanh toán. Nếu IPN không tới được, giao dịch vẫn ở trạng thái chờ và giao diện không hiển thị đã thanh toán.
-8. Thử IPN gọi lại; giao dịch đã xác nhận phải phản hồi mã đã xử lý trước đó thay vì cập nhật lặp.
+8. Kiểm tra IPN cập nhật `GIAO_DICH_THANH_TOAN` và `DON_HANG_ONLINE`. Return URL chỉ đưa khách quay lại và không tự đổi trạng thái thanh toán. Nếu IPN không tới được, giao dịch vẫn ở trạng thái chờ và giao diện không hiển thị đã thanh toán.
+9. Thử IPN gọi lại; giao dịch đã xác nhận phải phản hồi mã đã xử lý trước đó thay vì cập nhật lặp.
+10. Kiểm tra log cho thấy `result_code=00` (hoặc `02` với callback lặp). Nếu là `97`, kiểm tra chữ ký/Terminal; `01` kiểm tra mã giao dịch hoặc OrderInfo; `04` kiểm tra số tiền; `99` xem lỗi kết nối/xử lý trong log backend.
 
 ### Mã phản hồi IPN
 

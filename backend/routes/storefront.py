@@ -1894,6 +1894,22 @@ def get_customer_payment_status(
 def vnpay_ipn(request: Request, connection=Depends(get_online_db)):
     params = {key: value for key, value in request.query_params.items()}
     response_code, message = _process_vnpay_ipn(connection, params)
+
+    transaction_ref = str(params.get("vnp_TxnRef") or "").strip()
+    if not re.fullmatch(r"\d{1,20}", transaction_ref):
+        transaction_ref = "invalid"
+    gateway_response = str(params.get("vnp_ResponseCode") or "missing")
+    transaction_status = str(params.get("vnp_TransactionStatus") or "missing")
+    log = logger.info if response_code in {"00", "02"} else logger.warning
+    log(
+        "VNPay IPN callback transaction_ref=%s response_code=%s "
+        "transaction_status=%s result_code=%s message=%s",
+        transaction_ref,
+        gateway_response[:8],
+        transaction_status[:8],
+        response_code,
+        message,
+    )
     return {"RspCode": response_code, "Message": message}
 
 

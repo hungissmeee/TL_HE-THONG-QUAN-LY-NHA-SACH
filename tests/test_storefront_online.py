@@ -14,6 +14,7 @@ from backend.routes.storefront import (
     list_store_genres,
     list_store_products,
     router as storefront_router,
+    vnpay_ipn,
     vnpay_return,
 )
 from backend.online_security import (
@@ -354,6 +355,42 @@ class VnpayReturnRouteTests(unittest.TestCase):
         self.assertEqual(parse_qs(location.query)["payment"], ["success"])
         self.assertEqual(parse_qs(location.query)["transaction"], ["123"])
 
+
+class VnpayIpnRouteTests(unittest.TestCase):
+    def test_ipn_acknowledgement_logs_diagnostics_without_query_secrets(self):
+        request = Request({
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "https",
+            "path": "/api/v1/storefront/payments/vnpay/ipn",
+            "raw_path": b"/api/v1/storefront/payments/vnpay/ipn",
+            "query_string": (
+                b"vnp_TxnRef=123&vnp_ResponseCode=00"
+                b"&vnp_TransactionStatus=00&vnp_SecureHash=do-not-log-this"
+            ),
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+            "server": ("bookhub.example.test", 443),
+            "root_path": "",
+        })
+
+        with patch(
+            "backend.routes.storefront._process_vnpay_ipn",
+            return_value=("97", "Invalid signature"),
+        ):
+            with self.assertLogs("bookstore.web.storefront", level="WARNING") as captured:
+                response = vnpay_ipn(request, connection=object())
+
+        self.assertEqual(response, {
+            "RspCode": "97", "Message": "Invalid signature"
+        })
+        log_output = "\n".join(captured.output)
+        self.assertIn("transaction_ref=123", log_output)
+        self.assertIn("result_code=97", log_output)
+        self.assertNotIn("do-not-log-this", log_output)
+        self.assertNotIn("vnp_SecureHash", log_output)
 
 if __name__ == "__main__":
     unittest.main()
