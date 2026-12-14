@@ -703,11 +703,10 @@ def create_store_order(
         raise HTTPException(status_code=422, detail="Idempotency-Key chỉ được chứa chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.")
     if payload.payment_method == "VNPAY":
         try:
-            gateway = vnpay_configuration()
-            if not gateway["return_url"].startswith("https://"):
-                raise VnpayConfigurationError("Return URL must use HTTPS.")
+            vnpay_configuration()
         except VnpayConfigurationError as exc:
-            raise HTTPException(status_code=503, detail="Thanh toán VNPay chưa được cấu hình URL HTTPS và thông tin cổng thanh toán.") from exc
+            # The configuration error names the missing/invalid variable but never exposes secrets.
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     session_hash = hash_session_key(session["session_id"])
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
@@ -1127,7 +1126,7 @@ def vnpay_return(request: Request):
         status = "invalid"
 
     frontend = os.getenv("BOOKSTORE_STOREFRONT_URL", "").strip()
-    if not frontend.startswith("https://") and not frontend.startswith("http://localhost"):
+    if not frontend.startswith(("https://", "http://")):
         return {"verified": bool(valid), "status": status, "message": "Hãy kiểm tra trạng thái đơn hàng trong tài khoản."}
     query = urlencode({"payment": status, "transaction": params.get("vnp_TxnRef", "")})
     return RedirectResponse(f"{frontend.rstrip('/')}/payment-result?{query}", status_code=302)

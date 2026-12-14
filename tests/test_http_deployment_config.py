@@ -1,4 +1,4 @@
-"""Static checks for the HTTP-only BookHub deployment."""
+"""Static checks for the HTTP Shop/Admin deployment and HTTPS VNPay callbacks."""
 from pathlib import Path
 import unittest
 
@@ -12,11 +12,11 @@ class HttpDeploymentConfigTests(unittest.TestCase):
         self.assertIn("BOOKSTORE_WEB_ALLOWED_ORIGINS=http://qhung.ddns.net", env)
         self.assertIn("BOOKSTORE_STOREFRONT_URL=http://qhung.ddns.net", env)
         self.assertIn(
-            "BOOKSTORE_VNPAY_RETURN_URL=http://qhung.ddns.net/api/v1/storefront/payments/vnpay/return",
+            "BOOKSTORE_VNPAY_RETURN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return",
             env,
         )
         self.assertIn(
-            "BOOKSTORE_VNPAY_IPN_URL=http://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn",
+            "BOOKSTORE_VNPAY_IPN_URL=https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn",
             env,
         )
         self.assertIn(
@@ -31,9 +31,10 @@ class HttpDeploymentConfigTests(unittest.TestCase):
         self.assertIn("BOOKSTORE_DOMAIN", script)
         self.assertIn("BOOKSTORE_API_PROXY_HEADERS=false", script)
         self.assertIn("BOOKSTORE_COOKIE_SECURE=false", script)
-        self.assertIn("VNPAY_RETURN_URL", script)
-        self.assertIn("VNPAY_IPN_URL", script)
-        self.assertIn("'$1http://'", script)
+        self.assertIn("BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL)", script)
+        self.assertNotIn("VNPAY_RETURN_URL", script)
+        self.assertNotIn("VNPAY_IPN_URL", script)
+        self.assertIn("$Line.Replace('https://', 'http://')", script)
 
     def test_deployment_document_uses_only_http_listeners(self):
         guide = (ROOT / "docs" / "WEB_PUBLIC_DEPLOYMENT.md").read_text(encoding="utf-8")
@@ -65,12 +66,13 @@ class HttpDeploymentConfigTests(unittest.TestCase):
         self.assertNotIn("Caddy", workflow)
         self.assertNotIn("caddy:2-alpine", workflow)
 
-    def test_vnpay_guide_uses_http_callbacks_and_warns_about_merchant_support(self):
+    def test_vnpay_callbacks_require_public_https_and_ssl(self):
         guide = (ROOT / "docs" / "VNPAY_SANDBOX_SETUP.md").read_text(encoding="utf-8")
-        self.assertIn("http://your-domain.example/api/v1/storefront/payments/vnpay/ipn", guide)
-        self.assertIn("http://your-domain.example/api/v1/storefront/payments/vnpay/return", guide)
+        self.assertIn("https://qhung.ddns.net/api/v1/storefront/payments/vnpay/ipn", guide)
+        self.assertIn("https://qhung.ddns.net/api/v1/storefront/payments/vnpay/return", guide)
+        self.assertIn("IPN URL cần SSL", guide)
         self.assertIn("HMAC-SHA512", guide)
-        self.assertIn("phụ thuộc yêu cầu của tài khoản merchant", guide)
+        self.assertIn("không thể hoạt động đầy đủ", guide)
 
 
 if __name__ == "__main__":

@@ -41,8 +41,8 @@ if ($MissingDefaults.Count -gt 0) {
     Write-Host "Da bo sung bien moi vao .env va giu nguyen cau hinh da co."
 }
 
-# Apply HTTP-only settings line by line. This avoids replacement-string interpolation
-# avoid special replacement-string variables in PowerShell.
+# Keep the Shop/Admin browser URLs on HTTP. VNPay callback URLs are deliberately
+# excluded: VNPay requires an HTTPS Return URL and an SSL-protected IPN endpoint.
 $UpdatedLines = New-Object 'System.Collections.Generic.List[string]'
 foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     if ($Line -match '^\s*BOOKSTORE_DOMAIN\s*=') {
@@ -54,7 +54,7 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
         $Line = $Line.Replace('8081', '12345')
     }
 
-    if ($Line -match '^\s*BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL|VNPAY_RETURN_URL|VNPAY_IPN_URL)\s*=') {
+    if ($Line -match '^\s*BOOKSTORE_(WEB_ALLOWED_ORIGINS|STOREFRONT_URL)\s*=') {
         $Line = $Line.Replace('https://', 'http://')
     }
 

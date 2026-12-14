@@ -7,7 +7,7 @@ import hmac
 import os
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 
@@ -18,18 +18,38 @@ class VnpayConfigurationError(RuntimeError):
     pass
 
 
+def _require_https_url(variable: str, value: str) -> str:
+    parsed = urlsplit(value)
+    if parsed.scheme.casefold() != "https" or not parsed.hostname:
+        raise VnpayConfigurationError(
+            f"{variable} phải là URL HTTPS có hostname và chứng chỉ SSL hợp lệ."
+        )
+    if parsed.username or parsed.password:
+        raise VnpayConfigurationError(f"{variable} không được chứa thông tin đăng nhập trong URL.")
+    return value
+
+
 def configuration() -> dict:
     tmn_code = os.getenv("BOOKSTORE_VNPAY_TMN_CODE", "").strip()
     secret = os.getenv("BOOKSTORE_VNPAY_HASH_SECRET", "").strip()
-    if not tmn_code or not secret:
-        raise VnpayConfigurationError(
-            "Chưa cấu hình BOOKSTORE_VNPAY_TMN_CODE và BOOKSTORE_VNPAY_HASH_SECRET."
-        )
+    if not tmn_code:
+        raise VnpayConfigurationError("Thiếu BOOKSTORE_VNPAY_TMN_CODE trong file .env.")
+    if not secret:
+        raise VnpayConfigurationError("Thiếu BOOKSTORE_VNPAY_HASH_SECRET trong file .env.")
+
+    payment_url = os.getenv("BOOKSTORE_VNPAY_PAYMENT_URL", "").strip() or VN_PAY_SANDBOX_URL
+    return_url = os.getenv("BOOKSTORE_VNPAY_RETURN_URL", "").strip()
+    ipn_url = os.getenv("BOOKSTORE_VNPAY_IPN_URL", "").strip()
+    _require_https_url("BOOKSTORE_VNPAY_PAYMENT_URL", payment_url)
+    _require_https_url("BOOKSTORE_VNPAY_RETURN_URL", return_url)
+    _require_https_url("BOOKSTORE_VNPAY_IPN_URL", ipn_url)
+
     return {
         "tmn_code": tmn_code,
         "secret": secret,
-        "payment_url": os.getenv("BOOKSTORE_VNPAY_PAYMENT_URL", VN_PAY_SANDBOX_URL).strip(),
-        "return_url": os.getenv("BOOKSTORE_VNPAY_RETURN_URL", "").strip(),
+        "payment_url": payment_url,
+        "return_url": return_url,
+        "ipn_url": ipn_url,
     }
 
 
@@ -67,8 +87,6 @@ def build_payment_url(
 ) -> str:
     cfg = configuration()
     return_url = cfg["return_url"]
-    if not return_url.startswith("https://"):
-        raise VnpayConfigurationError("BOOKSTORE_VNPAY_RETURN_URL phải là URL HTTPS công khai.")
 
     try:
         amount_decimal = Decimal(amount)

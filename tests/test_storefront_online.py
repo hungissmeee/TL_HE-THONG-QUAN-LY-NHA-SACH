@@ -10,7 +10,9 @@ from urllib.parse import parse_qs, urlparse
 from backend.online_security import (
     StoreSessionStore, hash_password, verify_password, hash_session_key,
 )
-from backend.vnpay import build_payment_url, sign, verify_response
+from backend.vnpay import (
+    VnpayConfigurationError, build_payment_url, configuration, sign, verify_response,
+)
 
 
 class StorefrontSecurityTests(unittest.TestCase):
@@ -54,7 +56,8 @@ class VnpaySignatureTests(unittest.TestCase):
             "BOOKSTORE_VNPAY_TMN_CODE": "DEMO1234",
             "BOOKSTORE_VNPAY_HASH_SECRET": "secret-test-key",
             "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/shop",
+            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+            "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
         })
         environment.start()
         self.addCleanup(environment.stop)
@@ -84,10 +87,25 @@ class VnpaySignatureTests(unittest.TestCase):
         self.assertEqual(query["vnp_Version"], "2.1.0")
         self.assertTrue(verify_response(query, "secret-test-key"))
 
-    def test_vnpay_url_requires_https_return_url(self):
+    def test_vnpay_configuration_requires_https_return_url(self):
         with patch.dict(os.environ, {"BOOKSTORE_VNPAY_RETURN_URL": "http://example.test/return"}):
-            with self.assertRaises(Exception):
-                build_payment_url(1, Decimal("1000"), "DH1", "127.0.0.1")
+            with self.assertRaisesRegex(VnpayConfigurationError, "BOOKSTORE_VNPAY_RETURN_URL"):
+                configuration()
+
+    def test_vnpay_configuration_requires_ssl_ipn_url(self):
+        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_IPN_URL": "http://example.test/ipn"}):
+            with self.assertRaisesRegex(VnpayConfigurationError, "BOOKSTORE_VNPAY_IPN_URL"):
+                configuration()
+
+    def test_vnpay_configuration_reports_missing_terminal_code(self):
+        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_TMN_CODE": ""}):
+            with self.assertRaisesRegex(VnpayConfigurationError, "BOOKSTORE_VNPAY_TMN_CODE"):
+                configuration()
+
+    def test_vnpay_configuration_requires_https_payment_endpoint(self):
+        with patch.dict(os.environ, {"BOOKSTORE_VNPAY_PAYMENT_URL": "http://example.test/pay"}):
+            with self.assertRaisesRegex(VnpayConfigurationError, "BOOKSTORE_VNPAY_PAYMENT_URL"):
+                configuration()
 
 
 if __name__ == "__main__":
