@@ -1091,9 +1091,14 @@ def create_store_order(
         if lock_row is None or int(lock_row[0]) < 0:
             raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
         cursor.execute("""
+            UPDATE dbo.GIU_HANG_DON_HANG
+            SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = SYSUTCDATETIME()
+            WHERE TRANGTHAI = 'DANG_GIU' AND HAN_GIU <= SYSUTCDATETIME();
+        """)
+        cursor.execute("""
             SELECT MADH, TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN,
-                   REQUEST_FINGERPRINT
-            FROM dbo.DON_HANG_ONLINE
+                   REQUEST_FINGERPRINT, TRANGTHAI
+            FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
             WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
         """, scoped_idempotency, session_hash)
         existing = cursor.fetchone()
@@ -1108,12 +1113,59 @@ def create_store_order(
             if payload.payment_method == "VNPAY":
                 cursor.execute("""
                     SELECT TOP (1) MATT, SOTIEN, TRANGTHAI
-                    FROM dbo.GIAO_DICH_THANH_TOAN
+                    FROM dbo.GIAO_DICH_THANH_TOAN WITH (UPDLOCK, HOLDLOCK)
                     WHERE MADH = ? AND PHUONG_THUC = 'VNPAY'
                     ORDER BY MATT DESC;
                 """, existing[0])
                 payment = cursor.fetchone()
                 if payment and payment[2] == "CHO_THANH_TOAN":
+                    cursor.execute("""
+                        SELECT COUNT_BIG(*),
+                               SUM(CASE
+                                   WHEN GH.MASP IS NULL OR GH.SOLUONG_GIU <> CT.SOLUONG
+                                   THEN 1 ELSE 0
+                               END)
+                        FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+                        LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
+                            ON GH.MADH = CT.MADH
+                           AND GH.MASP = CT.MASP
+                           AND GH.TRANGTHAI = 'DANG_GIU'
+                           AND GH.HAN_GIU > SYSUTCDATETIME()
+                        WHERE CT.MADH = ?;
+                    """, existing[0])
+                    hold_check = cursor.fetchone()
+                    reservation_valid = (
+                        existing[4] == "CHO_XAC_NHAN"
+                        and hold_check is not None
+                        and int(hold_check[0] or 0) > 0
+                        and int(hold_check[1] or 0) == 0
+                    )
+                    if not reservation_valid:
+                        cursor.execute("""
+                            UPDATE dbo.GIU_HANG_DON_HANG
+                            SET TRANGTHAI = 'DA_GIAI_PHONG',
+                                NGAYCAPNHAT = SYSUTCDATETIME()
+                            WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+                        """, existing[0])
+                        if existing[4] in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI"):
+                            cursor.execute("""
+                                UPDATE dbo.DON_HANG_ONLINE
+                                SET TRANGTHAI = 'DA_HUY',
+                                    NGAYCAPNHAT = SYSUTCDATETIME()
+                                WHERE MADH = ? AND TRANGTHAI = ?;
+                            """, existing[0], existing[4])
+                            cursor.execute("""
+                                INSERT INTO dbo.LICH_SU_DON_HANG
+                                    (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
+                                     NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+                                VALUES (?, ?, 'DA_HUY', 'HE_THONG', N'VNPAY',
+                                        N'Đơn thanh toán VNPay đã hết hạn giữ hàng; không cấp lại liên kết thanh toán.');
+                            """, existing[0], existing[4])
+                        connection.commit()
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Giữ hàng của đơn VNPay đã hết hạn hoặc không còn hợp lệ. Hãy tạo đơn mới để thanh toán lại.",
+                        )
                     result["payment_url"] = build_payment_url(
                         int(payment[0]), Decimal(str(payment[1])),
                         str(existing[0]), request.client.host if request.client else "127.0.0.1",
@@ -1128,11 +1180,6 @@ def create_store_order(
             connection.commit()
             return result
 
-        cursor.execute("""
-            UPDATE dbo.GIU_HANG_DON_HANG
-            SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE TRANGTHAI = 'DANG_GIU' AND HAN_GIU <= SYSUTCDATETIME();
-        """)
         cart_id = _ensure_cart(cursor, session)
         cursor.execute("""
             SELECT MASP, SOLUONG
@@ -1486,6 +1533,22 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
 
     cursor = connection.cursor()
     try:
+        # Use the same transaction-scoped lock as checkout so that reservation
+        # validation and a new checkout cannot race with one another.
+        cursor.execute("""
+            DECLARE @lock_result INT;
+            EXEC @lock_result = sys.sp_getapplock
+                @Resource = N'BookHubOnline:StockReservation',
+                @LockMode = 'Exclusive',
+                @LockOwner = 'Transaction',
+                @LockTimeout = 10000;
+            SELECT @lock_result;
+        """)
+        lock_row = cursor.fetchone()
+        if lock_row is None or int(lock_row[0]) < 0:
+            connection.rollback()
+            return "99", "Stock reservation is busy"
+
         cursor.execute("""
             SELECT MATT, MADH, SOTIEN, TRANGTHAI, PHUONG_THUC
             FROM dbo.GIAO_DICH_THANH_TOAN WITH (UPDLOCK, HOLDLOCK)
@@ -1507,18 +1570,109 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             connection.rollback()
             return "02", "Order already confirmed"
 
+        cursor.execute("""
+            SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
+            FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
+            WHERE MADH = ?;
+        """, payment[1])
+        order = cursor.fetchone()
+        if order is None:
+            connection.rollback()
+            return "01", "Order not found"
+
         success = (
             params.get("vnp_ResponseCode") == "00"
             and params.get("vnp_TransactionStatus") == "00"
         )
-        status = "THANH_CONG" if success else "THAT_BAI"
         gateway_transaction = str(params.get("vnp_TransactionNo") or "")[:150] or None
-        cursor.execute("""
-            UPDATE dbo.GIAO_DICH_THANH_TOAN
-            SET TRANGTHAI = ?, MA_GIAO_DICH_NCC = ?, NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
-        """, status, gateway_transaction, payment_id)
+
         if success:
+            # Expire this order's stale reservation rows before validating that
+            # every ordered product still has its full, unexpired reservation.
+            cursor.execute("""
+                UPDATE dbo.GIU_HANG_DON_HANG
+                SET TRANGTHAI = 'HET_HAN',
+                    NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ?
+                  AND TRANGTHAI = 'DANG_GIU'
+                  AND HAN_GIU <= SYSUTCDATETIME();
+            """, payment[1])
+            cursor.execute("""
+                SELECT COUNT_BIG(*),
+                       SUM(CASE
+                           WHEN GH.MASP IS NULL OR GH.SOLUONG_GIU <> CT.SOLUONG
+                           THEN 1 ELSE 0
+                       END)
+                FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+                LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
+                    ON GH.MADH = CT.MADH
+                   AND GH.MASP = CT.MASP
+                   AND GH.TRANGTHAI = 'DANG_GIU'
+                   AND GH.HAN_GIU > SYSUTCDATETIME()
+                WHERE CT.MADH = ?;
+            """, payment[1])
+            hold_check = cursor.fetchone()
+            reservation_valid = (
+                order[0] == "CHO_XAC_NHAN"
+                and order[1] == "CHO_THANH_TOAN"
+                and hold_check is not None
+                and int(hold_check[0] or 0) > 0
+                and int(hold_check[1] or 0) == 0
+            )
+
+            if not reservation_valid:
+                # VNPay has collected the money, but this order can no longer
+                # be fulfilled from a complete, valid reservation. Keep the
+                # capture visible as awaiting refund; never mark it as paid.
+                cursor.execute("""
+                    UPDATE dbo.GIAO_DICH_THANH_TOAN
+                    SET TRANGTHAI = 'CHO_HOAN_TIEN',
+                        MA_GIAO_DICH_NCC = ?,
+                        NGAYCAPNHAT = SYSUTCDATETIME()
+                    WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+                """, gateway_transaction, payment_id)
+                cursor.execute("""
+                    UPDATE dbo.GIU_HANG_DON_HANG
+                    SET TRANGTHAI = 'DA_GIAI_PHONG',
+                        NGAYCAPNHAT = SYSUTCDATETIME()
+                    WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+                """, payment[1])
+                if order[0] in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI"):
+                    cursor.execute("""
+                        UPDATE dbo.DON_HANG_ONLINE
+                        SET TRANGTHAI = 'DA_HUY',
+                            TRANGTHAI_THANH_TOAN = 'CHO_HOAN_TIEN',
+                            NGAYCAPNHAT = SYSUTCDATETIME()
+                        WHERE MADH = ?;
+                    """, payment[1])
+                    cursor.execute("""
+                        INSERT INTO dbo.LICH_SU_DON_HANG
+                            (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
+                             NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+                        VALUES (?, ?, 'DA_HUY', 'HE_THONG', N'VNPAY',
+                                N'VNPay đã thu tiền nhưng giữ hàng hết hạn hoặc không còn đủ; giao dịch được chuyển sang chờ hoàn tiền.');
+                    """, payment[1], order[0])
+                else:
+                    cursor.execute("""
+                        UPDATE dbo.DON_HANG_ONLINE
+                        SET TRANGTHAI_THANH_TOAN = 'CHO_HOAN_TIEN',
+                            NGAYCAPNHAT = SYSUTCDATETIME()
+                        WHERE MADH = ?;
+                    """, payment[1])
+                connection.commit()
+                logger.warning(
+                    "VNPay payment captured after reservation became invalid; refund review required payment_id=%s order_code=%s",
+                    payment_id, payment[1],
+                )
+                return "00", "Payment received; refund review required"
+
+            cursor.execute("""
+                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                SET TRANGTHAI = 'THANH_CONG',
+                    MA_GIAO_DICH_NCC = ?,
+                    NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+            """, gateway_transaction, payment_id)
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
                 SET TRANGTHAI_THANH_TOAN = 'THANH_CONG',
@@ -1533,6 +1687,13 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             """, payment[1])
         else:
             cursor.execute("""
+                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                SET TRANGTHAI = 'THAT_BAI',
+                    MA_GIAO_DICH_NCC = ?,
+                    NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+            """, gateway_transaction, payment_id)
+            cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
                 SET TRANGTHAI_THANH_TOAN = 'THAT_BAI',
                     TRANGTHAI = 'DA_HUY',
@@ -1545,12 +1706,15 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                     NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
             """, payment[1])
-            cursor.execute("""
-                INSERT INTO dbo.LICH_SU_DON_HANG
-                    (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
-                VALUES (?, 'CHO_XAC_NHAN', 'DA_HUY', 'HE_THONG', N'VNPAY',
-                        N'Thanh toán trực tuyến không thành công; hàng đã được giải phóng.');
-            """, payment[1])
+            if order[0] != "DA_HUY":
+                cursor.execute("""
+                    INSERT INTO dbo.LICH_SU_DON_HANG
+                        (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
+                         NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+                    VALUES (?, ?, 'DA_HUY', 'HE_THONG', N'VNPAY',
+                            N'Thanh toán trực tuyến không thành công; hàng đã được giải phóng.');
+                """, payment[1], order[0])
+
         connection.commit()
         return "00", "Confirm Success"
     except Exception:
@@ -1559,7 +1723,6 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         return "99", "Unknown error"
     finally:
         cursor.close()
-
 
 @router.get("/payments/{transaction_ref}")
 def get_customer_payment_status(
