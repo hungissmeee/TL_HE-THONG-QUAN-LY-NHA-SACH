@@ -9,7 +9,7 @@ Phát triển thêm kênh bán hàng trực tuyến trên nền tảng quản l�
 - Giữ nguyên luồng bán hàng tại quầy: `HOA_DON` và `CHI_TIET_HOA_DON`.
 - Đơn khách tự đặt được lưu trong `DON_HANG_ONLINE`, không yêu cầu nhân viên hoặc ca làm việc tại thời điểm tạo đơn.
 - Cho phép guest checkout: `MAKH` trong đơn hàng có thể NULL; thông tin người nhận và địa chỉ vẫn phải được lưu trực tiếp trên đơn hàng.
-- Tài khoản khách hàng tách biệt với SQL Login của nhân viên.
+- Nhân viên đăng nhập bằng SQL Login riêng của hệ thống quản trị; khách hàng đăng ký/đăng nhập bằng email và mật khẩu băm lưu trực tiếp trong `KHACH_HANG`. Tài khoản SQL dịch vụ storefront chỉ là danh tính kỹ thuật giới hạn quyền `rl_OnlineStoreApi`, không phải tài khoản khách hàng.
 - Backend phải tự tính lại giá, khuyến mãi, phí vận chuyển và số tiền thanh toán; không tin số tiền từ frontend.
 - Tạo đơn, kiểm tra tồn khả dụng và giữ hàng phải được thực hiện nguyên tử trong transaction SQL.
 - Dữ liệu thẻ/ CVV không được lưu trong cơ sở dữ liệu nhà sách.
@@ -21,7 +21,7 @@ Phát triển thêm kênh bán hàng trực tuyến trên nền tảng quản l�
 
 Đã tạo schema bổ sung cho:
 - Thông tin hiển thị online và ảnh sản phẩm.
-- Hồ sơ, tài khoản và địa chỉ khách hàng.
+- Hồ sơ khách hàng, thông tin đăng nhập trong `KHACH_HANG` và địa chỉ giao hàng.
 - Giỏ hàng có tài khoản hoặc khách vãng lai.
 - Đơn hàng, chi tiết chụp giá/tên/VAT và lịch sử trạng thái.
 - Giữ hàng theo từng dòng đơn hàng.
