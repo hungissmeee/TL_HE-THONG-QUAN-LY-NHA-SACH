@@ -222,7 +222,7 @@ test("customer can browse a book, view details, add to cart and place a COD gues
   await checkout.getByRole("button", { name: "Xác nhận đặt hàng" }).click();
 
   await expect(page.getByRole("heading", { name: "Đặt hàng thành công!" })).toBeVisible();
-  await expect(page.getByText("DH000001", { exact: false })).toBeVisible();
+  await expect(page.locator(".store-payment-result").getByText(/DH000001/)).toBeVisible();
 
   const submitted = api.getSubmittedOrder();
   expect(submitted?.body.payment_method).toBe("COD");
