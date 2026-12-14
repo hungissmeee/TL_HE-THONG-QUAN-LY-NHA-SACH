@@ -959,7 +959,7 @@ function StorefrontApp(){
               </div>
             </section>
           </form>}
-      </section>
+      </section>}
 
       {page==="account"&&<section className="shop-page account-page">
         <div className="shop-page-heading"><span className="shop-kicker">KHÔNG GIAN CỦA BẠN</span><h1>{customer?"Tài khoản của tôi":"Đăng nhập Lạc Việt"}</h1><p>Quản lý thông tin cá nhân, địa chỉ và lịch sử mua hàng.</p></div>
