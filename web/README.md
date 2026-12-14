@@ -4,8 +4,8 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 
 ## Hai ứng dụng frontend độc lập
 
-- **Quản trị nhân viên:** Vite chạy tại `BOOKSTORE_VITE_PORT` (mặc định `80`), entry `index.html`, source `src/main.tsx`, build output `web/dist-admin`.
-- **Cửa hàng khách hàng:** Vite chạy tại `BOOKSTORE_SHOP_VITE_PORT` (mặc định `8081`), entry `storefront.html`, source `src/shop-main.tsx`, build output `web/dist-shop`.
+- **Quản trị nhân viên:** Vite chạy tại `BOOKSTORE_VITE_PORT` (mặc định `8081`), entry `index.html`, source `src/main.tsx`, build output `web/dist-admin`.
+- **Cửa hàng khách hàng:** Vite chạy tại `BOOKSTORE_SHOP_VITE_PORT` (mặc định `80`), entry `storefront.html`, source `src/shop-main.tsx`, build output `web/dist-shop`.
 - Cả hai frontend gọi cùng FastAPI tại `BOOKSTORE_API_TARGET` (mặc định `http://127.0.0.1:8000`). Chúng không còn dùng chung một route hoặc một bundle frontend.
 - Chạy riêng bằng `npm run dev:admin` và `npm run dev:shop`; build riêng bằng `npm run build:admin` và `npm run build:shop`.
 
