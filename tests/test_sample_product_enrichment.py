@@ -1,0 +1,83 @@
+import unittest
+
+from scripts.enrich_sample_product_catalog import (
+    choose_google_book_match,
+    clean_isbn,
+    split_series_volume,
+    valid_isbn,
+)
+
+
+class SampleCatalogEnrichmentTests(unittest.TestCase):
+    def test_isbn_13_checksum_validation(self):
+        self.assertTrue(valid_isbn("978-604-2-04299-4"))
+        self.assertFalse(valid_isbn("9786040000000"))
+
+    def test_isbn_10_checksum_validation(self):
+        self.assertTrue(valid_isbn("0306406152"))
+        self.assertFalse(valid_isbn("0306406153"))
+
+    def test_clean_isbn_removes_separators(self):
+        self.assertEqual(clean_isbn("978-604-2-04299-4"), "9786042042994")
+
+    def test_split_series_and_volume(self):
+        self.assertEqual(
+            split_series_volume("One Piece - Tập 01"),
+            ("One Piece", 1),
+        )
+        self.assertEqual(
+            split_series_volume("Detective Conan, Vol. 3"),
+            ("Detective Conan", 3),
+        )
+        self.assertEqual(split_series_volume("Mắt biếc"), ("Mắt biếc", None))
+
+    def test_exact_vietnamese_volume_match_returns_isbn_and_cover(self):
+        items = [{
+            "id": "volume-1",
+            "volumeInfo": {
+                "title": "One Piece - Tập 1",
+                "language": "vi",
+                "publisher": "NXB Kim Đồng",
+                "publishedDate": "2025",
+                "industryIdentifiers": [
+                    {"type": "ISBN_13", "identifier": "9786042042994"}
+                ],
+                "imageLinks": {"thumbnail": "http://books.example/one-piece-1.jpg"},
+            },
+        }]
+        match = choose_google_book_match(
+            "One Piece - Tập 1",
+            items,
+            "NXB Kim Đồng",
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match.isbn, "9786042042994")
+        self.assertEqual(match.image_url, "https://books.example/one-piece-1.jpg")
+
+    def test_different_volume_is_rejected(self):
+        items = [{
+            "volumeInfo": {
+                "title": "One Piece - Tập 2",
+                "language": "vi",
+                "industryIdentifiers": [
+                    {"type": "ISBN_13", "identifier": "9786042042994"}
+                ],
+            },
+        }]
+        self.assertIsNone(choose_google_book_match("One Piece - Tập 1", items))
+
+    def test_non_vietnamese_edition_is_rejected(self):
+        items = [{
+            "volumeInfo": {
+                "title": "One Piece, Vol. 1",
+                "language": "en",
+                "industryIdentifiers": [
+                    {"type": "ISBN_13", "identifier": "9786042042994"}
+                ],
+            },
+        }]
+        self.assertIsNone(choose_google_book_match("One Piece - Tập 1", items))
+
+
+if __name__ == "__main__":
+    unittest.main()
