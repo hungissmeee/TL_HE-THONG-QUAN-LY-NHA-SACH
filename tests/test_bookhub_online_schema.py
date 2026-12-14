@@ -213,5 +213,18 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("ROLLBACK TRANSACTION", migration)
 
 
+    def test_sample_catalog_metadata_permissions_are_manager_only(self):
+        migration = (
+            ROOT / "database" / "migrations"
+            / "038_sample_catalog_metadata_permissions.sql"
+        ).read_text(encoding="utf-8-sig")
+        install_script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy", migration)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy", migration)
+        self.assertIn("GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy", install_script)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy", install_script)
+
+
+
 if __name__ == "__main__":
     unittest.main()
