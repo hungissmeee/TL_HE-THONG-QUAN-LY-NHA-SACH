@@ -431,6 +431,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail_response.status_code, 200, detail_response.text)
             self.assertEqual(detail_response.json()["order_code"], order_code)
 
+            # Preserve the guest identity that created the order before registration rotates it.
+            guest_session_token = client.cookies.get("bookstore_store_session")
+            self.assertTrue(guest_session_token)
+            guest_session_hash = hash_session_key(guest_session_token)
 
             lookup_response = client.post(
                 "/api/v1/storefront/orders/lookup",
@@ -593,8 +597,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(order)
             self.assertEqual(order[0], "CHO_XAC_NHAN")
             self.assertEqual(order[1], "COD_CHO_THU")
-            self.assertEqual(order[2], f"{session_hash[:24]}:{idempotency_key}")
-            self.assertEqual(order[3], session_hash)
+            self.assertEqual(order[2], f"{guest_session_hash[:24]}:{idempotency_key}")
+            self.assertIsNone(order[3])
 
             address_count = cursor.execute(
                 "SELECT COUNT(*) FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH = ?;",
@@ -622,8 +626,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
             order_count = cursor.execute("""
                 SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE
-                WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
-            """, f"{session_hash[:24]}:{idempotency_key}", session_hash).fetchone()[0]
+                WHERE IDEMPOTENCY_KEY = ?;
+            """, f"{guest_session_hash[:24]}:{idempotency_key}").fetchone()[0]
             payment_count = cursor.execute(
                 "SELECT COUNT(*) FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH = ?;",
                 order_code,
