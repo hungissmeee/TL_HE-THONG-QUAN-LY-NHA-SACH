@@ -9,7 +9,7 @@ function shopRootEntryPlugin(): Plugin {
     const requestUrl = new URL(request.url || "/", "http://localhost");
     const pathname = requestUrl.pathname;
     const isApiOrViteInternal = pathname.startsWith("/api/") || pathname.startsWith("/@");
-    const isStaticAsset = /\\.[a-zA-Z0-9]+$/.test(pathname) || pathname.startsWith("/assets/");
+    const isStaticAsset = /\.[a-zA-Z0-9]+$/.test(pathname) || pathname.startsWith("/assets/");
     // Admin owns index.html. Rewrite every customer-facing SPA route to the
     // Shop entry, while leaving API, Vite internals and files untouched.
     if (!isApiOrViteInternal && !isStaticAsset) {
