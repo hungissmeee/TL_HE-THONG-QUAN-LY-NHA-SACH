@@ -2,10 +2,10 @@
 
 ## Kiến trúc
 
-Dùng Vite dev server trực tiếp trên TCP 80. Không dùng Caddy, reverse proxy riêng, SSL hoặc HTTPS cho cấu hình thử nghiệm này.
+Dùng hai Vite dev server độc lập cho Shop và Admin. Không dùng Caddy, reverse proxy riêng, SSL hoặc HTTPS cho cấu hình thử nghiệm này.
 
-- Vite: lắng nghe `0.0.0.0:80`, phục vụ giao diện React.
-- Vite proxy: chuyển request `/api/*` đến FastAPI.
+- Shop Vite: lắng nghe `0.0.0.0:80`, phục vụ `storefront.html` tại `/` và proxy `/api/*` đến FastAPI.
+- Admin Vite: lắng nghe `0.0.0.0:8081`, phục vụ `index.html` và proxy `/api/*` đến FastAPI.
 - FastAPI: chỉ lắng nghe `127.0.0.1:8000`.
 - SQL Server: backend kết nối nội bộ; tuyệt đối không mở cổng SQL Server ra Internet.
 
@@ -39,10 +39,14 @@ Mở `.env` và cập nhật tối thiểu:
 
 ```dotenv
 BOOKSTORE_VITE_HOST=0.0.0.0
-BOOKSTORE_VITE_PORT=80
+BOOKSTORE_VITE_PORT=8081
 BOOKSTORE_VITE_STRICT_PORT=true
 BOOKSTORE_VITE_ALLOWED_HOSTS=qhung.ddns.net,localhost,127.0.0.1
 BOOKSTORE_API_TARGET=http://127.0.0.1:8000
+
+BOOKSTORE_SHOP_VITE_HOST=0.0.0.0
+BOOKSTORE_SHOP_VITE_PORT=80
+BOOKSTORE_SHOP_VITE_STRICT_PORT=true
 
 BOOKSTORE_API_HOST=127.0.0.1
 BOOKSTORE_API_PORT=8000
@@ -71,30 +75,33 @@ Mở PowerShell tại thư mục gốc. Script tự kiểm tra dependencies back
 .\start.ps1
 ```
 
-Lần chạy đầu tiên, nếu chưa có `.env`, script tự sao chép `.env.example` thành `.env` rồi dừng để bạn kiểm tra/cập nhật cấu hình. Chạy lại `.\start.ps1` để mở hai cửa sổ PowerShell:
+Lần chạy đầu tiên, nếu chưa có `.env`, script tự sao chép `.env.example` thành `.env` rồi dừng để bạn kiểm tra/cập nhật cấu hình. Chạy lại `.\start.ps1` để mở ba cửa sổ PowerShell:
 
-- Backend chạy `python -m backend`, nạp file `.env`, phục vụ tại `127.0.0.1:8000`.
-- Frontend chạy `npm run dev` trong thư mục `web`, Vite nạp cùng file `.env`, phục vụ tại `0.0.0.0:80`.
+- Backend chạy `python -m backend`, phục vụ tại `127.0.0.1:8000`.
+- Admin chạy `npm run dev:admin` trong thư mục `web`, phục vụ tại `0.0.0.0:8081`.
+- Shop chạy `npm run dev:shop` trong thư mục `web`, phục vụ tại `0.0.0.0:80`; đường dẫn `/` được chuyển nội bộ sang `storefront.html`.
 
-Giữ cả hai cửa sổ mở. Dừng từng tiến trình bằng `Ctrl+C`.
+Giữ cả ba cửa sổ mở. Dừng từng tiến trình bằng `Ctrl+C`.
 
 Nếu PowerShell chặn script, chạy `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` một lần hoặc chỉ cho phiên hiện tại dùng `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
 
-## 4. Kiểm tra cổng 80 trên Windows
+## 4. Kiểm tra cổng 80 và 8081 trên Windows
 
-Cổng 80 có thể đang được IIS, World Wide Web Publishing Service hoặc chương trình khác sử dụng. Kiểm tra trước khi chạy:
+Cổng 80 có thể đang được IIS, World Wide Web Publishing Service hoặc chương trình khác sử dụng; cổng 8081 cũng cần trống cho Admin. Kiểm tra cả hai trước khi chạy:
 
 ```powershell
 Get-NetTCPConnection -LocalPort 80 -State Listen -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalPort 8081 -State Listen -ErrorAction SilentlyContinue
 ```
 
 Nếu có tiến trình đang chiếm cổng, xác định PID bằng:
 
 ```powershell
 netstat -ano | findstr LISTENING | findstr ":80"
+netstat -ano | findstr LISTENING | findstr ":8081"
 ```
 
-Dừng/đổi cổng ứng dụng đang chiếm cổng 80, hoặc chọn cổng khác trong `.env` và cập nhật port forwarding tương ứng. Có thể cần chạy PowerShell bằng quyền Administrator tùy cấu hình Windows.
+Dừng/đổi cổng ứng dụng đang chiếm cổng tương ứng, hoặc cập nhật giá trị `BOOKSTORE_SHOP_VITE_PORT` / `BOOKSTORE_VITE_PORT` trong `.env`. Có thể cần chạy PowerShell bằng quyền Administrator để chiếm cổng 80.
 
 ## 5. Mở firewall và router
 
@@ -114,11 +121,11 @@ Không mở các cổng `5173`, `8000` hoặc SQL Server (thường là `1433`) 
 
 ## 6. Truy cập và kiểm tra
 
-1. Tại máy chủ, mở `http://127.0.0.1:80`.
-2. Trên mạng ngoài (ví dụ điện thoại tắt Wi-Fi, dùng 4G/5G), mở `http://qhung.ddns.net`.
-3. Kiểm tra API proxy: `http://qhung.ddns.net/api/v1/health/live`.
-4. Đăng nhập bằng một tài khoản SQL thử nghiệm.
-5. Không đưa mật khẩu thật qua mạng HTTP công cộng.
+1. Tại máy chủ, mở `http://127.0.0.1:80` để kiểm tra Shop và `http://127.0.0.1:8081` để kiểm tra Admin.
+2. Trên mạng ngoài (ví dụ điện thoại tắt Wi-Fi, dùng 4G/5G), chỉ mở Shop tại `http://qhung.ddns.net`.
+3. Kiểm tra API proxy qua Shop: `http://qhung.ddns.net/api/v1/health/live`.
+4. Chỉ truy cập Admin 8081 từ máy chủ hoặc mạng LAN tin cậy; không cấu hình port forwarding 8081 ra Internet.
+5. Đăng nhập bằng tài khoản SQL thử nghiệm; không đưa mật khẩu thật qua mạng HTTP công cộng.
 
 DDNS chỉ cập nhật bản ghi DNS về IP WAN; nó không tự mở port và không vượt qua CGNAT. Nếu router ở sau CGNAT hoặc ISP chặn kết nối vào, port forwarding sẽ không thể hoạt động.
 
