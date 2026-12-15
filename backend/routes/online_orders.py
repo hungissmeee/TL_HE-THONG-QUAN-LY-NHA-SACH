@@ -210,7 +210,7 @@ def list_online_orders(
         cursor.execute("""
             SELECT
                 D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                D.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                 P.PHUONG_THUC, COUNT(CT.MASP), COALESCE(SUM(CT.SOLUONG), 0),
                 V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D
@@ -234,7 +234,7 @@ def list_online_orders(
               AND (? IS NULL OR D.NGAYDAT >= ?)
               AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?))
             GROUP BY D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                     D.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, P.PHUONG_THUC,
+                     D.TIEN_HANG, D.TIEN_GIAM, D.PHI_VAN_CHUYEN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, P.PHUONG_THUC,
                      V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI
             ORDER BY D.NGAYDAT DESC, D.MADH DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
@@ -282,7 +282,7 @@ def get_online_order(
                    TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
                    TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
                    GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
-                   TONG_THANH_TOAN, MANV_XULY, NGAYCAPNHAT
+                   CAST(TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, MANV_XULY, NGAYCAPNHAT
             FROM dbo.DON_HANG_ONLINE
             WHERE MADH = ?;
         """, order_code)
@@ -292,7 +292,7 @@ def get_online_order(
         cursor.execute("""
             SELECT
                 CT.MASP, CT.TENSP_TAI_THOI_DIEM_DAT, CT.DONGIA, CT.VAT,
-                CT.SOLUONG, CT.TIEN_GIAM, CT.THANH_TIEN,
+                CT.SOLUONG, CT.TIEN_GIAM, CAST(CT.DONGIA * CT.SOLUONG - CT.TIEN_GIAM AS DECIMAL(15,2)) AS THANH_TIEN,
                 S.ISBN, S.NAMXB, NXB.TENNXB,
                 (SELECT STRING_AGG(TG.TENTG, N', ')
                  FROM dbo.THUOC_TG TTG

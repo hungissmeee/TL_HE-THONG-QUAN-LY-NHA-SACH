@@ -115,6 +115,15 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("LAN_DANG_NHAP_CUOI", customer)
         self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.script)
 
+    def test_online_order_amounts_are_derived_instead_of_repeated_columns(self):
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
+        detail = self.script.split("CREATE TABLE dbo.CHI_TIET_DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
+        self.assertNotRegex(order, r"\bTONG_THANH_TOAN\s+DECIMAL")
+        self.assertNotRegex(detail, r"\bTHANH_TIEN\s+DECIMAL")
+        self.assertIn("DROP COLUMN TONG_THANH_TOAN", self.sql)
+        self.assertIn("DROP COLUMN THANH_TIEN", self.sql)
+        self.assertIn("THANH_TIEN <> (DONGIA * SOLUONG - TIEN_GIAM)", self.sql)
+
     def test_online_order_schema_contains_final_session_and_payment_states(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
         payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split("END;", 1)[0]
@@ -126,11 +135,14 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("'CHO_HOAN_TIEN'", payment)
         self.assertIn("UX_DH_ONLINE_IDEMPOTENCY_KEY", self.script)
 
-    def test_fixed_three_shift_schedule_is_part_of_fresh_schema(self):
-        self.assertIn("CK_CA_LAM_VIEC_CA_CO_DINH", self.script)
-        for time_value in ("07:00:00", "12:00:00", "17:00:00", "22:00:00"):
-            self.assertIn(time_value, self.script)
-        self.assertIn("SOCA = 3", self.script)
+    def test_shift_hours_are_configurable_per_shift_record(self):
+        self.assertNotIn("CK_CA_LAM_VIEC_CA_CO_DINH", self.script)
+        self.assertIn("CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE CHECK (TGMO <> TGDONG)", self.script)
+        procedure = self._procedure(self.sql, "sp_TaoCa")
+        self.assertNotIn("Khung giờ không khớp với ca cố định", procedure)
+        self.assertNotIn("07:00:00", procedure)
+        self.assertIn("@TGMO = @TGDONG", procedure)
+        self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH", self.sql)
 
     def test_views_triggers_and_stored_procedures_are_installed(self):
         views = set(re.findall(

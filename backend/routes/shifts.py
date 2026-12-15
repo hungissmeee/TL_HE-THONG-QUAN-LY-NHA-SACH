@@ -1,7 +1,7 @@
 """API ca làm việc; kiểm tra thời gian, đăng ký và chốt tiền do SQL Server đảm nhiệm."""
 
 import logging
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from typing import Literal
 
@@ -27,6 +27,8 @@ class ShiftCreate(BaseModel):
     shift_number: int = Field(strict=True, ge=1, le=3)
     work_date: date
     opening_cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    start_time: time | None = None
+    end_time: time | None = None
 
 
 class ClosingCashWrite(BaseModel):
@@ -238,6 +240,8 @@ def create_shift(
             "soca": payload.shift_number,
             "ngaylam": payload.work_date.isoformat(),
             "tmdauca": payload.opening_cash,
+            "tgmo": payload.start_time.isoformat() if payload.start_time else None,
+            "tgdong": payload.end_time.isoformat() if payload.end_time else None,
         }, is_manager=True)
         return {"created": True, "maca": shift_id}
     except ValueError as exc:

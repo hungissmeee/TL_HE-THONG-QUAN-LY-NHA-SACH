@@ -61,6 +61,96 @@ GRANT UPDATE ON dbo.SACH(MADMS) TO rl_NhanVienKho;
 GO
 
 /* =========================================================
+   0.1. SCHEMA NORMALIZATION - BCNF AND FLEXIBLE SHIFT HOURS
+   ========================================================= */
+
+DECLARE @OrderTotalMismatch BIT = 0;
+IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql
+        N'SELECT @Mismatch = CASE WHEN EXISTS (
+              SELECT 1 FROM dbo.DON_HANG_ONLINE
+              WHERE TONG_THANH_TOAN <> (TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN)
+          ) THEN 1 ELSE 0 END;',
+        N'@Mismatch BIT OUTPUT',
+        @Mismatch = @OrderTotalMismatch OUTPUT;
+
+    IF @OrderTotalMismatch = 1
+        THROW 53010, N'Không thể bỏ TONG_THANH_TOAN: có đơn hàng không khớp công thức TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN. Hãy kiểm tra dữ liệu trước.', 1;
+END;
+GO
+
+DECLARE @LineTotalMismatch BIT = 0;
+IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql
+        N'SELECT @Mismatch = CASE WHEN EXISTS (
+              SELECT 1 FROM dbo.CHI_TIET_DON_HANG_ONLINE
+              WHERE THANH_TIEN <> (DONGIA * SOLUONG - TIEN_GIAM)
+          ) THEN 1 ELSE 0 END;',
+        N'@Mismatch BIT OUTPUT',
+        @Mismatch = @LineTotalMismatch OUTPUT;
+
+    IF @LineTotalMismatch = 1
+        THROW 53011, N'Không thể bỏ THANH_TIEN: có dòng hàng không khớp công thức DONGIA * SOLUONG - TIEN_GIAM. Hãy kiểm tra dữ liệu trước.', 1;
+END;
+GO
+
+IF OBJECT_ID(N'dbo.VW_ONLINE_DON_HANG_TAO', N'V') IS NOT NULL
+    DROP VIEW dbo.VW_ONLINE_DON_HANG_TAO;
+GO
+
+IF OBJECT_ID(N'dbo.CA_LAM_VIEC', N'U') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
+          AND name = N'CK_CA_LAM_VIEC_CA_CO_DINH'
+    )
+        ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH;
+
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
+          AND name = N'CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE'
+    )
+        ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE;
+
+    ALTER TABLE dbo.CA_LAM_VIEC
+        ADD CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE
+        CHECK (TGMO <> TGDONG);
+END;
+GO
+
+IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+          AND name = N'CK_DH_ONLINE_TONG_THANH_TOAN'
+    )
+        ALTER TABLE dbo.DON_HANG_ONLINE
+            DROP CONSTRAINT CK_DH_ONLINE_TONG_THANH_TOAN;
+
+    ALTER TABLE dbo.DON_HANG_ONLINE DROP COLUMN TONG_THANH_TOAN;
+END;
+GO
+
+IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.CHI_TIET_DON_HANG_ONLINE')
+          AND name = N'CK_CT_DH_ONLINE_THANH_TIEN'
+    )
+        ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE
+            DROP CONSTRAINT CK_CT_DH_ONLINE_THANH_TIEN;
+
+    ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE DROP COLUMN THANH_TIEN;
+END;
+GO
+
+/* =========================================================
    1. READ MODELS - VIEWS
    ========================================================= */
 
@@ -223,7 +313,7 @@ AS
         MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
         TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
-        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
+        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
         IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
     FROM dbo.DON_HANG_ONLINE;
 GO
@@ -1769,18 +1859,11 @@ BEGIN
 
         IF @SOCA IS NULL OR @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
            OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
-           OR @TGMO >= @TGDONG
-            THROW 52202, N'Thông tin ca làm việc không hợp lệ.', 1;
+           OR @TGMO = @TGDONG
+            THROW 52202, N'Thông tin ca làm việc không hợp lệ; giờ bắt đầu và kết thúc không được trùng nhau.', 1;
 
         IF @SOCA NOT IN (1, 2, 3)
             THROW 52204, N'Chỉ được tạo ca 1, ca 2 hoặc ca 3.', 1;
-
-        IF NOT (
-            (@SOCA = 1 AND @TGMO = CAST('07:00:00' AS TIME(7)) AND @TGDONG = CAST('12:00:00' AS TIME(7)))
-            OR (@SOCA = 2 AND @TGMO = CAST('12:00:00' AS TIME(7)) AND @TGDONG = CAST('17:00:00' AS TIME(7)))
-            OR (@SOCA = 3 AND @TGMO = CAST('17:00:00' AS TIME(7)) AND @TGDONG = CAST('22:00:00' AS TIME(7)))
-        )
-            THROW 52205, N'Khung giờ không khớp với ca cố định đã chọn.', 1;
 
         IF EXISTS (
             SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)

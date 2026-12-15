@@ -160,6 +160,24 @@ class ShiftServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.created["tgdong"], "17:00:00")
         self.assertEqual(self.repository.created["tmdauca"], Decimal("500000.00"))
 
+    def test_create_shift_accepts_custom_and_overnight_hours(self):
+        self.service.create_shift({
+            "soca": 1, "ngaylam": "2026-11-28", "tmdauca": "0",
+            "tgmo": "21:30:00", "tgdong": "05:30:00",
+        }, is_manager=True)
+        self.assertEqual(self.repository.created["tgmo"], "21:30:00")
+        self.assertEqual(self.repository.created["tgdong"], "05:30:00")
+
+    def test_create_shift_rejects_partial_or_equal_custom_hours(self):
+        for payload in (
+            {"tgmo": "08:00:00"},
+            {"tgmo": "08:00:00", "tgdong": "08:00:00"},
+        ):
+            with self.subTest(payload=payload):
+                data = {"soca": 1, "ngaylam": "2026-11-28", "tmdauca": "0", **payload}
+                with self.assertRaises(ValueError):
+                    self.service.create_shift(data, is_manager=True)
+
     def test_create_shift_rejects_unknown_shift_number(self):
         with self.assertRaisesRegex(ValueError, "ca 1"):
             self.service.create_shift({

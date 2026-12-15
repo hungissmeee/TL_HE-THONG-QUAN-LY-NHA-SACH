@@ -53,6 +53,22 @@ class CaLamViecService:
         except (TypeError, ValueError):
             raise ValueError("Ngày làm không hợp lệ.")
         start, end = self.SHIFT_SCHEDULE[shift_number]
+        provided_start = data.get("tgmo")
+        provided_end = data.get("tgdong")
+        if (provided_start is None) != (provided_end is None):
+            raise ValueError("Phải cung cấp cả giờ bắt đầu và giờ kết thúc của ca.")
+        if provided_start is not None:
+            from datetime import time as time_type
+            try:
+                parsed_start = time_type.fromisoformat(str(provided_start))
+                parsed_end = time_type.fromisoformat(str(provided_end))
+            except (TypeError, ValueError):
+                raise ValueError("Giờ bắt đầu hoặc giờ kết thúc không hợp lệ.")
+            if parsed_start.tzinfo is not None or parsed_end.tzinfo is not None:
+                raise ValueError("Giờ ca không được chứa múi giờ.")
+            if parsed_start == parsed_end:
+                raise ValueError("Giờ bắt đầu và giờ kết thúc không được trùng nhau.")
+            start, end = parsed_start.isoformat(), parsed_end.isoformat()
         opening_cash = self.parse_cash(data.get("tmdauca"), "tiền đầu ca")
         return self.repository.create_shift({
             "soca": shift_number,

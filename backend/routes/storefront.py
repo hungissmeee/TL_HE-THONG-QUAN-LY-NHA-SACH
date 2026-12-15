@@ -1199,7 +1199,7 @@ def create_store_order(
             WHERE TRANGTHAI = 'DANG_GIU' AND HAN_GIU <= SYSUTCDATETIME();
         """)
         cursor.execute("""
-            SELECT MADH, TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN,
+            SELECT MADH, CAST(TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN,
                    REQUEST_FINGERPRINT, TRANGTHAI
             FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
             WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
@@ -1327,7 +1327,7 @@ def create_store_order(
             vat = Decimal(str(row[3]))
             line_total = price * qty
             subtotal += line_total
-            order_lines.append((code, str(row[1]), price, vat, qty, line_total))
+            order_lines.append((code, str(row[1]), price, vat, qty))
 
         shipping_fee = Decimal(os.getenv("BOOKSTORE_ONLINE_SHIPPING_FEE", "30000"))
         if not shipping_fee.is_finite() or shipping_fee < 0:
@@ -1342,11 +1342,11 @@ def create_store_order(
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
                 TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
                 GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
-                TONG_THANH_TOAN, IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
+                IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
             VALUES (
                 ?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, 0, ?, ?, ?, ?, ?, SYSUTCDATETIME()
+                ?, 0, ?, ?, ?, ?, SYSUTCDATETIME()
             );
         """, order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
@@ -1354,18 +1354,17 @@ def create_store_order(
             payload.province.strip(), payload.district.strip(),
             payload.ward.strip() if payload.ward else None,
             payload.address_detail.strip(), payload.note.strip() if payload.note else None,
-            subtotal, shipping_fee, total, scoped_idempotency, session_hash, request_fingerprint)
+            subtotal, shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
 
         hold_hours = 48 if payload.payment_method == "COD" else 15 / 60
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", int(hold_hours * 60))
         hold_until = cursor.fetchone()[0]
-        for code, name, price, vat, qty, line_total in order_lines:
+        for code, name, price, vat, qty in order_lines:
             cursor.execute("""
                 INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
-                    (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT,
-                     SOLUONG, TIEN_GIAM, THANH_TIEN)
-                VALUES (?, ?, ?, ?, ?, ?, 0, ?);
-            """, order_code, code, name, price, vat, qty, line_total)
+                    (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM)
+                VALUES (?, ?, ?, ?, ?, ?, 0);
+            """, order_code, code, name, price, vat, qty)
             cursor.execute("""
                 INSERT INTO dbo.GIU_HANG_DON_HANG
                     (MADH, MASP, SOLUONG_GIU, HAN_GIU, TRANGTHAI)
@@ -1451,7 +1450,7 @@ def list_customer_orders(
         cursor.execute("""
             SELECT
                 D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
-                D.TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
+                CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
                 P.PHUONG_THUC, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
                 V.URL_TRA_CUU, V.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D
@@ -1474,7 +1473,7 @@ def list_customer_orders(
               AND (? IS NULL OR D.TRANGTHAI = ?)
               AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
             GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
-                     D.TRANGTHAI_THANH_TOAN, D.TONG_THANH_TOAN, P.PHUONG_THUC,
+                     D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM, D.PHI_VAN_CHUYEN, P.PHUONG_THUC,
                      V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI
             ORDER BY D.NGAYDAT DESC, D.MADH DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
@@ -1536,7 +1535,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
     cursor.execute("""
         SELECT
             CT.MASP, CT.TENSP_TAI_THOI_DIEM_DAT, CT.DONGIA, CT.VAT,
-            CT.SOLUONG, CT.THANH_TIEN,
+            CT.SOLUONG, CAST(CT.DONGIA * CT.SOLUONG - CT.TIEN_GIAM AS DECIMAL(15,2)) AS THANH_TIEN,
             S.ISBN, S.NAMXB, NXB.TENNXB,
             (SELECT STRING_AGG(TG.TENTG, N', ')
              FROM dbo.THUOC_TG TTG
@@ -1654,7 +1653,7 @@ def lookup_store_order(
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI,
                    D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM,
-                   D.PHI_VAN_CHUYEN, D.TONG_THANH_TOAN,
+                   D.PHI_VAN_CHUYEN, CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
                    D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
                    D.GHICHU, P.PHUONG_THUC
@@ -1830,7 +1829,7 @@ def get_store_order(
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI,
                    D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM,
-                   D.PHI_VAN_CHUYEN, D.TONG_THANH_TOAN,
+                   D.PHI_VAN_CHUYEN, CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
                    D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
                    D.GHICHU, P.PHUONG_THUC
