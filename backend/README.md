@@ -1,22 +1,20 @@
 # API – Hệ thống quản lý nhà sách
 
-Backend được xây dựng bằng FastAPI. Hiện đã có nền tảng xác thực SQL Login, quản lý phiên trong bộ nhớ backend, API sản phẩm, bốn danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi, đổi trả, quản lý nhân viên, ca làm việc và trung tâm báo cáo.
+Backend được xây dựng bằng FastAPI. API phục vụ ứng dụng Admin và Shop; các phân hệ gồm sản phẩm, năm nhóm danh mục (tác giả, thể loại, nhà xuất bản, thương hiệu, danh mục sách), nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi, đổi trả, nhân viên, ca làm việc, báo cáo, tài khoản khách, giỏ hàng, đơn online, thanh toán và vận đơn.
 
-## Kiến trúc xác thực
+## Kiến trúc xác thực và session
 
-- Mỗi lần đăng nhập, backend mở kết nối SQL Server bằng chính SQL Login do nhân viên cung cấp.
-- Backend kiểm tra `ORIGINAL_LOGIN()`, membership của database role và hồ sơ `NHAN_VIEN`; vai trò trong hồ sơ nhân viên phải khớp vai trò SQL. Admin phải là SQL Login `admin` thuộc `db_owner` và hồ sơ mang vai trò Quản trị hệ thống.
-- Session ID ngẫu nhiên được gửi trong cookie `HttpOnly`; dữ liệu phiên được lưu trong RAM của tiến trình backend.
-- Mật khẩu SQL được giữ trong RAM phía máy chủ để backend mở lại kết nối bằng đúng SQL Login ở từng request; không gửi về trình duyệt và không ghi xuống cơ sở dữ liệu.
-- Phiên hết hạn sau 30 phút không hoạt động hoặc tối đa 8 giờ; phiên sẽ mất khi backend khởi động lại.
-- Chạy một tiến trình backend duy nhất (một worker). Không chạy nhiều worker/replica vì các tiến trình không chia sẻ bộ nhớ phiên.
-- Mỗi request đã xác thực sẽ đọc thông tin đăng nhập từ session phía server, mở kết nối SQL bằng đúng danh tính đó và kiểm tra lại SQL role. Không dùng một SQL service account chung.
-- Request thay đổi dữ liệu phải gửi CSRF token qua header `X-CSRF-Token` và cookie double-submit. Tên cookie được backend trả về cho frontend.
-- Kết nối SQL được đóng sau request. Không chia sẻ connection giữa các phiên người dùng.
+- Nhân viên đăng nhập bằng SQL Login riêng. Backend xác minh `ORIGINAL_LOGIN()`, membership SQL role và hồ sơ `NHAN_VIEN`; role trong hồ sơ phải khớp role SQL Server. Admin phải là SQL Login `admin`, thuộc `db_owner` và có hồ sơ Quản trị hệ thống.
+- Mỗi request của nhân viên mở kết nối bằng đúng SQL Login của người đó rồi kiểm tra lại danh tính và quyền SQL. Backend không dùng một SQL service account chung cho thao tác nhân viên.
+- Session Admin được lưu trong SQL Server (`BOOKHUB_WEB_SESSION`). Token trong cookie `HttpOnly` chỉ được lưu dưới dạng SHA-256; mật khẩu SQL Login được lưu dạng Fernet ciphertext, khóa giải mã nằm trong biến môi trường `BOOKSTORE_SESSION_ENCRYPTION_KEY`, không lưu cùng database.
+- Session khách Shop (bao gồm khách vãng lai) được lưu trong `BOOKHUB_STOREFRONT_SESSION`; token cũng chỉ lưu dưới dạng SHA-256. CSRF token được xác thực bằng cookie double-submit và header `X-CSRF-Token`.
+- Rate-limit được dùng chung qua SQL Server (`BOOKHUB_RATE_LIMIT`); bảng chỉ lưu hash của định danh bucket, không lưu IP/email/điện thoại nguyên bản.
+- Session mặc định hết hạn sau 30 phút không hoạt động hoặc 8 giờ tuyệt đối. Vì session và rate-limit nằm trong SQL Server, dữ liệu phiên không tự mất khi backend restart. Phải giữ nguyên khóa Fernet; đổi/mất khóa sẽ khiến phiên nhân viên cũ không giải mã được.
+- Readiness endpoint kiểm tra kết nối SQL và các bảng session/rate-limit. Kết nối SQL được đóng sau mỗi request; không chia sẻ connection giữa người dùng.
 
-## Đổi namespace kỹ thuật sang BOOKSTORE
+## Cấu hình môi trường
 
-Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (ví dụ `BOOKSTORE_SQL_SERVER`, `BOOKSTORE_SESSION_IDLE_SECONDS`). Các biến cũ `BOOKHUB_*` không còn được đọc. Sau khi chuyển từ Redis sang bộ nhớ tiến trình, không còn cần cấu hình URL Redis hoặc khóa Fernet. Các phiên đã tạo bằng phiên bản cũ không được sử dụng lại; người dùng cần đăng nhập lại sau khi triển khai phiên bản này. Các phiên mới cũng sẽ mất khi backend khởi động lại.
+Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Không sử dụng các biến cũ `BOOKHUB_*`. `start.ps1` tự tạo khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nếu chưa có; cần backup file `.env` an toàn và không commit file này.
 
 ## API hiện có
 
@@ -76,7 +74,7 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 | GET | `/api/v1/shifts/manager/summary` | Tổng quan ca đang diễn ra và số nhân viên (Quản lý/Admin) |
 | GET | `/api/v1/shifts/manager/current` | Danh sách ca đang diễn ra |
 | GET | `/api/v1/shifts/manager/history` | Lọc lịch sử ca theo thời gian/từ khóa |
-| POST | `/api/v1/shifts/manager` | Tạo ca 1/2/3 theo giờ cố định 07–12, 12–17, 17–22 |
+| POST | `/api/v1/shifts/manager` | Tạo ca 1/2/3 theo giờ mặc định; Quản lý có thể tùy chỉnh giờ, kể cả ca qua đêm |
 | GET | `/api/v1/shifts/manager/{shift_id}` | Chi tiết ca |
 | GET | `/api/v1/shifts/manager/{shift_id}/roster` | Danh sách nhân viên đăng ký trong ca |
 | DELETE | `/api/v1/shifts/manager/{shift_id}` | Xóa ca chưa bắt đầu và chưa có hóa đơn (Quản lý/Admin) |
@@ -89,30 +87,29 @@ Backend sử dụng các biến môi trường có tiền tố `BOOKSTORE_*` (v�
 
 ## Báo cáo\n\n| Method | Endpoint | Mục đích |\n|---|---|---|\n| GET | `/api/v1/reports` | Danh sách nhóm và mẫu báo cáo (Quản lý/Kế toán/Admin) |\n| GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |\n| GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |\n\nCác khóa báo cáo: `daily_sales`, `sales_time`, `sales_employee`, `sales_product`, `promotion`, `revenue`, `revenue_by_shift`, `stock_movement`, `stock_card`, `current_inventory`, `import_detail`, `import_product`, `import_supplier`, `return_detail`, `shift`.\n\nTài liệu OpenAPI: `/api/docs`.
 
-## Chạy local / triển khai Shop qua Caddy
+## Chạy local / triển khai Shop và Admin qua Caddy
 
 Cấu hình web dùng chung file `.env` ở thư mục gốc:
 
-1. Cài SQL Server ODBC Driver 18 và dependencies backend: `python -m pip install -r backend/requirements.txt`.
-2. Sao chép `.env.example` thành `.env`, cấu hình SQL Server và SQL Login riêng cho Shop. Không commit file `.env`.
-3. Cài Node.js dependencies trong thư mục `web` bằng `npm install`.
-4. Cài Caddy cho Windows và bảo đảm `caddy version` chạy được từ PowerShell.
-5. Chạy `.\start.ps1` tại thư mục gốc. Script build Shop thành file tĩnh, sau đó mở FastAPI, Admin Vite và Caddy.
+1. Cài Python 3.11+, SQL Server ODBC Driver 18 và dependencies: `python -m pip install -r backend/requirements.txt`.
+2. Sao chép `.env.example` thành `.env`; cấu hình SQL Server, SQL Login dịch vụ Shop và thông tin VNPay Sandbox khi cần. Không commit `.env`.
+3. Cài Node.js 20+ và dependencies trong `web` bằng `npm install`.
+4. Cài Caddy trên Windows và bảo đảm `caddy version` chạy được từ PowerShell.
+5. Chạy `.\start.ps1` tại thư mục gốc. Script build Admin/Shop, khởi chạy FastAPI, Admin static server và Caddy.
 
-Caddy phục vụ Shop tại `https://hungissmeee.ddns.net`, chuyển `/api/*` trực tiếp đến FastAPI `127.0.0.1:8000`, và tự động chuyển HTTP sang HTTPS. Router cần forward TCP 80/443 đến máy chạy Caddy. Admin chạy tại `http://IP-LAN:12345`, chỉ cho phép mạng LAN; không forward port 12345, API 8000 hoặc SQL Server.
+Production: Caddy phục vụ Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`, API tại `/api/*`. Admin static server chỉ bind `127.0.0.1:12345`, FastAPI bind `127.0.0.1:8000`; chỉ forward TCP 80/443 đến máy Caddy. Không mở 12345, 5173, 8000 hoặc SQL Server ra Internet.
 
-FastAPI bật `BOOKSTORE_API_PROXY_HEADERS=true` và chỉ tin proxy loopback `127.0.0.1`. Caddy truyền HTTPS gốc cho Shop; Admin Vite cố định `X-Forwarded-Proto=http`. Backend đặt thuộc tính cookie Secure theo scheme của request để cookie HTTPS của Shop không làm hỏng đăng nhập Admin HTTP nội bộ.
+Hai frontend là hai bundle riêng: Admin build vào `web/dist-admin`, Shop build vào `web/dist-shop`. Vite chỉ dùng cho phát triển nội bộ; production dùng static Admin server và Caddy.
 
 Tài liệu chi tiết: [WEB_PUBLIC_DEPLOYMENT.md](../docs/WEB_PUBLIC_DEPLOYMENT.md).
 
 ## Giới hạn và kiểm thử
 
-- Không cần Redis hoặc dịch vụ lưu phiên bên ngoài.
-- Thời gian không hoạt động mặc định 30 phút; thời hạn tuyệt đối 8 giờ.
-- Giới hạn 5 lần đăng nhập sai / username / IP trong 60 giây, lưu trong RAM.
-- Phù hợp với một tiến trình backend. Nếu cần nhiều worker hoặc nhiều máy chủ, cần chuyển sang kho session dùng chung.
-- CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
-- Trước production cần chạy hai file SQL cài đặt trên database thử nghiệm, kiểm tra quyền từng SQL role, stored procedure và luồng đăng nhập/CRUD bằng tài khoản SQL thực.
+- Session Admin, session Shop và rate-limit được lưu trong SQL Server; không cần Redis. Khóa Fernet nằm ngoài database trong `.env` và phải được backup cùng quy trình triển khai.
+- Thời gian session mặc định là 30 phút không hoạt động và 8 giờ tuyệt đối. Cấu hình API mặc định dùng một worker; trước khi tăng số worker cần kiểm thử worker hoàn tất đơn, giám sát và tải trên môi trường staging.
+- Rate-limit đăng nhập khách và nhân viên được lưu dùng chung trong SQL Server; giới hạn tra cứu đơn khách vãng lai áp dụng theo IP và cặp mã đơn/số điện thoại.
+- GitHub Actions hiện chạy unit/API tests, TypeScript + hai bản build, Playwright Admin/Shop và kiểm thử SQL Server 2022 trên database mới với quyền tối thiểu. CI xanh không thay thế kiểm thử nâng cấp database đang có dữ liệu.
+- Trước production cần diễn tập backup/restore, migration trên bản sao database hiện tại, xác nhận SQL role bằng từng tài khoản, thử Caddy/HTTPS/IP thực và đối soát kết quả báo cáo với dữ liệu nghiệp vụ.
 
 
 ## BookHub Online (branch `feature/bookhub-online`)
@@ -164,6 +161,6 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 - A failed VNPay result cancels the pending order and releases its reservation. A successful IPN marks the payment successful and extends the reservation while the staff fulfilment flow is pending.
 - No card number, CVV, or raw card credentials are stored.
 
-### Current operational limits
+### Giới hạn vận hành hiện tại
 
-Customer sessions and rate-limit counters are stored in SQL Server so they can be shared by backend processes. Use HTTPS, configure an actual VNPay merchant account and IPN, and keep the scheduled expiry worker running. The current backend API does not yet include staff order fulfilment screens or warehouse dispatch automation.
+Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Admin hiện có màn hình/API xử lý đơn online và vận đơn nội bộ; các phần chưa có gồm phân công shipper riêng, bằng chứng bàn giao (ảnh/chữ ký), quy trình đổi trả đơn online và đối soát hoàn tiền.

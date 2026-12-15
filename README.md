@@ -1,6 +1,6 @@
-> Repository giữ ứng dụng desktop PySide6 làm mốc nghiệp vụ. Phiên bản web đang được phát triển trên nhánh `refactor-web`, sử dụng React + TypeScript, FastAPI và SQL Server.
+> Repository duy trì ứng dụng desktop PySide6 làm mốc nghiệp vụ và phiên bản web trên nhánh `feature/bookhub-online`. Web gồm React + TypeScript + Vite (Admin và Shop), FastAPI và Microsoft SQL Server.
 >
-> **Chạy bản web thử nghiệm:** checkout nhánh `refactor-web`, cài `python -m pip install -r backend/requirements.txt` và `npm install` trong `web`; sao chép file gốc `.env.example` thành `.env`, chỉnh cấu hình SQL Server, sau đó chạy `.\start.ps1` trên Windows để mở FastAPI và Vite. Mẫu thử nghiệm dùng Vite HTTP cổng 80, hostname `hungissmeee.ddns.net`, proxy API về FastAPI cổng 8000. HTTP không mã hóa mật khẩu/cookie; chỉ sử dụng tài khoản và dữ liệu thử nghiệm. Chi tiết xem [web/README.md](web/README.md) và [backend/README.md](backend/README.md). Backend hiện lưu session trong RAM và chỉ hỗ trợ một worker.
+> **Chạy bản web:** xem [web/README.md](web/README.md), [backend/README.md](backend/README.md) và [hướng dẫn triển khai HTTPS](docs/WEB_PUBLIC_DEPLOYMENT.md). Trên Windows, `.\start.ps1` build hai frontend, khởi chạy FastAPI, Admin static server loopback và Caddy. Shop truy cập tại `/`, Admin tại `/admin/`, API tại `/api/`; chỉ Caddy mở cổng công khai 80/443. Session Admin/Shop và rate-limit được lưu trong SQL Server; mật khẩu SQL Login nhân viên được mã hóa bằng khóa Fernet trong `.env`.
 
 
 # Nhà sách Lạc Việt – Hệ thống quản lý

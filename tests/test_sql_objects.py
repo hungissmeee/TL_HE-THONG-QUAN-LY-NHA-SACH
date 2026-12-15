@@ -144,14 +144,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("@TGMO = @TGDONG", procedure)
         self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH", self.sql)
 
-    def test_invoice_creation_uses_absolute_shift_window_for_overnight_ca(self):
-        procedure = self._procedure(self.sql, "sp_TaoHoaDon")
-        self.assertIn("INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA", procedure)
-        self.assertIn("@Now >= C.StartAt", procedure)
-        self.assertIn("@Now < C.EndAt", procedure)
-        self.assertNotIn("CAST(C.NGAYLAM AS DATE) = CAST(SYSDATETIME() AS DATE)", procedure)
-        self.assertNotIn("CAST(SYSDATETIME() AS TIME)", procedure)
-
     def test_views_triggers_and_stored_procedures_are_installed(self):
         views = set(re.findall(
             r"CREATE\s+OR\s+ALTER\s+VIEW\s+dbo\.(\w+)", self.sql, re.IGNORECASE

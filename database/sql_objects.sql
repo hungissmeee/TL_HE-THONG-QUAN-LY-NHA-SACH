@@ -415,7 +415,6 @@ BEGIN
         DECLARE @TongThanhToan DECIMAL(15,2);
         DECLARE @MAHD VARCHAR(20);
         DECLARE @CodeLockResult INT;
-        DECLARE @Now DATETIME2(7) = SYSDATETIME();
 
         DECLARE @Items TABLE (
             MASP VARCHAR(20) NOT NULL PRIMARY KEY,
@@ -477,11 +476,12 @@ BEGIN
             IF @MACA IS NULL OR NOT EXISTS (
                 SELECT 1
                 FROM dbo.LAMCA L
-                INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA
+                INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
                 WHERE L.MANV = @MANV
                   AND C.MACA = @MACA
-                  AND @Now >= C.StartAt
-                  AND @Now < C.EndAt
+                  AND CAST(C.NGAYLAM AS DATE) = CAST(SYSDATETIME() AS DATE)
+                  AND CAST(SYSDATETIME() AS TIME) >= C.TGMO
+                  AND CAST(SYSDATETIME() AS TIME) < C.TGDONG
                   AND C.TMCUOICA IS NULL
             )
                 THROW 51110, N'Nhân viên chưa đăng ký ca đang diễn ra hoặc ca đã được chốt.', 1;

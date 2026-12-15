@@ -41,10 +41,21 @@ class HoaDonRepository:
                         C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG
                     FROM dbo.NHAN_VIEN NV
                     INNER JOIN dbo.LAMCA L ON L.MANV = NV.MANV
-                    INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA
+                    INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
+                    CROSS APPLY (
+                        SELECT
+                            DATEADD(SECOND,
+                                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
+                                CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)) AS StartAt,
+                            DATEADD(SECOND,
+                                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
+                                DATEADD(DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
+                                    CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2))) AS EndAt
+                    ) ShiftTime
                     WHERE NV.MANV = @EmployeeCode
-                      AND @Now >= C.StartAt
-                      AND @Now < C.EndAt
+                      AND CAST(C.NGAYLAM AS DATE) = CONVERT(DATE, @Now)
+                      AND @Now >= ShiftTime.StartAt
+                      AND @Now < ShiftTime.EndAt
                       AND C.TMCUOICA IS NULL
                     ORDER BY C.SOCA;
                 """, str(username or "").strip())

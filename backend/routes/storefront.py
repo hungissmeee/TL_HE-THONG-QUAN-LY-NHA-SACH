@@ -140,7 +140,7 @@ def get_online_db(request: Request):
             detail=(
                 "Phân hệ bán hàng online chưa được cấu hình kết nối cơ sở dữ liệu. "
                 "Hãy tạo SQL Login bookhub_online_api, thêm vào role rl_OnlineStoreApi "
-                "theo docs/ONLINE_DATABASE_SETUP.md, điền BOOKSTORE_ONLINE_SQL_USER/PASSWORD "
+                "theo hướng dẫn docs/ONLINE_DATABASE_SETUP.md, điền BOOKSTORE_ONLINE_SQL_USER/PASSWORD "
                 "vào file .env rồi khởi động lại backend."
             ),
         ) from exc
