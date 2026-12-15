@@ -42,10 +42,10 @@ const periods: Array<{ value: ShiftPeriod; label: string }> = [
   { value: "all", label: "Toàn bộ" },
   { value: "custom", label: "Tùy chỉnh" },
 ];
-const shiftTimes: Record<number, string> = {
-  1: "07:00 – 12:00",
-  2: "12:00 – 17:00",
-  3: "17:00 – 22:00",
+const shiftTimes: Record<number, { start: string; end: string }> = {
+  1: { start: "07:00", end: "12:00" },
+  2: { start: "12:00", end: "17:00" },
+  3: { start: "17:00", end: "22:00" },
 };
 
 function localDate(value: Date): string {
@@ -108,6 +108,8 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
   const [shiftNumber, setShiftNumber] = useState("1");
   const [workDate, setWorkDate] = useState(localDate(new Date()));
   const [openingCash, setOpeningCash] = useState("0");
+  const [startTime, setStartTime] = useState(shiftTimes[1].start);
+  const [endTime, setEndTime] = useState(shiftTimes[1].end);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -117,11 +119,17 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
       setError("Tiền đầu ca phải là số không âm, tối đa 2 chữ số thập phân."); return;
     }
     if (!workDate) { setError("Vui lòng chọn ngày làm."); return; }
+    if (!startTime || !endTime || startTime === endTime) {
+      setError("Giờ bắt đầu và giờ kết thúc phải hợp lệ và không được trùng nhau."); return;
+    }
     setSaving(true); setError("");
     try {
       const result = await apiRequest<{ maca: number }>("/api/v1/shifts/manager", {
         method: "POST",
-        body: JSON.stringify({ shift_number: Number(shiftNumber), work_date: workDate, opening_cash: cash.toFixed(2) }),
+        body: JSON.stringify({
+          shift_number: Number(shiftNumber), work_date: workDate,
+          opening_cash: cash.toFixed(2), start_time: startTime, end_time: endTime,
+        }),
       });
       onSaved("Đã tạo ca " + shiftNumber + " ngày " + formatDate(workDate) + " (mã ca " + result.maca + ").");
     } catch (reason) {
@@ -131,21 +139,30 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
   return <Modal title="Tạo ca làm việc" onClose={onClose}>
     <form className="business-form" onSubmit={submit}>
       <label>Số ca *
-        <select value={shiftNumber} onChange={event => setShiftNumber(event.target.value)}>
-          <option value="1">Ca 1 (07:00 – 12:00)</option>
-          <option value="2">Ca 2 (12:00 – 17:00)</option>
-          <option value="3">Ca 3 (17:00 – 22:00)</option>
+        <select value={shiftNumber} onChange={event => {
+          const next = Number(event.target.value);
+          setShiftNumber(event.target.value);
+          setStartTime(shiftTimes[next].start);
+          setEndTime(shiftTimes[next].end);
+        }}>
+          <option value="1">Ca 1</option>
+          <option value="2">Ca 2</option>
+          <option value="3">Ca 3</option>
         </select>
       </label>
       <label>Ngày làm *
         <input type="date" min={localDate(new Date())} value={workDate} onChange={event => setWorkDate(event.target.value)}/>
       </label>
-      <label>Giờ mở<input value={shiftTimes[Number(shiftNumber)].split(" – ")[0]} readOnly/></label>
-      <label>Giờ đóng<input value={shiftTimes[Number(shiftNumber)].split(" – ")[1]} readOnly/></label>
+      <label>Giờ bắt đầu *
+        <input type="time" required value={startTime} onChange={event => setStartTime(event.target.value)}/>
+      </label>
+      <label>Giờ kết thúc *
+        <input type="time" required value={endTime} onChange={event => setEndTime(event.target.value)}/>
+      </label>
       <label>Tiền đầu ca (VNĐ) *
         <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
       </label>
-      <p className="muted">Mỗi ngày chỉ có một ca 1, một ca 2 và một ca 3. Khung giờ là cố định và không thể thay đổi.</p>
+      <p className="muted">Mỗi ngày chỉ có một ca theo từng số ca. Có thể tùy chỉnh giờ cho từng ngày và hỗ trợ ca qua đêm.</p>
       <ErrorText message={error}/>
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
