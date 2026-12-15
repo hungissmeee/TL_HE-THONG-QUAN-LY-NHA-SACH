@@ -1007,7 +1007,7 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 "stock_quantity": row[8], "isbn": row[9], "publication_year": row[10],
                 "publisher": row[11], "manufactured_at": row[12],
                 "brand": row[13], "brand_origin": row[14],
-                "product_type": row[15], "category_name": row[16],
+                "product_type": row[15], "category_name": row[16] if len(row) > 16 else None,
                 "authors": authors, "genres": genres, "images": images,
             }
         }
