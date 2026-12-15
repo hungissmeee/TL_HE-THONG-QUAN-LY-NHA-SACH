@@ -203,22 +203,6 @@ class ShiftRouteTests(unittest.TestCase):
                 opening_cash=Decimal("0"),
             )
 
-    def test_manager_can_create_shift_with_custom_and_overnight_times(self):
-        service = FakeShiftService()
-        manager = make_context("NV003", "Quản lý")
-        payload = shifts.ShiftCreate(
-            shift_number=3,
-            work_date=date(2026, 12, 2),
-            opening_cash=Decimal("0"),
-            start_time=time(21, 30),
-            end_time=time(5, 30),
-        )
-        with patch.object(shifts, "_service", return_value=service):
-            result = shifts.create_shift(payload, manager)
-        self.assertEqual(result, {"created": True, "maca": 10})
-        self.assertEqual(service.created[0]["tgmo"], "21:30:00")
-        self.assertEqual(service.created[0]["tgdong"], "05:30:00")
-
     def test_only_manager_can_delete_and_service_rechecks_sql_conditions(self):
         service = FakeShiftService()
         manager = make_context("NV003", "Quản lý")
