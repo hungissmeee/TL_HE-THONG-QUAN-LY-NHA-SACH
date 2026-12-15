@@ -16,6 +16,51 @@ IF @DatabaseCompatibilityLevel < 130
 GO
 
 /* =========================================================
+   0. SCHEMA COMPATIBILITY - BOOK CATEGORIES
+   ========================================================= */
+
+IF OBJECT_ID(N'dbo.DANH_MUC_SACH', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DANH_MUC_SACH (
+        MADMS VARCHAR(20) NOT NULL,
+        TENDMS NVARCHAR(100) NOT NULL,
+        IS_DELETED BIT NOT NULL CONSTRAINT DF_DANH_MUC_SACH_IS_DELETED DEFAULT (0),
+        CONSTRAINT PK_DANH_MUC_SACH PRIMARY KEY (MADMS)
+    );
+END;
+GO
+
+IF COL_LENGTH(N'dbo.SACH', N'MADMS') IS NULL
+    ALTER TABLE dbo.SACH ADD MADMS VARCHAR(20) NULL;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'dbo.SACH')
+      AND name = N'FK_DANH_MUC_SACH_SACH'
+)
+    ALTER TABLE dbo.SACH WITH CHECK
+        ADD CONSTRAINT FK_DANH_MUC_SACH_SACH
+        FOREIGN KEY (MADMS) REFERENCES dbo.DANH_MUC_SACH(MADMS) ON UPDATE CASCADE;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.SACH')
+      AND name = N'IX_SACH_MADMS'
+)
+    CREATE INDEX IX_SACH_MADMS ON dbo.SACH(MADMS);
+GO
+
+GRANT SELECT, INSERT, UPDATE ON dbo.DANH_MUC_SACH TO rl_QuanLy;
+GRANT SELECT, INSERT, UPDATE ON dbo.DANH_MUC_SACH TO rl_NhanVienKho;
+GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_ThuNgan;
+GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_KeToan;
+GRANT UPDATE ON dbo.SACH(MADMS) TO rl_QuanLy;
+GRANT UPDATE ON dbo.SACH(MADMS) TO rl_NhanVienKho;
+GO
+
+/* =========================================================
    1. READ MODELS - VIEWS
    ========================================================= */
 
@@ -28,10 +73,12 @@ SELECT
          WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
          ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
     S.ISBN, S.NAMXB, S.MANXB, NXB.TENNXB,
+    S.MADMS, DMS.TENDMS,
     SPK.NGAYSX, SPK.MATH, TH.TENTH, TH.XUATXU
 FROM dbo.SAN_PHAM SP
 LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
 LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+LEFT JOIN dbo.DANH_MUC_SACH DMS ON DMS.MADMS = S.MADMS
 LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
 LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH;
 GO
@@ -2100,6 +2147,15 @@ BEGIN
             SET @Code = 'TH' + CASE WHEN @NextCode < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextCode), 3) ELSE CONVERT(VARCHAR(17), @NextCode) END;
             INSERT INTO dbo.THUONG_HIEU (MATH, TENTH, XUATXU, IS_DELETED) VALUES (@Code, @Ten, @ThongTin, 0);
         END
+        ELSE IF @Loai = 'book_categories'
+        BEGIN
+            SELECT @NextCode = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MADMS, 4, 17))), 0) + 1
+            FROM dbo.DANH_MUC_SACH WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MADMS, 3)) = 'DMS'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MADMS, 4, 17)) IS NOT NULL;
+            SET @Code = 'DMS' + CASE WHEN @NextCode < 1000 THEN RIGHT('000' + CONVERT(VARCHAR(17), @NextCode), 3) ELSE CONVERT(VARCHAR(17), @NextCode) END;
+            INSERT INTO dbo.DANH_MUC_SACH (MADMS, TENDMS, IS_DELETED) VALUES (@Code, @Ten, 0);
+        END
         ELSE
             THROW 52903, N'Loại danh mục không hợp lệ.', 1;
 
@@ -2145,6 +2201,8 @@ BEGIN
         UPDATE dbo.NHA_XUAT_BAN SET TENNXB = @Ten, DIACHI = @ThongTin WHERE MANXB = @Ma AND IS_DELETED = 0;
     ELSE IF @Loai = 'brands'
         UPDATE dbo.THUONG_HIEU SET TENTH = @Ten, XUATXU = @ThongTin WHERE MATH = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'book_categories'
+        UPDATE dbo.DANH_MUC_SACH SET TENDMS = @Ten WHERE MADMS = @Ma AND IS_DELETED = 0;
     ELSE
         THROW 53003, N'Loại danh mục không hợp lệ.', 1;
 
@@ -2182,6 +2240,8 @@ BEGIN
         UPDATE dbo.NHA_XUAT_BAN SET IS_DELETED = 1 WHERE MANXB = @Ma AND IS_DELETED = 0;
     ELSE IF @Loai = 'brands'
         UPDATE dbo.THUONG_HIEU SET IS_DELETED = 1 WHERE MATH = @Ma AND IS_DELETED = 0;
+    ELSE IF @Loai = 'book_categories'
+        UPDATE dbo.DANH_MUC_SACH SET IS_DELETED = 1 WHERE MADMS = @Ma AND IS_DELETED = 0;
     ELSE
         THROW 53102, N'Loại danh mục không hợp lệ.', 1;
 
@@ -2203,6 +2263,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham
     @ISBN VARCHAR(20) = NULL,
     @NAMXB INT = NULL,
     @MANXB VARCHAR(20) = NULL,
+    @MADMS VARCHAR(20) = NULL,
     @NGAYSX DATETIME = NULL,
     @MATH VARCHAR(20) = NULL,
     @AuthorsJson NVARCHAR(MAX) = N'[]',
@@ -2328,6 +2389,23 @@ BEGIN
             )
                 THROW 53207, N'Nhà xuất bản không tồn tại hoặc đã ngừng sử dụng.', 1;
 
+            IF @MADMS IS NOT NULL AND NOT EXISTS (
+                SELECT 1
+                FROM dbo.DANH_MUC_SACH D WITH (UPDLOCK, HOLDLOCK)
+                WHERE D.MADMS = @MADMS
+                  AND (
+                      ISNULL(D.IS_DELETED, 0) = 0
+                      OR (
+                          @IsCreate = 0
+                          AND EXISTS (
+                              SELECT 1 FROM dbo.SACH S
+                              WHERE S.MASP = @MASP AND S.MADMS = @MADMS
+                          )
+                      )
+                  )
+            )
+                THROW 53218, N'Danh mục sách không tồn tại hoặc đã ngừng sử dụng; chỉ được giữ danh mục cũ.', 1;
+
             IF EXISTS (
                 SELECT 1
                 FROM @Authors A
@@ -2391,8 +2469,8 @@ BEGIN
 
             IF @LOAI = 'book'
             BEGIN
-                INSERT INTO dbo.SACH (MASP, ISBN, NAMXB, MANXB)
-                VALUES (@Code, @ISBN, @NAMXB, @MANXB);
+                INSERT INTO dbo.SACH (MASP, ISBN, NAMXB, MANXB, MADMS)
+                VALUES (@Code, @ISBN, @NAMXB, @MANXB, @MADMS);
 
                 INSERT INTO dbo.THUOC_TG (MATG, MASP)
                 SELECT MATG, @Code FROM @Authors;
@@ -2434,7 +2512,8 @@ BEGIN
                 UPDATE dbo.SACH
                    SET ISBN = @ISBN,
                        NAMXB = @NAMXB,
-                       MANXB = @MANXB
+                       MANXB = @MANXB,
+                       MADMS = COALESCE(@MADMS, MADMS)
                 WHERE MASP = @Code;
 
                 DELETE FROM dbo.THUOC_TG WHERE MASP = @Code;

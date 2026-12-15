@@ -1,4 +1,4 @@
-"""Cấu hình bất biến cho bốn nhóm danh mục dùng chung của nhà sách."""
+"""Cấu hình bất biến cho năm nhóm danh mục dùng chung của nhà sách."""
 
 CATALOGS = {
     "authors": {
@@ -51,6 +51,23 @@ CATALOGS = {
             ("MANXB", "Mã nhà xuất bản:", "Ví dụ: NXB001", 20, True),
             ("TENNXB", "Tên nhà xuất bản:", "Nhập tên nhà xuất bản", 100, True),
             ("DIACHI", "Địa chỉ:", "Nhập địa chỉ (không bắt buộc)", 255, False),
+        ],
+    },
+    "book_categories": {
+        "title": "QUẢN LÝ DANH MỤC SÁCH",
+        "add_label": "Thêm danh mục sách",
+        "table": "DANH_MUC_SACH",
+        "id_column": "MADMS",
+        "code_prefix": "DMS",
+        "search_columns": ["MADMS", "TENDMS"],
+        "select_sql": "SELECT MADMS, TENDMS FROM dbo.DANH_MUC_SACH WHERE ISNULL(IS_DELETED, 0) = 0 ORDER BY MADMS",
+        "insert_sql": "INSERT INTO dbo.DANH_MUC_SACH (MADMS, TENDMS, IS_DELETED) VALUES (?, ?, 0)",
+        "update_sql": "UPDATE dbo.DANH_MUC_SACH SET TENDMS = ? WHERE MADMS = ? AND ISNULL(IS_DELETED, 0) = 0",
+        "delete_sql": "UPDATE dbo.DANH_MUC_SACH SET IS_DELETED = 1 WHERE MADMS = ? AND ISNULL(IS_DELETED, 0) = 0",
+        "headers": ["Mã danh mục", "Tên danh mục sách"],
+        "fields": [
+            ("MADMS", "Mã danh mục sách:", "Ví dụ: DMS001", 20, True),
+            ("TENDMS", "Tên danh mục sách:", "Nhập tên danh mục sách", 100, True),
         ],
     },
     "brands": {

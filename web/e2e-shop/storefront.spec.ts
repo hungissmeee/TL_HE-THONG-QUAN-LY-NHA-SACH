@@ -152,7 +152,7 @@ async function mockApi(
     }
     if(path.endsWith("/orders/lookup")&&method==="POST"){
       const b=req.postDataJSON();return b.order_code===order.order_code&&b.receiver_phone===order.receiver.phone?
-        respond({item:order}):respond({detail:"Không tìm thấy đơn hàng."},404);
+        respond({item:{...order,tracking}}):respond({detail:"Không tìm thấy đơn hàng."},404);
     }
     if(path.endsWith("/orders/"+order.order_code)&&method==="GET")return respond({
       ...order,status:currentOrderStatus,payment_status:currentPaymentStatus,

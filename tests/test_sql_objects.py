@@ -51,6 +51,9 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertTrue(SCRIPT_FILE.is_file())
         self.assertTrue(OBJECTS_FILE.is_file())
         self.assertIn("CREATE DATABASE CSDLQLNHASACH", self.script)
+        self.assertIn("MADMS VARCHAR(20) NULL", self.script)
+        self.assertIn("FK_DANH_MUC_SACH_SACH", self.script)
+        self.assertIn("COL_LENGTH(N'dbo.SACH', N'MADMS')", self.sql)
         self.assertIn("USE CSDLQLNHASACH;", self.script)
         self.assertIn("USE CSDLQLNHASACH;", self.sql)
         self.assertNotIn("database/migrations", self.script.lower())
@@ -60,6 +63,9 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("CREATE OR ALTER VIEW", self.sql)
         self.assertIn("CREATE OR ALTER TRIGGER", self.sql)
         self.assertIn("CREATE OR ALTER PROCEDURE", self.sql)
+        self.assertIn("INSERT INTO dbo.DANH_MUC_SACH", self.sql)
+        self.assertIn("@MADMS VARCHAR(20) = NULL", self.sql)
+        self.assertIn("MADMS = @MADMS", self.sql)
 
     def test_fresh_install_creates_base_and_online_tables(self):
         created = {
@@ -71,7 +77,7 @@ class SqlServerObjectTests(unittest.TestCase):
         expected = {
             "CA_LAM_VIEC", "CHUONG_TRINH_KM", "NHA_CUNG_CAP",
             "NHA_XUAT_BAN", "NHAN_VIEN", "SAN_PHAM", "TAC_GIA",
-            "THE_LOAI", "THUONG_HIEU", "HOA_DON", "LAMCA",
+            "THE_LOAI", "DANH_MUC_SACH", "THUONG_HIEU", "HOA_DON", "LAMCA",
             "PHIEU_NHAP", "SACH", "SAN_PHAM_KHAC", "CHI_TIET_HOA_DON",
             "CHI_TIET_PHIEU_NHAP", "PHIEU_DOI_TRA", "THUOC_TG",
             "THUOC_TL", "CHI_TIET_DOI_TRA", "ANH_SAN_PHAM",

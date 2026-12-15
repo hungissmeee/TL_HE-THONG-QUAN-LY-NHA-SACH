@@ -26,8 +26,10 @@ def _service(context: AuthenticatedContext, catalog_type: str) -> CatalogService
     return CatalogService(CatalogRepository(context.db, catalog_type))
 
 
-def _require_catalog_access(context: AuthenticatedContext) -> None:
-    if "authors" not in set(context.principal.get("permissions") or []):
+def _require_catalog_access(context: AuthenticatedContext, catalog_type: str) -> None:
+    permissions = set(context.principal.get("permissions") or [])
+    required = "book_categories" if catalog_type == "book_categories" else "authors"
+    if required not in permissions:
         raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý danh mục.")
 
 
@@ -48,7 +50,7 @@ def list_catalog_records(
     keyword: str = Query(default="", max_length=200),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_catalog_access(context)
+    _require_catalog_access(context, catalog_type)
     service = _service(context, catalog_type)
     try:
         records = service.list_records(keyword)
@@ -75,7 +77,7 @@ def next_catalog_code(
     catalog_type: str,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_catalog_access(context)
+    _require_catalog_access(context, catalog_type)
     service = _service(context, catalog_type)
     try:
         return {"code": service.preview_next_code()}
@@ -90,7 +92,7 @@ def create_catalog_record(
     payload: CatalogWrite,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_catalog_access(context)
+    _require_catalog_access(context, catalog_type)
     service = _service(context, catalog_type)
     try:
         config = CATALOGS[catalog_type]
@@ -116,7 +118,7 @@ def update_catalog_record(
     payload: CatalogWrite,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_catalog_access(context)
+    _require_catalog_access(context, catalog_type)
     service = _service(context, catalog_type)
     try:
         config = CATALOGS[catalog_type]
@@ -136,7 +138,7 @@ def delete_catalog_record(
     record_code: str,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_catalog_access(context)
+    _require_catalog_access(context, catalog_type)
     service = _service(context, catalog_type)
     try:
         if not service.can_soft_delete():

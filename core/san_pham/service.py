@@ -78,6 +78,8 @@ class SanPhamService:
             if not publisher:
                 raise ValueError("Vui lòng chọn nhà xuất bản.")
             payload["manxb"] = publisher
+            category = str(payload.get("madms") or "").strip()
+            payload["madms"] = category or None
             payload["isbn"] = str(payload.get("isbn") or "").strip() or None
             if payload["isbn"] and len(payload["isbn"]) > 20:
                 raise ValueError("ISBN không được vượt quá 20 ký tự.")

@@ -3,7 +3,7 @@ import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X }
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
-type CatalogKey = "authors" | "genres" | "publishers" | "brands";
+type CatalogKey = "authors" | "genres" | "publishers" | "brands" | "book_categories";
 type CatalogItem = { code: string; name: string; extra: string | null };
 type CatalogResponse = { items: CatalogItem[]; permissions: { can_add: boolean; can_edit: boolean; can_delete: boolean } };
 type LookupItem = { code: string; name: string; is_deleted: boolean };
@@ -11,7 +11,7 @@ type Product = {
   masp: string; tensp: string; loai: string; dvt: string;
   gianhap: number | string | null; giaban: number | string | null; slton: number;
   vat: number | string | null; barcode: string | null; image_url?: string | null;
-  isbn?: string | null; namxb?: number | null; manxb?: string | null;
+  isbn?: string | null; namxb?: number | null; manxb?: string | null; madms?: string | null; ten_danh_muc?: string | null;
   ngaysx?: string | null; math?: string | null;
   authors?: string[]; genres?: string[];
   selected_author_codes?: string[]; selected_genre_codes?: string[];
@@ -24,20 +24,21 @@ type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boo
 type ProductWrite = {
   tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
   product_type: "book" | "other"; isbn: string | null; namxb: number | null;
-  manxb: string | null; authors: string[]; genres: string[];
+  manxb: string | null; madms: string | null; authors: string[]; genres: string[];
   ngaysx: string | null; math: string | null;
   short_description: string | null; description: string | null;
   slug: string | null; show_online: boolean;
 };
-const labels: Record<CatalogKey,string> = {authors:"Tác giả",genres:"Thể loại",publishers:"Nhà xuất bản",brands:"Thương hiệu"};
-const extraLabels: Record<CatalogKey,string> = {authors:"",genres:"",publishers:"Địa chỉ",brands:"Xuất xứ"};
-const codeLabels: Record<CatalogKey,string> = {authors:"Mã tác giả",genres:"Mã thể loại",publishers:"Mã NXB",brands:"Mã thương hiệu"};
-const nameLabels: Record<CatalogKey,string> = {authors:"Tên tác giả",genres:"Tên thể loại",publishers:"Tên nhà xuất bản",brands:"Tên thương hiệu"};
+const labels: Record<CatalogKey,string> = {authors:"Tác giả",genres:"Thể loại",publishers:"Nhà xuất bản",brands:"Thương hiệu",book_categories:"Danh mục sách"};
+const extraLabels: Record<CatalogKey,string> = {authors:"",genres:"",publishers:"Địa chỉ",brands:"Xuất xứ",book_categories:""};
+const codeLabels: Record<CatalogKey,string> = {authors:"Mã tác giả",genres:"Mã thể loại",publishers:"Mã NXB",brands:"Mã thương hiệu",book_categories:"Mã danh mục sách"};
+const nameLabels: Record<CatalogKey,string> = {authors:"Tên tác giả",genres:"Tên thể loại",publishers:"Tên nhà xuất bản",brands:"Tên thương hiệu",book_categories:"Tên danh mục sách"};
 const descriptions: Record<CatalogKey,string> = {
   authors:"Quản lý thông tin tác giả được sử dụng khi khai báo sách.",
   genres:"Quản lý thể loại và liên kết thể loại với sách.",
   publishers:"Quản lý nhà xuất bản và thông tin địa chỉ.",
-  brands:"Quản lý thương hiệu và xuất xứ sản phẩm khác."
+  brands:"Quản lý thương hiệu và xuất xứ sản phẩm khác.",
+  book_categories:"Phân nhóm sách theo danh mục riêng, độc lập với thể loại."
 };
 function ErrorMessage({message,onClose}:{message:string;onClose?:()=>void}) {
   return message ? <div className="business-error"><AlertCircle size={16}/><span>{message}</span>{onClose && <button onClick={onClose} aria-label="Đóng"><X size={15}/></button>}</div> : null;
@@ -219,10 +220,11 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
 
 function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:()=>void}) {
   const isEdit=product!==null;
-  const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[]});
+  const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[],book_categories:[]});
   const [type,setType]=useState<"book"|"other">(product?.loai==="Sản phẩm khác"?"other":"book");
   const [publisher,setPublisher]=useState(product?.manxb||"");const [brand,setBrand]=useState(product?.math||"");
   const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
+  const [bookCategory,setBookCategory]=useState(product?.madms||"");
   const [nextCode,setNextCode]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
   const [imageFile,setImageFile]=useState<File|null>(null);
   const [imageAssetPath,setImageAssetPath]=useState(
@@ -248,6 +250,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         const params=new URLSearchParams();
         if(product?.manxb)params.set("selected_publisher",product.manxb);
         if(product?.math)params.set("selected_brand",product.math);
+        if(product?.madms)params.set("selected_book_category",product.madms);
         (product?.selected_author_codes||[]).forEach(x=>params.append("selected_author_codes",x));
         (product?.selected_genre_codes||[]).forEach(x=>params.append("selected_genre_codes",x));
         const [data,code]=await Promise.all([
@@ -267,7 +270,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
     if(type==="book"&&!publisher){setError("Vui lòng chọn nhà xuất bản.");return;}
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
-    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,slug:val("slug")||null,show_online:form.get("show_online")==="on"};
+    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,madms:type==="book"?bookCategory||null:null,authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,slug:val("slug")||null,show_online:form.get("show_online")==="on"};
     if(imageFile&&imageFile.size>5*1024*1024){setError("Ảnh sản phẩm không được vượt quá 5 MB.");return;}
     setSaving(true);setError("");
     try{
@@ -313,6 +316,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
         <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
         <div className="span-2"><LookupSelect label="Nhà xuất bản" items={lookups.publishers||[]} selected={publisher} onChange={setPublisher}/></div>
+        <div className="span-2"><LookupSelect label="Danh mục sách" items={lookups.book_categories||[]} selected={bookCategory} onChange={setBookCategory}/></div>
       </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
       :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):localToday()}/></label><LookupSelect label="Thương hiệu" items={lookups.brands||[]} selected={brand} onChange={setBrand}/></div></div>}
       <div className="subform-section">

@@ -867,10 +867,12 @@ def list_store_products(
                 (SELECT STRING_AGG(TL.TENTL, N', ')
                  FROM dbo.THUOC_TL TTL
                  INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-                 WHERE TTL.MASP = SP.MASP) AS THE_LOAI
+                 WHERE TTL.MASP = SP.MASP) AS THE_LOAI,
+                DMS.TENDMS AS DANH_MUC_SACH
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.DANH_MUC_SACH DMS ON DMS.MADMS = S.MADMS
             LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
             LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
             OUTER APPLY (
@@ -930,6 +932,7 @@ def list_store_products(
             "isbn": row[15] if len(row) > 15 else None,
             "publication_year": row[16] if len(row) > 16 else None,
             "genre_names": row[17] if len(row) > 17 else None,
+            "category_name": row[18] if len(row) > 18 else None,
         } for row in cursor.fetchall()]
         return {
             "items": items,
@@ -957,9 +960,11 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
                      WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
                      ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
+                DMS.TENDMS AS DANH_MUC_SACH
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.DANH_MUC_SACH DMS ON DMS.MADMS = S.MADMS
             LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
             LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
             OUTER APPLY (
@@ -1002,7 +1007,7 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                 "stock_quantity": row[8], "isbn": row[9], "publication_year": row[10],
                 "publisher": row[11], "manufactured_at": row[12],
                 "brand": row[13], "brand_origin": row[14],
-                "product_type": row[15],
+                "product_type": row[15], "category_name": row[16],
                 "authors": authors, "genres": genres, "images": images,
             }
         }

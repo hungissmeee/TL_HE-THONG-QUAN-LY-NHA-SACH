@@ -132,7 +132,8 @@ class SanPhamRepository:
                     V.LOAI_SAN_PHAM, V.ISBN, V.NAMXB, V.MANXB,
                     V.NGAYSX, V.MATH, V.BARCODE,
                     SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                    SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
+                    SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH,
+                    V.MADMS, V.TENDMS
                 FROM dbo.vw_ThongTinSanPham V
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
                 OUTER APPLY (
@@ -158,6 +159,7 @@ class SanPhamRepository:
                 "vat": row[6], "loai": row[7], "isbn": row[8],
                 "namxb": row[9], "manxb": row[10], "ngaysx": row[11],
                 "math": row[12], "barcode": row[13],
+                "madms": extra(20), "ten_danh_muc": extra(21),
                 "slug": extra(14), "short_description": extra(15),
                 "description": extra(16), "show_online": bool(extra(17)),
                 "web_updated_at": extra(18), "image_url": extra(19),
@@ -188,6 +190,7 @@ class SanPhamRepository:
         selected_genre_codes=None,
         selected_authors=None,
         selected_genres=None,
+        selected_book_category=None,
     ):
         """Lấy lookup đang hoạt động và giữ lựa chọn đã xóa mềm."""
         conn = self._connection()
@@ -256,6 +259,15 @@ class SanPhamRepository:
             genres = [tuple(row) for row in cursor.fetchall()]
 
             cursor.execute("""
+                SELECT MADMS, TENDMS, ISNULL(IS_DELETED, 0)
+                FROM dbo.DANH_MUC_SACH
+                WHERE ISNULL(IS_DELETED, 0) = 0
+                   OR (? IS NOT NULL AND MADMS = ?)
+                ORDER BY TENDMS;
+            """, selected_book_category, selected_book_category)
+            book_categories = [tuple(row) for row in cursor.fetchall()]
+
+            cursor.execute("""
                 SELECT MATH, TENTH, ISNULL(IS_DELETED, 0)
                 FROM dbo.THUONG_HIEU
                 WHERE ISNULL(IS_DELETED, 0) = 0
@@ -268,6 +280,7 @@ class SanPhamRepository:
                 "publishers": publishers,
                 "authors": authors,
                 "genres": genres,
+                "book_categories": book_categories,
                 "brands": brands,
             }
         finally:
@@ -403,6 +416,7 @@ class SanPhamRepository:
                 DECLARE @BrandCode VARCHAR(20) = ?;
                 DECLARE @Authors NVARCHAR(MAX) = ?;
                 DECLARE @Genres NVARCHAR(MAX) = ?;
+                DECLARE @BookCategoryCode VARCHAR(20) = ?;
 
                 EXEC dbo.sp_LuuSanPham
                     @MASP = @ProductCode,
@@ -415,6 +429,7 @@ class SanPhamRepository:
                     @ISBN = @Isbn,
                     @NAMXB = @PublishYear,
                     @MANXB = @PublisherCode,
+                    @MADMS = @BookCategoryCode,
                     @NGAYSX = @ManufacturedAt,
                     @MATH = @BrandCode,
                     @AuthorsJson = @Authors,
@@ -426,6 +441,7 @@ class SanPhamRepository:
                 data["giaban"], data["vat"],
                 data.get("isbn"), data.get("namxb"), data.get("manxb"),
                 data.get("ngaysx"), data.get("math"), authors_json, genres_json,
+                data.get("madms"),
             )
             row = cursor.fetchone()
             if row is None or not row[0]:

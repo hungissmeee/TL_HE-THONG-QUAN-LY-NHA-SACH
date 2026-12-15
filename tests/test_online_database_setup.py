@@ -53,6 +53,8 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
 
     def test_consolidated_sql_script_creates_least_privilege_storefront_login(self):
         script = (ROOT / "database" / "script.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("CREATE TABLE dbo.DANH_MUC_SACH", script)
+        self.assertIn("MADMS VARCHAR(20) NULL", script)
         self.assertIn("CREATE LOGIN [bookhub_online_api]", script)
         self.assertIn("CREATE USER [bookhub_online_api] FOR LOGIN [bookhub_online_api]", script)
         self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online_api]", script)

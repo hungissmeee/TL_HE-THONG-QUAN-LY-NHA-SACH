@@ -486,6 +486,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     if (url.pathname === "/api/v1/products/lookups" && method === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         publishers: [{ code: "NXB001", name: "NXB Thử nghiệm", is_deleted: false }],
+        book_categories: [{ code: "DMS001", name: "Văn học", is_deleted: false }],
         authors: [], genres: [], brands: [],
       }) });
     }
@@ -516,6 +517,10 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await publisher.fill("NXB Thử nghiệm");
   await dialog.getByRole("option", { name: /NXB Thử nghiệm/ }).click();
   await expect(publisher).toHaveValue("NXB Thử nghiệm");
+  const category = dialog.getByRole("combobox", { name: "Danh mục sách" });
+  await category.fill("Văn học");
+  await dialog.getByRole("option", { name: /Văn học/ }).click();
+  await expect(category).toHaveValue("Văn học");
   await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
 
   await expect(page.getByText("Sách kiểm thử")).toBeVisible();
@@ -525,6 +530,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     giaban: "25000",
     product_type: "book",
     manxb: "NXB001",
+    madms: "DMS001",
     authors: [],
     genres: [],
   });

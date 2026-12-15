@@ -16,7 +16,7 @@ import { ShiftsPage } from "./ShiftsPage";
 import { ReportsPage } from "./ReportsPage";
 import { OnlineOrdersPage } from "./OnlineOrdersPage";
 
-type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "report_center" | "employees" | "shifts" | "online_orders";
+type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
 type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
@@ -38,6 +38,7 @@ const navGroups: NavGroup[] = [
     { key: "genres", label: "Thể loại", icon: Tags },
     { key: "publishers", label: "Nhà xuất bản", icon: BookOpen },
     { key: "brands", label: "Thương hiệu", icon: Boxes },
+    { key: "book_categories", label: "Danh mục sách", icon: BookOpen },
   ] },
   { key: "reports", title: "BÁO CÁO", expanded: false, items: [{ key: "report_center", label: "Trung tâm báo cáo", icon: FileBarChart }] },
   { key: "people", title: "QUẢN LÝ NHÂN SỰ", expanded: true, items: [
@@ -49,7 +50,7 @@ const pageTitles: Record<PageKey, string> = {
   home:"Tổng quan", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
   products:"Sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập",
   authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
-  brands:"Thương hiệu", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
+  brands:"Thương hiệu", book_categories:"Danh mục sách", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
 };
 
 const ACTIVE_PAGE_STORAGE_KEY = "bookhub.activePage";
@@ -265,7 +266,7 @@ function ManagementApp() {
       </header>
       <div className="page-content">
         {notice && <div className="inline-notice"><AlertCircle size={16} />{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
-        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} /> : (["authors", "genres", "publishers", "brands"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}

@@ -55,6 +55,7 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
              ("NXB001", "Nhà xuất bản", "Hà Nội")),
             ("brands", ("MATH", "TENTH", "XUATXU"),
              ("TH001", "Thương hiệu", "Việt Nam")),
+            ("book_categories", ("MADMS", "TENDMS"), ("DMS001", "Văn học")),
         ]
         for catalog_type, columns, row in cases:
             with self.subTest(catalog_type=catalog_type):
@@ -84,6 +85,14 @@ class CatalogRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(cursor.calls[0][1], ("NXB", "NXB"))
         self.assertEqual(connection.commits, 1)
         self.assertEqual(connection.rollbacks, 0)
+
+    def test_book_category_code_preview_uses_dms_prefix(self):
+        repository, cursor, _ = self.repository(
+            catalog_type="book_categories", one=("DMS001",)
+        )
+        self.assertEqual(repository.preview_next_code(), "DMS001")
+        self.assertIn("FROM dbo.DANH_MUC_SACH", cursor.calls[0][0])
+        self.assertEqual(cursor.calls[0][1], ("DMS", "DMS"))
 
     def test_service_and_repository_share_the_same_method_contract(self):
         repository, cursor, _ = self.repository(

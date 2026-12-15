@@ -69,6 +69,7 @@ class ProductWrite(BaseModel):
     isbn: str | None = Field(default=None, max_length=20)
     namxb: int | None = Field(default=None, ge=0, le=9999)
     manxb: str | None = Field(default=None, max_length=20)
+    madms: str | None = Field(default=None, max_length=20)
     authors: list[str] = Field(default_factory=list, max_length=100)
     genres: list[str] = Field(default_factory=list, max_length=100)
     ngaysx: date | None = None
@@ -141,6 +142,7 @@ def product_lookups(
     selected_brand: str | None = None,
     selected_author_codes: list[str] = Query(default=[]),
     selected_genre_codes: list[str] = Query(default=[]),
+    selected_book_category: str | None = None,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     require_page(context, "products")
@@ -150,11 +152,13 @@ def product_lookups(
             selected_brand=selected_brand,
             selected_author_codes=selected_author_codes,
             selected_genre_codes=selected_genre_codes,
+            selected_book_category=selected_book_category,
         )
         mappings = {
             "publishers": ("code", "name", "is_deleted"),
             "authors": ("code", "name", "is_deleted"),
             "genres": ("code", "name", "is_deleted"),
+            "book_categories": ("code", "name", "is_deleted"),
             "brands": ("code", "name", "is_deleted"),
         }
         result = {}

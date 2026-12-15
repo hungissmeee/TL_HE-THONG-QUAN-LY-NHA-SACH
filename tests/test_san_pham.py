@@ -33,6 +33,7 @@ class ProductServiceTests(unittest.TestCase):
             "isbn": "9786040000000",
             "namxb": "2025",
             "manxb": "NXB001",
+            "madms": "DMS001",
             "authors": ["TG001", "TG001", "TG002"],
             "genres": ["TL001"],
         }
@@ -46,6 +47,7 @@ class ProductServiceTests(unittest.TestCase):
         self.assertEqual(payload["vat"], Decimal("8"))
         self.assertEqual(payload["authors"], ["TG001", "TG002"])
         self.assertEqual(payload["genres"], ["TL001"])
+        self.assertEqual(payload["madms"], "DMS001")
 
     def test_save_edit_passes_existing_product_code(self):
         code = self.service.save_product(self.valid_book(), product_code="SP023")
@@ -188,7 +190,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         edit_row = (
             "SP001", "Sách thử", "Cuốn", Decimal("50000"), Decimal("75000"),
             2, Decimal("8"), "Sách", "9786040000000", 2025,
-            "NXB001", None, None, "893001",
+            "NXB001", None, None, "893001", "DMS001", "Văn học",
         )
         repository, cursor, _ = self.repository(
             one_results=[edit_row],
@@ -197,6 +199,8 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         result = repository.get_product_for_edit("SP001")
         self.assertEqual(result["selected_author_codes"], {"TG001"})
         self.assertEqual(result["selected_genre_codes"], {"TL001"})
+        self.assertEqual(result["madms"], "DMS001")
+        self.assertEqual(result["ten_danh_muc"], "Văn học")
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[0][0])
         self.assertEqual(cursor.calls[0][1], ("SP001",))
         self.assertIn("SELECT MATG FROM dbo.THUOC_TG", cursor.calls[1][0])
@@ -208,6 +212,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
                 [("NXB001", "NXB A", 1)],
                 [("TG001", "Tác giả cũ", 1)],
                 [("TL001", "Thể loại cũ", 1)],
+                [("DMS001", "Danh mục sách cũ", 1)],
                 [("TH001", "Thương hiệu", 0)],
             ]
         )
@@ -216,19 +221,23 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
             selected_brand="TH001",
             selected_authors={"TG001"},
             selected_genres={"TL001"},
+            selected_book_category="DMS001",
         )
         self.assertEqual(result["publishers"][0][2], 1)
         self.assertEqual(result["authors"][0][0], "TG001")
         self.assertEqual(result["genres"][0][0], "TL001")
+        self.assertEqual(result["book_categories"][0][0], "DMS001")
         self.assertEqual(result["brands"][0][0], "TH001")
         self.assertIn("FROM dbo.NHA_XUAT_BAN", cursor.calls[0][0])
         self.assertIn("OPENJSON(@SelectedAuthorsJson)", cursor.calls[1][0])
         self.assertIn("OPENJSON(@SelectedGenresJson)", cursor.calls[2][0])
-        self.assertIn("FROM dbo.THUONG_HIEU", cursor.calls[3][0])
+        self.assertIn("FROM dbo.DANH_MUC_SACH", cursor.calls[3][0])
+        self.assertIn("FROM dbo.THUONG_HIEU", cursor.calls[4][0])
         self.assertEqual(cursor.calls[1][1], ('["TG001"]',))
         self.assertEqual(cursor.calls[2][1], ('["TL001"]',))
         self.assertEqual(cursor.calls[0][1], ("NXB001", "NXB001"))
-        self.assertEqual(cursor.calls[3][1], ("TH001", "TH001"))
+        self.assertEqual(cursor.calls[3][1], ("DMS001", "DMS001"))
+        self.assertEqual(cursor.calls[4][1], ("TH001", "TH001"))
 
     def test_book_details_use_direct_selects(self):
         repository, cursor, _ = self.repository(

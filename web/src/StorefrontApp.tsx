@@ -12,6 +12,7 @@ type Product = {
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
   isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
+  category_name?:string|null;
 };
 type ProductDetail = Product & {
   description:string|null; isbn:string|null; publication_year:number|null;
@@ -233,7 +234,7 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
     ? [authorsText,product.publisher].filter(Boolean).join(" · ")
     : [product.brand,product.brand_origin,product.unit].filter(Boolean).join(" · ");
   const metadataText=isBook
-    ? [product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
+    ? [product.category_name,product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+String(product.manufactured_at).slice(0,10)):"";
   return <article className="book-card product-card">
     <a className="book-cover" href={"/products/"+encodeURIComponent(key)}
@@ -868,6 +869,7 @@ function StorefrontApp(){
                 {detailIsBook&&detail.isbn&&<div><dt>ISBN</dt><dd>{detail.isbn}</dd></div>}
                 {detailIsBook&&detail.publication_year&&<div><dt>Năm xuất bản</dt><dd>{detail.publication_year}</dd></div>}
                 {detailIsBook&&detail.publisher&&<div><dt>Nhà xuất bản</dt><dd>{detail.publisher}</dd></div>}
+                {detailIsBook&&detail.category_name&&<div><dt>Danh mục sách</dt><dd>{detail.category_name}</dd></div>}
                 {detailIsBook&&detail.genres.length>0&&<div><dt>Thể loại</dt><dd>{detail.genres.join(", ")}</dd></div>}
                 {!detailIsBook&&detail.brand_origin&&<div><dt>Xuất xứ</dt><dd>{detail.brand_origin}</dd></div>}
                 {!detailIsBook&&detail.manufactured_at&&<div><dt>Ngày sản xuất</dt><dd>{dateTime(detail.manufactured_at)}</dd></div>}
