@@ -133,6 +133,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0, 1);
         """, "create principals and seed product")
 
+        # Cashier invoice lookup reads the shared active-shift view.
+        self.execute_as("ci_cashier", "SELECT MACA, StartAt, EndAt FROM dbo.vw_ThongTinCaLamViec;")
+
         # Exercise guest cart, checkout, order lines, reservations, history and payment DML.
         self.execute_as("ci_store_api", """
         INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)

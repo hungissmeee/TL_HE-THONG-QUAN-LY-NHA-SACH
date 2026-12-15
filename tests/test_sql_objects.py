@@ -151,6 +151,7 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("@Now < C.EndAt", procedure)
         self.assertNotIn("CAST(C.NGAYLAM AS DATE) = CAST(SYSDATETIME() AS DATE)", procedure)
         self.assertNotIn("CAST(SYSDATETIME() AS TIME)", procedure)
+        self.assertIn("GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_ThuNgan", self.sql)
 
     def test_views_triggers_and_stored_procedures_are_installed(self):
         views = set(re.findall(

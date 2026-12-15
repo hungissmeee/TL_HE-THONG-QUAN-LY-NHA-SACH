@@ -4315,6 +4315,7 @@ GO
    ========================================================= */
 
 GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_ThuNgan;
 
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLyDoiTra TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_QuanLy;
