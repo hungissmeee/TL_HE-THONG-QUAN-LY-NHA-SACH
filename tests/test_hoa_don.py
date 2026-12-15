@@ -203,7 +203,7 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
         cursor = self.CaptureCursor(one=one, many=many)
         return HoaDonRepository(self.CaptureConnection(cursor)), cursor
 
-    def test_employee_and_active_shift_are_loaded_by_procedure(self):
+    def test_employee_and_active_shift_supports_overnight_schedule_windows(self):
         row = (
             "NV01", "Nhân viên A", "Thu ngân",
             12, 2, "2026-11-30", "12:00", "17:00",
@@ -221,6 +221,10 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
             },
         )
         self.assertIn("FROM dbo.NHAN_VIEN NV", cursor.calls[0][0])
+        self.assertIn("dbo.vw_ThongTinCaLamViec C", cursor.calls[0][0])
+        self.assertIn("@Now >= C.StartAt", cursor.calls[0][0])
+        self.assertIn("@Now < C.EndAt", cursor.calls[0][0])
+        self.assertNotIn("CAST(C.NGAYLAM AS DATE) = CONVERT(DATE, @Now)", cursor.calls[0][0])
         self.assertEqual(cursor.calls[0][1], ("NV01",))
 
     def test_admin_without_employee_record_gets_system_fallback(self):
