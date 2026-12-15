@@ -6,6 +6,7 @@ import os
 import re
 import time
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 import pyodbc
