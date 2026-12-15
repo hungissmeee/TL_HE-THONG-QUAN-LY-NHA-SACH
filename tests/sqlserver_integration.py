@@ -147,21 +147,21 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
             TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
             TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
-            GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN,
+            GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
             IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
         )
         VALUES (
             'CI-ORDER', 'CI-GUEST', 'CHO_XAC_NHAN', 'COD_CHO_THU',
             N'Guest Buyer', '0900000000', 'guest@example.test',
             N'Tỉnh A', N'Quận B', N'Phường C', N'123 Test Street',
-            NULL, 100000, 0, 30000, 130000,
+            NULL, 100000, 0, 30000,
             'ci-session:checkout-1', REPLICATE('A',64), REPLICATE('B',64), SYSUTCDATETIME()
         );
 
         INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE (
-            MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM, THANH_TIEN
+            MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM
         )
-        VALUES ('CI-ORDER', 'CI-PROD', N'BookHub integration product', 100000, 0, 1, 0, 100000);
+        VALUES ('CI-ORDER', 'CI-PROD', N'BookHub integration product', 100000, 0, 1, 0);
 
         INSERT INTO dbo.GIU_HANG_DON_HANG (MADH, MASP, SOLUONG_GIU, HAN_GIU, TRANGTHAI)
         VALUES ('CI-ORDER', 'CI-PROD', 1, DATEADD(hour,1,SYSUTCDATETIME()), 'DANG_GIU');
@@ -184,6 +184,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE WHERE MADH='CI-ORDER'"
         ).fetchone()[0]
         self.assertEqual(order_count, 1)
+        calculated_total = self.database.cursor().execute("""
+            SELECT CAST(TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN AS DECIMAL(15,2))
+            FROM dbo.DON_HANG_ONLINE WHERE MADH='CI-ORDER'
+        """).fetchone()[0]
+        self.assertEqual(calculated_total, Decimal("130000.00"))
+        calculated_line_total = self.database.cursor().execute("""
+            SELECT CAST(DONGIA * SOLUONG - TIEN_GIAM AS DECIMAL(15,2))
+            FROM dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH='CI-ORDER' AND MASP='CI-PROD'
+        """).fetchone()[0]
+        self.assertEqual(calculated_line_total, Decimal("100000.00"))
 
         # Customer address operations are available to the storefront API role.
         self.execute_as("ci_store_api", """
@@ -207,7 +217,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
         denied_base_inserts = (
             "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",
-            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, QUAN_HUYEN, DIA_CHI_GIAO_HANG, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN, TONG_THANH_TOAN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', N'A', N'B', N'C', 0, 0, 0, 0);",
+            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, QUAN_HUYEN, DIA_CHI_GIAO_HANG, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', N'A', N'B', N'C', 0, 0, 0);",
         )
         for index, statement in enumerate(denied_base_inserts, start=1):
             connection = connect("CSDLQLNHASACH")

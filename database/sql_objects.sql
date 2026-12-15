@@ -64,98 +64,90 @@ GO
    0.1. SCHEMA NORMALIZATION - BCNF AND FLEXIBLE SHIFT HOURS
    ========================================================= */
 
-SET XACT_ABORT ON;
-BEGIN TRY
-    BEGIN TRANSACTION;
+DECLARE @OrderTotalMismatch BIT = 0;
+IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql
+        N'SELECT @Mismatch = CASE WHEN EXISTS (
+              SELECT 1 FROM dbo.DON_HANG_ONLINE
+              WHERE TONG_THANH_TOAN <> (TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN)
+          ) THEN 1 ELSE 0 END;',
+        N'@Mismatch BIT OUTPUT',
+        @Mismatch = @OrderTotalMismatch OUTPUT;
 
-    DECLARE @OrderTotalMismatch BIT = 0;
-    DECLARE @LineTotalMismatch BIT = 0;
+    IF @OrderTotalMismatch = 1
+        THROW 53010, N'Không thể bỏ TONG_THANH_TOAN: có đơn hàng không khớp công thức TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN. Hãy kiểm tra dữ liệu trước.', 1;
+END;
+GO
 
-    IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
-    BEGIN
-        EXEC sys.sp_executesql
-            N'SELECT @Mismatch = CASE WHEN EXISTS (
-                  SELECT 1 FROM dbo.DON_HANG_ONLINE
-                  WHERE TONG_THANH_TOAN <> (TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN)
-              ) THEN 1 ELSE 0 END;',
-            N'@Mismatch BIT OUTPUT',
-            @Mismatch = @OrderTotalMismatch OUTPUT;
+DECLARE @LineTotalMismatch BIT = 0;
+IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
+BEGIN
+    EXEC sys.sp_executesql
+        N'SELECT @Mismatch = CASE WHEN EXISTS (
+              SELECT 1 FROM dbo.CHI_TIET_DON_HANG_ONLINE
+              WHERE THANH_TIEN <> (DONGIA * SOLUONG - TIEN_GIAM)
+          ) THEN 1 ELSE 0 END;',
+        N'@Mismatch BIT OUTPUT',
+        @Mismatch = @LineTotalMismatch OUTPUT;
 
-        IF @OrderTotalMismatch = 1
-            THROW 53010, N'Không thể bỏ TONG_THANH_TOAN: có đơn hàng không khớp công thức TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN. Hãy kiểm tra dữ liệu trước.', 1;
-    END;
+    IF @LineTotalMismatch = 1
+        THROW 53011, N'Không thể bỏ THANH_TIEN: có dòng hàng không khớp công thức DONGIA * SOLUONG - TIEN_GIAM. Hãy kiểm tra dữ liệu trước.', 1;
+END;
+GO
 
-    IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
-    BEGIN
-        EXEC sys.sp_executesql
-            N'SELECT @Mismatch = CASE WHEN EXISTS (
-                  SELECT 1 FROM dbo.CHI_TIET_DON_HANG_ONLINE
-                  WHERE THANH_TIEN <> (DONGIA * SOLUONG - TIEN_GIAM)
-              ) THEN 1 ELSE 0 END;',
-            N'@Mismatch BIT OUTPUT',
-            @Mismatch = @LineTotalMismatch OUTPUT;
+IF OBJECT_ID(N'dbo.VW_ONLINE_DON_HANG_TAO', N'V') IS NOT NULL
+    DROP VIEW dbo.VW_ONLINE_DON_HANG_TAO;
+GO
 
-        IF @LineTotalMismatch = 1
-            THROW 53011, N'Không thể bỏ THANH_TIEN: có dòng hàng không khớp công thức DONGIA * SOLUONG - TIEN_GIAM. Hãy kiểm tra dữ liệu trước.', 1;
-    END;
+IF OBJECT_ID(N'dbo.CA_LAM_VIEC', N'U') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
+          AND name = N'CK_CA_LAM_VIEC_CA_CO_DINH'
+    )
+        ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH;
 
-    IF OBJECT_ID(N'dbo.VW_ONLINE_DON_HANG_TAO', N'V') IS NOT NULL
-        DROP VIEW dbo.VW_ONLINE_DON_HANG_TAO;
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
+          AND name = N'CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE'
+    )
+        ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE;
 
-    IF OBJECT_ID(N'dbo.CA_LAM_VIEC', N'U') IS NOT NULL
-    BEGIN
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-              AND name = N'CK_CA_LAM_VIEC_CA_CO_DINH'
-        )
-            ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH;
+    ALTER TABLE dbo.CA_LAM_VIEC
+        ADD CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE
+        CHECK (TGMO <> TGDONG);
+END;
+GO
 
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-              AND name = N'CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE'
-        )
-            ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE;
+IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+          AND name = N'CK_DH_ONLINE_TONG_THANH_TOAN'
+    )
+        ALTER TABLE dbo.DON_HANG_ONLINE
+            DROP CONSTRAINT CK_DH_ONLINE_TONG_THANH_TOAN;
 
-        ALTER TABLE dbo.CA_LAM_VIEC
-            ADD CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE
-            CHECK (TGMO <> TGDONG);
-    END;
+    ALTER TABLE dbo.DON_HANG_ONLINE DROP COLUMN TONG_THANH_TOAN;
+END;
+GO
 
-    IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
-    BEGIN
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
-              AND name = N'CK_DH_ONLINE_TONG_THANH_TOAN'
-        )
-            ALTER TABLE dbo.DON_HANG_ONLINE
-                DROP CONSTRAINT CK_DH_ONLINE_TONG_THANH_TOAN;
+IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM sys.check_constraints
+        WHERE parent_object_id = OBJECT_ID(N'dbo.CHI_TIET_DON_HANG_ONLINE')
+          AND name = N'CK_CT_DH_ONLINE_THANH_TIEN'
+    )
+        ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE
+            DROP CONSTRAINT CK_CT_DH_ONLINE_THANH_TIEN;
 
-        ALTER TABLE dbo.DON_HANG_ONLINE DROP COLUMN TONG_THANH_TOAN;
-    END;
-
-    IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
-    BEGIN
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.CHI_TIET_DON_HANG_ONLINE')
-              AND name = N'CK_CT_DH_ONLINE_THANH_TIEN'
-        )
-            ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE
-                DROP CONSTRAINT CK_CT_DH_ONLINE_THANH_TIEN;
-
-        ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE DROP COLUMN THANH_TIEN;
-    END;
-
-    COMMIT TRANSACTION;
-END TRY
-BEGIN CATCH
-    IF XACT_STATE() <> 0
-        ROLLBACK TRANSACTION;
-    THROW;
-END CATCH;
+    ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE DROP COLUMN THANH_TIEN;
+END;
 GO
 
 /* =========================================================
