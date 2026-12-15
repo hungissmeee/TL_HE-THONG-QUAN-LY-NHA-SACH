@@ -21,7 +21,7 @@ Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Kh�
 | Method | Endpoint | Mục đích |
 |---|---|---|
 | GET | `/api/v1/health/live` | Liveness check |
-| GET | `/api/v1/health/ready` | Kiểm tra backend và session store trong RAM |
+| GET | `/api/v1/health/ready` | Kiểm tra backend, session store và rate-limit trong SQL Server |
 | POST | `/api/v1/auth/login` | Xác thực SQL Login và tạo session |
 | GET | `/api/v1/auth/me` | Lấy người dùng/role/quyền hiện tại |
 | POST | `/api/v1/auth/change-password` | Đổi mật khẩu SQL Login hiện tại |
