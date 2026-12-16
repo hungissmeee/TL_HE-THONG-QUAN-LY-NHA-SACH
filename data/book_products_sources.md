@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 289 |
-| Có barcode | 302 |
-| Trong đó barcode riêng do nguồn ghi nhận | 42 |
-| Chưa có ISBN xác minh | 90 |
+| Có ISBN xác minh | 296 |
+| Có barcode | 312 |
+| Trong đó barcode riêng do nguồn ghi nhận | 45 |
+| Chưa có ISBN xác minh | 83 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -471,3 +471,32 @@ Nguồn nhà bán lẻ Nhân Văn hiển thị mã ở trường SKU/Mã sản p
 **Dã ngoại thảnh thơi — Afro, NXB Kim Đồng:**
 - Tập 15: ISBN 9786042417815 — https://nhanvan.vn/products/da-ngoai-thanh-thoi-yurucamp-tap-15 (mã sản phẩm; dự kiến phát hành 07/08/2026).
 
+
+
+### Tra cứu bổ sung lần 18 — Blue Box, Nokotan, Komi và Thiên Sứ Nhà Bên
+
+**Blue Box — Kouji Miura, NXB Kim Đồng:**
+- Blue Box - Tập 15: ISBN 9786042398121 — https://hikaru.vn/products/blue-box-tap-15-khong-co-chuyen-do-dau
+- Blue Box - Tập 16: ISBN 9786042398138 — https://suhamanga.vn/truyen/blue-box/tap-16
+- Blue Box - Tập 18: ISBN 9786042420358 — https://suhamanga.vn/truyen/blue-box/tap-18
+- Blue Box - Tập 19: ISBN 9786042420365 — https://suhamanga.vn/truyen/blue-box/tap-19-tang-kem-kep-file-giay
+
+**Nai tơ ngơ ngác Nokotan — Oshioshio, NXB Kim Đồng:**
+- Tập 6: ISBN 9786042235358 — https://nhanvan.vn/products/nai-to-ngo-ngac-nokotan-tap-6
+
+**Komi - Nữ Thần Sợ Giao Tiếp — Tomohito Oda, NXB Kim Đồng:**
+- Komi - Nữ Thần Sợ Giao Tiếp - Tập 25: ISBN 9786042284066 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-25/
+- Komi - Nữ Thần Sợ Giao Tiếp - Tập 31: ISBN 9786042396929 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-31
+
+**Thiên Sứ Nhà Bên (Manga) — tập 5:**
+- ISBN 9786042399678 — https://nhanvan.vn/products/thien-su-nha-ben-tap-5-manga
+
+**Hoa Thơm Kiêu Hãnh — Saka Mikami: barcode riêng của NXB/nhà bán lẻ:**
+- Hoa thơm kiêu hãnh - Tập 4: EAN-13 8934974210849 — https://nhanvan.vn/products/hoa-thom-kieu-hanh-tap-4
+- Hoa thơm kiêu hãnh - Tập 8: EAN-13 8934974211884 — https://nhanvan.vn/products/hoa-thom-kieu-hanh-tap-8
+- Hoa thơm kiêu hãnh - Tập 9: EAN-13 8934974212133 — https://nhanvan.vn/products/hoa-thom-kieu-hanh-tap-9
+Các mã 893… được lưu vào BARCODE_LOAI = EAN13_NXB, không điền vào ISBN.
+
+### Điều chỉnh dữ liệu cần xác minh lại — Hirayasumi tập 6
+
+Đã xoá mã 9786326042337 khỏi ISBN và barcode của Hirayasumi tập 6. Trang bán lẻ đang dùng chung mã này cho sản phẩm Tập 6 và combo Tập 1–6, nên không đủ căn cứ xác định là mã riêng của từng cuốn. Dữ liệu tiếp tục để trống cho tới khi có ảnh/mã trên bản in hoặc xác nhận ISBN riêng.

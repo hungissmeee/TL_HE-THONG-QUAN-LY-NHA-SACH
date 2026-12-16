@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 289)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 302)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 296)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 312)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -570,6 +570,59 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         title = "Dã ngoại thảnh thơi - Tập 15"
         self.assertEqual(products[title]["ISBN"], "9786042417815")
         self.assertEqual(products[title]["BARCODE"], "9786042417815")
+
+
+    def test_blue_box_volumes_15_16_18_19_have_verified_isbns(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Blue Box - Tập 15": "9786042398121",
+            "Blue Box - Tập 16": "9786042398138",
+            "Blue Box - Tập 18": "9786042420358",
+            "Blue Box - Tập 19": "9786042420365",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_nokotan_volume_6_has_verified_isbn(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Nai tơ ngơ ngác Nokotan - Tập 6"
+        self.assertEqual(products[title]["ISBN"], "9786042235358")
+        self.assertEqual(products[title]["BARCODE"], "9786042235358")
+
+    def test_komi_volumes_25_and_31_have_verified_isbns(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 25": "9786042284066",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 31": "9786042396929",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_tenshi_manga_volume_5_has_verified_isbn(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Thiên sứ nhà bên (Manga) - Tập 5"
+        self.assertEqual(products[title]["ISBN"], "9786042399678")
+        self.assertEqual(products[title]["BARCODE"], "9786042399678")
+
+    def test_hoa_thom_kieu_hanh_publisher_eans_are_not_isbns(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Hoa thơm kiêu hãnh - Tập 4": "8934974210849",
+            "Hoa thơm kiêu hãnh - Tập 8": "8934974211884",
+            "Hoa thơm kiêu hãnh - Tập 9": "8934974212133",
+        }
+        for title, barcode in expected.items():
+            self.assertEqual(products[title]["ISBN"], "")
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_hirayasumi_volume_6_ambiguous_combo_code_is_not_assigned(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 6"
+        self.assertEqual(products[title]["ISBN"], "")
+        self.assertEqual(products[title]["BARCODE"], "")
 
 
 if __name__ == "__main__":
