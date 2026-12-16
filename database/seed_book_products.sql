@@ -489,8 +489,8 @@ BEGIN TRY
         (N'Hakumei và Mikochi - Tập 8', N'IPM', N'quyển', '9786320713028', '9786320713028', N'Takuto Kashiki'),
         (N'Cô mèo bàn bên và Cậu bạn nai tơ - Tập 1', N'IPM', N'quyển', NULL, NULL, N'Akinoko'),
         (N'Cô mèo bàn bên và Cậu bạn nai tơ - Tập 2', N'IPM', N'quyển', NULL, NULL, N'Akinoko'),
-        (N'Cô mèo bàn bên và Cậu bạn nai tơ - Tập 3', N'IPM', N'quyển', NULL, NULL, N'Akinoko'),
-        (N'Cô mèo bàn bên và Cậu bạn nai tơ - Tập 4', N'IPM', N'quyển', NULL, NULL, N'Akinoko');
+        (N'Cô mèo bàn bên và Cậu bạn nai tơ - Tập 3', N'IPM', N'quyển', '9786320713684', '9786320713684', N'Akinoko'),
+        (N'Cô mèo bàn bên và Cậu bạn nai tơ - Tập 4', N'IPM', N'quyển', '9786320713691', '9786320713691', N'Akinoko'),
     DECLARE @AuthorSeed TABLE (TENTG NVARCHAR(100) NOT NULL PRIMARY KEY);
     INSERT INTO @AuthorSeed (TENTG)
     SELECT DISTINCT LTRIM(RTRIM(P.value))

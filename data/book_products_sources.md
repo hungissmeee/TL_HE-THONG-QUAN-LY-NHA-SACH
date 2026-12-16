@@ -22,11 +22,11 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 311 |
-| Có barcode | 340 |
+| Có ISBN xác minh | 313 |
+| Có barcode | 342 |
 | Trong đó barcode riêng do nguồn ghi nhận | 62 |
-| Chưa có ISBN xác minh | 68 |
-| Chưa có barcode | 39 |
+| Chưa có ISBN xác minh | 66 |
+| Chưa có barcode | 37 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -574,3 +574,10 @@ Những mã EAN bắt đầu bằng 893 được lưu ở BARCODE_LOAI = EAN13_N
 ### Tra cứu bổ sung lần 18 — Úm Ba La Hô, Tập 5
 
 - EAN-13 riêng 8935250715836 — https://hikaru.vn/products/um-ba-la-ho-bien-ra-co-ban-biet-yeu-tap-05. Trang Hikaru ghi đúng tựa tập, tác giả Banjo Azusa và nhà phát hành IPM. Mã 893… được lưu ở BARCODE_LOAI = EAN13_NXB; ISBN để trống.
+
+### Tra cứu bổ sung lần 19 — Cô Mèo Bàn Bên và Cậu Bạn Nai Tơ
+
+- Tập 3: ISBN 9786320713684 — https://weeboo.vn/shop/truyen-tranh-co-meo-ban-ben-va-cau-ban-nai-to-3-ipm/
+- Tập 4: ISBN 9786320713691 — https://weeboo.vn/shop/truyen-tranh-co-meo-ban-ben-va-cau-ban-nai-to-4-ipm/
+
+Weeboo ghi rõ ISBN, tác giả Akinoko, nhà phát hành IPM và NXB Hà Nội. Hai mã được lưu làm ISBN và BARCODE_EAN13 cho các dòng tập thường.
