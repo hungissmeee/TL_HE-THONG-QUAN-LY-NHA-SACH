@@ -132,6 +132,81 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS {principal}",
         )
 
+    def test_catalog_and_optional_transactions_are_independent_and_repeatable(self):
+        from backend.online_security import verify_password
+        from scripts.bookhub_seed import catalog_sql, demo_sql
+
+        password = temporary_password()
+        catalog, demo = catalog_sql(), demo_sql(password)
+        self.assertNotIn(password, demo)
+        for with_admin in (True, False):
+            with self.subTest(with_admin=with_admin):
+                db = connect()
+                self.addCleanup(db.close)
+                rename = {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_SEED_" + str(int(with_admin))}
+                install = dict(rename)
+                if not with_admin:
+                    install["VALUES ('admin', N'Quản trị viên', N'Quản trị hệ thống', NULL);"] = (
+                        "SELECT 'admin', N'Admin', N'Admin', NULL WHERE 1=0;"
+                    )
+                execute_file(db, "database/script.sql", install)
+                execute_file(db, "database/sql_objects.sql", rename)
+                cursor = db.cursor()
+
+                def employees():
+                    return [tuple(row) for row in cursor.execute("SELECT * FROM dbo.NHAN_VIEN ORDER BY MANV")]
+
+                def count(table):
+                    return cursor.execute(f"SELECT COUNT(*) FROM dbo.{table}").fetchone()[0]
+
+                before = employees()
+                self.assertEqual(len(before), int(with_admin))
+                with self.assertRaisesRegex(RuntimeError, "52111"):
+                    execute_batches(db, demo, "demo without catalog")
+                cursor.execute("INSERT dbo.TAC_GIA(MATG,TENTG) VALUES ('CI-AUTHOR',N'Gosho Aoyama');")
+                execute_batches(db, catalog, "catalog")
+                self.assertEqual(employees(), before)
+                self.assertEqual(count("KHACH_HANG"), 0)
+                self.assertEqual(count("SACH"), 470)
+                self.assertEqual(count("SAN_PHAM_KHAC"), 30)
+                self.assertEqual(cursor.execute("""
+                    SELECT COUNT(*) FROM dbo.SAN_PHAM
+                    WHERE SLTON=0 AND GIANHAP=0 AND HIEN_THI_ONLINE=1;
+                """).fetchone()[0], 500)
+                self.assertEqual(cursor.execute(
+                    "SELECT COUNT(*) FROM dbo.THUOC_TG WHERE MATG='CI-AUTHOR';"
+                ).fetchone()[0], 55)
+                # Preserve edits to pre-existing stock and abort the whole second file.
+                cursor.execute("UPDATE dbo.SAN_PHAM SET SLTON=1 WHERE MASP='SPBH0500';")
+                with self.assertRaisesRegex(RuntimeError, "52111"):
+                    execute_batches(db, demo, "edited stock")
+                self.assertEqual(count("KHACH_HANG"), 0)
+                cursor.execute("UPDATE dbo.SAN_PHAM SET SLTON=0 WHERE MASP='SPBH0500';")
+                execute_batches(db, demo, "demo")
+                stock = cursor.execute("SELECT SUM(SLTON) FROM dbo.SAN_PHAM").fetchone()[0]
+                self.assertGreater(stock, 0)
+                cursor.execute("UPDATE dbo.KHACH_HANG SET HOTEN=N'Changed' WHERE MAKH='KHBH0001';")
+                execute_batches(db, catalog, "repeat catalog")
+                execute_batches(db, demo, "repeat demo")
+                self.assertEqual(employees(), before)
+                self.assertEqual(cursor.execute("SELECT SUM(SLTON) FROM dbo.SAN_PHAM").fetchone()[0], stock)
+                for table, expected in {
+                    "SAN_PHAM": 500, "KHACH_HANG": 150, "DIA_CHI_KHACH_HANG": 150,
+                    "GIO_HANG": 75, "PHIEU_NHAP": 25, "HOA_DON": 600,
+                    "PHIEU_DOI_TRA": 30 if with_admin else 0, "LAMCA": 120 if with_admin else 0,
+                    "DON_HANG_ONLINE": 300, "GIAO_DICH_THANH_TOAN": 300, "VAN_DON": 240,
+                }.items():
+                    self.assertEqual(count(table), expected, table)
+                name, encoded = cursor.execute("""
+                    SELECT HOTEN,MATKHAU_HASH FROM dbo.KHACH_HANG WHERE EMAIL='kh001@bookhub.test';
+                """).fetchone()
+                self.assertEqual(name, "Changed")
+                self.assertTrue(verify_password(password, encoded))
+                self.assertEqual(cursor.execute(
+                    "SELECT COUNT(DISTINCT MATKHAU_HASH) FROM dbo.KHACH_HANG"
+                ).fetchone()[0], 150)
+                cursor.close()
+
     def test_fresh_install_schema_has_no_redundant_header_attributes(self):
         cursor = self.database.cursor()
         try:

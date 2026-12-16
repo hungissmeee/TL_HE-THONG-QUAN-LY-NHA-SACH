@@ -1,0 +1,110 @@
+"""Render standalone SQL for BookHub. Customer credentials stay out of source control."""
+from __future__ import annotations
+
+import argparse
+import csv
+from getpass import getpass
+from pathlib import Path
+from random import Random
+
+ROOT = Path(__file__).resolve().parents[1]
+SEEDS = ROOT / "database" / "seeds"
+
+
+def valid_code(value: str) -> bool:
+    return (
+        len(value) == 13 and value.isascii() and value.isdigit()
+        and sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(value)) % 10 == 0
+    )
+
+
+def read_catalog() -> list[dict[str, str]]:
+    with (SEEDS / "catalog.csv").open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != 500:
+        raise ValueError("Expected 500 catalog rows.")
+    for key in ("id", "title", "isbn", "barcode"):
+        values = [r[key].casefold() for r in rows if r[key]]
+        if len(values) != len(set(values)):
+            raise ValueError(f"Duplicate {key} in catalog")
+    for n, row in enumerate(rows, 1):
+        if (row["id"] != f"SPBH{n:04d}" or not 0 < len(row["title"]) <= 150
+                or int(row["price"]) <= 0 or not row["url"].startswith("https://")
+                or bool(row["publisher"]) == bool(row["brand"])
+                or (row["publisher"] and not all(row[k] for k in ("author", "category", "genre")))
+                or any(row[k] and not valid_code(row[k]) for k in ("isbn", "barcode"))):
+            raise ValueError(f"Invalid product on row {n + 1}")
+    return rows
+
+
+def sql_values(rows) -> str:
+    def literal(value):
+        if value is None or value == "":
+            return "NULL"
+        if isinstance(value, int):
+            return str(value)
+        return "N'" + value.replace("'", "''") + "'"
+    return ",\n".join("    (" + ", ".join(map(literal, row)) + ")" for row in rows)
+
+
+def render(template: str, **tokens: str) -> str:
+    sql = (SEEDS / template).read_text(encoding="utf-8")
+    header, footer = (SEEDS / "transaction.sql.in").read_text(encoding="utf-8").split("/*BODY*/")
+    sql = sql.replace("/*BEGIN*/", header).replace("/*END*/", footer)
+    for key, value in tokens.items():
+        marker = f"/*{key}*/"
+        if sql.count(marker) != 1:
+            raise ValueError(f"Missing or duplicate marker {marker}")
+        sql = sql.replace(marker, value)
+    return sql
+
+
+def catalog_sql() -> str:
+    return render("catalog.sql.in", PRODUCTS=sql_values(
+        (r["id"], r["title"], r["unit"], int(r["price"]), r["category"], r["genre"],
+         r["author"], r["publisher"], r["brand"], int(r["year"]) if r["year"] else None,
+         r["isbn"], r["barcode"], r["variant"], r["url"]) for r in read_catalog()
+    ))
+
+
+def names(count: int, seed: int) -> list[str]:
+    family = "Nguyễn Trần Phạm Lê Hoàng Đỗ Huỳnh Vũ Phan Đặng Bùi Lý".split()
+    given = ("Minh Châu|Ngọc Anh|Hoài An|Tuấn Kiệt|Khánh Linh|Bảo Long|Hải Đăng|Thanh Trúc|"
+             "Thùy Dương|Quang Minh|Gia Hân|Phương Nam|Nhật Hạ|Hữu Tài|Hồng Nhung|Thành Đạt|"
+             "Xuân Mai|Trọng Nghĩa|Ngọc Hà|Hải Yến|Thu Thảo|Thế Huy|Tú Uyên|Kim Ngân").split("|")
+    return Random(seed).sample([f"{a} {b}" for a in family for b in given], count)
+
+
+def demo_sql(password: str) -> str:
+    from backend.online_security import hash_password
+
+    if not password:
+        raise ValueError("Cần mật khẩu cho tài khoản thử nghiệm.")
+    return render(
+        "demo.sql.in",
+        EXPECTED=sql_values(
+            (n, r["id"], r["title"], int(r["price"])) for n, r in enumerate(read_catalog(), 1)
+        ),
+        CUSTOMERS=sql_values(
+            (n, f"KHBH{n:04d}", name, f"kh{n:03d}@bookhub.test", f"000500{n:04d}",
+             hash_password(password)) for n, name in enumerate(names(150, 2026), 1)
+        ),
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="Thư mục xuất bên ngoài Git")
+    parser.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
+    args = parser.parse_args()
+    if args.output.resolve().is_relative_to(ROOT):
+        parser.error("Chọn thư mục ngoài dự án để tránh đưa tài khoản mẫu lên Git.")
+    args.output.mkdir(parents=True, exist_ok=True)
+    (args.output / "01_BookHub_DanhMuc.sql").write_text(catalog_sql(), encoding="utf-8-sig")
+    if args.demo:
+        sql = demo_sql(getpass("Mật khẩu tài khoản thử nghiệm: "))
+        (args.output / "02_BookHub_ThuNghiem.sql").write_text(sql, encoding="utf-8-sig")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,24 @@
+-- Chọn đúng CSDL BookHub trong SSMS rồi chạy toàn bộ file trong một cửa sổ riêng.
+-- Dùng CSDL hiện hành để không chuyển nhầm từ bản sao sang dữ liệu đang vận hành.
+IF @@TRANCOUNT <> 0 OR DB_ID() <= 4 OR OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
+    THROW 52100, N'Chọn CSDL BookHub đã cài đặt và mở cửa sổ không có giao dịch đang chạy.', 1;
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+SET IMPLICIT_TRANSACTIONS OFF;
+SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
+BEGIN TRY
+    BEGIN TRANSACTION;
+    DECLARE @lock int;
+    EXEC @lock = sys.sp_getapplock @Resource = N'BookHub.Seed.500',
+         @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+    IF @lock < 0 THROW 52101, N'Đang có tiến trình khác nạp dữ liệu BookHub.', 1;
+    DECLARE @now datetime2(3) = SYSUTCDATETIME();
+/*BODY*/
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO

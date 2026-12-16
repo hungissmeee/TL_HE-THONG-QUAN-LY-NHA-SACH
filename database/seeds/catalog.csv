@@ -1,0 +1,501 @@
+id,title,unit,price,category,genre,author,publisher,brand,year,isbn,barcode,variant,url
+SPBH0001,Cecilia & Lawrence - Tập 1,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 01,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0002,Cecilia & Lawrence - Tập 2,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 02,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0003,Cecilia & Lawrence - Tập 3,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 03,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0004,Cecilia & Lawrence - Tập 4,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 04,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0005,Cecilia & Lawrence - Tập 5,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 05,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0006,Cecilia & Lawrence - Tập 6,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 06,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0007,Cecilia & Lawrence - Tập 7,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 07,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0008,Cecilia & Lawrence - Tập 8,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 08,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0009,Cecilia & Lawrence - Tập 9,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 09,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0010,Cecilia & Lawrence - Tập 10,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 10,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0011,Cecilia & Lawrence - Tập 11,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 11,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0012,Cecilia & Lawrence - Tập 12,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 12,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0013,Cecilia & Lawrence - Tập 13,Cuốn,40000,Truyện tranh,Tình cảm,Hazano Kazutake,NXB Kim Đồng,,,,,Tập 13,https://nxbkimdong.com.vn/tap-le-cecilia-lawrence
+SPBH0014,Dã ngoại thảnh thơi - Tập 1,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 01,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0015,Dã ngoại thảnh thơi - Tập 2,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 02,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0016,Dã ngoại thảnh thơi - Tập 3,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 03,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0017,Dã ngoại thảnh thơi - Tập 4,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 04,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0018,Dã ngoại thảnh thơi - Tập 5,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 05,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0019,Dã ngoại thảnh thơi - Tập 6,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 06,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0020,Dã ngoại thảnh thơi - Tập 7,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 07,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0021,Dã ngoại thảnh thơi - Tập 8,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 08,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0022,Dã ngoại thảnh thơi - Tập 9,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 09,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0023,Dã ngoại thảnh thơi - Tập 10,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 10,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0024,Dã ngoại thảnh thơi - Tập 11,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 11,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0025,Dã ngoại thảnh thơi - Tập 12,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 12,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0026,Dã ngoại thảnh thơi - Tập 13,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 13,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0027,Dã ngoại thảnh thơi - Tập 14,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 14,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0028,Dã ngoại thảnh thơi - Tập 15,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 15,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0029,Dã ngoại thảnh thơi - Tập 16,Cuốn,30000,Truyện tranh,Đời thường,Afro,NXB Kim Đồng,,,,,Tập 16,https://nxbkimdong.com.vn/tap-le-da-ngoai-thanh-thoi
+SPBH0030,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 1,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 01 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0031,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 2,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 02 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0032,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 3,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 03 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0033,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 4,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0034,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 5,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 05 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0035,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 6,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 06 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0036,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 7,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 07 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0037,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 8,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 08 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0038,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 9,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 09 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0039,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 10,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,2025,,,Tập 10 (2025),https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0040,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 11,Cuốn,40000,Truyện tranh,Ẩm thực,Akagishi K|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 11,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong
+SPBH0041,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 1,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 01,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0042,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 2,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 02,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0043,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 3,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 03,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0044,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 4,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 04,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0045,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 5,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 05,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0046,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 6,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 06,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0047,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 7,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 07,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0048,Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 8,Cuốn,35000,Truyện tranh,Kỳ ảo,Momo Futaba|Ren Eguchi|Masa,NXB Kim Đồng,,,,,Tập 08,https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+SPBH0049,Spy X Family - Tập 1,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0050,Spy X Family - Tập 2,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0051,Spy X Family - Tập 3,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0052,Spy X Family - Tập 4,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0053,Spy X Family - Tập 5,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0054,Spy X Family - Tập 6,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0055,Spy X Family - Tập 7,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0056,Spy X Family - Tập 8,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0057,Spy X Family - Tập 9,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0058,Spy X Family - Tập 10,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0059,Spy X Family - Tập 11,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0060,Spy X Family - Tập 12,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0061,Spy X Family - Tập 13,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0062,Spy X Family - Tập 14,Cuốn,30000,Truyện tranh,Hài hước,Tatsuya Endo,NXB Kim Đồng,,,,,Tập 14,https://nxbkimdong.com.vn/tap-le-spy-x-family
+SPBH0063,Magic Kaito - Tập 1,Cuốn,35000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-magic-kaito
+SPBH0064,Magic Kaito - Tập 2,Cuốn,35000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-magic-kaito
+SPBH0065,Magic Kaito - Tập 3,Cuốn,35000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 03 (2025),https://nxbkimdong.com.vn/tap-le-magic-kaito
+SPBH0066,Magic Kaito - Tập 4,Cuốn,35000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 04 (2025),https://nxbkimdong.com.vn/tap-le-magic-kaito
+SPBH0067,Magic Kaito - Tập 5,Cuốn,35000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-magic-kaito
+SPBH0068,Thám tử lừng danh Conan - Tập 1,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0069,Thám tử lừng danh Conan - Tập 2,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0070,Thám tử lừng danh Conan - Tập 3,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0071,Thám tử lừng danh Conan - Tập 4,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0072,Thám tử lừng danh Conan - Tập 5,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0073,Thám tử lừng danh Conan - Tập 6,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0074,Thám tử lừng danh Conan - Tập 7,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0075,Thám tử lừng danh Conan - Tập 8,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0076,Thám tử lừng danh Conan - Tập 9,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0077,Thám tử lừng danh Conan - Tập 10,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0078,Thám tử lừng danh Conan - Tập 11,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0079,Thám tử lừng danh Conan - Tập 12,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 12 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0080,Thám tử lừng danh Conan - Tập 13,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0081,Thám tử lừng danh Conan - Tập 14,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 14 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0082,Thám tử lừng danh Conan - Tập 15,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0083,Thám tử lừng danh Conan - Tập 16,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0084,Thám tử lừng danh Conan - Tập 17,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0085,Thám tử lừng danh Conan - Tập 18,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0086,Thám tử lừng danh Conan - Tập 19,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 19 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0087,Thám tử lừng danh Conan - Tập 20,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 20 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0088,Thám tử lừng danh Conan - Tập 21,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 21 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0089,Thám tử lừng danh Conan - Tập 22,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 22 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0090,Thám tử lừng danh Conan - Tập 23,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 23 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0091,Thám tử lừng danh Conan - Tập 24,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 24 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0092,Thám tử lừng danh Conan - Tập 25,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 25 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0093,Thám tử lừng danh Conan - Tập 26,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 26 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0094,Thám tử lừng danh Conan - Tập 27,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 27 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0095,Thám tử lừng danh Conan - Tập 28,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 28 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0096,Thám tử lừng danh Conan - Tập 29,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 29 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0097,Thám tử lừng danh Conan - Tập 30,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 30 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0098,Thám tử lừng danh Conan - Tập 31,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 31 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0099,Thám tử lừng danh Conan - Tập 32,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 32 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0100,Thám tử lừng danh Conan - Tập 33,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 33 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0101,Thám tử lừng danh Conan - Tập 34,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 34 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0102,Thám tử lừng danh Conan - Tập 35,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 35 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0103,Thám tử lừng danh Conan - Tập 36,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 36 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0104,Thám tử lừng danh Conan - Tập 37,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 37 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0105,Thám tử lừng danh Conan - Tập 38,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 38 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0106,Thám tử lừng danh Conan - Tập 39,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 39 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0107,Thám tử lừng danh Conan - Tập 40,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 40 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0108,Thám tử lừng danh Conan - Tập 41,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 41 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0109,Thám tử lừng danh Conan - Tập 42,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 42 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0110,Thám tử lừng danh Conan - Tập 43,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 43 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0111,Thám tử lừng danh Conan - Tập 44,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 44 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0112,Thám tử lừng danh Conan - Tập 45,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 45 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0113,Thám tử lừng danh Conan - Tập 46,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2026,,,Tập 46 (2026),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0114,Thám tử lừng danh Conan - Tập 47,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 47 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0115,Thám tử lừng danh Conan - Tập 48,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 48 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0116,Thám tử lừng danh Conan - Tập 49,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 49 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0117,Thám tử lừng danh Conan - Tập 50,Cuốn,25000,Truyện tranh,Trinh thám,Gosho Aoyama,NXB Kim Đồng,,2025,,,Tập 50 (2025),https://nxbkimdong.com.vn/tap-le-tham-tu-lung-danh-conan-107
+SPBH0118,One Piece (bản bìa rời) - Tập 1,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0119,One Piece (bản bìa rời) - Tập 2,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0120,One Piece (bản bìa rời) - Tập 3,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0121,One Piece (bản bìa rời) - Tập 4,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0122,One Piece (bản bìa rời) - Tập 5,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 05 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0123,One Piece (bản bìa rời) - Tập 6,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 06 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0124,One Piece (bản bìa rời) - Tập 7,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 07 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0125,One Piece (bản bìa rời) - Tập 8,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 08 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0126,One Piece (bản bìa rời) - Tập 9,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 09 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0127,One Piece (bản bìa rời) - Tập 10,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0128,One Piece (bản bìa rời) - Tập 11,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,,,,Tập 11,https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0129,One Piece (bản bìa rời) - Tập 12,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,,,,Tập 12,https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0130,One Piece (bản bìa rời) - Tập 13,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 13 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0131,One Piece (bản bìa rời) - Tập 14,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 14 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0132,One Piece (bản bìa rời) - Tập 15,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 15 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0133,One Piece (bản bìa rời) - Tập 16,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 16 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0134,One Piece (bản bìa rời) - Tập 17,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0135,One Piece (bản bìa rời) - Tập 18,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 18 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0136,One Piece (bản bìa rời) - Tập 19,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 19 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0137,One Piece (bản bìa rời) - Tập 20,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0138,One Piece (bản bìa rời) - Tập 21,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 21 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0139,One Piece (bản bìa rời) - Tập 22,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 22 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0140,One Piece (bản bìa rời) - Tập 23,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 23 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0141,One Piece (bản bìa rời) - Tập 24,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 24 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0142,One Piece (bản bìa rời) - Tập 25,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 25 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0143,One Piece (bản bìa rời) - Tập 26,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 26 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0144,One Piece (bản bìa rời) - Tập 27,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 27 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0145,One Piece (bản bìa rời) - Tập 28,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 28 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0146,One Piece (bản bìa rời) - Tập 29,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2025,,,Tập 29 (2025),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0147,One Piece (bản bìa rời) - Tập 30,Cuốn,30000,Truyện tranh,Phiêu lưu,Eiichiro Oda,NXB Kim Đồng,,2026,,,Tập 30 (2026),https://nxbkimdong.com.vn/tap-le-one-piece-ban-bia-roi-1-50
+SPBH0148,Naruto - Tập 1,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0149,Naruto - Tập 2,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0150,Naruto - Tập 3,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0151,Naruto - Tập 4,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0152,Naruto - Tập 5,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 05 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0153,Naruto - Tập 6,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0154,Naruto - Tập 7,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0155,Naruto - Tập 8,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 08 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0156,Naruto - Tập 9,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 09 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0157,Naruto - Tập 10,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 10 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0158,Naruto - Tập 11,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0159,Naruto - Tập 12,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0160,Naruto - Tập 13,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0161,Naruto - Tập 14,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 14 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0162,Naruto - Tập 15,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 15 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0163,Naruto - Tập 16,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 16 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0164,Naruto - Tập 17,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 17 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0165,Naruto - Tập 18,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0166,Naruto - Tập 19,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 19 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0167,Naruto - Tập 20,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0168,Naruto - Tập 21,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 21 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0169,Naruto - Tập 22,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 22 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0170,Naruto - Tập 23,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2026,,,Tập 23 (2026),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0171,Naruto - Tập 24,Cuốn,30000,Truyện tranh,Hành động,Masashi Kishimoto,NXB Kim Đồng,,2025,,,Tập 24 (2025),https://nxbkimdong.com.vn/tap-le-naruto
+SPBH0172,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 1,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0173,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 2,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0174,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 3,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0175,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 4,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0176,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 5,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0177,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 6,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0178,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 7,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0179,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 8,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0180,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 9,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0181,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 10,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0182,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 11,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0183,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 12,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0184,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 13,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0185,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 14,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 14 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0186,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 15,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0187,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 16,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0188,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 17,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0189,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 18,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0190,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 19,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 19 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0191,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 20,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0192,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 21,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 21 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0193,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 22,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 22 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0194,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 23,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 23 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0195,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 24,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 24 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0196,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 25,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 25 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0197,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 26,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 26 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0198,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 27,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 27 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0199,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 28,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 28 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0200,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 29,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 29 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0201,Doraemon truyện ngắn - Chú mèo máy đến từ tương lai - Tập 30,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 30 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-ngan-chu-meo-may-den-tu-tuong-lai
+SPBH0202,Thanh gươm diệt quỷ - Tập 1,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0203,Thanh gươm diệt quỷ - Tập 2,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0204,Thanh gươm diệt quỷ - Tập 3,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0205,Thanh gươm diệt quỷ - Tập 4,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0206,Thanh gươm diệt quỷ - Tập 5,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0207,Thanh gươm diệt quỷ - Tập 6,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0208,Thanh gươm diệt quỷ - Tập 7,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2025,,,Tập 07 (2025),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0209,Thanh gươm diệt quỷ - Tập 8,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0210,Thanh gươm diệt quỷ - Tập 9,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0211,Thanh gươm diệt quỷ - Tập 10,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2025,,,Tập 10 (2025),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0212,Thanh gươm diệt quỷ - Tập 11,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0213,Thanh gươm diệt quỷ - Tập 12,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0214,Thanh gươm diệt quỷ - Tập 13,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0215,Thanh gươm diệt quỷ - Tập 14,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 14 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0216,Thanh gươm diệt quỷ - Tập 15,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0217,Thanh gươm diệt quỷ - Tập 16,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0218,Thanh gươm diệt quỷ - Tập 17,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0219,Thanh gươm diệt quỷ - Tập 18,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0220,Thanh gươm diệt quỷ - Tập 19,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 19 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0221,Thanh gươm diệt quỷ - Tập 20,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0222,Thanh gươm diệt quỷ - Tập 21,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 21 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0223,Thanh gươm diệt quỷ - Tập 22,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 22 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0224,Thanh gươm diệt quỷ - Tập 23,Cuốn,30000,Truyện tranh,Hành động,Koyoharu Gotouge,NXB Kim Đồng,,2026,,,Tập 23 (2026),https://nxbkimdong.com.vn/tap-le-thanh-guom-diet-quy-10?view=amp
+SPBH0225,Doraemon truyện dài - Tập 1,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0226,Doraemon truyện dài - Tập 2,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0227,Doraemon truyện dài - Tập 3,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0228,Doraemon truyện dài - Tập 4,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0229,Doraemon truyện dài - Tập 5,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0230,Doraemon truyện dài - Tập 6,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0231,Doraemon truyện dài - Tập 7,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0232,Doraemon truyện dài - Tập 8,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0233,Doraemon truyện dài - Tập 9,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0234,Doraemon truyện dài - Tập 10,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0235,Doraemon truyện dài - Tập 11,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0236,Doraemon truyện dài - Tập 12,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0237,Doraemon truyện dài - Tập 13,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0238,Doraemon truyện dài - Tập 14,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 14 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0239,Doraemon truyện dài - Tập 15,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0240,Doraemon truyện dài - Tập 16,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0241,Doraemon truyện dài - Tập 17,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0242,Doraemon truyện dài - Tập 18,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0243,Doraemon truyện dài - Tập 19,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 19 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0244,Doraemon truyện dài - Tập 20,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0245,Doraemon truyện dài - Tập 21,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 21 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0246,Doraemon truyện dài - Tập 22,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 22 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0247,Doraemon truyện dài - Tập 23,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 23 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0248,Doraemon truyện dài - Tập 24,Cuốn,25000,Truyện tranh,Phiêu lưu,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 24 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-truyen-dai-24
+SPBH0249,Doraemon Plus - Tập 1,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0250,Doraemon Plus - Tập 2,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0251,Doraemon Plus - Tập 3,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0252,Doraemon Plus - Tập 4,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0253,Doraemon Plus - Tập 5,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0254,Doraemon Plus - Tập 6,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0255,Doraemon Plus - Tập 7,Cuốn,25000,Truyện tranh,Hài hước,Fujiko F Fujio,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-doraemon-plus
+SPBH0256,Bluelock - Tập 1,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0257,Bluelock - Tập 2,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0258,Bluelock - Tập 3,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0259,Bluelock - Tập 4,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0260,Bluelock - Tập 5,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0261,Bluelock - Tập 6,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0262,Bluelock - Tập 7,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0263,Bluelock - Tập 8,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0264,Bluelock - Tập 9,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0265,Bluelock - Tập 10,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0266,Bluelock - Tập 11,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0267,Bluelock - Tập 12,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0268,Bluelock - Tập 13,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0269,Bluelock - Tập 14,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 14 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0270,Bluelock - Tập 15,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0271,Bluelock - Tập 16,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0272,Bluelock - Tập 17,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0273,Bluelock - Tập 18,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0274,Bluelock - Tập 19,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 19 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0275,Bluelock - Tập 20,Cuốn,35000,Truyện tranh,Thể thao,Muneyuki Kaneshiro|Yusuke Nomura,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-bluelock
+SPBH0276,Haikyu!! - Tập 1,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0277,Haikyu!! - Tập 2,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0278,Haikyu!! - Tập 3,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0279,Haikyu!! - Tập 4,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0280,Haikyu!! - Tập 5,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0281,Haikyu!! - Tập 6,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0282,Haikyu!! - Tập 7,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0283,Haikyu!! - Tập 8,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0284,Haikyu!! - Tập 9,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 09,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0285,Haikyu!! - Tập 10,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 10,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0286,Haikyu!! - Tập 11,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 11,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0287,Haikyu!! - Tập 12,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 12,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0288,Haikyu!! - Tập 13,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 13,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0289,Haikyu!! - Tập 14,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 14,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0290,Haikyu!! - Tập 15,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 15,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0291,Haikyu!! - Tập 16,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 16,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0292,Haikyu!! - Tập 17,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0293,Haikyu!! - Tập 18,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 18,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0294,Haikyu!! - Tập 19,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 19,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0295,Haikyu!! - Tập 20,Cuốn,40000,Truyện tranh,Thể thao,Haruichi Furudate,NXB Kim Đồng,,,,,Tập 20,https://nxbkimdong.com.vn/tap-le-haikyu-44 ; rewritten summary of https://nxbkimdong.com.vn/tap-le-haikyu
+SPBH0296,Chú thuật hồi chiến - Tập 1,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0297,Chú thuật hồi chiến - Tập 2,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0298,Chú thuật hồi chiến - Tập 3,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0299,Chú thuật hồi chiến - Tập 4,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0300,Chú thuật hồi chiến - Tập 5,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0301,Chú thuật hồi chiến - Tập 6,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0302,Chú thuật hồi chiến - Tập 7,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0303,Chú thuật hồi chiến - Tập 8,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0304,Chú thuật hồi chiến - Tập 9,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0305,Chú thuật hồi chiến - Tập 10,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0306,Chú thuật hồi chiến - Tập 11,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0307,Chú thuật hồi chiến - Tập 12,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0308,Chú thuật hồi chiến - Tập 13,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0309,Chú thuật hồi chiến - Tập 14,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 14 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0310,Chú thuật hồi chiến - Tập 15,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0311,Chú thuật hồi chiến - Tập 16,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0312,Chú thuật hồi chiến - Tập 17,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 17 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0313,Chú thuật hồi chiến - Tập 18,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 18 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0314,Chú thuật hồi chiến - Tập 19,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 19 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0315,Chú thuật hồi chiến - Tập 20,Cuốn,30000,Truyện tranh,Kỳ ảo,Gege Akutami,NXB Kim Đồng,,2026,,,Tập 20 (2026),https://nxbkimdong.com.vn/tap-le-chu-thuat-hoi-chien
+SPBH0316,Shin - Cậu bé bút chì - Tập 1,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0317,Shin - Cậu bé bút chì - Tập 2,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0318,Shin - Cậu bé bút chì - Tập 3,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0319,Shin - Cậu bé bút chì - Tập 4,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0320,Shin - Cậu bé bút chì - Tập 5,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0321,Shin - Cậu bé bút chì - Tập 6,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0322,Shin - Cậu bé bút chì - Tập 7,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0323,Shin - Cậu bé bút chì - Tập 8,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0324,Shin - Cậu bé bút chì - Tập 9,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0325,Shin - Cậu bé bút chì - Tập 10,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 10 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0326,Shin - Cậu bé bút chì - Tập 11,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 11 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0327,Shin - Cậu bé bút chì - Tập 12,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2025,,,Tập 12 (2025),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0328,Shin - Cậu bé bút chì - Tập 13,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0329,Shin - Cậu bé bút chì - Tập 14,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 14 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0330,Shin - Cậu bé bút chì - Tập 15,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0331,Shin - Cậu bé bút chì - Tập 16,Cuốn,25000,Truyện tranh,Hài hước,Yoshito Usui,NXB Kim Đồng,,2026,,,Tập 16 (2026),https://nxbkimdong.com.vn/tap-le-shin-cau-be-but-chi
+SPBH0332,Dragon Ball Super - Tập 1,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0333,Dragon Ball Super - Tập 2,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0334,Dragon Ball Super - Tập 3,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0335,Dragon Ball Super - Tập 4,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0336,Dragon Ball Super - Tập 5,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0337,Dragon Ball Super - Tập 6,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0338,Dragon Ball Super - Tập 7,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2025,,,Tập 07 (2025),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0339,Dragon Ball Super - Tập 8,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 08 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0340,Dragon Ball Super - Tập 9,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 09 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0341,Dragon Ball Super - Tập 10,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2025,,,Tập 10 (2025),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0342,Dragon Ball Super - Tập 11,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2025,,,Tập 11 (2025),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0343,Dragon Ball Super - Tập 12,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0344,Dragon Ball Super - Tập 13,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 13 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0345,Dragon Ball Super - Tập 14,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2025,,,Tập 14 (2025),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0346,Dragon Ball Super - Tập 15,Cuốn,30000,Truyện tranh,Hành động,Akira Toriyama|Toyotarou,NXB Kim Đồng,,2026,,,Tập 15 (2026),https://nxbkimdong.com.vn/tap-le-dragon-ball-super
+SPBH0347,My Hero Academia - Học viện siêu anh hùng - Tập 1,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 01 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0348,My Hero Academia - Học viện siêu anh hùng - Tập 2,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 02 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0349,My Hero Academia - Học viện siêu anh hùng - Tập 3,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 03 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0350,My Hero Academia - Học viện siêu anh hùng - Tập 4,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 04 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0351,My Hero Academia - Học viện siêu anh hùng - Tập 5,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 05 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0352,My Hero Academia - Học viện siêu anh hùng - Tập 6,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 06 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0353,My Hero Academia - Học viện siêu anh hùng - Tập 7,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 07 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0354,My Hero Academia - Học viện siêu anh hùng - Tập 8,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2025,,,Tập 08 (2025),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0355,My Hero Academia - Học viện siêu anh hùng - Tập 9,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2025,,,Tập 09 (2025),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0356,My Hero Academia - Học viện siêu anh hùng - Tập 10,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2025,,,Tập 10 (2025),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0357,My Hero Academia - Học viện siêu anh hùng - Tập 11,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2025,,,Tập 11 (2025),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0358,My Hero Academia - Học viện siêu anh hùng - Tập 12,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2026,,,Tập 12 (2026),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0359,My Hero Academia - Học viện siêu anh hùng - Tập 13,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2025,,,Tập 13 (2025),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0360,My Hero Academia - Học viện siêu anh hùng - Tập 14,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,2025,,,Tập 14 (2025),https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0361,My Hero Academia - Học viện siêu anh hùng - Tập 15,Cuốn,30000,Truyện tranh,Siêu anh hùng,Kohei Horikoshi,NXB Kim Đồng,,,,,Tập 15,https://nxbkimdong.com.vn/tap-le-my-hero-academia-hoc-vien-sieu-anh-hung
+SPBH0362,Bleach - Tập 1,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 01,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0363,Bleach - Tập 2,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 02,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0364,Bleach - Tập 3,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 03,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0365,Bleach - Tập 4,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 04,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0366,Bleach - Tập 5,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 05,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0367,Bleach - Tập 6,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 06,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0368,Bleach - Tập 7,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 07,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0369,Bleach - Tập 8,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 08,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0370,Bleach - Tập 9,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 09,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0371,Bleach - Tập 10,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 10,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0372,Bleach - Tập 11,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 11,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0373,Bleach - Tập 12,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 12,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0374,Bleach - Tập 13,Cuốn,35000,Truyện tranh,Hành động,Tite Kubo,NXB Kim Đồng,,,,,Tập 13,https://nxbkimdong.com.vn/tap-le-bleach
+SPBH0375,Pokémon - Cuộc Phiêu Lưu Của Pippi Sun - Moon - Tập 1,Cuốn,25000,Truyện tranh,Phiêu lưu,Kosaku Anakubo,NXB Kim Đồng,,,,,Tập 1,https://nxbkimdong.com.vn/truyen-pokemon-cuoc-phieu-luu-cua-pippi-sun-moon
+SPBH0376,Pokémon - Cuộc Phiêu Lưu Của Pippi Sun - Moon - Tập 2,Cuốn,25000,Truyện tranh,Phiêu lưu,Kosaku Anakubo,NXB Kim Đồng,,,,,Tập 2,https://nxbkimdong.com.vn/truyen-pokemon-cuoc-phieu-luu-cua-pippi-sun-moon
+SPBH0377,Pokémon - Cuộc Phiêu Lưu Của Pippi Sun - Moon - Tập 3,Cuốn,25000,Truyện tranh,Phiêu lưu,Kosaku Anakubo,NXB Kim Đồng,,,,,Tập 3,https://nxbkimdong.com.vn/truyen-pokemon-cuoc-phieu-luu-cua-pippi-sun-moon
+SPBH0378,Pokémon - Cuộc Phiêu Lưu Của Pippi Sun - Moon - Tập 4,Cuốn,25000,Truyện tranh,Phiêu lưu,Kosaku Anakubo,NXB Kim Đồng,,,,,Tập 4,https://nxbkimdong.com.vn/truyen-pokemon-cuoc-phieu-luu-cua-pippi-sun-moon
+SPBH0379,"Nhất quỷ nhì ma, thứ ba Takagi - Tập 1",Cuốn,30000,Truyện tranh,Học đường,Soichiro Yamamoto,NXB Kim Đồng,,2019,9786042150040,,,https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-takagi-tap-01/
+SPBH0380,Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 1,Cuốn,38000,Truyện tranh,Học đường,Koume Fujichika,NXB Kim Đồng,,2021,,,,https://hikaru.vn/products/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-1
+SPBH0381,Mắt Biếc,Cuốn,110000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041198289,,,https://www.nxbtre.com.vn/sach/mat-biec-146373.html
+SPBH0382,Tôi Thấy Hoa Vàng Trên Cỏ Xanh,Cuốn,80000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2025,9786041273955,8934974211006,,https://www.nxbtre.com.vn/sach/toi-thay-hoa-vang-tren-co-xanh-158776.html
+SPBH0383,Cô Gái Đến Từ Hôm Qua: Truyện Dài (Bản đặc biệt),Cuốn,540000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2025,9786041272460,8934974209287,,https://www.nxbtre.com.vn/sach/co-gai-den-tu-hom-qua-truyen-dai-ban-dac-biet-158603.html
+SPBH0384,Còn Chút Gì Để Nhớ,Cuốn,110000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041198241,,,https://www.nxbtre.com.vn/sach/con-chut-gi-de-nho-146301.html
+SPBH0385,Ngày Xưa Có Một Chuyện Tình,Cuốn,135000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2024,9786041243170,,,https://www.nxbtre.com.vn/sach/ngay-xua-co-mot-chuyen-tinh-truyen-dai-158137.html
+SPBH0386,Chú Bé Rắc Rối,Cuốn,95000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041198210,,,https://www.nxbtre.com.vn/sach/chu-be-rac-roi-146313.html
+SPBH0387,Tôi Là Bêtô,Cuốn,95000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2023,9786041218536,,,https://www.nxbtre.com.vn/sach/toi-la-beto-157346.html
+SPBH0388,Bồ Câu Không Đưa Thư,Cuốn,58000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2019,9786041004603,,,https://www.nxbtre.com.vn/sach/bo-cau-khong-dua-thu-truyen-dai-44728.html
+SPBH0389,Hạ Đỏ,Cuốn,95000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041198265,,,https://www.nxbtre.com.vn/sach/ha-do-truyen-dai-146312.html
+SPBH0390,Trại Hoa Vàng,Cuốn,50000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041200425,,,https://www.nxbtre.com.vn/sach/trai-hoa-vang-truyen-dai-146394.html
+SPBH0391,Có Hai Con Mèo Ngồi Bên Cửa Sổ,Cuốn,100000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2023,9786041218451,,,https://www.nxbtre.com.vn/sach/co-hai-con-meo-ngoi-ben-cua-so-157099.html
+SPBH0392,Lá Nằm Trong Lá,Cuốn,55000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2025,9786041273986,,,https://www.nxbtre.com.vn/sach/la-nam-trong-la-158777.html
+SPBH0393,Con Chim Xanh Biếc Bay Về,Cuốn,150000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2020,9786041174474,,,https://www.nxbtre.com.vn/sach/con-chim-xanh-biec-bay-ve-95618.html
+SPBH0394,Cảm Ơn Người Lớn,Cuốn,110000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2018,9786041132016,,,https://www.nxbtre.com.vn/sach/cam-on-nguoi-lon-44605.html
+SPBH0395,Hoa Hồng Xứ Khác,Cuốn,120000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041198272,,,https://www.nxbtre.com.vn/sach/hoa-hong-xu-khac-146242.html
+SPBH0396,Bàn Có Năm Chỗ Ngồi,Cuốn,55000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2018,9786041004573,,,https://www.nxbtre.com.vn/sach/ban-co-nam-cho-ngoi-44666.html
+SPBH0397,Thiên Thần Nhỏ Của Tôi,Cuốn,80000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2022,9786041198364,,,https://www.nxbtre.com.vn/sach/thien-than-nho-cua-toi-146241.html
+SPBH0398,Út Quyên Và Tôi,Cuốn,85000,Văn học Việt Nam,Văn xuôi,Nguyễn Nhật Ánh,NXB Trẻ,,2023,9786041218413,,,https://www.nxbtre.com.vn/sach/ut-quyen-va-toi-146325.html
+SPBH0399,Gió Lẻ Và 9 Câu Chuyện Khác,Cuốn,90000,Văn học Việt Nam,Truyện ngắn,Nguyễn Ngọc Tư,NXB Trẻ,,2022,9786041207400,,,https://www.nxbtre.com.vn/sach/gio-le-va-9-cau-chuyen-khac-146547.html
+SPBH0400,Đong Tấm Lòng: Tản Văn,Cuốn,95000,Văn học Việt Nam,Tản văn,Nguyễn Ngọc Tư,NXB Trẻ,,2019,9786041064850,,,https://www.nxbtre.com.vn/sach/dong-tam-long-tan-van-54887.html
+SPBH0401,Gáy Người Thì Lạnh,Cuốn,80000,Văn học Việt Nam,Tản văn,Nguyễn Ngọc Tư,NXB Trẻ,,2022,9786041198616,,,https://www.nxbtre.com.vn/sach/gay-nguoi-thi-lanh-146632.html
+SPBH0402,Khói Trời Lộng Lẫy,Cuốn,90000,Văn học Việt Nam,Truyện ngắn,Nguyễn Ngọc Tư,NXB Trẻ,,2022,9786041180383,,,https://www.nxbtre.com.vn/sach/khoi-troi-long-lay-146070.html
+SPBH0403,Vừa Nhắm Mắt Vừa Mở Cửa Sổ (Phiên bản màu đặc biệt có minh họa),Cuốn,360000,Văn học Việt Nam,Văn xuôi,Nguyễn Ngọc Thuần,NXB Trẻ,,2021,9786041179820,,,https://www.nxbtre.com.vn/sach/vua-nham-mat-vua-mo-cua-so-phien-ban-mau-dac-biet-co-minh-hoa-105823.html
+SPBH0404,Hương Rừng Cà Mau,Cuốn,195000,Văn học Việt Nam,Truyện ngắn,Sơn Nam,NXB Trẻ,,2023,9786041209978,,,https://www.nxbtre.com.vn/sach/huong-rung-ca-mau-156959.html
+SPBH0405,Harry Potter Và Tên Tù Nhân Ngục Azkaban (Bản đặc biệt Có Tranh Minh Họa Màu),Cuốn,1020000,Văn học nước ngoài,Kỳ ảo,J. K. Rowling,NXB Trẻ,,2024,9786041244023,,,https://www.nxbtre.com.vn/sach/harry-potter-va-ten-tu-nhan-nguc-azkaban-ban-dac-biet-co-tranh-minh-hoa-mau-158170.html
+SPBH0406,Harry Potter Và Hội Phượng Hoàng (Bản đặc biệt Có Tranh Minh Họa Màu),Cuốn,1500000,Văn học nước ngoài,Kỳ ảo,J. K. Rowling,NXB Trẻ,,2022,9786041209756,,,https://www.nxbtre.com.vn/sach/harry-potter-va-hoi-phuong-hoang-ban-dac-biet-co-tranh-minh-hoa-mau-146638.html
+SPBH0407,Hãy Yêu Đời Đi – Nhật Ký Bí Mật Mới Của Ông Hendrik Groen 85 Tuổi,Cuốn,245000,Văn học nước ngoài,Tiểu thuyết,Hendrik Groen,NXB Trẻ,,2024,9786041241039,,,https://www.nxbtre.com.vn/sach/hay-yeu-doi-di-nhat-ky-bi-mat-moi-cua-ong-hendrik-groen-85-tuoi-157766.html
+SPBH0408,Ăn Gì Thải Độc,Cuốn,210000,Sức khỏe,Dinh dưỡng,Sally Norton,NXB Trẻ,,2026,9786041281028,8934974218364,,https://www.nxbtre.com.vn/sach/an-gi-thai-doc-159483.html
+SPBH0409,Kiếp Người,Cuốn,285000,Văn học Việt Nam,Văn xuôi,Ngọc Giao,NXB Trẻ,,2023,9786041229525,,,https://www.nxbtre.com.vn/sach/kiep-nguoi-157117.html
+SPBH0410,Thế Giới Thất Lạc,Cuốn,38000,Văn học nước ngoài,Phiêu lưu,Arthur Conan Doyle,NXB Trẻ,,2019,9786041150348,,,https://www.nxbtre.com.vn/sach/the-gioi-that-lac-75029.html
+SPBH0411,Nhà Giả Kim,Cuốn,120000,Văn học nước ngoài,Kỳ ảo,Michael Scott,NXB Trẻ,,2018,9786041119024,,,https://www.nxbtre.com.vn/sach/nha-gia-kim-44541.html
+SPBH0412,Từ Tốt Đến Vĩ Đại,Cuốn,130000,Kinh tế và quản trị,Quản trị,Jim Collins,NXB Trẻ,,2021,9786041178243,,,https://www.nxbtre.com.vn/sach/tu-tot-den-vi-dai-105751.html
+SPBH0413,Xây Dựng Để Trường Tồn,Cuốn,185000,Kinh tế và quản trị,Quản trị,Jim Collins|Jerry I. Porras,NXB Trẻ,,2022,9786041204089,,,https://www.nxbtre.com.vn/sach/xay-dung-de-truong-ton-146455.html
+SPBH0414,Dạy Con Làm Giàu 02 - Sử Dụng Đồng Vốn,Cuốn,145000,Kinh tế và quản trị,Tài chính cá nhân,Robert T. Kiyosaki|Sharon L. Lechter,NXB Trẻ,,2022,9786041199156,,,https://www.nxbtre.com.vn/sach/day-con-lam-giau-02-su-dung-dong-von-146648.html
+SPBH0415,Tư Duy Lại Lợi Thế Cạnh Tranh - 6 Quy Tắc Mới Cho Thời Đại Số,Cuốn,110000,Kinh tế và quản trị,Quản trị,Ram Charan|Geri Willihan,NXB Trẻ,,2021,9786041193840,,,https://www.nxbtre.com.vn/sach/tu-duy-lai-loi-the-canh-tranh-6-quy-tac-moi-cho-thoi-dai-so-145988.html
+SPBH0416,Ước Vọng Về Quốc Gia Lập Trình: Từ Tiếng Anh Đến Tiếng Code,Cuốn,80000,Giáo dục,Hướng nghiệp,Nguyễn Thanh Tùng,NXB Trẻ,,2023,9786041218062,,,https://www.nxbtre.com.vn/sach/uoc-vong-ve-quoc-gia-lap-trinh-tu-tieng-anh-den-tieng-code-157372.html
+SPBH0417,Đời Ngắn Đừng Ngủ Dài,Cuốn,75000,Kỹ năng sống,Phát triển bản thân,Robin Sharma,NXB Trẻ,,2018,9786041119406,,,https://www.nxbtre.com.vn/sach/doi-ngan-dung-ngu-dai-44651.html
+SPBH0418,Cà Phê Cùng Tony,Cuốn,90000,Kỹ năng sống,Phát triển bản thân,Tony Buổi Sáng,NXB Trẻ,,2018,9786041129825,,,https://www.nxbtre.com.vn/sach/ca-phe-cung-tony-44700.html
+SPBH0419,Trên Đường Băng,Cuốn,105000,Kỹ năng sống,Phát triển bản thân,Tony Buổi Sáng,NXB Trẻ,,2022,9786041199132,,,https://www.nxbtre.com.vn/sach/tren-duong-bang-146465.html
+SPBH0420,Tôi Tự Học,Cuốn,150000,Kỹ năng sống,Phát triển bản thân,Nguyễn Duy Cần,NXB Trẻ,,2023,9786041215399,,,https://www.nxbtre.com.vn/sach/toi-tu-hoc-156875.html
+SPBH0421,Óc Sáng Suốt,Cuốn,60000,Kỹ năng sống,Phát triển bản thân,Nguyễn Duy Cần,NXB Trẻ,,2025,9786041101210,8934974171560,,https://www.nxbtre.com.vn/sach/oc-sang-suot-158538.html
+SPBH0422,Thuật Xử Thế Của Người Xưa,Cuốn,55000,Kỹ năng sống,Phát triển bản thân,Nguyễn Duy Cần,NXB Trẻ,,2021,9786041166578,,,https://www.nxbtre.com.vn/sach/thuat-xu-the-cua-nguoi-xua-105714.html
+SPBH0423,Cái Dũng Của Thánh Nhân,Cuốn,110000,Kỹ năng sống,Phát triển bản thân,Nguyễn Duy Cần,NXB Trẻ,,2023,9786041215443,,,https://www.nxbtre.com.vn/sach/cai-dung-cua-thanh-nhan-156876.html
+SPBH0424,Một Nghệ Thuật Sống,Cuốn,85000,Kỹ năng sống,Phát triển bản thân,Nguyễn Duy Cần,NXB Trẻ,,2023,9786041215436,,,https://www.nxbtre.com.vn/sach/mot-nghe-thuat-song-156879.html
+SPBH0425,Lược Sử Thời Gian,Cuốn,115000,Khoa học,Vũ trụ học,Stephen Hawking,NXB Trẻ,,2022,9786041204232,,,https://www.nxbtre.com.vn/sach/luoc-su-thoi-gian-146435.html
+SPBH0426,Vũ Trụ Trong Vỏ Hạt Dẻ,Cuốn,108000,Khoa học,Vũ trụ học,Stephen Hawking,NXB Trẻ,,2024,9786041246164,,,https://www.nxbtre.com.vn/sach/vu-tru-trong-vo-hat-de-158275.html
+SPBH0427,Bản Thiết Kế Vĩ Đại,Cuốn,100000,Khoa học,Vũ trụ học,Stephen Hawking|Leonard Mlodilow,NXB Trẻ,,2023,9786041226005,,,https://www.nxbtre.com.vn/sach/ban-thiet-ke-vi-dai-157313.html
+SPBH0428,Trả Lời Ngắn Gọn Những Câu Hỏi Lớn,Cuốn,90000,Khoa học,Vũ trụ học,Stephen Hawking,NXB Trẻ,,2020,9786041171275,,,https://www.nxbtre.com.vn/sach/tra-loi-ngan-gon-nhung-cau-hoi-lon-85524.html
+SPBH0429,Tư Duy Đầu Nguồn,Cuốn,180000,Kỹ năng sống,Phát triển bản thân,Dan Heath,NXB Trẻ,,2026,9786041280731,8934974216582,,https://www.nxbtre.com.vn/sach/tu-duy-dau-nguon-159276.html
+SPBH0430,Điều Gì Đó Ẩn Sâu - Thế Giới Lượng Tử Và Không-thời Gian Đột Sinh,Cuốn,220000,Khoa học,Vật lý,Sean Carroll,NXB Trẻ,,2024,9786041255630,,,https://www.nxbtre.com.vn/sach/dieu-gi-do-an-sau-the-gioi-luong-tu-va-khong-thoi-gian-dot-sinh-157852.html
+SPBH0431,Sài Gòn Năm Xưa,Cuốn,250000,Lịch sử và văn hóa,Văn hóa Việt Nam,Vương Hồng Sển,NXB Trẻ,,2025,9786041262577,8934974207467,,https://www.nxbtre.com.vn/sach/sai-gon-nam-xua-158452.html
+SPBH0432,Đất Gia Định - Bến Nghé Xưa & Người Sài Gòn,Cuốn,118000,Lịch sử và văn hóa,Văn hóa Việt Nam,Sơn Nam,NXB Trẻ,,,9786041128514,8934974218685,,https://www.nxbtre.com.vn/sach/dat-gia-dinh-ben-nghe-xua-nguoi-sai-gon-44512.html
+SPBH0433,Du Ký Việt Nam Trên Nam Phong Tạp Chí 1 (Bìa cứng),Cuốn,465000,Lịch sử và văn hóa,Du ký,Nguyễn Hữu Sơn,NXB Trẻ,,2024,9786041251472,,,https://www.nxbtre.com.vn/sach/du-ky-viet-nam-tren-nam-phong-tap-chi-1-157757.html
+SPBH0434,Đi Dọc Hà Nội,Cuốn,120000,Lịch sử và văn hóa,Văn hóa Việt Nam,Nguyễn Ngọc Tiến,NXB Trẻ,,2024,9786041262591,,,https://www.nxbtre.com.vn/sach/di-doc-ha-noi-158267.html
+SPBH0435,Dế Mèn phiêu lưu ký,Cuốn,50000,Thiếu nhi,Đồng thoại,Tô Hoài,NXB Kim Đồng,,,9786042030540,,,https://nxbkimdong.com.vn/de-men-phieu-luu-ky-26
+SPBH0436,Lá cờ thêu sáu chữ vàng,Cuốn,60000,Văn học Việt Nam,Truyện lịch sử,Nguyễn Huy Tưởng|Văn Minh,NXB Kim Đồng,,,9786042384810,,,https://nxbkimdong.com.vn/la-co-theu-sau-chu-vang-25
+SPBH0437,Quê nội,Cuốn,88000,Văn học Việt Nam,Văn xuôi,Võ Quảng,NXB Kim Đồng,,,9786042030816,,,https://nxbkimdong.com.vn/products/que-noi-25
+SPBH0438,Búp sen xanh,Cuốn,72000,Văn học Việt Nam,Truyện lịch sử,Sơn Tùng,NXB Kim Đồng,,,9786042002790,,,https://nxbkimdong.com.vn/bup-sen-xanh-26
+SPBH0439,Cổ tích chưa kể,Cuốn,110000,Thiếu nhi,Cổ tích,Nguyễn Mai Dung,NXB Kim Đồng,,,9786042378703,,,https://nxbkimdong.com.vn/co-tich-chua-ke
+SPBH0440,Tuổi thơ dữ dội - Tập 1,Cuốn,80000,Văn học Việt Nam,Văn xuôi,Phùng Quán,NXB Kim Đồng,,,9786042247405,,,https://nxbkimdong.com.vn/tuoi-tho-du-doi-tap-1-26
+SPBH0441,Tuổi thơ dữ dội - Tập 2,Cuốn,80000,Văn học Việt Nam,Văn xuôi,Phùng Quán,NXB Kim Đồng,,,9786042247412,,,https://nxbkimdong.com.vn/tuoi-tho-du-doi-tap-2-2023
+SPBH0442,Không gia đình,Cuốn,150000,Văn học nước ngoài,Văn xuôi,Hector Malot,NXB Kim Đồng,,,9786042247436,,,https://nxbkimdong.com.vn/khong-gia-dinh-26
+SPBH0443,Những tấm lòng cao cả,Cuốn,85000,Văn học nước ngoài,Văn xuôi,Edmondo De Amicis,NXB Kim Đồng,,,9786042400114,,,https://nxbkimdong.com.vn/products/nhung-tam-long-cao-ca-25
+SPBH0444,Hoàng tử bé,Cuốn,35000,Văn học nước ngoài,Kỳ ảo,Antoine de Saint Exupéry,NXB Kim Đồng,,,9786042354134,,,https://nxbkimdong.com.vn/hoang-tu-be-2026
+SPBH0445,Hai vạn dặm dưới biển,Cuốn,99000,Văn học nước ngoài,Phiêu lưu,Jules Verne,NXB Kim Đồng,,2025,9786042247450,,,https://nxbkimdong.com.vn/hai-van-dam-duoi-bien
+SPBH0446,Cuộc phiêu lưu của Tom Sawyer,Cuốn,99000,Văn học nước ngoài,Phiêu lưu,Mark Twain,NXB Kim Đồng,,,9786042384506,,,https://nxbkimdong.com.vn/cuoc-phieu-luu-cua-tom-sawyer-26
+SPBH0447,Tiếng gọi nơi hoang dã,Cuốn,55000,Văn học nước ngoài,Phiêu lưu,Jack London,NXB Kim Đồng,,,9786042265584,,,https://nxbkimdong.com.vn/tieng-goi-noi-hoang-da
+SPBH0448,Nanh trắng,Cuốn,90000,Văn học nước ngoài,Phiêu lưu,Jack London,NXB Kim Đồng,,,9786042386272,,,https://nxbkimdong.com.vn/products/nanh-trang
+SPBH0449,Cánh buồm đỏ thắm,Cuốn,28000,Văn học nước ngoài,Văn xuôi,Aleksandr Grin,NXB Kim Đồng,,,9786042354202,,,https://nxbkimdong.com.vn/canh-buom-do-tham-25
+SPBH0450,Alice ở Xứ Sở Thần Tiên,Cuốn,50000,Văn học nước ngoài,Kỳ ảo,Lewis Carroll,NXB Kim Đồng,,,9786042393867,,,https://nxbkimdong.com.vn/alice-o-xu-so-than-tien-25
+SPBH0451,Chiếc chìa khóa vàng hay chuyện li kì của Buratino,Cuốn,150000,Văn học nước ngoài,Kỳ ảo,Aleksey Tolstoy,NXB Kim Đồng,,,9786042385633,,,https://nxbkimdong.com.vn/chiec-chia-khoa-vang-hay-chuyen-li-ki-cua-buratino-1
+SPBH0452,Truyện cổ Andersen,Cuốn,165000,Văn học nước ngoài,Cổ tích,Val Biro,NXB Kim Đồng,,,9786042365420,,,https://nxbkimdong.com.vn/truyen-co-andersen
+SPBH0453,Truyện cổ Grimm,Cuốn,160000,Văn học nước ngoài,Cổ tích,Val Biro,NXB Kim Đồng,,,9786042365437,,,https://nxbkimdong.com.vn/truyen-co-grimm
+SPBH0454,Robinson Crusoe,Cuốn,50000,Văn học nước ngoài,Phiêu lưu,Daniel Defoe,NXB Kim Đồng,,,9786042247665,,,https://nxbkimdong.com.vn/robinson-crusoe
+SPBH0455,Danh tác muôn thuở - Vòng quanh thế giới trong 80 ngày - Hay trải nghiệm chính là gia tài,Cuốn,50000,Văn học nước ngoài,Phiêu lưu,Jules Verne|Antonis Papatheodoulou|Iris Samartzi,NXB Kim Đồng,,,9786042377164,,,https://nxbkimdong.com.vn/danh-tac-muon-thuo-vong-quanh-the-gioi-trong-80-ngay-hay-trai-nghiem-chinh-la-gia-tai
+SPBH0456,Cuốn sách lớn đầu tiên của tớ - Vũ trụ,Cuốn,150000,Khoa học,Vũ trụ học,Catherine D. Hughes|David A.Aguilar,NXB Kim Đồng,,,9786042368353,,,https://nxbkimdong.com.vn/cuon-sach-lon-dau-tien-cua-to-vu-tru
+SPBH0457,Các triều đại Việt Nam,Cuốn,120000,Lịch sử và văn hóa,Lịch sử Việt Nam,Đỗ Đức Hùng|Quỳnh Cư,NXB Kim Đồng,,,9786042418232,,,https://nxbkimdong.com.vn/cac-trieu-dai-viet-nam
+SPBH0458,Khám phá thế giới - Lịch sử thế giới qua 25 thành phố,Cuốn,185000,Lịch sử và văn hóa,Lịch sử thế giới,Tracey Turner|Andrew Donkin|Libby VanderPloeg,NXB Kim Đồng,,,9786042282208,,,https://nxbkimdong.com.vn/kham-pha-the-gioi-lich-su-the-gioi-qua-25-thanh-pho
+SPBH0459,Đúng hay điêu - Sự thật về Khoa học,Cuốn,40000,Khoa học,Khoa học thường thức,Alex Woolf,NXB Kim Đồng,,,9786042334921,,,https://nxbkimdong.com.vn/dung-hay-dieu-su-that-ve-khoa-hoc
+SPBH0460,Tớ là CEO nhí 2 - Tiền từ đâu đến? - Cùng bé khám phá kĩ năng quản lí tài chính - Tập 1,Cuốn,32000,Thiếu nhi,Tài chính cá nhân,True Fruit,NXB Kim Đồng,,,9786042305501,,,https://nxbkimdong.com.vn/to-la-ceo-nhi-2-tien-tu-dau-den-cung-be-kham-pha-ki-nang-quan-li-tai-chinh-tap-1
+SPBH0461,Làm mèo,Cuốn,125000,Thiếu nhi,Đồng thoại,Trần Đức Tiến,NXB Kim Đồng,,,9786042328395,,,https://nxbkimdong.com.vn/lam-meo
+SPBH0462,Thơ hay viết cho thiếu nhi - Góc sân và khoảng trời,Cuốn,60000,Thiếu nhi,Thơ,Trần Đăng Khoa,NXB Kim Đồng,,,9786042311496,,,https://nxbkimdong.com.vn/tho-hay-viet-cho-thieu-nhi-goc-san-va-khoang-troi-26
+SPBH0463,Những ngày thơ ấu,Cuốn,30000,Văn học Việt Nam,Hồi ký,Nguyên Hồng,NXB Kim Đồng,,,9786042265621,,,https://nxbkimdong.com.vn/nhung-ngay-tho-au
+SPBH0464,Số đỏ,Cuốn,60000,Văn học Việt Nam,Văn xuôi,Vũ Trọng Phụng,NXB Kim Đồng,,2025,9786042106726,,,https://nxbkimdong.com.vn/so-do
+SPBH0465,Tắt đèn,Cuốn,50000,Văn học Việt Nam,Văn xuôi,Ngô Tất Tố,NXB Kim Đồng,,,9786042247788,,,https://nxbkimdong.com.vn/products/tat-den
+SPBH0466,Con mèo mắt ngọc,Cuốn,120000,Văn học Việt Nam,Truyện ngắn,Nam Cao|Lại Nguyên Ân,NXB Kim Đồng,,,9786042374842,,,https://nxbkimdong.com.vn/products/con-meo-mat-ngoc
+SPBH0467,Gió lạnh đầu mùa,Cuốn,44000,Văn học Việt Nam,Truyện ngắn,Thạch Lam,NXB Kim Đồng,,,9786042106702,,,https://nxbkimdong.com.vn/gio-lanh-dau-mua-26
+SPBH0468,Truyện Kiều,Cuốn,40000,Văn học Việt Nam,Truyện thơ,Nguyễn Du,NXB Kim Đồng,,2025,9786042254960,,,https://nxbkimdong.com.vn/truyen-kieu
+SPBH0469,Hà Nội băm sáu phố phường,Cuốn,30000,Văn học Việt Nam,Tùy bút,Thạch Lam,NXB Kim Đồng,,,9786042138093,,,https://nxbkimdong.com.vn/ha-noi-bam-sau-pho-phuong-26
+SPBH0470,Văn trẻ - Trên đồi cao chăn bầy thiên sứ,Cuốn,150000,Văn học Việt Nam,Văn xuôi,Nguyễn Ngọc Thuần,NXB Kim Đồng,,,9786042423595,,,https://nxbkimdong.com.vn/van-tre-tren-doi-cao-chan-bay-thien-su
+SPBH0471,Bút bi Thiên Long TL-027,Cây,5900,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-027
+SPBH0472,Bút bi Thiên Long TL-025,Cây,8300,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-25
+SPBH0473,Bút bi Thiên Long TL-061,Cây,5800,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-61
+SPBH0474,Bút bi Thiên Long TL-093,Cây,5000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-93
+SPBH0475,Bút bi Thiên Long TL-031,Cây,14200,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-031
+SPBH0476,Bút bi Thiên Long TL-049,Cây,5900,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-49
+SPBH0477,Bút bi Thiên Long TL-090,Cây,5000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-090
+SPBH0478,Bút bi Thiên Long TL-097,Cây,5000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-bi-thien-long-tl-097
+SPBH0479,Bút lông dầu Thiên Long PM-09,Cây,18000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-long-dau-thien-long-pm-09
+SPBH0480,Bút lông bảng Thiên Long WB-03,Cây,10500,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-long-bang-thien-long-wb-03
+SPBH0481,Bút lông bảng Thiên Long WB-02,Cây,9000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-long-bang-thien-long-wb-02
+SPBH0482,Bút lông dầu Thiên Long PM-04,Cây,14040,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-long-dau-thien-long-pm-04
+SPBH0483,Bút lông dầu Thiên Long PM-07,Cây,14040,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-long-dau-thien-long-pm-07
+SPBH0484,Bút xóa Thiên Long CP-02,Cây,32200,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-xoa-thien-long-cp02
+SPBH0485,Bút xóa Thiên Long CP-05,Cây,25100,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-xoa-thien-long-cp-05
+SPBH0486,Bút xóa Thiên Long - FlexOffice FO-CP01 Plus,Cây,19000,Văn phòng phẩm,,,,FlexOffice,,,,,https://thienlong.vn/products/but-xoa-thien-long-flexoffice-fo-cp01
+SPBH0487,Bút dạ quang Thiên Long HL-03 PLUS,Cây,12000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-da-quang-thien-long-hl-03-plus-2-dau-but-sieu-mem-luot-giay-nhe-em
+SPBH0488,Bút gel Thiên Long Doraemon GEL-012/DO Nature - Phiên bản 2025,Cây,10000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-gel-thien-long-doraemon-gel-012-do-nature-muc-tim-phien-ban-2025
+SPBH0489,Bút gel Thiên Long GEL-027,Cây,5500,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-gel-thien-long-gel-027
+SPBH0490,Bút gel Thiên Long GEL-029,Cây,13000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-gel-thien-long-gel-029
+SPBH0491,Bút chì gỗ Thiên Long GP-018,Cây,5000,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/but-chi-go-thien-long-gp-018
+SPBH0492,Thước Thẳng Thiên Long SR-02,Cái,5800,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/thuoc-thang-thien-long-sr-02
+SPBH0493,Thước thẳng Thiên Long SR-03,Cái,7400,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/thuoc-thang-thien-long-sr-03
+SPBH0494,Gôm Thiên Long E-06,Viên,5300,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/gom-thien-long-e-06
+SPBH0495,Gôm Thiên Long E-08,Viên,5900,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/gom-thien-long-e-08
+SPBH0496,Chuốt chì Thiên Long S-01,Cái,3600,Văn phòng phẩm,,,,Thiên Long,,,,,https://thienlong.vn/products/chuot-chi-thien-long-s-01
+SPBH0497,Bút lông 2 đầu Thiên Long - Colokit FP-C01,Hộp,33800,Văn phòng phẩm,,,,Colokit,,,,,https://thienlong.vn/products/but-long-2-dau-thien-long-colokit-fp-c01
+SPBH0498,Keo khô Colokit tím đổi màu trong suốt G-C008,Tuýp,5800,Văn phòng phẩm,,,,Colokit,,,,,https://thienlong.vn/products/keo-kho-colokit-tim-doi-mau-trong-suot-g-c008
+SPBH0499,Bút lông màu Colokit FP-C03,Hộp,70100,Văn phòng phẩm,,,,Colokit,,,,,https://thienlong.vn/products/but-long-mau-colokit-fp-c03
+SPBH0500,Keo dán giấy Thiên Long - Điểm 10 G-08,Tuýp,5300,Văn phòng phẩm,,,,Điểm 10,,,,,https://thienlong.vn/products/keo-dan-giay-thien-long-diem-10-g-08
