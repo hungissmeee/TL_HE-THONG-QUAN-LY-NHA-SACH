@@ -150,12 +150,12 @@ async function mockApi(
       emailVerified=false;customer=null;
       return respond({
         registered:true,verification_required:true,email_sent:true,
-        message:"Tài khoản đã được tạo. Vui lòng kiểm tra email để xác minh trước khi đăng nhập.",
+        message:"Tài khoản đã được tạo thành công. Hệ thống đã gửi email xác minh. Hãy kiểm tra Inbox và Spam/Junk; bạn cần xác minh email trước khi đăng nhập. Liên kết chỉ có hiệu lực 30 phút và dùng một lần.",
       },201);
     }
     if(path.endsWith("/auth/verification/resend")&&method==="POST"){
       verificationResends+=1;
-      return respond({accepted:true,message:"Nếu tài khoản cần xác minh tồn tại, email hướng dẫn sẽ được gửi đến hộp thư đã đăng ký."});
+      return respond({accepted:true,message:"Yêu cầu gửi lại email xác minh đã được tiếp nhận. Nếu tài khoản đang chờ xác minh, hệ thống sẽ gửi liên kết mới đến email đã đăng ký. Hãy kiểm tra Inbox và Spam/Junk; liên kết mới có hiệu lực 30 phút và thay thế liên kết cũ."});
     }
     if(path.endsWith("/auth/verify-email")&&method==="POST"){
       emailVerified=true;
@@ -163,7 +163,7 @@ async function mockApi(
     }
     if(path.endsWith("/auth/password/forgot")&&method==="POST"){
       passwordResetRequests+=1;
-      return respond({accepted:true,message:"Nếu email thuộc một tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư."});
+      return respond({accepted:true,message:"Yêu cầu đã được tiếp nhận. Nếu email thuộc tài khoản hợp lệ, hướng dẫn sẽ được gửi đến hộp thư. Hãy kiểm tra Inbox và Spam/Junk; liên kết có hiệu lực 30 phút và chỉ dùng một lần. Vì lý do bảo mật, hệ thống không tiết lộ email có tồn tại trong hệ thống hay không."});
     }
     if(path.endsWith("/auth/password/reset")&&method==="POST"){
       const b=req.postDataJSON();
@@ -641,11 +641,11 @@ test("customer registration requires email verification before sign in",async({p
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("Passw0rd");
   await page.getByRole("button",{name:"Tạo tài khoản"}).last().click();
-  await expect(page.getByText(/Tài khoản đã được tạo\. Vui lòng kiểm tra email/)).toBeVisible();
+  await expect(page.getByText(/Tài khoản đã được tạo thành công\. Hệ thống đã gửi email xác minh/)).toBeVisible();
   await expect(page.getByRole("heading",{name:"Đăng nhập Lạc Việt"})).toBeVisible();
   await expect(page.getByLabel("Mật khẩu")).toBeVisible();
   await page.getByRole("button",{name:"Gửi lại email xác minh"}).click();
-  await expect(page.getByText(/Nếu tài khoản cần xác minh tồn tại/)).toBeVisible();
+  await expect(page.getByText(/Yêu cầu gửi lại email xác minh đã được tiếp nhận/)).toBeVisible();
   expect(apiState.getVerificationResends()).toBe(1);
 });
 
@@ -664,7 +664,7 @@ test("customer can request and complete a password reset",async({page})=>{
   await page.getByRole("button",{name:"Quên mật khẩu?"}).click();
   await expect(page.getByRole("heading",{name:"Khôi phục mật khẩu"})).toBeVisible();
   await page.getByRole("button",{name:"Gửi hướng dẫn đặt lại"}).click();
-  await expect(page.getByText(/Nếu email thuộc một tài khoản hợp lệ/)).toBeVisible();
+  await expect(page.getByText(/Yêu cầu đã được tiếp nhận\. Nếu email thuộc tài khoản hợp lệ/)).toBeVisible();
   expect(apiState.getPasswordResetRequests()).toBe(1);
 
   await page.goto("/account#reset-password=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
