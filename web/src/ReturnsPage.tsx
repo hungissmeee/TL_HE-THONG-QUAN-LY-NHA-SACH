@@ -128,7 +128,7 @@ function Modal({ title, children, onClose, wide = false }: {
   </div>;
 }
 function ErrorText({ message }: { message: string }) {
-  return message ? <div className="business-error"><AlertCircle size={15}/>{message}</div> : null;
+  return message ? <div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div> : null;
 }
 function SortHead({ label, active, direction, onClick }: {
   label: string; active: boolean; direction: Direction; onClick: () => void;
@@ -393,12 +393,13 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
   </section>;
 }
 
-function ReturnDetail({ data, onClose, onDelete }: {
-  data: ReturnDetailData; onClose: () => void; onDelete: () => void;
+function ReturnDetail({ data, error, onClose, onDelete }: {
+  data: ReturnDetailData; error: string; onClose: () => void; onDelete: () => void;
 }) {
   const header = data.header;
   return <Modal title={"Chi tiết phiếu " + header.mapdt} onClose={onClose} wide>
     <div className="detail-content">
+      <ErrorText message={error}/>
       <div className="detail-grid">
         <div className="detail-field"><span>Mã phiếu</span><strong>{header.mapdt}</strong></div>
         <div className="detail-field"><span>Ngày xử lý</span><strong>{dateTime(header.ngay)}</strong></div>
@@ -548,6 +549,6 @@ export function ReturnsPage() {
     {creating && <ReturnCreator onClose={() => setCreating(false)} onSaved={message => {
       setCreating(false); setNotice(message); void load(startDate, endDate, keyword.trim());
     }}/>}
-    {detail && <ReturnDetail data={detail} onClose={() => setDetail(null)} onDelete={() => void deleteCurrentReturn()}/>}
+    {detail && <ReturnDetail data={detail} error={error} onClose={() => setDetail(null)} onDelete={() => void deleteCurrentReturn()}/>}
   </section>;
 }
