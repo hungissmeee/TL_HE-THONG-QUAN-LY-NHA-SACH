@@ -93,8 +93,8 @@ function SupplierModal({ supplier, codePreview, initialError, onClose, onSaved }
   </div>;
 }
 
-function SupplierDetailModal({ supplier, canManage, onEdit, onToggleStatus, onClose }: {
-  supplier: Supplier; canManage: boolean; onEdit: () => void; onToggleStatus: () => void; onClose: () => void;
+function SupplierDetailModal({ supplier, canManage, error, onCloseError, onEdit, onToggleStatus, onClose }: {
+  supplier: Supplier; canManage: boolean; error: string; onCloseError: () => void; onEdit: () => void; onToggleStatus: () => void; onClose: () => void;
 }) {
   const fields: Array<[string, string]> = [
     ["Mã nhà cung cấp", supplier.mancc],
@@ -110,6 +110,7 @@ function SupplierDetailModal({ supplier, canManage, onEdit, onToggleStatus, onCl
         <h2>Chi tiết nhà cung cấp</h2>
         <button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button>
       </header>
+      {error&&<div className="business-error" role="alert"><span>{error}</span><button type="button" onClick={onCloseError} aria-label="Đóng"><X size={15}/></button></div>}
       <div className="detail-content">
         <div className="detail-grid">
           {fields.map(([label, value]) => <div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
@@ -280,7 +281,7 @@ export function SuppliersPage() {
       <footer className="table-footer">Tổng số nhà cung cấp: {items.length}</footer>
     </div>
     {formOpen && <SupplierModal key={editing?.mancc || "new"} supplier={editing} codePreview={codePreview} initialError={codePreviewError} onClose={()=>{setFormOpen(false);setEditing(null);setCodePreviewError("");}} onSaved={message=>{setFormOpen(false);setEditing(null);setCodePreviewError("");setNotice(message);void load(query,showInactive);}}/>}
-    {viewing && <SupplierDetailModal supplier={viewing} canManage={canManage} onClose={()=>setViewing(null)} onEdit={()=>void openEdit(viewing)} onToggleStatus={()=>{setConfirmStatus(viewing);setViewing(null);}}/>}
+    {viewing && <SupplierDetailModal supplier={viewing} canManage={canManage} error={error} onCloseError={()=>setError("")} onClose={()=>setViewing(null)} onEdit={()=>void openEdit(viewing)} onToggleStatus={()=>{setConfirmStatus(viewing);setViewing(null);}}/>}
     {confirmStatus && <div className="modal-backdrop">
       <section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận trạng thái nhà cung cấp">
         <header className="modal-header"><h2>Xác nhận</h2><button className="icon-button" onClick={()=>setConfirmStatus(null)} aria-label="Đóng"><X size={19}/></button></header>
