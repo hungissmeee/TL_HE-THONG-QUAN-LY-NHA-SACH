@@ -210,11 +210,12 @@ def list_online_orders(
         cursor.execute("""
             SELECT
                 D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                T.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                 P.PHUONG_THUC, COUNT(CT.MASP), COALESCE(SUM(CT.SOLUONG), 0),
                 V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH = D.MADH
+            LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
                 SELECT TOP (1) GD.PHUONG_THUC
                 FROM dbo.GIAO_DICH_THANH_TOAN GD
@@ -234,7 +235,7 @@ def list_online_orders(
               AND (? IS NULL OR D.NGAYDAT >= ?)
               AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?))
             GROUP BY D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                     D.TIEN_HANG, D.TIEN_GIAM, D.PHI_VAN_CHUYEN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, P.PHUONG_THUC,
+                     T.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, P.PHUONG_THUC,
                      V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI
             ORDER BY D.NGAYDAT DESC, D.MADH DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
@@ -278,13 +279,15 @@ def get_online_order(
     cursor = context.db.get_connection().cursor()
     try:
         cursor.execute("""
-            SELECT MADH, MAKH, NGAYDAT, TRANGTHAI, TRANGTHAI_THANH_TOAN,
-                   TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-                   TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
-                   GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
-                   CAST(TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, MANV_XULY, NGAYCAPNHAT
-            FROM dbo.DON_HANG_ONLINE
-            WHERE MADH = ?;
+            SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                   D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
+                   D.TINH_THANH, CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN,
+                   D.PHUONG_XA, D.DIA_CHI_GIAO_HANG, D.GHICHU,
+                   T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
+                   T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT
+            FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+            WHERE D.MADH = ?;
         """, order_code)
         row = cursor.fetchone()
         if row is None:

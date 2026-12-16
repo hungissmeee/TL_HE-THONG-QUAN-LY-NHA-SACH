@@ -73,54 +73,45 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", self.script)
         self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", self.script)
 
-    def test_address_model_uses_two_administrative_levels_and_stable_codes(self):
-        for table in ("DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
-            with self.subTest(table=table):
-                definition = self.script.split(f"CREATE TABLE dbo.{table}", 1)[1].split("END;", 1)[0]
-                self.assertIn("MA_TINH CHAR(2) NULL", definition)
-                self.assertIn("MA_XA CHAR(5) NULL", definition)
-                self.assertIn("QUAN_HUYEN NVARCHAR(100) NULL", definition)
+    def test_address_book_stores_only_commune_code(self):
+        address = self.script.split("CREATE TABLE dbo.DIA_CHI_KHACH_HANG", 1)[1].split(");", 1)[0]
+        self.assertIn("MA_XA CHAR(5) NOT NULL", address)
+        self.assertIn("DIACHI_CHI_TIET NVARCHAR(255) NOT NULL", address)
+        for redundant in ("TINH_THANH", "QUAN_HUYEN", "PHUONG_XA", "MA_TINH", "MA_BUU_CHINH"):
+            self.assertNotIn(redundant, address)
+        self.assertIn("FK_DIA_CHI_KH_DVHC_XA", address)
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
+        for snapshot in ("TINH_THANH NVARCHAR(100) NOT NULL", "PHUONG_XA NVARCHAR(120) NOT NULL", "MA_BUU_CHINH CHAR(5) NULL", "DIA_CHI_GIAO_HANG NVARCHAR(255) NOT NULL"):
+            self.assertIn(snapshot, order)
+        for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "TIEN_HANG", "TIEN_GIAM"):
+            self.assertNotIn(redundant, order)
         self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_TINH", self.script)
         self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_XA", self.script)
-        self.assertIn("FK_DIA_CHI_KH_DVHC_XA", self.script)
-        self.assertIn("FK_DH_ONLINE_DVHC_XA", self.script)
+        self.assertIn("FOREIGN KEY (MA_XA) REFERENCES dbo.DON_VI_HANH_CHINH_XA(MA_XA)", address)
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.script)
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.script)
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.objects)
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.objects)
-        order_select_grant = self.script.split(
-            "/* Orders: grant only the columns used by storefront checkout/account/IPN. */", 1
-        )[1].split("GRANT UPDATE", 1)[0]
-        for column in ("MA_TINH", "MA_XA", "MA_BUU_CHINH"):
-            self.assertIn(column, order_select_grant)
-        order_read_grant = (
-            r"GRANT SELECT\s*\(MA_TINH,\s*MA_XA,\s*MA_BUU_CHINH\)\s+"
-            r"ON dbo\.DON_HANG_ONLINE TO rl_OnlineStoreApi"
-        )
-        self.assertRegex(self.objects, order_read_grant)
-        order_view = self.objects.split(
-            "CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", 1
-        )[1].split("\nGO", 1)[0]
-        for column in ("MA_TINH", "MA_XA", "MA_BUU_CHINH"):
-            self.assertIn(column, order_view)
+        self.assertNotIn("FK_DH_ONLINE_DVHC_XA", self.script)
         self.assertIn("OPENJSON(@ProvinceCatalog)", self.script)
         self.assertIn("OPENJSON(@CommuneCatalog)", self.script)
 
-    def test_existing_database_has_a_separate_safe_address_upgrade_script(self):
-        upgrade = (ROOT / "database" / "address_administrative_upgrade.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("IF DB_ID(N'CSDLQLNHASACH') IS NULL", upgrade)
-        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_TINH", upgrade)
-        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_XA", upgrade)
-        for table in ("DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
-            self.assertIn(f"ALTER TABLE dbo.{table} ADD MA_TINH CHAR(2) NULL", upgrade)
-            self.assertIn(f"ALTER TABLE dbo.{table} ADD MA_XA CHAR(5) NULL", upgrade)
-        self.assertIn("FK_DIA_CHI_KH_DVHC_XA", upgrade)
-        self.assertIn("FK_DH_ONLINE_DVHC_XA", upgrade)
-        self.assertIn("OPENJSON(@ProvinceCatalog)", upgrade)
-        self.assertIn("OPENJSON(@CommuneCatalog)", upgrade)
-        self.assertIn("This file does not drop or rewrite legacy address values or historical orders.", upgrade)
-        self.assertNotIn("UPDATE dbo.DIA_CHI_KHACH_HANG", upgrade)
-        self.assertNotIn("UPDATE dbo.DON_HANG_ONLINE", upgrade)
+    def test_historical_order_totals_are_derived_from_detail_lines(self):
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
+        for column in ("TIEN_HANG", "TIEN_GIAM", "TONG_THANH_TOAN"):
+            self.assertNotIn(column, order)
+        view = self.objects.split("CREATE OR ALTER VIEW dbo.vw_TongTienDonHangOnline", 1)[1].split("\nGO", 1)[0]
+        self.assertIn("SUM(CAST(CT.DONGIA * CT.SOLUONG", view)
+        self.assertIn("SUM(CAST(CT.TIEN_GIAM", view)
+        self.assertIn("D.PHI_VAN_CHUYEN", view)
+
+    def test_fresh_install_does_not_include_a_legacy_address_upgrade(self):
+        self.assertFalse((ROOT / "database" / "address_administrative_upgrade.sql").exists())
+        self.assertNotIn("COL_LENGTH(", self.objects)
+        self.assertNotIn("ALTER TABLE dbo.", self.objects)
+        self.assertIn("CREATE TABLE dbo.THUOC_DMS", self.script)
+        self.assertNotIn("MADMS VARCHAR(20) NULL", self.script)
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachPhieuNhap", self.objects)
 
     def test_payment_and_order_statuses_include_expiry_and_refund_states(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
@@ -156,6 +147,8 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         )
         self.assertRegex(self.script, grant)
         self.assertRegex(self.objects, grant)
+        self.assertIn("GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi", self.script)
+        self.assertIn("GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi", self.objects)
 
     def test_online_customer_insert_is_limited_by_updatable_views(self):
         for table in ("KHACH_HANG", "DON_HANG_ONLINE"):

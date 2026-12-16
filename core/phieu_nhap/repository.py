@@ -143,11 +143,15 @@ class PhieuNhapRepository:
             cursor.execute("""
                 SELECT
                     PN.MAPN, PN.NGAYNHAP, PN.LOAIPHIEUNHAP, PN.SHDNCC,
-                    PN.TONGTRIGIA, PN.MANV, NV.TENNV, PN.MANCC,
+                    T.TONGTRIGIA, PN.MANV, NV.TENNV, PN.MANCC,
                     NCC.TENNCC, NCC.SDT, NCC.DIACHI, NCC.MST, PN.TRANGTHAI
                 FROM dbo.PHIEU_NHAP PN
                 LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
                 LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
+                OUTER APPLY (
+                    SELECT SUM(CAST(CT.SOLUONG * CT.DONGIA AS DECIMAL(28,2))) AS TONGTRIGIA
+                    FROM dbo.CHI_TIET_PHIEU_NHAP CT WHERE CT.MAPN = PN.MAPN
+                ) T
                 WHERE PN.MAPN = ?;
             """, str(import_code))
             row = cursor.fetchone()

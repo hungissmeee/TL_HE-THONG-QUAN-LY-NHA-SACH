@@ -69,13 +69,21 @@ Không cấp thêm quyền rộng như `db_datareader`, `db_datawriter` hay `db_
 
 Caddy chỉ mở cổng 80/443. Không forward các cổng SQL Server 1433, FastAPI 8000, Admin static server 12345 hoặc Vite 5173 ra Internet.
 
-## 5. Lưu ý nâng cấp và vận hành
+## 5. Cài đặt cơ sở dữ liệu trên máy mới
 
-- **Database mới:** chạy `database/script.sql` trước, sau đó chạy `database/sql_objects.sql`.
-- **Database đang sử dụng:** sao lưu database và thử trên bản restore/staging. Chạy `database/address_administrative_upgrade.sql` trước để tạo/nạp danh mục tỉnh-xã và bổ sung mã hành chính, khóa ngoại. Sau đó chạy `database/sql_objects.sql` để cập nhật view và quyền. Không chạy `database/script.sql` trên database cũ vì đây là script khởi tạo mới và chủ ý từ chối khi database đã tồn tại.
-- Script nâng cấp giữ nguyên `TINH_THANH`, `QUAN_HUYEN`, `PHUONG_XA` và `DIACHI_CHI_TIET` đã lưu. Địa chỉ cũ được giữ mã hành chính `NULL`, Shop hiển thị cảnh báo và yêu cầu khách tự chọn lại tỉnh/phường-xã mới; không tự suy đoán ánh xạ khi ranh giới cũ có thể đã chia/tách. Ảnh chụp địa chỉ trên đơn hàng cũ không bị sửa.
-- Chạy script nâng cấp lặp lại được; sau khi chạy, kiểm tra `dbo.DON_VI_HANH_CHINH_TINH` có 34 tỉnh/thành và `dbo.DON_VI_HANH_CHINH_XA` có 3.321 phường/xã/đặc khu. Cuối cùng gọi `GET /api/v1/storefront/address-catalog` bằng tài khoản Shop để xác nhận API đọc được danh mục.
-- Migration chuẩn hóa kiểm tra dữ liệu tổng tiền trước khi bỏ các cột lặp. Nếu có đơn hàng hoặc dòng chi tiết không khớp công thức, script dừng và rollback; phải đối chiếu dữ liệu trước, không ép bỏ cột.
+Cơ sở dữ liệu của nhánh này được thiết kế theo hướng **cài đặt mới hoàn toàn**. Không có quy trình nâng cấp hoặc giữ tương thích với schema cũ.
+
+1. Đảm bảo máy đã cài SQL Server phiên bản được dự án hỗ trợ và SQL Server Management Studio hoặc công cụ chạy script tương đương.
+2. Chạy `database/script.sql` bằng tài khoản có quyền tạo database, login, user và role. Script tạo database, bảng, khóa ngoại, chỉ mục, dữ liệu danh mục hành chính và quyền cơ sở.
+3. Chạy `database/sql_objects.sql` trong cùng database. Script cài view, stored procedure, trigger và quyền thực thi.
+4. Cấu hình `.env` theo mẫu của dự án, khởi động bằng `start.ps1` và kiểm tra `/api/v1/health/ready`.
+
+**Không chạy hai script này trên database cũ cần giữ dữ liệu.** Khi cần áp dụng schema này, hãy tạo database mới từ hai script nói trên. Không còn `address_administrative_upgrade.sql` hoặc migration tương thích dữ liệu cũ.
+
+Trong mô hình dữ liệu mới:
+- Sách liên kết với nhiều danh mục qua `THUOC_DMS`; không còn cột danh mục đơn `SACH.MADMS`.
+- Sổ địa chỉ khách hàng chỉ lưu mã xã và địa chỉ chi tiết. Tỉnh, tên xã và mã bưu chính được tra từ danh mục hành chính. Đơn hàng giữ địa chỉ giao hàng dạng snapshot để không bị thay đổi khi danh mục hành chính được cập nhật.
+- Tổng tiền phiếu nhập được tính từ chi tiết phiếu nhập qua `vw_DanhSachPhieuNhap`; tổng tiền đơn online được tính từ chi tiết đơn qua `vw_TongTienDonHangOnline`. Không lưu lại các tổng này trên bảng header.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.
 - Không ghi mật khẩu vào log, ticket hoặc commit. Không dùng tài khoản dịch vụ này để đăng nhập giao diện Admin.
 
@@ -89,7 +97,7 @@ GRANT SELECT (MADMS, TENDMS)
 GO
 ```
 
-Quyền này đủ cho truy vấn danh sách/chi tiết sản phẩm và không mở quyền đọc các cột khác của bảng danh mục. Không cấp `db_datareader` hoặc `db_owner`. Bản cài mới đã có quyền này trong `database/script.sql`; bản nâng cấp hiện hữu được cập nhật bằng `database/sql_objects.sql`. Thay đổi quyền có hiệu lực ngay, không cần khởi động lại backend.
+Quyền này đủ cho truy vấn danh sách/chi tiết sản phẩm và không mở quyền đọc các cột khác của bảng danh mục. Không cấp `db_datareader` hoặc `db_owner`. Bản cài mới cấp quyền cần thiết trong hai script cài đặt. Thay đổi quyền có hiệu lực ngay, không cần khởi động lại backend.
 
 Có thể xác nhận bằng tài khoản DBA:
 

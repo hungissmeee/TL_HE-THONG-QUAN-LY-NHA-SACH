@@ -15,191 +15,12 @@ IF @DatabaseCompatibilityLevel < 130
     THROW 53000, N'CSDLQLNHASACH cần compatibility level tối thiểu 130 để dùng OPENJSON.', 1;
 GO
 
-/* =========================================================
-   0. SCHEMA COMPATIBILITY - BOOK CATEGORIES
-   ========================================================= */
-
-IF OBJECT_ID(N'dbo.DANH_MUC_SACH', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.DANH_MUC_SACH (
-        MADMS VARCHAR(20) NOT NULL,
-        TENDMS NVARCHAR(100) NOT NULL,
-        IS_DELETED BIT NOT NULL CONSTRAINT DF_DANH_MUC_SACH_IS_DELETED DEFAULT (0),
-        CONSTRAINT PK_DANH_MUC_SACH PRIMARY KEY (MADMS)
-    );
-END;
-GO
-
-IF COL_LENGTH(N'dbo.SACH', N'MADMS') IS NULL
-    ALTER TABLE dbo.SACH ADD MADMS VARCHAR(20) NULL;
-GO
-
-IF NOT EXISTS (
-    SELECT 1 FROM sys.foreign_keys
-    WHERE parent_object_id = OBJECT_ID(N'dbo.SACH')
-      AND name = N'FK_DANH_MUC_SACH_SACH'
-)
-    ALTER TABLE dbo.SACH WITH CHECK
-        ADD CONSTRAINT FK_DANH_MUC_SACH_SACH
-        FOREIGN KEY (MADMS) REFERENCES dbo.DANH_MUC_SACH(MADMS) ON UPDATE CASCADE;
-GO
-
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes
-    WHERE object_id = OBJECT_ID(N'dbo.SACH')
-      AND name = N'IX_SACH_MADMS'
-)
-    CREATE INDEX IX_SACH_MADMS ON dbo.SACH(MADMS);
-GO
-
-GRANT SELECT, INSERT, UPDATE ON dbo.DANH_MUC_SACH TO rl_QuanLy;
-GRANT SELECT, INSERT, UPDATE ON dbo.DANH_MUC_SACH TO rl_NhanVienKho;
-GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_ThuNgan;
-GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_KeToan;
-GRANT UPDATE ON dbo.SACH(MADMS) TO rl_QuanLy;
-GRANT UPDATE ON dbo.SACH(MADMS) TO rl_NhanVienKho;
-GO
-
-/* =========================================================
-   0.1. SCHEMA NORMALIZATION - BCNF AND FLEXIBLE SHIFT HOURS
-   ========================================================= */
-
-SET XACT_ABORT ON;
-BEGIN TRY
-    BEGIN TRANSACTION;
-
-    DECLARE @OrderTotalMismatch BIT = 0;
-    DECLARE @LineTotalMismatch BIT = 0;
-
-    IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
-    BEGIN
-        EXEC sys.sp_executesql
-            N'SELECT @Mismatch = CASE WHEN EXISTS (
-                  SELECT 1 FROM dbo.DON_HANG_ONLINE
-                  WHERE TONG_THANH_TOAN <> (TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN)
-              ) THEN 1 ELSE 0 END;',
-            N'@Mismatch BIT OUTPUT',
-            @Mismatch = @OrderTotalMismatch OUTPUT;
-
-        IF @OrderTotalMismatch = 1
-            THROW 53010, N'Không thể bỏ TONG_THANH_TOAN: có đơn hàng không khớp công thức TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN. Hãy kiểm tra dữ liệu trước.', 1;
-    END;
-
-    IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
-    BEGIN
-        EXEC sys.sp_executesql
-            N'SELECT @Mismatch = CASE WHEN EXISTS (
-                  SELECT 1 FROM dbo.CHI_TIET_DON_HANG_ONLINE
-                  WHERE THANH_TIEN <> (DONGIA * SOLUONG - TIEN_GIAM)
-              ) THEN 1 ELSE 0 END;',
-            N'@Mismatch BIT OUTPUT',
-            @Mismatch = @LineTotalMismatch OUTPUT;
-
-        IF @LineTotalMismatch = 1
-            THROW 53011, N'Không thể bỏ THANH_TIEN: có dòng hàng không khớp công thức DONGIA * SOLUONG - TIEN_GIAM. Hãy kiểm tra dữ liệu trước.', 1;
-    END;
-
-    IF OBJECT_ID(N'dbo.VW_ONLINE_DON_HANG_TAO', N'V') IS NOT NULL
-        DROP VIEW dbo.VW_ONLINE_DON_HANG_TAO;
-
-    IF OBJECT_ID(N'dbo.CA_LAM_VIEC', N'U') IS NOT NULL
-    BEGIN
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-              AND name = N'CK_CA_LAM_VIEC_CA_CO_DINH'
-        )
-            ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH;
-
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-              AND name = N'CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE'
-        )
-            ALTER TABLE dbo.CA_LAM_VIEC DROP CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE;
-
-        ALTER TABLE dbo.CA_LAM_VIEC
-            ADD CONSTRAINT CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE
-            CHECK (TGMO <> TGDONG);
-    END;
-
-    IF COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN') IS NOT NULL
-    BEGIN
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
-              AND name = N'CK_DH_ONLINE_TONG_THANH_TOAN'
-        )
-            ALTER TABLE dbo.DON_HANG_ONLINE
-                DROP CONSTRAINT CK_DH_ONLINE_TONG_THANH_TOAN;
-
-        ALTER TABLE dbo.DON_HANG_ONLINE DROP COLUMN TONG_THANH_TOAN;
-    END;
-
-    IF COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN') IS NOT NULL
-    BEGIN
-        IF EXISTS (
-            SELECT 1 FROM sys.check_constraints
-            WHERE parent_object_id = OBJECT_ID(N'dbo.CHI_TIET_DON_HANG_ONLINE')
-              AND name = N'CK_CT_DH_ONLINE_THANH_TIEN'
-        )
-            ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE
-                DROP CONSTRAINT CK_CT_DH_ONLINE_THANH_TIEN;
-
-        ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE DROP COLUMN THANH_TIEN;
-    END;
-
-    COMMIT TRANSACTION;
-END TRY
-BEGIN CATCH
-    IF XACT_STATE() <> 0
-        ROLLBACK TRANSACTION;
-    THROW;
-END CATCH;
-GO
-
-/* Customer email verification compatibility for existing installations. */
-IF COL_LENGTH(N'dbo.KHACH_HANG', N'YEU_CAU_XAC_THUC_EMAIL') IS NULL
-BEGIN
-    ALTER TABLE dbo.KHACH_HANG
-    ADD YEU_CAU_XAC_THUC_EMAIL BIT NOT NULL
-        CONSTRAINT DF_KHACH_HANG_YEU_CAU_XAC_THUC DEFAULT (0);
-END;
-GO
-GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL)
-    ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GO
-
-/* Public storefront category label and join key only; keep other columns private. */
-GRANT SELECT (MADMS, TENDMS)
-    ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
+/* FINAL SCHEMA CONTRACT: tables are created by database/script.sql. */
+GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+GRANT SELECT (MADMS, TENDMS) ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi;
-GO
-
-IF OBJECT_ID(N'dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN (
-        TOKEN_ID BIGINT IDENTITY(1,1) NOT NULL,
-        MAKH VARCHAR(20) NOT NULL,
-        TOKEN_HASH CHAR(64) NOT NULL,
-        MUC_DICH VARCHAR(24) NOT NULL,
-        NGAY_TAO DATETIME2(3) NOT NULL
-            CONSTRAINT DF_BOOKHUB_CUSTOMER_AUTH_TOKEN_CREATED DEFAULT (SYSUTCDATETIME()),
-        NGAY_HET_HAN DATETIME2(3) NOT NULL,
-        NGAY_SU_DUNG DATETIME2(3) NULL,
-        CONSTRAINT PK_BOOKHUB_CUSTOMER_AUTH_TOKEN PRIMARY KEY (TOKEN_ID),
-        CONSTRAINT FK_BOOKHUB_CUSTOMER_AUTH_TOKEN_KH FOREIGN KEY (MAKH) REFERENCES dbo.KHACH_HANG(MAKH),
-        CONSTRAINT CK_BOOKHUB_CUSTOMER_AUTH_TOKEN_PURPOSE CHECK (MUC_DICH IN ('EMAIL_VERIFY', 'PASSWORD_RESET')),
-        CONSTRAINT CK_BOOKHUB_CUSTOMER_AUTH_TOKEN_EXPIRY CHECK (NGAY_HET_HAN > NGAY_TAO)
-    );
-END;
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN') AND name = N'UX_BOOKHUB_CUSTOMER_AUTH_TOKEN_HASH')
-    CREATE UNIQUE INDEX UX_BOOKHUB_CUSTOMER_AUTH_TOKEN_HASH ON dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN(TOKEN_HASH);
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN') AND name = N'IX_BOOKHUB_CUSTOMER_AUTH_TOKEN_CUSTOMER')
-    CREATE INDEX IX_BOOKHUB_CUSTOMER_AUTH_TOKEN_CUSTOMER ON dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN(MAKH, MUC_DICH, NGAY_HET_HAN);
 GO
 
 /* =========================================================
@@ -215,14 +36,19 @@ SELECT
          WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
          ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
     S.ISBN, S.NAMXB, S.MANXB, NXB.TENNXB,
-    S.MADMS, DMS.TENDMS,
+    DMS.TENDMS,
     SPK.NGAYSX, SPK.MATH, TH.TENTH, TH.XUATXU
 FROM dbo.SAN_PHAM SP
 LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
 LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-LEFT JOIN dbo.DANH_MUC_SACH DMS ON DMS.MADMS = S.MADMS
 LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH;
+LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+OUTER APPLY (
+    SELECT STRING_AGG(D.TENDMS, N', ') AS TENDMS
+    FROM dbo.THUOC_DMS TD
+    JOIN dbo.DANH_MUC_SACH D ON D.MADMS = TD.MADMS
+    WHERE TD.MASP = SP.MASP
+) DMS;
 GO
 
 CREATE OR ALTER VIEW dbo.vw_DanhSachHoaDon
@@ -267,11 +93,15 @@ CREATE OR ALTER VIEW dbo.vw_DanhSachPhieuNhap
 AS
 SELECT
     PN.MAPN, PN.NGAYNHAP, PN.LOAIPHIEUNHAP, PN.SHDNCC,
-    PN.TONGTRIGIA, PN.TRANGTHAI, PN.MANV, NV.TENNV,
-    PN.MANCC, NCC.TENNCC
+    COALESCE(T.TONGTRIGIA, 0) AS TONGTRIGIA,
+    PN.TRANGTHAI, PN.MANV, NV.TENNV, PN.MANCC, NCC.TENNCC
 FROM dbo.PHIEU_NHAP PN
 LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = PN.MANV
-LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC;
+LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
+OUTER APPLY (
+    SELECT SUM(CAST(CT.SOLUONG * CT.DONGIA AS DECIMAL(28,2))) AS TONGTRIGIA
+    FROM dbo.CHI_TIET_PHIEU_NHAP CT WHERE CT.MAPN = PN.MAPN
+) T;
 GO
 
 CREATE OR ALTER VIEW dbo.vw_ChiTietPhieuNhap
@@ -354,6 +184,23 @@ SELECT
 FROM dbo.CHUONG_TRINH_KM KM;
 GO
 
+CREATE OR ALTER VIEW dbo.vw_TongTienDonHangOnline
+AS
+SELECT D.MADH,
+    CAST(COALESCE(L.TIEN_HANG, 0) AS DECIMAL(15,2)) AS TIEN_HANG,
+    CAST(COALESCE(L.TIEN_GIAM, 0) AS DECIMAL(15,2)) AS TIEN_GIAM,
+    CAST(COALESCE(L.TIEN_HANG, 0) - COALESCE(L.TIEN_GIAM, 0)
+         + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN
+FROM dbo.DON_HANG_ONLINE D
+OUTER APPLY (
+    SELECT SUM(CAST(CT.DONGIA * CT.SOLUONG AS DECIMAL(28,2))) AS TIEN_HANG,
+           SUM(CAST(CT.TIEN_GIAM AS DECIMAL(28,2))) AS TIEN_GIAM
+    FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH
+) L;
+GO
+GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_OnlineStoreApi;
+GO
+
 CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
 AS
     SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
@@ -365,9 +212,8 @@ AS
     SELECT
         MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-        TINH_THANH, QUAN_HUYEN, PHUONG_XA,
-        MA_TINH, MA_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
-        GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
+        TINH_THANH, PHUONG_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
+        GHICHU, PHI_VAN_CHUYEN,
         IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
     FROM dbo.DON_HANG_ONLINE;
 GO
@@ -376,9 +222,6 @@ REVOKE INSERT ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;
 REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE FROM rl_OnlineStoreApi;
 GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
 GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi;
-GO
-GRANT SELECT (MA_TINH, MA_XA, MA_BUU_CHINH)
-    ON dbo.DON_HANG_ONLINE TO rl_OnlineStoreApi;
 GO
 
 /* =========================================================
@@ -721,7 +564,6 @@ BEGIN
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @MAPN VARCHAR(20);
-        DECLARE @TongTriGia DECIMAL(15,2);
         DECLARE @ExpectedProducts INT;
         DECLARE @UpdatedProducts INT;
         DECLARE @CodeLockResult INT;
@@ -811,15 +653,10 @@ BEGIN
         )
             THROW 51410, N'Có sản phẩm không tồn tại hoặc đã ngừng sử dụng.', 1;
 
-        SELECT @TongTriGia = SUM(CAST(SOLUONG * DONGIA AS DECIMAL(28,2)))
-        FROM @Items;
-
         INSERT INTO dbo.PHIEU_NHAP
-            (MAPN, NGAYNHAP, LOAIPHIEUNHAP, SHDNCC,
-             TONGTRIGIA, MANV, MANCC, TRANGTHAI)
+            (MAPN, NGAYNHAP, LOAIPHIEUNHAP, SHDNCC, MANV, MANCC, TRANGTHAI)
         VALUES
-            (@MAPN, SYSDATETIME(), @LOAIPHIEUNHAP, @SHDNCC,
-             @TongTriGia, @MANV, @MANCC, 1);
+            (@MAPN, SYSDATETIME(), @LOAIPHIEUNHAP, @SHDNCC, @MANV, @MANCC, 1);
 
         SET @ExpectedProducts = (SELECT COUNT(*) FROM @Items);
 
@@ -1111,7 +948,6 @@ BEGIN
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @TrangThai BIT;
         DECLARE @NgayNhap DATETIME;
-        DECLARE @TongTriGia DECIMAL(15,2);
 
         IF @IsAdmin = 0
         BEGIN
@@ -1291,16 +1127,6 @@ BEGIN
             SELECT 1 FROM dbo.CHI_TIET_PHIEU_NHAP CT
             WHERE CT.MAPN = @MAPN AND CT.MASP = N.MASP
         );
-
-        SELECT @TongTriGia = SUM(CAST(SOLUONG * DONGIA AS DECIMAL(28,2)))
-        FROM @NewItems;
-
-        UPDATE dbo.PHIEU_NHAP
-           SET TONGTRIGIA = @TongTriGia
-        WHERE MAPN = @MAPN AND TRANGTHAI = 1;
-
-        IF @@ROWCOUNT <> 1
-            THROW 51714, N'Không thể cập nhật tổng trị giá phiếu nhập.', 1;
 
         COMMIT TRANSACTION;
         SELECT CAST(1 AS BIT) AS SUCCESS;
@@ -2403,7 +2229,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham
     @ISBN VARCHAR(20) = NULL,
     @NAMXB INT = NULL,
     @MANXB VARCHAR(20) = NULL,
-    @MADMS VARCHAR(20) = NULL,
+    @BookCategoriesJson NVARCHAR(MAX) = N'[]',
     @NGAYSX DATETIME = NULL,
     @MATH VARCHAR(20) = NULL,
     @AuthorsJson NVARCHAR(MAX) = N'[]',
@@ -2467,8 +2293,8 @@ BEGIN
         IF @LOAI NOT IN ('book', 'other')
             THROW 53203, N'Loại sản phẩm không hợp lệ.', 1;
 
-        IF ISJSON(@AuthorsJson) <> 1 OR ISJSON(@GenresJson) <> 1
-            THROW 53204, N'Danh sách tác giả hoặc thể loại không phải JSON hợp lệ.', 1;
+        IF ISJSON(@AuthorsJson) <> 1 OR ISJSON(@GenresJson) <> 1 OR ISJSON(@BookCategoriesJson) <> 1
+            THROW 53204, N'Danh sách tác giả, thể loại hoặc danh mục sách không phải JSON hợp lệ.', 1;
 
         IF @IsCreate = 1
         BEGIN
@@ -2497,6 +2323,7 @@ BEGIN
 
         DECLARE @Authors TABLE (MATG VARCHAR(20) PRIMARY KEY);
         DECLARE @Genres TABLE (MATL VARCHAR(20) PRIMARY KEY);
+        DECLARE @BookCategories TABLE (MADMS VARCHAR(20) PRIMARY KEY);
 
         INSERT INTO @Authors (MATG)
         SELECT DISTINCT TRY_CONVERT(VARCHAR(20), [value])
@@ -2506,6 +2333,11 @@ BEGIN
         INSERT INTO @Genres (MATL)
         SELECT DISTINCT TRY_CONVERT(VARCHAR(20), [value])
         FROM OPENJSON(@GenresJson)
+        WHERE NULLIF(LTRIM(RTRIM([value])), '') IS NOT NULL;
+
+        INSERT INTO @BookCategories (MADMS)
+        SELECT DISTINCT TRY_CONVERT(VARCHAR(20), [value])
+        FROM OPENJSON(@BookCategoriesJson)
         WHERE NULLIF(LTRIM(RTRIM([value])), '') IS NOT NULL;
 
         IF @LOAI = 'book'
@@ -2529,20 +2361,12 @@ BEGIN
             )
                 THROW 53207, N'Nhà xuất bản không tồn tại hoặc đã ngừng sử dụng.', 1;
 
-            IF @MADMS IS NOT NULL AND NOT EXISTS (
-                SELECT 1
-                FROM dbo.DANH_MUC_SACH D WITH (UPDLOCK, HOLDLOCK)
-                WHERE D.MADMS = @MADMS
-                  AND (
-                      ISNULL(D.IS_DELETED, 0) = 0
-                      OR (
-                          @IsCreate = 0
-                          AND EXISTS (
-                              SELECT 1 FROM dbo.SACH S
-                              WHERE S.MASP = @MASP AND S.MADMS = @MADMS
-                          )
-                      )
-                  )
+            IF EXISTS (
+                SELECT 1 FROM @BookCategories C
+                LEFT JOIN dbo.DANH_MUC_SACH D WITH (UPDLOCK, HOLDLOCK) ON D.MADMS = C.MADMS
+                WHERE D.MADMS IS NULL OR (ISNULL(D.IS_DELETED, 0) = 1 AND NOT EXISTS (
+                    SELECT 1 FROM dbo.THUOC_DMS TD WHERE TD.MASP = @MASP AND TD.MADMS = C.MADMS
+                ))
             )
                 THROW 53218, N'Danh mục sách không tồn tại hoặc đã ngừng sử dụng; chỉ được giữ danh mục cũ.', 1;
 
@@ -2609,8 +2433,11 @@ BEGIN
 
             IF @LOAI = 'book'
             BEGIN
-                INSERT INTO dbo.SACH (MASP, ISBN, NAMXB, MANXB, MADMS)
-                VALUES (@Code, @ISBN, @NAMXB, @MANXB, @MADMS);
+                INSERT INTO dbo.SACH (MASP, ISBN, NAMXB, MANXB)
+                VALUES (@Code, @ISBN, @NAMXB, @MANXB);
+
+                INSERT INTO dbo.THUOC_DMS (MASP, MADMS)
+                SELECT @Code, MADMS FROM @BookCategories;
 
                 INSERT INTO dbo.THUOC_TG (MATG, MASP)
                 SELECT MATG, @Code FROM @Authors;
@@ -2652,9 +2479,12 @@ BEGIN
                 UPDATE dbo.SACH
                    SET ISBN = @ISBN,
                        NAMXB = @NAMXB,
-                       MANXB = @MANXB,
-                       MADMS = COALESCE(@MADMS, MADMS)
+                       MANXB = @MANXB
                 WHERE MASP = @Code;
+
+                DELETE FROM dbo.THUOC_DMS WHERE MASP = @Code;
+                INSERT INTO dbo.THUOC_DMS (MASP, MADMS)
+                SELECT @Code, MADMS FROM @BookCategories;
 
                 DELETE FROM dbo.THUOC_TG WHERE MASP = @Code;
                 INSERT INTO dbo.THUOC_TG (MATG, MASP)
@@ -3569,8 +3399,9 @@ BEGIN
                 WHEN 'year' THEN DATEFROMPARTS(YEAR(PN.NGAYNHAP), 1, 1)
                 ELSE CAST(PN.NGAYNHAP AS DATE)
             END AS KY,
-            SUM(COALESCE(PN.TONGTRIGIA, 0)) AS TIEN_CHI_NHAP
+            SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0)) AS TIEN_CHI_NHAP
         FROM dbo.PHIEU_NHAP PN
+        LEFT JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
         WHERE ISNULL(PN.TRANGTHAI, 1) = 1
           AND PN.NGAYNHAP >= @TuNgay
           AND PN.NGAYNHAP < DATEADD(DAY, 1, @DenNgay)
@@ -4025,11 +3856,12 @@ BEGIN
 
     SELECT PN.MANCC, COALESCE(NCC.TENNCC, PN.MANCC, N''),
         COALESCE(NCC.SDT, N''), COUNT(*) AS SO_PHIEU_NHAP,
-        COALESCE(SUM(D.SO_LUONG), 0), COALESCE(SUM(PN.TONGTRIGIA), 0)
+        COALESCE(SUM(D.SO_LUONG), 0), COALESCE(SUM(D.TONGTRIGIA), 0)
     FROM dbo.PHIEU_NHAP PN
     LEFT JOIN dbo.NHA_CUNG_CAP NCC ON NCC.MANCC = PN.MANCC
     OUTER APPLY (
-        SELECT SUM(COALESCE(CT.SOLUONG, 0)) AS SO_LUONG
+        SELECT SUM(COALESCE(CT.SOLUONG, 0)) AS SO_LUONG,
+               SUM(CAST(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0) AS DECIMAL(28,2))) AS TONGTRIGIA
         FROM dbo.CHI_TIET_PHIEU_NHAP CT WHERE CT.MAPN = PN.MAPN
     ) D
     WHERE ISNULL(PN.TRANGTHAI, 1) = 1
@@ -4039,7 +3871,7 @@ BEGIN
            OR NCC.MANCC LIKE N'%' + @TuKhoa + N'%'
            OR NCC.TENNCC LIKE N'%' + @TuKhoa + N'%')
     GROUP BY PN.MANCC, NCC.TENNCC, NCC.SDT
-    ORDER BY SUM(PN.TONGTRIGIA) DESC, NCC.TENNCC;
+    ORDER BY SUM(D.TONGTRIGIA) DESC, NCC.TENNCC;
 END;
 GO
 
@@ -4646,12 +4478,13 @@ REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.TAC_GIA FROM rl_QuanLy;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THE_LOAI FROM rl_QuanLy;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUOC_TG FROM rl_QuanLy;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUOC_TL FROM rl_QuanLy;
+REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUOC_DMS FROM rl_QuanLy;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUONG_HIEU FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.CHUONG_TRINH_KM (IS_DELETED, TENKM) FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.HOA_DON (TRANGTHAI) FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.NHA_CUNG_CAP (DIACHI, IS_DELETED, MST, SDT, TENNCC) FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.NHA_XUAT_BAN (DIACHI, IS_DELETED, TENNXB) FROM rl_QuanLy;
-REVOKE UPDATE ON OBJECT::dbo.PHIEU_NHAP (MANCC, SHDNCC, TONGTRIGIA, TRANGTHAI) FROM rl_QuanLy;
+REVOKE UPDATE ON OBJECT::dbo.PHIEU_NHAP (MANCC, SHDNCC, TRANGTHAI) FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.SACH (ISBN, MANXB, NAMXB) FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.SAN_PHAM (BARCODE, DVT, GIABAN, GIANHAP, IS_DELETED, SLTON, TENSP, VAT) FROM rl_QuanLy;
 REVOKE UPDATE ON OBJECT::dbo.SAN_PHAM_KHAC (MATH, NGAYSX) FROM rl_QuanLy;
@@ -4677,9 +4510,10 @@ REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.TAC_GIA FROM rl_NhanVienKho;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THE_LOAI FROM rl_NhanVienKho;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUOC_TG FROM rl_NhanVienKho;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUOC_TL FROM rl_NhanVienKho;
+REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUOC_DMS FROM rl_NhanVienKho;
 REVOKE INSERT, UPDATE, DELETE ON OBJECT::dbo.THUONG_HIEU FROM rl_NhanVienKho;
 REVOKE UPDATE ON OBJECT::dbo.NHA_XUAT_BAN (DIACHI, TENNXB) FROM rl_NhanVienKho;
-REVOKE UPDATE ON OBJECT::dbo.PHIEU_NHAP (MANCC, SHDNCC, TONGTRIGIA) FROM rl_NhanVienKho;
+REVOKE UPDATE ON OBJECT::dbo.PHIEU_NHAP (MANCC, SHDNCC) FROM rl_NhanVienKho;
 REVOKE UPDATE ON OBJECT::dbo.SACH (ISBN, MANXB, NAMXB) FROM rl_NhanVienKho;
 REVOKE UPDATE ON OBJECT::dbo.SAN_PHAM (BARCODE, DVT, TENSP, VAT) FROM rl_NhanVienKho;
 REVOKE UPDATE ON OBJECT::dbo.SAN_PHAM (GIANHAP) FROM rl_NhanVienKho;

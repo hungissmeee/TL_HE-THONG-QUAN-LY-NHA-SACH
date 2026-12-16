@@ -71,7 +71,7 @@ class ProductWrite(BaseModel):
     isbn: str | None = Field(default=None, max_length=20)
     namxb: int | None = Field(default=None, ge=0, le=9999)
     manxb: str | None = Field(default=None, max_length=20)
-    madms: str | None = Field(default=None, max_length=20)
+    book_categories: list[str] = Field(default_factory=list, max_length=100)
     authors: list[str] = Field(default_factory=list, max_length=100)
     genres: list[str] = Field(default_factory=list, max_length=100)
     ngaysx: date | None = None
@@ -153,7 +153,7 @@ def _json_product(product: dict | None) -> dict | None:
     if product is None:
         return None
     result = dict(product)
-    for key in ("selected_author_codes", "selected_genre_codes"):
+    for key in ("selected_author_codes", "selected_genre_codes", "selected_book_category_codes"):
         if key in result:
             result[key] = sorted(result[key] or [])
     return result
@@ -198,7 +198,7 @@ def product_lookups(
     selected_brand: str | None = None,
     selected_author_codes: list[str] = Query(default=[]),
     selected_genre_codes: list[str] = Query(default=[]),
-    selected_book_category: str | None = None,
+    selected_book_categories: list[str] = Query(default=[]),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     require_page(context, "products")
@@ -208,7 +208,7 @@ def product_lookups(
             selected_brand=selected_brand,
             selected_author_codes=selected_author_codes,
             selected_genre_codes=selected_genre_codes,
-            selected_book_category=selected_book_category,
+            selected_book_categories=selected_book_categories,
         )
         mappings = {
             "publishers": ("code", "name", "is_deleted"),

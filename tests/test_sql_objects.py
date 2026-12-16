@@ -51,9 +51,11 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertTrue(SCRIPT_FILE.is_file())
         self.assertTrue(OBJECTS_FILE.is_file())
         self.assertIn("CREATE DATABASE CSDLQLNHASACH", self.script)
-        self.assertIn("MADMS VARCHAR(20) NULL", self.script)
-        self.assertIn("FK_DANH_MUC_SACH_SACH", self.script)
-        self.assertIn("COL_LENGTH(N'dbo.SACH', N'MADMS')", self.sql)
+        self.assertIn("CREATE TABLE dbo.THUOC_DMS", self.script)
+        book = self.script.split("CREATE TABLE dbo.SACH", 1)[1].split(");", 1)[0]
+        self.assertNotRegex(book, r"\bMADMS\b")
+        self.assertNotIn("COL_LENGTH(", self.sql)
+        self.assertNotRegex(self.sql, r"(?im)^\s*ALTER\s+TABLE\s+dbo\.")
         self.assertIn("USE CSDLQLNHASACH;", self.script)
         self.assertIn("USE CSDLQLNHASACH;", self.sql)
         self.assertNotIn("database/migrations", self.script.lower())
@@ -63,9 +65,9 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("CREATE OR ALTER VIEW", self.sql)
         self.assertIn("CREATE OR ALTER TRIGGER", self.sql)
         self.assertIn("CREATE OR ALTER PROCEDURE", self.sql)
-        self.assertIn("INSERT INTO dbo.DANH_MUC_SACH", self.sql)
-        self.assertIn("@MADMS VARCHAR(20) = NULL", self.sql)
-        self.assertIn("MADMS = @MADMS", self.sql)
+        self.assertIn("@BookCategoriesJson NVARCHAR(MAX)", self.sql)
+        self.assertIn("OPENJSON(@BookCategoriesJson)", self.sql)
+        self.assertIn("INSERT INTO dbo.THUOC_DMS", self.sql)
 
     def test_fresh_install_creates_base_and_online_tables(self):
         created = {
@@ -120,11 +122,12 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_online_order_amounts_are_derived_instead_of_repeated_columns(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
         detail = self.script.split("CREATE TABLE dbo.CHI_TIET_DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
-        self.assertNotRegex(order, r"\bTONG_THANH_TOAN\s+DECIMAL")
+        self.assertNotRegex(order, r"\b(?:TIEN_HANG|TIEN_GIAM|TONG_THANH_TOAN)\s+DECIMAL")
         self.assertNotRegex(detail, r"\bTHANH_TIEN\s+DECIMAL")
-        self.assertIn("DROP COLUMN TONG_THANH_TOAN", self.sql)
-        self.assertIn("DROP COLUMN THANH_TIEN", self.sql)
-        self.assertIn("THANH_TIEN <> (DONGIA * SOLUONG - TIEN_GIAM)", self.sql)
+        amount_view = self.sql.split("CREATE OR ALTER VIEW dbo.vw_TongTienDonHangOnline", 1)[1].split("\nGO", 1)[0]
+        self.assertIn("SUM(CAST(CT.DONGIA * CT.SOLUONG", amount_view)
+        self.assertIn("SUM(CAST(CT.TIEN_GIAM", amount_view)
+        self.assertIn("D.PHI_VAN_CHUYEN", amount_view)
 
     def test_online_order_schema_contains_final_session_and_payment_states(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
@@ -137,30 +140,15 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("'CHO_HOAN_TIEN'", payment)
         self.assertIn("UX_DH_ONLINE_IDEMPOTENCY_KEY", self.script)
 
-    def test_normalization_migration_is_one_atomic_sql_batch(self):
-        marker = "SCHEMA NORMALIZATION - BCNF AND FLEXIBLE SHIFT HOURS"
-        marker_position = self.sql.index(marker)
-        start = self.sql.rfind("/*", 0, marker_position)
-        end = self.sql.index(
-            "/* =========================================================\n   1. READ MODELS - VIEWS",
-            marker_position,
-        )
-        migration = self.sql[start:end]
-        self.assertIn("SET XACT_ABORT ON;", migration)
-        self.assertIn("BEGIN TRY", migration)
-        self.assertIn("BEGIN TRANSACTION;", migration)
-        self.assertIn("COMMIT TRANSACTION;", migration)
-        self.assertRegex(
-            migration,
-            r"IF XACT_STATE\(\) <> 0\s+ROLLBACK TRANSACTION;\s+THROW;\s+END CATCH;\s+GO\s*$",
-        )
-        self.assertEqual(
-            len(re.findall(r"(?im)^\s*GO\s*$", migration)),
-            1,
-            "Không được chia nhỏ migration thành nhiều batch GO bên trong transaction.",
-        )
-        self.assertLess(migration.index("TONG_THANH_TOAN <>"), migration.index("DROP COLUMN TONG_THANH_TOAN"))
-        self.assertLess(migration.index("THANH_TIEN <>"), migration.index("DROP COLUMN THANH_TIEN"))
+    def test_fresh_install_scripts_do_not_contain_schema_migrations(self):
+        self.assertNotIn("COL_LENGTH(", self.sql)
+        self.assertNotRegex(self.sql, r"(?im)^\s*ALTER\s+TABLE\s+dbo\.")
+        self.assertNotRegex(self.script, r"(?im)^\s*ALTER\s+TABLE\s+dbo\.")
+        self.assertNotIn("address_administrative_upgrade.sql", self.script)
+        purchase = self.script.split("CREATE TABLE dbo.PHIEU_NHAP", 1)[1].split(");", 1)[0]
+        self.assertNotIn("TONGTRIGIA", purchase)
+        self.assertIn("vw_DanhSachPhieuNhap", self.sql)
+        self.assertIn("vw_TongTienDonHangOnline", self.sql)
 
     def test_shift_hours_are_configurable_per_shift_record(self):
         self.assertNotIn("CK_CA_LAM_VIEC_CA_CO_DINH", self.script)
@@ -169,7 +157,7 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn("Khung giờ không khớp với ca cố định", procedure)
         self.assertNotIn("07:00:00", procedure)
         self.assertIn("@TGMO = @TGDONG", procedure)
-        self.assertIn("DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH", self.sql)
+        self.assertNotIn("DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH", self.sql)
 
     def test_invoice_creation_uses_absolute_shift_window_for_overnight_ca(self):
         procedure = self._procedure(self.sql, "sp_TaoHoaDon")

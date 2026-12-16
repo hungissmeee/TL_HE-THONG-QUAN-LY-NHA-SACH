@@ -78,8 +78,17 @@ class SanPhamService:
             if not publisher:
                 raise ValueError("Vui lòng chọn nhà xuất bản.")
             payload["manxb"] = publisher
-            category = str(payload.get("madms") or "").strip()
-            payload["madms"] = category or None
+            categories = payload.get("book_categories") or []
+            if not isinstance(categories, (list, tuple, set)):
+                raise ValueError("Danh mục sách phải là danh sách mã danh mục.")
+            normalized_categories = []
+            for item in categories:
+                code = str(item or "").strip()
+                if code and len(code) > 20:
+                    raise ValueError("Mã danh mục sách không được vượt quá 20 ký tự.")
+                if code and code not in normalized_categories:
+                    normalized_categories.append(code)
+            payload["book_categories"] = normalized_categories
             payload["isbn"] = str(payload.get("isbn") or "").strip() or None
             if payload["isbn"] and len(payload["isbn"]) > 20:
                 raise ValueError("ISBN không được vượt quá 20 ký tự.")
@@ -99,6 +108,7 @@ class SanPhamService:
             brand = str(payload.get("math") or "").strip()
             if not brand:
                 raise ValueError("Vui lòng chọn thương hiệu.")
+            payload["book_categories"] = []
             payload["math"] = brand
             payload["ngaysx"] = payload.get("ngaysx")
 

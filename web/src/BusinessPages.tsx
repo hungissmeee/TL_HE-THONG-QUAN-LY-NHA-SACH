@@ -11,10 +11,10 @@ type Product = {
   masp: string; tensp: string; loai: string; dvt: string;
   gianhap: number | string | null; giaban: number | string | null; slton: number;
   vat: number | string | null; barcode: string | null; image_url?: string | null;
-  isbn?: string | null; namxb?: number | null; manxb?: string | null; madms?: string | null; ten_danh_muc?: string | null;
+  isbn?: string | null; namxb?: number | null; manxb?: string | null;
   ngaysx?: string | null; math?: string | null;
   authors?: string[]; genres?: string[];
-  selected_author_codes?: string[]; selected_genre_codes?: string[];
+  selected_author_codes?: string[]; selected_genre_codes?: string[]; selected_book_category_codes?: string[];
   ten_nxb?: string; brand_name?: string; brand_origin?: string;
   slug?: string | null;
   short_description?: string | null; description?: string | null;
@@ -29,7 +29,7 @@ type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boo
 type ProductWrite = {
   tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
   product_type: "book" | "other"; isbn: string | null; namxb: number | null;
-  manxb: string | null; madms: string | null; authors: string[]; genres: string[];
+  manxb: string | null; book_categories: string[]; authors: string[]; genres: string[];
   ngaysx: string | null; math: string | null;
   short_description: string | null; description: string | null;
   slug: string | null; show_online: boolean;
@@ -229,7 +229,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   const [type,setType]=useState<"book"|"other">(product?.loai==="Sản phẩm khác"?"other":"book");
   const [publisher,setPublisher]=useState(product?.manxb||"");const [brand,setBrand]=useState(product?.math||"");
   const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
-  const [bookCategory,setBookCategory]=useState(product?.madms||"");
+  const [bookCategories,setBookCategories]=useState(product?.selected_book_category_codes||[]);
   const [nextCode,setNextCode]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
   const [images,setImages]=useState<ProductImage[]>([]);
   const [maxImages,setMaxImages]=useState(20);
@@ -256,7 +256,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         const params=new URLSearchParams();
         if(product?.manxb)params.set("selected_publisher",product.manxb);
         if(product?.math)params.set("selected_brand",product.math);
-        if(product?.madms)params.set("selected_book_category",product.madms);
+        (product?.selected_book_category_codes||[]).forEach(x=>params.append("selected_book_categories",x));
         (product?.selected_author_codes||[]).forEach(x=>params.append("selected_author_codes",x));
         (product?.selected_genre_codes||[]).forEach(x=>params.append("selected_genre_codes",x));
         const [data,code,imageResult]=await Promise.all([
@@ -363,7 +363,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
     if(type==="book"&&!publisher){setError("Vui lòng chọn nhà xuất bản.");return;}
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
-    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,madms:type==="book"?bookCategory||null:null,authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,slug:val("slug")||null,show_online:form.get("show_online")==="on"};
+    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,slug:val("slug")||null,show_online:form.get("show_online")==="on"};
     if(visibleImages.length+pendingFiles.length+pendingAssets.length>maxImages){
       setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
     }
@@ -429,7 +429,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
         <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
         <div className="span-2"><LookupSelect label="Nhà xuất bản" items={lookups.publishers||[]} selected={publisher} onChange={setPublisher}/></div>
-        <div className="span-2"><LookupSelect label="Danh mục sách" items={lookups.book_categories||[]} selected={bookCategory} onChange={setBookCategory}/></div>
+        <div className="span-2"><LookupChecks label="Danh mục sách (có thể chọn nhiều)" items={lookups.book_categories||[]} selected={bookCategories} onChange={setBookCategories}/></div>
       </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
       :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):localToday()}/></label><LookupSelect label="Thương hiệu" items={lookups.brands||[]} selected={brand} onChange={setBrand}/></div></div>}
       <div className="subform-section">

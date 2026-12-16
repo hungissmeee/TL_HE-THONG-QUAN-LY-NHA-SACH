@@ -132,8 +132,7 @@ class SanPhamRepository:
                     V.LOAI_SAN_PHAM, V.ISBN, V.NAMXB, V.MANXB,
                     V.NGAYSX, V.MATH, V.BARCODE,
                     SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                    SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH,
-                    V.MADMS, V.TENDMS
+                    SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
                 FROM dbo.vw_ThongTinSanPham V
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
                 OUTER APPLY (
@@ -159,7 +158,6 @@ class SanPhamRepository:
                 "vat": row[6], "loai": row[7], "isbn": row[8],
                 "namxb": row[9], "manxb": row[10], "ngaysx": row[11],
                 "math": row[12], "barcode": row[13],
-                "madms": extra(20), "ten_danh_muc": extra(21),
                 "slug": extra(14), "short_description": extra(15),
                 "description": extra(16), "show_online": bool(extra(17)),
                 "web_updated_at": extra(18), "image_url": extra(19),
@@ -178,6 +176,13 @@ class SanPhamRepository:
             product["selected_genre_codes"] = {
                 item[0] for item in cursor.fetchall()
             }
+            cursor.execute(
+                "SELECT MADMS FROM dbo.THUOC_DMS WHERE MASP = ? ORDER BY MADMS",
+                code,
+            )
+            product["selected_book_category_codes"] = {
+                item[0] for item in cursor.fetchall()
+            }
             return product
         finally:
             cursor.close()
@@ -190,7 +195,7 @@ class SanPhamRepository:
         selected_genre_codes=None,
         selected_authors=None,
         selected_genres=None,
-        selected_book_category=None,
+        selected_book_categories=None,
     ):
         """Lấy lookup đang hoạt động và giữ lựa chọn đã xóa mềm."""
         conn = self._connection()
@@ -211,6 +216,11 @@ class SanPhamRepository:
                     if selected_genres is not None
                     else selected_genre_codes or ()
                 )),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            book_categories_json = json.dumps(
+                sorted(set(selected_book_categories or ())),
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
@@ -259,12 +269,19 @@ class SanPhamRepository:
             genres = [tuple(row) for row in cursor.fetchall()]
 
             cursor.execute("""
-                SELECT MADMS, TENDMS, ISNULL(IS_DELETED, 0)
-                FROM dbo.DANH_MUC_SACH
-                WHERE ISNULL(IS_DELETED, 0) = 0
-                   OR (? IS NOT NULL AND MADMS = ?)
-                ORDER BY TENDMS;
-            """, selected_book_category, selected_book_category)
+                DECLARE @SelectedBookCategoriesJson NVARCHAR(MAX) = ?;
+                IF ISJSON(@SelectedBookCategoriesJson) <> 1
+                    THROW 53232, N'Danh sách danh mục sách đã chọn không phải JSON hợp lệ.', 1;
+
+                SELECT D.MADMS, D.TENDMS, ISNULL(D.IS_DELETED, 0)
+                FROM dbo.DANH_MUC_SACH D
+                WHERE ISNULL(D.IS_DELETED, 0) = 0
+                   OR EXISTS (
+                        SELECT 1 FROM OPENJSON(@SelectedBookCategoriesJson) J
+                        WHERE TRY_CONVERT(VARCHAR(20), J.[value]) = D.MADMS
+                   )
+                ORDER BY D.TENDMS;
+            """, book_categories_json)
             book_categories = [tuple(row) for row in cursor.fetchall()]
 
             cursor.execute("""
@@ -401,6 +418,9 @@ class SanPhamRepository:
             genres_json = json.dumps(
                 list(data.get("genres") or []), ensure_ascii=False, separators=(",", ":")
             )
+            book_categories_json = json.dumps(
+                list(data.get("book_categories") or []), ensure_ascii=False, separators=(",", ":")
+            )
             cursor.execute("""
                 DECLARE @ProductCode VARCHAR(20) = ?;
                 DECLARE @ProductType VARCHAR(10) = ?;
@@ -416,7 +436,7 @@ class SanPhamRepository:
                 DECLARE @BrandCode VARCHAR(20) = ?;
                 DECLARE @Authors NVARCHAR(MAX) = ?;
                 DECLARE @Genres NVARCHAR(MAX) = ?;
-                DECLARE @BookCategoryCode VARCHAR(20) = ?;
+                DECLARE @BookCategories NVARCHAR(MAX) = ?;
 
                 EXEC dbo.sp_LuuSanPham
                     @MASP = @ProductCode,
@@ -429,7 +449,7 @@ class SanPhamRepository:
                     @ISBN = @Isbn,
                     @NAMXB = @PublishYear,
                     @MANXB = @PublisherCode,
-                    @MADMS = @BookCategoryCode,
+                    @BookCategoriesJson = @BookCategories,
                     @NGAYSX = @ManufacturedAt,
                     @MATH = @BrandCode,
                     @AuthorsJson = @Authors,
@@ -441,7 +461,7 @@ class SanPhamRepository:
                 data["giaban"], data["vat"],
                 data.get("isbn"), data.get("namxb"), data.get("manxb"),
                 data.get("ngaysx"), data.get("math"), authors_json, genres_json,
-                data.get("madms"),
+                book_categories_json,
             )
             row = cursor.fetchone()
             if row is None or not row[0]:

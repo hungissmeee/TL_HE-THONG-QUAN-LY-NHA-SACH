@@ -183,11 +183,10 @@ def _save_customer_address_from_order(
         WHERE MAKH = ?
           AND TENNGUOINHAN = ?
           AND SDT_NGUOINHAN = ?
-          AND MA_TINH = ?
           AND MA_XA = ?
           AND DIACHI_CHI_TIET = ?;
     """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
-        payload.province_code, payload.commune_code, payload.address_detail.strip())
+        payload.commune_code, payload.address_detail.strip())
     if cursor.fetchone() is not None:
         return
 
@@ -201,14 +200,11 @@ def _save_customer_address_from_order(
     cursor.execute("""
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
             MAKH, TENNGUOINHAN, SDT_NGUOINHAN,
-            TINH_THANH, QUAN_HUYEN, PHUONG_XA,
-            MA_TINH, MA_XA, MA_BUU_CHINH,
-            DIACHI_CHI_TIET, MACDINH, GHICHU
+            MA_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
         )
-        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL);
+        VALUES (?, ?, ?, ?, ?, ?, NULL);
     """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
-        province_name, commune_name, payload.province_code, payload.commune_code,
-        postal_code, payload.address_detail.strip(), is_default)
+        payload.commune_code, payload.address_detail.strip(), is_default)
 
 
 def get_online_db(request: Request):
@@ -914,19 +910,19 @@ def _require_customer_code(session: dict) -> str:
 def _address_record(row) -> dict:
     province_code = str(row[9]).strip() if row[9] else None
     commune_code = str(row[10]).strip() if row[10] else None
-    requires_update = not province_code or not commune_code
+    requires_update = False
     return {
         "address_id": int(row[0]),
         "full_name": row[1],
         "phone": row[2],
         "province": row[3],
         "province_code": province_code,
-        "commune": row[5] if not requires_update else None,
+        "commune": row[5],
         "commune_code": commune_code,
         "postal_code": str(row[11]).strip() if row[11] else None,
         "requires_update": requires_update,
-        "legacy_district": row[4] if requires_update else None,
-        "legacy_ward": row[5] if requires_update else None,
+        "legacy_district": None,
+        "legacy_ward": None,
         "address_detail": row[6],
         "is_default": bool(row[7]),
         "note": row[8],
@@ -979,12 +975,15 @@ def list_customer_addresses(
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT MADC, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
-                   QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU,
-                   MA_TINH, MA_XA, MA_BUU_CHINH
-            FROM dbo.DIA_CHI_KHACH_HANG
-            WHERE MAKH = ?
-            ORDER BY MACDINH DESC, MADC DESC;
+            SELECT A.MADC, A.TENNGUOINHAN, A.SDT_NGUOINHAN, T.TEN_TINH,
+                   CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, X.TEN_XA,
+                   A.DIACHI_CHI_TIET, A.MACDINH, A.GHICHU,
+                   T.MA_TINH, X.MA_XA, X.MA_BUU_CHINH
+            FROM dbo.DIA_CHI_KHACH_HANG A
+            INNER JOIN dbo.DON_VI_HANH_CHINH_XA X ON X.MA_XA = A.MA_XA
+            INNER JOIN dbo.DON_VI_HANH_CHINH_TINH T ON T.MA_TINH = X.MA_TINH
+            WHERE A.MAKH = ?
+            ORDER BY A.MACDINH DESC, A.MADC DESC;
         """, customer_code)
         return {"items": [_address_record(row) for row in cursor.fetchall()]}
     finally:
@@ -1019,15 +1018,12 @@ def create_customer_address(
         cursor.execute("""
             INSERT INTO dbo.DIA_CHI_KHACH_HANG (
                 MAKH, TENNGUOINHAN, SDT_NGUOINHAN,
-                TINH_THANH, QUAN_HUYEN, PHUONG_XA,
-                MA_TINH, MA_XA, MA_BUU_CHINH,
-                DIACHI_CHI_TIET, MACDINH, GHICHU
+                MA_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
             )
             OUTPUT INSERTED.MADC
-            VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?);
         """, customer_code, payload.full_name.strip(), payload.phone.strip(),
-            province_name, commune_name, payload.province_code, payload.commune_code,
-            postal_code, payload.address_detail.strip(), make_default,
+            payload.commune_code, payload.address_detail.strip(), make_default,
             payload.note.strip() or None if payload.note else None)
         address_id = int(cursor.fetchone()[0])
         connection.commit()
@@ -1089,13 +1085,10 @@ def update_customer_address(
         cursor.execute("""
             UPDATE dbo.DIA_CHI_KHACH_HANG
             SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?,
-                TINH_THANH = ?, QUAN_HUYEN = NULL, PHUONG_XA = ?,
-                MA_TINH = ?, MA_XA = ?, MA_BUU_CHINH = ?,
-                DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?
+                MA_XA = ?, DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?
             WHERE MADC = ? AND MAKH = ?;
         """, payload.full_name.strip(), payload.phone.strip(),
-            province_name, commune_name, payload.province_code, payload.commune_code,
-            postal_code, payload.address_detail.strip(), payload.is_default,
+            payload.commune_code, payload.address_detail.strip(), payload.is_default,
             payload.note.strip() or None if payload.note else None,
             address_id, customer_code)
         connection.commit()
@@ -1315,7 +1308,12 @@ def list_store_products(
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-            LEFT JOIN dbo.DANH_MUC_SACH DMS ON DMS.MADMS = S.MADMS
+            OUTER APPLY (
+                SELECT STRING_AGG(DM.TENDMS, N', ') AS TENDMS
+                FROM dbo.THUOC_DMS TD
+                INNER JOIN dbo.DANH_MUC_SACH DM ON DM.MADMS = TD.MADMS
+                WHERE TD.MASP = SP.MASP
+            ) DMS
             LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
             LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
             OUTER APPLY (
@@ -1407,7 +1405,12 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
             FROM dbo.SAN_PHAM SP
             LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-            LEFT JOIN dbo.DANH_MUC_SACH DMS ON DMS.MADMS = S.MADMS
+            OUTER APPLY (
+                SELECT STRING_AGG(DM.TENDMS, N', ') AS TENDMS
+                FROM dbo.THUOC_DMS TD
+                INNER JOIN dbo.DANH_MUC_SACH DM ON DM.MADMS = TD.MADMS
+                WHERE TD.MASP = SP.MASP
+            ) DMS
             LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
             LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
             OUTER APPLY (
@@ -1645,10 +1648,11 @@ def create_store_order(
             WHERE TRANGTHAI = 'DANG_GIU' AND HAN_GIU <= SYSUTCDATETIME();
         """)
         cursor.execute("""
-            SELECT MADH, CAST(TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, TRANGTHAI_THANH_TOAN,
-                   REQUEST_FINGERPRINT, TRANGTHAI
-            FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
-            WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
+            SELECT D.MADH, T.TONG_THANH_TOAN, D.TRANGTHAI_THANH_TOAN,
+                   D.REQUEST_FINGERPRINT, D.TRANGTHAI
+            FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+            INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+            WHERE D.IDEMPOTENCY_KEY = ? AND D.SESSION_KEY = ?;
         """, scoped_idempotency, session_hash)
         existing = cursor.fetchone()
         if existing:
@@ -1786,22 +1790,17 @@ def create_store_order(
             INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
                 MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-                TINH_THANH, QUAN_HUYEN, PHUONG_XA,
-                MA_TINH, MA_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
-                GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
+                TINH_THANH, PHUONG_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
+                GHICHU, PHI_VAN_CHUYEN,
                 IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
-            VALUES (
-                ?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 0,
-                ?, ?, ?, ?, SYSUTCDATETIME()
-            );
+            VALUES (?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, SYSUTCDATETIME());
         """, order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
-            province_name, commune_name, payload.province_code, payload.commune_code,
-            postal_code, payload.address_detail.strip(),
+            province_name, commune_name, postal_code, payload.address_detail.strip(),
             payload.note.strip() if payload.note else None,
-            subtotal, shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
+            shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
 
         hold_hours = 48 if payload.payment_method == "COD" else 15 / 60
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", int(hold_hours * 60))
@@ -1900,12 +1899,13 @@ def list_customer_orders(
         cursor.execute("""
             SELECT
                 D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
-                CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
+                T.TONG_THANH_TOAN AS TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
                 P.PHUONG_THUC, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
                 V.URL_TRA_CUU, V.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT
                 ON CT.MADH = D.MADH
+            LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC
                 FROM dbo.GIAO_DICH_THANH_TOAN
@@ -1923,7 +1923,7 @@ def list_customer_orders(
               AND (? IS NULL OR D.TRANGTHAI = ?)
               AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
             GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
-                     D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM, D.PHI_VAN_CHUYEN, P.PHUONG_THUC,
+                     D.TRANGTHAI_THANH_TOAN, T.TONG_THANH_TOAN, P.PHUONG_THUC,
                      V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI
             ORDER BY D.NGAYDAT DESC, D.MADH DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
@@ -2069,11 +2069,11 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "receiver": {
             "name": row[9], "phone": row[10], "province": row[11],
             "district": row[12], "ward": row[13], "address": row[14],
-            "province_code": str(row[17]).strip() if row[17] else None,
-            "commune_code": str(row[18]).strip() if row[18] else None,
+            "province_code": None,
+            "commune_code": None,
             "postal_code": str(row[19]).strip() if row[19] else None,
-            "commune": row[13] if row[17] and row[18] else None,
-            "requires_update": not row[17] or not row[18],
+            "commune": row[13],
+            "requires_update": False,
         },
         "note": row[15], "payment_method": row[16],
         "items": items, "status_history": status_history,
@@ -2107,13 +2107,14 @@ def lookup_store_order(
     try:
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI,
-                   D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM,
-                   D.PHI_VAN_CHUYEN, CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
+                   D.TRANGTHAI_THANH_TOAN, T.TIEN_HANG, T.TIEN_GIAM,
+                   D.PHI_VAN_CHUYEN, T.TONG_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
-                   D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
+                   CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
                    D.GHICHU, P.PHUONG_THUC,
-                    D.MA_TINH, D.MA_XA, D.MA_BUU_CHINH
+                   CAST(NULL AS CHAR(2)) AS MA_TINH, CAST(NULL AS CHAR(5)) AS MA_XA, D.MA_BUU_CHINH
             FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC
                 FROM dbo.GIAO_DICH_THANH_TOAN
@@ -2284,13 +2285,14 @@ def get_store_order(
         session_hash = hash_session_key(session["session_id"])
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI,
-                   D.TRANGTHAI_THANH_TOAN, D.TIEN_HANG, D.TIEN_GIAM,
-                   D.PHI_VAN_CHUYEN, CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
+                   D.TRANGTHAI_THANH_TOAN, T.TIEN_HANG, T.TIEN_GIAM,
+                   D.PHI_VAN_CHUYEN, T.TONG_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
-                   D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
+                   CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
                    D.GHICHU, P.PHUONG_THUC,
-                    D.MA_TINH, D.MA_XA, D.MA_BUU_CHINH
+                   CAST(NULL AS CHAR(2)) AS MA_TINH, CAST(NULL AS CHAR(5)) AS MA_XA, D.MA_BUU_CHINH
             FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC
                 FROM dbo.GIAO_DICH_THANH_TOAN

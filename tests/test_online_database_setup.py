@@ -86,6 +86,7 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertTrue((database_dir / "script.sql").is_file())
         self.assertTrue((database_dir / "sql_objects.sql").is_file())
         self.assertFalse((database_dir / "migrations").exists())
+        self.assertFalse((database_dir / "address_administrative_upgrade.sql").exists())
         self.assertFalse((database_dir / "setup_online_login.sql").exists())
         self.assertFalse((database_dir / "rollback_shipping_webhook.sql").exists())
         self.assertFalse((ROOT / "scripts" / "verify_online_database.sql").exists())
