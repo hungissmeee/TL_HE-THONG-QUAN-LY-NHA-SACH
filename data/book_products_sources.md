@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 281 |
-| Có barcode | 294 |
+| Có ISBN xác minh | 289 |
+| Có barcode | 302 |
 | Trong đó barcode riêng do nguồn ghi nhận | 42 |
-| Chưa có ISBN xác minh | 98 |
+| Chưa có ISBN xác minh | 90 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -452,3 +452,22 @@ Tập 5 chỉ hiển thị mã 893… ở trường Mã sản phẩm, do đó ch
 - Tập 8: ISBN 9786320211074 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-8
 
 Nokotan tập 1 đã có EAN riêng từ nguồn Nhân Văn trong lần cập nhật trước; không ghi trùng lại.
+
+
+### Tra cứu bổ sung lần 17 — Em gái cương thi, Yugami và Dã ngoại thảnh thơi
+
+**Em gái cương thi Kyoko — Soichiro Yamamoto, NXB Kim Đồng:**
+- Tập 5: ISBN 9786042268240 — https://thegioimanga.vn/volume/em-gai-cuong-thi-kyoko-tap-05/ (trang tập ghi số XNĐKXB 412-2022/CXBIPH/19-27/KĐ).
+
+**Chàng Yugami không có bạn bè — Jun Sakura, NXB Kim Đồng:**
+- Chàng Yugami không có bạn bè - Tập 6: ISBN 9786042420235 — https://nhanvan.vn/products/chang-yugami-khong-co-ban-be-tap-6
+- Chàng Yugami không có bạn bè - Tập 7: ISBN 9786042420242 — https://nhanvan.vn/products/chang-yugami-khong-co-ban-be-tap-7-tang-kem-bookmark-ivory
+- Chàng Yugami không có bạn bè - Tập 8: ISBN 9786042420259 — https://nhanvan.vn/products/chang-yugami-khong-co-ban-be-tap-8-tang-kem-bookmark-ivor
+- Chàng Yugami không có bạn bè - Tập 9: ISBN 9786042420266 — https://nhanvan.vn/products/chang-yugami-khong-co-ban-be-tap-9
+- Chàng Yugami không có bạn bè - Tập 10: ISBN 9786042420273 — https://nhanvan.vn/products/chang-yugami-khong-co-ban-be-tap-10-tang-kem-bookmark
+- Chàng Yugami không có bạn bè - Tập 11: ISBN 9786042420280 — https://nhanvan.vn/products/chang-yugami-khong-co-ban-be-tap-11-tang-kem-bookmark
+Nguồn nhà bán lẻ Nhân Văn hiển thị mã ở trường SKU/Mã sản phẩm và kèm tác giả, nhà cung cấp/NXB, tên tập.
+
+**Dã ngoại thảnh thơi — Afro, NXB Kim Đồng:**
+- Tập 15: ISBN 9786042417815 — https://nhanvan.vn/products/da-ngoai-thanh-thoi-yurucamp-tap-15 (mã sản phẩm; dự kiến phát hành 07/08/2026).
+

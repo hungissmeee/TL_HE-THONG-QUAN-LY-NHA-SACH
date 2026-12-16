@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 281)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 294)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 289)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 302)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -543,6 +543,33 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         title = "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 8"
         self.assertEqual(products[title]["ISBN"], "9786320211074")
         self.assertEqual(products[title]["BARCODE"], "9786320211074")
+
+
+    def test_kyoko_volume_5_isbn_is_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Em gái cương thi - Kyoko - Tập 5"
+        self.assertEqual(products[title]["ISBN"], "9786042268240")
+        self.assertEqual(products[title]["BARCODE"], "9786042268240")
+
+    def test_yugami_volumes_6_to_11_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Chàng Yugami không có bạn bè - Tập 6": "9786042420235",
+            "Chàng Yugami không có bạn bè - Tập 7": "9786042420242",
+            "Chàng Yugami không có bạn bè - Tập 8": "9786042420259",
+            "Chàng Yugami không có bạn bè - Tập 9": "9786042420266",
+            "Chàng Yugami không có bạn bè - Tập 10": "9786042420273",
+            "Chàng Yugami không có bạn bè - Tập 11": "9786042420280",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_yurucamp_volume_15_isbn_is_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Dã ngoại thảnh thơi - Tập 15"
+        self.assertEqual(products[title]["ISBN"], "9786042417815")
+        self.assertEqual(products[title]["BARCODE"], "9786042417815")
 
 
 if __name__ == "__main__":
