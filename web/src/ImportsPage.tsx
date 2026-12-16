@@ -202,7 +202,7 @@ export function ImportsPage(){
   finally{setLoading(false);}
  },[]);
  useEffect(()=>{void load(query,startDate,endDate);},[load]);
- useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(()=>setCanCreate(false));},[]);
+ useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(reason=>{setCanCreate(false);setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu nhà cung cấp và sản phẩm. Vui lòng kiểm tra kết nối rồi thử lại.");});},[]);
  async function loadLookups(){if(lookups)return lookups;const result=await apiRequest<Lookups>("/api/v1/imports/lookups");setLookups(result);return result;}
  async function openCreate(){setError("");try{await loadLookups();setCreating(true);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu lập phiếu.");}}
  async function openDetail(code:string){setError("");try{const result=await apiRequest<{header:Header;items:DetailLine[];permissions:Permissions}>("/api/v1/imports/"+encodeURIComponent(code));setDetail(result);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết phiếu nhập.");}}
