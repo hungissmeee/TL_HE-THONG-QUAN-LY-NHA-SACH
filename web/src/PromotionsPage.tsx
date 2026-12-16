@@ -97,7 +97,7 @@ function PromotionForm({ code, onClose, onSaved }: { code: string; onClose: () =
       <label>Thời gian bắt đầu *<input type="datetime-local" value={startAt} onChange={event => setStartAt(event.target.value)} required/></label>
       <label>Thời gian kết thúc *<input type="datetime-local" value={endAt} onChange={event => setEndAt(event.target.value)} required/></label>
       <p className="supplier-filter">Tỷ lệ giảm và thời hạn được cố định sau khi tạo. Sau này chỉ có thể đổi tên hoặc ngừng áp dụng chương trình.</p>
-      {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
+      {error && <div className="business-error" role="alert"><AlertCircle size={15}/>{error}</div>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
         <button className="primary-button" disabled={saving}>{saving ? "Đang lưu..." : "Tạo khuyến mãi"}</button>
@@ -264,7 +264,7 @@ export function PromotionsPage() {
       </div>
     </div>
 
-    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
 
     <div className="table-card">
