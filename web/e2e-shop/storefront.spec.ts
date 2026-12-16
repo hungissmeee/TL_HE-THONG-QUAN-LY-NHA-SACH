@@ -41,7 +41,7 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
 
 async function mockApi(
   page:import("@playwright/test").Page,
-  options:{withoutTracking?:boolean;withLegacyAddress?:boolean;existingUnverifiedEmail?:boolean;invalidRegistration?:boolean}={},
+  options:{withoutTracking?:boolean;withLegacyAddress?:boolean;existingUnverifiedEmail?:boolean;invalidRegistration?:boolean;emailDeliveryFailed?:boolean}={},
 ){
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
@@ -160,8 +160,10 @@ async function mockApi(
       }
       emailVerified=false;customer=null;
       return respond({
-        registered:true,verification_required:true,email_sent:true,
-        message:"Tài khoản đã được tạo thành công. Hệ thống đã gửi email xác minh. Hãy kiểm tra Inbox và Spam/Junk; bạn cần xác minh email trước khi đăng nhập. Liên kết chỉ có hiệu lực 30 phút và dùng một lần.",
+        registered:true,verification_required:true,email_sent:!options.emailDeliveryFailed,
+        message:options.emailDeliveryFailed
+          ?"Tài khoản đã được tạo thành công. Tuy nhiên, email xác minh chưa gửi được. Tài khoản chưa bị mất và bạn không cần đăng ký lại; hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên."
+          :"Tài khoản đã được tạo thành công. Hệ thống đã gửi email xác minh. Hãy kiểm tra Inbox và Spam/Junk; bạn cần xác minh email trước khi đăng nhập. Liên kết chỉ có hiệu lực 30 phút và dùng một lần.",
       },201);
     }
     if(path.endsWith("/auth/verification/resend")&&method==="POST"){
@@ -659,6 +661,20 @@ test("customer registration requires email verification before sign in",async({p
   await page.getByRole("button",{name:"Gửi lại email xác minh"}).click();
   await expect(page.getByText(/Yêu cầu gửi lại email xác minh đã được tiếp nhận/)).toBeVisible();
   expect(apiState.getVerificationResends()).toBe(1);
+});
+
+test("registration reports when the verification email could not be sent",async({page})=>{
+  await mockApi(page,{emailDeliveryFailed:true});
+  await page.goto("/account");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await page.getByLabel("Họ và tên").fill("Nguyễn An");
+  await page.getByLabel("Số điện thoại").fill("0912345678");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("Passw0rd");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).last().click();
+  const feedback=page.getByRole("alert");
+  await expect(feedback).toContainText("Chưa gửi được email xác minh đến an@example.test");
+  await expect(feedback).toContainText("không cần đăng ký lại");
 });
 
 test("registration validation errors identify the field and how to fix it",async({page})=>{
