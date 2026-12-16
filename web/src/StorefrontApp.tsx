@@ -810,7 +810,9 @@ function StorefrontApp(){
       setNotice("");
       return;
     }
-    if(!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)){
+    const atPosition=email.indexOf("@");
+    const domain=email.slice(atPosition+1);
+    if(atPosition<=0||!domain.includes(".")||domain.startsWith(".")||domain.endsWith(".")){
       setError("Email chưa đúng định dạng. Vui lòng kiểm tra lại địa chỉ email.");
       setNotice("");
       return;
