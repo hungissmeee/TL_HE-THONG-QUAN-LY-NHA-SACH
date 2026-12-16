@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 156)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 156)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 167)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 169)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -200,6 +200,35 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         products = {row["TENSP"]: row for row in self.rows}
         self.assertEqual(products["5 Giây Đếm Ngược, Phù Thủy Được Yêu"]["TAC_GIA"], "Sumiya Zeniko")
         self.assertEqual(products["Don't Like This"]["TAC_GIA"], "Kaori Tsurutani")
+
+
+    def test_nha_co_5_nang_dau_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected_isbns = {
+            "Nhà có 5 nàng dâu - Tập 1": "9786042229227",
+            "Nhà có 5 nàng dâu - Tập 2": "9786042229234",
+            "Nhà có 5 nàng dâu - Tập 3": "9786042229241",
+            "Nhà có 5 nàng dâu - Tập 4": "9786042229258",
+            "Nhà có 5 nàng dâu - Tập 5": "9786042229265",
+            "Nhà có 5 nàng dâu - Tập 6": "9786042229272",
+            "Nhà có 5 nàng dâu - Tập 7": "9786042229289",
+            "Nhà có 5 nàng dâu - Tập 8": "9786042237048",
+            "Nhà có 5 nàng dâu - Tập 11": "9786042237079",
+            "Nhà có 5 nàng dâu - Tập 12": "9786042237086",
+            "Nhà có 5 nàng dâu - Tập 13": "9786042237093",
+        }
+        for title, isbn in expected_isbns.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_nha_co_5_nang_dau_volume_9_and_10_use_only_confirmed_ean13(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        self.assertEqual(products["Nhà có 5 nàng dâu - Tập 9"]["ISBN"], "")
+        self.assertEqual(products["Nhà có 5 nàng dâu - Tập 9"]["BARCODE"], "8935244868913")
+        self.assertEqual(products["Nhà có 5 nàng dâu - Tập 9"]["BARCODE_LOAI"], "EAN13_NXB")
+        self.assertEqual(products["Nhà có 5 nàng dâu - Tập 10"]["ISBN"], "")
+        self.assertEqual(products["Nhà có 5 nàng dâu - Tập 10"]["BARCODE"], "8935244868920")
+        self.assertEqual(products["Nhà có 5 nàng dâu - Tập 10"]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":

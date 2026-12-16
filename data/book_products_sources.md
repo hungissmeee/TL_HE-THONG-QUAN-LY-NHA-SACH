@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 156 |
-| Có barcode | 156 |
-| Trong đó barcode riêng do nguồn ghi nhận | 27 |
-| Chưa có ISBN xác minh | 223 |
+| Có ISBN xác minh | 167 |
+| Có barcode | 169 |
+| Trong đó barcode riêng do nguồn ghi nhận | 29 |
+| Chưa có ISBN xác minh | 212 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -190,3 +190,27 @@ Các ISBN trên được lưu không dấu gạch nối; BARCODE dùng cùng chu
 - Seed gọi `dbo.sp_LuuSanPham` đúng chữ ký hiện có bằng `EXEC` thông thường; không dùng `INSERT ... EXEC` và không yêu cầu thêm tham số output.
 - Nếu sản phẩm đã tồn tại, seed chỉ bổ sung ISBN/barcode còn trống và liên kết tác giả còn thiếu; nếu mã định danh xung đột với sản phẩm khác hoặc khác dữ liệu đang có thì dừng transaction để kiểm tra thủ công.
 - Sau khi đối chiếu, seed bật `HIEN_THI_ONLINE = 1` cho các sách trong danh sách. Giá bán và tồn kho vẫn giữ nguyên giá trị hiện có; sản phẩm mới chưa được nhập giá/tồn sẽ hiển thị hết hàng.
+
+
+### Tra cứu bổ sung lần 4 — Nhà có 5 nàng dâu (đối chiếu ngày 16/12/2026)
+
+**ISBN được đối chiếu theo từng trang tập trên Thế Giới Manga:**
+
+- Tập 1: 9786042229227 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-01/
+- Tập 2: 9786042229234 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-02/
+- Tập 3: 9786042229241 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-03/
+- Tập 4: 9786042229258 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-04/
+- Tập 5: 9786042229265 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-05/
+- Tập 6: 9786042229272 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-06/
+- Tập 7: 9786042229289 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-07/
+- Tập 8: 9786042237048 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-08/
+- Tập 11: 9786042237079 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-11/
+- Tập 12: 9786042237086 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-12/
+- Tập 13: 9786042237093 — https://thegioimanga.vn/volume/nha-co-5-nang-dau-tap-13/
+
+**Barcode riêng tra từ mã hàng nhà bán lẻ:**
+
+- Tập 9: EAN-13 8935244868913 — https://nhanvan.vn/products/nha-co-5-nang-dau-tap-9
+- Tập 10: EAN-13 8935244868920 — https://nhanvan.vn/products/nha-co-5-nang-dau-tap-10
+
+Hai mã của tập 9–10 được ghi riêng ở BARCODE với BARCODE_LOAI = EAN13_NXB; cột ISBN tiếp tục để NULL vì các trang nhà bán lẻ được tra cứu chỉ cung cấp mã hàng, chưa có nguồn ISBN xác nhận. Các ISBN còn lại dùng cùng ISBN-13 làm BARCODE_EAN13.
