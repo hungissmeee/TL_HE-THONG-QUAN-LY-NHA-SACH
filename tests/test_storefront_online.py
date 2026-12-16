@@ -18,6 +18,7 @@ from backend.routes.storefront import (
     CustomerEmailVerification,
     CustomerPasswordReset,
     CustomerProfileWrite,
+    AddressWrite,
     OrderCreate,
     get_online_db,
     require_store_mutation,
@@ -1115,6 +1116,75 @@ class VnpayIpnRouteTests(unittest.TestCase):
         self.assertIn("result_code=97", log_output)
         self.assertNotIn("do-not-log-this", log_output)
         self.assertNotIn("vnp_SecureHash", log_output)
+
+class StorefrontInputNormalizationTests(unittest.TestCase):
+    def test_registration_rejects_blank_name_and_trims_phone(self):
+        with self.assertRaises(ValueError):
+            CustomerRegister(
+                full_name="   ",
+                email="an@example.test",
+                phone="0912345678",
+                password="Passw0rd",
+            )
+
+        payload = CustomerRegister(
+            full_name="  Nguyễn An  ",
+            email="an@example.test",
+            phone=" 0912345678 ",
+            password="Passw0rd",
+        )
+        self.assertEqual(payload.full_name, "Nguyễn An")
+        self.assertEqual(payload.phone, "0912345678")
+
+    def test_order_rejects_blank_receiver_and_address_and_trims_phone(self):
+        base = {
+            "receiver_name": "Nguyễn An",
+            "receiver_phone": "0912345678",
+            "province_code": "48",
+            "commune_code": "20242",
+            "address_detail": "12 Nguyễn Văn Linh",
+            "payment_method": "COD",
+        }
+        with self.assertRaises(ValueError):
+            OrderCreate(**{**base, "receiver_name": "   "})
+        with self.assertRaises(ValueError):
+            OrderCreate(**{**base, "address_detail": "   "})
+
+        payload = OrderCreate(**{
+            **base,
+            "receiver_name": "  Nguyễn An  ",
+            "receiver_phone": " 0912345678 ",
+            "address_detail": "  12 Nguyễn Văn Linh  ",
+        })
+        self.assertEqual(payload.receiver_name, "Nguyễn An")
+        self.assertEqual(payload.receiver_phone, "0912345678")
+        self.assertEqual(payload.address_detail, "12 Nguyễn Văn Linh")
+
+    def test_address_rejects_blank_values_and_normalizes_input(self):
+        base = {
+            "full_name": "Nguyễn An",
+            "phone": "0912345678",
+            "province_code": "48",
+            "commune_code": "20242",
+            "address_detail": "12 Nguyễn Văn Linh",
+        }
+        for field in ("full_name", "address_detail"):
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError):
+                    AddressWrite(**{**base, field: "   "})
+
+        payload = AddressWrite(**{
+            **base,
+            "full_name": "  Nguyễn An  ",
+            "phone": " 0912345678 ",
+            "address_detail": "  12 Nguyễn Văn Linh  ",
+            "note": "  Giao giờ hành chính  ",
+        })
+        self.assertEqual(payload.full_name, "Nguyễn An")
+        self.assertEqual(payload.phone, "0912345678")
+        self.assertEqual(payload.address_detail, "12 Nguyễn Văn Linh")
+        self.assertEqual(payload.note, "Giao giờ hành chính")
+
 
 if __name__ == "__main__":
     unittest.main()
