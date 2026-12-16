@@ -23,10 +23,22 @@ def check_ghn(case, app, execute_file):
           TestClient(case._staff_app("ci_manager", "Quản lý")) as manager):
         store = "/api/v1/storefront"
         headers = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
-        added = shop.post(store + "/cart/items", json={"product_code":"CI-GHN", "quantity":1}, headers=headers)
-        case.assertEqual(added.status_code, 200, added.text)
-        cart = shop.get(store + "/cart").json()
-        case.assertTrue(cart["ghn_available"])
+        items = store + "/cart/items"
+        product = items + "/CI-GHN"
+        item = {"product_code": "CI-GHN", "quantity": 1}
+        # Each response replaces the complete Shop cart. Do not mask missing fields with GET /cart.
+        for method, path, payload, count in (
+            ("POST", items, item, 1),
+            ("PATCH", product, dict(item, quantity=2), 2),
+            ("DELETE", product, None, 0),
+            ("POST", items, item, 1),
+        ):
+            response = shop.request(method, path, json=payload, headers=headers)
+            case.assertEqual(response.status_code, 200, response.text)
+            cart = response.json()
+            case.assertIs(cart["ghn_available"], True, method)
+            case.assertEqual(cart["item_count"], count)
+        case.assertEqual(cart, shop.get(store + "/cart").json())
         address = dict(province_code="48", commune_code="20242", address_detail="10 Nguyễn Văn Linh",
                        payment_method="COD", cart_revision=cart["revision"])
         quote_path = store + "/shipping/ghn/quote"
@@ -41,6 +53,9 @@ def check_ghn(case, app, execute_file):
                     {k:v for k,v in order.items() if k != "ghn_quote"}):
             case.assertEqual(shop.post(store + "/orders", json=bad, headers=headers).status_code, 422)
         with patch.dict(os.environ, {"BOOKSTORE_GHN_TOKEN":""}):
+            edited = shop.patch(product, json=item, headers=headers)
+            case.assertEqual(edited.status_code, 200, edited.text)
+            case.assertIs(edited.json()["ghn_available"], False)
             unavailable = shop.get(store + "/cart").json()
             case.assertFalse(unavailable["ghn_available"])
             case.assertIsNone(unavailable["total"])

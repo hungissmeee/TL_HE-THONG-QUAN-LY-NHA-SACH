@@ -1369,6 +1369,13 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
         cursor.close()
 
 
+def _cart_response(cursor, cart_id: int) -> dict:
+    # The Shop replaces its entire cart after every edit, including shipping availability.
+    cart = storefront_catalog.cart_payload(cursor, cart_id)
+    cart["ghn_available"] = bool(ghn.configured() and ghn_orders.installed(cursor))
+    return cart
+
+
 @router.get("/cart")
 def get_cart(
     session: dict = Depends(get_store_session),
@@ -1378,9 +1385,7 @@ def get_cart(
     try:
         cart_id = _ensure_cart(cursor, session)
         connection.commit()
-        cart = storefront_catalog.cart_payload(cursor, cart_id)
-        cart["ghn_available"] = bool(ghn.configured() and ghn_orders.installed(cursor))
-        return cart
+        return _cart_response(cursor, cart_id)
     except Exception:
         connection.rollback()
         raise
@@ -1424,7 +1429,7 @@ def add_cart_item(
             """, cart_id, code, payload.quantity)
         cursor.execute("UPDATE dbo.GIO_HANG SET NGAYCAPNHAT = SYSUTCDATETIME() WHERE MAGH = ?;", cart_id)
         connection.commit()
-        return storefront_catalog.cart_payload(cursor, cart_id)
+        return _cart_response(cursor, cart_id)
     except HTTPException:
         connection.rollback()
         raise
@@ -1461,7 +1466,7 @@ def update_cart_item(
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Sản phẩm không có trong giỏ hàng.")
         connection.commit()
-        return storefront_catalog.cart_payload(cursor, cart_id)
+        return _cart_response(cursor, cart_id)
     except HTTPException:
         connection.rollback()
         raise
@@ -1483,7 +1488,7 @@ def remove_cart_item(
             cart_id, product_code,
         )
         connection.commit()
-        return storefront_catalog.cart_payload(cursor, cart_id)
+        return _cart_response(cursor, cart_id)
     except Exception:
         connection.rollback()
         raise

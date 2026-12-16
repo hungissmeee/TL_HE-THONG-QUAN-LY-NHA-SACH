@@ -6,10 +6,11 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import httpx
+import pyodbc
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from backend import ghn
+from backend import check_ghn, ghn
 from backend.routes.storefront import OrderCreate, ShippingQuoteRequest, router
 
 
@@ -119,6 +120,30 @@ class GhnTests(unittest.TestCase):
         for field in ("BOOKSTORE_GHN_SHOP_ID", "BOOKSTORE_GHN_TOKEN", "BOOKSTORE_GHN_ENV"):
             with patch.dict(os.environ, {field:""}):
                 self.assertIsNone(ghn.configured())
+                self.assertEqual(ghn.read_config()[1], [field])
+
+    def test_local_check_uses_shop_database_and_does_not_call_the_carrier(self):
+        with patch.object(check_ghn, "connect_online_database") as connect:
+            db = connect.return_value
+            cursor = db.cursor.return_value
+            cursor.fetchone.return_value = (1, 2, 3)
+            self.assertEqual(check_ghn.problems(), [])
+            db.close.assert_called_once()
+            cursor.close.assert_called_once()
+            db.commit.assert_not_called()
+            cursor.fetchone.return_value = (1, 2, None)
+            self.assertIn("upgrade_ghn.sql", check_ghn.problems()[0])
+        self.assertFalse(self.provider.calls)
+
+    def test_local_check_reports_both_blockers_without_printing_values(self):
+        with (patch.dict(os.environ, {"BOOKSTORE_GHN_SHOP_ID": "invalid-shop"}),
+              patch.object(check_ghn, "connect_online_database", side_effect=pyodbc.Error("private-data"))):
+            errors = " ".join(check_ghn.problems())
+        self.assertIn("BOOKSTORE_GHN_SHOP_ID", errors)
+        self.assertIn("SQL Server", errors)
+        for secret in ("invalid-shop", "private-data", self.config.token, self.config.webhook_secret):
+            self.assertNotIn(secret, errors)
+        self.assertFalse(self.provider.calls)
 
     def test_never_guess_ambiguous_or_inactive_wards(self):
         rows = [{"name": "Phường A", "_id": 1}, {"name": "Phường A", "_id": 2}]

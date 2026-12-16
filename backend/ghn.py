@@ -31,14 +31,25 @@ class Config:
     webhook_secret: str = field(repr=False, default="")
 
 
-def configured() -> Config | None:
+def read_config() -> tuple[Config | None, list[str]]:
+    """Return invalid field names for local diagnostics without exposing their values."""
     env = os.getenv("BOOKSTORE_GHN_ENV", "staging").strip().lower()
     token = os.getenv("BOOKSTORE_GHN_TOKEN", "").strip()
     shop = os.getenv("BOOKSTORE_GHN_SHOP_ID", "").strip()
-    if (env not in GATEWAYS or not re.fullmatch(r"[1-9][0-9]{0,9}", shop)
-            or not token or not token.isascii() or not token.isprintable()):
-        return None
-    return Config(env, int(shop), token, os.getenv("BOOKSTORE_GHN_WEBHOOK_SECRET", "").strip())
+    invalid = []
+    if env not in GATEWAYS:
+        invalid.append("BOOKSTORE_GHN_ENV")
+    if not token or not token.isascii() or not token.isprintable():
+        invalid.append("BOOKSTORE_GHN_TOKEN")
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", shop):
+        invalid.append("BOOKSTORE_GHN_SHOP_ID")
+    if invalid:
+        return None, invalid
+    return Config(env, int(shop), token, os.getenv("BOOKSTORE_GHN_WEBHOOK_SECRET", "").strip()), []
+
+
+def configured() -> Config | None:
+    return read_config()[0]
 
 
 def require_config() -> Config:

@@ -13,6 +13,16 @@ Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env
 5. Trên [Developer Staging](https://developer.ghn.dev/), vào cấu hình Webhook của tài khoản, chọn Order. Dùng phương thức POST với URL HTTPS công khai của Shop, đường dẫn `/api/v1/storefront/shipping/ghn/webhook`. Thêm custom header `X-BookHub-GHN` có giá trị bằng `BOOKSTORE_GHN_WEBHOOK_SECRET`. Chọn sự kiện chuyển trạng thái (`switch_status`). Đặt timeout 15 giây và bật thử lại. Cấu hình có thể cần khoảng 15 phút để có hiệu lực. Nếu chưa mở webhook, dùng **Đồng bộ GHN** trên Admin.
 6. Chỉ chuyển sang `production` sau khi đã thử đủ trên Staging. Thay Token, Shop ID, khóa webhook và đăng ký URL trong [Developer Production](https://developer.ghn.vn/). Dùng database riêng cho hai môi trường. Không đổi cửa hàng hoặc môi trường trong lúc còn đơn đang giao. Các đơn lưu môi trường và Shop ID lúc đặt để ngăn tạo vận đơn nhầm tài khoản.
 
+## Khi Shop báo “GHN tạm thời chưa sẵn sàng”
+
+Thông báo này xuất hiện trước khi Shop gọi API tính phí. Bấm **Kiểm tra lại GHN** để tải lại giỏ. Nếu nút **Lấy phí GHN** chỉ xuất hiện sau khi tải lại, hãy cập nhật và khởi động lại backend. Bản cũ bỏ sót trạng thái GHN khi thêm, đổi số lượng hoặc xóa sản phẩm.
+
+Trên máy chạy backend, mở PowerShell ở thư mục gốc dự án. Dùng cùng môi trường Python với backend và chạy `python -m backend.check_ghn`. Nếu dùng môi trường ảo của dự án, chạy `.\.venv\Scripts\python.exe -m backend.check_ghn`. Lệnh chỉ đọc cấu hình và kiểm tra cấu trúc SQL bằng tài khoản Shop. Lệnh không in giá trị bí mật và không gọi GHN.
+
+- Nếu lệnh báo tên biến GHN, kiểm tra `.env` ở thư mục gốc. Môi trường là `staging` hoặc `production`, Shop ID là số nguyên dương, Token phải thuộc cùng môi trường. Biến môi trường của tiến trình có ưu tiên cao hơn `.env`. Sau khi sửa, khởi động lại backend.
+- Nếu tài khoản Shop chưa thấy đủ cấu trúc GHN, kiểm tra `BOOKSTORE_SQL_DATABASE`, quyền `rl_OnlineStoreApi` và bước cài `upgrade_ghn.sql` ở trên. Không chạy lại bộ cài mới.
+- Khi kiểm tra cục bộ đạt, bấm **Kiểm tra lại GHN**, nhập đủ địa chỉ rồi chọn **Lấy phí GHN** để kiểm tra kết nối và thông tin tài khoản với dịch vụ thực tế.
+
 ## Kiểm tra từ giỏ hàng đến giao hàng
 
 - Trong Shop chọn một sản phẩm còn hàng, điền địa chỉ hai cấp và số nhà, tên đường. Chọn cách thanh toán và nhấn **Lấy phí GHN**. Báo giá hiệu lực 10 phút, gắn với phiên, giỏ, địa chỉ và phương thức thanh toán. Đổi phường hoặc chuyển COD sang VNPay phải lấy lại phí. Khi không xác định được địa chỉ duy nhất, kiểm tra lại địa chỉ và lấy phí lần nữa.
