@@ -41,10 +41,18 @@ BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1
 BOOKSTORE_SESSION_IDLE_SECONDS=604800
 BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800
 BOOKSTORE_STOREFRONT_URL=https://hungissmeee.ddns.net
+BOOKSTORE_SMTP_HOST=smtp.example.com
+BOOKSTORE_SMTP_PORT=587
+BOOKSTORE_SMTP_USER=your-smtp-user
+BOOKSTORE_SMTP_PASSWORD=your-smtp-password
+BOOKSTORE_SMTP_FROM=no-reply@example.com
+BOOKSTORE_SMTP_STARTTLS=true
+BOOKSTORE_SMTP_SSL=false
+BOOKSTORE_SMTP_TIMEOUT_SECONDS=10
 BOOKSTORE_WEB_ALLOWED_ORIGINS=https://hungissmeee.ddns.net
 ```
 
-Giữ nguyên `BOOKSTORE_SESSION_ENCRYPTION_KEY`; không xóa, thay đổi hoặc commit khóa này. File `.env` chứa bí mật SQL và VNPay, cần được backup riêng tư cùng database.
+Cấu hình SMTP bằng thông tin của nhà cung cấp email trước khi bật đăng ký Shop. Giữ mật khẩu SMTP trong `.env` riêng tư, không commit. Với database đã có, chạy lại `database/sql_objects.sql` sau khi pull để thêm cột xác minh email, bảng token và stored procedure; không chạy `database/script.sql` trên database đang sử dụng.\n\nGiữ nguyên `BOOKSTORE_SESSION_ENCRYPTION_KEY`; không xóa, thay đổi hoặc commit khóa này. File `.env` chứa bí mật SQL và VNPay, cần được backup riêng tư cùng database.
 
 Session Admin và Shop được lưu trong SQL Server. Cả hai có thời hạn 7 ngày tuyệt đối và hết hạn sau 7 ngày không hoạt động. Nếu file `.env` hiện có hai giá trị cũ `1800` và `28800`, hãy sửa thủ công thành `604800` cho cả `BOOKSTORE_SESSION_IDLE_SECONDS` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS`; launcher không ghi đè biến đã tồn tại. Sau khi lưu, khởi động lại backend. Phiên được tạo trước khi đổi cấu hình vẫn giữ thời hạn cũ trong SQL; đăng nhập lại để nhận phiên mới 7 ngày.
 

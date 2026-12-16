@@ -14,6 +14,9 @@ from starlette.requests import Request
 from backend.routes.storefront import (
     CustomerRegister,
     CustomerPasswordChange,
+    CustomerEmailRequest,
+    CustomerEmailVerification,
+    CustomerPasswordReset,
     CustomerProfileWrite,
     OrderCreate,
     get_online_db,
@@ -83,6 +86,22 @@ class StorefrontSecurityTests(unittest.TestCase):
         token = "sensitive-session-token"
         self.assertNotEqual(hash_session_key(token), token)
         self.assertEqual(len(hash_session_key(token)), 64)
+
+    def test_customer_email_actions_are_rate_limited_by_email_and_ip(self):
+        store = StoreSessionStore()
+        for _ in range(5):
+            self.assertFalse(
+                store.consume_auth_action_attempt("verification-resend", "a@example.test", "127.0.0.1")
+            )
+        self.assertTrue(
+            store.consume_auth_action_attempt("verification-resend", "a@example.test", "127.0.0.1")
+        )
+        self.assertFalse(
+            store.consume_auth_action_attempt("verification-resend", "a@example.test", "127.0.0.2")
+        )
+        self.assertFalse(
+            store.consume_auth_action_attempt("password-reset", "a@example.test", "127.0.0.1")
+        )
 
     def test_guest_order_lookup_rate_limit_blocks_repeated_pair_and_ip(self):
         store = StoreSessionStore()
@@ -243,6 +262,10 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             ("/api/v1/storefront/addresses/{address_id}/default", "POST"),
             ("/api/v1/storefront/auth/profile", "PUT"),
             ("/api/v1/storefront/auth/password", "PUT"),
+            ("/api/v1/storefront/auth/verification/resend", "POST"),
+            ("/api/v1/storefront/auth/verify-email", "POST"),
+            ("/api/v1/storefront/auth/password/forgot", "POST"),
+            ("/api/v1/storefront/auth/password/reset", "POST"),
             ("/api/v1/storefront/orders", "GET"),
             ("/api/v1/storefront/orders/lookup", "POST"),
             ("/api/v1/storefront/orders/{order_code}", "GET"),
@@ -1084,3 +1107,32 @@ class VnpayIpnRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CustomerAccountRecoveryModelTests(unittest.TestCase):
+    def test_customer_email_request_accepts_valid_email(self):
+        request = CustomerEmailRequest(email="an@example.test")
+        self.assertEqual(request.email, "an@example.test")
+
+    def test_customer_verification_token_requires_opaque_token_length(self):
+        with self.assertRaises(ValueError):
+            CustomerEmailVerification(token="short-token")
+
+    def test_customer_password_reset_requires_eight_characters_and_confirmation(self):
+        with self.assertRaises(ValueError):
+            CustomerPasswordReset(token="a" * 43, new_password="Pass123", confirm_password="Pass123")
+        with self.assertRaises(ValueError):
+            CustomerPasswordReset(token="a" * 43, new_password="Password8", confirm_password="Different8")
+        payload = CustomerPasswordReset(
+            token="a" * 43, new_password="Passw0rd", confirm_password="Passw0rd"
+        )
+        self.assertEqual(payload.new_password, "Passw0rd")
+
+    def test_customer_auth_tokens_are_sha256_digests(self):
+        from backend.routes.storefront import _token_digest
+        token = "opaque-one-time-token"
+        digest = _token_digest(token)
+        self.assertNotEqual(digest, token)
+        self.assertEqual(len(digest), 64)
+
+

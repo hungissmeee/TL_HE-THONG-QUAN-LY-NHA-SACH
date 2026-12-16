@@ -87,6 +87,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "GIU_HANG_DON_HANG", "GIAO_DICH_THANH_TOAN", "VAN_DON",
             "LICH_SU_VAN_DON", "BOOKHUB_WEB_SESSION",
             "BOOKHUB_STOREFRONT_SESSION", "BOOKHUB_RATE_LIMIT",
+            "BOOKHUB_CUSTOMER_AUTH_TOKEN",
         }
         self.assertTrue(expected.issubset(created), expected - created)
 
@@ -112,6 +113,7 @@ class SqlServerObjectTests(unittest.TestCase):
         customer = self.script[start:end]
         self.assertIn("MATKHAU_HASH VARCHAR(255) NULL", customer)
         self.assertIn("EMAIL_DA_XAC_THUC", customer)
+        self.assertIn("YEU_CAU_XAC_THUC_EMAIL", customer)
         self.assertIn("LAN_DANG_NHAP_CUOI", customer)
         self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.script)
 
@@ -217,12 +219,25 @@ class SqlServerObjectTests(unittest.TestCase):
             r"GRANT EXECUTE ON OBJECT::dbo\.sp_DoiMatKhauKhachHang\s+TO rl_OnlineStoreApi",
         )
         self.assertIn("SESSION_HASH <> @SESSION_HASH_HIEN_TAI", self.sql)
+        for procedure in (
+            "sp_TaoTokenKhachHang", "sp_XacThucEmailKhachHang",
+            "sp_DatLaiMatKhauKhachHang",
+        ):
+            self.assertIn(
+                f"GRANT EXECUTE ON OBJECT::dbo.{procedure} TO rl_OnlineStoreApi",
+                self.sql,
+            )
+        self.assertNotRegex(
+            self.sql,
+            r"GRANT (?:SELECT|INSERT|UPDATE|DELETE).*BOOKHUB_CUSTOMER_AUTH_TOKEN",
+        )
         for name in (
             "sp_TaoHoaDon", "sp_TaoPhieuNhap", "sp_TaoPhieuDoiTra",
             "sp_ThongKeDoanhThu", "sp_BaoCaoBanHangNgay",
             "sp_BaoCaoTheKho", "sp_HuyDonHangOnline_KhachHang",
             "sp_CapNhatHoSoKhachHang", "sp_GhiNhanDangNhapKhachHang",
-            "sp_DoiMatKhauKhachHang",
+            "sp_DoiMatKhauKhachHang", "sp_TaoTokenKhachHang",
+            "sp_XacThucEmailKhachHang", "sp_DatLaiMatKhauKhachHang",
         ):
             self.assertIn(name, procedures)
 

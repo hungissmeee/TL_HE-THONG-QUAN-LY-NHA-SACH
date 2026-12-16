@@ -16,6 +16,8 @@ Backend được xây dựng bằng FastAPI. API phục vụ ứng dụng Admin 
 
 Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Không sử dụng các biến cũ `BOOKHUB_*`. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` để duy trì phiên Admin trong một tuần; hai giá trị này cũng được ghi trong `.env.example`. Khi đã có `.env` cũ, phải sửa hai dòng này thủ công vì launcher giữ nguyên cấu hình đang tồn tại. `start.ps1` tự tạo khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nếu chưa có; cần backup file `.env` an toàn và không commit file này.
 
+Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Tài khoản cũ có `YEU_CAU_XAC_THUC_EMAIL = 0` vẫn đăng nhập bình thường để tránh khóa các tài khoản hiện hữu. Token xác minh và đặt lại mật khẩu chỉ lưu SHA-256 trong `BOOKHUB_CUSTOMER_AUTH_TOKEN`, hết hạn sau 30 phút và chỉ sử dụng một lần. Thao tác gửi lại xác minh/khôi phục mật khẩu được giới hạn tần suất bằng SQL Server. SMTP sử dụng `BOOKSTORE_SMTP_HOST`, `BOOKSTORE_SMTP_PORT`, `BOOKSTORE_SMTP_USER`, `BOOKSTORE_SMTP_PASSWORD`, `BOOKSTORE_SMTP_FROM` và một trong `BOOKSTORE_SMTP_STARTTLS` hoặc `BOOKSTORE_SMTP_SSL`.
+
 ## API hiện có
 
 | Method | Endpoint | Mục đích |
