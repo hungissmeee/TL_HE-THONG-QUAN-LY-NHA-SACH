@@ -21,6 +21,16 @@ GATEWAYS = {
 }
 QUOTE_SECONDS = 600
 TRACKING = re.compile(r"[a-zA-Z0-9_-]{1,100}")
+SHOP_LIST = "/v2/shop/all"
+OPERATIONS = {
+    SHOP_LIST: "kiểm tra cửa hàng",
+    "/v3/master-data/province/all": "tra tỉnh/thành",
+    "/v3/master-data/ward/all-by-province-id": "tra phường/xã",
+    "/v2/shipping-order/fee": "tính phí",
+    "/v2/shipping-order/create": "tạo vận đơn",
+    "/v2/shipping-order/detail": "tra vận đơn",
+    "/v2/switch-status/cancel": "hủy vận đơn",
+}
 
 
 @dataclass(frozen=True)
@@ -63,25 +73,49 @@ def bad_response():
     return HTTPException(502, "Phản hồi GHN không hợp lệ. Hãy kiểm tra lại trên GHN.")
 
 
+def _rejection(path, status, result):
+    # Only display fixed messages. GHN's free-form message can contain customer data.
+    action = OPERATIONS.get(path, "xử lý yêu cầu")
+    code = result.get("code_message")
+    reason = result.get("code")
+    if status == 429 or reason == 429:
+        return HTTPException(503, f"GHN đang giới hạn yêu cầu khi {action}. Vui lòng thử lại sau.")
+    if code == "CLIENT_NOT_OWNER_OF_SHOP":
+        return HTTPException(502, f"GHN từ chối khi {action}. Tài khoản chưa có quyền dùng Shop ID này (CLIENT_NOT_OWNER_OF_SHOP).")
+    if status in (401, 403) or reason in (401, 403) or code in ("UNAUTHORIZED", "TOKEN_IS_INVALID"):
+        return HTTPException(502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập.")
+    if code == "WARD_IS_INVALID":
+        return HTTPException(422, f"GHN chưa xác định được tuyến khi {action}. Kiểm tra số nhà, đường và phường/xã (WARD_IS_INVALID).")
+    if status >= 500 or code == "SERVER_ERROR_COMMON":
+        return HTTPException(502, f"Máy chủ GHN gặp lỗi khi {action}. Vui lòng thử lại sau.")
+    if code == "USER_ERR_COMMON":
+        return HTTPException(502, f"GHN báo dữ liệu không hợp lệ khi {action} (USER_ERR_COMMON).")
+    return HTTPException(502, f"GHN từ chối khi {action} (HTTP {status}). Vui lòng liên hệ nhà sách.")
+
+
 def request(config: Config, path: str, *, query=None, body=None):
     """Keep credentials server-side. Never propagate provider payloads containing recipient data."""
+    headers = {"Token": config.token, "Content-Type": "application/json"}
+    if path != SHOP_LIST:
+        headers["ShopId"] = str(config.shop_id)
     try:
         response = httpx.request(
             "GET" if body is None else "POST", GATEWAYS[config.environment] + path,
-            headers={"Token": config.token, "ShopId": str(config.shop_id), "Content-Type": "application/json"},
+            headers=headers,
             params=query, json=body, timeout=httpx.Timeout(7, connect=3), follow_redirects=False,
         )
-        result = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
+    except httpx.HTTPError as exc:
         raise HTTPException(502, "Chưa nhận được phản hồi từ GHN. Vui lòng thử lại.") from exc
+    try:
+        result = response.json()
+    except ValueError:
+        result = None
     if not isinstance(result, dict):
-        raise bad_response()
+        if response.is_success:
+            raise bad_response()
+        result = {}
     if not response.is_success or result.get("code") != 200:
-        if result.get("code_message") == "WARD_IS_INVALID":
-            raise HTTPException(422, "GHN chưa xác định được tuyến. Kiểm tra số nhà, đường và phường/xã.")
-        if response.status_code == 429:
-            raise HTTPException(503, "GHN đang giới hạn yêu cầu. Vui lòng thử lại sau.")
-        raise HTTPException(502, "GHN từ chối yêu cầu. Hãy kiểm tra cấu hình, địa chỉ và thông tin kiện hàng.")
+        raise _rejection(path, response.status_code, result)
     data = result.get("data")
     expected = list if "/master-data/" in path or path.endswith("/cancel") else dict
     if not isinstance(data, expected) or (expected is list and not all(isinstance(i, dict) for i in data)):
@@ -160,27 +194,28 @@ def destination(config, province_name, ward_name, street):
     }
 
 
-def quote(config, payload, cart, session_hash, province_name, ward_name):
-    if not cart["items"] or cart["revision"] != payload.cart_revision:
-        raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
-    package = parcel(cart["item_count"], cart["subtotal"])
-    province, ward, body = destination(config, province_name, ward_name, payload.address_detail)
-    body.update(package)
-    subtotal = int(cart["subtotal"])
+def calculate_fee(config, route, package, subtotal: int, payment_method: str) -> int:
     fee = 0
     # COD includes shipping. Require a quote for the amount actually collected.
     for _ in range(3):
-        cod = subtotal + fee if payload.payment_method == "COD" else 0
-        data = request(config, "/v2/shipping-order/fee", body={**body, "cod_value": cod})
+        cod = subtotal + fee if payment_method == "COD" else 0
+        data = request(config, "/v2/shipping-order/fee", body={**route, **package, "cod_value": cod})
         price = data.get("total")
         if type(price) is not int or not 0 <= price <= 50_000_000 - subtotal:
             raise bad_response()
         if not cod or price == fee:
-            fee = price
-            break
+            return price
         fee = price
-    else:
-        raise HTTPException(503, "Phí thu hộ GHN thay đổi. Vui lòng lấy lại phí.")
+    raise HTTPException(503, "Phí thu hộ GHN thay đổi. Vui lòng lấy lại phí.")
+
+
+def quote(config, payload, cart, session_hash, province_name, ward_name):
+    if not cart["items"] or cart["revision"] != payload.cart_revision:
+        raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
+    package = parcel(cart["item_count"], cart["subtotal"])
+    province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
+    subtotal = int(cart["subtotal"])
+    fee = calculate_fee(config, route, package, subtotal, payload.payment_method)
     expires = int(time.time()) + QUOTE_SECONDS
     info = [expires, fee, province, ward, package]
     token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)

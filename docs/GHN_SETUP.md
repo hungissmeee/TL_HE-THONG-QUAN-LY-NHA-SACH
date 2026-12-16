@@ -7,7 +7,7 @@ Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env
 ## Cài đặt trên môi trường thử nghiệm
 
 1. Dùng bản sao database BookHub Online đã cài đầy đủ theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Sao lưu trước khi nâng cấp. Trong SSMS, chọn đúng database rồi chạy [upgrade_ghn.sql](../database/upgrade_ghn.sql). Nếu đã ở bản `679461b`, đây là script bổ sung duy nhất. Script dùng database đang chọn, có thể chạy lại, tạo hai bảng GHN, một thủ tục đồng bộ và các quyền tương ứng. Tránh chạy lại script cài mới trên database có dữ liệu.
-2. Tạo tài khoản thử nghiệm ở [GHN Staging](https://5sao.ghn.dev/), kiểm tra địa chỉ kho lấy hàng của cửa hàng. Lấy Token và Shop ID cùng môi trường theo [GHN Developer](https://developer.ghn.vn/en). BookHub dùng địa chỉ lấy và trả hàng mặc định của shop.
+2. Tạo tài khoản thử nghiệm ở [GHN Staging](https://5sao.ghn.dev/), kiểm tra địa chỉ kho lấy hàng của cửa hàng. Lấy Token API ở mục Quản lý Token của [GHN Developer Staging](https://developer.ghn.dev/) và Shop ID của cửa hàng cùng môi trường. BookHub dùng địa chỉ lấy và trả hàng mặc định của shop.
 3. Chép phần GHN từ [.env.example](../.env.example) vào `.env` ở gốc dự án. Điền Token và Shop ID ở máy chủ. Giữ `BOOKSTORE_GHN_ENV=staging`. Tạo một giá trị bí mật riêng bằng `python -c "import secrets; print(secrets.token_hex(32))"` cho `BOOKSTORE_GHN_WEBHOOK_SECRET`. Không dùng Token GHN làm giá trị này. Không đưa các giá trị bí mật vào frontend, URL hay Git.
 4. Triển khai backend, Admin và Shop cùng phiên bản. Khởi động lại bằng `start.ps1` theo quy trình của dự án. Với bản dựng thủ công, chạy `npm run build` trong `web` rồi triển khai cả `dist-admin` và `dist-shop`.
 5. Trên [Developer Staging](https://developer.ghn.dev/), vào cấu hình Webhook của tài khoản, chọn Order. Dùng phương thức POST với URL HTTPS công khai của Shop, đường dẫn `/api/v1/storefront/shipping/ghn/webhook`. Thêm custom header `X-BookHub-GHN` có giá trị bằng `BOOKSTORE_GHN_WEBHOOK_SECRET`. Chọn sự kiện chuyển trạng thái (`switch_status`). Đặt timeout 15 giây và bật thử lại. Cấu hình có thể cần khoảng 15 phút để có hiệu lực. Nếu chưa mở webhook, dùng **Đồng bộ GHN** trên Admin.
@@ -22,6 +22,20 @@ Trên máy chạy backend, mở PowerShell ở thư mục gốc dự án. Dùng 
 - Nếu lệnh báo tên biến GHN, kiểm tra `.env` ở thư mục gốc. Môi trường là `staging` hoặc `production`, Shop ID là số nguyên dương, Token phải thuộc cùng môi trường. Biến môi trường của tiến trình có ưu tiên cao hơn `.env`. Sau khi sửa, khởi động lại backend.
 - Nếu tài khoản Shop chưa thấy đủ cấu trúc GHN, kiểm tra `BOOKSTORE_SQL_DATABASE`, quyền `rl_OnlineStoreApi` và bước cài `upgrade_ghn.sql` ở trên. Không chạy lại bộ cài mới.
 - Khi kiểm tra cục bộ đạt, bấm **Kiểm tra lại GHN**, nhập đủ địa chỉ rồi chọn **Lấy phí GHN** để kiểm tra kết nối và thông tin tài khoản với dịch vụ thực tế.
+
+## Khi GHN từ chối yêu cầu
+
+Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mục gốc. Lệnh kiểm tra cả SQL và API GHN ở đúng môi trường cấu hình. Lệnh dùng [Get Shop](https://developer.ghn.vn/en/docs/shop/get-shop) để đối chiếu cửa hàng, tra tỉnh và phường rồi tính phí COD cho một sản phẩm theo kích thước trong cấu hình. Địa chỉ thử lấy từ [ví dụ tính phí của GHN](https://developer.ghn.vn/en/docs/order/calculate-fee). Lệnh không lấy dữ liệu khách hàng, không tạo vận đơn và không đổi môi trường.
+
+| Kết quả | Cách xử lý |
+|---|---|
+| GHN từ chối xác thực | Dùng [Token API](https://developer.ghn.vn/en/docs/token/get-token) cùng môi trường với Shop. Nếu đã giới hạn IP, đối chiếu IP công cộng của máy chạy backend với danh sách cho phép. |
+| Không thấy cửa hàng hoặc `CLIENT_NOT_OWNER_OF_SHOP` | Kiểm tra `BOOKSTORE_GHN_SHOP_ID` là mã cửa hàng đang hoạt động (`_id`), tránh nhầm với mã khách hàng (`client_id`). Đối chiếu quyền của tài khoản lấy Token. |
+| `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
+| `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |
+| Lấy được phí mẫu | Thử lấy phí lại trong Shop với địa chỉ đầy đủ. Kiểm tra backend đang chạy cùng phiên bản và cấu hình với lệnh vừa chạy. |
+
+Sau khi sửa `.env`, khởi động lại backend. Khi báo lỗi, chỉ gửi các dòng `[GHN]` từ lệnh kiểm tra. Giữ kín Token, OTP, tệp cấu hình và phản hồi thô của nhà vận chuyển.
 
 ## Kiểm tra từ giỏ hàng đến giao hàng
 

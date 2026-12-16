@@ -1,4 +1,5 @@
 """Contract tests for GHN quotes, two-level addresses and callbacks. No external requests."""
+import io
 import os
 import secrets
 import unittest
@@ -126,12 +127,12 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.return_value = (1, 2, 3)
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1)]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
-            cursor.fetchone.return_value = (1, 2, None)
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None)]
             self.assertIn("upgrade_ghn.sql", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)
 
@@ -144,6 +145,64 @@ class GhnTests(unittest.TestCase):
         for secret in ("invalid-shop", "private-data", self.config.token, self.config.webhook_secret):
             self.assertNotIn(secret, errors)
         self.assertFalse(self.provider.calls)
+
+    def test_api_check_uses_only_shop_catalog_and_fee_endpoints(self):
+        def ok(data):
+            return httpx.Response(200, json={"code": 200, "data": data})
+
+        pages = [
+            ok({"shops": [{"_id": 2, "client_id": 12345, "address": "private"}], "last_offset": 27}),
+            ok({"shops": [{"_id": 12345, "status": 1, "phone": "private"}]}),
+            ok([{"name": "Hồ Chí Minh", "_id": 1000001, "status": 1}]),
+            ok([{"name": "Phường Vũng Tàu", "_id": 1003646, "parent_id": 1000001, "status": 1}]),
+            ok({"total": 20900}), ok({"total": 20900}),
+        ]
+        with (patch.object(check_ghn, "problems", return_value=[]),
+              patch("backend.ghn.httpx.request", side_effect=pages) as send,
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            self.assertEqual(check_ghn.main([]), 0)
+            send.assert_not_called()
+            self.assertEqual(check_ghn.main(["--api"]), 0)
+        calls = send.call_args_list
+        self.assertEqual([call.args[1].split("/")[-1] for call in calls],
+                         ["all", "all", "all", "all-by-province-id", "fee", "fee"])
+        self.assertNotIn("ShopId", calls[0].kwargs["headers"])
+        self.assertEqual(calls[1].kwargs["params"]["offset"], 27)
+        self.assertEqual(calls[2].kwargs["headers"]["ShopId"], "12345")
+        self.assertEqual(calls[-1].kwargs["json"]["to_ward_id_v2"], 1003646)
+        self.assertEqual(calls[-1].kwargs["json"]["cod_value"], 170900)
+        self.assertIn("20900", output.getvalue())
+        for value in ("private", self.config.token, self.config.webhook_secret):
+            self.assertNotIn(value, output.getvalue())
+
+    def test_shop_check_rejects_wrong_or_inactive_shop_before_fee(self):
+        for shop in ({"_id": 99, "client_id": 12345, "status": 1}, {"_id": 12345, "status": 2}):
+            with (patch("backend.ghn.request", return_value={"shops": [shop]}) as send,
+                  self.assertRaises(check_ghn.SetupError)):
+                check_ghn.check_shop(self.config)
+            send.assert_called_once()
+
+    def test_ghn_rejections_identify_the_operation_without_leaking_raw_errors(self):
+        for status, reason, expected, api_status in (
+            (401, "private", "xác thực", 502),
+            (400, "CLIENT_NOT_OWNER_OF_SHOP", "Shop ID", 502),
+            (400, "WARD_IS_INVALID", "phường/xã", 422),
+            (400, "USER_ERR_COMMON", "dữ liệu", 502),
+            (429, "", "giới hạn", 503),
+            (500, "SERVER_ERROR_COMMON", "Máy chủ", 502),
+            (400, "private", "HTTP 400", 502),
+        ):
+            response = httpx.Response(status, json={"code": status, "code_message": reason,
+                                                     "message": "private " + self.config.token})
+            with (self.subTest(status=status, reason=reason),
+                  patch("backend.ghn.httpx.request", return_value=response),
+                  self.assertRaises(HTTPException) as error):
+                ghn.request(self.config, "/v2/shipping-order/fee", body={})
+            self.assertEqual(error.exception.status_code, api_status)
+            self.assertIn("tính phí", error.exception.detail)
+            self.assertIn(expected, error.exception.detail)
+            self.assertNotIn("private", error.exception.detail)
+            self.assertNotIn(self.config.token, error.exception.detail)
 
     def test_never_guess_ambiguous_or_inactive_wards(self):
         rows = [{"name": "Phường A", "_id": 1}, {"name": "Phường A", "_id": 2}]
