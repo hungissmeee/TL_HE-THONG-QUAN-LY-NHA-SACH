@@ -6,7 +6,123 @@ export interface User {
   phone: string | null;
 }
 export interface AuthResponse { authenticated: boolean; user: User; permissions: string[]; csrf_cookie_name?: string; }
-interface ApiErrorBody { detail?: string; }
+type ApiValidationIssue = {
+  loc?: Array<string | number>;
+  msg?: string;
+  type?: string;
+  ctx?: Record<string, unknown>;
+};
+
+const validationFieldLabels: Record<string, string> = {
+  username: "Tài khoản",
+  employee_code: "Mã nhân viên",
+  employee_name: "Họ và tên",
+  full_name: "Họ và tên",
+  name: "Tên",
+  email: "Email",
+  phone: "Số điện thoại",
+  password: "Mật khẩu",
+  current_password: "Mật khẩu hiện tại",
+  new_password: "Mật khẩu mới",
+  confirm_password: "Xác nhận mật khẩu",
+  token: "Liên kết xác nhận",
+  quantity: "Số lượng",
+  product_code: "Mã sản phẩm",
+  supplier_code: "Mã nhà cung cấp",
+  promotion_code: "Mã khuyến mãi",
+  invoice_code: "Mã hóa đơn",
+  order_code: "Mã đơn hàng",
+  receiver_name: "Tên người nhận",
+  receiver_phone: "Số điện thoại người nhận",
+  receiver_email: "Email người nhận",
+  province_code: "Tỉnh/thành phố",
+  commune_code: "Phường/xã",
+  address_detail: "Địa chỉ chi tiết",
+  payment_method: "Phương thức thanh toán",
+  start_date: "Ngày bắt đầu",
+  end_date: "Ngày kết thúc",
+  from_date: "Từ ngày",
+  to_date: "Đến ngày",
+  date: "Ngày",
+  status: "Trạng thái",
+  role: "Vai trò",
+  price: "Đơn giá",
+  amount: "Số tiền",
+  cash: "Tiền khách đưa",
+  discount_rate: "Tỷ lệ giảm giá",
+  shipping_fee: "Phí vận chuyển",
+};
+
+const validationLocationMarkers = ["body", "query", "path", "header", "cookie"];
+
+export function apiErrorMessage(payload: unknown, status: number): string {
+  const body = payload && typeof payload === "object"
+    ? payload as { detail?: unknown; message?: unknown }
+    : {};
+  const detail = body.detail;
+
+  if (typeof detail === "string" && detail.trim()) return detail.trim();
+
+  if (Array.isArray(detail)) {
+    const messages = detail.map((value: unknown) => {
+      if (!value || typeof value !== "object") return "";
+      const issue = value as ApiValidationIssue;
+      const location = Array.isArray(issue.loc) ? issue.loc : [];
+      const field = [...location].reverse().find(
+        part => typeof part === "string" && !validationLocationMarkers.includes(part),
+      );
+      const fieldName = typeof field === "string" ? field : "";
+      const label = validationFieldLabels[fieldName]
+        || (fieldName ? fieldName.replace(/_/g, " ") : "");
+      const type = String(issue.type || "");
+      const context = issue.ctx || {};
+      let reason = "";
+
+      if (type === "missing") reason = "là thông tin bắt buộc.";
+      else if (type === "string_too_short") reason = "phải có ít nhất " + (context.min_length ?? "một số tối thiểu") + " ký tự.";
+      else if (type === "string_too_long") reason = "không được vượt quá " + (context.max_length ?? "giới hạn cho phép") + " ký tự.";
+      else if (type === "string_pattern_mismatch") {
+        if (["phone", "receiver_phone"].includes(fieldName)) reason = "phải gồm 9–15 chữ số và có thể bắt đầu bằng dấu +.";
+        else if (["email", "receiver_email"].includes(fieldName)) reason = "chưa đúng định dạng. Ví dụ: ten@example.com.";
+        else if (fieldName === "province_code") reason = "chưa đúng mã tỉnh/thành phố.";
+        else if (fieldName === "commune_code") reason = "chưa đúng mã phường/xã.";
+        else reason = "chưa đúng định dạng.";
+      } else if (type === "greater_than") reason = "phải lớn hơn " + (context.gt ?? "giá trị tối thiểu") + ".";
+      else if (type === "greater_than_equal") reason = "phải lớn hơn hoặc bằng " + (context.ge ?? "giá trị tối thiểu") + ".";
+      else if (type === "less_than") reason = "phải nhỏ hơn " + (context.lt ?? "giá trị tối đa") + ".";
+      else if (type === "less_than_equal") reason = "phải nhỏ hơn hoặc bằng " + (context.le ?? "giá trị tối đa") + ".";
+      else if (["int_parsing", "int_type"].includes(type)) reason = "phải là số nguyên hợp lệ.";
+      else if (["float_parsing", "float_type"].includes(type)) reason = "phải là số hợp lệ.";
+      else if (type === "extra_forbidden") reason = "không được hỗ trợ. Hãy kiểm tra lại dữ liệu gửi lên.";
+      else if (type === "json_invalid") reason = "Dữ liệu gửi lên không đúng định dạng JSON. Vui lòng tải lại trang và thử lại.";
+      else if (type === "value_error") {
+        const customMessage = String(issue.msg || "").replace(/^Value error,\s*/i, "").trim();
+        if (customMessage && !/^(input should|string should)/i.test(customMessage)) {
+          return label ? label + ": " + customMessage : customMessage;
+        }
+        reason = "có giá trị không hợp lệ.";
+      } else reason = "có giá trị không hợp lệ.";
+
+      return label ? label + ": " + reason : reason;
+    }).filter(Boolean);
+    if (messages.length) return "Vui lòng kiểm tra lại thông tin: " + messages.join(" ");
+  }
+
+  if (typeof body.message === "string" && body.message.trim()) return body.message.trim();
+
+  const fallbacks: Record<number, string> = {
+    400: "Yêu cầu không hợp lệ. Vui lòng kiểm tra thông tin và thử lại.",
+    401: "Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.",
+    403: "Bạn không có quyền thực hiện thao tác này hoặc yêu cầu bảo mật không hợp lệ.",
+    404: "Không tìm thấy dữ liệu được yêu cầu.",
+    409: "Dữ liệu vừa thay đổi hoặc thao tác hiện không được phép. Vui lòng tải lại và thử lại.",
+    422: "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra các trường bắt buộc và định dạng.",
+    429: "Bạn đã thực hiện quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.",
+    500: "Máy chủ gặp sự cố khi xử lý yêu cầu. Vui lòng thử lại sau.",
+    503: "Dịch vụ hiện tạm thời chưa sẵn sàng. Vui lòng thử lại sau.",
+  };
+  return fallbacks[status] || "Yêu cầu chưa thực hiện được (mã " + status + "). Vui lòng thử lại.";
+}
 
 let csrfCookieName = "bookstore_csrf";
 
@@ -30,16 +146,16 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   } catch {
     throw new Error("Không thể kết nối backend. Hãy kiểm tra FastAPI và thử lại.");
   }
-  const payload = await response.json().catch(() => ({})) as ApiErrorBody & T;
+  const payload = await response.json().catch(() => null) as unknown;
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith("/api/v1/auth/") && typeof window !== "undefined") {
       window.dispatchEvent(new Event("bookstore:session-expired"));
     }
-    const error = new Error(typeof payload.detail === "string" ? payload.detail : "Yêu cầu thất bại (" + response.status + ").") as Error & { status?: number };
+    const error = new Error(apiErrorMessage(payload, response.status)) as Error & { status?: number };
     error.status = response.status;
     throw error;
   }
-  return payload;
+  return (payload ?? {}) as T;
 }
 
 function rememberCsrfCookieName(result: AuthResponse): AuthResponse {
