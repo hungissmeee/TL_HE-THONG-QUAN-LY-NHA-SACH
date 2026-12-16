@@ -155,6 +155,14 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(lines[0].split("\t", 1)[0], "SP001")
         self.assertEqual(lines[-1].split("\t", 1)[0], "SP601")
 
+    def test_product_seed_avoids_insert_exec_and_uses_output_parameter(self):
+        script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
+        sql_objects = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8")
+        self.assertNotIn("INSERT INTO @CreatedProducts\\n            EXEC dbo.sp_LuuSanPham", script)
+        self.assertIn("@MASP_TAO_RA = @GeneratedProductCode OUTPUT", script)
+        self.assertIn("@TRA_KET_QUA = 0", script)
+        self.assertIn("@MASP_TAO_RA VARCHAR(20) = NULL OUTPUT", sql_objects)
+        self.assertIn("IF @TRA_KET_QUA = 1", sql_objects)
     def test_sql_import_preserves_user_order_and_does_not_publish_unpriced_books(self):
         script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
         self.assertIn("STT INT IDENTITY(1,1)", script)

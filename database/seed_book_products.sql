@@ -576,6 +576,7 @@ BEGIN TRY
     DECLARE @Barcode VARCHAR(50);
     DECLARE @BookAuthors NVARCHAR(500);
     DECLARE @AuthorCodesJson NVARCHAR(MAX);
+    DECLARE @GeneratedProductCode VARCHAR(20);
     DECLARE @ExistingCode VARCHAR(20);
     DECLARE @ExistingDeleted BIT;
 
@@ -628,7 +629,8 @@ BEGIN TRY
                 WHERE NULLIF(LTRIM(RTRIM(value)), N'') IS NOT NULL
             ) A ON A.TENTG = AM.TENTG;
 
-            INSERT INTO @CreatedProducts (MASP)
+            SET @GeneratedProductCode = NULL;
+
             EXEC dbo.sp_LuuSanPham
                 @MASP = NULL,
                 @LOAI = 'book',
@@ -642,7 +644,15 @@ BEGIN TRY
                 @MANXB = @PublisherCode,
                 @BookCategoriesJson = N'[]',
                 @AuthorsJson = @AuthorCodesJson,
-                @GenresJson = N'[]';
+                @GenresJson = N'[]',
+                @MASP_TAO_RA = @GeneratedProductCode OUTPUT,
+                @TRA_KET_QUA = 0;
+
+            IF NULLIF(@GeneratedProductCode, '') IS NULL
+                THROW 54005, N'Stored Procedure khong tra ve ma san pham vua tao.', 1;
+
+            INSERT INTO @CreatedProducts (MASP)
+            VALUES (@GeneratedProductCode);
         END;
 
         FETCH NEXT FROM book_cursor
