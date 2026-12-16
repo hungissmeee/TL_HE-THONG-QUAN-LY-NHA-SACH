@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 264)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 276)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 274)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 287)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -483,6 +483,37 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 2"]["BARCODE"], "8935352627495")
         self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 1"]["BARCODE_LOAI"], "EAN13_NXB")
         self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 2"]["BARCODE_LOAI"], "EAN13_NXB")
+
+
+    def test_em_den_cung_mua_volume_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Em đến cùng mưa - Tập 2": "9786042260428",
+            "Em đến cùng mưa - Tập 3": "9786042260435",
+            "Em đến cùng mưa - Tập 4": "9786042260442",
+            "Em đến cùng mưa - Tập 5": "9786042260459",
+            "Em đến cùng mưa - Tập 6": "9786042260466",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_hirayasumi_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 1": "9786047731398",
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 2": "9786047731459",
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 3": "9786047731466",
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 4": "9786047731480",
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 6": "9786326042337",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+        title = "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 5"
+        self.assertEqual(products[title]["ISBN"], "")
+        self.assertEqual(products[title]["BARCODE"], "8935325027994")
+        self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":

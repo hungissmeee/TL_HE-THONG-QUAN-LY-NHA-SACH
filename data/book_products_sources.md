@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 264 |
-| Có barcode | 276 |
-| Trong đó barcode riêng do nguồn ghi nhận | 41 |
-| Chưa có ISBN xác minh | 115 |
+| Có ISBN xác minh | 274 |
+| Có barcode | 287 |
+| Trong đó barcode riêng do nguồn ghi nhận | 42 |
+| Chưa có ISBN xác minh | 105 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -413,3 +413,24 @@ Tập 5 chưa điền vì trang danh mục chỉ xác nhận có tập 5 mà kh�
 - Tập 2: 8935352627495 — https://hikaru.vn/products/nai-to-ngo-ngac-nokotan-tap-2
 
 Với Nokotan tập 1–2, EAN 893… được giữ ở BARCODE_LOAI = EAN13_NXB; ISBN (nếu có) không bị thay bằng EAN. Tập 6 không được lấy mã từ trang kết quả gắn nhầm series “Lời Hứa Lọ Lem”.
+
+
+### Tra cứu bổ sung lần 15 — Em Đến Cùng Mưa và Hirayasumi
+
+**Em Đến Cùng Mưa — Ko Nikaido, NXB Kim Đồng:**
+- Em đến cùng mưa - Tập 2: ISBN 9786042260428 — https://hikaru.vn/products/em-den-cung-mua-with-you-and-the-rain-tap-2
+- Em đến cùng mưa - Tập 3: ISBN 9786042260435 — https://hikaru.vn/products/em-den-cung-mua-with-you-and-the-rain-tap-3
+- Em đến cùng mưa - Tập 4: ISBN 9786042260442 — https://hikaru.vn/products/em-den-cung-mua-with-you-and-the-rain-tap-4
+- Em đến cùng mưa - Tập 5: ISBN 9786042260459 — https://hikaru.vn/products/em-den-cung-mua-with-you-and-the-rain-tap-5
+- Em đến cùng mưa - Tập 6: ISBN 9786042260466 — https://hikaru.vn/products/em-den-cung-mua-with-you-and-the-rain-tap-6
+Tập 1 và tập 7 đã có ISBN từ dữ liệu trước; các tập 2–6 nay được bổ sung.
+
+**Hirayasumi — Keigo Shinzo, Sky Books:**
+- Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 1: ISBN 9786047731398 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-1
+- Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 2: ISBN 9786047731459 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-2
+- Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 3: ISBN 9786047731466 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-3
+- Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 4: ISBN 9786047731480 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-4
+- Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 6: ISBN 9786326042337 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-6
+- Tập 5: EAN-13 riêng 8935325027994 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-5
+
+Tập 5 chỉ hiển thị mã 893… ở trường Mã sản phẩm, do đó chỉ ghi BARCODE_LOAI = EAN13_NXB; không tự suy ISBN. Tập 7–8 hiện chưa có mã đủ tin cậy trong nguồn đã tra cứu nên tiếp tục để trống.
