@@ -24,6 +24,7 @@ PRODUCT_IMAGE_DIRECTORY = (
     / "web" / "public" / "assets" / "products"
 )
 MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_PRODUCT_IMAGES = 20
 
 
 def _local_product_asset_filename(image_url: str) -> str | None:
@@ -56,6 +57,7 @@ class ProductPrimaryAssetWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     image_url: str = Field(min_length=1, max_length=1000)
     alt: str = Field(default="", max_length=255)
+    is_primary: bool | None = None
 
 
 class ProductWrite(BaseModel):
@@ -78,6 +80,60 @@ class ProductWrite(BaseModel):
     description: str | None = Field(default=None, max_length=50000)
     slug: str | None = Field(default=None, max_length=180)
     show_online: bool = False
+
+
+def _image_management_allowed(service: SanPhamService) -> bool:
+    permissions = service.get_permissions()
+    return bool(permissions.get("can_add") or permissions.get("can_edit"))
+
+
+def _uploaded_product_image_filename(image_url: str) -> str | None:
+    match = re.fullmatch(
+        r"/api/v1/products/images/([a-f0-9]{32}\.(?:jpg|png|webp))",
+        str(image_url or "").strip(),
+        re.IGNORECASE,
+    )
+    return match.group(1) if match else None
+
+
+def _insert_product_image(
+    cursor,
+    product_code: str,
+    image_url: str,
+    alt: str | None,
+    make_primary: bool,
+) -> tuple[int, bool]:
+    cursor.execute("""
+        SELECT
+            COALESCE(MAX(THUTU), -1) + 1,
+            COALESCE(MAX(CASE WHEN LA_ANH_DAI_DIEN = 1 THEN 1 ELSE 0 END), 0),
+            COUNT_BIG(*)
+        FROM dbo.ANH_SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
+        WHERE MASP = ?;
+    """, product_code)
+    next_order, has_primary, image_count = cursor.fetchone()
+    if int(image_count) >= MAX_PRODUCT_IMAGES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Mỗi sản phẩm được quản lý tối đa {MAX_PRODUCT_IMAGES} ảnh.",
+        )
+    is_primary = bool(make_primary or not has_primary)
+    if is_primary:
+        cursor.execute("""
+            UPDATE dbo.ANH_SAN_PHAM
+            SET LA_ANH_DAI_DIEN = 0
+            WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
+        """, product_code)
+    cursor.execute("""
+        INSERT INTO dbo.ANH_SAN_PHAM
+            (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
+        OUTPUT INSERTED.MAANH
+        VALUES (?, ?, ?, ?, ?);
+    """, product_code, image_url, alt, int(next_order), is_primary)
+    row = cursor.fetchone()
+    if row is None:
+        raise RuntimeError("SQL Server không trả về mã ảnh vừa tạo.")
+    return int(row[0]), is_primary
 
 
 def _product_payload(payload: ProductWrite) -> dict:
@@ -190,22 +246,59 @@ def get_product_image(filename: str):
     )
 
 
+@router.get("/{product_code}/images")
+def list_product_images(
+    product_code: str,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    service = _service(context)
+    if service.get_product_detail(product_code) is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
+    connection = None
+    cursor = None
+    try:
+        connection = SanPhamRepository(context.db)._connection()
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT MAANH, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN, NGAYTAO
+            FROM dbo.ANH_SAN_PHAM
+            WHERE MASP = ?
+            ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH;
+        """, product_code)
+        items = [{
+            "image_id": int(row[0]),
+            "image_url": row[1],
+            "alt": row[2] or "",
+            "sort_order": int(row[3]),
+            "is_primary": bool(row[4]),
+            "created_at": row[5],
+        } for row in cursor.fetchall()]
+        return {"items": items, "max_images": MAX_PRODUCT_IMAGES}
+    except Exception as exc:
+        logger.exception("Không thể tải danh sách ảnh sản phẩm %s", product_code)
+        raise service_error(exc) from exc
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
 @router.post("/{product_code}/images", status_code=201)
 async def upload_product_image(
     product_code: str,
     file: UploadFile = File(...),
     alt: str = Form(default=""),
+    is_primary: bool | None = Form(default=None),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    """Lưu một ảnh sản phẩm vào assets và đặt ảnh vừa tải làm ảnh đại diện."""
+    """Lưu một ảnh; chỉ đặt làm ảnh đại diện khi được yêu cầu hoặc chưa có ảnh chính."""
     require_page(context, "products")
     service = _service(context)
     image_path: Path | None = None
     connection = None
     cursor = None
     try:
-        permissions = service.get_permissions()
-        if not (permissions.get("can_add") or permissions.get("can_edit")):
+        if not _image_management_allowed(service):
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý ảnh sản phẩm.")
         product = service.get_product_detail(product_code)
         if product is None:
@@ -235,29 +328,18 @@ async def upload_product_image(
         repository = SanPhamRepository(context.db)
         connection = repository._connection()
         cursor = connection.cursor()
-        cursor.execute("""
-            SELECT COALESCE(MAX(THUTU), -1) + 1
-            FROM dbo.ANH_SAN_PHAM
-            WHERE MASP = ?;
-        """, product_code)
-        order_number = int(cursor.fetchone()[0])
-        cursor.execute("""
-            UPDATE dbo.ANH_SAN_PHAM
-            SET LA_ANH_DAI_DIEN = 0
-            WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
-        """, product_code)
-        cursor.execute("""
-            INSERT INTO dbo.ANH_SAN_PHAM
-                (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
-            VALUES (?, ?, ?, ?, 1);
-        """, product_code, image_url, alt_text or product.get("tensp"), order_number)
+        image_id, primary = _insert_product_image(
+            cursor, product_code, image_url, alt_text or product.get("tensp"),
+            is_primary if is_primary is not None else True,
+        )
         connection.commit()
         return {
             "uploaded": True,
             "product_code": product_code,
+            "image_id": image_id,
             "image_url": image_url,
             "media_type": media_type,
-            "is_primary": True,
+            "is_primary": primary,
         }
     except HTTPException:
         if connection is not None:
@@ -291,8 +373,7 @@ def set_primary_product_asset(
     connection = None
     cursor = None
     try:
-        permissions = service.get_permissions()
-        if not (permissions.get("can_add") or permissions.get("can_edit")):
+        if not _image_management_allowed(service):
             raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý ảnh sản phẩm.")
 
         product = service.get_product_detail(product_code)
@@ -318,28 +399,18 @@ def set_primary_product_asset(
         repository = SanPhamRepository(context.db)
         connection = repository._connection()
         cursor = connection.cursor()
-        cursor.execute("""
-            SELECT COALESCE(MAX(THUTU), -1) + 1
-            FROM dbo.ANH_SAN_PHAM
-            WHERE MASP = ?;
-        """, product_code)
-        order_number = int(cursor.fetchone()[0])
-        cursor.execute("""
-            UPDATE dbo.ANH_SAN_PHAM
-            SET LA_ANH_DAI_DIEN = 0
-            WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
-        """, product_code)
-        cursor.execute("""
-            INSERT INTO dbo.ANH_SAN_PHAM
-                (MASP, URL_ANH, ALT, THUTU, LA_ANH_DAI_DIEN)
-            VALUES (?, ?, ?, ?, 1);
-        """, product_code, image_url, payload.alt.strip() or product.get("tensp"), order_number)
+        image_id, primary = _insert_product_image(
+            cursor, product_code, image_url,
+            payload.alt.strip() or product.get("tensp"),
+            payload.is_primary if payload.is_primary is not None else True,
+        )
         connection.commit()
         return {
-            "updated": True,
+            "created": True,
             "product_code": product_code,
+            "image_id": image_id,
             "image_url": image_url,
-            "is_primary": True,
+            "is_primary": primary,
         }
     except HTTPException:
         if connection is not None:
@@ -349,6 +420,142 @@ def set_primary_product_asset(
         if connection is not None:
             connection.rollback()
         logger.exception("Không thể gán ảnh assets cho sản phẩm %s", product_code)
+        raise service_error(exc) from exc
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+@router.patch("/{product_code}/images/{image_id}/primary")
+def make_product_image_primary(
+    product_code: str,
+    image_id: int,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    service = _service(context)
+    if not _image_management_allowed(service):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý ảnh sản phẩm.")
+    connection = None
+    cursor = None
+    try:
+        connection = SanPhamRepository(context.db)._connection()
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT 1 FROM dbo.ANH_SAN_PHAM
+            WHERE MASP = ? AND MAANH = ?;
+        """, product_code, image_id)
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của sản phẩm.")
+        cursor.execute("""
+            UPDATE dbo.ANH_SAN_PHAM
+            SET LA_ANH_DAI_DIEN = 0
+            WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
+        """, product_code)
+        cursor.execute("""
+            UPDATE dbo.ANH_SAN_PHAM
+            SET LA_ANH_DAI_DIEN = 1
+            WHERE MASP = ? AND MAANH = ?;
+        """, product_code, image_id)
+        connection.commit()
+        return {"updated": True, "image_id": image_id, "is_primary": True}
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except Exception as exc:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("Không thể đặt ảnh đại diện cho sản phẩm %s", product_code)
+        raise service_error(exc) from exc
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+
+@router.delete("/{product_code}/images/{image_id}")
+def delete_product_image(
+    product_code: str,
+    image_id: int,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "products")
+    service = _service(context)
+    if not _image_management_allowed(service):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền quản lý ảnh sản phẩm.")
+    connection = None
+    cursor = None
+    orphaned_upload: Path | None = None
+    try:
+        connection = SanPhamRepository(context.db)._connection()
+        cursor = connection.cursor()
+        cursor.execute("""
+            SELECT URL_ANH, LA_ANH_DAI_DIEN
+            FROM dbo.ANH_SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
+            WHERE MASP = ? AND MAANH = ?;
+        """, product_code, image_id)
+        image = cursor.fetchone()
+        if image is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy ảnh của sản phẩm.")
+
+        image_url = str(image[0])
+        was_primary = bool(image[1])
+        cursor.execute("""
+            DELETE FROM dbo.ANH_SAN_PHAM
+            WHERE MASP = ? AND MAANH = ?;
+        """, product_code, image_id)
+
+        if was_primary:
+            cursor.execute("""
+                UPDATE dbo.ANH_SAN_PHAM
+                SET LA_ANH_DAI_DIEN = 0
+                WHERE MASP = ? AND LA_ANH_DAI_DIEN = 1;
+            """, product_code)
+            cursor.execute("""
+                SELECT TOP (1) MAANH
+                FROM dbo.ANH_SAN_PHAM
+                WHERE MASP = ?
+                ORDER BY THUTU, MAANH;
+            """, product_code)
+            replacement = cursor.fetchone()
+            if replacement is not None:
+                cursor.execute("""
+                    UPDATE dbo.ANH_SAN_PHAM
+                    SET LA_ANH_DAI_DIEN = 1
+                    WHERE MASP = ? AND MAANH = ?;
+                """, product_code, int(replacement[0]))
+
+        uploaded_filename = _uploaded_product_image_filename(image_url)
+        if uploaded_filename:
+            cursor.execute("""
+                SELECT COUNT_BIG(*)
+                FROM dbo.ANH_SAN_PHAM
+                WHERE URL_ANH = ?;
+            """, image_url)
+            if int(cursor.fetchone()[0]) == 0:
+                candidate = (PRODUCT_IMAGE_DIRECTORY / uploaded_filename).resolve()
+                if candidate.parent == PRODUCT_IMAGE_DIRECTORY.resolve():
+                    orphaned_upload = candidate
+
+        connection.commit()
+        if orphaned_upload is not None:
+            try:
+                orphaned_upload.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "Không thể dọn tệp ảnh không còn tham chiếu: %s",
+                    orphaned_upload,
+                    exc_info=True,
+                )
+        return {"deleted": True, "image_id": image_id, "image_url": image_url}
+    except HTTPException:
+        if connection is not None:
+            connection.rollback()
+        raise
+    except Exception as exc:
+        if connection is not None:
+            connection.rollback()
+        logger.exception("Không thể xóa ảnh %s của sản phẩm %s", image_id, product_code)
         raise service_error(exc) from exc
     finally:
         if cursor is not None:

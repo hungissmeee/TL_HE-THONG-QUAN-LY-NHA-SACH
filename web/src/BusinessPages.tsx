@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode, type SyntheticEvent } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
@@ -19,7 +19,12 @@ type Product = {
   slug?: string | null;
   short_description?: string | null; description?: string | null;
   show_online?: boolean; web_updated_at?: string | null;
+  images?: ProductImage[];
 };
+type ProductImage = {image_id:number;image_url:string;alt:string;sort_order:number;is_primary:boolean;created_at?:string};
+type PendingFileImage = {key:string;file:File;alt:string};
+type PendingFilePreview = PendingFileImage & {preview:string};
+type PendingAssetImage = {key:string;image_url:string;alt:string};
 type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boolean; can_edit_sale_price: boolean };
 type ProductWrite = {
   tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
@@ -226,22 +231,23 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
   const [bookCategory,setBookCategory]=useState(product?.madms||"");
   const [nextCode,setNextCode]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
-  const [imageFile,setImageFile]=useState<File|null>(null);
-  const [imageAssetPath,setImageAssetPath]=useState(
-    product?.image_url?.startsWith("/assets/products/")?(product.image_url||""):""
-  );
-  const [imageAlt,setImageAlt]=useState(product?.tensp||"");
-  const [imagePreview,setImagePreview]=useState<string|null>(product?productImageUrl(product):null);
+  const [images,setImages]=useState<ProductImage[]>([]);
+  const [maxImages,setMaxImages]=useState(20);
+  const [removedImageIds,setRemovedImageIds]=useState<number[]>([]);
+  const [pendingFiles,setPendingFiles]=useState<PendingFileImage[]>([]);
+  const [assetPathInput,setAssetPathInput]=useState("");
+  const [pendingAssets,setPendingAssets]=useState<PendingAssetImage[]>([]);
+  const [primaryImageId,setPrimaryImageId]=useState<number|null>(null);
+  const [primaryPendingKey,setPrimaryPendingKey]=useState<string|null>(null);
+  const [primaryAssetKey,setPrimaryAssetKey]=useState<string|null>(null);
   const [createdProductCode,setCreatedProductCode]=useState<string|null>(null);
+  const visibleImages=images.filter(image=>!removedImageIds.includes(image.image_id));
+  const [pendingFilePreviews,setPendingFilePreviews]=useState<PendingFilePreview[]>([]);
   useEffect(()=>{
-    if(!imageFile){
-      setImagePreview(imageAssetPath.trim()||(product?productImageUrl(product):null));
-      return;
-    }
-    const previewUrl=URL.createObjectURL(imageFile);
-    setImagePreview(previewUrl);
-    return()=>URL.revokeObjectURL(previewUrl);
-  },[imageFile,imageAssetPath,product]);
+    const previews=pendingFiles.map(item=>({...item,preview:URL.createObjectURL(item.file)}));
+    setPendingFilePreviews(previews);
+    return()=>previews.forEach(item=>URL.revokeObjectURL(item.preview));
+  },[pendingFiles]);
   useEffect(()=>{
     let alive=true;
     async function init(){
@@ -253,16 +259,103 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         if(product?.madms)params.set("selected_book_category",product.madms);
         (product?.selected_author_codes||[]).forEach(x=>params.append("selected_author_codes",x));
         (product?.selected_genre_codes||[]).forEach(x=>params.append("selected_genre_codes",x));
-        const [data,code]=await Promise.all([
+        const [data,code,imageResult]=await Promise.all([
           apiRequest<Record<string,LookupItem[]>>("/api/v1/products/lookups?"+params.toString()),
-          product?Promise.resolve({code:product.masp}):apiRequest<{code:string}>("/api/v1/products/next-code")
+          product?Promise.resolve({code:product.masp}):apiRequest<{code:string}>("/api/v1/products/next-code"),
+          product?apiRequest<{items:ProductImage[];max_images:number}>("/api/v1/products/"+encodeURIComponent(product.masp)+"/images"):Promise.resolve({items:[],max_images:20}),
         ]);
-        if(alive){setLookups(data);setNextCode(code.code);}
+        if(alive){
+          setLookups(data);setNextCode(code.code);setImages(imageResult.items);setMaxImages(imageResult.max_images);
+          setPrimaryImageId(imageResult.items.find(image=>image.is_primary)?.image_id??imageResult.items[0]?.image_id??null);
+        }
       }catch(reason){if(alive)setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu biểu mẫu.");}
       finally{if(alive)setLoading(false);}
     }
     void init();return()=>{alive=false;};
   },[product,isEdit]);
+
+  function choosePendingPrimary(key:string){
+    setPrimaryImageId(null);setPrimaryAssetKey(null);setPrimaryPendingKey(key);
+  }
+  function chooseAssetPrimary(key:string){
+    setPrimaryImageId(null);setPrimaryPendingKey(null);setPrimaryAssetKey(key);
+  }
+  function chooseExistingPrimary(id:number){
+    setPrimaryImageId(id);setPrimaryPendingKey(null);setPrimaryAssetKey(null);
+  }
+  function removeExistingImage(id:number){
+    setRemovedImageIds(old=>old.includes(id)?old:[...old,id]);
+    if(primaryImageId===id){
+      const next=visibleImages.find(image=>image.image_id!==id);
+      if(next)chooseExistingPrimary(next.image_id);
+      else if(pendingFiles.length)choosePendingPrimary(pendingFiles[0].key);
+      else if(pendingAssets.length)chooseAssetPrimary(pendingAssets[0].key);
+      else setPrimaryImageId(null);
+    }
+  }
+  function removePendingFile(key:string){
+    const nextFiles=pendingFiles.filter(item=>item.key!==key);
+    setPendingFiles(nextFiles);
+    if(primaryPendingKey===key){
+      if(nextFiles.length)choosePendingPrimary(nextFiles[0].key);
+      else if(pendingAssets.length)chooseAssetPrimary(pendingAssets[0].key);
+      else if(visibleImages.length)chooseExistingPrimary(visibleImages[0].image_id);
+      else setPrimaryPendingKey(null);
+    }
+  }
+  function removePendingAsset(key:string){
+    const nextAssets=pendingAssets.filter(item=>item.key!==key);
+    setPendingAssets(nextAssets);
+    if(primaryAssetKey===key){
+      if(pendingFiles.length)choosePendingPrimary(pendingFiles[0].key);
+      else if(nextAssets.length)chooseAssetPrimary(nextAssets[0].key);
+      else if(visibleImages.length)chooseExistingPrimary(visibleImages[0].image_id);
+      else setPrimaryAssetKey(null);
+    }
+  }
+  function addFiles(event:ChangeEvent<HTMLInputElement>){
+    const chosen=Array.from(event.currentTarget.files||[]);
+    event.currentTarget.value="";
+    if(!chosen.length)return;
+    const invalid=chosen.find(file=>file.size>5*1024*1024);
+    if(invalid){setError("Mỗi ảnh sản phẩm không được vượt quá 5 MB.");return;}
+    if(visibleImages.length+pendingFiles.length+pendingAssets.length+chosen.length>maxImages){
+      setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
+    }
+    setError("");
+    const additions=chosen.map((file,index)=>({
+      key:[file.name,file.size,file.lastModified,Date.now(),index].join(":"),
+      file,alt:product?.tensp||file.name.replace(/\.[^.]+$/,""),
+    }));
+    setPendingFiles(old=>[...old,...additions]);
+    if(primaryImageId===null&&primaryPendingKey===null&&primaryAssetKey===null&&visibleImages.length===0&&pendingFiles.length===0&&pendingAssets.length===0)
+      choosePendingPrimary(additions[0].key);
+  }
+  function addAssetPath(){
+    const imageUrl=assetPathInput.trim();
+    if(!imageUrl)return;
+    if(!/^\/assets\/products\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:jpe?g|png|webp)$/i.test(imageUrl)){
+      setError("Đường dẫn phải thuộc /assets/products/ và dùng JPEG, PNG hoặc WebP.");return;
+    }
+    if(visibleImages.length+pendingFiles.length+pendingAssets.length+1>maxImages){
+      setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
+    }
+    const key=imageUrl+":"+Date.now();
+    const addition={key,image_url:imageUrl,alt:product?.tensp||""};
+    setPendingAssets(old=>[...old,addition]);
+    setAssetPathInput("");setError("");
+    if(primaryImageId===null&&primaryPendingKey===null&&primaryAssetKey===null&&visibleImages.length===0&&pendingFiles.length===0&&pendingAssets.length===0)
+      chooseAssetPrimary(key);
+  }
+
+  async function refreshImages(productCode:string){
+    const result=await apiRequest<{items:ProductImage[];max_images:number}>(
+      "/api/v1/products/"+encodeURIComponent(productCode)+"/images"
+    );
+    setImages(result.items);setMaxImages(result.max_images);setRemovedImageIds([]);
+    setPrimaryImageId(result.items.find(image=>image.is_primary)?.image_id??result.items[0]?.image_id??null);
+  }
+
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=new FormData(e.currentTarget);const val=(key:string)=>String(form.get(key)||"").trim();
     const name=val("tensp"),unit=val("dvt"),sale=val("giaban"),vat=val("vat");
@@ -271,33 +364,53 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
     const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,madms:type==="book"?bookCategory||null:null,authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,slug:val("slug")||null,show_online:form.get("show_online")==="on"};
-    if(imageFile&&imageFile.size>5*1024*1024){setError("Ảnh sản phẩm không được vượt quá 5 MB.");return;}
+    if(visibleImages.length+pendingFiles.length+pendingAssets.length>maxImages){
+      setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
+    }
     setSaving(true);setError("");
+    let savedCode=createdProductCode||product?.masp||"";
     try{
-      let savedCode=createdProductCode||product?.masp||"";
       if(savedCode){
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode),{method:"PUT",body:JSON.stringify(payload)});
       }else{
         const created=await apiRequest<{product_code:string}>("/api/v1/products",{method:"POST",body:JSON.stringify(payload)});
-        savedCode=created.product_code;
-        setCreatedProductCode(savedCode);
-        setNextCode(savedCode);
+        savedCode=created.product_code;setCreatedProductCode(savedCode);setNextCode(savedCode);
       }
-      if(imageFile){
+
+      for(const imageId of [...removedImageIds]){
+        await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/"+imageId,{method:"DELETE"});
+        setImages(old=>old.filter(image=>image.image_id!==imageId));
+        setRemovedImageIds(old=>old.filter(id=>id!==imageId));
+      }
+
+      for(const item of pendingFiles){
         const imageData=new FormData();
-        imageData.append("file",imageFile);
-        imageData.append("alt",imageAlt.trim()||name);
+        imageData.append("file",item.file);
+        imageData.append("alt",item.alt.trim()||name);
+        imageData.append("is_primary",String(primaryPendingKey===item.key));
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images",{method:"POST",body:imageData});
-      }else if(imageAssetPath.trim()&&imageAssetPath.trim()!==product?.image_url){
+        setPendingFiles(old=>old.filter(file=>file.key!==item.key));
+      }
+
+      for(const item of pendingAssets){
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/primary",{
           method:"PUT",
-          body:JSON.stringify({image_url:imageAssetPath.trim(),alt:imageAlt.trim()||name})
+          body:JSON.stringify({image_url:item.image_url,alt:item.alt.trim()||name,is_primary:primaryAssetKey===item.key})
         });
+        setPendingAssets(old=>old.filter(asset=>asset.key!==item.key));
       }
+
+      if(primaryImageId!==null&&!removedImageIds.includes(primaryImageId)){
+        await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/"+primaryImageId+"/primary",{method:"PATCH"});
+      }
+      await refreshImages(savedCode);
       onSaved();
-    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu sản phẩm hoặc ảnh.");}
-    finally{setSaving(false);}
+    }catch(reason){
+      if(savedCode){try{await refreshImages(savedCode);}catch{/* Keep the original save error visible. */}}
+      setError(reason instanceof Error?reason.message:"Không thể lưu sản phẩm hoặc ảnh.");
+    }finally{setSaving(false);}
   }
+
   return <Modal title={isEdit?"Chỉnh sửa sản phẩm "+product.masp:"Thêm sản phẩm mới"} onClose={onClose} wide>
     {loading?<Loading label="Đang tải mã và dữ liệu tra cứu..."/>:<form className="business-form product-form" onSubmit={submit}>
       <ErrorMessage message={error}/>
@@ -329,20 +442,46 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         </div>
       </div>
       <div className="subform-section">
-        <h3>Hình ảnh sản phẩm</h3>
-        <div className="product-image-editor">
-          <div className="product-image-preview">
-            {imagePreview?<img src={imagePreview} alt={imageAlt||product?.tensp||"Ảnh sản phẩm"} onError={handleProductImageError}/>:<span>Chưa có ảnh sản phẩm</span>}
-          </div>
-          <div className="product-image-fields">
-            <label>Đường dẫn ảnh trong assets<input value={imageAssetPath} maxLength={1000} onChange={event=>{setImageFile(null);setImageAssetPath(event.target.value);}} placeholder="/assets/products/SP001.webp"/></label>
-            <small>Chép ảnh vào web/public/assets/products/, sau đó nhập đường dẫn bắt đầu bằng /assets/products/. Tệp phải có sẵn trong repository.</small>
-            <label>Tải ảnh lên trực tiếp (tuỳ chọn)<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" onChange={event=>{const file=event.currentTarget.files?.[0]||null;setImageFile(file);if(file)setImageAssetPath("");}}/></label>
-            <label>Mô tả ảnh (ALT)<input value={imageAlt} maxLength={255} onChange={event=>setImageAlt(event.target.value)} placeholder="Mô tả ngắn về ảnh sản phẩm"/></label>
-            <small>Ảnh tải lên hỗ trợ JPEG, PNG hoặc WebP, tối đa 5 MB. Ảnh tải lên hoặc đường dẫn assets đều được đặt làm ảnh đại diện.</small>
-            {imageFile&&<button type="button" className="text-button" onClick={()=>{setImageFile(null);setImageAlt(product?.tensp||"");}}>Bỏ ảnh vừa chọn</button>}
-          </div>
+        <div className="product-image-heading">
+          <div><h3>Hình ảnh sản phẩm</h3><p>{visibleImages.length+pendingFiles.length+pendingAssets.length}/{maxImages} ảnh · JPEG, PNG, WebP · tối đa 5 MB/ảnh</p></div>
+          <span className="product-image-count">{visibleImages.length+pendingFiles.length+pendingAssets.length} ảnh</span>
         </div>
+        <div className="product-image-fields">
+          <label>Chọn nhiều ảnh từ máy tính<input type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple onChange={addFiles}/></label>
+          <div className="product-asset-adder">
+            <label>Hoặc thêm ảnh đã có trong assets<input value={assetPathInput} maxLength={1000} onChange={event=>setAssetPathInput(event.target.value)} placeholder="/assets/products/SP001.webp"/></label>
+            <button type="button" className="secondary-button" onClick={addAssetPath}>Thêm đường dẫn ảnh</button>
+          </div>
+          <small>Ảnh được lưu thành danh sách riêng của sản phẩm. Chọn một ảnh làm ảnh đại diện; ảnh đại diện được dùng ở danh sách sản phẩm, hóa đơn và cửa hàng online.</small>
+        </div>
+        <div className="product-image-gallery">
+          {visibleImages.map(image=><article className={"product-image-card"+(primaryImageId===image.image_id?" product-image-card-primary":"")} key={"saved-"+image.image_id}>
+            <div className="product-image-card-picture"><img src={image.image_url} alt={image.alt||product?.tensp||"Ảnh sản phẩm"} onError={handleProductImageError}/></div>
+            <div className="product-image-card-meta"><strong>{image.alt||"Ảnh sản phẩm"}</strong><small>{image.image_url}</small></div>
+            <div className="product-image-card-actions">
+              {primaryImageId===image.image_id?<span className="product-primary-label">Ảnh đại diện</span>:<button type="button" className="text-button" onClick={()=>chooseExistingPrimary(image.image_id)}>Đặt làm đại diện</button>}
+              <button type="button" className="text-button product-image-remove" onClick={()=>removeExistingImage(image.image_id)}>Bỏ ảnh</button>
+            </div>
+          </article>)}
+          {pendingFilePreviews.map(item=><article className={"product-image-card"+(primaryPendingKey===item.key?" product-image-card-primary":"")} key={"pending-"+item.key}>
+            <div className="product-image-card-picture"><img src={item.preview} alt={item.alt||"Ảnh mới"}/></div>
+            <label className="product-image-card-alt">Mô tả ảnh<input value={item.alt} maxLength={255} onChange={event=>setPendingFiles(old=>old.map(file=>file.key===item.key?{...file,alt:event.target.value}:file))}/></label>
+            <div className="product-image-card-actions">
+              {primaryPendingKey===item.key?<span className="product-primary-label">Ảnh đại diện</span>:<button type="button" className="text-button" onClick={()=>choosePendingPrimary(item.key)}>Đặt làm đại diện</button>}
+              <button type="button" className="text-button product-image-remove" onClick={()=>removePendingFile(item.key)}>Bỏ ảnh</button>
+            </div>
+          </article>)}
+          {pendingAssets.map(item=><article className={"product-image-card"+(primaryAssetKey===item.key?" product-image-card-primary":"")} key={"asset-"+item.key}>
+            <div className="product-image-card-picture"><img src={item.image_url} alt={item.alt||"Ảnh assets"} onError={handleProductImageError}/></div>
+            <label className="product-image-card-alt">Mô tả ảnh<input value={item.alt} maxLength={255} onChange={event=>setPendingAssets(old=>old.map(asset=>asset.key===item.key?{...asset,alt:event.target.value}:asset))}/></label>
+            <div className="product-image-card-actions">
+              {primaryAssetKey===item.key?<span className="product-primary-label">Ảnh đại diện</span>:<button type="button" className="text-button" onClick={()=>chooseAssetPrimary(item.key)}>Đặt làm đại diện</button>}
+              <button type="button" className="text-button product-image-remove" onClick={()=>removePendingAsset(item.key)}>Bỏ ảnh</button>
+            </div>
+          </article>)}
+          {!visibleImages.length&&!pendingFilePreviews.length&&!pendingAssets.length&&<div className="product-image-empty">Chưa có ảnh. Bạn có thể chọn nhiều ảnh cùng lúc hoặc thêm ảnh từ thư mục assets.</div>}
+        </div>
+        {removedImageIds.length>0&&<small className="product-image-delete-note">{removedImageIds.length} ảnh đã chọn bỏ; thao tác sẽ được áp dụng khi lưu sản phẩm.</small>}
       </div>
       <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":(isEdit||createdProductCode)?"Lưu thay đổi":"Thêm sản phẩm"}</button></div>
     </form>}
@@ -366,8 +505,14 @@ export function ProductsPage() {
   useEffect(()=>{void load(query);},[load]);
   function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
   async function openDetail(code:string){
-    setError("");try{const result=await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code));setDetail(result.item);setPermissions(result.permissions);}
-    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết sản phẩm.");}
+    setError("");
+    try{
+      const [result,imageResult]=await Promise.all([
+        apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code)),
+        apiRequest<{items:ProductImage[]}>("/api/v1/products/"+encodeURIComponent(code)+"/images"),
+      ]);
+      setDetail({...result.item,images:imageResult.items});setPermissions(result.permissions);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết sản phẩm.");}
   }
   async function openEdit(code:string){
     setError("");try{const result=await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code)+"/edit");setEditing(result.item);setFormOpen(true);setDetail(null);setPermissions(result.permissions);}
@@ -391,7 +536,14 @@ export function ProductsPage() {
       {!items.length&&<tr><td colSpan={10} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
     {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={()=>{setFormOpen(false);setEditing(null);void load(query);}}/>}
-    {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><div className="detail-content"><div className="product-detail-picture"><img src={productImageUrl(detail)} alt={detail.tensp} onError={handleProductImageError}/></div><div className="detail-grid">
+    {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><div className="detail-content">
+      <div className="product-detail-gallery">
+        {(detail.images?.length?detail.images:[{image_id:0,image_url:productImageUrl(detail),alt:detail.tensp,is_primary:true,sort_order:0}]).map(image=><div className={"product-detail-gallery-item"+(image.is_primary?" product-detail-gallery-primary":"")} key={image.image_id||image.image_url}>
+          <img src={image.image_url} alt={image.alt||detail.tensp} onError={handleProductImageError}/>
+          {image.is_primary&&<span>Ảnh đại diện</span>}
+        </div>)}
+      </div>
+      <div className="detail-grid">
       {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([["Slug",detail.slug||"—"],["Mô tả ngắn",detail.short_description||"—"],["Mô tả chi tiết",detail.description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
     </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" onClick={()=>void openEdit(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
     {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}

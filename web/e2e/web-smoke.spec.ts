@@ -471,6 +471,18 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
   let created = false;
+  const imageUploads: Array<{ filename: string; isPrimary: boolean }> = [];
+  const imageDeletes: number[] = [];
+  const savedImages: Array<{ image_id: number; image_url: string; alt: string; sort_order: number; is_primary: boolean }> = [];
+  const productRecord = {
+    masp: "SP000777", tensp: "Sách kiểm thử", loai: "Sách", dvt: "Quyển",
+    gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
+    isbn: null, namxb: null, manxb: "NXB001", madms: "DMS001", ten_danh_muc: "Văn học",
+    ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
+    description: null, show_online: false, authors: [], genres: [],
+    selected_author_codes: [], selected_genre_codes: [], ten_nxb: "NXB Thử nghiệm",
+  };
+  const permissions = { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true };
   await page.route("**/api/v1/products**", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -489,6 +501,45 @@ test("product creation completes lookup, validation and save flow", async ({ pag
         book_categories: [{ code: "DMS001", name: "Văn học", is_deleted: false }],
         authors: [], genres: [], brands: [],
       }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777/images" && method === "POST") {
+      const body = request.postDataBuffer()?.toString("latin1") || "";
+      const filename = body.match(/filename="([^"]+)"/)?.[1] || "";
+      const isPrimary = body.includes('name="is_primary"\r\n\r\ntrue');
+      imageUploads.push({ filename, isPrimary });
+      if (isPrimary) savedImages.forEach(image => { image.is_primary = false; });
+      const image = {
+        image_id: savedImages.length + 1,
+        image_url: "/api/v1/products/images/" + String(savedImages.length + 1).padStart(32, "0") + ".png",
+        alt: filename,
+        sort_order: savedImages.length,
+        is_primary: isPrimary || savedImages.length === 0,
+      };
+      savedImages.push(image);
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ uploaded: true, ...image }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777/images" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: savedImages, max_images: 20 }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777/images/1" && method === "DELETE") {
+      imageDeletes.push(1);
+      const index = savedImages.findIndex(image => image.image_id === 1);
+      if (index >= 0) savedImages.splice(index, 1);
+      if (savedImages.length && !savedImages.some(image => image.is_primary)) savedImages[0].is_primary = true;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ deleted: true, image_id: 1 }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777/images/2/primary" && method === "PATCH") {
+      savedImages.forEach(image => { image.is_primary = image.image_id === 2; });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, image_id: 2, is_primary: true }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: { ...productRecord, image_url: savedImages.find(image => image.is_primary)?.image_url || null }, permissions }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777/edit" && method === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: productRecord, permissions }) });
+    }
+    if (url.pathname === "/api/v1/products/SP000777" && method === "PUT") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, product_code: "SP000777" }) });
     }
     if (url.pathname === "/api/v1/products" && method === "GET") {
       const items = created ? [{
@@ -521,6 +572,18 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await category.fill("Văn học");
   await dialog.getByRole("option", { name: /Văn học/ }).click();
   await expect(category).toHaveValue("Văn học");
+
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b3sAAAAASUVORK5CYII=", "base64");
+  const imageInput = dialog.getByLabel("Chọn nhiều ảnh từ máy tính");
+  await imageInput.setInputFiles([
+    { name: "cover-front.png", mimeType: "image/png", buffer: png },
+    { name: "cover-side.png", mimeType: "image/png", buffer: png },
+    { name: "cover-back.png", mimeType: "image/png", buffer: png },
+  ]);
+  await expect(dialog.locator(".product-image-card")).toHaveCount(3);
+  await dialog.locator(".product-image-card").nth(1).getByRole("button", { name: "Đặt làm đại diện" }).click();
+  await dialog.locator(".product-image-card").first().getByRole("button", { name: "Bỏ ảnh" }).click();
+  await expect(dialog.locator(".product-image-card")).toHaveCount(2);
   await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
 
   await expect(page.getByText("Sách kiểm thử")).toBeVisible();
@@ -534,6 +597,25 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     authors: [],
     genres: [],
   });
+  expect(imageUploads.map(item => item.filename)).toEqual(["cover-side.png", "cover-back.png"]);
+  expect(imageUploads.map(item => item.isPrimary)).toEqual([true, false]);
+  expect(savedImages).toHaveLength(2);
+  expect(savedImages.filter(item => item.is_primary)).toHaveLength(1);
+  expect(savedImages[0].alt).toBe("cover-side.png");
+
+  await page.getByRole("button", { name: "Sách kiểm thử", exact: true }).click();
+  const detailDialog = page.getByRole("dialog", { name: "Chi tiết sản phẩm" });
+  await expect(detailDialog.locator(".product-detail-gallery-item")).toHaveCount(2);
+  await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
+  await expect(editDialog.locator(".product-image-card")).toHaveCount(2);
+  await editDialog.locator(".product-image-card").first().getByRole("button", { name: "Bỏ ảnh" }).click();
+  await expect(editDialog.locator(".product-image-card")).toHaveCount(1);
+  await editDialog.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" })).toHaveCount(0);
+  expect(imageDeletes).toEqual([1]);
+  expect(savedImages).toHaveLength(1);
+  expect(savedImages[0]).toMatchObject({ image_id: 2, is_primary: true });
 });
 
 test("supplier creation and deactivate/reactivate flow updates the list", async ({ page }) => {
