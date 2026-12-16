@@ -1,5 +1,6 @@
 import unittest
 
+from backend.app import create_app  # Initialize the app and register routers before importing one directly.
 from fastapi import HTTPException
 
 from backend.routes.products import (
