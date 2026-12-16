@@ -212,9 +212,9 @@ class SqlServerObjectTests(unittest.TestCase):
             "REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;",
             self.sql,
         )
-        self.assertIn(
-            "GRANT EXECUTE ON OBJECT::dbo.sp_DoiMatKhauKhachHang\\n    TO rl_OnlineStoreApi;",
+        self.assertRegex(
             self.sql,
+            r"GRANT EXECUTE ON OBJECT::dbo\\.sp_DoiMatKhauKhachHang\\s+TO rl_OnlineStoreApi",
         )
         self.assertIn("SESSION_HASH <> @SESSION_HASH_HIEN_TAI", self.sql)
         for name in (
