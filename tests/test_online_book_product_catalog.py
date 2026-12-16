@@ -1,35 +1,41 @@
 import csv
+import re
 import unittest
 from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def valid_ean13(value):
+    if not re.fullmatch(r"\d{13}", value or ""):
+        return False
+    checksum = sum(
+        int(digit) * (1 if index % 2 == 0 else 3)
+        for index, digit in enumerate(value)
+    )
+    return checksum % 10 == 0
 
 
 class OnlineBookProductCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        catalog = (
-            Path(__file__).resolve().parents[1]
-            / "data"
-            / "book_products.tsv"
-        )
+        catalog = ROOT / "data" / "book_products.tsv"
         with catalog.open(encoding="utf-8-sig", newline="") as file:
             cls.rows = list(csv.DictReader(file, delimiter="\t"))
 
-    def test_catalog_contains_all_42_user_provided_books(self):
-        self.assertEqual(len(self.rows), 42)
+    def test_catalog_has_379_volume_level_product_rows(self):
+        self.assertEqual(len(self.rows), 379)
 
-    def test_rows_have_a_title_publisher_and_unit(self):
-        self.assertTrue(
-            all(
-                row["TENSP"].strip()
-                and row["TENNXB"].strip()
-                and row["DVT"].strip()
-                for row in self.rows
-            )
-        )
-
-    def test_titles_are_unique(self):
-        titles = [row["TENSP"] for row in self.rows]
-        self.assertEqual(len(titles), len(set(titles)))
+    def test_each_row_has_required_product_identity(self):
+        self.assertTrue(all(
+            row["TENSP"].strip()
+            and row["TENNXB"].strip()
+            and row["DVT"].strip()
+            and row["NGUON_URL"].startswith("https://")
+            for row in self.rows
+        ))
+        self.assertTrue(all(len(row["TENSP"]) <= 150 for row in self.rows))
 
     def test_publishers_are_normalized(self):
         self.assertEqual(
@@ -37,37 +43,61 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             {"Kim Đồng", "Trẻ", "Skybooks", "IPM", "AMAK"},
         )
 
+    def test_product_titles_are_unique(self):
+        titles = [row["TENSP"] for row in self.rows]
+        self.assertEqual(len(titles), len(set(titles)))
 
-    def test_sql_seed_keeps_the_original_catalog_order(self):
-        script = (
-            Path(__file__).resolve().parents[1]
-            / "database"
-            / "seed_book_products.sql"
-        ).read_text(encoding="utf-8")
-        self.assertIn("STT INT IDENTITY(1,1)", script)
-        self.assertIn("FROM @BookSeed\\n        ORDER BY STT", script)
-        self.assertNotIn("FROM @BookSeed\\n        ORDER BY TENSP", script)
+    def test_every_filled_isbn_and_barcode_has_valid_ean13_checksum(self):
+        for row in self.rows:
+            if row["ISBN"]:
+                self.assertTrue(valid_ean13(row["ISBN"]), row["TENSP"])
+            if row["BARCODE"]:
+                self.assertTrue(valid_ean13(row["BARCODE"]), row["TENSP"])
 
-    def test_existing_601_product_catalog_is_not_replaced(self):
-        legacy_catalog = (
-            Path(__file__).resolve().parents[1]
-            / "data"
-            / "sample_product_catalog.tsv"
-        )
+    def test_filled_identifiers_are_unique(self):
+        isbns = [row["ISBN"] for row in self.rows if row["ISBN"]]
+        barcodes = [row["BARCODE"] for row in self.rows if row["BARCODE"]]
+        self.assertEqual(len(isbns), len(set(isbns)))
+        self.assertEqual(len(barcodes), len(set(barcodes)))
+
+    def test_barcode_source_type_is_consistent(self):
+        for row in self.rows:
+            if row["BARCODE_LOAI"] == "ISBN_EAN13":
+                self.assertEqual(row["BARCODE"], row["ISBN"])
+            elif row["BARCODE_LOAI"] == "EAN13_NXB":
+                self.assertTrue(row["BARCODE"].startswith("893"))
+            else:
+                self.assertEqual(row["BARCODE"], "")
+
+    def test_thu_tinh_lang_man_is_a_single_two_book_bundle(self):
+        matches = [
+            row for row in self.rows
+            if "Thư Tình & Lãng Mạn" in row["TENSP"]
+        ]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["DVT"], "bộ")
+
+    def test_tien_su_nha_ben_formats_are_separate(self):
+        names = [row["TENSP"] for row in self.rows]
+        self.assertTrue(any("(Light Novel)" in name for name in names))
+        self.assertTrue(any("(Manga)" in name for name in names))
+
+    def test_legacy_601_product_manifest_is_preserved(self):
+        legacy = ROOT / "data" / "sample_product_catalog.tsv"
         lines = [
-            line for line in legacy_catalog.read_text(encoding="utf-8-sig").splitlines()
+            line for line in legacy.read_text(encoding="utf-8-sig").splitlines()
             if line.strip()
         ]
         self.assertEqual(len(lines), 601)
-        self.assertEqual(lines[0].split("\\t", 1)[0], "SP001")
-        self.assertEqual(lines[-1].split("\\t", 1)[0], "SP601")
+        self.assertEqual(lines[0].split("\t", 1)[0], "SP001")
+        self.assertEqual(lines[-1].split("\t", 1)[0], "SP601")
 
-    def test_combo_is_recorded_as_a_set(self):
-        combo = next(
-            row for row in self.rows
-            if row["TENSP"] == "Combo Thư tình & Lãng mạn"
-        )
-        self.assertEqual(combo["DVT"], "bộ")
+    def test_sql_import_preserves_user_order_and_does_not_publish_unpriced_books(self):
+        script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
+        self.assertIn("STT INT IDENTITY(1,1)", script)
+        self.assertIn("FROM @BookSeed\n        ORDER BY STT", script)
+        self.assertIn("@GIABAN = 0", script)
+        self.assertIn("HIEN_THI_ONLINE = 0", script)
 
 
 if __name__ == "__main__":
