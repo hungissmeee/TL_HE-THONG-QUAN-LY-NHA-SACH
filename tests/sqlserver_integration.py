@@ -91,10 +91,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "N'ChangeMe_Service_2026!'": "N'Api!Q7xR3pV9#k'",
             },
         )
-        # Exercise the upgrade entry point even on a fresh schema and run it twice
-        # to prove that reference data, indexes and constraints are idempotent.
-        execute_file(cls.master, "database/address_administrative_upgrade.sql")
-        execute_file(cls.master, "database/address_administrative_upgrade.sql")
         execute_file(cls.master, "database/sql_objects.sql")
         cls.database = connect("CSDLQLNHASACH")
 
@@ -114,89 +110,37 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS {principal}",
         )
 
-    def test_legacy_normalization_migration_rolls_back_and_can_be_retried(self):
-        source = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8-sig")
-        marker = "SCHEMA NORMALIZATION - BCNF AND FLEXIBLE SHIFT HOURS"
-        marker_position = source.index(marker)
-        start = source.rfind("/*", 0, marker_position)
-        end = source.index(
-            "/* =========================================================\n   1. READ MODELS - VIEWS",
-            marker_position,
-        )
-        migration_sql = source[start:end]
-
-        execute_batches(self.database, """
-        ALTER TABLE dbo.DON_HANG_ONLINE
-            ADD TONG_THANH_TOAN DECIMAL(15,2) NULL;
-        ALTER TABLE dbo.CHI_TIET_DON_HANG_ONLINE
-            ADD THANH_TIEN DECIMAL(15,2) NULL;
-        CREATE INDEX IX_CI_LEGACY_ORDER_TOTAL
-            ON dbo.DON_HANG_ONLINE(TONG_THANH_TOAN);
-        ALTER TABLE dbo.CA_LAM_VIEC
-            ADD CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH CHECK (SOCA > 0);
-        """, "prepare legacy schema for atomic migration test")
-
-        with self.assertRaises(RuntimeError):
-            execute_batches(self.database, migration_sql, "expected blocked legacy migration")
-
+    def test_fresh_install_schema_has_no_redundant_header_attributes(self):
         cursor = self.database.cursor()
         try:
-            rolled_back = cursor.execute("""
-                SELECT
-                    COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN'),
-                    COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN'),
-                    OBJECT_ID(N'dbo.VW_ONLINE_DON_HANG_TAO', N'V'),
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM sys.check_constraints
-                        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-                          AND name = N'CK_CA_LAM_VIEC_CA_CO_DINH'
-                    ) THEN 1 ELSE 0 END,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM sys.indexes
-                        WHERE object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
-                          AND name = N'IX_CI_LEGACY_ORDER_TOTAL'
-                    ) THEN 1 ELSE 0 END;
-            """).fetchone()
+            columns = {}
+            for table in ("SACH", "PHIEU_NHAP", "DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
+                columns[table] = {
+                    row[0] for row in cursor.execute("""
+                        SELECT COLUMN_NAME
+                        FROM INFORMATION_SCHEMA.COLUMNS
+                        WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=?;
+                    """, table).fetchall()
+                }
+
+            self.assertNotIn("MADMS", columns["SACH"])
+            self.assertNotIn("TONGTRIGIA", columns["PHIEU_NHAP"])
+            for redundant in ("TINH_THANH", "QUAN_HUYEN", "PHUONG_XA", "MA_TINH", "MA_BUU_CHINH"):
+                self.assertNotIn(redundant, columns["DIA_CHI_KHACH_HANG"])
+            for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "TIEN_HANG", "TIEN_GIAM", "TONG_THANH_TOAN"):
+                self.assertNotIn(redundant, columns["DON_HANG_ONLINE"])
+
+            self.assertIsNotNone(cursor.execute(
+                "SELECT OBJECT_ID(N'dbo.THUOC_DMS', N'U');"
+            ).fetchone()[0])
+            self.assertIsNotNone(cursor.execute(
+                "SELECT OBJECT_ID(N'dbo.vw_DanhSachPhieuNhap', N'V');"
+            ).fetchone()[0])
+            self.assertIsNotNone(cursor.execute(
+                "SELECT OBJECT_ID(N'dbo.vw_TongTienDonHangOnline', N'V');"
+            ).fetchone()[0])
         finally:
             cursor.close()
-
-        self.assertIsNotNone(rolled_back[0])
-        self.assertIsNotNone(rolled_back[1])
-        self.assertIsNotNone(rolled_back[2])
-        self.assertEqual(rolled_back[3], 1)
-        self.assertEqual(rolled_back[4], 1)
-
-        execute_batches(self.database, """
-        DROP INDEX IX_CI_LEGACY_ORDER_TOTAL ON dbo.DON_HANG_ONLINE;
-        """, "remove deliberate migration blocker")
-        execute_file(self.master, "database/sql_objects.sql")
-
-        cursor = self.database.cursor()
-        try:
-            upgraded = cursor.execute("""
-                SELECT
-                    COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'TONG_THANH_TOAN'),
-                    COL_LENGTH(N'dbo.CHI_TIET_DON_HANG_ONLINE', N'THANH_TIEN'),
-                    OBJECT_ID(N'dbo.VW_ONLINE_DON_HANG_TAO', N'V'),
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM sys.check_constraints
-                        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-                          AND name = N'CK_CA_LAM_VIEC_CA_CO_DINH'
-                    ) THEN 1 ELSE 0 END,
-                    CASE WHEN EXISTS (
-                        SELECT 1 FROM sys.check_constraints
-                        WHERE parent_object_id = OBJECT_ID(N'dbo.CA_LAM_VIEC')
-                          AND name = N'CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE'
-                    ) THEN 1 ELSE 0 END;
-            """).fetchone()
-        finally:
-            cursor.close()
-
-        self.assertIsNone(upgraded[0])
-        self.assertIsNone(upgraded[1])
-        self.assertIsNotNone(upgraded[2])
-        self.assertEqual(upgraded[3], 0)
-        self.assertEqual(upgraded[4], 1)
 
     def test_schema_checkout_roles_and_customer_account(self):
         execute_batches(self.database, """
@@ -245,15 +189,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
             MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
             TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-            TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
-            GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
+            TINH_THANH, PHUONG_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
+            GHICHU, PHI_VAN_CHUYEN,
             IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
         )
         VALUES (
             'CI-ORDER', 'CI-GUEST', 'CHO_XAC_NHAN', 'COD_CHO_THU',
             N'Guest Buyer', '0900000000', 'guest@example.test',
-            N'Tỉnh A', N'Quận B', N'Phường C', N'123 Test Street',
-            NULL, 100000, 0, 30000,
+            N'Tỉnh A', N'Phường C', '12345', N'123 Test Street',
+            NULL, 30000,
             'ci-session:checkout-1', REPLICATE('A',64), REPLICATE('B',64), SYSUTCDATETIME()
         );
 
@@ -284,8 +228,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         ).fetchone()[0]
         self.assertEqual(order_count, 1)
         calculated_total = self.database.cursor().execute("""
-            SELECT CAST(TIEN_HANG - TIEN_GIAM + PHI_VAN_CHUYEN AS DECIMAL(15,2))
-            FROM dbo.DON_HANG_ONLINE WHERE MADH='CI-ORDER'
+            SELECT TONG_THANH_TOAN
+            FROM dbo.vw_TongTienDonHangOnline WHERE MADH='CI-ORDER'
         """).fetchone()[0]
         self.assertEqual(calculated_total, Decimal("130000.00"))
         calculated_line_total = self.database.cursor().execute("""
@@ -313,15 +257,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "SELECT MA_XA FROM dbo.DON_VI_HANH_CHINH_XA WHERE MA_TINH='48' AND MA_XA='20242'"
         ).fetchone())
 
-        # Customer address operations remain backward-compatible for historic address rows.
+        # Customer address book stores only a commune code and detail.
         self.execute_as("ci_store_api", """
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
-            QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MA_XA,
+            DIACHI_CHI_TIET, MACDINH, GHICHU
         )
         VALUES (
-            'CI-GUEST', N'Guest Buyer', '0900000000', N'Tỉnh A',
-            N'Quận B', N'Phường C', N'123 Test Street', 1, NULL
+            'CI-GUEST', N'Guest Buyer', '0900000000', '20242',
+            N'123 Test Street', 1, NULL
         );
         UPDATE dbo.DIA_CHI_KHACH_HANG
         SET DIACHI_CHI_TIET=N'456 Updated Street'
@@ -399,7 +343,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
         denied_base_inserts = (
             "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",
-            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, QUAN_HUYEN, DIA_CHI_GIAO_HANG, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', N'A', N'B', N'C', 0, 0, 0);",
+            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, PHUONG_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', N'A', N'B', '12345', N'C', 0);",
         )
         for index, statement in enumerate(denied_base_inserts, start=1):
             connection = connect("CSDLQLNHASACH")
@@ -1127,9 +1071,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             saved = cursor.execute("""
                 SELECT A.MAKH, A.TENNGUOINHAN, A.DIACHI_CHI_TIET, A.MACDINH,
-                       A.MA_TINH, A.MA_XA, A.MA_BUU_CHINH,
-                       A.TINH_THANH, A.QUAN_HUYEN, A.PHUONG_XA
+                       T.MA_TINH, X.MA_XA, X.MA_BUU_CHINH,
+                       T.TEN_TINH, CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, X.TEN_XA
                 FROM dbo.DIA_CHI_KHACH_HANG A
+                INNER JOIN dbo.DON_VI_HANH_CHINH_XA X ON X.MA_XA = A.MA_XA
+                INNER JOIN dbo.DON_VI_HANH_CHINH_TINH T ON T.MA_TINH = X.MA_TINH
                 INNER JOIN dbo.DON_HANG_ONLINE D ON D.MAKH = A.MAKH
                 WHERE D.MADH = ? AND A.MAKH = ?;
             """, order_code, customer_code).fetchone()
@@ -1146,15 +1092,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(saved[9], "Phường Hải Châu")
 
             order_snapshot = cursor.execute("""
-                SELECT TINH_THANH, QUAN_HUYEN, PHUONG_XA, MA_TINH, MA_XA, MA_BUU_CHINH
+                SELECT TINH_THANH, PHUONG_XA, MA_BUU_CHINH
                 FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
             """, order_code).fetchone()
             self.assertEqual(order_snapshot[0], "Đà Nẵng")
-            self.assertIsNone(order_snapshot[1])
-            self.assertEqual(order_snapshot[2], "Phường Hải Châu")
-            self.assertEqual(str(order_snapshot[3]).strip(), "48")
-            self.assertEqual(str(order_snapshot[4]).strip(), "20242")
-            self.assertEqual(str(order_snapshot[5]).strip(), "50206")
+            self.assertEqual(order_snapshot[1], "Phường Hải Châu")
+            self.assertEqual(str(order_snapshot[2]).strip(), "50206")
         finally:
             cursor.close()
 

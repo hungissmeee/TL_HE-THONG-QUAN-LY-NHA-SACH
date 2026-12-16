@@ -477,10 +477,10 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   const productRecord = {
     masp: "SP000777", tensp: "Sách kiểm thử", loai: "Sách", dvt: "Quyển",
     gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
-    isbn: null, namxb: null, manxb: "NXB001", madms: "DMS001", ten_danh_muc: "Văn học",
+    isbn: null, namxb: null, manxb: "NXB001",
     ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
     description: null, show_online: false, authors: [], genres: [],
-    selected_author_codes: [], selected_genre_codes: [], ten_nxb: "NXB Thử nghiệm",
+    selected_author_codes: [], selected_genre_codes: [], selected_book_category_codes: ["DMS001"], ten_nxb: "NXB Thử nghiệm",
   };
   const permissions = { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true };
   await page.route("**/api/v1/products**", async route => {
@@ -568,10 +568,10 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await publisher.fill("NXB Thử nghiệm");
   await dialog.getByRole("option", { name: /NXB Thử nghiệm/ }).click();
   await expect(publisher).toHaveValue("NXB Thử nghiệm");
-  const category = dialog.getByRole("combobox", { name: "Danh mục sách" });
-  await category.fill("Văn học");
-  await dialog.getByRole("option", { name: /Văn học/ }).click();
-  await expect(category).toHaveValue("Văn học");
+  const categoryField = dialog.locator(".lookup-field").filter({ hasText: "Danh mục sách (có thể chọn nhiều)" });
+  await categoryField.getByPlaceholder("Tìm danh mục sách (có thể chọn nhiều)...").fill("Văn học");
+  await categoryField.getByRole("checkbox").check();
+  await expect(categoryField.getByRole("checkbox")).toBeChecked();
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b3sAAAAASUVORK5CYII=", "base64");
   const imageInput = dialog.getByLabel("Chọn nhiều ảnh từ máy tính");
@@ -593,7 +593,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     giaban: "25000",
     product_type: "book",
     manxb: "NXB001",
-    madms: "DMS001",
+    book_categories: ["DMS001"],
     authors: [],
     genres: [],
   });
