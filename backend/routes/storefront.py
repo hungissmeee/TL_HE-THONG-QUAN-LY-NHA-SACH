@@ -596,8 +596,7 @@ def register_customer(
                 MAKH, TRANGTHAI, EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL
             FROM dbo.KHACH_HANG
             WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL
-            ORDER BY CASE WHEN TRANGTHAI = 'HOAT_DONG' THEN 0 ELSE 1 END,
-                     NGAYTAO DESC, MAKH;
+            ORDER BY MAKH;
         """, email)
         existing = cursor.fetchone()
 
