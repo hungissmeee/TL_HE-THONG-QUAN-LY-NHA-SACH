@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 232 |
-| Có barcode | 238 |
+| Có ISBN xác minh | 234 |
+| Có barcode | 240 |
 | Trong đó barcode riêng do nguồn ghi nhận | 34 |
-| Chưa có ISBN xác minh | 147 |
+| Chưa có ISBN xác minh | 145 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -327,3 +327,11 @@ Bổ sung ISBN-13 cho các tập 2, 3, 4, 5, 6, 8, 9, 10 và 11:
 - Tập 11: 9786042422178 — https://nhanvan.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-11
 
 Tập 7 chưa được điền do nguồn tra cứu hiện chỉ trả về mã 12 chữ số, không phải ISBN-13 hợp lệ. Tập 1 và 12 đã có ISBN trong dữ liệu trước đó.
+
+
+### Tra cứu bổ sung lần 10 — Hậu truyện Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi
+
+- Tập 16: ISBN 9786042384605 — https://nxbkimdong.com.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-16-tang-kem-postcard
+- Tập 19: ISBN 9786042267175 — https://nxbkimdong.com.vn/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-19
+
+Hai mã được xác nhận ngay trên trang sản phẩm NXB Kim Đồng và đúng series hậu truyện “(vẫn là) Takagi”; không nhầm với series chính “Nhất quỷ nhì ma, thứ ba Takagi”.

@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 232)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 238)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 234)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 240)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -360,6 +360,17 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             "Những Ngày Thường Bất Ổn Của Yano - Tập 9": "9786042399616",
             "Những Ngày Thường Bất Ổn Của Yano - Tập 10": "9786042399623",
             "Những Ngày Thường Bất Ổn Của Yano - Tập 11": "9786042422178",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+
+    def test_takagi_after_story_additional_official_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 16": "9786042384605",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 19": "9786042267175",
         }
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)
