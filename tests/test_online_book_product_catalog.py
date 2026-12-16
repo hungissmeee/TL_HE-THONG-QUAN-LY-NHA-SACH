@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 237)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 248)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 244)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 255)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -401,6 +401,26 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             self.assertEqual(products[title]["ISBN"], "")
             self.assertEqual(products[title]["BARCODE"], barcode)
             self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+
+    def test_dan_chi_hay_xau_ho_additional_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Đàn chị hay xấu hổ - Tập 1": "9786042242493",
+            "Đàn chị hay xấu hổ - Tập 2": "9786042242530",
+            "Đàn chị hay xấu hổ - Tập 3": "9786042242547",
+            "Đàn chị hay xấu hổ - Tập 4": "9786042242646",
+            "Đàn chị hay xấu hổ - Tập 5": "9786042243650",
+            "Đàn chị hay xấu hổ - Tập 7": "9786042243674",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_hakumei_mikochi_volume_8_isbn_is_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        self.assertEqual(products["Hakumei và Mikochi - Tập 8"]["ISBN"], "9786320713028")
+        self.assertEqual(products["Hakumei và Mikochi - Tập 8"]["BARCODE"], "9786320713028")
 
 
 if __name__ == "__main__":

@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 237 |
-| Có barcode | 248 |
+| Có ISBN xác minh | 244 |
+| Có barcode | 255 |
 | Trong đó barcode riêng do nguồn ghi nhận | 39 |
-| Chưa có ISBN xác minh | 142 |
+| Chưa có ISBN xác minh | 135 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -352,3 +352,19 @@ Hai mã được xác nhận ngay trên trang sản phẩm NXB Kim Đồng và �
 - Bocchi The Rock! - Tập 6: 8935352604656 — https://nhanvan.vn/products/bocchi-the-rock-tap-6
 
 Không tự suy ISBN từ dãy EAN riêng của NXB.
+
+
+### Tra cứu bổ sung lần 12 — Đàn chị hay xấu hổ và Hakumei & Mikochi
+
+**Đàn chị hay xấu hổ — Makoto Kudo, NXB Kim Đồng:**
+- Đàn chị hay xấu hổ - Tập 1: 9786042242493 — https://hikaru.vn/products/dan-chi-hay-xau-ho-tap-1
+- Đàn chị hay xấu hổ - Tập 2: 9786042242530 — https://hikaru.vn/products/dan-chi-hay-xau-ho-tap-2
+- Đàn chị hay xấu hổ - Tập 3: 9786042242547 — https://hikaru.vn/products/dan-chi-hay-xau-ho-tap-3
+- Đàn chị hay xấu hổ - Tập 4: 9786042242646 — https://nhanvan.vn/products/dan-chi-hay-xau-ho-tap-4-manga
+- Đàn chị hay xấu hổ - Tập 5: 9786042243650 — https://hikaru.vn/products/dan-chi-hay-xau-ho-tap-5
+- Đàn chị hay xấu hổ - Tập 7: 9786042243674 — https://hikaru.vn/products/dan-chi-hay-xau-ho-tap-7
+
+**Hakumei & Mikochi — Takuto Kashiki, IPM:**
+- Tập 8: 9786320713028 — https://hikaru.vn/products/hakumei-mikochi-the-gioi-ti-hon-trong-rung-sau-tap-08
+
+Các tập 6, 8, 9 của Đàn chị hay xấu hổ và 1–7 của Hakumei & Mikochi vẫn chưa có mã định danh đủ tin cậy để điền.
