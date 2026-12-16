@@ -31,6 +31,7 @@ class CatalogRepository:
             "genres": ("THE_LOAI", ("MATL", "TENTL")),
             "publishers": ("NHA_XUAT_BAN", ("MANXB", "TENNXB", "DIACHI")),
             "brands": ("THUONG_HIEU", ("MATH", "TENTH", "XUATXU")),
+            "book_categories": ("DANH_MUC_SACH", ("MADMS", "TENDMS")),
         }
         table, columns = config_by_type[self.catalog_type]
         keyword = str(keyword or "").strip() or None
@@ -66,6 +67,7 @@ class CatalogRepository:
                 "genres": ("THE_LOAI", "MATL", "TL", 3),
                 "publishers": ("NHA_XUAT_BAN", "MANXB", "NXB", 4),
                 "brands": ("THUONG_HIEU", "MATH", "TH", 3),
+                "book_categories": ("DANH_MUC_SACH", "MADMS", "DMS", 4),
             }
             table, column, prefix, number_start = code_config[self.catalog_type]
             cursor.execute(f"""
