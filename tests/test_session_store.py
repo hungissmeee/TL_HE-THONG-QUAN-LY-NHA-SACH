@@ -1,4 +1,5 @@
 """Tests for the process-local session store."""
+import os
 import unittest
 from unittest.mock import patch
 
@@ -7,6 +8,13 @@ from backend.session_store import SessionStore
 
 
 class SessionStoreTests(unittest.TestCase):
+    def test_default_employee_session_duration_is_one_week(self):
+        with patch.dict(os.environ, {}, clear=True):
+            settings = Settings.from_env()
+        one_week = 7 * 24 * 60 * 60
+        self.assertEqual(settings.session_idle_seconds, one_week)
+        self.assertEqual(settings.session_absolute_seconds, one_week)
+
     def setUp(self):
         self.settings = Settings(
             session_cookie_name="bookstore_session",

@@ -44,6 +44,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 - Nhân viên đăng nhập bằng SQL Login riêng. Backend kiểm tra SQL identity, role và hồ sơ nhân viên trên các request được bảo vệ.
 - Shop sử dụng SQL Login dịch vụ riêng `bookhub_online_api`, chỉ thuộc role tối thiểu `rl_OnlineStoreApi`; không cấp `db_owner`.
 - Session Admin và Shop được lưu trong SQL Server; token session chỉ lưu dạng hash.
+- Phiên mặc định hết hạn sau 7 ngày không hoạt động hoặc 7 ngày tuyệt đối; cấu hình trong `.env` phải đặt cả hai biến thời hạn là `604800` giây.
 - Cookie session dùng HttpOnly; request ghi dữ liệu được bảo vệ bằng CSRF.
 - Mật khẩu SQL Login nhân viên được mã hóa bằng Fernet. Khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nằm trong file `.env`, ngoài database.
 - Session và rate-limit dùng SQL Server, không cần Redis.
@@ -84,7 +85,8 @@ Hướng dẫn chi tiết: [docs/ONLINE_DATABASE_SETUP.md](docs/ONLINE_DATABASE_
 1. Sao chép `.env.example` tại thư mục gốc thành `.env`.
 2. Cấu hình nhóm `BOOKSTORE_SQL_*` cho SQL Server.
 3. Điền `BOOKSTORE_ONLINE_SQL_USER` và `BOOKSTORE_ONLINE_SQL_PASSWORD` trùng với SQL Login dịch vụ đã tạo trong database.
-4. Cấu hình `BOOKSTORE_SESSION_ENCRYPTION_KEY`. Launcher có thể tạo khóa khi khởi chạy lần đầu; phải giữ nguyên và backup khóa này an toàn.
+4. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` (7 ngày), đặc biệt nếu đang nâng cấp từ file `.env` cũ. Launcher không tự ghi đè giá trị đã có.
+5. Cấu hình `BOOKSTORE_SESSION_ENCRYPTION_KEY`. Launcher có thể tạo khóa khi khởi chạy lần đầu; phải giữ nguyên và backup khóa này an toàn.
 5. Điền VNPay Sandbox nếu cần kiểm thử thanh toán.
 
 Không commit `.env`, mật khẩu SQL, VNPay Hash Secret hoặc khóa mã hóa session. Tham khảo [backend/README.md](backend/README.md) và [docs/VNPAY_SANDBOX_SETUP.md](docs/VNPAY_SANDBOX_SETUP.md).

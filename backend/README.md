@@ -9,12 +9,12 @@ Backend được xây dựng bằng FastAPI. API phục vụ ứng dụng Admin 
 - Session Admin được lưu trong SQL Server (`BOOKHUB_WEB_SESSION`). Token trong cookie `HttpOnly` chỉ được lưu dưới dạng SHA-256; mật khẩu SQL Login được lưu dạng Fernet ciphertext, khóa giải mã nằm trong biến môi trường `BOOKSTORE_SESSION_ENCRYPTION_KEY`, không lưu cùng database.
 - Session khách Shop (bao gồm khách vãng lai) được lưu trong `BOOKHUB_STOREFRONT_SESSION`; token cũng chỉ lưu dưới dạng SHA-256. CSRF token được xác thực bằng cookie double-submit và header `X-CSRF-Token`.
 - Rate-limit được dùng chung qua SQL Server (`BOOKHUB_RATE_LIMIT`); bảng chỉ lưu hash của định danh bucket, không lưu IP/email/điện thoại nguyên bản.
-- Session mặc định hết hạn sau 30 phút không hoạt động hoặc 8 giờ tuyệt đối. Vì session và rate-limit nằm trong SQL Server, dữ liệu phiên không tự mất khi backend restart. Phải giữ nguyên khóa Fernet; đổi/mất khóa sẽ khiến phiên nhân viên cũ không giải mã được.
+- Session Admin/nhân viên và Shop/khách hàng mặc định hết hạn sau 7 ngày không hoạt động hoặc 7 ngày tuyệt đối (điều kiện nào đến trước). Vì session và rate-limit nằm trong SQL Server, dữ liệu phiên không tự mất khi backend restart. Phải giữ nguyên khóa Fernet; đổi/mất khóa sẽ khiến phiên nhân viên cũ không giải mã được.
 - Readiness endpoint kiểm tra kết nối SQL và các bảng session/rate-limit. Kết nối SQL được đóng sau mỗi request; không chia sẻ connection giữa người dùng.
 
 ## Cấu hình môi trường
 
-Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Không sử dụng các biến cũ `BOOKHUB_*`. `start.ps1` tự tạo khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nếu chưa có; cần backup file `.env` an toàn và không commit file này.
+Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Không sử dụng các biến cũ `BOOKHUB_*`. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` để duy trì phiên Admin trong một tuần; hai giá trị này cũng được ghi trong `.env.example`. Khi đã có `.env` cũ, phải sửa hai dòng này thủ công vì launcher giữ nguyên cấu hình đang tồn tại. `start.ps1` tự tạo khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nếu chưa có; cần backup file `.env` an toàn và không commit file này.
 
 ## API hiện có
 
@@ -117,7 +117,7 @@ Tài liệu chi tiết: [WEB_PUBLIC_DEPLOYMENT.md](../docs/WEB_PUBLIC_DEPLOYMENT
 ## Giới hạn và kiểm thử
 
 - Session Admin, session Shop và rate-limit được lưu trong SQL Server; không cần Redis. Khóa Fernet nằm ngoài database trong `.env` và phải được backup cùng quy trình triển khai.
-- Thời gian session mặc định là 30 phút không hoạt động và 8 giờ tuyệt đối. Cấu hình API mặc định dùng một worker; trước khi tăng số worker cần kiểm thử worker hoàn tất đơn, giám sát và tải trên môi trường staging.
+- Thời gian session mặc định là 7 ngày không hoạt động và 7 ngày tuyệt đối. Cấu hình API mặc định dùng một worker; trước khi tăng số worker cần kiểm thử worker hoàn tất đơn, giám sát và tải trên môi trường staging.
 - Rate-limit đăng nhập khách và nhân viên được lưu dùng chung trong SQL Server; giới hạn tra cứu đơn khách vãng lai áp dụng theo IP và cặp mã đơn/số điện thoại.
 - GitHub Actions hiện chạy unit/API tests, TypeScript + hai bản build, Playwright Admin/Shop và kiểm thử SQL Server 2022 trên database mới với quyền tối thiểu. CI xanh không thay thế kiểm thử nâng cấp database đang có dữ liệu.
 - Trước production cần diễn tập backup/restore, migration trên bản sao database hiện tại, xác nhận SQL role bằng từng tài khoản, thử Caddy/HTTPS/IP thực và đối soát kết quả báo cáo với dữ liệu nghiệp vụ.

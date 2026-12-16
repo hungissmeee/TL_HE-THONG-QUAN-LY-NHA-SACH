@@ -30,8 +30,8 @@ class Settings:
         return cls(
             session_cookie_name=os.getenv("BOOKSTORE_SESSION_COOKIE", "bookstore_session"),
             csrf_cookie_name=os.getenv("BOOKSTORE_CSRF_COOKIE", "bookstore_csrf"),
-            session_idle_seconds=max(60, int(os.getenv("BOOKSTORE_SESSION_IDLE_SECONDS", "1800"))),
-            session_absolute_seconds=max(300, int(os.getenv("BOOKSTORE_SESSION_ABSOLUTE_SECONDS", "28800"))),
+            session_idle_seconds=max(60, int(os.getenv("BOOKSTORE_SESSION_IDLE_SECONDS", "604800"))),
+            session_absolute_seconds=max(300, int(os.getenv("BOOKSTORE_SESSION_ABSOLUTE_SECONDS", "604800"))),
             cookie_secure=_as_bool(os.getenv("BOOKSTORE_COOKIE_SECURE"), False),
             allowed_origins=origins,
         )

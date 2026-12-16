@@ -38,13 +38,17 @@ BOOKSTORE_API_PORT=8000
 BOOKSTORE_API_WORKERS=1
 BOOKSTORE_API_PROXY_HEADERS=true
 BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1
+BOOKSTORE_SESSION_IDLE_SECONDS=604800
+BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800
 BOOKSTORE_STOREFRONT_URL=https://hungissmeee.ddns.net
 BOOKSTORE_WEB_ALLOWED_ORIGINS=https://hungissmeee.ddns.net
 ```
 
 Giữ nguyên `BOOKSTORE_SESSION_ENCRYPTION_KEY`; không xóa, thay đổi hoặc commit khóa này. File `.env` chứa bí mật SQL và VNPay, cần được backup riêng tư cùng database.
 
-Session Admin và Shop được lưu trong SQL Server. Backend chỉ bind loopback port 8000 và chỉ nhận forwarded headers từ Caddy (127.0.0.1).
+Session Admin và Shop được lưu trong SQL Server. Cả hai có thời hạn 7 ngày tuyệt đối và hết hạn sau 7 ngày không hoạt động. Nếu file `.env` hiện có hai giá trị cũ `1800` và `28800`, hãy sửa thủ công thành `604800` cho cả `BOOKSTORE_SESSION_IDLE_SECONDS` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS`; launcher không ghi đè biến đã tồn tại. Sau khi lưu, khởi động lại backend. Phiên được tạo trước khi đổi cấu hình vẫn giữ thời hạn cũ trong SQL; đăng nhập lại để nhận phiên mới 7 ngày.
+
+Backend chỉ bind loopback port 8000 và chỉ nhận forwarded headers từ Caddy (127.0.0.1).
 
 ## 4. Cập nhật và khởi động
 
