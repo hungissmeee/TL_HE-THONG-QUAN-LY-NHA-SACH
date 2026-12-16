@@ -158,7 +158,7 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
     def test_product_seed_avoids_insert_exec_and_uses_output_parameter(self):
         script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
         sql_objects = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8")
-        self.assertNotRegex(script, r"INSERT\\s+INTO\\s+@CreatedProducts\\s*\\([^)]*\\)\\s*EXEC\\s+dbo\\.sp_LuuSanPham")
+        self.assertNotRegex(script, r"INSERT\s+INTO\s+@CreatedProducts\s*\([^)]*\)\s*EXEC\s+dbo\.sp_LuuSanPham")
         self.assertIn("@MASP_TAO_RA = @GeneratedProductCode OUTPUT", script)
         self.assertIn("@TRA_KET_QUA = 0", script)
         self.assertIn("@MASP_TAO_RA VARCHAR(20) = NULL OUTPUT", sql_objects)
