@@ -75,3 +75,38 @@ Caddy chỉ mở cổng 80/443. Không forward các cổng SQL Server 1433, Fast
 - Migration chuẩn hóa kiểm tra dữ liệu tổng tiền trước khi bỏ các cột lặp. Nếu có đơn hàng hoặc dòng chi tiết không khớp công thức, script dừng và rollback; phải đối chiếu dữ liệu trước, không ép bỏ cột.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.
 - Không ghi mật khẩu vào log, ticket hoặc commit. Không dùng tài khoản dịch vụ này để đăng nhập giao diện Admin.
+
+## 6. Khắc phục lỗi Shop không có quyền đọc danh mục sách
+
+Nếu backend báo `The SELECT permission was denied on the object 'DANH_MUC_SACH'` khi gọi `/api/v1/storefront/products`, cấp đúng quyền đọc hai cột khóa và tên danh mục cho role Shop. Chạy bằng tài khoản DBA trong đúng database đang cấu hình ở `BOOKSTORE_SQL_DATABASE`:
+
+```sql
+GRANT SELECT (MADMS, TENDMS)
+    ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
+GO
+```
+
+Quyền này đủ cho truy vấn danh sách/chi tiết sản phẩm và không mở quyền đọc các cột khác của bảng danh mục. Không cấp `db_datareader` hoặc `db_owner`. Bản cài mới đã có quyền này trong `database/script.sql`; bản nâng cấp hiện hữu được cập nhật bằng `database/sql_objects.sql`. Thay đổi quyền có hiệu lực ngay, không cần khởi động lại backend.
+
+Có thể xác nhận bằng tài khoản DBA:
+
+```sql
+SELECT
+    HAS_PERMS_BY_NAME(
+        N'dbo.DANH_MUC_SACH',
+        N'OBJECT',
+        N'SELECT',
+        N'MADMS',
+        N'COLUMN'
+    ) AS CanReadCategoryCode,
+    HAS_PERMS_BY_NAME(
+        N'dbo.DANH_MUC_SACH',
+        N'OBJECT',
+        N'SELECT',
+        N'TENDMS',
+        N'COLUMN'
+    ) AS CanReadCategoryName;
+GO
+```
+
+Hai giá trị cần trả về là `1`.
