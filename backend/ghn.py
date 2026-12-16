@@ -103,7 +103,7 @@ def _match(rows, name: str, *, province=False):
     matches = [row for row in rows if isinstance(row.get("name"), str)
                and normalized(row["name"]) == normalized(name)]
     if len(matches) != 1 or type(matches[0].get("_id")) is not int:
-        raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy chọn giao nội bộ.")
+        raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy kiểm tra lại tỉnh và phường/xã.")
     return matches[0]
 
 
@@ -123,7 +123,7 @@ def parcel(quantity: int, subtotal: Decimal) -> dict:
     length, width = _spec("LENGTH_CM", 28), _spec("WIDTH_CM", 22)
     height = 2 + quantity * _spec("ITEM_CM", 2)
     if quantity <= 0 or weight >= 20000 or max(length, width, height) > 200:
-        raise HTTPException(422, "Kiện hàng vượt giới hạn GHN một kiện nhẹ. Hãy tách đơn hoặc chọn giao nội bộ.")
+        raise HTTPException(422, "Kiện hàng vượt giới hạn GHN một kiện nhẹ. Hãy tách thành các đơn nhỏ hơn.")
     if subtotal != int(subtotal) or not 0 < subtotal <= 5_000_000:
         raise HTTPException(422, "GHN cần giá trị hàng nguyên đồng và tối đa 5 triệu đồng. Vui lòng tách đơn.")
     return dict(weight=weight, length=length, width=width, height=height,
@@ -139,15 +139,22 @@ def _sign(config, info, payload, session_hash):
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
+def destination(config, province_name, ward_name, street):
+    hour = int(time.time()) // 3600
+    province = _match(_catalog(config, None, hour), province_name, province=True)
+    ward = _match(_catalog(config, province["_id"], hour), ward_name)
+    address = f"{street.strip()}, {ward['name']}, {province['name']}"
+    return province["name"], ward["name"], {
+        "is_new_to_address": True, "to_ward_id_v2": ward["_id"], "to_address_v2": address,
+    }
+
+
 def quote(config, payload, cart, session_hash, province_name, ward_name):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"])
-    hour = int(time.time()) // 3600
-    province = _match(_catalog(config, None, hour), province_name, province=True)
-    ward = _match(_catalog(config, province["_id"], hour), ward_name)
-    address = f"{payload.address_detail.strip()}, {ward['name']}, {province['name']}"
-    body = {**package, "is_new_to_address": True, "to_ward_id_v2": ward["_id"], "to_address_v2": address}
+    province, ward, body = destination(config, province_name, ward_name, payload.address_detail)
+    body.update(package)
     subtotal = int(cart["subtotal"])
     fee = 0
     # COD includes shipping. Require a quote for the amount actually collected.
@@ -164,7 +171,7 @@ def quote(config, payload, cart, session_hash, province_name, ward_name):
     else:
         raise HTTPException(503, "Phí thu hộ GHN thay đổi. Vui lòng lấy lại phí.")
     expires = int(time.time()) + QUOTE_SECONDS
-    info = [expires, fee, province["name"], ward["name"], package]
+    info = [expires, fee, province, ward, package]
     token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)
     return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
             "weight": package["weight"]}

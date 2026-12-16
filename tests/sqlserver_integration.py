@@ -652,9 +652,26 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertIn("HET_HAN", payment_constraint)
         
         # Exercise the real FastAPI storefront router against SQL Server under rl_OnlineStoreApi.
-        self._run_storefront_http_checkout()
+        from tests.test_ghn import FakeGhn, ghn_settings
+        from unittest.mock import patch
+
+        execute_file(self.database, "database/upgrade_ghn.sql")
+        self.carrier = FakeGhn(prefix="CI-BOOK")
+        with patch.dict(os.environ, ghn_settings()), patch("backend.ghn.httpx.request", self.carrier):
+            self._run_storefront_http_checkout()
 
 
+
+    def _quote(self, client, csrf, payload):
+        cart = client.get("/api/v1/storefront/cart").json()
+        self.assertIsNone(cart["total"])
+        self.assertIsNone(cart["shipping_fee"])
+        fields = {k: payload[k] for k in ("province_code", "commune_code", "address_detail", "payment_method")}
+        offer = client.post("/api/v1/storefront/shipping/ghn/quote",
+                            json={**fields, "cart_revision": cart["revision"]}, headers={"X-CSRF-Token": csrf})
+        self.assertEqual(offer.status_code, 200, offer.text)
+        return {**payload, "shipping_method": "GHN", "ghn_quote": offer.json()["quote"],
+                "cart_revision": cart["revision"], "expected_total": offer.json()["total"]}
 
     def _run_storefront_http_checkout(self):
         from fastapi import FastAPI
@@ -740,6 +757,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(add_response.status_code, 200, add_response.text)
             self.assertEqual(add_response.json()["items"][0]["quantity"], 2)
 
+            payload = self._quote(client, csrf_token, payload)
             invalid_address_response = client.post(
                 "/api/v1/storefront/orders",
                 json={**payload, "province_code": "01"},
@@ -752,9 +770,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             from backend.storefront_catalog import cart_revision
 
             quote = add_response.json()
-            payload.update(cart_revision=quote["revision"], expected_total=quote["total"])
             stale_revision = cart_revision(
-                quote["cart_id"], [("OTHER", 2, Decimal("100000"))], Decimal(str(quote["shipping_fee"])),
+                quote["cart_id"], [("OTHER", 2, Decimal("100000"))],
             )
             stale = client.post(
                 "/api/v1/storefront/orders", json={**payload, "cart_revision": stale_revision},
@@ -1210,7 +1227,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
             order_response = client.post(
                 "/api/v1/storefront/orders",
-                json=order_payload,
+                json=self._quote(client, csrf, order_payload),
                 headers={
                     "X-CSRF-Token": csrf,
                     "Idempotency-Key": "ci-customer-save-address",
@@ -1228,7 +1245,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     )
                     OUTPUT INSERTED.MAVD
                     VALUES (
-                        ?, N'Đội giao hàng Lạc Việt', 'LV-CUSTOMER-TRACK-001',
+                        ?, N'GHN', 'GHN-CUSTOMER-TRACK-001',
                         NULL,
                         15000, 'DANG_GIAO'
                     );
@@ -1266,16 +1283,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "/api/v1/storefront/orders?status=NOT_A_STATUS"
             )
             self.assertEqual(unmatched_status.status_code, 422, unmatched_status.text)
-            self.assertEqual(customer_order["carrier"], "Đội giao hàng Lạc Việt")
-            self.assertEqual(customer_order["tracking_code"], "LV-CUSTOMER-TRACK-001")
+            self.assertEqual(customer_order["carrier"], "GHN")
+            self.assertEqual(customer_order["tracking_code"], "GHN-CUSTOMER-TRACK-001")
             self.assertEqual(customer_order["shipment_status"], "DANG_GIAO")
             self.assertIsNone(customer_order["tracking_url"])
 
             customer_detail = client.get(f"/api/v1/storefront/orders/{order_code}")
             self.assertEqual(customer_detail.status_code, 200, customer_detail.text)
             tracking = customer_detail.json()["tracking"]
-            self.assertEqual(tracking["carrier"], "Đội giao hàng Lạc Việt")
-            self.assertEqual(tracking["tracking_code"], "LV-CUSTOMER-TRACK-001")
+            self.assertEqual(tracking["carrier"], "GHN")
+            self.assertEqual(tracking["tracking_code"], "GHN-CUSTOMER-TRACK-001")
             self.assertEqual(tracking["status"], "DANG_GIAO")
             self.assertEqual(len(tracking["history"]), 2)
             self.assertEqual(tracking["history"][-1]["status"], "DANG_GIAO")
@@ -1288,7 +1305,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(guest_lookup.status_code, 200, guest_lookup.text)
             self.assertEqual(
                 guest_lookup.json()["item"]["tracking"]["tracking_code"],
-                "LV-CUSTOMER-TRACK-001",
+                "GHN-CUSTOMER-TRACK-001",
             )
 
         with TestClient(app) as other_customer:
@@ -1387,6 +1404,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(added.status_code, 200, added.text)
                 payload = dict(checkout_payload)
                 payload["address_detail"] = address
+                payload = self._quote(owner, csrf, payload)
                 placed = owner.post(
                     "/api/v1/storefront/orders",
                     json=payload,
@@ -1702,6 +1720,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "payment_method": "VNPAY",
                 }
                 headers = {**headers, "Idempotency-Key": f"ci-vnpay-{case.lower()}-001"}
+                payload = self._quote(client, csrf, payload)
                 order_response = client.post(
                     "/api/v1/storefront/orders",
                     json=payload,
@@ -1904,6 +1923,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(add_response.status_code, 200, add_response.text)
 
+                payload = self._quote(client, csrf, payload)
                 order_response = client.post(
                     "/api/v1/storefront/orders",
                     json=payload,
@@ -2032,8 +2052,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 if add_response.status_code != 200:
                     return add_response
 
-                # Ensure both independent guest carts are ready before either checkout.
-                checkout_barrier.wait()
                 payload = {
                     "receiver_name": f"Concurrent Guest {worker_number}",
                     "receiver_phone": "0912345678",
@@ -2044,6 +2062,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "note": "Concurrent checkout integration test",
                     "payment_method": "COD",
                 }
+                payload = self._quote(client, csrf_token, payload)
+                # Both shoppers must already have a quote before racing for the final units.
+                checkout_barrier.wait()
                 return client.post(
                     "/api/v1/storefront/orders",
                     json=payload,
@@ -2160,7 +2181,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
                 response = client.post(
                     "/api/v1/storefront/orders",
-                    json={
+                    json=self._quote(client, csrf, {
                         "receiver_name": f"Expired Hold {label}",
                         "receiver_phone": "0912345678",
                         "receiver_email": f"expired-{label}@example.test",
@@ -2169,7 +2190,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                         "address_detail": f"{label} Expiry Street",
                         "note": "Expired hold release integration test",
                         "payment_method": "COD",
-                    },
+                    }),
                     headers={**headers, "Idempotency-Key": f"ci-expired-hold-{label}"},
                 )
                 return response
@@ -2265,6 +2286,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(add_response.status_code, 200, add_response.text)
 
+                payload = self._quote(client, csrf, payload)
                 order_response = client.post(
                     "/api/v1/storefront/orders",
                     json=payload,
@@ -2401,57 +2423,22 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(cod_denied.status_code, 403, cod_denied.text)
 
         with TestClient(warehouse_app) as warehouse:
-            created_shipment = warehouse.post(
-                f"/api/v1/online-orders/{order_code}/shipments",
-                json={
-                    "carrier_name": "Đội giao hàng Lạc Việt",
-                    "tracking_code": "CI-SHIPMENT-0001",
-                    "tracking_url": None,
-                    "shipping_fee": "15000",
-                    "note": "CI shipment created",
-                },
-            )
+            base = f"/api/v1/online-orders/{order_code}"
+            created_shipment = warehouse.post(base + "/ghn?previous_shipment_id=0")
             self.assertEqual(created_shipment.status_code, 201, created_shipment.text)
             shipment_id = created_shipment.json()["shipment_id"]
-
-            duplicate_active = warehouse.post(
-                f"/api/v1/online-orders/{order_code}/shipments",
-                json={"carrier_name": "Đội giao hàng Lạc Việt", "tracking_code": "CI-SHIPMENT-0002"},
-            )
-            self.assertEqual(duplicate_active.status_code, 409, duplicate_active.text)
-
-            invalid_jump = warehouse.patch(
-                f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}/status",
-                json={"status": "GIAO_THANH_CONG"},
-            )
-            self.assertEqual(invalid_jump.status_code, 409, invalid_jump.text)
-
-            unsafe_url = warehouse.patch(
-                f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}",
-                json={"tracking_url": "javascript:alert(1)"},
-            )
-            self.assertEqual(unsafe_url.status_code, 422, unsafe_url.text)
-
-            details_updated = warehouse.patch(
-                f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}",
-                json={
-                    "tracking_code": "CI-SHIPMENT-0001-UPDATED",
-                },
-            )
-            self.assertEqual(details_updated.status_code, 200, details_updated.text)
-
-            for shipment_status in (
-                "DA_LAY_HANG", "DANG_LUU_KHO", "DANG_GIAO", "GIAO_THANH_CONG"
-            ):
-                tracking_update = warehouse.patch(
-                    f"/api/v1/online-orders/{order_code}/shipments/{shipment_id}/status",
-                    json={
-                        "status": shipment_status,
-                        "description": f"CI shipment update {shipment_status}",
-                        "location": "Da Nang",
-                    },
-                )
-                self.assertEqual(tracking_update.status_code, 200, tracking_update.text)
+            tracking_code = created_shipment.json()["tracking_code"]
+            self.assertEqual(self.carrier.calls[-1][-1]["cod_amount"], 221800)
+            self.assertEqual(warehouse.post(base + "/ghn?previous_shipment_id=0").status_code, 409)
+            manual = warehouse.patch(base + f"/shipments/{shipment_id}/status", json={"status":"GIAO_THANH_CONG"})
+            self.assertEqual(manual.status_code, 409, manual.text)
+            self.assertEqual(warehouse.patch(base + f"/shipments/{shipment_id}",
+                                             json={"shipping_fee":"1"}).status_code, 404)
+            for status in ("picked", "storing", "delivering", "delivered"):
+                self.carrier.status = status
+                sync = warehouse.post(base + f"/ghn/{shipment_id}/sync")
+                self.assertEqual(sync.status_code, 200, sync.text)
+                self.assertTrue(sync.json()["updated"])
 
             tracking_detail = warehouse.get(f"/api/v1/online-orders/{order_code}")
             self.assertEqual(tracking_detail.status_code, 200, tracking_detail.text)
@@ -2460,7 +2447,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(len(tracking_json["shipments"]), 1)
             self.assertEqual(
                 tracking_json["shipments"][0]["tracking_code"],
-                "CI-SHIPMENT-0001-UPDATED",
+                tracking_code,
             )
             self.assertEqual(tracking_json["shipments"][0]["status"], "GIAO_THANH_CONG")
             self.assertEqual(len(tracking_json["shipments"][0]["history"]), 5)
@@ -2518,11 +2505,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 FROM dbo.VAN_DON
                 WHERE MADH = ?;
             """, order_code).fetchone()
-            self.assertEqual(shipment[0], "Đội giao hàng Lạc Việt")
-            self.assertEqual(shipment[1], "CI-SHIPMENT-0001-UPDATED")
+            self.assertEqual(shipment[0], "GHN")
+            self.assertEqual(shipment[1], tracking_code)
             self.assertEqual(shipment[2], "GIAO_THANH_CONG")
             self.assertIsNotNone(shipment[3])
-            self.assertEqual(str(shipment[4]), "15000.00")
+            self.assertEqual(str(shipment[4]), "22500.00")
 
             shipment_events = int(cursor.execute("""
                 SELECT COUNT_BIG(*)
@@ -2540,7 +2527,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(order_delivery_event)
             self.assertEqual(order_delivery_event[0], "DANG_GIAO")
             self.assertEqual(order_delivery_event[1], "DA_GIAO")
-            self.assertEqual(order_delivery_event[2], "NHAN_VIEN")
+            self.assertEqual(order_delivery_event[2], "HE_THONG")
 
             auto_completed_event = cursor.execute("""
                 SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT
@@ -2597,6 +2584,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             def post_cod():
                 return store_client.post("/api/v1/storefront/orders", json=payload, headers=headers)
 
+            payload = self._quote(store_client, csrf, payload)
             checkout = post_cod()
             self.assertEqual(checkout.status_code, 201, checkout.text)
             cancelled_order = checkout.json()["order_code"]
@@ -2613,6 +2601,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             added = store_client.post("/api/v1/storefront/cart/items", headers=headers,
                                       json={"product_code": "CI-PROD", "quantity": 1})
             self.assertEqual(added.status_code, 200, added.text)
+            payload = self._quote(store_client, csrf, payload)
             expiring = post_cod()
             self.assertEqual(expiring.status_code, 201, expiring.text)
             expired_order = expiring.json()["order_code"]
@@ -2685,7 +2674,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
                 checkout_response = store.post(
                     "/api/v1/storefront/orders",
-                    json={
+                    json=self._quote(store, csrf, {
                         "receiver_name": f"Dispatch integrity {label}",
                         "receiver_phone": "0912345678",
                         "receiver_email": f"dispatch-{label.lower()}@example.test",
@@ -2693,7 +2682,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "commune_code": "20242",
                         "address_detail": f"Dispatch integrity {label}",
                         "payment_method": "COD",
-                    },
+                    }),
                     headers={
                         "X-CSRF-Token": csrf,
                         "Idempotency-Key": f"ci-dispatch-integrity-{label.lower()}",
@@ -2762,14 +2751,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(dispatched.status_code, 200, dispatched.text)
             out = snapshot_dispatch_stock()
             self.assertEqual(out, {key: value - 1 for key, value in before.items()})
+            previous = 0
             for decision in ("redeliver", "restock"):
-                created = warehouse.post(base + "/shipments", json={"carrier_name": "CI Logistics"})
+                created = warehouse.post(base + f"/ghn?previous_shipment_id={previous}")
                 self.assertEqual(created.status_code, 201, created.text)
-                shipment_id = created.json()["shipment_id"]
-                for step in ("GIAO_THAT_BAI", "DA_HOAN_VE"):
-                    result = warehouse.patch(base + f"/shipments/{shipment_id}/status", json={"status": step})
+                previous = created.json()["shipment_id"]
+                for step in ("delivery_fail", "returned"):
+                    self.carrier.status = step
+                    result = warehouse.post(base + f"/ghn/{previous}/sync")
                     self.assertEqual(result.status_code, 200, result.text)
-                self.assertEqual(result.json()["order_status"], "YEU_CAU_HOAN_TRA")
+                self.assertEqual(warehouse.get(base).json()["header"]["status"], "YEU_CAU_HOAN_TRA")
                 self.assertEqual(snapshot_dispatch_stock(), out)
                 payload = {"action": decision, "reference": "CI-INSPECT-1"}
                 self.assertEqual(warehouse.post(base + "/reconcile", json=payload).status_code, 403)

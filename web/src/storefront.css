@@ -365,10 +365,6 @@ button,input,select,textarea{font-family:inherit}
 .checkout-delivery-title{display:flex;align-items:flex-start;gap:10px;color:#bd5547}
 .checkout-delivery-title>div{flex:1}
 .checkout-delivery-title h2{font-size:16px}
-.checkout-delivery-team{display:grid;grid-template-columns:1fr auto;gap:5px 14px;padding-left:30px}
-.checkout-delivery-team strong{grid-column:1/-1;color:#46544b;font-size:14px}
-.checkout-delivery-team span{color:#849087;font-size:13px}
-.checkout-delivery-team b{color:#586a5d;font-size:13px;font-weight:600;text-align:right}
 .checkout-note-field{display:flex;flex-direction:column;justify-content:center;padding:18px 20px}
 .checkout-note-field textarea{min-height:76px!important;resize:vertical}
 .checkout-page .checkout-payment-panel{padding-top:17px}
@@ -416,9 +412,6 @@ button,input,select,textarea{font-family:inherit}
   .checkout-product-info{min-width:0}
   .checkout-product-info>img,.checkout-product-placeholder{width:46px;height:56px}
   .checkout-product-info b{font-size:13px}
-  .checkout-delivery-team{grid-template-columns:1fr;gap:5px;padding-left:30px}
-  .checkout-delivery-team strong{grid-column:auto}
-  .checkout-delivery-team b{text-align:left}
   .checkout-footer-actions{align-items:stretch;flex-direction:column-reverse}
   .checkout-footer-actions .shop-button{width:100%}
 }
@@ -519,10 +512,5 @@ button,input,select,textarea{font-family:inherit}
 .auth-feedback.error{border-color:#eed0cb;background:#fff6f4;color:#a33e32}
 .auth-feedback[role=alert]{font-weight:600}
 
-.delivery-options {display:grid;gap:8px}
-.delivery-options label {display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #e2e6df;border-radius:6px;font-size:14px;cursor:pointer}
-.delivery-options label:has(input:checked) {border-color:#d18b7f;background:#fff8f6}
-.delivery-options input {accent-color:#bd5547;flex:none;margin:0}
-.delivery-options b {margin-left:auto;font-size:13px;text-align:right}
 .ghn-quote {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;line-height:1.5;color:#526459}
 .ghn-quote button:disabled {opacity:.6;cursor:default}

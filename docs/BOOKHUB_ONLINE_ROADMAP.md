@@ -14,7 +14,7 @@ BookHub chạy hai luồng bán riêng nhưng chia sẻ dữ liệu sản phẩm
 
 ### Database
 
-Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cuối cùng cho storefront, tài khoản khách hàng, địa chỉ, giỏ hàng, đơn hàng, giữ hàng, thanh toán, vận đơn, tracking, quyền SQL tối thiểu, session và rate-limit dùng chung.
+Ba file `database/script.sql`, `database/sql_objects.sql` và `database/upgrade_ghn.sql` chứa schema cho storefront, tài khoản khách hàng, địa chỉ, giỏ hàng, đơn hàng, giữ hàng, thanh toán, vận đơn, tracking, quyền SQL tối thiểu, session và rate-limit dùng chung.
 
 ### Backend và bảo mật
 
@@ -31,14 +31,14 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cu�
 ### Giao diện
 
 - Shop: trang chủ, danh mục, tìm kiếm, chi tiết sản phẩm, giỏ hàng, checkout, tài khoản, địa chỉ, đơn hàng, tracking, tra cứu khách vãng lai và nút khách hàng chủ động hoàn tất đơn đã giao.
-- Admin: các phân hệ quản trị hiện tại và danh sách/chi tiết đơn online, xử lý đơn, tạo/cập nhật vận đơn giao hàng nội bộ, cập nhật hành trình và xác nhận COD. Nhân viên không có thao tác hoàn tất đơn thủ công.
+- Admin: các phân hệ quản trị hiện tại và danh sách/chi tiết đơn online, xử lý đơn, tạo, hủy và đồng bộ vận đơn GHN, theo dõi hành trình và xác nhận COD. Nhân viên không có thao tác hoàn tất đơn thủ công.
 - Caddy phục vụ Shop và Admin qua HTTPS; Admin truy cập tại `/admin/`, dịch vụ nội bộ bind `127.0.0.1:12345`.
 
 ## Các hạng mục cần tiếp tục
 
 ### P0 – cần nghiệm thu trên máy chủ thật trước khi mở bán
 
-1. Trên database mới, chạy `database/script.sql` rồi `database/sql_objects.sql`; kiểm tra SQL Login `bookhub_online_api` chỉ thuộc role `rl_OnlineStoreApi` và thử quyền bằng tài khoản dịch vụ.
+1. Trên database mới, chạy `database/script.sql`, `database/sql_objects.sql` rồi `database/upgrade_ghn.sql`. Kiểm tra SQL Login `bookhub_online_api` chỉ thuộc role `rl_OnlineStoreApi` và thử quyền bằng tài khoản dịch vụ.
 2. Sao lưu và bảo vệ file `.env`, đặc biệt `BOOKSTORE_SESSION_ENCRYPTION_KEY`; diễn tập backup/restore database.
 3. Kiểm thử Shop/Admin sau restart backend, xác nhận phiên vẫn dùng được và đăng nhập lại nếu bị thu hồi.
 4. Kiểm thử giới hạn tra cứu đơn qua IP thật sau Caddy; kiểm tra `Retry-After` khi vượt ngưỡng.
@@ -47,7 +47,7 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cu�
 
 ### P1 – hoàn thiện nghiệp vụ thương mại
 
-1. Giao hàng nội bộ: bổ sung phân công nhân viên giao hàng, giao diện tác nghiệp riêng cho người giao và xác nhận bàn giao/nhận hàng (ảnh hoặc chữ ký) nếu quy trình vận hành yêu cầu.
+1. Bổ sung số đo đóng gói thực tế theo sản phẩm và in tem GHN.
 2. Hậu mãi đơn online: yêu cầu đổi/trả, duyệt, kiểm tra hàng hoàn, cập nhật tồn và ghi nhận hoàn tiền có mã tham chiếu đối soát.
 3. Tài khoản khách: xác minh email, quên/đặt lại mật khẩu, cập nhật hồ sơ và quy trình khóa/mở tài khoản.
 4. Voucher online: mã khuyến mãi, điều kiện, thời hạn, hạn mức, số lượt và chống áp dụng trùng.
@@ -57,7 +57,7 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cu�
 
 1. Dashboard doanh thu online/offline, tỷ lệ chuyển đổi, hàng bán chạy, đơn hủy và hiệu quả voucher.
 2. Tìm kiếm nâng cao, đánh giá sách, yêu thích và gợi ý sản phẩm.
-3. Phân công nhân viên giao hàng nội bộ, giao diện tác nghiệp cho người giao hàng và xác nhận giao hàng (ảnh/chữ ký) nếu quy trình vận hành yêu cầu.
+3. Đối soát điều chỉnh cước sau khi GHN cân lại và hỗ trợ đơn nhiều kiện.
 4. Tối ưu chỉ mục/truy vấn, phân trang lịch sử, cache catalog và kiểm thử tải.
 5. Tách môi trường staging/production và CI/CD có bước phê duyệt triển khai.
 
@@ -69,7 +69,7 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cu�
 - Checkout phải tạo đơn, chi tiết và giữ hàng trong cùng transaction.
 - Hủy/hết hạn giải phóng giữ hàng đúng một lần.
 - Xuất kho giảm tồn vật lý và đổi trạng thái giữ hàng sang `DA_XUAT` cùng transaction.
-- Chỉ vận đơn nội bộ chuyển sang `GIAO_THANH_CONG` mới đưa đơn sang `DA_GIAO`.
+- Đơn online mới luôn lấy phí từ GHN. Khi GHN xác nhận giao thành công, BookHub chuyển đơn sang `DA_GIAO`.
 - Từ thời điểm `VAN_DON.NGAY_GIAO_THANH_CONG`, khách hàng có thể chủ động hoàn tất; nếu không thao tác, worker tự chuyển `DA_GIAO` sang `DA_HOAN_TAT` sau 24 giờ. Không cho nhân viên hoàn tất thủ công.
 - Trạng thái thanh toán COD vẫn được đối soát riêng; hoàn tất đơn không tự đồng nghĩa với COD đã thu.
 - VNPay chỉ được xác nhận bởi IPN hợp lệ; Return URL không phải bằng chứng thanh toán thành công.

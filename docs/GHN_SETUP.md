@@ -1,6 +1,8 @@
 # Kết nối Giao Hàng Nhanh với BookHub
 
-GHN là lựa chọn bổ sung ở trang thanh toán. Giao nội bộ vẫn là mặc định. Khi thiếu Token, Shop ID hoặc phần SQL của GHN, Shop chỉ hiện giao nội bộ. Đơn đã chọn GHN vẫn được bảo vệ khỏi thao tác vận đơn thủ công nếu tắt cấu hình.
+BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Khi khách chọn **Lấy phí GHN**, Shop mới hiển thị cước và tổng thanh toán. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
+
+Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env`. Nếu khởi động backend trực tiếp, có thể xóa dòng cấu hình phí cũ. Backend không còn đọc biến đó. Đã cài GHN theo bản `b71ef41` thì không cần nâng cấp SQL thêm.
 
 ## Cài đặt trên môi trường thử nghiệm
 
@@ -13,15 +15,22 @@ GHN là lựa chọn bổ sung ở trang thanh toán. Giao nội bộ vẫn là 
 
 ## Kiểm tra từ giỏ hàng đến giao hàng
 
-- Trong Shop chọn một sản phẩm còn hàng, điền địa chỉ hai cấp và số nhà, tên đường. Chọn **Giao Hàng Nhanh (GHN)** và **Lấy phí GHN**. Báo giá hiệu lực 10 phút, gắn với phiên, giỏ, địa chỉ và phương thức thanh toán. Đổi phường hoặc chuyển COD sang VNPay phải lấy lại phí. Khi không xác định được địa chỉ duy nhất, kiểm tra địa chỉ hoặc chọn giao nội bộ.
+- Trong Shop chọn một sản phẩm còn hàng, điền địa chỉ hai cấp và số nhà, tên đường. Chọn cách thanh toán và nhấn **Lấy phí GHN**. Báo giá hiệu lực 10 phút, gắn với phiên, giỏ, địa chỉ và phương thức thanh toán. Đổi phường hoặc chuyển COD sang VNPay phải lấy lại phí. Khi không xác định được địa chỉ duy nhất, kiểm tra lại địa chỉ và lấy phí lần nữa.
 - Kiểm tra tổng và đặt đơn. Đối với COD, GHN thu hộ tổng giá hàng và phí khách đã duyệt. Với đơn VNPay đã thanh toán, tiền thu hộ bằng 0. Shop trả phí dịch vụ cho GHN trong cả hai trường hợp. Phí tại thời điểm tạo vận đơn được lưu riêng, không thay đổi số tiền trên đơn hàng.
 - Vào **Đơn hàng online** trong Admin, xác nhận, chuẩn bị rồi xuất kho. Đối chiếu kiện và nhấn **Tạo vận đơn GHN**. Nếu mất phản hồi, mở lại chi tiết và thử lại cùng thao tác. BookHub dùng cùng mã yêu cầu cho đến khi có vận đơn, kể cả khi GHN đã nhận yêu cầu trước đó. Không tạo thêm thủ công trên cổng GHN.
 - Chọn **Đồng bộ GHN** hoặc chờ webhook. Backend tra cứu lại mã vận đơn, mã yêu cầu và Shop ID từ GHN, chỉ cập nhật vận đơn mới nhất. Theo dõi kết quả trong lịch sử giao hàng Admin và trang tra cứu đơn của khách. Trạng thái giao thành công không tự xác nhận COD. Quản lý xác nhận sau đối soát.
 - Quản lý hoặc Admin có thể **Hủy vận đơn GHN** trước khi lấy hàng. Sau khi GHN xác nhận hủy hoặc hoàn về, kiểm nhận hàng thật rồi chọn nhập lại hoặc giao lại. Giao lại sinh mã yêu cầu mới và không xuất kho lần hai. Sự cố mất, hỏng, tiêu hủy và hoàn một phần cần đối soát riêng. Tích hợp này không tự hoàn tiền hay nhập kho một phần.
 
+## Đơn đang xử lý khi nâng cấp
+
+- Đơn đã có vận đơn GHN tiếp tục đồng bộ bình thường. Nếu cấu hình thiếu hoặc sai môi trường, kiểm tra tài khoản GHN trước khi xuất kho.
+- Đơn cũ chưa có vận đơn, hoặc đã kiểm nhận để giao lại, cần quản lý bấm **Chuẩn bị giao qua GHN** ở bước đang chuẩn bị hoặc đang giao. BookHub kiểm tra tuyến, giữ nguyên số tiền khách đã chốt và để nhà sách chịu chênh lệch cước. Sau khi xuất kho, nhấn **Tạo vận đơn GHN** riêng để gửi yêu cầu lấy hàng.
+- Chỉ vận đơn cũ đang trên đường mới còn thao tác cập nhật trạng thái thủ công cho đến khi giao xong hoặc hoàn về. Admin không thể tạo thêm vận đơn thủ công, đổi hãng hoặc nhập cước.
+- Giỏ hàng mở từ trước khi nâng cấp cần tải lại và lấy phí mới.
+
 ## Thông số và giới hạn
 
-BookHub đang hỗ trợ một kiện nhẹ dưới 20 kg, giá trị nguyên đồng tối đa 5 triệu đồng. Khách có thể tách đơn hoặc chọn giao nội bộ khi vượt giới hạn. Tham số dưới đây là ước tính do danh mục chưa có số đo từng SKU. Cần cân đo và hiệu chỉnh theo hàng thực tế trước khi bật sản xuất.
+BookHub đang hỗ trợ một kiện nhẹ dưới 20 kg, giá trị nguyên đồng tối đa 5 triệu đồng. Khách cần tách đơn khi vượt giới hạn. Tham số dưới đây là ước tính do danh mục chưa có số đo từng SKU. Cần cân đo và hiệu chỉnh theo hàng thực tế trước khi bật sản xuất.
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---:|---|

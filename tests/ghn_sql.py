@@ -37,6 +37,16 @@ def check_ghn(case, app, execute_file):
         order = dict(**address, receiver_name="BookHub CI", receiver_phone="0900000000",
                      shipping_method="GHN", expected_total=171800, ghn_quote=quoted.json()["quote"])
         headers["Idempotency-Key"] = "ghn-ci-1"
+        for bad in (dict(order, shipping_method="INTERNAL"), dict(order, shipping_fee=0),
+                    {k:v for k,v in order.items() if k != "ghn_quote"}):
+            case.assertEqual(shop.post(store + "/orders", json=bad, headers=headers).status_code, 422)
+        with patch.dict(os.environ, {"BOOKSTORE_GHN_TOKEN":""}):
+            unavailable = shop.get(store + "/cart").json()
+            case.assertFalse(unavailable["ghn_available"])
+            case.assertIsNone(unavailable["total"])
+            case.assertEqual(shop.post(quote_path, json=address, headers=headers).status_code, 503)
+            case.assertEqual(shop.post(store + "/orders", json=order, headers=headers).status_code, 503)
+        case.assertEqual(shop.get(store + "/cart").json()["revision"], cart["revision"])
         wrong = shop.post(store + "/orders", json=dict(order, address_detail="Changed"), headers=headers)
         case.assertEqual(wrong.status_code, 409, wrong.text)
         placed = shop.post(store + "/orders", json=order, headers=headers)
@@ -51,7 +61,7 @@ def check_ghn(case, app, execute_file):
             response = warehouse.patch(base + "/status", json={"status":status})
             case.assertEqual(response.status_code, 200, response.text)
         manual = warehouse.post(base + "/shipments", json={"carrier_name":"Lạc Việt"})
-        case.assertEqual(manual.status_code, 409)
+        case.assertEqual(manual.status_code, 404)
         provider.lose_response = True
         case.assertEqual(warehouse.post(create).status_code, 502)
         created = warehouse.post(create)
@@ -99,3 +109,28 @@ def check_ghn(case, app, execute_file):
         case.assertEqual(final["header"]["payment_status"], "COD_CHO_THU")
         case.assertEqual(len(final["shipments"][0]["history"]), 3)
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
+
+        # Existing open orders have a contractual total, even if the current GHN fee differs.
+        db.cursor().execute("""
+            INSERT INTO dbo.DON_HANG_ONLINE
+              (MADH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,
+               TINH_THANH,PHUONG_XA,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
+            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000',
+                    N'Đà Nẵng',N'Phường Hải Châu',N'Địa chỉ thử nghiệm',15000);
+            INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
+              (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+            VALUES ('CI-LEGACY','CI-GHN',N'GHN test',150000,0,1);
+        """)
+        manager.app.state.online_db_factory = warehouse.app.state.online_db_factory = app.state.online_db_factory
+        legacy = "/api/v1/online-orders/CI-LEGACY"
+        case.assertEqual(warehouse.post(legacy + "/ghn/prepare").status_code, 403)
+        case.assertEqual(warehouse.patch(legacy + "/status", json={"status":"DANG_GIAO"}).status_code, 409)
+        prepared = manager.post(legacy + "/ghn/prepare")
+        case.assertEqual(prepared.status_code, 200, prepared.text)
+        case.assertEqual(prepared.json()["carrier_fee"], 21800)
+        case.assertEqual(provider.calls[-1][-1]["cod_value"], 165000)
+        case.assertEqual(manager.post(legacy + "/ghn/prepare").status_code, 409)
+        kept = manager.get(legacy).json()
+        case.assertTrue(kept["ghn"]["ready"])
+        case.assertEqual(Decimal(str(kept["header"]["total"])), 165000)
+        case.assertEqual(kept["shipments"], [])

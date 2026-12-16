@@ -10,6 +10,7 @@ Mở SQL Server Management Studio bằng tài khoản DBA/sysadmin và làm theo
 2. Mở `database/script.sql` trong SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Nếu mật khẩu có dấu nháy đơn, hãy viết hai dấu nháy đơn liên tiếp. Hai biến lần lượt dành cho `admin` và `bookhub_online_api`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chạy toàn bộ `database/script.sql`. Script tạo database `CSDLQLNHASACH`, schema gốc, role và SQL Login/User dịch vụ. Script chủ ý dừng nếu database `CSDLQLNHASACH` đã tồn tại; không dùng nó để nâng cấp database đang vận hành.
 4. Chọn database `CSDLQLNHASACH` rồi chạy toàn bộ `database/sql_objects.sql` để cài view, stored procedure, trigger và quyền SQL.
+5. Trên cùng database, chạy [upgrade_ghn.sql](../database/upgrade_ghn.sql) và [cấu hình GHN](GHN_SETUP.md) để nhận đơn online.
 
 ### Cập nhật từ bản BookHub Online đã có dữ liệu
 
@@ -17,7 +18,7 @@ Sao lưu và khôi phục sang một máy chủ thử nghiệm trước. Cả ha
 
 1. Đối chiếu các bảng với `database/script.sql`, đặc biệt là `THUOC_DMS` và bốn cột `SAN_PHAM.MO_TA_NGAN`, `MO_TA_CHI_TIET`, `HIEN_THI_ONLINE`, `NGAY_CAP_NHAT_WEB`. Nếu còn thiếu, cần chuyển đổi schema riêng trước khi áp dụng. Không chạy lại script cài mới trên dữ liệu cũ.
 2. Tạm dừng API và tác vụ nền. Chạy `database/upgrade_online_fulfillment.sql` trên bản sao trước rồi chạy `database/sql_objects.sql`. Kiểm tra danh sách đơn thiếu giữ hàng do script trả về. Triển khai backend và hai giao diện cùng phiên bản sau khi kiểm thử. Backend mới đọc thêm các trường từ `vw_ThongTinSanPham` và truyền nội dung web vào `sp_LuuSanPham`.
-3. Thử tạo và sửa sách, sản phẩm khác, chọn tác giả, thể loại và danh mục. Kiểm tra khi ẩn sản phẩm, khi bật lại và khi chỉ cập nhật thông tin tại quầy. Thử thêm vào giỏ, đặt hàng và kiểm tra số lượng khả dụng.
+3. Nếu chưa cài GHN, chạy [upgrade_ghn.sql](../database/upgrade_ghn.sql) sau khi cài thủ tục. Cấu hình GHN trước khi đặt thử. Thử tạo và sửa sách, sản phẩm khác, chọn tác giả, thể loại và danh mục. Kiểm tra khi ẩn sản phẩm, khi bật lại và khi chỉ cập nhật thông tin tại quầy. Thử thêm vào giỏ, đặt hàng và kiểm tra số lượng khả dụng.
 4. Kiểm tra quyền của quản lý và nhân viên kho. Nội dung web và danh mục sách được ghi qua thủ tục. Các tích hợp cũ ghi trực tiếp các trường này cần chuyển sang thủ tục tương ứng. Quyền cập nhật `SLTON` khi xuất kho và quyền quản lý ảnh vẫn được giữ.
 
 Khi cần quay lại bản trước, khôi phục cả database và backend tương ứng. Chạy lại riêng file thủ tục cũ có thể không khôi phục đầy đủ quyền cũ.

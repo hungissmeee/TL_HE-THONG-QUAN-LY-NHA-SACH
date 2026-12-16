@@ -176,4 +176,4 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 
 ### Giới hạn vận hành hiện tại
 
-Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Admin hiện có màn hình/API xử lý đơn online và vận đơn nội bộ; các phần chưa có gồm phân công shipper riêng, bằng chứng bàn giao (ảnh/chữ ký), quy trình đổi trả đơn online và đối soát hoàn tiền.
+Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Mọi đơn online mới phải có báo giá [GHN](../docs/GHN_SETUP.md). Gọi `POST /api/v1/storefront/shipping/ghn/quote` với địa chỉ, phương thức thanh toán và `cart_revision`. Khi đặt đơn, gửi lại `cart_revision`, `ghn_quote` và `expected_total`. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí mới. Admin chỉ tạo vận đơn qua GHN.

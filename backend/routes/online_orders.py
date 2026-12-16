@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import logging
 from datetime import date
-from decimal import Decimal
 from typing import Literal
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
+from backend.routes.storefront import get_online_db
 from backend import reservations, ghn, ghn_orders
 
 logger = logging.getLogger("bookstore.web.online_orders")
@@ -40,85 +39,6 @@ class OrderStatusWrite(BaseModel):
         "DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO", "DA_HUY",
     ]
     note: str | None = Field(default=None, max_length=500)
-
-
-class ShipmentCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    carrier_name: str = Field(min_length=2, max_length=100)
-    tracking_code: str | None = Field(default=None, max_length=100)
-    tracking_url: str | None = Field(default=None, max_length=1000)
-    shipping_fee: Decimal = Field(default=Decimal("0"), ge=0, max_digits=15, decimal_places=2)
-    note: str | None = Field(default=None, max_length=500)
-
-    @field_validator("carrier_name")
-    @classmethod
-    def validate_carrier_name(cls, value: str) -> str:
-        value = value.strip()
-        if len(value) < 2:
-            raise ValueError("Đơn vị vận chuyển phải có ít nhất 2 ký tự.")
-        return value
-
-    @field_validator("tracking_code", "note")
-    @classmethod
-    def normalize_optional_text(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
-
-    @field_validator("tracking_url")
-    @classmethod
-    def validate_tracking_url(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        value = value.strip()
-        parsed = urlsplit(value)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-            or parsed.username is not None
-            or parsed.password is not None
-        ):
-            raise ValueError("Link tra cứu phải là URL HTTP hoặc HTTPS hợp lệ.")
-        return value
-
-
-class ShipmentDetailsWrite(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    carrier_name: str | None = Field(default=None, min_length=2, max_length=100)
-    tracking_code: str | None = Field(default=None, max_length=100)
-    tracking_url: str | None = Field(default=None, max_length=1000)
-    shipping_fee: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
-
-    @field_validator("carrier_name")
-    @classmethod
-    def validate_carrier_name(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        if len(value) < 2:
-            raise ValueError("Đơn vị vận chuyển phải có ít nhất 2 ký tự.")
-        return value
-
-    @field_validator("tracking_code")
-    @classmethod
-    def normalize_tracking_code(cls, value: str | None) -> str | None:
-        return value.strip() or None if value is not None else None
-
-    @field_validator("tracking_url")
-    @classmethod
-    def validate_tracking_url(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        value = value.strip()
-        parsed = urlsplit(value)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-            or parsed.username is not None
-            or parsed.password is not None
-        ):
-            raise ValueError("Link tra cứu phải là URL HTTP hoặc HTTPS hợp lệ.")
-        return value
 
 
 class ShipmentStatusWrite(BaseModel):
@@ -575,6 +495,9 @@ def update_online_order_status(
                     detail="Thanh toán chưa hợp lệ hoặc chưa được xác nhận. Không thể xuất kho.",
                 )
 
+            shipping = ghn_orders.selection(cursor, order_code)
+            if not shipping or not shipping["ready"]:
+                raise HTTPException(409, "Cần chuẩn bị GHN đúng cửa hàng và môi trường trước khi xuất kho.")
             _dispatch_order(cursor, order_code)
         _record_order_change(cursor, order_code, username, current_status, payload.status, payload.note)
         db.commit()
@@ -590,172 +513,13 @@ def update_online_order_status(
         cursor.close()
 
 
-@router.post("/{order_code}/shipments", status_code=201)
-def create_online_shipment(
-    order_code: str,
-    payload: ShipmentCreate,
-    context: AuthenticatedContext = Depends(get_authenticated_context),
-):
-    username, _, _ = _require_online_orders(context)
-    db = context.db.get_connection()
-    cursor = db.cursor()
-    try:
-        ghn_orders.require_manual(cursor, order_code)
-        cursor.execute("""
-            SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
-            FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
-            WHERE MADH = ?;
-        """, order_code)
-        order = cursor.fetchone()
-        if order is None:
-            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
-        if str(order[0]) != "DANG_GIAO":
-            raise HTTPException(
-                status_code=409,
-                detail="Chỉ tạo vận đơn khi đơn hàng đã được xuất kho và chuyển sang trạng thái đang giao.",
-            )
-        if str(order[1]) not in {"THANH_CONG", "COD_CHO_THU", "COD_DA_THU"}:
-            raise HTTPException(status_code=409, detail="Thanh toán của đơn chưa hợp lệ để tạo vận đơn.")
-
-        cursor.execute("""
-            SELECT TOP (1) MAVD
-            FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
-            WHERE MADH = ?
-              AND TRANGTHAI NOT IN ('GIAO_THANH_CONG', 'DA_HOAN_VE')
-            ORDER BY MAVD DESC;
-        """, order_code)
-        if cursor.fetchone() is not None:
-            raise HTTPException(status_code=409, detail="Đơn hàng đã có vận đơn đang xử lý.")
-
-        if payload.tracking_code:
-            cursor.execute("""
-                SELECT TOP (1) MAVD
-                FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
-                WHERE DON_VI_VAN_CHUYEN = ? AND MA_VAN_DON = ?;
-            """, payload.carrier_name, payload.tracking_code)
-            if cursor.fetchone() is not None:
-                raise HTTPException(status_code=409, detail="Mã vận đơn này đã được sử dụng.")
-
-        cursor.execute("""
-            INSERT INTO dbo.VAN_DON
-                (MADH, DON_VI_VAN_CHUYEN, MA_VAN_DON, URL_TRA_CUU,
-                 PHI_VAN_CHUYEN, TRANGTHAI)
-            OUTPUT INSERTED.MAVD
-            VALUES (?, ?, ?, ?, ?, 'CHO_LAY_HANG');
-        """, order_code, payload.carrier_name, payload.tracking_code,
-            payload.tracking_url, payload.shipping_fee)
-        inserted = cursor.fetchone()
-        if inserted is None:
-            raise RuntimeError("Không thể lấy mã vận đơn vừa tạo.")
-        shipment_id = int(inserted[0])
-        cursor.execute("""
-            INSERT INTO dbo.LICH_SU_VAN_DON
-                (MAVD, TRANGTHAI, MO_TA, DIEM_CAP_NHAT)
-            VALUES (?, 'CHO_LAY_HANG', ?, NULL);
-        """, shipment_id, payload.note or "Đã tạo vận đơn.")
-        db.commit()
-        return {
-            "created": True,
-            "order_code": order_code,
-            "shipment_id": shipment_id,
-            "status": "CHO_LAY_HANG",
-        }
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as exc:
-        db.rollback()
-        logger.exception("Không thể tạo vận đơn cho đơn %s", order_code)
-        raise HTTPException(status_code=400, detail="Không thể tạo vận đơn.") from exc
-    finally:
-        cursor.close()
-
-
-@router.patch("/{order_code}/shipments/{shipment_id}")
-def update_online_shipment_details(
-    order_code: str,
-    shipment_id: int,
-    payload: ShipmentDetailsWrite,
-    context: AuthenticatedContext = Depends(get_authenticated_context),
-):
+@router.post("/{order_code}/ghn/prepare")
+def prepare_legacy_ghn(order_code: str, context: AuthenticatedContext = Depends(get_authenticated_context),
+                       connection=Depends(get_online_db)):
     _require_online_orders(context)
-    fields = payload.model_fields_set
-    if not fields:
-        raise HTTPException(status_code=422, detail="Cần cung cấp ít nhất một trường cần cập nhật.")
-    if "carrier_name" in fields and payload.carrier_name is None:
-        raise HTTPException(status_code=422, detail="Đơn vị vận chuyển không được để trống.")
-    if "shipping_fee" in fields and payload.shipping_fee is None:
-        raise HTTPException(status_code=422, detail="Phí vận chuyển không được để trống.")
-
-    column_map = {
-        "carrier_name": "DON_VI_VAN_CHUYEN",
-        "tracking_code": "MA_VAN_DON",
-        "tracking_url": "URL_TRA_CUU",
-        "shipping_fee": "PHI_VAN_CHUYEN",
-    }
-    values = {
-        "carrier_name": payload.carrier_name,
-        "tracking_code": payload.tracking_code,
-        "tracking_url": payload.tracking_url,
-        "shipping_fee": payload.shipping_fee,
-    }
-    db = context.db.get_connection()
-    cursor = db.cursor()
-    try:
-        ghn_orders.require_manual(cursor, order_code)
-        cursor.execute("""
-            SELECT TRANGTHAI
-            FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
-            WHERE MAVD = ? AND MADH = ?;
-        """, shipment_id, order_code)
-        shipment = cursor.fetchone()
-        if shipment is None:
-            raise HTTPException(status_code=404, detail="Không tìm thấy vận đơn.")
-        if str(shipment[0]) in {"GIAO_THANH_CONG", "DA_HOAN_VE"}:
-            raise HTTPException(status_code=409, detail="Không thể sửa thông tin vận đơn đã kết thúc.")
-
-        if "tracking_code" in fields and payload.tracking_code:
-            carrier_name = payload.carrier_name
-            if carrier_name is None:
-                cursor.execute("""
-                    SELECT DON_VI_VAN_CHUYEN
-                    FROM dbo.VAN_DON
-                    WHERE MAVD = ? AND MADH = ?;
-                """, shipment_id, order_code)
-                carrier_name = cursor.fetchone()[0]
-            cursor.execute("""
-                SELECT TOP (1) MAVD
-                FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
-                WHERE DON_VI_VAN_CHUYEN = ?
-                  AND MA_VAN_DON = ?
-                  AND MAVD <> ?;
-            """, carrier_name, payload.tracking_code, shipment_id)
-            if cursor.fetchone() is not None:
-                raise HTTPException(status_code=409, detail="Mã vận đơn này đã được sử dụng.")
-
-        assignments = []
-        parameters = []
-        for field_name in ("carrier_name", "tracking_code", "tracking_url", "shipping_fee"):
-            if field_name in fields:
-                assignments.append(f"{column_map[field_name]} = ?")
-                parameters.append(values[field_name])
-        parameters.extend((shipment_id, order_code))
-        cursor.execute(
-            "UPDATE dbo.VAN_DON SET " + ", ".join(assignments)
-            + " WHERE MAVD = ? AND MADH = ?;",
-            *parameters,
-        )
-        db.commit()
-        return {"updated": True, "shipment_id": shipment_id}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as exc:
-        db.rollback()
-        logger.exception("Không thể sửa vận đơn %s của đơn %s", shipment_id, order_code)
-        raise HTTPException(status_code=400, detail="Không thể cập nhật thông tin vận đơn.") from exc
-    finally:
-        cursor.close()
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ quản lý hoặc Admin được chuyển đơn cũ sang GHN.")
+    return ghn_orders.prepare_legacy(connection, order_code)
 
 
 @router.patch("/{order_code}/shipments/{shipment_id}/status")
@@ -769,7 +533,7 @@ def update_online_shipment_status(
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
-        ghn_orders.require_manual(cursor, order_code)
+        ghn_orders.require_legacy_shipment(cursor, order_code)
         cursor.execute("""
             SELECT V.TRANGTHAI, D.TRANGTHAI
             FROM dbo.VAN_DON V WITH (UPDLOCK, HOLDLOCK)

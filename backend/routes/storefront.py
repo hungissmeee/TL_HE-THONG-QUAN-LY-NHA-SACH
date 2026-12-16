@@ -153,20 +153,10 @@ class OrderCreate(BaseModel):
     note: str | None = Field(default=None, max_length=500)
     payment_method: Literal["COD", "VNPAY"]
     save_address: bool = False
-    expected_total: Decimal | None = Field(default=None, ge=0, decimal_places=2)
-    cart_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-
-    shipping_method: Literal["INTERNAL", "GHN"] = "INTERNAL"
-    ghn_quote: str | None = Field(default=None, min_length=1, max_length=2048)
-
-    @model_validator(mode="after")
-    def validate_carrier(self):
-        if self.shipping_method == "GHN":
-            if not self.ghn_quote or not self.cart_revision or self.expected_total is None:
-                raise ValueError("Hãy lấy phí GHN và kiểm tra tổng thanh toán trước khi đặt.")
-        elif self.ghn_quote is not None:
-            raise ValueError("Không dùng báo giá GHN cho giao hàng nội bộ.")
-        return self
+    expected_total: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    cart_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    shipping_method: Literal["GHN"] = "GHN"
+    ghn_quote: str = Field(min_length=1, max_length=2048)
 
     @field_validator("receiver_email", mode="before")
     @classmethod
@@ -1389,8 +1379,7 @@ def get_cart(
         cart_id = _ensure_cart(cursor, session)
         connection.commit()
         cart = storefront_catalog.cart_payload(cursor, cart_id)
-        if ghn.configured() and ghn_orders.installed(cursor):
-            cart["ghn_available"] = True
+        cart["ghn_available"] = bool(ghn.configured() and ghn_orders.installed(cursor))
         return cart
     except Exception:
         connection.rollback()
@@ -1561,16 +1550,9 @@ def create_store_order(
 
     session_hash = hash_session_key(session["session_id"])
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
-    fingerprint_fields = payload.model_dump(mode="json", exclude={"expected_total"})
-    # A refreshed quote for the same cart, destination and price is still the same purchase.
-    fingerprint_fields.pop("ghn_quote")
-    if payload.shipping_method == "INTERNAL":
-        fingerprint_fields.pop("shipping_method")
-    else:
-        fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
-    if payload.cart_revision is None:
-        # Older clients must still be able to retry a previously submitted order.
-        fingerprint_fields.pop("cart_revision")
+    # Renewing a quote at the same price does not create a new purchase.
+    fingerprint_fields = payload.model_dump(mode="json", exclude={"ghn_quote"})
+    fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
     request_fingerprint = hashlib.sha256(
         json.dumps(fingerprint_fields, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
@@ -1672,19 +1654,17 @@ def create_store_order(
             subtotal += line_total
             order_lines.append((code, str(row[1]), price, vat, qty))
 
-        shipping_fee = storefront_catalog.shipping_fee()
-        if payload.cart_revision is not None:
-            revision = storefront_catalog.cart_revision(
-                cart_id, ((code, qty, price) for code, _, price, _, qty in order_lines), shipping_fee,
-            )
-            if revision != payload.cart_revision:
-                raise HTTPException(status_code=409, detail="Giỏ hàng hoặc giá đã thay đổi. Hãy kiểm tra lại trước khi đặt.")
-        if payload.shipping_method == "GHN":
-            config = ghn.require_config()
-            verified = ghn.verify_quote(config, payload, session_hash)
-            shipping_fee = verified[0]
+        revision = storefront_catalog.cart_revision(
+            cart_id, ((code, qty, price) for code, _, price, _, qty in order_lines),
+        )
+        if revision != payload.cart_revision:
+            raise HTTPException(status_code=409, detail="Giỏ hàng hoặc giá đã thay đổi. Hãy kiểm tra lại trước khi đặt.")
+        config = ghn.require_config()
+        if not ghn_orders.installed(cursor):
+            raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
+        shipping_fee, province, ward, package = ghn.verify_quote(config, payload, session_hash)
         total = subtotal + shipping_fee
-        if payload.expected_total is not None and payload.expected_total != total:
+        if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()
         customer_code = session.get("customer_code")
@@ -1705,8 +1685,7 @@ def create_store_order(
             payload.note.strip() if payload.note else None,
             shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
 
-        if payload.shipping_method == "GHN":
-            ghn_orders.save_selection(cursor, order_code, config, verified)
+        ghn_orders.save_selection(cursor, order_code, config, province, ward, package)
 
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", hold_minutes)

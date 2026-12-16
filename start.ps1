@@ -85,6 +85,11 @@ foreach ($Line in ($CurrentEnv -split "\r?\n")) {
         $Line = 'BOOKSTORE_API_FORWARDED_ALLOW_IPS=127.0.0.1'
     }
 
+    # Remove the retired fixed fee from existing installations.
+    if ($Line -match '^\s*(?:export\s+)?BOOKSTORE_ONLINE_SHIPPING_FEE\s*=') {
+        continue
+    }
+
     # Cookie Secure is derived from the original request scheme (HTTPS Shop / HTTP Admin).
     if ($Line -match '^\s*BOOKSTORE_COOKIE_SECURE\s*=') {
         continue

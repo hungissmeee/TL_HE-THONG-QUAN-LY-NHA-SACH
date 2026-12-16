@@ -23,7 +23,8 @@ def ghn_settings():
 
 class FakeGhn:
     """Model the public JSON contract, including idempotent create and omitted callbacks."""
-    def __init__(self):
+    def __init__(self, prefix="GHN"):
+        self.prefix = prefix
         self.orders = {}
         self.calls = []
         self.status = "ready_to_pick"
@@ -47,7 +48,7 @@ class FakeGhn:
         elif url.endswith("/create"):
             assert json["to_ward_name"] == "Phường Hải Châu" and json["is_new_to_address"]
             client = json["client_order_code"]
-            code = self.orders.setdefault(client, "GHN" + str(len(self.orders) + 1))
+            code = self.orders.setdefault(client, self.prefix + str(len(self.orders) + 1))
             if self.lose_response:
                 self.lose_response = False
                 raise httpx.ReadTimeout("Simulated lost response")
@@ -133,6 +134,14 @@ class GhnTests(unittest.TestCase):
             with patch.dict(self.cart, update), self.assertRaises(HTTPException):
                 self.quote()
         self.assertFalse(self.provider.calls)
+
+    def test_checkout_needs_ghn_for_both_payment_methods(self):
+        for payment in ("COD", "VNPAY"):
+            self.payload.payment_method = payment
+            valid = self.checkout(self.quote()).model_dump()
+            for field in ("ghn_quote", "cart_revision", "expected_total"):
+                with self.subTest(payment=payment, missing=field), self.assertRaises(ValueError):
+                    OrderCreate(**{k:v for k,v in valid.items() if k != field})
 
     def test_invalid_method_pair_is_rejected(self):
         order = self.checkout(self.quote())

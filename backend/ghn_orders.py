@@ -25,31 +25,38 @@ MESSAGES = {
 
 
 def installed(cursor):
-    cursor.execute("SELECT OBJECT_ID(N'dbo.GHN_DON_HANG', N'U'), OBJECT_ID(N'dbo.sp_DongBoGHN', N'P');")
+    cursor.execute("""
+        SELECT OBJECT_ID(N'dbo.GHN_DON_HANG', N'U'), OBJECT_ID(N'dbo.GHN_VAN_DON', N'U'),
+               OBJECT_ID(N'dbo.sp_DongBoGHN', N'P');
+    """)
     return all(x is not None for x in cursor.fetchone())
 
 
 def selection(cursor, order_code):
-    # Old databases and internal delivery continue working without the optional migration.
+    # Old orders can still be viewed before installing the shipping schema.
     if not installed(cursor):
         return None
     cursor.execute("""
-        SELECT MOI_TRUONG, KHOI_LUONG, DAI, RONG, CAO
+        SELECT MOI_TRUONG, KHOI_LUONG, DAI, RONG, CAO, SHOP_ID
         FROM dbo.GHN_DON_HANG WHERE MADH = ?;
     """, order_code)
     row = cursor.fetchone()
     if row:
-        return dict(environment=row[0], weight=row[1], length=row[2], width=row[3], height=row[4])
+        config = ghn.configured()
+        return dict(environment=row[0], weight=row[1], length=row[2], width=row[3], height=row[4],
+                    ready=bool(config and row[0] == config.environment and row[5] == config.shop_id))
     return None
 
 
-def require_manual(cursor, order_code):
-    if selection(cursor, order_code):
+def require_legacy_shipment(cursor, order_code):
+    if not installed(cursor):
+        raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
+    cursor.execute("SELECT 1 FROM dbo.GHN_DON_HANG WHERE MADH = ?;", order_code)
+    if cursor.fetchone():
         raise HTTPException(409, "Đơn GHN chỉ được tạo và cập nhật qua dịch vụ GHN.")
 
 
-def save_selection(cursor, order_code, config, verified):
-    _, province, ward, parcel = verified
+def save_selection(cursor, order_code, config, province, ward, parcel):
     cursor.execute("""
         INSERT INTO dbo.GHN_DON_HANG
             (MADH, MOI_TRUONG, SHOP_ID, TEN_TINH, TEN_XA, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
@@ -69,6 +76,50 @@ def transaction(db):
         raise
     finally:
         cursor.close()
+
+
+def _legacy_order(cursor, code):
+    if not installed(cursor):
+        raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
+    cursor.execute("""
+        SELECT D.TINH_THANH, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
+               T.TIEN_HANG - T.TIEN_GIAM, T.TONG_THANH_TOAN,
+               (SELECT SUM(CT.SOLUONG) FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH)
+        FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+        WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
+          AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG', 'COD_CHO_THU')
+          AND NOT EXISTS (SELECT 1 FROM dbo.GHN_DON_HANG G WHERE G.MADH = D.MADH)
+          AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON V WHERE V.MADH = D.MADH AND V.TRANGTHAI <> 'DA_HOAN_VE');
+    """, code)
+    row = cursor.fetchone()
+    if not row or not row[6]:
+        raise HTTPException(409, "Chỉ chuyển đơn cũ đang chuẩn bị hoặc chờ tạo vận đơn sang GHN.")
+    return tuple(row)
+
+
+def prepare_legacy(db, code):
+    """Attach an unshipped legacy order without modifying its agreed price or dispatching it."""
+    config = ghn.require_config()
+    if config.environment == "production" and code.strip().upper().startswith("DHBH"):
+        raise HTTPException(409, "Đơn dữ liệu mẫu chỉ được dùng với GHN thử nghiệm.")
+    with transaction(db) as cursor:
+        snapshot = _legacy_order(cursor, code)
+    city, commune, street, payment, subtotal, total, quantity = snapshot
+    package = ghn.parcel(quantity, subtotal)
+    province, ward, route = ghn.destination(config, city, commune, street)
+    cod = total if payment == "COD_CHO_THU" else 0
+    if int(cod) != cod or not 0 <= cod <= 50_000_000:
+        raise HTTPException(409, "Cần đối soát số tiền thu hộ của đơn cũ.")
+    # Check route availability with the original COD. The shop absorbs any difference.
+    data = ghn.request(config, "/v2/shipping-order/fee", body={**package, **route, "cod_value": int(cod)})
+    if type(data.get("total")) is not int or data["total"] < 0:
+        raise ghn.bad_response()
+    with transaction(db) as cursor:
+        if _legacy_order(cursor, code) != snapshot:
+            raise HTTPException(409, "Đơn đã thay đổi. Hãy tải lại chi tiết.")
+        save_selection(cursor, code, config, province, ward, package)
+    return {"prepared": True, "carrier_fee": data["total"]}
 
 
 def _dispatch_snapshot(cursor, config, order_code, previous_id):

@@ -2,11 +2,8 @@
 
 import hashlib
 import json
-import os
 from collections.abc import Iterable
-from decimal import Decimal, InvalidOperation
-
-from fastapi import HTTPException
+from decimal import Decimal
 
 from backend.product_urls import build_product_url
 
@@ -85,20 +82,10 @@ def checkout_products(cursor, product_codes: list[str]) -> dict:
     return {str(row[0]): row for row in cursor.fetchall()}
 
 
-def shipping_fee() -> Decimal:
-    try:
-        fee = Decimal(os.getenv("BOOKSTORE_ONLINE_SHIPPING_FEE", "30000"))
-        if fee.is_finite() and 0 <= fee < 10**13 and fee == fee.quantize(Decimal("0.01")):
-            return fee
-    except InvalidOperation:
-        pass
-    raise HTTPException(status_code=503, detail="Cấu hình phí vận chuyển không hợp lệ.")
-
-
-def cart_revision(cart_id: int, lines: Iterable[tuple[str, int, Decimal]], shipping: Decimal) -> str:
+def cart_revision(cart_id: int, lines: Iterable[tuple[str, int, Decimal]]) -> str:
     """Identify the quoted basket independently of display order and current availability."""
     items = sorted((code, quantity, format(price, ".2f")) for code, quantity, price in lines)
-    quote = json.dumps([cart_id, items, format(shipping, ".2f")], separators=(",", ":"))
+    quote = json.dumps([cart_id, items], separators=(",", ":"))
     return hashlib.sha256(quote.encode("utf-8")).hexdigest()
 
 
@@ -148,13 +135,13 @@ def cart_payload(cursor, cart_id: int) -> dict:
             "short_description": row[15],
             "description": row[16],
         })
-    fee = shipping_fee() if items else Decimal("0")
     return {
         "cart_id": cart_id, "items": items, "subtotal": total,
         "revision": cart_revision(cart_id, (
             (item["product_code"], item["quantity"], Decimal(str(item["unit_price"]))) for item in items
-        ), fee),
-        "shipping_fee": fee, "total": total + fee,
+        )),
+        # A cart has no destination. Only a signed GHN quote can provide these amounts.
+        "shipping_fee": None, "total": None,
         "item_count": sum(x["quantity"] for x in items),
     }
 

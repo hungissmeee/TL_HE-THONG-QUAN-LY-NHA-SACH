@@ -198,9 +198,13 @@ class _FakeGenreConnection:
         return self.fake_cursor
 
 
+QUOTE_FIELDS = {"cart_revision": "a" * 64, "ghn_quote": "mock-quote", "expected_total": 171800}
+
+
 class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
     def test_order_create_accepts_the_save_address_checkout_field(self):
         payload = OrderCreate(
+            **QUOTE_FIELDS,
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
             receiver_email="an@example.test",
@@ -212,6 +216,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         )
         self.assertTrue(payload.save_address)
         self.assertFalse(OrderCreate(
+            **QUOTE_FIELDS,
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
             province_code="48",
@@ -226,13 +231,14 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
                          province_code="48", commune_code="20242", address_detail="12 Nguyễn Văn Linh",
                          payment_method=method)
             for value in (None, "", "   "):
-                self.assertIsNone(OrderCreate(**order, receiver_email=value).receiver_email)
+                self.assertIsNone(OrderCreate(**QUOTE_FIELDS, **order, receiver_email=value).receiver_email)
             with self.assertRaises(ValueError):
-                OrderCreate(**order, receiver_email="invalid")
+                OrderCreate(**QUOTE_FIELDS, **order, receiver_email="invalid")
 
     def test_order_rejects_codes_with_wrong_lengths(self):
         with self.assertRaises(Exception):
             OrderCreate(
+                **QUOTE_FIELDS,
                 receiver_name="Nguyễn An",
                 receiver_phone="0912345678",
                 province_code="4",
@@ -1199,6 +1205,7 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
 
     def test_order_rejects_blank_receiver_and_address_and_trims_phone(self):
         base = {
+            **QUOTE_FIELDS,
             "receiver_name": "Nguyễn An",
             "receiver_phone": "0912345678",
             "province_code": "48",

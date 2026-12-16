@@ -13,7 +13,7 @@ const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học t
 const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
 const fullCart=(quantity=1)=>({cart_id:1,revision:"a".repeat(64),items:[{product_code:product.product_code,name:product.name,url:product.url,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
-  subtotal:product.price*quantity,shipping_fee:30000,total:product.price*quantity+30000,item_count:quantity});
+  subtotal:product.price*quantity,ghn_available:true,shipping_fee:null,total:null,item_count:quantity});
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
   province_code:"48",commune:"Phường Hải Châu",commune_code:"20242",postal_code:"50206",
   requires_update:false,legacy_district:null,legacy_ward:null,
@@ -232,6 +232,10 @@ async function mockApi(
       currentPaymentStatus="THAT_BAI";
       return respond({cancelled:true,order_code:order.order_code,previous_status:"CHO_XAC_NHAN",status:currentOrderStatus,payment_status:currentPaymentStatus});
     }
+    if(path.endsWith("/shipping/ghn/quote")&&method==="POST"){
+      return respond({quote:"quote-"+req.postDataJSON().cart_revision,shipping_fee:21800,
+        total:cart.subtotal+21800,weight:450,expires_at:Math.floor(Date.now()/1000)+600});
+    }
     if(path.endsWith("/orders")&&method==="POST"){
       savedCheckout=req.postDataJSON();
       checkoutIdempotencyKeys.push(req.headers()["idempotency-key"]||"");
@@ -321,16 +325,20 @@ test("a changed basket at the same total requires review before placing a new or
   await page.locator(".shop-header-action.shop-cart-link").click();
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
   await fillRecipient(page);
+  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
   const submit=page.getByRole("button",{name:"Đặt hàng"});
   await submit.click();
   await expect(page.locator(".shop-inline-error")).toContainText("Giỏ hàng đã thay đổi");
   await expect(page.locator(".checkout-product-info")).toContainText(otherProduct.name);
-  await expect(page.locator(".checkout-total-final")).toContainText(/180[.,]000/);
+  await expect(submit).toBeDisabled();
+  await expect(page.locator(".checkout-total-final")).toContainText("—");
+  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
+  await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
   expect(state.getCheckoutIdempotencyKeys()).toHaveLength(1);
   expect(state.getCheckout()).toMatchObject({cart_revision:"a".repeat(64)});
   await submit.click();
   await expect(page).toHaveURL(/\/orders\/DH000001$/);
-  expect(state.getCheckout()).toMatchObject({cart_revision:"b".repeat(64),expected_total:180000});
+  expect(state.getCheckout()).toMatchObject({cart_revision:"b".repeat(64),expected_total:171800,ghn_quote:"quote-"+"b".repeat(64)});
   const keys=state.getCheckoutIdempotencyKeys();
   expect(keys).toHaveLength(2);
   expect(keys[1]).not.toBe(keys[0]);
@@ -345,11 +353,14 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await expect(page).toHaveURL(/\/checkout$/);
   await expect(page.getByRole("heading",{name:"Địa chỉ nhận hàng"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Sản phẩm"})).toBeVisible();
-  await expect(page.getByText("Đội giao hàng Lạc Việt")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Giao Hàng Nhanh (GHN)"})).toBeVisible();
+  await expect(page.getByText("Đội giao hàng Lạc Việt")).toHaveCount(0);
   await expect(page.getByRole("columnheader",{name:"Đơn giá"})).toBeVisible();
-  await expect(page.locator(".checkout-total-final")).toContainText(/180[.,]000/);
-  await expect(page.locator(".checkout-total-breakdown")).toContainText(/30[.,]000/);
+  await expect(page.locator(".checkout-total-breakdown")).toContainText("Chưa có báo giá");
   await fillRecipient(page);
+  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
+  await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
+  await expect(page.locator(".checkout-total-breakdown")).toContainText(/21[.,]800/);
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
   const retry=await page.evaluate(()=>sessionStorage.getItem("lacviet.checkout.idempotency"));
@@ -359,7 +370,7 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   expect(apiState.getCheckout()).toMatchObject({
-    receiver_name:"Nguyễn An",receiver_email:null,expected_total:180000,payment_method:"COD",province_code:"48",commune_code:"20242",
+    receiver_name:"Nguyễn An",receiver_email:null,expected_total:171800,shipping_method:"GHN",payment_method:"COD",province_code:"48",commune_code:"20242",
   });
   expect(apiState.getCheckoutIdempotencyKeys()).toHaveLength(2);
   expect(apiState.getCheckoutIdempotencyKeys()[0]).toBe(apiState.getCheckoutIdempotencyKeys()[1]);
@@ -798,7 +809,7 @@ test("GHN requires the current address and payment quote and retries the same pu
       expires_at:Math.floor(Date.now()/1000)+600}});
   });
   await page.goto("/checkout");
-  await page.getByRole("radio",{name:/Giao Hàng Nhanh/}).check();
+  await expect(page.locator(".checkout-delivery-panel input[type=radio]")).toHaveCount(0);
   const fee=page.getByRole("button",{name:"Lấy phí GHN"});
   const submit=page.getByRole("button",{name:"Đặt hàng"});
   await expect(fee).toBeDisabled();
@@ -821,4 +832,26 @@ test("GHN requires the current address and payment quote and retries the same pu
   await expect(page).toHaveURL(/orders\/DH000001$/);
   expect(state.getCheckout()).toMatchObject({shipping_method:"GHN",ghn_quote:"offer-4",expected_total:171800});
   expect(state.getCheckoutIdempotencyKeys()[0]).toBe(state.getCheckoutIdempotencyKeys()[1]);
+});
+
+test("missing GHN configuration or a failed rate never falls back to cart shipping",async({page})=>{
+  const state=await mockApi(page);
+  let available=false;
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{
+    ...fullCart(),ghn_available:available,shipping_fee:30000,total:180000,
+  }}));
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>
+    route.fulfill({status:502,json:{detail:"GHN chưa phản hồi."}}));
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  await expect(submit).toBeDisabled();
+  await expect(page.getByText(/GHN tạm thời chưa sẵn sàng/)).toBeVisible();
+  available=true;
+  await page.getByRole("button",{name:"Kiểm tra lại GHN"}).click();
+  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
+  await expect(page.locator(".shop-inline-error")).toContainText("GHN chưa phản hồi.");
+  await expect(page.locator(".checkout-total-final")).toContainText("—");
+  await expect(submit).toBeDisabled();
+  expect(state.getCheckoutIdempotencyKeys()).toHaveLength(0);
 });

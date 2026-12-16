@@ -1,4 +1,4 @@
--- Tùy chọn, chạy sau sql_objects.sql trên đúng database BookHub. Có thể chạy lại.
+-- Cần cho đơn online. Chạy sau sql_objects.sql trên đúng database BookHub. Có thể chạy lại.
 -- Dữ liệu GHN được tách khỏi vận đơn nhập tay, kể cả bản ghi cũ có tên "GHN".
 SET XACT_ABORT ON;
 GO
