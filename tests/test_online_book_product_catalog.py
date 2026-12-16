@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 308)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 331)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 311)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 339)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -730,6 +730,28 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(products["Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 13"]["ISBN"], "")
         self.assertEqual(products["Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 13"]["BARCODE"], "8935244887303")
         self.assertEqual(products["Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 13"]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_recently_added_ids_for_tanukoi_witch_hirayasumi_and_comics(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected_isbns = {
+            "Tanukoi - Mùa xuân của Tanuki - Tập 1": "9786044472997",
+            "Báo Cáo Hằng Ngày Về Đàn Chị Phù Thủy - Tập 2": "9786320008537",
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 5": "9786326042320",
+        }
+        for title, isbn in expected_isbns.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+        expected_eans = {
+            "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 6": "8935250715843",
+            "Em gái cương thi - Kyoko - Tập 4": "8935244871579",
+            "Em gái cương thi - Kyoko - Tập 7": "8935244871609",
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 4": "8935244875973",
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 6": "8935244877892",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 15": "8935244876277",
+        }
+        for title, barcode in expected_eans.items():
+            self.assertEqual(products[title]["ISBN"], "")
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":

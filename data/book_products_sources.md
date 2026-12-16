@@ -22,11 +22,11 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 308 |
-| Có barcode | 331 |
-| Trong đó barcode riêng do nguồn ghi nhận | 55 |
-| Chưa có ISBN xác minh | 71 |
-| Chưa có barcode | 48 |
+| Có ISBN xác minh | 311 |
+| Có barcode | 339 |
+| Trong đó barcode riêng do nguồn ghi nhận | 61 |
+| Chưa có ISBN xác minh | 68 |
+| Chưa có barcode | 40 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -559,3 +559,14 @@ Hai trang sản phẩm Hikaru ghi rõ số tập, tác giả Afro, NXB Kim Đồ
 - Tập 13: barcode EAN riêng 8935244887303 — https://hikaru.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-13
 Tập 13 không điền ISBN vì trường ISBN trên trang Hikaru trùng với ISBN đang được gán cho một sản phẩm Komi khác. Mã EAN riêng được giữ ở BARCODE_LOAI = EAN13_NXB.
 Không dùng ISBN của series chính “Nhất quỷ nhì ma, thứ ba Takagi” thay cho hậu truyện “(vẫn là) Takagi”.
+
+### Tra cứu bổ sung lần 16 — Tanukoi, Witch Senpai, Hirayasumi, Kyoko, Mie/Koume và Komi
+
+**Tanukoi — Mùa xuân của Tanuki:** ISBN 9786044472997 — https://hikaru.vn/products/tanukoi-mua-xuan-cua-tanuki-tap-1 (tác giả Uraroji, Sky Books).
+**Báo Cáo Hằng Ngày Về Đàn Chị Phù Thủy — Tập 2:** ISBN 9786320008537 — https://hikaru.vn/products/bao-cao-hang-ngay-ve-dan-chi-phu-thuy-tap-2 (tác giả Maka Mochida, Sky Books).
+**Hirayasumi — Tập 5:** ISBN 9786326042320 — https://skybooks.vn/hirayasumi-nhung-thang-ngay-choi-voi-tap-5; giữ barcode EAN riêng 8935325027994 theo trang Hikaru.
+**Úm Ba La Hô — Tập 6:** EAN riêng 8935250715843 — https://adcbook.net.vn/um-ba-la-ho-bien-ra-co-ban-biet-yeu-06-ipm.
+**Em gái cương thi Kyoko:** Tập 4 EAN 8935244871579 — https://minhkhai.com.vn/store2/index.aspx?isbn=8935244871579&q=view; Tập 7 EAN 8935244871609 — https://minhkhai.com.vn/store2/index.aspx?SearchText=Soichiro+YAMAMOTO&bookKind=&categoryID=&discount=&eventID=&more=&pageIndex=0&shopID=0.
+**Cô bạn tôi thầm thích lại quên mang kính rồi:** Tập 4 EAN 8935244875973 — https://minhkhai.com.vn/store2/index.aspx?ShopID=0&searchText=Koume+Fujichika&ss=; Tập 6 EAN 8935244877892 — https://minhkhai.com.vn/store2/index.aspx?isbn=8935244877892&q=view.
+**Komi — Tập 15:** EAN riêng 8935244876277 — https://minhkhai.com.vn/store2/index.aspx?SearchText=&bookKind=&categoryID=96&discount=&eventID=&more=&pageIndex=22&shopID=1.
+Những mã EAN bắt đầu bằng 893 được lưu ở BARCODE_LOAI = EAN13_NXB, không điền vào ISBN.
