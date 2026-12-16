@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 122)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 122)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 126)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 126)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -108,6 +108,17 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 4": "9786042193702",
             "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 10": "9786042275484",
             "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 11": "9786042275491",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+    def test_more_publisher_verified_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Hội những người thích ở nhà": "9786042242462",
+            "Don't Like This": "9786044071664",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 12": "9786042422185",
+            "Chàng Yugami không có bạn bè - Tập 13": "9786042420303",
         }
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)

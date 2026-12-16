@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 122 |
-| Có barcode | 122 |
+| Có ISBN xác minh | 126 |
+| Có barcode | 126 |
 | Trong đó barcode riêng do nguồn ghi nhận | 27 |
-| Chưa có ISBN xác minh | 257 |
+| Chưa có ISBN xác minh | 253 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -133,3 +133,8 @@ Số tập là số đã phát hành/được liệt kê cho thị trường Vi�
 - Thiên sứ nhà bên Light Novel tập 1: ISBN 9786042232982; tập 2: 9786042238618; tập 3: 9786042268943; tập 4: 9786042273411; tập 5: 9786042277051; tập 6: 9786042320221; tập 7: 9786042329002; tập 8: 9786042335638. Nguồn đối chiếu danh sách ISBN: https://otonari-no-tenshisama-tieng-viet.fandom.com/vi/wiki/Thi%C3%AAn_S%E1%BB%A9_nh%C3%A0_b%C3%AAn_%28Light_Novel%29 và danh mục tập lẻ NXB Kim Đồng: https://nxbkimdong.com.vn/tap-le-thien-su-nha-ben-light-novel
 
 - Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi tập 2: ISBN 9786042193689; tập 4: 9786042193702; tập 10: 9786042275484; tập 11: 9786042275491. Nguồn: https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-02/, https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-04/, https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-10/, https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-11/
+
+- Hội những người thích ở nhà — ISBN 9786042242462: https://nxbkimdong.com.vn/hoi-nhung-nguoi-thich-o-nha-26
+- Don't Like This — ISBN 9786044071664: https://amakstore.vn/products/don-t-like-this
+- Những Ngày Thường Bất Ổn Của Yano, tập 12 — ISBN 9786042422185: https://suhamanga.vn/truyen/nhung-ngay-thuong-bat-on-cua-yano/tap-12
+- Chàng Yugami không có bạn bè, tập 13 — ISBN 9786042420303: https://suhamanga.vn/truyen/chang-yugami-khong-co-ban-be/tap-13-tang-kem-bookmark
