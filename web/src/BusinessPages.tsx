@@ -58,8 +58,13 @@ function money(value:Product["giaban"]):string {
   const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
 }
 function productUrlPreview(name:string,code:string){
-  const slug=name.trim().toLocaleLowerCase("vi").replace(/đ/g,"d").normalize("NFD").replace(/\p{M}/gu,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,140).replace(/-+$/g,"")||"san-pham";
-  return code?"/products/"+slug+"-"+code.toLowerCase():"";
+  code=code.trim();
+  if(!code)return "";
+  const slug=name.trim().toLocaleLowerCase("vi").replace(/đ/g,"d").normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,140).replace(/-+$/g,"")||"san-pham";
+  const suffix=/^SP[0-9]{1,18}$/i.test(code)
+    ?code.toLowerCase()
+    :"~"+Array.from(new TextEncoder().encode(code),byte=>byte.toString(16).padStart(2,"0")).join("");
+  return "/products/"+slug+"-"+suffix;
 }
 function productImageUrl(product:Pick<Product,"masp"|"image_url">):string {
   return product.image_url?.trim()||"/assets/products/"+encodeURIComponent(product.masp)+".webp";
