@@ -1,6 +1,6 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
-import { apiRequest } from "./api";
+import { apiErrorMessage, apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
 type ReportItem = { key: string; title: string; search?: boolean; period?: boolean; no_date?: boolean; stock_filter?: boolean };
@@ -231,8 +231,8 @@ export function ReportsPage() {
         method: "GET", credentials: "include",
       });
       if (!response.ok) {
-        const payload = await response.json().catch(() => ({})) as { detail?: string };
-        throw new Error(payload.detail || "Không thể xuất Excel (" + response.status + ").");
+        const payload = await response.json().catch(() => null) as unknown;
+        throw new Error(apiErrorMessage(payload, response.status));
       }
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
