@@ -203,7 +203,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         migration = (ROOT / "database" / "remove_product_slug.sql").read_text(encoding="utf-8-sig")
         self.assertIn("DROP COLUMN SLUG", migration)
         self.assertIn("DROP INDEX UX_SAN_PHAM_SLUG", migration)
-        self.assertNotRegex(self.script, r"\\bSLUG\\b")
+        self.assertNotIn("SLUG", self.script)
 
     def test_product_online_metadata_and_image_roles_are_in_the_install_script(self):
         for column in (
