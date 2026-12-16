@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 118)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 118)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 122)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 122)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -97,6 +97,17 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             "Thiên sứ nhà bên (Light Novel) - Tập 6": "9786042320221",
             "Thiên sứ nhà bên (Light Novel) - Tập 7": "9786042329002",
             "Thiên sứ nhà bên (Light Novel) - Tập 8": "9786042335638",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+    def test_takagi_after_story_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 2": "9786042193689",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 4": "9786042193702",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 10": "9786042275484",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 11": "9786042275491",
         }
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)
