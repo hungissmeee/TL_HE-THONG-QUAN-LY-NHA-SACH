@@ -1,6 +1,9 @@
 """Đọc danh mục và tồn khả dụng trong cùng giao dịch với giỏ hàng hoặc đơn hàng."""
 
+import hashlib
+import json
 import os
+from collections.abc import Iterable
 from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
@@ -92,6 +95,13 @@ def shipping_fee() -> Decimal:
     raise HTTPException(status_code=503, detail="Cấu hình phí vận chuyển không hợp lệ.")
 
 
+def cart_revision(cart_id: int, lines: Iterable[tuple[str, int, Decimal]], shipping: Decimal) -> str:
+    """Identify the quoted basket independently of display order and current availability."""
+    items = sorted((code, quantity, format(price, ".2f")) for code, quantity, price in lines)
+    quote = json.dumps([cart_id, items, format(shipping, ".2f")], separators=(",", ":"))
+    return hashlib.sha256(quote.encode("utf-8")).hexdigest()
+
+
 def cart_payload(cursor, cart_id: int) -> dict:
     cursor.execute(f"""
         SELECT
@@ -141,6 +151,9 @@ def cart_payload(cursor, cart_id: int) -> dict:
     fee = shipping_fee() if items else Decimal("0")
     return {
         "cart_id": cart_id, "items": items, "subtotal": total,
+        "revision": cart_revision(cart_id, (
+            (item["product_code"], item["quantity"], Decimal(str(item["unit_price"]))) for item in items
+        ), fee),
         "shipping_fee": fee, "total": total + fee,
         "item_count": sum(x["quantity"] for x in items),
     }

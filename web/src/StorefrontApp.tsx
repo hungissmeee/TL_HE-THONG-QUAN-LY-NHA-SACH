@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type SyntheticEvent } from "react";
 import { apiErrorMessage } from "./api";
+import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
   ClipboardList, Gift, Home, LogOut, MapPin, Minus, Package, Pencil, PenLine,
@@ -27,7 +28,7 @@ type CartItem = {
   brand_origin?:string|null; manufactured_at?:string|null;
   short_description?:string|null; description?:string|null;
 };
-type Cart = {cart_id:number;items:CartItem[];subtotal:number|string;shipping_fee?:number|string;total?:number|string;item_count:number};
+type Cart = {cart_id:number;revision:string;items:CartItem[];subtotal:number|string;shipping_fee?:number|string;total?:number|string;item_count:number};
 
 function CheckoutTotal({cart}:{cart:Cart}){
   return <>
@@ -183,34 +184,6 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
     throw error;
   }
   return (payload??{}) as T;
-}
-const CHECKOUT_IDEMPOTENCY_STORAGE_KEY="lacviet.checkout.idempotency";
-function createIdempotencyKey(){
-  const c=globalThis.crypto;
-  if(c&&typeof c.randomUUID==="function")return c.randomUUID();
-  const bytes=new Uint8Array(16);
-  if(c&&typeof c.getRandomValues==="function")c.getRandomValues(bytes);
-  else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
-  return Array.from(bytes,x=>x.toString(16).padStart(2,"0")).join("");
-}
-function idempotencyKey(payload:unknown){
-  const fingerprint=JSON.stringify(payload);
-  try{
-    const previous=window.sessionStorage.getItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY);
-    if(previous){
-      const parsed=JSON.parse(previous) as {fingerprint?:string;key?:string};
-      if(parsed.fingerprint===fingerprint&&parsed.key)return parsed.key;
-    }
-    const key=createIdempotencyKey();
-    window.sessionStorage.setItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY,JSON.stringify({fingerprint,key}));
-    return key;
-  }catch{
-    // Browser storage can be disabled; retain graceful checkout functionality.
-    return createIdempotencyKey();
-  }
-}
-function clearCheckoutIdempotencyKey(){
-  try{window.sessionStorage.removeItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY);}catch{/* Ignore storage restrictions. */}
 }
 function go(path:string){window.location.assign(path);}
 function Field({
@@ -928,6 +901,7 @@ function StorefrontApp(){
     setBusy(true);setError("");
     try{
       await api("/auth/logout",{method:"POST"});
+      clearCheckoutKey();
       setCustomer(null);setAddresses([]);setOrders([]);setCart(null);
       setSelectedAddress("");setSelectedAddressRequiresUpdate(false);
       await loadCart();setNotice("Bạn đã đăng xuất. Giỏ hàng khách vãng lai được giữ riêng.");
@@ -937,20 +911,27 @@ function StorefrontApp(){
   async function placeOrder(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setNotice("");
     try{
-      const orderPayload={
+      const body=JSON.stringify({
         ...checkout,
         receiver_email:checkout.receiver_email.trim()||null,
         expected_total:cart?.total,
-        save_address:Boolean(customer&&checkout.save_address)};
+        cart_revision:cart?.revision,
+        save_address:Boolean(customer&&checkout.save_address)});
       const result=await api<{order_code:string;total:number;payment_url?:string}>("/orders",{
-        method:"POST",headers:{"Idempotency-Key":idempotencyKey(orderPayload)},
-        body:JSON.stringify(orderPayload),
+        method:"POST",headers:{"Idempotency-Key":await checkoutKey(body)},body,
       });
       // The server confirmed order creation; a later intentional order gets a fresh key.
-      clearCheckoutIdempotencyKey();
+      clearCheckoutKey();
       if(result.payment_url){window.location.assign(result.payment_url);return;}
       go("/orders/"+result.order_code);
-    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể đặt hàng.");}
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể đặt hàng.");
+      if((reason as Error&{status?:number})?.status===409){
+        clearCheckoutKey();
+        // Only the customer can submit again after reviewing the updated cart.
+        try{await loadCart();}catch{setError("Không thể cập nhật giỏ hàng. Hãy tải lại trang trước khi đặt.");}
+      }
+    }
     finally{setBusy(false);}
   }
   async function saveAddress(event:FormEvent<HTMLFormElement>){
@@ -1261,7 +1242,7 @@ function StorefrontApp(){
             <section className="checkout-panel checkout-delivery-panel">
               <div className="checkout-delivery-summary">
                 <div className="checkout-delivery-title"><Truck size={20}/><div><h2>Phương thức vận chuyển</h2><p>Giao hàng bởi đội ngũ vận chuyển nội bộ.</p></div></div>
-                <div className="checkout-delivery-team"><strong>Đội giao hàng Lạc Việt</strong><span>Phí vận chuyển</span><b>Theo cấu hình cửa hàng</b></div>
+                <div className="checkout-delivery-team"><strong>Đội giao hàng Lạc Việt</strong><span>Phí vận chuyển</span><b>{cart.shipping_fee==null?"Chưa có báo giá":money(cart.shipping_fee)}</b></div>
               </div>
               <label className="field checkout-note-field"><span>Lời nhắn cho nhà sách</span><textarea rows={3} value={checkout.note} onChange={e=>setCheckout(old=>({...old,note:e.target.value}))} placeholder="Ghi chú về đơn hàng hoặc thời gian nhận hàng..."/></label>
             </section>

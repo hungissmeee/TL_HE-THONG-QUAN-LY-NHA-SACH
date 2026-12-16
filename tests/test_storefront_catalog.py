@@ -44,6 +44,20 @@ class StorefrontCatalogTests(unittest.TestCase):
                     storefront_catalog.shipping_fee()
                 self.assertEqual(caught.exception.status_code, 503)
 
+    def test_revision_tracks_basket_content_even_when_total_stays_the_same(self):
+        fee = Decimal("30000")
+        lines = [("SP1", 2, Decimal("10000")), ("SP2", 1, Decimal("15000.00"))]
+        revision = storefront_catalog.cart_revision(5, lines, fee)
+        self.assertEqual(revision, storefront_catalog.cart_revision(5, reversed(lines), Decimal("30000.00")))
+        for cart_id, changed, shipping in (
+            (6, lines, fee),
+            (5, [("SP3", 2, Decimal("10000")), lines[1]], fee),
+            (5, [("SP1", 1, Decimal("20000")), lines[1]], fee),
+            (5, [("SP1", 2, Decimal("9500")), lines[1]], fee + 1000),
+        ):
+            with self.subTest(cart_id=cart_id, lines=changed, shipping=shipping):
+                self.assertNotEqual(revision, storefront_catalog.cart_revision(cart_id, changed, shipping))
+
     def test_absent_product_differs_from_out_of_stock(self):
         cursor = Mock()
         cursor.fetchone.side_effect = [None, (0,)]

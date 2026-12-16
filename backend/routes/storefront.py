@@ -144,6 +144,7 @@ class OrderCreate(BaseModel):
     payment_method: Literal["COD", "VNPAY"]
     save_address: bool = False
     expected_total: Decimal | None = Field(default=None, ge=0, decimal_places=2)
+    cart_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("receiver_email", mode="before")
     @classmethod
@@ -1495,8 +1496,12 @@ def create_store_order(
 
     session_hash = hash_session_key(session["session_id"])
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
+    fingerprint_fields = payload.model_dump(mode="json", exclude={"expected_total"})
+    if payload.cart_revision is None:
+        # Older clients must still be able to retry a previously submitted order.
+        fingerprint_fields.pop("cart_revision")
     request_fingerprint = hashlib.sha256(
-        json.dumps(payload.model_dump(mode="json", exclude={"expected_total"}), sort_keys=True, ensure_ascii=False).encode("utf-8")
+        json.dumps(fingerprint_fields, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
     cursor = connection.cursor()
     try:
@@ -1598,6 +1603,12 @@ def create_store_order(
 
         shipping_fee = storefront_catalog.shipping_fee()
         total = subtotal + shipping_fee
+        if payload.cart_revision is not None:
+            revision = storefront_catalog.cart_revision(
+                cart_id, ((code, qty, price) for code, _, price, _, qty in order_lines), shipping_fee,
+            )
+            if revision != payload.cart_revision:
+                raise HTTPException(status_code=409, detail="Giỏ hàng hoặc giá đã thay đổi. Hãy kiểm tra lại trước khi đặt.")
         if payload.expected_total is not None and payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()

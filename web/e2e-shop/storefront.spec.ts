@@ -11,7 +11,7 @@ const otherProduct={...product,product_code:"SP000002",name:"Bộ bút màu Lạ
 const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học tập và sáng tạo.",isbn:null,
   publication_year:null,authors:[],genres:[],images:[]};
 const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
-const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,url:product.url,
+const fullCart=(quantity=1)=>({cart_id:1,revision:"a".repeat(64),items:[{product_code:product.product_code,name:product.name,url:product.url,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
   subtotal:product.price*quantity,shipping_fee:30000,total:product.price*quantity+30000,item_count:quantity});
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
@@ -41,7 +41,7 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
 
 async function mockApi(
   page:import("@playwright/test").Page,
-  options:{withoutTracking?:boolean;withLegacyAddress?:boolean;existingUnverifiedEmail?:boolean;invalidRegistration?:boolean;emailDeliveryFailed?:boolean}={},
+  options:{staleCart?:boolean;withoutTracking?:boolean;withLegacyAddress?:boolean;existingUnverifiedEmail?:boolean;invalidRegistration?:boolean;emailDeliveryFailed?:boolean}={},
 ){
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
@@ -236,6 +236,13 @@ async function mockApi(
       savedCheckout=req.postDataJSON();
       checkoutIdempotencyKeys.push(req.headers()["idempotency-key"]||"");
       checkoutAttempts+=1;
+      if(checkoutAttempts===1&&options.staleCart){
+        const next=fullCart();
+        next.revision="b".repeat(64);
+        Object.assign(next.items[0],{product_code:otherProduct.product_code,name:otherProduct.name,url:otherProduct.url});
+        cart=next;
+        return respond({detail:"Giỏ hàng đã thay đổi. Hãy kiểm tra lại."},409);
+      }
       if(checkoutAttempts===1)return respond({detail:"Temporary checkout failure"},503);
       cart=emptyCart();return respond({created:true,order_code:order.order_code,total:order.total,payment_method:"COD"},201);
     }
@@ -299,6 +306,36 @@ test("non-book products use generic attributes instead of book metadata",async({
   await expect(page.getByText("Nhà xuất bản")).toHaveCount(0);
 });
 
+async function fillRecipient(page:import("@playwright/test").Page){
+  await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
+  await page.getByLabel("Số điện thoại").fill("0912345678");
+  await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Hải Châu"});
+  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("12 Nguyễn Văn Linh");
+}
+
+test("a changed basket at the same total requires review before placing a new order",async({page})=>{
+  const state=await mockApi(page,{staleCart:true});
+  await page.goto("/");
+  await page.getByRole("button",{name:/Thêm Sách kiểm thử Lạc Việt vào giỏ/}).click();
+  await page.locator(".shop-header-action.shop-cart-link").click();
+  await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
+  await fillRecipient(page);
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  await submit.click();
+  await expect(page.locator(".shop-inline-error")).toContainText("Giỏ hàng đã thay đổi");
+  await expect(page.locator(".checkout-product-info")).toContainText(otherProduct.name);
+  await expect(page.locator(".checkout-total-final")).toContainText(/180[.,]000/);
+  expect(state.getCheckoutIdempotencyKeys()).toHaveLength(1);
+  expect(state.getCheckout()).toMatchObject({cart_revision:"a".repeat(64)});
+  await submit.click();
+  await expect(page).toHaveURL(/\/orders\/DH000001$/);
+  expect(state.getCheckout()).toMatchObject({cart_revision:"b".repeat(64),expected_total:180000});
+  const keys=state.getCheckoutIdempotencyKeys();
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
 test("cart and COD checkout work as separate pages",async({page})=>{
   const apiState=await mockApi(page);await page.goto("/");
   await page.getByRole("button",{name:/Thêm Sách kiểm thử Lạc Việt vào giỏ/}).click();
@@ -312,13 +349,13 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await expect(page.getByRole("columnheader",{name:"Đơn giá"})).toBeVisible();
   await expect(page.locator(".checkout-total-final")).toContainText(/180[.,]000/);
   await expect(page.locator(".checkout-total-breakdown")).toContainText(/30[.,]000/);
-  await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
-  await page.getByLabel("Số điện thoại").fill("0912345678");
-  await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
-  await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Hải Châu"});
-  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("12 Nguyễn Văn Linh");
+  await fillRecipient(page);
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
+  const retry=await page.evaluate(()=>sessionStorage.getItem("lacviet.checkout.idempotency"));
+  expect(retry).toBeTruthy();
+  expect(retry).not.toContain(address.phone);
+  expect(retry).not.toContain(address.address_detail);
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   expect(apiState.getCheckout()).toMatchObject({

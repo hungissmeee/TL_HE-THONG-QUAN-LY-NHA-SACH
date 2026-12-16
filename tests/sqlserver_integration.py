@@ -672,6 +672,21 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(invalid_address_response.status_code, 422, invalid_address_response.text)
 
+            # A stale checkout from another tab must never order a different
+            # product at the same price. A fresh quote can still be retried.
+            from backend.storefront_catalog import cart_revision
+
+            quote = add_response.json()
+            payload.update(cart_revision=quote["revision"], expected_total=quote["total"])
+            stale_revision = cart_revision(
+                quote["cart_id"], [("OTHER", 2, Decimal("100000"))], Decimal(str(quote["shipping_fee"])),
+            )
+            stale = client.post(
+                "/api/v1/storefront/orders", json={**payload, "cart_revision": stale_revision},
+                headers={**headers, "Idempotency-Key": "ci-stale-basket"},
+            )
+            self.assertEqual(stale.status_code, 409, stale.text)
+            self.assertIn("Giỏ hàng", stale.json()["detail"])
             changed_quote = client.post(
                 "/api/v1/storefront/orders", json={**payload, "expected_total": 1},
                 headers={**headers, "Idempotency-Key": "ci-stale-price"},
