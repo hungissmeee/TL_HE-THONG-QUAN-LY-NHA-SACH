@@ -126,17 +126,25 @@ function normalizeAddressCommune(primary:string,secondary:string,province:string
   const options=selectedProvince?.communes||[];
   const normalize=(value:string)=>value.trim().normalize("NFC").toLocaleLowerCase("vi");
   const withoutPrefix=(value:string)=>value.replace(/^(phường|xã|đặc khu)\s+/i,"").trim();
-  for(const candidate of [primary,secondary].filter(Boolean)){
-    const candidateName=normalize(candidate);
-    const candidateShort=normalize(withoutPrefix(candidate));
+  if(secondary){
+    const candidateName=normalize(secondary);
+    const candidateShort=normalize(withoutPrefix(secondary));
     const match=options.find(item=>
       normalize(item.name)===candidateName||
       normalize(withoutPrefix(item.name))===candidateName||
       normalize(item.name)===candidateShort
     );
     if(match)return match.name;
+    return [secondary,primary].filter(Boolean).join(", ");
   }
-  return primary||secondary;
+  const candidateName=normalize(primary);
+  const candidateShort=normalize(withoutPrefix(primary));
+  const match=options.find(item=>
+    normalize(item.name)===candidateName||
+    normalize(withoutPrefix(item.name))===candidateName||
+    normalize(item.name)===candidateShort
+  );
+  return match?.name||primary;
 }
 const money=(v:number|string|null|undefined)=>new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:0}).format(Number(v||0));
 const dateTime=(v:string|null|undefined)=>{
