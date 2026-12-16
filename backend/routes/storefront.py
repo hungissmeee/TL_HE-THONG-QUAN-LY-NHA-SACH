@@ -847,9 +847,11 @@ def resend_customer_verification(
     return {
         "accepted": True,
         "message": (
-            "Yêu cầu gửi lại email xác minh đã được tiếp nhận. Nếu tài khoản đang chờ xác minh, "
-            "hệ thống sẽ gửi liên kết mới đến email đã đăng ký. Hãy kiểm tra Inbox và Spam/Junk; "
-            "liên kết mới có hiệu lực 30 phút và thay thế liên kết cũ."
+            "Yêu cầu gửi lại email xác minh đã được tiếp nhận. Nếu email thuộc tài khoản đang hoạt động "
+            "và chưa xác minh, hệ thống sẽ gửi liên kết mới đến địa chỉ đã đăng ký. Hãy kiểm tra Inbox, "
+            "Spam/Junk và bảo đảm hộp thư không đầy. Liên kết mới có hiệu lực 30 phút và thay thế liên kết cũ. "
+            "Nếu sau vài phút vẫn không nhận được email, hãy kiểm tra lại địa chỉ đã nhập, thử gửi lại sau "
+            "hoặc liên hệ quản trị viên. Vì lý do bảo mật, hệ thống không xác nhận email có tài khoản hay không."
         ),
     }
 
@@ -925,9 +927,11 @@ def request_customer_password_reset(
     return {
         "accepted": True,
         "message": (
-            "Yêu cầu đã được tiếp nhận. Nếu email thuộc tài khoản hợp lệ, hướng dẫn sẽ được gửi đến hộp thư. "
-            "Hãy kiểm tra Inbox và Spam/Junk; liên kết có hiệu lực 30 phút và chỉ dùng một lần. "
-            "Vì lý do bảo mật, hệ thống không tiết lộ email có tồn tại trong hệ thống hay không."
+            "Yêu cầu đặt lại mật khẩu đã được tiếp nhận. Nếu email thuộc tài khoản đang hoạt động và đủ điều kiện, "
+            "hướng dẫn sẽ được gửi đến địa chỉ đã đăng ký. Hãy kiểm tra Inbox, Spam/Junk và bảo đảm hộp thư không đầy. "
+            "Liên kết có hiệu lực 30 phút và chỉ sử dụng được một lần. Nếu sau vài phút vẫn không nhận được email, "
+            "hãy kiểm tra lại địa chỉ đã nhập, thử gửi lại sau hoặc liên hệ quản trị viên. "
+            "Vì lý do bảo mật, hệ thống không xác nhận email có tài khoản hay không."
         ),
     }
 
