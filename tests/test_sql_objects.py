@@ -214,7 +214,7 @@ class SqlServerObjectTests(unittest.TestCase):
         )
         self.assertRegex(
             self.sql,
-            r"GRANT EXECUTE ON OBJECT::dbo\\.sp_DoiMatKhauKhachHang\\s+TO rl_OnlineStoreApi",
+            r"GRANT EXECUTE ON OBJECT::dbo\.sp_DoiMatKhauKhachHang\s+TO rl_OnlineStoreApi",
         )
         self.assertIn("SESSION_HASH <> @SESSION_HASH_HIEN_TAI", self.sql)
         for name in (

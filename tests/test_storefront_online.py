@@ -396,17 +396,17 @@ class StorefrontCustomerPasswordTests(unittest.TestCase):
         }
         app.dependency_overrides[get_online_db] = lambda: connection
 
-        with patch("backend.routes.storefront.verify_password", side_effect=[True, False]), \\
-             patch("backend.routes.storefront.hash_password", return_value="new-scrypt-hash"):
-            with TestClient(app) as client:
-                response = client.put(
-                    "/api/v1/storefront/auth/password",
-                    json={
-                        "current_password": "OldPassword_123",
-                        "new_password": "NewPassword_123",
-                        "confirm_password": "NewPassword_123",
-                    },
-                )
+        with patch("backend.routes.storefront.verify_password", side_effect=[True, False]):
+            with patch("backend.routes.storefront.hash_password", return_value="new-scrypt-hash"):
+                with TestClient(app) as client:
+                    response = client.put(
+                        "/api/v1/storefront/auth/password",
+                        json={
+                            "current_password": "OldPassword_123",
+                            "new_password": "NewPassword_123",
+                            "confirm_password": "NewPassword_123",
+                        },
+                    )
 
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), {"updated": True, "other_sessions_revoked": True})

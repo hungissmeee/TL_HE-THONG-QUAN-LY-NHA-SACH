@@ -329,11 +329,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             (REPLICATE('A', 64), 'CI-ACCOUNT', 'ci-current-csrf', DATEADD(hour, 1, SYSUTCDATETIME())),
             (REPLICATE('B', 64), 'CI-ACCOUNT', 'ci-other-csrf', DATEADD(hour, 1, SYSUTCDATETIME()));
 
+        DECLARE @CurrentSessionHash CHAR(64) = REPLICATE('A', 64);
         EXEC dbo.sp_DoiMatKhauKhachHang
             @MAKH='CI-ACCOUNT',
             @MATKHAU_HASH_HIEN_TAI='integration-test-hash',
             @MATKHAU_HASH_MOI='new-integration-test-hash',
-            @SESSION_HASH_HIEN_TAI=REPLICATE('A', 64);
+            @SESSION_HASH_HIEN_TAI=@CurrentSessionHash;
         """)
         password_and_sessions = self.database.cursor().execute("""
             SELECT K.MATKHAU_HASH,
