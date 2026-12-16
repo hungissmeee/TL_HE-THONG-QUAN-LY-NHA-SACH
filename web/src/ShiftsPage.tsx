@@ -90,7 +90,7 @@ function Modal({ title, children, onClose, wide = false }: {
   </div>;
 }
 function ErrorText({ message }: { message: string }) {
-  return message ? <div className="business-error"><AlertCircle size={15}/>{message}</div> : null;
+  return message ? <div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div> : null;
 }
 function SortHead({ label, active, direction, onClick }: {
   label: string; active: boolean; direction: Direction; onClick: () => void;
@@ -211,12 +211,13 @@ function ClosingCash({ shift, onClose, onSaved }: {
   </Modal>;
 }
 
-function EmployeeShiftDetail({ shift, canRegister, canClose, busy, onClose, onRegister, onClosingCash }: {
-  shift: ShiftDetail; canRegister: boolean; canClose: boolean; busy: boolean; onClose: () => void;
+function EmployeeShiftDetail({ shift, canRegister, canClose, busy, error, onClose, onRegister, onClosingCash }: {
+  shift: ShiftDetail; canRegister: boolean; canClose: boolean; busy: boolean; error: string; onClose: () => void;
   onRegister: () => void; onClosingCash: () => void;
 }) {
   return <Modal title={"Chi tiết ca làm việc " + shift.maca} onClose={onClose}>
     <div className="detail-content">
+      <ErrorText message={error}/>
       <div className="detail-grid">
         <div className="detail-field"><span>Mã ca</span><strong>{shift.maca}</strong></div>
         <div className="detail-field"><span>Ca</span><strong>Ca {shift.soca}</strong></div>
@@ -236,14 +237,15 @@ function EmployeeShiftDetail({ shift, canRegister, canClose, busy, onClose, onRe
   </Modal>;
 }
 
-function ManagerShiftDetail({ shift, roster, isAdmin, onClose, onDelete, onClosingCash }: {
-  shift: ShiftDetail; roster: RosterEmployee[]; isAdmin: boolean; onClose: () => void;
+function ManagerShiftDetail({ shift, roster, isAdmin, error, onClose, onDelete, onClosingCash }: {
+  shift: ShiftDetail; roster: RosterEmployee[]; isAdmin: boolean; error: string; onClose: () => void;
   onDelete: () => void; onClosingCash: () => void;
 }) {
   const canDelete = shift.trang_thai === "Sắp bắt đầu";
   const canClose = isAdmin && shift.trang_thai === "Đã kết thúc" && shift.tien_cuoi_ca == null;
   return <Modal title={"Chi tiết ca " + shift.maca} onClose={onClose} wide>
     <div className="detail-content">
+      <ErrorText message={error}/>
       <div className="detail-grid">
         <div className="detail-field"><span>Mã ca</span><strong>{shift.maca}</strong></div>
         <div className="detail-field"><span>Ca</span><strong>Ca {shift.soca}</strong></div>
@@ -355,7 +357,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
         </tbody>
       </table></div>
     </div>
-    {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} canRegister={!selected.is_ended && !selected.is_registered && selected.tien_cuoi_ca == null} canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null} onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
+    {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} error={error} canRegister={!selected.is_ended && !selected.is_registered && selected.tien_cuoi_ca == null} canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null} onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={message => {
       setClosing(null); setNotice(message); void load();
     }}/>}
@@ -537,7 +539,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
     {creating && <CreateShift onClose={() => setCreating(false)} onSaved={refresh}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={refresh}/>}
-    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} onClose={() => { setDetail(null); setRoster([]); }} onDelete={() => void deleteSelected()} onClosingCash={() => { setClosing(detail); setDetail(null); }}/>}
+    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} error={error} onClose={() => { setDetail(null); setRoster([]); }} onDelete={() => void deleteSelected()} onClosingCash={() => { setClosing(detail); setDetail(null); }}/>}
   </section>;
 }
 
