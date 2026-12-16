@@ -46,7 +46,7 @@ const descriptions: Record<CatalogKey,string> = {
   book_categories:"Phân nhóm sách theo danh mục riêng, độc lập với thể loại."
 };
 function ErrorMessage({message,onClose}:{message:string;onClose?:()=>void}) {
-  return message ? <div className="business-error"><AlertCircle size={16}/><span>{message}</span>{onClose && <button onClick={onClose} aria-label="Đóng"><X size={15}/></button>}</div> : null;
+  return message ? <div className="business-error" role="alert"><AlertCircle size={16}/><span>{message}</span>{onClose && <button type="button" onClick={onClose} aria-label="Đóng"><X size={15}/></button>}</div> : null;
 }
 function Loading({label="Đang tải dữ liệu..."}:{label?:string}) { return <div className="business-loading"><LoaderCircle size={19} className="spin"/>{label}</div>; }
 function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}) {
@@ -81,7 +81,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [items,setItems]=useState<CatalogItem[]>([]);
   const [permissions,setPermissions]=useState<CatalogResponse["permissions"]>({can_add:false,can_edit:false,can_delete:false});
   const [keyword,setKeyword]=usePersistentState("bookhub.pageState.catalogs."+catalogType+".keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.catalogs."+catalogType+".query","");
-  const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+  const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [notice,setNotice]=useState("");
   const [editing,setEditing]=useState<CatalogItem|null>(null);const [adding,setAdding]=useState(false);const [codePreview,setCodePreview]=useState("");
   const [saving,setSaving]=useState(false);const [confirmDelete,setConfirmDelete]=useState<CatalogItem|null>(null);const [viewing,setViewing]=useState<CatalogItem|null>(null);
   const [sortKey,setSortKey]=usePersistentState<keyof CatalogItem>("bookhub.pageState.catalogs."+catalogType+".sortKey","code");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.catalogs."+catalogType+".sortDirection","asc");
@@ -99,17 +99,18 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   async function save(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const form=new FormData(e.currentTarget);const name=String(form.get("name")||"").trim();const extra=String(form.get("extra")||"").trim()||null;
     if(!name){setError("Vui lòng nhập tên danh mục.");return;}
-    setSaving(true);setError("");
+    setSaving(true);setError("");setNotice("");
     try{
       if(editing)await apiRequest("/api/v1/catalogs/"+catalogType+"/"+encodeURIComponent(editing.code),{method:"PUT",body:JSON.stringify({name,extra})});
       else await apiRequest("/api/v1/catalogs/"+catalogType,{method:"POST",body:JSON.stringify({name,extra})});
+      setNotice((editing?"Đã cập nhật ":"Đã thêm ")+labels[catalogType].toLowerCase()+" "+name+".");
       setAdding(false);setEditing(null);await load(query);
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể lưu danh mục.");}
     finally{setSaving(false);}
   }
   async function remove(){
-    if(!confirmDelete)return;setSaving(true);setError("");
-    try{await apiRequest("/api/v1/catalogs/"+catalogType+"/"+encodeURIComponent(confirmDelete.code),{method:"DELETE"});setConfirmDelete(null);await load(query);}
+    if(!confirmDelete)return;setSaving(true);setError("");setNotice("");
+    try{await apiRequest("/api/v1/catalogs/"+catalogType+"/"+encodeURIComponent(confirmDelete.code),{method:"DELETE"});setNotice("Đã xóa mềm "+labels[catalogType].toLowerCase()+" "+confirmDelete.code+" – "+confirmDelete.name+".");setConfirmDelete(null);await load(query);}
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể xóa danh mục.");}
     finally{setSaving(false);}
   }
@@ -120,11 +121,13 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
+    {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table catalog-list-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}</tr></thead><tbody>
       {sortedItems.map(item=><tr key={item.code} onClick={()=>setViewing(item)} className="interactive-row"><td className="code-cell">{item.code}</td><td><button className="table-link" onClick={event=>{event.stopPropagation();setViewing(item);}}>{item.name}</button></td>{extraLabels[catalogType]&&<td>{item.extra||"—"}</td>}</tr>)}
       {!items.length&&<tr><td colSpan={extraLabels[catalogType]?3:2} className="empty-cell">Không có dữ liệu phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số: {items.length}</footer></div>
     {(adding||editing)&&<Modal title={adding?"Thêm "+labels[catalogType].toLowerCase():"Chỉnh sửa "+labels[catalogType].toLowerCase()} onClose={()=>{setAdding(false);setEditing(null);}}>
+      <ErrorMessage message={error} onClose={()=>setError("")}/>
       <form className="business-form" onSubmit={save}>
         {(editing||adding)&&<label>{codeLabels[catalogType]}<input value={editing?.code||codePreview} readOnly placeholder="Mã do hệ thống tự tạo"/></label>}
         <label>{nameLabels[catalogType]}<input name="name" defaultValue={editing?.name||""} maxLength={100} required autoFocus/></label>
@@ -143,7 +146,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
         <button className="secondary-button" onClick={()=>setViewing(null)}>Đóng</button>
       </div></div>
     </Modal>}
-    {confirmDelete&&<Modal title="Xác nhận xóa mềm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><p>Bạn có chắc muốn xóa <strong>{confirmDelete.code} – {confirmDelete.name}</strong>?</p><p>Bản ghi sẽ được đánh dấu xóa mềm, không bị xóa vật lý khỏi cơ sở dữ liệu.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={saving} onClick={()=>void remove()}>{saving?"Đang xử lý...":"Xóa mềm"}</button></div></div></Modal>}
+    {confirmDelete&&<Modal title="Xác nhận xóa mềm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><ErrorMessage message={error} onClose={()=>setError("")}/><p>Bạn có chắc muốn xóa <strong>{confirmDelete.code} – {confirmDelete.name}</strong>?</p><p>Bản ghi sẽ được đánh dấu xóa mềm, không bị xóa vật lý khỏi cơ sở dữ liệu.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={saving} onClick={()=>void remove()}>{saving?"Đang xử lý...":"Xóa mềm"}</button></div></div></Modal>}
   </section>;
 }
 
@@ -223,7 +226,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
   </div>;
 }
 
-function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:()=>void}) {
+function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:(message:string)=>void}) {
   const isEdit=product!==null;
   const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[],book_categories:[]});
   const [type,setType]=useState<"book"|"other">(product?.loai==="Sản phẩm khác"?"other":"book");
@@ -404,7 +407,9 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/"+primaryImageId+"/primary",{method:"PATCH"});
       }
       await refreshImages(savedCode);
-      onSaved();
+      onSaved(isEdit
+        ?"Đã cập nhật sản phẩm "+savedCode+", bao gồm thông tin và danh sách hình ảnh."
+        :"Đã tạo sản phẩm "+savedCode+", bao gồm thông tin và danh sách hình ảnh.");
     }catch(reason){
       if(savedCode){try{await refreshImages(savedCode);}catch{/* Keep the original save error visible. */}}
       setError(reason instanceof Error?reason.message:"Không thể lưu sản phẩm hoặc ảnh.");
@@ -492,7 +497,7 @@ export function ProductsPage() {
   const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
   const [keyword,setKeyword]=usePersistentState("bookhub.pageState.products.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.products.query","");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
-  const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);
+  const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");
   const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
   const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
@@ -519,8 +524,8 @@ export function ProductsPage() {
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm để sửa.");}
   }
   async function remove(){
-    if(!confirmDelete)return;setBusy(true);setError("");
-    try{await apiRequest("/api/v1/products/"+encodeURIComponent(confirmDelete.masp),{method:"DELETE"});setConfirmDelete(null);setDetail(null);await load(query);}
+    if(!confirmDelete)return;setBusy(true);setError("");setNotice("");
+    try{await apiRequest("/api/v1/products/"+encodeURIComponent(confirmDelete.masp),{method:"DELETE"});setNotice("Đã xóa mềm sản phẩm "+confirmDelete.masp+" – "+confirmDelete.tensp+".");setConfirmDelete(null);setDetail(null);await load(query);}
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể xóa sản phẩm.");}
     finally{setBusy(false);}
   }
@@ -531,11 +536,12 @@ export function ProductsPage() {
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
+    {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr><th>Ảnh</th><th><SortHeader label="Mã sản phẩm" active={sortKey==="masp"} direction={sortDirection} onClick={()=>toggleSort("masp")}/></th><th><SortHeader label="Tên sản phẩm" active={sortKey==="tensp"} direction={sortDirection} onClick={()=>toggleSort("tensp")}/></th><th><SortHeader label="Loại sản phẩm" active={sortKey==="loai"} direction={sortDirection} onClick={()=>toggleSort("loai")}/></th><th><SortHeader label="Đơn vị tính" active={sortKey==="dvt"} direction={sortDirection} onClick={()=>toggleSort("dvt")}/></th><th className="number-cell"><SortHeader label="Giá nhập" active={sortKey==="gianhap"} direction={sortDirection} onClick={()=>toggleSort("gianhap")}/></th><th className="number-cell"><SortHeader label="Giá bán" active={sortKey==="giaban"} direction={sortDirection} onClick={()=>toggleSort("giaban")}/></th><th className="number-cell"><SortHeader label="Số lượng tồn" active={sortKey==="slton"} direction={sortDirection} onClick={()=>toggleSort("slton")}/></th><th className="number-cell"><SortHeader label="VAT (%)" active={sortKey==="vat"} direction={sortDirection} onClick={()=>toggleSort("vat")}/></th><th><SortHeader label="Mã vạch" active={sortKey==="barcode"} direction={sortDirection} onClick={()=>toggleSort("barcode")}/></th></tr></thead><tbody>
       {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={productImageUrl(item)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td><td className="code-cell">{item.masp}</td><td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.short_description&&<small className="product-short-description">{item.short_description}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td><td>{item.loai}</td><td>{item.dvt}</td><td className="number-cell">{money(item.gianhap)}</td><td className="number-cell">{money(item.giaban)}</td><td className="number-cell">{item.slton}</td><td className="number-cell">{money(item.vat)}</td><td>{item.barcode||"—"}</td></tr>)}
       {!items.length&&<tr><td colSpan={10} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
-    {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={()=>{setFormOpen(false);setEditing(null);void load(query);}}/>}
+    {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={message=>{setFormOpen(false);setEditing(null);setNotice(message);void load(query);}}/>}
     {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><div className="detail-content">
       <div className="product-detail-gallery">
         {(detail.images?.length?detail.images:[{image_id:0,image_url:productImageUrl(detail),alt:detail.tensp,is_primary:true,sort_order:0}]).map(image=><div className={"product-detail-gallery-item"+(image.is_primary?" product-detail-gallery-primary":"")} key={image.image_id||image.image_url}>
@@ -546,6 +552,6 @@ export function ProductsPage() {
       <div className="detail-grid">
       {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([["Slug",detail.slug||"—"],["Mô tả ngắn",detail.short_description||"—"],["Mô tả chi tiết",detail.description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
     </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" onClick={()=>void openEdit(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
-    {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}
+    {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><ErrorMessage message={error} onClose={()=>setError("")}/><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}
   </section>;
 }
