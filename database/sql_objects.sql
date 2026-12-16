@@ -199,6 +199,8 @@ OUTER APPLY (
 ) L;
 GO
 GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_OnlineStoreApi;
+GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_QuanLy;
+GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_NhanVienKho;
 GO
 
 CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
