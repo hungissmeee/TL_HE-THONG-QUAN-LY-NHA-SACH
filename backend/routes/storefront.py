@@ -498,6 +498,13 @@ def _token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _is_duplicate_customer_email_error(exc: Exception) -> bool:
+    message = str(exc).casefold()
+    return any(marker in message for marker in (
+        "2601", "2627", "duplicate key", "unique key", "violation of unique",
+    ))
+
+
 def _create_customer_auth_token(cursor, customer_code: str, purpose: str) -> str:
     token = secrets.token_urlsafe(32)
     cursor.execute(
@@ -563,6 +570,7 @@ def storefront_session(request: Request, response: Response):
 def register_customer(
     payload: CustomerRegister,
     request: Request,
+    response: Response,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
@@ -572,36 +580,91 @@ def register_customer(
     except EmailDeliveryConfigurationError as exc:
         raise HTTPException(
             status_code=503,
-            detail="Chức năng đăng ký cần cấu hình máy chủ gửi email trước khi được sử dụng.",
+            detail=(
+                "Dịch vụ gửi email hiện chưa sẵn sàng nên hệ thống chưa tạo tài khoản. "
+                "Vui lòng thử lại sau hoặc liên hệ quản trị viên."
+            ),
         ) from exc
 
     _consume_customer_auth_attempt(request, "register", email)
     cursor = connection.cursor()
     verification_token = None
+    existing_unverified_account = False
     try:
-        cursor.execute(
-            "SELECT 1 FROM dbo.KHACH_HANG WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL;",
-            email,
-        )
-        if cursor.fetchone():
-            raise HTTPException(status_code=409, detail="Email đã được sử dụng.")
-        customer_code = "KH" + uuid.uuid4().hex[:18].upper()
         cursor.execute("""
-            INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
-                (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
-                 EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL)
-            VALUES (?, ?, ?, ?, 'HOAT_DONG', ?, 0, 1);
-        """, customer_code, payload.full_name.strip(), email, payload.phone.strip(),
-            hash_password(payload.password))
-        verification_token = _create_customer_auth_token(cursor, customer_code, "EMAIL_VERIFY")
-        connection.commit()
+            SELECT TOP (1)
+                MAKH, TRANGTHAI, EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL
+            FROM dbo.KHACH_HANG
+            WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL
+            ORDER BY CASE WHEN TRANGTHAI = 'HOAT_DONG' THEN 0 ELSE 1 END,
+                     NGAYTAO DESC, MAKH;
+        """, email)
+        existing = cursor.fetchone()
+
+        if existing is not None:
+            customer_code = str(existing[0])
+            account_status = str(existing[1] or "").upper()
+            email_verified = bool(existing[2])
+            verification_required = bool(existing[3])
+
+            if account_status != "HOAT_DONG":
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "Email này đã thuộc về một tài khoản đang bị khóa hoặc ngừng hoạt động. "
+                        "Vui lòng liên hệ quản trị viên để được hỗ trợ."
+                    ),
+                )
+
+            if email_verified or not verification_required:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "Email này đã có tài khoản và đã được xác minh. "
+                        "Hãy chuyển sang Đăng nhập; nếu quên mật khẩu, hãy chọn Quên mật khẩu."
+                    ),
+                )
+
+            # Re-registration for an unverified account only issues a fresh
+            # single-use link. It never creates a duplicate account or changes
+            # the password that was supplied on the first registration.
+            verification_token = _create_customer_auth_token(
+                cursor, customer_code, "EMAIL_VERIFY"
+            )
+            existing_unverified_account = True
+            connection.commit()
+            response.status_code = 200
+        else:
+            customer_code = "KH" + uuid.uuid4().hex[:18].upper()
+            cursor.execute("""
+                INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
+                    (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
+                     EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL)
+                VALUES (?, ?, ?, ?, 'HOAT_DONG', ?, 0, 1);
+            """, customer_code, payload.full_name, email, payload.phone,
+                hash_password(payload.password))
+            verification_token = _create_customer_auth_token(
+                cursor, customer_code, "EMAIL_VERIFY"
+            )
+            connection.commit()
     except HTTPException:
         connection.rollback()
         raise
     except Exception as exc:
         connection.rollback()
+        if _is_duplicate_customer_email_error(exc):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Email vừa được đăng ký ở một yêu cầu khác. "
+                    "Hãy chuyển sang Đăng nhập hoặc yêu cầu gửi lại email xác minh."
+                ),
+            ) from exc
         logger.exception("Không thể đăng ký khách hàng")
-        raise HTTPException(status_code=400, detail="Không thể tạo tài khoản khách hàng.") from exc
+        raise HTTPException(
+            status_code=503,
+            detail="Hệ thống chưa thể tạo tài khoản do lỗi lưu dữ liệu. Vui lòng thử lại sau.",
+        ) from exc
     finally:
         cursor.close()
 
@@ -610,16 +673,38 @@ def register_customer(
         _send_customer_action_email(email, "verify-email", verification_token)
     except (EmailDeliveryConfigurationError, EmailDeliveryError):
         email_sent = False
-        logger.warning("Đã tạo tài khoản khách hàng nhưng chưa gửi được email xác minh.")
+        logger.exception("Không gửi được email xác minh tài khoản khách hàng.")
+
+    if existing_unverified_account:
+        message = (
+            "Email này đã có tài khoản nhưng chưa được xác minh. "
+            "Hệ thống không tạo tài khoản mới và không thay đổi mật khẩu bạn đã đăng ký. "
+            + (
+                "Đã gửi một liên kết xác minh mới đến hộp thư của bạn. "
+                "Hãy kiểm tra Inbox và Spam/Junk; liên kết mới có hiệu lực 30 phút và thay thế liên kết cũ."
+                if email_sent else
+                "Hiện chưa gửi được email xác minh. Tài khoản vẫn được giữ nguyên; "
+                "hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên để kiểm tra dịch vụ email."
+            )
+        )
+    else:
+        message = (
+            "Tài khoản đã được tạo thành công. "
+            + (
+                "Hệ thống đã gửi email xác minh. Hãy kiểm tra Inbox và Spam/Junk; "
+                "bạn cần xác minh email trước khi đăng nhập. Liên kết chỉ có hiệu lực 30 phút và dùng một lần."
+                if email_sent else
+                "Tuy nhiên, email xác minh chưa gửi được. Tài khoản chưa bị mất và bạn không cần đăng ký lại; "
+                "hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên."
+            )
+        )
+
     return {
-        "registered": True,
+        "registered": not existing_unverified_account,
         "verification_required": True,
+        "verification_resent": existing_unverified_account,
         "email_sent": email_sent,
-        "message": (
-            "Tài khoản đã được tạo. Vui lòng kiểm tra email để xác minh trước khi đăng nhập."
-            if email_sent else
-            "Tài khoản đã được tạo nhưng email chưa gửi được. Hãy kiểm tra SMTP và yêu cầu gửi lại email xác minh."
-        ),
+        "message": message,
     }
 
 
@@ -759,10 +844,14 @@ def resend_customer_verification(
         try:
             _send_customer_action_email(email, "verify-email", token)
         except (EmailDeliveryConfigurationError, EmailDeliveryError):
-            logger.warning("Không gửi được email xác minh khách hàng.")
+            logger.exception("Không gửi được email xác minh khách hàng.")
     return {
         "accepted": True,
-        "message": "Nếu tài khoản cần xác minh tồn tại, email hướng dẫn sẽ được gửi đến hộp thư đã đăng ký.",
+        "message": (
+            "Yêu cầu gửi lại email xác minh đã được tiếp nhận. Nếu tài khoản đang chờ xác minh, "
+            "hệ thống sẽ gửi liên kết mới đến email đã đăng ký. Hãy kiểm tra Inbox và Spam/Junk; "
+            "liên kết mới có hiệu lực 30 phút và thay thế liên kết cũ."
+        ),
     }
 
 
@@ -782,7 +871,13 @@ def verify_customer_email(
         return {"verified": True}
     except Exception as exc:
         connection.rollback()
-        raise HTTPException(status_code=400, detail="Liên kết xác minh không hợp lệ hoặc đã hết hạn.") from exc
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Liên kết xác minh không hợp lệ, đã hết hạn hoặc đã được sử dụng. "
+                "Hãy quay lại trang đăng nhập và yêu cầu gửi lại email xác minh."
+            ),
+        ) from exc
     finally:
         cursor.close()
 
@@ -827,10 +922,14 @@ def request_customer_password_reset(
         try:
             _send_customer_action_email(email, "reset-password", token)
         except (EmailDeliveryConfigurationError, EmailDeliveryError):
-            logger.warning("Không gửi được email khôi phục mật khẩu.")
+            logger.exception("Không gửi được email khôi phục mật khẩu.")
     return {
         "accepted": True,
-        "message": "Nếu email thuộc một tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư.",
+        "message": (
+            "Yêu cầu đã được tiếp nhận. Nếu email thuộc tài khoản hợp lệ, hướng dẫn sẽ được gửi đến hộp thư. "
+            "Hãy kiểm tra Inbox và Spam/Junk; liên kết có hiệu lực 30 phút và chỉ dùng một lần. "
+            "Vì lý do bảo mật, hệ thống không tiết lộ email có tồn tại trong hệ thống hay không."
+        ),
     }
 
 
@@ -851,7 +950,13 @@ def reset_customer_password(
         return {"reset": True, "sessions_revoked": True}
     except Exception as exc:
         connection.rollback()
-        raise HTTPException(status_code=400, detail="Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.") from exc
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Liên kết đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng. "
+                "Hãy gửi lại yêu cầu Quên mật khẩu để nhận liên kết mới."
+            ),
+        ) from exc
     finally:
         cursor.close()
 
