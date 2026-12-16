@@ -69,8 +69,16 @@ async function mockManagerSession(page: import("@playwright/test").Page) {
   }));
 }
 
+async function mockProductNavigation(page: import("@playwright/test").Page) {
+  await page.route(url => url.pathname === "/api/v1/products", route =>
+    route.fulfill({ json: { items: [], keyword: "" } }));
+  await page.route("**/api/v1/products/permissions", route =>
+    route.fulfill({ json: { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true } }));
+}
+
 test("restores the last active module after browser reload", async ({ page }) => {
   await mockManagerSession(page);
+  await mockProductNavigation(page);
   await page.goto("/");
 
   await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
@@ -84,6 +92,7 @@ test("restores the last active module after browser reload", async ({ page }) =>
 
 test("reports page loads report rows, totals and downloads XLSX", async ({ page }) => {
   await mockManagerSession(page);
+  await mockProductNavigation(page);
   await page.route("**/api/v1/reports", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
   }));
@@ -1076,6 +1085,51 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   expect(submitted?.work_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
+
+test("a manager records a verified VNPay refund only once on a cancelled order", async ({ page }) => {
+  await mockManagerSession(page);
+  const confirmations: unknown[] = [];
+  const code = "DH-REFUND";
+  const base = "/api/v1/online-orders";
+  const header = {
+    order_code: code, created_at: "2026-12-14T09:15:00", status: "DA_HUY",
+    payment_status: "CHO_HOAN_TIEN", receiver_name: "Khách thử nghiệm",
+    subtotal: 150000, discount: 0, shipping_fee: 30000, total: 180000,
+  };
+  await page.route(url => url.pathname === base, route =>
+    route.fulfill({ json: { items: [header], total: 1 } }));
+  await page.route("**" + base + "/" + code, route => route.fulfill({ json: {
+    header, items: [], history: [], shipments: [],
+    payments: [{ id: 1, method: "VNPAY", status: header.payment_status, amount: header.total }],
+    permissions: { can_manage: true, can_prepare: true },
+  } }));
+  await page.route("**" + base + "/" + code + "/reconcile", route => {
+    expect(route.request().method()).toBe("POST");
+    confirmations.push(route.request().postDataJSON());
+    header.payment_status = "DA_HOAN_TIEN";
+    return route.fulfill({ json: { updated: true, order_code: code, status: header.status } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await page.getByRole("button", { name: /DH-REFUND/ }).click();
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: "Xác nhận đã hoàn tiền" });
+  await expect(dialog.getByText("VNPAY · Chờ hoàn tiền")).toBeVisible();
+  page.once("dialog", prompt => prompt.dismiss());
+  await confirm.click();
+  page.once("dialog", prompt => prompt.accept("AB"));
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("Mã đối soát");
+  expect(confirmations).toHaveLength(0);
+
+  page.once("dialog", prompt => prompt.accept("  CI-REF-42  "));
+  await confirm.click();
+  await expect(dialog.getByText("VNPAY · Đã hoàn tiền")).toBeVisible();
+  await expect(dialog.getByText("Đã hủy", { exact: true })).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(confirmations).toEqual([{ action: "confirm_refund", reference: "CI-REF-42" }]);
+});
 
 test("online orders page creates an internal Lạc Việt shipment and confirms delivery", async ({ page }) => {
   await mockManagerSession(page);
