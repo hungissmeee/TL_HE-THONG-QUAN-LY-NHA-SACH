@@ -85,7 +85,17 @@ Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Kh�
 | PUT | `/api/v1/imports/{import_code}/details` | Sửa chi tiết, tồn kho và giá nhập bình quân |
 | POST | `/api/v1/imports/{import_code}/cancel` | Hủy phiếu và hoàn tác tồn kho theo điều kiện SQL |
 
-## Báo cáo\n\n| Method | Endpoint | Mục đích |\n|---|---|---|\n| GET | `/api/v1/reports` | Danh sách nhóm và mẫu báo cáo (Quản lý/Kế toán/Admin) |\n| GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |\n| GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |\n\nCác khóa báo cáo: `daily_sales`, `sales_time`, `sales_employee`, `sales_product`, `promotion`, `revenue`, `revenue_by_shift`, `stock_movement`, `stock_card`, `current_inventory`, `import_detail`, `import_product`, `import_supplier`, `return_detail`, `shift`.\n\nTài liệu OpenAPI: `/api/docs`.
+## Báo cáo
+
+| Method | Endpoint | Mục đích |
+|---|---|---|
+| GET | `/api/v1/reports` | Danh sách nhóm và mẫu báo cáo (Quản lý/Kế toán/Admin) |
+| GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |
+| GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |
+
+Các khóa báo cáo: `daily_sales`, `sales_time`, `sales_employee`, `sales_product`, `promotion`, `revenue`, `revenue_by_shift`, `stock_movement`, `stock_card`, `current_inventory`, `import_detail`, `import_product`, `import_supplier`, `return_detail`, `shift`.
+
+Tài liệu OpenAPI: `/api/docs`.
 
 ## Chạy local / triển khai Shop và Admin qua Caddy
 
