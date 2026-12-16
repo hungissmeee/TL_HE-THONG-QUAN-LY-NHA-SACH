@@ -7,11 +7,14 @@ from decimal import Decimal
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from backend.routes.storefront import (
     OrderCreate,
+    get_online_db,
+    require_store_mutation,
     complete_customer_order,
     _process_vnpay_ipn,
     get_store_product,
@@ -81,6 +84,48 @@ class StorefrontSecurityTests(unittest.TestCase):
             if blocked:
                 break
         self.assertTrue(blocked)
+
+    def test_guest_order_lookup_http_429_includes_retry_after(self):
+        class BlockingStore:
+            def __init__(self):
+                self.calls = []
+
+            def consume_lookup_attempt(self, order_code, receiver_phone, client_ip):
+                self.calls.append((order_code, receiver_phone, client_ip))
+                return True
+
+        class UnusedConnection:
+            def __init__(self):
+                self.cursor_calls = 0
+
+            def cursor(self):
+                self.cursor_calls += 1
+                raise AssertionError("A rate-limited lookup must not query order data.")
+
+        store = BlockingStore()
+        connection = UnusedConnection()
+        app = FastAPI()
+        app.state.store_sessions = store
+        app.include_router(storefront_router)
+        app.dependency_overrides[require_store_mutation] = lambda: {
+            "session_id": "unit-test-session",
+            "customer_code": None,
+        }
+        app.dependency_overrides[get_online_db] = lambda: connection
+
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/storefront/orders/lookup",
+                json={"order_code": "DH-RATE-LIMIT", "receiver_phone": "0912345678"},
+            )
+
+        self.assertEqual(response.status_code, 429, response.text)
+        self.assertEqual(response.headers.get("retry-after"), "900")
+        self.assertEqual(
+            store.calls,
+            [("DH-RATE-LIMIT", "0912345678", "testclient")],
+        )
+        self.assertEqual(connection.cursor_calls, 0)
 
 
 class _FakeGenreCursor:

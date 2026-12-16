@@ -6,6 +6,7 @@ import os
 import re
 import time
 import unittest
+import uuid
 from decimal import Decimal
 from pathlib import Path
 
@@ -501,6 +502,34 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             detail_response = client.get(f"/api/v1/storefront/orders/{order_code}")
             self.assertEqual(detail_response.status_code, 200, detail_response.text)
             self.assertEqual(detail_response.json()["order_code"], order_code)
+
+            # Exercise the public HTTP endpoint against the shared SQL-backed
+            # rate limiter. The sixth lookup for one order/phone pair must be
+            # rejected before the order-detail query and advertise Retry-After.
+            lookup_order_code = f"CI{uuid.uuid4().hex[:18].upper()}"
+            lookup_payload = {
+                "order_code": lookup_order_code,
+                "receiver_phone": "0912345678",
+            }
+            for attempt in range(5):
+                lookup_response = client.post(
+                    "/api/v1/storefront/orders/lookup",
+                    json=lookup_payload,
+                    headers=headers,
+                )
+                self.assertEqual(
+                    lookup_response.status_code,
+                    404,
+                    f"Lookup attempt {attempt + 1}: {lookup_response.text}",
+                )
+
+            blocked_lookup = client.post(
+                "/api/v1/storefront/orders/lookup",
+                json=lookup_payload,
+                headers=headers,
+            )
+            self.assertEqual(blocked_lookup.status_code, 429, blocked_lookup.text)
+            self.assertEqual(blocked_lookup.headers.get("retry-after"), "900")
 
             session_token = client.cookies.get("bookstore_store_session")
             self.assertTrue(session_token)
