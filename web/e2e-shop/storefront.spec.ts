@@ -290,12 +290,12 @@ test("customer can change password and sees other sessions signed out",async({pa
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await expect(page.getByRole("heading",{name:"Đổi mật khẩu"})).toBeVisible();
   await page.getByLabel("Mật khẩu hiện tại").fill("BookHub_Test_123!");
-  await page.getByLabel("Mật khẩu mới",{exact:true}).fill("BookHub_New_456!");
+  await page.locator(".account-password-form input[type=password]").nth(1).fill("BookHub_New_456!");
   await page.getByLabel("Xác nhận mật khẩu mới").fill("BookHub_New_456!");
   await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
   await expect(page.getByText("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất.")).toBeVisible();
   await expect(page.getByLabel("Mật khẩu hiện tại")).toHaveValue("");
-  await expect(page.getByLabel("Mật khẩu mới",{exact:true})).toHaveValue("");
+  await expect(page.locator(".account-password-form input[type=password]").nth(1)).toHaveValue("");
 });
 
 test("customer cannot change password with an incorrect current password",async({page})=>{
@@ -304,7 +304,7 @@ test("customer cannot change password with an incorrect current password",async(
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await page.getByLabel("Mật khẩu hiện tại").fill("WrongPassword_123!");
-  await page.getByLabel("Mật khẩu mới",{exact:true}).fill("BookHub_New_456!");
+  await page.locator(".account-password-form input[type=password]").nth(1).fill("BookHub_New_456!");
   await page.getByLabel("Xác nhận mật khẩu mới").fill("BookHub_New_456!");
   await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
   await expect(page.getByRole("alert")).toContainText("Mật khẩu hiện tại không chính xác.");
