@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 298)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 316)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 299)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 320)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -658,6 +658,26 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         expected = {
             "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 8": "8935250715874",
             "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 10": "8935250718066",
+        }
+        for title, barcode in expected.items():
+            self.assertEqual(products[title]["ISBN"], "")
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+
+    def test_hoa_thom_kieu_hanh_volume_20_isbn_and_volume_7_ean(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        self.assertEqual(products["Hoa thơm kiêu hãnh - Tập 20"]["ISBN"], "9786041276826")
+        self.assertEqual(products["Hoa thơm kiêu hãnh - Tập 20"]["BARCODE"], "9786041276826")
+        self.assertEqual(products["Hoa thơm kiêu hãnh - Tập 7"]["ISBN"], "")
+        self.assertEqual(products["Hoa thơm kiêu hãnh - Tập 7"]["BARCODE"], "8934974211600")
+        self.assertEqual(products["Hoa thơm kiêu hãnh - Tập 7"]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_co_ban_toi_tham_thich_volume_1_and_7_use_ean_only(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 1": "8935244875942",
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 7": "8935244877908",
         }
         for title, barcode in expected.items():
             self.assertEqual(products[title]["ISBN"], "")

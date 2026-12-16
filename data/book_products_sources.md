@@ -22,11 +22,11 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 298 |
-| Có barcode | 316 |
-| Trong đó barcode riêng do nguồn ghi nhận | 49 |
-| Chưa có ISBN xác minh | 81 |
-| Chưa có barcode | 63 |
+| Có ISBN xác minh | 299 |
+| Có barcode | 320 |
+| Trong đó barcode riêng do nguồn ghi nhận | 52 |
+| Chưa có ISBN xác minh | 80 |
+| Chưa có barcode | 59 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -518,3 +518,15 @@ Lịch Truyện hiển thị các mã 893… trong trường ISBN; vì đây là
 ### Đồng bộ SQL seed với danh mục TSV
 
 Bảng `@BookSeed` trong `seed_book_products.sql` đã được dựng lại từ toàn bộ 379 dòng TSV. Việc này bổ sung 3 sản phẩm trước đó bị thiếu khỏi seed SQL (5 Giây Đếm Ngược, Don't Like This, Cô mèo bàn bên tập 4) và đồng bộ ISBN/barcode/tác giả của tất cả dòng. Không thay đổi stored procedure.
+
+
+### Tra cứu bổ sung lần 20 — Hoa Thơm Kiêu Hãnh và Cô Bạn Tôi Thầm Thích
+
+**Hoa Thơm Kiêu Hãnh — Saka Mikami, NXB Trẻ:**
+- Tập 7: EAN-13 bản thường 8934974211600 — https://suhamanga.vn/truyen/hoa-thom-kieu-hanh/tap-7-tang-kem-standee-pvc-bap-benh
+- Tập 20: ISBN 9786041276826 — https://thuvien.hanoiacademy.edu.vn/courses/hoa-thom-kieu-hanh-tap-20-saka-mikami/
+
+**Cô Bạn Tôi Thầm Thích Lại Quên Mang Kính Rồi — Koume Fujichika, NXB Kim Đồng:**
+- Tập 1: EAN-13 8935244875942 — https://hikaru.vn/products/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-1
+- Tập 7: EAN-13 8935244877908 — https://minhkhai.com.vn/store2/index.aspx?isbn=8935244877908&q=view
+Các mã 893… được lưu riêng ở BARCODE_LOAI = EAN13_NXB; không điền vào ISBN.
