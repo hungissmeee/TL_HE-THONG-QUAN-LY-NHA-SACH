@@ -34,11 +34,11 @@ function SortButton({ label, active, direction, onClick }: {
   </button>;
 }
 
-function SupplierModal({ supplier, codePreview, onClose, onSaved }: {
-  supplier: Supplier | null; codePreview: string; onClose: () => void; onSaved: () => void;
+function SupplierModal({ supplier, codePreview, initialError, onClose, onSaved }: {
+  supplier: Supplier | null; codePreview: string; initialError?: string; onClose: () => void; onSaved: (message:string) => void;
 }) {
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError || "");
   const editing = supplier !== null;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -63,7 +63,7 @@ function SupplierModal({ supplier, codePreview, onClose, onSaved }: {
       } else {
         await apiRequest("/api/v1/suppliers", { method: "POST", body: JSON.stringify(payload) });
       }
-      onSaved();
+      onSaved(editing?"Đã cập nhật thông tin nhà cung cấp "+supplier.mancc+" – "+name+".":"Đã thêm nhà cung cấp "+name+".");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể lưu nhà cung cấp.");
     } finally {
@@ -135,6 +135,8 @@ export function SuppliersPage() {
   const [showInactive, setShowInactive] = usePersistentState("bookhub.pageState.suppliers.showInactive", false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [codePreviewError, setCodePreviewError] = useState("");
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [codePreview, setCodePreview] = useState("");
@@ -174,13 +176,13 @@ export function SuppliersPage() {
   }
 
   async function addSupplier() {
-    setError("");
+    setError("");setNotice("");setCodePreviewError("");
     try {
       const result = await apiRequest<{ code: string }>("/api/v1/suppliers/next-code");
       setCodePreview(result.code);
     } catch (reason) {
       setCodePreview("");
-      setError(reason instanceof Error ? reason.message : "Mã sẽ được tạo tự động khi lưu.");
+      setCodePreviewError((reason instanceof Error ? reason.message : "Không thể lấy mã nhà cung cấp dự kiến.")+" Mã nhà cung cấp vẫn sẽ được tự động tạo khi lưu.");
     }
     setEditing(null);
     setFormOpen(true);
@@ -215,7 +217,7 @@ export function SuppliersPage() {
   async function changeStatus() {
     if (!confirmStatus) return;
     setBusy(true);
-    setError("");
+    setError("");setNotice("");
     const inactive = !confirmStatus.is_deleted;
     try {
       await apiRequest("/api/v1/suppliers/" + encodeURIComponent(confirmStatus.mancc) + "/status", {
@@ -223,6 +225,7 @@ export function SuppliersPage() {
       });
       setConfirmStatus(null);
       setViewing(null);
+      setNotice((inactive?"Đã ngừng hoạt động ":"Đã kích hoạt lại ")+ "nhà cung cấp "+confirmStatus.mancc+" – "+confirmStatus.tenncc+".");
       await load(query, showInactive);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể thay đổi trạng thái nhà cung cấp.");
@@ -250,7 +253,8 @@ export function SuppliersPage() {
       <button type="button" className="text-button" onClick={() => { setKeyword(""); setQuery(""); void load("", showInactive); }}>Xóa tìm kiếm</button>
     </form>
     <label className="supplier-filter"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(query, event.target.checked); }}/>Hiện cả nhà cung cấp đã ngừng hoạt động</label>
-    {error && <div className="business-error"><span>{error}</span><button onClick={() => setError("")} aria-label="Đóng"><X size={15}/></button></div>}
+    {error && <div className="business-error" role="alert"><span>{error}</span><button type="button" onClick={() => setError("")} aria-label="Đóng"><X size={15}/></button></div>}
+    {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="table-card">
       {loading ? <div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div> : <div className="table-scroll">
         <table className="data-table supplier-list-table">
@@ -275,12 +279,13 @@ export function SuppliersPage() {
       </div>}
       <footer className="table-footer">Tổng số nhà cung cấp: {items.length}</footer>
     </div>
-    {formOpen && <SupplierModal key={editing?.mancc || "new"} supplier={editing} codePreview={codePreview} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={()=>{setFormOpen(false);setEditing(null);void load(query,showInactive);}}/>}
+    {formOpen && <SupplierModal key={editing?.mancc || "new"} supplier={editing} codePreview={codePreview} initialError={codePreviewError} onClose={()=>{setFormOpen(false);setEditing(null);setCodePreviewError("");}} onSaved={message=>{setFormOpen(false);setEditing(null);setCodePreviewError("");setNotice(message);void load(query,showInactive);}}/>}
     {viewing && <SupplierDetailModal supplier={viewing} canManage={canManage} onClose={()=>setViewing(null)} onEdit={()=>void openEdit(viewing)} onToggleStatus={()=>{setConfirmStatus(viewing);setViewing(null);}}/>}
     {confirmStatus && <div className="modal-backdrop">
       <section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận trạng thái nhà cung cấp">
         <header className="modal-header"><h2>Xác nhận</h2><button className="icon-button" onClick={()=>setConfirmStatus(null)} aria-label="Đóng"><X size={19}/></button></header>
         <div className="confirm-content">
+          {error&&<div className="business-error" role="alert">{error}</div>}
           <p>Bạn có chắc muốn {confirmStatus.is_deleted ? "kích hoạt lại" : "ngừng hoạt động"} nhà cung cấp <strong>{confirmStatus.mancc} – {confirmStatus.tenncc}</strong>?</p>
           <p>Lịch sử phiếu nhập và các liên kết dữ liệu vẫn được giữ nguyên.</p>
           <div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmStatus(null)}>Hủy</button><button className={confirmStatus.is_deleted ? "primary-button" : "danger-button"} disabled={busy} onClick={()=>void changeStatus()}>{busy?"Đang xử lý...":confirmStatus.is_deleted?"Kích hoạt lại":"Ngừng hoạt động"}</button></div>
