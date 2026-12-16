@@ -757,11 +757,24 @@ function StorefrontApp(){
           "/auth/register",{method:"POST",body:JSON.stringify(auth)},
         );
         const email=auth.email.trim();
-        const message=result.message
-          .replace("Hệ thống đã gửi email xác minh.", "Email xác minh đã được gửi đến "+email+".")
-          .replace("Đã gửi một liên kết xác minh mới đến hộp thư của bạn.", "Đã gửi một liên kết xác minh mới đến "+email+".")
-          .replace("email xác minh chưa gửi được", "email xác minh đến "+email+" chưa gửi được")
-          .replace("chưa gửi được email xác minh", "chưa gửi được email xác minh đến "+email);
+        let message=result.message;
+        if(result.verification_resent){
+          message=message.replace(
+            "Đã gửi một liên kết xác minh mới đến hộp thư của bạn.",
+            "Đã gửi một liên kết xác minh mới đến "+email+".",
+          );
+        }else{
+          message=message.replace(
+            "Hệ thống đã gửi email xác minh.",
+            "Email xác minh đã được gửi đến "+email+".",
+          );
+        }
+        if(!result.email_sent){
+          message=message
+            .replace("Hiện chưa gửi được email xác minh.", "Hiện chưa gửi được email xác minh đến "+email+".")
+            .replace("email xác minh chưa gửi được.", "email xác minh đến "+email+" chưa gửi được.")
+            .replace("chưa gửi được email xác minh", "chưa gửi được email xác minh đến "+email);
+        }
         setAuth(old=>({...old,full_name:"",phone:"",password:""}));
         setAuthMode("login");
         setAuthFeedback({
