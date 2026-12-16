@@ -733,6 +733,69 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self._run_expired_hold_checkout_scenario(app)
 
 
+    def _register_and_verify_customer(self, client, registration, csrf_token):
+        import os
+        import re
+        from unittest.mock import patch
+
+        smtp_settings = {
+            "BOOKSTORE_SMTP_HOST": "smtp.example.test",
+            "BOOKSTORE_SMTP_PORT": "587",
+            "BOOKSTORE_SMTP_FROM": "BookHub CI <no-reply@example.test>",
+            "BOOKSTORE_SMTP_STARTTLS": "false",
+            "BOOKSTORE_SMTP_SSL": "false",
+            "BOOKSTORE_STOREFRONT_URL": "https://shop.example.test",
+        }
+        with patch.dict(os.environ, smtp_settings, clear=False), patch(
+            "backend.routes.storefront.send_customer_email"
+        ) as send_email:
+            register = client.post(
+                "/api/v1/storefront/auth/register",
+                json=registration,
+                headers={"X-CSRF-Token": csrf_token},
+            )
+
+        self.assertEqual(register.status_code, 201, register.text)
+        self.assertTrue(register.json()["verification_required"])
+        self.assertTrue(send_email.called)
+
+        email_body = send_email.call_args.args[2]
+        match = re.search(r"#verify-email=([A-Za-z0-9_-]{30,128})", email_body)
+        self.assertIsNotNone(match, "Registration email must contain a one-time verification token.")
+        token = match.group(1)
+
+        blocked_login = client.post(
+            "/api/v1/storefront/auth/login",
+            json={"email": registration["email"], "password": registration["password"]},
+            headers={"X-CSRF-Token": csrf_token},
+        )
+        self.assertEqual(blocked_login.status_code, 403, blocked_login.text)
+
+        verified = client.post(
+            "/api/v1/storefront/auth/verify-email",
+            json={"token": token},
+            headers={"X-CSRF-Token": csrf_token},
+        )
+        self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertTrue(verified.json()["verified"])
+
+        token_reuse = client.post(
+            "/api/v1/storefront/auth/verify-email",
+            json={"token": token},
+            headers={"X-CSRF-Token": csrf_token},
+        )
+        self.assertEqual(token_reuse.status_code, 400, token_reuse.text)
+
+        login = client.post(
+            "/api/v1/storefront/auth/login",
+            json={"email": registration["email"], "password": registration["password"]},
+            headers={"X-CSRF-Token": csrf_token},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        self.assertTrue(login.json()["customer"]["email_verified"])
+        return login.json()["customer"]["customer_code"]
+
+
     def _run_customer_saved_address_scenario(self, app):
         from fastapi.testclient import TestClient
 
@@ -758,14 +821,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with TestClient(app) as client:
             session = client.get("/api/v1/storefront/session")
             self.assertEqual(session.status_code, 200, session.text)
-            register = client.post(
-                "/api/v1/storefront/auth/register",
-                json=registration,
-                headers={"X-CSRF-Token": session.json()["csrf_token"]},
-            )
-            self.assertEqual(register.status_code, 201, register.text)
-            customer_code = register.json()["customer"]["customer_code"]
-            csrf = client.cookies.get("bookstore_store_csrf")
+            csrf = session.json()["csrf_token"]
+            customer_code = self._register_and_verify_customer(client, registration, csrf)
             self.assertTrue(csrf)
 
             added = client.post(
@@ -861,17 +918,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with TestClient(app) as other_customer:
             session = other_customer.get("/api/v1/storefront/session")
             self.assertEqual(session.status_code, 200, session.text)
-            register_other = other_customer.post(
-                "/api/v1/storefront/auth/register",
-                json={
+            self._register_and_verify_customer(
+                other_customer,
+                {
                     "full_name": "Other Customer",
                     "email": "other-customer@example.test",
                     "phone": "0912345679",
                     "password": "BookHub_Other_123!",
                 },
-                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+                session.json()["csrf_token"],
             )
-            self.assertEqual(register_other.status_code, 201, register_other.text)
             other_order_list = other_customer.get(
                 "/api/v1/storefront/orders?limit=1&offset=0"
             )
@@ -924,16 +980,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with TestClient(app) as owner:
             session = owner.get("/api/v1/storefront/session")
             self.assertEqual(session.status_code, 200, session.text)
-            registration_response = owner.post(
-                "/api/v1/storefront/auth/register",
-                json=registration,
-                headers={"X-CSRF-Token": session.json()["csrf_token"]},
-            )
-            self.assertEqual(
-                registration_response.status_code, 201, registration_response.text
-            )
-            customer_code = registration_response.json()["customer"]["customer_code"]
-            csrf = owner.cookies.get("bookstore_store_csrf")
+            csrf = session.json()["csrf_token"]
+            customer_code = self._register_and_verify_customer(owner, registration, csrf)
             self.assertTrue(csrf)
 
             def place_cod_order(idempotency_key: str, address: str) -> str:
@@ -1027,17 +1075,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with TestClient(app) as another_customer:
             session = another_customer.get("/api/v1/storefront/session")
             self.assertEqual(session.status_code, 200, session.text)
-            register_other = another_customer.post(
-                "/api/v1/storefront/auth/register",
-                json={
+            self._register_and_verify_customer(
+                another_customer,
+                {
                     "full_name": "Cancellation Other Buyer",
                     "email": "cod-cancel-other@example.test",
                     "phone": "0912345679",
                     "password": "BookHub_Other_123!",
                 },
-                headers={"X-CSRF-Token": session.json()["csrf_token"]},
+                session.json()["csrf_token"],
             )
-            self.assertEqual(register_other.status_code, 201, register_other.text)
             csrf_other = another_customer.cookies.get("bookstore_store_csrf")
             wrong_owner = another_customer.post(
                 f"/api/v1/storefront/orders/{prepared_order}/cancel",

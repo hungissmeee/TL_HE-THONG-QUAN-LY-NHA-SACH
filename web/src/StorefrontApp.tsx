@@ -441,15 +441,20 @@ function StorefrontApp(){
   const [paymentReturnStatus,setPaymentReturnStatus]=useState("processing");
 
   useEffect(()=>{
-    const fragment=window.location.hash.slice(1);
-    const match=fragment.match(/^(verify-email|reset-password)=([A-Za-z0-9_-]{30,128})$/);
-    if(match){
-      setAuthAction({
-        kind:match[1] as "verify-email"|"reset-password",
-        token:match[2],
-      });
-      window.history.replaceState(null,"",window.location.pathname+window.location.search);
-    }
+    const consumeActionFragment=()=>{
+      const fragment=window.location.hash.slice(1);
+      const match=fragment.match(/^(verify-email|reset-password)=([A-Za-z0-9_-]{30,128})$/);
+      if(match){
+        setAuthAction({
+          kind:match[1] as "verify-email"|"reset-password",
+          token:match[2],
+        });
+        window.history.replaceState(null,"",window.location.pathname+window.location.search);
+      }
+    };
+    consumeActionFragment();
+    window.addEventListener("hashchange",consumeActionFragment);
+    return ()=>window.removeEventListener("hashchange",consumeActionFragment);
   },[]);
 
   useEffect(()=>{
