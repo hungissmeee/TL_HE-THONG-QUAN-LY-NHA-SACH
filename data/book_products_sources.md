@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 99 |
-| Có barcode | 99 |
+| Có ISBN xác minh | 118 |
+| Có barcode | 118 |
 | Trong đó barcode riêng do nguồn ghi nhận | 27 |
-| Chưa có ISBN xác minh | 280 |
+| Chưa có ISBN xác minh | 261 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -122,3 +122,12 @@ Số tập là số đã phát hành/được liệt kê cho thị trường Vi�
 - Cô bạn tôi thầm thích lại quên mang kính rồi, tập 12 — ISBN 9786042235136: https://hikaru.vn/products/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-12
 - Komi - Nữ Thần Sợ Giao Tiếp, tập 37 — ISBN 9786042396981: https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-37-tap-cuoi
 - Thiên sứ nhà bên (Light Novel), tập 10 — ISBN 9786042251761: https://nxbkimdong.com.vn/products/thien-su-nha-ben-light-novel-tap-10
+
+### Tra cứu ISBN bổ sung (đối chiếu ngày 16/12/2026)
+
+- Dã ngoại thảnh thơi tập 3: ISBN 9786042232869; tập 11: 9786042283694; tập 12: 9786042283700. Nguồn: https://thegioimanga.vn/volume/da-ngoai-thanh-thoi-tap-03/ và https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=903
+- Cô bạn tôi thầm thích lại quên mang kính rồi tập 3: ISBN 9786042275521; tập 5: 9786042276221. Nguồn: https://thegioimanga.vn/volume/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-03/ và https://thegioimanga.vn/volume/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-05/
+- Em gái cương thi Kyoko tập 1: ISBN 9786042268202; tập 2: 9786042268219; tập 6: 9786042268257. Nguồn: https://thegioimanga.vn/volume/em-gai-cuong-thi-kyoko-tap-01/ và https://thegioimanga.vn/volume/em-gai-cuong-thi-kyoko-tap-06/; tập 2 đối chiếu OPAC Thư viện Quốc gia.
+- Sui phiêu lưu ký tập 1: ISBN 9786042284080. Nguồn: https://nxbkimdong.com.vn/tap-le-chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky
+- Thiên sứ nhà bên Manga tập 1: ISBN 9786042340519; tập 3: 9786042381031; tập 4: 9786042243612; tập 6: 9786042399661. Nguồn: https://ppdvn.gov.vn/web/guest/tra-cuu-luu-chieu?id_nxb=8&p=32, https://nxbkimdong.com.vn/thien-su-nha-ben-manga-tap-4, https://nxbkimdong.com.vn/thien-su-nha-ben-manga-tap-6-tang-kem-poster
+- Thiên sứ nhà bên Light Novel tập 1: ISBN 9786042232982; tập 2: 9786042238618; tập 3: 9786042268943; tập 4: 9786042273411; tập 5: 9786042277051; tập 6: 9786042320221; tập 7: 9786042329002; tập 8: 9786042335638. Nguồn đối chiếu danh sách ISBN: https://otonari-no-tenshisama-tieng-viet.fandom.com/vi/wiki/Thi%C3%AAn_S%E1%BB%A9_nh%C3%A0_b%C3%AAn_%28Light_Novel%29 và danh mục tập lẻ NXB Kim Đồng: https://nxbkimdong.com.vn/tap-le-thien-su-nha-ben-light-novel

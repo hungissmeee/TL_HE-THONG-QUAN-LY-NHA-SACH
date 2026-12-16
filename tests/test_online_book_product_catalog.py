@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 99)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 99)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 118)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 118)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -69,6 +69,34 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 12": "9786042235136",
             "Thiên sứ nhà bên (Light Novel) - Tập 10": "9786042251761",
             "Komi - Nữ Thần Sợ Giao Tiếp - Tập 37": "9786042396981",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+    def test_recently_researched_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Dã ngoại thảnh thơi - Tập 3": "9786042232869",
+            "Dã ngoại thảnh thơi - Tập 11": "9786042283694",
+            "Dã ngoại thảnh thơi - Tập 12": "9786042283700",
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 3": "9786042275521",
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 5": "9786042276221",
+            "Em gái cương thi - Kyoko - Tập 1": "9786042268202",
+            "Em gái cương thi - Kyoko - Tập 2": "9786042268219",
+            "Em gái cương thi - Kyoko - Tập 6": "9786042268257",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 1": "9786042284080",
+            "Thiên sứ nhà bên (Manga) - Tập 1": "9786042340519",
+            "Thiên sứ nhà bên (Manga) - Tập 3": "9786042381031",
+            "Thiên sứ nhà bên (Manga) - Tập 4": "9786042243612",
+            "Thiên sứ nhà bên (Manga) - Tập 6": "9786042399661",
+            "Thiên sứ nhà bên (Light Novel) - Tập 1": "9786042232982",
+            "Thiên sứ nhà bên (Light Novel) - Tập 2": "9786042238618",
+            "Thiên sứ nhà bên (Light Novel) - Tập 3": "9786042268943",
+            "Thiên sứ nhà bên (Light Novel) - Tập 4": "9786042273411",
+            "Thiên sứ nhà bên (Light Novel) - Tập 5": "9786042277051",
+            "Thiên sứ nhà bên (Light Novel) - Tập 6": "9786042320221",
+            "Thiên sứ nhà bên (Light Novel) - Tập 7": "9786042329002",
+            "Thiên sứ nhà bên (Light Novel) - Tập 8": "9786042335638",
         }
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)
