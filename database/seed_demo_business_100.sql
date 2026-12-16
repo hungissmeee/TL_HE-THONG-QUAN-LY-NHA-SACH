@@ -101,16 +101,16 @@ BEGIN TRY
 
     INSERT INTO @EmployeeSeed (RN, MANV, TENNV, VAITRO, SDT)
     VALUES
-      (1,  'NV_DEMO_001', N'Nguyễn Minh Anh',  N'Thu ngân',       '0000001001'),
-      (2,  'NV_DEMO_002', N'Trần Quốc Bảo',    N'Nhân viên kho',  '0000001002'),
-      (3,  'NV_DEMO_003', N'Lê Thu Hà',        N'Kế toán',        '0000001003'),
-      (4,  'NV_DEMO_004', N'Phạm Gia Hân',     N'Thu ngân',       '0000001004'),
-      (5,  'NV_DEMO_005', N'Hoàng Đức Anh',    N'Nhân viên kho',  '0000001005'),
-      (6,  'NV_DEMO_006', N'Phan Phương Linh', N'Quản lý',        '0000001006'),
-      (7,  'NV_DEMO_007', N'Vũ Thanh Tùng',    N'Thu ngân',       '0000001007'),
-      (8,  'NV_DEMO_008', N'Võ Bảo Ngọc',      N'Kế toán',        '0000001008'),
-      (9,  'NV_DEMO_009', N'Đặng Hải Nam',     N'Nhân viên kho',  '0000001009'),
-      (10, 'NV_DEMO_010', N'Bùi Khánh Vy',     N'Thu ngân',       '0000001010');
+      (1,  'NV001', N'Nguyễn Minh Anh',  N'Thu ngân',       '0000001001'),
+      (2,  'NV002', N'Trần Quốc Bảo',    N'Nhân viên kho',  '0000001002'),
+      (3,  'NV003', N'Lê Thu Hà',        N'Kế toán',        '0000001003'),
+      (4,  'NV004', N'Phạm Gia Hân',     N'Thu ngân',       '0000001004'),
+      (5,  'NV005', N'Hoàng Đức Anh',    N'Nhân viên kho',  '0000001005'),
+      (6,  'NV006', N'Phan Phương Linh', N'Quản lý',        '0000001006'),
+      (7,  'NV007', N'Vũ Thanh Tùng',    N'Thu ngân',       '0000001007'),
+      (8,  'NV008', N'Võ Bảo Ngọc',      N'Kế toán',        '0000001008'),
+      (9,  'NV009', N'Đặng Hải Nam',     N'Nhân viên kho',  '0000001009'),
+      (10, 'NV010', N'Bùi Khánh Vy',     N'Thu ngân',       '0000001010');
 
     IF EXISTS
     (
@@ -212,7 +212,7 @@ BEGIN TRY
 
     SELECT
         ROW_NUMBER() OVER (ORDER BY S.RN, G.RN) AS RN,
-        'KH_DEMO_' + RIGHT('000' + CONVERT(VARCHAR(3), ROW_NUMBER() OVER (ORDER BY S.RN, G.RN)), 3) AS MAKH,
+        'KH' + RIGHT('000' + CONVERT(VARCHAR(3), ROW_NUMBER() OVER (ORDER BY S.RN, G.RN)), 3) AS MAKH,
         S.VALUE + N' ' + G.VALUE AS HOTEN,
         'khach' + RIGHT('000' + CONVERT(VARCHAR(3), ROW_NUMBER() OVER (ORDER BY S.RN, G.RN)), 3)
             + '@demo.bookhub.invalid' AS EMAIL,
@@ -226,9 +226,18 @@ BEGIN TRY
         SELECT 1
         FROM #CustomerSeed C
         INNER JOIN dbo.KHACH_HANG K ON K.MAKH = C.MAKH
-        WHERE K.HOTEN <> C.HOTEN
+        WHERE K.HOTEN <> C.HOTEN OR ISNULL(K.EMAIL, '') <> C.EMAIL
     )
-        THROW 54205, N'Ma khach hang DEMO da ton tai voi ten khac.', 1;
+        THROW 54205, N'Ma khach hang KH001-KH100 da ton tai voi thong tin khac.', 1;
+
+    IF EXISTS
+    (
+        SELECT 1
+        FROM #CustomerSeed C
+        INNER JOIN dbo.KHACH_HANG K ON K.EMAIL = C.EMAIL
+        WHERE K.MAKH <> C.MAKH
+    )
+        THROW 54209, N'Email demo da duoc su dung boi ma khach hang khac.', 1;
 
     INSERT INTO dbo.KHACH_HANG
         (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH,
@@ -343,7 +352,7 @@ BEGIN TRY
        --------------------------------------------------------- */
     SELECT
         N.RN,
-        'HD_DEMO_' + RIGHT('000000' + CONVERT(VARCHAR(6), N.RN), 6) AS MAHD,
+        'HD' + RIGHT('000000' + CONVERT(VARCHAR(6), N.RN), 6) AS MAHD,
         P.MASP, P.GIABAN, P.GIANHAP, P.VAT,
         S.MACA,
         E.MANV,
@@ -402,7 +411,7 @@ BEGIN TRY
        --------------------------------------------------------- */
     SELECT TOP (10)
         P.RN,
-        'PDT_DEMO_' + RIGHT('000000' + CONVERT(VARCHAR(6), P.RN), 6) AS MAPDT,
+        'PDT' + RIGHT('000000' + CONVERT(VARCHAR(6), P.RN), 6) AS MAPDT,
         P.MAHD, P.MANV, P.NGAYLAP, P.MASP, P.GIABAN
     INTO #ReturnSeed
     FROM #PosSeed P
@@ -439,14 +448,14 @@ BEGIN TRY
        --------------------------------------------------------- */
     SELECT
         C.RN,
-        'DH_DEMO_' + RIGHT('000000' + CONVERT(VARCHAR(6), C.RN), 6) AS MADH,
+        'DH' + RIGHT('000000' + CONVERT(VARCHAR(6), C.RN), 6) AS MADH,
         C.MAKH, C.HOTEN, C.EMAIL, C.SDT,
         C.MA_XA, C.MA_TINH, C.TEN_XA, C.MA_BUU_CHINH, C.TEN_TINH,
         C.DIACHI_CHI_TIET,
         P.MASP, P.TENSP, P.GIABAN, P.VAT,
         CONVERT(INT, 1 + (C.RN % 2)) AS SOLUONG,
         DATEADD(DAY, -(C.RN % 60 + 4), SYSUTCDATETIME()) AS NGAYDAT,
-        'NV_DEMO_' + RIGHT('000' + CONVERT(VARCHAR(3), ((C.RN - 1) % 10) + 1), 3) AS MANV_XULY,
+        'NV' + RIGHT('000' + CONVERT(VARCHAR(3), ((C.RN - 1) % 10) + 1), 3) AS MANV_XULY,
         CASE (C.RN - 1) % 5
             WHEN 0 THEN N'Giao Hàng Nhanh'
             WHEN 1 THEN N'Giao Hàng Tiết Kiệm'
@@ -606,7 +615,7 @@ BEGIN TRY
        10. Báo cáo số dòng thuộc bộ dữ liệu DEMO.
        --------------------------------------------------------- */
     SELECT N'NHAN_VIEN' AS BANG, COUNT(*) AS SO_DONG
-    FROM dbo.NHAN_VIEN WHERE MANV LIKE 'NV_DEMO_%'
+    FROM dbo.NHAN_VIEN WHERE MANV BETWEEN 'NV001' AND 'NV010'
     UNION ALL
     SELECT N'CA_LAM_VIEC', COUNT(*)
     FROM dbo.CA_LAM_VIEC
@@ -616,56 +625,56 @@ BEGIN TRY
     UNION ALL
     SELECT N'LAMCA', COUNT(*)
     FROM dbo.LAMCA L INNER JOIN dbo.NHAN_VIEN N ON N.MANV = L.MANV
-    WHERE N.MANV LIKE 'NV_DEMO_%'
+    WHERE N.MANV BETWEEN 'NV001' AND 'NV010'
     UNION ALL
     SELECT N'KHACH_HANG', COUNT(*)
-    FROM dbo.KHACH_HANG WHERE MAKH LIKE 'KH_DEMO_%'
+    FROM dbo.KHACH_HANG WHERE MAKH BETWEEN 'KH001' AND 'KH100'
     UNION ALL
     SELECT N'DIA_CHI_KHACH_HANG', COUNT(*)
-    FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH LIKE 'KH_DEMO_%'
+    FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH BETWEEN 'KH001' AND 'KH100'
     UNION ALL
     SELECT N'GIO_HANG', COUNT(*)
-    FROM dbo.GIO_HANG WHERE MAKH LIKE 'KH_DEMO_%'
+    FROM dbo.GIO_HANG WHERE MAKH BETWEEN 'KH001' AND 'KH100'
     UNION ALL
     SELECT N'CHI_TIET_GIO_HANG', COUNT(*)
     FROM dbo.CHI_TIET_GIO_HANG D
     INNER JOIN dbo.GIO_HANG G ON G.MAGH = D.MAGH
-    WHERE G.MAKH LIKE 'KH_DEMO_%'
+    WHERE G.MAKH BETWEEN 'KH001' AND 'KH100'
     UNION ALL
     SELECT N'HOA_DON', COUNT(*)
-    FROM dbo.HOA_DON WHERE MAHD LIKE 'HD_DEMO_%'
+    FROM dbo.HOA_DON WHERE MAHD BETWEEN 'HD000001' AND 'HD000100'
     UNION ALL
     SELECT N'CHI_TIET_HOA_DON', COUNT(*)
-    FROM dbo.CHI_TIET_HOA_DON WHERE MAHD LIKE 'HD_DEMO_%'
+    FROM dbo.CHI_TIET_HOA_DON WHERE MAHD BETWEEN 'HD000001' AND 'HD000100'
     UNION ALL
     SELECT N'PHIEU_DOI_TRA', COUNT(*)
-    FROM dbo.PHIEU_DOI_TRA WHERE MAPDT LIKE 'PDT_DEMO_%'
+    FROM dbo.PHIEU_DOI_TRA WHERE MAPDT BETWEEN 'PDT000001' AND 'PDT000010'
     UNION ALL
     SELECT N'CHI_TIET_DOI_TRA', COUNT(*)
-    FROM dbo.CHI_TIET_DOI_TRA WHERE MAPDT LIKE 'PDT_DEMO_%'
+    FROM dbo.CHI_TIET_DOI_TRA WHERE MAPDT BETWEEN 'PDT000001' AND 'PDT000010'
     UNION ALL
     SELECT N'DON_HANG_ONLINE', COUNT(*)
-    FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'DH_DEMO_%'
+    FROM dbo.DON_HANG_ONLINE WHERE MADH BETWEEN 'DH000001' AND 'DH000100'
     UNION ALL
     SELECT N'CHI_TIET_DON_HANG_ONLINE', COUNT(*)
-    FROM dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH LIKE 'DH_DEMO_%'
+    FROM dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH BETWEEN 'DH000001' AND 'DH000100'
     UNION ALL
     SELECT N'LICH_SU_DON_HANG', COUNT(*)
-    FROM dbo.LICH_SU_DON_HANG WHERE MADH LIKE 'DH_DEMO_%'
+    FROM dbo.LICH_SU_DON_HANG WHERE MADH BETWEEN 'DH000001' AND 'DH000100'
     UNION ALL
     SELECT N'GIU_HANG_DON_HANG', COUNT(*)
-    FROM dbo.GIU_HANG_DON_HANG WHERE MADH LIKE 'DH_DEMO_%'
+    FROM dbo.GIU_HANG_DON_HANG WHERE MADH BETWEEN 'DH000001' AND 'DH000100'
     UNION ALL
     SELECT N'GIAO_DICH_THANH_TOAN', COUNT(*)
-    FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH LIKE 'DH_DEMO_%'
+    FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH BETWEEN 'DH000001' AND 'DH000100'
     UNION ALL
     SELECT N'VAN_DON', COUNT(*)
-    FROM dbo.VAN_DON WHERE MADH LIKE 'DH_DEMO_%'
+    FROM dbo.VAN_DON WHERE MADH BETWEEN 'DH000001' AND 'DH000100'
     UNION ALL
     SELECT N'LICH_SU_VAN_DON', COUNT(*)
     FROM dbo.LICH_SU_VAN_DON L
     INNER JOIN dbo.VAN_DON V ON V.MAVD = L.MAVD
-    WHERE V.MADH LIKE 'DH_DEMO_%'
+    WHERE V.MADH BETWEEN 'DH000001' AND 'DH000100'
     ORDER BY BANG;
 
 END TRY
