@@ -359,7 +359,7 @@ export function ReportsPage() {
       <button className="primary-button report-apply" onClick={() => void loadReport()} disabled={loading || !reportKey}>Xem báo cáo</button>
     </div>
 
-    {error && <div className="business-error"><AlertCircle size={16}/><span>{error}</span></div>}
+    {error && <div className="business-error" role="alert"><AlertCircle size={16}/><span>{error}</span></div>}
     {notice && <div className="employee-admin-note">{notice}</div>}
 
     <div className="report-heading">
