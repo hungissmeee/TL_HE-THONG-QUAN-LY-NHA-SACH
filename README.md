@@ -102,13 +102,13 @@ npm install
 cd ..
 ```
 
-Lần đầu chạy trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần trong cửa sổ PowerShell hiện tại**:
+Trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần cho tài khoản Windows hiện tại**:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
 ```
 
-Sau đó chạy các lệnh `.ps1` trong chính cửa sổ này. Chính sách chỉ có hiệu lực với tiến trình PowerShell hiện tại; đóng cửa sổ thì thiết lập tự mất, không thay đổi Execution Policy toàn máy. Nếu máy bị quản lý bằng Group Policy và lệnh bị từ chối, hãy liên hệ quản trị viên thay vì cố gỡ chính sách của tổ chức.
+Thiết lập được lưu cho tài khoản Windows hiện tại và vẫn có hiệu lực sau khi đóng PowerShell hoặc khởi động lại máy; không cần chạy lại mỗi lần. `RemoteSigned` cho phép chạy script cục bộ; script mang dấu tải từ Internet cần chữ ký hợp lệ. Chỉ khi Windows chặn một file đã kiểm tra nguồn gốc, bỏ chặn riêng file đó, ví dụ `Unblock-File .\start.ps1`. Không cần quyền Administrator. Nếu Group Policy của tổ chức ghi đè chính sách, hãy liên hệ quản trị viên.
 
 Cài Caddy và bảo đảm lệnh `caddy version` hoạt động, sau đó từ thư mục gốc chạy:
 
