@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 274)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 287)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 281)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 294)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -514,6 +514,35 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(products[title]["ISBN"], "")
         self.assertEqual(products[title]["BARCODE"], "8935325027994")
         self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+
+    def test_loves_in_sight_additional_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 2": "9786042393638",
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 7": "9786042396394",
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 8": "9786042396400",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_um_ba_la_volumes_2_to_4_use_deposit_isbns(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 2": "9786044069104",
+            "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 3": "9786044078083",
+            "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 4": "9786044078090",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_hirayasumi_volume_8_isbn_is_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 8"
+        self.assertEqual(products[title]["ISBN"], "9786320211074")
+        self.assertEqual(products[title]["BARCODE"], "9786320211074")
 
 
 if __name__ == "__main__":

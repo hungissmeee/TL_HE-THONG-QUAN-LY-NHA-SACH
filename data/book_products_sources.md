@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 274 |
-| Có barcode | 287 |
+| Có ISBN xác minh | 281 |
+| Có barcode | 294 |
 | Trong đó barcode riêng do nguồn ghi nhận | 42 |
-| Chưa có ISBN xác minh | 105 |
+| Chưa có ISBN xác minh | 98 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -434,3 +434,21 @@ Tập 1 và tập 7 đã có ISBN từ dữ liệu trước; các tập 2–6 na
 - Tập 5: EAN-13 riêng 8935325027994 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-5
 
 Tập 5 chỉ hiển thị mã 893… ở trường Mã sản phẩm, do đó chỉ ghi BARCODE_LOAI = EAN13_NXB; không tự suy ISBN. Tập 7–8 hiện chưa có mã đủ tin cậy trong nguồn đã tra cứu nên tiếp tục để trống.
+
+
+### Tra cứu bổ sung lần 16 — Chàng đầu gấu, Úm Ba La và Hirayasumi
+
+**Chàng đầu gấu và cô nàng khiếm thị — Uoyama, NXB Kim Đồng:**
+- Tập 2: ISBN 9786042393638 — https://hikaru.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-2
+- Tập 7: ISBN 9786042396394 — https://hikaru.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-7
+- Tập 8: ISBN 9786042396400 — https://hikaru.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-8
+
+**Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu — Banjo Azusa, IPM/NXB Dân Trí:**
+- Tập 2: ISBN 9786044069104 — Cục Xuất bản, In và Phát hành: https://ppdvn.gov.vn/ca_ES/web/guest/ke-hoach-xuat-ban?p=14320
+- Tập 3: ISBN 9786044078083 — Cục Xuất bản, In và Phát hành: https://ppdvn.gov.vn/en_GB/web/guest/ke-hoach-xuat-ban?p=12546
+- Tập 4: ISBN 9786044078090 — Cục Xuất bản, In và Phát hành: https://ppdvn.gov.vn/en_GB/web/guest/ke-hoach-xuat-ban?p=12546
+
+**Hirayasumi — Keigo Shinzo, Sky Books:**
+- Tập 8: ISBN 9786320211074 — https://hikaru.vn/products/hirayasumi-nhung-thang-ngay-choi-voi-tap-8
+
+Nokotan tập 1 đã có EAN riêng từ nguồn Nhân Văn trong lần cập nhật trước; không ghi trùng lại.
