@@ -654,7 +654,7 @@ test("customer registration requires email verification before sign in",async({p
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("Passw0rd");
   await page.getByRole("button",{name:"Tạo tài khoản"}).last().click();
-  await expect(page.getByText(/Tài khoản đã được tạo thành công\. Hệ thống đã gửi email xác minh/)).toBeVisible();
+  await expect(page.getByText(/Tài khoản đã được tạo thành công\. Email xác minh đã được gửi đến/)).toBeVisible();
   await expect(page.getByRole("status")).toContainText("an@example.test");
   await expect(page.getByRole("heading",{name:"Đăng nhập Lạc Việt"})).toBeVisible();
   await expect(page.getByLabel("Mật khẩu")).toBeVisible();
@@ -673,7 +673,7 @@ test("registration reports when the verification email could not be sent",async(
   await page.getByLabel("Mật khẩu").fill("Passw0rd");
   await page.getByRole("button",{name:"Tạo tài khoản"}).last().click();
   const feedback=page.getByRole("alert");
-  await expect(feedback).toContainText("Chưa gửi được email xác minh đến an@example.test");
+  await expect(feedback).toContainText("email xác minh đến an@example.test chưa gửi được");
   await expect(feedback).toContainText("không cần đăng ký lại");
 });
 
