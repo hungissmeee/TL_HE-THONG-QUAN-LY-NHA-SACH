@@ -458,11 +458,14 @@ BEGIN TRY
     FROM #CustomerAddress C
     INNER JOIN #Products P ON P.RN = C.RN;
 
+    DECLARE @NewOrders TABLE (MADH VARCHAR(24) NOT NULL PRIMARY KEY);
+
     INSERT INTO dbo.DON_HANG_ONLINE
         (MADH, MAKH, MAKM, NGAYDAT, TRANGTHAI, TRANGTHAI_THANH_TOAN,
          TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
          TINH_THANH, PHUONG_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG, GHICHU,
          PHI_VAN_CHUYEN, MANV_XULY, NGAYCAPNHAT)
+    OUTPUT inserted.MADH INTO @NewOrders (MADH)
     SELECT
         O.MADH, O.MAKH, NULL, O.NGAYDAT,
         'DA_GIAO', 'COD_DA_THU',
@@ -475,6 +478,18 @@ BEGIN TRY
     (
         SELECT 1 FROM dbo.DON_HANG_ONLINE D WHERE D.MADH = O.MADH
     );
+
+    /* Đơn demo ở trạng thái đã giao: trừ tồn đúng một lần khi tạo đơn mới.
+       OUTPUT giúp lần chạy lại không trừ tồn kho lần thứ hai. */
+    UPDATE P
+       SET P.SLTON = P.SLTON - O.SOLUONG
+    FROM dbo.SAN_PHAM P
+    INNER JOIN #OrderSeed O ON O.MASP = P.MASP
+    INNER JOIN @NewOrders N ON N.MADH = O.MADH
+    WHERE P.SLTON >= O.SOLUONG;
+
+    IF @@ROWCOUNT <> (SELECT COUNT(*) FROM @NewOrders)
+        THROW 54208, N'Khong du ton kho de tao du 100 don online demo.', 1;
 
     INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
         (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM)
@@ -534,7 +549,7 @@ BEGIN TRY
     SELECT
         O.MADH, 'COD', NULL, NULL,
         CONVERT(DECIMAL(15,2),
-            ROUND(O.GIABAN * O.SOLUONG * (1 + O.VAT / 100.0) + @ShippingFee, 0)),
+            ROUND(O.GIABAN * O.SOLUONG + @ShippingFee, 0)),
         'THANH_CONG', DATEADD(DAY, 2, O.NGAYDAT), DATEADD(DAY, 2, O.NGAYDAT)
     FROM #OrderSeed O
     WHERE NOT EXISTS
