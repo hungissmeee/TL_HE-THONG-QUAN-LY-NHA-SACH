@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 199 |
-| Có barcode | 203 |
+| Có ISBN xác minh | 212 |
+| Có barcode | 216 |
 | Trong đó barcode riêng do nguồn ghi nhận | 32 |
-| Chưa có ISBN xác minh | 180 |
+| Chưa có ISBN xác minh | 167 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -268,3 +268,24 @@ Bổ sung 3 barcode EAN riêng, không suy ISBN từ mã barcode:
 - Tập 22: 8935244890013 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-22
 
 Tập 9, 20 và 22 có mã barcode 893…; riêng tập 20 đã có ISBN riêng. Tập 22 không điền ISBN vì thông tin ISBN hiển thị trên một trang bán lẻ không khớp chéo với các nguồn đã kiểm tra. Các tập còn lại chưa có mã đủ tin cậy vẫn để trống.
+
+
+### Tra cứu bổ sung lần 7 — Frieren và Chàng Yugami
+
+**Frieren - Pháp sư tiễn táng:** bổ sung ISBN cho các tập 1–7 và 9–13; tập 8 đã có mã:
+- Tập 1: 9786042337441 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-1
+- Tập 2: 9786042338219 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-2
+- Tập 3: 9786042338226 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-3
+- Tập 4: 9786042338233 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-4
+- Tập 5: 9786042338240 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-5
+- Tập 6: 9786042338257 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-6
+- Tập 7: 9786042338264 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-7
+- Tập 9: 9786042338288 — https://hikaru.vn/products/frieren-phap-su-tien-tang-tap-9
+- Tập 10: 9786042338295 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-10
+- Tập 11: 9786042378413 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-11
+- Tập 12: 9786042378420 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-12
+- Tập 13: 9786042412568 — https://nhanvan.vn/products/frieren-phap-su-tien-tang-tap-13
+
+**Chàng Yugami không có bạn bè:**
+- Tập 2: 9786042420198 — https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=909 (Cục Xuất bản, In và Phát hành ghi tên sách, tác giả Jun Sakura, NXB Kim Đồng).
+

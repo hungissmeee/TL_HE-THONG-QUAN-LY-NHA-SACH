@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 199)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 203)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 212)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 216)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -301,6 +301,28 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             self.assertEqual(products[title]["ISBN"], "")
             self.assertEqual(products[title]["BARCODE"], barcode)
             self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+
+    def test_frieren_verified_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Frieren Pháp sư tiễn táng - Tập 1": "9786042337441",
+            "Frieren Pháp sư tiễn táng - Tập 2": "9786042338219",
+            "Frieren Pháp sư tiễn táng - Tập 3": "9786042338226",
+            "Frieren Pháp sư tiễn táng - Tập 4": "9786042338233",
+            "Frieren Pháp sư tiễn táng - Tập 5": "9786042338240",
+            "Frieren Pháp sư tiễn táng - Tập 6": "9786042338257",
+            "Frieren Pháp sư tiễn táng - Tập 7": "9786042338264",
+            "Frieren Pháp sư tiễn táng - Tập 9": "9786042338288",
+            "Frieren Pháp sư tiễn táng - Tập 10": "9786042338295",
+            "Frieren Pháp sư tiễn táng - Tập 11": "9786042378413",
+            "Frieren Pháp sư tiễn táng - Tập 12": "9786042378420",
+            "Frieren Pháp sư tiễn táng - Tập 13": "9786042412568",
+            "Chàng Yugami không có bạn bè - Tập 2": "9786042420198",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
 
 
 if __name__ == "__main__":
