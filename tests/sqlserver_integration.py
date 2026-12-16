@@ -734,6 +734,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self._run_expired_hold_checkout_scenario(app)
 
 
+    def _current_storefront_csrf(self, client):
+        session = client.get("/api/v1/storefront/session")
+        self.assertEqual(session.status_code, 200, session.text)
+        return session.json()["csrf_token"]
+
+
     def _register_and_verify_customer(self, client, registration, csrf_token):
         import os
         import re
@@ -796,6 +802,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(login.status_code, 200, login.text)
         self.assertTrue(login.json()["customer"]["email_verified"])
+        account = client.get("/api/v1/storefront/auth/me")
+        self.assertEqual(account.status_code, 200, account.text)
+        self.assertEqual(
+            account.json()["customer"]["customer_code"],
+            login.json()["customer"]["customer_code"],
+        )
         return login.json()["customer"]["customer_code"]
 
 
@@ -828,7 +840,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             csrf = session.json()["csrf_token"]
             customer_code = self._register_and_verify_customer(owner, registration, csrf)
             self.assertTrue(customer_code)
-            csrf = owner.cookies.get("bookstore_store_csrf")
+            csrf = self._current_storefront_csrf(owner)
             self.assertTrue(csrf)
 
             with TestClient(app) as other_device:
@@ -946,7 +958,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(session.status_code, 200, session.text)
             csrf = session.json()["csrf_token"]
             customer_code = self._register_and_verify_customer(client, registration, csrf)
-            csrf = client.cookies.get("bookstore_store_csrf")
+            csrf = self._current_storefront_csrf(client)
             self.assertTrue(csrf)
 
             added = client.post(
@@ -1106,7 +1118,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(session.status_code, 200, session.text)
             csrf = session.json()["csrf_token"]
             customer_code = self._register_and_verify_customer(owner, registration, csrf)
-            csrf = owner.cookies.get("bookstore_store_csrf")
+            csrf = self._current_storefront_csrf(owner)
             self.assertTrue(csrf)
 
             def place_cod_order(idempotency_key: str, address: str) -> str:
@@ -1187,7 +1199,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 headers={"X-CSRF-Token": session.json()["csrf_token"]},
             )
             self.assertEqual(login.status_code, 200, login.text)
-            csrf = owner.cookies.get("bookstore_store_csrf")
+            csrf = self._current_storefront_csrf(owner)
             self.assertTrue(csrf)
 
             prepared_cancel = owner.post(
@@ -1210,7 +1222,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 },
                 session.json()["csrf_token"],
             )
-            csrf_other = another_customer.cookies.get("bookstore_store_csrf")
+            csrf_other = self._current_storefront_csrf(another_customer)
             wrong_owner = another_customer.post(
                 f"/api/v1/storefront/orders/{prepared_order}/cancel",
                 headers={"X-CSRF-Token": csrf_other},
