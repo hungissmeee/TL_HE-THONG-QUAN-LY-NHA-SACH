@@ -586,6 +586,8 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
               </button>
             </header>
 
+            {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+            {error && <div className="business-error" role="alert"><AlertCircle size={16}/>{error}<button type="button" onClick={()=>setError("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
             <div className="online-orders-body">
               <div className="online-orders-info">
                 <div>
