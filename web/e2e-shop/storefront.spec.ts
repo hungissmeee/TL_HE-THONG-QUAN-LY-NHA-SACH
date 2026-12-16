@@ -69,6 +69,12 @@ async function mockApi(
     if(path.endsWith("/products/"+otherProduct.slug)&&method==="GET")return respond({item:otherDetail});
     if(path.endsWith("/cart")&&method==="GET")return respond(cart);
     if(path.endsWith("/auth/me")&&method==="GET")return respond({authenticated:Boolean(customer),customer});
+    if(path.endsWith("/auth/profile")&&method==="PUT"){
+      if(!customer)return respond({detail:"Vui lòng đăng nhập."},401);
+      const profile=req.postDataJSON();
+      customer={...customer,full_name:profile.full_name,phone:profile.phone};
+      return respond({updated:true,customer});
+    }
     if(path.endsWith("/addresses")&&method==="GET")return respond({items:customer?addresses:[]});
     if(path.endsWith("/addresses")&&method==="POST"){
       const body=req.postDataJSON(),created={...body,address_id:2,is_default:addresses.length===0||body.is_default};
@@ -250,7 +256,21 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await expect(page.getByText("88 Lê Lợi")).toBeVisible();
 });
 
-test("guest can look up an order and view its shipment timeline",async({page})=>{
+test("customer can update their profile name and phone",async({page})=>{
+  await mockApi(page);await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await expect(page.getByRole("heading",{name:"Thông tin tài khoản"})).toBeVisible();
+  await page.getByLabel("Họ và tên").fill("Nguyễn Bình");
+  await page.getByLabel("Số điện thoại").fill("0987654321");
+  await page.getByRole("button",{name:"Lưu thông tin"}).click();
+  await expect(page.locator(".account-profile-data")).toContainText("an@example.test");
+  await expect(page.locator(".account-profile")).toContainText("Nguyễn Bình");
+  await expect(page.getByText("Đã cập nhật thông tin tài khoản.")).toBeVisible();
+});
+
+test("guest can look up an order and view its shipment timeline",async({page})=>
   await mockApi(page);await page.goto("/orders/lookup");
   await page.getByLabel("Mã đơn hàng").fill("DH000001");
   await page.getByLabel("Số điện thoại nhận hàng").fill("0912345678");

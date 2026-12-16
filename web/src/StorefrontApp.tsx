@@ -416,6 +416,7 @@ function StorefrontApp(){
   const [notice,setNotice]=useState("");
   const [authMode,setAuthMode]=useState<"login"|"register">("login");
   const [auth,setAuth]=useState({full_name:"",email:"",phone:"",password:""});
+  const [profileForm,setProfileForm]=useState({full_name:"",phone:""});
   const [checkout,setCheckout]=useState({
     receiver_name:"",receiver_phone:"",receiver_email:"",province:"",district:"",
     ward:"",address_detail:"",note:"",payment_method:"COD" as "COD"|"VNPAY",save_address:true,
@@ -431,6 +432,12 @@ function StorefrontApp(){
   const [paymentError,setPaymentError]=useState("");
   const [paymentRetry,setPaymentRetry]=useState(0);
   const [paymentReturnStatus,setPaymentReturnStatus]=useState("processing");
+
+  useEffect(()=>{
+    if(customer){
+      setProfileForm({full_name:customer.full_name,phone:customer.phone||""});
+    }
+  },[customer]);
 
   const count=cart?.item_count||0;
   const subtotal=Number(cart?.subtotal||0);
@@ -651,6 +658,26 @@ function StorefrontApp(){
       setNotice("Đăng nhập thành công. Giỏ hàng của tài khoản đã được tải.");
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể xác thực tài khoản.");}
     finally{setBusy(false);}
+  }
+  async function saveCustomerProfile(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setBusy(true);setError("");setNotice("");
+    try{
+      const result=await api<{updated:boolean;customer:Customer}>("/auth/profile",{
+        method:"PUT",
+        body:JSON.stringify({
+          full_name:profileForm.full_name.trim(),
+          phone:profileForm.phone.trim(),
+        }),
+      });
+      setCustomer(result.customer);
+      setCheckout(old=>({...old,receiver_name:result.customer.full_name,
+        receiver_phone:result.customer.phone||"",receiver_email:result.customer.email}));
+      setNotice("Đã cập nhật thông tin tài khoản.");
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể cập nhật thông tin tài khoản.");
+    }finally{
+      setBusy(false);
+    }
   }
   async function logout(){
     setBusy(true);setError("");
@@ -1038,7 +1065,17 @@ function StorefrontApp(){
             <button onClick={logout} disabled={busy}><LogOut size={17}/> Đăng xuất</button>
           </aside>
           <div className="account-content"><div className="account-panel-heading"><h2>Thông tin tài khoản</h2><p>Thông tin dùng cho các lần mua hàng tiếp theo.</p></div>
-            <dl className="account-profile-data"><div><dt>Họ và tên</dt><dd>{customer.full_name}</dd></div><div><dt>Email</dt><dd>{customer.email}</dd></div><div><dt>Số điện thoại</dt><dd>{customer.phone||"Chưa cập nhật"}</dd></div></dl>
+            <dl className="account-profile-data"><div><dt>Email đăng nhập</dt><dd>{customer.email}</dd></div></dl>
+            <form className="shop-form account-profile-form" onSubmit={saveCustomerProfile}>
+              <Field label="Họ và tên" required value={profileForm.full_name}
+                onChange={value=>setProfileForm(old=>({...old,full_name:value}))}/>
+              <Field label="Số điện thoại" required value={profileForm.phone}
+                onChange={value=>setProfileForm(old=>({...old,phone:value}))}/>
+              <small>Email hiện được dùng làm tên đăng nhập và chưa thể thay đổi.</small>
+              <button className="shop-button shop-button-primary" disabled={busy}>
+                {busy?"Đang lưu...":"Lưu thông tin"}
+              </button>
+            </form>
             <div className="account-shortcuts"><a href="/account/addresses"><MapPin size={19}/><b>Quản lý địa chỉ</b><span>Lưu và chọn địa chỉ giao hàng</span></a>
               <a href="/orders"><Package size={19}/><b>Đơn hàng của tôi</b><span>Xem trạng thái và lịch sử mua hàng</span></a></div>
             <div className="account-footer-action"><button className="shop-button shop-button-outline" onClick={logout} disabled={busy}><LogOut size={16}/> Đăng xuất</button></div>
