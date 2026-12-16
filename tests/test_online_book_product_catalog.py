@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 299)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 322)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 308)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 331)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -698,6 +698,38 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(products[title]["ISBN"], "")
         self.assertEqual(products[title]["BARCODE"], "8935250717304")
         self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_new_chudu_yurucamp_and_takagi_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected_isbns = {
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 1": "9786042333184",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 2": "9786042333191",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 3": "9786042333207",
+            "Dã ngoại thảnh thơi - Tập 14": "9786042417808",
+            "Dã ngoại thảnh thơi - Tập 16": "9786042417822",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 7": "9786042222419",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 8": "9786042277402",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 17": "9786042384612",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 18": "9786042384629",
+        }
+        for title, isbn in expected_isbns.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+        for title in (
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 1",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 2",
+            "Dã ngoại thảnh thơi - Tập 14",
+            "Dã ngoại thảnh thơi - Tập 16",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 7",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 8",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 17",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 18",
+        ):
+            self.assertEqual(products[title]["BARCODE"], products[title]["ISBN"])
+        self.assertEqual(products["Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 3"]["BARCODE"], "8935244897975")
+        self.assertEqual(products["Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 3"]["BARCODE_LOAI"], "EAN13_NXB")
+        self.assertEqual(products["Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 13"]["ISBN"], "")
+        self.assertEqual(products["Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 13"]["BARCODE"], "8935244887303")
+        self.assertEqual(products["Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 13"]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":

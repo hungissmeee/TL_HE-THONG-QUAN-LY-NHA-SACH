@@ -22,11 +22,11 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 299 |
-| Có barcode | 322 |
-| Trong đó barcode riêng do nguồn ghi nhận | 54 |
-| Chưa có ISBN xác minh | 80 |
-| Chưa có barcode | 57 |
+| Có ISBN xác minh | 308 |
+| Có barcode | 331 |
+| Trong đó barcode riêng do nguồn ghi nhận | 55 |
+| Chưa có ISBN xác minh | 71 |
+| Chưa có barcode | 48 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -537,3 +537,25 @@ Các mã 893… được lưu riêng ở BARCODE_LOAI = EAN13_NXB; không điề
 - Em gái cương thi Kyoko, tập 3: EAN-13 8935244871562 — https://nhanvan.vn/products/em-gai-cuong-thi-kyoko-tap-3
 - 5 Giây Đếm Ngược, Phù Thủy Được Yêu: EAN-13 8935250717304 — https://lichtruyen.com/truyen/5-giay-dem-nguoc-phu-thuy-duoc-yeu/
 Mã 893… được ghi vào BARCODE_LOAI = EAN13_NXB; không ghi vào ISBN.
+
+### Tra cứu bổ sung lần 15 — Chu du ẩm thực, Dã ngoại thảnh thơi và hậu truyện Takagi
+
+**Chu du ẩm thực tại Dị giới với kĩ năng không tưởng — Ren Eguchi, NXB Kim Đồng:**
+- Tập 1: ISBN 9786042333184 — https://thegioimanga.vn/series/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong/
+- Tập 2: ISBN 9786042333191 — https://thegioimanga.vn/series/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong/
+- Tập 3: ISBN 9786042333207 — https://thegioimanga.vn/series/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong/
+Tập 3 giữ riêng barcode EAN 8935244897975 đã có trước đó.
+
+**Dã ngoại thảnh thơi — Afro, NXB Kim Đồng:**
+- Tập 14: ISBN 9786042417808 — https://hikaru.vn/products/da-ngoai-thanh-thoi-yurucamp-tap-15
+- Tập 16: ISBN 9786042417822 — https://hikaru.vn/products/da-ngoai-thanh-thoi-yurucamp-tap-17
+Hai trang sản phẩm Hikaru ghi rõ số tập, tác giả Afro, NXB Kim Đồng và mã 978-604-2-41780-8 / 978-604-2-41782-2.
+
+**Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi — hậu truyện, NXB Kim Đồng:**
+- Tập 7: ISBN 9786042222419 — https://hikaru.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-7
+- Tập 8: ISBN 9786042277402 — https://hikaru.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-8
+- Tập 17: ISBN 9786042384612 — https://hikaru.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-17
+- Tập 18: ISBN 9786042384629 — https://hikaru.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-18
+- Tập 13: barcode EAN riêng 8935244887303 — https://hikaru.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-13
+Tập 13 không điền ISBN vì trường ISBN trên trang Hikaru trùng với ISBN đang được gán cho một sản phẩm Komi khác. Mã EAN riêng được giữ ở BARCODE_LOAI = EAN13_NXB.
+Không dùng ISBN của series chính “Nhất quỷ nhì ma, thứ ba Takagi” thay cho hậu truyện “(vẫn là) Takagi”.
