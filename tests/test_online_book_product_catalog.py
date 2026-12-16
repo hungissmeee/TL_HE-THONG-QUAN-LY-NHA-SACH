@@ -37,6 +37,31 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             {"Kim Đồng", "Trẻ", "Skybooks", "IPM", "AMAK"},
         )
 
+
+    def test_sql_seed_keeps_the_original_catalog_order(self):
+        script = (
+            Path(__file__).resolve().parents[1]
+            / "database"
+            / "seed_book_products.sql"
+        ).read_text(encoding="utf-8")
+        self.assertIn("STT INT IDENTITY(1,1)", script)
+        self.assertIn("FROM @BookSeed\\n        ORDER BY STT", script)
+        self.assertNotIn("FROM @BookSeed\\n        ORDER BY TENSP", script)
+
+    def test_existing_601_product_catalog_is_not_replaced(self):
+        legacy_catalog = (
+            Path(__file__).resolve().parents[1]
+            / "data"
+            / "sample_product_catalog.tsv"
+        )
+        lines = [
+            line for line in legacy_catalog.read_text(encoding="utf-8-sig").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(lines), 601)
+        self.assertEqual(lines[0].split("\\t", 1)[0], "SP001")
+        self.assertEqual(lines[-1].split("\\t", 1)[0], "SP601")
+
     def test_combo_is_recorded_as_a_set(self):
         combo = next(
             row for row in self.rows

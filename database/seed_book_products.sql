@@ -1,5 +1,7 @@
 /*
     BO DU LIEU SACH DO NGUOI DUNG CUNG CAP
+    Ho tro CSDL moi/trang: neu SAN_PHAM rong, ma dau tien se la SP001.
+    Ma SP duoc tao theo dung thu tu trong data/book_products.tsv.
     Nguon danh sach: data/book_products.tsv
 
     Chi co ten sach va nha xuat ban duoc cung cap.
@@ -100,6 +102,7 @@ BEGIN TRY
     DEALLOCATE publisher_cursor;
 
     DECLARE @BookSeed TABLE (
+        STT INT IDENTITY(1,1) NOT NULL,
         TENSP NVARCHAR(150) NOT NULL,
         TENNXB NVARCHAR(100) NOT NULL,
         DVT NVARCHAR(30) NOT NULL,
@@ -161,7 +164,7 @@ BEGIN TRY
     DECLARE book_cursor CURSOR LOCAL FAST_FORWARD FOR
         SELECT TENSP, TENNXB, DVT
         FROM @BookSeed
-        ORDER BY TENSP;
+        ORDER BY STT;
 
     OPEN book_cursor;
     FETCH NEXT FROM book_cursor INTO @BookName, @BookPublisher, @Unit;
