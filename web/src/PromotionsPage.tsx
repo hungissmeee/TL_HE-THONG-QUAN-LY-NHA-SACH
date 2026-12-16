@@ -138,8 +138,8 @@ function RenamePromotion({ promotion, onClose, onSaved }: { promotion: Promotion
   </Modal>;
 }
 
-function PromotionDetail({ promotion, canManage, onClose, onRename, onDeactivate }: {
-  promotion: Promotion; canManage: boolean; onClose: () => void; onRename: () => void; onDeactivate: () => void;
+function PromotionDetail({ promotion, canManage, error, onClose, onRename, onDeactivate }: {
+  promotion: Promotion; canManage: boolean; error: string; onClose: () => void; onRename: () => void; onDeactivate: () => void;
 }) {
   const fields: Array<[string, string]> = [
     ["Mã khuyến mãi", promotion.makm],
@@ -151,6 +151,7 @@ function PromotionDetail({ promotion, canManage, onClose, onRename, onDeactivate
   ];
   return <Modal title="Chi tiết chương trình khuyến mãi" onClose={onClose}>
     <div className="detail-content">
+      {error&&<div className="business-error" role="alert"><AlertCircle size={15}/>{error}</div>}
       <div className="detail-grid">
         {fields.map(([label, value]) => <div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
       </div>
@@ -294,6 +295,6 @@ export function PromotionsPage() {
 
     {creating && <PromotionForm code={codePreview} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); setNotice("Đã tạo chương trình khuyến mãi."); void load(keyword.trim(), showInactive); }}/>}
     {renaming && <RenamePromotion promotion={renaming} onClose={() => setRenaming(null)} onSaved={() => { setRenaming(null); setViewing(null); setNotice("Đã đổi tên chương trình khuyến mãi."); void load(keyword.trim(), showInactive); }}/>}
-    {viewing && <PromotionDetail promotion={viewing} canManage={canManage && !busy} onClose={() => setViewing(null)} onRename={() => { setRenaming(viewing); setViewing(null); }} onDeactivate={() => void deactivate(viewing)}/>}
+    {viewing && <PromotionDetail promotion={viewing} canManage={canManage && !busy} error={error} onClose={() => setViewing(null)} onRename={() => { setRenaming(viewing); setViewing(null); }} onDeactivate={() => void deactivate(viewing)}/>}
   </section>;
 }
