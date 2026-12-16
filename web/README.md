@@ -62,8 +62,11 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 - Xem [hướng dẫn Caddy/HTTPS](../docs/WEB_PUBLIC_DEPLOYMENT.md).
 
 
-## Dữ liệu địa chỉ Shop
+## Địa chỉ giao hàng Shop
 
-- Bộ chọn địa chỉ sử dụng dữ liệu tĩnh tại `public/assets/administrative-units/vietnam.json`, gồm 34 tỉnh/thành phố và 3.321 phường, xã, đặc khu; không gọi API địa chỉ của bên thứ ba khi khách thao tác.
-- Dữ liệu nguồn: [HuyChuong/vietnam-administrative-units](https://github.com/HuyChuong/vietnam-administrative-units), cập nhật ngày 02/11/2026, dữ liệu pháp lý đến 20/09/2026; giấy phép CC BY 4.0. Thông tin giấy phép và nguồn được giữ trong tệp JSON.
-- Form mới chọn tỉnh/thành phố trước, sau đó chọn đơn vị cấp xã tương ứng. Để tương thích API và database hiện tại, tên phường/xã/đặc khu được gửi trong trường `district` (cột `QUAN_HUYEN` cũ); trường `ward` được để trống. Các địa chỉ đã lưu theo mô hình cũ vẫn được hiển thị và có giá trị cũ để đối chiếu khi chỉnh sửa.
+- Shop sử dụng mô hình hành chính hai cấp: **Tỉnh/Thành phố → Phường/Xã/Đặc khu**. Không còn nhập hoặc lưu Quận/Huyện như một cấp địa chỉ hiện hành.
+- Danh mục chuẩn nằm trong SQL Server tại `dbo.DON_VI_HANH_CHINH_TINH` và `dbo.DON_VI_HANH_CHINH_XA`. Shop đọc danh mục qua `GET /api/v1/storefront/address-catalog`; không tải một bản JSON độc lập ở frontend.
+- Mã tỉnh được lưu dạng chuỗi 2 ký tự, mã xã/phường dạng chuỗi 5 ký tự để giữ số 0 ở đầu. Backend kiểm tra mã xã thuộc đúng tỉnh đã chọn, sau đó lấy tên chính thức và mã bưu chính từ SQL.
+- `DIA_CHI_KHACH_HANG` lưu mã hành chính cùng tên tỉnh/xã tại thời điểm lưu. `DON_HANG_ONLINE` lưu riêng ảnh chụp địa chỉ đặt hàng, không thay đổi khi danh mục địa giới được cập nhật về sau. Trường `QUAN_HUYEN` cũ được giữ nullable chỉ để đọc dữ liệu lịch sử.
+- Địa chỉ đã lưu từ mô hình cũ và chưa có mã hành chính mới được trả về với `requires_update=true`. Shop hiển thị cảnh báo và yêu cầu người dùng chọn lại tỉnh/xã; hệ thống không tự suy đoán phép chuyển đổi khi một đơn vị cũ có thể đã chia tách.
+- Dữ liệu danh mục được seed trong `database/script.sql`, lấy từ [HuyChuong/vietnam-administrative-units](https://github.com/HuyChuong/vietnam-administrative-units), snapshot 02/11/2026, dữ liệu pháp lý đến 20/09/2026, giấy phép CC BY 4.0. Đối chiếu khung mã theo Quyết định 19/2025/QĐ-TTg.

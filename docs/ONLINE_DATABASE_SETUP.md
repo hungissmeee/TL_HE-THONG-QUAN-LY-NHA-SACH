@@ -71,7 +71,9 @@ Caddy chỉ mở cổng 80/443. Không forward các cổng SQL Server 1433, Fast
 
 ## 5. Lưu ý nâng cấp và vận hành
 
-- `database/script.sql` chỉ dùng cho database mới. Đối với database hiện hữu, backup và restore sang staging rồi chạy `database/sql_objects.sql` để đánh giá nâng cấp.
+- Với database mới: chạy `database/script.sql` trước, sau đó chạy `database/sql_objects.sql`.
+- Với database hiện hữu: sao lưu và thử trên staging; chạy phiên bản mới nhất của `database/script.sql` để bổ sung bảng danh mục tỉnh/xã, mã hành chính và cột địa chỉ mới (script có kiểm tra tồn tại trước khi tạo/thêm), sau đó chạy `database/sql_objects.sql` để cập nhật view, quyền và các SQL object. Không xóa/ghi đè địa chỉ cũ; các địa chỉ cũ được giữ lại với mã hành chính `NULL` để khách tự xác nhận lại trên Shop.
+- Sau nâng cấp, kiểm tra `dbo.DON_VI_HANH_CHINH_TINH` có 34 tỉnh/thành và `dbo.DON_VI_HANH_CHINH_XA` có 3.321 phường/xã/đặc khu; gọi `GET /api/v1/storefront/address-catalog` bằng Shop để xác nhận API đọc được danh mục.
 - Migration chuẩn hóa kiểm tra dữ liệu tổng tiền trước khi bỏ các cột lặp. Nếu có đơn hàng hoặc dòng chi tiết không khớp công thức, script dừng và rollback; phải đối chiếu dữ liệu trước, không ép bỏ cột.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.
 - Không ghi mật khẩu vào log, ticket hoặc commit. Không dùng tài khoản dịch vụ này để đăng nhập giao diện Admin.

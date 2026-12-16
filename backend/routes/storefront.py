@@ -122,9 +122,8 @@ class OrderCreate(BaseModel):
     receiver_name: str = Field(min_length=2, max_length=150)
     receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
     receiver_email: str | None = Field(default=None, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    province: str = Field(min_length=1, max_length=100)
-    district: str = Field(min_length=1, max_length=100)
-    ward: str | None = Field(default=None, max_length=100)
+    province_code: str = Field(pattern=r"^\d{2}$")
+    commune_code: str = Field(pattern=r"^\d{5}$")
     address_detail: str = Field(min_length=1, max_length=255)
     note: str | None = Field(default=None, max_length=500)
     payment_method: Literal["COD", "VNPAY"]
@@ -135,9 +134,8 @@ class AddressWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     full_name: str = Field(min_length=2, max_length=150)
     phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
-    province: str = Field(min_length=1, max_length=100)
-    district: str = Field(min_length=1, max_length=100)
-    ward: str | None = Field(default=None, max_length=100)
+    province_code: str = Field(pattern=r"^\d{2}$")
+    commune_code: str = Field(pattern=r"^\d{5}$")
     address_detail: str = Field(min_length=1, max_length=255)
     note: str | None = Field(default=None, max_length=255)
     is_default: bool = False
@@ -150,25 +148,49 @@ class OrderLookup(BaseModel):
 
 
 
-def _save_customer_address_from_order(cursor, customer_code: str, payload: OrderCreate) -> None:
-    """Save a checkout address once, inside the order transaction."""
-    ward = payload.ward.strip() if payload.ward and payload.ward.strip() else None
+def _resolve_administrative_address(cursor, province_code: str, commune_code: str) -> tuple[str, str, str | None]:
+    cursor.execute("""
+        SELECT T.TEN_TINH, X.TEN_XA, X.MA_BUU_CHINH
+        FROM dbo.DON_VI_HANH_CHINH_TINH T
+        INNER JOIN dbo.DON_VI_HANH_CHINH_XA X
+            ON X.MA_TINH = T.MA_TINH
+        WHERE T.MA_TINH = ?
+          AND X.MA_XA = ?
+          AND T.DANG_SU_DUNG = 1
+          AND X.DANG_SU_DUNG = 1;
+    """, province_code, commune_code)
+    row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Phường/xã không thuộc tỉnh/thành phố đã chọn hoặc địa chỉ hành chính không còn hiệu lực.",
+        )
+    return str(row[0]), str(row[1]), str(row[2]).strip() if row[2] else None
+
+
+def _save_customer_address_from_order(
+    cursor,
+    customer_code: str,
+    payload: OrderCreate,
+    province_name: str,
+    commune_name: str,
+    postal_code: str | None,
+) -> None:
+    """Save a validated two-level address once, inside the order transaction."""
     cursor.execute("""
         SELECT TOP (1) MADC
         FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
         WHERE MAKH = ?
           AND TENNGUOINHAN = ?
           AND SDT_NGUOINHAN = ?
-          AND TINH_THANH = ?
-          AND QUAN_HUYEN = ?
-          AND ISNULL(PHUONG_XA, N'') = ISNULL(?, N'')
+          AND MA_TINH = ?
+          AND MA_XA = ?
           AND DIACHI_CHI_TIET = ?;
     """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
-        payload.province.strip(), payload.district.strip(), ward, payload.address_detail.strip())
+        payload.province_code, payload.commune_code, payload.address_detail.strip())
     if cursor.fetchone() is not None:
         return
 
-    # The first saved address becomes the default, matching the address-book API.
     cursor.execute("""
         SELECT CASE WHEN EXISTS (
             SELECT 1 FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
@@ -178,13 +200,16 @@ def _save_customer_address_from_order(cursor, customer_code: str, payload: Order
     is_default = bool(cursor.fetchone()[0])
     cursor.execute("""
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
-            QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN,
+            TINH_THANH, QUAN_HUYEN, PHUONG_XA,
+            MA_TINH, MA_XA, MA_BUU_CHINH,
+            DIACHI_CHI_TIET, MACDINH, GHICHU
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL);
+        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL);
     """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
-        payload.province.strip(), payload.district.strip(), ward,
-        payload.address_detail.strip(), is_default)
+        province_name, commune_name, payload.province_code, payload.commune_code,
+        postal_code, payload.address_detail.strip(), is_default)
+
 
 def get_online_db(request: Request):
     factory = request.app.state.online_db_factory
@@ -887,17 +912,62 @@ def _require_customer_code(session: dict) -> str:
 
 
 def _address_record(row) -> dict:
+    province_code = str(row[9]).strip() if row[9] else None
+    commune_code = str(row[10]).strip() if row[10] else None
+    requires_update = not province_code or not commune_code
     return {
         "address_id": int(row[0]),
         "full_name": row[1],
         "phone": row[2],
         "province": row[3],
-        "district": row[4],
-        "ward": row[5],
+        "province_code": province_code,
+        "commune": row[5] if not requires_update else None,
+        "commune_code": commune_code,
+        "postal_code": str(row[11]).strip() if row[11] else None,
+        "requires_update": requires_update,
+        "legacy_district": row[4] if requires_update else None,
+        "legacy_ward": row[5] if requires_update else None,
         "address_detail": row[6],
         "is_default": bool(row[7]),
         "note": row[8],
     }
+
+
+@router.get("/address-catalog")
+def get_address_catalog(connection=Depends(get_online_db)):
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT T.MA_TINH, T.TEN_TINH, T.LOAI,
+                   X.MA_XA, X.TEN_XA, X.LOAI, X.MA_BUU_CHINH
+            FROM dbo.DON_VI_HANH_CHINH_TINH T
+            INNER JOIN dbo.DON_VI_HANH_CHINH_XA X
+                ON X.MA_TINH = T.MA_TINH
+            WHERE T.DANG_SU_DUNG = 1
+              AND X.DANG_SU_DUNG = 1
+            ORDER BY T.TEN_TINH, X.TEN_XA;
+        """)
+        provinces: dict[str, dict] = {}
+        for row in cursor.fetchall():
+            province_code = str(row[0]).strip()
+            commune_code = str(row[3]).strip()
+            if province_code not in provinces:
+                provinces[province_code] = {
+                    "code": province_code,
+                    "name": row[1],
+                    "type": row[2],
+                    "display_name": f"{row[2]} {row[1]}",
+                    "communes": [],
+                }
+            provinces[province_code]["communes"].append({
+                "code": commune_code,
+                "name": row[4],
+                "type": row[5],
+                "postal_code": str(row[6]).strip() if row[6] else None,
+            })
+        return {"provinces": list(provinces.values())}
+    finally:
+        cursor.close()
 
 
 @router.get("/addresses")
@@ -910,7 +980,8 @@ def list_customer_addresses(
     try:
         cursor.execute("""
             SELECT MADC, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
-                   QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+                   QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU,
+                   MA_TINH, MA_XA, MA_BUU_CHINH
             FROM dbo.DIA_CHI_KHACH_HANG
             WHERE MAKH = ?
             ORDER BY MACDINH DESC, MADC DESC;
@@ -942,17 +1013,21 @@ def create_customer_address(
                 SET MACDINH = 0
                 WHERE MAKH = ? AND MACDINH = 1;
             """, customer_code)
+        province_name, commune_name, postal_code = _resolve_administrative_address(
+            cursor, payload.province_code, payload.commune_code
+        )
         cursor.execute("""
             INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-                MAKH, TENNGUOINHAN, SDT_NGUOINHAN, TINH_THANH,
-                QUAN_HUYEN, PHUONG_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+                MAKH, TENNGUOINHAN, SDT_NGUOINHAN,
+                TINH_THANH, QUAN_HUYEN, PHUONG_XA,
+                MA_TINH, MA_XA, MA_BUU_CHINH,
+                DIACHI_CHI_TIET, MACDINH, GHICHU
             )
             OUTPUT INSERTED.MADC
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?);
         """, customer_code, payload.full_name.strip(), payload.phone.strip(),
-            payload.province.strip(), payload.district.strip(),
-            payload.ward.strip() or None if payload.ward else None,
-            payload.address_detail.strip(), make_default,
+            province_name, commune_name, payload.province_code, payload.commune_code,
+            postal_code, payload.address_detail.strip(), make_default,
             payload.note.strip() or None if payload.note else None)
         address_id = int(cursor.fetchone()[0])
         connection.commit()
@@ -961,9 +1036,14 @@ def create_customer_address(
                 "address_id": address_id,
                 "full_name": payload.full_name.strip(),
                 "phone": payload.phone.strip(),
-                "province": payload.province.strip(),
-                "district": payload.district.strip(),
-                "ward": payload.ward.strip() or None if payload.ward else None,
+                "province": province_name,
+                "province_code": payload.province_code,
+                "commune": commune_name,
+                "commune_code": payload.commune_code,
+                "postal_code": postal_code,
+                "requires_update": False,
+                "legacy_district": None,
+                "legacy_ward": None,
                 "address_detail": payload.address_detail.strip(),
                 "is_default": make_default,
                 "note": payload.note.strip() or None if payload.note else None,
@@ -1003,16 +1083,19 @@ def update_customer_address(
                 SET MACDINH = 0
                 WHERE MAKH = ? AND MADC <> ? AND MACDINH = 1;
             """, customer_code, address_id)
+        province_name, commune_name, postal_code = _resolve_administrative_address(
+            cursor, payload.province_code, payload.commune_code
+        )
         cursor.execute("""
             UPDATE dbo.DIA_CHI_KHACH_HANG
-            SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?, TINH_THANH = ?,
-                QUAN_HUYEN = ?, PHUONG_XA = ?, DIACHI_CHI_TIET = ?,
-                MACDINH = ?, GHICHU = ?
+            SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?,
+                TINH_THANH = ?, QUAN_HUYEN = NULL, PHUONG_XA = ?,
+                MA_TINH = ?, MA_XA = ?, MA_BUU_CHINH = ?,
+                DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?
             WHERE MADC = ? AND MAKH = ?;
         """, payload.full_name.strip(), payload.phone.strip(),
-            payload.province.strip(), payload.district.strip(),
-            payload.ward.strip() or None if payload.ward else None,
-            payload.address_detail.strip(), payload.is_default,
+            province_name, commune_name, payload.province_code, payload.commune_code,
+            postal_code, payload.address_detail.strip(), payload.is_default,
             payload.note.strip() or None if payload.note else None,
             address_id, customer_code)
         connection.commit()
@@ -1020,9 +1103,14 @@ def update_customer_address(
             "address_id": address_id,
             "full_name": payload.full_name.strip(),
             "phone": payload.phone.strip(),
-            "province": payload.province.strip(),
-            "district": payload.district.strip(),
-            "ward": payload.ward.strip() or None if payload.ward else None,
+            "province": province_name,
+            "province_code": payload.province_code,
+            "commune": commune_name,
+            "commune_code": payload.commune_code,
+            "postal_code": postal_code,
+            "requires_update": False,
+            "legacy_district": None,
+            "legacy_ward": None,
             "address_detail": payload.address_detail.strip(),
             "is_default": payload.is_default,
             "note": payload.note.strip() or None if payload.note else None,
@@ -1536,6 +1624,9 @@ def create_store_order(
     ).hexdigest()
     cursor = connection.cursor()
     try:
+        province_name, commune_name, postal_code = _resolve_administrative_address(
+            cursor, payload.province_code, payload.commune_code
+        )
         cursor.execute("""
             DECLARE @lock_result INT;
             EXEC @lock_result = sys.sp_getapplock
@@ -1695,20 +1786,21 @@ def create_store_order(
             INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
                 MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-                TINH_THANH, QUAN_HUYEN, PHUONG_XA, DIA_CHI_GIAO_HANG,
+                TINH_THANH, QUAN_HUYEN, PHUONG_XA,
+                MA_TINH, MA_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
                 GHICHU, TIEN_HANG, TIEN_GIAM, PHI_VAN_CHUYEN,
                 IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
             VALUES (
-                ?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, 0, ?, ?, ?, ?, SYSUTCDATETIME()
+                ?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 0,
+                ?, ?, ?, ?, SYSUTCDATETIME()
             );
         """, order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
-            payload.province.strip(), payload.district.strip(),
-            payload.ward.strip() if payload.ward else None,
-            payload.address_detail.strip(), payload.note.strip() if payload.note else None,
+            province_name, commune_name, payload.province_code, payload.commune_code,
+            postal_code, payload.address_detail.strip(),
+            payload.note.strip() if payload.note else None,
             subtotal, shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
 
         hold_hours = 48 if payload.payment_method == "COD" else 15 / 60
@@ -1743,7 +1835,10 @@ def create_store_order(
         payment_id = int(cursor.fetchone()[0])
 
         if customer_code and payload.save_address:
-            _save_customer_address_from_order(cursor, str(customer_code), payload)
+            _save_customer_address_from_order(
+                cursor, str(customer_code), payload,
+                province_name, commune_name, postal_code,
+            )
 
         payment_url = None
         if payment_method == "VNPAY":
@@ -1974,6 +2069,11 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "receiver": {
             "name": row[9], "phone": row[10], "province": row[11],
             "district": row[12], "ward": row[13], "address": row[14],
+            "province_code": str(row[17]).strip() if row[17] else None,
+            "commune_code": str(row[18]).strip() if row[18] else None,
+            "postal_code": str(row[19]).strip() if row[19] else None,
+            "commune": row[13] if row[17] and row[18] else None,
+            "requires_update": not row[17] or not row[18],
         },
         "note": row[15], "payment_method": row[16],
         "items": items, "status_history": status_history,
@@ -2011,7 +2111,8 @@ def lookup_store_order(
                    D.PHI_VAN_CHUYEN, CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
                    D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
-                   D.GHICHU, P.PHUONG_THUC
+                   D.GHICHU, P.PHUONG_THUC,
+                    D.MA_TINH, D.MA_XA, D.MA_BUU_CHINH
             FROM dbo.DON_HANG_ONLINE D
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC
@@ -2187,7 +2288,8 @@ def get_store_order(
                    D.PHI_VAN_CHUYEN, CAST(D.TIEN_HANG - D.TIEN_GIAM + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
                    D.QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
-                   D.GHICHU, P.PHUONG_THUC
+                   D.GHICHU, P.PHUONG_THUC,
+                    D.MA_TINH, D.MA_XA, D.MA_BUU_CHINH
             FROM dbo.DON_HANG_ONLINE D
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC

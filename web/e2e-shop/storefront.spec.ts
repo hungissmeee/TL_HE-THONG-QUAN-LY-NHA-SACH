@@ -14,11 +14,19 @@ const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
 const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,slug:product.slug,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
   subtotal:product.price*quantity,item_count:quantity});
-const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:"Hải Châu",
-  ward:"Thạch Thang",address_detail:"12 Nguyễn Văn Linh",is_default:true,note:""};
+const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
+  province_code:"48",commune:"Phường Hải Châu",commune_code:"20242",postal_code:"50206",
+  requires_update:false,legacy_district:null,legacy_ward:null,
+  address_detail:"12 Nguyễn Văn Linh",is_default:true,note:""};
+const legacyAddress={address_id:3,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
+  province_code:null,commune:null,commune_code:null,postal_code:null,requires_update:true,
+  legacy_district:"Quận Hải Châu",legacy_ward:"Phường Thạch Thang",
+  address_detail:"99 Nguyễn Văn Linh",is_default:true,note:"Địa chỉ trước khi sắp xếp"};
 const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
   subtotal:150000,discount:0,shipping_fee:30000,total:180000,
-  receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:"Hải Châu",ward:"Thạch Thang",address:"12 Nguyễn Văn Linh"},
+  receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:null,ward:"Phường Hải Châu",
+    address:"12 Nguyễn Văn Linh",province_code:"48",commune_code:"20242",commune:"Phường Hải Châu",
+    postal_code:"50206",requires_update:false},
   note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
   status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],
   tracking:{
@@ -33,7 +41,7 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
 
 async function mockApi(
   page:import("@playwright/test").Page,
-  options:{withoutTracking?:boolean}={},
+  options:{withoutTracking?:boolean;withLegacyAddress?:boolean}={},
 ){
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
@@ -43,7 +51,7 @@ async function mockApi(
   let passwordResetRequests=0;
 
   let customerPassword="BookHub_Test_123!";
-  let addresses=[address];
+  let addresses=options.withLegacyAddress?[legacyAddress]:[address];
   let savedCheckout:Record<string,unknown>|null=null;
   let checkoutAttempts=0;
   let paymentChecks=0;
@@ -60,6 +68,13 @@ async function mockApi(
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
     const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
     if(path.endsWith("/session")&&method==="GET")return respond({ready:true,csrf_token:"e2e-csrf"});
+    if(path.endsWith("/address-catalog")&&method==="GET")return respond({provinces:[{
+      code:"48",name:"Đà Nẵng",type:"Thành phố",display_name:"Thành phố Đà Nẵng",
+      communes:[
+        {code:"20242",name:"Phường Hải Châu",type:"Phường",postal_code:"50206"},
+        {code:"20209",name:"Phường Thanh Khê",type:"Phường",postal_code:"50316"},
+      ],
+    }]});
     if(path.endsWith("/genres")&&method==="GET")return respond({
       items:[{code:"TL01",name:"Công nghệ",product_count:1}],
       product_types:[
@@ -94,12 +109,24 @@ async function mockApi(
     }
     if(path.endsWith("/addresses")&&method==="GET")return respond({items:customer?addresses:[]});
     if(path.endsWith("/addresses")&&method==="POST"){
-      const body=req.postDataJSON(),created={...body,address_id:2,is_default:addresses.length===0||body.is_default};
+      const body=req.postDataJSON();
+      const province={code:"48",name:"Đà Nẵng"};
+      const commune=province.code===body.province_code
+        ?[{code:"20242",name:"Phường Hải Châu",postal_code:"50206"},{code:"20209",name:"Phường Thanh Khê",postal_code:"50316"}].find(x=>x.code===body.commune_code)
+        :undefined;
+      if(!commune)return respond({detail:"Mã phường/xã không hợp lệ."},422);
+      const created={...body,address_id:2,province:province.name,commune:commune.name,
+        postal_code:commune.postal_code,requires_update:false,legacy_district:null,legacy_ward:null,
+        is_default:addresses.length===0||body.is_default};
       addresses=created.is_default?[...addresses.map(x=>({...x,is_default:false})),created]:[...addresses,created];
       return respond({item:created},201);
     }
     if(/\/addresses\/\d+$/.test(path)&&method==="PUT"){
-      const id=Number(path.split("/").pop()),item={...req.postDataJSON(),address_id:id};
+      const id=Number(path.split("/").pop()),body=req.postDataJSON();
+      const commune=[{code:"20242",name:"Phường Hải Châu",postal_code:"50206"},{code:"20209",name:"Phường Thanh Khê",postal_code:"50316"}].find(x=>x.code===body.commune_code);
+      if(!commune)return respond({detail:"Mã phường/xã không hợp lệ."},422);
+      const item={...body,address_id:id,province:"Đà Nẵng",commune:commune.name,
+        postal_code:commune.postal_code,requires_update:false,legacy_district:null,legacy_ward:null};
       addresses=addresses.map(x=>x.address_id===id?item:x);return respond({item});
     }
     if(/\/addresses\/\d+\/default$/.test(path)&&method==="POST"){
@@ -222,6 +249,7 @@ async function mockApi(
     getPasswordResetRequests:()=>passwordResetRequests,
     getCancellationCalls:()=>cancellationCalls,
     getCompletionCalls:()=>completionCalls,
+    getAddresses:()=>addresses,
     setOrderState:(status:string,paymentStatus:string)=>{currentOrderStatus=status;currentPaymentStatus=paymentStatus;},
     setTrackingState:(status:string,description:string)=>{
       currentTrackingStatus=status;
@@ -270,12 +298,14 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await page.getByLabel("Số điện thoại").fill("0912345678");
   await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
   await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Hải Châu"});
-  await page.getByLabel("Địa chỉ chi tiết").fill("12 Nguyễn Văn Linh");
+  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("12 Nguyễn Văn Linh");
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
-  expect(apiState.getCheckout()).toMatchObject({receiver_name:"Nguyễn An",payment_method:"COD"});
+  expect(apiState.getCheckout()).toMatchObject({
+    receiver_name:"Nguyễn An",payment_method:"COD",province_code:"48",commune_code:"20242",
+  });
   expect(apiState.getCheckoutIdempotencyKeys()).toHaveLength(2);
   expect(apiState.getCheckoutIdempotencyKeys()[0]).toBe(apiState.getCheckoutIdempotencyKeys()[1]);
 });
@@ -293,9 +323,29 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await page.getByRole("button",{name:/Thêm địa chỉ/}).click();
   await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
   await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Thanh Khê"});
-  await page.getByLabel("Địa chỉ chi tiết").last().fill("88 Lê Lợi");
+  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").last().fill("88 Lê Lợi");
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
   await expect(page.getByText("88 Lê Lợi")).toBeVisible();
+});
+
+test("legacy addresses require an explicit two-level administrative review",async({page})=>{
+  const apiState=await mockApi(page,{withLegacyAddress:true});
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.goto("/account/addresses");
+  await expect(page.locator(".saved-address-main .address-legacy-warning")).toContainText("chưa có mã hành chính mới");
+  await page.getByRole("button",{name:/Sửa/}).click();
+  await expect(page.locator(".address-editor .address-legacy-warning")).toContainText("Quận Hải Châu");
+  await page.getByLabel("Tỉnh / Thành phố").last().selectOption("48");
+  await page.getByLabel("Phường / Xã / Đặc khu").last().selectOption("20242");
+  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").last().fill("99 Nguyễn Văn Linh");
+  await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
+  await expect(page.locator(".saved-address-main .address-legacy-warning")).toHaveCount(0);
+  expect(apiState.getAddresses()[0]).toMatchObject({
+    province_code:"48",commune_code:"20242",commune:"Phường Hải Châu",requires_update:false,
+  });
 });
 
 test("customer can update their profile name and phone",async({page})=>{

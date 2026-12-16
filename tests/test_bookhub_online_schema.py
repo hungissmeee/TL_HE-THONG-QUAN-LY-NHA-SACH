@@ -41,6 +41,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
     def test_required_online_tables_are_created(self):
         expected = {
             "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG",
+            "DON_VI_HANH_CHINH_TINH", "DON_VI_HANH_CHINH_XA",
             "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
             "CHI_TIET_DON_HANG_ONLINE", "LICH_SU_DON_HANG",
             "GIU_HANG_DON_HANG", "GIAO_DICH_THANH_TOAN",
@@ -71,6 +72,29 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("TENSP_TAI_THOI_DIEM_DAT NVARCHAR(150) NOT NULL", self.script)
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", self.script)
         self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", self.script)
+
+    def test_address_model_uses_two_administrative_levels_and_stable_codes(self):
+        for table in ("DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
+            with self.subTest(table=table):
+                definition = self.script.split(f"CREATE TABLE dbo.{table}", 1)[1].split("END;", 1)[0]
+                self.assertIn("MA_TINH CHAR(2) NULL", definition)
+                self.assertIn("MA_XA CHAR(5) NULL", definition)
+                self.assertIn("QUAN_HUYEN NVARCHAR(100) NULL", definition)
+        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_TINH", self.script)
+        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_XA", self.script)
+        self.assertIn("FK_DIA_CHI_KH_DVHC_XA", self.script)
+        self.assertIn("FK_DH_ONLINE_DVHC_XA", self.script)
+        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.script)
+        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.script)
+        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.objects)
+        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.objects)
+        order_view = self.objects.split(
+            "CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", 1
+        )[1].split("\nGO", 1)[0]
+        for column in ("MA_TINH", "MA_XA", "MA_BUU_CHINH"):
+            self.assertIn(column, order_view)
+        self.assertIn("OPENJSON(@ProvinceCatalog)", self.script)
+        self.assertIn("OPENJSON(@CommuneCatalog)", self.script)
 
     def test_payment_and_order_statuses_include_expiry_and_refund_states(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]

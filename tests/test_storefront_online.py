@@ -199,9 +199,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
             receiver_email="an@example.test",
-            province="Đà Nẵng",
-            district="Hải Châu",
-            ward="Thạch Thang",
+            province_code="48",
+            commune_code="20242",
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
             save_address=True,
@@ -210,11 +209,22 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         self.assertFalse(OrderCreate(
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
-            province="Đà Nẵng",
-            district="Hải Châu",
+            province_code="48",
+            commune_code="20242",
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
         ).save_address)
+
+    def test_order_rejects_codes_with_wrong_lengths(self):
+        with self.assertRaises(Exception):
+            OrderCreate(
+                receiver_name="Nguyễn An",
+                receiver_phone="0912345678",
+                province_code="4",
+                commune_code="20242",
+                address_detail="12 Nguyễn Văn Linh",
+                payment_method="COD",
+            )
 
     def test_tracking_url_only_allows_absolute_http_or_https_destinations(self):
         from backend.routes.storefront import _safe_tracking_url
@@ -255,6 +265,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             for method in (route.methods or set())
         }
         expected = {
+            ("/api/v1/storefront/address-catalog", "GET"),
             ("/api/v1/storefront/addresses", "GET"),
             ("/api/v1/storefront/addresses", "POST"),
             ("/api/v1/storefront/addresses/{address_id}", "PUT"),

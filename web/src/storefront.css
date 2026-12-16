@@ -505,3 +505,10 @@ button,input,select,textarea{font-family:inherit}
   .account-section-card .account-panel-heading h2{font-size:16px}
   .account-section-symbol{width:32px;height:32px}
 }
+
+
+/* Address validation and legacy-address review */
+.address-legacy-warning{grid-column:1/-1;display:block;border:1px solid #ead6a8;border-radius:7px;padding:11px 13px;background:#fff9e9;color:#74551a;font-size:12px;line-height:1.55}
+.address-update-label{display:inline-flex;align-items:center;align-self:flex-start;width:max-content;border:1px solid #ead6a8;border-radius:999px;padding:3px 8px;background:#fff8e6;color:#805e20;font-size:10px;font-style:normal;font-weight:700}
+.saved-address-main .address-legacy-warning{margin-top:8px}
+.checkout-address .address-update-label{margin-top:5px}
