@@ -828,6 +828,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             csrf = session.json()["csrf_token"]
             customer_code = self._register_and_verify_customer(owner, registration, csrf)
             self.assertTrue(customer_code)
+            csrf = owner.cookies.get("bookstore_store_csrf")
+            self.assertTrue(csrf)
 
             with TestClient(app) as other_device:
                 other_session = other_device.get("/api/v1/storefront/session")
@@ -944,6 +946,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(session.status_code, 200, session.text)
             csrf = session.json()["csrf_token"]
             customer_code = self._register_and_verify_customer(client, registration, csrf)
+            csrf = client.cookies.get("bookstore_store_csrf")
             self.assertTrue(csrf)
 
             added = client.post(
@@ -1103,6 +1106,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(session.status_code, 200, session.text)
             csrf = session.json()["csrf_token"]
             customer_code = self._register_and_verify_customer(owner, registration, csrf)
+            csrf = owner.cookies.get("bookstore_store_csrf")
             self.assertTrue(csrf)
 
             def place_cod_order(idempotency_key: str, address: str) -> str:
