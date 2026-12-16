@@ -47,7 +47,10 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 422, response.text)
-        self.assertIn("string_too_short", response.text)
+        self.assertEqual(response.json()["code"], "VALIDATION_ERROR")
+        self.assertIn("Mật khẩu", response.json()["detail"])
+        self.assertIn("ít nhất 8 ký tự", response.json()["detail"])
+        self.assertNotIn("string_too_short", response.text)
         app.state.online_db_factory.assert_called_once()
         connection.close.assert_called_once()
 
