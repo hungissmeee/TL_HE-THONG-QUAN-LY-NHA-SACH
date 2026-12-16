@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
 
-const product={product_code:"SP000001",name:"Sách kiểm thử Lạc Việt",slug:"sach-kiem-thu-lac-viet",
+const product={product_code:"SP000001",name:"Sách kiểm thử Lạc Việt",url:"/products/sach-kiem-thu-lac-viet-sp000001",
   short_description:"Mô tả ngắn",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",
   authors:"Tác giả thử nghiệm",unit:"Cuốn",product_type:"Sách",brand:null,brand_origin:null,manufactured_at:null};
 const detail={...product,description:"Mô tả chi tiết",isbn:"9786040000001",publication_year:2026,
   authors:["Tác giả thử nghiệm"],genres:["Công nghệ"],images:[]};
-const otherProduct={...product,product_code:"SP000002",name:"Bộ bút màu Lạc Việt",slug:"bo-but-mau-lac-viet",
+const otherProduct={...product,product_code:"SP000002",name:"Bộ bút màu Lạc Việt",url:"/products/bo-but-mau-lac-viet-sp000002",
   publisher:null,authors:null,unit:"Hộp",product_type:"Sản phẩm khác",brand:"Lạc Việt",brand_origin:"Việt Nam",
   manufactured_at:"2026-01-01"};
 const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học tập và sáng tạo.",isbn:null,
   publication_year:null,authors:[],genres:[],images:[]};
 const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
-const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,slug:product.slug,
+const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,url:product.url,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
   subtotal:product.price*quantity,item_count:quantity});
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
@@ -85,8 +85,8 @@ async function mockApi(
     if(path.endsWith("/products")&&method==="GET"){
       return respond({items:new URL(req.url()).searchParams.get("product_type")==="other"?[otherProduct]:[product]});
     }
-    if(path.endsWith("/products/"+product.slug)&&method==="GET")return respond({item:detail});
-    if(path.endsWith("/products/"+otherProduct.slug)&&method==="GET")return respond({item:otherDetail});
+    if(path.endsWith("/products/sach-kiem-thu-lac-viet-sp000001")&&method==="GET")return respond({item:detail});
+    if(path.endsWith("/products/bo-but-mau-lac-viet-sp000002")&&method==="GET")return respond({item:otherDetail});
     if(path.endsWith("/cart")&&method==="GET")return respond(cart);
     if(path.endsWith("/auth/me")&&method==="GET")return respond({authenticated:Boolean(customer),customer});
     if(path.endsWith("/auth/profile")&&method==="PUT"){
@@ -279,7 +279,7 @@ test("catalog and product detail fit mobile without popup",async({page})=>{
   await expect(page.getByRole("heading",{name:"Sản phẩm nổi bật"})).toBeVisible();
   const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);expect(fits).toBeTruthy();
   await page.getByRole("link",{name:"Sách kiểm thử Lạc Việt"}).click();
-  await expect(page).toHaveURL(/\/products\/sach-kiem-thu-lac-viet$/);
+  await expect(page).toHaveURL(/\/products\/sach-kiem-thu-lac-viet-sp000001$/);
   await expect(page.getByText("9786040000001")).toBeVisible();
 });
 
