@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from typing import Generator
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.session_store import SessionStore
@@ -22,6 +24,129 @@ from backend.http_utils import secure_cookie_for_request
 from backend.sql_identity import IdentityError, connect_as_sql_login, read_sql_principal
 
 logger = logging.getLogger("bookstore.web")
+
+_VALIDATION_FIELD_LABELS = {
+    "username": "Tài khoản",
+    "employee_code": "Mã nhân viên",
+    "employee_name": "Họ và tên",
+    "full_name": "Họ và tên",
+    "name": "Tên",
+    "email": "Email",
+    "phone": "Số điện thoại",
+    "password": "Mật khẩu",
+    "current_password": "Mật khẩu hiện tại",
+    "new_password": "Mật khẩu mới",
+    "confirm_password": "Xác nhận mật khẩu",
+    "token": "Liên kết xác nhận",
+    "quantity": "Số lượng",
+    "product_code": "Mã sản phẩm",
+    "supplier_code": "Mã nhà cung cấp",
+    "promotion_code": "Mã khuyến mãi",
+    "invoice_code": "Mã hóa đơn",
+    "order_code": "Mã đơn hàng",
+    "receiver_name": "Tên người nhận",
+    "receiver_phone": "Số điện thoại người nhận",
+    "receiver_email": "Email người nhận",
+    "province_code": "Tỉnh/thành phố",
+    "commune_code": "Phường/xã",
+    "address_detail": "Địa chỉ chi tiết",
+    "payment_method": "Phương thức thanh toán",
+    "start_date": "Ngày bắt đầu",
+    "end_date": "Ngày kết thúc",
+    "from_date": "Từ ngày",
+    "to_date": "Đến ngày",
+    "date": "Ngày",
+    "status": "Trạng thái",
+    "role": "Vai trò",
+    "price": "Đơn giá",
+    "amount": "Số tiền",
+    "cash": "Tiền khách đưa",
+    "discount_rate": "Tỷ lệ giảm giá",
+    "shipping_fee": "Phí vận chuyển",
+}
+
+_VALIDATION_LOCATION_MARKERS = {"body", "query", "path", "header", "cookie"}
+
+
+def _format_request_validation_errors(errors: list[dict]) -> str:
+    """Convert FastAPI/Pydantic validation arrays into actionable Vietnamese text."""
+    messages: list[str] = []
+    for error in errors[:6]:
+        location = error.get("loc") or ()
+        field = next(
+            (
+                str(part)
+                for part in reversed(location)
+                if isinstance(part, str) and part not in _VALIDATION_LOCATION_MARKERS
+            ),
+            "",
+        )
+        label = _VALIDATION_FIELD_LABELS.get(
+            field,
+            field.replace("_", " ").capitalize() if field else "",
+        )
+        error_type = str(error.get("type") or "")
+        context = error.get("ctx") if isinstance(error.get("ctx"), dict) else {}
+
+        if error_type == "missing":
+            explanation = "là thông tin bắt buộc."
+        elif error_type == "string_too_short":
+            minimum = context.get("min_length")
+            explanation = f"phải có ít nhất {minimum} ký tự." if minimum is not None else "quá ngắn."
+        elif error_type == "string_too_long":
+            maximum = context.get("max_length")
+            explanation = f"không được vượt quá {maximum} ký tự." if maximum is not None else "quá dài."
+        elif error_type == "string_pattern_mismatch":
+            if field in {"phone", "receiver_phone"}:
+                explanation = "phải gồm 9–15 chữ số và có thể bắt đầu bằng dấu +."
+            elif field in {"email", "receiver_email"}:
+                explanation = "chưa đúng định dạng. Ví dụ: ten@example.com."
+            elif field == "province_code":
+                explanation = "chưa đúng mã tỉnh/thành phố."
+            elif field == "commune_code":
+                explanation = "chưa đúng mã phường/xã."
+            else:
+                explanation = "chưa đúng định dạng."
+        elif error_type in {"greater_than", "greater_than_equal"}:
+            bound = context.get("gt" if error_type == "greater_than" else "ge")
+            explanation = f"phải {'lớn hơn' if error_type == 'greater_than' else 'lớn hơn hoặc bằng'} {bound}."
+        elif error_type in {"less_than", "less_than_equal"}:
+            bound = context.get("lt" if error_type == "less_than" else "le")
+            explanation = f"phải {'nhỏ hơn' if error_type == 'less_than' else 'nhỏ hơn hoặc bằng'} {bound}."
+        elif error_type in {"int_parsing", "int_type"}:
+            explanation = "phải là số nguyên hợp lệ."
+        elif error_type in {"float_parsing", "float_type"}:
+            explanation = "phải là số hợp lệ."
+        elif error_type == "bool_parsing":
+            explanation = "có giá trị không hợp lệ."
+        elif error_type == "extra_forbidden":
+            explanation = "không được hỗ trợ. Hãy kiểm tra lại dữ liệu gửi lên."
+        elif error_type == "json_invalid":
+            explanation = "Dữ liệu gửi lên không đúng định dạng. Vui lòng tải lại trang và thử lại."
+        elif error_type == "string_type":
+            explanation = "phải là văn bản hợp lệ."
+        elif error_type in {"model_type", "model_attributes_type", "dict_type"}:
+            explanation = "có cấu trúc dữ liệu không hợp lệ."
+        elif error_type == "literal_error":
+            explanation = "có giá trị không được hỗ trợ."
+        elif error_type == "value_error":
+            explanation = str(error.get("msg") or "Thông tin không hợp lệ.")
+            if explanation.casefold().startswith("value error,"):
+                explanation = explanation.split(",", 1)[1].strip()
+        else:
+            explanation = "có giá trị không hợp lệ."
+
+        if label and not explanation.startswith(label):
+            messages.append(f"{label} {explanation}")
+        else:
+            messages.append(explanation)
+
+    if not messages:
+        return "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại các trường và thử lại."
+    result = "Vui lòng kiểm tra lại thông tin: " + " ".join(messages)
+    if len(errors) > 6:
+        result += f" Còn {len(errors) - 6} lỗi khác cần kiểm tra."
+    return result
 
 
 class LoginRequest(BaseModel):
@@ -101,6 +226,20 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
 
 def create_app(settings: Settings | None = None, session_store: SessionStore | None = None) -> FastAPI:
     app = FastAPI(title="Nhà sách Lạc Việt", version="1.0.0", description="API cho Nhà sách Lạc Việt.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
+
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_exception_handler(
+        request: Request,
+        exc: RequestValidationError,
+    ):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "code": "VALIDATION_ERROR",
+                "detail": _format_request_validation_errors(exc.errors()),
+            },
+        )
+
     app.state.settings = settings or Settings.from_env()
     app.state.require_persistent_sessions = session_store is None
     # Employee sessions store an encrypted SQL password in SQL Server so each
