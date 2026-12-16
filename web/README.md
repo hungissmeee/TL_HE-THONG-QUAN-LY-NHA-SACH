@@ -14,7 +14,8 @@ Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi
 1. Cài Python 3.11+, Node.js 20+, SQL Server và Microsoft ODBC Driver 18.
 2. Sao chép `.env.example` ở thư mục gốc thành `.env`; cập nhật các biến `BOOKSTORE_SQL_*` và SQL Login dịch vụ Shop.
 3. Cài Caddy trên Windows và bảo đảm lệnh `caddy version` chạy được trong PowerShell.
-4. Từ thư mục gốc chạy `.\start.ps1`; script build cả Admin và Shop, sau đó khởi chạy Backend, Admin static server và Caddy.
+4. Trước lần chạy đầu trên máy Windows mới, mở PowerShell và chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force`; sau đó chạy `.\start.ps1` tại thư mục gốc trong cùng cửa sổ. Thiết lập chỉ có hiệu lực trong phiên đó.
+5. Script build cả Admin và Shop, sau đó khởi chạy Backend, Admin static server và Caddy.
 5. Truy cập Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`. Admin upstream giữ port 12345 nhưng chỉ bind `127.0.0.1`; không mở cổng này ra LAN/Internet.
 
 Chạy thủ công khi phát triển: backend dùng `python -m backend`; Admin dùng `npm run dev:admin` tại `http://localhost:12345`; Shop dev server tùy chọn dùng `npm run dev:shop` trên loopback port 5173. URL HTTP localhost này chỉ dùng cho phát triển, không phải địa chỉ production. Cả hai Vite server proxy `/api` về FastAPI tại `127.0.0.1:8000`.

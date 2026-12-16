@@ -105,7 +105,8 @@ Cấu hình web dùng chung file `.env` ở thư mục gốc:
 2. Sao chép `.env.example` thành `.env`; cấu hình SQL Server, SQL Login dịch vụ Shop và thông tin VNPay Sandbox khi cần. Không commit `.env`.
 3. Cài Node.js 20+ và dependencies trong `web` bằng `npm install`.
 4. Cài Caddy trên Windows và bảo đảm `caddy version` chạy được từ PowerShell.
-5. Chạy `.\start.ps1` tại thư mục gốc. Script build Admin/Shop, khởi chạy FastAPI, Admin static server và Caddy.
+5. Trên máy Windows mới, mở PowerShell và chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force` trong cửa sổ hiện tại.
+6. Chạy `.\start.ps1` tại thư mục gốc trong chính cửa sổ đó. Script build Admin/Shop, khởi chạy FastAPI, Admin static server và Caddy. Thiết lập Execution Policy tạm thời tự mất khi đóng cửa sổ PowerShell.
 
 Production: Caddy phục vụ Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`, API tại `/api/*`. Admin static server chỉ bind `127.0.0.1:12345`, FastAPI bind `127.0.0.1:8000`; chỉ forward TCP 80/443 đến máy Caddy. Không mở 12345, 5173, 8000 hoặc SQL Server ra Internet.
 

@@ -48,7 +48,17 @@ Session Admin và Shop được lưu trong SQL Server. Backend chỉ bind loopba
 
 ## 4. Cập nhật và khởi động
 
-Đóng các cửa sổ Backend, Admin và Caddy cũ bằng Ctrl+C. Sau khi pull mã mới, mở PowerShell tại thư mục gốc:
+Đóng các cửa sổ Backend, Admin và Caddy cũ bằng Ctrl+C. Sau khi pull mã mới, mở PowerShell tại thư mục gốc.
+
+Lần đầu chạy trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần trong cửa sổ PowerShell hiện tại**:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+```
+
+Sau đó chạy các lệnh `.ps1` trong chính cửa sổ này. Chính sách chỉ có hiệu lực với tiến trình PowerShell hiện tại; đóng cửa sổ thì thiết lập tự mất, không thay đổi Execution Policy toàn máy. Nếu máy bị quản lý bằng Group Policy và lệnh bị từ chối, hãy liên hệ quản trị viên thay vì cố gỡ chính sách của tổ chức.
+
+Tiếp tục pull mã và khởi chạy:
 
 ```powershell
 git pull origin feature/bookhub-online
@@ -129,9 +139,11 @@ Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/4
 - Dùng `scripts/backup_database.ps1` để tạo backup COPY_ONLY có CHECKSUM và chạy `RESTORE VERIFYONLY`.
 - Diễn tập restore thật bằng `scripts/restore_database_test.ps1`. Script tạo database tạm có tên riêng, chuyển toàn bộ data/log files sang thư mục thử nghiệm, chạy `DBCC CHECKDB`, rồi tự xóa database tạm khi thành công. Chỉ dùng `-KeepRestoredDatabase` khi cần giữ database để kiểm tra thủ công.
 - Chạy PowerShell trên máy SQL Server; tài khoản SQL Server service phải có quyền đọc file backup và ghi vào thư mục restore. Không trỏ thư mục restore vào thư mục data đang vận hành.
+- Nếu đây là cửa sổ PowerShell mới trên máy Windows, chạy lệnh cấp quyền tạm thời ở phần đầu mục 4 trước khi gọi các script dưới đây.
 - Ví dụ:
 
 ```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
 .\scripts\backup_database.ps1 -SqlServer localhost -Database CSDLQLNHASACH -BackupDirectory "C:\SQLBackups\BookHub"
 
 .\scripts\restore_database_test.ps1 -SqlServer localhost -BackupFile "C:\SQLBackups\BookHub\CSDLQLNHASACH-YYYYMMDD-HHMMSS.bak" -RestoreDirectory "C:\SQLRestoreTests\BookHub"

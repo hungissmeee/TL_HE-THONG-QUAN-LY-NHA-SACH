@@ -62,7 +62,7 @@ Không cấp thêm quyền rộng như `db_datareader`, `db_datawriter` hay `db_
 
 ## 4. Khởi động và kiểm tra readiness
 
-1. Từ thư mục gốc chạy `.\start.ps1`.
+1. Nếu đây là máy Windows mới, mở PowerShell tại thư mục gốc và chạy `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force`. Sau đó chạy `.\start.ps1` trong chính cửa sổ này. Thiết lập chỉ có hiệu lực đến khi đóng cửa sổ.
 2. Truy cập `https://<ten-mien-cua-ban>/api/v1/health/ready` qua Caddy. Kết quả mong đợi là HTTP 200 và các trường session store có giá trị `sqlserver`.
 3. Nếu nhận HTTP 503, kiểm tra SQL Server, database, ODBC Driver 18, hai biến `BOOKSTORE_ONLINE_SQL_USER/PASSWORD`, role `rl_OnlineStoreApi`, các bảng session/rate-limit và khóa Fernet.
 4. Kiểm tra Shop tải catalog, thêm giỏ, checkout COD thử nghiệm, tra cứu đơn và đăng xuất. Chỉ bật thanh toán thật sau khi cấu hình VNPay merchant/IPN và thực hiện checklist nghiệm thu.

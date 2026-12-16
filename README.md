@@ -102,6 +102,14 @@ npm install
 cd ..
 ```
 
+Lần đầu chạy trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần trong cửa sổ PowerShell hiện tại**:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+```
+
+Sau đó chạy các lệnh `.ps1` trong chính cửa sổ này. Chính sách chỉ có hiệu lực với tiến trình PowerShell hiện tại; đóng cửa sổ thì thiết lập tự mất, không thay đổi Execution Policy toàn máy. Nếu máy bị quản lý bằng Group Policy và lệnh bị từ chối, hãy liên hệ quản trị viên thay vì cố gỡ chính sách của tổ chức.
+
 Cài Caddy và bảo đảm lệnh `caddy version` hoạt động, sau đó từ thư mục gốc chạy:
 
 ```powershell
