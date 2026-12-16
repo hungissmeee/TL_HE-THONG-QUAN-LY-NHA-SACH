@@ -11,6 +11,7 @@ from typing import Literal
 from urllib.parse import urlencode, urlsplit
 import hashlib
 import json
+import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
@@ -23,6 +24,10 @@ from backend.online_security import (
     verify_password,
 )
 from backend.http_utils import secure_cookie_for_request
+from backend.email_delivery import (
+    EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
+    ensure_email_delivery_configured, send_customer_email,
+)
 from backend.vnpay import (
     VnpayConfigurationError,
     build_payment_url,
@@ -81,6 +86,29 @@ class CustomerProfileWrite(BaseModel):
     @classmethod
     def normalize_phone(cls, value: str) -> str:
         return str(value).strip()
+
+
+class CustomerEmailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+
+
+class CustomerEmailVerification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=30, max_length=128)
+
+
+class CustomerPasswordReset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=30, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_confirmation(self):
+        if self.new_password != self.confirm_password:
+            raise ValueError("Mật khẩu mới và xác nhận mật khẩu không khớp.")
+        return self
 
 
 class CartItemWrite(BaseModel):
@@ -384,6 +412,52 @@ def _cart_payload(cursor, cart_id: int) -> dict:
     return {"cart_id": cart_id, "items": items, "subtotal": total, "item_count": sum(x["quantity"] for x in items)}
 
 
+def _token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _create_customer_auth_token(cursor, customer_code: str, purpose: str) -> str:
+    token = secrets.token_urlsafe(32)
+    cursor.execute(
+        """
+        EXEC dbo.sp_TaoTokenKhachHang
+            @MAKH = ?, @TOKEN_HASH = ?, @MUC_DICH = ?, @THOI_HAN_GIAY = ?;
+        """,
+        customer_code, _token_digest(token), purpose, 1800,
+    )
+    return token
+
+
+def _send_customer_action_email(email: str, action: str, token: str) -> None:
+    if action == "verify-email":
+        subject = "Xác minh địa chỉ email - Nhà sách Lạc Việt"
+        intro = "Bạn vừa đăng ký tài khoản tại Nhà sách Lạc Việt."
+        instruction = "Mở liên kết sau để xác minh địa chỉ email:"
+    elif action == "reset-password":
+        subject = "Đặt lại mật khẩu - Nhà sách Lạc Việt"
+        intro = "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn."
+        instruction = "Mở liên kết sau để tạo mật khẩu mới:"
+    else:
+        raise ValueError("Unsupported customer email action.")
+    link = customer_action_link(action, token)
+    send_customer_email(
+        email, subject,
+        f"{intro}\\n\\n{instruction}\\n{link}\\n\\n"
+        "Liên kết chỉ có hiệu lực trong 30 phút và chỉ sử dụng được một lần. "
+        "Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email.",
+    )
+
+
+def _consume_customer_auth_attempt(request: Request, action: str, email: str) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    if request.app.state.store_sessions.consume_auth_action_attempt(action, email, client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau 15 phút.",
+            headers={"Retry-After": "900"},
+        )
+
+
 @router.get("/session")
 def storefront_session(request: Request, response: Response):
     """Khởi tạo phiên guest và CSRF cookie trước khi storefront ghi dữ liệu."""
@@ -407,12 +481,21 @@ def storefront_session(request: Request, response: Response):
 def register_customer(
     payload: CustomerRegister,
     request: Request,
-    response: Response,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
     email = str(payload.email).strip().casefold()
+    try:
+        ensure_email_delivery_configured()
+    except EmailDeliveryConfigurationError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Chức năng đăng ký cần cấu hình máy chủ gửi email trước khi được sử dụng.",
+        ) from exc
+
+    _consume_customer_auth_attempt(request, "register", email)
     cursor = connection.cursor()
+    verification_token = None
     try:
         cursor.execute(
             "SELECT 1 FROM dbo.KHACH_HANG WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL;",
@@ -423,23 +506,13 @@ def register_customer(
         customer_code = "KH" + uuid.uuid4().hex[:18].upper()
         cursor.execute("""
             INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
-                (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH)
-            VALUES (?, ?, ?, ?, 'HOAT_DONG', ?);
+                (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
+                 EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL)
+            VALUES (?, ?, ?, ?, 'HOAT_DONG', ?, 0, 1);
         """, customer_code, payload.full_name.strip(), email, payload.phone.strip(),
             hash_password(payload.password))
-        guest_key = hash_session_key(session["session_id"])
-        _merge_guest_cart(cursor, guest_key, customer_code)
-        cursor.execute("""
-            UPDATE dbo.DON_HANG_ONLINE
-            SET MAKH = ?, SESSION_KEY = NULL
-            WHERE SESSION_KEY = ? AND MAKH IS NULL;
-        """, customer_code, guest_key)
+        verification_token = _create_customer_auth_token(cursor, customer_code, "EMAIL_VERIFY")
         connection.commit()
-        new_token, new_csrf, _ = request.app.state.store_sessions.rotate(
-            session["session_id"], customer_code
-        )
-        _set_store_cookies(response, request, new_token, new_csrf)
-        return {"registered": True, "customer": {"customer_code": customer_code, "full_name": payload.full_name.strip(), "email": email}}
     except HTTPException:
         connection.rollback()
         raise
@@ -449,6 +522,23 @@ def register_customer(
         raise HTTPException(status_code=400, detail="Không thể tạo tài khoản khách hàng.") from exc
     finally:
         cursor.close()
+
+    email_sent = True
+    try:
+        _send_customer_action_email(email, "verify-email", verification_token)
+    except (EmailDeliveryConfigurationError, EmailDeliveryError):
+        email_sent = False
+        logger.warning("Đã tạo tài khoản khách hàng nhưng chưa gửi được email xác minh.")
+    return {
+        "registered": True,
+        "verification_required": True,
+        "email_sent": email_sent,
+        "message": (
+            "Tài khoản đã được tạo. Vui lòng kiểm tra email để xác minh trước khi đăng nhập."
+            if email_sent else
+            "Tài khoản đã được tạo nhưng email chưa gửi được. Hãy kiểm tra SMTP và yêu cầu gửi lại email xác minh."
+        ),
+    }
 
 
 @router.post("/auth/login")
@@ -473,7 +563,8 @@ def login_customer(
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH, TRANGTHAI
+            SELECT MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH, TRANGTHAI,
+                   EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL
             FROM dbo.KHACH_HANG
             WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL;
         """, email)
@@ -490,6 +581,11 @@ def login_customer(
                 raise HTTPException(status_code=503, detail="Không thể cập nhật bảo vệ đăng nhập. Vui lòng thử lại.") from exc
             raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không chính xác.")
         store.clear_login_failures(email, client_ip)
+        if bool(row[7]) and not bool(row[6]):
+            raise HTTPException(
+                status_code=403,
+                detail="Vui lòng xác minh email trước khi đăng nhập. Hãy kiểm tra hộp thư hoặc yêu cầu gửi lại email xác minh.",
+            )
         cursor.execute(
             "EXEC dbo.sp_GhiNhanDangNhapKhachHang @MAKH = ?;",
             row[0],
@@ -506,7 +602,7 @@ def login_customer(
             session["session_id"], str(row[0])
         )
         _set_store_cookies(response, request, new_token, new_csrf)
-        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3]}}
+        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3], "email_verified": bool(row[4]) or not bool(row[5])}}
     except HTTPException:
         connection.rollback()
         raise
@@ -529,7 +625,7 @@ def customer_me(
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT MAKH, HOTEN, EMAIL, SDT
+            SELECT MAKH, HOTEN, EMAIL, SDT, EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL
             FROM dbo.KHACH_HANG
             WHERE MAKH = ? AND TRANGTHAI = 'HOAT_DONG';
         """, customer_code)
@@ -537,6 +633,143 @@ def customer_me(
         if row is None:
             raise HTTPException(status_code=401, detail="Tài khoản khách hàng không còn hoạt động.")
         return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3]}}
+    finally:
+        cursor.close()
+
+
+@router.post("/auth/verification/resend")
+def resend_customer_verification(
+    payload: CustomerEmailRequest,
+    request: Request,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    email = payload.email.strip().casefold()
+    _consume_customer_auth_attempt(request, "verification-resend", email)
+    try:
+        ensure_email_delivery_configured()
+    except EmailDeliveryConfigurationError as exc:
+        raise HTTPException(status_code=503, detail="Dịch vụ email chưa được cấu hình.") from exc
+
+    cursor = connection.cursor()
+    token = None
+    try:
+        cursor.execute("""
+            SELECT TOP (1) MAKH
+            FROM dbo.KHACH_HANG
+            WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL
+              AND TRANGTHAI = 'HOAT_DONG'
+              AND YEU_CAU_XAC_THUC_EMAIL = 1 AND EMAIL_DA_XAC_THUC = 0;
+        """, email)
+        row = cursor.fetchone()
+        if row:
+            token = _create_customer_auth_token(cursor, str(row[0]), "EMAIL_VERIFY")
+            connection.commit()
+        else:
+            connection.rollback()
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể tạo lại token xác minh email")
+        raise HTTPException(status_code=503, detail="Không thể xử lý yêu cầu gửi email lúc này.") from exc
+    finally:
+        cursor.close()
+    if token:
+        try:
+            _send_customer_action_email(email, "verify-email", token)
+        except (EmailDeliveryConfigurationError, EmailDeliveryError):
+            logger.warning("Không gửi được email xác minh khách hàng.")
+    return {
+        "accepted": True,
+        "message": "Nếu tài khoản cần xác minh tồn tại, email hướng dẫn sẽ được gửi đến hộp thư đã đăng ký.",
+    }
+
+
+@router.post("/auth/verify-email")
+def verify_customer_email(
+    payload: CustomerEmailVerification,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            "EXEC dbo.sp_XacThucEmailKhachHang @TOKEN_HASH = ?;",
+            _token_digest(payload.token),
+        )
+        connection.commit()
+        return {"verified": True}
+    except Exception as exc:
+        connection.rollback()
+        raise HTTPException(status_code=400, detail="Liên kết xác minh không hợp lệ hoặc đã hết hạn.") from exc
+    finally:
+        cursor.close()
+
+
+@router.post("/auth/password/forgot")
+def request_customer_password_reset(
+    payload: CustomerEmailRequest,
+    request: Request,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    email = payload.email.strip().casefold()
+    _consume_customer_auth_attempt(request, "password-reset", email)
+    try:
+        ensure_email_delivery_configured()
+    except EmailDeliveryConfigurationError as exc:
+        raise HTTPException(status_code=503, detail="Dịch vụ email chưa được cấu hình.") from exc
+
+    cursor = connection.cursor()
+    token = None
+    try:
+        cursor.execute("""
+            SELECT TOP (1) MAKH
+            FROM dbo.KHACH_HANG
+            WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL
+              AND TRANGTHAI = 'HOAT_DONG'
+              AND (YEU_CAU_XAC_THUC_EMAIL = 0 OR EMAIL_DA_XAC_THUC = 1);
+        """, email)
+        row = cursor.fetchone()
+        if row:
+            token = _create_customer_auth_token(cursor, str(row[0]), "PASSWORD_RESET")
+            connection.commit()
+        else:
+            connection.rollback()
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể tạo token khôi phục mật khẩu")
+        raise HTTPException(status_code=503, detail="Không thể xử lý yêu cầu lúc này.") from exc
+    finally:
+        cursor.close()
+    if token:
+        try:
+            _send_customer_action_email(email, "reset-password", token)
+        except (EmailDeliveryConfigurationError, EmailDeliveryError):
+            logger.warning("Không gửi được email khôi phục mật khẩu.")
+    return {
+        "accepted": True,
+        "message": "Nếu email thuộc một tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư.",
+    }
+
+
+@router.post("/auth/password/reset")
+def reset_customer_password(
+    payload: CustomerPasswordReset,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            "EXEC dbo.sp_DatLaiMatKhauKhachHang @TOKEN_HASH = ?, @MATKHAU_HASH_MOI = ?;",
+            _token_digest(payload.token),
+            hash_password(payload.new_password),
+        )
+        connection.commit()
+        return {"reset": True, "sessions_revoked": True}
+    except Exception as exc:
+        connection.rollback()
+        raise HTTPException(status_code=400, detail="Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.") from exc
     finally:
         cursor.close()
 

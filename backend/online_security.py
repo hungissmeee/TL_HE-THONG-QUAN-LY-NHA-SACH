@@ -68,6 +68,7 @@ class StoreSessionStore:
         self._sessions: dict[str, dict[str, Any]] = {}
         self._login_failures: dict[str, tuple[int, float]] = {}
         self._lookup_attempts: dict[str, tuple[int, float]] = {}
+        self._auth_action_attempts: dict[str, tuple[int, float]] = {}
         self._lock = threading.RLock()
         self._connection_factory = connection_factory
         self.persistent = connection_factory is not None
@@ -259,6 +260,38 @@ class StoreSessionStore:
                     self._lookup_attempts[key] = (1, now + 900)
                 else:
                     self._lookup_attempts[key] = (stored[0] + 1, stored[1])
+            return False
+
+    def consume_auth_action_attempt(
+        self, action: str, email: str, client_ip: str,
+        *, email_limit: int = 5, ip_limit: int = 20,
+    ) -> bool:
+        """Rate-limit email actions per client IP and normalized email/IP pair."""
+        category = f"storefront-{action}"
+        identity = f"{email.casefold()}|{client_ip}"
+        if self._rate_limiter:
+            return self._rate_limiter.consume_buckets((
+                (f"{category}-ip", client_ip, ip_limit, 900),
+                (f"{category}-email", identity, email_limit, 900),
+            ))
+        now = time.time()
+        buckets = (
+            (hashlib.sha256(f"{category}|ip|{client_ip}".encode()).hexdigest(), ip_limit),
+            (hashlib.sha256(f"{category}|email|{identity}".encode()).hexdigest(), email_limit),
+        )
+        with self._lock:
+            if any(
+                (stored := self._auth_action_attempts.get(key)) is not None
+                and now < stored[1] and stored[0] >= limit
+                for key, limit in buckets
+            ):
+                return True
+            for key, _limit in buckets:
+                stored = self._auth_action_attempts.get(key)
+                if stored is None or now >= stored[1]:
+                    self._auth_action_attempts[key] = (1, now + 900)
+                else:
+                    self._auth_action_attempts[key] = (stored[0] + 1, stored[1])
             return False
 
     def rotate(self, old_session_id: str, customer_code: str):
