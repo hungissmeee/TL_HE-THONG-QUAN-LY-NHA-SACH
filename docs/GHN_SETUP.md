@@ -13,6 +13,14 @@ Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env
 5. Trên [Developer Staging](https://developer.ghn.dev/), vào cấu hình Webhook của tài khoản, chọn Order. Dùng phương thức POST với URL HTTPS công khai của Shop, đường dẫn `/api/v1/storefront/shipping/ghn/webhook`. Thêm custom header `X-BookHub-GHN` có giá trị bằng `BOOKSTORE_GHN_WEBHOOK_SECRET`. Chọn sự kiện chuyển trạng thái (`switch_status`). Đặt timeout 15 giây và bật thử lại. Cấu hình có thể cần khoảng 15 phút để có hiệu lực. Nếu chưa mở webhook, dùng **Đồng bộ GHN** trên Admin.
 6. Chỉ chuyển sang `production` sau khi đã thử đủ trên Staging. Thay Token, Shop ID, khóa webhook và đăng ký URL trong [Developer Production](https://developer.ghn.vn/). Dùng database riêng cho hai môi trường. Không đổi cửa hàng hoặc môi trường trong lúc còn đơn đang giao. Các đơn lưu môi trường và Shop ID lúc đặt để ngăn tạo vận đơn nhầm tài khoản.
 
+## Khi chỉ thấy Token và mã Client
+
+1. Ở máy chạy backend, giữ `BOOKSTORE_GHN_ENV=staging` và đặt Token API thử nghiệm trong `.env`. Có thể để trống `BOOKSTORE_GHN_SHOP_ID` khi tra mã.
+2. Chạy `python -m backend.check_ghn --shops` tại thư mục gốc. Lệnh gọi [Lấy Shop](https://developer.ghn.dev/vi/docs/shop/get-shop) bằng Token. Lệnh chỉ in mã cửa hàng đang hoạt động trên máy của bạn, không cần SQL và không sửa tệp.
+3. Nếu có dòng `BOOKSTORE_GHN_SHOP_ID=...`, thay dòng tương ứng trong `.env`. Nếu có nhiều dòng, đối chiếu đúng điểm lấy hàng trước khi chọn một mã. Trường `client_id` là mã tài khoản, trường `_id` của từng shop mới là mã cần dùng.
+4. Nếu danh sách trống, hãy kiểm tra thông tin điểm lấy hàng trên [5sao Staging](https://5sao.ghn.dev/). Khi chưa có điểm lấy hàng và không thấy tùy chọn tạo, liên hệ [hỗ trợ GHN](https://ghn.vn/pages/lien-he) để kiểm tra cửa hàng đầu tiên cho tài khoản thử nghiệm. [API tạo thêm cửa hàng](https://developer.ghn.dev/vi/docs/shop/create-shop) yêu cầu một cửa hàng đang hoạt động. Không dùng mã Client hoặc mã ví dụ để thay thế.
+5. Chạy `python -m backend.check_ghn --api`. Khi lấy phí thử thành công, khởi động lại backend và lấy lại phí trong Shop.
+
 ## Khi Shop báo “GHN tạm thời chưa sẵn sàng”
 
 Thông báo này xuất hiện trước khi Shop gọi API tính phí. Bấm **Kiểm tra lại GHN** để tải lại giỏ. Nếu nút **Lấy phí GHN** chỉ xuất hiện sau khi tải lại, hãy cập nhật và khởi động lại backend. Bản cũ bỏ sót trạng thái GHN khi thêm, đổi số lượng hoặc xóa sản phẩm.
@@ -30,6 +38,7 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | Kết quả | Cách xử lý |
 |---|---|
 | GHN từ chối xác thực | Dùng [Token API](https://developer.ghn.vn/en/docs/token/get-token) cùng môi trường với Shop. Nếu đã giới hạn IP, đối chiếu IP công cộng của máy chạy backend với danh sách cho phép. |
+| Danh sách cửa hàng trống | Kiểm tra tài khoản đã [tạo cửa hàng lấy hàng](https://developer.ghn.vn/en/docs/shop/create-shop) đúng môi trường chưa. Lệnh vẫn thử lấy phí theo đúng cách Shop đang dùng. Nếu có phí nhưng danh sách trống, lệnh trả mã 1 vì chưa xác nhận được cửa hàng. |
 | Không thấy cửa hàng hoặc `CLIENT_NOT_OWNER_OF_SHOP` | Kiểm tra `BOOKSTORE_GHN_SHOP_ID` là mã cửa hàng đang hoạt động (`_id`), tránh nhầm với mã khách hàng (`client_id`). Đối chiếu quyền của tài khoản lấy Token. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
 | `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |

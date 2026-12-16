@@ -175,6 +175,61 @@ class GhnTests(unittest.TestCase):
         for value in ("private", self.config.token, self.config.webhook_secret):
             self.assertNotIn(value, output.getvalue())
 
+    def test_list_shops_needs_only_a_token_and_shows_active_shop_ids_locally(self):
+        response = httpx.Response(200, json={"code": 200, "data": {"shops": [
+            {"_id": 42, "client_id": 99999, "status": 1, "address": "private"},
+            {"_id": 78, "status": 2}, {"_id": "43", "status": "1"},
+        ]}})
+        with (patch.dict(os.environ, {"BOOKSTORE_GHN_SHOP_ID": ""}),
+              patch.object(check_ghn, "connect_online_database") as sql,
+              patch("backend.ghn.httpx.request", return_value=response) as send,
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            self.assertIsNone(ghn.configured())
+            self.assertEqual(check_ghn.main(["--shops"]), 0)
+            self.assertIsNone(ghn.configured())
+        sql.assert_not_called()
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args, ("GET", ghn.GATEWAYS["staging"] + "/v2/shop/all"))
+        self.assertNotIn("ShopId", send.call_args.kwargs["headers"])
+        self.assertEqual([s for s in output.getvalue().splitlines() if s.startswith("BOOKSTORE_")],
+                         ["BOOKSTORE_GHN_SHOP_ID=42", "BOOKSTORE_GHN_SHOP_ID=43"])
+        for value in ("99999", "private", self.config.token):
+            self.assertNotIn(value, output.getvalue())
+
+    def test_empty_directory_does_not_invent_or_create_a_shop(self):
+        response = httpx.Response(200, json={"code": 200, "data": {"shops": None}})
+        with (patch("backend.ghn.httpx.request", return_value=response) as send,
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            self.assertEqual(check_ghn.main(["--shops"]), 1)
+        self.assertIn("danh sách cửa hàng trống", output.getvalue())
+        self.assertNotIn("BOOKSTORE_GHN_SHOP_ID=", output.getvalue())
+        send.assert_called_once()
+
+    def test_missing_shop_directory_does_not_hide_a_fee_rejection(self):
+        for data in (None, [], {"shops": None}, {"shops": []}, {"unexpected": "private"}):
+            replies = [
+                httpx.Response(200, json={"code": 200, "data": data}),
+                httpx.Response(400, json={"code": 400, "code_message": "CLIENT_NOT_OWNER_OF_SHOP"}),
+            ]
+            with (self.subTest(data=data), patch.object(check_ghn, "problems", return_value=[]),
+                  patch("backend.ghn.httpx.request", side_effect=replies) as send,
+                  patch("backend.ghn.destination", return_value=("City", "Ward", {})),
+                  patch("sys.stdout", new_callable=io.StringIO) as output):
+                self.assertEqual(check_ghn.main(["--api"]), 1)
+            self.assertEqual(send.call_count, 2)
+            self.assertTrue(send.call_args.args[1].endswith("/fee"))
+            self.assertIn("CLIENT_NOT_OWNER_OF_SHOP", output.getvalue())
+            self.assertNotIn("private", output.getvalue())
+
+    def test_shop_check_accepts_a_direct_list_but_not_client_ids(self):
+        shop = {"_id": "12345", "status": "1"}
+        with patch("backend.ghn.httpx.request", return_value=httpx.Response(200, json={"code": 200, "data": [shop]})):
+            check_ghn.check_shop(self.config)
+        with (patch("backend.ghn.request", side_effect=[
+                {"shops": [{"_id": 1, "client_id": 12345}], "last_offset": 10}, {"shops": None}]),
+              self.assertRaisesRegex(check_ghn.SetupError, "mã khách hàng")):
+            check_ghn.check_shop(self.config)
+
     def test_shop_check_rejects_wrong_or_inactive_shop_before_fee(self):
         for shop in ({"_id": 99, "client_id": 12345, "status": 1}, {"_id": 12345, "status": 2}):
             with (patch("backend.ghn.request", return_value={"shops": [shop]}) as send,

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend import check_ghn
+from backend import check_ghn as diagnostics
 from tests.test_ghn import FakeGhn, ghn_settings
 
 
@@ -22,8 +22,8 @@ def check_ghn(case, app, execute_file):
           TestClient(app) as shop,
           TestClient(case._staff_app("ci_warehouse", "Nhân viên kho")) as warehouse,
           TestClient(case._staff_app("ci_manager", "Quản lý")) as manager):
-        with patch.object(check_ghn, "connect_online_database", app.state.online_db_factory):
-            case.assertEqual(check_ghn.problems(), [])
+        with patch.object(diagnostics, "connect_online_database", app.state.online_db_factory):
+            case.assertEqual(diagnostics.problems(), [])
         store = "/api/v1/storefront"
         headers = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
         items = store + "/cart/items"

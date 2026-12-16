@@ -1,6 +1,7 @@
 """Read-only check of the local configuration and SQL access used by Shop checkout."""
 
 import argparse
+import re
 from contextlib import closing
 from decimal import Decimal
 
@@ -74,65 +75,115 @@ def problems() -> list[str]:
     return errors
 
 
-def check_shop(config: ghn.Config) -> None:
+def shops_for_account(config: ghn.Account):
     offset = 0
     for _ in range(50):
         data = ghn.request(config, ghn.SHOP_LIST, query={"offset": offset, "limit": 20})
-        shops = data.get("shops")
+        if "shops" not in data:
+            raise ghn.InvalidResponse("GHN không trả về trường data.shops.")
+        shops = data["shops"]
+        if shops is None or shops == []:
+            if offset == 0:
+                raise ghn.InvalidResponse(
+                    "GHN trả về danh sách cửa hàng trống. Kiểm tra xem tài khoản đã có cửa hàng "
+                    "và địa chỉ lấy hàng trong môi trường này chưa."
+                )
+            break
         if not isinstance(shops, list) or not all(isinstance(shop, dict) for shop in shops):
-            raise ghn.bad_response()
+            raise ghn.InvalidResponse("Danh sách data.shops không đúng định dạng.")
         for shop in shops:
-            if shop.get("_id") == config.shop_id:
-                if shop.get("status") != 1:
-                    raise SetupError("Cửa hàng GHN chưa ở trạng thái hoạt động.")
-                return
+            if not re.fullmatch(r"[1-9][0-9]{0,9}", str(shop.get("_id", ""))):
+                raise ghn.InvalidResponse("GHN trả về cửa hàng thiếu mã _id hợp lệ.")
+            yield shop
         next_offset = data.get("last_offset")
-        if not shops or next_offset in (None, 0):
+        if next_offset in (None, 0):
             break
         if type(next_offset) is not int or next_offset <= offset:
-            raise SetupError("Không đọc được trang tiếp theo trong danh sách cửa hàng GHN.")
+            raise ghn.InvalidResponse("Không đọc được trang tiếp theo trong danh sách cửa hàng GHN.")
         offset = next_offset
     else:
         raise SetupError("Chưa kiểm tra hết danh sách cửa hàng. Hãy đối chiếu Shop ID trên GHN.")
+
+
+def list_shops() -> int:
+    account, invalid = ghn.read_account()
+    if not account:
+        raise SetupError("Kiểm tra biến " + ", ".join(invalid) + " trong .env.")
+    print(f"[GHN] Đang tra cửa hàng trên {account.environment}.")
+    active = sorted({int(shop["_id"]) for shop in shops_for_account(account) if str(shop.get("status")) == "1"})
+    if not active:
+        raise SetupError("Tài khoản chưa có cửa hàng đang hoạt động. Liên hệ GHN để kiểm tra điểm lấy hàng.")
+    if len(active) > 1:
+        print("[GHN] Có nhiều cửa hàng. Chỉ chọn một dòng ứng với đúng kho lấy hàng.")
+    for shop_id in active:
+        print(f"BOOKSTORE_GHN_SHOP_ID={shop_id}")
+    return 0
+
+
+def check_shop(config: ghn.Config) -> None:
+    matched_client = False
+    for shop in shops_for_account(config):
+        if str(shop.get("client_id")) == str(config.shop_id):
+            matched_client = True
+        if int(shop["_id"]) == config.shop_id:
+            if str(shop.get("status")) != "1":
+                raise SetupError("Cửa hàng GHN chưa ở trạng thái hoạt động.")
+            return
+    if matched_client:
+        raise SetupError(
+            "BOOKSTORE_GHN_SHOP_ID đang là mã khách hàng (client_id). "
+            "Chạy python -m backend.check_ghn --shops để tra mã cửa hàng (_id)."
+        )
     raise SetupError(
         "Token không truy cập được Shop ID đã cấu hình. Dùng mã cửa hàng (_id), "
-        "kiểm tra lại nếu đang điền mã khách hàng (client_id)."
+        "chạy python -m backend.check_ghn --shops để tra mã."
     )
 
 
-def check_api(config: ghn.Config) -> None:
+def check_api(config: ghn.Config) -> bool:
     print(f"[GHN] Đang kiểm tra tài khoản trên {config.environment}.")
-    check_shop(config)
-    print("[GHN] Token truy cập được cửa hàng đang hoạt động. Đang tra địa chỉ mẫu GHN.")
+    # Listing shops is diagnostic only. Checkout calls the catalog and fee APIs directly.
+    verified = False
+    try:
+        check_shop(config)
+        verified = True
+        print("[GHN] Token truy cập được cửa hàng đang hoạt động.")
+    except ghn.InvalidResponse as exc:
+        print(f"[GHN] {exc.detail}")
+        print("[GHN] Chưa xác minh được cửa hàng qua danh sách. Sẽ thử trực tiếp luồng lấy phí.")
+    print("[GHN] Đang tra địa chỉ mẫu GHN.")
     # Public example from GHN Calculate Fee. Never read a real customer's address.
     _, _, route = ghn.destination(config, "Hồ Chí Minh", "Phường Vũng Tàu", "15 Thùy Vân")
     print("[GHN] Đã tra được tỉnh và phường. Đang tính phí COD cho một sản phẩm.")
     package = ghn.parcel(1, Decimal(150000))
     fee = ghn.calculate_fee(config, route, package, 150000, "COD")
     print(f"[GHN] Đã lấy được phí mẫu {fee} đồng. Không tạo vận đơn.")
+    return verified
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Kiểm tra cấu hình GHN của BookHub.")
-    parser.add_argument("--api", action="store_true", help="Kiểm tra cửa hàng và lấy phí mẫu qua API GHN.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--shops", action="store_true", help="Tra mã cửa hàng đang hoạt động bằng Token, không cần SQL hoặc Shop ID.")
+    mode.add_argument("--api", action="store_true", help="Kiểm tra cửa hàng và lấy phí mẫu qua API GHN.")
     args = parser.parse_args(argv)
-    errors = problems()
-    for error in errors:
-        print(f"[GHN] {error}")
-    if not errors:
-        print("[GHN] Cấu hình cục bộ và cấu trúc SQL đã sẵn sàng.")
-    config = ghn.configured()
-    if args.api and config:
-        try:
-            check_api(config)
-        except SetupError as exc:
-            print(f"[GHN] {exc}")
+    try:
+        if args.shops:
+            return list_shops()
+        errors = problems()
+        for error in errors:
+            print(f"[GHN] {error}")
+        if not errors:
+            print("[GHN] Cấu hình cục bộ và cấu trúc SQL đã sẵn sàng.")
+        config = ghn.configured()
+        if args.api and config and not check_api(config):
             return 1
-        except HTTPException as exc:
-            print(f"[GHN] {exc.detail}")
-            print("[GHN] Kiểm tra Token API, môi trường, IP được phép và địa chỉ kho lấy hàng trên GHN.")
-            return 1
-    return int(bool(errors))
+        return int(bool(errors))
+    except SetupError as exc:
+        print(f"[GHN] {exc}")
+    except HTTPException as exc:
+        print(f"[GHN] {exc.detail}")
+    return 1
 
 
 if __name__ == "__main__":

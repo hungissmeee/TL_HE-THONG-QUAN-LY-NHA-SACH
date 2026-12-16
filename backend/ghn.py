@@ -34,28 +34,38 @@ OPERATIONS = {
 
 
 @dataclass(frozen=True)
-class Config:
+class Account:
     environment: str
-    shop_id: int
     token: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Config(Account):
+    shop_id: int
     webhook_secret: str = field(repr=False, default="")
 
 
-def read_config() -> tuple[Config | None, list[str]]:
+def read_account() -> tuple[Account | None, list[str]]:
     """Return invalid field names for local diagnostics without exposing their values."""
     env = os.getenv("BOOKSTORE_GHN_ENV", "staging").strip().lower()
     token = os.getenv("BOOKSTORE_GHN_TOKEN", "").strip()
-    shop = os.getenv("BOOKSTORE_GHN_SHOP_ID", "").strip()
     invalid = []
     if env not in GATEWAYS:
         invalid.append("BOOKSTORE_GHN_ENV")
     if not token or not token.isascii() or not token.isprintable():
         invalid.append("BOOKSTORE_GHN_TOKEN")
+    return (None if invalid else Account(env, token)), invalid
+
+
+def read_config() -> tuple[Config | None, list[str]]:
+    account, invalid = read_account()
+    shop = os.getenv("BOOKSTORE_GHN_SHOP_ID", "").strip()
     if not re.fullmatch(r"[1-9][0-9]{0,9}", shop):
         invalid.append("BOOKSTORE_GHN_SHOP_ID")
-    if invalid:
+    if account is None or invalid:
         return None, invalid
-    return Config(env, int(shop), token, os.getenv("BOOKSTORE_GHN_WEBHOOK_SECRET", "").strip()), []
+    return Config(environment=account.environment, token=account.token, shop_id=int(shop),
+                  webhook_secret=os.getenv("BOOKSTORE_GHN_WEBHOOK_SECRET", "").strip()), []
 
 
 def configured() -> Config | None:
@@ -69,8 +79,11 @@ def require_config() -> Config:
     return config
 
 
-def bad_response():
-    return HTTPException(502, "Phản hồi GHN không hợp lệ. Hãy kiểm tra lại trên GHN.")
+class InvalidResponse(HTTPException):
+    """A successful HTTP response with an unexpected payload."""
+
+    def __init__(self, detail="Phản hồi GHN không hợp lệ. Hãy kiểm tra lại trên GHN."):
+        super().__init__(502, detail)
 
 
 def _rejection(path, status, result):
@@ -80,8 +93,10 @@ def _rejection(path, status, result):
     reason = result.get("code")
     if status == 429 or reason == 429:
         return HTTPException(503, f"GHN đang giới hạn yêu cầu khi {action}. Vui lòng thử lại sau.")
-    if code == "CLIENT_NOT_OWNER_OF_SHOP":
-        return HTTPException(502, f"GHN từ chối khi {action}. Tài khoản chưa có quyền dùng Shop ID này (CLIENT_NOT_OWNER_OF_SHOP).")
+    if code in ("CLIENT_NOT_OWNER_OF_SHOP", "CLIENT_NOT_BELONG_OF_SHOP"):
+        return HTTPException(502, f"GHN từ chối khi {action}. Tài khoản chưa có quyền dùng Shop ID này ({code}).")
+    if code == "SHOP_NO_ACTIVE":
+        return HTTPException(502, f"GHN báo cửa hàng chưa hoạt động khi {action} (SHOP_NO_ACTIVE).")
     if status in (401, 403) or reason in (401, 403) or code in ("UNAUTHORIZED", "TOKEN_IS_INVALID"):
         return HTTPException(502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập.")
     if code == "WARD_IS_INVALID":
@@ -93,10 +108,12 @@ def _rejection(path, status, result):
     return HTTPException(502, f"GHN từ chối khi {action} (HTTP {status}). Vui lòng liên hệ nhà sách.")
 
 
-def request(config: Config, path: str, *, query=None, body=None):
+def request(config: Account, path: str, *, query=None, body=None):
     """Keep credentials server-side. Never propagate provider payloads containing recipient data."""
     headers = {"Token": config.token, "Content-Type": "application/json"}
     if path != SHOP_LIST:
+        if not isinstance(config, Config):
+            raise HTTPException(503, "Chưa cấu hình mã cửa hàng GHN.")
         headers["ShopId"] = str(config.shop_id)
     try:
         response = httpx.request(
@@ -112,14 +129,20 @@ def request(config: Config, path: str, *, query=None, body=None):
         result = None
     if not isinstance(result, dict):
         if response.is_success:
-            raise bad_response()
+            raise InvalidResponse(f"GHN không trả về đối tượng JSON khi {OPERATIONS.get(path, 'xử lý yêu cầu')}.")
         result = {}
     if not response.is_success or result.get("code") != 200:
         raise _rejection(path, response.status_code, result)
     data = result.get("data")
+    if path == SHOP_LIST:
+        if data is None or isinstance(data, list):
+            return {"shops": data}
+        if not isinstance(data, dict):
+            raise InvalidResponse("GHN trả về trường data sai định dạng khi liệt kê cửa hàng.")
+        return data
     expected = list if "/master-data/" in path or path.endswith("/cancel") else dict
     if not isinstance(data, expected) or (expected is list and not all(isinstance(i, dict) for i in data)):
-        raise bad_response()
+        raise InvalidResponse()
     return data
 
 
@@ -136,7 +159,7 @@ def _catalog(config: Config, province: int | None, hour: int):
                     (not province or row.get("parent_id") == province))
         if len(page) < 200:
             return rows
-    raise bad_response()
+    raise InvalidResponse()
 
 
 def _match(rows, name: str, *, province=False):
@@ -202,7 +225,7 @@ def calculate_fee(config, route, package, subtotal: int, payment_method: str) ->
         data = request(config, "/v2/shipping-order/fee", body={**route, **package, "cod_value": cod})
         price = data.get("total")
         if type(price) is not int or not 0 <= price <= 50_000_000 - subtotal:
-            raise bad_response()
+            raise InvalidResponse()
         if not cod or price == fee:
             return price
         fee = price
@@ -245,7 +268,7 @@ def create(config, client_code, receiver, package, cod):
     data = request(config, "/v2/shipping-order/create", body=body)
     code, fee = data.get("order_code"), data.get("total_fee")
     if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:
-        raise bad_response()
+        raise InvalidResponse()
     return code, fee
 
 
@@ -260,5 +283,5 @@ def detail(config, code, client_code):
     data = request(config, "/v2/shipping-order/detail", query={"order_code": code})
     if (data.get("order_code") != code or data.get("client_order_code") != client_code
             or data.get("shop_id") != config.shop_id):
-        raise bad_response()
+        raise InvalidResponse()
     return data

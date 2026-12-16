@@ -114,7 +114,7 @@ def prepare_legacy(db, code):
     # Check route availability with the original COD. The shop absorbs any difference.
     data = ghn.request(config, "/v2/shipping-order/fee", body={**package, **route, "cod_value": int(cod)})
     if type(data.get("total")) is not int or data["total"] < 0:
-        raise ghn.bad_response()
+        raise ghn.InvalidResponse()
     with transaction(db) as cursor:
         if _legacy_order(cursor, code) != snapshot:
             raise HTTPException(409, "Đơn đã thay đổi. Hãy tải lại chi tiết.")
@@ -208,12 +208,12 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel
     data = ghn.detail(config, code, client_code)
     status, updated = data.get("status"), data.get("updated_date")
     if not isinstance(status, str) or status not in MESSAGES or not isinstance(updated, str):
-        raise ghn.bad_response()
+        raise ghn.InvalidResponse()
     try:
         if datetime.fromisoformat(updated.replace("Z", "+00:00")).tzinfo is None:
             raise ValueError
     except ValueError:
-        raise ghn.bad_response() from None
+        raise ghn.InvalidResponse() from None
     if data.get("is_partial_return") or data.get("partial_return_code"):
         raise HTTPException(409, "Đơn hoàn một phần cần đối soát trực tiếp với GHN.")
     with transaction(db) as cursor:
