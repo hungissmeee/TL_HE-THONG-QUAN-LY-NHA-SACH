@@ -79,18 +79,18 @@ export function apiErrorMessage(payload: unknown, status: number): string {
       let reason = "";
 
       if (type === "missing") reason = "là thông tin bắt buộc.";
-      else if (type === "string_too_short") reason = "phải có ít nhất " + (context.min_length ?? "một số tối thiểu") + " ký tự.";
-      else if (type === "string_too_long") reason = "không được vượt quá " + (context.max_length ?? "giới hạn cho phép") + " ký tự.";
+      else if (type === "string_too_short") reason = "phải có ít nhất " + String(context.min_length ?? "một số tối thiểu") + " ký tự.";
+      else if (type === "string_too_long") reason = "không được vượt quá " + String(context.max_length ?? "giới hạn cho phép") + " ký tự.";
       else if (type === "string_pattern_mismatch") {
         if (["phone", "receiver_phone"].includes(fieldName)) reason = "phải gồm 9–15 chữ số và có thể bắt đầu bằng dấu +.";
         else if (["email", "receiver_email"].includes(fieldName)) reason = "chưa đúng định dạng. Ví dụ: ten@example.com.";
         else if (fieldName === "province_code") reason = "chưa đúng mã tỉnh/thành phố.";
         else if (fieldName === "commune_code") reason = "chưa đúng mã phường/xã.";
         else reason = "chưa đúng định dạng.";
-      } else if (type === "greater_than") reason = "phải lớn hơn " + (context.gt ?? "giá trị tối thiểu") + ".";
-      else if (type === "greater_than_equal") reason = "phải lớn hơn hoặc bằng " + (context.ge ?? "giá trị tối thiểu") + ".";
-      else if (type === "less_than") reason = "phải nhỏ hơn " + (context.lt ?? "giá trị tối đa") + ".";
-      else if (type === "less_than_equal") reason = "phải nhỏ hơn hoặc bằng " + (context.le ?? "giá trị tối đa") + ".";
+      } else if (type === "greater_than") reason = "phải lớn hơn " + String(context.gt ?? "giá trị tối thiểu") + ".";
+      else if (type === "greater_than_equal") reason = "phải lớn hơn hoặc bằng " + String(context.ge ?? "giá trị tối thiểu") + ".";
+      else if (type === "less_than") reason = "phải nhỏ hơn " + String(context.lt ?? "giá trị tối đa") + ".";
+      else if (type === "less_than_equal") reason = "phải nhỏ hơn hoặc bằng " + String(context.le ?? "giá trị tối đa") + ".";
       else if (["int_parsing", "int_type"].includes(type)) reason = "phải là số nguyên hợp lệ.";
       else if (["float_parsing", "float_type"].includes(type)) reason = "phải là số hợp lệ.";
       else if (type === "extra_forbidden") reason = "không được hỗ trợ. Hãy kiểm tra lại dữ liệu gửi lên.";
