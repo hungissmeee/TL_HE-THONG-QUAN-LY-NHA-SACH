@@ -15,17 +15,17 @@
 - BARCODE_LOAI = EAN13_NXB chỉ dùng khi có barcode riêng được nguồn ghi nhận.
 - Không dùng mã SKU/mã sản phẩm nội bộ của NXB làm barcode.
 - Ô ISBN/barcode không có nguồn đối chiếu đủ tin cậy được để trống; không tự sinh mã.
-- Giá nhập, giá bán và tồn kho chưa được người dùng cung cấp nên script khởi tạo bằng 0 và tắt hiển thị online.
+- Giá nhập, giá bán và tồn kho chưa được người dùng cung cấp nên script khởi tạo 0 cho các giá trị đó; cờ hiển thị online được bật cho danh mục đã seed. Sản phẩm mới vẫn hiển thị hết hàng và chưa thể đặt mua cho tới khi có giá bán và tồn kho thực tế.
 
 ## Thống kê định danh
 
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 126 |
-| Có barcode | 126 |
+| Có ISBN xác minh | 156 |
+| Có barcode | 156 |
 | Trong đó barcode riêng do nguồn ghi nhận | 27 |
-| Chưa có ISBN xác minh | 253 |
+| Chưa có ISBN xác minh | 223 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -138,3 +138,55 @@ Số tập là số đã phát hành/được liệt kê cho thị trường Vi�
 - Don't Like This — ISBN 9786044071664: https://amakstore.vn/products/don-t-like-this
 - Những Ngày Thường Bất Ổn Của Yano, tập 12 — ISBN 9786042422185: https://suhamanga.vn/truyen/nhung-ngay-thuong-bat-on-cua-yano/tap-12
 - Chàng Yugami không có bạn bè, tập 13 — ISBN 9786042420303: https://suhamanga.vn/truyen/chang-yugami-khong-co-ban-be/tap-13-tang-kem-bookmark
+
+
+### Tra cứu ISBN bổ sung lần 3 (đối chiếu ngày 16/12/2026)
+
+**Blue Box — Kim Đồng:**
+- Tập 1: 9786042245517 — https://thegioimanga.vn/volume/blue-box-tap-01/
+- Tập 2: 9786042245524 — https://thegioimanga.vn/volume/blue-box-tap-02/
+- Tập 3: 9786042245531 — https://thegioimanga.vn/volume/blue-box-tap-03/
+- Tập 4: 9786042245890 — https://thegioimanga.vn/volume/blue-box-tap-04/
+- Tập 5: 9786042245906 — https://thegioimanga.vn/volume/blue-box-tap-05/
+- Tập 6: 9786042246996 — https://thegioimanga.vn/volume/blue-box-tap-06/
+- Tập 7: 9786042250672 — https://thegioimanga.vn/volume/blue-box-tap-07/
+- Tập 8: 9786042250689 — https://thegioimanga.vn/volume/blue-box-tap-08/
+- Tập 9: 9786042250696 — https://thegioimanga.vn/volume/blue-box-tap-09/
+- Tập 10: 9786042250702 — https://thegioimanga.vn/volume/blue-box-tap-10/
+- Tập 11: 9786042250719 — https://thegioimanga.vn/volume/blue-box-tap-11/
+- Tập 12: 9786042250726 — https://thegioimanga.vn/volume/blue-box-tap-12/
+
+**Komi - Nữ Thần Sợ Giao Tiếp — Kim Đồng:**
+- Tập 1: 9786042231466 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-01/
+- Tập 2: 9786042231473 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-02/
+- Tập 3: 9786042231480 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-03/
+- Tập 4: 9786042236683 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-04/
+- Tập 5: 9786042236690 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-05/
+- Tập 10: 9786042236744 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-10/
+- Tập 13: 9786042236775 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-13/
+- Tập 14: 9786042236782 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-14/
+- Tập 16: 9786042236805 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-16/
+- Tập 17: 9786042236812 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-17/
+- Tập 18: 9786042283991 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-18/
+
+**Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi — Kim Đồng:**
+- Tập 3: 9786042193696 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-03/
+- Tập 5: 9786042222396 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-05/
+- Tập 6: 9786042222402 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-06/
+- Tập 9: 9786042275477 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-09/
+- Tập 12: 9786042286022 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-12/
+- Tập 14: 9786042286046 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-14/
+- Tập 15: 9786042286053 — https://thegioimanga.vn/volume/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-15/
+
+Các ISBN trên được lưu không dấu gạch nối; BARCODE dùng cùng chuỗi ISBN-13 làm EAN-13 Bookland. Không dùng mã bán hàng nội bộ thay cho ISBN.
+
+### Bổ sung tác giả
+
+- 5 Giây Đếm Ngược, Phù Thủy Được Yêu — Sumiya Zeniko. Nguồn IPM: https://ipm.vn/products/5-giay-dem-nguoc-phu-thuy-duoc-yeu
+- Don't Like This — Kaori Tsurutani. Nguồn AMAK Store: https://amakstore.vn/products/don-t-like-this
+
+### Quy tắc chạy lại seed và bật hiển thị online
+
+- Seed gọi `dbo.sp_LuuSanPham` đúng chữ ký hiện có bằng `EXEC` thông thường; không dùng `INSERT ... EXEC` và không yêu cầu thêm tham số output.
+- Nếu sản phẩm đã tồn tại, seed chỉ bổ sung ISBN/barcode còn trống và liên kết tác giả còn thiếu; nếu mã định danh xung đột với sản phẩm khác hoặc khác dữ liệu đang có thì dừng transaction để kiểm tra thủ công.
+- Sau khi đối chiếu, seed bật `HIEN_THI_ONLINE = 1` cho các sách trong danh sách. Giá bán và tồn kho vẫn giữ nguyên giá trị hiện có; sản phẩm mới chưa được nhập giá/tồn sẽ hiển thị hết hàng.

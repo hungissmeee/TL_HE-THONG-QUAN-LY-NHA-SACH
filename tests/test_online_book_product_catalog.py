@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 126)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 126)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 156)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 156)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -155,20 +155,51 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(lines[0].split("\t", 1)[0], "SP001")
         self.assertEqual(lines[-1].split("\t", 1)[0], "SP601")
 
-    def test_product_seed_avoids_insert_exec_and_uses_output_parameter(self):
+    def test_product_seed_calls_existing_procedure_without_insert_exec(self):
         script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
         sql_objects = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8")
-        self.assertNotRegex(script, r"INSERT\s+INTO\s+@CreatedProducts\s*\([^)]*\)\s*EXEC\s+dbo\.sp_LuuSanPham")
-        self.assertIn("@MASP_TAO_RA = @GeneratedProductCode OUTPUT", script)
-        self.assertIn("@TRA_KET_QUA = 0", script)
-        self.assertIn("@MASP_TAO_RA VARCHAR(20) = NULL OUTPUT", sql_objects)
-        self.assertIn("IF @TRA_KET_QUA = 1", sql_objects)
-    def test_sql_import_preserves_user_order_and_does_not_publish_unpriced_books(self):
+        self.assertNotRegex(script, r"INSERT\s+INTO[\s\S]{0,100}EXEC\s+dbo\.sp_LuuSanPham")
+        self.assertIn("EXEC dbo.sp_LuuSanPham", script)
+        self.assertNotIn("@MASP_TAO_RA", script)
+        self.assertNotIn("@TRA_KET_QUA", script)
+        self.assertNotIn("@MASP_TAO_RA", sql_objects)
+        self.assertNotIn("@TRA_KET_QUA", sql_objects)
+        self.assertIn("SELECT @Code AS MASP", sql_objects)
+
+    def test_seed_refreshes_existing_identifiers_and_missing_authors(self):
+        script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
+        self.assertIn("UPDATE dbo.SACH", script)
+        self.assertIn("UPDATE dbo.SAN_PHAM", script)
+        self.assertIn("INSERT INTO dbo.THUOC_TG (MATG, MASP)", script)
+        self.assertIn("ISBN seed khac ISBN dang co", script)
+        self.assertIn("Barcode seed khac barcode dang co", script)
+
+    def test_sql_import_preserves_user_order_and_publishes_seeded_books(self):
         script = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
         self.assertIn("STT INT IDENTITY(1,1)", script)
         self.assertIn("FROM @BookSeed\n        ORDER BY STT", script)
         self.assertIn("@GIABAN = 0", script)
-        self.assertIn("HIEN_THI_ONLINE = 0", script)
+        self.assertIn("SET HIEN_THI_ONLINE = 1", script)
+        self.assertNotIn("HIEN_THI_ONLINE = 0", script)
+
+    def test_newly_researched_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Blue Box - Tập 1": "9786042245517",
+            "Blue Box - Tập 12": "9786042250726",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 3": "9786042231480",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 17": "9786042236812",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 6": "9786042222402",
+            "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 15": "9786042286053",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_missing_author_fields_are_filled(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        self.assertEqual(products["5 Giây Đếm Ngược, Phù Thủy Được Yêu"]["TAC_GIA"], "Sumiya Zeniko")
+        self.assertEqual(products["Don't Like This"]["TAC_GIA"], "Kaori Tsurutani")
 
 
 if __name__ == "__main__":

@@ -2235,14 +2235,11 @@ CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham
     @NGAYSX DATETIME = NULL,
     @MATH VARCHAR(20) = NULL,
     @AuthorsJson NVARCHAR(MAX) = N'[]',
-    @GenresJson NVARCHAR(MAX) = N'[]',
-    @MASP_TAO_RA VARCHAR(20) = NULL OUTPUT,
-    @TRA_KET_QUA BIT = 1
+    @GenresJson NVARCHAR(MAX) = N'[]'
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    SET @MASP_TAO_RA = NULL;
 
     BEGIN TRY
         BEGIN TRANSACTION;
@@ -2509,10 +2506,7 @@ BEGIN
         END;
 
         COMMIT TRANSACTION;
-        SET @MASP_TAO_RA = @Code;
-
-        IF @TRA_KET_QUA = 1
-            SELECT @Code AS MASP;
+        SELECT @Code AS MASP;
     END TRY
     BEGIN CATCH
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;

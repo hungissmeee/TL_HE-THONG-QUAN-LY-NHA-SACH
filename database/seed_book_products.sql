@@ -7,7 +7,7 @@
     - BARCODE bang ISBN la ma EAN-13 Bookland cua ISBN, khong phai ma SKU noi bo.
     - Barcode 893... chi dien khi co nguon ghi nhan rieng.
     - Truong chua xac minh duoc de NULL.
-    - Gia nhap/gia ban/t on kho duoc khoi tao 0; khong bat ban online.
+    - Gia nhap/gia ban/ton kho khoi tao 0 neu chua co du lieu dau vao; bat hien thi online.
 
     Chay sau database/script.sql va database/sql_objects.sql.
     Chay bang SQL Login admin hoac tai khoan Quan ly co quyen tao san pham.
@@ -568,7 +568,8 @@ BEGIN TRY
     CLOSE author_cursor;
     DEALLOCATE author_cursor;
 
-    DECLARE @CreatedProducts TABLE (MASP VARCHAR(20) NOT NULL PRIMARY KEY);
+    DECLARE @NewProductCount INT = 0;
+    DECLARE @ExistingProductCount INT = 0;
     DECLARE @BookName NVARCHAR(150);
     DECLARE @BookPublisher NVARCHAR(100);
     DECLARE @Unit NVARCHAR(30);
@@ -576,7 +577,6 @@ BEGIN TRY
     DECLARE @Barcode VARCHAR(50);
     DECLARE @BookAuthors NVARCHAR(500);
     DECLARE @AuthorCodesJson NVARCHAR(MAX);
-    DECLARE @GeneratedProductCode VARCHAR(20);
     DECLARE @ExistingCode VARCHAR(20);
     DECLARE @ExistingDeleted BIT;
 
@@ -607,30 +607,57 @@ BEGIN TRY
           AND S.MANXB = @PublisherCode
         ORDER BY SP.IS_DELETED, SP.MASP;
 
+        SELECT @AuthorCodesJson =
+            N'[' + COALESCE(
+                STRING_AGG(CONVERT(NVARCHAR(MAX), N'"' + AM.MATG + N'"'), N','),
+                N''
+            ) + N']'
+        FROM @AuthorMap AM
+        INNER JOIN (
+            SELECT DISTINCT LTRIM(RTRIM(value)) AS TENTG
+            FROM STRING_SPLIT(COALESCE(@BookAuthors, N''), N'|')
+            WHERE NULLIF(LTRIM(RTRIM(value)), N'') IS NOT NULL
+        ) A ON A.TENTG = AM.TENTG;
+
         IF @ExistingCode IS NOT NULL
         BEGIN
             IF ISNULL(@ExistingDeleted, 0) = 1
                 THROW 54004, N'Da ton tai sach cung ten va nha xuat ban nhung dang bi xoa mem. Hay kiem tra thu cong truoc khi nhap lai.', 1;
-        END
-        ELSE
-        BEGIN
-            SELECT @AuthorCodesJson =
-                N'[' + COALESCE(
-                    STRING_AGG(
-                        CONVERT(NVARCHAR(MAX), N'"' + AM.MATG + N'"'),
-                        N','
-                    ),
-                    N''
-                ) + N']'
+
+            IF @ISBN IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.SACH WHERE ISBN = @ISBN AND MASP <> @ExistingCode)
+                THROW 54006, N'ISBN trong du lieu seed da duoc gan cho mot san pham khac.', 1;
+            IF @ISBN IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.SACH WHERE MASP = @ExistingCode AND ISBN IS NOT NULL AND ISBN <> @ISBN)
+                THROW 54007, N'ISBN seed khac ISBN dang co cua san pham. Hay doi chieu truoc khi cap nhat.', 1;
+            IF @Barcode IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.SAN_PHAM WHERE BARCODE = @Barcode AND MASP <> @ExistingCode)
+                THROW 54008, N'Barcode trong du lieu seed da duoc gan cho mot san pham khac.', 1;
+            IF @Barcode IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.SAN_PHAM WHERE MASP = @ExistingCode AND BARCODE IS NOT NULL AND BARCODE <> @Barcode)
+                THROW 54009, N'Barcode seed khac barcode dang co cua san pham. Hay doi chieu truoc khi cap nhat.', 1;
+
+            UPDATE dbo.SACH
+            SET ISBN = COALESCE(NULLIF(ISBN, ''), @ISBN)
+            WHERE MASP = @ExistingCode AND @ISBN IS NOT NULL;
+
+            UPDATE dbo.SAN_PHAM
+            SET BARCODE = COALESCE(NULLIF(BARCODE, ''), @Barcode)
+            WHERE MASP = @ExistingCode AND @Barcode IS NOT NULL;
+
+            INSERT INTO dbo.THUOC_TG (MATG, MASP)
+            SELECT AM.MATG, @ExistingCode
             FROM @AuthorMap AM
             INNER JOIN (
                 SELECT DISTINCT LTRIM(RTRIM(value)) AS TENTG
                 FROM STRING_SPLIT(COALESCE(@BookAuthors, N''), N'|')
                 WHERE NULLIF(LTRIM(RTRIM(value)), N'') IS NOT NULL
-            ) A ON A.TENTG = AM.TENTG;
+            ) A ON A.TENTG = AM.TENTG
+            WHERE NOT EXISTS (
+                SELECT 1 FROM dbo.THUOC_TG TT
+                WHERE TT.MATG = AM.MATG AND TT.MASP = @ExistingCode
+            );
 
-            SET @GeneratedProductCode = NULL;
-
+            SET @ExistingProductCount += 1;
+        END
+        ELSE
+        BEGIN
             EXEC dbo.sp_LuuSanPham
                 @MASP = NULL,
                 @LOAI = 'book',
@@ -644,15 +671,9 @@ BEGIN TRY
                 @MANXB = @PublisherCode,
                 @BookCategoriesJson = N'[]',
                 @AuthorsJson = @AuthorCodesJson,
-                @GenresJson = N'[]',
-                @MASP_TAO_RA = @GeneratedProductCode OUTPUT,
-                @TRA_KET_QUA = 0;
+                @GenresJson = N'[]';
 
-            IF NULLIF(@GeneratedProductCode, '') IS NULL
-                THROW 54005, N'Stored Procedure khong tra ve ma san pham vua tao.', 1;
-
-            INSERT INTO @CreatedProducts (MASP)
-            VALUES (@GeneratedProductCode);
+            SET @NewProductCount += 1;
         END;
 
         FETCH NEXT FROM book_cursor
@@ -663,19 +684,20 @@ BEGIN TRY
     DEALLOCATE book_cursor;
 
     UPDATE SP
-    SET HIEN_THI_ONLINE = 0,
-        MO_TA_NGAN = NULL,
-        MO_TA_CHI_TIET = NULL,
-        SLUG = NULL
+    SET HIEN_THI_ONLINE = 1,
+        NGAY_CAP_NHAT_WEB = SYSUTCDATETIME()
     FROM dbo.SAN_PHAM SP
-    INNER JOIN @CreatedProducts C ON C.MASP = SP.MASP;
+    INNER JOIN dbo.SACH S ON S.MASP = SP.MASP
+    INNER JOIN @PublisherMap PM ON PM.MANXB = S.MANXB
+    INNER JOIN @BookSeed B ON B.TENSP = SP.TENSP AND B.TENNXB = PM.TENNXB
+    WHERE ISNULL(SP.IS_DELETED, 0) = 0;
 
     COMMIT TRANSACTION;
 
     SELECT
         COUNT(*) AS TONG_SO_DONG_DU_LIEU,
-        (SELECT COUNT(*) FROM @CreatedProducts) AS SO_SAN_PHAM_VUA_TAO,
-        COUNT(*) - (SELECT COUNT(*) FROM @CreatedProducts) AS SO_SAN_PHAM_DA_CO,
+        @NewProductCount AS SO_SAN_PHAM_VUA_TAO,
+        @ExistingProductCount AS SO_SAN_PHAM_DA_CO,
         SUM(CASE WHEN ISBN IS NOT NULL THEN 1 ELSE 0 END) AS SO_DONG_CO_ISBN,
         SUM(CASE WHEN BARCODE IS NOT NULL THEN 1 ELSE 0 END) AS SO_DONG_CO_BARCODE,
         SUM(CASE WHEN TAC_GIA IS NOT NULL THEN 1 ELSE 0 END) AS SO_DONG_CO_TAC_GIA
