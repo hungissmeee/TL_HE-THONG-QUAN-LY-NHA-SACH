@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 95 |
-| Có barcode | 95 |
+| Có ISBN xác minh | 99 |
+| Có barcode | 99 |
 | Trong đó barcode riêng do nguồn ghi nhận | 27 |
-| Chưa có ISBN xác minh | 284 |
+| Chưa có ISBN xác minh | 280 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -115,3 +115,10 @@
 ## Giới hạn xác minh
 
 Số tập là số đã phát hành/được liệt kê cho thị trường Việt Nam tại mốc kiểm tra, không phải tổng số tập của bản Nhật. Một số ISBN và barcode không hiện công khai trên trang nhà xuất bản hoặc cơ sở dữ liệu lưu chiểu đã tra cứu; các ô đó được để trống để tránh tạo dữ liệu giả. Trước khi nhập hàng thực tế, nên đối chiếu ISBN/barcode trên bìa sau của bản in đang cầm trên tay, nhất là với bản tái bản, bản đặc biệt và sách combo.
+
+### Tra cứu bổ sung ISBN theo tập (bổ sung ngày 16/12/2026)
+
+- Chu du ẩm thực tại Dị giới với kĩ năng không tưởng, tập 11 — ISBN 9786042412599: https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-tap-11
+- Cô bạn tôi thầm thích lại quên mang kính rồi, tập 12 — ISBN 9786042235136: https://hikaru.vn/products/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-12
+- Komi - Nữ Thần Sợ Giao Tiếp, tập 37 — ISBN 9786042396981: https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-37-tap-cuoi
+- Thiên sứ nhà bên (Light Novel), tập 10 — ISBN 9786042251761: https://nxbkimdong.com.vn/products/thien-su-nha-ben-light-novel-tap-10

@@ -26,6 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 99)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 99)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -60,6 +62,17 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(len(isbns), len(set(isbns)))
         self.assertEqual(len(barcodes), len(set(barcodes)))
 
+    def test_latest_verified_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 11": "9786042412599",
+            "Cô bạn tôi thầm thích lại quên mang kính rồi - Tập 12": "9786042235136",
+            "Thiên sứ nhà bên (Light Novel) - Tập 10": "9786042251761",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 37": "9786042396981",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
     def test_barcode_source_type_is_consistent(self):
         for row in self.rows:
             if row["BARCODE_LOAI"] == "ISBN_EAN13":
