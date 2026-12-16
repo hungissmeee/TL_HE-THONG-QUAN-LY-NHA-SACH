@@ -1107,6 +1107,25 @@ class VnpayIpnProcessingTests(unittest.TestCase):
         self.assertIn("SET TRANGTHAI = 'CHO_HOAN_TIEN'", sql)
         self.assertIn("N'VNPAY'", sql)
 
+    def test_failed_payment_does_not_claim_a_shared_placeholder_reference(self):
+        for reference in ("0", "", " 0 "):
+            with self.subTest(reference=reference):
+                connection = _FakeVnpayConnection()
+                params = dict(self.valid_params(), vnp_ResponseCode="24", vnp_TransactionStatus="02",
+                              vnp_TransactionNo=reference)
+                self.assertEqual(_process_vnpay_ipn(connection, params)[0], "00")
+                updates = [args for sql, args in connection.fake_cursor.queries
+                           if "UPDATE dbo.GIAO_DICH_THANH_TOAN" in sql]
+                self.assertEqual(updates, [(None, 123)])
+
+    def test_overlong_gateway_reference_is_not_silently_truncated(self):
+        connection = _FakeVnpayConnection()
+        params = dict(self.valid_params(), vnp_TransactionNo="1" * 151)
+        self.assertEqual(_process_vnpay_ipn(connection, params)[0], "99")
+        self.assertEqual(connection.commit_count, 0)
+        self.assertEqual(connection.rollback_count, 1)
+        self.assertFalse(any("UPDATE dbo." in sql for sql, _ in connection.fake_cursor.queries))
+
     def test_failed_payment_releases_reserved_stock_and_cancels_order(self):
         connection = _FakeVnpayConnection()
         params = self.valid_params()

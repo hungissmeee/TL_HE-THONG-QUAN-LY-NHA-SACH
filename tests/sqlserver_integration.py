@@ -56,7 +56,8 @@ def connect(
     return pyodbc.connect(connection_string, autocommit=autocommit, timeout=timeout)
 
 
-def execute_batches(connection, sql: str, label: str) -> None:
+def execute_batches(connection, sql: str, label: str) -> list:
+    last_result = []
     batches = [
         part.strip()
         for part in re.split(r"(?im)^\s*GO(?:\s+\d+)?\s*(?:--.*)?$", sql)
@@ -68,13 +69,14 @@ def execute_batches(connection, sql: str, label: str) -> None:
             cursor.execute(batch)
             while True:
                 if cursor.description:
-                    cursor.fetchall()
+                    last_result = cursor.fetchall()
                 if not cursor.nextset():
                     break
         except Exception as exc:
             raise RuntimeError(f"{label}: batch {index}/{len(batches)} failed: {exc}") from exc
         finally:
             cursor.close()
+    return last_result
 
 
 def execute_file(connection, relative_path: str, replacements: dict[str, str] | None = None):
@@ -83,7 +85,7 @@ def execute_file(connection, relative_path: str, replacements: dict[str, str] | 
         if old not in source:
             raise AssertionError(f"Token {old!r} was not found in {relative_path}.")
         source = source.replace(old, new)
-    execute_batches(connection, source, relative_path)
+    return execute_batches(connection, source, relative_path)
 
 
 class BookHubSqlServerIntegrationTests(unittest.TestCase):
@@ -111,7 +113,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "@ServicePassword NVARCHAR(4000) = NULL": f"@ServicePassword NVARCHAR(4000) = N'{temporary_password()}'",
             },
         )
-        execute_file(cls.master, "database/upgrade_online_fulfillment.sql")
         execute_file(cls.master, "database/sql_objects.sql")
         cls.database = connect("CSDLQLNHASACH")
 
@@ -162,6 +163,94 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             ).fetchone()[0])
         finally:
             cursor.close()
+
+    def test_upgrade_preserves_legacy_orders_and_redelivery_on_rerun(self):
+        # The only table definition changed since 28d90c4 was the hold deadline
+        # and its two new columns. Keep the fresh-install database independent.
+        legacy = connect()
+        self.addCleanup(legacy.close)
+        db = {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_UPGRADE"}
+        execute_file(legacy, "database/script.sql", {
+            **db,
+            """HAN_GIU DATETIME2(3) NULL, -- NULL sau thanh toán hoặc xác nhận COD
+        GIAVON_XUAT DECIMAL(15,2) NULL,
+        NGAY_NHAP_LAI DATETIME2(3) NULL,""": "HAN_GIU DATETIME2(3) NOT NULL,",
+        })
+        execute_batches(legacy, """
+            INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
+            VALUES ('CI-BOOK', N'Book', N'Quyển', 20000, 3, 0),
+                   ('CI-SHORT', N'Pen', N'Cây', 20000, 0, 0);
+
+            INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+                TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG)
+            SELECT code, state, payment, N'CI', '0900000000', N'A', N'B', N'C'
+            FROM (VALUES
+                ('PAID', 'CHO_XAC_NHAN', 'THANH_CONG'),
+                ('CONFIRMED', 'DA_XAC_NHAN', 'COD_CHO_THU'),
+                ('PENDING', 'CHO_XAC_NHAN', 'COD_CHO_THU'),
+                ('EXPIRED', 'DANG_CHUAN_BI', 'THANH_CONG'),
+                ('SHORT', 'DA_XAC_NHAN', 'COD_CHO_THU'),
+                ('CANCELLED', 'DA_HUY', 'CHO_THANH_TOAN'),
+                ('RETURNED', 'DANG_GIAO', 'COD_CHO_THU'),
+                ('RESHIPPED', 'DANG_GIAO', 'COD_CHO_THU')
+            ) orders(code, state, payment);
+
+            INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
+                (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG)
+            SELECT MADH, IIF(MADH = 'SHORT', 'CI-SHORT', 'CI-BOOK'), N'CI', 20000, 0, 1
+            FROM dbo.DON_HANG_ONLINE;
+
+            INSERT INTO dbo.GIU_HANG_DON_HANG (MADH, MASP, SOLUONG_GIU, HAN_GIU, TRANGTHAI)
+            SELECT MADH, MASP, 1, DATEADD(hour, IIF(MADH='EXPIRED', -1, 1), SYSUTCDATETIME()),
+                   CASE WHEN MADH IN ('RETURNED','RESHIPPED') THEN 'DA_XUAT'
+                        WHEN MADH = 'CANCELLED' THEN 'HET_HAN' ELSE 'DANG_GIU' END
+            FROM dbo.CHI_TIET_DON_HANG_ONLINE;
+            INSERT INTO dbo.GIAO_DICH_THANH_TOAN (MADH, PHUONG_THUC, SOTIEN)
+            VALUES ('CANCELLED', 'VNPAY', 20000);
+            INSERT INTO dbo.VAN_DON (MADH, DON_VI_VAN_CHUYEN, TRANGTHAI)
+            VALUES ('RETURNED', N'CI', 'DA_HOAN_VE'), ('RESHIPPED', N'CI', 'DA_HOAN_VE');
+            INSERT INTO dbo.VAN_DON (MADH, DON_VI_VAN_CHUYEN, TRANGTHAI)
+            VALUES ('RESHIPPED', N'CI', 'DANG_GIAO');
+        """, "seed pre-upgrade orders")
+
+        cursor = legacy.cursor()
+        self.addCleanup(cursor.close)
+        def run_upgrade():
+            review = execute_file(legacy, "database/upgrade_online_fulfillment.sql", db)
+            self.assertEqual([row[0] for row in review], ["EXPIRED", "SHORT"])
+            execute_file(legacy, "database/sql_objects.sql", db)
+            holds = cursor.execute("""
+                SELECT MADH, HAN_GIU, GIAVON_XUAT, NGAY_NHAP_LAI
+                FROM dbo.GIU_HANG_DON_HANG ORDER BY MADH;
+            """).fetchall()
+            self.assertEqual(len(holds), 8)
+            self.assertEqual({x[0] for x in holds if x[1] is None}, {"PAID", "CONFIRMED", "SHORT"})
+            self.assertTrue(all(x[2] is None and x[3] is None for x in holds))
+            self.assertEqual(cursor.execute("""
+                SELECT GIU FROM dbo.vw_SoLuongGiuOnline WHERE MASP='CI-BOOK';
+            """).fetchone()[0], 3)
+            self.assertEqual(cursor.execute("""
+                SELECT COUNT(*) FROM sys.indexes
+                WHERE object_id=OBJECT_ID('dbo.GIU_HANG_DON_HANG') AND name='IX_GIU_HANG_DH_MASP_TT_HAN';
+            """).fetchone()[0], 1)
+            self.assertEqual(tuple(cursor.execute("""
+                SELECT D.TRANGTHAI_THANH_TOAN, P.TRANGTHAI FROM dbo.DON_HANG_ONLINE D
+                JOIN dbo.GIAO_DICH_THANH_TOAN P ON P.MADH=D.MADH WHERE D.MADH='CANCELLED';
+            """).fetchone()), ("HET_HAN", "HET_HAN"))
+            return dict((x[0], x[1]) for x in cursor.execute("""
+                SELECT MADH, TRANGTHAI FROM dbo.DON_HANG_ONLINE WHERE MADH IN ('RETURNED','RESHIPPED');
+            """).fetchall())
+
+        self.assertEqual(run_upgrade(), {"RETURNED": "YEU_CAU_HOAN_TRA", "RESHIPPED": "DANG_GIAO"})
+        execute_batches(legacy, """
+            UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DANG_GIAO' WHERE MADH='RETURNED';
+            INSERT INTO dbo.LICH_SU_DON_HANG (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT)
+            VALUES ('RETURNED', 'YEU_CAU_HOAN_TRA', 'DANG_GIAO', 'NHAN_VIEN');
+        """, "approve redelivery before creating the replacement shipment")
+        self.assertEqual(run_upgrade(), {"RETURNED": "DANG_GIAO", "RESHIPPED": "DANG_GIAO"})
+        self.assertEqual(cursor.execute("""
+            SELECT COUNT(*) FROM dbo.LICH_SU_DON_HANG WHERE NGUOI_CAP_NHAT='BOOKHUB_UPGRADE';
+        """).fetchone()[0], 1)
 
     def test_product_web_fields_survive_counter_only_edits(self):
         from core.san_pham.repository import SanPhamRepository
@@ -1379,8 +1468,110 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
 
+    @staticmethod
+    def _staff_app(username: str, display_role: str):
+        from types import SimpleNamespace
+        from fastapi import FastAPI
+
+        from backend.app import AuthenticatedContext, get_authenticated_context
+        from backend.routes.online_orders import router as online_orders_router
+
+        if username not in {"ci_warehouse", "ci_manager"}:
+            raise ValueError("Unexpected SQL test user.")
+
+        staff_app = FastAPI()
+        staff_app.include_router(online_orders_router)
+
+        def override_authenticated_context():
+            connection = connect("CSDLQLNHASACH", autocommit=False)
+            cursor = connection.cursor()
+            try:
+                cursor.execute(f"EXECUTE AS USER = N'{username}';")
+            finally:
+                cursor.close()
+            context = AuthenticatedContext(
+                session_id=f"test-{username}",
+                session={},
+                db=SimpleNamespace(get_connection=lambda: connection),
+                principal={
+                    "user": {"username": username, "role": display_role},
+                    "permissions": ["online_orders"],
+                },
+            )
+            try:
+                yield context
+            finally:
+                connection.close()
+
+        staff_app.dependency_overrides[get_authenticated_context] = override_authenticated_context
+        return staff_app
+
+    def _check_cancelled_vnpay_refund(self, client, headers, order_code, payment_id, callback):
+        """A real staff cancellation followed by a signed capture, retries and two confirmations."""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from fastapi.testclient import TestClient
+
+        base = f"/api/v1/online-orders/{order_code}"
+        ipn = "/api/v1/storefront/payments/vnpay/ipn"
+        polling = f"/api/v1/storefront/payments/{payment_id}"
+        confirmation = {"action": "confirm_refund", "reference": "CI-REFUND-PRIVATE"}
+        manager_app = self._staff_app("ci_manager", "Quản lý")
+        with TestClient(manager_app) as manager:
+            cancelled = manager.patch(base + "/status", json={"status": "DA_HUY", "note": "CI-INTERNAL"})
+            self.assertEqual(cancelled.status_code, 200, cancelled.text)
+            self.assertEqual(client.get(polling).json()["payment_status"], "THAT_BAI")
+            self.assertEqual(manager.post(base + "/reconcile", json=confirmation).status_code, 409)
+            first = client.get(ipn, params=callback)
+            self.assertEqual(first.json()["RspCode"], "00", first.text)
+            self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
+            self.assertEqual(client.get(polling).json()["payment_status"], "CHO_HOAN_TIEN")
+            detail = manager.get(base).json()
+            self.assertEqual(detail["header"]["status"], "DA_HUY")
+            self.assertEqual(detail["payments"][0]["status"], "CHO_HOAN_TIEN")
+            self.assertEqual(detail["payments"][0]["gateway_transaction"], callback["vnp_TransactionNo"])
+
+        with TestClient(self._staff_app("ci_warehouse", "Nhân viên kho")) as warehouse:
+            self.assertEqual(warehouse.post(base + "/reconcile", json=confirmation).status_code, 403)
+
+        barrier = Barrier(2, timeout=15)
+        def confirm(_):
+            with TestClient(manager_app) as manager:
+                barrier.wait()
+                return manager.post(base + "/reconcile", json=confirmation).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(list(pool.map(confirm, range(2))), [200, 409])
+        self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
+        final = client.get(polling).json()
+        self.assertEqual((final["status"], final["payment_status"]), ("refunded", "DA_HOAN_TIEN"))
+        with TestClient(manager_app) as manager:
+            detail = manager.get(base).json()
+            self.assertEqual(detail["header"]["status"], "DA_HUY")
+            self.assertEqual(len(detail["payments"]), 1)
+            self.assertEqual(sum(h["updated_by"] == "VNPAY" for h in detail["history"]), 1)
+            self.assertEqual(sum(confirmation["reference"] in (h["note"] or "") for h in detail["history"]), 1)
+
+        # Keep the complete audit trail in Admin only, including for guest order lookup.
+        lookup = client.post("/api/v1/storefront/orders/lookup", headers=headers,
+                             json={"order_code": order_code, "receiver_phone": "0912345678"})
+        self.assertEqual(lookup.status_code, 200, lookup.text)
+        for result in (lookup, client.get(f"/api/v1/storefront/orders/{order_code}")):
+            self.assertEqual(result.status_code, 200, result.text)
+            for private in ("CI-INTERNAL", confirmation["reference"], "ci_manager"):
+                self.assertNotIn(private, result.text)
+        public = lookup.json()["item"]
+        self.assertEqual(public["payment_status"], "DA_HOAN_TIEN")
+        self.assertEqual([x["status"] for x in public["status_history"]], ["CHO_XAC_NHAN", "DA_HUY"])
+        cursor = self.database.cursor()
+        try:
+            self.assertEqual(cursor.execute("""
+                SELECT TRANGTHAI FROM dbo.GIU_HANG_DON_HANG WHERE MADH = ?;
+            """, order_code).fetchone()[0], "DA_GIAI_PHONG")
+        finally:
+            cursor.close()
+
     def _run_vnpay_ipn_scenarios(self, app, stock_before):
-        from datetime import datetime, timedelta, timezone
         from unittest.mock import patch
         from urllib.parse import parse_qs, urlparse
 
@@ -1445,7 +1636,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 callback.update({
                     "vnp_ResponseCode": response_code,
                     "vnp_TransactionStatus": transaction_status,
-                    "vnp_TransactionNo": f"CI-{case}-TXN",
+                    "vnp_TransactionNo": "0" if case.startswith("NOREF") else f"CI-{case}-TXN",
                 })
                 callback["vnp_SecureHash"] = sign(callback, hash_secret)
 
@@ -1467,6 +1658,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 )
                 self.assertEqual(return_query["payment"], [expected_return_status])
                 self.assertEqual(return_query["transaction"], [str(payment_id)])
+
+                if case == "CANCELLED":
+                    self._check_cancelled_vnpay_refund(client, headers, order["order_code"], payment_id, callback)
+                    return order["order_code"], payment_id
 
                 if case == "SUCCESS":
                     bad_signature = dict(callback)
@@ -1518,6 +1713,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with patch.dict(os.environ, environment, clear=False):
             success_order, success_payment = checkout_and_notify("SUCCESS", "00", "00")
             failure_order, failure_payment = checkout_and_notify("FAILURE", "24", "02")
+            checkout_and_notify("CANCELLED", "00", "00")
+            for case in ("NOREF1", "NOREF2"):
+                checkout_and_notify(case, "24", "02")
 
         cursor = self.database.cursor()
         try:
@@ -2077,46 +2275,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
 
     def _run_staff_order_api_scenario(self, storefront_app, order_code: str):
-        from types import SimpleNamespace
-        from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        from backend.app import AuthenticatedContext, get_authenticated_context
-        from backend.routes.online_orders import router as online_orders_router
-
-        def create_staff_app(username: str, display_role: str):
-            if username not in {"ci_warehouse", "ci_manager"}:
-                raise ValueError("Unexpected SQL test user.")
-
-            staff_app = FastAPI()
-            staff_app.include_router(online_orders_router)
-
-            def override_authenticated_context():
-                connection = connect("CSDLQLNHASACH", autocommit=False)
-                cursor = connection.cursor()
-                try:
-                    cursor.execute(f"EXECUTE AS USER = N'{username}';")
-                finally:
-                    cursor.close()
-                context = AuthenticatedContext(
-                    session_id=f"test-{username}",
-                    session={},
-                    db=SimpleNamespace(get_connection=lambda: connection),
-                    principal={
-                        "user": {"username": username, "role": display_role},
-                        "permissions": ["online_orders"],
-                    },
-                )
-                try:
-                    yield context
-                finally:
-                    connection.close()
-
-            staff_app.dependency_overrides[get_authenticated_context] = override_authenticated_context
-            return staff_app
-
-        warehouse_app = create_staff_app("ci_warehouse", "Nhân viên kho")
-        manager_app = create_staff_app("ci_manager", "Quản lý")
+        warehouse_app = self._staff_app("ci_warehouse", "Nhân viên kho")
+        manager_app = self._staff_app("ci_manager", "Quản lý")
 
         stock_before_fulfilment = int(self.database.cursor().execute(
             "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
@@ -2333,31 +2495,52 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 headers={"X-CSRF-Token": csrf},
             )
             self.assertEqual(added.status_code, 200, added.text)
-            checkout = store_client.post(
-                "/api/v1/storefront/orders",
-                json={
-                    "receiver_name": "Cancelled COD Buyer",
-                    "receiver_phone": "0912345678",
-                    "receiver_email": "cancel-cod@example.test",
-                    "province_code": "48",
-                    "commune_code": "20242",
-                    "address_detail": "Cancellation Street",
-                    "payment_method": "COD",
-                },
-                headers={
-                    "X-CSRF-Token": csrf,
-                    "Idempotency-Key": "ci-cancel-cod-order",
-                },
-            )
+            payload = {
+                "receiver_name": "Cancelled COD Buyer", "receiver_phone": "0912345678",
+                "receiver_email": "", "province_code": "48", "commune_code": "20242",
+                "address_detail": "Cancellation Street", "payment_method": "COD",
+            }
+            headers = {"X-CSRF-Token": csrf, "Idempotency-Key": "ci-cancel-cod-order"}
+
+            def post_cod():
+                return store_client.post("/api/v1/storefront/orders", json=payload, headers=headers)
+
+            checkout = post_cod()
             self.assertEqual(checkout.status_code, 201, checkout.text)
             cancelled_order = checkout.json()["order_code"]
 
-        with TestClient(manager_app) as manager:
-            cancellation = manager.patch(
-                f"/api/v1/online-orders/{cancelled_order}/status",
-                json={"status": "DA_HUY", "note": "CI cancellation state test"},
-            )
-            self.assertEqual(cancellation.status_code, 200, cancellation.text)
+            with TestClient(manager_app) as manager:
+                cancellation = manager.patch(
+                    f"/api/v1/online-orders/{cancelled_order}/status",
+                    json={"status": "DA_HUY", "note": "CI cancellation state test"},
+                )
+                self.assertEqual(cancellation.status_code, 200, cancellation.text)
+            self.assertEqual(post_cod().status_code, 409)
+
+            headers["Idempotency-Key"] = "ci-expired-cod-order"
+            added = store_client.post("/api/v1/storefront/cart/items", headers=headers,
+                                      json={"product_code": "CI-PROD", "quantity": 1})
+            self.assertEqual(added.status_code, 200, added.text)
+            expiring = post_cod()
+            self.assertEqual(expiring.status_code, 201, expiring.text)
+            expired_order = expiring.json()["order_code"]
+            cursor = self.database.cursor()
+            try:
+                cursor.execute("""
+                    UPDATE dbo.GIU_HANG_DON_HANG SET HAN_GIU=DATEADD(minute,-1,SYSUTCDATETIME())
+                    WHERE MADH=?;
+                """, expired_order)
+                self.assertEqual(post_cod().status_code, 409)
+                self.assertEqual(post_cod().status_code, 409)
+                state = cursor.execute("""
+                    SELECT D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, P.TRANGTHAI, G.TRANGTHAI
+                    FROM dbo.DON_HANG_ONLINE D
+                    JOIN dbo.GIAO_DICH_THANH_TOAN P ON P.MADH=D.MADH
+                    JOIN dbo.GIU_HANG_DON_HANG G ON G.MADH=D.MADH WHERE D.MADH=?;
+                """, expired_order).fetchone()
+                self.assertEqual(tuple(state), ("DA_HUY", "HET_HAN", "HET_HAN", "HET_HAN"))
+            finally:
+                cursor.close()
 
         cursor = self.database.cursor()
         try:

@@ -1556,6 +1556,13 @@ def create_store_order(
                 else:
                     raise HTTPException(status_code=409, detail="Giao dịch VNPay của đơn này đã kết thúc. Hãy tạo đơn hàng mới để thanh toán lại.")
             else:
+                if existing[4] == "DA_HUY":
+                    raise HTTPException(status_code=409, detail="Đơn COD đã hủy. Hãy tạo đơn mới.")
+                if (existing[4] == "CHO_XAC_NHAN" and existing[2] == "COD_CHO_THU"
+                        and reservations.payment_deadline(cursor, existing[0]) is None):
+                    reservations.expire_order(cursor, existing[0], existing[4])
+                    connection.commit()
+                    raise HTTPException(status_code=409, detail="Đơn COD đã hết hạn giữ hàng. Hãy tạo đơn mới.")
                 result["payment_method"] = "COD"
             connection.commit()
             return result
@@ -1831,16 +1838,18 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "short_description": x[14], "description": x[15], "image_url": x[16],
     } for x in cursor.fetchall()]
 
+    # Both guest lookup and account history use this public timeline. Keep
+    # employee identities, inspection notes and refund references in Admin.
     cursor.execute("""
-        SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
-               NGUOI_CAP_NHAT, GHICHU, NGAYCAPNHAT
+        SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGAYCAPNHAT,
+               CASE WHEN NGUON_CAP_NHAT = 'HE_THONG' THEN GHICHU END
         FROM dbo.LICH_SU_DON_HANG
-        WHERE MADH = ?
+        WHERE MADH = ? AND (TRANGTHAI_CU IS NULL OR TRANGTHAI_CU <> TRANGTHAI_MOI)
         ORDER BY NGAYCAPNHAT, MALICH_SU;
     """, order_code)
     status_history = [{
         "previous_status": x[0], "status": x[1], "source": x[2],
-        "updated_by": x[3], "note": x[4], "created_at": x[5],
+        "updated_by": None, "note": x[4], "created_at": x[3],
     } for x in cursor.fetchall()]
 
     cursor.execute("""
@@ -2184,7 +2193,14 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         if order is None:
             connection.rollback()
             return "01", "Order not found"
-        gateway_transaction = str(params.get("vnp_TransactionNo") or "")[:150] or None
+        gateway_transaction = str(params.get("vnp_TransactionNo") or "").strip() or None
+        # The unique gateway index must not treat unrelated failed attempts
+        # with the same placeholder as one transaction.
+        if not success and gateway_transaction == "0":
+            gateway_transaction = None
+        if gateway_transaction and len(gateway_transaction) > 150:
+            connection.rollback()
+            return "99", "Invalid gateway transaction number"
 
         if success:
             # Expire this order's stale reservation rows before validating that

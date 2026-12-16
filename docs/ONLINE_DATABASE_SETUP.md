@@ -62,10 +62,12 @@ JOIN sys.database_principals dp
     ON dp.principal_id = drm.member_principal_id
 WHERE dp.name = N'bookhub_online_api';
 
+EXECUTE AS USER = N'bookhub_online_api';
 SELECT
     USER_NAME() AS current_user,
     IS_ROLEMEMBER(N'rl_OnlineStoreApi') AS is_online_store_api,
     IS_ROLEMEMBER(N'db_owner') AS is_db_owner;
+REVERT;
 ```
 
 Tài khoản dịch vụ phải là thành viên của `rl_OnlineStoreApi` và **không** được thuộc `db_owner`, `rl_QuanLy`, `rl_ThuNgan`, `rl_NhanVienKho` hoặc `rl_KeToan`. Script `database/sql_objects.sql` cấp quyền theo allow-list: đọc dữ liệu công khai/giỏ hàng, thao tác checkout, session và payment metadata; không cho đọc giá nhập hoặc tự ý sửa tồn kho.
@@ -81,16 +83,13 @@ Không cấp thêm quyền rộng như `db_datareader`, `db_datawriter` hay `db_
 
 Caddy chỉ mở cổng 80/443. Không forward các cổng SQL Server 1433, FastAPI 8000, Admin static server 12345 hoặc Vite 5173 ra Internet.
 
-## 5. Cài đặt cơ sở dữ liệu trên máy mới
+## 5. Phạm vi nâng cấp
 
-Cơ sở dữ liệu của nhánh này được thiết kế theo hướng **cài đặt mới hoàn toàn**. Không có quy trình nâng cấp hoặc giữ tương thích với schema cũ.
+Dùng `database/script.sql` duy nhất khi tạo cơ sở dữ liệu mới theo mục 1. Với BookHub Online đã có đủ bảng và cột của bản `28d90c4`, làm theo phần **Cập nhật từ bản BookHub Online đã có dữ liệu**. Script nâng cấp giữ hàng không chuyển đổi cấu trúc Desktop, địa chỉ cũ hoặc quan hệ danh mục sách cũ.
 
-1. Đảm bảo máy đã cài SQL Server phiên bản được dự án hỗ trợ và SQL Server Management Studio hoặc công cụ chạy script tương đương.
-2. Chạy `database/script.sql` bằng tài khoản có quyền tạo database, login, user và role. Script tạo database, bảng, khóa ngoại, chỉ mục, dữ liệu danh mục hành chính và quyền cơ sở.
-3. Chạy `database/sql_objects.sql` trong cùng database. Script cài view, stored procedure, trigger và quyền thực thi.
-4. Cấu hình `.env` theo mẫu của dự án, khởi động bằng `start.ps1` và kiểm tra `/api/v1/health/ready`.
+Kết quả cuối của `database/upgrade_online_fulfillment.sql` liệt kê các đơn đang xử lý cần đối soát. Kiểm tra đơn thiếu chi tiết, thiếu dòng giữ hàng, sai số lượng, đã hết hạn hoặc có sản phẩm mà tổng giữ vượt tồn thực tế. Khi nhiều đơn giữ cùng một mặt hàng bị thiếu, danh sách sẽ bao gồm tất cả đơn liên quan. Đối chiếu hàng thực tế và chứng từ trước khi quyết định bổ sung hàng hoặc hủy và hoàn tiền. Script không tự chọn đơn ưu tiên.
 
-**Không chạy hai script này trên database cũ cần giữ dữ liệu.** Khi cần áp dụng schema này, hãy tạo database mới từ hai script nói trên. Không còn `address_administrative_upgrade.sql` hoặc migration tương thích dữ liệu cũ.
+Có thể chạy lại trên bản thử nghiệm. Đơn đã duyệt giao lại vẫn ở trạng thái đang giao trong khi chờ lập vận đơn mới. Kiểm thử SQL Server tạo riêng database thử nghiệm cho cấu trúc cũ và chạy lại cả hai script để kiểm tra điều này.
 
 Trước khi triển khai phiên bản bỏ cột `SLUG` trên database đã chạy từ phiên bản cũ, hãy backup dữ liệu và chạy `database/remove_product_slug.sql` bằng DBA. File thu hồi quyền cột cũ, xóa chỉ mục `UX_SAN_PHAM_SLUG`, rồi xóa cột; cần chạy trước khi deploy backend mới. Không chạy file này nếu vẫn triển khai mã nguồn cũ đang phụ thuộc `SLUG`.
 
@@ -114,9 +113,10 @@ GO
 
 Quyền này đủ cho truy vấn danh sách/chi tiết sản phẩm và không mở quyền đọc các cột khác của bảng danh mục. Không cấp `db_datareader` hoặc `db_owner`. Bản cài mới cấp quyền cần thiết trong hai script cài đặt. Thay đổi quyền có hiệu lực ngay, không cần khởi động lại backend.
 
-Có thể xác nhận bằng tài khoản DBA:
+Có thể dùng tài khoản DBA để kiểm tra quyền trong ngữ cảnh của tài khoản dịch vụ mặc định. Nếu dùng tên khác, thay tên người dùng bên dưới.
 
 ```sql
+EXECUTE AS USER = N'bookhub_online_api';
 SELECT
     HAS_PERMS_BY_NAME(
         N'dbo.DANH_MUC_SACH',
@@ -132,6 +132,7 @@ SELECT
         N'TENDMS',
         N'COLUMN'
     ) AS CanReadCategoryName;
+REVERT;
 GO
 ```
 
@@ -144,3 +145,4 @@ Hai giá trị cần trả về là `1`.
 - Vận đơn hoàn về chuyển đơn sang chờ kiểm nhận. Quản lý chọn giao lại để lập vận đơn mới cho hàng đã xuất, hoặc nhập lại toàn bộ sau khi kiểm đủ và xác nhận hàng còn bán được. Với hàng thiếu hoặc hỏng, giữ đơn chờ kiểm nhận để đối soát thủ công.
 - Giá vốn xuất được chụp lúc giao hàng. Với dòng đã xuất trước nâng cấp và không có giá vốn, báo cáo và nhập lại dùng giá nhập hiện tại để ước tính. Thời điểm xuất và nhập lại lưu UTC, báo cáo chuyển sang giờ Việt Nam.
 - Đơn đã thu bị hủy hoặc được VNPay báo thu tiền muộn chuyển sang chờ hoàn tiền. Quản lý thực hiện hoàn tiền bên ngoài BookHub và kiểm tra chứng từ trước khi nhập mã xác nhận. Nút xác nhận chỉ ghi nhận kết quả, không gọi lệnh chuyển tiền. Với đơn hủy trước nâng cấp, đối chiếu sao kê VNPay vì callback thành công có thể đã bị bỏ qua.
+- Lịch sử trạng thái đơn trên Shop chỉ hiển thị các lần chuyển trạng thái. Tên đăng nhập nhân viên, ghi chú xử lý và mã chứng từ hoàn tiền được giữ trong trang quản trị. Tránh ghi thông tin nội bộ trong mô tả hành trình vận chuyển vì khách có thể xem mục này.
