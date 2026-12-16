@@ -361,7 +361,7 @@ BEGIN TRY
         SELECT 1
         FROM @ProductMap M
         JOIN dbo.SAN_PHAM P ON P.MASP = M.MASP
-        WHERE P.MASP NOT LIKE 'SP[0-9][0-9][0-9]'
+        WHERE P.MASP NOT LIKE 'SP[0-9][0-9][0-9]%'
     )
         THROW 54115, N'Sach demo da ton tai voi ma khong theo mau SP001. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
 
