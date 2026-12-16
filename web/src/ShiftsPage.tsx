@@ -339,7 +339,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
         ? "Bạn chỉ đăng ký ca đang diễn ra. Kế toán còn có thể xem ca đã kết thúc chưa ghi tiền cuối ca và ghi một lần."
         : "Chỉ hiển thị ca đang diễn ra tại thời điểm hiện tại. Bạn chỉ có thể đăng ký ca đang diễn ra."}
     </div>
-    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
     <div className="table-card">
       <div className="table-footer"><CalendarClock size={15}/> {loading ? "Đang tải ca..." : isAccountant ? "Ca đang diễn ra và ca chờ kế toán ghi tiền" : "Ca đang diễn ra"} · {items.length} ca</div>
