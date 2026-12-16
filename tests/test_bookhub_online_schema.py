@@ -101,11 +101,11 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_storefront_has_least_privilege_read_access_to_book_categories(self):
         grant = (
-            "GRANT SELECT (MADMS, TENDMS) "
-            "ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi"
+            r"GRANT SELECT\\s*\\(MADMS,\\s*TENDMS\\)\\s+"
+            r"ON dbo\\.DANH_MUC_SACH TO rl_OnlineStoreApi"
         )
-        self.assertIn(grant, self.script)
-        self.assertIn(grant, self.objects)
+        self.assertRegex(self.script, grant)
+        self.assertRegex(self.objects, grant)
 
     def test_online_customer_insert_is_limited_by_updatable_views(self):
         for table in ("KHACH_HANG", "DON_HANG_ONLINE"):
