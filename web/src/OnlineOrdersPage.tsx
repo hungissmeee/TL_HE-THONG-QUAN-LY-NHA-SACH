@@ -443,7 +443,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       </div>
 
       {notice && (
-        <div className="inline-notice">
+        <div className="inline-notice" role="status">
           <Check size={15} />
           {notice}
           <button onClick={() => setNotice("")} aria-label="Đóng thông báo">
