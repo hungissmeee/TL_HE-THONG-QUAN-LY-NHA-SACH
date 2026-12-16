@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 296)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 312)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 298)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 316)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -623,6 +623,46 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         title = "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 6"
         self.assertEqual(products[title]["ISBN"], "")
         self.assertEqual(products[title]["BARCODE"], "")
+
+
+    def test_sql_seed_contains_all_catalog_rows_with_matching_identifiers_and_authors(self):
+        seed = (ROOT / "database" / "seed_book_products.sql").read_text(encoding="utf-8")
+        def sql_escape(value):
+            return (value or "").replace("'", "''")
+        def sql_literal(value):
+            return f"'{sql_escape(value)}'" if value else "NULL"
+        for row in self.rows:
+            expected = (
+                f"(N'{sql_escape(row['TENSP'])}', "
+                f"N'{sql_escape(row['TENNXB'])}', "
+                f"N'{sql_escape(row['DVT'])}', "
+                f"{sql_literal(row['ISBN'])}, "
+                f"{sql_literal(row['BARCODE'])}, "
+                f"N'{sql_escape(row['TAC_GIA'])}')"
+            )
+            self.assertIn(expected, seed, row["TENSP"])
+
+    def test_hirayasumi_volumes_6_and_7_have_separate_isbn_and_ean(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 6": ("9786326042337", "8935325029448"),
+            "Hirayasumi - Những Tháng Ngày Chơi Vơi - Tập 7": ("9786326042344", "8935325031717"),
+        }
+        for title, (isbn, barcode) in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_um_ba_la_volume_8_and_10_have_publisher_eans_only(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 8": "8935250715874",
+            "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 10": "8935250718066",
+        }
+        for title, barcode in expected.items():
+            self.assertEqual(products[title]["ISBN"], "")
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":

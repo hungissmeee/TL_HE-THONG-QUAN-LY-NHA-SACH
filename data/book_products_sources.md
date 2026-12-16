@@ -22,10 +22,11 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 296 |
-| Có barcode | 312 |
-| Trong đó barcode riêng do nguồn ghi nhận | 45 |
-| Chưa có ISBN xác minh | 83 |
+| Có ISBN xác minh | 298 |
+| Có barcode | 316 |
+| Trong đó barcode riêng do nguồn ghi nhận | 49 |
+| Chưa có ISBN xác minh | 81 |
+| Chưa có barcode | 63 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -500,3 +501,20 @@ Các mã 893… được lưu vào BARCODE_LOAI = EAN13_NXB, không điền vào
 ### Điều chỉnh dữ liệu cần xác minh lại — Hirayasumi tập 6
 
 Đã xoá mã 9786326042337 khỏi ISBN và barcode của Hirayasumi tập 6. Trang bán lẻ đang dùng chung mã này cho sản phẩm Tập 6 và combo Tập 1–6, nên không đủ căn cứ xác định là mã riêng của từng cuốn. Dữ liệu tiếp tục để trống cho tới khi có ảnh/mã trên bản in hoặc xác nhận ISBN riêng.
+
+
+### Tra cứu bổ sung lần 19 — Hirayasumi và Úm Ba La Hô Biến
+
+**Hirayasumi — Keigo Shinzo, Skycomics/NXB Thế Giới:**
+- Tập 6: ISBN 9786326042337; EAN-13 riêng 8935325029448 — https://azvietnam.vn/products/sach-hirayasumi-nhung-thang-ngay-choi-voi-tap-6
+- Tập 7: ISBN 9786326042344; EAN-13 riêng 8935325031717 — https://azvietnam.vn/products/sach-hirayasumi-nhung-thang-ngay-choi-voi-tap-7
+Trang sản phẩm hiển thị tách biệt trường “Mã code” và “Mã ISBN”, nên lưu riêng vào BARCODE và ISBN. Đây là nguồn cụ thể xác nhận mã riêng từng tập.
+
+**Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu — Banjo Azusa, IPM/NXB Dân Trí:**
+- Tập 8: EAN-13 8935250715874 — https://lichtruyen.com/truyen/um-ba-la-ho-bien-tap-8/
+- Tập 10: EAN-13 8935250718066 — https://lichtruyen.com/truyen/um-ba-la-ho-bien-tap-10/
+Lịch Truyện hiển thị các mã 893… trong trường ISBN; vì đây là tiền tố EAN Việt Nam, dự án chỉ lưu các mã này vào BARCODE_LOAI = EAN13_NXB, không coi chúng là ISBN-13.
+
+### Đồng bộ SQL seed với danh mục TSV
+
+Bảng `@BookSeed` trong `seed_book_products.sql` đã được dựng lại từ toàn bộ 379 dòng TSV. Việc này bổ sung 3 sản phẩm trước đó bị thiếu khỏi seed SQL (5 Giây Đếm Ngược, Don't Like This, Cô mèo bàn bên tập 4) và đồng bộ ISBN/barcode/tác giả của tất cả dòng. Không thay đổi stored procedure.
