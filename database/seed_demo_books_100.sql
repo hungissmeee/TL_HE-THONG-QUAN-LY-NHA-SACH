@@ -312,20 +312,41 @@ BEGIN TRY
     );
 
     DECLARE @ProductMap TABLE (STT INT PRIMARY KEY, MASP VARCHAR(20) NOT NULL UNIQUE);
+
+    ;WITH ProductMatches AS
+    (
+        SELECT B.STT, P_EXIST.MASP
+        FROM @BookSeed B
+        OUTER APPLY
+        (
+            SELECT TOP (1) P.MASP
+            FROM dbo.SAN_PHAM P WITH (UPDLOCK, HOLDLOCK)
+            WHERE P.TENSP = B.TENSP AND P.IS_DELETED = 0
+            ORDER BY P.MASP
+        ) P_EXIST
+    ),
+    MissingProducts AS
+    (
+        SELECT
+            STT,
+            MASP,
+            SUM(CASE WHEN MASP IS NULL THEN 1 ELSE 0 END)
+                OVER (ORDER BY STT ROWS UNBOUNDED PRECEDING) AS MISSING_ORDINAL
+        FROM ProductMatches
+    )
     INSERT INTO @ProductMap (STT, MASP)
     SELECT
-        B.STT,
-        COALESCE(
-            P_EXIST.MASP,
-            'SP' + RIGHT('000' + CONVERT(VARCHAR(10), @FirstProductNumber + B.STT - 1), 3)
+        STT,
+        COALESCE
+        (
+            MASP,
+            'SP' + CASE
+                WHEN @FirstProductNumber + MISSING_ORDINAL - 1 < 1000
+                    THEN RIGHT('000' + CONVERT(VARCHAR(10), @FirstProductNumber + MISSING_ORDINAL - 1), 3)
+                ELSE CONVERT(VARCHAR(10), @FirstProductNumber + MISSING_ORDINAL - 1)
+            END
         )
-    FROM @BookSeed B
-    OUTER APPLY (
-        SELECT TOP (1) P.MASP
-        FROM dbo.SAN_PHAM P WITH (UPDLOCK, HOLDLOCK)
-        WHERE P.TENSP = B.TENSP AND P.IS_DELETED = 0
-        ORDER BY P.MASP
-    ) P_EXIST;
+    FROM MissingProducts;
 
     IF EXISTS (
         SELECT 1
