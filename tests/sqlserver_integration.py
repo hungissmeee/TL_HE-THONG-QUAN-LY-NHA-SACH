@@ -970,6 +970,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self._run_staff_order_api_scenario(app, order_code)
         self._run_concurrent_checkout_scenario(app)
         self._run_expired_hold_checkout_scenario(app)
+        from tests.ghn_sql import check_ghn
+        check_ghn(self, app, execute_file)
 
 
     def _current_storefront_csrf(self, client):

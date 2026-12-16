@@ -785,3 +785,40 @@ test("late VNPay capture shows the pending refund instead of waiting for another
   await expect(page.getByText(/Bạn không cần thanh toán lại/)).toBeVisible();
   await expect(page.getByText("Thanh toán thành công")).toHaveCount(0);
 });
+
+test("GHN requires the current address and payment quote and retries the same purchase",async({page})=>{
+  const state=await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{...fullCart(),ghn_available:true}}));
+  let quotes=0;
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
+    expect(route.request().postDataJSON()).toMatchObject({
+      province_code:"48",commune_code:"20242",cart_revision:"a".repeat(64),payment_method:"COD",
+    });
+    return route.fulfill({json:{quote:"offer-"+(++quotes),weight:450,shipping_fee:21800,total:171800,
+      expires_at:Math.floor(Date.now()/1000)+600}});
+  });
+  await page.goto("/checkout");
+  await page.getByRole("radio",{name:/Giao Hàng Nhanh/}).check();
+  const fee=page.getByRole("button",{name:"Lấy phí GHN"});
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  await expect(fee).toBeDisabled();
+  await fillRecipient(page);
+  await expect(submit).toBeDisabled();
+  await fee.click();
+  await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
+  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("10 Nguyễn Văn Linh");
+  await expect(submit).toBeDisabled();
+  await fee.click();
+  await expect(submit).toBeEnabled();
+  await page.getByRole("radio",{name:/qua VNPay/}).check();
+  await expect(page.getByRole("button",{name:/Tiếp tục đến VNPay/})).toBeDisabled();
+  await page.getByRole("radio",{name:/khi nhận hàng/}).check();
+  await fee.click();
+  await submit.click();
+  await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
+  await page.getByRole("button",{name:"Cập nhật phí GHN"}).click();
+  await submit.click();
+  await expect(page).toHaveURL(/orders\/DH000001$/);
+  expect(state.getCheckout()).toMatchObject({shipping_method:"GHN",ghn_quote:"offer-4",expected_total:171800});
+  expect(state.getCheckoutIdempotencyKeys()[0]).toBe(state.getCheckoutIdempotencyKeys()[1]);
+});

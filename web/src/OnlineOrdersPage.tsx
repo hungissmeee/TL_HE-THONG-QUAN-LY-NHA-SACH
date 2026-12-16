@@ -33,6 +33,7 @@ type ShipmentStatusHistory = {
 };
 
 type OnlineShipment = {
+  ghn_status?: string;
   id: number;
   carrier_name: string;
   tracking_code: string | null;
@@ -45,6 +46,7 @@ type OnlineShipment = {
 };
 
 type OnlineOrderDetail = {
+  ghn?: { environment: string; weight: number; length: number; width: number; height: number } | null;
   header: {
     order_code: string;
     created_at: string;
@@ -279,6 +281,36 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
           ? reason.message
           : "Không thể cập nhật đơn.",
       );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleGhn(action: "create" | "sync" | "cancel", shipmentId?: number) {
+    if (!detail?.ghn) return;
+    if (action === "cancel" && !window.confirm("Hủy vận đơn GHN và chuyển đơn sang chờ kiểm nhận hàng?")) return;
+    if (action === "create" && detail.ghn.environment === "production" &&
+        !window.confirm("Xác nhận thông số kiện hàng và gửi yêu cầu lấy hàng thật cho GHN?")) return;
+    const orderCode = detail.header.order_code;
+    const suffix = action === "create"
+      ? "?previous_shipment_id=" + (detail.shipments[0]?.id ?? 0)
+      : "/" + shipmentId + "/" + action;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{ghn_status?: string}>(
+        "/api/v1/online-orders/" + encodeURIComponent(orderCode) + "/ghn" + suffix,
+        {method: "POST"},
+      );
+      setNotice(action === "create" ? "Đã tạo vận đơn GHN." :
+        action === "cancel" && result.ghn_status !== "cancel"
+          ? "Đang chờ GHN xác nhận hủy. Hãy đồng bộ lại."
+          : "Đã đồng bộ với GHN.");
+      await loadOrders();
+      await openOrder(orderCode);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể kết nối GHN.");
     } finally {
       setSaving(false);
     }
@@ -677,6 +709,19 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
               ))}
 
               <h3>Vận đơn và theo dõi giao hàng</h3>
+              {detail.ghn && (
+                <section className="online-shipment-card">
+                  <b>Giao Hàng Nhanh {detail.ghn.environment === "staging" ? "· Thử nghiệm" : "· Đơn thật"}</b>
+                  <p>Kiện ước tính {detail.ghn.weight} g · {detail.ghn.length} × {detail.ghn.width} × {detail.ghn.height} cm
+                    · Thu hộ {formatMoney(detail.header.payment_status === "COD_CHO_THU" ? detail.header.total : 0)}</p>
+                  {detail.header.status === "DANG_GIAO" && detail.permissions.can_prepare &&
+                    (!detail.shipments.length || detail.shipments[0].status === "DA_HOAN_VE") && (
+                    <button className="primary-button" disabled={saving} onClick={() => void handleGhn("create")}>
+                      Tạo vận đơn GHN
+                    </button>
+                  )}
+                </section>
+              )}
               {detail.shipments.length === 0 ? (
                 <div className="online-shipment-empty">
                   Chưa tạo vận đơn cho đơn hàng này.
@@ -688,11 +733,11 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                       <div>
                         <b>{shipment.carrier_name}</b>
                         <small>
-                          Mã vận đơn nội bộ: {shipment.tracking_code || "Chưa có"}
+                          {"Mã vận đơn" + (detail.ghn ? " GHN" : " nội bộ") + ": "}{shipment.tracking_code || "Chưa có"}
                         </small>
                       </div>
                       <span className={"online-shipment-status shipment-" + shipment.status.toLowerCase()}>
-                        {shipmentStatusNames[shipment.status] || shipment.status}
+                        {shipment.ghn_status === "cancel" ? "Đã hủy vận đơn" : shipmentStatusNames[shipment.status] || shipment.status}
                       </span>
                     </div>
 
@@ -788,7 +833,18 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                       </div>
                     )}
 
-                    {detail.permissions.can_prepare &&
+                    {detail.ghn && detail.permissions.can_prepare && detail.header.status === "DANG_GIAO" &&
+                      !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status) && (
+                       <div className="online-shipment-actions">
+                         <button className="secondary-button" disabled={saving}
+                           onClick={() => void handleGhn("sync", shipment.id)}>Đồng bộ GHN</button>
+                         {detail.permissions.can_manage && shipment.status === "CHO_LAY_HANG" && (
+                           <button className="secondary-button" disabled={saving}
+                             onClick={() => void handleGhn("cancel", shipment.id)}>Hủy vận đơn GHN</button>
+                         )}
+                       </div>
+                    )}
+                    {!detail.ghn && detail.permissions.can_prepare &&
                       !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status) &&
                       editingShipmentId !== shipment.id && (
                         <button
@@ -813,7 +869,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                       ))}
                     </div>
 
-                    {detail.permissions.can_prepare &&
+                    {!detail.ghn && detail.permissions.can_prepare &&
                       (shipmentTransitions[shipment.status] || []).length > 0 && (
                         <div className="online-shipment-actions">
                           {(shipmentTransitions[shipment.status] || []).map((nextStatus) => (
@@ -838,7 +894,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                 ))
               )}
 
-              {detail.permissions.can_prepare &&
+              {!detail.ghn && detail.permissions.can_prepare &&
                 detail.header.status === "DANG_GIAO" &&
                 !detail.shipments.some(
                   (shipment) => !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status),

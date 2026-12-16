@@ -1,0 +1,173 @@
+"""Persistence and fulfillment for orders explicitly quoted with GHN."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime
+
+from fastapi import HTTPException
+
+from backend import ghn
+
+MESSAGES = {
+    "ready_to_pick": "Chờ lấy hàng", "picking": "Đang đến lấy hàng",
+    "money_collect_picking": "Đang thu tiền khi lấy hàng", "picked": "Đã lấy hàng",
+    "storing": "Đang lưu kho", "sorting": "Đang phân loại", "transporting": "Đang trung chuyển",
+    "delivering": "Đang giao hàng", "money_collect_delivering": "Đang thu tiền khi giao",
+    "delivered": "Giao hàng thành công", "delivery_fail": "Giao không thành công",
+    "waiting_to_return": "Đang chờ hoàn hàng", "return": "Đã yêu cầu hoàn hàng",
+    "return_transporting": "Đang trung chuyển hàng hoàn", "return_sorting": "Đang phân loại hàng hoàn",
+    "returning": "Đang hoàn hàng", "return_fail": "Hoàn hàng không thành công",
+    "returned": "Đã hoàn hàng, chờ nhà sách kiểm nhận",
+    "cancel": "Đã hủy vận đơn trước khi lấy hàng, chờ nhà sách kiểm nhận",
+    "exception": "Có sự cố, cần liên hệ GHN", "lost": "Thất lạc, cần đối soát",
+    "damage": "Hư hỏng, cần đối soát", "scrap": "Đã tiêu hủy, cần đối soát",
+}
+
+
+def installed(cursor):
+    cursor.execute("SELECT OBJECT_ID(N'dbo.GHN_DON_HANG', N'U'), OBJECT_ID(N'dbo.sp_DongBoGHN', N'P');")
+    return all(x is not None for x in cursor.fetchone())
+
+
+def selection(cursor, order_code):
+    # Old databases and internal delivery continue working without the optional migration.
+    if not installed(cursor):
+        return None
+    cursor.execute("""
+        SELECT MOI_TRUONG, KHOI_LUONG, DAI, RONG, CAO
+        FROM dbo.GHN_DON_HANG WHERE MADH = ?;
+    """, order_code)
+    row = cursor.fetchone()
+    if row:
+        return dict(environment=row[0], weight=row[1], length=row[2], width=row[3], height=row[4])
+    return None
+
+
+def require_manual(cursor, order_code):
+    if selection(cursor, order_code):
+        raise HTTPException(409, "Đơn GHN chỉ được tạo và cập nhật qua dịch vụ GHN.")
+
+
+def save_selection(cursor, order_code, config, verified):
+    _, province, ward, parcel = verified
+    cursor.execute("""
+        INSERT INTO dbo.GHN_DON_HANG
+            (MADH, MOI_TRUONG, SHOP_ID, TEN_TINH, TEN_XA, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    """, order_code, config.environment, config.shop_id, province, ward, parcel["weight"],
+        parcel["length"], parcel["width"], parcel["height"], parcel["insurance_value"])
+
+
+@contextmanager
+def transaction(db):
+    cursor = db.cursor()
+    try:
+        yield cursor
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+
+
+def _dispatch_snapshot(cursor, config, order_code, previous_id):
+    cursor.execute("""
+        SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
+               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, H.TEN_TINH, H.TEN_XA,
+               H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.GIA_KHAI
+        FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN dbo.GHN_DON_HANG H ON H.MADH = D.MADH
+        INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+        WHERE D.MADH = ? AND H.SHOP_ID = ? AND H.MOI_TRUONG = ?;
+    """, order_code, config.shop_id, config.environment)
+    row = cursor.fetchone()
+    if not row or row[1] != "DANG_GIAO" or row[2] not in {"COD_CHO_THU", "THANH_CONG"}:
+        raise HTTPException(409, "Cần đơn GHN đã xuất kho, thanh toán hợp lệ và đúng cửa hàng, môi trường.")
+    cursor.execute("""
+        SELECT TOP (1) MAVD, TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+        WHERE MADH = ? ORDER BY MAVD DESC;
+    """, order_code)
+    latest = cursor.fetchone()
+    if (latest and latest[1] != "DA_HOAN_VE") or (latest[0] if latest else 0) != previous_id:
+        raise HTTPException(409, "Vận đơn đã thay đổi. Hãy tải lại đơn trước khi tạo vận đơn.")
+    receiver = dict(to_name=row[3], to_phone=row[4], to_address=f"{row[5]}, {row[8]}, {row[7]}",
+                    to_province_name=row[7], to_ward_name=row[8])
+    parcel = dict(weight=row[9], length=row[10], width=row[11], height=row[12],
+                  insurance_value=row[13], service_type_id=2)
+    cod = int(row[6]) if row[2] == "COD_CHO_THU" else 0
+    return f"BH-{row[0]}-{previous_id}", receiver, parcel, cod
+
+
+def create_shipment(db, order_code, previous_id):
+    config = ghn.require_config()
+    with transaction(db) as cursor:
+        snapshot = _dispatch_snapshot(cursor, config, order_code, previous_id)
+    # No SQL locks during network I/O. The same attempt always reuses GHN's client_order_code,
+    # even if the HTTP response or the subsequent SQL commit is lost.
+    code, fee = ghn.create(config, *snapshot)
+    with transaction(db) as cursor:
+        if _dispatch_snapshot(cursor, config, order_code, previous_id) != snapshot:
+            raise HTTPException(409, "Thông tin đơn đã đổi. Vui lòng đối soát với GHN.")
+        url = "https://donhang.ghn.vn/" if config.environment == "production" else None
+        cursor.execute("""
+            INSERT INTO dbo.VAN_DON
+                (MADH, DON_VI_VAN_CHUYEN, MA_VAN_DON, URL_TRA_CUU, PHI_VAN_CHUYEN, TRANGTHAI)
+            OUTPUT INSERTED.MAVD
+            VALUES (?, N'GHN', ?, ?, ?, 'CHO_LAY_HANG');
+        """, order_code, code, url, fee)
+        shipment_id = cursor.fetchone()[0]
+        cursor.execute("""
+            INSERT INTO dbo.GHN_VAN_DON (MAVD, MA_YEU_CAU, TRANGTHAI_GHN)
+            VALUES (?, ?, 'ready_to_pick');
+        """, shipment_id, snapshot[0])
+        cursor.execute("""
+            INSERT INTO dbo.LICH_SU_VAN_DON (MAVD, TRANGTHAI, MO_TA)
+            VALUES (?, 'CHO_LAY_HANG', N'GHN đã tiếp nhận vận đơn.');
+        """, shipment_id)
+    return {"shipment_id": shipment_id, "tracking_code": code, "shipping_fee": fee}
+
+
+def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel=False):
+    with transaction(db) as cursor:
+        condition = "V.MA_VAN_DON = ?" if tracking else "V.MADH = ? AND V.MAVD = ?"
+        params = (tracking,) if tracking else (order_code, shipment_id)
+        cursor.execute(f"""
+            SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI
+            FROM dbo.GHN_VAN_DON G
+            INNER JOIN dbo.VAN_DON V ON V.MAVD = G.MAVD
+            INNER JOIN dbo.GHN_DON_HANG H ON V.MADH = H.MADH
+            WHERE H.SHOP_ID = ? AND H.MOI_TRUONG = ? AND {condition};
+        """, config.shop_id, config.environment, *params)
+        row = cursor.fetchone()
+    if not row:
+        if tracking:
+            return {"updated": False}
+        raise HTTPException(404, "Không tìm thấy vận đơn GHN của cửa hàng này.")
+    order_code, shipment_id, code, client_code, current = row
+    if current in {"GIAO_THANH_CONG", "DA_HOAN_VE"}:
+        if cancel:
+            raise HTTPException(409, "Vận đơn đã kết thúc.")
+        return {"updated": False}
+    if cancel:
+        if current != "CHO_LAY_HANG":
+            raise HTTPException(409, "Không thể hủy sau khi GHN đã lấy hàng.")
+        ghn.cancel(config, code)
+    # A webhook is only a hint. Fetch authoritative data even for a cancellation.
+    data = ghn.detail(config, code, client_code)
+    status, updated = data.get("status"), data.get("updated_date")
+    if not isinstance(status, str) or status not in MESSAGES or not isinstance(updated, str):
+        raise ghn.bad_response()
+    try:
+        if datetime.fromisoformat(updated.replace("Z", "+00:00")).tzinfo is None:
+            raise ValueError
+    except ValueError:
+        raise ghn.bad_response() from None
+    if data.get("is_partial_return") or data.get("partial_return_code"):
+        raise HTTPException(409, "Đơn hoàn một phần cần đối soát trực tiếp với GHN.")
+    with transaction(db) as cursor:
+        cursor.execute("""
+            EXEC dbo.sp_DongBoGHN ?, ?, ?, ?, ?, ?;
+        """, order_code, shipment_id, code, status, updated, "GHN · " + MESSAGES[status])
+        changed = bool(cursor.fetchone()[0])
+    return {"updated": changed, "ghn_status": status}

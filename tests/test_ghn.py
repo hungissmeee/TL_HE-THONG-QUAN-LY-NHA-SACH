@@ -1,0 +1,161 @@
+"""Contract tests for GHN quotes, two-level addresses and callbacks. No external requests."""
+import os
+import secrets
+import unittest
+from decimal import Decimal
+from unittest.mock import patch
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from backend import ghn
+from backend.routes.storefront import OrderCreate, ShippingQuoteRequest, router
+
+
+def ghn_settings():
+    return {
+        "BOOKSTORE_GHN_ENV": "staging", "BOOKSTORE_GHN_SHOP_ID": "12345",
+        "BOOKSTORE_GHN_TOKEN": secrets.token_hex(24),
+        "BOOKSTORE_GHN_WEBHOOK_SECRET": secrets.token_hex(32),
+    }
+
+
+class FakeGhn:
+    """Model the public JSON contract, including idempotent create and omitted callbacks."""
+    def __init__(self):
+        self.orders = {}
+        self.calls = []
+        self.status = "ready_to_pick"
+        self.updated = "2026-12-15T10:00:00.000Z"
+        self.lose_response = False
+
+    def __call__(self, method, url, *, headers, params, json, **kwargs):
+        assert url.startswith(ghn.GATEWAYS["staging"])
+        assert headers["Token"] == os.environ["BOOKSTORE_GHN_TOKEN"]
+        assert headers["ShopId"] == "12345"
+        self.calls.append((method, url, params, json))
+        if url.endswith("/province/all"):
+            data = [{"name": "Đà Nẵng", "_id": 17, "status": 1}]
+        elif url.endswith("/ward/all-by-province-id"):
+            assert params["province_id"] == 17
+            data = [{"name": "Phường Hải Châu", "_id": 10101, "parent_id": 17, "status": 1}]
+        elif url.endswith("/fee"):
+            assert json["to_ward_id_v2"] == 10101 and json["is_new_to_address"]
+            assert json["to_address_v2"].endswith("Phường Hải Châu, Đà Nẵng")
+            data = {"total": 21800}
+        elif url.endswith("/create"):
+            assert json["to_ward_name"] == "Phường Hải Châu" and json["is_new_to_address"]
+            client = json["client_order_code"]
+            code = self.orders.setdefault(client, "GHN" + str(len(self.orders) + 1))
+            if self.lose_response:
+                self.lose_response = False
+                raise httpx.ReadTimeout("Simulated lost response")
+            data = {"order_code": code, "total_fee": 22500}
+        elif url.endswith("/detail"):
+            code = params["order_code"]
+            client = next(k for k, v in self.orders.items() if v == code)
+            data = {"order_code": code, "client_order_code": client, "shop_id": 12345,
+                    "status": self.status, "updated_date": self.updated}
+        elif url.endswith("/cancel"):
+            self.status = "cancel"
+            data = [{"order_code": json["order_codes"][0], "result": True}]
+        else:
+            raise AssertionError(url)
+        return httpx.Response(200, json={"code": 200, "data": data})
+
+
+class GhnTests(unittest.TestCase):
+    def setUp(self):
+        self.env = ghn_settings()
+        self.enterContext(patch.dict(os.environ, self.env))
+        self.provider = FakeGhn()
+        self.enterContext(patch("backend.ghn.httpx.request", self.provider))
+        self.config = ghn.require_config()
+        self.cart = {"revision": "a"*64, "items": [1], "subtotal": Decimal(150000), "item_count": 1}
+        self.payload = ShippingQuoteRequest(province_code="48", commune_code="20242",
+            address_detail="10 Nguyễn Văn Linh", payment_method="COD", cart_revision=self.cart["revision"])
+
+    def quote(self):
+        return ghn.quote(self.config, self.payload, self.cart, "session", "Thành phố Đà Nẵng", "Phường Hải Châu")
+
+    def checkout(self, quote):
+        return OrderCreate(**self.payload.model_dump(), shipping_method="GHN", expected_total=quote["total"],
+                           receiver_name="BookHub CI", receiver_phone="0900000000", ghn_quote=quote["quote"])
+
+    def test_cod_quote_includes_shipping_and_is_bound_to_cart_session_address_and_payment(self):
+        offer = self.quote()
+        self.assertEqual(offer["total"], 171800)
+        self.assertEqual([c[0] for c in self.provider.calls], ["GET","GET","POST","POST"])
+        self.assertEqual(self.provider.calls[-1][-1]["cod_value"], offer["total"])
+        order = self.checkout(offer)
+        self.assertEqual(ghn.verify_quote(self.config, order, "session")[0], 21800)
+        with self.assertRaises(HTTPException):
+            ghn.verify_quote(self.config, order, "other-session")
+        for field, value in (("address_detail", "Địa chỉ khác"), ("cart_revision", "b"*64),
+                             ("payment_method", "VNPAY"), ("commune_code", "20209"),
+                             ("ghn_quote", offer["quote"].replace("21800", "500"))):
+            with self.subTest(field=field), self.assertRaises(HTTPException):
+                ghn.verify_quote(self.config, order.model_copy(update={field:value}), "session")
+        with patch("backend.ghn.time.time", return_value=offer["expires_at"]), self.assertRaises(HTTPException):
+            ghn.verify_quote(self.config, order, "session")
+
+    def test_prepaid_order_does_not_collect_shipping_twice(self):
+        self.payload.payment_method = "VNPAY"
+        self.quote()
+        self.assertEqual(self.provider.calls[-1][-1]["cod_value"], 0)
+        ghn.create(self.config, "BH-CI", {"to_ward_name":"Phường Hải Châu"}, ghn.parcel(1, Decimal(150000)), 0)
+        body = self.provider.calls[-1][-1]
+        self.assertEqual(body["payment_type_id"], 1)
+        self.assertEqual(body["cod_amount"], 0)
+        self.assertNotIn("to_district_name", body)
+        self.assertEqual(ghn.detail(self.config, "GHN1", "BH-CI")["status"], "ready_to_pick")
+        self.assertEqual(self.provider.calls[-1][0], "GET")
+        with self.assertRaises(HTTPException):
+            ghn.detail(self.config, "GHN1", "BH-OTHER")
+
+    def test_disabled_if_incomplete_or_unknown_environment(self):
+        for field in ("BOOKSTORE_GHN_SHOP_ID", "BOOKSTORE_GHN_TOKEN", "BOOKSTORE_GHN_ENV"):
+            with patch.dict(os.environ, {field:""}):
+                self.assertIsNone(ghn.configured())
+
+    def test_never_guess_ambiguous_or_inactive_wards(self):
+        rows = [{"name": "Phường A", "_id": 1}, {"name": "Phường A", "_id": 2}]
+        with self.assertRaises(HTTPException):
+            ghn._match(rows, "Phường A")
+        with self.assertRaises(HTTPException):
+            ghn._match(rows, "Xã A")
+        with patch("backend.ghn.request", return_value=[dict(rows[0], status=2, parent_id=17)]):
+            self.assertFalse(ghn._catalog(self.config, 17, 0))
+
+    def test_stale_cart_and_oversized_parcels_do_not_call_provider(self):
+        for update in ({"item_count": 80}, {"subtotal": Decimal(5_000_001)}, {"revision":"b"*64}):
+            with patch.dict(self.cart, update), self.assertRaises(HTTPException):
+                self.quote()
+        self.assertFalse(self.provider.calls)
+
+    def test_invalid_method_pair_is_rejected(self):
+        order = self.checkout(self.quote())
+        for update in ({"ghn_quote":None}, {"shipping_method":"INTERNAL"}, {"expected_total":None}):
+            with self.assertRaises(ValueError):
+                OrderCreate(**{**order.model_dump(), **update})
+
+    def test_provider_error_and_failed_cancellation_are_not_accepted(self):
+        with patch("backend.ghn.request", return_value=[{"order_code":"ABC", "result":False}]):
+            with self.assertRaises(HTTPException) as exc:
+                ghn.cancel(self.config, "ABC")
+            self.assertEqual(exc.exception.status_code, 409)
+        for response in (httpx.Response(500, text="private"), httpx.Response(200, json={"code":400,"message":"private"}),
+                         httpx.Response(200, json={"code":200,"data":None})):
+            with patch("backend.ghn.httpx.request", return_value=response), self.assertRaises(HTTPException) as exc:
+                ghn.detail(self.config, "A", "B")
+            self.assertNotIn("private", exc.exception.detail)
+
+    def test_callback_requires_configured_header_before_database_access(self):
+        app = FastAPI()
+        app.include_router(router)
+        with TestClient(app) as client:
+            result = client.post("/api/v1/storefront/shipping/ghn/webhook",
+                                 json={"ShopID":12345, "OrderCode":"CI", "Status":"delivered"})
+            self.assertEqual(result.status_code, 403)
+            self.assertFalse(self.provider.calls)

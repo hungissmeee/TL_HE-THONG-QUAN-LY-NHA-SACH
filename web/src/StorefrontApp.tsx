@@ -28,7 +28,8 @@ type CartItem = {
   brand_origin?:string|null; manufactured_at?:string|null;
   short_description?:string|null; description?:string|null;
 };
-type Cart = {cart_id:number;revision:string;items:CartItem[];subtotal:number|string;shipping_fee?:number|string;total?:number|string;item_count:number};
+type GhnQuote = {quote:string;shipping_fee:number;total:number;expires_at:number;weight:number;request:string};
+type Cart = {ghn_available?:boolean;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;shipping_fee?:number|string;total?:number|string;item_count:number};
 
 function CheckoutTotal({cart}:{cart:Cart}){
   return <>
@@ -473,6 +474,36 @@ function StorefrontApp(){
     receiver_name:"",receiver_phone:"",receiver_email:"",province_code:"",commune_code:"",
     address_detail:"",note:"",payment_method:"COD" as "COD"|"VNPAY",save_address:true,
   });
+  const [useGhn,setUseGhn]=useState(false);
+  const [shippingQuote,setShippingQuote]=useState<GhnQuote|null>(null);
+  const [quoting,setQuoting]=useState(false);
+  const quoteRequest=JSON.stringify({
+    province_code:checkout.province_code,commune_code:checkout.commune_code,
+    address_detail:checkout.address_detail.trim(),payment_method:checkout.payment_method,
+    cart_revision:cart?.revision,
+  });
+  const withGhn=Boolean(cart?.ghn_available&&useGhn);
+  const quote=withGhn&&shippingQuote?.request===quoteRequest?shippingQuote:null;
+  const checkoutCart=cart&&withGhn?{...cart,shipping_fee:quote?.shipping_fee,total:quote?.total}:cart;
+  useEffect(()=>{
+    if(!shippingQuote)return;
+    if(!quote){setShippingQuote(null);return;}
+    const timer=window.setTimeout(()=>{
+      setShippingQuote(null);
+      setError("Báo giá GHN đã hết hạn. Vui lòng lấy lại phí vận chuyển.");
+    },Math.max(0,quote.expires_at*1000-Date.now()));
+    return ()=>window.clearTimeout(timer);
+  },[quote,shippingQuote]);
+  async function loadGhnFee(){
+    setQuoting(true);setShippingQuote(null);setError("");
+    try{
+      const result=await api<GhnQuote>("/shipping/ghn/quote",{method:"POST",body:quoteRequest});
+      setShippingQuote({...result,request:quoteRequest});
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể lấy phí GHN.");
+      if((reason as {status?:number}).status===409)await loadCart().catch(()=>setError("Hãy tải lại giỏ hàng."));
+    }finally{setQuoting(false);}
+  }
   const [selectedAddress,setSelectedAddress]=useState("");
   const [addressForm,setAddressForm]=useState<AddressForm>(emptyAddress);
   const [editingAddress,setEditingAddress]=useState<number|null>(null);
@@ -909,16 +940,23 @@ function StorefrontApp(){
     finally{setBusy(false);}
   }
   async function placeOrder(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setBusy(true);setError("");setNotice("");
+    event.preventDefault();
+    if(withGhn&&(!quote||quote.expires_at*1000<=Date.now())){
+      setError("Vui lòng lấy lại phí GHN trước khi đặt hàng.");return;
+    }
+    setBusy(true);setError("");setNotice("");
     try{
-      const body=JSON.stringify({
+      const purchase=JSON.stringify({
         ...checkout,
+        ...(withGhn?{shipping_method:"GHN"}:{}),
         receiver_email:checkout.receiver_email.trim()||null,
-        expected_total:cart?.total,
+        expected_total:checkoutCart?.total,
         cart_revision:cart?.revision,
         save_address:Boolean(customer&&checkout.save_address)});
+      // Renewing an identical quote must not generate a second checkout key.
+      const body=quote?JSON.stringify({...JSON.parse(purchase),ghn_quote:quote.quote}):purchase;
       const result=await api<{order_code:string;total:number;payment_url?:string}>("/orders",{
-        method:"POST",headers:{"Idempotency-Key":await checkoutKey(body)},body,
+        method:"POST",headers:{"Idempotency-Key":await checkoutKey(purchase)},body,
       });
       // The server confirmed order creation; a later intentional order gets a fresh key.
       clearCheckoutKey();
@@ -928,6 +966,7 @@ function StorefrontApp(){
       setError(reason instanceof Error?reason.message:"Không thể đặt hàng.");
       if((reason as Error&{status?:number})?.status===409){
         clearCheckoutKey();
+        setShippingQuote(null);
         // Only the customer can submit again after reviewing the updated cart.
         try{await loadCart();}catch{setError("Không thể cập nhật giỏ hàng. Hãy tải lại trang trước khi đặt.");}
       }
@@ -1241,8 +1280,23 @@ function StorefrontApp(){
 
             <section className="checkout-panel checkout-delivery-panel">
               <div className="checkout-delivery-summary">
-                <div className="checkout-delivery-title"><Truck size={20}/><div><h2>Phương thức vận chuyển</h2><p>Giao hàng bởi đội ngũ vận chuyển nội bộ.</p></div></div>
-                <div className="checkout-delivery-team"><strong>Đội giao hàng Lạc Việt</strong><span>Phí vận chuyển</span><b>{cart.shipping_fee==null?"Chưa có báo giá":money(cart.shipping_fee)}</b></div>
+                <div className="checkout-delivery-title"><Truck size={20}/><div><h2>Phương thức vận chuyển</h2><p>{cart.ghn_available?"Chọn đơn vị giao hàng cho đơn này.":"Giao hàng bởi đội ngũ vận chuyển nội bộ."}</p></div></div>
+                {cart.ghn_available?<div className="delivery-options">
+                  <label><input type="radio" name="delivery" checked={!withGhn} disabled={busy}
+                    onChange={()=>{setUseGhn(false);setError("");}}/>
+                    <span>Đội giao hàng Lạc Việt</span><b>{money(cart.shipping_fee!)}</b></label>
+                  <label><input type="radio" name="delivery" checked={withGhn} disabled={busy}
+                    onChange={()=>{setUseGhn(true);setError("");}}/>
+                    <span>Giao Hàng Nhanh (GHN)</span><b>{quote?money(quote.shipping_fee):"Theo địa chỉ"}</b></label>
+                  {withGhn&&<div className="ghn-quote" aria-live="polite">
+                    <small>{quote?`Kiện ước tính ${quote.weight} g · Phí có hiệu lực đến ${new Date(quote.expires_at*1000).toLocaleTimeString("vi-VN")}.`:
+                      "Nhập đủ địa chỉ và chọn cách thanh toán để lấy phí. Địa chỉ giao hàng sẽ được gửi cho GHN."}</small>
+                    <button type="button" className="shop-text-button" onClick={loadGhnFee}
+                      disabled={busy||quoting||unavailable||!checkout.commune_code||!checkout.address_detail.trim()}>
+                      {quoting?"Đang lấy phí…":quote?"Cập nhật phí GHN":"Lấy phí GHN"}
+                    </button>
+                  </div>}
+                </div>:<div className="checkout-delivery-team"><strong>Đội giao hàng Lạc Việt</strong><span>Phí vận chuyển</span><b>{cart.shipping_fee==null?"Chưa có báo giá":money(cart.shipping_fee)}</b></div>}
               </div>
               <label className="field checkout-note-field"><span>Lời nhắn cho nhà sách</span><textarea rows={3} value={checkout.note} onChange={e=>setCheckout(old=>({...old,note:e.target.value}))} placeholder="Ghi chú về đơn hàng hoặc thời gian nhận hàng..."/></label>
             </section>
@@ -1265,12 +1319,12 @@ function StorefrontApp(){
             </section>
 
             <section className="checkout-summary checkout-total-panel">
-              <CheckoutTotal cart={cart}/>
+              <CheckoutTotal cart={checkoutCart!}/>
               {unavailable&&<p className="shop-inline-error">Có sản phẩm vượt tồn kho. Vui lòng quay lại giỏ hàng để điều chỉnh số lượng.</p>}
               {error&&<p className="shop-inline-error">{error}</p>}
               <div className="checkout-footer-actions">
                 <a className="shop-text-button" href="/cart"><ArrowLeft size={15}/> Quay lại giỏ hàng</a>
-                <button className="shop-button shop-button-primary" disabled={busy||unavailable||cart.total==null||cart.shipping_fee==null}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
+                <button className="shop-button shop-button-primary" disabled={busy||unavailable||checkoutCart?.total==null||checkoutCart.shipping_fee==null}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
               </div>
             </section>
           </form>}

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
-from backend import reservations
+from backend import reservations, ghn, ghn_orders
 
 logger = logging.getLogger("bookstore.web.online_orders")
 router = APIRouter(prefix="/api/v1/online-orders", tags=["online-orders"])
@@ -359,6 +359,14 @@ def get_online_order(
             ORDER BY MAVD DESC;
         """, order_code)
         shipment_rows = cursor.fetchall()
+        selection = ghn_orders.selection(cursor, order_code)
+        ghn_states = {}
+        if selection:
+            cursor.execute("""
+                SELECT G.MAVD, G.TRANGTHAI_GHN FROM dbo.GHN_VAN_DON G
+                INNER JOIN dbo.VAN_DON V ON G.MAVD = V.MAVD WHERE V.MADH = ?;
+            """, order_code)
+            ghn_states = {r[0]: r[1] for r in cursor.fetchall()}
         shipments = []
         for shipment_row in shipment_rows:
             shipment_id = int(shipment_row[0])
@@ -373,7 +381,7 @@ def get_online_order(
                 "location": x[2], "updated_at": x[3],
             } for x in cursor.fetchall()]
             shipments.append({
-                "id": shipment_id,
+                "id": shipment_id, "ghn_status": ghn_states.get(shipment_id),
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
                 "tracking_url": shipment_row[3],
@@ -394,7 +402,7 @@ def get_online_order(
                 "employee_code": row[17], "updated_at": row[18],
             },
             "items": items, "payments": payments, "history": history,
-            "shipments": shipments,
+            "shipments": shipments, "ghn": selection,
             "permissions": {"can_manage": _can_manage_all(context), "can_prepare": True},
         }
     except HTTPException:
@@ -410,7 +418,7 @@ def _validate_manual_order_status(status: str) -> None:
     if status == "DA_GIAO":
         raise HTTPException(
             status_code=409,
-            detail="Chỉ vận đơn nội bộ được xác nhận giao thành công mới có thể chuyển đơn sang trạng thái đã giao.",
+            detail="Chỉ vận đơn được xác nhận giao thành công mới có thể chuyển đơn sang trạng thái đã giao.",
         )
     if status == "DA_HOAN_TAT":
         raise HTTPException(
@@ -592,6 +600,7 @@ def create_online_shipment(
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
+        ghn_orders.require_manual(cursor, order_code)
         cursor.execute("""
             SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
             FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
@@ -693,6 +702,7 @@ def update_online_shipment_details(
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
+        ghn_orders.require_manual(cursor, order_code)
         cursor.execute("""
             SELECT TRANGTHAI
             FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
@@ -759,6 +769,7 @@ def update_online_shipment_status(
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
+        ghn_orders.require_manual(cursor, order_code)
         cursor.execute("""
             SELECT V.TRANGTHAI, D.TRANGTHAI
             FROM dbo.VAN_DON V WITH (UPDLOCK, HOLDLOCK)
@@ -974,3 +985,20 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
         raise HTTPException(status_code=409, detail="Không thể đối soát. Đã hoàn tác giao dịch.") from exc
     finally:
         cursor.close()
+
+
+@router.post("/{order_code}/ghn", status_code=201)
+def create_ghn_shipment(order_code: str, previous_shipment_id: int = Query(ge=0),
+                        context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_orders.create_shipment(context.db.get_connection(), order_code, previous_shipment_id)
+
+
+@router.post("/{order_code}/ghn/{shipment_id}/{action}")
+def manage_ghn_shipment(order_code: str, shipment_id: int, action: Literal["sync", "cancel"],
+                        context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    if action == "cancel" and not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ quản lý hoặc Admin được hủy vận đơn GHN.")
+    return ghn_orders.sync(context.db.get_connection(), ghn.require_config(), order_code=order_code,
+                           shipment_id=shipment_id, cancel=action == "cancel")

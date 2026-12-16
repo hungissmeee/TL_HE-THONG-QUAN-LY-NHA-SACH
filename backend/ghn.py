@@ -1,0 +1,211 @@
+"""GHN two-level addresses, single-parcel quotes and shipment API."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from decimal import Decimal
+from functools import lru_cache
+
+import httpx
+from fastapi import HTTPException
+
+GATEWAYS = {
+    "staging": "https://dev-online-gateway.ghn.vn/shiip/public-api",
+    "production": "https://online-gateway.ghn.vn/shiip/public-api",
+}
+QUOTE_SECONDS = 600
+TRACKING = re.compile(r"[a-zA-Z0-9_-]{1,100}")
+
+
+@dataclass(frozen=True)
+class Config:
+    environment: str
+    shop_id: int
+    token: str = field(repr=False)
+    webhook_secret: str = field(repr=False, default="")
+
+
+def configured() -> Config | None:
+    env = os.getenv("BOOKSTORE_GHN_ENV", "staging").strip().lower()
+    token = os.getenv("BOOKSTORE_GHN_TOKEN", "").strip()
+    shop = os.getenv("BOOKSTORE_GHN_SHOP_ID", "").strip()
+    if (env not in GATEWAYS or not re.fullmatch(r"[1-9][0-9]{0,9}", shop)
+            or not token or not token.isascii() or not token.isprintable()):
+        return None
+    return Config(env, int(shop), token, os.getenv("BOOKSTORE_GHN_WEBHOOK_SECRET", "").strip())
+
+
+def require_config() -> Config:
+    config = configured()
+    if not config:
+        raise HTTPException(503, "Chưa cấu hình dịch vụ GHN.")
+    return config
+
+
+def bad_response():
+    return HTTPException(502, "Phản hồi GHN không hợp lệ. Hãy kiểm tra lại trên GHN.")
+
+
+def request(config: Config, path: str, *, query=None, body=None):
+    """Keep credentials server-side. Never propagate provider payloads containing recipient data."""
+    try:
+        response = httpx.request(
+            "GET" if body is None else "POST", GATEWAYS[config.environment] + path,
+            headers={"Token": config.token, "ShopId": str(config.shop_id), "Content-Type": "application/json"},
+            params=query, json=body, timeout=httpx.Timeout(7, connect=3), follow_redirects=False,
+        )
+        result = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, "Chưa nhận được phản hồi từ GHN. Vui lòng thử lại.") from exc
+    if not isinstance(result, dict):
+        raise bad_response()
+    if not response.is_success or result.get("code") != 200:
+        if result.get("code_message") == "WARD_IS_INVALID":
+            raise HTTPException(422, "GHN chưa xác định được tuyến. Kiểm tra số nhà, đường và phường/xã.")
+        if response.status_code == 429:
+            raise HTTPException(503, "GHN đang giới hạn yêu cầu. Vui lòng thử lại sau.")
+        raise HTTPException(502, "GHN từ chối yêu cầu. Hãy kiểm tra cấu hình, địa chỉ và thông tin kiện hàng.")
+    data = result.get("data")
+    expected = list if "/master-data/" in path or path.endswith("/cancel") else dict
+    if not isinstance(data, expected) or (expected is list and not all(isinstance(i, dict) for i in data)):
+        raise bad_response()
+    return data
+
+
+@lru_cache(maxsize=80)
+def _catalog(config: Config, province: int | None, hour: int):
+    path = "/v3/master-data/" + ("ward/all-by-province-id" if province else "province/all")
+    rows = []
+    for offset in range(0, 4000, 200):
+        params = {"offset": offset, "limit": 200}
+        if province:
+            params["province_id"] = province
+        page = request(config, path, query=params)
+        rows.extend(row for row in page if row.get("status") == 1 and
+                    (not province or row.get("parent_id") == province))
+        if len(page) < 200:
+            return rows
+    raise bad_response()
+
+
+def _match(rows, name: str, *, province=False):
+    def normalized(value):
+        value = unicodedata.normalize("NFC", " ".join(value.casefold().split()))
+        # Keep ward type and Vietnamese tone marks to avoid cross-ward collisions.
+        return re.sub(r"^(?:thành phố|tp\.?|tỉnh)\s+", "", value) if province else value
+
+    matches = [row for row in rows if isinstance(row.get("name"), str)
+               and normalized(row["name"]) == normalized(name)]
+    if len(matches) != 1 or type(matches[0].get("_id")) is not int:
+        raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy chọn giao nội bộ.")
+    return matches[0]
+
+
+def _spec(name, default):
+    try:
+        value = int(os.getenv("BOOKSTORE_GHN_" + name) or default)
+        if value > 0:
+            return value
+    except ValueError:
+        pass
+    raise HTTPException(503, "Cấu hình đóng gói GHN không hợp lệ.")
+
+
+def parcel(quantity: int, subtotal: Decimal) -> dict:
+    # Catalog currently has no weight/dimensions. Persist the quoted estimate with the order.
+    weight = _spec("PACKING_G", 100) + quantity * _spec("ITEM_G", 350)
+    length, width = _spec("LENGTH_CM", 28), _spec("WIDTH_CM", 22)
+    height = 2 + quantity * _spec("ITEM_CM", 2)
+    if quantity <= 0 or weight >= 20000 or max(length, width, height) > 200:
+        raise HTTPException(422, "Kiện hàng vượt giới hạn GHN một kiện nhẹ. Hãy tách đơn hoặc chọn giao nội bộ.")
+    if subtotal != int(subtotal) or not 0 < subtotal <= 5_000_000:
+        raise HTTPException(422, "GHN cần giá trị hàng nguyên đồng và tối đa 5 triệu đồng. Vui lòng tách đơn.")
+    return dict(weight=weight, length=length, width=width, height=height,
+                service_type_id=2, insurance_value=int(subtotal))
+
+
+def _sign(config, info, payload, session_hash):
+    binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
+               payload.province_code, payload.commune_code, payload.address_detail.strip(),
+               payload.payment_method, info]
+    message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
+    key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
+    return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+
+def quote(config, payload, cart, session_hash, province_name, ward_name):
+    if not cart["items"] or cart["revision"] != payload.cart_revision:
+        raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
+    package = parcel(cart["item_count"], cart["subtotal"])
+    hour = int(time.time()) // 3600
+    province = _match(_catalog(config, None, hour), province_name, province=True)
+    ward = _match(_catalog(config, province["_id"], hour), ward_name)
+    address = f"{payload.address_detail.strip()}, {ward['name']}, {province['name']}"
+    body = {**package, "is_new_to_address": True, "to_ward_id_v2": ward["_id"], "to_address_v2": address}
+    subtotal = int(cart["subtotal"])
+    fee = 0
+    # COD includes shipping. Require a quote for the amount actually collected.
+    for _ in range(3):
+        cod = subtotal + fee if payload.payment_method == "COD" else 0
+        data = request(config, "/v2/shipping-order/fee", body={**body, "cod_value": cod})
+        price = data.get("total")
+        if type(price) is not int or not 0 <= price <= 50_000_000 - subtotal:
+            raise bad_response()
+        if not cod or price == fee:
+            fee = price
+            break
+        fee = price
+    else:
+        raise HTTPException(503, "Phí thu hộ GHN thay đổi. Vui lòng lấy lại phí.")
+    expires = int(time.time()) + QUOTE_SECONDS
+    info = [expires, fee, province["name"], ward["name"], package]
+    token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)
+    return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
+            "weight": package["weight"]}
+
+
+def verify_quote(config, payload, session_hash):
+    try:
+        info, signature = json.loads(payload.ghn_quote)
+        if not hmac.compare_digest(signature, _sign(config, info, payload, session_hash)):
+            raise ValueError
+        expires, fee, province, ward, package = info
+        if expires <= time.time():
+            raise ValueError
+    except (TypeError, ValueError, RecursionError):
+        raise HTTPException(409, "Báo giá GHN đã hết hạn hoặc thông tin đã đổi. Hãy lấy lại phí.") from None
+    return Decimal(fee), province, ward, package
+
+
+def create(config, client_code, receiver, package, cod):
+    body = {
+        **package, **receiver, "client_order_code": client_code, "is_new_to_address": True,
+        "payment_type_id": 1, "cod_amount": cod, "required_note": "CHOXEMHANGKHONGTHU",
+        "content": "Sách và văn phòng phẩm",
+    }
+    data = request(config, "/v2/shipping-order/create", body=body)
+    code, fee = data.get("order_code"), data.get("total_fee")
+    if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:
+        raise bad_response()
+    return code, fee
+
+
+def cancel(config, code):
+    data = request(config, "/v2/switch-status/cancel",
+                   body={"order_codes": [code], "reason_code": "GHN-CANCEL-OTHER"})
+    if len(data) != 1 or data[0].get("order_code") != code or data[0].get("result") is not True:
+        raise HTTPException(409, "GHN chưa chấp nhận hủy. Hãy đồng bộ lại vận đơn.")
+
+
+def detail(config, code, client_code):
+    data = request(config, "/v2/shipping-order/detail", query={"order_code": code})
+    if (data.get("order_code") != code or data.get("client_order_code") != client_code
+            or data.get("shop_id") != config.shop_id):
+        raise bad_response()
+    return data

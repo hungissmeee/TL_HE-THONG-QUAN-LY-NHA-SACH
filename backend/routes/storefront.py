@@ -28,7 +28,8 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend import storefront_catalog, reservations
+from backend import storefront_catalog, reservations, ghn, ghn_orders
+from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
     VnpayConfigurationError,
@@ -132,6 +133,15 @@ class CartItemWrite(BaseModel):
     quantity: int = Field(gt=0, le=50)
 
 
+class ShippingQuoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    province_code: str = Field(pattern=r"^\d{2}$")
+    commune_code: str = Field(pattern=r"^\d{5}$")
+    address_detail: str = Field(min_length=1, max_length=255)
+    payment_method: Literal["COD", "VNPAY"]
+    cart_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class OrderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     receiver_name: str = Field(min_length=2, max_length=150)
@@ -145,6 +155,18 @@ class OrderCreate(BaseModel):
     save_address: bool = False
     expected_total: Decimal | None = Field(default=None, ge=0, decimal_places=2)
     cart_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    shipping_method: Literal["INTERNAL", "GHN"] = "INTERNAL"
+    ghn_quote: str | None = Field(default=None, min_length=1, max_length=2048)
+
+    @model_validator(mode="after")
+    def validate_carrier(self):
+        if self.shipping_method == "GHN":
+            if not self.ghn_quote or not self.cart_revision or self.expected_total is None:
+                raise ValueError("Hãy lấy phí GHN và kiểm tra tổng thanh toán trước khi đặt.")
+        elif self.ghn_quote is not None:
+            raise ValueError("Không dùng báo giá GHN cho giao hàng nội bộ.")
+        return self
 
     @field_validator("receiver_email", mode="before")
     @classmethod
@@ -1366,7 +1388,10 @@ def get_cart(
     try:
         cart_id = _ensure_cart(cursor, session)
         connection.commit()
-        return storefront_catalog.cart_payload(cursor, cart_id)
+        cart = storefront_catalog.cart_payload(cursor, cart_id)
+        if ghn.configured() and ghn_orders.installed(cursor):
+            cart["ghn_available"] = True
+        return cart
     except Exception:
         connection.rollback()
         raise
@@ -1477,6 +1502,46 @@ def remove_cart_item(
         cursor.close()
 
 
+@router.post("/shipping/ghn/quote")
+def quote_ghn(payload: ShippingQuoteRequest, request: Request,
+              session: dict = Depends(require_store_mutation), connection=Depends(get_online_db)):
+    config = ghn.require_config()
+    session_hash = hash_session_key(session["session_id"])
+    ip = request.client.host if request.client else "unknown"
+    if SqlRateLimiter(request.app.state.online_db_factory).consume_buckets((
+        ("ghn-quote-ip", ip, 90, 60), ("ghn-quote-session", session_hash, 12, 60)
+    ), block_seconds=60):
+        raise HTTPException(429, "Bạn lấy phí quá thường xuyên. Hãy thử lại sau một phút.")
+    with ghn_orders.transaction(connection) as cursor:
+        if not ghn_orders.installed(cursor):
+            raise HTTPException(503, "Chưa cài đặt dữ liệu vận chuyển GHN.")
+        province, ward, _ = _resolve_administrative_address(cursor, payload.province_code, payload.commune_code)
+        cart = storefront_catalog.cart_payload(cursor, _ensure_cart(cursor, session))
+    return ghn.quote(config, payload, cart, session_hash, province, ward)
+
+
+def _webhook_config(request: Request):
+    config = ghn.require_config()
+    secret = config.webhook_secret
+    if not secret or not secret.isascii():
+        raise HTTPException(503, "Chưa cấu hình webhook GHN.")
+    if not secrets.compare_digest(secret.encode(), request.headers.get("X-BookHub-GHN", "").encode()):
+        raise HTTPException(403, "Webhook GHN không hợp lệ.")
+    return config
+
+
+class GhnCallback(BaseModel):
+    OrderCode: str = Field(pattern=r"^[A-Za-z0-9_-]{1,100}$")
+    ShopID: int
+
+
+@router.post("/shipping/ghn/webhook")
+def ghn_callback(payload: GhnCallback, config=Depends(_webhook_config), connection=Depends(get_online_db)):
+    if payload.ShopID != config.shop_id:
+        return {"updated": False}
+    return ghn_orders.sync(connection, config, tracking=payload.OrderCode)
+
+
 @router.post("/orders", status_code=201)
 def create_store_order(
     payload: OrderCreate,
@@ -1497,6 +1562,12 @@ def create_store_order(
     session_hash = hash_session_key(session["session_id"])
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
     fingerprint_fields = payload.model_dump(mode="json", exclude={"expected_total"})
+    # A refreshed quote for the same cart, destination and price is still the same purchase.
+    fingerprint_fields.pop("ghn_quote")
+    if payload.shipping_method == "INTERNAL":
+        fingerprint_fields.pop("shipping_method")
+    else:
+        fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
     if payload.cart_revision is None:
         # Older clients must still be able to retry a previously submitted order.
         fingerprint_fields.pop("cart_revision")
@@ -1602,13 +1673,17 @@ def create_store_order(
             order_lines.append((code, str(row[1]), price, vat, qty))
 
         shipping_fee = storefront_catalog.shipping_fee()
-        total = subtotal + shipping_fee
         if payload.cart_revision is not None:
             revision = storefront_catalog.cart_revision(
                 cart_id, ((code, qty, price) for code, _, price, _, qty in order_lines), shipping_fee,
             )
             if revision != payload.cart_revision:
                 raise HTTPException(status_code=409, detail="Giỏ hàng hoặc giá đã thay đổi. Hãy kiểm tra lại trước khi đặt.")
+        if payload.shipping_method == "GHN":
+            config = ghn.require_config()
+            verified = ghn.verify_quote(config, payload, session_hash)
+            shipping_fee = verified[0]
+        total = subtotal + shipping_fee
         if payload.expected_total is not None and payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()
@@ -1629,6 +1704,9 @@ def create_store_order(
             province_name, commune_name, postal_code, payload.address_detail.strip(),
             payload.note.strip() if payload.note else None,
             shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
+
+        if payload.shipping_method == "GHN":
+            ghn_orders.save_selection(cursor, order_code, config, verified)
 
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", hold_minutes)

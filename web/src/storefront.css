@@ -518,3 +518,11 @@ button,input,select,textarea{font-family:inherit}
 .auth-feedback.success{border-color:#cfe3d2;background:#f1f8f2;color:#2c6c43}
 .auth-feedback.error{border-color:#eed0cb;background:#fff6f4;color:#a33e32}
 .auth-feedback[role=alert]{font-weight:600}
+
+.delivery-options {display:grid;gap:8px}
+.delivery-options label {display:flex;align-items:center;gap:9px;padding:12px;border:1px solid #e2e6df;border-radius:6px;font-size:14px;cursor:pointer}
+.delivery-options label:has(input:checked) {border-color:#d18b7f;background:#fff8f6}
+.delivery-options input {accent-color:#bd5547;flex:none;margin:0}
+.delivery-options b {margin-left:auto;font-size:13px;text-align:right}
+.ghn-quote {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;line-height:1.5;color:#526459}
+.ghn-quote button:disabled {opacity:.6;cursor:default}

@@ -1506,3 +1506,43 @@ test("Admin can create an employee and manage that employee SQL Login", async ({
   await expect(page.getByText("Đã ngưng hoạt động tài khoản NV002.")).toBeVisible();
   expect(accountEnabled).toBe(false);
 });
+
+test("GHN shipments use the provider actions instead of the manual shipping form",async({page})=>{
+  await mockManagerSession(page);
+  const base="/api/v1/online-orders", code="DH-GHN";
+  const header={order_code:code,created_at:"2026-12-15T08:00:00",status:"DANG_GIAO",payment_status:"COD_CHO_THU",
+    receiver_name:"Khách thử nghiệm",subtotal:150000,discount:0,shipping_fee:21800,total:171800};
+  const actions:string[]=[];
+  const shipment={id:1,carrier_name:"GHN",tracking_code:"GHN-CI",status:"CHO_LAY_HANG",
+    shipping_fee:21800,history:[],ghn_status:"ready_to_pick"};
+  await page.route(url=>url.pathname===base,route=>route.fulfill({json:{items:[header],total:1}}));
+  await page.route("**"+base+"/"+code,route=>route.fulfill({json:{
+    header,items:[],history:[],payments:[],shipments:actions.length?[shipment]:[],
+    ghn:{environment:"staging",weight:450,length:28,width:22,height:4},
+    permissions:{can_manage:true,can_prepare:true},
+  }}));
+  await page.route("**"+base+"/"+code+"/ghn**",route=>{
+    expect(route.request().method()).toBe("POST");
+    const path=route.request().url().split("/ghn")[1];
+    actions.push(path);
+    if(path.endsWith("/cancel")){
+      shipment.ghn_status="cancel";shipment.status="DA_HOAN_VE";header.status="YEU_CAU_HOAN_TRA";
+    }
+    return route.fulfill({json:{ghn_status:shipment.ghn_status}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Đơn hàng online",exact:true}).click();
+  await page.getByRole("button",{name:/DH-GHN/}).click();
+  const dialog=page.getByRole("dialog");
+  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/171[.,]800/);
+  await expect(dialog.getByLabel("Mã vận đơn nội bộ")).toHaveCount(0);
+  await dialog.getByRole("button",{name:"Tạo vận đơn GHN"}).click();
+  await expect(dialog.getByText("Mã vận đơn GHN: GHN-CI")).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"Sửa thông tin vận đơn"})).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:"Đã lấy hàng"})).toHaveCount(0);
+  await dialog.getByRole("button",{name:"Đồng bộ GHN"}).click();
+  page.once("dialog",prompt=>prompt.accept());
+  await dialog.getByRole("button",{name:"Hủy vận đơn GHN"}).click();
+  await expect(dialog.getByText("Đã hủy vận đơn",{exact:true})).toBeVisible();
+  expect(actions).toEqual(["?previous_shipment_id=0","/1/sync","/1/cancel"]);
+});
