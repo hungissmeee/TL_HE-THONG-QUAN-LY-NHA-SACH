@@ -189,7 +189,7 @@ function Field({
     <input type={type} value={value} required={required} placeholder={placeholder}
       minLength={minLength}
       onChange={e=>onChange(e.target.value)}
-      maxLength={type==="email"?254:type==="password"?128:255}/
+      maxLength={type==="email"?254:type==="password"?128:255}/>
   </label>;
 }
 function Header({
