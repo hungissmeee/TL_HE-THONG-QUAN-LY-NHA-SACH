@@ -164,12 +164,27 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   };
   if(!response.ok){
     const detail=payload.detail;
+    const fieldLabels:Record<string,string> = {
+      full_name:"Họ và tên",email:"Email",phone:"Số điện thoại",
+      password:"Mật khẩu",current_password:"Mật khẩu hiện tại",
+      new_password:"Mật khẩu mới",confirm_password:"Xác nhận mật khẩu",
+      receiver_name:"Tên người nhận",receiver_phone:"Số điện thoại người nhận",
+      address_detail:"Địa chỉ chi tiết",province_code:"Tỉnh/thành phố",
+      commune_code:"Phường/xã",
+    };
     const message=typeof detail==="string"
       ?detail
       :Array.isArray(detail)
-        ?detail.map(item=>item?.msg).filter((value):value is string=>Boolean(value)).join(" ")
+        ?detail.map(item=>{
+          const field=String(item?.loc?.[item.loc.length-1]||"");
+          const label=fieldLabels[field];
+          const reason=String(item?.msg||"").replace(/^Value error,\\s*/,"");
+          return label?label+": "+reason:reason;
+        }).filter(Boolean).join(" ")
         :"";
-    throw new Error(message||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.");
+    const error=new Error(message||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.") as Error&{status?:number};
+    error.status=response.status;
+    throw error;
   }
   return payload;
 }
@@ -776,14 +791,34 @@ function StorefrontApp(){
       setAuth({full_name:"",email:"",phone:"",password:""});
       setNotice("Đăng nhập thành công. Giỏ hàng của tài khoản đã được tải.");
     }catch(reason){
-      setError(reason instanceof Error?reason.message:"Không thể xác thực tài khoản.");
+      const authError=reason instanceof Error?reason.message:"Không thể xác thực tài khoản.";
+      const status=(reason as Error&{status?:number})?.status;
+      if(authMode==="register"&&status===409){
+        setAuth(old=>({...old,full_name:"",phone:"",password:""}));
+        setAuthMode("login");
+        setError("");
+        setNotice(authError);
+      }else{
+        setError(authError);
+      }
     }finally{setBusy(false);}
   }
   async function resendCustomerVerification(){
+    const email=auth.email.trim();
+    if(!email){
+      setError("Vui lòng nhập email đã đăng ký trước khi yêu cầu gửi lại liên kết xác minh.");
+      setNotice("");
+      return;
+    }
+    if(!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)){
+      setError("Email chưa đúng định dạng. Vui lòng kiểm tra lại địa chỉ email.");
+      setNotice("");
+      return;
+    }
     setBusy(true);setError("");setNotice("");
     try{
       const result=await api<{accepted:boolean;message:string}>("/auth/verification/resend",{
-        method:"POST",body:JSON.stringify({email:auth.email.trim()}),
+        method:"POST",body:JSON.stringify({email}),
       });
       setNotice(result.message);
     }catch(reason){
