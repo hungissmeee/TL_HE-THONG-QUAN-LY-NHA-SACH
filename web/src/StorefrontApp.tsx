@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type SyntheticEvent } from "react";
+import { apiErrorMessage } from "./api";
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
   ClipboardList, Gift, Home, LogOut, MapPin, Minus, Package, Pencil, PenLine,
@@ -158,35 +159,19 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
     const token=cookie("bookstore_store_csrf");
     if(token)headers.set("X-CSRF-Token",token);
   }
-  const response=await fetch(API+path,{...init,method,headers,credentials:"include"});
-  const payload=await response.json().catch(()=>({})) as T&{
-    detail?:string|Array<{msg?:string;loc?:Array<string|number>}>;
-  };
+  let response:Response;
+  try{
+    response=await fetch(API+path,{...init,method,headers,credentials:"include"});
+  }catch{
+    throw new Error("Không thể kết nối máy chủ cửa hàng. Vui lòng kiểm tra kết nối mạng và thử lại.");
+  }
+  const payload=await response.json().catch(()=>null) as unknown;
   if(!response.ok){
-    const detail=payload.detail;
-    const fieldLabels:Record<string,string> = {
-      full_name:"Họ và tên",email:"Email",phone:"Số điện thoại",
-      password:"Mật khẩu",current_password:"Mật khẩu hiện tại",
-      new_password:"Mật khẩu mới",confirm_password:"Xác nhận mật khẩu",
-      receiver_name:"Tên người nhận",receiver_phone:"Số điện thoại người nhận",
-      address_detail:"Địa chỉ chi tiết",province_code:"Tỉnh/thành phố",
-      commune_code:"Phường/xã",
-    };
-    const message=typeof detail==="string"
-      ?detail
-      :Array.isArray(detail)
-        ?detail.map(item=>{
-          const field=String(item?.loc?.[item.loc.length-1]||"");
-          const label=fieldLabels[field];
-          const reason=String(item?.msg||"").replace(/^Value error,\\s*/,"");
-          return label?label+": "+reason:reason;
-        }).filter(Boolean).join(" ")
-        :"";
-    const error=new Error(message||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.") as Error&{status?:number};
+    const error=new Error(apiErrorMessage(payload,response.status)) as Error&{status?:number};
     error.status=response.status;
     throw error;
   }
-  return payload;
+  return (payload??{}) as T;
 }
 const CHECKOUT_IDEMPOTENCY_STORAGE_KEY="lacviet.checkout.idempotency";
 function createIdempotencyKey(){
@@ -489,6 +474,7 @@ function StorefrontApp(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [authFeedback,setAuthFeedback]=useState<FormFeedback|null>(null);
   const [authMode,setAuthMode]=useState<"login"|"register"|"forgot">("login");
   const [auth,setAuth]=useState({full_name:"",email:"",phone:"",password:""});
   const [authAction,setAuthAction]=useState<{kind:"verify-email"|"reset-password";token:string}|null>(null);
@@ -756,23 +742,30 @@ function StorefrontApp(){
     finally{setBusy(false);}
   }
   async function submitAuth(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setBusy(true);setError("");setNotice("");
+    event.preventDefault();setBusy(true);setError("");setNotice("");setAuthFeedback(null);
     try{
       if(authMode==="forgot"){
         const result=await api<{accepted:boolean;message:string}>("/auth/password/forgot",{
           method:"POST",body:JSON.stringify({email:auth.email.trim()}),
         });
-        setNotice(result.message);
+        setAuthFeedback({type:"success",message:result.message});
         setAuthMode("login");
         return;
       }
       if(authMode==="register"){
-        const result=await api<{registered:boolean;verification_required:boolean;email_sent:boolean;message:string}>(
+        const result=await api<{registered:boolean;verification_required:boolean;verification_resent?:boolean;email_sent:boolean;message:string}>(
           "/auth/register",{method:"POST",body:JSON.stringify(auth)},
         );
+        const email=auth.email.trim();
+        const deliveryMessage=result.email_sent
+          ?(result.verification_resent?"Email xác minh mới đã được gửi lại":"Email xác minh đã được gửi")+" đến "+email+"."
+          :"Chưa gửi được email xác minh đến "+email+".";
         setAuth(old=>({...old,full_name:"",phone:"",password:""}));
         setAuthMode("login");
-        setNotice(result.message);
+        setAuthFeedback({
+          type:result.email_sent?"success":"error",
+          message:deliveryMessage+" "+result.message,
+        });
         return;
       }
 
@@ -789,6 +782,7 @@ function StorefrontApp(){
         if(primary)applyAddress(primary);
       }
       setAuth({full_name:"",email:"",phone:"",password:""});
+      setAuthFeedback(null);
       setNotice("Đăng nhập thành công. Giỏ hàng của tài khoản đã được tải.");
     }catch(reason){
       const authError=reason instanceof Error?reason.message:"Không thể xác thực tài khoản.";
@@ -796,47 +790,43 @@ function StorefrontApp(){
       if(authMode==="register"&&status===409){
         setAuth(old=>({...old,full_name:"",phone:"",password:""}));
         setAuthMode("login");
-        setError("");
-        setNotice(authError);
-      }else{
-        setError(authError);
       }
+      setAuthFeedback({type:"error",message:authError});
     }finally{setBusy(false);}
   }
   async function resendCustomerVerification(){
     const email=auth.email.trim();
+    setError("");setNotice("");setAuthFeedback(null);
     if(!email){
-      setError("Vui lòng nhập email đã đăng ký trước khi yêu cầu gửi lại liên kết xác minh.");
-      setNotice("");
+      setAuthFeedback({type:"error",message:"Vui lòng nhập email đã đăng ký trước khi yêu cầu gửi lại liên kết xác minh."});
       return;
     }
     const atPosition=email.indexOf("@");
     const domain=email.slice(atPosition+1);
     if(atPosition<=0||!domain.includes(".")||domain.startsWith(".")||domain.endsWith(".")){
-      setError("Email chưa đúng định dạng. Vui lòng kiểm tra lại địa chỉ email.");
-      setNotice("");
+      setAuthFeedback({type:"error",message:"Email chưa đúng định dạng. Vui lòng kiểm tra lại địa chỉ email."});
       return;
     }
-    setBusy(true);setError("");setNotice("");
+    setBusy(true);
     try{
       const result=await api<{accepted:boolean;message:string}>("/auth/verification/resend",{
         method:"POST",body:JSON.stringify({email}),
       });
-      setNotice(result.message);
+      setAuthFeedback({type:"success",message:result.message});
     }catch(reason){
-      setError(reason instanceof Error?reason.message:"Không thể gửi lại email xác minh.");
+      setAuthFeedback({type:"error",message:reason instanceof Error?reason.message:"Không thể gửi lại email xác minh."});
     }finally{setBusy(false);}
   }
   async function completeCustomerAuthAction(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(!authAction)return;
-    setBusy(true);setError("");setNotice("");
+    setBusy(true);setError("");setNotice("");setAuthFeedback(null);
     try{
       if(authAction.kind==="verify-email"){
         await api("/auth/verify-email",{
           method:"POST",body:JSON.stringify({token:authAction.token}),
         });
-        setNotice("Email đã được xác minh. Bạn có thể đăng nhập.");
+        setAuthFeedback({type:"success",message:"Email đã được xác minh. Bạn có thể đăng nhập."});
         setAuthMode("login");
       }else{
         await api("/auth/password/reset",{
@@ -845,12 +835,12 @@ function StorefrontApp(){
         });
         setAuthActionForm({new_password:"",confirm_password:""});
         setAuth({full_name:"",email:auth.email,phone:"",password:""});
-        setNotice("Đã đặt lại mật khẩu. Các phiên đăng nhập cũ đã bị thu hồi. Vui lòng đăng nhập lại.");
+        setAuthFeedback({type:"success",message:"Đã đặt lại mật khẩu. Các phiên đăng nhập cũ đã bị thu hồi. Vui lòng đăng nhập lại."});
         setAuthMode("login");
       }
       setAuthAction(null);
     }catch(reason){
-      setError(reason instanceof Error?reason.message:"Không thể hoàn tất yêu cầu tài khoản.");
+      setAuthFeedback({type:"error",message:reason instanceof Error?reason.message:"Không thể hoàn tất yêu cầu tài khoản."});
     }finally{setBusy(false);}
   }
   async function saveCustomerProfile(event:FormEvent<HTMLFormElement>){
