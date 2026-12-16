@@ -1,559 +1,171 @@
-> Repository duy trì ứng dụng desktop PySide6 làm mốc nghiệp vụ và phiên bản web trên nhánh `feature/bookhub-online`. Web gồm React + TypeScript + Vite (Admin và Shop), FastAPI và Microsoft SQL Server.
->
-> **Chạy bản web:** xem [web/README.md](web/README.md), [backend/README.md](backend/README.md) và [hướng dẫn triển khai HTTPS](docs/WEB_PUBLIC_DEPLOYMENT.md). Trên Windows, `.\start.ps1` build hai frontend, khởi chạy FastAPI, Admin static server loopback và Caddy. Shop truy cập tại `/`, Admin tại `/admin/`, API tại `/api/`; chỉ Caddy mở cổng công khai 80/443. Session Admin/Shop và rate-limit được lưu trong SQL Server; mật khẩu SQL Login nhân viên được mã hóa bằng khóa Fernet trong `.env`.
+# BookHub Online – Hệ thống quản lý nhà sách
 
+BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
-# Nhà sách Lạc Việt – Hệ thống quản lý
+> README này mô tả **phiên bản Web**. Tài liệu Desktop PySide6 cũ được lưu riêng tại [docs/README_DESKTOP_LEGACY.md](docs/README_DESKTOP_LEGACY.md) để tham khảo; không dùng hướng dẫn Desktop cho việc cài đặt BookHub Online.
 
-Ứng dụng desktop hỗ trợ quản lý hoạt động của nhà sách, được xây dựng bằng **Python**, **PySide6** và **Microsoft SQL Server**. Hệ thống tập trung vào quản lý hàng hóa, nhập kho, bán hàng, đổi trả, nhân viên, ca làm việc, khuyến mãi và báo cáo.
+## 1. Thành phần hệ thống
 
-## 1. Thông tin dự án
-
-| Nội dung | Thông tin |
-|---|---|
-| Tên dự án | Nhà sách Lạc Việt |
-| Môn học | Công nghệ phần mềm |
-| Ngôn ngữ | Python 3.11 trở lên |
-| Giao diện desktop | PySide6 / Qt |
-| Cơ sở dữ liệu | Microsoft SQL Server |
-| Kết nối cơ sở dữ liệu | pyodbc và Microsoft ODBC Driver for SQL Server |
-| Xuất báo cáo | XlsxWriter (.xlsx) |
-| Tên cơ sở dữ liệu mặc định | CSDLQLNHASACH |
-| Nhánh phát triển được mô tả | refactor-sqlserver |
-
-### Thành viên
-
-| Thành viên | GitHub | Mã sinh viên |
+| Thành phần | Công nghệ | Trách nhiệm |
 |---|---|---|
-| Nguyễn Quang Hưng | [hungissmeee](https://github.com/hungissmeee) | 25S1020043 |
-| Nguyễn Trung Hậu | [nguyentrunghauqh2-netizen](https://github.com/nguyentrunghauqh2-netizen) | 25S1020033 |
-| Trần Hưng Hiếu | [hiramytran-dev](https://github.com/hiramytran-dev) | 25S1020037 |
-| Châu Nguyên Phúc | [pcphuc](https://github.com/pcphuc) | 25S1020079 |
-| Nguyễn Văn Thuận | [vanthuan230620079865-lab](https://github.com/vanthuan230620079865-lab) | 25S1020105 |
-| Cao Tiến Khang | [caotienkhang2007-dev](https://github.com/caotienkhang2007-dev) | 25S1020051 |
-| Nguyễn Văn Hoàng | [nguyenvanhoang070207-arch](https://github.com/nguyenvanhoang070207-arch) | 25S1020040 |
+| Admin | React, TypeScript, Vite | Quản trị nghiệp vụ dành cho nhân viên nhà sách |
+| Shop | React, TypeScript, Vite | Cửa hàng trực tuyến dành cho khách hàng |
+| Backend | Python, FastAPI | API, xác thực, quy tắc nghiệp vụ và xử lý đơn |
+| Database | Microsoft SQL Server | Dữ liệu nghiệp vụ, tồn kho, phiên đăng nhập và rate-limit |
+| Web server | Caddy | Phục vụ Shop, proxy Admin/API và HTTPS |
+| Kiểm thử | unittest, Playwright, GitHub Actions | Unit/API tests, kiểm thử SQL Server và trình duyệt |
 
----
+Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duyệt không kết nối trực tiếp đến SQL Server.
 
-## 2. Mục tiêu và phạm vi hệ thống
+## 2. Chức năng chính
 
-Hệ thống hỗ trợ nhân viên nhà sách thực hiện các nghiệp vụ trên một cơ sở dữ liệu tập trung:
+### Admin – quản trị nhà sách
 
-- Quản lý thông tin sản phẩm, sách, sản phẩm khác và các danh mục liên quan.
-- Quản lý nhà cung cấp và chứng từ nhập hàng.
-- Theo dõi tồn kho và giá nhập bình quân theo các giao dịch nhập, bán và đổi trả.
-- Lập hóa đơn bán hàng, áp dụng chương trình khuyến mãi và ghi nhận thanh toán.
-- Tiếp nhận yêu cầu đổi trả theo điều kiện nghiệp vụ.
-- Quản lý ca làm việc, đăng ký ca và ghi nhận tiền cuối ca.
-- Quản lý nhân viên, tài khoản SQL Server và phân quyền.
-- Tổng hợp hoạt động kinh doanh, kho, nhập hàng, đổi trả và ca làm việc thông qua Trung tâm báo cáo.
+- Quản lý sản phẩm sách và sản phẩm khác; ảnh sản phẩm được lưu trong `web/public/assets/products/`.
+- Quản lý các nhóm danh mục: danh mục sách, tác giả, thể loại, nhà xuất bản và thương hiệu.
+- Quản lý nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả tại quầy.
+- Quản lý nhân viên và tài khoản SQL Login theo vai trò.
+- Tạo ca làm việc theo ngày, tùy chỉnh giờ bắt đầu/kết thúc, hỗ trợ ca qua đêm; đăng ký và chốt tiền cuối ca.
+- Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
+- Xem 15 mẫu báo cáo bán hàng, doanh thu, kho, nhập hàng, đổi trả và ca làm việc; xuất Excel.
 
-**Đối tượng sử dụng:** Admin, Quản lý, Thu ngân, Nhân viên kho và Kế toán.
+### Shop – cửa hàng trực tuyến
 
-**Phạm vi không triển khai trong phiên bản hiện tại:**
+- Duyệt, tìm kiếm và xem thông tin sách/sản phẩm.
+- Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
+- Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox.
+- Tra cứu đơn hàng, xem trạng thái và thông tin vận chuyển.
+- Khách đã đăng nhập có thể xác nhận hoàn tất đơn đã giao; worker tự hoàn tất đơn sau 24 giờ kể từ khi ghi nhận giao hàng thành công.
 
-- Không có chức năng đăng ký tài khoản khách hàng.
-- Không có hồ sơ hoặc cơ chế quản lý khách hàng trong cơ sở dữ liệu; hóa đơn bán lẻ không gắn với tài khoản khách hàng.
-- Không có quản lý công nợ hoặc thanh toán với nhà cung cấp.
-- Không có phiếu trả hàng cho nhà cung cấp.
-- Không có phân hệ quản lý tài sản, máy móc hoặc thiết bị.
-- Không có API backend/web app trong phạm vi mã nguồn desktop hiện tại.
+Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái được xác minh ở backend/SQL; frontend không được tự quyết định giá hoặc trạng thái thanh toán.
 
----
+## 3. Kiến trúc và bảo mật
 
-## 3. Công nghệ sử dụng
+- Nhân viên đăng nhập bằng SQL Login riêng. Backend kiểm tra SQL identity, role và hồ sơ nhân viên trên các request được bảo vệ.
+- Shop sử dụng SQL Login dịch vụ riêng `bookhub_online_api`, chỉ thuộc role tối thiểu `rl_OnlineStoreApi`; không cấp `db_owner`.
+- Session Admin và Shop được lưu trong SQL Server; token session chỉ lưu dạng hash.
+- Cookie session dùng HttpOnly; request ghi dữ liệu được bảo vệ bằng CSRF.
+- Mật khẩu SQL Login nhân viên được mã hóa bằng Fernet. Khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nằm trong file `.env`, ngoài database.
+- Session và rate-limit dùng SQL Server, không cần Redis.
+- Backend và các dịch vụ nội bộ bind loopback; khi triển khai công khai, Caddy là đầu mối nhận kết nối Internet.
 
-| Công nghệ | Vai trò |
+## 4. Yêu cầu môi trường
+
+- Windows 10/11 hoặc Windows Server cho launcher triển khai hiện tại.
+- Python 3.11 trở lên.
+- Node.js 20 trở lên.
+- Microsoft SQL Server và Microsoft ODBC Driver 18 for SQL Server.
+- Caddy khi chạy cấu hình tích hợp qua `start.ps1`.
+- Tài khoản SQL Server có quyền DBA/sysadmin để cài đặt schema và đối tượng SQL.
+
+## 5. Cài đặt database
+
+### Database mới
+
+1. Mở `database/script.sql` bằng SSMS.
+2. Thay các mật khẩu mẫu cho SQL Login Admin và `bookhub_online_api` bằng hai mật khẩu mạnh, khác nhau.
+3. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
+4. Chọn database `CSDLQLNHASACH`, chạy toàn bộ `database/sql_objects.sql`.
+5. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
+
+### Database đã có dữ liệu
+
+1. Backup database và kiểm tra khả năng restore.
+2. Restore một bản sao sang staging/test.
+3. Chạy `database/sql_objects.sql` trên bản sao và kiểm tra toàn bộ nghiệp vụ.
+4. Chỉ nâng cấp database đang vận hành sau khi đã đối soát dữ liệu và có phương án rollback.
+
+**Không chạy `database/script.sql` trên database đang tồn tại.** Migration trong `sql_objects.sql` có kiểm tra dữ liệu tổng tiền trước khi loại bỏ các cột lặp; khi dữ liệu không nhất quán, script phải dừng và rollback để xử lý thủ công.
+
+Hướng dẫn chi tiết: [docs/ONLINE_DATABASE_SETUP.md](docs/ONLINE_DATABASE_SETUP.md).
+
+## 6. Cấu hình môi trường
+
+1. Sao chép `.env.example` tại thư mục gốc thành `.env`.
+2. Cấu hình nhóm `BOOKSTORE_SQL_*` cho SQL Server.
+3. Điền `BOOKSTORE_ONLINE_SQL_USER` và `BOOKSTORE_ONLINE_SQL_PASSWORD` trùng với SQL Login dịch vụ đã tạo trong database.
+4. Cấu hình `BOOKSTORE_SESSION_ENCRYPTION_KEY`. Launcher có thể tạo khóa khi khởi chạy lần đầu; phải giữ nguyên và backup khóa này an toàn.
+5. Điền VNPay Sandbox nếu cần kiểm thử thanh toán.
+
+Không commit `.env`, mật khẩu SQL, VNPay Hash Secret hoặc khóa mã hóa session. Tham khảo [backend/README.md](backend/README.md) và [docs/VNPAY_SANDBOX_SETUP.md](docs/VNPAY_SANDBOX_SETUP.md).
+
+## 7. Khởi chạy
+
+### Chạy tích hợp trên Windows
+
+Cài dependencies:
+
+```powershell
+python -m pip install -r backend/requirements.txt
+cd web
+npm install
+cd ..
+```
+
+Cài Caddy và bảo đảm lệnh `caddy version` hoạt động, sau đó từ thư mục gốc chạy:
+
+```powershell
+.\start.ps1
+```
+
+Launcher build hai frontend, khởi chạy FastAPI, Admin static server và Caddy. Địa chỉ mặc định theo cấu hình triển khai:
+
+| Thành phần | Đường dẫn |
 |---|---|
-| Python 3.11+ | Ngôn ngữ lập trình |
-| PySide6 | Xây dựng giao diện desktop |
-| SQL Server | Lưu trữ dữ liệu quan hệ và quản lý tài khoản đăng nhập |
-| pyodbc | Kết nối Python với SQL Server qua ODBC |
-| Microsoft ODBC Driver 18 for SQL Server | Driver kết nối SQL Server được sử dụng trong cấu hình mẫu |
-| XlsxWriter | Tạo tệp báo cáo Excel |
-| unittest | Kiểm thử tự động các tiện ích và dịch vụ Python |
-| GitHub Actions | Tự động chạy các bước kiểm tra Python trong CI |
+| Shop | `https://<domain>/` |
+| Admin | `https://<domain>/admin/` |
+| API | `https://<domain>/api/` |
+| OpenAPI docs | `https://<domain>/api/docs` |
 
-Các thư viện Python được khai báo trong requirements.txt.
+### Chạy phát triển riêng
 
----
+Mở terminal backend tại thư mục gốc:
 
-## 4. Vai trò và phân quyền
+```powershell
+python -m backend
+```
 
-Hệ thống sử dụng SQL Server Login, Database User và database role để kiểm soát quyền truy cập dữ liệu. Giao diện chỉ hiển thị các phân hệ phù hợp với vai trò, trong khi các thao tác ghi dữ liệu quan trọng tiếp tục được kiểm tra ở tầng nghiệp vụ và SQL Server.
+Mở terminal frontend tại thư mục `web`:
 
-| Chức năng | Admin | Quản lý | Thu ngân | Nhân viên kho | Kế toán |
-|---|:---:|:---:|:---:|:---:|:---:|
-| Trang tổng quan | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Xem và tra cứu sản phẩm | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Thêm sản phẩm | ✓ | ✓ | — | ✓ | — |
-| Sửa thông tin sản phẩm | ✓ | ✓ | — | ✓ | — |
-| Sửa giá bán | ✓ | ✓ | — | — | — |
-| Xóa mềm sản phẩm | ✓ | ✓ | — | — | — |
-| Xem danh mục | ✓ | ✓ | — | ✓ | — |
-| Thêm danh mục | ✓ | ✓ | — | ✓ | — |
-| Sửa thông tin danh mục | ✓ | ✓ | — | ✓ | — |
-| Xóa mềm danh mục | ✓ | ✓ | — | — | — |
-| Xem nhà cung cấp | ✓ | ✓ | — | ✓ | ✓ |
-| Thêm/sửa/đổi trạng thái nhà cung cấp | ✓ | ✓ | — | — | — |
-| Xem phiếu nhập | ✓ | ✓ | — | ✓ | ✓ |
-| Lập và chỉnh sửa phiếu nhập | ✓ | ✓ | — | ✓ | — |
-| Hủy phiếu nhập | ✓ | ✓ | — | — | — |
-| Xem hóa đơn | ✓ | ✓ | ✓ | — | ✓ |
-| Lập hóa đơn | ✓ | ✓ | ✓ | — | — |
-| Hủy hóa đơn | ✓ | ✓ | — | — | — |
-| Xem lịch sử đổi trả | ✓ | ✓ | — | — | ✓ |
-| Lập và xử lý đổi trả | ✓ | ✓ | — | — | — |
-| Xóa phiếu đổi trả | ✓ | — | — | — | — |
-| Đăng ký ca đang diễn ra | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Tạo/xóa ca chưa bắt đầu | ✓ | ✓ | — | — | — |
-| Ghi tiền cuối ca | ✓ | — | — | — | ✓ |
-| Xem và quản lý khuyến mãi | ✓ | ✓ | — | — | — |
-| Xem Trung tâm báo cáo | ✓ | ✓ | — | — | ✓ |
-| Quản lý tài khoản nhân viên | ✓ | — | — | — | — |
+```powershell
+npm install
+npm run dev:admin
+```
 
-**Lưu ý về phân quyền:**
+Có thể chạy Shop dev server ở terminal khác:
 
-- Admin là tài khoản quản trị hệ thống, thuộc db_owner; được phép truy cập toàn bộ phân hệ.
-- Chức năng tạo nhân viên, đổi vai trò, vô hiệu hóa/kích hoạt và xóa SQL Login chỉ dành cho Admin.
-- Xóa tài khoản nhân viên là xóa SQL Login/Database User; hồ sơ nhân viên và lịch sử chứng từ vẫn được giữ.
-- Thu ngân chỉ lập và tra cứu hóa đơn; không có quyền hủy hóa đơn.
-- Nhân viên kho được lập, xem và chỉnh sửa chi tiết phiếu nhập theo điều kiện nghiệp vụ; không được hủy phiếu nhập, quản lý nhà cung cấp hoặc xóa mềm sản phẩm/danh mục.
-- Kế toán chủ yếu tra cứu chứng từ và báo cáo; được đăng ký ca như nhân viên khác và ghi tiền cuối ca sau khi ca kết thúc.
-- Quản lý được giám sát nghiệp vụ, xử lý đổi trả và hủy phiếu nhập/hóa đơn; không quản lý SQL Login của nhân viên.
-- Quyền truy cập dữ liệu thực tế được quyết định bởi SQL Server role và các kiểm tra nghiệp vụ, không chỉ dựa vào việc ẩn/hiện nút trên giao diện.
+```powershell
+npm run dev:shop
+```
 
-Các database role được tạo bởi script cơ sở dữ liệu:
+Hai Vite dev server proxy API về FastAPI tại `127.0.0.1:8000`. Chế độ Vite chỉ dùng cho phát triển, không phải cấu hình public production.
 
-| Vai trò ứng dụng | SQL Server database role |
+### Lưu ý mạng
+
+Khi public qua Caddy, chỉ forward TCP 80/443 tới máy chủ. Không mở trực tiếp SQL Server 1433, FastAPI 8000, Admin static server 12345 hoặc Vite 5173 ra Internet. Cần DNS đúng và certificate HTTPS hợp lệ.
+
+Hướng dẫn: [docs/WEB_PUBLIC_DEPLOYMENT.md](docs/WEB_PUBLIC_DEPLOYMENT.md).
+
+## 8. Kiểm thử và CI
+
+Các workflow trên GitHub Actions hiện bao gồm:
+
+| Workflow | Phạm vi |
 |---|---|
-| Quản lý | rl_QuanLy |
-| Thu ngân | rl_ThuNgan |
-| Nhân viên kho | rl_NhanVienKho |
-| Kế toán | rl_KeToan |
-| Admin | db_owner |
-
----
-
-## 5. Các phân hệ chức năng
-
-### 5.1. Đăng nhập và tài khoản
-
-- Xác thực nhân viên bằng SQL Server Login.
-- Hiển thị thông tin hồ sơ nhân viên khi tài khoản được liên kết với hồ sơ tương ứng.
-- Đăng xuất và đóng phiên kết nối.
-- Đổi mật khẩu SQL Server bằng mật khẩu hiện tại.
-- Admin quản lý hồ sơ nhân viên và tài khoản SQL Login/Database User.
-
-### 5.2. Sản phẩm và danh mục
-
-Sản phẩm được chia thành hai loại:
-
-- **Sách:** quản lý ISBN, năm xuất bản, nhà xuất bản, tác giả và thể loại.
-- **Sản phẩm khác:** quản lý ngày sản xuất và thương hiệu.
-
-Thông tin sản phẩm chung gồm mã sản phẩm, tên, đơn vị tính, mã vạch, giá bán và VAT. Giá nhập và số lượng tồn được quản lý thông qua nghiệp vụ kho, không phải trường cho phép nhân viên tùy ý sửa trong biểu mẫu sản phẩm.
-
-Các danh mục dùng chung gồm Tác giả, Thể loại, Nhà xuất bản và Thương hiệu. Bản ghi ngừng sử dụng được xử lý bằng xóa mềm nhằm bảo toàn quan hệ với dữ liệu lịch sử.
-
-### 5.3. Nhà cung cấp và phiếu nhập
-
-- Quản lý thông tin nhà cung cấp.
-- Lập phiếu nhập với một nhà cung cấp và nhiều dòng sản phẩm.
-- Theo dõi số hóa đơn nhà cung cấp, loại phiếu nhập, số lượng, đơn giá, VAT và tổng trị giá.
-- Tự động cập nhật số lượng tồn và giá nhập bình quân khi nhập hàng.
-- Cho phép chỉnh sửa thông tin chung và chi tiết phiếu nhập còn hiệu lực theo quyền.
-- Chỉ Quản lý/Admin được hủy phiếu nhập.
-
-**Quy tắc chỉnh sửa và hủy phiếu nhập:**
-
-- Thông tin chung được phép chỉnh sửa là nhà cung cấp và số hóa đơn nhà cung cấp; không thay đổi mã phiếu, ngày nhập hoặc người lập.
-- Có thể sửa chi tiết khi phiếu còn hiệu lực, có ít nhất một dòng sản phẩm và sản phẩm chưa phát sinh giao dịch kho tiếp theo.
-- Khi sửa chi tiết, hệ thống điều chỉnh tồn kho và giá nhập bình quân theo chênh lệch dữ liệu cũ/mới.
-- Hủy phiếu nhập yêu cầu sản phẩm trên phiếu chưa có giao dịch kho phát sinh sau thời điểm nhập và tồn kho đủ để hoàn tác.
-- Nếu điều kiện hủy không thỏa mãn, toàn bộ giao dịch phải được rollback.
-
-### 5.4. Hóa đơn bán hàng
-
-- Tra cứu sản phẩm đủ điều kiện bán và thêm vào giỏ hàng.
-- Cập nhật số lượng, loại bỏ sản phẩm khỏi giỏ.
-- Áp dụng chương trình khuyến mãi đang có hiệu lực.
-- Tính tiền hàng, tiền giảm giá, tổng thanh toán và tiền thừa.
-- Lưu chi tiết hóa đơn, VAT và giá vốn tại thời điểm bán.
-- Trừ tồn kho khi lưu hóa đơn.
-- Chỉ bán hàng khi nhân viên có ca hợp lệ đang diễn ra; Admin có thể lập hóa đơn không cần đăng ký ca.
-
-**Quy tắc hủy hóa đơn:** Chỉ Admin/Quản lý được hủy; hóa đơn đã có phiếu đổi trả không được hủy. Khi hủy thành công, số lượng hàng được hoàn lại kho trong cùng transaction với việc cập nhật trạng thái hóa đơn.
-
-### 5.5. Đổi trả
-
-- Chọn hóa đơn còn hiệu lực được lập trong cùng ngày.
-- Chỉ xử lý sản phẩm thuộc hóa đơn gốc và số lượng chưa được xử lý trước đó.
-- Hỗ trợ hai hình thức: hoàn tiền hoặc đổi sản phẩm cùng mã.
-- Hàng còn nguyên vẹn chỉ được hoàn tiền.
-- Đổi sản phẩm cùng mã chỉ áp dụng cho hàng đã hỏng và phải có đủ tồn kho để xuất hàng thay thế.
-- Hàng nguyên vẹn được hoàn tiền sẽ được cộng lại tồn kho; hàng hỏng không được cộng lại tồn kho bán được.
-- Tính tiền hoàn theo chênh lệch tổng hóa đơn trước và sau khi loại bỏ số lượng được hoàn tiền, áp dụng tỷ lệ khuyến mãi của hóa đơn.
-- Nếu hàng hoàn nguyên vẹn thuộc sản phẩm đã xóa mềm, hệ thống yêu cầu xác nhận khôi phục sản phẩm trước khi cộng lại tồn kho.
-- Chỉ Admin được xóa phiếu đổi trả; thao tác xóa đảo ngược biến động kho do phiếu tạo ra và phải thực hiện nguyên tử.
-
-### 5.6. Ca làm việc
-
-Hệ thống có ba ca cố định:
-
-| Ca | Thời gian |
-|---|---|
-| Ca 1 | 07:00 – 12:00 |
-| Ca 2 | 12:00 – 17:00 |
-| Ca 3 | 17:00 – 22:00 |
-
-- Admin/Quản lý tạo ca theo ngày; không tạo trùng số ca trong cùng ngày.
-- Nhân viên đăng ký ca đang diễn ra theo giờ SQL Server.
-- Không cho phép đăng ký trùng ca hoặc đăng ký hai ca chồng lấn thời gian.
-- Ca đã chốt tiền cuối ca không nhận đăng ký mới.
-- Kế toán/Admin được ghi tiền cuối ca sau khi ca kết thúc; mỗi ca chỉ ghi một lần.
-- Admin/Quản lý chỉ được xóa ca chưa bắt đầu, chưa chốt tiền và chưa có hóa đơn liên kết.
-
-### 5.7. Khuyến mãi
-
-- Admin/Quản lý tạo chương trình khuyến mãi với tên, tỷ lệ giảm và thời gian áp dụng.
-- Tỷ lệ giảm nằm trong khoảng 0–100%; thời gian kết thúc phải sau thời gian bắt đầu.
-- Admin/Quản lý có thể đổi tên hoặc ngừng áp dụng chương trình.
-- Sau khi tạo, tỷ lệ giảm và thời hạn chương trình được giữ cố định để không làm thay đổi cách tính của hóa đơn đã lập.
-- Hóa đơn mới chỉ được áp dụng chương trình đang hoạt động và còn trong thời hạn.
-
-### 5.8. Trung tâm báo cáo
-
-Trung tâm báo cáo cung cấp các báo cáo dạng bảng chứng từ, có bộ lọc ngày hoặc từ khóa phù hợp với từng báo cáo và chức năng xuất Excel .xlsx.
-
-| Nhóm | Báo cáo |
-|---|---|
-| Bán hàng | Báo cáo cuối ngày bán hàng |
-| Bán hàng | Báo cáo bán hàng theo thời gian |
-| Bán hàng | Báo cáo bán hàng theo nhân viên |
-| Bán hàng | Báo cáo bán hàng theo sản phẩm |
-| Bán hàng | Báo cáo hiệu quả khuyến mãi |
-| Nhập hàng | Báo cáo chi tiết nhập hàng |
-| Nhập hàng | Tổng hợp mua hàng theo mặt hàng |
-| Nhập hàng | Báo cáo nhập hàng theo nhà cung cấp |
-| Đổi trả | Báo cáo chi tiết đổi trả |
-| Ca làm việc | Báo cáo ca làm việc |
-| Hàng hóa/kho | Báo cáo tồn kho hiện tại |
-| Hàng hóa/kho | Báo cáo nhập – xuất – tồn kho |
-| Hàng hóa/kho | Báo cáo xuất nhập tồn chi tiết (thẻ kho) |
-| Doanh thu | Báo cáo doanh thu |
-| Doanh thu | Báo cáo doanh thu theo ca |
-
-#### Quy ước số liệu báo cáo
-
-- Hóa đơn đã hủy không được tính như doanh thu hợp lệ.
-- Phiếu nhập đã hủy không được tính là nhập hàng thực tế.
-- Doanh số bán được tính từ tiền hàng sau khuyến mãi.
-- Báo cáo doanh thu theo kỳ nhóm doanh số theo ngày lập hóa đơn và tiền hoàn theo ngày lập phiếu đổi trả; đây là tổng hợp phát sinh trong kỳ, không phải phép truy ngược doanh thu thuần của từng hóa đơn gốc.
-- Giá vốn báo cáo sử dụng GIAVON được lưu tại chi tiết hóa đơn.
-- Báo cáo sản phẩm tổng hợp theo mặt hàng; không hỗ trợ nhóm theo khách hàng vì cơ sở dữ liệu không lưu hồ sơ khách hàng.
-- Báo cáo nhập hàng chỉ sử dụng dữ liệu phiếu nhập. Hệ thống hiện không quản lý chiết khấu mua, công nợ nhà cung cấp hoặc phiếu trả hàng nhà cung cấp.
-- Giá trị tồn kho là giá trị ước tính dựa trên số lượng tồn và giá nhập hiện tại.
-
----
-
-## 6. Cấu trúc mã nguồn
-
-~~~text
-.
-├── main.py
-├── requirements.txt
-├── .env.example
-├── README.md
-├── database/
-│   ├── connection.py
-│   ├── script.sql
-│   └── sql_objects.sql
-├── core/
-│   ├── bao_cao/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── ca_lam_viec/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── danh_muc/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── doi_tra/
-│   │   ├── calculation.py
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── hoa_don/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── khuyen_mai/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── nha_cung_cap/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── nhan_vien/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── phieu_nhap/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── san_pham/
-│   │   ├── repository.py
-│   │   └── service.py
-│   ├── catalog_config.py
-│   └── sql_support.py
-├── ui/
-│   ├── bao_cao/
-│   ├── ca_lam_viec/
-│   ├── doi_tra/
-│   ├── hoa_don/
-│   ├── khuyen_mai/
-│   ├── nha_cung_cap/
-│   ├── nhan_vien/
-│   ├── phieu_nhap/
-│   ├── san_pham/
-│   ├── danh_muc.py
-│   ├── doi_mat_khau.py
-│   ├── login.py
-│   ├── main_windows.py
-│   ├── permissions.py
-│   ├── sidebar_navigation.py
-│   └── tai_khoan.py
-├── tests/
-│   ├── __init__.py
-│   ├── _test_support.py
-│   ├── test_bao_cao.py
-│   ├── test_ca_lam_viec.py
-│   ├── test_dang_nhap.py
-│   ├── test_doi_tra.py
-│   ├── test_hoa_don.py
-│   ├── test_khuyen_mai.py
-│   ├── test_nha_cung_cap.py
-│   ├── test_nhan_vien.py
-│   ├── test_phieu_nhap.py
-│   └── test_san_pham.py
-└── .github/
-    └── workflows/
-        ├── python-ci.yml
-        └── python-tests.yml
-~~~
-
-### 6.1. Trách nhiệm từng lớp
-
-| Thành phần | Trách nhiệm |
-|---|---|
-| main.py | Khởi tạo QApplication, cấu hình giao diện, tạo đối tượng Database và mở màn hình đăng nhập. |
-| database/connection.py | Đọc cấu hình môi trường, tạo kết nối SQL Server, đổi mật khẩu và đóng phiên đăng nhập. |
-| database/script.sql | Tạo database, toàn bộ schema, role, SQL Login Admin và SQL Login dịch vụ Shop. |
-| database/sql_objects.sql | Cài đặt View, Stored Procedure, Trigger và quyền truy cập SQL. |
-| ui/ | Nhận thao tác người dùng, hiển thị dữ liệu và gọi Service tương ứng. |
-| core/<phan_he>/service.py | Kiểm tra dữ liệu đầu vào, áp dụng quy tắc nghiệp vụ và điều phối thao tác. |
-| core/<phan_he>/repository.py | Truy vấn và cập nhật SQL Server; xử lý transaction dữ liệu. |
-| core/sql_support.py | Hỗ trợ phân giải nguồn kết nối dùng chung. |
-| tests/ | Chứa kiểm thử tự động Python cho dịch vụ, tiện ích và khả năng nạp các package. |
-
-### 6.2. Nguyên tắc tổ chức mã nguồn
-
-- ui/ không trực tiếp quản lý câu SQL; giao tiếp với tầng nghiệp vụ thông qua Service.
-- service.py chịu trách nhiệm kiểm tra dữ liệu và quy tắc nghiệp vụ.
-- repository.py chịu trách nhiệm truy vấn, ghi dữ liệu và transaction.
-- Các nghiệp vụ làm thay đổi nhiều bảng, chẳng hạn lập hóa đơn, nhập hàng, đổi trả và hủy chứng từ, phải cập nhật dữ liệu liên quan trong cùng transaction.
-- Quyền truy cập và các thao tác nhạy cảm phải được kiểm tra ở tầng SQL Server, không chỉ dựa vào giao diện.
-- Mã nguồn sử dụng snake_case cho tên biến, hàm và module; PascalCase cho tên lớp; UPPER_SNAKE_CASE cho hằng số.
-
----
-
-## 7. Cài đặt và cấu hình
-
-### 7.1. Yêu cầu môi trường
-
-Cần chuẩn bị:
-
-1. Python 3.11 trở lên.
-2. Microsoft SQL Server đang hoạt động và cho phép kết nối bằng SQL Server Authentication.
-3. Microsoft ODBC Driver for SQL Server tương thích với máy triển khai (cấu hình mẫu dùng ODBC Driver 18).
-4. Quyền quản trị SQL Server đủ để tạo database, Login, User, role và cấp quyền.
-5. Git để tải mã nguồn.
-
-### 7.2. Tải mã nguồn
-
-~~~bash
-git clone https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH.git
-cd TL_HE-THONG-QUAN-LY-NHA-SACH
-git checkout refactor-sqlserver
-~~~
-
-### 7.3. Tạo môi trường Python và cài thư viện
-
-Windows PowerShell:
-
-~~~powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-~~~
-
-Linux/macOS:
-
-~~~bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-~~~
-
-### 7.4. Cài đặt cơ sở dữ liệu SQL Server
-
-Bộ cài đặt SQL được gom vào đúng hai tệp:
-
-- `database/script.sql`: tạo database, toàn bộ bảng/ràng buộc/index, role, SQL Login Admin, SQL Login dịch vụ Shop và quyền dữ liệu nền.
-- `database/sql_objects.sql`: tạo toàn bộ View, Stored Procedure, Trigger và hoàn thiện quyền truy cập.
-
-Thực hiện trên một database mới bằng tài khoản DBA:
-
-1. Mở `database/script.sql`.
-2. Thay `ChangeMe_SQL_2026!` và `ChangeMe_Service_2026!` bằng hai mật khẩu mạnh riêng biệt. Không dùng cùng một mật khẩu cho Admin và tài khoản dịch vụ Shop.
-3. Chạy toàn bộ `script.sql` trên SQL Server instance chưa có database `CSDLQLNHASACH`.
-4. Kiểm tra database, các bảng, role, Login/User Admin và Login/User `bookhub_online_api` đã được tạo.
-5. Chạy tiếp toàn bộ `database/sql_objects.sql` trên database `CSDLQLNHASACH`.
-
-Tài khoản `bookhub_online_api` được script tạo và chỉ đưa vào role `rl_OnlineStoreApi`; không cấp `db_owner`. Sau khi thay mật khẩu trong script, đặt cùng mật khẩu vào `BOOKSTORE_ONLINE_SQL_PASSWORD` trong file `.env`, và đặt `BOOKSTORE_ONLINE_SQL_USER=bookhub_online_api`.
-
-`sql_objects.sql` dùng `CREATE OR ALTER`, có thể chạy lại để đồng bộ View, Stored Procedure và Trigger. Tệp này cũng cấp quyền thực thi nghiệp vụ, giới hạn INSERT storefront qua các view được phép và thu hồi quyền ghi trực tiếp trên những bảng nghiệp vụ tương ứng. Các thao tác ghi dữ liệu của ứng dụng được thực hiện qua Stored Procedure.
-
-SQL Server cần phiên bản 2016 SP1 trở lên và database compatibility level tối thiểu 130. Bộ script không tạo dữ liệu mẫu hoặc tài khoản nhân viên mẫu; hồ sơ Admin được tạo tự động.
-
-**Không chạy `script.sql` trên database đang tồn tại.** Script sẽ dừng nếu database `CSDLQLNHASACH` đã có. Mật khẩu mẫu chỉ là placeholder, phải thay trước khi thực thi.
-
-### 7.5. Cơ sở dữ liệu đã được sử dụng
-
-Bộ cài đặt hiện tại dành cho database mới. Các file nâng cấp từng phần đã được loại bỏ và không còn quy trình tự động cập nhật tại chỗ cho database cũ.
-
-Không xóa database cũ hoặc chạy script cài đặt mới lên dữ liệu đang hoạt động. Nếu cần triển khai phiên bản này trên một database đã có dữ liệu, hãy backup đầy đủ, tạo database mới bằng hai file cài đặt và lập kế hoạch chuyển dữ liệu có đối chiếu khóa ngoại, trạng thái chứng từ, tồn kho, tài khoản và quyền trước khi chuyển sang sử dụng. Không thay thế database đang vận hành khi chưa kiểm thử phục hồi và đối soát dữ liệu.
-
-### 7.6. Cấu hình kết nối SQL Server
-
-Ứng dụng đọc trực tiếp biến môi trường của hệ điều hành. Tệp .env.example chỉ là tệp tham khảo; ứng dụng không tự nạp tệp .env.
-
-Các biến cấu hình:
-
-| Biến | Ý nghĩa | Giá trị mẫu |
-|---|---|---|
-| BOOKSTORE_SQL_SERVER | Tên máy chủ hoặc SQL Server instance | localhost |
-| BOOKSTORE_SQL_DATABASE | Tên database | CSDLQLNHASACH |
-| BOOKSTORE_SQL_DRIVER | Tên ODBC Driver | ODBC Driver 18 for SQL Server |
-| BOOKSTORE_SQL_ENCRYPT | Bật/tắt mã hóa kết nối | yes |
-| BOOKSTORE_TRUST_SERVER_CERTIFICATE | Có tin cậy chứng chỉ máy chủ hay không | yes |
-
-Windows PowerShell:
-
-~~~powershell
-$env:BOOKSTORE_SQL_SERVER = "localhost"
-$env:BOOKSTORE_SQL_DATABASE = "CSDLQLNHASACH"
-$env:BOOKSTORE_SQL_DRIVER = "ODBC Driver 18 for SQL Server"
-$env:BOOKSTORE_SQL_ENCRYPT = "yes"
-$env:BOOKSTORE_TRUST_SERVER_CERTIFICATE = "yes"
-
-python main.py
-~~~
-
-Linux/macOS:
-
-~~~bash
-export BOOKSTORE_SQL_SERVER="localhost"
-export BOOKSTORE_SQL_DATABASE="CSDLQLNHASACH"
-export BOOKSTORE_SQL_DRIVER="ODBC Driver 18 for SQL Server"
-export BOOKSTORE_SQL_ENCRYPT="yes"
-export BOOKSTORE_TRUST_SERVER_CERTIFICATE="yes"
-
-python main.py
-~~~
-
-Thay localhost bằng tên máy chủ/instance SQL Server thực tế nếu database không chạy trên máy đang mở ứng dụng.
-
-Trong môi trường production, nên sử dụng chứng chỉ máy chủ được hệ điều hành tin cậy và đặt BOOKSTORE_TRUST_SERVER_CERTIFICATE=no. Giá trị yes trong ví dụ chỉ nhằm hỗ trợ môi trường phát triển có chứng chỉ tự ký.
-
-### 7.7. Khởi chạy ứng dụng
-
-Sau khi cài đặt thư viện, tạo database và cấu hình kết nối:
-
-~~~bash
-python main.py
-~~~
-
-Ứng dụng sẽ mở màn hình đăng nhập. Người dùng đăng nhập bằng SQL Server Login đã được tạo và cấp quyền trong database. Admin có thể sử dụng chức năng quản lý nhân viên để tạo Login/User cho các vai trò còn lại.
-
----
-
-## 8. Kiểm thử tự động
-
-Bộ kiểm thử được chia thành các nhóm chức năng và kiểm tra hợp đồng SQL tĩnh:
-
-| Tệp | Chức năng được kiểm thử |
-|---|---|
-| tests/test_dang_nhap.py | Đăng nhập và xử lý kết quả đăng nhập. |
-| tests/test_nhan_vien.py | Hồ sơ nhân viên, vai trò và trạng thái tài khoản. |
-| tests/test_san_pham.py | Sản phẩm, tra cứu và cập nhật thông tin sản phẩm. |
-| tests/test_danh_muc.py | Danh mục tác giả, thể loại, nhà xuất bản và thương hiệu; chữ ký Service/Repository. |
-| tests/test_nha_cung_cap.py | Thêm, sửa và cập nhật nhà cung cấp. |
-| tests/test_phieu_nhap.py | Lập, chỉnh sửa, hủy phiếu nhập và tính giá trị nhập. |
-| tests/test_hoa_don.py | Lập, tính tiền, thanh toán, giá vốn và điều kiện nghiệp vụ hóa đơn. |
-| tests/test_doi_tra.py | Lập đổi trả, tính tiền hoàn và cập nhật tồn kho. |
-| tests/test_ca_lam_viec.py | Tạo ca, đăng ký ca, tra cứu lịch sử và ghi nhận tiền ca. |
-| tests/test_khuyen_mai.py | Tạo, đổi tên và ngừng khuyến mãi. |
-| tests/test_bao_cao.py | Tổng hợp, lọc và xuất dữ liệu báo cáo. |
-| tests/test_sql_objects.py | Kiểm tra tĩnh hai file SQL cài đặt, View, Stored Procedure, Trigger, quyền và hợp đồng repository. |
-| tests/test_table_sort.py | Hành vi sắp xếp bảng giao diện. |
-
-Chạy kiểm tra tại thư mục gốc:
-
-~~~bash
-python -m compileall -q main.py core database ui tests
-python -m unittest discover -s tests -p "test_*.py" -v
-~~~
-
-Các test nghiệp vụ Python dùng repository giả lập; test SQL kiểm tra hợp đồng của hai file cài đặt, không kết nối SQL Server thật. Vì vậy CI không thay thế kiểm thử tích hợp trên database: cần triển khai migration trên một database thử nghiệm, xác nhận các quyền theo từng role và chạy các luồng nhập hàng, bán hàng, đổi trả, tạo ca và báo cáo.
-
-### CI trên GitHub Actions
-
-GitHub Actions biên dịch mã Python và chạy toàn bộ bộ test được phát hiện bằng unittest discovery.
-
----
-
-## 9. Dữ liệu và tính toàn vẹn
-
-- Cơ sở dữ liệu khởi tạo không chèn dữ liệu mẫu hoặc tài khoản nhân viên mẫu.
-- Tài khoản Admin được tạo trong quá trình khởi tạo database.
-- Các mã sản phẩm, nhân viên, nhà cung cấp, danh mục, hóa đơn, phiếu nhập, phiếu đổi trả và khuyến mãi được sinh theo quy tắc ở tầng nghiệp vụ/repository.
-- Các bảng chứng từ liên kết với bảng chi tiết bằng khóa ngoại; các thao tác thay đổi nhiều bảng phải đảm bảo transaction.
-- Dữ liệu lịch sử được ưu tiên giữ lại bằng trạng thái hủy hoặc xóa mềm thay vì xóa vật lý.
-- Số lượng tồn và giá nhập được cập nhật từ giao dịch nhập, bán và đổi trả; không nhập trực tiếp từ biểu mẫu sửa thông tin sản phẩm.
-- Giá vốn được lưu tại chi tiết hóa đơn để báo cáo lịch sử không bị thay đổi khi giá nhập hiện tại thay đổi.
-
-Khi bảo trì database, cần sao lưu dữ liệu trước các thao tác thay đổi schema, hủy chứng từ, xóa tài khoản hoặc xóa phiếu đổi trả.
-
----
-
-## 10. Hướng phát triển có thể xem xét
-
-Các hướng sau không phải chức năng đã cam kết có trong phiên bản hiện tại:
-
-- Bổ sung quản lý khách hàng nếu có yêu cầu lưu lịch sử mua hàng theo khách.
-- Bổ sung quy trình đối soát công nợ hoặc trả hàng nhà cung cấp.
-- Bổ sung kiểm kê kho và điều chỉnh tồn kho có phê duyệt nếu nghiệp vụ yêu cầu.
-- Bổ sung kiểm thử tích hợp tự động với SQL Server trong môi trường CI riêng.
-- Bổ sung cơ chế sao lưu/khôi phục và giám sát vận hành ở môi trường triển khai.
-
----
-
-## 11. Tài liệu tham khảo trong repository
-
-- database/script.sql: tạo cơ sở dữ liệu và quyền SQL Server cho cài đặt mới.
-- database/sql_objects.sql: cài đặt View, Stored Procedure, Trigger và quyền SQL.
-- core/: nghiệp vụ và truy cập dữ liệu.
-- ui/: các màn hình chức năng desktop.
-- tests/: kiểm thử tự động Python.
-- requirements.txt: thư viện Python cần cài đặt.
-- .env.example: các biến môi trường cấu hình kết nối SQL Server.
+| CI - Kiểm thử hệ thống quản lý nhà sách | Compile và unit/API tests của ứng dụng hiện tại |
+| BookHub Online API tests | Compile backend và kiểm thử storefront/worker |
+| BookHub Online schema tests | Kiểm tra hợp đồng SQL và cài đặt/tích hợp SQL Server 2022 với quyền tối thiểu |
+| BookHub Online storefront build | Build Shop/Admin và smoke test static server |
+| CI - Web frontend | TypeScript, Vite build và Playwright E2E cho Admin/Shop |
+
+CI xanh là điều kiện cần, không thay thế việc backup/restore, thử migration trên bản sao dữ liệu thật, xác minh role bằng tài khoản SQL riêng, kiểm thử thanh toán và nghiệm thu trên máy chủ triển khai.
+
+## 9. Tài liệu liên quan
+
+- [web/README.md](web/README.md) – Frontend Admin và Shop.
+- [backend/README.md](backend/README.md) – API, session, endpoint và chạy backend.
+- [docs/ONLINE_DATABASE_SETUP.md](docs/ONLINE_DATABASE_SETUP.md) – Cài đặt SQL Login dịch vụ và database.
+- [docs/WEB_PUBLIC_DEPLOYMENT.md](docs/WEB_PUBLIC_DEPLOYMENT.md) – Triển khai Windows/Caddy/HTTPS.
+- [docs/VNPAY_SANDBOX_SETUP.md](docs/VNPAY_SANDBOX_SETUP.md) – Thiết lập VNPay Sandbox.
+- [docs/BOOKHUB_ONLINE_ROADMAP.md](docs/BOOKHUB_ONLINE_ROADMAP.md) – Trạng thái và lộ trình phát triển.
+- [docs/README_DESKTOP_LEGACY.md](docs/README_DESKTOP_LEGACY.md) – Tài liệu Desktop PySide6 cũ, chỉ dùng tham khảo.
