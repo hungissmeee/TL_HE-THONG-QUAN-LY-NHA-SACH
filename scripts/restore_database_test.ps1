@@ -23,7 +23,8 @@ if (-not $sqlcmd) {
 
 $BackupFile = [System.IO.Path]::GetFullPath($BackupFile)
 $RestoreDirectory = [System.IO.Path]::GetFullPath($RestoreDirectory).TrimEnd('\')
-$targetDatabase = "BookHub_RestoreVerify_$(Get-Date -Format 'yyyyMMdd_HHmmss')_$PID"
+$runId = [System.Guid]::NewGuid().ToString("N").Substring(0, 8)
+$targetDatabase = "BookHub_RestoreVerify_$(Get-Date -Format 'yyyyMMdd_HHmmss')_$PID`_$runId"
 $restoreDatabaseDirectory = Join-Path $RestoreDirectory $targetDatabase
 
 New-Item -ItemType Directory -Path $restoreDatabaseDirectory -Force | Out-Null
@@ -47,7 +48,7 @@ DECLARE @CleanupSql nvarchar(max);
 
 BEGIN TRY
     IF DB_ID(@TargetDatabase) IS NOT NULL
-        THROW 51000, N'Database thu nghiem da ton tai; tu choi ghi de.', 1;
+        ;THROW 51000, N'Database thu nghiem da ton tai; tu choi ghi de.', 1;
 
     CREATE TABLE #BackupFiles
     (
@@ -87,7 +88,7 @@ BEGIN TRY
         WHERE ISNULL(IsPresent, 1) = 1
           AND [Type] IN ('D', 'L')
     )
-        THROW 51001, N'Backup khong co tep data/log hop le.', 1;
+        ;THROW 51001, N'Backup khong co tep data/log hop le.', 1;
 
     IF EXISTS (
         SELECT 1
@@ -95,7 +96,7 @@ BEGIN TRY
         WHERE ISNULL(IsPresent, 1) = 1
           AND [Type] NOT IN ('D', 'L')
     )
-        THROW 51002, N'Backup co FILESTREAM/full-text hoac tep dac biet; script nay chi ho tro tep data/log thong thuong.', 1;
+        ;THROW 51002, N'Backup co FILESTREAM/full-text hoac tep dac biet; script nay chi ho tro tep data/log thong thuong.', 1;
 
     SELECT @Moves = (
         SELECT
@@ -119,7 +120,7 @@ BEGIN TRY
     ).value('.', 'nvarchar(max)');
 
     IF @Moves IS NULL OR LEN(@Moves) = 0
-        THROW 51003, N'Khong tao duoc danh sach MOVE cho tep backup.', 1;
+        ;THROW 51003, N'Khong tao duoc danh sach MOVE cho tep backup.', 1;
 
     SET @RestoreSql =
         N'RESTORE DATABASE ' + QUOTENAME(@TargetDatabase) +
@@ -164,7 +165,7 @@ BEGIN CATCH
         END CATCH
     END;
 
-    THROW;
+    ;THROW;
 END CATCH;
 "@
 
