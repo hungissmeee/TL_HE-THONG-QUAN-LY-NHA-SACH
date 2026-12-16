@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 185 |
-| Có barcode | 187 |
-| Trong đó barcode riêng do nguồn ghi nhận | 29 |
-| Chưa có ISBN xác minh | 194 |
+| Có ISBN xác minh | 199 |
+| Có barcode | 203 |
+| Trong đó barcode riêng do nguồn ghi nhận | 32 |
+| Chưa có ISBN xác minh | 180 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -242,3 +242,29 @@ Nguồn: https://dauthau.asia/ketqua/luachon-nhathau/mua-sach-cho-thu-vien-tinh-
 - Tập 6: 9786042396387 — https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=1660
 Tập 6 có bản ghi ISBN tại Cục Xuất bản, In và Phát hành. Các tập 1, 3, 4 và 5 dùng mã 978-ISBN-13 do nhà bán lẻ hiển thị khớp tên tập, nhà phát hành Kim Đồng và tác giả Uoyama; các tập 2, 7, 8 tiếp tục để trống vì chưa có mã định danh đủ chắc chắn.
 
+
+
+### Tra cứu bổ sung lần 6 — Komi - Nữ Thần Sợ Giao Tiếp
+
+Bổ sung 14 ISBN cho các tập 6, 19, 20, 21, 23, 24, 26, 27, 28, 29, 30, 32, 33 và 35:
+- Tập 6: 9786042236706 — https://tecki.vn/p1.615904646.14364166225-sach-komi-nu-than-so-giao-tiep-tap-6-tai-ban
+- Tập 19: 9786042284004 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-19/
+- Tập 20: 9786042279499 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-20
+- Tập 21: 9786042284028 — https://www.emiclib.com/Item/ItemDetail/1739306
+- Tập 23: 9786042284042 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-23/
+- Tập 24: 9786042284059 — https://thegioimanga.vn/volume/komi-nu-than-so-giao-tiep-volume-24/
+- Tập 26: 9786042396875 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-26
+- Tập 27: 9786042396882 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-27
+- Tập 28: 9786042396899 — https://suhamanga.vn/truyen/komi-nu-than-so-giao-tiep/tap-28-tang-kem-bookmark-pvc
+- Tập 29: 9786042396905 — https://nhanvan.vn/products/komi-nu-than-so-giao-tiep-tap-29
+- Tập 30: 9786042396912 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-30
+- Tập 32: 9786042396936 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-32
+- Tập 33: 9786042396943 — https://nhanvan.vn/products/komi-nu-than-so-giao-tiep-tap-33
+- Tập 35: 9786042396967 — https://nhanvan.vn/products/komi-nu-than-so-giao-tiep-tap-35
+
+Bổ sung 3 barcode EAN riêng, không suy ISBN từ mã barcode:
+- Tập 9: 8935244872422 — https://minhkhai.com.vn/store2/index.aspx?SearchText=Ng%C6%B0%E1%BB%9Di&bookKind=&categoryID=&discount=&eventID=&more=&pageIndex=288&shopID=0
+- Tập 20: 8935244883992 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-20
+- Tập 22: 8935244890013 — https://hikaru.vn/products/komi-nu-than-so-giao-tiep-tap-22
+
+Tập 9, 20 và 22 có mã barcode 893…; riêng tập 20 đã có ISBN riêng. Tập 22 không điền ISBN vì thông tin ISBN hiển thị trên một trang bán lẻ không khớp chéo với các nguồn đã kiểm tra. Các tập còn lại chưa có mã đủ tin cậy vẫn để trống.

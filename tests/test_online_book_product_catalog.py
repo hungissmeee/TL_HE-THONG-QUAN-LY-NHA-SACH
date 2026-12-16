@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 185)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 187)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 199)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 203)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -264,6 +264,43 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)
             self.assertEqual(products[title]["BARCODE"], isbn)
+
+
+    def test_komi_additional_verified_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 6": "9786042236706",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 19": "9786042284004",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 20": "9786042279499",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 21": "9786042284028",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 23": "9786042284042",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 24": "9786042284059",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 26": "9786042396875",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 27": "9786042396882",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 28": "9786042396899",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 29": "9786042396905",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 30": "9786042396912",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 32": "9786042396936",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 33": "9786042396943",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 35": "9786042396967",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+        for number in (6, 19, 21, 23, 24, 26, 27, 28, 29, 30, 32, 33, 35):
+            row = products[f"Komi - Nữ Thần Sợ Giao Tiếp - Tập {number}"]
+            self.assertEqual(row["BARCODE"], row["ISBN"])
+        self.assertEqual(products["Komi - Nữ Thần Sợ Giao Tiếp - Tập 20"]["BARCODE"], "8935244883992")
+
+    def test_komi_separate_ean_codes_are_not_assigned_as_isbn(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 9": "8935244872422",
+            "Komi - Nữ Thần Sợ Giao Tiếp - Tập 22": "8935244890013",
+        }
+        for title, barcode in expected.items():
+            self.assertEqual(products[title]["ISBN"], "")
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":
