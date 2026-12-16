@@ -101,8 +101,8 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_storefront_has_least_privilege_read_access_to_book_categories(self):
         grant = (
-            r"GRANT SELECT\\s*\\(MADMS,\\s*TENDMS\\)\\s+"
-            r"ON dbo\\.DANH_MUC_SACH TO rl_OnlineStoreApi"
+            r"GRANT SELECT\s*\(MADMS,\s*TENDMS\)\s+"
+            r"ON dbo\.DANH_MUC_SACH TO rl_OnlineStoreApi"
         )
         self.assertRegex(self.script, grant)
         self.assertRegex(self.objects, grant)
