@@ -1293,8 +1293,9 @@ function StorefrontApp(){
               {busy?"Đang xử lý...":authAction.kind==="verify-email"?"Xác minh email":"Đặt lại mật khẩu"}
             </button>
           </form>
+          {authFeedback&&<div className={"auth-feedback "+authFeedback.type} role={authFeedback.type==="success"?"status":"alert"}>{authFeedback.message}</div>}
           <button type="button" className="shop-text-button auth-back-button"
-            onClick={()=>setAuthAction(null)}>Quay lại đăng nhập</button>
+            onClick={()=>{setAuthAction(null);setAuthFeedback(null);}}>Quay lại đăng nhập</button>
         </div>:!customer?<div className="auth-card">
           <div className="auth-intro"><UserRound size={31}/>
             <h2>{authMode==="login"?"Chào mừng trở lại":authMode==="register"?"Tạo tài khoản Lạc Việt":"Khôi phục mật khẩu"}</h2>
@@ -1304,9 +1305,9 @@ function StorefrontApp(){
           </div>
           {authMode!=="forgot"?<div className="auth-tabs">
             <button type="button" className={authMode==="login"?"active":""}
-              onClick={()=>{setAuthMode("login");setError("");}}>Đăng nhập</button>
+              onClick={()=>{setAuthMode("login");setError("");setAuthFeedback(null);}}>Đăng nhập</button>
             <button type="button" className={authMode==="register"?"active":""}
-              onClick={()=>{setAuthMode("register");setError("");}}>Tạo tài khoản</button>
+              onClick={()=>{setAuthMode("register");setError("");setAuthFeedback(null);}}>Tạo tài khoản</button>
           </div>:null}
           <form className="shop-form" onSubmit={submitAuth}>
             {authMode==="register"&&<>
@@ -1324,7 +1325,7 @@ function StorefrontApp(){
               {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>}
             </>}
             {authMode==="login"&&<div className="auth-link-row">
-              <button type="button" onClick={()=>{setAuthMode("forgot");setError("");setNotice("");}}>
+              <button type="button" onClick={()=>{setAuthMode("forgot");setError("");setNotice("");setAuthFeedback(null);}}>
                 Quên mật khẩu?
               </button>
               <button type="button" disabled={busy} onClick={resendCustomerVerification}>
@@ -1335,6 +1336,7 @@ function StorefrontApp(){
               {busy?"Đang xử lý...":authMode==="login"?"Đăng nhập":authMode==="register"?"Tạo tài khoản":"Gửi hướng dẫn đặt lại"}
             </button>
           </form>
+          {authFeedback&&<div className={"auth-feedback "+authFeedback.type} role={authFeedback.type==="success"?"status":"alert"}>{authFeedback.message}</div>}
           {authMode==="forgot"
             ?<p className="auth-guest"><button type="button" onClick={()=>setAuthMode("login")}>Quay lại đăng nhập</button></p>
             :<p className="auth-guest">Bạn vẫn có thể <a href="/">mua hàng không cần đăng ký</a>.</p>}
