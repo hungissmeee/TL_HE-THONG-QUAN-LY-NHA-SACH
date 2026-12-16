@@ -542,7 +542,7 @@ export function ProductsPage() {
       {!items.length&&<tr><td colSpan={10} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
     {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={message=>{setFormOpen(false);setEditing(null);setNotice(message);void load(query);}}/>}
-    {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><div className="detail-content">
+    {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><ErrorMessage message={error} onClose={()=>setError("")}/><div className="detail-content">
       <div className="product-detail-gallery">
         {(detail.images?.length?detail.images:[{image_id:0,image_url:productImageUrl(detail),alt:detail.tensp,is_primary:true,sort_order:0}]).map(image=><div className={"product-detail-gallery-item"+(image.is_primary?" product-detail-gallery-primary":"")} key={image.image_id||image.image_url}>
           <img src={image.image_url} alt={image.alt||detail.tensp} onError={handleProductImageError}/>
