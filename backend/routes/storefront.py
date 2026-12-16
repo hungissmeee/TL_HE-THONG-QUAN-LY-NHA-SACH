@@ -477,12 +477,10 @@ def login_customer(
                 raise HTTPException(status_code=503, detail="Không thể cập nhật bảo vệ đăng nhập. Vui lòng thử lại.") from exc
             raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không chính xác.")
         store.clear_login_failures(email, client_ip)
-        cursor.execute("""
-            UPDATE dbo.KHACH_HANG
-            SET LAN_DANG_NHAP_CUOI = SYSUTCDATETIME(),
-                NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE MAKH = ?;
-        """, row[0])
+        cursor.execute(
+            "EXEC dbo.sp_GhiNhanDangNhapKhachHang @MAKH = ?;",
+            row[0],
+        )
         guest_key = hash_session_key(session["session_id"])
         _merge_guest_cart(cursor, guest_key, str(row[0]))
         cursor.execute("""

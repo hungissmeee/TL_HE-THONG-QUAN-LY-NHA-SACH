@@ -204,11 +204,19 @@ class SqlServerObjectTests(unittest.TestCase):
             "GRANT EXECUTE ON OBJECT::dbo.sp_CapNhatHoSoKhachHang\n    TO rl_OnlineStoreApi;",
             self.sql,
         )
+        self.assertIn(
+            "GRANT EXECUTE ON OBJECT::dbo.sp_GhiNhanDangNhapKhachHang\n    TO rl_OnlineStoreApi;",
+            self.sql,
+        )
+        self.assertIn(
+            "REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;",
+            self.sql,
+        )
         for name in (
             "sp_TaoHoaDon", "sp_TaoPhieuNhap", "sp_TaoPhieuDoiTra",
             "sp_ThongKeDoanhThu", "sp_BaoCaoBanHangNgay",
             "sp_BaoCaoTheKho", "sp_HuyDonHangOnline_KhachHang",
-            "sp_CapNhatHoSoKhachHang",
+            "sp_CapNhatHoSoKhachHang", "sp_GhiNhanDangNhapKhachHang",
         ):
             self.assertIn(name, procedures)
 

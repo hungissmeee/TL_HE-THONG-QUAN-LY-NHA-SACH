@@ -1129,10 +1129,8 @@ GRANT SELECT (
     MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
     MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
 ) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GRANT UPDATE (
-    HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
-    EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
-) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
+-- Khong cap quyen UPDATE truc tiep KHACH_HANG cho API.
+-- Ghi nhan dang nhap va cap nhat ho so se di qua stored procedure co pham vi han che.
 
 /* Shopping cart. */
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.GIO_HANG TO rl_OnlineStoreApi;

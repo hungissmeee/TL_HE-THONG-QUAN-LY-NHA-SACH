@@ -70,7 +70,13 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", script)
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi", script)
         self.assertIn("REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE FROM rl_OnlineStoreApi", script)
+        self.assertIn(
+            "REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG",
+            script,
+        )
         self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi", script)
+        self.assertIn("GRANT EXECUTE ON OBJECT::dbo.sp_GhiNhanDangNhapKhachHang", script)
+        self.assertIn("GRANT EXECUTE ON OBJECT::dbo.sp_CapNhatHoSoKhachHang", script)
         self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi", script)
         self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", script)
         self.assertIn("GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang", script)

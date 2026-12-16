@@ -4703,3 +4703,36 @@ GO
 GRANT EXECUTE ON OBJECT::dbo.sp_CapNhatHoSoKhachHang
     TO rl_OnlineStoreApi;
 GO
+
+
+/* Customer sign-in timestamp is updated through a separate narrow procedure. */
+CREATE OR ALTER PROCEDURE dbo.sp_GhiNhanDangNhapKhachHang
+    @MAKH VARCHAR(20)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    UPDATE dbo.KHACH_HANG
+    SET LAN_DANG_NHAP_CUOI = SYSUTCDATETIME(),
+        NGAYCAPNHAT = SYSUTCDATETIME()
+    WHERE MAKH = @MAKH
+      AND TRANGTHAI = 'HOAT_DONG'
+      AND MATKHAU_HASH IS NOT NULL;
+
+    IF @@ROWCOUNT <> 1
+        THROW 53653, N'Tài khoản khách hàng không còn hoạt động.', 1;
+END;
+GO
+
+GRANT EXECUTE ON OBJECT::dbo.sp_GhiNhanDangNhapKhachHang
+    TO rl_OnlineStoreApi;
+GO
+
+/* Migrate away legacy direct column grants on customer credentials/profile. */
+REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG (
+    HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
+    EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT
+) FROM rl_OnlineStoreApi;
+REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;
+GO

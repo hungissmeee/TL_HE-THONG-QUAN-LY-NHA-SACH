@@ -319,6 +319,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         """).fetchone()
         self.assertEqual(tuple(updated_profile), ("Profile After", "0987654321"))
 
+        self.execute_as("ci_store_api", """
+        EXEC dbo.sp_GhiNhanDangNhapKhachHang @MAKH='CI-ACCOUNT';
+        """)
+        login_timestamp = self.database.cursor().execute("""
+            SELECT LAN_DANG_NHAP_CUOI
+            FROM dbo.KHACH_HANG
+            WHERE MAKH='CI-ACCOUNT';
+        """).fetchone()
+        self.assertIsNotNone(login_timestamp[0])
+
         connection = connect("CSDLQLNHASACH")
         try:
             with self.assertRaises(RuntimeError):
