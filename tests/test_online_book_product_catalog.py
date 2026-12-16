@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 248)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 259)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 264)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 276)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -439,6 +439,50 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         title = "Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi - Tập 21"
         self.assertEqual(products[title]["ISBN"], "9786042267267")
         self.assertEqual(products[title]["BARCODE"], "9786042267267")
+
+
+    def test_khi_trai_dep_hen_ho_volume_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Khi trai đẹp hẹn hò - Tập 1": "9786042340595",
+            "Khi trai đẹp hẹn hò - Tập 2": "9786042380812",
+            "Khi trai đẹp hẹn hò - Tập 3": "9786042380829",
+            "Khi trai đẹp hẹn hò - Tập 4": "9786042380836",
+            "Khi trai đẹp hẹn hò - Tập 5": "9786042383813",
+            "Khi trai đẹp hẹn hò - Tập 6": "9786042383851",
+            "Khi trai đẹp hẹn hò - Tập 7": "9786042383899",
+            "Khi trai đẹp hẹn hò - Tập 8": "9786042252034",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_yukari_volume_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Yukari - Cô nàng mộng mơ - Tập 1": "9786042255943",
+            "Yukari - Cô nàng mộng mơ - Tập 2": "9786042255950",
+            "Yukari - Cô nàng mộng mơ - Tập 3": "9786042255967",
+            "Yukari - Cô nàng mộng mơ - Tập 4": "9786042255974",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_nokotan_identifiers_keep_isbn_and_publisher_ean_separate(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected_isbns = {
+            "Nai tơ ngơ ngác Nokotan - Tập 2": "9786042235181",
+            "Nai tơ ngơ ngác Nokotan - Tập 3": "9786042235198",
+            "Nai tơ ngơ ngác Nokotan - Tập 4": "9786042235204",
+            "Nai tơ ngơ ngác Nokotan - Tập 5": "9786042235341",
+        }
+        for title, isbn in expected_isbns.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+        self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 1"]["BARCODE"], "8935352627488")
+        self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 2"]["BARCODE"], "8935352627495")
+        self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 1"]["BARCODE_LOAI"], "EAN13_NXB")
+        self.assertEqual(products["Nai tơ ngơ ngác Nokotan - Tập 2"]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":

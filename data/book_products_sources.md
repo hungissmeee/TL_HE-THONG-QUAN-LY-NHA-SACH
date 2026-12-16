@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 248 |
-| Có barcode | 259 |
-| Trong đó barcode riêng do nguồn ghi nhận | 39 |
-| Chưa có ISBN xác minh | 131 |
+| Có ISBN xác minh | 264 |
+| Có barcode | 276 |
+| Trong đó barcode riêng do nguồn ghi nhận | 41 |
+| Chưa có ISBN xác minh | 115 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -381,3 +381,35 @@ Các tập 6, 8, 9 của Đàn chị hay xấu hổ và 1–7 của Hakumei & Mi
 - Tập 21: ISBN 9786042267267 — https://nhanvan.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-21
 
 Các tập Blue Box 15, 16, 18, 19 vẫn giữ trống cho tới khi tìm được mã đủ chắc chắn.
+
+
+### Tra cứu bổ sung lần 14 — Khi Trai Đẹp Hẹn Hò, Yukari và Nokotan
+
+**Khi Trai Đẹp Hẹn Hò — Nana Aokawa, NXB Kim Đồng:**
+- Khi trai đẹp hẹn hò - Tập 1: 9786042340595 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-1
+- Khi trai đẹp hẹn hò - Tập 2: 9786042380812 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-2
+- Khi trai đẹp hẹn hò - Tập 3: 9786042380829 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-3
+- Khi trai đẹp hẹn hò - Tập 4: 9786042380836 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-4
+- Khi trai đẹp hẹn hò - Tập 5: 9786042383813 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-5
+- Khi trai đẹp hẹn hò - Tập 6: 9786042383851 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-6
+- Khi trai đẹp hẹn hò - Tập 7: 9786042383899 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-7
+- Khi trai đẹp hẹn hò - Tập 8: 9786042252034 — https://hikaru.vn/products/khi-trai-dep-hen-ho-tap-8
+Mã được lấy từ trường Mã sản phẩm trên trang Hikaru; cùng tập, tác giả và NXB được thể hiện trên từng trang.
+
+**Yukari - Cô nàng mộng mơ — Soichiro Yamamoto, Yuma Suzu, NXB Kim Đồng:**
+- Yukari - Cô nàng mộng mơ - Tập 1: 9786042255943 — https://hikaru.vn/products/yukari-co-nang-mong-mo-tap-1
+- Yukari - Cô nàng mộng mơ - Tập 2: 9786042255950 — https://hikaru.vn/products/yukari-co-nang-mong-mo-tap-2
+- Yukari - Cô nàng mộng mơ - Tập 3: 9786042255967 — https://hikaru.vn/products/yukari-co-nang-mong-mo-tap-3
+- Yukari - Cô nàng mộng mơ - Tập 4: 9786042255974 — https://hikaru.vn/products/yukari-co-nang-mong-mo-tap-4
+Tập 5 chưa điền vì trang danh mục chỉ xác nhận có tập 5 mà không cung cấp ISBN/mã sản phẩm có thể đối chiếu.
+
+**Nai Tơ Ngơ Ngác Nokotan — Oshioshio, NXB Kim Đồng:**
+- Nai tơ ngơ ngác Nokotan - Tập 2: ISBN 9786042235181 — https://hikaru.vn/products/nai-to-ngo-ngac-nokotan-tap-2
+- Nai tơ ngơ ngác Nokotan - Tập 3: ISBN 9786042235198 — https://hikaru.vn/products/nai-to-ngo-ngac-nokotan-tap-3
+- Nai tơ ngơ ngác Nokotan - Tập 4: ISBN 9786042235204 — https://hikaru.vn/products/nai-to-ngo-ngac-nokotan-tap-4
+- Nai tơ ngơ ngác Nokotan - Tập 5: ISBN 9786042235341 — https://hikaru.vn/products/nai-to-ngo-ngac-nokotan-tap-5
+**Barcode EAN riêng:**
+- Tập 1: 8935352627488 — https://nhanvan.vn/products/nai-to-ngo-ngac-nokotan-tap-1
+- Tập 2: 8935352627495 — https://hikaru.vn/products/nai-to-ngo-ngac-nokotan-tap-2
+
+Với Nokotan tập 1–2, EAN 893… được giữ ở BARCODE_LOAI = EAN13_NXB; ISBN (nếu có) không bị thay bằng EAN. Tập 6 không được lấy mã từ trang kết quả gắn nhầm series “Lời Hứa Lọ Lem”.
