@@ -606,8 +606,8 @@ test("customer can request and complete a password reset",async({page})=>{
   await page.goto("/account#reset-password=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
   await expect(page.getByRole("heading",{name:"Đặt lại mật khẩu"})).toBeVisible();
   const resetCard=page.locator(".auth-action-card");
-  await resetCard.getByLabel("Mật khẩu mới").fill("NewPass8");
-  await resetCard.getByLabel("Xác nhận mật khẩu mới").fill("NewPass8");
+  await resetCard.locator('input[type="password"]').nth(0).fill("NewPass8");
+  await resetCard.locator('input[type="password"]').nth(1).fill("NewPass8");
   await resetCard.getByRole("button",{name:"Đặt lại mật khẩu"}).click();
   await expect(page.getByText(/Đã đặt lại mật khẩu/)).toBeVisible();
   await expect(page.getByLabel("Email")).toBeVisible();
