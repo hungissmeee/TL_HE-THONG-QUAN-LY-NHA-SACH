@@ -32,7 +32,7 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
 }
 
 function ErrorText({ message }: { message: string }) {
-  return message ? <div className="business-error"><AlertCircle size={15}/>{message}</div> : null;
+  return message ? <div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div> : null;
 }
 
 function SortHead({ label, active, direction, onClick }: {
@@ -170,7 +170,7 @@ function EmployeeDetail({ employee, onClose, onChanged }: {
         </div>
       </>}
 
-      {!isAdmin && !account.account_exists && <div className="inline-notice">
+      {!isAdmin && !account.account_exists && <div className="inline-notice" role="status">
         Nhân viên này chưa có SQL Login. Tạo mới tài khoản tương ứng cần được xử lý qua quy trình cấp tài khoản riêng.
       </div>}
       <ErrorText message={error}/>
@@ -261,7 +261,7 @@ export function EmployeesPage() {
     </div>
 
     <div className="employee-admin-note"><ShieldCheck size={16}/>Chức năng quản trị SQL Login chỉ dành cho tài khoản Admin.</div>
-    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
 
     <div className="table-card">
