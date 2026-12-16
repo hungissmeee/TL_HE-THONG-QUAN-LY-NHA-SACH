@@ -947,7 +947,7 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
 });
 
 
-test("shift creation accepts a valid opening cash amount", async ({ page }) => {
+test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
   await page.route("**/api/v1/shifts/manager**", async route => {
@@ -977,13 +977,19 @@ test("shift creation accepts a valid opening cash amount", async ({ page }) => {
   await page.getByRole("button", { name: "Ca làm việc" }).click();
   await page.getByRole("button", { name: "Thêm ca" }).click();
   const dialog = page.getByRole("dialog", { name: "Tạo ca làm việc" });
+  await dialog.getByLabel("Số ca *").selectOption("3");
+  await expect(dialog.getByLabel("Giờ bắt đầu *")).toHaveValue("17:00");
+  await dialog.getByLabel("Giờ bắt đầu *").fill("21:30");
+  await dialog.getByLabel("Giờ kết thúc *").fill("05:30");
   await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
   await dialog.getByRole("button", { name: "Tạo ca" }).click();
 
-  await expect(page.getByText(/Đã tạo ca 1 ngày/)).toBeVisible();
+  await expect(page.getByText(/Đã tạo ca 3 ngày/)).toBeVisible();
   expect(submitted).toMatchObject({
-    shift_number: 1,
+    shift_number: 3,
     opening_cash: "20.00",
+    start_time: "21:30",
+    end_time: "05:30",
   });
   expect(submitted?.work_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });

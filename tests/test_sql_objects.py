@@ -135,6 +135,31 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("'CHO_HOAN_TIEN'", payment)
         self.assertIn("UX_DH_ONLINE_IDEMPOTENCY_KEY", self.script)
 
+    def test_normalization_migration_is_one_atomic_sql_batch(self):
+        marker = "SCHEMA NORMALIZATION - BCNF AND FLEXIBLE SHIFT HOURS"
+        marker_position = self.sql.index(marker)
+        start = self.sql.rfind("/*", 0, marker_position)
+        end = self.sql.index(
+            "/* =========================================================\\n   1. READ MODELS - VIEWS",
+            marker_position,
+        )
+        migration = self.sql[start:end]
+        self.assertIn("SET XACT_ABORT ON;", migration)
+        self.assertIn("BEGIN TRY", migration)
+        self.assertIn("BEGIN TRANSACTION;", migration)
+        self.assertIn("COMMIT TRANSACTION;", migration)
+        self.assertRegex(
+            migration,
+            r"IF XACT_STATE\(\) <> 0\s+ROLLBACK TRANSACTION;\s+THROW;\s+END CATCH;\s+GO\s*$",
+        )
+        self.assertEqual(
+            len(re.findall(r"(?im)^\s*GO\s*$", migration)),
+            1,
+            "Không được chia nhỏ migration thành nhiều batch GO bên trong transaction.",
+        )
+        self.assertLess(migration.index("TONG_THANH_TOAN <>"), migration.index("DROP COLUMN TONG_THANH_TOAN"))
+        self.assertLess(migration.index("THANH_TIEN <>"), migration.index("DROP COLUMN THANH_TIEN"))
+
     def test_shift_hours_are_configurable_per_shift_record(self):
         self.assertNotIn("CK_CA_LAM_VIEC_CA_CO_DINH", self.script)
         self.assertIn("CK_CA_LAM_VIEC_KHUNG_GIO_HOP_LE CHECK (TGMO <> TGDONG)", self.script)
