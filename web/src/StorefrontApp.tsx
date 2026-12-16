@@ -159,8 +159,18 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
     if(token)headers.set("X-CSRF-Token",token);
   }
   const response=await fetch(API+path,{...init,method,headers,credentials:"include"});
-  const payload=await response.json().catch(()=>({})) as T&{detail?:string};
-  if(!response.ok)throw new Error(payload.detail||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.");
+  const payload=await response.json().catch(()=>({})) as T&{
+    detail?:string|Array<{msg?:string;loc?:Array<string|number>}>;
+  };
+  if(!response.ok){
+    const detail=payload.detail;
+    const message=typeof detail==="string"
+      ?detail
+      :Array.isArray(detail)
+        ?detail.map(item=>item?.msg).filter((value):value is string=>Boolean(value)).join(" ")
+        :"";
+    throw new Error(message||"Yêu cầu chưa thực hiện được. Vui lòng thử lại.");
+  }
   return payload;
 }
 const CHECKOUT_IDEMPOTENCY_STORAGE_KEY="lacviet.checkout.idempotency";
