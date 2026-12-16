@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 167 |
-| Có barcode | 169 |
+| Có ISBN xác minh | 185 |
+| Có barcode | 187 |
 | Trong đó barcode riêng do nguồn ghi nhận | 29 |
-| Chưa có ISBN xác minh | 212 |
+| Chưa có ISBN xác minh | 194 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -214,3 +214,31 @@ Các ISBN trên được lưu không dấu gạch nối; BARCODE dùng cùng chu
 - Tập 10: EAN-13 8935244868920 — https://nhanvan.vn/products/nha-co-5-nang-dau-tap-10
 
 Hai mã của tập 9–10 được ghi riêng ở BARCODE với BARCODE_LOAI = EAN13_NXB; cột ISBN tiếp tục để NULL vì các trang nhà bán lẻ được tra cứu chỉ cung cấp mã hàng, chưa có nguồn ISBN xác nhận. Các ISBN còn lại dùng cùng ISBN-13 làm BARCODE_EAN13.
+
+
+### Tra cứu bổ sung lần 5 — Cecilia & Lawrence và Chàng đầu gấu (đối chiếu ngày 16/12/2026)
+
+**Cecilia & Lawrence — 13 tập:** ISBN-13 được đối chiếu theo danh sách mã hàng trong bảng mua sách cho thư viện (có tiêu đề sách, số tập và mã ISBN tương ứng):
+- Cecilia & Lawrence - Tập 1: 9786042386821
+- Cecilia & Lawrence - Tập 2: 9786042386838
+- Cecilia & Lawrence - Tập 3: 9786042386845
+- Cecilia & Lawrence - Tập 4: 9786042386852
+- Cecilia & Lawrence - Tập 5: 9786042340366
+- Cecilia & Lawrence - Tập 6: 9786042340373
+- Cecilia & Lawrence - Tập 7: 9786042340694
+- Cecilia & Lawrence - Tập 8: 9786042340700
+- Cecilia & Lawrence - Tập 9: 9786042284639
+- Cecilia & Lawrence - Tập 10: 9786042284646
+- Cecilia & Lawrence - Tập 11: 9786042391511
+- Cecilia & Lawrence - Tập 12: 9786042391528
+- Cecilia & Lawrence - Tập 13: 9786042244152
+Nguồn: https://dauthau.asia/ketqua/luachon-nhathau/mua-sach-cho-thu-vien-tinh-2796435.html
+
+**Chàng đầu gấu và cô nàng khiếm thị — các tập đã đối chiếu được mã ISBN-13:**
+- Tập 1: 9786042393621 — https://hikaru.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-1
+- Tập 3: 9786042393645 — https://nhanvan.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-3
+- Tập 4: 9786042393652 — https://hikaru.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-4
+- Tập 5: 9786042393669 — https://hikaru.vn/products/chang-dau-gau-va-co-nang-khiem-thi-tap-5
+- Tập 6: 9786042396387 — https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=1660
+Tập 6 có bản ghi ISBN tại Cục Xuất bản, In và Phát hành. Các tập 1, 3, 4 và 5 dùng mã 978-ISBN-13 do nhà bán lẻ hiển thị khớp tên tập, nhà phát hành Kim Đồng và tác giả Uoyama; các tập 2, 7, 8 tiếp tục để trống vì chưa có mã định danh đủ chắc chắn.
+

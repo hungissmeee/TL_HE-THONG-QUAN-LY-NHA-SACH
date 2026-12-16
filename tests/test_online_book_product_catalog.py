@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 167)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 169)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 185)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 187)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -229,6 +229,41 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         self.assertEqual(products["Nhà có 5 nàng dâu - Tập 10"]["ISBN"], "")
         self.assertEqual(products["Nhà có 5 nàng dâu - Tập 10"]["BARCODE"], "8935244868920")
         self.assertEqual(products["Nhà có 5 nàng dâu - Tập 10"]["BARCODE_LOAI"], "EAN13_NXB")
+
+ 
+    def test_cecilia_lawrence_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Cecilia & Lawrence - Tập 1": "9786042386821",
+            "Cecilia & Lawrence - Tập 2": "9786042386838",
+            "Cecilia & Lawrence - Tập 3": "9786042386845",
+            "Cecilia & Lawrence - Tập 4": "9786042386852",
+            "Cecilia & Lawrence - Tập 5": "9786042340366",
+            "Cecilia & Lawrence - Tập 6": "9786042340373",
+            "Cecilia & Lawrence - Tập 7": "9786042340694",
+            "Cecilia & Lawrence - Tập 8": "9786042340700",
+            "Cecilia & Lawrence - Tập 9": "9786042284639",
+            "Cecilia & Lawrence - Tập 10": "9786042284646",
+            "Cecilia & Lawrence - Tập 11": "9786042391511",
+            "Cecilia & Lawrence - Tập 12": "9786042391528",
+            "Cecilia & Lawrence - Tập 13": "9786042244152",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_loves_in_sight_selected_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 1": "9786042393621",
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 3": "9786042393645",
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 4": "9786042393652",
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 5": "9786042393669",
+            "Chàng đầu gấu và cô nàng khiếm thị - Tập 6": "9786042396387",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
 
 
 if __name__ == "__main__":
