@@ -317,7 +317,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             FROM dbo.KHACH_HANG
             WHERE MAKH='CI-ACCOUNT';
         """).fetchone()
-        self.assertEqual(updated_profile, ("Profile After", "0987654321"))
+        self.assertEqual(tuple(updated_profile), ("Profile After", "0987654321"))
 
         connection = connect("CSDLQLNHASACH")
         try:
