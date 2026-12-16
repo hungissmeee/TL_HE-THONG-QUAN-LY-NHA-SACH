@@ -126,8 +126,18 @@ Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/4
 
 - Backend log xoay vòng tại `logs/bookhub-api-<pid>.log`, không ghi body, cookie, token hay query string.
 - `/api/v1/health/live` kiểm tra tiến trình; `/api/v1/health/ready` kiểm tra SQL và kho session/rate-limit.
-- Dùng `scripts/backup_database.ps1` để backup và chạy `RESTORE VERIFYONLY`; cần diễn tập restore vào database riêng.
-- Backup `.env` riêng tư cùng database.
+- Dùng `scripts/backup_database.ps1` để tạo backup COPY_ONLY có CHECKSUM và chạy `RESTORE VERIFYONLY`.
+- Diễn tập restore thật bằng `scripts/restore_database_test.ps1`. Script tạo database tạm có tên riêng, chuyển toàn bộ data/log files sang thư mục thử nghiệm, chạy `DBCC CHECKDB`, rồi tự xóa database tạm khi thành công. Chỉ dùng `-KeepRestoredDatabase` khi cần giữ database để kiểm tra thủ công.
+- Chạy PowerShell trên máy SQL Server; tài khoản SQL Server service phải có quyền đọc file backup và ghi vào thư mục restore. Không trỏ thư mục restore vào thư mục data đang vận hành.
+- Ví dụ:
+
+```powershell
+.\scripts\backup_database.ps1 -SqlServer localhost -Database CSDLQLNHASACH -BackupDirectory "C:\SQLBackups\BookHub"
+
+.\scripts\restore_database_test.ps1 -SqlServer localhost -BackupFile "C:\SQLBackups\BookHub\CSDLQLNHASACH-YYYYMMDD-HHMMSS.bak" -RestoreDirectory "C:\SQLRestoreTests\BookHub"
+```
+
+- Backup `.env` riêng tư cùng database, đặc biệt khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY`; lưu bản sao ngoài máy chủ.
 
 ## 9. VNPay
 

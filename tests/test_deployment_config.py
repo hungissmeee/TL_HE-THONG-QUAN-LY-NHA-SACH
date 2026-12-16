@@ -60,6 +60,18 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertLess(script.index("RESTORE VERIFYONLY"), script.index("Remove-Item"))
         self.assertIn("CHECKSUM", script)
 
+    def test_restore_test_script_uses_isolated_database_and_checkdb(self):
+        script = (ROOT / "scripts" / "restore_database_test.ps1").read_text(encoding="utf-8")
+        self.assertIn("RESTORE FILELISTONLY", script)
+        self.assertIn("RESTORE DATABASE ", script)
+        self.assertIn("DBCC CHECKDB", script)
+        self.assertIn("DB_ID(@TargetDatabase) IS NOT NULL", script)
+        self.assertIn("SET SINGLE_USER WITH ROLLBACK IMMEDIATE", script)
+        self.assertIn("KeepRestoredDatabase", script)
+        self.assertIn("-S $SqlServer -E -b -r 1 -d master -Q $query", script)
+        self.assertIn("RESTORE_TEST_SUCCESS", script)
+        self.assertIn("THROW;", script)
+
 
 if __name__ == "__main__":
     unittest.main()
