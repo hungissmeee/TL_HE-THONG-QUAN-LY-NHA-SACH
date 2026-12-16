@@ -56,39 +56,55 @@ BEGIN TRY
     WHERE LTRIM(RTRIM(TENNXB)) = N'Kim Đồng'
     ORDER BY CASE WHEN ISNULL(IS_DELETED, 0) = 0 THEN 0 ELSE 1 END, MANXB;
 
+    IF @PublisherCode IS NOT NULL AND @PublisherCode NOT LIKE 'NXB[0-9][0-9][0-9]'
+        THROW 54110, N'Kim Dong dang co ma khong theo mau NXB001. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
+
     IF @PublisherCode IS NULL
     BEGIN
-        IF EXISTS (SELECT 1 FROM dbo.NHA_XUAT_BAN WHERE MANXB = 'NXB_KIMDONG')
-            THROW 54102, N'Ma NXB_KIMDONG da duoc su dung cho nha xuat ban khac.', 1;
-
+        IF EXISTS (SELECT 1 FROM dbo.NHA_XUAT_BAN WHERE MANXB = 'NXB001')
+            THROW 54102, N'Ma NXB001 da duoc su dung cho nha xuat ban khac.', 1;
         INSERT INTO dbo.NHA_XUAT_BAN (MANXB, TENNXB, DIACHI, IS_DELETED)
-        VALUES ('NXB_KIMDONG', N'Kim Đồng',
+        VALUES ('NXB001', N'Kim Đồng',
                 N'55 Quang Trung, Phường Hai Bà Trưng, Thành phố Hà Nội', 0);
-        SET @PublisherCode = 'NXB_KIMDONG';
+        SET @PublisherCode = 'NXB001';
     END
     ELSE
         UPDATE dbo.NHA_XUAT_BAN SET IS_DELETED = 0 WHERE MANXB = @PublisherCode;
 
-    IF EXISTS (SELECT 1 FROM dbo.NHA_CUNG_CAP WHERE MANCC = 'NCC_KIMDONG' AND TENNCC <> N'Nhà xuất bản Kim Đồng')
-        THROW 54103, N'Ma NCC_KIMDONG da duoc su dung cho nha cung cap khac.', 1;
+    DECLARE @SupplierCode VARCHAR(20);
+    SELECT TOP (1) @SupplierCode = MANCC
+    FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)
+    WHERE TENNCC = N'Nhà xuất bản Kim Đồng'
+    ORDER BY MANCC;
 
-    IF NOT EXISTS (SELECT 1 FROM dbo.NHA_CUNG_CAP WHERE MANCC = 'NCC_KIMDONG')
+    IF @SupplierCode IS NOT NULL AND @SupplierCode NOT LIKE 'NCC[0-9][0-9][0-9]'
+        THROW 54111, N'Nha cung cap Kim Dong dang co ma khong theo mau NCC001. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
+
+    IF @SupplierCode IS NULL
     BEGIN
-        IF NOT EXISTS (SELECT 1 FROM dbo.NHA_CUNG_CAP WHERE TENNCC = N'Nhà xuất bản Kim Đồng')
-            INSERT INTO dbo.NHA_CUNG_CAP (MANCC, SDT, TENNCC, DIACHI, MST, IS_DELETED)
-            VALUES ('NCC_KIMDONG', '02439428633', N'Nhà xuất bản Kim Đồng',
-                    N'55 Quang Trung, Phường Hai Bà Trưng, Thành phố Hà Nội', NULL, 0);
+        IF EXISTS (SELECT 1 FROM dbo.NHA_CUNG_CAP WHERE MANCC = 'NCC001')
+            THROW 54103, N'Ma NCC001 da duoc su dung cho nha cung cap khac.', 1;
+        INSERT INTO dbo.NHA_CUNG_CAP (MANCC, SDT, TENNCC, DIACHI, MST, IS_DELETED)
+        VALUES ('NCC001', '02439428633', N'Nhà xuất bản Kim Đồng',
+                N'55 Quang Trung, Phường Hai Bà Trưng, Thành phố Hà Nội', NULL, 0);
     END;
 
     DECLARE @AuthorCatalog TABLE (MATG VARCHAR(20) PRIMARY KEY, TENTG NVARCHAR(100) NOT NULL);
     INSERT INTO @AuthorCatalog (MATG, TENTG) VALUES
-        ('TG_TOMOHITO', N'Tomohito Oda'),
-        ('TG_NEGI', N'Negi Haruba'),
-        ('TG_KANEHITO', N'Kanehito Yamada'),
-        ('TG_TSUKASA', N'Tsukasa Abe'),
-        ('TG_JUNSAKURA', N'Jun Sakura'),
-        ('TG_HITSUZI', N'Hitsuzi Yamada'),
-        ('TG_AFRO', N'Afro');
+        ('TG001', N'Tomohito Oda'),
+        ('TG002', N'Negi Haruba'),
+        ('TG003', N'Kanehito Yamada'),
+        ('TG004', N'Tsukasa Abe'),
+        ('TG005', N'Jun Sakura'),
+        ('TG006', N'Hitsuzi Yamada'),
+        ('TG007', N'Afro');
+
+    IF EXISTS (
+        SELECT 1 FROM @AuthorCatalog A
+        JOIN dbo.TAC_GIA T ON T.TENTG = A.TENTG
+        WHERE T.MATG <> A.MATG
+    )
+        THROW 54112, N'Tac gia demo da ton tai voi ma khac. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
 
     IF EXISTS (
         SELECT 1 FROM @AuthorCatalog A
@@ -107,15 +123,22 @@ BEGIN TRY
 
     DECLARE @GenreCatalog TABLE (MATL VARCHAR(20) PRIMARY KEY, TENTL NVARCHAR(100) NOT NULL);
     INSERT INTO @GenreCatalog (MATL, TENTL) VALUES
-        ('TL_HAI_HUOC', N'Hài hước'),
-        ('TL_DOI_THUONG', N'Đời thường'),
-        ('TL_HOC_DUONG', N'Học đường'),
-        ('TL_TINH_CAM', N'Tình cảm'),
-        ('TL_PHIEU_LUU', N'Phiêu lưu'),
-        ('TL_GIA_TUONG', N'Giả tưởng'),
-        ('TL_DA_NGOAI', N'Dã ngoại'),
-        ('TL_DU_LICH', N'Du lịch'),
-        ('TL_HANH_DONG', N'Hành động');
+        ('TL001', N'Hài hước'),
+        ('TL002', N'Đời thường'),
+        ('TL003', N'Học đường'),
+        ('TL004', N'Tình cảm'),
+        ('TL005', N'Phiêu lưu'),
+        ('TL006', N'Giả tưởng'),
+        ('TL007', N'Dã ngoại'),
+        ('TL008', N'Du lịch'),
+        ('TL009', N'Hành động');
+
+    IF EXISTS (
+        SELECT 1 FROM @GenreCatalog G
+        JOIN dbo.THE_LOAI T ON T.TENTL = G.TENTL
+        WHERE T.MATL <> G.MATL
+    )
+        THROW 54113, N'The loai demo da ton tai voi ma khac. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
 
     IF EXISTS (
         SELECT 1 FROM @GenreCatalog G
@@ -134,12 +157,19 @@ BEGIN TRY
 
     DECLARE @CategoryCatalog TABLE (MADMS VARCHAR(20) PRIMARY KEY, TENDMS NVARCHAR(100) NOT NULL);
     INSERT INTO @CategoryCatalog (MADMS, TENDMS) VALUES
-        ('DMS_TRUYEN_TRANH', N'Truyện tranh'),
-        ('DMS_DOI_SONG', N'Đời sống'),
-        ('DMS_HOC_DUONG', N'Học đường'),
-        ('DMS_PHIEU_LUU', N'Phiêu lưu'),
-        ('DMS_GIA_TUONG', N'Giả tưởng'),
-        ('DMS_DA_NGOAI', N'Dã ngoại');
+        ('DMS001', N'Truyện tranh'),
+        ('DMS002', N'Đời sống'),
+        ('DMS003', N'Học đường'),
+        ('DMS004', N'Phiêu lưu'),
+        ('DMS005', N'Giả tưởng'),
+        ('DMS006', N'Dã ngoại');
+
+    IF EXISTS (
+        SELECT 1 FROM @CategoryCatalog C
+        JOIN dbo.DANH_MUC_SACH D ON D.TENDMS = C.TENDMS
+        WHERE D.MADMS <> C.MADMS
+    )
+        THROW 54114, N'Danh muc demo da ton tai voi ma khac. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
 
     IF EXISTS (
         SELECT 1 FROM @CategoryCatalog C
@@ -273,11 +303,22 @@ BEGIN TRY
     IF (SELECT COUNT(*) FROM @BookSeed) <> 101
         THROW 54107, N'Danh muc mau phai co dung 101 san pham.', 1;
 
+    DECLARE @FirstProductNumber INT =
+    (
+        SELECT ISNULL(MAX(TRY_CONVERT(INT, SUBSTRING(MASP, 3, 18))), 0) + 1
+        FROM dbo.SAN_PHAM
+        WHERE MASP LIKE 'SP[0-9]%'
+          AND TRY_CONVERT(INT, SUBSTRING(MASP, 3, 18)) IS NOT NULL
+    );
+
     DECLARE @ProductMap TABLE (STT INT PRIMARY KEY, MASP VARCHAR(20) NOT NULL UNIQUE);
     INSERT INTO @ProductMap (STT, MASP)
     SELECT
         B.STT,
-        COALESCE(P_EXIST.MASP, 'SP' + CONVERT(VARCHAR(10), 9000 + B.STT))
+        COALESCE(
+            P_EXIST.MASP,
+            'SP' + RIGHT('000' + CONVERT(VARCHAR(10), @FirstProductNumber + B.STT - 1), 3)
+        )
     FROM @BookSeed B
     OUTER APPLY (
         SELECT TOP (1) P.MASP
@@ -293,7 +334,15 @@ BEGIN TRY
         JOIN dbo.SAN_PHAM P ON P.MASP = M.MASP
         WHERE P.TENSP <> B.TENSP
     )
-        THROW 54108, N'Ma san pham SP9001-SP9101 bi trung voi san pham khac; khong ghi de du lieu.', 1;
+        THROW 54108, N'Ma san pham tu dong da duoc su dung cho san pham khac; khong ghi de du lieu.', 1;
+
+    IF EXISTS (
+        SELECT 1
+        FROM @ProductMap M
+        JOIN dbo.SAN_PHAM P ON P.MASP = M.MASP
+        WHERE P.MASP NOT LIKE 'SP[0-9][0-9][0-9]'
+    )
+        THROW 54115, N'Sach demo da ton tai voi ma khong theo mau SP001. Hay chuyen doi du lieu cu truoc khi chay seed moi.', 1;
 
     INSERT INTO dbo.SAN_PHAM
         (MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT, IS_DELETED, BARCODE,
