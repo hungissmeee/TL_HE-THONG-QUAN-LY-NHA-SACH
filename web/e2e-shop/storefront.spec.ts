@@ -41,7 +41,7 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
 
 async function mockApi(
   page:import("@playwright/test").Page,
-  options:{withoutTracking?:boolean;withLegacyAddress?:boolean}={},
+  options:{withoutTracking?:boolean;withLegacyAddress?:boolean;existingUnverifiedEmail?:boolean}={},
 ){
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
@@ -147,6 +147,11 @@ async function mockApi(
       cart=fullCart(2);return respond({authenticated:true,customer});
     }
     if(path.endsWith("/auth/register")&&method==="POST"){
+      if(options.existingUnverifiedEmail){
+        return respond({
+          detail:"Email này đã có tài khoản nhưng chưa được xác minh. Hệ thống không tạo tài khoản mới và không thay đổi mật khẩu bạn đã đăng ký. Đã gửi một liên kết xác minh mới đến hộp thư của bạn.",
+        },409);
+      }
       emailVerified=false;customer=null;
       return respond({
         registered:true,verification_required:true,email_sent:true,
@@ -647,6 +652,21 @@ test("customer registration requires email verification before sign in",async({p
   await page.getByRole("button",{name:"Gửi lại email xác minh"}).click();
   await expect(page.getByText(/Yêu cầu gửi lại email xác minh đã được tiếp nhận/)).toBeVisible();
   expect(apiState.getVerificationResends()).toBe(1);
+});
+
+test("re-registering an unverified email gives clear guidance and returns to sign in",async({page})=>{
+  await mockApi(page,{existingUnverifiedEmail:true});
+  await page.goto("/account");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await page.getByLabel("Họ và tên").fill("Nguyễn An");
+  await page.getByLabel("Số điện thoại").fill("0912345678");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("Passw0rd");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).last().click();
+  await expect(page.getByText(/Email này đã có tài khoản nhưng chưa được xác minh/)).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Đăng nhập Lạc Việt"})).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveValue("an@example.test");
+  await expect(page.getByLabel("Mật khẩu")).toBeVisible();
 });
 
 test("customer can verify email from the message link",async({page})=>{
