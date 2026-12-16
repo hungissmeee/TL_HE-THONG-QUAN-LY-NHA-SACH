@@ -170,6 +170,11 @@ GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL)
     ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
 GO
 
+/* Public storefront category label and join key only; keep other columns private. */
+GRANT SELECT (MADMS, TENDMS)
+    ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
+GO
+
 IF OBJECT_ID(N'dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN (
