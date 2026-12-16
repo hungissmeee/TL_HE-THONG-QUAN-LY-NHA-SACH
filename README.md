@@ -73,7 +73,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 1. Backup database và kiểm tra khả năng restore.
 2. Restore một bản sao sang staging/test.
-3. Xác nhận schema của bản sao đã có đủ các bảng và cột theo [hướng dẫn cập nhật](docs/ONLINE_DATABASE_SETUP.md). Chạy `database/sql_objects.sql` trên bản sao trước khi thử backend mới.
+3. Xác nhận schema của bản sao đã có đủ các bảng và cột theo [hướng dẫn cập nhật](docs/ONLINE_DATABASE_SETUP.md). Dừng API, chạy `database/upgrade_online_fulfillment.sql` rồi `database/sql_objects.sql` trên bản sao trước khi thử backend mới. Đối soát các đơn thiếu giữ hàng và các khoản đã thu trước khi triển khai.
 4. Kiểm thử lưu sản phẩm và hiển thị trên Shop, đối soát dữ liệu và chuẩn bị phương án khôi phục trước khi cập nhật hệ thống đang chạy.
 
 **Chỉ dùng `database/script.sql` khi cài mới.** `database/sql_objects.sql` cập nhật view, thủ tục, trigger và quyền trên schema hiện có. Script này không tự chuyển đổi các bảng cũ.

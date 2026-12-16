@@ -1,6 +1,8 @@
-"""Scheduled expiry of unpaid VNPay orders and stock reservations."""
+"""Scheduled expiry of pending VNPay and unconfirmed COD orders and stock reservations."""
 
 from __future__ import annotations
+
+from backend import reservations
 
 import logging
 import os
@@ -15,7 +17,7 @@ def expire_unpaid_vnpay_orders(
     *,
     batch_size: int = 100,
 ) -> int:
-    """Expire unpaid VNPay orders whose complete stock reservation is no longer valid."""
+    """Expire pending VNPay and unconfirmed COD orders whose complete stock reservation is no longer valid."""
     if connection_factory is None:
         from backend.online_database import connect_online_database
 
@@ -26,17 +28,7 @@ def expire_unpaid_vnpay_orders(
     cursor = None
     try:
         cursor = connection.cursor()
-        cursor.execute("""
-            DECLARE @lock_result INT;
-            EXEC @lock_result = sys.sp_getapplock
-                @Resource = N'BookHubOnline:StockReservation',
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 10000;
-            SELECT @lock_result;
-        """)
-        lock_row = cursor.fetchone()
-        if lock_row is None or int(lock_row[0]) < 0:
+        if not reservations.lock_stock(cursor):
             connection.rollback()
             raise RuntimeError("Không lấy được khóa xử lý giữ hàng online.")
 
@@ -45,12 +37,14 @@ def expire_unpaid_vnpay_orders(
                 D.MADH, D.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE AS D WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
             WHERE D.TRANGTHAI IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN', 'DANG_CHUAN_BI')
-              AND D.TRANGTHAI_THANH_TOAN = 'CHO_THANH_TOAN'
+              AND (D.TRANGTHAI_THANH_TOAN = 'CHO_THANH_TOAN'
+                   OR (D.TRANGTHAI_THANH_TOAN = 'COD_CHO_THU' AND D.TRANGTHAI = 'CHO_XAC_NHAN'))
               AND EXISTS (
                   SELECT 1
                   FROM dbo.GIAO_DICH_THANH_TOAN AS P WITH (UPDLOCK, HOLDLOCK)
                   WHERE P.MADH = D.MADH
-                    AND P.PHUONG_THUC = 'VNPAY'
+                    AND ((P.PHUONG_THUC = 'VNPAY' AND D.TRANGTHAI_THANH_TOAN = 'CHO_THANH_TOAN')
+                      OR (P.PHUONG_THUC = 'COD' AND D.TRANGTHAI_THANH_TOAN = 'COD_CHO_THU'))
                     AND P.TRANGTHAI = 'CHO_THANH_TOAN'
               )
               AND EXISTS (
@@ -72,39 +66,7 @@ def expire_unpaid_vnpay_orders(
         expired_orders = cursor.fetchall()
 
         for order_code, previous_status in expired_orders:
-            cursor.execute("""
-                UPDATE dbo.GIU_HANG_DON_HANG
-                SET TRANGTHAI = CASE
-                        WHEN HAN_GIU <= SYSUTCDATETIME() THEN 'HET_HAN'
-                        ELSE 'DA_GIAI_PHONG'
-                    END,
-                    NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
-            """, order_code)
-            cursor.execute("""
-                UPDATE dbo.GIAO_DICH_THANH_TOAN
-                SET TRANGTHAI = 'HET_HAN',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ?
-                  AND PHUONG_THUC = 'VNPAY'
-                  AND TRANGTHAI = 'CHO_THANH_TOAN';
-            """, order_code)
-            cursor.execute("""
-                UPDATE dbo.DON_HANG_ONLINE
-                SET TRANGTHAI = 'DA_HUY',
-                    TRANGTHAI_THANH_TOAN = 'HET_HAN',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ?
-                  AND TRANGTHAI = ?
-                  AND TRANGTHAI_THANH_TOAN = 'CHO_THANH_TOAN';
-            """, order_code, previous_status)
-            cursor.execute("""
-                INSERT INTO dbo.LICH_SU_DON_HANG
-                    (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
-                     NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
-                VALUES (?, ?, 'DA_HUY', 'HE_THONG', N'BOOKHUB_EXPIRY',
-                        N'Đơn VNPay hết hạn thanh toán; hệ thống tự động hủy đơn và giải phóng giữ hàng.');
-            """, order_code, previous_status)
+            reservations.expire_order(cursor, order_code, previous_status)
 
         connection.commit()
         return len(expired_orders)
@@ -225,9 +187,9 @@ def run_online_order_expiry_worker(
         try:
             expired_count = expire_unpaid_vnpay_orders(connection_factory, batch_size=batch_size)
             if expired_count:
-                logger.info("Automatically expired %s unpaid VNPay order(s).", expired_count)
+                logger.info("Automatically expired %s pending order(s).", expired_count)
         except Exception:
-            logger.exception("Scheduled VNPay order expiry sweep failed.")
+            logger.exception("Scheduled online order expiry sweep failed.")
         try:
             completed_count = complete_delivered_online_orders(
                 connection_factory, batch_size=batch_size

@@ -265,6 +265,7 @@ class ShiftServiceTests(unittest.TestCase):
                     self.service.register_current_shift(shift_id, "NV001")
 
 
+@desktop_only
 class ShiftScheduleTests(unittest.TestCase):
     """Kiểm thử lịch ba ca cố định được thiết lập trong biểu mẫu."""
 
@@ -286,6 +287,7 @@ class ShiftScheduleTests(unittest.TestCase):
                 self.assertEqual(values["soca"], index + 1)
 
 
+@desktop_only
 class ShiftCashInputValidationTests(unittest.TestCase):
     """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
 

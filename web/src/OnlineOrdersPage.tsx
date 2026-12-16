@@ -106,7 +106,7 @@ const statusNames: Record<string, string> = {
   DANG_GIAO: "Đang giao",
   DA_GIAO: "Đã giao",
   DA_HUY: "Đã hủy",
-  YEU_CAU_HOAN_TRA: "Yêu cầu hoàn trả",
+  YEU_CAU_HOAN_TRA: "Chờ kiểm nhận hàng hoàn",
   DA_HOAN_TAT: "Hoàn tất",
 };
 
@@ -115,6 +115,7 @@ const paymentNames: Record<string, string> = {
   CHO_THANH_TOAN: "Chờ thanh toán",
   THANH_CONG: "Đã thanh toán",
   THAT_BAI: "Thất bại",
+  HET_HAN: "Đã hết hạn",
   COD_CHO_THU: "Chờ thu COD",
   COD_DA_THU: "Đã thu COD",
   CHO_HOAN_TIEN: "Chờ hoàn tiền",
@@ -202,7 +203,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     shippingFee: "0",
   });
 
-  const canManage = user?.role === "Quản lý" || user?.role === "Quản trị hệ thống";
+  const canManage = user?.role === "Quản lý" || user?.username?.toLowerCase() === "admin";
 
   const filters = useMemo(() => Object.entries(statusNames), []);
 
@@ -256,6 +257,8 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
   }
 
   async function updateStatus(orderCode: string, nextStatus: string) {
+    if (nextStatus === "DA_HUY" && detail?.header.payment_status === "THANH_CONG"
+        && !window.confirm("Đơn đã thanh toán. Hủy đơn sẽ giải phóng hàng và chuyển sang chờ hoàn tiền. Tiếp tục?")) return;
     setSaving(true);
     setError("");
 
@@ -395,6 +398,35 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
           ? reason.message
           : "Không thể cập nhật trạng thái vận đơn.",
       );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function reconcile(orderCode: string, action: "restock" | "redeliver" | "confirm_refund") {
+    const instruction = {
+      restock: "Chỉ nhập kho khi đã kiểm đủ toàn bộ hàng và có thể bán lại. Đơn sẽ bị hủy. Nhập mã biên bản kiểm nhận.",
+      redeliver: "Giữ nguyên số hàng đã xuất để giao lại. Nhập mã biên bản kiểm nhận.",
+      confirm_refund: "Chỉ xác nhận khi VNPay đã hoàn đủ tiền. Thao tác này chỉ ghi nhận kết quả. Nhập mã chứng từ hoàn tiền.",
+    };
+    const reference = window.prompt(instruction[action])?.trim();
+    if (!reference) return;
+    if (reference.length < 3 || reference.length > 150) {
+      setError("Mã đối soát cần từ 3 đến 150 ký tự.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await apiRequest("/api/v1/online-orders/" + encodeURIComponent(orderCode) + "/reconcile", {
+        method: "POST",
+        body: JSON.stringify({ action, reference }),
+      });
+      setNotice(action === "redeliver" ? "Đã xác nhận giao lại. Hãy tạo vận đơn mới." : "Đã ghi nhận đối soát.");
+      await loadOrders();
+      await openOrder(orderCode);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể đối soát đơn.");
     } finally {
       setSaving(false);
     }
@@ -927,6 +959,15 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
             </div>
 
             <footer className="modal-actions">
+              {canManage && detail.header.status === "YEU_CAU_HOAN_TRA" && <>
+                <button className="primary-button" disabled={saving}
+                  onClick={() => void reconcile(detail.header.order_code, "redeliver")}>Giao lại</button>
+                <button className="danger-button" disabled={saving}
+                  onClick={() => void reconcile(detail.header.order_code, "restock")}>Nhập lại toàn bộ và hủy đơn</button>
+              </>}
+              {canManage && detail.header.status === "DA_HUY" && detail.header.payment_status === "CHO_HOAN_TIEN" &&
+                <button className="primary-button" disabled={saving}
+                  onClick={() => void reconcile(detail.header.order_code, "confirm_refund")}>Xác nhận đã hoàn tiền</button>}
               {(transitions[detail.header.status] || [])
                 .filter((nextStatus) => (nextStatus !== "DA_HUY" || canManage) && (nextStatus !== "DA_HOAN_TAT" || canManage))
                 .map((nextStatus) => (
@@ -937,7 +978,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                     }
                     disabled={
                       saving ||
-                      (nextStatus === "DANG_GIAO" &&
+                      (nextStatus !== "DA_HUY" &&
                         detail.header.payment_status === "CHO_THANH_TOAN")
                     }
                     onClick={() =>

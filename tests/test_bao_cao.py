@@ -283,6 +283,7 @@ class ReportRepositoryProcedureTests(unittest.TestCase):
         self.assertIn("EXEC DBO.SP_BAOCAOTHEKHO", code)
 
 
+@desktop_only
 class ReportCenterTests(unittest.TestCase):
     """Kiểm tra trung tâm báo cáo thống nhất và danh mục POS."""
 
@@ -466,6 +467,7 @@ class ReportCenterTests(unittest.TestCase):
         )
 
 
+@desktop_only
 class ReportSearchFunctionTests(unittest.TestCase):
     """Bộ lọc từ khóa hỗ trợ tra cứu dữ liệu báo cáo."""
 

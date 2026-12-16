@@ -13,7 +13,7 @@ const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học t
 const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
 const fullCart=(quantity=1)=>({cart_id:1,items:[{product_code:product.product_code,name:product.name,url:product.url,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
-  subtotal:product.price*quantity,item_count:quantity});
+  subtotal:product.price*quantity,shipping_fee:30000,total:product.price*quantity+30000,item_count:quantity});
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
   province_code:"48",commune:"Phường Hải Châu",commune_code:"20242",postal_code:"50206",
   requires_update:false,legacy_district:null,legacy_ward:null,
@@ -188,6 +188,9 @@ async function mockApi(
     if(path.endsWith("/auth/logout")&&method==="POST"){customer=null;cart=emptyCart();return respond({authenticated:false});}
     if(path.endsWith("/payments/123")&&method==="GET"){
       paymentChecks+=1;
+      if(currentPaymentStatus==="CHO_HOAN_TIEN"){
+        return respond({transaction_ref:123,order_code:order.order_code,status:"processing",payment_status:currentPaymentStatus});
+      }
       const confirmed=paymentChecks>=2;
       return respond({
         transaction_ref:123,order_code:order.order_code,
@@ -307,6 +310,8 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await expect(page.getByRole("heading",{name:"Sản phẩm"})).toBeVisible();
   await expect(page.getByText("Đội giao hàng Lạc Việt")).toBeVisible();
   await expect(page.getByRole("columnheader",{name:"Đơn giá"})).toBeVisible();
+  await expect(page.locator(".checkout-total-final")).toContainText(/180[.,]000/);
+  await expect(page.locator(".checkout-total-breakdown")).toContainText(/30[.,]000/);
   await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
   await page.getByLabel("Số điện thoại").fill("0912345678");
   await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
@@ -317,7 +322,7 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   expect(apiState.getCheckout()).toMatchObject({
-    receiver_name:"Nguyễn An",payment_method:"COD",province_code:"48",commune_code:"20242",
+    receiver_name:"Nguyễn An",receiver_email:null,expected_total:180000,payment_method:"COD",province_code:"48",commune_code:"20242",
   });
   expect(apiState.getCheckoutIdempotencyKeys()).toHaveLength(2);
   expect(apiState.getCheckoutIdempotencyKeys()[0]).toBe(apiState.getCheckoutIdempotencyKeys()[1]);
@@ -734,3 +739,12 @@ test("customer can request and complete a password reset",async({page})=>{
   await expect(page.getByLabel("Email")).toBeVisible();
 });
 
+
+test("late VNPay capture shows the pending refund instead of waiting for another IPN",async({page})=>{
+  const apiState=await mockApi(page);
+  apiState.setOrderState("DA_HUY","CHO_HOAN_TIEN");
+  await page.goto("/payment-result?payment=success&transaction=123");
+  await expect(page.getByText("Đang chờ hoàn tiền")).toBeVisible();
+  await expect(page.getByText(/Bạn không cần thanh toán lại/)).toBeVisible();
+  await expect(page.getByText("Thanh toán thành công")).toHaveCount(0);
+});

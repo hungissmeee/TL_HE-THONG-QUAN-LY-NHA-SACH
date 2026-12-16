@@ -27,6 +27,20 @@ GO
    1. READ MODELS - VIEWS
    ========================================================= */
 
+-- Dùng cùng một số lượng đang giữ cho quầy, Shop và giao dịch kho.
+CREATE OR ALTER VIEW dbo.vw_SoLuongGiuOnline
+AS
+SELECT MASP, SUM(CONVERT(BIGINT, SOLUONG_GIU)) AS GIU
+FROM dbo.GIU_HANG_DON_HANG
+WHERE TRANGTHAI = 'DANG_GIU' AND (HAN_GIU IS NULL OR HAN_GIU > SYSUTCDATETIME())
+GROUP BY MASP;
+GO
+GRANT SELECT ON dbo.vw_SoLuongGiuOnline TO rl_OnlineStoreApi, rl_ThuNgan, rl_QuanLy, rl_NhanVienKho;
+GRANT UPDATE (HAN_GIU, GIAVON_XUAT) ON dbo.GIU_HANG_DON_HANG TO rl_QuanLy, rl_NhanVienKho;
+DENY SELECT (GIAVON_XUAT) ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
+DENY UPDATE (GIAVON_XUAT, NGAY_NHAP_LAI) ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
+GO
+
 CREATE OR ALTER VIEW dbo.vw_ThongTinSanPham
 AS
 SELECT
@@ -38,8 +52,10 @@ SELECT
     S.ISBN, S.NAMXB, S.MANXB, NXB.TENNXB,
     DMS.TENDMS,
     SPK.NGAYSX, SPK.MATH, TH.TENTH, TH.XUATXU,
-    SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB
+    SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB,
+    SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG
 FROM dbo.SAN_PHAM SP
+LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
 LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
 LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
 LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
@@ -252,8 +268,9 @@ BEGIN
        SET SP.SLTON = SP.SLTON - CT.SOLUONG
     FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
     INNER JOIN SoLuongCanTru CT ON CT.MASP = SP.MASP
+    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
     WHERE SP.IS_DELETED = 0
-      AND SP.SLTON >= CT.SOLUONG;
+      AND SP.SLTON - COALESCE(H.GIU, 0) >= CT.SOLUONG;
 
     SET @UpdatedProducts = @@ROWCOUNT;
     IF @UpdatedProducts <> @ExpectedProducts
@@ -389,6 +406,12 @@ BEGIN
             )
                 THROW 51110, N'Nhân viên chưa đăng ký ca đang diễn ra hoặc ca đã được chốt.', 1;
         END;
+
+        EXEC @CodeLockResult = sys.sp_getapplock
+            @Resource = N'BookHubOnline:StockReservation',
+            @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        IF @CodeLockResult < 0
+            THROW 51130, N'Kho đang có giao dịch khác. Vui lòng thử lại.', 1;
 
         -- Cấp mã trước khi khóa sản phẩm/khuyến mãi để tránh đảo thứ tự khóa
         -- với sp_HuyHoaDon và các giao dịch cập nhật sản phẩm.
@@ -758,7 +781,8 @@ BEGIN
             SELECT 1
             FROM @Details D
             LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK) ON SP.MASP = D.MASP
-            WHERE SP.MASP IS NULL OR SP.SLTON < D.SOLUONG
+            LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = D.MASP
+            WHERE SP.MASP IS NULL OR SP.SLTON - COALESCE(H.GIU, 0) < D.SOLUONG
         )
             THROW 51505, N'Tồn kho hiện tại không đủ để hoàn tác phiếu nhập.', 1;
 
@@ -777,6 +801,10 @@ BEGIN
                 INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
                 WHERE HD.TRANGTHAI = 1 AND CT.MASP = D.MASP
                   AND HD.NGAYLAP > @NgayNhap
+                UNION ALL
+                SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                WHERE G.MASP = D.MASP AND G.TRANGTHAI = 'DA_XUAT'
+                  AND DATEADD(hour, 7, COALESCE(G.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
                 UNION ALL
                 SELECT 1
                 FROM dbo.PHIEU_DOI_TRA PDT
@@ -1068,6 +1096,10 @@ BEGIN
                 WHERE HD.TRANGTHAI = 1 AND CT.MASP = A.MASP
                   AND HD.NGAYLAP > @NgayNhap
                 UNION ALL
+                SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                WHERE G.MASP = A.MASP AND G.TRANGTHAI = 'DA_XUAT'
+                  AND DATEADD(hour, 7, COALESCE(G.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
+                UNION ALL
                 SELECT 1
                 FROM dbo.PHIEU_DOI_TRA PDT
                 INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = PDT.MAPDT
@@ -1078,10 +1110,11 @@ BEGIN
             THROW 51711, N'Không thể sửa chi tiết vì sản phẩm đã có giao dịch kho phát sinh sau phiếu nhập.', 1;
 
         IF EXISTS (
-            SELECT 1 FROM @Affected
-            WHERE TON_HIEN_TAI - SL_CU + SL_MOI < 0
+            SELECT 1 FROM @Affected A
+            LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = A.MASP
+            WHERE TON_HIEN_TAI - SL_CU + SL_MOI < COALESCE(H.GIU, 0)
         )
-            THROW 51712, N'Tồn kho sau điều chỉnh sẽ âm.', 1;
+            THROW 51712, N'Tồn khả dụng sau điều chỉnh sẽ âm.', 1;
 
         IF EXISTS (
             SELECT 1 FROM @Affected
@@ -1383,7 +1416,8 @@ BEGIN
            SET SLTON = SP.SLTON - O.SOLUONG
         FROM dbo.SAN_PHAM SP
         INNER JOIN StockOut O ON O.MASP = SP.MASP
-        WHERE SP.IS_DELETED = 0 AND SP.SLTON >= O.SOLUONG;
+        LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
+        WHERE SP.IS_DELETED = 0 AND SP.SLTON - COALESCE(H.GIU, 0) >= O.SOLUONG;
 
         SET @UpdatedStockOut = @@ROWCOUNT;
         IF @UpdatedStockOut <> @ExpectedStockOut
@@ -1510,7 +1544,8 @@ BEGIN
            SET SLTON = SP.SLTON - R.SOLUONG
         FROM dbo.SAN_PHAM SP
         INNER JOIN ReverseStockOut R ON R.MASP = SP.MASP
-        WHERE SP.SLTON >= R.SOLUONG;
+        LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
+        WHERE SP.SLTON - COALESCE(H.GIU, 0) >= R.SOLUONG;
 
         SET @UpdatedReverseOut = @@ROWCOUNT;
         IF @UpdatedReverseOut <> @ExpectedReverseOut
@@ -2430,6 +2465,14 @@ BEGIN
             )
                 THROW 53211, N'Thương hiệu không tồn tại hoặc đã ngừng sử dụng.', 1;
         END;
+
+        IF (@IsCreate = 1 AND @HIEN_THI_ONLINE = 1 AND @GIABAN <= 0)
+           OR (@IsCreate = 0 AND EXISTS (
+               SELECT 1 FROM dbo.SAN_PHAM WITH (UPDLOCK, HOLDLOCK)
+               WHERE MASP = @MASP AND COALESCE(@HIEN_THI_ONLINE, HIEN_THI_ONLINE) = 1
+                 AND (CASE WHEN @IsManager = 1 THEN @GIABAN ELSE GIABAN END) <= 0
+           ))
+            THROW 53230, N'Cần đặt giá bán lớn hơn 0 trước khi hiển thị online.', 1;
 
         IF @IsCreate = 1
         BEGIN
@@ -3924,6 +3967,108 @@ BEGIN
 END;
 GO
 
+-- Thực hiện trong cùng giao dịch với quyết định nhập lại của quản lý.
+CREATE OR ALTER PROCEDURE dbo.sp_NhapLaiDonOnline @MADH VARCHAR(24)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF @@TRANCOUNT = 0
+        THROW 54101, N'Phải kiểm nhận trong giao dịch xử lý đơn.', 1;
+    IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
+                   WHERE MADH = @MADH AND TRANGTHAI = 'YEU_CAU_HOAN_TRA')
+       OR ISNULL((SELECT TOP (1) TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+                  WHERE MADH = @MADH ORDER BY MAVD DESC), '') <> 'DA_HOAN_VE'
+        THROW 54102, N'Đơn chưa được vận chuyển hoàn về.', 1;
+
+    DECLARE @Expected INT = (SELECT COUNT(*) FROM dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH = @MADH);
+    IF @Expected = 0 THROW 54103, N'Đơn chưa có chi tiết.', 1;
+
+    UPDATE SP
+    SET GIANHAP = ROUND((CAST(SP.SLTON AS DECIMAL(18,2)) * SP.GIANHAP
+                    + G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP))
+                    / (SP.SLTON + G.SOLUONG_GIU), 2),
+        SLTON = SP.SLTON + G.SOLUONG_GIU
+    FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+    INNER JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK) ON G.MASP = SP.MASP
+    INNER JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
+    WHERE G.MADH = @MADH AND G.TRANGTHAI = 'DA_XUAT'
+      AND G.SOLUONG_GIU = C.SOLUONG AND G.NGAY_NHAP_LAI IS NULL;
+    IF @@ROWCOUNT <> @Expected
+        THROW 54104, N'Không đủ dòng đã xuất hoặc hàng đã nhập lại.', 1;
+
+    -- NGAYCAPNHAT của dòng đã xuất là ngày xuất, không ghi đè khi nhập lại.
+    UPDATE dbo.GIU_HANG_DON_HANG SET NGAY_NHAP_LAI = SYSUTCDATETIME()
+    WHERE MADH = @MADH AND TRANGTHAI = 'DA_XUAT' AND NGAY_NHAP_LAI IS NULL;
+    IF @@ROWCOUNT <> @Expected THROW 54105, N'Không thể xác nhận đủ hàng hoàn.', 1;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_NhapLaiDonOnline TO rl_QuanLy;
+GO
+
+-- Thời gian online lưu UTC. Chứng từ tại quầy sử dụng giờ Việt Nam.
+-- Dữ liệu cũ chưa lưu giá vốn xuất dùng giá nhập hiện tại để ước tính.
+CREATE OR ALTER VIEW dbo.vw_BienDongKho
+AS
+SELECT CT.MASP, PN.NGAYNHAP AS NGAY, PN.MAPN AS CHUNG_TU,
+    N'Phiếu nhập' AS LOAI_CHUNG_TU, N'Nhập hàng' AS LOAI,
+    SUM(COALESCE(CT.SOLUONG, 0)) AS SL_NHAP,
+    SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0)) AS GT_NHAP,
+    CAST(0 AS BIGINT) AS SL_XUAT,
+    CAST(0 AS DECIMAL(18, 2)) AS GT_XUAT
+FROM dbo.PHIEU_NHAP PN
+INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
+WHERE ISNULL(PN.TRANGTHAI, 1) = 1
+GROUP BY CT.MASP, PN.NGAYNHAP, PN.MAPN
+
+UNION ALL
+
+SELECT CT.MASP, HD.NGAYLAP, HD.MAHD,
+    N'Hóa đơn', N'Bán hàng',
+    CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
+    SUM(COALESCE(CT.SOLUONG, 0)),
+    SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.GIAVON, 0))
+FROM dbo.HOA_DON HD
+INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
+WHERE HD.TRANGTHAI = 1
+GROUP BY CT.MASP, HD.NGAYLAP, HD.MAHD
+
+UNION ALL
+
+SELECT CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT,
+    N'Phiếu đổi trả', N'Đối trừ hàng trả / xuất hàng đổi',
+    CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
+    SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
+             THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
+      - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
+                 THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END),
+    (
+        SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
+                 THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
+        - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
+                   THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
+    ) * COALESCE(CTHD.GIAVON, 0)
+FROM dbo.PHIEU_DOI_TRA PDT
+INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
+INNER JOIN dbo.CHI_TIET_HOA_DON CTHD
+    ON CTHD.MAHD = PDT.MAHD AND CTHD.MASP = CTDT.MASP
+GROUP BY CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT, CTHD.GIAVON
+
+UNION ALL
+SELECT G.MASP, DATEADD(hour, 7, G.NGAYCAPNHAT), G.MADH,
+    N'Đơn online', N'Xuất giao hàng', 0, 0,
+    G.SOLUONG_GIU, G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0)
+FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
+WHERE G.TRANGTHAI = 'DA_XUAT'
+
+UNION ALL
+SELECT G.MASP, DATEADD(hour, 7, G.NGAY_NHAP_LAI), G.MADH,
+    N'Hoàn online', N'Nhập lại hàng hoàn', G.SOLUONG_GIU,
+    G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0), 0, 0
+FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
+WHERE G.TRANGTHAI = 'DA_XUAT' AND G.NGAY_NHAP_LAI IS NOT NULL;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBienDongKho
     @TuNgay DATE,
     @DenNgay DATE,
@@ -3938,51 +4083,6 @@ BEGIN
         SELECT CONVERT(DATE, @TuNgay) AS START_DATE,
             DATEADD(DAY, 1, CONVERT(DATE, @DenNgay)) AS END_EXCLUSIVE
     ),
-    Movements AS (
-        SELECT CT.MASP, PN.NGAYNHAP AS NGAY, PN.MAPN AS CHUNG_TU,
-            N'Phiếu nhập' AS LOAI_CHUNG_TU, N'Nhập hàng' AS LOAI,
-            SUM(COALESCE(CT.SOLUONG, 0)) AS SL_NHAP,
-            SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0)) AS GT_NHAP,
-            CAST(0 AS BIGINT) AS SL_XUAT,
-            CAST(0 AS DECIMAL(18, 2)) AS GT_XUAT
-        FROM dbo.PHIEU_NHAP PN
-        INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
-        WHERE ISNULL(PN.TRANGTHAI, 1) = 1
-        GROUP BY CT.MASP, PN.NGAYNHAP, PN.MAPN
-
-        UNION ALL
-
-        SELECT CT.MASP, HD.NGAYLAP, HD.MAHD,
-            N'Hóa đơn', N'Bán hàng',
-            CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
-            SUM(COALESCE(CT.SOLUONG, 0)),
-            SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.GIAVON, 0))
-        FROM dbo.HOA_DON HD
-        INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-        WHERE HD.TRANGTHAI = 1
-        GROUP BY CT.MASP, HD.NGAYLAP, HD.MAHD
-
-        UNION ALL
-
-        SELECT CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT,
-            N'Phiếu đổi trả', N'Đối trừ hàng trả / xuất hàng đổi',
-            CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
-            SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
-                     THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-              - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
-                         THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END),
-            (
-                SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
-                         THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-                - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
-                           THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-            ) * COALESCE(CTHD.GIAVON, 0)
-        FROM dbo.PHIEU_DOI_TRA PDT
-        INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
-        INNER JOIN dbo.CHI_TIET_HOA_DON CTHD
-            ON CTHD.MAHD = PDT.MAHD AND CTHD.MASP = CTDT.MASP
-        GROUP BY CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT, CTHD.GIAVON
-    ),
     MovementSummary AS (
         SELECT M.MASP,
             SUM(CASE WHEN M.NGAY < B.START_DATE THEN M.SL_NHAP - M.SL_XUAT ELSE 0 END) AS TON_DAU,
@@ -3990,7 +4090,7 @@ BEGIN
             SUM(CASE WHEN M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE THEN M.GT_NHAP ELSE 0 END) AS GT_NHAP,
             SUM(CASE WHEN M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE THEN M.SL_XUAT ELSE 0 END) AS SL_XUAT,
             SUM(CASE WHEN M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE THEN M.GT_XUAT ELSE 0 END) AS GT_XUAT
-        FROM Movements M
+        FROM dbo.vw_BienDongKho M
         CROSS JOIN Bounds B
         GROUP BY M.MASP
     )
@@ -4027,63 +4127,18 @@ BEGIN
         SELECT CONVERT(DATE, @TuNgay) AS START_DATE,
             DATEADD(DAY, 1, CONVERT(DATE, @DenNgay)) AS END_EXCLUSIVE
     ),
-    Movements AS (
-        SELECT CT.MASP, PN.NGAYNHAP AS NGAY, PN.MAPN AS CHUNG_TU,
-            N'Phiếu nhập' AS LOAI_CHUNG_TU, N'Nhập hàng' AS LOAI,
-            SUM(COALESCE(CT.SOLUONG, 0)) AS SL_NHAP,
-            SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.DONGIA, 0)) AS GT_NHAP,
-            CAST(0 AS BIGINT) AS SL_XUAT,
-            CAST(0 AS DECIMAL(18, 2)) AS GT_XUAT
-        FROM dbo.PHIEU_NHAP PN
-        INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
-        WHERE ISNULL(PN.TRANGTHAI, 1) = 1
-        GROUP BY CT.MASP, PN.NGAYNHAP, PN.MAPN
-
-        UNION ALL
-
-        SELECT CT.MASP, HD.NGAYLAP, HD.MAHD,
-            N'Hóa đơn', N'Bán hàng',
-            CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
-            SUM(COALESCE(CT.SOLUONG, 0)),
-            SUM(COALESCE(CT.SOLUONG, 0) * COALESCE(CT.GIAVON, 0))
-        FROM dbo.HOA_DON HD
-        INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-        WHERE HD.TRANGTHAI = 1
-        GROUP BY CT.MASP, HD.NGAYLAP, HD.MAHD
-
-        UNION ALL
-
-        SELECT CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT,
-            N'Phiếu đổi trả', N'Đối trừ hàng trả / xuất hàng đổi',
-            CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
-            SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
-                     THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-              - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
-                         THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END),
-            (
-                SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
-                         THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-                - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
-                           THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-            ) * COALESCE(CTHD.GIAVON, 0)
-        FROM dbo.PHIEU_DOI_TRA PDT
-        INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
-        INNER JOIN dbo.CHI_TIET_HOA_DON CTHD
-            ON CTHD.MAHD = PDT.MAHD AND CTHD.MASP = CTDT.MASP
-        GROUP BY CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT, CTHD.GIAVON
-    ),
     Opening AS (
         SELECT SP.MASP,
             COALESCE(SUM(CASE WHEN M.NGAY < B.START_DATE
                 THEN M.SL_NHAP - M.SL_XUAT ELSE 0 END), 0) AS TON_DAU
         FROM dbo.SAN_PHAM SP
         CROSS JOIN Bounds B
-        LEFT JOIN Movements M ON M.MASP = SP.MASP
+        LEFT JOIN dbo.vw_BienDongKho M ON M.MASP = SP.MASP
         GROUP BY SP.MASP
     ),
     PeriodMovements AS (
         SELECT M.*
-        FROM Movements M
+        FROM dbo.vw_BienDongKho M
         CROSS JOIN Bounds B
         WHERE M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE
     ),
@@ -4117,7 +4172,7 @@ BEGIN
         INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = O.MASP
         WHERE (
             COALESCE(SP.IS_DELETED, 0) = 0
-            OR EXISTS (SELECT 1 FROM Movements M WHERE M.MASP = SP.MASP)
+            OR EXISTS (SELECT 1 FROM dbo.vw_BienDongKho M WHERE M.MASP = SP.MASP)
         )
           AND EXISTS (
               SELECT 1

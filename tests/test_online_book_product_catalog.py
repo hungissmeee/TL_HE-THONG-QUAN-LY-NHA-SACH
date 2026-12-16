@@ -17,6 +17,10 @@ def valid_ean13(value):
     return checksum % 10 == 0
 
 
+@unittest.skipUnless(
+    (Path(__file__).resolve().parents[1] / "data" / "book_products.tsv").is_file(),
+    "Optional catalog fixture book_products.tsv is absent",
+)
 class OnlineBookProductCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

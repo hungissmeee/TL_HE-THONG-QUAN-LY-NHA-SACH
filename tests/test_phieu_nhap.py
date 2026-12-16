@@ -165,7 +165,7 @@ class ImportServiceTests(unittest.TestCase):
         history_check = procedure.index("FROM dbo.HOA_DON HD")
         stock_reversal = procedure.index("UPDATE SP")
         self.assertLess(product_lock, history_check)
-        self.assertIn("SP.SLTON < D.SOLUONG", procedure)
+        self.assertIn("SP.SLTON - COALESCE(H.GIU, 0) < D.SOLUONG", procedure)
         self.assertLess(history_check, stock_reversal)
         self.assertIn("GIA_TRI_NHAP", procedure)
         self.assertIn("GIA_TRI_CON_LAI", procedure)

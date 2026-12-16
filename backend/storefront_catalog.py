@@ -1,19 +1,16 @@
 """Đọc danh mục và tồn khả dụng trong cùng giao dịch với giỏ hàng hoặc đơn hàng."""
 
-from decimal import Decimal
+import os
+from decimal import Decimal, InvalidOperation
+
+from fastapi import HTTPException
 
 from backend.product_urls import build_product_url
 
 
 # Chỉ ghép các đoạn SQL cố định. Tham số tìm kiếm và mã sản phẩm luôn qua ODBC.
 _ACTIVE_HOLDS = """
-    OUTER APPLY (
-        SELECT SUM(GH.SOLUONG_GIU) AS GIU
-        FROM dbo.GIU_HANG_DON_HANG GH
-        WHERE GH.MASP = SP.MASP
-          AND GH.TRANGTHAI = 'DANG_GIU'
-          AND GH.HAN_GIU > SYSUTCDATETIME()
-    ) H
+    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
 """
 _AVAILABLE = "SP.SLTON - COALESCE(H.GIU, 0)"
 _PRODUCT_JOINS = """
@@ -63,7 +60,7 @@ def available_stock(cursor, product_code: str) -> int | None:
         SELECT {_AVAILABLE}
         FROM dbo.SAN_PHAM SP
         {_ACTIVE_HOLDS}
-        WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1;
+        WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0;
     """, product_code)
     row = cursor.fetchone()
     return None if row is None else max(0, int(row[0]))
@@ -79,10 +76,20 @@ def checkout_products(cursor, product_codes: list[str]) -> dict:
         FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
         {_ACTIVE_HOLDS}
         WHERE SP.MASP IN ({placeholders})
-          AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
+          AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
         ORDER BY SP.MASP;
     """, *product_codes)
     return {str(row[0]): row for row in cursor.fetchall()}
+
+
+def shipping_fee() -> Decimal:
+    try:
+        fee = Decimal(os.getenv("BOOKSTORE_ONLINE_SHIPPING_FEE", "30000"))
+        if fee.is_finite() and 0 <= fee < 10**13 and fee == fee.quantize(Decimal("0.01")):
+            return fee
+    except InvalidOperation:
+        pass
+    raise HTTPException(status_code=503, detail="Cấu hình phí vận chuyển không hợp lệ.")
 
 
 def cart_payload(cursor, cart_id: int) -> dict:
@@ -90,7 +97,8 @@ def cart_payload(cursor, cart_id: int) -> dict:
         SELECT
             CT.MASP, SP.TENSP, SP.GIABAN, SP.VAT,
             CT.SOLUONG, A.URL_ANH,
-            {_AVAILABLE} AS SL_KHA_DUNG,
+            CASE WHEN SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
+                 THEN {_AVAILABLE} ELSE 0 END AS SL_KHA_DUNG,
             S.ISBN, S.NAMXB, NXB.TENNXB,
             {_AUTHOR_NAMES} AS AUTHORS,
             {_GENRE_NAMES} AS GENRES,
@@ -130,7 +138,12 @@ def cart_payload(cursor, cart_id: int) -> dict:
             "short_description": row[15],
             "description": row[16],
         })
-    return {"cart_id": cart_id, "items": items, "subtotal": total, "item_count": sum(x["quantity"] for x in items)}
+    fee = shipping_fee() if items else Decimal("0")
+    return {
+        "cart_id": cart_id, "items": items, "subtotal": total,
+        "shipping_fee": fee, "total": total + fee,
+        "item_count": sum(x["quantity"] for x in items),
+    }
 
 
 def _counts(rows) -> list[dict]:
@@ -152,7 +165,7 @@ def list_genres(cursor) -> dict:
         LEFT JOIN dbo.SAN_PHAM SP
             ON SP.MASP = TTL.MASP
            AND SP.IS_DELETED = 0
-           AND SP.HIEN_THI_ONLINE = 1
+           AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
         WHERE ISNULL(TL.IS_DELETED, 0) = 0
         GROUP BY TL.MATL, TL.TENTL
         ORDER BY TL.TENTL, TL.MATL;
@@ -168,7 +181,7 @@ def list_genres(cursor) -> dict:
         LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
         LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
         WHERE SP.IS_DELETED = 0
-          AND SP.HIEN_THI_ONLINE = 1
+          AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
           AND (S.MASP IS NOT NULL OR SPK.MASP IS NOT NULL)
         GROUP BY
             CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END,
@@ -208,7 +221,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
         {_PRIMARY_IMAGE}
         {_ACTIVE_HOLDS}
         WHERE SP.IS_DELETED = 0
-          AND SP.HIEN_THI_ONLINE = 1
+          AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
           AND (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
                OR SP.MASP LIKE N'%' + ? + N'%'
                OR S.ISBN LIKE N'%' + ? + N'%'
@@ -273,7 +286,7 @@ def get_product(cursor, product_code: str) -> dict | None:
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_ACTIVE_HOLDS}
-        WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
+        WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
           AND SP.MASP = ?;
     """, product_code)
     row = cursor.fetchone()

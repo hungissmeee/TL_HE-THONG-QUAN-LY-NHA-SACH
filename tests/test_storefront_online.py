@@ -1,6 +1,7 @@
 """Tests for storefront security helpers and payment signature construction."""
 
 import os
+import secrets
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -42,6 +43,9 @@ from backend.online_security import (
 from backend.vnpay import (
     VnpayConfigurationError, build_payment_url, configuration, sign, verify_response,
 )
+
+
+TEST_SIGNING_KEY = secrets.token_hex(32)
 
 
 class StorefrontSecurityTests(unittest.TestCase):
@@ -215,6 +219,16 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
         ).save_address)
+
+    def test_blank_optional_email_is_normalized_for_both_payment_methods(self):
+        for method in ("COD", "VNPAY"):
+            order = dict(receiver_name="Nguyễn An", receiver_phone="0912345678",
+                         province_code="48", commune_code="20242", address_detail="12 Nguyễn Văn Linh",
+                         payment_method=method)
+            for value in (None, "", "   "):
+                self.assertIsNone(OrderCreate(**order, receiver_email=value).receiver_email)
+            with self.assertRaises(ValueError):
+                OrderCreate(**order, receiver_email="invalid")
 
     def test_order_rejects_codes_with_wrong_lengths(self):
         with self.assertRaises(Exception):
@@ -716,8 +730,8 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["stock_quantity"], 3)
         self.assertIn("SP.SLTON - COALESCE(H.GIU, 0)", connection.fake_cursor.query)
         self.assertNotIn("SP.SLUG", connection.fake_cursor.query)
-        self.assertIn("GH.TRANGTHAI = 'DANG_GIU'", connection.fake_cursor.query)
-        self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", connection.fake_cursor.query)
+        self.assertIn("dbo.vw_SoLuongGiuOnline", connection.fake_cursor.query)
+        self.assertIn("SP.GIABAN > 0", connection.fake_cursor.query)
         self.assertTrue(connection.fake_cursor.closed)
 
     def test_product_list_returns_generic_fields_and_accepts_product_type_filter(self):
@@ -793,7 +807,7 @@ class VnpaySignatureTests(unittest.TestCase):
     def setUp(self):
         environment = patch.dict(os.environ, {
             "BOOKSTORE_VNPAY_TMN_CODE": "DEMO1234",
-            "BOOKSTORE_VNPAY_HASH_SECRET": "secret-test-key",
+            "BOOKSTORE_VNPAY_HASH_SECRET": TEST_SIGNING_KEY,
             "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
             "BOOKSTORE_VNPAY_RETURN_URL": "http://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
             "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
@@ -809,10 +823,10 @@ class VnpaySignatureTests(unittest.TestCase):
             "vnp_ResponseCode": "00",
             "vnp_TransactionStatus": "00",
         }
-        params["vnp_SecureHash"] = sign(params, "secret-test-key")
-        self.assertTrue(verify_response(params, "secret-test-key"))
+        params["vnp_SecureHash"] = sign(params, TEST_SIGNING_KEY)
+        self.assertTrue(verify_response(params, TEST_SIGNING_KEY))
         params["vnp_Amount"] = "12500001"
-        self.assertFalse(verify_response(params, "secret-test-key"))
+        self.assertFalse(verify_response(params, TEST_SIGNING_KEY))
 
     def test_default_payment_endpoint_matches_vnpay_test_registration(self):
         with patch.dict(os.environ, {"BOOKSTORE_VNPAY_PAYMENT_URL": ""}):
@@ -820,6 +834,14 @@ class VnpaySignatureTests(unittest.TestCase):
                 configuration()["payment_url"],
                 "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html",
             )
+
+    def test_vnpay_retry_cannot_outlive_original_utc_reservation(self):
+        now = datetime(2026, 1, 1, 8, 14, tzinfo=timezone.utc)
+        url = build_payment_url(123, Decimal("125000"), "DH123", "127.0.0.1",
+                                now=now, hold_until_utc=datetime(2026, 1, 1, 8, 15))
+        self.assertEqual(parse_qs(urlparse(url).query)["vnp_ExpireDate"], ["20260101151500"])
+        with self.assertRaises(ValueError):
+            build_payment_url(123, Decimal("125000"), "DH123", "127.0.0.1", now=now, hold_until_utc=now)
 
     def test_payment_url_uses_vnpay_amount_minor_units_and_signature(self):
         url = build_payment_url(
@@ -833,7 +855,7 @@ class VnpaySignatureTests(unittest.TestCase):
         self.assertEqual(query["vnp_Version"], "2.1.0")
         self.assertEqual(query["vnp_CreateDate"], "20261214100000")
         self.assertEqual(query["vnp_ExpireDate"], "20261214101500")
-        self.assertTrue(verify_response(query, "secret-test-key"))
+        self.assertTrue(verify_response(query, TEST_SIGNING_KEY))
 
     def test_payment_url_converts_aware_utc_time_to_vietnam_utc_plus_7(self):
         url = build_payment_url(
@@ -896,7 +918,7 @@ class VnpayReturnRouteTests(unittest.TestCase):
         }):
             with patch(
                 "backend.routes.storefront.vnpay_configuration",
-                return_value={"tmn_code": "DEMO1234", "secret": "secret-test-key"},
+                return_value={"tmn_code": "DEMO1234", "secret": TEST_SIGNING_KEY},
             ), patch("backend.routes.storefront.verify_response", return_value=True):
                 response = vnpay_return(request)
 
@@ -916,7 +938,7 @@ class _FakeVnpayCursor:
         payment_status="CHO_THANH_TOAN",
         order_status="CHO_XAC_NHAN",
         order_payment_status="CHO_THANH_TOAN",
-        hold_check=(1, 0),
+        hold_check=(1, 0, datetime(2030, 1, 1)),
     ):
         self.payment_status = payment_status
         self.order_status = order_status
@@ -967,7 +989,7 @@ class VnpayIpnProcessingTests(unittest.TestCase):
     def setUp(self):
         self.config_patch = patch(
             "backend.routes.storefront.vnpay_configuration",
-            return_value={"tmn_code": "DEMO1234", "secret": "secret-test-key"},
+            return_value={"tmn_code": "DEMO1234", "secret": TEST_SIGNING_KEY},
         )
         self.config_patch.start()
         self.addCleanup(self.config_patch.stop)
@@ -1034,6 +1056,22 @@ class VnpayIpnProcessingTests(unittest.TestCase):
         self.assertEqual(connection.rollback_count, 1)
         self.assertEqual(connection.commit_count, 0)
 
+    def test_late_capture_on_cancelled_payment_requires_a_single_refund(self):
+        connection = _FakeVnpayConnection(
+            order_status="DA_HUY", order_payment_status="THAT_BAI", payment_status="THAT_BAI",
+        )
+        self.assertEqual(_process_vnpay_ipn(connection, self.valid_params())[0], "00")
+        sql = " ".join(query for query, _ in connection.fake_cursor.queries)
+        self.assertIn("SET TRANGTHAI = 'CHO_HOAN_TIEN'", sql)
+        self.assertIn("SET TRANGTHAI_THANH_TOAN = 'CHO_HOAN_TIEN'", sql)
+        self.assertIn("LICH_SU_DON_HANG", sql)
+        self.assertNotIn("SET HAN_GIU = NULL", sql)
+        self.assertEqual(connection.commit_count, 1)
+        for state in ("CHO_HOAN_TIEN", "DA_HOAN_TIEN"):
+            repeated = _FakeVnpayConnection(payment_status=state)
+            self.assertEqual(_process_vnpay_ipn(repeated, self.valid_params())[0], "02")
+            self.assertEqual(repeated.commit_count, 0)
+
     def test_successful_ipn_commits_payment_and_keeps_order_for_fulfilment(self):
         connection = _FakeVnpayConnection()
 
@@ -1045,7 +1083,7 @@ class VnpayIpnProcessingTests(unittest.TestCase):
         sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
         self.assertIn("SET TRANGTHAI = 'THANH_CONG'", sql)
         self.assertIn("SET TRANGTHAI_THANH_TOAN = 'THANH_CONG'", sql)
-        self.assertIn("SET HAN_GIU = DATEADD(hour, 48", sql)
+        self.assertIn("SET HAN_GIU = NULL", sql)
         self.assertTrue(connection.fake_cursor.closed)
 
     def test_duplicate_success_callback_is_acknowledged_without_second_update(self):

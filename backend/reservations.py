@@ -1,0 +1,71 @@
+"""Shared stock operations. The caller owns the SQL transaction."""
+
+from datetime import datetime
+
+
+def lock_stock(cursor) -> bool:
+    cursor.execute("""
+        DECLARE @lock_result INT;
+        EXEC @lock_result = sys.sp_getapplock
+            @Resource = N'BookHubOnline:StockReservation',
+            @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction',
+            @LockTimeout = 10000;
+        SELECT @lock_result;
+    """)
+    row = cursor.fetchone()
+    return row is not None and int(row[0]) >= 0
+
+
+def payment_deadline(cursor, order_code: str) -> datetime | None:
+    """Return the earliest UTC deadline only when every line is still covered."""
+    cursor.execute("""
+        SELECT COUNT_BIG(*),
+               SUM(CASE WHEN GH.MASP IS NULL OR GH.SOLUONG_GIU <> CT.SOLUONG
+                        THEN 1 ELSE 0 END),
+               MIN(GH.HAN_GIU)
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+        LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
+            ON GH.MADH = CT.MADH AND GH.MASP = CT.MASP
+           AND GH.TRANGTHAI = 'DANG_GIU' AND GH.HAN_GIU > SYSUTCDATETIME()
+        WHERE CT.MADH = ?;
+    """, order_code)
+    row = cursor.fetchone()
+    return row[2] if row and row[0] and not row[1] else None
+
+
+def expire_order(cursor, order_code: str, previous_status: str) -> None:
+    """Close an unpaid locked order together with its holds and payment."""
+    cursor.execute("""
+        UPDATE dbo.GIU_HANG_DON_HANG
+        SET TRANGTHAI = CASE
+                WHEN HAN_GIU <= SYSUTCDATETIME() THEN 'HET_HAN'
+                ELSE 'DA_GIAI_PHONG'
+            END,
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+    """, order_code)
+    cursor.execute("""
+        UPDATE dbo.GIAO_DICH_THANH_TOAN
+        SET TRANGTHAI = 'HET_HAN',
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ?
+          AND PHUONG_THUC IN ('VNPAY', 'COD')
+          AND TRANGTHAI = 'CHO_THANH_TOAN';
+    """, order_code)
+    cursor.execute("""
+        UPDATE dbo.DON_HANG_ONLINE
+        SET TRANGTHAI = 'DA_HUY',
+            TRANGTHAI_THANH_TOAN = 'HET_HAN',
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ?
+          AND TRANGTHAI = ?
+          AND TRANGTHAI_THANH_TOAN IN ('CHO_THANH_TOAN', 'COD_CHO_THU');
+    """, order_code, previous_status)
+    cursor.execute("""
+        INSERT INTO dbo.LICH_SU_DON_HANG
+            (MADH, TRANGTHAI_CU, TRANGTHAI_MOI,
+             NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+        VALUES (?, ?, 'DA_HUY', 'HE_THONG', N'BOOKHUB_EXPIRY',
+                N'Đơn hết hạn giữ hàng. Hệ thống tự động hủy đơn và giải phóng giữ hàng.');
+    """, order_code, previous_status)

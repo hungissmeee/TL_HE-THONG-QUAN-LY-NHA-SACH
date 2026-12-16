@@ -111,7 +111,7 @@ class HoaDonRepository:
             cursor.execute("""
                 SELECT
                     V.MASP, V.TENSP, V.DVT, V.GIABAN,
-                    V.SLTON, V.VAT, V.BARCODE, V.ISBN, V.NAMXB,
+                    V.SL_KHA_DUNG, V.VAT, V.BARCODE, V.ISBN, V.NAMXB,
                     V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU,
                     (SELECT STRING_AGG(TG.TENTG, N', ')
                      FROM dbo.THUOC_TG TTG
@@ -129,7 +129,7 @@ class HoaDonRepository:
                     WHERE MASP = V.MASP
                     ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
                 ) A
-                WHERE V.IS_DELETED = 0 AND V.SLTON > 0
+                WHERE V.IS_DELETED = 0 AND V.SL_KHA_DUNG > 0 AND V.GIABAN > 0
                 ORDER BY V.TENSP, V.MASP
             """)
             keys = (

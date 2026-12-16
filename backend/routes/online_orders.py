@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
+from backend import reservations
 
 logger = logging.getLogger("bookstore.web.online_orders")
 router = APIRouter(prefix="/api/v1/online-orders", tags=["online-orders"])
@@ -418,6 +419,109 @@ def _validate_manual_order_status(status: str) -> None:
         )
 
 
+def _cancel_payment(cursor, order_code: str, payment_status: str) -> None:
+    if payment_status in {"CHO_HOAN_TIEN", "DA_HOAN_TIEN", "COD_DA_THU"}:
+        raise HTTPException(status_code=409, detail="Giao dịch cần đối soát trước khi hủy.")
+    paid = payment_status == "THANH_CONG"
+    target = "CHO_HOAN_TIEN" if paid else "THAT_BAI"
+    cursor.execute("""
+        UPDATE dbo.GIAO_DICH_THANH_TOAN
+        SET TRANGTHAI = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ? AND TRANGTHAI = ?;
+    """, target, order_code, "THANH_CONG" if paid else "CHO_THANH_TOAN")
+    if paid and cursor.rowcount != 1:
+        raise HTTPException(status_code=409, detail="Cần đối soát giao dịch đã thu trước khi hủy.")
+    cursor.execute("""
+        UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI_THANH_TOAN = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ? AND TRANGTHAI_THANH_TOAN = ?;
+    """, target, order_code, payment_status)
+
+
+def _confirm_holds(cursor, order_code: str) -> None:
+    cursor.execute("""
+        SELECT COUNT_BIG(*), COUNT_BIG(G.MASP)
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE C
+        LEFT JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK)
+          ON G.MADH = C.MADH AND G.MASP = C.MASP AND G.SOLUONG_GIU = C.SOLUONG
+         AND G.TRANGTHAI = 'DANG_GIU' AND (G.HAN_GIU IS NULL OR G.HAN_GIU > SYSUTCDATETIME())
+        WHERE C.MADH = ?;
+    """, order_code)
+    expected, covered = cursor.fetchone()
+    if not expected or expected != covered:
+        raise HTTPException(status_code=409, detail="Giữ hàng thiếu hoặc hết hạn. Cần kiểm tra và xử lý hủy đơn.")
+    cursor.execute("""
+        UPDATE dbo.GIU_HANG_DON_HANG SET HAN_GIU = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+    """, order_code)
+
+
+def _dispatch_order(cursor, order_code: str) -> None:
+    cursor.execute("""
+        SELECT
+            CT.MASP,
+            CT.SOLUONG,
+            GH.SOLUONG_GIU,
+            GH.TRANGTHAI,
+            CASE
+                WHEN GH.MASP IS NOT NULL
+                 AND GH.TRANGTHAI = 'DANG_GIU'
+                 AND (GH.HAN_GIU IS NULL OR GH.HAN_GIU > SYSUTCDATETIME())
+                 AND GH.SOLUONG_GIU = CT.SOLUONG
+                 AND SP.MASP IS NOT NULL
+                THEN 1 ELSE 0
+            END AS GIU_HANG_HOP_LE,
+            SP.SLTON - COALESCE(H.GIU, 0) + GH.SOLUONG_GIU
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
+            ON GH.MADH = CT.MADH
+           AND GH.MASP = CT.MASP
+        LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+            ON SP.MASP = CT.MASP
+        LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = CT.MASP
+        WHERE CT.MADH = ?
+        ORDER BY CT.MASP;
+    """, order_code)
+    order_lines = cursor.fetchall()
+    if not order_lines or any(int(line[4] or 0) != 1 for line in order_lines):
+        raise HTTPException(
+            status_code=409,
+            detail="Một hoặc nhiều dòng giữ hàng bị thiếu, sai số lượng hoặc đã hết hạn. Không thể xuất kho.",
+        )
+
+    insufficient = next(
+        (
+            line for line in order_lines
+            if line[5] is None or int(line[5]) < int(line[1])
+        ),
+        None,
+    )
+    if insufficient is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Tồn kho sản phẩm {insufficient[0]} không đủ để xuất.",
+        )
+
+    cursor.execute("""
+        UPDATE SP SET SLTON = SP.SLTON - CT.SOLUONG
+        FROM dbo.SAN_PHAM SP
+        JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MASP = SP.MASP
+        WHERE CT.MADH = ? AND SP.SLTON >= CT.SOLUONG;
+    """, order_code)
+    if cursor.rowcount != len(order_lines):
+        raise HTTPException(status_code=409, detail="Tồn kho vừa thay đổi. Không thể xuất hàng.")
+
+    cursor.execute("""
+        UPDATE G SET TRANGTHAI = 'DA_XUAT', NGAYCAPNHAT = SYSUTCDATETIME(),
+                     GIAVON_XUAT = SP.GIANHAP
+        FROM dbo.GIU_HANG_DON_HANG G
+        JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
+        WHERE G.MADH = ? AND G.TRANGTHAI = 'DANG_GIU'
+          AND (G.HAN_GIU IS NULL OR G.HAN_GIU > SYSUTCDATETIME());
+    """, order_code)
+    if cursor.rowcount != len(order_lines):
+        raise HTTPException(status_code=409, detail="Giữ hàng đã thay đổi. Đã hoàn tác xuất kho.")
+
+
 @router.patch("/{order_code}/status")
 def update_online_order_status(
     order_code: str,
@@ -428,22 +532,10 @@ def update_online_order_status(
     manager = is_admin or role.casefold() == "quản lý"
     if payload.status == "DA_HUY" and not manager:
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hủy đơn online.")
-    if payload.status == "DA_HOAN_TAT" and not manager:
-        raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hoàn tất đơn hàng.")
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
-        cursor.execute("""
-            DECLARE @lock_result INT;
-            EXEC @lock_result = sys.sp_getapplock
-                @Resource = N'BookHubOnline:StockReservation',
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 10000;
-            SELECT @lock_result;
-        """)
-        lock_row = cursor.fetchone()
-        if lock_row is None or int(lock_row[0]) < 0:
+        if not reservations.lock_stock(cursor):
             raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
         cursor.execute("""
             SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN
@@ -458,32 +550,16 @@ def update_online_order_status(
             raise HTTPException(status_code=409, detail=f"Không thể chuyển đơn từ {current_status} sang {payload.status}.")
         _validate_manual_order_status(payload.status)
         if payload.status == "DA_HUY":
-            if payment_status in {"THANH_CONG", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"}:
-                raise HTTPException(status_code=409, detail="Đơn đã thanh toán online. Hãy xử lý hoàn tiền trước khi hủy.")
+            _cancel_payment(cursor, order_code, payment_status)
             cursor.execute("""
                 UPDATE dbo.GIU_HANG_DON_HANG
                 SET TRANGTHAI = 'DA_GIAI_PHONG', NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
             """, order_code)
-            cursor.execute("""
-                UPDATE dbo.GIAO_DICH_THANH_TOAN
-                SET TRANGTHAI = 'THAT_BAI', NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
-            """, order_code)
-            cursor.execute("""
-                UPDATE dbo.DON_HANG_ONLINE
-                SET TRANGTHAI_THANH_TOAN = 'THAT_BAI',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ?
-                  AND TRANGTHAI_THANH_TOAN IN (
-                      'CHUA_THANH_TOAN', 'CHO_THANH_TOAN', 'COD_CHO_THU'
-                  );
-            """, order_code)
         elif payload.status == "DA_XAC_NHAN":
-            if payment_status == "THAT_BAI":
-                raise HTTPException(status_code=409, detail="Thanh toán online thất bại; khách hàng cần đặt đơn mới.")
-            if payment_status == "CHO_THANH_TOAN":
-                raise HTTPException(status_code=409, detail="Đơn đang chờ thanh toán VNPay.")
+            if payment_status not in {"COD_CHO_THU", "THANH_CONG"}:
+                raise HTTPException(status_code=409, detail="Đơn đang chờ thanh toán VNPay hoặc giao dịch không hợp lệ.")
+            _confirm_holds(cursor, order_code)
         elif payload.status == "DANG_GIAO":
             if payment_status not in {"THANH_CONG", "COD_CHO_THU", "COD_DA_THU"}:
                 raise HTTPException(
@@ -491,85 +567,8 @@ def update_online_order_status(
                     detail="Thanh toán chưa hợp lệ hoặc chưa được xác nhận. Không thể xuất kho.",
                 )
 
-            cursor.execute("""
-                SELECT
-                    CT.MASP,
-                    CT.SOLUONG,
-                    GH.SOLUONG_GIU,
-                    GH.TRANGTHAI,
-                    CASE
-                        WHEN GH.MASP IS NOT NULL
-                         AND GH.TRANGTHAI = 'DANG_GIU'
-                         AND GH.HAN_GIU > SYSUTCDATETIME()
-                         AND GH.SOLUONG_GIU = CT.SOLUONG
-                         AND SP.MASP IS NOT NULL
-                        THEN 1 ELSE 0
-                    END AS GIU_HANG_HOP_LE,
-                    SP.SLTON
-                FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WITH (UPDLOCK, HOLDLOCK)
-                LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
-                    ON GH.MADH = CT.MADH
-                   AND GH.MASP = CT.MASP
-                LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
-                    ON SP.MASP = CT.MASP
-                WHERE CT.MADH = ?
-                ORDER BY CT.MASP;
-            """, order_code)
-            order_lines = cursor.fetchall()
-            if not order_lines or any(int(line[4] or 0) != 1 for line in order_lines):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Một hoặc nhiều dòng giữ hàng bị thiếu, sai số lượng hoặc đã hết hạn. Không thể xuất kho.",
-                )
-
-            insufficient = next(
-                (
-                    line for line in order_lines
-                    if line[5] is None or int(line[5]) < int(line[1])
-                ),
-                None,
-            )
-            if insufficient is not None:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Tồn kho sản phẩm {insufficient[0]} không đủ để xuất.",
-                )
-
-            for product_code, quantity, _, _, _, _ in order_lines:
-                cursor.execute("""
-                    UPDATE dbo.SAN_PHAM
-                    SET SLTON = SLTON - ?
-                    WHERE MASP = ? AND SLTON >= ?;
-                """, int(quantity), product_code, int(quantity))
-                if cursor.rowcount != 1:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Tồn kho sản phẩm {product_code} vừa thay đổi hoặc không đủ để xuất.",
-                    )
-
-            cursor.execute("""
-                UPDATE dbo.GIU_HANG_DON_HANG
-                SET TRANGTHAI = 'DA_XUAT', NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ?
-                  AND TRANGTHAI = 'DANG_GIU'
-                  AND HAN_GIU > SYSUTCDATETIME();
-            """, order_code)
-            if cursor.rowcount != len(order_lines):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Giữ hàng đã thay đổi trong lúc xuất kho. Giao dịch đã được hoàn tác.",
-                )
-        cursor.execute("""
-            UPDATE dbo.DON_HANG_ONLINE
-            SET TRANGTHAI = ?, MANV_XULY = ?, NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE MADH = ?;
-        """, payload.status, username, order_code)
-        cursor.execute("""
-            INSERT INTO dbo.LICH_SU_DON_HANG
-                (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
-                 NGUOI_CAP_NHAT, GHICHU)
-            VALUES (?, ?, ?, 'NHAN_VIEN', ?, ?);
-        """, order_code, current_status, payload.status, username, payload.note)
+            _dispatch_order(cursor, order_code)
+        _record_order_change(cursor, order_code, username, current_status, payload.status, payload.note)
         db.commit()
         return {"updated": True, "order_code": order_code, "previous_status": current_status, "status": payload.status}
     except HTTPException:
@@ -821,6 +820,13 @@ def update_online_shipment_status(
                     detail="Trạng thái đơn hàng không còn phù hợp để xác nhận giao thành công.",
                 )
 
+        elif payload.status == "DA_HOAN_VE":
+            if order_status != "DANG_GIAO":
+                raise HTTPException(status_code=409, detail="Đơn hàng không còn đang giao.")
+            _record_order_change(cursor, order_code, username, order_status, "YEU_CAU_HOAN_TRA",
+                                 f"Vận đơn {shipment_id} đã hoàn về. Chờ kiểm nhận hàng.")
+            order_status = "YEU_CAU_HOAN_TRA"
+
         db.commit()
         return {
             "updated": True,
@@ -882,5 +888,89 @@ def mark_cod_collected(
         db.rollback()
         logger.exception("Không thể xác nhận COD cho %s", order_code)
         raise HTTPException(status_code=400, detail="Không thể xác nhận đã thu COD.") from exc
+    finally:
+        cursor.close()
+
+class ReconciliationWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["restock", "redeliver", "confirm_refund"]
+    reference: str = Field(min_length=3, max_length=150)
+
+
+def _record_order_change(cursor, code, username, previous, status, note):
+    cursor.execute("""
+        UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI = ?, MANV_XULY = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ? AND TRANGTHAI = ?;
+    """, status, username, code, previous)
+    if cursor.rowcount != 1:
+        raise HTTPException(status_code=409, detail="Trạng thái đơn đã thay đổi.")
+    cursor.execute("""
+        INSERT INTO dbo.LICH_SU_DON_HANG
+            (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
+        VALUES (?, ?, ?, 'NHAN_VIEN', ?, ?);
+    """, code, previous, status, username, note)
+
+
+@router.post("/{order_code}/reconcile")
+def reconcile_order(order_code: str, payload: ReconciliationWrite,
+                    context: AuthenticatedContext = Depends(get_authenticated_context)):
+    """Record a physical inspection or a refund already verified outside BookHub."""
+    username, _, _ = _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(status_code=403, detail="Chỉ quản lý hoặc Admin được đối soát đơn.")
+    db = context.db.get_connection()
+    cursor = db.cursor()
+    try:
+        if not reservations.lock_stock(cursor):
+            raise HTTPException(status_code=409, detail="Kho đang bận. Vui lòng thử lại.")
+        cursor.execute("""
+            SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN FROM dbo.DON_HANG_ONLINE
+            WITH (UPDLOCK, HOLDLOCK) WHERE MADH = ?;
+        """, order_code)
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
+        previous, payment = row
+        if payload.action == "confirm_refund":
+            if previous != "DA_HUY" or payment != "CHO_HOAN_TIEN":
+                raise HTTPException(status_code=409, detail="Đơn không chờ hoàn tiền.")
+            cursor.execute("""
+                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                SET TRANGTHAI = 'DA_HOAN_TIEN', NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MADH = ? AND TRANGTHAI = 'CHO_HOAN_TIEN' AND PHUONG_THUC = 'VNPAY';
+            """, order_code)
+            if cursor.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Cần đối soát riêng các giao dịch của đơn.")
+            cursor.execute("""
+                UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI_THANH_TOAN = 'DA_HOAN_TIEN'
+                WHERE MADH = ?;
+            """, order_code)
+            status, note = previous, "Đã kiểm tra chứng từ hoàn tiền"
+        else:
+            if previous != "YEU_CAU_HOAN_TRA" or payment not in {"THANH_CONG", "COD_CHO_THU"}:
+                raise HTTPException(status_code=409, detail="Đơn không chờ kiểm nhận hàng hoàn.")
+            cursor.execute("""
+                SELECT TOP (1) TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+                WHERE MADH = ? ORDER BY MAVD DESC;
+            """, order_code)
+            shipment = cursor.fetchone()
+            if not shipment or shipment[0] != "DA_HOAN_VE":
+                raise HTTPException(status_code=409, detail="Vận đơn chưa hoàn về.")
+            if payload.action == "restock":
+                cursor.execute("EXEC dbo.sp_NhapLaiDonOnline ?;", order_code)
+                _cancel_payment(cursor, order_code, payment)
+                status, note = "DA_HUY", "Đã kiểm đủ và nhập lại toàn bộ hàng hoàn"
+            else:
+                status, note = "DANG_GIAO", "Đã kiểm nhận để giao lại, không trừ kho lần nữa"
+        _record_order_change(cursor, order_code, username, previous, status, f"{note}. Mã đối soát {payload.reference}")
+        db.commit()
+        return {"updated": True, "order_code": order_code, "status": status}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Không thể đối soát đơn %s", order_code)
+        raise HTTPException(status_code=409, detail="Không thể đối soát. Đã hoàn tác giao dịch.") from exc
     finally:
         cursor.close()

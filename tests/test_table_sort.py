@@ -2,6 +2,11 @@
 
 import os
 import unittest
+from pathlib import Path
+
+if not (Path(__file__).resolve().parents[1] / "ui").is_dir():
+    raise unittest.SkipTest("Desktop UI is absent on the web branch")
+
 from decimal import Decimal
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

@@ -2,7 +2,9 @@
 
 from decimal import Decimal
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from fastapi import HTTPException
 
 from backend import storefront_catalog
 from backend.product_urls import product_code_from_url_key
@@ -23,11 +25,24 @@ class StorefrontCatalogTests(unittest.TestCase):
         self.assertIn("WITH (UPDLOCK, HOLDLOCK)", checkout_sql)
         self.assertIn("IN (?,?)", checkout_sql)
         for sql in (stock_sql, checkout_sql):
-            self.assertIn("GH.TRANGTHAI = 'DANG_GIU'", sql)
-            self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", sql)
+            self.assertIn("dbo.vw_SoLuongGiuOnline", sql)
+            self.assertIn("SP.GIABAN > 0", sql)
             self.assertIn("SP.SLTON - COALESCE(H.GIU, 0)", sql)
             self.assertIn("SP.IS_DELETED = 0", sql)
             self.assertIn("SP.HIEN_THI_ONLINE = 1", sql)
+
+    def test_cart_quote_and_order_use_the_configured_fee(self):
+        cursor = Mock()
+        cursor.fetchall.return_value = [("SP001", "Bút", 12500, 0, 2, None, 3) + (None,) * 10]
+        with patch.dict("os.environ", BOOKSTORE_ONLINE_SHIPPING_FEE="17000"):
+            cart = storefront_catalog.cart_payload(cursor, 12)
+            self.assertEqual(cart["shipping_fee"], Decimal("17000"))
+            self.assertEqual(cart["total"], Decimal("42000"))
+        for bad in ("invalid", "Infinity", "-1", "0.005"):
+            with patch.dict("os.environ", BOOKSTORE_ONLINE_SHIPPING_FEE=bad):
+                with self.assertRaises(HTTPException) as caught:
+                    storefront_catalog.shipping_fee()
+                self.assertEqual(caught.exception.status_code, 503)
 
     def test_absent_product_differs_from_out_of_stock(self):
         cursor = Mock()

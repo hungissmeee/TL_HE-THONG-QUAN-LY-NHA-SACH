@@ -123,6 +123,8 @@ class SanPhamService:
             payload["short_description"] = short_description
             payload["description"] = description
             payload["show_online"] = bool(payload.get("show_online", False))
+            if payload["show_online"] and price <= 0:
+                raise ValueError("Cần đặt giá bán lớn hơn 0 trước khi hiển thị online.")
 
         return self.repository.save_product(payload, product_code=product_code)
 

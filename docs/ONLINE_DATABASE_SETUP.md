@@ -16,7 +16,7 @@ Mở SQL Server Management Studio bằng tài khoản DBA/sysadmin và làm theo
 Sao lưu và khôi phục sang một máy chủ thử nghiệm trước. Cả hai script đều dùng tên database cố định `CSDLQLNHASACH`. Kiểm tra tên máy chủ trong SSMS để tránh thao tác nhầm trên hệ thống thật.
 
 1. Đối chiếu các bảng với `database/script.sql`, đặc biệt là `THUOC_DMS` và bốn cột `SAN_PHAM.MO_TA_NGAN`, `MO_TA_CHI_TIET`, `HIEN_THI_ONLINE`, `NGAY_CAP_NHAT_WEB`. Nếu còn thiếu, cần chuyển đổi schema riêng trước khi áp dụng. Không chạy lại script cài mới trên dữ liệu cũ.
-2. Tạm dừng backend khi chuyển phiên bản. Chạy `database/sql_objects.sql` rồi triển khai backend cùng phiên bản. Script này không thêm hoặc xóa cột. Backend mới đọc thêm các trường từ `vw_ThongTinSanPham` và truyền nội dung web vào `sp_LuuSanPham`.
+2. Tạm dừng API và tác vụ nền. Chạy `database/upgrade_online_fulfillment.sql` trên bản sao trước rồi chạy `database/sql_objects.sql`. Kiểm tra danh sách đơn thiếu giữ hàng do script trả về. Triển khai backend và hai giao diện cùng phiên bản sau khi kiểm thử. Backend mới đọc thêm các trường từ `vw_ThongTinSanPham` và truyền nội dung web vào `sp_LuuSanPham`.
 3. Thử tạo và sửa sách, sản phẩm khác, chọn tác giả, thể loại và danh mục. Kiểm tra khi ẩn sản phẩm, khi bật lại và khi chỉ cập nhật thông tin tại quầy. Thử thêm vào giỏ, đặt hàng và kiểm tra số lượng khả dụng.
 4. Kiểm tra quyền của quản lý và nhân viên kho. Nội dung web và danh mục sách được ghi qua thủ tục. Các tích hợp cũ ghi trực tiếp các trường này cần chuyển sang thủ tục tương ứng. Quyền cập nhật `SLTON` khi xuất kho và quyền quản lý ảnh vẫn được giữ.
 
@@ -30,7 +30,7 @@ Khi cần quay lại bản trước, khôi phục cả database và backend tư�
 
 ## 2. Cấu hình file .env
 
-Mở file `.env` tại thư mục gốc repository. Điền thông tin SQL Login dịch vụ trùng với mật khẩu đặt trong `database/script.sql`:
+Trong file `.env` riêng ở thư mục gốc, nhập mật khẩu của tài khoản dịch vụ vào biến `BOOKSTORE_ONLINE_SQL_PASSWORD`. Mẫu bên dưới để trống giá trị này. Không lưu mật khẩu trong Git.
 
 ```dotenv
 BOOKSTORE_SQL_SERVER=localhost
@@ -40,7 +40,7 @@ BOOKSTORE_SQL_ENCRYPT=yes
 BOOKSTORE_TRUST_SERVER_CERTIFICATE=yes
 
 BOOKSTORE_ONLINE_SQL_USER=bookhub_online_api
-BOOKSTORE_ONLINE_SQL_PASSWORD="MAT_KHAU_DICH_VU_DA_DAT"
+BOOKSTORE_ONLINE_SQL_PASSWORD=
 ```
 
 `BOOKSTORE_TRUST_SERVER_CERTIFICATE=yes` phù hợp cho môi trường thử nghiệm hoặc SQL Server dùng chứng chỉ tự ký. Khi triển khai production, nên cấu hình chứng chỉ SQL Server tin cậy và chuyển sang `no`.
@@ -136,3 +136,11 @@ GO
 ```
 
 Hai giá trị cần trả về là `1`.
+
+## Tồn kho, hàng hoàn và đối soát VNPay
+
+- Cài mới dùng `script.sql` rồi `sql_objects.sql`. Khi nâng cấp từ bản trước, sao lưu và thử khôi phục trước khi dùng `upgrade_online_fulfillment.sql` rồi `sql_objects.sql`. Giữ API và tác vụ nền ở trạng thái dừng cho đến khi hoàn tất cả hai bước. Nếu nâng cấp thất bại, khôi phục bản sao lưu và phiên bản ứng dụng tương ứng.
+- `vw_SoLuongGiuOnline` dùng chung cho quầy và Shop. Đơn VNPay chờ tối đa 15 phút, đơn COD chưa xác nhận chờ 48 giờ. Sau khi trả tiền hoặc xác nhận COD, `HAN_GIU = NULL` giữ hàng đến khi xuất hoặc hủy. Các đơn cũ đã mất giữ hàng cần quản lý đối soát, hủy và xử lý hoàn tiền nếu đã thu. Không khôi phục giữ hàng đã hết hạn tự động.
+- Vận đơn hoàn về chuyển đơn sang chờ kiểm nhận. Quản lý chọn giao lại để lập vận đơn mới cho hàng đã xuất, hoặc nhập lại toàn bộ sau khi kiểm đủ và xác nhận hàng còn bán được. Với hàng thiếu hoặc hỏng, giữ đơn chờ kiểm nhận để đối soát thủ công.
+- Giá vốn xuất được chụp lúc giao hàng. Với dòng đã xuất trước nâng cấp và không có giá vốn, báo cáo và nhập lại dùng giá nhập hiện tại để ước tính. Thời điểm xuất và nhập lại lưu UTC, báo cáo chuyển sang giờ Việt Nam.
+- Đơn đã thu bị hủy hoặc được VNPay báo thu tiền muộn chuyển sang chờ hoàn tiền. Quản lý thực hiện hoàn tiền bên ngoài BookHub và kiểm tra chứng từ trước khi nhập mã xác nhận. Nút xác nhận chỉ ghi nhận kết quả, không gọi lệnh chuyển tiền. Với đơn hủy trước nâng cấp, đối chiếu sao kê VNPay vì callback thành công có thể đã bị bỏ qua.

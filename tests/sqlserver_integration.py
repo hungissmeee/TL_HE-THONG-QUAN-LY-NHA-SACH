@@ -111,6 +111,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "@ServicePassword NVARCHAR(4000) = NULL": f"@ServicePassword NVARCHAR(4000) = N'{temporary_password()}'",
             },
         )
+        execute_file(cls.master, "database/upgrade_online_fulfillment.sql")
         execute_file(cls.master, "database/sql_objects.sql")
         cls.database = connect("CSDLQLNHASACH")
 
@@ -582,6 +583,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(invalid_address_response.status_code, 422, invalid_address_response.text)
 
+            changed_quote = client.post(
+                "/api/v1/storefront/orders", json={**payload, "expected_total": 1},
+                headers={**headers, "Idempotency-Key": "ci-stale-price"},
+            )
+            self.assertEqual(changed_quote.status_code, 409, changed_quote.text)
             idempotency_key = "ci-http-checkout-001"
             checkout_headers = {**headers, "Idempotency-Key": idempotency_key}
             order_response = client.post(
@@ -1536,8 +1542,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 WHERE MADH = ? AND MASP = 'CI-PROD';
             """, success_order).fetchone()
             self.assertEqual(success_hold[0], "DANG_GIU")
-            forty_seven_hours = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=47)
-            self.assertGreater(success_hold[1], forty_seven_hours)
+            self.assertIsNone(success_hold[1], "Paid stock must remain held until dispatch")
 
             failed_payment = cursor.execute("""
                 SELECT TRANGTHAI, MA_GIAO_DICH_NCC
@@ -1661,8 +1666,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     """, order["order_code"], payment_id).fetchone()
                     self.assertIsNotNone(expired_state)
                     self.assertEqual(expired_state[0], "DA_HUY")
-                    self.assertEqual(expired_state[1], "CHO_THANH_TOAN")
-                    self.assertEqual(expired_state[2], "CHO_THANH_TOAN")
+                    self.assertEqual(expired_state[1], "HET_HAN")
+                    self.assertEqual(expired_state[2], "HET_HAN")
                     self.assertEqual(expired_state[3], "HET_HAN")
                 finally:
                     cursor.close()
@@ -1717,7 +1722,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         checkout_barrier = Barrier(2, timeout=20)
 
-        def prepare_and_checkout(worker_number: int):
+        def prepare_and_checkout(worker_number: int, sku: str = "CI-RACE"):
             with TestClient(app) as client:
                 session_response = client.get("/api/v1/storefront/session")
                 if session_response.status_code != 200:
@@ -1731,7 +1736,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
                 add_response = client.post(
                     "/api/v1/storefront/cart/items",
-                    json={"product_code": "CI-RACE", "quantity": 2},
+                    json={"product_code": sku, "quantity": 2},
                     headers=headers,
                 )
                 if add_response.status_code != 200:
@@ -1742,7 +1747,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 payload = {
                     "receiver_name": f"Concurrent Guest {worker_number}",
                     "receiver_phone": "0912345678",
-                    "receiver_email": f"race-{worker_number}@example.test",
+                    "receiver_email": "",
                     "province_code": "48",
                     "commune_code": "20242",
                     "address_detail": f"{worker_number} Race Street",
@@ -1804,6 +1809,39 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         finally:
             cursor.close()
 
+
+        # Same last two units, one real POS procedure and one HTTP checkout.
+        execute_batches(self.database, """
+            INSERT dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE)
+            VALUES ('CI-MIXED', N'POS and Shop', N'Quyển', 50000, 2, 0, 1);
+        """, "seed mixed race")
+        checkout_barrier = Barrier(2, timeout=20)
+
+        def counter_sale():
+            db = connect("CSDLQLNHASACH", user="admin", password=self.admin_password)
+            try:
+                checkout_barrier.wait()
+                db.cursor().execute("""
+                    EXEC dbo.sp_TaoHoaDon @MANV='admin', @TIENKHACHDUA=100000,
+                      @ChiTietJson=N'[{"product_code":"CI-MIXED","quantity":2,"price":50000,"vat":0}]';
+                """).fetchone()
+                return True
+            except pyodbc.Error as exc:
+                self.assertIn("51021", str(exc))
+                return False
+            finally:
+                db.close()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            pos = executor.submit(counter_sale)
+            shop = executor.submit(prepare_and_checkout, 3, "CI-MIXED")
+            sold = pos.result(timeout=45)
+            response = shop.result(timeout=45)
+        self.assertEqual(response.status_code, 409 if sold else 201, response.text)
+        row = self.database.cursor().execute("""
+            SELECT SLTON, SL_KHA_DUNG FROM dbo.vw_ThongTinSanPham WHERE MASP='CI-MIXED';
+        """).fetchone()
+        self.assertEqual(tuple(row), (0 if sold else 2, 0))
 
     def _run_expired_hold_checkout_scenario(self, app):
         from fastapi.testclient import TestClient
@@ -2438,6 +2476,36 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(after, before, "A rejected dispatch must not decrement any product stock.")
             finally:
                 cursor.close()
+
+        # A failed shipment is neither a second sale nor an automatic stock return.
+        returned = place_dispatch_test_order("RETURN")
+        prepare_for_dispatch(returned)
+        base = f"/api/v1/online-orders/{returned}"
+        before = snapshot_dispatch_stock()
+        with TestClient(warehouse_app) as warehouse, TestClient(manager_app) as manager:
+            dispatched = warehouse.patch(base + "/status", json={"status": "DANG_GIAO"})
+            self.assertEqual(dispatched.status_code, 200, dispatched.text)
+            out = snapshot_dispatch_stock()
+            self.assertEqual(out, {key: value - 1 for key, value in before.items()})
+            for decision in ("redeliver", "restock"):
+                created = warehouse.post(base + "/shipments", json={"carrier_name": "CI Logistics"})
+                self.assertEqual(created.status_code, 201, created.text)
+                shipment_id = created.json()["shipment_id"]
+                for step in ("GIAO_THAT_BAI", "DA_HOAN_VE"):
+                    result = warehouse.patch(base + f"/shipments/{shipment_id}/status", json={"status": step})
+                    self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(result.json()["order_status"], "YEU_CAU_HOAN_TRA")
+                self.assertEqual(snapshot_dispatch_stock(), out)
+                payload = {"action": decision, "reference": "CI-INSPECT-1"}
+                self.assertEqual(warehouse.post(base + "/reconcile", json=payload).status_code, 403)
+                checked = manager.post(base + "/reconcile", json=payload)
+                self.assertEqual(checked.status_code, 200, checked.text)
+                self.assertEqual(manager.post(base + "/reconcile", json=payload).status_code, 409)
+                self.assertEqual(snapshot_dispatch_stock(), before if decision == "restock" else out)
+        movements = self.database.cursor().execute("""
+            SELECT COUNT(*), SUM(SL_NHAP), SUM(SL_XUAT) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = ?;
+        """, returned).fetchone()
+        self.assertEqual(tuple(movements), (4, 2, 2))
 
         # Every order line must have a matching reservation. A missing second
         # reservation must not disappear from an INNER JOIN and allow partial dispatch.

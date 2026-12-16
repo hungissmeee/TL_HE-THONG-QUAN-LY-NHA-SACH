@@ -27,7 +27,18 @@ type CartItem = {
   brand_origin?:string|null; manufactured_at?:string|null;
   short_description?:string|null; description?:string|null;
 };
-type Cart = {cart_id:number;items:CartItem[];subtotal:number|string;item_count:number};
+type Cart = {cart_id:number;items:CartItem[];subtotal:number|string;shipping_fee?:number|string;total?:number|string;item_count:number};
+
+function CheckoutTotal({cart}:{cart:Cart}){
+  return <>
+    <div className="checkout-total-breakdown">
+      <div><span>Tổng tiền hàng ({cart.item_count} sản phẩm)</span><b>{money(cart.subtotal)}</b></div>
+      <div><span>Phí vận chuyển</span><b>{cart.shipping_fee==null?"Chưa có báo giá":money(cart.shipping_fee)}</b></div>
+    </div>
+    <div className="checkout-total-final"><span>Tổng thanh toán</span><strong>{cart.total==null?"—":money(cart.total)}</strong></div>
+  </>;
+}
+
 function cartItemAttributes(item:CartItem):string {
   return [
     item.isbn?("ISBN "+item.isbn):null,
@@ -117,7 +128,7 @@ const orderStatusOptions=[
   ["DANG_GIAO","Đang giao"],
   ["DA_GIAO","Đã giao"],
   ["DA_HUY","Đã hủy"],
-  ["YEU_CAU_HOAN_TRA","Yêu cầu hoàn trả"],
+  ["YEU_CAU_HOAN_TRA","Chờ kiểm nhận hàng hoàn"],
   ["DA_HOAN_TAT","Hoàn tất"],
 ] as const;
 const emptyAddress:AddressForm={
@@ -132,9 +143,9 @@ const dateTime=(v:string|null|undefined)=>{
 };
 const labels:Record<string,string>={
   CHO_XAC_NHAN:"Chờ xác nhận",DA_XAC_NHAN:"Đã xác nhận",DANG_CHUAN_BI:"Đang chuẩn bị",
-  DANG_GIAO:"Đang giao",DA_GIAO:"Đã giao",DA_HUY:"Đã hủy",YEU_CAU_HOAN_TRA:"Yêu cầu hoàn trả",
+  DANG_GIAO:"Đang giao",DA_GIAO:"Đã giao",DA_HUY:"Đã hủy",YEU_CAU_HOAN_TRA:"Chờ kiểm nhận hàng hoàn",
   DA_HOAN_TAT:"Hoàn tất",CHUA_THANH_TOAN:"Chưa thanh toán",CHO_THANH_TOAN:"Chờ thanh toán",
-  THANH_CONG:"Đã thanh toán",THAT_BAI:"Thanh toán thất bại",HET_HAN:"Hết hạn thanh toán",CHO_HOAN_TIEN:"Chờ hoàn tiền",
+  THANH_CONG:"Đã thanh toán",THAT_BAI:"Thanh toán thất bại",HET_HAN:"Đã hết hạn",CHO_HOAN_TIEN:"Chờ hoàn tiền",
   DA_HOAN_TIEN:"Đã hoàn tiền",COD_CHO_THU:"Thu tiền khi nhận hàng",COD_DA_THU:"Đã thu tiền",
   CHO_LAY_HANG:"Chờ lấy hàng",DA_LAY_HANG:"Đã lấy hàng",DANG_LUU_KHO:"Đang ở kho",
   GIAO_THANH_CONG:"Giao thành công",GIAO_THAT_BAI:"Giao chưa thành công",DA_HOAN_VE:"Đã hoàn về",
@@ -702,7 +713,7 @@ function StorefrontApp(){
           if(!active)return;
           setPaymentResult(result);
           setPaymentError("");
-          if(result.status!=="processing"){
+          if(result.status!=="processing"||result.payment_status==="CHO_HOAN_TIEN"){
             setPaymentChecking(false);
             return;
           }
@@ -926,7 +937,11 @@ function StorefrontApp(){
   async function placeOrder(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setNotice("");
     try{
-      const orderPayload={...checkout,save_address:Boolean(customer&&checkout.save_address)};
+      const orderPayload={
+        ...checkout,
+        receiver_email:checkout.receiver_email.trim()||null,
+        expected_total:cart?.total,
+        save_address:Boolean(customer&&checkout.save_address)};
       const result=await api<{order_code:string;total:number;payment_url?:string}>("/orders",{
         method:"POST",headers:{"Idempotency-Key":idempotencyKey(orderPayload)},
         body:JSON.stringify(orderPayload),
@@ -1269,17 +1284,12 @@ function StorefrontApp(){
             </section>
 
             <section className="checkout-summary checkout-total-panel">
-              <div className="checkout-total-breakdown">
-                <div><span>Tổng tiền hàng ({cart.item_count} sản phẩm)</span><b>{money(subtotal)}</b></div>
-                <div><span>Phí vận chuyển</span><span className="checkout-shipping-note">Được máy chủ tính theo cấu hình cửa hàng</span></div>
-              </div>
-              <div className="checkout-total-final"><span>Tạm tính sản phẩm</span><strong>{money(subtotal)}</strong></div>
-              <small>Phí vận chuyển và tổng thanh toán cuối cùng sẽ được máy chủ tính lại khi tạo đơn hàng.</small>
+              <CheckoutTotal cart={cart}/>
               {unavailable&&<p className="shop-inline-error">Có sản phẩm vượt tồn kho. Vui lòng quay lại giỏ hàng để điều chỉnh số lượng.</p>}
               {error&&<p className="shop-inline-error">{error}</p>}
               <div className="checkout-footer-actions">
                 <a className="shop-text-button" href="/cart"><ArrowLeft size={15}/> Quay lại giỏ hàng</a>
-                <button className="shop-button shop-button-primary" disabled={busy||unavailable}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
+                <button className="shop-button shop-button-primary" disabled={busy||unavailable||cart.total==null||cart.shipping_fee==null}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
               </div>
             </section>
           </form>}
@@ -1546,7 +1556,8 @@ function StorefrontApp(){
       {page==="payment"&&<section className="shop-page">
         <div className="shop-empty shop-empty-card">
           <CreditCard size={35}/>
-          <b>{paymentResult?.status==="success"?"Thanh toán thành công":
+          <b>{paymentResult?.payment_status==="CHO_HOAN_TIEN"?"Đang chờ hoàn tiền":
+            paymentResult?.status==="success"?"Thanh toán thành công":
             paymentResult?.status==="failed"?"Thanh toán không thành công":
             paymentResult?.status==="refunded"?"Giao dịch đã được hoàn tiền":
             paymentResult?.status==="expired"?"Đơn hàng hết hạn thanh toán":
@@ -1555,7 +1566,9 @@ function StorefrontApp(){
             paymentReturnStatus==="success"?"VNPay đã báo thành công – đang đối chiếu":
             "Đang xác nhận thanh toán"}</b>
           <span>
-            {paymentResult?.status==="success"
+            {paymentResult?.payment_status==="CHO_HOAN_TIEN"
+              ? "VNPay đã ghi nhận thanh toán nhưng đơn đã hủy. Cửa hàng sẽ đối soát và hoàn tiền. Bạn không cần thanh toán lại."
+              : paymentResult?.status==="success"
               ? "VNPay đã được máy chủ xác nhận. Đơn hàng "+paymentResult.order_code+" đã ghi nhận thanh toán."
               : paymentResult?.status==="failed"
               ? "Giao dịch được máy chủ ghi nhận thất bại. Bạn có thể xem chi tiết đơn hàng."

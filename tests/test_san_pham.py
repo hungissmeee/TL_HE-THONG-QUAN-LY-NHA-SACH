@@ -47,6 +47,14 @@ class ProductServiceTests(unittest.TestCase):
             "genres": ["TL001"],
         }
 
+    def test_zero_price_is_only_allowed_for_offline_drafts(self):
+        data = {**self.valid_book(), "giaban": "0", "show_online": True}
+        with self.assertRaisesRegex(ValueError, "giá bán"):
+            self.service.save_product(data)
+        self.assertIsNone(self.repository.saved)
+        self.service.save_product({**data, "show_online": False})
+        self.assertFalse(self.repository.saved[0]["show_online"])
+
     def test_save_book_normalizes_values(self):
         code = self.service.save_product(self.valid_book())
         self.assertEqual(code, "SP001")

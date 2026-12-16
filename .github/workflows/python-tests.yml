@@ -91,22 +91,5 @@ jobs:
 
       - name: Run unit tests for the current application surface
         run: |
-          python -m unittest \
-            tests.test_session_store \
-            tests.test_storefront_online \
-            tests.test_online_order_delivery_rules \
-            backend.test_product_image_upload \
-            tests.test_bookhub_online_schema \
-            tests.test_web_api \
-            tests.test_web_business_api \
-            tests.test_web_employees \
-            tests.test_web_promotions \
-            tests.test_web_reports \
-            tests.test_web_returns \
-            tests.test_web_security \
-            tests.test_web_shifts \
-            tests.test_web_sql_identity \
-            tests.test_deployment_config \
-            tests.test_http_deployment_config \
-            tests.test_admin_static_server \
-            tests.test_online_database_setup -v
+          python -m unittest discover -s tests -v
+          python -m unittest backend.test_product_image_upload -v

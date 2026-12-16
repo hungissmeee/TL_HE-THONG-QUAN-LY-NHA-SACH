@@ -4,6 +4,7 @@ import unittest
 from tests._test_support import *
 
 
+@desktop_only
 class LoginWindowTests(unittest.TestCase):
     """Kiểm thử thông báo đăng nhập và phím Enter."""
 

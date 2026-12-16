@@ -279,6 +279,9 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
             [{
                 "masp": "SP001", "tensp": "Sách", "dvt": "Cuốn",
                 "price": Decimal("100.00"), "quantity": 2, "vat": Decimal("8.00"),
+                "isbn": None, "publication_year": None, "publisher": None,
+                "authors": None, "genres": None, "manufactured_at": None,
+                "brand": None, "brand_origin": None, "image_url": None,
             }],
         )
         self.assertIn("FROM dbo.HOA_DON HD", cursor.calls[0][0])
@@ -302,6 +305,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         def fetchone(self):
             return self.result
 
+    @desktop_only
     def test_invoice_cancel_rejects_existing_return_voucher(self):
         InvoiceWindow._assert_no_return_vouchers(False)
         with self.assertRaises(RuntimeError):
@@ -358,6 +362,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         self.assertEqual(discount, Decimal("0.01"))
         self.assertEqual(total, Decimal("1.99"))
 
+    @desktop_only
     def test_cart_price_and_vat_are_revalidated_before_invoice_save(self):
         class SequentialCursor:
             def __init__(self, rows):
@@ -391,6 +396,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         }])
         self.assertEqual(cursor.params[0][1:], ("KM01", Decimal("15.00")))
 
+    @desktop_only
     def test_cart_price_change_rejects_invoice_save(self):
         class SequentialCursor:
             def execute(self, sql, *params):
@@ -407,6 +413,7 @@ class InvoiceSafetyTests(unittest.TestCase):
             )
         self.assertIn("EXEC dbo.sp_KiemTraGiaVaVATHoaDon", cursor.sql)
 
+    @desktop_only
     def test_expired_promotion_rejects_invoice_save(self):
         class SequentialCursor:
             def execute(self, sql, *params):
@@ -421,6 +428,7 @@ class InvoiceSafetyTests(unittest.TestCase):
             )
         self.assertIn("EXEC dbo.sp_KiemTraGiaVaVATHoaDon", cursor.sql)
 
+    @desktop_only
     def test_active_shift_validation_queries_current_database_state(self):
         cursor = self.ShiftCursor((12,))
         employee = {"manv": "NV01"}
@@ -431,6 +439,7 @@ class InvoiceSafetyTests(unittest.TestCase):
         self.assertEqual(cursor.params, ("NV01", 12))
         self.assertEqual(cursor.sql, "EXEC dbo.sp_XacNhanCaHienTai ?, ?")
 
+    @desktop_only
     def test_active_shift_validation_rejects_expired_or_unregistered_shift(self):
         cursor = self.ShiftCursor(None)
         with self.assertRaises(RuntimeError):
@@ -438,6 +447,7 @@ class InvoiceSafetyTests(unittest.TestCase):
                 cursor, {"manv": "NV01"}, {"maca": 12}
             )
 
+    @desktop_only
     def test_active_shift_validation_rejects_missing_cached_shift(self):
         cursor = self.ShiftCursor((12,))
         with self.assertRaises(RuntimeError):
@@ -447,15 +457,18 @@ class InvoiceSafetyTests(unittest.TestCase):
         self.assertIsNone(cursor.sql)
 
 
+@desktop_only
 class InvoicePaymentInputValidationTests(unittest.TestCase):
     """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
 
+    @desktop_only
     def test_invoice_cash_accepts_thousand_separators(self):
         self.assertEqual(
             CreateInvoiceDialog._parse_cash("1,250,000.50"),
             Decimal("1250000.50"),
         )
 
+    @desktop_only
     def test_invoice_cash_rejects_empty_invalid_and_negative_values(self):
         for invalid in ("", "abc", "-100", "NaN"):
             with self.subTest(value=invalid):

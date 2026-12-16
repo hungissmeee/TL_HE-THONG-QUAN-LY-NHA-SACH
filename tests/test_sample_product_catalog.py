@@ -2,6 +2,10 @@ import unittest
 from pathlib import Path
 
 
+@unittest.skipUnless(
+    (Path(__file__).resolve().parents[1] / "data" / "sample_product_catalog.tsv").is_file(),
+    "Optional catalog fixture sample_product_catalog.tsv is absent",
+)
 class SampleProductCatalogTests(unittest.TestCase):
     def test_manifest_contains_601_sequential_product_codes(self):
         manifest = (

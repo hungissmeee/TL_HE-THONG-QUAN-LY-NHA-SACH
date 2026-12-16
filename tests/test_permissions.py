@@ -1,6 +1,11 @@
 """Kiểm thử quyền truy cập các trang và liên kết tham chiếu."""
 
 import unittest
+from pathlib import Path
+
+if not (Path(__file__).resolve().parents[1] / "ui").is_dir():
+    raise unittest.SkipTest("Desktop UI is absent on the web branch")
+
 from unittest.mock import patch
 
 from ui.permissions import (

@@ -171,6 +171,7 @@ class ReturnServiceTests(unittest.TestCase):
         self.assertEqual(result["total_refund"], Decimal("0.00"))
 
 
+@desktop_only
 class ReturnDialogInputTests(unittest.TestCase):
     """Kiểm thử nhập mã hóa đơn và số lượng trong form đổi trả."""
 
@@ -322,6 +323,9 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
                 "product_code": "SP001", "product_name": "Sách", "unit": "Cuốn",
                 "purchased": 3, "processed": 1, "refunded": 1,
                 "remaining": 2, "original_price": Decimal("100.00"),
+                "isbn": None, "publication_year": None, "publisher": None,
+                "authors": None, "genres": None, "manufactured_at": None,
+                "brand": None, "brand_origin": None, "image_url": None,
             }],
         )
         self.assertEqual(len(self.repository.calls), 2)

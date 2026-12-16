@@ -97,6 +97,7 @@ def build_payment_url(
     client_ip: str,
     *,
     now: datetime | None = None,
+    hold_until_utc: datetime | None = None,
 ) -> str:
     cfg = configuration()
     return_url = cfg["return_url"]
@@ -119,6 +120,13 @@ def build_payment_url(
         local_now = local_now.replace(tzinfo=VIETNAM_TIMEZONE)
     local_now = local_now.astimezone(VIETNAM_TIMEZONE)
     expires = local_now + timedelta(minutes=15)
+    if hold_until_utc is not None:
+        # SQL Server DATETIME2 is UTC without tzinfo.
+        if hold_until_utc.tzinfo is None:
+            hold_until_utc = hold_until_utc.replace(tzinfo=timezone.utc)
+        expires = min(expires, hold_until_utc.astimezone(VIETNAM_TIMEZONE))
+        if expires.replace(microsecond=0) <= local_now:
+            raise ValueError("Liên kết thanh toán đã hết hạn giữ hàng.")
     params = {
         "vnp_Version": "2.1.0",
         "vnp_Command": "pay",
