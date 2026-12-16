@@ -14,7 +14,7 @@ import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.online_security import (
     StoreSessionStore,
@@ -49,6 +49,19 @@ class CustomerLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=1, max_length=128)
+
+
+class CustomerPasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+    confirm_password: str = Field(min_length=10, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_confirmation(self):
+        if self.new_password != self.confirm_password:
+            raise ValueError("Mật khẩu mới và xác nhận mật khẩu không khớp.")
+        return self
 
 
 class CustomerProfileWrite(BaseModel):
@@ -563,6 +576,59 @@ def update_customer_profile(
         connection.rollback()
         logger.exception("Không thể cập nhật hồ sơ khách hàng")
         raise HTTPException(status_code=400, detail="Không thể cập nhật thông tin tài khoản.") from exc
+    finally:
+        cursor.close()
+
+
+@router.put("/auth/password")
+def change_customer_password(
+    payload: CustomerPasswordChange,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute("""
+            SELECT MATKHAU_HASH
+            FROM dbo.KHACH_HANG
+            WHERE MAKH = ? AND TRANGTHAI = 'HOAT_DONG'
+              AND MATKHAU_HASH IS NOT NULL;
+        """, customer_code)
+        row = cursor.fetchone()
+        if row is None or not row[0]:
+            raise HTTPException(status_code=401, detail="Tài khoản khách hàng không còn hoạt động.")
+
+        current_hash = str(row[0])
+        if not verify_password(payload.current_password, current_hash):
+            raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không chính xác.")
+        if verify_password(payload.new_password, current_hash):
+            raise HTTPException(status_code=400, detail="Mật khẩu mới phải khác mật khẩu hiện tại.")
+
+        new_hash = hash_password(payload.new_password)
+        cursor.execute(
+            """
+            EXEC dbo.sp_DoiMatKhauKhachHang
+                @MAKH = ?, @MATKHAU_HASH_HIEN_TAI = ?,
+                @MATKHAU_HASH_MOI = ?, @SESSION_HASH_HIEN_TAI = ?;
+            """,
+            customer_code,
+            current_hash,
+            new_hash,
+            hash_session_key(session["session_id"]),
+        )
+        connection.commit()
+        return {"updated": True, "other_sessions_revoked": True}
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể đổi mật khẩu khách hàng")
+        raise HTTPException(
+            status_code=409,
+            detail="Không thể đổi mật khẩu. Hãy đăng nhập lại và thử lại.",
+        ) from exc
     finally:
         cursor.close()
 

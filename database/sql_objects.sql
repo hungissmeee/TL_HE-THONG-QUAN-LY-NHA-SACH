@@ -4736,3 +4736,52 @@ REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG (
 ) FROM rl_OnlineStoreApi;
 REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;
 GO
+
+
+/* Customer password changes verify the old hash and revoke other active sessions. */
+CREATE OR ALTER PROCEDURE dbo.sp_DoiMatKhauKhachHang
+    @MAKH VARCHAR(20),
+    @MATKHAU_HASH_HIEN_TAI VARCHAR(255),
+    @MATKHAU_HASH_MOI VARCHAR(255),
+    @SESSION_HASH_HIEN_TAI CHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    IF @MAKH IS NULL OR LEN(LTRIM(RTRIM(@MAKH))) = 0
+       OR @MATKHAU_HASH_HIEN_TAI IS NULL OR LEN(@MATKHAU_HASH_HIEN_TAI) = 0
+       OR @MATKHAU_HASH_MOI IS NULL OR LEN(@MATKHAU_HASH_MOI) = 0
+       OR @SESSION_HASH_HIEN_TAI IS NULL OR LEN(@SESSION_HASH_HIEN_TAI) <> 64
+        THROW 53654, N'Thông tin đổi mật khẩu không hợp lệ.', 1;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE dbo.KHACH_HANG
+        SET MATKHAU_HASH = @MATKHAU_HASH_MOI,
+            NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MAKH = @MAKH
+          AND MATKHAU_HASH = @MATKHAU_HASH_HIEN_TAI
+          AND TRANGTHAI = 'HOAT_DONG';
+
+        IF @@ROWCOUNT <> 1
+            THROW 53655, N'Mật khẩu hiện tại đã thay đổi hoặc tài khoản không còn hoạt động.', 1;
+
+        DELETE FROM dbo.BOOKHUB_STOREFRONT_SESSION
+        WHERE MAKH = @MAKH
+          AND SESSION_HASH <> @SESSION_HASH_HIEN_TAI;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+
+GRANT EXECUTE ON OBJECT::dbo.sp_DoiMatKhauKhachHang
+    TO rl_OnlineStoreApi;
+GO

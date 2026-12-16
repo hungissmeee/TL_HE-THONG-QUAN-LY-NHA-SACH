@@ -322,6 +322,32 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.execute_as("ci_store_api", """
         EXEC dbo.sp_GhiNhanDangNhapKhachHang @MAKH='CI-ACCOUNT';
         """)
+        self.execute_as("ci_store_api", """
+        INSERT INTO dbo.BOOKHUB_STOREFRONT_SESSION
+            (SESSION_HASH, MAKH, CSRF_TOKEN, EXPIRES_AT)
+        VALUES
+            (REPLICATE('A', 64), 'CI-ACCOUNT', 'ci-current-csrf', DATEADD(hour, 1, SYSUTCDATETIME())),
+            (REPLICATE('B', 64), 'CI-ACCOUNT', 'ci-other-csrf', DATEADD(hour, 1, SYSUTCDATETIME()));
+
+        EXEC dbo.sp_DoiMatKhauKhachHang
+            @MAKH='CI-ACCOUNT',
+            @MATKHAU_HASH_HIEN_TAI='integration-test-hash',
+            @MATKHAU_HASH_MOI='new-integration-test-hash',
+            @SESSION_HASH_HIEN_TAI=REPLICATE('A', 64);
+        """)
+        password_and_sessions = self.database.cursor().execute("""
+            SELECT K.MATKHAU_HASH,
+                   SUM(CASE WHEN S.SESSION_HASH = REPLICATE('A', 64) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN S.SESSION_HASH = REPLICATE('B', 64) THEN 1 ELSE 0 END)
+            FROM dbo.KHACH_HANG K
+            LEFT JOIN dbo.BOOKHUB_STOREFRONT_SESSION S ON S.MAKH = K.MAKH
+            WHERE K.MAKH='CI-ACCOUNT'
+            GROUP BY K.MATKHAU_HASH;
+        """).fetchone()
+        self.assertEqual(password_and_sessions[0], "new-integration-test-hash")
+        self.assertEqual(password_and_sessions[1], 1)
+        self.assertEqual(password_and_sessions[2], 0)
+
         login_timestamp = self.database.cursor().execute("""
             SELECT LAN_DANG_NHAP_CUOI
             FROM dbo.KHACH_HANG

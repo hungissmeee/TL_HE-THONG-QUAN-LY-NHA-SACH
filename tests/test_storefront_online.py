@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from backend.routes.storefront import (
+    CustomerPasswordChange,
     CustomerProfileWrite,
     OrderCreate,
     get_online_db,
@@ -225,6 +226,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             ("/api/v1/storefront/addresses/{address_id}", "DELETE"),
             ("/api/v1/storefront/addresses/{address_id}/default", "POST"),
             ("/api/v1/storefront/auth/profile", "PUT"),
+            ("/api/v1/storefront/auth/password", "PUT"),
             ("/api/v1/storefront/orders", "GET"),
             ("/api/v1/storefront/orders/lookup", "POST"),
             ("/api/v1/storefront/orders/{order_code}", "GET"),
@@ -324,6 +326,143 @@ class StorefrontCustomerProfileTests(unittest.TestCase):
                 "/api/v1/storefront/auth/profile",
                 json={"full_name": "Nguyễn Bình", "phone": "0987654321"},
             )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(connection.cursor_calls, 0)
+
+
+
+class _FakeCustomerPasswordCursor:
+    def __init__(self, password_hash):
+        self.password_hash = password_hash
+        self.queries = []
+        self.params = []
+        self.closed = False
+
+    def execute(self, query, *params):
+        self.queries.append(query)
+        self.params.append(params)
+        return self
+
+    def fetchone(self):
+        if len(self.queries) == 1:
+            return (self.password_hash,)
+        return None
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeCustomerPasswordConnection:
+    def __init__(self, password_hash):
+        self.fake_cursor = _FakeCustomerPasswordCursor(password_hash)
+        self.committed = False
+        self.rolled_back = False
+        self.cursor_calls = 0
+
+    def cursor(self):
+        self.cursor_calls += 1
+        return self.fake_cursor
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
+
+
+class StorefrontCustomerPasswordTests(unittest.TestCase):
+    def test_password_change_model_requires_matching_confirmation(self):
+        with self.assertRaises(ValueError):
+            CustomerPasswordChange(
+                current_password="OldPassword_123",
+                new_password="NewPassword_123",
+                confirm_password="DifferentPassword_123",
+            )
+
+    def test_password_change_model_enforces_minimum_length(self):
+        with self.assertRaises(ValueError):
+            CustomerPasswordChange(
+                current_password="OldPassword_123",
+                new_password="short",
+                confirm_password="short",
+            )
+
+    def test_authenticated_customer_can_change_password_and_revoke_other_sessions(self):
+        connection = _FakeCustomerPasswordConnection("old-scrypt-hash")
+        app = FastAPI()
+        app.include_router(storefront_router)
+        app.dependency_overrides[require_store_mutation] = lambda: {
+            "session_id": "current-session", "customer_code": "KH001",
+        }
+        app.dependency_overrides[get_online_db] = lambda: connection
+
+        with patch("backend.routes.storefront.verify_password", side_effect=[True, False]), \\
+             patch("backend.routes.storefront.hash_password", return_value="new-scrypt-hash"):
+            with TestClient(app) as client:
+                response = client.put(
+                    "/api/v1/storefront/auth/password",
+                    json={
+                        "current_password": "OldPassword_123",
+                        "new_password": "NewPassword_123",
+                        "confirm_password": "NewPassword_123",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"updated": True, "other_sessions_revoked": True})
+        self.assertIn("sp_DoiMatKhauKhachHang", connection.fake_cursor.queries[1])
+        self.assertEqual(
+            connection.fake_cursor.params[1],
+            ("KH001", "old-scrypt-hash", "new-scrypt-hash", hash_session_key("current-session")),
+        )
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+        self.assertTrue(connection.fake_cursor.closed)
+
+    def test_wrong_current_password_does_not_call_password_update_procedure(self):
+        connection = _FakeCustomerPasswordConnection("old-scrypt-hash")
+        app = FastAPI()
+        app.include_router(storefront_router)
+        app.dependency_overrides[require_store_mutation] = lambda: {
+            "session_id": "current-session", "customer_code": "KH001",
+        }
+        app.dependency_overrides[get_online_db] = lambda: connection
+
+        with patch("backend.routes.storefront.verify_password", return_value=False):
+            with TestClient(app) as client:
+                response = client.put(
+                    "/api/v1/storefront/auth/password",
+                    json={
+                        "current_password": "WrongPassword_123",
+                        "new_password": "NewPassword_123",
+                        "confirm_password": "NewPassword_123",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(connection.fake_cursor.queries), 1)
+        self.assertFalse(connection.committed)
+        self.assertTrue(connection.rolled_back)
+
+    def test_guest_cannot_change_password_or_query_database(self):
+        connection = _FakeCustomerPasswordConnection("old-scrypt-hash")
+        app = FastAPI()
+        app.include_router(storefront_router)
+        app.dependency_overrides[require_store_mutation] = lambda: {
+            "session_id": "guest-session", "customer_code": None,
+        }
+        app.dependency_overrides[get_online_db] = lambda: connection
+
+        with TestClient(app) as client:
+            response = client.put(
+                "/api/v1/storefront/auth/password",
+                json={
+                    "current_password": "OldPassword_123",
+                    "new_password": "NewPassword_123",
+                    "confirm_password": "NewPassword_123",
+                },
+            )
+
         self.assertEqual(response.status_code, 401)
         self.assertEqual(connection.cursor_calls, 0)
 

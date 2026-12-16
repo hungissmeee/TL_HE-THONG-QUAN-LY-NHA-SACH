@@ -38,6 +38,7 @@ async function mockApi(
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
   let customer:{customer_code:string;full_name:string;email:string;phone:string|null}|null=null;
+  let customerPassword="BookHub_Test_123!";
   let addresses=[address];
   let savedCheckout:Record<string,unknown>|null=null;
   let checkoutAttempts=0;
@@ -74,6 +75,18 @@ async function mockApi(
       const profile=req.postDataJSON();
       customer={...customer,full_name:profile.full_name,phone:profile.phone};
       return respond({updated:true,customer});
+    }
+    if(path.endsWith("/auth/password")&&method==="PUT"){
+      if(!customer)return respond({detail:"Vui lòng đăng nhập."},401);
+      const body=req.postDataJSON();
+      if(body.current_password!==customerPassword)
+        return respond({detail:"Mật khẩu hiện tại không chính xác."},400);
+      if(body.new_password.length<10||body.new_password!==body.confirm_password)
+        return respond({detail:"Mật khẩu mới không hợp lệ."},422);
+      if(body.new_password===customerPassword)
+        return respond({detail:"Mật khẩu mới phải khác mật khẩu hiện tại."},400);
+      customerPassword=body.new_password;
+      return respond({updated:true,other_sessions_revoked:true});
     }
     if(path.endsWith("/addresses")&&method==="GET")return respond({items:customer?addresses:[]});
     if(path.endsWith("/addresses")&&method==="POST"){
@@ -268,6 +281,33 @@ test("customer can update their profile name and phone",async({page})=>{
   await expect(page.locator(".account-profile-data")).toContainText("an@example.test");
   await expect(page.locator(".account-profile")).toContainText("Nguyễn Bình");
   await expect(page.getByText("Đã cập nhật thông tin tài khoản.")).toBeVisible();
+});
+
+test("customer can change password and sees other sessions signed out",async({page})=>{
+  await mockApi(page);await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await expect(page.getByRole("heading",{name:"Đổi mật khẩu"})).toBeVisible();
+  await page.getByLabel("Mật khẩu hiện tại").fill("BookHub_Test_123!");
+  await page.getByLabel("Mật khẩu mới").fill("BookHub_New_456!");
+  await page.getByLabel("Xác nhận mật khẩu mới").fill("BookHub_New_456!");
+  await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
+  await expect(page.getByText("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất.")).toBeVisible();
+  await expect(page.getByLabel("Mật khẩu hiện tại")).toHaveValue("");
+  await expect(page.getByLabel("Mật khẩu mới")).toHaveValue("");
+});
+
+test("customer cannot change password with an incorrect current password",async({page})=>{
+  await mockApi(page);await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.getByLabel("Mật khẩu hiện tại").fill("WrongPassword_123!");
+  await page.getByLabel("Mật khẩu mới").fill("BookHub_New_456!");
+  await page.getByLabel("Xác nhận mật khẩu mới").fill("BookHub_New_456!");
+  await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
+  await expect(page.getByRole("alert")).toContainText("Mật khẩu hiện tại không chính xác.");
 });
 
 test("guest can look up an order and view its shipment timeline",async({page})=>{

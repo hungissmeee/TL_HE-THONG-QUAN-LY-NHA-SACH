@@ -187,7 +187,8 @@ function Field({
   return <label className={wide?"field field-wide":"field"}>
     <span>{label}{required&&<i> *</i>}</span>
     <input type={type} value={value} required={required} placeholder={placeholder}
-      onChange={e=>onChange(e.target.value)} maxLength={type==="email"?254:255}/>
+      onChange={e=>onChange(e.target.value)}
+      maxLength={type==="email"?254:type==="password"?128:255}/>
   </label>;
 }
 function Header({
@@ -417,6 +418,9 @@ function StorefrontApp(){
   const [authMode,setAuthMode]=useState<"login"|"register">("login");
   const [auth,setAuth]=useState({full_name:"",email:"",phone:"",password:""});
   const [profileForm,setProfileForm]=useState({full_name:"",phone:""});
+  const [passwordForm,setPasswordForm]=useState({
+    current_password:"",new_password:"",confirm_password:"",
+  });
   const [checkout,setCheckout]=useState({
     receiver_name:"",receiver_phone:"",receiver_email:"",province:"",district:"",
     ward:"",address_detail:"",note:"",payment_method:"COD" as "COD"|"VNPAY",save_address:true,
@@ -675,6 +679,21 @@ function StorefrontApp(){
       setNotice("Đã cập nhật thông tin tài khoản.");
     }catch(reason){
       setError(reason instanceof Error?reason.message:"Không thể cập nhật thông tin tài khoản.");
+    }finally{
+      setBusy(false);
+    }
+  }
+  async function changeCustomerPassword(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setBusy(true);setError("");setNotice("");
+    try{
+      await api<{updated:boolean;other_sessions_revoked:boolean}>("/auth/password",{
+        method:"PUT",
+        body:JSON.stringify(passwordForm),
+      });
+      setPasswordForm({current_password:"",new_password:"",confirm_password:""});
+      setNotice("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất.");
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể đổi mật khẩu.");
     }finally{
       setBusy(false);
     }
@@ -1076,6 +1095,24 @@ function StorefrontApp(){
                 {busy?"Đang lưu...":"Lưu thông tin"}
               </button>
             </form>
+            <section className="account-password-section">
+              <div className="account-panel-heading"><div><h3>Đổi mật khẩu</h3>
+                <p>Mật khẩu mới phải có ít nhất 10 ký tự.</p></div></div>
+              <form className="shop-form account-password-form" onSubmit={changeCustomerPassword}>
+                <Field label="Mật khẩu hiện tại" type="password" required
+                  value={passwordForm.current_password}
+                  onChange={value=>setPasswordForm(old=>({...old,current_password:value}))}/>
+                <Field label="Mật khẩu mới" type="password" required
+                  value={passwordForm.new_password}
+                  onChange={value=>setPasswordForm(old=>({...old,new_password:value}))}/>
+                <Field label="Xác nhận mật khẩu mới" type="password" required
+                  value={passwordForm.confirm_password}
+                  onChange={value=>setPasswordForm(old=>({...old,confirm_password:value}))}/>
+                <button className="shop-button shop-button-primary" disabled={busy}>
+                  {busy?"Đang cập nhật...":"Đổi mật khẩu"}
+                </button>
+              </form>
+            </section>
             <div className="account-shortcuts"><a href="/account/addresses"><MapPin size={19}/><b>Quản lý địa chỉ</b><span>Lưu và chọn địa chỉ giao hàng</span></a>
               <a href="/orders"><Package size={19}/><b>Đơn hàng của tôi</b><span>Xem trạng thái và lịch sử mua hàng</span></a></div>
             <div className="account-footer-action"><button className="shop-button shop-button-outline" onClick={logout} disabled={busy}><LogOut size={16}/> Đăng xuất</button></div>
