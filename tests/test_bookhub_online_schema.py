@@ -99,6 +99,14 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("SESSION_HASH CHAR(64) NOT NULL", self.script)
         self.assertNotIn("TAI_KHOAN_KHACH_HANG", self.script)
 
+    def test_storefront_has_least_privilege_read_access_to_book_categories(self):
+        grant = (
+            "GRANT SELECT (MADMS, TENDMS) "
+            "ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi"
+        )
+        self.assertIn(grant, self.script)
+        self.assertIn(grant, self.objects)
+
     def test_online_customer_insert_is_limited_by_updatable_views(self):
         for table in ("KHACH_HANG", "DON_HANG_ONLINE"):
             self.assertIn(
