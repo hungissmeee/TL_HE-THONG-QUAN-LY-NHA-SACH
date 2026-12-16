@@ -1,7 +1,11 @@
 """Unit tests for nhan vien functionality."""
 
+import secrets
 import unittest
-from tests._test_support import *
+
+from core.nhan_vien.repository import NhanVienRepository
+from core.nhan_vien.service import NhanVienService
+from database.connection import Database
 
 
 class FakeEmployeeRepository(NhanVienRepository):
@@ -34,12 +38,13 @@ class EmployeeServiceTests(unittest.TestCase):
         self.service = NhanVienService(self.repository)
 
     def valid_data(self):
+        password = secrets.token_urlsafe(24)
         return {
             "name": "Nguyễn Văn A",
             "role": "Thu ngân",
             "phone": "0901234567",
-            "password": "StrongPassword123!",
-            "confirm_password": "StrongPassword123!",
+            "password": password,
+            "confirm_password": password,
         }
 
     def test_create_employee_normalizes_and_delegates_data(self):
@@ -222,7 +227,7 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
         return NhanVienRepository(conn), cursor, conn
 
 
-    def test_employee_list_and_detail_use_direct_selects(self):
+    def test_employee_list_uses_procedure_and_detail_is_parameterized(self):
         repository, cursor, _ = self.repository(
             all_results=[[
                 ("NV001", "Nguyễn Văn A", "Thu ngân", "0900")
@@ -231,7 +236,7 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
         )
         rows = repository.list_employees(" Nguyễn ")
         self.assertEqual(rows[0][0], "NV001")
-        self.assertIn("FROM dbo.NHAN_VIEN", cursor.commands[-1][0])
+        self.assertEqual(cursor.commands[-1][0], "EXEC dbo.sp_DanhSachNhanVien ?")
         self.assertEqual(cursor.commands[-1][1], ("Nguyễn",))
         detail = repository.get_employee(" NV001 ")
         self.assertEqual(detail[0], "NV001")
@@ -241,8 +246,7 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
         repository, cursor, conn = self.repository(one_results=[("NV004",)])
         self.assertEqual(repository.preview_next_employee_code(), "NV004")
         self.assertEqual(len(cursor.commands), 1)
-        self.assertIn("FROM dbo.NHAN_VIEN", cursor.commands[0][0])
-        self.assertEqual(cursor.commands[0][1], ())
+        self.assertEqual(cursor.commands[0], ("EXEC dbo.sp_DuKienMaNhanVien ?", (0,)))
         self.assertEqual(conn.commits, 1)
 
     def test_employee_permissions_uses_two_metadata_procedures(self):
@@ -273,7 +277,7 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
         )
         code = repository.create_employee({
             "name": "Nguyễn Văn C", "role": "Thu ngân",
-            "phone": None, "password": "StrongPassword123!",
+            "phone": None, "password": secrets.token_urlsafe(24),
         })
         self.assertEqual(code, "NV003")
         self.assertEqual(cursor.commands[0], (
@@ -297,7 +301,7 @@ class EmployeeRepositoryProcedureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Tài khoản SQL đã tồn tại"):
             repository.create_employee({
                 "name": "Nguyễn Văn C", "role": "Thu ngân",
-                "phone": None, "password": "StrongPassword123!",
+                "phone": None, "password": secrets.token_urlsafe(24),
             })
         self.assertFalse(any("CREATE LOGIN" in sql for sql, _ in cursor.commands))
         self.assertEqual(conn.rollbacks, 1)

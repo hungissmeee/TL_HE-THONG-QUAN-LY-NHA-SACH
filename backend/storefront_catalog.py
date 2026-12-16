@@ -1,0 +1,311 @@
+"""Đọc danh mục và tồn khả dụng trong cùng giao dịch với giỏ hàng hoặc đơn hàng."""
+
+from decimal import Decimal
+
+from backend.product_urls import build_product_url
+
+
+# Chỉ ghép các đoạn SQL cố định. Tham số tìm kiếm và mã sản phẩm luôn qua ODBC.
+_ACTIVE_HOLDS = """
+    OUTER APPLY (
+        SELECT SUM(GH.SOLUONG_GIU) AS GIU
+        FROM dbo.GIU_HANG_DON_HANG GH
+        WHERE GH.MASP = SP.MASP
+          AND GH.TRANGTHAI = 'DANG_GIU'
+          AND GH.HAN_GIU > SYSUTCDATETIME()
+    ) H
+"""
+_AVAILABLE = "SP.SLTON - COALESCE(H.GIU, 0)"
+_PRODUCT_JOINS = """
+    LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
+    LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+    LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+    LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+"""
+_AUTHOR_NAMES = """
+    (SELECT STRING_AGG(TG.TENTG, N', ')
+     FROM dbo.THUOC_TG TTG
+     INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+     WHERE TTG.MASP = SP.MASP)
+"""
+_GENRE_NAMES = """
+    (SELECT STRING_AGG(TL.TENTL, N', ')
+     FROM dbo.THUOC_TL TTL
+     INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+     WHERE TTL.MASP = SP.MASP)
+"""
+_CATEGORIES = """
+    OUTER APPLY (
+        SELECT STRING_AGG(DM.TENDMS, N', ') AS TENDMS
+        FROM dbo.THUOC_DMS TD
+        INNER JOIN dbo.DANH_MUC_SACH DM ON DM.MADMS = TD.MADMS
+        WHERE TD.MASP = SP.MASP
+    ) DMS
+"""
+_PRIMARY_IMAGE = """
+    OUTER APPLY (
+        SELECT TOP (1) URL_ANH
+        FROM dbo.ANH_SAN_PHAM
+        WHERE MASP = SP.MASP
+        ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+    ) A
+"""
+_PRODUCT_TYPE = """
+    CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
+         WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
+         ELSE N'Chưa phân loại' END
+"""
+
+
+def available_stock(cursor, product_code: str) -> int | None:
+    """Trả về None nếu sản phẩm không còn bán online."""
+    cursor.execute(f"""
+        SELECT {_AVAILABLE}
+        FROM dbo.SAN_PHAM SP
+        {_ACTIVE_HOLDS}
+        WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1;
+    """, product_code)
+    row = cursor.fetchone()
+    return None if row is None else max(0, int(row[0]))
+
+
+def checkout_products(cursor, product_codes: list[str]) -> dict:
+    """Giữ khóa cập nhật sản phẩm trong giao dịch đặt hàng."""
+    if not product_codes:
+        return {}
+    placeholders = ",".join("?" for _ in product_codes)
+    cursor.execute(f"""
+        SELECT SP.MASP, SP.TENSP, SP.GIABAN, SP.VAT, {_AVAILABLE} AS SL_KHA_DUNG
+        FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+        {_ACTIVE_HOLDS}
+        WHERE SP.MASP IN ({placeholders})
+          AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
+        ORDER BY SP.MASP;
+    """, *product_codes)
+    return {str(row[0]): row for row in cursor.fetchall()}
+
+
+def cart_payload(cursor, cart_id: int) -> dict:
+    cursor.execute(f"""
+        SELECT
+            CT.MASP, SP.TENSP, SP.GIABAN, SP.VAT,
+            CT.SOLUONG, A.URL_ANH,
+            {_AVAILABLE} AS SL_KHA_DUNG,
+            S.ISBN, S.NAMXB, NXB.TENNXB,
+            {_AUTHOR_NAMES} AS AUTHORS,
+            {_GENRE_NAMES} AS GENRES,
+            TH.TENTH, TH.XUATXU, SPK.NGAYSX,
+            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET
+        FROM dbo.CHI_TIET_GIO_HANG CT
+        INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+        {_PRODUCT_JOINS}
+        {_PRIMARY_IMAGE}
+        {_ACTIVE_HOLDS}
+        WHERE CT.MAGH = ?
+        ORDER BY SP.TENSP;
+    """, cart_id)
+    items = []
+    total = Decimal("0")
+    for row in cursor.fetchall():
+        line_total = Decimal(str(row[2])) * int(row[4])
+        total += line_total
+        items.append({
+            "product_code": row[0],
+            "name": row[1],
+            "url": build_product_url(row[0], row[1]),
+            "unit_price": row[2],
+            "vat": row[3],
+            "quantity": int(row[4]),
+            "image_url": row[5],
+            "available_quantity": max(0, int(row[6] or 0)),
+            "line_total": line_total,
+            "isbn": row[7],
+            "publication_year": row[8],
+            "publisher": row[9],
+            "authors": row[10],
+            "genre_names": row[11],
+            "brand": row[12],
+            "brand_origin": row[13],
+            "manufactured_at": row[14],
+            "short_description": row[15],
+            "description": row[16],
+        })
+    return {"cart_id": cart_id, "items": items, "subtotal": total, "item_count": sum(x["quantity"] for x in items)}
+
+
+def _counts(rows) -> list[dict]:
+    return [
+        {"code": code, "name": name, "product_count": int(count)}
+        for code, name, count in rows
+    ]
+
+
+def list_genres(cursor) -> dict:
+    cursor.execute("""
+        SELECT
+            TL.MATL,
+            TL.TENTL,
+            COUNT(SP.MASP) AS PRODUCT_COUNT
+        FROM dbo.THE_LOAI TL
+        LEFT JOIN dbo.THUOC_TL TTL
+            ON TTL.MATL = TL.MATL
+        LEFT JOIN dbo.SAN_PHAM SP
+            ON SP.MASP = TTL.MASP
+           AND SP.IS_DELETED = 0
+           AND SP.HIEN_THI_ONLINE = 1
+        WHERE ISNULL(TL.IS_DELETED, 0) = 0
+        GROUP BY TL.MATL, TL.TENTL
+        ORDER BY TL.TENTL, TL.MATL;
+    """)
+    genres = _counts(cursor.fetchall())
+
+    cursor.execute("""
+        SELECT
+            CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END AS PRODUCT_TYPE,
+            CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END AS TYPE_NAME,
+            COUNT_BIG(SP.MASP) AS PRODUCT_COUNT
+        FROM dbo.SAN_PHAM SP
+        LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
+        LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+        WHERE SP.IS_DELETED = 0
+          AND SP.HIEN_THI_ONLINE = 1
+          AND (S.MASP IS NOT NULL OR SPK.MASP IS NOT NULL)
+        GROUP BY
+            CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END,
+            CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END
+        ORDER BY PRODUCT_TYPE;
+    """)
+    return {"items": genres, "product_types": _counts(cursor.fetchall())}
+
+
+def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) -> dict:
+    order_by = {
+        "newest": "SP.NGAY_CAP_NHAT_WEB DESC, SP.MASP",
+        "price_asc": "SP.GIABAN ASC, SP.MASP",
+        "price_desc": "SP.GIABAN DESC, SP.MASP",
+        "name": "SP.TENSP ASC, SP.MASP",
+    }[sort]
+    search_term = keyword.strip()
+    cursor.execute(f"""
+        SELECT
+            SP.MASP, SP.TENSP, SP.MO_TA_NGAN,
+            SP.GIABAN, SP.VAT,
+            {_AVAILABLE} AS SL_KHA_DUNG,
+            A.URL_ANH, NXB.TENNXB,
+            {_AUTHOR_NAMES} AS TAC_GIA,
+            SP.DVT,
+            {_PRODUCT_TYPE} AS LOAI_SAN_PHAM,
+            TH.TENTH AS THUONG_HIEU,
+            TH.XUATXU,
+            SPK.NGAYSX,
+            S.ISBN,
+            S.NAMXB,
+            {_GENRE_NAMES} AS THE_LOAI,
+            DMS.TENDMS AS DANH_MUC_SACH
+        FROM dbo.SAN_PHAM SP
+        {_PRODUCT_JOINS}
+        {_CATEGORIES}
+        {_PRIMARY_IMAGE}
+        {_ACTIVE_HOLDS}
+        WHERE SP.IS_DELETED = 0
+          AND SP.HIEN_THI_ONLINE = 1
+          AND (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
+               OR SP.MASP LIKE N'%' + ? + N'%'
+               OR S.ISBN LIKE N'%' + ? + N'%'
+               OR EXISTS (
+                   SELECT 1 FROM dbo.THUOC_TG TTG
+                   JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                   WHERE TTG.MASP = SP.MASP AND TG.TENTG LIKE N'%' + ? + N'%'
+               )
+               OR TH.TENTH LIKE N'%' + ? + N'%'
+               OR TH.XUATXU LIKE N'%' + ? + N'%')
+          AND (? IS NULL
+               OR (? = 'book' AND S.MASP IS NOT NULL)
+               OR (? = 'other' AND SPK.MASP IS NOT NULL))
+          AND (? IS NULL OR EXISTS (
+              SELECT 1 FROM dbo.THUOC_TL TTL
+              WHERE TTL.MASP = SP.MASP AND TTL.MATL = ?
+          ))
+        ORDER BY {order_by}
+        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+    """, *([search_term] * 7), product_type, product_type, product_type, genre, genre, offset, limit)
+    items = [{
+        "product_code": row[0],
+        "name": row[1],
+        "url": build_product_url(row[0], row[1]),
+        "short_description": row[2],
+        "price": row[3],
+        "vat": row[4],
+        "stock_quantity": max(0, int(row[5])),
+        "image_url": row[6],
+        "publisher": row[7],
+        "authors": row[8],
+        "unit": row[9],
+        "product_type": row[10],
+        "brand": row[11],
+        "brand_origin": row[12],
+        "manufactured_at": row[13],
+        "isbn": row[14] if len(row) > 14 else None,
+        "publication_year": row[15] if len(row) > 15 else None,
+        "genre_names": row[16] if len(row) > 16 else None,
+        "category_name": row[17] if len(row) > 17 else None,
+    } for row in cursor.fetchall()]
+    return {
+        "items": items,
+        "limit": limit,
+        "offset": offset,
+        "keyword": keyword,
+        "product_type": product_type,
+    }
+
+
+def get_product(cursor, product_code: str) -> dict | None:
+    cursor.execute(f"""
+        SELECT
+            SP.MASP, SP.TENSP, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
+            SP.DVT, SP.GIABAN, SP.VAT,
+            {_AVAILABLE} AS SL_KHA_DUNG,
+            S.ISBN, S.NAMXB, NXB.TENNXB,
+            SPK.NGAYSX, TH.TENTH, TH.XUATXU,
+            {_PRODUCT_TYPE} AS LOAI_SAN_PHAM,
+            DMS.TENDMS AS DANH_MUC_SACH
+        FROM dbo.SAN_PHAM SP
+        {_PRODUCT_JOINS}
+        {_CATEGORIES}
+        {_ACTIVE_HOLDS}
+        WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
+          AND SP.MASP = ?;
+    """, product_code)
+    row = cursor.fetchone()
+    if row is None:
+        return None
+    cursor.execute("""
+        SELECT A.URL_ANH, A.ALT, A.LA_ANH_DAI_DIEN
+        FROM dbo.ANH_SAN_PHAM A
+        WHERE A.MASP = ?
+        ORDER BY A.LA_ANH_DAI_DIEN DESC, A.THUTU, A.MAANH;
+    """, row[0])
+    images = [{"url": x[0], "alt": x[1], "is_primary": bool(x[2])} for x in cursor.fetchall()]
+    cursor.execute("""
+        SELECT TG.TENTG
+        FROM dbo.THUOC_TG TTG JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+        WHERE TTG.MASP = ? ORDER BY TG.TENTG;
+    """, row[0])
+    authors = [x[0] for x in cursor.fetchall()]
+    cursor.execute("""
+        SELECT TL.TENTL
+        FROM dbo.THUOC_TL TTL JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
+        WHERE TTL.MASP = ? ORDER BY TL.TENTL;
+    """, row[0])
+    genres = [x[0] for x in cursor.fetchall()]
+    return {
+        "product_code": row[0], "name": row[1],
+        "url": build_product_url(row[0], row[1]),
+        "short_description": row[2], "description": row[3],
+        "unit": row[4], "price": row[5], "vat": row[6],
+        "stock_quantity": max(0, int(row[7])), "isbn": row[8], "publication_year": row[9],
+        "publisher": row[10], "manufactured_at": row[11],
+        "brand": row[12], "brand_origin": row[13],
+        "product_type": row[14], "category_name": row[15] if len(row) > 15 else None,
+        "authors": authors, "genres": genres, "images": images,
+    }

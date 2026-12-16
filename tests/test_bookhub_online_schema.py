@@ -114,8 +114,8 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("CREATE OR ALTER VIEW dbo.vw_DanhSachPhieuNhap", self.objects)
 
     def test_payment_and_order_statuses_include_expiry_and_refund_states(self):
-        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
-        payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split("END;", 1)[0]
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
+        payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split(");", 1)[0]
         self.assertIn("'CHO_XAC_NHAN'", order)
         self.assertIn("'HET_HAN'", order)
         self.assertIn("'THANH_CONG'", payment)
@@ -125,7 +125,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_reservation_does_not_directly_decrement_stock(self):
         reservation = self.script.split("CREATE TABLE dbo.GIU_HANG_DON_HANG", 1)[1]
-        reservation = reservation.split("END;", 1)[0]
+        reservation = reservation.split(");", 1)[0]
         self.assertIn("SOLUONG_GIU", reservation)
         self.assertNotRegex(reservation, r"UPDATE\s+dbo\.SAN_PHAM")
         self.assertIn("IX_GIU_HANG_DH_MASP_TT_HAN", self.script)
@@ -206,12 +206,21 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertNotIn("SLUG", self.script)
 
     def test_product_online_metadata_and_image_roles_are_in_the_install_script(self):
+        table = self.script.split("CREATE TABLE dbo.SAN_PHAM (", 1)[1].split(");", 1)[0]
+        procedure = self.objects.split("CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham", 1)[1].split("\nGO", 1)[0]
         for column in (
             "MO_TA_NGAN", "MO_TA_CHI_TIET",
             "HIEN_THI_ONLINE", "NGAY_CAP_NHAT_WEB",
         ):
-            self.assertIn(column, self.script)
-        self.assertIn("GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy", self.script)
+            self.assertIn(column, table)
+            self.assertIn(column, procedure)
+        self.assertIn("SET ISBN = @ISBN", procedure)
+        self.assertIn("@HIEN_THI_ONLINE BIT = NULL", procedure)
+        self.assertNotIn("ALTER TABLE dbo.SAN_PHAM", self.script)
+        for role in ("rl_QuanLy", "rl_NhanVienKho"):
+            self.assertIn(f"GRANT EXECUTE ON dbo.sp_LuuSanPham TO {role}", self.objects)
+            self.assertNotIn(f"GRANT UPDATE ON dbo.SACH (ISBN) TO {role}", self.script)
+            self.assertIn(f"GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO {role}", self.objects)
         self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy", self.script)
         self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_NhanVienKho", self.script)
         self.assertIn("GRANT SELECT ON dbo.ANH_SAN_PHAM TO rl_ThuNgan", self.script)

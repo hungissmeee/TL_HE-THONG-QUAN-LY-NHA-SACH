@@ -7,14 +7,26 @@ Tài liệu này hướng dẫn tạo và kiểm tra tài khoản SQL Server ri�
 Mở SQL Server Management Studio bằng tài khoản DBA/sysadmin và làm theo đúng thứ tự:
 
 1. Sao lưu/đảm bảo đang cài lên SQL Server thử nghiệm hoặc instance mới.
-2. Mở `database/script.sql`. Thay cả hai mật khẩu mẫu:
-   - `ChangeMe_SQL_2026!` cho SQL Login `admin`.
-   - `ChangeMe_Service_2026!` cho SQL Login `bookhub_online_api`.
-   Dùng hai mật khẩu mạnh, khác nhau. Không lưu mật khẩu thật vào Git.
+2. Mở `database/script.sql` trong SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Nếu mật khẩu có dấu nháy đơn, hãy viết hai dấu nháy đơn liên tiếp. Hai biến lần lượt dành cho `admin` và `bookhub_online_api`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chạy toàn bộ `database/script.sql`. Script tạo database `CSDLQLNHASACH`, schema gốc, role và SQL Login/User dịch vụ. Script chủ ý dừng nếu database `CSDLQLNHASACH` đã tồn tại; không dùng nó để nâng cấp database đang vận hành.
-4. Chọn database `CSDLQLNHASACH` rồi chạy toàn bộ `database/sql_objects.sql`. Script cài VIEW, stored procedure, trigger, quyền SQL và các thay đổi schema tương thích cho bản hiện tại.
+4. Chọn database `CSDLQLNHASACH` rồi chạy toàn bộ `database/sql_objects.sql` để cài view, stored procedure, trigger và quyền SQL.
 
-Với database đã có dữ liệu, hãy backup trước và thử `database/sql_objects.sql` trên bản restore/staging. Không chạy `database/script.sql` lên database cũ; không bỏ qua lỗi dữ liệu không nhất quán do bước chuẩn hóa tổng tiền.
+### Cập nhật từ bản BookHub Online đã có dữ liệu
+
+Sao lưu và khôi phục sang một máy chủ thử nghiệm trước. Cả hai script đều dùng tên database cố định `CSDLQLNHASACH`. Kiểm tra tên máy chủ trong SSMS để tránh thao tác nhầm trên hệ thống thật.
+
+1. Đối chiếu các bảng với `database/script.sql`, đặc biệt là `THUOC_DMS` và bốn cột `SAN_PHAM.MO_TA_NGAN`, `MO_TA_CHI_TIET`, `HIEN_THI_ONLINE`, `NGAY_CAP_NHAT_WEB`. Nếu còn thiếu, cần chuyển đổi schema riêng trước khi áp dụng. Không chạy lại script cài mới trên dữ liệu cũ.
+2. Tạm dừng backend khi chuyển phiên bản. Chạy `database/sql_objects.sql` rồi triển khai backend cùng phiên bản. Script này không thêm hoặc xóa cột. Backend mới đọc thêm các trường từ `vw_ThongTinSanPham` và truyền nội dung web vào `sp_LuuSanPham`.
+3. Thử tạo và sửa sách, sản phẩm khác, chọn tác giả, thể loại và danh mục. Kiểm tra khi ẩn sản phẩm, khi bật lại và khi chỉ cập nhật thông tin tại quầy. Thử thêm vào giỏ, đặt hàng và kiểm tra số lượng khả dụng.
+4. Kiểm tra quyền của quản lý và nhân viên kho. Nội dung web và danh mục sách được ghi qua thủ tục. Các tích hợp cũ ghi trực tiếp các trường này cần chuyển sang thủ tục tương ứng. Quyền cập nhật `SLTON` khi xuất kho và quyền quản lý ảnh vẫn được giữ.
+
+Khi cần quay lại bản trước, khôi phục cả database và backend tương ứng. Chạy lại riêng file thủ tục cũ có thể không khôi phục đầy đủ quyền cũ.
+
+### Phân biệt dữ liệu lịch sử và dữ liệu hiện tại
+
+- Giá, VAT, tên hàng và địa chỉ lúc đặt phải giữ được giá trị cũ sau khi chỉnh sửa sản phẩm hay sổ địa chỉ. Tổng tiền đơn online được tính từ chi tiết qua `vw_TongTienDonHangOnline`.
+- `SAN_PHAM.SLTON` là tồn thực tế. `GIU_HANG_DON_HANG` ghi riêng số lượng giữ, thời hạn và trạng thái để tính số lượng còn có thể bán.
+- `UX_KHACH_HANG_ACCOUNT_EMAIL` chỉ bảo đảm email duy nhất cho hồ sơ có tài khoản. `IX_KHACH_HANG_EMAIL` còn bao gồm cả hồ sơ khách mua không đăng ký. Trước khi cân nhắc bỏ chỉ mục này hoặc `IX_KHACH_HANG_SDT`, cần kiểm tra truy vấn báo cáo bên ngoài và tần suất sử dụng trên SQL Server đang chạy.
 
 ## 2. Cấu hình file .env
 

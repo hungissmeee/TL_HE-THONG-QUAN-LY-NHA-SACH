@@ -1,9 +1,18 @@
 """Unit tests for san pham va danh muc functionality."""
 
-import re
 import unittest
 from datetime import date
-from tests._test_support import *
+from decimal import Decimal
+from pathlib import Path
+
+from core.catalog_config import CATALOGS
+from core.san_pham.repository import SanPhamRepository
+from core.san_pham.service import SanPhamService
+
+# Legacy desktop dialogs are absent from web-only checkouts.
+HAS_DESKTOP_UI = (Path(__file__).resolve().parents[1] / "ui").is_dir()
+if HAS_DESKTOP_UI:
+    from tests._test_support import ProductFormDialog, find_matching_product_codes
 
 
 class FakeProductRepository(SanPhamRepository):
@@ -97,14 +106,11 @@ class ProductServiceTests(unittest.TestCase):
 class ProductListColumnTests(unittest.TestCase):
     """Bảng danh sách chỉ hiển thị những trường chung của sản phẩm."""
 
-    def test_isbn_remains_searchable_and_visible_in_book_details(self):
+    def test_isbn_remains_searchable(self):
         import inspect
-        from core.san_pham.repository import SanPhamRepository
-        from ui.san_pham.chi_tiet import ProductDetailDialog
+        from core.san_pham import repository
 
-        repository_source = inspect.getsource(SanPhamRepository.list_products)
-        detail_source = inspect.getsource(ProductDetailDialog.setup_ui)
-        from pathlib import Path
+        repository_source = inspect.getsource(repository)
 
         self.assertIn("FROM dbo.vw_ThongTinSanPham", repository_source)
         self.assertIn("SELECT", repository_source.upper())
@@ -119,6 +125,12 @@ class ProductListColumnTests(unittest.TestCase):
         self.assertIn("THUOC_TG", repository_source)
         self.assertIn("THUOC_TL", repository_source)
 
+    @unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
+    def test_isbn_visible_in_desktop_book_details(self):
+        import inspect
+        from ui.san_pham.chi_tiet import ProductDetailDialog
+
+        detail_source = inspect.getsource(ProductDetailDialog.setup_ui)
         self.assertIn("detail.get('isbn')", detail_source)
         self.assertIn("'ISBN:'", detail_source)
 
@@ -168,11 +180,35 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         return (
             "SP001", "Sách thử", loai, "Cuốn",
             Decimal("50000"), Decimal("75000"), 2,
-            Decimal("8"), "893001",
+            Decimal("8"), "893001", None, None, False, None, None,
         )
 
 
-    def test_product_list_uses_procedure_and_detail_uses_shared_view(self):
+    def test_web_fields_and_book_links_are_saved_in_one_call(self):
+        repository, cursor, connection = self.repository(one_results=[("SP123",)])
+        data = {
+            "product_type": "book", "tensp": "Sách", "dvt": "Cuốn",
+            "giaban": 10000, "vat": 0, "authors": ["TG001"], "genres": ["TL001"],
+            "book_categories": ["DMS001"], "short_description": None,
+            "description": "Nội dung", "show_online": False,
+        }
+        self.assertEqual(repository.save_product(data, "SP123"), "SP123")
+        self.assertEqual(len(cursor.calls), 1)
+        sql, params = cursor.calls[0]
+        self.assertIn("EXEC dbo.sp_LuuSanPham", sql)
+        self.assertEqual(sql.count("?"), len(params))
+        self.assertEqual(params[-6:], ('["TG001"]', '["TL001"]', '["DMS001"]', None, "Nội dung", False))
+        self.assertEqual((connection.commits, connection.rollbacks), (1, 0))
+
+    def test_counter_only_update_preserves_web_fields_and_failure_rolls_back(self):
+        repository, cursor, connection = self.repository()
+        data = {"product_type": "other", "tensp": "Bút", "dvt": "Cây", "giaban": 8000, "vat": 0}
+        with self.assertRaises(RuntimeError):
+            repository.save_product(data, "SP123")
+        self.assertEqual(cursor.calls[0][1][-3:], (None, None, None))
+        self.assertEqual((connection.commits, connection.rollbacks), (0, 1))
+
+    def test_product_list_and_detail_use_shared_view(self):
         repository, cursor, _ = self.repository(
             all_results=[[self.product_row()]],
             one_results=[self.product_row()],
@@ -180,6 +216,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         rows = repository.list_products(" Sách ")
         self.assertEqual(rows[0]["masp"], "SP001")
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
+        self.assertNotIn("JOIN dbo.SAN_PHAM", cursor.calls[-1][0])
         self.assertEqual(cursor.calls[-1][1], ("Sách",))
         detail = repository.get_product("SP001")
         self.assertEqual(detail["masp"], "SP001")
@@ -242,8 +279,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
     def test_book_details_use_direct_selects(self):
         repository, cursor, _ = self.repository(
             one_results=[
-                self.product_row("Sách"),
-                ("9786040000000", 2025, "NXB A"),
+                self.product_row("Sách") + ("9786040000000", 2025, "NXB A", None, None, None),
             ],
             all_results=[[("Tác giả A",)], [("Trinh thám",)]],
         )
@@ -252,18 +288,20 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(result["authors"], ["Tác giả A"])
         self.assertEqual(result["genres"], ["Trinh thám"])
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[0][0])
-        self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[1][0])
-        self.assertIn("FROM dbo.THUOC_TG TTG", cursor.calls[2][0])
-        self.assertIn("FROM dbo.THUOC_TL TTL", cursor.calls[3][0])
+        self.assertEqual(len(cursor.calls), 3)
+        self.assertIn("FROM dbo.THUOC_TG TTG", cursor.calls[1][0])
+        self.assertIn("FROM dbo.THUOC_TL TTL", cursor.calls[2][0])
 
     def test_other_product_detail_uses_shared_view(self):
         repository, cursor, _ = self.repository(
             one_results=[
-                self.product_row("Sản phẩm khác"),
-                (date(2026, 1, 2), "Thương hiệu A", "Việt Nam"),
+                self.product_row("Sản phẩm khác") + (
+                    None, None, None, date(2026, 1, 2), "Thương hiệu A", "Việt Nam",
+                ),
             ]
         )
         result = repository.get_product_detail("SP002")
+        self.assertEqual(len(cursor.calls), 1)
         self.assertEqual(result["brand_name"], "Thương hiệu A")
         self.assertEqual(result["brand_origin"], "Việt Nam")
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
@@ -289,6 +327,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(connection.commits, 1)
 
 
+@unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
 class ProductLookupTests(unittest.TestCase):
     """Kiểm thử tra cứu sản phẩm bằng mã sản phẩm, barcode và ISBN."""
 
@@ -334,6 +373,7 @@ class ProductLookupTests(unittest.TestCase):
         self.assertEqual(find_matching_product_codes(self.products, "  "), [])
 
 
+@unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
 class CatalogAddDialogTests(unittest.TestCase):
     """Kiểm thử popup thêm danh mục dùng chung."""
 
@@ -371,6 +411,7 @@ class CatalogAddDialogTests(unittest.TestCase):
                 dialog.close()
 
 
+@unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
 class ProductInputValidationTests(unittest.TestCase):
     """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
 

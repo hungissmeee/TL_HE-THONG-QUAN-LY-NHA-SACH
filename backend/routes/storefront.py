@@ -28,7 +28,8 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend.product_urls import build_product_url, product_code_from_url_key
+from backend import storefront_catalog
+from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
     VnpayConfigurationError,
     build_payment_url,
@@ -425,74 +426,6 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
             SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = SYSUTCDATETIME()
             WHERE MAGH = ?;
         """, guest_cart)
-
-
-def _cart_payload(cursor, cart_id: int) -> dict:
-    cursor.execute("""
-        SELECT
-            CT.MASP, SP.TENSP, SP.GIABAN, SP.VAT,
-            CT.SOLUONG, A.URL_ANH,
-            SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG,
-            S.ISBN, S.NAMXB, NXB.TENNXB,
-            (SELECT STRING_AGG(TG.TENTG, N', ')
-             FROM dbo.THUOC_TG TTG
-             INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-             WHERE TTG.MASP = SP.MASP) AS AUTHORS,
-            (SELECT STRING_AGG(TL.TENTL, N', ')
-             FROM dbo.THUOC_TL TTL
-             INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-             WHERE TTL.MASP = SP.MASP) AS GENRES,
-            TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET
-        FROM dbo.CHI_TIET_GIO_HANG CT
-        INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
-        LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-        LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-        LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-        LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
-        OUTER APPLY (
-            SELECT TOP (1) URL_ANH
-            FROM dbo.ANH_SAN_PHAM
-            WHERE MASP = SP.MASP
-            ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
-        ) A
-        OUTER APPLY (
-            SELECT SUM(GH.SOLUONG_GIU) AS GIU
-            FROM dbo.GIU_HANG_DON_HANG GH
-            WHERE GH.MASP = SP.MASP
-              AND GH.TRANGTHAI = 'DANG_GIU'
-              AND GH.HAN_GIU > SYSUTCDATETIME()
-        ) H
-        WHERE CT.MAGH = ?
-        ORDER BY SP.TENSP;
-    """, cart_id)
-    items = []
-    total = Decimal("0")
-    for row in cursor.fetchall():
-        line_total = Decimal(str(row[2])) * int(row[4])
-        total += line_total
-        items.append({
-            "product_code": row[0],
-            "name": row[1],
-            "url": build_product_url(row[0], row[1]),
-            "unit_price": row[2],
-            "vat": row[3],
-            "quantity": int(row[4]),
-            "image_url": row[5],
-            "available_quantity": max(0, int(row[6] or 0)),
-            "line_total": line_total,
-            "isbn": row[7],
-            "publication_year": row[8],
-            "publisher": row[9],
-            "authors": row[10],
-            "genre_names": row[11],
-            "brand": row[12],
-            "brand_origin": row[13],
-            "manufactured_at": row[14],
-            "short_description": row[15],
-            "description": row[16],
-        })
-    return {"cart_id": cart_id, "items": items, "subtotal": total, "item_count": sum(x["quantity"] for x in items)}
 
 
 def _token_digest(token: str) -> str:
@@ -1377,56 +1310,7 @@ def list_store_genres(connection=Depends(get_online_db)):
     """Trả thể loại sách và nhóm loại sản phẩm đang được công khai online."""
     cursor = connection.cursor()
     try:
-        cursor.execute("""
-            SELECT
-                TL.MATL,
-                TL.TENTL,
-                COUNT(DISTINCT SP.MASP) AS PRODUCT_COUNT
-            FROM dbo.THE_LOAI TL
-            LEFT JOIN dbo.THUOC_TL TTL
-                ON TTL.MATL = TL.MATL
-            LEFT JOIN dbo.SAN_PHAM SP
-                ON SP.MASP = TTL.MASP
-               AND SP.IS_DELETED = 0
-               AND SP.HIEN_THI_ONLINE = 1
-            WHERE ISNULL(TL.IS_DELETED, 0) = 0
-            GROUP BY TL.MATL, TL.TENTL
-            ORDER BY TL.TENTL, TL.MATL;
-        """)
-        genres = [
-            {
-                "code": row[0],
-                "name": row[1],
-                "product_count": int(row[2] or 0),
-            }
-            for row in cursor.fetchall()
-        ]
-
-        cursor.execute("""
-            SELECT
-                CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END AS PRODUCT_TYPE,
-                CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END AS TYPE_NAME,
-                COUNT_BIG(DISTINCT SP.MASP) AS PRODUCT_COUNT
-            FROM dbo.SAN_PHAM SP
-            LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-            WHERE SP.IS_DELETED = 0
-              AND SP.HIEN_THI_ONLINE = 1
-              AND (S.MASP IS NOT NULL OR SPK.MASP IS NOT NULL)
-            GROUP BY
-                CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END,
-                CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END
-            ORDER BY PRODUCT_TYPE;
-        """)
-        product_types = [
-            {
-                "code": row[0],
-                "name": row[1],
-                "product_count": int(row[2] or 0),
-            }
-            for row in cursor.fetchall()
-        ]
-        return {"items": genres, "product_types": product_types}
+        return storefront_catalog.list_genres(cursor)
     finally:
         cursor.close()
 
@@ -1442,116 +1326,11 @@ def list_store_products(
     connection=Depends(get_online_db),
 ):
     cursor = connection.cursor()
-    order_by = {
-        "newest": "SP.NGAY_CAP_NHAT_WEB DESC, SP.MASP",
-        "price_asc": "SP.GIABAN ASC, SP.MASP",
-        "price_desc": "SP.GIABAN DESC, SP.MASP",
-        "name": "SP.TENSP ASC, SP.MASP",
-    }[sort]
     try:
-        search_term = keyword.strip()
-        cursor.execute(f"""
-            SELECT
-                SP.MASP, SP.TENSP, SP.MO_TA_NGAN,
-                SP.GIABAN, SP.VAT,
-                CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
-                     THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
-                A.URL_ANH, NXB.TENNXB,
-                (SELECT STRING_AGG(TG.TENTG, N', ')
-                 FROM dbo.THUOC_TG TTG
-                 INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-                 WHERE TTG.MASP = SP.MASP) AS TAC_GIA,
-                SP.DVT,
-                CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
-                     WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                     ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
-                TH.TENTH AS THUONG_HIEU,
-                TH.XUATXU,
-                SPK.NGAYSX,
-                S.ISBN,
-                S.NAMXB,
-                (SELECT STRING_AGG(TL.TENTL, N', ')
-                 FROM dbo.THUOC_TL TTL
-                 INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-                 WHERE TTL.MASP = SP.MASP) AS THE_LOAI,
-                DMS.TENDMS AS DANH_MUC_SACH
-            FROM dbo.SAN_PHAM SP
-            LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-            OUTER APPLY (
-                SELECT STRING_AGG(DM.TENDMS, N', ') AS TENDMS
-                FROM dbo.THUOC_DMS TD
-                INNER JOIN dbo.DANH_MUC_SACH DM ON DM.MADMS = TD.MADMS
-                WHERE TD.MASP = SP.MASP
-            ) DMS
-            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
-            OUTER APPLY (
-                SELECT TOP (1) URL_ANH
-                FROM dbo.ANH_SAN_PHAM
-                WHERE MASP = SP.MASP
-                ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
-            ) A
-            OUTER APPLY (
-                SELECT SUM(GH.SOLUONG_GIU) AS GIU
-                FROM dbo.GIU_HANG_DON_HANG GH
-                WHERE GH.MASP = SP.MASP
-                  AND GH.TRANGTHAI = 'DANG_GIU'
-                  AND GH.HAN_GIU > SYSUTCDATETIME()
-            ) H
-            WHERE SP.IS_DELETED = 0
-              AND SP.HIEN_THI_ONLINE = 1
-              AND (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
-                   OR SP.MASP LIKE N'%' + ? + N'%'
-                   OR S.ISBN LIKE N'%' + ? + N'%'
-                   OR EXISTS (
-                       SELECT 1 FROM dbo.THUOC_TG TTG
-                       JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-                       WHERE TTG.MASP = SP.MASP AND TG.TENTG LIKE N'%' + ? + N'%'
-                   )
-                   OR TH.TENTH LIKE N'%' + ? + N'%'
-                   OR TH.XUATXU LIKE N'%' + ? + N'%')
-              AND (? IS NULL
-                   OR (? = 'book' AND S.MASP IS NOT NULL)
-                   OR (? = 'other' AND SPK.MASP IS NOT NULL))
-              AND (? IS NULL OR EXISTS (
-                  SELECT 1 FROM dbo.THUOC_TL TTL
-                  WHERE TTL.MASP = SP.MASP AND TTL.MATL = ?
-              ))
-            ORDER BY {order_by}
-            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
-        """, search_term, search_term, search_term, search_term, search_term,
-            search_term, search_term,
-            product_type, product_type, product_type,
-            genre, genre, offset, limit)
-        items = [{
-            "product_code": row[0],
-            "name": row[1],
-            "url": build_product_url(row[0], row[1]),
-            "short_description": row[2],
-            "price": row[3],
-            "vat": row[4],
-            "stock_quantity": row[5],
-            "image_url": row[6],
-            "publisher": row[7],
-            "authors": row[8],
-            "unit": row[9],
-            "product_type": row[10],
-            "brand": row[11],
-            "brand_origin": row[12],
-            "manufactured_at": row[13],
-            "isbn": row[14] if len(row) > 14 else None,
-            "publication_year": row[15] if len(row) > 15 else None,
-            "genre_names": row[16] if len(row) > 16 else None,
-            "category_name": row[17] if len(row) > 17 else None,
-        } for row in cursor.fetchall()]
-        return {
-            "items": items,
-            "limit": limit,
-            "offset": offset,
-            "keyword": keyword,
-            "product_type": product_type,
-        }
+        return storefront_catalog.list_products(
+            cursor, keyword=keyword, genre=genre, product_type=product_type,
+            sort=sort, limit=limit, offset=offset,
+        )
     finally:
         cursor.close()
 
@@ -1563,74 +1342,10 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
         raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
     cursor = connection.cursor()
     try:
-        cursor.execute("""
-            SELECT
-                SP.MASP, SP.TENSP, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                SP.DVT, SP.GIABAN, SP.VAT,
-                CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
-                     THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
-                S.ISBN, S.NAMXB, NXB.TENNXB,
-                SPK.NGAYSX, TH.TENTH, TH.XUATXU,
-                CASE WHEN S.MASP IS NOT NULL THEN N'Sách'
-                     WHEN SPK.MASP IS NOT NULL THEN N'Sản phẩm khác'
-                     ELSE N'Chưa phân loại' END AS LOAI_SAN_PHAM,
-                DMS.TENDMS AS DANH_MUC_SACH
-            FROM dbo.SAN_PHAM SP
-            LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
-            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
-            OUTER APPLY (
-                SELECT STRING_AGG(DM.TENDMS, N', ') AS TENDMS
-                FROM dbo.THUOC_DMS TD
-                INNER JOIN dbo.DANH_MUC_SACH DM ON DM.MADMS = TD.MADMS
-                WHERE TD.MASP = SP.MASP
-            ) DMS
-            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
-            OUTER APPLY (
-                SELECT SUM(GH.SOLUONG_GIU) AS GIU
-                FROM dbo.GIU_HANG_DON_HANG GH
-                WHERE GH.MASP = SP.MASP
-                  AND GH.TRANGTHAI = 'DANG_GIU'
-                  AND GH.HAN_GIU > SYSUTCDATETIME()
-            ) H
-            WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
-              AND SP.MASP = ?;
-        """, product_code)
-        row = cursor.fetchone()
-        if row is None:
+        product = storefront_catalog.get_product(cursor, product_code)
+        if product is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
-        cursor.execute("""
-            SELECT A.URL_ANH, A.ALT, A.LA_ANH_DAI_DIEN
-            FROM dbo.ANH_SAN_PHAM A
-            WHERE A.MASP = ?
-            ORDER BY A.LA_ANH_DAI_DIEN DESC, A.THUTU, A.MAANH;
-        """, row[0])
-        images = [{"url": x[0], "alt": x[1], "is_primary": bool(x[2])} for x in cursor.fetchall()]
-        cursor.execute("""
-            SELECT TG.TENTG
-            FROM dbo.THUOC_TG TTG JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-            WHERE TTG.MASP = ? ORDER BY TG.TENTG;
-        """, row[0])
-        authors = [x[0] for x in cursor.fetchall()]
-        cursor.execute("""
-            SELECT TL.TENTL
-            FROM dbo.THUOC_TL TTL JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
-            WHERE TTL.MASP = ? ORDER BY TL.TENTL;
-        """, row[0])
-        genres = [x[0] for x in cursor.fetchall()]
-        return {
-            "item": {
-                "product_code": row[0], "name": row[1],
-                "url": build_product_url(row[0], row[1]),
-                "short_description": row[2], "description": row[3],
-                "unit": row[4], "price": row[5], "vat": row[6],
-                "stock_quantity": row[7], "isbn": row[8], "publication_year": row[9],
-                "publisher": row[10], "manufactured_at": row[11],
-                "brand": row[12], "brand_origin": row[13],
-                "product_type": row[14], "category_name": row[15] if len(row) > 15 else None,
-                "authors": authors, "genres": genres, "images": images,
-            }
-        }
+        return {"item": product}
     finally:
         cursor.close()
 
@@ -1644,7 +1359,7 @@ def get_cart(
     try:
         cart_id = _ensure_cart(cursor, session)
         connection.commit()
-        return _cart_payload(cursor, cart_id)
+        return storefront_catalog.cart_payload(cursor, cart_id)
     except Exception:
         connection.rollback()
         raise
@@ -1660,46 +1375,35 @@ def add_cart_item(
 ):
     cursor = connection.cursor()
     try:
-        cursor.execute("""
-            SELECT SP.MASP,
-               SP.SLTON - COALESCE((
-                   SELECT SUM(GH.SOLUONG_GIU)
-                   FROM dbo.GIU_HANG_DON_HANG GH
-                   WHERE GH.MASP = SP.MASP
-                     AND GH.TRANGTHAI = 'DANG_GIU'
-                     AND GH.HAN_GIU > SYSUTCDATETIME()
-               ), 0) AS SL_KHA_DUNG
-        FROM dbo.SAN_PHAM SP
-        WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1;
-        """, payload.product_code.strip())
-        product = cursor.fetchone()
-        if product is None:
+        code = payload.product_code.strip()
+        stock = storefront_catalog.available_stock(cursor, code)
+        if stock is None:
             raise HTTPException(status_code=404, detail="Sản phẩm không được bán online.")
         cart_id = _ensure_cart(cursor, session)
         cursor.execute("""
             SELECT SOLUONG FROM dbo.CHI_TIET_GIO_HANG
             WHERE MAGH = ? AND MASP = ?;
-        """, cart_id, payload.product_code.strip())
+        """, cart_id, code)
         current = cursor.fetchone()
         new_quantity = payload.quantity + (int(current[0]) if current else 0)
         if new_quantity > 50:
             raise HTTPException(status_code=422, detail="Mỗi sản phẩm chỉ được đặt tối đa 50 cuốn/lượt.")
-        if new_quantity > int(product[1]):
+        if new_quantity > stock:
             raise HTTPException(status_code=409, detail="Số lượng yêu cầu vượt quá tồn kho hiện tại.")
         if current:
             cursor.execute("""
                 UPDATE dbo.CHI_TIET_GIO_HANG
                 SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MAGH = ? AND MASP = ?;
-            """, new_quantity, cart_id, payload.product_code.strip())
+            """, new_quantity, cart_id, code)
         else:
             cursor.execute("""
                 INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
                 VALUES (?, ?, ?);
-            """, cart_id, payload.product_code.strip(), payload.quantity)
+            """, cart_id, code, payload.quantity)
         cursor.execute("UPDATE dbo.GIO_HANG SET NGAYCAPNHAT = SYSUTCDATETIME() WHERE MAGH = ?;", cart_id)
         connection.commit()
-        return _cart_payload(cursor, cart_id)
+        return storefront_catalog.cart_payload(cursor, cart_id)
     except HTTPException:
         connection.rollback()
         raise
@@ -1723,21 +1427,10 @@ def update_cart_item(
     cursor = connection.cursor()
     try:
         cart_id = _ensure_cart(cursor, session)
-        cursor.execute("""
-            SELECT SP.SLTON - COALESCE((
-                SELECT SUM(GH.SOLUONG_GIU)
-                FROM dbo.GIU_HANG_DON_HANG GH
-                WHERE GH.MASP = SP.MASP
-                  AND GH.TRANGTHAI = 'DANG_GIU'
-                  AND GH.HAN_GIU > SYSUTCDATETIME()
-            ), 0)
-            FROM dbo.SAN_PHAM SP
-            WHERE SP.MASP = ? AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1;
-        """, product_code)
-        stock = cursor.fetchone()
+        stock = storefront_catalog.available_stock(cursor, product_code)
         if stock is None:
             raise HTTPException(status_code=404, detail="Sản phẩm đã ngừng bán online.")
-        if payload.quantity > int(stock[0] or 0):
+        if payload.quantity > stock:
             raise HTTPException(status_code=409, detail="Số lượng vượt quá tồn khả dụng.")
         cursor.execute("""
             UPDATE dbo.CHI_TIET_GIO_HANG
@@ -1747,7 +1440,7 @@ def update_cart_item(
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Sản phẩm không có trong giỏ hàng.")
         connection.commit()
-        return _cart_payload(cursor, cart_id)
+        return storefront_catalog.cart_payload(cursor, cart_id)
     except HTTPException:
         connection.rollback()
         raise
@@ -1769,7 +1462,7 @@ def remove_cart_item(
             cart_id, product_code,
         )
         connection.commit()
-        return _cart_payload(cursor, cart_id)
+        return storefront_catalog.cart_payload(cursor, cart_id)
     except Exception:
         connection.rollback()
         raise
@@ -1919,24 +1612,7 @@ def create_store_order(
             raise HTTPException(status_code=409, detail="Giỏ hàng đang trống.")
         product_codes = [str(row[0]) for row in cart_rows]
         quantities = {str(row[0]): int(row[1]) for row in cart_rows}
-        placeholders = ",".join("?" for _ in product_codes)
-        cursor.execute(f"""
-            SELECT
-                SP.MASP, SP.TENSP, SP.GIABAN, SP.VAT, SP.SLTON,
-                COALESCE((
-                    SELECT SUM(GH.SOLUONG_GIU)
-                    FROM dbo.GIU_HANG_DON_HANG GH
-                    WHERE GH.MASP = SP.MASP
-                      AND GH.TRANGTHAI = 'DANG_GIU'
-                      AND GH.HAN_GIU > SYSUTCDATETIME()
-                ), 0) AS DANG_GIU
-            FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
-            WHERE SP.MASP IN ({placeholders})
-              AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
-            ORDER BY SP.MASP;
-        """, *product_codes)
-        product_rows = cursor.fetchall()
-        products = {str(row[0]): row for row in product_rows}
+        products = storefront_catalog.checkout_products(cursor, product_codes)
         if len(products) != len(product_codes):
             raise HTTPException(status_code=409, detail="Một hoặc nhiều sản phẩm đã ngừng bán online.")
         subtotal = Decimal("0")
@@ -1944,7 +1620,7 @@ def create_store_order(
         for code in product_codes:
             row = products[code]
             qty = quantities[code]
-            available = int(row[4]) - int(row[5] or 0)
+            available = int(row[4])
             if qty > available:
                 raise HTTPException(status_code=409, detail=f"Sản phẩm {code} chỉ còn {max(0, available)} sản phẩm có thể đặt.")
             price = Decimal(str(row[2]))

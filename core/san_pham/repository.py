@@ -5,6 +5,28 @@ import json
 from core.sql_support import resolve_connection
 
 
+_PRODUCT_COLUMNS = """
+    V.MASP, V.TENSP, V.LOAI_SAN_PHAM, V.DVT,
+    V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
+"""
+_PRODUCT_WEB_COLUMNS = """
+    V.MO_TA_NGAN, V.MO_TA_CHI_TIET, V.HIEN_THI_ONLINE, V.NGAY_CAP_NHAT_WEB, A.URL_ANH
+"""
+_PRODUCT_SOURCE = """
+    FROM dbo.vw_ThongTinSanPham V
+    OUTER APPLY (
+        SELECT TOP (1) URL_ANH
+        FROM dbo.ANH_SAN_PHAM
+        WHERE MASP = V.MASP
+        ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+    ) A
+"""
+
+
+def _codes_json(codes):
+    return json.dumps(list(codes or ()), ensure_ascii=False, separators=(",", ":"))
+
+
 class ProductHasStockError(RuntimeError):
     """Sản phẩm không thể xóa mềm vì vẫn còn số lượng tồn."""
 
@@ -27,7 +49,6 @@ class SanPhamRepository:
         return resolve_connection(self.connection_source)
 
     @staticmethod
-
     def _product_dict(row):
         keys = (
             "masp", "tensp", "loai", "dvt", "gianhap",
@@ -42,21 +63,11 @@ class SanPhamRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
+            cursor.execute(f"""
                 DECLARE @Keyword NVARCHAR(200) = ?;
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
-                SELECT V.MASP, V.TENSP, V.LOAI_SAN_PHAM, V.DVT,
-                       V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE,
-                       SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                       SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
-                FROM dbo.vw_ThongTinSanPham V
-                INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
-                OUTER APPLY (
-                    SELECT TOP (1) URL_ANH
-                    FROM dbo.ANH_SAN_PHAM
-                    WHERE MASP = V.MASP
-                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
-                ) A
+                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}
+                {_PRODUCT_SOURCE}
                 WHERE V.IS_DELETED = 0
                   AND (
                     @Keyword IS NULL OR V.MASP LIKE N'%' + @Keyword + N'%'
@@ -84,8 +95,8 @@ class SanPhamRepository:
                     OR V.MATH LIKE N'%' + @Keyword + N'%'
                     OR V.TENTH LIKE N'%' + @Keyword + N'%'
                     OR V.XUATXU LIKE N'%' + @Keyword + N'%'
-                    OR SP.MO_TA_NGAN LIKE N'%' + @Keyword + N'%'
-                    OR SP.MO_TA_CHI_TIET LIKE N'%' + @Keyword + N'%'
+                    OR V.MO_TA_NGAN LIKE N'%' + @Keyword + N'%'
+                    OR V.MO_TA_CHI_TIET LIKE N'%' + @Keyword + N'%'
                   )
                 ORDER BY V.MASP;
             """, str(keyword or "").strip() or None)
@@ -93,28 +104,21 @@ class SanPhamRepository:
         finally:
             cursor.close()
 
+    @staticmethod
+    def _product_row(cursor, code):
+        cursor.execute(f"""
+            SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS},
+                   V.ISBN, V.NAMXB, V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU
+            {_PRODUCT_SOURCE}
+            WHERE V.MASP = ? AND V.IS_DELETED = 0;
+        """, code)
+        return cursor.fetchone()
+
     def get_product(self, product_code):
         """Lấy thông tin chung sản phẩm đang hoạt động."""
-        conn = self._connection()
-        cursor = conn.cursor()
+        cursor = self._connection().cursor()
         try:
-            cursor.execute("""
-                SELECT
-                    V.MASP, V.TENSP, V.LOAI_SAN_PHAM, V.DVT,
-                    V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE,
-                    SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                    SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
-                FROM dbo.vw_ThongTinSanPham V
-                INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
-                OUTER APPLY (
-                    SELECT TOP (1) URL_ANH
-                    FROM dbo.ANH_SAN_PHAM
-                    WHERE MASP = V.MASP
-                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
-                ) A
-                WHERE V.MASP = ? AND V.IS_DELETED = 0;
-            """, str(product_code or "").strip())
-            row = cursor.fetchone()
+            row = self._product_row(cursor, str(product_code or "").strip())
             return self._product_dict(row) if row else None
         finally:
             cursor.close()
@@ -125,21 +129,13 @@ class SanPhamRepository:
         cursor = conn.cursor()
         try:
             code = str(product_code or "").strip()
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT
                     V.MASP, V.TENSP, V.DVT, V.GIANHAP, V.GIABAN, V.SLTON, V.VAT,
                     V.LOAI_SAN_PHAM, V.ISBN, V.NAMXB, V.MANXB,
                     V.NGAYSX, V.MATH, V.BARCODE,
-                    SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
-                    SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
-                FROM dbo.vw_ThongTinSanPham V
-                INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
-                OUTER APPLY (
-                    SELECT TOP (1) URL_ANH
-                    FROM dbo.ANH_SAN_PHAM
-                    WHERE MASP = V.MASP
-                    ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
-                ) A
+                    {_PRODUCT_WEB_COLUMNS}
+                {_PRODUCT_SOURCE}
                 WHERE V.MASP = ? AND V.IS_DELETED = 0;
             """, code)
             row = cursor.fetchone()
@@ -200,29 +196,11 @@ class SanPhamRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            authors_json = json.dumps(
-                sorted(set(
-                    selected_authors
-                    if selected_authors is not None
-                    else selected_author_codes or ()
-                )),
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            genres_json = json.dumps(
-                sorted(set(
-                    selected_genres
-                    if selected_genres is not None
-                    else selected_genre_codes or ()
-                )),
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
-            book_categories_json = json.dumps(
-                sorted(set(selected_book_categories or ())),
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
+            authors = selected_authors if selected_authors is not None else selected_author_codes
+            genres = selected_genres if selected_genres is not None else selected_genre_codes
+            authors_json = _codes_json(sorted(set(authors or ())))
+            genres_json = _codes_json(sorted(set(genres or ())))
+            book_categories_json = _codes_json(sorted(set(selected_book_categories or ())))
 
             cursor.execute("""
                 SELECT MANXB, TENNXB, ISNULL(IS_DELETED, 0)
@@ -304,24 +282,16 @@ class SanPhamRepository:
 
     def get_product_detail(self, product_code):
         """Lấy thông tin chung và phần chi tiết sách hoặc sản phẩm khác."""
-        product = self.get_product(product_code)
-        if product is None:
-            return None
-
-        conn = self._connection()
-        cursor = conn.cursor()
+        code = str(product_code or "").strip()
+        cursor = self._connection().cursor()
         try:
-            code = str(product_code or "").strip()
+            row = self._product_row(cursor, code)
+            if row is None:
+                return None
+            product = self._product_dict(row)
+            isbn, year, publisher, manufactured_at, brand, origin = row[-6:]
             if product["loai"] == "Sách":
-                cursor.execute("""
-                    SELECT ISBN, NAMXB, TENNXB
-                    FROM dbo.vw_ThongTinSanPham
-                    WHERE MASP = ? AND IS_DELETED = 0;
-                """, code)
-                book = cursor.fetchone()
-                product["isbn"] = book[0] if book else None
-                product["namxb"] = book[1] if book else None
-                product["ten_nxb"] = book[2] if book else None
+                product.update(isbn=isbn, namxb=year, ten_nxb=publisher)
 
                 cursor.execute("""
                     SELECT TG.TENTG
@@ -341,15 +311,7 @@ class SanPhamRepository:
                 """, code)
                 product["genres"] = [row[0] for row in cursor.fetchall()]
             else:
-                cursor.execute("""
-                    SELECT NGAYSX, TENTH, XUATXU
-                    FROM dbo.vw_ThongTinSanPham
-                    WHERE MASP = ? AND IS_DELETED = 0;
-                """, code)
-                other = cursor.fetchone()
-                product["ngaysx"] = other[0] if other else None
-                product["brand_name"] = other[1] if other else None
-                product["brand_origin"] = other[2] if other else None
+                product.update(ngaysx=manufactured_at, brand_name=brand, brand_origin=origin)
             return product
         finally:
             cursor.close()
@@ -411,76 +373,28 @@ class SanPhamRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            authors_json = json.dumps(
-                list(data.get("authors") or []), ensure_ascii=False, separators=(",", ":")
-            )
-            genres_json = json.dumps(
-                list(data.get("genres") or []), ensure_ascii=False, separators=(",", ":")
-            )
-            book_categories_json = json.dumps(
-                list(data.get("book_categories") or []), ensure_ascii=False, separators=(",", ":")
-            )
+            # NULL giữ nguyên nội dung web. False lưu mô tả và ẩn sản phẩm.
+            show_online = data.get("show_online")
             cursor.execute("""
-                DECLARE @ProductCode VARCHAR(20) = ?;
-                DECLARE @ProductType VARCHAR(10) = ?;
-                DECLARE @ProductName NVARCHAR(150) = ?;
-                DECLARE @Unit NVARCHAR(30) = ?;
-                DECLARE @Barcode VARCHAR(50) = ?;
-                DECLARE @SalePrice DECIMAL(15,2) = ?;
-                DECLARE @Vat DECIMAL(5,2) = ?;
-                DECLARE @Isbn VARCHAR(20) = ?;
-                DECLARE @PublishYear INT = ?;
-                DECLARE @PublisherCode VARCHAR(20) = ?;
-                DECLARE @ManufacturedAt DATETIME = ?;
-                DECLARE @BrandCode VARCHAR(20) = ?;
-                DECLARE @Authors NVARCHAR(MAX) = ?;
-                DECLARE @Genres NVARCHAR(MAX) = ?;
-                DECLARE @BookCategories NVARCHAR(MAX) = ?;
-
                 EXEC dbo.sp_LuuSanPham
-                    @MASP = @ProductCode,
-                    @LOAI = @ProductType,
-                    @TENSP = @ProductName,
-                    @DVT = @Unit,
-                    @BARCODE = @Barcode,
-                    @GIABAN = @SalePrice,
-                    @VAT = @Vat,
-                    @ISBN = @Isbn,
-                    @NAMXB = @PublishYear,
-                    @MANXB = @PublisherCode,
-                    @BookCategoriesJson = @BookCategories,
-                    @NGAYSX = @ManufacturedAt,
-                    @MATH = @BrandCode,
-                    @AuthorsJson = @Authors,
-                    @GenresJson = @Genres;
+                    @MASP = ?, @LOAI = ?, @TENSP = ?, @DVT = ?, @BARCODE = ?,
+                    @GIABAN = ?, @VAT = ?, @ISBN = ?, @NAMXB = ?, @MANXB = ?,
+                    @NGAYSX = ?, @MATH = ?, @AuthorsJson = ?, @GenresJson = ?,
+                    @BookCategoriesJson = ?, @MO_TA_NGAN = ?, @MO_TA_CHI_TIET = ?,
+                    @HIEN_THI_ONLINE = ?;
             """,
                 str(product_code).strip() if product_code else None,
-                data["product_type"],
-                data["tensp"], data["dvt"], data.get("barcode"),
-                data["giaban"], data["vat"],
-                data.get("isbn"), data.get("namxb"), data.get("manxb"),
-                data.get("ngaysx"), data.get("math"), authors_json, genres_json,
-                book_categories_json,
+                data["product_type"], data["tensp"], data["dvt"], data.get("barcode"),
+                data["giaban"], data["vat"], data.get("isbn"), data.get("namxb"),
+                data.get("manxb"), data.get("ngaysx"), data.get("math"),
+                _codes_json(data.get("authors")), _codes_json(data.get("genres")),
+                _codes_json(data.get("book_categories")),
+                data.get("short_description"), data.get("description"), show_online,
             )
             row = cursor.fetchone()
             if row is None or not row[0]:
                 raise RuntimeError("Stored Procedure không trả về mã sản phẩm.")
             code = str(row[0])
-            web_fields = (
-                "short_description", "description", "show_online",
-            )
-            if any(field in data for field in web_fields):
-                short_description = str(data.get("short_description") or "").strip() or None
-                description = str(data.get("description") or "").strip() or None
-                show_online = int(bool(data.get("show_online", False)))
-                cursor.execute("""
-                    UPDATE dbo.SAN_PHAM
-                    SET MO_TA_NGAN = ?,
-                        MO_TA_CHI_TIET = ?,
-                        HIEN_THI_ONLINE = ?,
-                        NGAY_CAP_NHAT_WEB = SYSUTCDATETIME()
-                    WHERE MASP = ?;
-                """, short_description, description, show_online, code)
             conn.commit()
             return code
         except Exception:

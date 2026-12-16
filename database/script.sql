@@ -1,54 +1,59 @@
 /*
-    KHOI TAO CSDL QUAN LY NHA SACH
-
-    Chay mot lan bang tai khoan DBA (sysadmin hoac tai khoan co quyen tao database/login).
-    Thay mat khau mau trong lenh CREATE LOGIN tai muc 2 bang mat khau rieng truoc khi chay.
-    File se tao SQL Server Login admin neu chua co; neu da co thi giu nguyen mat khau.
-    File tao database, bang, rang buoc, role, login/user admin va cap quyen.
-    Khong tao du lieu mau hoac tai khoan nhan vien.
+    Cài mới BookHub trên SQL Server bằng tài khoản DBA.
+    Trong cửa sổ SSMS, chỉ điền mật khẩu cho login chưa tồn tại.
+    Không lưu các giá trị này vào Git. Script không đổi mật khẩu login cũ.
 */
--- 1. Tao database (script khoi tao danh cho database moi).
-IF DB_ID(N'CSDLQLNHASACH') IS NULL
-    CREATE DATABASE CSDLQLNHASACH;
-ELSE
-BEGIN
-    THROW 50001, N'Database CSDLQLNHASACH da ton tai. File nay chi dung de cai dat database moi; khong chay tren database dang su dung.', 1;
-END;
-GO
-
--- 2. Tao SQL Server Login admin neu chua ton tai
--- THAY MAT KHAU MAU BEN DUOI BANG MAT KHAU BAN TU NHAP.
--- Neu Login admin da ton tai, script giu nguyen mat khau hien tai.
 USE master;
 GO
+DECLARE @AdminPassword NVARCHAR(4000) = NULL;
+DECLARE @ServicePassword NVARCHAR(4000) = NULL;
 
-IF SUSER_ID(N'admin') IS NULL
+-- SSMS có thể tiếp tục các batch sau GO khi có lỗi. Chặn cả phần còn lại
+-- của script nếu không thể cài mới. Khôi phục NOEXEC ở cuối file.
+IF DB_ID(N'CSDLQLNHASACH') IS NOT NULL
 BEGIN
-    CREATE LOGIN [admin]
-    WITH PASSWORD = N'ChangeMe_SQL_2026!',
-         CHECK_POLICY = ON,
-         CHECK_EXPIRATION = OFF,
-         DEFAULT_DATABASE = [CSDLQLNHASACH];
-END
-ELSE
-BEGIN
-    PRINT N'SQL Server Login admin da ton tai; giu nguyen mat khau hien tai.';
+    RAISERROR(N'CSDLQLNHASACH đã tồn tại. Script này chỉ dùng để cài mới.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
 END;
-GO
 
--- SQL Login rieng cho storefront. Thay mat khau mau bang mat khau manh truoc khi chay.
-IF SUSER_ID(N'bookhub_online_api') IS NULL
+IF (SUSER_ID(N'admin') IS NULL AND
+        (NULLIF(LTRIM(RTRIM(@AdminPassword)), N'') IS NULL OR DATALENGTH(@AdminPassword) > 256))
+    OR (SUSER_ID(N'bookhub_online_api') IS NULL AND
+        (NULLIF(LTRIM(RTRIM(@ServicePassword)), N'') IS NULL OR DATALENGTH(@ServicePassword) > 256))
+    OR (SUSER_ID(N'admin') IS NULL AND SUSER_ID(N'bookhub_online_api') IS NULL
+        AND @AdminPassword = @ServicePassword)
 BEGIN
-    CREATE LOGIN [bookhub_online_api]
-    WITH PASSWORD = N'ChangeMe_Service_2026!',
-         CHECK_POLICY = ON,
-         CHECK_EXPIRATION = OFF,
-         DEFAULT_DATABASE = [CSDLQLNHASACH];
-END
-ELSE
-BEGIN
-    PRINT N'SQL Server Login bookhub_online_api da ton tai; giu nguyen mat khau hien tai.';
+    RAISERROR(N'Điền mật khẩu riêng cho mỗi login mới, tối đa 128 ký tự.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
 END;
+
+BEGIN TRY
+    EXEC(N'CREATE DATABASE CSDLQLNHASACH;');
+
+    -- CREATE LOGIN yêu cầu chuỗi literal. QUOTENAME xử lý dấu nháy đơn.
+    DECLARE @LoginSql NVARCHAR(MAX);
+    IF SUSER_ID(N'admin') IS NULL
+    BEGIN
+        SET @LoginSql = N'CREATE LOGIN [admin] WITH PASSWORD = ' + QUOTENAME(@AdminPassword, '''')
+            + N', CHECK_POLICY = ON, CHECK_EXPIRATION = OFF, DEFAULT_DATABASE = [CSDLQLNHASACH];';
+        EXEC sys.sp_executesql @LoginSql;
+    END;
+
+    IF SUSER_ID(N'bookhub_online_api') IS NULL
+    BEGIN
+        SET @LoginSql = N'CREATE LOGIN [bookhub_online_api] WITH PASSWORD = ' + QUOTENAME(@ServicePassword, '''')
+            + N', CHECK_POLICY = ON, CHECK_EXPIRATION = OFF, DEFAULT_DATABASE = [CSDLQLNHASACH];';
+        EXEC sys.sp_executesql @LoginSql;
+    END;
+END TRY
+BEGIN CATCH
+    DECLARE @InstallError NVARCHAR(2048) = ERROR_MESSAGE();
+    RAISERROR(N'%s', 16, 1, @InstallError);
+    SET NOEXEC ON;
+    RETURN;
+END CATCH;
 GO
 
 -- 3. Chuyen vao database vua tao
@@ -132,6 +137,10 @@ CREATE TABLE dbo.SAN_PHAM (
     VAT DECIMAL(5, 2) NOT NULL,
     IS_DELETED BIT NOT NULL CONSTRAINT DF_SAN_PHAM_IS_DELETED DEFAULT 0,
     BARCODE VARCHAR(50) NULL,
+    MO_TA_NGAN NVARCHAR(500) NULL,
+    MO_TA_CHI_TIET NVARCHAR(MAX) NULL,
+    HIEN_THI_ONLINE BIT NOT NULL CONSTRAINT DF_SAN_PHAM_HIEN_THI_ONLINE DEFAULT (0),
+    NGAY_CAP_NHAT_WEB DATETIME2(3) NULL,
     CONSTRAINT PK_SAN_PHAM PRIMARY KEY (MASP),
     CONSTRAINT CK_SAN_PHAM_GIABAN_KHONG_AM CHECK (GIABAN >= 0),
     CONSTRAINT CK_SAN_PHAM_GIANHAP_KHONG_AM CHECK (GIANHAP >= 0),
@@ -237,7 +246,6 @@ CREATE TABLE dbo.SACH (
 );
 GO
 CREATE UNIQUE INDEX UX_SACH_ISBN ON dbo.SACH(ISBN) WHERE ISBN IS NOT NULL AND ISBN <> '';
-GO
 GO
 
 -- SAN_PHAM_KHAC
@@ -373,66 +381,44 @@ GO
 USE CSDLQLNHASACH;
 GO
 
--- 7. CAP QUYEN THEO TUNG ROLE
--- Admin thuoc db_owner, xem muc 6.
-
--- =========================================================
--- 7. CAP QUYEN THEO TUNG ROLE
--- Admin da thuoc db_owner o muc 6.
--- File khoi tao moi chi can GRANT, khong can REVOKE.
--- =========================================================
-USE CSDLQLNHASACH;
-GO
-
+-- 7. Quyền đọc dữ liệu nghiệp vụ. Các thủ tục ghi và quyền thực thi
+-- được cài đặt trong sql_objects.sql. Admin đã thuộc db_owner.
 -- 7.1 ROLE QUAN LY (rl_QuanLy)
-GRANT SELECT, INSERT, DELETE ON dbo.CA_LAM_VIEC TO rl_QuanLy;
--- Chứng từ đã phát sinh không được xóa/sửa chi tiết; chỉ hủy bằng trạng thái.
-GRANT SELECT, INSERT ON dbo.CHI_TIET_DOI_TRA TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.CHI_TIET_HOA_DON TO rl_QuanLy;
-GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.CHI_TIET_PHIEU_NHAP TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.CHUONG_TRINH_KM TO rl_QuanLy;
-GRANT UPDATE ON dbo.CHUONG_TRINH_KM (IS_DELETED, TENKM) TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.HOA_DON TO rl_QuanLy;
-GRANT UPDATE ON dbo.HOA_DON (TRANGTHAI) TO rl_QuanLy;
+GRANT SELECT ON dbo.CA_LAM_VIEC TO rl_QuanLy;
+GRANT SELECT ON dbo.CHI_TIET_DOI_TRA TO rl_QuanLy;
+GRANT SELECT ON dbo.CHI_TIET_HOA_DON TO rl_QuanLy;
+GRANT SELECT ON dbo.CHI_TIET_PHIEU_NHAP TO rl_QuanLy;
+GRANT SELECT ON dbo.CHUONG_TRINH_KM TO rl_QuanLy;
+GRANT SELECT ON dbo.HOA_DON TO rl_QuanLy;
 GRANT SELECT ON dbo.LAMCA TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.NHA_CUNG_CAP TO rl_QuanLy;
-GRANT UPDATE ON dbo.NHA_CUNG_CAP (DIACHI, IS_DELETED, MST, SDT, TENNCC) TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.NHA_XUAT_BAN TO rl_QuanLy;
-GRANT UPDATE ON dbo.NHA_XUAT_BAN (DIACHI, IS_DELETED, TENNXB) TO rl_QuanLy;
+GRANT SELECT ON dbo.NHA_CUNG_CAP TO rl_QuanLy;
+GRANT SELECT ON dbo.NHA_XUAT_BAN TO rl_QuanLy;
 GRANT SELECT ON dbo.NHAN_VIEN TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.PHIEU_DOI_TRA TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.PHIEU_NHAP TO rl_QuanLy;
-GRANT UPDATE ON dbo.PHIEU_NHAP (MANCC, SHDNCC, TRANGTHAI) TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.SACH TO rl_QuanLy;
-GRANT UPDATE ON dbo.SACH (ISBN, MANXB, NAMXB) TO rl_QuanLy;
-GRANT SELECT, INSERT, UPDATE ON dbo.DANH_MUC_SACH TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.SAN_PHAM TO rl_QuanLy;
-GRANT UPDATE ON dbo.SAN_PHAM (BARCODE, DVT, GIABAN, GIANHAP, IS_DELETED, SLTON, TENSP, VAT) TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.SAN_PHAM_KHAC TO rl_QuanLy;
-GRANT UPDATE ON dbo.SAN_PHAM_KHAC (MATH, NGAYSX) TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.TAC_GIA TO rl_QuanLy;
-GRANT UPDATE ON dbo.TAC_GIA (IS_DELETED, TENTG) TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.THE_LOAI TO rl_QuanLy;
-GRANT UPDATE ON dbo.THE_LOAI (IS_DELETED, TENTL) TO rl_QuanLy;
-GRANT SELECT, INSERT, DELETE ON dbo.THUOC_TG TO rl_QuanLy;
-GRANT SELECT, INSERT, DELETE ON dbo.THUOC_TL TO rl_QuanLy;
-GRANT SELECT, INSERT, DELETE ON dbo.THUOC_DMS TO rl_QuanLy;
-GRANT SELECT, INSERT ON dbo.THUONG_HIEU TO rl_QuanLy;
-GRANT UPDATE ON dbo.THUONG_HIEU (IS_DELETED, TENTH, XUATXU) TO rl_QuanLy;
+GRANT SELECT ON dbo.PHIEU_DOI_TRA TO rl_QuanLy;
+GRANT SELECT ON dbo.PHIEU_NHAP TO rl_QuanLy;
+GRANT SELECT ON dbo.SACH TO rl_QuanLy;
+GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_QuanLy;
+GRANT SELECT ON dbo.SAN_PHAM TO rl_QuanLy;
+GRANT SELECT ON dbo.SAN_PHAM_KHAC TO rl_QuanLy;
+GRANT SELECT ON dbo.TAC_GIA TO rl_QuanLy;
+GRANT SELECT ON dbo.THE_LOAI TO rl_QuanLy;
+GRANT SELECT ON dbo.THUOC_TG TO rl_QuanLy;
+GRANT SELECT ON dbo.THUOC_TL TO rl_QuanLy;
+GRANT SELECT ON dbo.THUOC_DMS TO rl_QuanLy;
+GRANT SELECT ON dbo.THUONG_HIEU TO rl_QuanLy;
 
 -- 7.2 ROLE THU NGAN (rl_ThuNgan)
 GRANT SELECT ON dbo.CA_LAM_VIEC TO rl_ThuNgan;
-GRANT SELECT, INSERT ON dbo.CHI_TIET_HOA_DON TO rl_ThuNgan;
+GRANT SELECT ON dbo.CHI_TIET_HOA_DON TO rl_ThuNgan;
 GRANT SELECT ON dbo.CHUONG_TRINH_KM TO rl_ThuNgan;
-GRANT SELECT, INSERT ON dbo.HOA_DON TO rl_ThuNgan;
-GRANT SELECT, INSERT ON dbo.LAMCA TO rl_ThuNgan;
+GRANT SELECT ON dbo.HOA_DON TO rl_ThuNgan;
+GRANT SELECT ON dbo.LAMCA TO rl_ThuNgan;
 GRANT SELECT ON dbo.NHA_XUAT_BAN TO rl_ThuNgan;
 GRANT SELECT ON dbo.NHAN_VIEN TO rl_ThuNgan;
 GRANT SELECT ON dbo.PHIEU_DOI_TRA (MAHD) TO rl_ThuNgan;
 GRANT SELECT ON dbo.SACH TO rl_ThuNgan;
 GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_ThuNgan;
 GRANT SELECT ON dbo.SAN_PHAM TO rl_ThuNgan;
-GRANT UPDATE ON dbo.SAN_PHAM (SLTON) TO rl_ThuNgan;
 GRANT SELECT ON dbo.SAN_PHAM_KHAC TO rl_ThuNgan;
 GRANT SELECT ON dbo.TAC_GIA TO rl_ThuNgan;
 GRANT SELECT ON dbo.THE_LOAI TO rl_ThuNgan;
@@ -445,45 +431,34 @@ GRANT SELECT ON dbo.THUONG_HIEU TO rl_ThuNgan;
 GRANT SELECT ON dbo.CA_LAM_VIEC TO rl_NhanVienKho;
 GRANT SELECT ON dbo.CHI_TIET_HOA_DON TO rl_NhanVienKho;
 GRANT SELECT ON dbo.CHI_TIET_DOI_TRA TO rl_NhanVienKho;
-GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.CHI_TIET_PHIEU_NHAP TO rl_NhanVienKho;
+GRANT SELECT ON dbo.CHI_TIET_PHIEU_NHAP TO rl_NhanVienKho;
 GRANT SELECT ON dbo.CHUONG_TRINH_KM TO rl_NhanVienKho;
 GRANT SELECT ON dbo.HOA_DON TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.LAMCA TO rl_NhanVienKho;
+GRANT SELECT ON dbo.LAMCA TO rl_NhanVienKho;
 GRANT SELECT ON dbo.NHA_CUNG_CAP TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.NHA_XUAT_BAN TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.NHA_XUAT_BAN (DIACHI, TENNXB) TO rl_NhanVienKho;
+GRANT SELECT ON dbo.NHA_XUAT_BAN TO rl_NhanVienKho;
 GRANT SELECT ON dbo.NHAN_VIEN TO rl_NhanVienKho;
 GRANT SELECT ON dbo.PHIEU_DOI_TRA TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.PHIEU_NHAP TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.PHIEU_NHAP (MANCC, SHDNCC) TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.SACH TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.SACH (ISBN, MANXB, NAMXB) TO rl_NhanVienKho;
-GRANT SELECT, INSERT, UPDATE ON dbo.DANH_MUC_SACH TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.SAN_PHAM TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.SAN_PHAM (BARCODE, DVT, TENSP, VAT) TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.SAN_PHAM (GIANHAP) TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.SAN_PHAM (SLTON) TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.SAN_PHAM_KHAC TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.SAN_PHAM_KHAC (MATH, NGAYSX) TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.TAC_GIA TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.TAC_GIA (TENTG) TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.THE_LOAI TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.THE_LOAI (TENTL) TO rl_NhanVienKho;
-GRANT SELECT, INSERT, DELETE ON dbo.THUOC_TG TO rl_NhanVienKho;
-GRANT SELECT, INSERT, DELETE ON dbo.THUOC_TL TO rl_NhanVienKho;
-GRANT SELECT, INSERT, DELETE ON dbo.THUOC_DMS TO rl_NhanVienKho;
-GRANT SELECT, INSERT ON dbo.THUONG_HIEU TO rl_NhanVienKho;
-GRANT UPDATE ON dbo.THUONG_HIEU (TENTH, XUATXU) TO rl_NhanVienKho;
+GRANT SELECT ON dbo.PHIEU_NHAP TO rl_NhanVienKho;
+GRANT SELECT ON dbo.SACH TO rl_NhanVienKho;
+GRANT SELECT ON dbo.DANH_MUC_SACH TO rl_NhanVienKho;
+GRANT SELECT ON dbo.SAN_PHAM TO rl_NhanVienKho;
+GRANT SELECT ON dbo.SAN_PHAM_KHAC TO rl_NhanVienKho;
+GRANT SELECT ON dbo.TAC_GIA TO rl_NhanVienKho;
+GRANT SELECT ON dbo.THE_LOAI TO rl_NhanVienKho;
+GRANT SELECT ON dbo.THUOC_TG TO rl_NhanVienKho;
+GRANT SELECT ON dbo.THUOC_TL TO rl_NhanVienKho;
+GRANT SELECT ON dbo.THUOC_DMS TO rl_NhanVienKho;
+GRANT SELECT ON dbo.THUONG_HIEU TO rl_NhanVienKho;
 
 -- 7.4 ROLE KE TOAN (rl_KeToan)
 GRANT SELECT ON dbo.CA_LAM_VIEC TO rl_KeToan;
-GRANT UPDATE ON dbo.CA_LAM_VIEC (TMCUOICA) TO rl_KeToan;
 GRANT SELECT ON dbo.CHI_TIET_DOI_TRA TO rl_KeToan;
 GRANT SELECT ON dbo.CHI_TIET_HOA_DON TO rl_KeToan;
 GRANT SELECT ON dbo.CHI_TIET_PHIEU_NHAP TO rl_KeToan;
 GRANT SELECT ON dbo.CHUONG_TRINH_KM TO rl_KeToan;
 GRANT SELECT ON dbo.HOA_DON TO rl_KeToan;
-GRANT SELECT, INSERT ON dbo.LAMCA TO rl_KeToan;
+GRANT SELECT ON dbo.LAMCA TO rl_KeToan;
 GRANT SELECT ON dbo.NHA_CUNG_CAP TO rl_KeToan;
 GRANT SELECT ON dbo.NHA_XUAT_BAN TO rl_KeToan;
 GRANT SELECT ON dbo.NHAN_VIEN TO rl_KeToan;
@@ -502,8 +477,6 @@ GRANT SELECT ON dbo.THUONG_HIEU TO rl_KeToan;
 
 GO
 
-GO
-
 /* ================================================================
    BOOKHUB ONLINE - SCHEMA VA QUYEN TRUY CAP
    Da hop nhat tu database moi.
@@ -514,10 +487,9 @@ GO
     BookHub Online schema.
 
     Pham vi:
-    - Mo rong thong tin san pham de hien thi tren website.
-    - Them ho so/tai khoan khach hang va dia chi giao hang.
+    - Them anh san pham, ho so khach hang va dia chi giao hang.
     - Them gio hang, don hang online va lich su trang thai.
-    - Them giu hang, thanh toan, van don va hinh anh san pham.
+    - Them giu hang, thanh toan va van don.
 
     Nguyen tac:
     - Khong sua HOA_DON / CHI_TIET_HOA_DON; luong ban tai quay duoc giu nguyen.
@@ -539,25 +511,6 @@ GO
 IF OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
     THROW 52700, N'Khong tim thay dbo.SAN_PHAM. Hay kiem tra schema co ban.', 1;
 GO
-
-/* 1. Mo rong thong tin san pham cho storefront. */
-IF COL_LENGTH(N'dbo.SAN_PHAM', N'MO_TA_NGAN') IS NULL
-    ALTER TABLE dbo.SAN_PHAM ADD MO_TA_NGAN NVARCHAR(500) NULL;
-GO
-IF COL_LENGTH(N'dbo.SAN_PHAM', N'MO_TA_CHI_TIET') IS NULL
-    ALTER TABLE dbo.SAN_PHAM ADD MO_TA_CHI_TIET NVARCHAR(MAX) NULL;
-GO
-IF COL_LENGTH(N'dbo.SAN_PHAM', N'HIEN_THI_ONLINE') IS NULL
-BEGIN
-    ALTER TABLE dbo.SAN_PHAM
-        ADD HIEN_THI_ONLINE BIT NOT NULL
-            CONSTRAINT DF_SAN_PHAM_HIEN_THI_ONLINE DEFAULT (0) WITH VALUES;
-END;
-GO
-IF COL_LENGTH(N'dbo.SAN_PHAM', N'NGAY_CAP_NHAT_WEB') IS NULL
-    ALTER TABLE dbo.SAN_PHAM ADD NGAY_CAP_NHAT_WEB DATETIME2(3) NULL;
-GO
-
 
 /* 2. Anh san pham: chi luu URL, khong luu binary trong SQL Server. */
 IF OBJECT_ID(N'dbo.ANH_SAN_PHAM', N'U') IS NULL
@@ -1270,12 +1223,6 @@ GO
     SQL Login dich vu bookhub_online_api duoc tao boi database/script.sql.
     Login nay chi thuoc role rl_OnlineStoreApi; thay password mau trong script truoc khi chay.
 */
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
 IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
     THROW 52800, N'Can tao schema BookHub Online truoc khi cap quyen.', 1;
 GO
@@ -1323,10 +1270,6 @@ IF NOT EXISTS (
           AND TRANGTHAI = 'DANG_HOAT_DONG';
 GO
 
-/*
-   SQL Server INSERT permissions are object-level, not column-level.
-   Expose only the intended insertable columns through simple updatable views.
-*/
 /*
     Public product query: only sale/public columns are granted.
     In particular GIANHAP and internal inventory/accounting columns are NOT granted.
@@ -1389,12 +1332,6 @@ GO
     rl_QuanLy can manage/confirm/cancel orders and COD collection.
     rl_NhanVienKho can inspect orders, prepare and dispatch them.
 */
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
 IF OBJECT_ID(N'dbo.DON_HANG_ONLINE', N'U') IS NULL
     THROW 53000, N'Can tao schema BookHub Online truoc khi cap quyen.', 1;
 GO
@@ -1425,15 +1362,12 @@ GRANT UPDATE (TRANGTHAI, NGAYCAPNHAT)
 GRANT UPDATE (TRANGTHAI, NGAYCAPNHAT)
     ON dbo.GIAO_DICH_THANH_TOAN TO rl_QuanLy;
 GRANT INSERT ON dbo.LICH_SU_DON_HANG TO rl_QuanLy;
-/* Manager can also dispatch an order; stock deduction is transaction-locked. */
-GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_QuanLy;
 
-/* Warehouse may prepare/dispatch orders and deduct stock atomically. */
+/* Quyền cập nhật SLTON khi xuất kho nằm trong sql_objects.sql. */
 GRANT UPDATE (TRANGTHAI, MANV_XULY, NGAYCAPNHAT)
     ON dbo.DON_HANG_ONLINE TO rl_NhanVienKho;
 GRANT UPDATE (TRANGTHAI, NGAYCAPNHAT)
     ON dbo.GIU_HANG_DON_HANG TO rl_NhanVienKho;
-GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_NhanVienKho;
 GRANT INSERT ON dbo.LICH_SU_DON_HANG TO rl_NhanVienKho;
 GO
 
@@ -1447,12 +1381,6 @@ GO
     order lookup. Keep all data access scoped by MAKH or order code + receiver
     phone in the API; the service SQL Login receives only the required DML.
 */
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
 IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
     THROW 53300, N'Can tao schema BookHub Online va role storefront truoc.', 1;
 GO
@@ -1480,12 +1408,6 @@ GO
     Fernet-encrypted using a key kept outside SQL Server in the server .env file.
     Rate-limit bucket identities are one-way hashes; no raw IP/email/order data.
 */
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
 IF DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
     THROW 53400, N'Can tao role storefront truoc khi tao bang session.', 1;
 GO
@@ -1587,12 +1509,6 @@ GO
     Shipment tables belong to the initial online schema. This section grants only
     the write operations required by the online fulfilment API.
 */
-USE CSDLQLNHASACH;
-GO
-SET NOCOUNT ON;
-SET XACT_ABORT ON;
-GO
-
 IF OBJECT_ID(N'dbo.VAN_DON', N'U') IS NULL
    OR OBJECT_ID(N'dbo.LICH_SU_VAN_DON', N'U') IS NULL
     THROW 53600, N'Can tao schema BookHub Online truoc khi cap quyen.', 1;
@@ -1621,17 +1537,11 @@ GO
 PRINT N'Da cap quyen tao va cap nhat van don cho Quan ly va Nhan vien kho.';
 GO
 
-
-/* Quan ly ISBN va anh san pham mau. */
-GRANT UPDATE ON dbo.SACH (ISBN) TO rl_QuanLy;
+/* Ảnh được quản lý riêng. ISBN và nội dung web được lưu bởi sp_LuuSanPham. */
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_QuanLy;
-GO
-
-/* Quản lý nội dung hiển thị sản phẩm online và ảnh tại các màn hình nội bộ. */
-GRANT UPDATE (MO_TA_NGAN, MO_TA_CHI_TIET, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
-    ON dbo.SAN_PHAM TO rl_QuanLy;
-GRANT UPDATE (MO_TA_NGAN, MO_TA_CHI_TIET, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
-    ON dbo.SAN_PHAM TO rl_NhanVienKho;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.ANH_SAN_PHAM TO rl_NhanVienKho;
 GRANT SELECT ON dbo.ANH_SAN_PHAM TO rl_ThuNgan;
+GO
+
+SET NOEXEC OFF;
 GO

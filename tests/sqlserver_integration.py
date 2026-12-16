@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import secrets
 import time
 import unittest
 import uuid
@@ -17,20 +18,38 @@ SQL_SERVER = os.getenv("BOOKHUB_SQLSERVER_SERVER", "127.0.0.1,1433")
 SQL_PASSWORD = os.getenv("BOOKHUB_SQLSERVER_PASSWORD", "")
 
 
+def temporary_password() -> str:
+    """Use a fresh password with characters from all four SQL policy groups."""
+    return secrets.token_hex(20) + "Aa9!"
+
+
+def payment_environment() -> dict[str, str]:
+    return {
+        "BOOKSTORE_VNPAY_TMN_CODE": "CI" + secrets.token_hex(4).upper(),
+        "BOOKSTORE_VNPAY_HASH_SECRET": secrets.token_hex(32),
+        "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+        "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
+        "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
+        "BOOKSTORE_STOREFRONT_URL": "https://bookhub.example.test",
+    }
+
+
 def connect(
     database: str = "master",
     timeout: int = 5,
     *,
     autocommit: bool = True,
+    user: str = "sa",
+    password: str = SQL_PASSWORD,
 ):
-    if not SQL_PASSWORD:
+    if not password:
         raise RuntimeError("BOOKHUB_SQLSERVER_PASSWORD is required.")
     connection_string = (
         "DRIVER={ODBC Driver 18 for SQL Server};"
         f"SERVER={{{SQL_SERVER}}};"
         f"DATABASE={{{database}}};"
-        "UID={sa};"
-        f"PWD={{{SQL_PASSWORD}}};"
+        f"UID={{{user}}};"
+        f"PWD={{{password}}};"
         "Encrypt=no;TrustServerCertificate=yes;"
         f"Connection Timeout={timeout};"
     )
@@ -82,13 +101,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         else:
             raise RuntimeError(f"SQL Server did not become ready: {last_error}")
 
-        # Use a disposable CI-only password in memory; never alter or commit the placeholder.
+        # Only the disposable SQL Server instance receives the generated credentials.
+        cls.admin_password = temporary_password()
         execute_file(
             cls.master,
             "database/script.sql",
             {
-                "N'ChangeMe_SQL_2026!'": "N'Q7!xR3#pV9@k'",
-                "N'ChangeMe_Service_2026!'": "N'Api!Q7xR3pV9#k'",
+                "@AdminPassword NVARCHAR(4000) = NULL": f"@AdminPassword NVARCHAR(4000) = N'{cls.admin_password}'",
+                "@ServicePassword NVARCHAR(4000) = NULL": f"@ServicePassword NVARCHAR(4000) = N'{temporary_password()}'",
             },
         )
         execute_file(cls.master, "database/sql_objects.sql")
@@ -141,6 +161,38 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             ).fetchone()[0])
         finally:
             cursor.close()
+
+    def test_product_web_fields_survive_counter_only_edits(self):
+        from core.san_pham.repository import SanPhamRepository
+
+        execute_batches(self.database, """
+            INSERT INTO dbo.THUONG_HIEU (MATH, TENTH) VALUES ('TH001', N'CI Brand');
+        """, "seed product brand")
+        connection = connect(
+            "CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False,
+        )
+        self.addCleanup(connection.close)
+        catalog = SanPhamRepository(connection)
+        data = {
+            "product_type": "other", "tensp": "Bút", "dvt": "Cây",
+            "giaban": Decimal("12000"), "vat": Decimal("0"), "math": "TH001",
+        }
+        code = catalog.save_product({
+            **data, "short_description": "Mẫu", "description": "Bút xanh", "show_online": True,
+        })
+        before = catalog.get_product_detail(code)
+        self.assertTrue(before["show_online"])
+        self.assertEqual(before["brand_name"], "CI Brand")
+        self.assertIsNotNone(before["web_updated_at"])
+        catalog.save_product({**data, "tensp": "Bút bi"}, product_code=code)
+        edited = catalog.get_product_detail(code)
+        self.assertEqual(edited["tensp"], "Bút bi")
+        for key in ("short_description", "description", "show_online", "web_updated_at"):
+            self.assertEqual(edited[key], before[key])
+        catalog.save_product({**data, "show_online": False}, product_code=code)
+        hidden = catalog.get_product(code)
+        self.assertFalse(hidden["show_online"])
+        self.assertIsNone(hidden["description"])
 
     def test_schema_checkout_roles_and_customer_account(self):
         execute_batches(self.database, """
@@ -277,10 +329,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         """)
 
         # Customer profile updates are exposed only through the narrow procedure.
-        self.execute_as("ci_store_api", """
+        current_hash, new_hash = secrets.token_hex(32), secrets.token_hex(32)
+        self.execute_as("ci_store_api", f"""
         INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
             (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
-        VALUES ('CI-ACCOUNT', N'Profile Before', 'profile@example.test', '0900000003', 'integration-test-hash');
+        VALUES ('CI-ACCOUNT', N'Profile Before', 'profile@example.test', '0900000003', '{current_hash}');
 
         EXEC dbo.sp_CapNhatHoSoKhachHang
             @MAKH='CI-ACCOUNT', @HOTEN=N'Profile After', @SDT='0987654321';
@@ -295,7 +348,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.execute_as("ci_store_api", """
         EXEC dbo.sp_GhiNhanDangNhapKhachHang @MAKH='CI-ACCOUNT';
         """)
-        self.execute_as("ci_store_api", """
+        self.execute_as("ci_store_api", f"""
         INSERT INTO dbo.BOOKHUB_STOREFRONT_SESSION
             (SESSION_HASH, MAKH, CSRF_TOKEN, EXPIRES_AT)
         VALUES
@@ -305,8 +358,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         DECLARE @CurrentSessionHash CHAR(64) = REPLICATE('A', 64);
         EXEC dbo.sp_DoiMatKhauKhachHang
             @MAKH='CI-ACCOUNT',
-            @MATKHAU_HASH_HIEN_TAI='integration-test-hash',
-            @MATKHAU_HASH_MOI='new-integration-test-hash',
+            @MATKHAU_HASH_HIEN_TAI='{current_hash}',
+            @MATKHAU_HASH_MOI='{new_hash}',
             @SESSION_HASH_HIEN_TAI=@CurrentSessionHash;
         """)
         password_and_sessions = self.database.cursor().execute("""
@@ -318,7 +371,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             WHERE K.MAKH='CI-ACCOUNT'
             GROUP BY K.MATKHAU_HASH;
         """).fetchone()
-        self.assertEqual(password_and_sessions[0], "new-integration-test-hash")
+        self.assertEqual(password_and_sessions[0], new_hash)
         self.assertEqual(password_and_sessions[1], 1)
         self.assertEqual(password_and_sessions[2], 0)
 
@@ -496,7 +549,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "/api/v1/storefront/products?keyword=&sort=newest&limit=24&offset=0"
             )
             self.assertEqual(products_response.status_code, 200, products_response.text)
-            self.assertIn("items", products_response.json())
+            product = next(
+                item for item in products_response.json()["items"]
+                if item["product_code"] == "CI-PROD"
+            )
+            detail = client.get("/api/v1/storefront" + product["url"])
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()["item"]["product_code"], product["product_code"])
 
             cart_response = client.get("/api/v1/storefront/cart")
             self.assertEqual(cart_response.status_code, 200, cart_response.text)
@@ -623,6 +682,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cookie_secure=True,
             allowed_origins=(),
         )
+        employee_password = temporary_password()
+        rotated_password = temporary_password()
         encryption_key = Fernet.generate_key().decode("ascii")
         staff_store_a = SessionStore(
             settings, connection_factory=connect_as_store_api,
@@ -633,7 +694,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "permissions": ["online_orders"],
         }
         staff_token, staff_csrf, _ = staff_store_a.create(
-            "ci_manager", "CI-employee-SQL-password", principal
+            "ci_manager", employee_password, principal
         )
         staff_store_b = SessionStore(
             settings, connection_factory=connect_as_store_api,
@@ -641,7 +702,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         )
         staff_session = staff_store_b.load(staff_token)
         self.assertIsNotNone(staff_session)
-        self.assertEqual(staff_session["sql_password"], "CI-employee-SQL-password")
+        self.assertEqual(staff_session["sql_password"], employee_password)
         self.assertEqual(staff_session["csrf_token"], staff_csrf)
         changed_principal = {
             "user": {"username": "ci_manager", "role": "Quản lý"},
@@ -649,10 +710,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         }
         staff_store_b.update_principal(staff_token, staff_session, changed_principal)
         staff_store_b.rotate_sql_password(
-            staff_token, staff_session, "CI-new-SQL-password", changed_principal
+            staff_token, staff_session, rotated_password, changed_principal
         )
         self.assertEqual(
-            staff_store_a.load(staff_token)["sql_password"], "CI-new-SQL-password"
+            staff_store_a.load(staff_token)["sql_password"], rotated_password
         )
         session_row = self.database.cursor().execute("""
             SELECT SESSION_HASH, SQL_PASSWORD_CIPHER
@@ -660,7 +721,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         """, hashlib.sha256(staff_token.encode("utf-8")).hexdigest()).fetchone()
         self.assertIsNotNone(session_row)
         self.assertNotEqual(session_row[0], staff_token)
-        self.assertNotIn("CI-new-SQL-password", session_row[1])
+        self.assertNotIn(rotated_password, session_row[1])
         staff_store_b.revoke(staff_token)
         self.assertIsNone(staff_store_a.load(staff_token))
 
@@ -814,7 +875,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "full_name": "Password Reset Buyer",
             "email": "password-reset@example.test",
             "phone": "0912345699",
-            "password": "BookHub_Reset_123!",
+            "password": temporary_password(),
         }
         smtp_settings = {
             "BOOKSTORE_SMTP_HOST": "smtp.example.test",
@@ -824,7 +885,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "BOOKSTORE_SMTP_SSL": "false",
             "BOOKSTORE_STOREFRONT_URL": "https://shop.example.test",
         }
-        reset_password = "ResetPass8!"
+        reset_password = temporary_password()
+        replay_password = temporary_password()
 
         with TestClient(app) as owner:
             session = owner.get("/api/v1/storefront/session")
@@ -896,8 +958,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "/api/v1/storefront/auth/password/reset",
                     json={
                         "token": token,
-                        "new_password": "AnotherPass8!",
-                        "confirm_password": "AnotherPass8!",
+                        "new_password": replay_password,
+                        "confirm_password": replay_password,
                     },
                     headers={"X-CSRF-Token": fresh_csrf},
                 )
@@ -930,7 +992,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "full_name": "Checkout Address Buyer",
             "email": "checkout-address@example.test",
             "phone": "0912345678",
-            "password": "BookHub_Checkout_123!",
+            "password": temporary_password(),
         }
         order_payload = {
             "receiver_name": registration["full_name"],
@@ -1051,7 +1113,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "full_name": "Other Customer",
                     "email": "other-customer@example.test",
                     "phone": "0912345679",
-                    "password": "BookHub_Other_123!",
+                    "password": temporary_password(),
                 },
                 session.json()["csrf_token"],
             )
@@ -1109,7 +1171,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "full_name": "COD Cancellation Buyer",
             "email": "cod-cancel@example.test",
             "phone": "0912345678",
-            "password": "BookHub_Cancel_123!",
+            "password": temporary_password(),
         }
         checkout_payload = {
             "receiver_name": registration["full_name"],
@@ -1226,7 +1288,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "full_name": "Cancellation Other Buyer",
                     "email": "cod-cancel-other@example.test",
                     "phone": "0912345679",
-                    "password": "BookHub_Other_123!",
+                    "password": temporary_password(),
                 },
                 session.json()["csrf_token"],
             )
@@ -1320,16 +1382,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         from backend.vnpay import sign
 
-        tmn_code = "CI_DEMO1234"
-        hash_secret = "ci-vnpay-integration-secret"
-        environment = {
-            "BOOKSTORE_VNPAY_TMN_CODE": tmn_code,
-            "BOOKSTORE_VNPAY_HASH_SECRET": hash_secret,
-            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
-            "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
-            "BOOKSTORE_STOREFRONT_URL": "https://bookhub.example.test",
-        }
+        environment = payment_environment()
+        hash_secret = environment["BOOKSTORE_VNPAY_HASH_SECRET"]
 
         def checkout_and_notify(case: str, response_code: str, transaction_status: str):
             # Stop at the merchant's 302 response; do not follow to the external
@@ -1374,7 +1428,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     key: values[0]
                     for key, values in parse_qs(parsed_url.query).items()
                 }
-                self.assertEqual(query["vnp_TmnCode"], tmn_code)
+                self.assertEqual(query["vnp_TmnCode"], environment["BOOKSTORE_VNPAY_TMN_CODE"])
                 self.assertEqual(query["vnp_Version"], "2.1.0")
                 payment_id = int(query["vnp_TxnRef"])
 
@@ -1523,16 +1577,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         from backend.vnpay import sign
 
-        tmn_code = "CI_DEMO1234"
-        hash_secret = "ci-vnpay-integration-secret"
-        environment = {
-            "BOOKSTORE_VNPAY_TMN_CODE": tmn_code,
-            "BOOKSTORE_VNPAY_HASH_SECRET": hash_secret,
-            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
-            "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
-            "BOOKSTORE_STOREFRONT_URL": "https://bookhub.example.test",
-        }
+        environment = payment_environment()
+        hash_secret = environment["BOOKSTORE_VNPAY_HASH_SECRET"]
         payload = {
             "receiver_name": "VNPay Expired Reservation",
             "receiver_phone": "0912345678",
@@ -1864,14 +1910,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from backend.online_order_expiry import expire_unpaid_vnpay_orders
         from backend.vnpay import sign
 
-        environment = {
-            "BOOKSTORE_VNPAY_TMN_CODE": "CI_DEMO1234",
-            "BOOKSTORE_VNPAY_HASH_SECRET": "ci-vnpay-integration-secret",
-            "BOOKSTORE_VNPAY_PAYMENT_URL": "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-            "BOOKSTORE_VNPAY_RETURN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/return",
-            "BOOKSTORE_VNPAY_IPN_URL": "https://bookhub.example.test/api/v1/storefront/payments/vnpay/ipn",
-            "BOOKSTORE_STOREFRONT_URL": "https://bookhub.example.test",
-        }
+        environment = payment_environment()
+        hash_secret = environment["BOOKSTORE_VNPAY_HASH_SECRET"]
         payload = {
             "receiver_name": "VNPay Expiry Worker",
             "receiver_phone": "0912345678",
@@ -1921,7 +1961,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "vnp_TransactionStatus": "00",
                     "vnp_TransactionNo": "CI-WORKER-LATE-TXN",
                 })
-                callback["vnp_SecureHash"] = sign(callback, "ci-vnpay-integration-secret")
+                callback["vnp_SecureHash"] = sign(callback, hash_secret)
 
                 safe_order_code = order["order_code"].replace("'", "''")
                 execute_batches(self.database, f"""

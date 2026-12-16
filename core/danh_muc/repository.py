@@ -1,4 +1,4 @@
-"""Repository SQL cho tác giả, thể loại, nhà xuất bản và thương hiệu."""
+"""Repository SQL cho các danh mục nhà sách."""
 
 from core.catalog_config import CATALOGS
 from core.sql_support import resolve_connection
@@ -26,22 +26,16 @@ class CatalogRepository:
 
     def list_records(self, keyword=""):
         """Lấy danh sách theo loại danh mục đã cấu hình."""
-        config_by_type = {
-            "authors": ("TAC_GIA", ("MATG", "TENTG")),
-            "genres": ("THE_LOAI", ("MATL", "TENTL")),
-            "publishers": ("NHA_XUAT_BAN", ("MANXB", "TENNXB", "DIACHI")),
-            "brands": ("THUONG_HIEU", ("MATH", "TENTH", "XUATXU")),
-            "book_categories": ("DANH_MUC_SACH", ("MADMS", "TENDMS")),
-        }
-        table, columns = config_by_type[self.catalog_type]
+        # Các định danh SQL chỉ lấy từ cấu hình nội bộ đã chọn trong __init__.
+        table = self.config["table"]
+        columns = [field[0] for field in self.config["fields"]]
         keyword = str(keyword or "").strip() or None
-        search_columns = columns
 
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
             where = " OR ".join(
-                f"{column} LIKE N'%' + @Keyword + N'%'" for column in search_columns
+                f"{column} LIKE N'%' + @Keyword + N'%'" for column in columns
             )
             cursor.execute(f"""
                 DECLARE @Keyword NVARCHAR(200) = ?;
@@ -62,14 +56,10 @@ class CatalogRepository:
         conn = resolve_connection(self.connection_source)
         cursor = conn.cursor()
         try:
-            code_config = {
-                "authors": ("TAC_GIA", "MATG", "TG", 3),
-                "genres": ("THE_LOAI", "MATL", "TL", 3),
-                "publishers": ("NHA_XUAT_BAN", "MANXB", "NXB", 4),
-                "brands": ("THUONG_HIEU", "MATH", "TH", 3),
-                "book_categories": ("DANH_MUC_SACH", "MADMS", "DMS", 4),
-            }
-            table, column, prefix, number_start = code_config[self.catalog_type]
+            table = self.config["table"]
+            column = self.config["id_column"]
+            prefix = self.config["code_prefix"]
+            number_start = len(prefix) + 1
             cursor.execute(f"""
                 IF USER_NAME() <> N'admin'
                    AND ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'), 0) <> 1

@@ -64,7 +64,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 ### Database mới
 
 1. Mở `database/script.sql` bằng SSMS.
-2. Thay các mật khẩu mẫu cho SQL Login Admin và `bookhub_online_api` bằng hai mật khẩu mạnh, khác nhau.
+2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
 4. Chọn database `CSDLQLNHASACH`, chạy toàn bộ `database/sql_objects.sql`.
 5. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
@@ -73,10 +73,10 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 1. Backup database và kiểm tra khả năng restore.
 2. Restore một bản sao sang staging/test.
-3. Chạy `database/sql_objects.sql` trên bản sao và kiểm tra toàn bộ nghiệp vụ.
-4. Chỉ nâng cấp database đang vận hành sau khi đã đối soát dữ liệu và có phương án rollback.
+3. Xác nhận schema của bản sao đã có đủ các bảng và cột theo [hướng dẫn cập nhật](docs/ONLINE_DATABASE_SETUP.md). Chạy `database/sql_objects.sql` trên bản sao trước khi thử backend mới.
+4. Kiểm thử lưu sản phẩm và hiển thị trên Shop, đối soát dữ liệu và chuẩn bị phương án khôi phục trước khi cập nhật hệ thống đang chạy.
 
-**Không chạy `database/script.sql` trên database đang tồn tại.** Migration trong `sql_objects.sql` có kiểm tra dữ liệu tổng tiền trước khi loại bỏ các cột lặp; khi dữ liệu không nhất quán, script phải dừng và rollback để xử lý thủ công.
+**Chỉ dùng `database/script.sql` khi cài mới.** `database/sql_objects.sql` cập nhật view, thủ tục, trigger và quyền trên schema hiện có. Script này không tự chuyển đổi các bảng cũ.
 
 Hướng dẫn chi tiết: [docs/ONLINE_DATABASE_SETUP.md](docs/ONLINE_DATABASE_SETUP.md).
 

@@ -32,13 +32,11 @@ class NhanVienRepository:
         return self._connection()
 
     @staticmethod
-
     def quote_identifier(value):
         """Escape SQL Server identifier trước khi đưa vào DDL động."""
         return "[" + str(value).replace("]", "]]") + "]"
 
     @staticmethod
-
     def quote_literal(value):
         """Escape chuỗi literal T-SQL, dùng cho mật khẩu CREATE LOGIN."""
         return "N'" + str(value).replace("'", "''") + "'"
@@ -47,20 +45,7 @@ class NhanVienRepository:
         conn = self._require_admin()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                DECLARE @LastNumber BIGINT;
-                SELECT @LastNumber = COALESCE(
-                    MAX(TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18))), 0
-                )
-                FROM dbo.NHAN_VIEN
-                WHERE UPPER(LEFT(MANV, 2)) = 'NV'
-                  AND TRY_CONVERT(BIGINT, SUBSTRING(MANV, 3, 18)) IS NOT NULL;
-
-                DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
-                SELECT 'NV' + CASE WHEN LEN(@Number) < 3
-                    THEN REPLICATE('0', 3 - LEN(@Number)) + @Number
-                    ELSE @Number END;
-            """)
+            cursor.execute("EXEC dbo.sp_DuKienMaNhanVien ?", 0)
             row = cursor.fetchone()
             if row is None or not row[0]:
                 raise RuntimeError("SQL Server không trả về mã nhân viên dự kiến.")
@@ -76,17 +61,7 @@ class NhanVienRepository:
         conn = self._connection()
         cursor = conn.cursor()
         try:
-            cursor.execute("""
-                DECLARE @Keyword NVARCHAR(200) = ?;
-                SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
-
-                SELECT MANV, TENNV, VAITRO, SDT
-                FROM dbo.NHAN_VIEN
-                WHERE @Keyword IS NULL
-                   OR MANV LIKE N'%' + @Keyword + N'%'
-                   OR TENNV LIKE N'%' + @Keyword + N'%'
-                ORDER BY MANV;
-            """, str(keyword or "").strip() or None)
+            cursor.execute("EXEC dbo.sp_DanhSachNhanVien ?", str(keyword or "").strip() or None)
             return [tuple(row) for row in cursor.fetchall()]
         finally:
             cursor.close()

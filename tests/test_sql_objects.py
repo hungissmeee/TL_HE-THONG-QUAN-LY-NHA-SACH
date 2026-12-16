@@ -107,7 +107,12 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("CREATE USER [bookhub_online_api] FOR LOGIN [bookhub_online_api]", self.script)
         self.assertIn("ALTER ROLE [rl_OnlineStoreApi] ADD MEMBER [bookhub_online_api]", self.script)
         self.assertIn("ALTER ROLE db_owner ADD MEMBER admin", self.script)
-        self.assertIn("ChangeMe_Service_2026!", self.script)
+        for parameter in ("AdminPassword", "ServicePassword"):
+            self.assertIn(f"DECLARE @{parameter} NVARCHAR(4000) = NULL;", self.script)
+            self.assertIn(f"QUOTENAME(@{parameter},", self.script)
+        self.assertEqual(self.script.count("WITH PASSWORD = "), 2)
+        self.assertEqual(self.script.count("WITH PASSWORD = ' + QUOTENAME("), 2)
+        self.assertIn("SET NOEXEC OFF;", self.script)
 
     def test_customer_accounts_are_stored_in_the_customer_profile(self):
         start = self.script.index("CREATE TABLE dbo.KHACH_HANG")
@@ -120,8 +125,8 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn("CREATE TABLE dbo.TAI_KHOAN_KHACH_HANG", self.script)
 
     def test_online_order_amounts_are_derived_instead_of_repeated_columns(self):
-        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
-        detail = self.script.split("CREATE TABLE dbo.CHI_TIET_DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
+        detail = self.script.split("CREATE TABLE dbo.CHI_TIET_DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
         self.assertNotRegex(order, r"\b(?:TIEN_HANG|TIEN_GIAM|TONG_THANH_TOAN)\s+DECIMAL")
         self.assertNotRegex(detail, r"\bTHANH_TIEN\s+DECIMAL")
         amount_view = self.sql.split("CREATE OR ALTER VIEW dbo.vw_TongTienDonHangOnline", 1)[1].split("\nGO", 1)[0]
@@ -130,8 +135,8 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("D.PHI_VAN_CHUYEN", amount_view)
 
     def test_online_order_schema_contains_final_session_and_payment_states(self):
-        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
-        payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split("END;", 1)[0]
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
+        payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split(");", 1)[0]
         self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", order)
         self.assertIn("SESSION_KEY VARCHAR(64) NULL", order)
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", order)
@@ -202,12 +207,14 @@ class SqlServerObjectTests(unittest.TestCase):
             "REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;",
             self.sql,
         )
-        self.assertIn(
-            "GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL)\\n    ON dbo.KHACH_HANG TO rl_OnlineStoreApi;",
+        self.assertRegex(
             self.sql,
+            r"GRANT SELECT \(YEU_CAU_XAC_THUC_EMAIL\)\s+ON dbo\.KHACH_HANG TO rl_OnlineStoreApi;",
         )
-        customer_select = self.script.split("GRANT SELECT (", 1)[1].split(") ON dbo.KHACH_HANG", 1)[0]
-        self.assertIn("YEU_CAU_XAC_THUC_EMAIL", customer_select)
+        self.assertRegex(
+            self.script,
+            r"GRANT SELECT \([^)]*\bYEU_CAU_XAC_THUC_EMAIL\b[^)]*\) ON dbo\.KHACH_HANG TO rl_OnlineStoreApi;",
+        )
         self.assertRegex(
             self.sql,
             r"GRANT EXECUTE ON OBJECT::dbo\.sp_DoiMatKhauKhachHang\s+TO rl_OnlineStoreApi",
