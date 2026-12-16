@@ -23,10 +23,10 @@
 |---|---:|
 | Dòng sản phẩm | 379 |
 | Có ISBN xác minh | 299 |
-| Có barcode | 320 |
-| Trong đó barcode riêng do nguồn ghi nhận | 52 |
+| Có barcode | 322 |
+| Trong đó barcode riêng do nguồn ghi nhận | 54 |
 | Chưa có ISBN xác minh | 80 |
-| Chưa có barcode | 59 |
+| Chưa có barcode | 57 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -530,3 +530,10 @@ Bảng `@BookSeed` trong `seed_book_products.sql` đã được dựng lại t�
 - Tập 1: EAN-13 8935244875942 — https://hikaru.vn/products/co-ban-toi-tham-thich-lai-quen-mang-kinh-roi-tap-1
 - Tập 7: EAN-13 8935244877908 — https://minhkhai.com.vn/store2/index.aspx?isbn=8935244877908&q=view
 Các mã 893… được lưu riêng ở BARCODE_LOAI = EAN13_NXB; không điền vào ISBN.
+
+
+### Tra cứu bổ sung lần 21 — Em gái cương thi và 5 Giây Đếm Ngược
+
+- Em gái cương thi Kyoko, tập 3: EAN-13 8935244871562 — https://nhanvan.vn/products/em-gai-cuong-thi-kyoko-tap-3
+- 5 Giây Đếm Ngược, Phù Thủy Được Yêu: EAN-13 8935250717304 — https://lichtruyen.com/truyen/5-giay-dem-nguoc-phu-thuy-duoc-yeu/
+Mã 893… được ghi vào BARCODE_LOAI = EAN13_NXB; không ghi vào ISBN.

@@ -27,7 +27,7 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
         self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 299)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 320)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 322)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -683,6 +683,21 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             self.assertEqual(products[title]["ISBN"], "")
             self.assertEqual(products[title]["BARCODE"], barcode)
             self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+
+    def test_kyoko_volume_3_has_publisher_ean_only(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Em gái cương thi - Kyoko - Tập 3"
+        self.assertEqual(products[title]["ISBN"], "")
+        self.assertEqual(products[title]["BARCODE"], "8935244871562")
+        self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_five_seconds_witch_uses_publisher_ean_not_isbn(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "5 Giây Đếm Ngược, Phù Thủy Được Yêu"
+        self.assertEqual(products[title]["ISBN"], "")
+        self.assertEqual(products[title]["BARCODE"], "8935250717304")
+        self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":
