@@ -157,7 +157,7 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 ### Storefront endpoints
 
 - `GET /api/v1/storefront/session`: create/refresh guest session and CSRF token.
-- `GET /api/v1/storefront/products`, `GET /api/v1/storefront/products/{slug-or-code}`: public catalog.
+- `GET /api/v1/storefront/products`, `GET /api/v1/storefront/products/{product-url-key-or-code}`: public catalog; URL chi tiết có dạng `/products/{ten-da-bo-dau}-{ma-san-pham}`.
 - `POST /api/v1/storefront/auth/register`, `POST /api/v1/storefront/auth/login`, `GET /api/v1/storefront/auth/me`, `POST /api/v1/storefront/auth/logout`.
 - `GET /api/v1/storefront/cart`, `POST /api/v1/storefront/cart/items`, `PATCH /api/v1/storefront/cart/items/{product_code}`, `DELETE /api/v1/storefront/cart/items/{product_code}`.
 - `POST /api/v1/storefront/orders`: create an order with `payment_method=COD` or `VNPAY`. Send `Idempotency-Key` and `X-CSRF-Token`.

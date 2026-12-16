@@ -28,6 +28,7 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
+from backend.product_urls import build_product_url, product_code_from_url_key
 from backend.vnpay import (
     VnpayConfigurationError,
     build_payment_url,
@@ -429,7 +430,7 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
 def _cart_payload(cursor, cart_id: int) -> dict:
     cursor.execute("""
         SELECT
-            CT.MASP, SP.TENSP, SP.SLUG, SP.GIABAN, SP.VAT,
+            CT.MASP, SP.TENSP, SP.GIABAN, SP.VAT,
             CT.SOLUONG, A.URL_ANH,
             SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG,
             S.ISBN, S.NAMXB, NXB.TENNXB,
@@ -468,28 +469,28 @@ def _cart_payload(cursor, cart_id: int) -> dict:
     items = []
     total = Decimal("0")
     for row in cursor.fetchall():
-        line_total = Decimal(str(row[3])) * int(row[5])
+        line_total = Decimal(str(row[2])) * int(row[4])
         total += line_total
         items.append({
             "product_code": row[0],
             "name": row[1],
-            "slug": row[2],
-            "unit_price": row[3],
-            "vat": row[4],
-            "quantity": int(row[5]),
-            "image_url": row[6],
-            "available_quantity": max(0, int(row[7] or 0)),
+            "url": build_product_url(row[0], row[1]),
+            "unit_price": row[2],
+            "vat": row[3],
+            "quantity": int(row[4]),
+            "image_url": row[5],
+            "available_quantity": max(0, int(row[6] or 0)),
             "line_total": line_total,
-            "isbn": row[8],
-            "publication_year": row[9],
-            "publisher": row[10],
-            "authors": row[11],
-            "genre_names": row[12],
-            "brand": row[13],
-            "brand_origin": row[14],
-            "manufactured_at": row[15],
-            "short_description": row[16],
-            "description": row[17],
+            "isbn": row[7],
+            "publication_year": row[8],
+            "publisher": row[9],
+            "authors": row[10],
+            "genre_names": row[11],
+            "brand": row[12],
+            "brand_origin": row[13],
+            "manufactured_at": row[14],
+            "short_description": row[15],
+            "description": row[16],
         })
     return {"cart_id": cart_id, "items": items, "subtotal": total, "item_count": sum(x["quantity"] for x in items)}
 
@@ -1451,7 +1452,7 @@ def list_store_products(
         search_term = keyword.strip()
         cursor.execute(f"""
             SELECT
-                SP.MASP, SP.TENSP, SP.SLUG, SP.MO_TA_NGAN,
+                SP.MASP, SP.TENSP, SP.MO_TA_NGAN,
                 SP.GIABAN, SP.VAT,
                 CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
                      THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
@@ -1526,23 +1527,23 @@ def list_store_products(
         items = [{
             "product_code": row[0],
             "name": row[1],
-            "slug": row[2],
-            "short_description": row[3],
-            "price": row[4],
-            "vat": row[5],
-            "stock_quantity": row[6],
-            "image_url": row[7],
-            "publisher": row[8],
-            "authors": row[9],
-            "unit": row[10],
-            "product_type": row[11],
-            "brand": row[12],
-            "brand_origin": row[13],
-            "manufactured_at": row[14],
-            "isbn": row[15] if len(row) > 15 else None,
-            "publication_year": row[16] if len(row) > 16 else None,
-            "genre_names": row[17] if len(row) > 17 else None,
-            "category_name": row[18] if len(row) > 18 else None,
+            "url": build_product_url(row[0], row[1]),
+            "short_description": row[2],
+            "price": row[3],
+            "vat": row[4],
+            "stock_quantity": row[5],
+            "image_url": row[6],
+            "publisher": row[7],
+            "authors": row[8],
+            "unit": row[9],
+            "product_type": row[10],
+            "brand": row[11],
+            "brand_origin": row[12],
+            "manufactured_at": row[13],
+            "isbn": row[14] if len(row) > 14 else None,
+            "publication_year": row[15] if len(row) > 15 else None,
+            "genre_names": row[16] if len(row) > 16 else None,
+            "category_name": row[17] if len(row) > 17 else None,
         } for row in cursor.fetchall()]
         return {
             "items": items,
@@ -1557,11 +1558,14 @@ def list_store_products(
 
 @router.get("/products/{product_key}")
 def get_store_product(product_key: str, connection=Depends(get_online_db)):
+    product_code = product_code_from_url_key(product_key)
+    if product_code is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
     cursor = connection.cursor()
     try:
         cursor.execute("""
             SELECT
-                SP.MASP, SP.TENSP, SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
+                SP.MASP, SP.TENSP, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
                 SP.DVT, SP.GIABAN, SP.VAT,
                 CASE WHEN SP.SLTON - COALESCE(H.GIU, 0) > 0
                      THEN SP.SLTON - COALESCE(H.GIU, 0) ELSE 0 END AS SL_KHA_DUNG,
@@ -1590,8 +1594,8 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
                   AND GH.HAN_GIU > SYSUTCDATETIME()
             ) H
             WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1
-              AND (SP.SLUG = ? OR SP.MASP = ?);
-        """, product_key, product_key)
+              AND SP.MASP = ?;
+        """, product_code)
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm.")
@@ -1616,13 +1620,14 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
         genres = [x[0] for x in cursor.fetchall()]
         return {
             "item": {
-                "product_code": row[0], "name": row[1], "slug": row[2],
-                "short_description": row[3], "description": row[4],
-                "unit": row[5], "price": row[6], "vat": row[7],
-                "stock_quantity": row[8], "isbn": row[9], "publication_year": row[10],
-                "publisher": row[11], "manufactured_at": row[12],
-                "brand": row[13], "brand_origin": row[14],
-                "product_type": row[15], "category_name": row[16] if len(row) > 16 else None,
+                "product_code": row[0], "name": row[1],
+                "url": build_product_url(row[0], row[1]),
+                "short_description": row[2], "description": row[3],
+                "unit": row[4], "price": row[5], "vat": row[6],
+                "stock_quantity": row[7], "isbn": row[8], "publication_year": row[9],
+                "publisher": row[10], "manufactured_at": row[11],
+                "brand": row[12], "brand_origin": row[13],
+                "product_type": row[14], "category_name": row[15] if len(row) > 15 else None,
                 "authors": authors, "genres": genres, "images": images,
             }
         }

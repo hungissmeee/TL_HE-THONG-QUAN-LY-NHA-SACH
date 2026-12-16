@@ -52,8 +52,7 @@ IF OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
    OR OBJECT_ID(N'dbo.SACH', N'U') IS NULL
    OR OBJECT_ID(N'dbo.KHACH_HANG', N'U') IS NULL
    OR OBJECT_ID(N'dbo.DON_VI_HANH_CHINH_XA', N'U') IS NULL
-   OR COL_LENGTH(N'dbo.SAN_PHAM', N'SLUG') IS NULL
-   OR COL_LENGTH(N'dbo.SAN_PHAM', N'HIEN_THI_ONLINE') IS NULL
+      OR COL_LENGTH(N'dbo.SAN_PHAM', N'HIEN_THI_ONLINE') IS NULL
     THROW 54201, N'Schema/danh muc chua day du. Hay chay 3 script tien de truoc.', 1;
 GO
 
@@ -74,7 +73,7 @@ BEGIN TRY
             P.MASP, P.TENSP, P.GIABAN, P.GIANHAP, P.VAT
         FROM dbo.SAN_PHAM P
         INNER JOIN dbo.SACH S ON S.MASP = P.MASP
-        WHERE P.SLUG LIKE 'bookhub-demo-%'
+        WHERE P.MO_TA_NGAN = N'Ấn bản tiếng Việt do Nhà xuất bản Kim Đồng phát hành.'
           AND P.IS_DELETED = 0
           AND P.HIEN_THI_ONLINE = 1
           AND P.GIABAN > 0

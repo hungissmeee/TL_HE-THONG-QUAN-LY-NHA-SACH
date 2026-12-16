@@ -652,12 +652,12 @@ class _FakeProductCursor:
     def fetchall(self):
         if "other" in self.params:
             return [(
-                "SP002", "Bộ bút màu", "bo-but-mau", "Mô tả", 85000, 0, 12, None,
+                "SP002", "Bộ bút màu", "Mô tả", 85000, 0, 12, None,
                 None, None, "Hộp", "Sản phẩm khác", "Lạc Việt", "Việt Nam",
                 None,
             )]
         return [(
-            "SP001", "Sách", "sach", "Mô tả", 100000, 0, 3, None,
+            "SP001", "Sách", "Mô tả", 100000, 0, 3, None,
             "NXB", "Tác giả", "Cuốn", "Sách", None, None, None,
         )]
 
@@ -684,7 +684,7 @@ class _FakeProductDetailCursor:
 
     def fetchone(self):
         return (
-            "SP002", "Bộ bút màu", "bo-but-mau", "Mô tả ngắn",
+            "SP002", "Bộ bút màu", "Mô tả ngắn",
             "Mô tả chi tiết", "Hộp", 85000, 0, 12,
             None, None, None, None, "Lạc Việt", "Việt Nam", "Sản phẩm khác",
         )
@@ -715,6 +715,7 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
 
         self.assertEqual(result["items"][0]["stock_quantity"], 3)
         self.assertIn("SP.SLTON - COALESCE(H.GIU, 0)", connection.fake_cursor.query)
+        self.assertNotIn("SP.SLUG", connection.fake_cursor.query)
         self.assertIn("GH.TRANGTHAI = 'DANG_GIU'", connection.fake_cursor.query)
         self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", connection.fake_cursor.query)
         self.assertTrue(connection.fake_cursor.closed)
@@ -734,6 +735,7 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
 
         item = result["items"][0]
         self.assertEqual(item["product_type"], "Sản phẩm khác")
+        self.assertEqual(item["url"], "/products/bo-but-mau-sp002")
         self.assertEqual(item["unit"], "Hộp")
         self.assertEqual(item["brand"], "Lạc Việt")
         self.assertEqual(item["brand_origin"], "Việt Nam")
@@ -749,15 +751,17 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
     def test_product_detail_uses_only_columns_granted_to_storefront(self):
         connection = _FakeProductDetailConnection()
 
-        result = get_store_product("bo-but-mau", connection=connection)
+        result = get_store_product("bo-but-mau-sp002", connection=connection)
 
         self.assertEqual(result["item"]["product_type"], "Sản phẩm khác")
+        self.assertEqual(result["item"]["url"], "/products/bo-but-mau-sp002")
         self.assertEqual(result["item"]["brand"], "Lạc Việt")
         self.assertEqual(result["item"]["brand_origin"], "Việt Nam")
         self.assertEqual(result["item"]["unit"], "Hộp")
         self.assertNotIn("barcode", result["item"])
         self.assertNotIn("BARCODE", connection.fake_cursor.queries[0])
         self.assertNotIn("GIANHAP", connection.fake_cursor.queries[0])
+        self.assertNotIn("SLUG", connection.fake_cursor.queries[0])
         self.assertTrue(connection.fake_cursor.closed)
 
     def test_public_genres_returns_product_counts_and_filters_hidden_products(self):

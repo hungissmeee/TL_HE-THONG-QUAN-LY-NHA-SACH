@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 
 type Product = {
-  product_code:string; name:string; slug:string|null; short_description:string|null;
+  product_code:string; name:string; url:string; short_description:string|null;
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
@@ -20,7 +20,7 @@ type ProductDetail = Product & {
   authors:string[]; genres:string[]; images:{url:string;alt:string|null;is_primary:boolean}[];
 };
 type CartItem = {
-  product_code:string; name:string; slug:string|null; unit_price:number|string;
+  product_code:string; name:string; url:string; unit_price:number|string;
   quantity:number; image_url:string|null; available_quantity:number; line_total:number|string;
   isbn?:string|null; publication_year?:number|null; publisher?:string|null;
   authors?:string|null; genre_names?:string|null; brand?:string|null;
@@ -281,7 +281,7 @@ function Header({
   </header>;
 }
 function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()=>void}){
-  const key=product.slug||product.product_code;
+  const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
   const typeLabel=product.product_type||"Chưa phân loại";
   const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
@@ -292,7 +292,7 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
     ? [product.category_name,product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+String(product.manufactured_at).slice(0,10)):"";
   return <article className="book-card product-card">
-    <a className="book-cover" href={"/products/"+encodeURIComponent(key)}
+    <a className="book-cover" href={key}
       aria-label={"Xem ảnh bìa sản phẩm "+product.product_code}>
       <img src={productImageUrl(product.product_code,product.image_url)} alt=""
         loading="lazy" onError={handleProductImageError}/>
@@ -300,7 +300,7 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
       {product.stock_quantity<=0&&<span className="book-unavailable">Tạm hết hàng</span>}
     </a>
     <div className="book-card-body">
-      <a className="book-title" href={"/products/"+encodeURIComponent(key)}>{product.name}</a>
+      <a className="book-title" href={key}>{product.name}</a>
       <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
       <strong className="book-price">{money(product.price)}</strong>
@@ -1159,8 +1159,8 @@ function StorefrontApp(){
             <div className="cart-table-head"><span>Thông tin sản phẩm</span><span>Đơn giá</span><span>Số lượng</span><span>Thành tiền</span><span/></div>
             {cart.items.map(item=><article className="cart-line" key={item.product_code}>
             <div className="cart-line-product">
-              <a className="cart-line-cover" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}><img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} onError={handleProductImageError}/></a>
-              <div className="cart-line-info"><a className="cart-line-title" href={"/products/"+encodeURIComponent(item.slug||item.product_code)}>{item.name}</a>
+              <a className="cart-line-cover" href={item.url}><img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} onError={handleProductImageError}/></a>
+              <div className="cart-line-info"><a className="cart-line-title" href={item.url}>{item.name}</a>
                 <small>Mã sản phẩm: {item.product_code}</small>
                 {cartItemAttributes(item)&&<small className="cart-product-metadata">{cartItemAttributes(item)}</small>}
                 <small>{item.available_quantity>0?"Còn "+item.available_quantity+" sản phẩm":"Tạm hết hàng"}</small>

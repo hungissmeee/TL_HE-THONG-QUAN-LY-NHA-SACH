@@ -43,8 +43,7 @@ IF OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
    OR OBJECT_ID(N'dbo.THE_LOAI', N'U') IS NULL
    OR OBJECT_ID(N'dbo.DANH_MUC_SACH', N'U') IS NULL
    OR COL_LENGTH(N'dbo.SAN_PHAM', N'HIEN_THI_ONLINE') IS NULL
-   OR COL_LENGTH(N'dbo.SAN_PHAM', N'SLUG') IS NULL
-    THROW 54101, N'Schema chua day du. Hay chay database/script.sql va database/sql_objects.sql truoc.', 1;
+       THROW 54101, N'Schema chua day du. Hay chay database/script.sql va database/sql_objects.sql truoc.', 1;
 GO
 
 BEGIN TRY
@@ -367,12 +366,12 @@ BEGIN TRY
 
     INSERT INTO dbo.SAN_PHAM
         (MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT, IS_DELETED, BARCODE,
-         MO_TA_NGAN, MO_TA_CHI_TIET, SLUG, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
+         MO_TA_NGAN, MO_TA_CHI_TIET, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
     SELECT
         M.MASP, B.TENSP, B.DVT, 0, B.GIABAN, 20, 5, 0, NULL,
         N'Ấn bản tiếng Việt do Nhà xuất bản Kim Đồng phát hành.',
         N'Tác giả: ' + B.TAC_GIA + N'. Giá lưu trong hệ thống là giá bìa/giá niêm yết của ấn bản.',
-        'bookhub-demo-' + LOWER(M.MASP), 1, SYSUTCDATETIME()
+        1, SYSUTCDATETIME()
     FROM @BookSeed B
     JOIN @ProductMap M ON M.STT = B.STT
     WHERE NOT EXISTS (SELECT 1 FROM dbo.SAN_PHAM P WHERE P.MASP = M.MASP);
@@ -385,8 +384,7 @@ BEGIN TRY
            P.IS_DELETED = 0,
            P.MO_TA_NGAN = N'Ấn bản tiếng Việt do Nhà xuất bản Kim Đồng phát hành.',
            P.MO_TA_CHI_TIET = N'Tác giả: ' + B.TAC_GIA + N'. Giá lưu trong hệ thống là giá bìa/giá niêm yết của ấn bản.',
-           P.SLUG = 'bookhub-demo-' + LOWER(M.MASP),
-           P.HIEN_THI_ONLINE = 1,
+                      P.HIEN_THI_ONLINE = 1,
            P.NGAY_CAP_NHAT_WEB = SYSUTCDATETIME()
     FROM dbo.SAN_PHAM P
     JOIN @ProductMap M ON M.MASP = P.MASP
