@@ -218,6 +218,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0, 1);
         """, "create principals and seed product")
 
+        # The storefront can read only the public category key and display label.
+        self.execute_as(
+            "ci_store_api",
+            "SELECT TOP (0) MADMS, TENDMS FROM dbo.DANH_MUC_SACH;",
+        )
+
         # Cashier invoice lookup reads the shared active-shift view.
         self.execute_as("ci_cashier", "SELECT MACA, StartAt, EndAt FROM dbo.vw_ThongTinCaLamViec;")
 
@@ -512,6 +518,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(session_response.status_code, 200, session_response.text)
             csrf_token = session_response.json()["csrf_token"]
             headers = {"X-CSRF-Token": csrf_token}
+
+            products_response = client.get(
+                "/api/v1/storefront/products?keyword=&sort=newest&limit=24&offset=0"
+            )
+            self.assertEqual(products_response.status_code, 200, products_response.text)
+            self.assertIn("items", products_response.json())
 
             cart_response = client.get("/api/v1/storefront/cart")
             self.assertEqual(cart_response.status_code, 200, cart_response.text)
