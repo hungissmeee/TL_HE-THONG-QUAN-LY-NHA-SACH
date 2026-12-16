@@ -120,7 +120,6 @@ async function mockApi(
       cart=fullCart(2);return respond({authenticated:true,customer});
     }
     if(path.endsWith("/auth/register")&&method==="POST"){
-      const b=req.postDataJSON();
       emailVerified=false;customer=null;
       return respond({
         registered:true,verification_required:true,email_sent:true,

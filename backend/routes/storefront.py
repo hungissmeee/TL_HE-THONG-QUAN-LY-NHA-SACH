@@ -90,7 +90,7 @@ class CustomerProfileWrite(BaseModel):
 
 class CustomerEmailRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class CustomerEmailVerification(BaseModel):
@@ -442,7 +442,7 @@ def _send_customer_action_email(email: str, action: str, token: str) -> None:
     link = customer_action_link(action, token)
     send_customer_email(
         email, subject,
-        f"{intro}\\n\\n{instruction}\\n{link}\\n\\n"
+        f"{intro}\n\n{instruction}\n{link}\n\n"
         "Liên kết chỉ có hiệu lực trong 30 phút và chỉ sử dụng được một lần. "
         "Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email.",
     )
@@ -602,7 +602,7 @@ def login_customer(
             session["session_id"], str(row[0])
         )
         _set_store_cookies(response, request, new_token, new_csrf)
-        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3], "email_verified": bool(row[4]) or not bool(row[5])}}
+        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3], "email_verified": bool(row[6]) or not bool(row[7])}}
     except HTTPException:
         connection.rollback()
         raise
@@ -632,7 +632,7 @@ def customer_me(
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=401, detail="Tài khoản khách hàng không còn hoạt động.")
-        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3]}}
+        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3], "email_verified": bool(row[4]) or not bool(row[5])}}
     finally:
         cursor.close()
 
