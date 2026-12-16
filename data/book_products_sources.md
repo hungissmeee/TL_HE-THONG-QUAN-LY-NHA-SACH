@@ -23,10 +23,10 @@
 |---|---:|
 | Dòng sản phẩm | 379 |
 | Có ISBN xác minh | 311 |
-| Có barcode | 339 |
-| Trong đó barcode riêng do nguồn ghi nhận | 61 |
+| Có barcode | 340 |
+| Trong đó barcode riêng do nguồn ghi nhận | 62 |
 | Chưa có ISBN xác minh | 68 |
-| Chưa có barcode | 40 |
+| Chưa có barcode | 39 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -570,3 +570,7 @@ Không dùng ISBN của series chính “Nhất quỷ nhì ma, thứ ba Takagi�
 **Cô bạn tôi thầm thích lại quên mang kính rồi:** Tập 4 EAN 8935244875973 — https://minhkhai.com.vn/store2/index.aspx?ShopID=0&searchText=Koume+Fujichika&ss=; Tập 6 EAN 8935244877892 — https://minhkhai.com.vn/store2/index.aspx?isbn=8935244877892&q=view.
 **Komi — Tập 15:** EAN riêng 8935244876277 — https://minhkhai.com.vn/store2/index.aspx?SearchText=&bookKind=&categoryID=96&discount=&eventID=&more=&pageIndex=22&shopID=1.
 Những mã EAN bắt đầu bằng 893 được lưu ở BARCODE_LOAI = EAN13_NXB, không điền vào ISBN.
+
+### Tra cứu bổ sung lần 18 — Úm Ba La Hô, Tập 5
+
+- EAN-13 riêng 8935250715836 — https://hikaru.vn/products/um-ba-la-ho-bien-ra-co-ban-biet-yeu-tap-05. Trang Hikaru ghi đúng tựa tập, tác giả Banjo Azusa và nhà phát hành IPM. Mã 893… được lưu ở BARCODE_LOAI = EAN13_NXB; ISBN để trống.

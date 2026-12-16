@@ -292,7 +292,7 @@ BEGIN TRY
         (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 2', N'IPM', N'quyển', '9786044069104', '9786044069104', N'Banjo Azusa'),
         (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 3', N'IPM', N'quyển', '9786044078083', '9786044078083', N'Banjo Azusa'),
         (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 4', N'IPM', N'quyển', '9786044078090', '9786044078090', N'Banjo Azusa'),
-        (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 5', N'IPM', N'quyển', NULL, NULL, N'Banjo Azusa'),
+        (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 5', N'IPM', N'quyển', NULL, '8935250715836', N'Banjo Azusa'),
         (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 6', N'IPM', N'quyển', NULL, '8935250715843', N'Banjo Azusa'),
         (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 7', N'IPM', N'quyển', NULL, NULL, N'Banjo Azusa'),
         (N'Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 8', N'IPM', N'quyển', NULL, '8935250715874', N'Banjo Azusa'),

@@ -27,7 +27,7 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
         self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 311)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 339)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 340)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -752,6 +752,13 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             self.assertEqual(products[title]["ISBN"], "")
             self.assertEqual(products[title]["BARCODE"], barcode)
             self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
+
+    def test_um_ba_la_volume_5_has_publisher_ean_only(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        title = "Úm Ba La Hô Biến Ra “Cô Bạn” Biết Yêu - Tập 5"
+        self.assertEqual(products[title]["ISBN"], "")
+        self.assertEqual(products[title]["BARCODE"], "8935250715836")
+        self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":
