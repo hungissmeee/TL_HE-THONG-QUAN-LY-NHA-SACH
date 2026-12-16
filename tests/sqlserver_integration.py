@@ -743,6 +743,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "BOOKSTORE_SMTP_HOST": "smtp.example.test",
             "BOOKSTORE_SMTP_PORT": "587",
             "BOOKSTORE_SMTP_FROM": "BookHub CI <no-reply@example.test>",
+            "BOOKSTORE_SMTP_USER": "",
+            "BOOKSTORE_SMTP_PASSWORD": "",
             "BOOKSTORE_SMTP_STARTTLS": "false",
             "BOOKSTORE_SMTP_SSL": "false",
             "BOOKSTORE_STOREFRONT_URL": "https://shop.example.test",
