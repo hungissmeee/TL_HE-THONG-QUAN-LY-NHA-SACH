@@ -91,6 +91,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "N'ChangeMe_Service_2026!'": "N'Api!Q7xR3pV9#k'",
             },
         )
+        # Exercise the upgrade entry point even on a fresh schema and run it twice
+        # to prove that reference data, indexes and constraints are idempotent.
+        execute_file(cls.master, "database/address_administrative_upgrade.sql")
+        execute_file(cls.master, "database/address_administrative_upgrade.sql")
         execute_file(cls.master, "database/sql_objects.sql")
         cls.database = connect("CSDLQLNHASACH")
 

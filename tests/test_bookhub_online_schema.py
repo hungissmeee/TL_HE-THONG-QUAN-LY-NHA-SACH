@@ -106,6 +106,22 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("OPENJSON(@ProvinceCatalog)", self.script)
         self.assertIn("OPENJSON(@CommuneCatalog)", self.script)
 
+    def test_existing_database_has_a_separate_safe_address_upgrade_script(self):
+        upgrade = (ROOT / "database" / "address_administrative_upgrade.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("IF DB_ID(N'CSDLQLNHASACH') IS NULL", upgrade)
+        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_TINH", upgrade)
+        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_XA", upgrade)
+        for table in ("DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
+            self.assertIn(f"ALTER TABLE dbo.{table} ADD MA_TINH CHAR(2) NULL", upgrade)
+            self.assertIn(f"ALTER TABLE dbo.{table} ADD MA_XA CHAR(5) NULL", upgrade)
+        self.assertIn("FK_DIA_CHI_KH_DVHC_XA", upgrade)
+        self.assertIn("FK_DH_ONLINE_DVHC_XA", upgrade)
+        self.assertIn("OPENJSON(@ProvinceCatalog)", upgrade)
+        self.assertIn("OPENJSON(@CommuneCatalog)", upgrade)
+        self.assertIn("This file does not drop or rewrite legacy address values or historical orders.", upgrade)
+        self.assertNotIn("UPDATE dbo.DIA_CHI_KHACH_HANG", upgrade)
+        self.assertNotIn("UPDATE dbo.DON_HANG_ONLINE", upgrade)
+
     def test_payment_and_order_statuses_include_expiry_and_refund_states(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split("END;", 1)[0]
         payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split("END;", 1)[0]

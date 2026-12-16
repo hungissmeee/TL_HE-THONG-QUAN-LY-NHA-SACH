@@ -71,9 +71,10 @@ Caddy chỉ mở cổng 80/443. Không forward các cổng SQL Server 1433, Fast
 
 ## 5. Lưu ý nâng cấp và vận hành
 
-- Với database mới: chạy `database/script.sql` trước, sau đó chạy `database/sql_objects.sql`.
-- Với database hiện hữu: sao lưu và thử trên staging; chạy phiên bản mới nhất của `database/script.sql` để bổ sung bảng danh mục tỉnh/xã, mã hành chính và cột địa chỉ mới (script có kiểm tra tồn tại trước khi tạo/thêm), sau đó chạy `database/sql_objects.sql` để cập nhật view, quyền và các SQL object. Không xóa/ghi đè địa chỉ cũ; các địa chỉ cũ được giữ lại với mã hành chính `NULL` để khách tự xác nhận lại trên Shop.
-- Sau nâng cấp, kiểm tra `dbo.DON_VI_HANH_CHINH_TINH` có 34 tỉnh/thành và `dbo.DON_VI_HANH_CHINH_XA` có 3.321 phường/xã/đặc khu; gọi `GET /api/v1/storefront/address-catalog` bằng Shop để xác nhận API đọc được danh mục.
+- **Database mới:** chạy `database/script.sql` trước, sau đó chạy `database/sql_objects.sql`.
+- **Database đang sử dụng:** sao lưu database và thử trên bản restore/staging. Chạy `database/address_administrative_upgrade.sql` trước để tạo/nạp danh mục tỉnh-xã và bổ sung mã hành chính, khóa ngoại. Sau đó chạy `database/sql_objects.sql` để cập nhật view và quyền. Không chạy `database/script.sql` trên database cũ vì đây là script khởi tạo mới và chủ ý từ chối khi database đã tồn tại.
+- Script nâng cấp giữ nguyên `TINH_THANH`, `QUAN_HUYEN`, `PHUONG_XA` và `DIACHI_CHI_TIET` đã lưu. Địa chỉ cũ được giữ mã hành chính `NULL`, Shop hiển thị cảnh báo và yêu cầu khách tự chọn lại tỉnh/phường-xã mới; không tự suy đoán ánh xạ khi ranh giới cũ có thể đã chia/tách. Ảnh chụp địa chỉ trên đơn hàng cũ không bị sửa.
+- Chạy script nâng cấp lặp lại được; sau khi chạy, kiểm tra `dbo.DON_VI_HANH_CHINH_TINH` có 34 tỉnh/thành và `dbo.DON_VI_HANH_CHINH_XA` có 3.321 phường/xã/đặc khu. Cuối cùng gọi `GET /api/v1/storefront/address-catalog` bằng tài khoản Shop để xác nhận API đọc được danh mục.
 - Migration chuẩn hóa kiểm tra dữ liệu tổng tiền trước khi bỏ các cột lặp. Nếu có đơn hàng hoặc dòng chi tiết không khớp công thức, script dừng và rollback; phải đối chiếu dữ liệu trước, không ép bỏ cột.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.
 - Không ghi mật khẩu vào log, ticket hoặc commit. Không dùng tài khoản dịch vụ này để đăng nhập giao diện Admin.
