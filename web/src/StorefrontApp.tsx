@@ -1076,7 +1076,7 @@ function StorefrontApp(){
             <Field label="Email" type="email" required value={auth.email} onChange={v=>setAuth(old=>({...old,email:v}))}/>
             <Field label="Mật khẩu" type="password" required minLength={authMode==="register"?8:undefined}
               value={auth.password} onChange={v=>setAuth(old=>({...old,password:v}))}/>
-            {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>
+            {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>}
             <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>{busy?"Đang xử lý...":authMode==="login"?"Đăng nhập":"Tạo tài khoản"}</button>
           </form><p className="auth-guest">Bạn vẫn có thể <a href="/">mua hàng không cần đăng ký</a>.</p>
         </div>:<div className="account-layout">
