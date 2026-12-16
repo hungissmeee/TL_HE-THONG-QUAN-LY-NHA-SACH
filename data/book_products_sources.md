@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 244 |
-| Có barcode | 255 |
+| Có ISBN xác minh | 248 |
+| Có barcode | 259 |
 | Trong đó barcode riêng do nguồn ghi nhận | 39 |
-| Chưa có ISBN xác minh | 135 |
+| Chưa có ISBN xác minh | 131 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -368,3 +368,16 @@ Không tự suy ISBN từ dãy EAN riêng của NXB.
 - Tập 8: 9786320713028 — https://hikaru.vn/products/hakumei-mikochi-the-gioi-ti-hon-trong-rung-sau-tap-08
 
 Các tập 6, 8, 9 của Đàn chị hay xấu hổ và 1–7 của Hakumei & Mikochi vẫn chưa có mã định danh đủ tin cậy để điền.
+
+
+### Tra cứu bổ sung lần 13 — Blue Box và hậu truyện Takagi
+
+**Blue Box — Kim Đồng:**
+- Tập 13: ISBN 9786042412582 — https://nhanvan.vn/products/blue-box-tap-13
+- Tập 14: ISBN 9786042398114 — https://nhanvan.vn/products/blue-box-tap-14-cach-biet-1-nam
+- Tập 17: ISBN 9786042420341 — https://nhanvan.vn/products/blue-box-tap-17-lan-cuoi-ngam-phao-hoa-tang-kem-card-pvc
+
+**Nhất quỷ nhì ma, thứ ba (vẫn là) Takagi — hậu truyện:**
+- Tập 21: ISBN 9786042267267 — https://nhanvan.vn/products/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-21
+
+Các tập Blue Box 15, 16, 18, 19 vẫn giữ trống cho tới khi tìm được mã đủ chắc chắn.
