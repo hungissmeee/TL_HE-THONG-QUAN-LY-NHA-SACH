@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 234 |
-| Có barcode | 240 |
-| Trong đó barcode riêng do nguồn ghi nhận | 34 |
-| Chưa có ISBN xác minh | 145 |
+| Có ISBN xác minh | 237 |
+| Có barcode | 248 |
+| Trong đó barcode riêng do nguồn ghi nhận | 39 |
+| Chưa có ISBN xác minh | 142 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -335,3 +335,20 @@ Tập 7 chưa được điền do nguồn tra cứu hiện chỉ trả về mã 
 - Tập 19: ISBN 9786042267175 — https://nxbkimdong.com.vn/nhat-quy-nhi-ma-thu-ba-van-la-takagi-tap-19
 
 Hai mã được xác nhận ngay trên trang sản phẩm NXB Kim Đồng và đúng series hậu truyện “(vẫn là) Takagi”; không nhầm với series chính “Nhất quỷ nhì ma, thứ ba Takagi”.
+
+
+### Tra cứu bổ sung lần 11 — Mèo siêu đỉnh và Bocchi The Rock!
+
+**Mèo siêu đỉnh hôm nay lại buồn thinh:**
+- Mèo siêu đỉnh hôm nay lại buồn thinh - Tập 1: ISBN 9786042417945 — https://nhanvan.vn/products/meo-sieu-dinh-hom-nay-lai-buon-thinh-tap-1
+- Mèo siêu đỉnh hôm nay lại buồn thinh - Tập 4: ISBN 9786042417976 — https://nhanvan.vn/products/meo-sieu-dinh-hom-nay-lai-buon-thinh-tap-4
+- Mèo siêu đỉnh hôm nay lại buồn thinh - Tập 7: ISBN 9786042418003 — https://nhanvan.vn/products/meo-sieu-dinh-hom-nay-lai-buon-thinh-tap-7
+
+**Bocchi The Rock!:** các trang nhà bán lẻ hiển thị mã hàng EAN-13 893… nhưng không cung cấp ISBN-13 cho các tập dưới đây; chỉ ghi vào BARCODE_LOAI = EAN13_NXB:
+- Bocchi The Rock! - Tập 1: 8935352604601 — https://nhanvan.vn/products/bocchi-the-rock-tap-1-new
+- Bocchi The Rock! - Tập 2: 8935352604618 — https://nhanvan.vn/products/bocchi-the-rock-tap-2
+- Bocchi The Rock! - Tập 4: 8935352604632 — https://nhanvan.vn/products/bocchi-the-rock-tap-4
+- Bocchi The Rock! - Tập 5: 8935352604649 — https://nhanvan.vn/products/bocchi-the-rock-tap-5
+- Bocchi The Rock! - Tập 6: 8935352604656 — https://nhanvan.vn/products/bocchi-the-rock-tap-6
+
+Không tự suy ISBN từ dãy EAN riêng của NXB.

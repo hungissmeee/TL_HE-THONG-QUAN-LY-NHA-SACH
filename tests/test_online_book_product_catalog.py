@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 234)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 240)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 237)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 248)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -375,6 +375,32 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)
             self.assertEqual(products[title]["BARCODE"], isbn)
+
+
+    def test_meo_sieu_dinh_additional_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Mèo siêu đỉnh hôm nay lại buồn thinh - Tập 1": "9786042417945",
+            "Mèo siêu đỉnh hôm nay lại buồn thinh - Tập 4": "9786042417976",
+            "Mèo siêu đỉnh hôm nay lại buồn thinh - Tập 7": "9786042418003",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
+
+    def test_bocchi_codes_are_kept_as_publisher_ean_only(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Bocchi The Rock! - Tập 1": "8935352604601",
+            "Bocchi The Rock! - Tập 2": "8935352604618",
+            "Bocchi The Rock! - Tập 4": "8935352604632",
+            "Bocchi The Rock! - Tập 5": "8935352604649",
+            "Bocchi The Rock! - Tập 6": "8935352604656",
+        }
+        for title, barcode in expected.items():
+            self.assertEqual(products[title]["ISBN"], "")
+            self.assertEqual(products[title]["BARCODE"], barcode)
+            self.assertEqual(products[title]["BARCODE_LOAI"], "EAN13_NXB")
 
 
 if __name__ == "__main__":
