@@ -724,6 +724,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
         self._run_customer_saved_address_scenario(app)
+        self._run_customer_password_reset_scenario(app)
         self._run_customer_cancellation_scenario(app)
         self._run_vnpay_ipn_scenarios(app, stock_before)
         self._run_expired_vnpay_replay_scenario(app)
@@ -795,6 +796,124 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertTrue(login.json()["customer"]["email_verified"])
         return login.json()["customer"]["customer_code"]
 
+
+    def _run_customer_password_reset_scenario(self, app):
+        import os
+        import re
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+
+        registration = {
+            "full_name": "Password Reset Buyer",
+            "email": "password-reset@example.test",
+            "phone": "0912345699",
+            "password": "BookHub_Reset_123!",
+        }
+        smtp_settings = {
+            "BOOKSTORE_SMTP_HOST": "smtp.example.test",
+            "BOOKSTORE_SMTP_PORT": "587",
+            "BOOKSTORE_SMTP_FROM": "BookHub CI <no-reply@example.test>",
+            "BOOKSTORE_SMTP_STARTTLS": "false",
+            "BOOKSTORE_SMTP_SSL": "false",
+            "BOOKSTORE_STOREFRONT_URL": "https://shop.example.test",
+        }
+        reset_password = "ResetPass8!"
+
+        with TestClient(app) as owner:
+            session = owner.get("/api/v1/storefront/session")
+            self.assertEqual(session.status_code, 200, session.text)
+            csrf = session.json()["csrf_token"]
+            customer_code = self._register_and_verify_customer(owner, registration, csrf)
+            self.assertTrue(customer_code)
+
+            with TestClient(app) as other_device:
+                other_session = other_device.get("/api/v1/storefront/session")
+                self.assertEqual(other_session.status_code, 200, other_session.text)
+                second_login = other_device.post(
+                    "/api/v1/storefront/auth/login",
+                    json={
+                        "email": registration["email"],
+                        "password": registration["password"],
+                    },
+                    headers={"X-CSRF-Token": other_session.json()["csrf_token"]},
+                )
+                self.assertEqual(second_login.status_code, 200, second_login.text)
+
+                with patch.dict(os.environ, smtp_settings, clear=False), patch(
+                    "backend.routes.storefront.send_customer_email"
+                ) as send_email:
+                    requested = owner.post(
+                        "/api/v1/storefront/auth/password/forgot",
+                        json={"email": registration["email"]},
+                        headers={"X-CSRF-Token": csrf},
+                    )
+
+                self.assertEqual(requested.status_code, 200, requested.text)
+                self.assertTrue(requested.json()["accepted"])
+                self.assertTrue(send_email.called)
+                email_body = send_email.call_args.args[2]
+                match = re.search(
+                    r"#reset-password=([A-Za-z0-9_-]{30,128})",
+                    email_body,
+                )
+                self.assertIsNotNone(
+                    match,
+                    "Password reset email must contain a one-time reset token.",
+                )
+                token = match.group(1)
+
+                reset = owner.post(
+                    "/api/v1/storefront/auth/password/reset",
+                    json={
+                        "token": token,
+                        "new_password": reset_password,
+                        "confirm_password": reset_password,
+                    },
+                    headers={"X-CSRF-Token": csrf},
+                )
+                self.assertEqual(reset.status_code, 200, reset.text)
+                self.assertTrue(reset.json()["reset"])
+                self.assertTrue(reset.json()["sessions_revoked"])
+
+                revoked_session = other_device.get("/api/v1/storefront/auth/me")
+                self.assertEqual(revoked_session.status_code, 401, revoked_session.text)
+
+            with TestClient(app) as fresh_client:
+                fresh_session = fresh_client.get("/api/v1/storefront/session")
+                self.assertEqual(fresh_session.status_code, 200, fresh_session.text)
+                fresh_csrf = fresh_session.json()["csrf_token"]
+
+                replay = fresh_client.post(
+                    "/api/v1/storefront/auth/password/reset",
+                    json={
+                        "token": token,
+                        "new_password": "AnotherPass8!",
+                        "confirm_password": "AnotherPass8!",
+                    },
+                    headers={"X-CSRF-Token": fresh_csrf},
+                )
+                self.assertEqual(replay.status_code, 400, replay.text)
+
+                old_password_login = fresh_client.post(
+                    "/api/v1/storefront/auth/login",
+                    json={
+                        "email": registration["email"],
+                        "password": registration["password"],
+                    },
+                    headers={"X-CSRF-Token": fresh_csrf},
+                )
+                self.assertEqual(old_password_login.status_code, 401, old_password_login.text)
+
+                new_password_login = fresh_client.post(
+                    "/api/v1/storefront/auth/login",
+                    json={
+                        "email": registration["email"],
+                        "password": reset_password,
+                    },
+                    headers={"X-CSRF-Token": fresh_csrf},
+                )
+                self.assertEqual(new_password_login.status_code, 200, new_password_login.text)
 
     def _run_customer_saved_address_scenario(self, app):
         from fastapi.testclient import TestClient
