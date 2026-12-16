@@ -376,7 +376,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
                 <div><span>Tổng sau khi trả</span><strong>{money(preview.after_total)} đ</strong></div>
                 <div className="return-refund-total"><span>Tiền hoàn dự kiến</span><strong>{money(preview.total_refund)} đ</strong></div>
               </div>
-              {preview.deleted_products_to_restore.length > 0 && <div className="inline-notice">Sản phẩm đã ngừng kinh doanh sẽ yêu cầu xác nhận khôi phục trước khi hoàn hàng.</div>}
+              {preview.deleted_products_to_restore.length > 0 && <div className="inline-notice" role="status">Sản phẩm đã ngừng kinh doanh sẽ yêu cầu xác nhận khôi phục trước khi hoàn hàng.</div>}
             </>}
             {!preview && !previewing && !previewError && <div className="return-summary-empty">Chọn số lượng trả ở bảng bên trái để tính khoản hoàn dự kiến.</div>}
             <ErrorText message={error}/>
@@ -521,7 +521,7 @@ export function ReturnsPage() {
       </div>
     </div>
 
-    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
     <div className="table-card">
       <div className="table-footer">Tổng số phiếu đổi trả: {items.length}</div>
