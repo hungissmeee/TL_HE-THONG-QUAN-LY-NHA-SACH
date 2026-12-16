@@ -38,6 +38,10 @@ async function mockApi(
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
   let customer:{customer_code:string;full_name:string;email:string;phone:string|null}|null=null;
+  let emailVerified=true;
+  let verificationResends=0;
+  let passwordResetRequests=0;
+
   let customerPassword="BookHub_Test_123!";
   let addresses=[address];
   let savedCheckout:Record<string,unknown>|null=null;
@@ -111,12 +115,36 @@ async function mockApi(
     if(/\/cart\/items\/[^/]+$/.test(path)&&method==="PATCH"){cart=fullCart(req.postDataJSON().quantity);return respond(cart);}
     if(/\/cart\/items\/[^/]+$/.test(path)&&method==="DELETE"){cart=emptyCart();return respond(cart);}
     if(path.endsWith("/auth/login")&&method==="POST"){
+      if(!emailVerified)return respond({detail:"Vui lòng xác minh email trước khi đăng nhập."},403);
       customer={customer_code:"KH000001",full_name:"Nguyễn An",email:"an@example.test",phone:"0912345678"};
       cart=fullCart(2);return respond({authenticated:true,customer});
     }
     if(path.endsWith("/auth/register")&&method==="POST"){
-      const b=req.postDataJSON();customer={customer_code:"KH000001",full_name:b.full_name,email:b.email,phone:b.phone};
-      return respond({registered:true,customer},201);
+      const b=req.postDataJSON();
+      emailVerified=false;customer=null;
+      return respond({
+        registered:true,verification_required:true,email_sent:true,
+        message:"Tài khoản đã được tạo. Vui lòng kiểm tra email để xác minh trước khi đăng nhập.",
+      },201);
+    }
+    if(path.endsWith("/auth/verification/resend")&&method==="POST"){
+      verificationResends+=1;
+      return respond({accepted:true,message:"Nếu tài khoản cần xác minh tồn tại, email hướng dẫn sẽ được gửi đến hộp thư đã đăng ký."});
+    }
+    if(path.endsWith("/auth/verify-email")&&method==="POST"){
+      emailVerified=true;
+      return respond({verified:true});
+    }
+    if(path.endsWith("/auth/password/forgot")&&method==="POST"){
+      passwordResetRequests+=1;
+      return respond({accepted:true,message:"Nếu email thuộc một tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư."});
+    }
+    if(path.endsWith("/auth/password/reset")&&method==="POST"){
+      const b=req.postDataJSON();
+      if(b.new_password.length<8||b.new_password!==b.confirm_password)
+        return respond({detail:"Mật khẩu mới không hợp lệ."},422);
+      customerPassword=b.new_password;customer=null;
+      return respond({reset:true,sessions_revoked:true});
     }
     if(path.endsWith("/auth/logout")&&method==="POST"){customer=null;cart=emptyCart();return respond({authenticated:false});}
     if(path.endsWith("/payments/123")&&method==="GET"){
@@ -191,6 +219,8 @@ async function mockApi(
     getCart:()=>cart,
     getCheckoutIdempotencyKeys:()=>checkoutIdempotencyKeys,
     getPaymentChecks:()=>paymentChecks,
+    getVerificationResends:()=>verificationResends,
+    getPasswordResetRequests:()=>passwordResetRequests,
     getCancellationCalls:()=>cancellationCalls,
     getCompletionCalls:()=>completionCalls,
     setOrderState:(status:string,paymentStatus:string)=>{currentOrderStatus=status;currentPaymentStatus=paymentStatus;},
@@ -538,3 +568,48 @@ test("VNPay return waits for IPN confirmation before showing paid",async({page})
   await expect(page.getByRole("link",{name:"Xem chi tiết đơn hàng"})).toHaveAttribute("href","/orders/DH000001");
   expect(apiState.getPaymentChecks()).toBeGreaterThanOrEqual(2);
 });
+
+
+test("customer registration requires email verification before sign in",async({page})=>{
+  const apiState=await mockApi(page);await page.goto("/account");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await page.getByLabel("Họ và tên").fill("Nguyễn An");
+  await page.getByLabel("Số điện thoại").fill("0912345678");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("Passw0rd");
+  await page.getByRole("button",{name:"Tạo tài khoản"}).last().click();
+  await expect(page.getByText(/Tài khoản đã được tạo\. Vui lòng kiểm tra email/)).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Đăng nhập Lạc Việt"})).toBeVisible();
+  await expect(page.getByLabel("Mật khẩu")).toBeVisible();
+  await page.getByRole("button",{name:"Gửi lại email xác minh"}).click();
+  await expect(page.getByText(/Nếu tài khoản cần xác minh tồn tại/)).toBeVisible();
+  expect(apiState.getVerificationResends()).toBe(1);
+});
+
+test("customer can verify email from the message link",async({page})=>{
+  await mockApi(page);
+  await page.goto("/account#verify-email=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
+  await expect(page.getByRole("heading",{name:"Xác minh email"})).toBeVisible();
+  await page.getByRole("button",{name:"Xác minh email"}).click();
+  await expect(page.getByText("Email đã được xác minh. Bạn có thể đăng nhập.")).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeVisible();
+});
+
+test("customer can request and complete a password reset",async({page})=>{
+  const apiState=await mockApi(page);await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByRole("button",{name:"Quên mật khẩu?"}).click();
+  await expect(page.getByRole("heading",{name:"Khôi phục mật khẩu"})).toBeVisible();
+  await page.getByRole("button",{name:"Gửi hướng dẫn đặt lại"}).click();
+  await expect(page.getByText(/Nếu email thuộc một tài khoản hợp lệ/)).toBeVisible();
+  expect(apiState.getPasswordResetRequests()).toBe(1);
+
+  await page.goto("/account#reset-password=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
+  await expect(page.getByRole("heading",{name:"Đặt lại mật khẩu"})).toBeVisible();
+  await page.getByLabel("Mật khẩu mới").fill("NewPass8");
+  await page.getByLabel("Xác nhận mật khẩu mới").fill("NewPass8");
+  await page.getByRole("button",{name:"Đặt lại mật khẩu"}).click();
+  await expect(page.getByText(/Đã đặt lại mật khẩu/)).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeVisible();
+});
+

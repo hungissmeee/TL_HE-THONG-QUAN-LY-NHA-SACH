@@ -416,8 +416,10 @@ function StorefrontApp(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const [authMode,setAuthMode]=useState<"login"|"register">("login");
+  const [authMode,setAuthMode]=useState<"login"|"register"|"forgot">("login");
   const [auth,setAuth]=useState({full_name:"",email:"",phone:"",password:""});
+  const [authAction,setAuthAction]=useState<{kind:"verify-email"|"reset-password";token:string}|null>(null);
+  const [authActionForm,setAuthActionForm]=useState({new_password:"",confirm_password:""});
   const [profileForm,setProfileForm]=useState({full_name:"",phone:""});
   const [passwordForm,setPasswordForm]=useState({
     current_password:"",new_password:"",confirm_password:"",
@@ -437,6 +439,18 @@ function StorefrontApp(){
   const [paymentError,setPaymentError]=useState("");
   const [paymentRetry,setPaymentRetry]=useState(0);
   const [paymentReturnStatus,setPaymentReturnStatus]=useState("processing");
+
+  useEffect(()=>{
+    const fragment=window.location.hash.slice(1);
+    const match=fragment.match(/^(verify-email|reset-password)=([A-Za-z0-9_-]{30,128})$/);
+    if(match){
+      setAuthAction({
+        kind:match[1] as "verify-email"|"reset-password",
+        token:match[2],
+      });
+      window.history.replaceState(null,"",window.location.pathname+window.location.search);
+    }
+  },[]);
 
   useEffect(()=>{
     if(customer){
@@ -646,23 +660,80 @@ function StorefrontApp(){
     finally{setBusy(false);}
   }
   async function submitAuth(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setBusy(true);setError("");
+    event.preventDefault();setBusy(true);setError("");setNotice("");
     try{
-      const path=authMode==="register"?"/auth/register":"/auth/login";
-      const body=authMode==="register"?auth:{email:auth.email,password:auth.password};
-      await api(path,{method:"POST",body:JSON.stringify(body)});
+      if(authMode==="forgot"){
+        const result=await api<{accepted:boolean;message:string}>("/auth/password/forgot",{
+          method:"POST",body:JSON.stringify({email:auth.email.trim()}),
+        });
+        setNotice(result.message);
+        setAuthMode("login");
+        return;
+      }
+      if(authMode==="register"){
+        const result=await api<{registered:boolean;verification_required:boolean;email_sent:boolean;message:string}>(
+          "/auth/register",{method:"POST",body:JSON.stringify(auth)},
+        );
+        setAuth(old=>({...old,full_name:"",phone:"",password:""}));
+        setAuthMode("login");
+        setNotice(result.message);
+        return;
+      }
+
+      await api("/auth/login",{
+        method:"POST",body:JSON.stringify({email:auth.email,password:auth.password}),
+      });
       const account=await loadAccount();
       await loadCart();
       if(account){
-        setCheckout(old=>({...old,receiver_name:account.full_name,receiver_phone:account.phone||"",receiver_email:account.email}));
+        setCheckout(old=>({...old,receiver_name:account.full_name,
+          receiver_phone:account.phone||"",receiver_email:account.email}));
         const saved=await loadAddresses();
         const primary=saved.find(item=>item.is_default);
         if(primary)applyAddress(primary);
       }
       setAuth({full_name:"",email:"",phone:"",password:""});
       setNotice("Đăng nhập thành công. Giỏ hàng của tài khoản đã được tải.");
-    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể xác thực tài khoản.");}
-    finally{setBusy(false);}
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể xác thực tài khoản.");
+    }finally{setBusy(false);}
+  }
+  async function resendCustomerVerification(){
+    setBusy(true);setError("");setNotice("");
+    try{
+      const result=await api<{accepted:boolean;message:string}>("/auth/verification/resend",{
+        method:"POST",body:JSON.stringify({email:auth.email.trim()}),
+      });
+      setNotice(result.message);
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể gửi lại email xác minh.");
+    }finally{setBusy(false);}
+  }
+  async function completeCustomerAuthAction(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!authAction)return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      if(authAction.kind==="verify-email"){
+        await api("/auth/verify-email",{
+          method:"POST",body:JSON.stringify({token:authAction.token}),
+        });
+        setNotice("Email đã được xác minh. Bạn có thể đăng nhập.");
+        setAuthMode("login");
+      }else{
+        await api("/auth/password/reset",{
+          method:"POST",
+          body:JSON.stringify({...authActionForm,token:authAction.token}),
+        });
+        setAuthActionForm({new_password:"",confirm_password:""});
+        setAuth({full_name:"",email:auth.email,phone:"",password:""});
+        setNotice("Đã đặt lại mật khẩu. Các phiên đăng nhập cũ đã bị thu hồi. Vui lòng đăng nhập lại.");
+        setAuthMode("login");
+      }
+      setAuthAction(null);
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể hoàn tất yêu cầu tài khoản.");
+    }finally{setBusy(false);}
   }
   async function saveCustomerProfile(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setBusy(true);setError("");setNotice("");
@@ -1065,20 +1136,72 @@ function StorefrontApp(){
 
       {page==="account"&&<section className="shop-page account-page">
         <div className="shop-page-heading"><span className="shop-kicker">KHÔNG GIAN CỦA BẠN</span><h1>{customer?"Tài khoản của tôi":"Đăng nhập Lạc Việt"}</h1><p>Quản lý thông tin cá nhân, địa chỉ và lịch sử mua hàng.</p></div>
-        {!customer?<div className="auth-card">
-          <div className="auth-intro"><UserRound size={31}/><h2>{authMode==="login"?"Chào mừng trở lại":"Tạo tài khoản Lạc Việt"}</h2>
-            <p>{authMode==="login"?"Đăng nhập để xem giỏ hàng và theo dõi đơn hàng.":"Lưu địa chỉ và quản lý đơn hàng thuận tiện hơn."}</p></div>
-          <div className="auth-tabs"><button type="button" className={authMode==="login"?"active":""} onClick={()=>{setAuthMode("login");setError("");}}>Đăng nhập</button>
-            <button type="button" className={authMode==="register"?"active":""} onClick={()=>{setAuthMode("register");setError("");}}>Tạo tài khoản</button></div>
+        {authAction?<div className="auth-card auth-action-card">
+          <div className="auth-intro"><ShieldCheck size={31}/>
+            <h2>{authAction.kind==="verify-email"?"Xác minh email":"Đặt lại mật khẩu"}</h2>
+            <p>{authAction.kind==="verify-email"
+              ?"Xác nhận địa chỉ email để kích hoạt tài khoản Shop."
+              :"Tạo mật khẩu mới cho tài khoản của bạn."}</p>
+          </div>
+          <form className="shop-form" onSubmit={completeCustomerAuthAction}>
+            {authAction.kind==="reset-password"&&<>
+              <Field label="Mật khẩu mới" type="password" required minLength={8}
+                value={authActionForm.new_password}
+                onChange={value=>setAuthActionForm(old=>({...old,new_password:value}))}/>
+              <Field label="Xác nhận mật khẩu mới" type="password" required minLength={8}
+                value={authActionForm.confirm_password}
+                onChange={value=>setAuthActionForm(old=>({...old,confirm_password:value}))}/>
+              <small>Mật khẩu phải có tối thiểu 8 ký tự.</small>
+            </>}
+            <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>
+              {busy?"Đang xử lý...":authAction.kind==="verify-email"?"Xác minh email":"Đặt lại mật khẩu"}
+            </button>
+          </form>
+          <button type="button" className="shop-text-button auth-back-button"
+            onClick={()=>setAuthAction(null)}>Quay lại đăng nhập</button>
+        </div>:!customer?<div className="auth-card">
+          <div className="auth-intro"><UserRound size={31}/>
+            <h2>{authMode==="login"?"Chào mừng trở lại":authMode==="register"?"Tạo tài khoản Lạc Việt":"Khôi phục mật khẩu"}</h2>
+            <p>{authMode==="login"?"Đăng nhập để xem giỏ hàng và theo dõi đơn hàng."
+              :authMode==="register"?"Lưu địa chỉ và quản lý đơn hàng thuận tiện hơn."
+              :"Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu."}</p>
+          </div>
+          {authMode!=="forgot"?<div className="auth-tabs">
+            <button type="button" className={authMode==="login"?"active":""}
+              onClick={()=>{setAuthMode("login");setError("");}}>Đăng nhập</button>
+            <button type="button" className={authMode==="register"?"active":""}
+              onClick={()=>{setAuthMode("register");setError("");}}>Tạo tài khoản</button>
+          </div>:null}
           <form className="shop-form" onSubmit={submitAuth}>
-            {authMode==="register"&&<><Field label="Họ và tên" required value={auth.full_name} onChange={v=>setAuth(old=>({...old,full_name:v}))}/>
-              <Field label="Số điện thoại" required value={auth.phone} onChange={v=>setAuth(old=>({...old,phone:v}))}/></>}
-            <Field label="Email" type="email" required value={auth.email} onChange={v=>setAuth(old=>({...old,email:v}))}/>
-            <Field label="Mật khẩu" type="password" required minLength={authMode==="register"?8:undefined}
-              value={auth.password} onChange={v=>setAuth(old=>({...old,password:v}))}/>
-            {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>}
-            <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>{busy?"Đang xử lý...":authMode==="login"?"Đăng nhập":"Tạo tài khoản"}</button>
-          </form><p className="auth-guest">Bạn vẫn có thể <a href="/">mua hàng không cần đăng ký</a>.</p>
+            {authMode==="register"&&<>
+              <Field label="Họ và tên" required value={auth.full_name}
+                onChange={value=>setAuth(old=>({...old,full_name:value}))}/>
+              <Field label="Số điện thoại" required value={auth.phone}
+                onChange={value=>setAuth(old=>({...old,phone:value}))}/>
+            </>}
+            <Field label="Email" type="email" required value={auth.email}
+              onChange={value=>setAuth(old=>({...old,email:value}))}/>
+            {authMode!=="forgot"&&<>
+              <Field label="Mật khẩu" type="password" required
+                minLength={authMode==="register"?8:undefined}
+                value={auth.password} onChange={value=>setAuth(old=>({...old,password:value}))}/>
+              {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>}
+            </>}
+            {authMode==="login"&&<div className="auth-link-row">
+              <button type="button" onClick={()=>{setAuthMode("forgot");setError("");setNotice("");}}>
+                Quên mật khẩu?
+              </button>
+              <button type="button" disabled={busy} onClick={resendCustomerVerification}>
+                Gửi lại email xác minh
+              </button>
+            </div>}
+            <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>
+              {busy?"Đang xử lý...":authMode==="login"?"Đăng nhập":authMode==="register"?"Tạo tài khoản":"Gửi hướng dẫn đặt lại"}
+            </button>
+          </form>
+          {authMode==="forgot"
+            ?<p className="auth-guest"><button type="button" onClick={()=>setAuthMode("login")}>Quay lại đăng nhập</button></p>
+            :<p className="auth-guest">Bạn vẫn có thể <a href="/">mua hàng không cần đăng ký</a>.</p>}
         </div>:<div className="account-layout">
           <aside className="account-sidebar"><div className="account-profile"><span><UserRound size={24}/></span><b>{customer.full_name}</b><small>{customer.email}</small></div>
             <a className="active" href="/account"><UserRound size={17}/> Hồ sơ tài khoản</a>

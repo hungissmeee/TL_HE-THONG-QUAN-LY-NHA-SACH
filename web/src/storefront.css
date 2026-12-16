@@ -434,3 +434,11 @@ button,input,select,textarea{font-family:inherit}
 
 .account-password-section{margin-top:26px;padding-top:22px;border-top:1px solid var(--shop-border)}
 .account-password-form{padding:8px 0 0;max-width:540px}
+
+.auth-link-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:2px 0 4px}
+.auth-link-row button,.auth-guest button,.auth-back-button{border:0;padding:0;background:transparent;color:var(--shop-green);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.auth-link-row button:disabled{opacity:.55;cursor:default}
+.auth-action-card{max-width:520px;margin:0 auto}
+.auth-action-card .shop-form{max-width:none}
+.auth-back-button{display:block;margin:18px auto 0}
+@media(max-width:540px){.auth-link-row{align-items:flex-start;flex-direction:column;gap:10px}}
