@@ -886,7 +886,7 @@ function StorefrontApp(){
       setPasswordForm({current_password:"",new_password:"",confirm_password:""});
       setPasswordFeedback({
         type:"success",
-        message:"Đổi mật khẩu thành công. Các phiên đăng nhập khác đã được đăng xuất; phiên hiện tại vẫn được giữ.",
+        message:"Đổi mật khẩu thành công. Các phiên đăng nhập khác đã được đăng xuất; phiên đăng nhập hiện tại vẫn được giữ.",
       });
     }catch(reason){
       setPasswordFeedback({
