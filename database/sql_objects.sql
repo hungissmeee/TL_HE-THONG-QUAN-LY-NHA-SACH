@@ -4649,3 +4649,57 @@ GO
 GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_QuanLy;
 GRANT UPDATE (SLTON) ON dbo.SAN_PHAM TO rl_NhanVienKho;
 GO
+
+
+/* Customer-owned profile updates go through a narrowly scoped procedure. */
+CREATE OR ALTER PROCEDURE dbo.sp_CapNhatHoSoKhachHang
+    @MAKH VARCHAR(20),
+    @HOTEN NVARCHAR(150),
+    @SDT VARCHAR(15)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    SET @HOTEN = LTRIM(RTRIM(@HOTEN));
+    SET @SDT = LTRIM(RTRIM(@SDT));
+
+    IF @MAKH IS NULL OR LEN(LTRIM(RTRIM(@MAKH))) = 0
+        THROW 53650, N'Mã khách hàng không hợp lệ.', 1;
+
+    IF @HOTEN IS NULL OR LEN(@HOTEN) < 2
+        THROW 53651, N'Họ và tên phải có ít nhất 2 ký tự.', 1;
+
+    IF @SDT IS NULL
+       OR LEN(@SDT) NOT BETWEEN 9 AND 15
+       OR @SDT LIKE '%[^0-9+]%'
+       OR @SDT LIKE '%+%+%'
+       OR (@SDT LIKE '%+%' AND LEFT(@SDT, 1) <> '+')
+       OR LEN(REPLACE(@SDT, '+', '')) NOT BETWEEN 9 AND 15
+        THROW 53652, N'Số điện thoại không hợp lệ.', 1;
+
+    DECLARE @Updated TABLE (
+        MAKH VARCHAR(20) NOT NULL,
+        HOTEN NVARCHAR(150) NOT NULL,
+        EMAIL VARCHAR(254) NULL,
+        SDT VARCHAR(15) NULL
+    );
+
+    UPDATE dbo.KHACH_HANG
+    SET HOTEN = @HOTEN,
+        SDT = @SDT,
+        NGAYCAPNHAT = SYSUTCDATETIME()
+    OUTPUT INSERTED.MAKH, INSERTED.HOTEN, INSERTED.EMAIL, INSERTED.SDT
+        INTO @Updated (MAKH, HOTEN, EMAIL, SDT)
+    WHERE MAKH = @MAKH
+      AND TRANGTHAI = 'HOAT_DONG'
+      AND MATKHAU_HASH IS NOT NULL;
+
+    SELECT MAKH, HOTEN, EMAIL, SDT
+    FROM @Updated;
+END;
+GO
+
+GRANT EXECUTE ON OBJECT::dbo.sp_CapNhatHoSoKhachHang
+    TO rl_OnlineStoreApi;
+GO

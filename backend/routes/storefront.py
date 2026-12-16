@@ -14,7 +14,7 @@ import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.online_security import (
     StoreSessionStore,
@@ -49,6 +49,25 @@ class CustomerLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=1, max_length=128)
+
+
+class CustomerProfileWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    full_name: str = Field(min_length=2, max_length=150)
+    phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
+
+    @field_validator("full_name")
+    @classmethod
+    def normalize_full_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Họ và tên phải có ít nhất 2 ký tự.")
+        return value
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def normalize_phone(cls, value: str) -> str:
+        return str(value).strip()
 
 
 class CartItemWrite(BaseModel):
@@ -507,6 +526,45 @@ def customer_me(
         if row is None:
             raise HTTPException(status_code=401, detail="Tài khoản khách hàng không còn hoạt động.")
         return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3]}}
+    finally:
+        cursor.close()
+
+
+@router.put("/auth/profile")
+def update_customer_profile(
+    payload: CustomerProfileWrite,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            "EXEC dbo.sp_CapNhatHoSoKhachHang @MAKH = ?, @HOTEN = ?, @SDT = ?;",
+            customer_code,
+            payload.full_name,
+            payload.phone,
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=401, detail="Tài khoản khách hàng không còn hoạt động.")
+        connection.commit()
+        return {
+            "updated": True,
+            "customer": {
+                "customer_code": row[0],
+                "full_name": row[1],
+                "email": row[2],
+                "phone": row[3],
+            },
+        }
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể cập nhật hồ sơ khách hàng")
+        raise HTTPException(status_code=400, detail="Không thể cập nhật thông tin tài khoản.") from exc
     finally:
         cursor.close()
 

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from backend.routes.storefront import (
+    CustomerProfileWrite,
     OrderCreate,
     get_online_db,
     require_store_mutation,
@@ -223,6 +224,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             ("/api/v1/storefront/addresses/{address_id}", "PUT"),
             ("/api/v1/storefront/addresses/{address_id}", "DELETE"),
             ("/api/v1/storefront/addresses/{address_id}/default", "POST"),
+            ("/api/v1/storefront/auth/profile", "PUT"),
             ("/api/v1/storefront/orders", "GET"),
             ("/api/v1/storefront/orders/lookup", "POST"),
             ("/api/v1/storefront/orders/{order_code}", "GET"),
@@ -231,6 +233,99 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         }
         self.assertTrue(expected.issubset(registered))
 
+
+
+
+class _FakeCustomerProfileCursor:
+    def __init__(self, row):
+        self.row = row
+        self.query = ""
+        self.params = ()
+        self.closed = False
+
+    def execute(self, query, *params):
+        self.query = query
+        self.params = params
+        return self
+
+    def fetchone(self):
+        return self.row
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeCustomerProfileConnection:
+    def __init__(self, row):
+        self.fake_cursor = _FakeCustomerProfileCursor(row)
+        self.committed = False
+        self.rolled_back = False
+        self.cursor_calls = 0
+
+    def cursor(self):
+        self.cursor_calls += 1
+        return self.fake_cursor
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
+
+
+class StorefrontCustomerProfileTests(unittest.TestCase):
+    def test_profile_model_normalizes_name_and_phone(self):
+        payload = CustomerProfileWrite(full_name="  Nguyễn An  ", phone=" 0912345678 ")
+        self.assertEqual(payload.full_name, "Nguyễn An")
+        self.assertEqual(payload.phone, "0912345678")
+
+    def test_profile_model_rejects_invalid_phone_and_blank_name(self):
+        with self.assertRaises(ValueError):
+            CustomerProfileWrite(full_name="  ", phone="0912345678")
+        with self.assertRaises(ValueError):
+            CustomerProfileWrite(full_name="Nguyễn An", phone="abc")
+
+    def test_authenticated_customer_can_update_own_profile(self):
+        connection = _FakeCustomerProfileConnection(
+            ("KH001", "Nguyễn Bình", "an@example.test", "0987654321")
+        )
+        app = FastAPI()
+        app.include_router(storefront_router)
+        app.dependency_overrides[require_store_mutation] = lambda: {
+            "session_id": "unit-test-session", "customer_code": "KH001",
+        }
+        app.dependency_overrides[get_online_db] = lambda: connection
+        with TestClient(app) as client:
+            response = client.put(
+                "/api/v1/storefront/auth/profile",
+                json={"full_name": "Nguyễn Bình", "phone": "0987654321"},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["customer"], {
+            "customer_code": "KH001", "full_name": "Nguyễn Bình",
+            "email": "an@example.test", "phone": "0987654321",
+        })
+        self.assertIn("sp_CapNhatHoSoKhachHang", connection.fake_cursor.query)
+        self.assertEqual(connection.fake_cursor.params, ("KH001", "Nguyễn Bình", "0987654321"))
+        self.assertTrue(connection.committed)
+        self.assertFalse(connection.rolled_back)
+        self.assertTrue(connection.fake_cursor.closed)
+
+    def test_guest_cannot_update_customer_profile_or_query_database(self):
+        connection = _FakeCustomerProfileConnection(None)
+        app = FastAPI()
+        app.include_router(storefront_router)
+        app.dependency_overrides[require_store_mutation] = lambda: {
+            "session_id": "guest-session", "customer_code": None,
+        }
+        app.dependency_overrides[get_online_db] = lambda: connection
+        with TestClient(app) as client:
+            response = client.put(
+                "/api/v1/storefront/auth/profile",
+                json={"full_name": "Nguyễn Bình", "phone": "0987654321"},
+            )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(connection.cursor_calls, 0)
 
 class _FakeCustomerCompletionCursor:
     def __init__(self, rows):

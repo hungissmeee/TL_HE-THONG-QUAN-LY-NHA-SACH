@@ -200,10 +200,15 @@ class SqlServerObjectTests(unittest.TestCase):
             self.assertIn(name, views)
         self.assertIn("trg_CTHD_TruTonKho", triggers)
         self.assertIn("trg_CTDT_KiemTraSoLuongTra", triggers)
+        self.assertIn(
+            "GRANT EXECUTE ON OBJECT::dbo.sp_CapNhatHoSoKhachHang\n    TO rl_OnlineStoreApi;",
+            self.sql,
+        )
         for name in (
             "sp_TaoHoaDon", "sp_TaoPhieuNhap", "sp_TaoPhieuDoiTra",
             "sp_ThongKeDoanhThu", "sp_BaoCaoBanHangNgay",
             "sp_BaoCaoTheKho", "sp_HuyDonHangOnline_KhachHang",
+            "sp_CapNhatHoSoKhachHang",
         ):
             self.assertIn(name, procedures)
 
