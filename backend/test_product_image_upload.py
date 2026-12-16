@@ -177,14 +177,13 @@ class ProductImageValidationTests(unittest.TestCase):
             manxb="NXB001",
             short_description="",
             description="Nội dung",
-            slug="sach-kiem-thu",
             show_online=False,
         )
         payload = _product_payload(product)
         self.assertIn("short_description", payload)
         self.assertEqual(payload["short_description"], "")
         self.assertEqual(payload["description"], "Nội dung")
-        self.assertEqual(payload["slug"], "sach-kiem-thu")
+        self.assertNotIn("slug", payload)
         self.assertIs(payload["show_online"], False)
 
     def test_product_write_accepts_online_catalog_metadata(self):
@@ -196,11 +195,10 @@ class ProductImageValidationTests(unittest.TestCase):
             manxb="NXB001",
             short_description="Mô tả ngắn",
             description="Mô tả chi tiết",
-            slug="sach-kiem-thu",
             show_online=True,
         )
         self.assertEqual(product.short_description, "Mô tả ngắn")
-        self.assertEqual(product.slug, "sach-kiem-thu")
+        self.assertNotIn("slug", ProductWrite.model_fields)
         self.assertTrue(product.show_online)
 
 

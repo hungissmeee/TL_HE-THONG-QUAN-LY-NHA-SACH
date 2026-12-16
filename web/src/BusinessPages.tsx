@@ -16,7 +16,7 @@ type Product = {
   authors?: string[]; genres?: string[];
   selected_author_codes?: string[]; selected_genre_codes?: string[]; selected_book_category_codes?: string[];
   ten_nxb?: string; brand_name?: string; brand_origin?: string;
-  slug?: string | null;
+  url?: string | null;
   short_description?: string | null; description?: string | null;
   show_online?: boolean; web_updated_at?: string | null;
   images?: ProductImage[];
@@ -32,7 +32,7 @@ type ProductWrite = {
   manxb: string | null; book_categories: string[]; authors: string[]; genres: string[];
   ngaysx: string | null; math: string | null;
   short_description: string | null; description: string | null;
-  slug: string | null; show_online: boolean;
+  show_online: boolean;
 };
 const labels: Record<CatalogKey,string> = {authors:"Tác giả",genres:"Thể loại",publishers:"Nhà xuất bản",brands:"Thương hiệu",book_categories:"Danh mục sách"};
 const extraLabels: Record<CatalogKey,string> = {authors:"",genres:"",publishers:"Địa chỉ",brands:"Xuất xứ",book_categories:""};
@@ -56,6 +56,10 @@ function localToday():string { const now=new Date();const month=String(now.getMo
 function money(value:Product["giaban"]):string {
   if(value===null||value===undefined||value==="")return "—";
   const n=Number(value);return Number.isFinite(n)?new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2}).format(n):String(value);
+}
+function productUrlPreview(name:string,code:string){
+  const slug=name.trim().toLocaleLowerCase("vi").replace(/đ/g,"d").normalize("NFD").replace(/\p{M}/gu,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,140).replace(/-+$/g,"")||"san-pham";
+  return code?"/products/"+slug+"-"+code.toLowerCase():"";
 }
 function productImageUrl(product:Pick<Product,"masp"|"image_url">):string {
   return product.image_url?.trim()||"/assets/products/"+encodeURIComponent(product.masp)+".webp";
@@ -233,7 +237,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   const [publisher,setPublisher]=useState(product?.manxb||"");const [brand,setBrand]=useState(product?.math||"");
   const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
   const [bookCategories,setBookCategories]=useState(product?.selected_book_category_codes||[]);
-  const [nextCode,setNextCode]=useState("");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
+  const [nextCode,setNextCode]=useState("");const [productName,setProductName]=useState(product?.tensp||"");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
   const [images,setImages]=useState<ProductImage[]>([]);
   const [maxImages,setMaxImages]=useState(20);
   const [removedImageIds,setRemovedImageIds]=useState<number[]>([]);
@@ -245,6 +249,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   const [primaryAssetKey,setPrimaryAssetKey]=useState<string|null>(null);
   const [createdProductCode,setCreatedProductCode]=useState<string|null>(null);
   const visibleImages=images.filter(image=>!removedImageIds.includes(image.image_id));
+  const previewUrl=productName.trim()?productUrlPreview(productName,createdProductCode||product?.masp||nextCode):"";
   const [pendingFilePreviews,setPendingFilePreviews]=useState<PendingFilePreview[]>([]);
   useEffect(()=>{
     const previews=pendingFiles.map(item=>({...item,preview:URL.createObjectURL(item.file)}));
@@ -366,7 +371,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
     if(type==="book"&&!publisher){setError("Vui lòng chọn nhà xuất bản.");return;}
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
-    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,slug:val("slug")||null,show_online:form.get("show_online")==="on"};
+    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,show_online:form.get("show_online")==="on"};
     if(visibleImages.length+pendingFiles.length+pendingAssets.length>maxImages){
       setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
     }
@@ -422,7 +427,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
       <div className="form-grid">
         <label>Mã sản phẩm<input value={createdProductCode||product?.masp||nextCode} readOnly/></label>
         <label>Loại sản phẩm<select value={type} disabled={isEdit} onChange={e=>setType(e.target.value as "book"|"other")}><option value="book">Sách</option><option value="other">Sản phẩm khác</option></select></label>
-        <label className="span-2">Tên sản phẩm<input name="tensp" defaultValue={product?.tensp||""} maxLength={150} required/></label>
+        <label className="span-2">Tên sản phẩm<input name="tensp" value={productName} onChange={event=>setProductName(event.target.value)} maxLength={150} required/></label>
         <label>Mã vạch<input name="barcode" defaultValue={product?.barcode||""} maxLength={50}/></label>
         <label>Đơn vị tính<input name="dvt" defaultValue={product?.dvt||""} maxLength={30} required/></label>
         <label>Giá nhập (tự động)<input value={product?money(product.gianhap):"Được tính từ phiếu nhập"} readOnly/></label>
@@ -440,7 +445,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
       <div className="subform-section">
         <h3>Thông tin cửa hàng online</h3>
         <div className="form-grid">
-          <label className="span-2">Đường dẫn thân thiện (Slug)<input name="slug" maxLength={180} defaultValue={product?.slug||""} placeholder="Ví dụ: one-piece-tap-1"/></label>
+          <label className="span-2">URL sản phẩm (tự động)<input value={previewUrl} readOnly placeholder="Nhập tên sản phẩm để xem URL tự sinh"/></label>
           <label className="span-2">Mô tả ngắn<textarea name="short_description" rows={3} maxLength={500} defaultValue={product?.short_description||""} placeholder="Mô tả ngắn hiển thị trên danh sách sản phẩm"/></label>
           <label className="span-2">Mô tả chi tiết<textarea name="description" rows={6} maxLength={50000} defaultValue={product?.description||""} placeholder="Nội dung giới thiệu chi tiết trên trang sản phẩm"/></label>
           <label className="product-online-toggle"><input type="checkbox" name="show_online" defaultChecked={product?.show_online??false}/> Hiển thị sản phẩm trên cửa hàng online</label>
@@ -550,7 +555,7 @@ export function ProductsPage() {
         </div>)}
       </div>
       <div className="detail-grid">
-      {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([["Slug",detail.slug||"—"],["Mô tả ngắn",detail.short_description||"—"],["Mô tả chi tiết",detail.description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+      {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([[ "URL cửa hàng",detail.url||"—"],["Mô tả ngắn",detail.short_description||"—"],["Mô tả chi tiết",detail.description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
     </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" onClick={()=>void openEdit(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
     {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><ErrorMessage message={error} onClose={()=>setError("")}/><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}
   </section>;

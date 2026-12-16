@@ -80,10 +80,13 @@ Cơ sở dữ liệu của nhánh này được thiết kế theo hướng **cà
 
 **Không chạy hai script này trên database cũ cần giữ dữ liệu.** Khi cần áp dụng schema này, hãy tạo database mới từ hai script nói trên. Không còn `address_administrative_upgrade.sql` hoặc migration tương thích dữ liệu cũ.
 
+Trước khi triển khai phiên bản bỏ cột `SLUG` trên database đã chạy từ phiên bản cũ, hãy backup dữ liệu và chạy `database/remove_product_slug.sql` bằng DBA. File thu hồi quyền cột cũ, xóa chỉ mục `UX_SAN_PHAM_SLUG`, rồi xóa cột; cần chạy trước khi deploy backend mới. Không chạy file này nếu vẫn triển khai mã nguồn cũ đang phụ thuộc `SLUG`.
+
 Trong mô hình dữ liệu mới:
 - Sách liên kết với nhiều danh mục qua `THUOC_DMS`; không còn cột danh mục đơn `SACH.MADMS`.
 - Sổ địa chỉ khách hàng chỉ lưu mã xã và địa chỉ chi tiết. Tỉnh, tên xã và mã bưu chính được tra từ danh mục hành chính. Đơn hàng giữ địa chỉ giao hàng dạng snapshot để không bị thay đổi khi danh mục hành chính được cập nhật.
 - Tổng tiền phiếu nhập được tính từ chi tiết phiếu nhập qua `vw_DanhSachPhieuNhap`; tổng tiền đơn online được tính từ chi tiết đơn qua `vw_TongTienDonHangOnline`. Không lưu lại các tổng này trên bảng header.
+- URL sản phẩm được tự sinh từ tên đã bỏ dấu và mã sản phẩm, ví dụ `/products/bo-but-mau-sp002`. Không lưu slug/URL trong bảng `SAN_PHAM`; mã sản phẩm ở cuối URL giúp phân biệt sản phẩm trùng tên.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.
 - Không ghi mật khẩu vào log, ticket hoặc commit. Không dùng tài khoản dịch vụ này để đăng nhập giao diện Admin.
 

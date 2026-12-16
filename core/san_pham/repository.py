@@ -31,7 +31,7 @@ class SanPhamRepository:
     def _product_dict(row):
         keys = (
             "masp", "tensp", "loai", "dvt", "gianhap",
-            "giaban", "slton", "vat", "barcode", "slug",
+            "giaban", "slton", "vat", "barcode",
             "short_description", "description", "show_online",
             "web_updated_at", "image_url",
         )
@@ -47,7 +47,7 @@ class SanPhamRepository:
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
                 SELECT V.MASP, V.TENSP, V.LOAI_SAN_PHAM, V.DVT,
                        V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE,
-                       SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
+                       SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
                        SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
                 FROM dbo.vw_ThongTinSanPham V
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
@@ -84,7 +84,6 @@ class SanPhamRepository:
                     OR V.MATH LIKE N'%' + @Keyword + N'%'
                     OR V.TENTH LIKE N'%' + @Keyword + N'%'
                     OR V.XUATXU LIKE N'%' + @Keyword + N'%'
-                    OR SP.SLUG LIKE N'%' + @Keyword + N'%'
                     OR SP.MO_TA_NGAN LIKE N'%' + @Keyword + N'%'
                     OR SP.MO_TA_CHI_TIET LIKE N'%' + @Keyword + N'%'
                   )
@@ -103,7 +102,7 @@ class SanPhamRepository:
                 SELECT
                     V.MASP, V.TENSP, V.LOAI_SAN_PHAM, V.DVT,
                     V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE,
-                    SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
+                    SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
                     SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
                 FROM dbo.vw_ThongTinSanPham V
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
@@ -131,7 +130,7 @@ class SanPhamRepository:
                     V.MASP, V.TENSP, V.DVT, V.GIANHAP, V.GIABAN, V.SLTON, V.VAT,
                     V.LOAI_SAN_PHAM, V.ISBN, V.NAMXB, V.MANXB,
                     V.NGAYSX, V.MATH, V.BARCODE,
-                    SP.SLUG, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
+                    SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
                     SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB, A.URL_ANH
                 FROM dbo.vw_ThongTinSanPham V
                 INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = V.MASP
@@ -158,9 +157,9 @@ class SanPhamRepository:
                 "vat": row[6], "loai": row[7], "isbn": row[8],
                 "namxb": row[9], "manxb": row[10], "ngaysx": row[11],
                 "math": row[12], "barcode": row[13],
-                "slug": extra(14), "short_description": extra(15),
-                "description": extra(16), "show_online": bool(extra(17)),
-                "web_updated_at": extra(18), "image_url": extra(19),
+                "short_description": extra(14),
+                "description": extra(15), "show_online": bool(extra(16)),
+                "web_updated_at": extra(17), "image_url": extra(18),
             }
             cursor.execute(
                 "SELECT MATG FROM dbo.THUOC_TG WHERE MASP = ? ORDER BY MATG",
@@ -468,22 +467,20 @@ class SanPhamRepository:
                 raise RuntimeError("Stored Procedure không trả về mã sản phẩm.")
             code = str(row[0])
             web_fields = (
-                "short_description", "description", "slug", "show_online",
+                "short_description", "description", "show_online",
             )
             if any(field in data for field in web_fields):
                 short_description = str(data.get("short_description") or "").strip() or None
                 description = str(data.get("description") or "").strip() or None
-                slug = str(data.get("slug") or "").strip() or None
                 show_online = int(bool(data.get("show_online", False)))
                 cursor.execute("""
                     UPDATE dbo.SAN_PHAM
                     SET MO_TA_NGAN = ?,
                         MO_TA_CHI_TIET = ?,
-                        SLUG = ?,
                         HIEN_THI_ONLINE = ?,
                         NGAY_CAP_NHAT_WEB = SYSUTCDATETIME()
                     WHERE MASP = ?;
-                """, short_description, description, slug, show_online, code)
+                """, short_description, description, show_online, code)
             conn.commit()
             return code
         except Exception:

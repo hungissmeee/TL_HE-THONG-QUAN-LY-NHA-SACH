@@ -199,9 +199,15 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             r"GRANT EXECUTE ON OBJECT::dbo\.sp_HuyDonHangOnline_KhachHang\s+TO rl_OnlineStoreApi",
         )
 
+    def test_product_slug_removal_migration_is_available(self):
+        migration = (ROOT / "database" / "remove_product_slug.sql").read_text(encoding="utf-8-sig")
+        self.assertIn("DROP COLUMN SLUG", migration)
+        self.assertIn("DROP INDEX UX_SAN_PHAM_SLUG", migration)
+        self.assertNotIn("SLUG", self.script)
+
     def test_product_online_metadata_and_image_roles_are_in_the_install_script(self):
         for column in (
-            "MO_TA_NGAN", "MO_TA_CHI_TIET", "SLUG",
+            "MO_TA_NGAN", "MO_TA_CHI_TIET",
             "HIEN_THI_ONLINE", "NGAY_CAP_NHAT_WEB",
         ):
             self.assertIn(column, self.script)
@@ -212,7 +218,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_online_catalog_indexes_are_installed(self):
         for index_name in (
-            "UX_SAN_PHAM_SLUG",
             "UX_ANH_SAN_PHAM_DAI_DIEN",
             "UX_KHACH_HANG_ACCOUNT_EMAIL",
             "UX_DH_ONLINE_IDEMPOTENCY_KEY",

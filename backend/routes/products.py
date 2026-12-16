@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.product_urls import build_product_url
 from backend.routes.common import require_page, service_error
 from core.san_pham.repository import ProductHasStockError, SanPhamRepository
 from core.san_pham.service import SanPhamService
@@ -78,7 +79,6 @@ class ProductWrite(BaseModel):
     math: str | None = Field(default=None, max_length=20)
     short_description: str | None = Field(default=None, max_length=500)
     description: str | None = Field(default=None, max_length=50000)
-    slug: str | None = Field(default=None, max_length=180)
     show_online: bool = False
 
 
@@ -138,7 +138,7 @@ def _insert_product_image(
 
 def _product_payload(payload: ProductWrite) -> dict:
     data = payload.model_dump()
-    web_fields = {"short_description", "description", "slug", "show_online"}
+    web_fields = {"short_description", "description", "show_online"}
     if not web_fields.intersection(payload.model_fields_set):
         for field in web_fields:
             data.pop(field, None)
@@ -153,6 +153,8 @@ def _json_product(product: dict | None) -> dict | None:
     if product is None:
         return None
     result = dict(product)
+    if result.get("masp") and result.get("tensp"):
+        result["url"] = build_product_url(result["masp"], result["tensp"])
     for key in ("selected_author_codes", "selected_genre_codes", "selected_book_category_codes"):
         if key in result:
             result[key] = sorted(result[key] or [])
