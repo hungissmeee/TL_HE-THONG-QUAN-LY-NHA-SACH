@@ -49,6 +49,19 @@ class CustomerRegister(BaseModel):
     phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
     password: str = Field(min_length=8, max_length=128)
 
+    @field_validator("full_name")
+    @classmethod
+    def normalize_full_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Họ và tên phải có ít nhất 2 ký tự.")
+        return value
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def normalize_phone(cls, value: str) -> str:
+        return str(value).strip()
+
 
 class CustomerLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -129,6 +142,27 @@ class OrderCreate(BaseModel):
     payment_method: Literal["COD", "VNPAY"]
     save_address: bool = False
 
+    @field_validator("receiver_name")
+    @classmethod
+    def normalize_receiver_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Tên người nhận phải có ít nhất 2 ký tự.")
+        return value
+
+    @field_validator("receiver_phone", mode="before")
+    @classmethod
+    def normalize_receiver_phone(cls, value: str) -> str:
+        return str(value).strip()
+
+    @field_validator("address_detail")
+    @classmethod
+    def normalize_address_detail(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Vui lòng nhập địa chỉ chi tiết.")
+        return value
+
 
 class AddressWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -139,6 +173,33 @@ class AddressWrite(BaseModel):
     address_detail: str = Field(min_length=1, max_length=255)
     note: str | None = Field(default=None, max_length=255)
     is_default: bool = False
+
+    @field_validator("full_name")
+    @classmethod
+    def normalize_full_name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Tên người nhận phải có ít nhất 2 ký tự.")
+        return value
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def normalize_phone(cls, value: str) -> str:
+        return str(value).strip()
+
+    @field_validator("address_detail")
+    @classmethod
+    def normalize_address_detail(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Vui lòng nhập địa chỉ chi tiết.")
+        return value
+
+    @field_validator("note")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        value = value.strip() if value else None
+        return value or None
 
 
 class OrderLookup(BaseModel):
