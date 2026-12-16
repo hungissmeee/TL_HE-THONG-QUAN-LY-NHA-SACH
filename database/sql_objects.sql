@@ -377,6 +377,9 @@ REVOKE INSERT ON OBJECT::dbo.DON_HANG_ONLINE FROM rl_OnlineStoreApi;
 GRANT INSERT ON OBJECT::dbo.VW_ONLINE_KHACH_HANG_TAO TO rl_OnlineStoreApi;
 GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi;
 GO
+GRANT SELECT (MA_TINH, MA_XA, MA_BUU_CHINH)
+    ON dbo.DON_HANG_ONLINE TO rl_OnlineStoreApi;
+GO
 
 /* =========================================================
    2. TRIGGERS - DATA INTEGRITY

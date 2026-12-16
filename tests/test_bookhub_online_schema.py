@@ -88,6 +88,12 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.script)
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.objects)
         self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.objects)
+        order_read_grant = (
+            r"GRANT SELECT\s*\(MA_TINH,\s*MA_XA,\s*MA_BUU_CHINH\)\s+"
+            r"ON dbo\.DON_HANG_ONLINE TO rl_OnlineStoreApi"
+        )
+        self.assertRegex(self.script, order_read_grant)
+        self.assertRegex(self.objects, order_read_grant)
         order_view = self.objects.split(
             "CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", 1
         )[1].split("\nGO", 1)[0]
