@@ -214,6 +214,12 @@ class SqlServerObjectTests(unittest.TestCase):
             "REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;",
             self.sql,
         )
+        self.assertIn(
+            "GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL)\\n    ON dbo.KHACH_HANG TO rl_OnlineStoreApi;",
+            self.sql,
+        )
+        customer_select = self.script.split("GRANT SELECT (", 1)[1].split(") ON dbo.KHACH_HANG", 1)[0]
+        self.assertIn("YEU_CAU_XAC_THUC_EMAIL", customer_select)
         self.assertRegex(
             self.sql,
             r"GRANT EXECUTE ON OBJECT::dbo\.sp_DoiMatKhauKhachHang\s+TO rl_OnlineStoreApi",

@@ -1129,7 +1129,8 @@ GRANT SELECT ON dbo.ANH_SAN_PHAM TO rl_OnlineStoreApi;
    Guest profiles may keep MATKHAU_HASH NULL. */
 GRANT SELECT (
     MAKH, HOTEN, EMAIL, SDT, TRANGTHAI,
-    MATKHAU_HASH, EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI
+    MATKHAU_HASH, EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL,
+    LAN_DANG_NHAP_CUOI
 ) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
 -- Khong cap quyen UPDATE truc tiep KHACH_HANG cho API.
 -- Ghi nhan dang nhap va cap nhat ho so se di qua stored procedure co pham vi han che.
