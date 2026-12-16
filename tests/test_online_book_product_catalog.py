@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 212)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 216)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 223)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 229)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -323,6 +323,29 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
         for title, isbn in expected.items():
             self.assertEqual(products[title]["ISBN"], isbn)
             self.assertEqual(products[title]["BARCODE"], isbn)
+
+
+    def test_mukoda_food_and_sui_volume_identifiers_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 6": "9786042339919",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 8": "9786042339933",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 9": "9786042382762",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 10": "9786042382779",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 2": "9786042284097",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 3": "9786042284288",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 4": "9786042284295",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 5": "9786042284325",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 6": "9786042284394",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 7": "9786042284400",
+            "Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Sui phiêu lưu ký - Tập 8": "9786042284585",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["BARCODE"], isbn)
+        self.assertEqual(products["Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 3"]["BARCODE"], "8935244897975")
+        self.assertEqual(products["Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 4"]["BARCODE"], "8935244897982")
 
 
 if __name__ == "__main__":

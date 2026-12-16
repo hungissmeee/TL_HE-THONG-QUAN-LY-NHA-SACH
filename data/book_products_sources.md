@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 212 |
-| Có barcode | 216 |
-| Trong đó barcode riêng do nguồn ghi nhận | 32 |
-| Chưa có ISBN xác minh | 167 |
+| Có ISBN xác minh | 223 |
+| Có barcode | 229 |
+| Trong đó barcode riêng do nguồn ghi nhận | 34 |
+| Chưa có ISBN xác minh | 156 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -289,3 +289,25 @@ Tập 9, 20 và 22 có mã barcode 893…; riêng tập 20 đã có ISBN riêng.
 **Chàng Yugami không có bạn bè:**
 - Tập 2: 9786042420198 — https://ppdvn.gov.vn/en_GB/web/guest/tra-cuu-luu-chieu?p=909 (Cục Xuất bản, In và Phát hành ghi tên sách, tác giả Jun Sakura, NXB Kim Đồng).
 
+
+
+### Tra cứu bổ sung lần 8 — Chu du ẩm thực và Sui phiêu lưu ký
+
+**Chu du ẩm thực tại Dị giới với kĩ năng không tưởng:**
+- Tập 6: ISBN 9786042339919 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-tap-6
+- Tập 8: ISBN 9786042339933 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-tap-8
+- Tập 9: ISBN 9786042382762 — dữ liệu lưu chiểu: https://ppdvn.gov.vn/sr_RS_latin/web/guest/tra-cuu-luu-chieu?p=6723
+- Tập 10: ISBN 9786042382779 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-tap-10
+- Tập 3: EAN-13 8935244897975 — https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-tap-3
+- Tập 4: EAN-13 8935244897982 — https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-tap-4
+
+**Ngoại truyện Sui phiêu lưu ký:**
+- Tập 2: 9786042284097 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-2
+- Tập 3: 9786042284288 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-3
+- Tập 4: 9786042284295 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-4
+- Tập 5: 9786042284325 — https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-5
+- Tập 6: 9786042284394 — https://hikaru.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-6
+- Tập 7: 9786042284400 — https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-7
+- Tập 8: 9786042284585 — https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-8
+
+Các mã EAN riêng ở Tập 3–4 phần chính truyện được lưu dưới BARCODE; không tự gán ISBN cho các mã này.
