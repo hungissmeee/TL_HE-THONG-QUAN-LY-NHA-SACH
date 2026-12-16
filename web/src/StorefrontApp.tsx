@@ -59,6 +59,11 @@ type AddressForm = {
   full_name:string;phone:string;province:string;district:string;ward:string;
   address_detail:string;note:string;is_default:boolean;
 };
+type AdministrativeCommune = {code:string;name:string;type:string};
+type AdministrativeProvince = {
+  code:string;name:string;full_name:string;type:string;communes:AdministrativeCommune[];
+};
+type FormFeedback = {type:"success"|"error";message:string};
 type OrderSummary = {
   order_code:string;created_at:string;status:string;payment_status:string;
   total:number|string;line_count:number;payment_method:string|null;
@@ -109,6 +114,30 @@ const orderStatusOptions=[
   ["DA_HOAN_TAT","Hoàn tất"],
 ] as const;
 const emptyAddress:AddressForm={full_name:"",phone:"",province:"",district:"",ward:"",address_detail:"",note:"",is_default:false};
+function normalizeAddressProvince(value:string,provinces:AdministrativeProvince[]):string{
+  const normalized=value.trim().normalize("NFC").toLocaleLowerCase("vi");
+  return provinces.find(item=>
+    item.full_name.normalize("NFC").toLocaleLowerCase("vi")===normalized||
+    item.name.normalize("NFC").toLocaleLowerCase("vi")===normalized
+  )?.full_name||value;
+}
+function normalizeAddressCommune(primary:string,secondary:string,province:string,provinces:AdministrativeProvince[]):string{
+  const selectedProvince=provinces.find(item=>item.full_name===province||item.name===province);
+  const options=selectedProvince?.communes||[];
+  const normalize=(value:string)=>value.trim().normalize("NFC").toLocaleLowerCase("vi");
+  const withoutPrefix=(value:string)=>value.replace(/^(phường|xã|đặc khu)\s+/i,"").trim();
+  for(const candidate of [primary,secondary].filter(Boolean)){
+    const candidateName=normalize(candidate);
+    const candidateShort=normalize(withoutPrefix(candidate));
+    const match=options.find(item=>
+      normalize(item.name)===candidateName||
+      normalize(withoutPrefix(item.name))===candidateName||
+      normalize(item.name)===candidateShort
+    );
+    if(match)return match.name;
+  }
+  return primary||secondary;
+}
 const money=(v:number|string|null|undefined)=>new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:0}).format(Number(v||0));
 const dateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
@@ -191,6 +220,37 @@ function Field({
       onChange={e=>onChange(e.target.value)}
       maxLength={type==="email"?254:type==="password"?128:255}/>
   </label>;
+}
+function LocationFields({
+  provinces,province,commune,onProvinceChange,onCommuneChange,loadError,
+}:{
+  provinces:AdministrativeProvince[];province:string;commune:string;
+  onProvinceChange:(value:string)=>void;onCommuneChange:(value:string)=>void;loadError:string;
+}){
+  const selectedProvince=provinces.find(item=>item.full_name===province||item.name===province);
+  const communes=selectedProvince?.communes||[];
+  return <>
+    <label className="field">
+      <span>Tỉnh / Thành phố<i> *</i></span>
+      <select aria-label="Tỉnh / Thành phố" required value={province} disabled={!provinces.length}
+        onChange={event=>onProvinceChange(event.target.value)}>
+        <option value="">Chọn tỉnh / thành phố</option>
+        {provinces.map(item=><option key={item.code} value={item.full_name}>{item.full_name}</option>)}
+        {province&&!selectedProvince&&<option value={province}>{province} (địa chỉ cũ)</option>}
+      </select>
+    </label>
+    <label className="field">
+      <span>Phường / Xã / Đặc khu<i> *</i></span>
+      <select aria-label="Phường / Xã / Đặc khu" required value={commune}
+        disabled={!province||!provinces.length}
+        onChange={event=>onCommuneChange(event.target.value)}>
+        <option value="">Chọn phường / xã / đặc khu</option>
+        {communes.map(item=><option key={item.code} value={item.name}>{item.name}</option>)}
+        {commune&&!communes.some(item=>item.name===commune)&&<option value={commune}>{commune} (địa chỉ cũ)</option>}
+      </select>
+    </label>
+    {loadError&&<small className="location-data-error" role="alert">{loadError}</small>}
+  </>;
 }
 function Header({
   customer,count,search,setSearch,onSearch,
@@ -395,6 +455,8 @@ function StorefrontApp(){
   const [products,setProducts]=useState<Product[]>([]);
   const [detail,setDetail]=useState<ProductDetail|null>(null);
   const [addresses,setAddresses]=useState<Address[]>([]);
+  const [administrativeProvinces,setAdministrativeProvinces]=useState<AdministrativeProvince[]>([]);
+  const [administrativeLoadError,setAdministrativeLoadError]=useState("");
   const [orders,setOrders]=useState<OrderSummary[]>([]);
   const [ordersTotal,setOrdersTotal]=useState(0);
   const [ordersPage,setOrdersPage]=useState(0);
@@ -421,6 +483,8 @@ function StorefrontApp(){
   const [authAction,setAuthAction]=useState<{kind:"verify-email"|"reset-password";token:string}|null>(null);
   const [authActionForm,setAuthActionForm]=useState({new_password:"",confirm_password:""});
   const [profileForm,setProfileForm]=useState({full_name:"",phone:""});
+  const [profileFeedback,setProfileFeedback]=useState<FormFeedback|null>(null);
+  const [passwordFeedback,setPasswordFeedback]=useState<FormFeedback|null>(null);
   const [passwordForm,setPasswordForm]=useState({
     current_password:"",new_password:"",confirm_password:"",
   });
@@ -439,6 +503,35 @@ function StorefrontApp(){
   const [paymentError,setPaymentError]=useState("");
   const [paymentRetry,setPaymentRetry]=useState(0);
   const [paymentReturnStatus,setPaymentReturnStatus]=useState("processing");
+
+  useEffect(()=>{
+    let active=true;
+    fetch("/assets/administrative-units/vietnam.json")
+      .then(response=>{
+        if(!response.ok)throw new Error("Không tải được danh sách tỉnh, thành phố và phường, xã.");
+        return response.json() as Promise<{provinces?:AdministrativeProvince[]}>;
+      })
+      .then(data=>{
+        if(!active)return;
+        if(!Array.isArray(data.provinces)||data.provinces.length===0)
+          throw new Error("Dữ liệu địa giới hành chính không hợp lệ.");
+        setAdministrativeProvinces(data.provinces);
+      })
+      .catch(reason=>{
+        if(active)setAdministrativeLoadError(reason instanceof Error?reason.message:"Không tải được dữ liệu địa chỉ.");
+      });
+    return()=>{active=false;};
+  },[]);
+
+  useEffect(()=>{
+    if(!administrativeProvinces.length)return;
+    setCheckout(old=>{
+      if(!old.province)return old;
+      const province=normalizeAddressProvince(old.province,administrativeProvinces);
+      const district=normalizeAddressCommune(old.district,old.ward,province,administrativeProvinces);
+      return {...old,province,district,ward:""};
+    });
+  },[administrativeProvinces]);
 
   useEffect(()=>{
     const consumeActionFragment=()=>{
@@ -645,10 +738,11 @@ function StorefrontApp(){
   },[ready,page,paymentRetry]);
 
   function applyAddress(address:Address){
+    const province=normalizeAddressProvince(address.province,administrativeProvinces);
+    const commune=normalizeAddressCommune(address.district,address.ward||"",province,administrativeProvinces);
     setSelectedAddress(String(address.address_id));
     setCheckout(old=>({...old,receiver_name:address.full_name,receiver_phone:address.phone,
-      province:address.province,district:address.district,ward:address.ward||"",
-      address_detail:address.address_detail,note:address.note||""}));
+      province,district:commune,ward:"",address_detail:address.address_detail,note:address.note||""}));
   }
   async function addToCart(code:string,quantity=1){
     setBusy(true);setError("");setNotice("");
@@ -741,7 +835,7 @@ function StorefrontApp(){
     }finally{setBusy(false);}
   }
   async function saveCustomerProfile(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setBusy(true);setError("");setNotice("");
+    event.preventDefault();setProfileFeedback(null);setBusy(true);setError("");
     try{
       const result=await api<{updated:boolean;customer:Customer}>("/auth/profile",{
         method:"PUT",
@@ -753,24 +847,44 @@ function StorefrontApp(){
       setCustomer(result.customer);
       setCheckout(old=>({...old,receiver_name:result.customer.full_name,
         receiver_phone:result.customer.phone||"",receiver_email:result.customer.email}));
-      setNotice("Đã cập nhật thông tin tài khoản.");
+      setProfileFeedback({type:"success",message:"Đã cập nhật thông tin tài khoản."});
     }catch(reason){
-      setError(reason instanceof Error?reason.message:"Không thể cập nhật thông tin tài khoản.");
+      setProfileFeedback({type:"error",message:reason instanceof Error?reason.message:"Không thể cập nhật thông tin tài khoản."});
     }finally{
       setBusy(false);
     }
   }
   async function changeCustomerPassword(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setBusy(true);setError("");setNotice("");
+    event.preventDefault();
+    setPasswordFeedback(null);
+    if(passwordForm.new_password.length<8){
+      setPasswordFeedback({type:"error",message:"Mật khẩu mới phải có ít nhất 8 ký tự."});
+      return;
+    }
+    if(passwordForm.new_password!==passwordForm.confirm_password){
+      setPasswordFeedback({type:"error",message:"Mật khẩu mới và xác nhận mật khẩu không khớp."});
+      return;
+    }
+    if(passwordForm.new_password===passwordForm.current_password){
+      setPasswordFeedback({type:"error",message:"Mật khẩu mới phải khác mật khẩu hiện tại."});
+      return;
+    }
+    setBusy(true);setError("");
     try{
       await api<{updated:boolean;other_sessions_revoked:boolean}>("/auth/password",{
         method:"PUT",
         body:JSON.stringify(passwordForm),
       });
       setPasswordForm({current_password:"",new_password:"",confirm_password:""});
-      setNotice("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất.");
+      setPasswordFeedback({
+        type:"success",
+        message:"Đổi mật khẩu thành công. Các phiên đăng nhập khác đã được đăng xuất; phiên hiện tại vẫn được giữ.",
+      });
     }catch(reason){
-      setError(reason instanceof Error?reason.message:"Không thể đổi mật khẩu.");
+      setPasswordFeedback({
+        type:"error",
+        message:reason instanceof Error?reason.message:"Không thể đổi mật khẩu. Vui lòng kiểm tra lại thông tin.",
+      });
     }finally{
       setBusy(false);
     }
@@ -1067,9 +1181,10 @@ function StorefrontApp(){
                 <Field label="Họ và tên người nhận" required value={checkout.receiver_name} onChange={v=>setCheckout(old=>({...old,receiver_name:v}))}/>
                 <Field label="Số điện thoại" required value={checkout.receiver_phone} onChange={v=>setCheckout(old=>({...old,receiver_phone:v}))}/>
                 <Field label="Email nhận thông báo" type="email" value={checkout.receiver_email} onChange={v=>setCheckout(old=>({...old,receiver_email:v}))}/>
-                <Field label="Tỉnh / Thành phố" required value={checkout.province} onChange={v=>setCheckout(old=>({...old,province:v}))}/>
-                <Field label="Quận / Huyện" required value={checkout.district} onChange={v=>setCheckout(old=>({...old,district:v}))}/>
-                <Field label="Phường / Xã" value={checkout.ward} onChange={v=>setCheckout(old=>({...old,ward:v}))}/>
+                <LocationFields provinces={administrativeProvinces} province={checkout.province}
+                  commune={checkout.district} loadError={administrativeLoadError}
+                  onProvinceChange={value=>setCheckout(old=>({...old,province:value,district:"",ward:""}))}
+                  onCommuneChange={value=>setCheckout(old=>({...old,district:value,ward:""}))}/>
                 <Field label="Địa chỉ chi tiết" required wide value={checkout.address_detail} onChange={v=>setCheckout(old=>({...old,address_detail:v}))}/>
               </div>
               {customer&&<label className="checkout-save-address"><input type="checkbox" checked={checkout.save_address} onChange={e=>setCheckout(old=>({...old,save_address:e.target.checked}))}/> Lưu địa chỉ này vào sổ địa chỉ của tôi</label>}
@@ -1213,34 +1328,49 @@ function StorefrontApp(){
             <a href="/account/addresses"><MapPin size={17}/> Sổ địa chỉ</a><a href="/orders"><ClipboardList size={17}/> Đơn hàng của tôi</a>
             <button onClick={logout} disabled={busy}><LogOut size={17}/> Đăng xuất</button>
           </aside>
-          <div className="account-content"><div className="account-panel-heading"><h2>Thông tin tài khoản</h2><p>Thông tin dùng cho các lần mua hàng tiếp theo.</p></div>
-            <dl className="account-profile-data"><div><dt>Email đăng nhập</dt><dd>{customer.email}</dd></div></dl>
-            <form className="shop-form account-profile-form" onSubmit={saveCustomerProfile}>
-              <Field label="Họ và tên" required value={profileForm.full_name}
-                onChange={value=>setProfileForm(old=>({...old,full_name:value}))}/>
-              <Field label="Số điện thoại" required value={profileForm.phone}
-                onChange={value=>setProfileForm(old=>({...old,phone:value}))}/>
-              <small>Email hiện được dùng làm tên đăng nhập và chưa thể thay đổi.</small>
-              <button className="shop-button shop-button-primary" disabled={busy}>
-                {busy?"Đang lưu...":"Lưu thông tin"}
-              </button>
-            </form>
-            <section className="account-password-section">
-              <div className="account-panel-heading"><div><h3>Đổi mật khẩu</h3>
-                <p>Mật khẩu mới phải có ít nhất 8 ký tự.</p></div></div>
+          <div className="account-content account-main-content">
+            <header className="account-welcome-card">
+              <span className="account-welcome-avatar"><UserRound size={28}/></span>
+              <div className="account-welcome-copy">
+                <small>KHÔNG GIAN CỦA BẠN</small><h2>Xin chào, {customer.full_name}</h2>
+                <p>Quản lý hồ sơ, bảo mật và thông tin giao hàng của bạn.</p>
+              </div>
+              <div className="account-welcome-meta"><span>Email tài khoản</span><strong>{customer.email}</strong></div>
+            </header>
+            <section className="account-section-card">
+              <div className="account-panel-heading">
+                <div><h2>Thông tin tài khoản</h2><p>Cập nhật thông tin dùng cho những lần mua hàng tiếp theo.</p></div>
+                <span className="account-section-symbol"><UserRound size={20}/></span>
+              </div>
+              <dl className="account-profile-data"><div><dt>Email đăng nhập</dt><dd>{customer.email}</dd></div></dl>
+              <form className="shop-form account-profile-form" onSubmit={saveCustomerProfile}>
+                <Field label="Họ và tên" required value={profileForm.full_name}
+                  onChange={value=>{setProfileFeedback(null);setProfileForm(old=>({...old,full_name:value}));}}/>
+                <Field label="Số điện thoại" required value={profileForm.phone}
+                  onChange={value=>{setProfileFeedback(null);setProfileForm(old=>({...old,phone:value}));}}/>
+                <small className="account-form-hint">Email hiện được dùng làm tên đăng nhập và chưa thể thay đổi.</small>
+                {profileFeedback&&<div className={"account-form-feedback account-profile-feedback "+profileFeedback.type} role={profileFeedback.type==="error"?"alert":"status"}>{profileFeedback.message}</div>}
+                <div className="account-form-actions"><button className="shop-button shop-button-primary" disabled={busy}>{busy?"Đang lưu...":"Lưu thông tin"}</button></div>
+              </form>
+            </section>
+            <section className="account-section-card account-password-section">
+              <div className="account-panel-heading">
+                <div><h2>Đổi mật khẩu</h2><p>Mật khẩu mới phải có ít nhất 8 ký tự. Bạn sẽ được giữ phiên đăng nhập hiện tại.</p></div>
+                <span className="account-section-symbol"><ShieldCheck size={20}/></span>
+              </div>
               <form className="shop-form account-password-form" onSubmit={changeCustomerPassword}>
-                <Field label="Mật khẩu hiện tại" type="password" required
-                  value={passwordForm.current_password}
-                  onChange={value=>setPasswordForm(old=>({...old,current_password:value}))}/>
-                <Field label="Mật khẩu mới" type="password" required minLength={8}
-                  value={passwordForm.new_password}
-                  onChange={value=>setPasswordForm(old=>({...old,new_password:value}))}/>
-                <Field label="Xác nhận mật khẩu mới" type="password" required minLength={8}
-                  value={passwordForm.confirm_password}
-                  onChange={value=>setPasswordForm(old=>({...old,confirm_password:value}))}/>
-                <button className="shop-button shop-button-primary" disabled={busy}>
-                  {busy?"Đang cập nhật...":"Đổi mật khẩu"}
-                </button>
+                <Field label="Mật khẩu hiện tại" type="password" required value={passwordForm.current_password}
+                  onChange={value=>{setPasswordFeedback(null);setPasswordForm(old=>({...old,current_password:value}));}}/>
+                <Field label="Mật khẩu mới" type="password" required minLength={8} value={passwordForm.new_password}
+                  onChange={value=>{setPasswordFeedback(null);setPasswordForm(old=>({...old,new_password:value}));}}/>
+                <Field label="Xác nhận mật khẩu mới" type="password" required minLength={8} value={passwordForm.confirm_password}
+                  onChange={value=>{setPasswordFeedback(null);setPasswordForm(old=>({...old,confirm_password:value}));}}/>
+                {passwordFeedback&&<div className={"account-form-feedback account-password-feedback "+passwordFeedback.type} role={passwordFeedback.type==="error"?"alert":"status"}>{passwordFeedback.message}</div>}
+                <div className="account-form-actions">
+                  <button className="shop-button shop-button-primary" disabled={busy}>
+                    {busy?"Đang cập nhật...":<><ShieldCheck size={16}/> Đổi mật khẩu</>}
+                  </button>
+                </div>
               </form>
             </section>
             <div className="account-shortcuts"><a href="/account/addresses"><MapPin size={19}/><b>Quản lý địa chỉ</b><span>Lưu và chọn địa chỉ giao hàng</span></a>
@@ -1265,16 +1395,23 @@ function StorefrontApp(){
                 <div className="saved-address-main"><div><b>{address.full_name}</b><span>{address.phone}</span>{address.is_default&&<em>Địa chỉ mặc định</em>}</div>
                   <p>{address.address_detail}, {address.ward?address.ward+", ":""}{address.district}, {address.province}</p>{address.note&&<small>{address.note}</small>}</div>
                 <div className="saved-address-actions">{!address.is_default&&<button onClick={()=>setDefault(address)}>Đặt mặc định</button>}
-                  <button onClick={()=>{setEditingAddress(address.address_id);setAddressForm({full_name:address.full_name,phone:address.phone,province:address.province,district:address.district,ward:address.ward||"",address_detail:address.address_detail,note:address.note||"",is_default:address.is_default});setShowAddressForm(true);}}><Pencil size={14}/> Sửa</button>
+                  <button onClick={()=>{
+                    const province=normalizeAddressProvince(address.province,administrativeProvinces);
+                    const commune=normalizeAddressCommune(address.district,address.ward||"",province,administrativeProvinces);
+                    setEditingAddress(address.address_id);
+                    setAddressForm({full_name:address.full_name,phone:address.phone,province,district:commune,ward:"",address_detail:address.address_detail,note:address.note||"",is_default:address.is_default});
+                    setShowAddressForm(true);
+                  }}><Pencil size={14}/> Sửa</button>
                   <button className="danger" disabled={busy} onClick={()=>deleteAddress(address)}><Trash2 size={14}/> Xóa</button></div>
               </article>)}</div>
               {showAddressForm&&<form className="address-editor" onSubmit={saveAddress}>
                 <div className="account-panel-heading"><h3>{editingAddress?"Chỉnh sửa địa chỉ":"Thêm địa chỉ mới"}</h3><button type="button" className="shop-text-button" onClick={()=>{setShowAddressForm(false);setEditingAddress(null);}}>Đóng</button></div>
                 <div className="checkout-fields"><Field label="Tên người nhận" required value={addressForm.full_name} onChange={v=>setAddressForm(old=>({...old,full_name:v}))}/>
                   <Field label="Số điện thoại" required value={addressForm.phone} onChange={v=>setAddressForm(old=>({...old,phone:v}))}/>
-                  <Field label="Tỉnh / Thành phố" required value={addressForm.province} onChange={v=>setAddressForm(old=>({...old,province:v}))}/>
-                  <Field label="Quận / Huyện" required value={addressForm.district} onChange={v=>setAddressForm(old=>({...old,district:v}))}/>
-                  <Field label="Phường / Xã" value={addressForm.ward} onChange={v=>setAddressForm(old=>({...old,ward:v}))}/>
+                  <LocationFields provinces={administrativeProvinces} province={addressForm.province}
+                    commune={addressForm.district} loadError={administrativeLoadError}
+                    onProvinceChange={value=>setAddressForm(old=>({...old,province:value,district:"",ward:""}))}
+                    onCommuneChange={value=>setAddressForm(old=>({...old,district:value,ward:""}))}/>
                   <Field label="Địa chỉ chi tiết" required wide value={addressForm.address_detail} onChange={v=>setAddressForm(old=>({...old,address_detail:v}))}/>
                   <Field label="Ghi chú" wide value={addressForm.note} onChange={v=>setAddressForm(old=>({...old,note:v}))}/></div>
                 <label className="checkout-save-address"><input type="checkbox" checked={addressForm.is_default} onChange={e=>setAddressForm(old=>({...old,is_default:e.target.checked}))}/> Đặt làm địa chỉ mặc định</label>

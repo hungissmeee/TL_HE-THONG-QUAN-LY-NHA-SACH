@@ -60,3 +60,10 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 - Chạy các tiến trình bằng `start.ps1`; script build Admin/Shop và mở Backend, Admin static server, Caddy.
 - Router chỉ forward TCP 80 và 443. Không forward 12345, 5173, 8000 hoặc SQL Server.
 - Xem [hướng dẫn Caddy/HTTPS](../docs/WEB_PUBLIC_DEPLOYMENT.md).
+
+
+## Dữ liệu địa chỉ Shop
+
+- Bộ chọn địa chỉ sử dụng dữ liệu tĩnh tại `public/assets/administrative-units/vietnam.json`, gồm 34 tỉnh/thành phố và 3.321 phường, xã, đặc khu; không gọi API địa chỉ của bên thứ ba khi khách thao tác.
+- Dữ liệu nguồn: [HuyChuong/vietnam-administrative-units](https://github.com/HuyChuong/vietnam-administrative-units), cập nhật ngày 02/11/2026, dữ liệu pháp lý đến 20/09/2026; giấy phép CC BY 4.0. Thông tin giấy phép và nguồn được giữ trong tệp JSON.
+- Form mới chọn tỉnh/thành phố trước, sau đó chọn đơn vị cấp xã tương ứng. Để tương thích API và database hiện tại, tên phường/xã/đặc khu được gửi trong trường `district` (cột `QUAN_HUYEN` cũ); trường `ward` được để trống. Các địa chỉ đã lưu theo mô hình cũ vẫn được hiển thị và có giá trị cũ để đối chiếu khi chỉnh sửa.

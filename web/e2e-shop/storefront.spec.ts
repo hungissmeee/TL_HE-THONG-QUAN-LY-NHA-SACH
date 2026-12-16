@@ -268,8 +268,8 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await expect(page.getByRole("columnheader",{name:"Đơn giá"})).toBeVisible();
   await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
   await page.getByLabel("Số điện thoại").fill("0912345678");
-  await page.getByLabel("Tỉnh / Thành phố").fill("Đà Nẵng");
-  await page.getByLabel("Quận / Huyện").fill("Hải Châu");
+  await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Hải Châu"});
   await page.getByLabel("Địa chỉ chi tiết").fill("12 Nguyễn Văn Linh");
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
@@ -291,8 +291,8 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await page.goto("/account/addresses");
   await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
   await page.getByRole("button",{name:/Thêm địa chỉ/}).click();
-  await page.getByLabel("Tỉnh / Thành phố").fill("Đà Nẵng");
-  await page.getByLabel("Quận / Huyện").fill("Hải Châu");
+  await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Thành phố Đà Nẵng"});
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Thanh Khê"});
   await page.getByLabel("Địa chỉ chi tiết").last().fill("88 Lê Lợi");
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
   await expect(page.getByText("88 Lê Lợi")).toBeVisible();
@@ -322,7 +322,9 @@ test("customer can change password and sees other sessions signed out",async({pa
   await page.locator(".account-password-form input[type=password]").nth(1).fill("Passw0rd");
   await page.getByLabel("Xác nhận mật khẩu mới").fill("Passw0rd");
   await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
-  await expect(page.getByText("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất.")).toBeVisible();
+  await expect(page.locator(".account-password-feedback")).toHaveAttribute("role","status");
+  await expect(page.locator(".account-password-feedback")).toContainText("Đổi mật khẩu thành công.");
+  await expect(page.locator(".account-password-feedback")).toContainText("phiên đăng nhập hiện tại vẫn được giữ");
   await expect(page.getByLabel("Mật khẩu hiện tại")).toHaveValue("");
   await expect(page.locator(".account-password-form input[type=password]").nth(1)).toHaveValue("");
 });
@@ -337,6 +339,18 @@ test("customer cannot change password with an incorrect current password",async(
   await page.getByLabel("Xác nhận mật khẩu mới").fill("BookHub_New_456!");
   await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
   await expect(page.getByRole("alert")).toContainText("Mật khẩu hiện tại không chính xác.");
+});
+
+test("customer sees an inline warning when the new password confirmation does not match",async({page})=>{
+  await mockApi(page);await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.getByLabel("Mật khẩu hiện tại").fill("BookHub_Test_123!");
+  await page.locator(".account-password-form input[type=password]").nth(1).fill("BookHub_New_456!");
+  await page.getByLabel("Xác nhận mật khẩu mới").fill("Different_456!");
+  await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
+  await expect(page.locator(".account-password-feedback[role=alert]")).toContainText("Mật khẩu mới và xác nhận mật khẩu không khớp.");
 });
 
 test("guest can look up an order and view its shipment timeline",async({page})=>{
