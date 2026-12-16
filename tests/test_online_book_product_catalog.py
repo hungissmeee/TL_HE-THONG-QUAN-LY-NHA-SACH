@@ -26,8 +26,8 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
 
     def test_catalog_has_379_volume_level_product_rows(self):
         self.assertEqual(len(self.rows), 379)
-        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 223)
-        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 229)
+        self.assertEqual(sum(bool(row["ISBN"]) for row in self.rows), 232)
+        self.assertEqual(sum(bool(row["BARCODE"]) for row in self.rows), 238)
 
     def test_each_row_has_required_product_identity(self):
         self.assertTrue(all(
@@ -346,6 +346,24 @@ class OnlineBookProductCatalogTests(unittest.TestCase):
             self.assertEqual(products[title]["BARCODE"], isbn)
         self.assertEqual(products["Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 3"]["BARCODE"], "8935244897975")
         self.assertEqual(products["Chu du ẩm thực tại Dị giới với kĩ năng không tưởng - Tập 4"]["BARCODE"], "8935244897982")
+
+
+    def test_yano_additional_verified_volume_isbns_are_present(self):
+        products = {row["TENSP"]: row for row in self.rows}
+        expected = {
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 2": "9786042251945",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 3": "9786042264181",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 4": "9786042264198",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 5": "9786042264204",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 6": "9786042399395",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 8": "9786042399418",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 9": "9786042399616",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 10": "9786042399623",
+            "Những Ngày Thường Bất Ổn Của Yano - Tập 11": "9786042422178",
+        }
+        for title, isbn in expected.items():
+            self.assertEqual(products[title]["ISBN"], isbn)
+            self.assertEqual(products[title]["BARCODE"], isbn)
 
 
 if __name__ == "__main__":

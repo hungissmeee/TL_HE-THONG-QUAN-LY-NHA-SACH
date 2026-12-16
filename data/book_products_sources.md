@@ -22,10 +22,10 @@
 | Chỉ tiêu | Số lượng |
 |---|---:|
 | Dòng sản phẩm | 379 |
-| Có ISBN xác minh | 223 |
-| Có barcode | 229 |
+| Có ISBN xác minh | 232 |
+| Có barcode | 238 |
 | Trong đó barcode riêng do nguồn ghi nhận | 34 |
-| Chưa có ISBN xác minh | 156 |
+| Chưa có ISBN xác minh | 147 |
 
 ## Nhóm sách và phạm vi tập
 
@@ -311,3 +311,19 @@ Tập 9, 20 và 22 có mã barcode 893…; riêng tập 20 đã có ISBN riêng.
 - Tập 8: 9786042284585 — https://nhanvan.vn/products/chu-du-am-thuc-tai-di-gioi-voi-ki-nang-khong-tuong-sui-phieu-luu-ky-tap-8
 
 Các mã EAN riêng ở Tập 3–4 phần chính truyện được lưu dưới BARCODE; không tự gán ISBN cho các mã này.
+
+
+### Tra cứu bổ sung lần 9 — Những Ngày Thường Bất Ổn Của Yano
+
+Bổ sung ISBN-13 cho các tập 2, 3, 4, 5, 6, 8, 9, 10 và 11:
+- Tập 2: 9786042251945 — https://hikaru.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-2
+- Tập 3: 9786042264181 — https://nhanvan.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-3
+- Tập 4: 9786042264198 — https://hikaru.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-4
+- Tập 5: 9786042264204 — https://nhanvan.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-5
+- Tập 6: 9786042399395 — https://hikaru.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-6
+- Tập 8: 9786042399418 — https://hikaru.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-8
+- Tập 9: 9786042399616 — https://nhanvan.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-9
+- Tập 10: 9786042399623 — https://nhanvan.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-10
+- Tập 11: 9786042422178 — https://nhanvan.vn/products/nhung-ngay-thuong-bat-on-cua-yano-tap-11
+
+Tập 7 chưa được điền do nguồn tra cứu hiện chỉ trả về mã 12 chữ số, không phải ISBN-13 hợp lệ. Tập 1 và 12 đã có ISBN trong dữ liệu trước đó.
