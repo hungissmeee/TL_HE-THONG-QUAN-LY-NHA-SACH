@@ -303,6 +303,33 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         SELECT MALICH_VD FROM dbo.LICH_SU_VAN_DON;
         """)
 
+        # Customer profile updates are exposed only through the narrow procedure.
+        self.execute_as("ci_store_api", """
+        INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
+            (MAKH, HOTEN, EMAIL, SDT, MATKHAU_HASH)
+        VALUES ('CI-ACCOUNT', N'Profile Before', 'profile@example.test', '0900000003', 'integration-test-hash');
+
+        EXEC dbo.sp_CapNhatHoSoKhachHang
+            @MAKH='CI-ACCOUNT', @HOTEN=N'Profile After', @SDT='0987654321';
+        """)
+        updated_profile = self.database.cursor().execute("""
+            SELECT HOTEN, SDT
+            FROM dbo.KHACH_HANG
+            WHERE MAKH='CI-ACCOUNT';
+        """).fetchone()
+        self.assertEqual(updated_profile, ("Profile After", "0987654321"))
+
+        connection = connect("CSDLQLNHASACH")
+        try:
+            with self.assertRaises(RuntimeError):
+                execute_batches(
+                    connection,
+                    "EXECUTE AS USER=N'ci_store_api'; UPDATE dbo.KHACH_HANG SET HOTEN=N'Direct Write' WHERE MAKH='CI-ACCOUNT'; REVERT;",
+                    "API customer profile direct-update denial",
+                )
+        finally:
+            connection.close()
+
         # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
         denied_base_inserts = (
             "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",
