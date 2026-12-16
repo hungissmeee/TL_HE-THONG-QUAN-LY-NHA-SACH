@@ -78,7 +78,7 @@ function SupplierModal({ supplier, codePreview, initialError, onClose, onSaved }
         <button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button>
       </header>
       <form className="business-form" onSubmit={submit}>
-        {error && <div className="business-error">{error}</div>}
+        {error && <div className="business-error" role="alert">{error}</div>}
         <label>Mã nhà cung cấp<input value={supplier?.mancc || codePreview || "Tự động khi lưu"} readOnly/></label>
         <label>Tên nhà cung cấp *<input name="name" defaultValue={supplier?.tenncc || ""} maxLength={100} required autoFocus/></label>
         <label>Số điện thoại<input name="phone" defaultValue={supplier?.sdt || ""} maxLength={15}/></label>
