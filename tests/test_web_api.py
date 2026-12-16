@@ -196,6 +196,20 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.db.change_password.assert_not_called()
 
+    def test_invalid_request_fields_return_actionable_vietnamese_validation_detail(self):
+        response = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "", "password": ""},
+        )
+
+        self.assertEqual(response.status_code, 422, response.text)
+        detail = response.json()["detail"]
+        self.assertIsInstance(detail, str)
+        self.assertIn("Vui lòng kiểm tra lại thông tin", detail)
+        self.assertIn("Tài khoản", detail)
+        self.assertIn("Mật khẩu", detail)
+        self.assertNotIn("String should have at least", detail)
+
     def test_health_endpoints(self):
         self.assertEqual(self.client.get("/api/v1/health/live").status_code, 200)
         ready = self.client.get("/api/v1/health/ready")
