@@ -270,7 +270,7 @@ test("customer can update their profile name and phone",async({page})=>{
   await expect(page.getByText("Đã cập nhật thông tin tài khoản.")).toBeVisible();
 });
 
-test("guest can look up an order and view its shipment timeline",async({page})=>
+test("guest can look up an order and view its shipment timeline",async({page})=>{
   await mockApi(page);await page.goto("/orders/lookup");
   await page.getByLabel("Mã đơn hàng").fill("DH000001");
   await page.getByLabel("Số điện thoại nhận hàng").fill("0912345678");
