@@ -195,7 +195,6 @@ class ProductImageValidationTests(unittest.TestCase):
             manxb="NXB001",
             short_description="Mô tả ngắn",
             description="Mô tả chi tiết",
-            slug="sach-kiem-thu",
             show_online=True,
         )
         self.assertEqual(product.short_description, "Mô tả ngắn")
