@@ -179,16 +179,17 @@ function clearCheckoutIdempotencyKey(){
 }
 function go(path:string){window.location.assign(path);}
 function Field({
-  label,value,onChange,required=false,type="text",wide=false,placeholder="",
+  label,value,onChange,required=false,type="text",wide=false,placeholder="",minLength,
 }:{
   label:string;value:string;onChange:(v:string)=>void;required?:boolean;
-  type?:string;wide?:boolean;placeholder?:string;
+  type?:string;wide?:boolean;placeholder?:string;minLength?:number;
 }){
   return <label className={wide?"field field-wide":"field"}>
     <span>{label}{required&&<i> *</i>}</span>
     <input type={type} value={value} required={required} placeholder={placeholder}
+      minLength={minLength}
       onChange={e=>onChange(e.target.value)}
-      maxLength={type==="email"?254:type==="password"?128:255}/>
+      maxLength={type==="email"?254:type==="password"?128:255}/
   </label>;
 }
 function Header({
@@ -1073,8 +1074,9 @@ function StorefrontApp(){
             {authMode==="register"&&<><Field label="Họ và tên" required value={auth.full_name} onChange={v=>setAuth(old=>({...old,full_name:v}))}/>
               <Field label="Số điện thoại" required value={auth.phone} onChange={v=>setAuth(old=>({...old,phone:v}))}/></>}
             <Field label="Email" type="email" required value={auth.email} onChange={v=>setAuth(old=>({...old,email:v}))}/>
-            <Field label="Mật khẩu" type="password" required value={auth.password} onChange={v=>setAuth(old=>({...old,password:v}))}/>
-            {authMode==="register"&&<small>Mật khẩu cần tối thiểu 10 ký tự.</small>}
+            <Field label="Mật khẩu" type="password" required minLength={authMode==="register"?8:undefined}
+              value={auth.password} onChange={v=>setAuth(old=>({...old,password:v}))}/>
+            {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>
             <button className="shop-button shop-button-primary shop-button-block" disabled={busy}>{busy?"Đang xử lý...":authMode==="login"?"Đăng nhập":"Tạo tài khoản"}</button>
           </form><p className="auth-guest">Bạn vẫn có thể <a href="/">mua hàng không cần đăng ký</a>.</p>
         </div>:<div className="account-layout">
@@ -1097,15 +1099,15 @@ function StorefrontApp(){
             </form>
             <section className="account-password-section">
               <div className="account-panel-heading"><div><h3>Đổi mật khẩu</h3>
-                <p>Mật khẩu mới phải có ít nhất 10 ký tự.</p></div></div>
+                <p>Mật khẩu mới phải có ít nhất 8 ký tự.</p></div></div>
               <form className="shop-form account-password-form" onSubmit={changeCustomerPassword}>
                 <Field label="Mật khẩu hiện tại" type="password" required
                   value={passwordForm.current_password}
                   onChange={value=>setPasswordForm(old=>({...old,current_password:value}))}/>
-                <Field label="Mật khẩu mới" type="password" required
+                <Field label="Mật khẩu mới" type="password" required minLength={8}
                   value={passwordForm.new_password}
                   onChange={value=>setPasswordForm(old=>({...old,new_password:value}))}/>
-                <Field label="Xác nhận mật khẩu mới" type="password" required
+                <Field label="Xác nhận mật khẩu mới" type="password" required minLength={8}
                   value={passwordForm.confirm_password}
                   onChange={value=>setPasswordForm(old=>({...old,confirm_password:value}))}/>
                 <button className="shop-button shop-button-primary" disabled={busy}>

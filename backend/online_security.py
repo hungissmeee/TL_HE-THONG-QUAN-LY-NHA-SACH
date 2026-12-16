@@ -12,8 +12,9 @@ from typing import Any
 from backend.sql_rate_limit import SqlRateLimiter
 
 
-SESSION_IDLE_SECONDS = 30 * 60
-SESSION_ABSOLUTE_SECONDS = 8 * 60 * 60
+# Storefront sessions expire after seven days of inactivity or seven days total.
+SESSION_IDLE_SECONDS = 7 * 24 * 60 * 60
+SESSION_ABSOLUTE_SECONDS = 7 * 24 * 60 * 60
 
 
 def hash_password(password: str) -> str:

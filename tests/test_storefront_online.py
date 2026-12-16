@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from backend.routes.storefront import (
+    CustomerRegister,
     CustomerPasswordChange,
     CustomerProfileWrite,
     OrderCreate,
@@ -27,7 +28,12 @@ from backend.routes.storefront import (
     vnpay_return,
 )
 from backend.online_security import (
-    StoreSessionStore, hash_password, verify_password, hash_session_key,
+    SESSION_ABSOLUTE_SECONDS,
+    SESSION_IDLE_SECONDS,
+    StoreSessionStore,
+    hash_password,
+    verify_password,
+    hash_session_key,
 )
 from backend.vnpay import (
     VnpayConfigurationError, build_payment_url, configuration, sign, verify_response,
@@ -44,6 +50,16 @@ class StorefrontSecurityTests(unittest.TestCase):
 
     def test_password_hash_rejects_unknown_algorithm(self):
         self.assertFalse(verify_password("password", "bcrypt$bad"))
+
+    def test_store_sessions_use_one_week_idle_and_absolute_lifetime(self):
+        one_week = 7 * 24 * 60 * 60
+        self.assertEqual(SESSION_IDLE_SECONDS, one_week)
+        self.assertEqual(SESSION_ABSOLUTE_SECONDS, one_week)
+        store = StoreSessionStore()
+        self.assertEqual(store.idle_seconds, one_week)
+        self.assertEqual(store.absolute_seconds, one_week)
+        _token, _csrf, record = store.create()
+        self.assertAlmostEqual(record["expires_at"] - record["created_at"], one_week)
 
     def test_store_session_rotates_and_revokes_old_token(self):
         store = StoreSessionStore()
@@ -379,12 +395,34 @@ class StorefrontCustomerPasswordTests(unittest.TestCase):
                 confirm_password="DifferentPassword_123",
             )
 
-    def test_password_change_model_enforces_minimum_length(self):
+    def test_registration_and_password_change_accept_eight_characters(self):
+        registered = CustomerRegister(
+            full_name="Nguyễn An",
+            email="an@example.test",
+            phone="0912345678",
+            password="Passw0rd",
+        )
+        self.assertEqual(registered.password, "Passw0rd")
+        changed = CustomerPasswordChange(
+            current_password="OldPassword_123",
+            new_password="Passw0rd",
+            confirm_password="Passw0rd",
+        )
+        self.assertEqual(changed.new_password, "Passw0rd")
+
+    def test_registration_and_password_change_reject_seven_characters(self):
+        with self.assertRaises(ValueError):
+            CustomerRegister(
+                full_name="Nguyễn An",
+                email="an@example.test",
+                phone="0912345678",
+                password="Pass123",
+            )
         with self.assertRaises(ValueError):
             CustomerPasswordChange(
                 current_password="OldPassword_123",
-                new_password="short",
-                confirm_password="short",
+                new_password="Pass123",
+                confirm_password="Pass123",
             )
 
     def test_authenticated_customer_can_change_password_and_revoke_other_sessions(self):

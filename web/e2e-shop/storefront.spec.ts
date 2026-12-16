@@ -81,7 +81,7 @@ async function mockApi(
       const body=req.postDataJSON();
       if(body.current_password!==customerPassword)
         return respond({detail:"Mật khẩu hiện tại không chính xác."},400);
-      if(body.new_password.length<10||body.new_password!==body.confirm_password)
+      if(body.new_password.length<8||body.new_password!==body.confirm_password)
         return respond({detail:"Mật khẩu mới không hợp lệ."},422);
       if(body.new_password===customerPassword)
         return respond({detail:"Mật khẩu mới phải khác mật khẩu hiện tại."},400);
@@ -290,8 +290,8 @@ test("customer can change password and sees other sessions signed out",async({pa
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await expect(page.getByRole("heading",{name:"Đổi mật khẩu"})).toBeVisible();
   await page.getByLabel("Mật khẩu hiện tại").fill("BookHub_Test_123!");
-  await page.locator(".account-password-form input[type=password]").nth(1).fill("BookHub_New_456!");
-  await page.getByLabel("Xác nhận mật khẩu mới").fill("BookHub_New_456!");
+  await page.locator(".account-password-form input[type=password]").nth(1).fill("Passw0rd");
+  await page.getByLabel("Xác nhận mật khẩu mới").fill("Passw0rd");
   await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
   await expect(page.getByText("Đã đổi mật khẩu. Các phiên đăng nhập khác đã bị đăng xuất.")).toBeVisible();
   await expect(page.getByLabel("Mật khẩu hiện tại")).toHaveValue("");
