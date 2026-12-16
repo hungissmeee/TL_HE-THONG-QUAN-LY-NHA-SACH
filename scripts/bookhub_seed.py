@@ -6,6 +6,7 @@ import csv
 from getpass import getpass
 from pathlib import Path
 from random import Random
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT / "database" / "seeds"
@@ -28,8 +29,10 @@ def read_catalog() -> list[dict[str, str]]:
         if len(values) != len(set(values)):
             raise ValueError(f"Duplicate {key} in catalog")
     for n, row in enumerate(rows, 1):
+        source = urlsplit(row["url"])
         if (row["id"] != f"SPBH{n:04d}" or not 0 < len(row["title"]) <= 150
-                or int(row["price"]) <= 0 or not row["url"].startswith("https://")
+                or int(row["price"]) <= 0 or source.scheme != "https" or not source.hostname
+                or row["url"].count("://") != 1 or any(c.isspace() for c in row["url"])
                 or bool(row["publisher"]) == bool(row["brand"])
                 or (row["publisher"] and not all(row[k] for k in ("author", "category", "genre")))
                 or any(row[k] and not valid_code(row[k]) for k in ("isbn", "barcode"))):
