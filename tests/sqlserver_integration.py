@@ -115,7 +115,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         marker_position = source.index(marker)
         start = source.rfind("/*", 0, marker_position)
         end = source.index(
-            "/* =========================================================\\n   1. READ MODELS - VIEWS",
+            "/* =========================================================\n   1. READ MODELS - VIEWS",
             marker_position,
         )
         migration_sql = source[start:end]

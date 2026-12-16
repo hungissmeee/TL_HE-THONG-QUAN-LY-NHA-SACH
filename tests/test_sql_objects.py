@@ -140,7 +140,7 @@ class SqlServerObjectTests(unittest.TestCase):
         marker_position = self.sql.index(marker)
         start = self.sql.rfind("/*", 0, marker_position)
         end = self.sql.index(
-            "/* =========================================================\\n   1. READ MODELS - VIEWS",
+            "/* =========================================================\n   1. READ MODELS - VIEWS",
             marker_position,
         )
         migration = self.sql[start:end]
