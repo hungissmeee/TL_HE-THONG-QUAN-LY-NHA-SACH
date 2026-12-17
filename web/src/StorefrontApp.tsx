@@ -29,6 +29,10 @@ type CartItem = {
   short_description?:string|null; description?:string|null;
 };
 type GhnQuote = {quote:string;shipping_fee:number;total:number;expires_at:number;weight:number;request:string};
+type GhnArea = {key:string;label:string};
+class GhnAreaRequired extends Error {
+  constructor(message:string,readonly areas:GhnArea[]){super(message);}
+}
 type Cart = {ghn_available:boolean;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;item_count:number};
 
 function CheckoutTotal({cart,quote}:{cart:Cart;quote:GhnQuote|null}){
@@ -180,6 +184,11 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   }
   const payload=await response.json().catch(()=>null) as unknown;
   if(!response.ok){
+    if(path==="/shipping/ghn/quote"&&response.status===422){
+      const areas=(payload as {ghn_areas?:GhnArea[]}|null)?.ghn_areas;
+      if(Array.isArray(areas)&&areas.length&&areas.every(a=>typeof a?.key==="string"&&typeof a.label==="string"))
+        throw new GhnAreaRequired(apiErrorMessage(payload,response.status),areas);
+    }
     const error=new Error(apiErrorMessage(payload,response.status)) as Error&{status?:number};
     error.status=response.status;
     throw error;
@@ -476,10 +485,17 @@ function StorefrontApp(){
   });
   const [shippingQuote,setShippingQuote]=useState<GhnQuote|null>(null);
   const [quoting,setQuoting]=useState(false);
+  const [areaChoice,setAreaChoice]=useState<{location:string;options:GhnArea[];key:string}|null>(null);
+  const locationKey=JSON.stringify([checkout.province_code,checkout.commune_code,checkout.address_detail.trim()]);
+  const area=areaChoice?.location===locationKey?areaChoice:null;
+  useEffect(()=>{
+    if(areaChoice&&!area)setAreaChoice(null);
+  },[areaChoice,area]);
+  const ghnArea=area?.key||undefined;
   const quoteRequest=JSON.stringify({
     province_code:checkout.province_code,commune_code:checkout.commune_code,
     address_detail:checkout.address_detail.trim(),payment_method:checkout.payment_method,
-    cart_revision:cart?.revision,
+    cart_revision:cart?.revision,ghn_area:ghnArea,
   });
   const quote=cart?.ghn_available&&shippingQuote?.request===quoteRequest?shippingQuote:null;
   useEffect(()=>{
@@ -497,6 +513,10 @@ function StorefrontApp(){
       const result=await api<GhnQuote>("/shipping/ghn/quote",{method:"POST",body:quoteRequest});
       setShippingQuote({...result,request:quoteRequest});
     }catch(reason){
+      if(reason instanceof GhnAreaRequired){
+        setAreaChoice({location:locationKey,options:reason.areas,key:""});
+        return;
+      }
       setError(reason instanceof Error?reason.message:"Không thể lấy phí GHN.");
       if((reason as {status?:number}).status===409)await loadCart().catch(()=>setError("Hãy tải lại giỏ hàng."));
     }finally{setQuoting(false);}
@@ -945,6 +965,7 @@ function StorefrontApp(){
     try{
       const purchase={
         ...checkout,
+        ghn_area:ghnArea,
         shipping_method:"GHN",
         receiver_email:checkout.receiver_email.trim()||null,
         expected_total:quote.total,
@@ -1282,10 +1303,19 @@ function StorefrontApp(){
                   <p>{quote?"Phí vận chuyển "+money(quote.shipping_fee):"Phí được tính theo địa chỉ, kiện hàng và cách thanh toán."}</p>
                 </div></div>
                 {cart.ghn_available?<div className="ghn-quote" aria-live="polite">
+                  {area&&<label className="field ghn-area">
+                    <span>Phường/xã trước sáp nhập<i> *</i></span>
+                    <small>GHN cần xác nhận khu vực giao. Chọn đúng phường/xã cũ của địa chỉ này rồi lấy lại phí.</small>
+                    <select required aria-label="Phường/xã trước sáp nhập" value={area.key} disabled={busy||quoting}
+                      onChange={event=>{setAreaChoice({...area,key:event.target.value});setError("");}}>
+                      <option value="">Chọn phường/xã cũ</option>
+                      {area.options.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
+                    </select>
+                  </label>}
                   <small>{quote?`Kiện ước tính ${quote.weight} g · Phí có hiệu lực đến ${new Date(quote.expires_at*1000).toLocaleTimeString("vi-VN")}.`:
                     "Nhập đủ địa chỉ và chọn cách thanh toán. Khi lấy phí, địa chỉ giao hàng sẽ được gửi cho GHN."}</small>
                   <button type="button" className="shop-button shop-button-secondary" onClick={loadGhnFee}
-                    disabled={busy||quoting||unavailable||!checkout.commune_code||!checkout.address_detail.trim()}>
+                    disabled={busy||quoting||unavailable||!checkout.commune_code||!checkout.address_detail.trim()||area?.key===""}>
                     {quoting?"Đang lấy phí…":quote?"Cập nhật phí GHN":"Lấy phí GHN"}
                   </button>
                 </div>:<div className="ghn-quote" role="alert">

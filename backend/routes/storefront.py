@@ -14,7 +14,7 @@ import json
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.online_security import (
@@ -28,7 +28,7 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend import storefront_catalog, reservations, ghn, ghn_orders
+from backend import storefront_catalog, reservations, ghn, ghn_hue, ghn_orders
 from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
@@ -133,7 +133,11 @@ class CartItemWrite(BaseModel):
     quantity: int = Field(gt=0, le=50)
 
 
-class ShippingQuoteRequest(BaseModel):
+class GhnAddressChoice(BaseModel):
+    ghn_area: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,9}:[A-Za-z0-9_-]{1,32}$")
+
+
+class ShippingQuoteRequest(GhnAddressChoice):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     province_code: str = Field(pattern=r"^\d{2}$")
     commune_code: str = Field(pattern=r"^\d{5}$")
@@ -142,7 +146,7 @@ class ShippingQuoteRequest(BaseModel):
     cart_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class OrderCreate(BaseModel):
+class OrderCreate(GhnAddressChoice):
     model_config = ConfigDict(extra="forbid")
     receiver_name: str = Field(min_length=2, max_length=150)
     receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
@@ -1510,8 +1514,29 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "Chưa cài đặt dữ liệu vận chuyển GHN.")
         province, ward, _ = _resolve_administrative_address(cursor, payload.province_code, payload.commune_code)
+        has_district = payload.province_code == "46" and ghn_orders.supports_district(cursor)
         cart = storefront_catalog.cart_payload(cursor, _ensure_cart(cursor, session))
-    return ghn.quote(config, payload, cart, session_hash, province, ward)
+    if payload.ghn_area:
+        if not has_district:
+            raise HTTPException(422, "Địa chỉ này chưa hỗ trợ chọn phường/xã cũ.")
+        area = ghn_hue.resolve(config, province, ward, payload.ghn_area)
+        return ghn.quote(config, payload, cart, session_hash, province, ward, area=area)
+    try:
+        return ghn.quote(config, payload, cart, session_hash, province, ward)
+    except ghn.RejectedRequest as exc:
+        if (payload.province_code != "46" or exc.http_status != 400 or exc.path != ghn.FEE_PATH
+                or exc.ghn_code not in {"SEND_WARD_IS_INVALID", "RECEIVE_WARD_IS_INVALID", "WARD_IS_INVALID"}):
+            raise
+        if not has_district:
+            logger.warning("[GHN] Thiếu GHN_DON_HANG.TEN_HUYEN. Chạy database/upgrade_ghn.sql.")
+            raise HTTPException(503, "Nhà sách cần cập nhật dữ liệu GHN để hỗ trợ địa chỉ này.") from None
+        options = ghn_hue.delivery_areas(config, province, ward)
+        if not options:
+            raise
+        return JSONResponse(status_code=422, content={
+            "detail": "GHN cần xác nhận phường/xã trước sáp nhập để tính phí.",
+            "ghn_areas": [{"key": item.key, "label": f"{item.ward}, {item.district}"} for item in options],
+        })
 
 
 def _webhook_config(request: Request):
@@ -1557,6 +1582,8 @@ def create_store_order(
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
     # Renewing a quote at the same price does not create a new purchase.
     fingerprint_fields = payload.model_dump(mode="json", exclude={"ghn_quote"})
+    if payload.ghn_area is None:
+        fingerprint_fields.pop("ghn_area")  # Existing two-level requests keep their idempotency fingerprint.
     fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
     request_fingerprint = hashlib.sha256(
         json.dumps(fingerprint_fields, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -1667,7 +1694,7 @@ def create_store_order(
         config = ghn.require_config()
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
-        shipping_fee, province, ward, package = ghn.verify_quote(config, payload, session_hash)
+        shipping_fee, province, ward, package, district = ghn.verify_quote(config, payload, session_hash)
         total = subtotal + shipping_fee
         if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
@@ -1690,7 +1717,7 @@ def create_store_order(
             payload.note.strip() if payload.note else None,
             shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
 
-        ghn_orders.save_selection(cursor, order_code, config, province, ward, package)
+        ghn_orders.save_selection(cursor, order_code, config, province, ward, package, district)
 
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", hold_minutes)

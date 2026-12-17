@@ -855,3 +855,58 @@ test("missing GHN configuration or a failed rate never falls back to cart shippi
   await expect(submit).toBeDisabled();
   expect(state.getCheckoutIdempotencyKeys()).toHaveLength(0);
 });
+
+test("GHN Huế asks for an explicit former ward and binds it to the checkout",async({page})=>{
+  const state=await mockApi(page);
+  await page.setViewportSize({width:375,height:812});
+  await page.route("**/api/v1/storefront/cart",r=>r.fulfill({json:fullCart()}));
+  await page.route("**/api/v1/storefront/address-catalog",r=>r.fulfill({json:{provinces:[{
+    code:"46",name:"Huế",display_name:"Thành phố Huế",type:"Thành phố",
+    communes:[{code:"19789",name:"Phường Thuận Hóa",type:"Phường",postal_code:"49135"}],
+  }]}}));
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",r=>{
+    const data=r.request().postDataJSON();
+    expect(data).toMatchObject({province_code:"46",commune_code:"19789",address_detail:"16 Lê Lợi"});
+    if(!data.ghn_area)return r.fulfill({status:422,json:{
+      detail:"GHN cần xác nhận phường/xã trước sáp nhập để tính phí.",
+      ghn_areas:[{key:"123:001",label:"Phường Vĩnh Ninh, Thành phố Huế"},
+                 {key:"123:002",label:"Phường Phú Hội, Thành phố Huế"}],
+    }});
+    expect(data.ghn_area).toBe("123:001");
+    return r.fulfill({json:{shipping_fee:20900,quote:"hue",total:170900,weight:450,
+      expires_at:Math.floor(Date.now()/1000)+600}});
+  });
+  await page.goto("/checkout");
+  await page.getByLabel("Họ và tên người nhận").fill("BookHub Test");
+  await page.getByLabel("Số điện thoại").fill("0900000000");
+  await page.getByLabel("Tỉnh / Thành phố").selectOption("46");
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption("19789");
+  const street=page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà");
+  await street.fill("16 Lê Lợi");
+  const fee=page.getByRole("button",{name:"Lấy phí GHN"});
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  const area=page.getByLabel("Phường/xã trước sáp nhập");
+  await expect(area).toHaveCount(0);
+  await fee.click();
+  await expect(area).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await expect(fee).toBeDisabled();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await area.selectOption({label:"Phường Vĩnh Ninh, Thành phố Huế"});
+  await fee.click();
+  await expect(page.locator(".checkout-total-final")).toContainText(/170[.,]900/);
+  await area.selectOption("123:002");
+  await expect(submit).toBeDisabled();
+  await expect(page.locator(".checkout-total-final")).toContainText("—");
+  await street.fill("16 Lê Lợi, căn 2");
+  await expect(area).toHaveCount(0);
+  await street.fill("16 Lê Lợi");
+  await fee.click();
+  await expect(area).toHaveValue("");
+  await area.selectOption("123:001");
+  await fee.click();
+  await submit.click();
+  await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
+  expect(state.getCheckout()).toMatchObject({commune_code:"19789",address_detail:"16 Lê Lợi",
+    ghn_area:"123:001",ghn_quote:"hue",expected_total:170900});
+});

@@ -127,13 +127,15 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1, 1)]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None, 1)]
             self.assertIn("upgrade_ghn.sql", check_ghn.problems()[0])
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1, 0)]
+            self.assertIn("GHN_DON_HANG.TEN_HUYEN", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)
 
     def test_local_check_reports_both_blockers_without_printing_values(self):

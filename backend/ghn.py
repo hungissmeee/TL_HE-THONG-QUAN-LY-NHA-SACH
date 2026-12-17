@@ -33,9 +33,9 @@ logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
     SHOP_LIST: "kiểm tra cửa hàng",
     SHOP_REGISTER: "đăng ký kho lấy hàng",
-    "/master-data/province": "tra tỉnh/thành lấy hàng",
-    "/master-data/district": "tra quận/huyện lấy hàng",
-    "/master-data/ward": "tra phường/xã lấy hàng",
+    "/master-data/province": "tra tỉnh/thành ba cấp",
+    "/master-data/district": "tra quận/huyện",
+    "/master-data/ward": "tra phường/xã ba cấp",
     "/v3/master-data/province/all": "tra tỉnh/thành",
     "/v3/master-data/ward/all-by-province-id": "tra phường/xã",
     SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
@@ -104,6 +104,7 @@ class RejectedRequest(HTTPException):
 
     def __init__(self, path, status, result):
         self.http_status = status
+        self.path = path
         self.operation = OPERATIONS.get(path, "xử lý yêu cầu")
         code = result.get("code_message")
         code = code.strip() if isinstance(code, str) else ""
@@ -128,7 +129,7 @@ def _rejection(path, status, result) -> tuple[int, str]:
         return 502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập."
     if code == "PHONE_INVALID" and path == SHOP_REGISTER:
         return 422, "GHN từ chối số điện thoại của kho. Hãy kiểm tra lại số liên hệ."
-    if code == "SEND_WARD_IS_INVALID":
+    if code in ("SEND_WARD_IS_INVALID", "RECEIVE_WARD_IS_INVALID"):
         return 422, (f"GHN chưa xác định được phường/xã trên tuyến này khi {action}. "
                      "Kiểm tra phường/xã và địa chỉ chi tiết. Nếu đã đúng, vui lòng liên hệ nhà sách.")
     if code == "WARD_IS_INVALID":
@@ -313,21 +314,30 @@ def _sign(config, info, payload, session_hash):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
                payload.province_code, payload.commune_code, payload.address_detail.strip(),
                payload.payment_method, info]
+    if payload.ghn_area:
+        binding.append(payload.ghn_area)
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
     key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def delivery_address(street: str, ward: str, province: str) -> str:
-    """Append GHN's canonical names once, including when a full address was pasted."""
+def street_detail(street: str, ward: str, province: str, district: str | None = None) -> str:
+    """Remove only matching administrative suffixes of a pasted full address."""
     parts = [" ".join(part.split()) for part in street.split(",") if part.strip()]
     if parts and _region_name(parts[-1], province=True) == _region_name(province, province=True):
+        parts.pop()
+    if district and parts and _region_name(parts[-1]) == _region_name(district):
         parts.pop()
     if parts and _region_name(parts[-1]) == _region_name(ward):
         parts.pop()
     if not parts:
         raise HTTPException(422, "Vui lòng nhập số nhà, tên đường hoặc thôn/ấp để GHN xác định điểm giao.")
-    return ", ".join([*parts, ward, province])
+    return ", ".join(parts)
+
+
+def delivery_address(street: str, ward: str, province: str, district: str | None = None) -> str:
+    detail = street_detail(street, ward, province, district)
+    return ", ".join(part for part in (detail, ward, district, province) if part)
 
 
 def destination(config, province_name, ward_name, street):
@@ -414,13 +424,19 @@ def _quote_config_status(config: Config) -> str:
     return "khớp .env" if checked == len(fields) else "chưa đối chiếu đủ cấu hình trong .env"
 
 
-def quote(config, payload, cart, session_hash, province_name, ward_name):
+def quote(config, payload, cart, session_hash, province_name, ward_name, *, area=None):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"])
     subtotal = int(cart["subtotal"])
     try:
-        province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
+        if area is None:
+            province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
+        else:
+            province, ward, route = area.province, area.ward, area.route()
+            # Require actual street detail even though the three-level fee API uses codes only.
+            street = street_detail(payload.address_detail, ward_name, province_name)
+            street_detail(street, ward, province, area.district)
         fee = calculate_fee(config, route, package, subtotal, payload.payment_method)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
@@ -430,6 +446,8 @@ def quote(config, payload, cart, session_hash, province_name, ward_name):
         raise
     expires = int(time.time()) + QUOTE_SECONDS
     info = [expires, fee, province, ward, package]
+    if area:
+        info.append(area.district)
     token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)
     return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
             "weight": package["weight"]}
@@ -440,17 +458,21 @@ def verify_quote(config, payload, session_hash):
         info, signature = json.loads(payload.ghn_quote)
         if not hmac.compare_digest(signature, _sign(config, info, payload, session_hash)):
             raise ValueError
-        expires, fee, province, ward, package = info
+        if payload.ghn_area:
+            expires, fee, province, ward, package, district = info
+        else:
+            expires, fee, province, ward, package = info
+            district = None
         if expires <= time.time():
             raise ValueError
     except (TypeError, ValueError, RecursionError):
         raise HTTPException(409, "Báo giá GHN đã hết hạn hoặc thông tin đã đổi. Hãy lấy lại phí.") from None
-    return Decimal(fee), province, ward, package
+    return Decimal(fee), province, ward, package, district
 
 
 def create(config, client_code, receiver, package, cod):
     body = {
-        **package, **receiver, "client_order_code": client_code, "is_new_to_address": True,
+        **package, **receiver, "client_order_code": client_code, "is_new_to_address": not receiver.get("to_district_name"),
         "payment_type_id": 1, "cod_amount": cod, "required_note": "CHOXEMHANGKHONGTHU",
         "content": "Sách và văn phòng phẩm",
     }
