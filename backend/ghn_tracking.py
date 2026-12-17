@@ -23,10 +23,8 @@ def pending_shipments(db, config, after, limit):
               AND V.TRANGTHAI NOT IN ('GIAO_THANH_CONG', 'DA_HOAN_VE')
               AND G.TRANGTHAI_GHN NOT IN ('exception', 'lost', 'damage', 'scrap')
               AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD)
-              AND NOT EXISTS (SELECT 1 FROM dbo.LICH_SU_VAN_DON L
-                              WHERE L.MAVD = V.MAVD AND L.DIEM_CAP_NHAT = ?)
             ORDER BY V.MAVD;
-        """, limit, after, config.shop_id, config.environment, ghn_orders.SIMULATION_LOCATION)
+        """, limit, after, config.shop_id, config.environment)
         return cursor.fetchall()
 
 

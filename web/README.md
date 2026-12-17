@@ -15,7 +15,7 @@ Shop lấy dữ liệu từ [danh mục hai cấp](../docs/GHN_SETUP.md). Cả s
 
 1. Lấy tỉnh/thành qua `GET /api/v1/storefront/shipping/ghn/provinces`. Dùng giá trị `_id` của tỉnh làm `province_id`.
 2. Lấy phường, xã hoặc đặc khu qua `GET /api/v1/storefront/shipping/ghn/wards?province_id=…`. Dùng `_id` của mục đã chọn làm `ward_id`.
-3. Gửi `province_id` và `ward_id` dạng số nguyên khi lưu địa chỉ, lấy phí và đặt hàng. Backend kiểm tra phường thuộc tỉnh đã chọn và lấy tên từ danh mục. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí lại.
+3. Gửi `province_id` và `ward_id` dạng số nguyên khi lưu địa chỉ, lấy phí và đặt hàng. Backend kiểm tra phường thuộc tỉnh đã chọn và lấy tên từ danh mục. Shop tự tính lại phí khi đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán. Phí không có đồng hồ đếm ngược.
 4. Khi tải sổ địa chỉ, dùng đúng cặp ID do backend trả về. Nếu cặp mã đã hết hiệu lực hoặc `requires_update` là `true`, yêu cầu khách chọn lại. Hai địa phương có thể trùng tên.
 
 Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên và phần địa chỉ chi tiết tại thời điểm đặt. Môi trường thử nghiệm và môi trường thật được tách riêng.

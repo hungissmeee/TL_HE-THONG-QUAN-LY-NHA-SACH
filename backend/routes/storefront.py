@@ -1592,6 +1592,8 @@ def create_store_order(
             raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
         ghn_orders.require_location_storage(cursor)
         shipping_fee, location, package = ghn.verify_quote(config, payload, session_hash)
+        if package != ghn.parcel(sum(line[4] for line in order_lines), subtotal):
+            raise HTTPException(409, "Thông số đóng gói đã thay đổi. Vui lòng kiểm tra lại phí giao hàng.")
         street, order_city = location.order_parts(payload.address_detail)
         total = subtotal + shipping_fee
         if payload.expected_total != total:

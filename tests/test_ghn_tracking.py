@@ -5,9 +5,11 @@ from dataclasses import replace
 from threading import Event
 from unittest.mock import Mock, patch
 
+import httpx
 from fastapi import HTTPException
 
 from backend import ghn, ghn_orders, ghn_tracking
+from backend import app as _app  # Initialize the FastAPI route registry first.
 from backend.routes import online_orders
 from tests.test_ghn import ghn_settings
 
@@ -76,10 +78,50 @@ class TrackingTests(unittest.TestCase):
         refresh.assert_called_once_with(self.db, self.config, stop, 0)
         self.db.close.assert_called_once()
 
-    def test_simulation_blocks_an_inflight_callback_before_writing(self):
+    def test_carrier_actions_require_an_exact_success_for_this_shipment(self):
+        for action, endpoint in (("cancel", "cancel"), ("return", "return"), ("redeliver", "storing")):
+            for data in ([], [{"order_code": "OTHER", "result": True}],
+                         [{"order_code": "GHN1", "result": False}], [{"order_code": "GHN1", "result": 1}]):
+                response = httpx.Response(200, json={"code": 200, "data": data})
+                with patch("backend.ghn.httpx.request", return_value=response) as send, self.assertRaises(HTTPException):
+                    ghn.switch_status(self.config, "GHN1", action)
+                self.assertEqual(send.call_count, 1)
+                self.assertEqual(send.call_args.args, ("POST", ghn.GATEWAYS["staging"] + "/v2/switch-status/" + endpoint))
+                self.assertEqual(send.call_args.kwargs["json"]["order_codes"], ["GHN1"])
+
+    def test_forbidden_actions_never_reach_the_carrier(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "DA_LAY_HANG",
+                                      "DANG_GIAO", "picked")
+        with (patch.object(ghn_orders, "current_shipment", return_value=current),
+              patch("backend.ghn.httpx.request") as send):
+            for action in ("cancel", "redeliver", "return", "delivered", "simulate"):
+                with self.assertRaises(HTTPException):
+                    ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action=action)
+            send.assert_not_called()
+        self.assertEqual(ghn.allowed_actions("delivery_fail"), ["return"])
+        self.assertEqual(ghn.allowed_actions("waiting_to_return"), ["redeliver", "return"])
+        self.assertEqual(ghn.allowed_actions("return"), [])
+
+    def test_stale_status_is_synced_before_a_manager_can_act(self):
         current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
-                                     "DANG_CHUAN_BI", "ready_to_pick", False)
-        with (patch.object(ghn_orders, "current_shipment", side_effect=[current, current._replace(simulated=True)]),
-              patch.object(ghn, "detail", return_value={"status": "picked", "updated_date": "2026-12-15T10:00:00Z"})):
-            self.assertEqual(ghn_orders.sync(self.db, self.config, tracking="GHN1"), {"updated": False})
+                                      "DANG_CHUAN_BI", "ready_to_pick")
+        with (patch.object(ghn_orders, "current_shipment", return_value=current),
+              patch.object(ghn, "detail", return_value={"status":"picked","updated_date":"2026-12-15T10:00:00Z"}),
+              patch.object(ghn_orders, "_record_carrier_state") as record,
+              patch.object(ghn, "switch_status") as switch, self.assertRaises(HTTPException) as caught):
+            ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action="cancel")
+        self.assertEqual(caught.exception.status_code, 409)
+        switch.assert_not_called()
+        record.assert_called_once_with(self.db, current, "picked", "2026-12-15T10:00:00Z")
+
+    def test_accepted_request_does_not_fabricate_an_event_when_detail_is_unavailable(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "DANG_LUU_KHO",
+                                      "DANG_GIAO", "storing")
+        state = {"status":"storing","updated_date":"2026-12-15T10:00:00Z"}
+        with (patch.object(ghn_orders, "current_shipment", return_value=current),
+              patch.object(ghn, "detail", side_effect=[state, ghn.InvalidResponse()]),
+              patch.object(ghn, "switch_status") as switch):
+            response = ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action="return")
+        self.assertEqual(response, {"accepted":True, "updated":False, "pending_sync":True})
+        switch.assert_called_once_with(self.config, "GHN1", "return")
         self.db.cursor.return_value.execute.assert_not_called()

@@ -228,11 +228,6 @@ def create_shipment(db, order_code, previous_id):
     return {"shipment_id": shipment_id, "tracking_code": code, "shipping_fee": fee}
 
 
-# Only the local timeline advances during a staging exercise. Keep the last
-# carrier status and timestamp intact so a test event cannot impersonate GHN.
-SIMULATION_LOCATION = "BookHub · mô phỏng staging"
-
-
 class Shipment(NamedTuple):
     order_code: str
     shipment_id: int
@@ -241,7 +236,6 @@ class Shipment(NamedTuple):
     status: str
     order_status: str
     carrier_status: str
-    simulated: bool
 
 
 def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking=None):
@@ -249,10 +243,7 @@ def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking
     condition = "V.MA_VAN_DON = ?" if tracking else "V.MADH = ? AND V.MAVD = ?"
     params = (tracking,) if tracking else (order_code, shipment_id)
     cursor.execute(f"""
-        SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN,
-               CASE WHEN EXISTS (
-                   SELECT 1 FROM dbo.LICH_SU_VAN_DON L WHERE L.MAVD = V.MAVD AND L.DIEM_CAP_NHAT = ?
-               ) THEN 1 ELSE 0 END
+        SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
         JOIN dbo.GHN_DON_HANG H ON D.MADH = H.MADH
         JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
@@ -260,7 +251,7 @@ def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking
         JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
         WHERE H.SHOP_ID = ? AND DG.MOI_TRUONG = ? AND {condition}
           AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD);
-    """, SIMULATION_LOCATION, config.shop_id, config.environment, *params)
+    """, config.shop_id, config.environment, *params)
     row = cursor.fetchone()
     if not row and not tracking:
         raise HTTPException(404, "Không tìm thấy vận đơn GHN hiện hành của cửa hàng này.")
@@ -276,24 +267,8 @@ def print_label(db, order_code, shipment_id):
     return ghn.label_url(config, shipment.code)
 
 
-def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel=False):
-    with transaction(db) as cursor:
-        shipment = current_shipment(cursor, config, order_code, shipment_id, tracking)
-    if not shipment or shipment.simulated:
-        if tracking:
-            return {"updated": False}
-        raise HTTPException(409, "Vận đơn đang mô phỏng trong BookHub. Đã dừng đồng bộ và hủy qua GHN.")
-    order_code, shipment_id, code, client_code, current = shipment[:5]
-    if current in {"GIAO_THANH_CONG", "DA_HOAN_VE"}:
-        if cancel:
-            raise HTTPException(409, "Vận đơn đã kết thúc.")
-        return {"updated": False}
-    if cancel:
-        if current != "CHO_LAY_HANG":
-            raise HTTPException(409, "Không thể hủy sau khi GHN đã lấy hàng.")
-        ghn.cancel(config, code)
-    # A webhook is only a hint. Fetch authoritative data even for a cancellation.
-    data = ghn.detail(config, code, client_code)
+def _carrier_state(config, shipment):
+    data = ghn.detail(config, shipment.code, shipment.client_code)
     status, updated = data.get("status"), data.get("updated_date")
     if not isinstance(status, str) or status not in MESSAGES or not isinstance(updated, str):
         raise ghn.InvalidResponse()
@@ -304,14 +279,42 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel
         raise ghn.InvalidResponse() from None
     if data.get("is_partial_return") or data.get("partial_return_code"):
         raise HTTPException(409, "Đơn hoàn một phần cần đối soát trực tiếp với GHN.")
+    return status, updated
+
+
+def _record_carrier_state(db, shipment, status, updated):
+    # SQL rechecks the latest shipment, order and timestamp under lock.
     with transaction(db) as cursor:
-        # A staging exercise may have started while /detail was in flight.
-        if config.environment == "staging":
-            latest = current_shipment(cursor, config, order_code, shipment_id, tracking)
-            if not latest or latest.simulated:
-                return {"updated": False}
         cursor.execute("""
             EXEC dbo.sp_DongBoGHN ?, ?, ?, ?, ?, ?;
-        """, order_code, shipment_id, code, status, updated, "GHN · " + MESSAGES[status])
+        """, shipment.order_code, shipment.shipment_id, shipment.code, status, updated, "GHN · " + MESSAGES[status])
         changed = bool(cursor.fetchone()[0])
     return {"updated": changed, "ghn_status": status}
+
+
+def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action="sync"):
+    with transaction(db) as cursor:
+        shipment = current_shipment(cursor, config, order_code, shipment_id, tracking)
+    if (not shipment or shipment.status in {"GIAO_THANH_CONG", "DA_HOAN_VE"}
+            or shipment.order_status not in {"DANG_CHUAN_BI", "DANG_GIAO"}):
+        if action != "sync":
+            raise HTTPException(409, "Vận đơn không còn được phép thay đổi.")
+        return {"updated": False}
+    if action != "sync" and action not in ghn.allowed_actions(shipment.carrier_status):
+        raise HTTPException(409, "Trạng thái vận đơn chưa cho phép yêu cầu này. Hãy đồng bộ lại.")
+
+    # Never trust a webhook payload or act on a stale admin view. Read the actual
+    # shop, order and status before issuing any non-idempotent request.
+    status, updated = _carrier_state(config, shipment)
+    if action == "sync":
+        return _record_carrier_state(db, shipment, status, updated)
+    if status != shipment.carrier_status:
+        _record_carrier_state(db, shipment, status, updated)
+        raise HTTPException(409, "GHN đã đổi trạng thái. Chưa gửi yêu cầu. Hãy kiểm tra lại vận đơn.")
+    ghn.switch_status(config, shipment.code, action)
+    try:
+        status, updated = _carrier_state(config, shipment)
+    except HTTPException:
+        # The carrier already acknowledged this request. Do not invite a second POST.
+        return {"accepted": True, "updated": False, "pending_sync": True}
+    return {"accepted": True, **_record_carrier_state(db, shipment, status, updated)}

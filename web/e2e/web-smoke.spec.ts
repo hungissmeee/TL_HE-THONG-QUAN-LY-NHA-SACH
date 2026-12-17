@@ -1279,7 +1279,7 @@ test("GHN shipments use the provider actions instead of the manual shipping form
     receiver_name:"Khách thử nghiệm",subtotal:150000,discount:0,shipping_fee:21800,total:171800};
   const actions:string[]=[];
   const shipment={id:1,carrier_name:"GHN",tracking_code:"GHN-CI",status:"CHO_LAY_HANG",
-    shipping_fee:21800,history:[],ghn_status:"ready_to_pick"};
+    shipping_fee:21800,history:[],ghn_status:"ready_to_pick",ghn_actions:["cancel"]};
   await page.route(url=>url.pathname===base,route=>route.fulfill({json:{items:[header],total:1}}));
   await page.route("**"+base+"/"+code,route=>route.fulfill({json:{
     header,items:[],history:[],payments:[],shipments:actions.includes("?previous_shipment_id=0")?[shipment]:[],
@@ -1324,14 +1324,15 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   expect(actions.slice(2)).toEqual(["?previous_shipment_id=0","/1/sync","/1/cancel"]);
 });
 
-test("GHN issues the label on preparation and allows local staging steps only with confirmation",async({page})=>{
+test("GHN issues the label on preparation and only allows confirmed requests to the carrier",async({page})=>{
   await mockManagerSession(page);
   const base="/api/v1/online-orders",code="DH-AUTO";
   const header={order_code:code,created_at:"2026-12-15T08:00:00",status:"DA_XAC_NHAN",payment_status:"COD_CHO_THU",
     receiver_name:"Khách thử nghiệm",subtotal:150000,discount:0,shipping_fee:21800,total:171800};
-  const shipment={id:42,carrier_name:"GHN",tracking_code:"GHN-AUTO",status:"CHO_LAY_HANG",simulated:false,
-    shipping_fee:21800,history:[],ghn_status:"ready_to_pick",simulation_steps:["DA_LAY_HANG"]};
-  let prepares=0, simulations=0;
+  const shipment={id:42,carrier_name:"GHN",tracking_code:"GHN-AUTO",status:"CHO_LAY_HANG",
+    shipping_fee:21800,history:[],ghn_status:"ready_to_pick",ghn_actions:["cancel"]};
+  let prepares=0;
+  const actions:string[]=[];
   await page.route(url=>url.pathname===base,route=>route.fulfill({json:{items:[header],total:1}}));
   await page.route("**"+base+"/"+code,route=>route.fulfill({json:{
     header,items:[],history:[],payments:[],shipments:prepares?[shipment]:[],
@@ -1344,12 +1345,18 @@ test("GHN issues the label on preparation and allows local staging steps only wi
     header.status="DANG_CHUAN_BI";
     return route.fulfill({json:{status:header.status,shipment}});
   });
-  await page.route("**"+base+"/"+code+"/ghn/42/simulate",route=>{
-    expect(route.request().postDataJSON()).toEqual({previous_status:"CHO_LAY_HANG",status:"DA_LAY_HANG"});
-    simulations++;
-    shipment.simulated=true;shipment.status="DA_LAY_HANG";shipment.simulation_steps=["DANG_LUU_KHO","DANG_GIAO"];
-    header.status="DANG_GIAO";
-    return route.fulfill({json:{updated:true}});
+  await page.route("**"+base+"/"+code+"/ghn/42/*",route=>{
+    const action=route.request().url().split("/").pop()!;
+    actions.push(action);
+    if(action==="sync"){
+      shipment.ghn_status="waiting_to_return";shipment.status="GIAO_THAT_BAI";
+      shipment.ghn_actions=["redeliver","return"];
+      header.status="DANG_GIAO";
+    }
+    if(action==="return"){
+      shipment.ghn_status="return";shipment.ghn_actions=[];
+    }
+    return route.fulfill({json:{updated:action!=="redeliver",ghn_status:shipment.ghn_status}});
   });
   await page.goto("/");
   await page.getByRole("button",{name:"Đơn hàng online",exact:true}).click();
@@ -1360,15 +1367,25 @@ test("GHN issues the label on preparation and allows local staging steps only wi
   await expect(dialog.getByRole("button",{name:"Tạo vận đơn GHN"})).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"Bàn giao vận chuyển"})).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"In nhãn A5"})).toBeVisible();
-  const pickup=dialog.getByRole("button",{name:"Đã lấy hàng"});
-  page.once("dialog",prompt=>prompt.dismiss());
-  await pickup.click();
-  expect(simulations).toBe(0);
-  page.once("dialog",prompt=>prompt.accept());
-  await pickup.click();
-  await expect(dialog.getByRole("button",{name:"Đang lưu kho"})).toBeVisible();
-  await expect(dialog.getByRole("button",{name:"Đồng bộ GHN"})).toHaveCount(0);
+  await expect(dialog.getByText(/Mô phỏng giao hàng/)).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:"Đã lấy hàng"})).toHaveCount(0);
+  const again=dialog.getByRole("button",{name:"Yêu cầu GHN giao lại"});
+  const sendBack=dialog.getByRole("button",{name:"Yêu cầu GHN trả hàng"});
+  await expect(again).toHaveCount(0);
+  await dialog.getByRole("button",{name:"Đồng bộ GHN"}).click();
+  await expect(again).toBeVisible();
   await expect(dialog.getByRole("button",{name:"Hủy vận đơn GHN"})).toHaveCount(0);
+  page.once("dialog",prompt=>prompt.dismiss());
+  await again.click();
+  expect(actions).toEqual(["sync"]);
+  page.once("dialog",prompt=>prompt.accept());
+  await again.click();
+  await expect(dialog.getByRole("status")).toContainText("GHN đã nhận yêu cầu giao lại");
+  await expect(dialog.locator(".online-shipment-status")).toHaveText("Chờ trả hàng");
+  page.once("dialog",prompt=>prompt.accept());
+  await sendBack.click();
+  await expect(dialog.locator(".online-shipment-status")).toHaveText("Đã yêu cầu trả hàng");
+  await expect(sendBack).toHaveCount(0);
   expect(prepares).toBe(1);
-  expect(simulations).toBe(1);
+  expect(actions).toEqual(["sync","redeliver","return"]);
 });

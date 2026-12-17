@@ -244,7 +244,7 @@ async function mockApi(
     }
     if(path.endsWith("/shipping/ghn/quote")&&method==="POST"){
       return respond({quote:"quote-"+req.postDataJSON().cart_revision,shipping_fee:21800,
-        total:cart.subtotal+21800,weight:450,expires_at:Math.floor(Date.now()/1000)+600});
+        total:cart.subtotal+21800,weight:450});
     }
     if(path.endsWith("/orders")&&method==="POST"){
       savedCheckout=req.postDataJSON();
@@ -320,12 +320,12 @@ test("non-book products use generic attributes instead of book metadata",async({
   await expect(page.getByText("Nhà xuất bản")).toHaveCount(0);
 });
 
-async function fillRecipient(page:import("@playwright/test").Page){
+async function fillRecipient(page:import("@playwright/test").Page,withStreet=true){
   await page.getByLabel("Họ và tên người nhận").fill("Nguyễn An");
   await page.getByLabel("Số điện thoại").fill("0912345678");
   await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Đà Nẵng"});
   await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Hải Châu"});
-  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("12 Nguyễn Văn Linh");
+  if(withStreet)await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("12 Nguyễn Văn Linh");
 }
 
 test("a changed basket at the same total requires review before placing a new order",async({page})=>{
@@ -335,14 +335,12 @@ test("a changed basket at the same total requires review before placing a new or
   await page.locator(".shop-header-action.shop-cart-link").click();
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
   await fillRecipient(page);
-  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
   const submit=page.getByRole("button",{name:"Đặt hàng"});
   await submit.click();
   await expect(page.locator(".shop-inline-error")).toContainText("Giỏ hàng đã thay đổi");
   await expect(page.locator(".checkout-product-info")).toContainText(otherProduct.name);
   await expect(submit).toBeDisabled();
   await expect(page.locator(".checkout-total-final")).toContainText("—");
-  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
   await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
   expect(state.getCheckoutIdempotencyKeys()).toHaveLength(1);
   expect(state.getCheckout()).toMatchObject({cart_revision:"a".repeat(64)});
@@ -368,7 +366,6 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await expect(page.getByRole("columnheader",{name:"Đơn giá"})).toBeVisible();
   await expect(page.locator(".checkout-total-breakdown")).toContainText("Chưa có báo giá");
   await fillRecipient(page);
-  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
   await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
   await expect(page.locator(".checkout-total-breakdown")).toContainText(/21[.,]800/);
   await expect(page.locator(".checkout-delivery-title.quoted")).toContainText(/21[.,]800/);
@@ -811,36 +808,36 @@ test("late VNPay capture shows the pending refund instead of waiting for another
 test("GHN requires the current address and payment quote and retries the same purchase",async({page})=>{
   const state=await mockApi(page);
   await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{...fullCart(),ghn_available:true}}));
-  let quotes=0;
+  const payments:string[]=[];
   await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
-    expect(route.request().postDataJSON()).toMatchObject({
-      province_id:1000017,ward_id:1000101,cart_revision:"a".repeat(64),payment_method:"COD",
-    });
-    return route.fulfill({json:{quote:"offer-"+(++quotes),weight:450,shipping_fee:21800,total:171800,
-      expires_at:Math.floor(Date.now()/1000)+600}});
+    const body=route.request().postDataJSON();
+    expect(body).toMatchObject({province_id:1000017,ward_id:1000101,cart_revision:"a".repeat(64)});
+    expect(body).not.toHaveProperty("receiver_phone");
+    payments.push(body.payment_method);
+    const fee=body.payment_method==="COD"?21800:19000;
+    return route.fulfill({json:{quote:"offer-"+payments.length,weight:450,shipping_fee:fee,total:150000+fee}});
   });
   await page.goto("/checkout");
   await expect(page.locator(".checkout-delivery-panel input[type=radio]")).toHaveCount(0);
-  const fee=page.getByRole("button",{name:"Lấy phí GHN"});
+  await expect(page.getByRole("button",{name:/Lấy phí GHN|Cập nhật phí GHN/})).toHaveCount(0);
   const submit=page.getByRole("button",{name:"Đặt hàng"});
-  await expect(fee).toBeDisabled();
+  const total=page.locator(".checkout-total-final");
   await fillRecipient(page);
-  await expect(submit).toBeDisabled();
-  await fee.click();
-  await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
+  await expect(total).toContainText(/171[.,]800/);
+  await expect(page.getByText(/Phí có hiệu lực/)).toHaveCount(0);
   await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("10 Nguyễn Văn Linh");
   await expect(submit).toBeDisabled();
-  await fee.click();
   await expect(submit).toBeEnabled();
   await page.getByRole("radio",{name:/qua VNPay/}).check();
   await expect(page.getByRole("button",{name:/Tiếp tục đến VNPay/})).toBeDisabled();
+  await expect(total).toContainText(/169[.,]000/);
   await page.getByRole("radio",{name:/khi nhận hàng/}).check();
-  await fee.click();
+  await expect(total).toContainText(/171[.,]800/);
   await submit.click();
   await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
-  await page.getByRole("button",{name:"Cập nhật phí GHN"}).click();
   await submit.click();
   await expect(page).toHaveURL(/orders\/DH000001$/);
+  expect(payments).toEqual(["COD","COD","VNPAY","COD"]);
   expect(state.getCheckout()).toMatchObject({shipping_method:"GHN",ghn_quote:"offer-4",expected_total:171800});
   expect(state.getCheckoutIdempotencyKeys()[0]).toBe(state.getCheckoutIdempotencyKeys()[1]);
 });
@@ -860,7 +857,6 @@ test("missing GHN configuration or a failed rate never falls back to cart shippi
   await expect(page.getByText(/GHN tạm thời chưa sẵn sàng/)).toBeVisible();
   available=true;
   await page.getByRole("button",{name:"Kiểm tra lại GHN"}).click();
-  await page.getByRole("button",{name:"Lấy phí GHN"}).click();
   await expect(page.locator(".shop-inline-error")).toContainText("GHN chưa phản hồi.");
   await expect(page.locator(".checkout-total-final")).toContainText("—");
   await expect(submit).toBeDisabled();
@@ -882,29 +878,26 @@ test("Huế uses GHN ward IDs even when only one destination gets a fee",async({
     expect(body).not.toHaveProperty("ghn_area");
     if(body.ward_id===1000321)
       return route.fulfill({status:422,json:{detail:"GHN chưa xác định được phường/xã trên tuyến này."}});
-    return route.fulfill({json:{quote:"offer",weight:450,shipping_fee:26000,total:176000,
-      expires_at:Math.floor(Date.now()/1000)+600}});
+    return route.fulfill({json:{quote:"offer",weight:450,shipping_fee:26000,total:176000}});
   });
   await page.goto("/checkout");
-  await fillRecipient(page);
+  await fillRecipient(page,false);
   const province=page.getByLabel("Tỉnh / Thành phố"),ward=page.getByLabel("Phường / Xã / Đặc khu");
   await province.selectOption({label:"Huế"});
-  const fee=page.getByRole("button",{name:"Lấy phí GHN"}),submit=page.getByRole("button",{name:"Đặt hàng"});
-  await expect(fee).toBeDisabled();
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  await expect(submit).toBeDisabled();
   await ward.selectOption({label:"Phường Thuận Hóa"});
   await expect(ward.locator("option",{hasText:"Hải Châu"})).toHaveCount(0);
   await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("16 Lê Lợi");
-  await fee.click();
   await expect(page.locator(".shop-inline-error")).toContainText("GHN chưa xác định");
   await expect(submit).toBeDisabled();
   await expect(page.getByRole("combobox")).toHaveCount(2);
   await ward.selectOption({label:"Xã Quảng Điền"});
-  await fee.click();
   await expect(page.locator(".checkout-total-final")).toContainText(/176[.,]000/);
   await expect(submit).toBeEnabled();
   await ward.selectOption({label:"Phường Thuận Hóa"});
   await expect(submit).toBeDisabled();
-  expect(ids).toEqual([1000321,1000322]);
+  await expect.poll(()=>ids).toEqual([1000321,1000322,1000321]);
   expect(oldRequests).toEqual([]);
 });
 
@@ -933,21 +926,22 @@ test("checkout uses saved GHN IDs even with duplicate names and blocks obsolete 
   const ward=page.getByLabel("Phường / Xã / Đặc khu");
   await expect(page.getByLabel("Tỉnh / Thành phố")).toHaveValue("1000017");
   await expect(ward).toHaveValue("1000101");
-  const fee=page.getByRole("button",{name:"Lấy phí GHN"});
-  await expect(fee).toBeEnabled();
+  const fee=page.locator(".checkout-delivery-title.quoted");
+  await expect(fee).toBeVisible();
   await page.route("**/shipping/ghn/wards?province_id=1000017",route=>
     route.fulfill({json:{province_id:1000017,wards:[
       {_id:1000101,name:"Phường Hải Châu"},{_id:1000102,name:"Phường Hải Châu"},
     ]}}));
   await page.reload();
   await expect(ward).toHaveValue("1000101");
-  await expect(fee).toBeEnabled();
+  await expect(fee).toBeVisible();
   await page.route("**/shipping/ghn/wards?province_id=1000017",route=>
     route.fulfill({json:{province_id:1000017,wards:[{_id:1000102,name:"Phường Hải Châu"}]}}));
   await page.reload();
   await expect(page.getByText(/Địa chỉ đã lưu chưa khớp danh mục GHN/)).toBeVisible();
   await expect(ward).toHaveValue("");
-  await expect(fee).toBeDisabled();
+  await expect(fee).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Đặt hàng"})).toBeDisabled();
 });
 
 test("Vỹ Dạ preview requires a click and stays bound to the receiver and address",async({page})=>{
@@ -964,25 +958,22 @@ test("Vỹ Dạ preview requires a click and stays bound to the receiver and add
     }}});
     expect(body.preview).toEqual({ticket:"only-this-request",receiver_name:"Nguyễn An",receiver_phone:"0912345678"});
     previews++;
-    return route.fulfill({json:{quote:"preview-hue",weight:450,shipping_fee:26000,total:176000,
-      expires_at:Math.floor(Date.now()/1000)+600}});
+    return route.fulfill({json:{quote:"preview-hue",weight:450,shipping_fee:26000,total:176000}});
   });
   await page.goto("/checkout");
-  await fillRecipient(page);
+  await fillRecipient(page,false);
   await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Huế"});
   await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Vỹ Dạ"});
   const street=page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà");
-  const fee=page.getByRole("button",{name:"Lấy phí GHN"}),submit=page.getByRole("button",{name:"Đặt hàng"});
-  const preview=page.getByRole("button",{name:"Thử tính phí qua xem trước GHN"});
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  const preview=page.getByRole("button",{name:"Cho phép xem trước với GHN"});
   await street.fill("20 Lâm Hoằng");
-  await fee.click();
   await expect(preview).toBeVisible();
   await expect(page.locator(".ghn-preview-offer")).toContainText("tên, số điện thoại và địa chỉ");
   await expect(submit).toBeDisabled();
   expect(previews).toBe(0);
   await street.fill("20 đường Lâm Hoằng");
   await expect(preview).toHaveCount(0);
-  await fee.click();
   await preview.click();
   await expect(page.locator(".checkout-total-final")).toContainText(/176[.,]000/);
   await expect(submit).toBeEnabled();
@@ -990,10 +981,58 @@ test("Vỹ Dạ preview requires a click and stays bound to the receiver and add
   await phone.fill("0912345679");
   await expect(submit).toBeDisabled();
   await phone.fill("0912345678");
-  await fee.click();
   await preview.click();
   await submit.click();
   await expect.poll(()=>state.getCheckout()).toMatchObject({ward_id:1000326,ghn_quote:"preview-hue",expected_total:176000});
   expect(state.getCheckout()).not.toHaveProperty("preview");
   expect(previews).toBe(2);
+});
+
+test("address changes debounce, discard late rates and never expire a matching fee",async({page})=>{
+  await mockApi(page);
+  await page.clock.install();
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  const seen:string[]=[];
+  let release!:()=>void;
+  const hold=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",async route=>{
+    const street=route.request().postDataJSON().address_detail;
+    seen.push(street);
+    if(street==="12 Nguyễn Văn Linh")await hold;
+    const fee=street==="12 Nguyễn Văn Linh"?41000:22300;
+    await route.fulfill({json:{shipping_fee:fee,total:150000+fee,weight:450,quote:"q-"+fee}}).catch(()=>{});
+  });
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  await expect.poll(()=>seen.length).toBe(1);
+  const street=page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà");
+  await street.fill("13");
+  await street.fill("13 Nguyễn");
+  await street.fill("13 Nguyễn Văn Linh");
+  const total=page.locator(".checkout-total-final");
+  await expect(total).toContainText(/172[.,]300/);
+  release();
+  await page.clock.fastForward(660000);
+  await expect(total).toContainText(/172[.,]300/);
+  expect(seen).toEqual(["12 Nguyễn Văn Linh","13 Nguyễn Văn Linh"]);
+  await street.fill("");
+  await expect(total).toContainText("—");
+  await expect(page.getByRole("button",{name:"Đặt hàng"})).toBeDisabled();
+});
+
+test("a mismatched quote cannot enable checkout, retry recovers without changing the address",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  let attempts=0;
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>
+    route.fulfill({json:{quote:"q",shipping_fee:21000,total:++attempts===1?171800:171000,weight:450}}));
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  await expect(page.locator(".ghn-quote")).toContainText("chưa khớp");
+  const submit=page.getByRole("button",{name:"Đặt hàng"});
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button",{name:"Thử lại",exact:true}).click();
+  await expect(submit).toBeEnabled();
+  await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]000/);
+  expect(attempts).toBe(2);
 });

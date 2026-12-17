@@ -110,8 +110,11 @@ class GhnTests(unittest.TestCase):
                              ("ghn_quote", offer["quote"].replace("21800", "500"))):
             with self.subTest(field=field), self.assertRaises(HTTPException):
                 ghn.verify_quote(self.config, order.model_copy(update={field:value}), "session")
-        with patch("backend.ghn.time.time", return_value=offer["expires_at"]), self.assertRaises(HTTPException):
-            ghn.verify_quote(self.config, order, "session")
+        self.assertNotIn("expires_at", offer)
+        with patch("backend.ghn.time.time", return_value=4102444800):
+            self.assertEqual(ghn.verify_quote(self.config, order, "session")[0], 21800)
+        with patch.dict(os.environ, BOOKSTORE_GHN_SHOP_ID="54321"), self.assertRaises(HTTPException):
+            ghn.verify_quote(ghn.require_config(), order, "session")
 
     def test_prepaid_order_does_not_collect_shipping_twice(self):
         self.payload.payment_method = "VNPAY"
@@ -397,7 +400,8 @@ class GhnTests(unittest.TestCase):
         self.assertFalse(self.provider.calls)
 
     def test_does_not_replay_mutations_or_provider_rejections(self):
-        for path in ("/v2/shipping-order/create", "/v2/switch-status/cancel"):
+        for path in ("/v2/shipping-order/create", "/v2/switch-status/cancel",
+                     "/v2/switch-status/storing", "/v2/switch-status/return"):
             with (self.subTest(path=path), patch("backend.ghn.httpx.request", side_effect=httpx.ReadTimeout("private")) as send,
                   self.assertLogs("bookstore.ghn"), self.assertRaises(HTTPException) as error):
                 ghn.request(self.config, path, body={})
@@ -504,7 +508,7 @@ class GhnTests(unittest.TestCase):
     def test_provider_error_and_failed_cancellation_are_not_accepted(self):
         with patch("backend.ghn.request", return_value=[{"order_code":"ABC", "result":False}]):
             with self.assertRaises(HTTPException) as exc:
-                ghn.cancel(self.config, "ABC")
+                ghn.switch_status(self.config, "ABC", "cancel")
             self.assertEqual(exc.exception.status_code, 409)
         for response in (httpx.Response(500, text="private"), httpx.Response(200, json={"code":400,"message":"private"}),
                          httpx.Response(200, json={"code":200,"data":None})):

@@ -23,7 +23,7 @@ GATEWAYS = {
     "staging": "https://dev-online-gateway.ghn.vn/shiip/public-api",
     "production": "https://online-gateway.ghn.vn/shiip/public-api",
 }
-QUOTE_SECONDS = 600
+PREVIEW_TICKET_SECONDS = 600  # Permission to send contact details after a route error.
 TRACKING = re.compile(r"[a-zA-Z0-9_-]{1,100}")
 SHOP_LIST = "/v2/shop/all"
 SHOP_REGISTER = "/v2/shop/register"
@@ -48,6 +48,8 @@ OPERATIONS = {
     PREVIEW_PATH: "xem trước vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
     "/v2/switch-status/cancel": "hủy vận đơn",
+    "/v2/switch-status/storing": "yêu cầu giao lại",
+    "/v2/switch-status/return": "yêu cầu trả hàng",
 }
 
 
@@ -253,7 +255,7 @@ def request(config: Account, path: str, *, query=None, body=None, budget: FeeBud
         if not isinstance(data, dict):
             raise InvalidResponse("GHN trả về trường data sai định dạng khi liệt kê cửa hàng.")
         return data
-    expected = list if "/master-data/" in path or path.endswith("/cancel") or path == SERVICES_PATH else dict
+    expected = list if "/master-data/" in path or path.startswith("/v2/switch-status/") or path == SERVICES_PATH else dict
     if "data" not in result:
         raise InvalidResponse(reason="MISSING_DATA")
     if data is None:
@@ -454,7 +456,7 @@ def _sign(config, info, payload, session_hash, receiver=None):
     if receiver is not None:
         binding.extend([receiver.receiver_name.strip(), receiver.receiver_phone.strip()])
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
-    key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
+    key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v2", "sha256")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
@@ -724,7 +726,7 @@ def quote(config, payload, cart, session_hash):
                        _quote_config_status(config))
         if location and not preview and ward_rejected(exc):
             # Only a failed fee request unlocks preview. Sending name and phone requires a second click.
-            expires = int(time.time()) + QUOTE_SECONDS
+            expires = int(time.time()) + PREVIEW_TICKET_SECONDS
             exc.detail = {
                 "message": "GHN chưa xác định được tuyến. Kiểm tra số nhà, tên đường hoặc thôn/tổ có thuộc phường/xã đã chọn.",
                 "preview_ticket": _preview_ticket(config, payload, session_hash, location, expires),
@@ -734,30 +736,24 @@ def quote(config, payload, cart, session_hash):
                           "Hãy kiểm tra số nhà, tên đường hoặc thôn/tổ thuộc phường đã chọn. "
                           "Nếu đã đúng, vui lòng báo nhà sách. Giỏ hàng vẫn được giữ.")
         raise
-    expires = int(time.time()) + QUOTE_SECONDS
-    info = [expires, fee, asdict(location), package]
-    if preview:
-        info.append("preview")
+    # A quote is scoped to the checkout inputs, not the elapsed reading time.
+    info = [fee, asdict(location), package, "preview" if preview else "fee"]
     token = json.dumps([info, _sign(config, info, payload, session_hash, preview)], ensure_ascii=False)
-    return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
-            "weight": package["weight"]}
+    return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "weight": package["weight"]}
 
 
 def verify_quote(config, payload, session_hash):
     try:
         info, signature = json.loads(payload.ghn_quote)
-        if not isinstance(info, list) or len(info) not in (4, 5):
+        if not isinstance(info, list) or len(info) != 4 or info[3] not in ("preview", "fee"):
             raise ValueError
-        preview = len(info) == 5 and info[-1] == "preview"
-        expected = _sign(config, info, payload, session_hash, payload if preview else None)
+        fee, saved, package, source = info
+        expected = _sign(config, info, payload, session_hash, payload if source == "preview" else None)
         if not hmac.compare_digest(signature, expected):
             raise ValueError
-        expires, fee, saved, package = info[:-1] if preview else info
         location = Location(**saved)
-        if expires <= time.time():
-            raise ValueError
     except (TypeError, ValueError, RecursionError):
-        raise HTTPException(409, "Báo giá GHN đã hết hạn hoặc thông tin đã đổi. Hãy lấy lại phí.") from None
+        raise HTTPException(409, "Thông tin tính phí GHN đã thay đổi. Hãy kiểm tra lại tổng tiền trước khi đặt.") from None
     return Decimal(fee), location, package
 
 
@@ -805,11 +801,28 @@ def label_url(config, code):
     return f"{origin}/a5/public-api/printA5?token={token}"
 
 
-def cancel(config, code):
-    data = request(config, "/v2/switch-status/cancel",
-                   body={"order_codes": [code], "reason_code": "GHN-CANCEL-OTHER"})
-    if len(data) != 1 or data[0].get("order_code") != code or data[0].get("result") is not True:
-        raise HTTPException(409, "GHN chưa chấp nhận hủy. Hãy đồng bộ lại vận đơn.")
+# The carrier controls all other transitions. These are requests, never local events.
+SWITCH_ACTIONS = {
+    "cancel": ("cancel", {"ready_to_pick", "picking", "money_collect_picking"}, "hủy vận đơn"),
+    "redeliver": ("storing", {"storing", "waiting_to_return"}, "giao lại"),
+    "return": ("return", {"storing", "delivery_fail", "waiting_to_return"}, "trả hàng"),
+}
+
+
+def allowed_actions(status):
+    return [key for key, (_, states, _) in SWITCH_ACTIONS.items() if status in states]
+
+
+def switch_status(config, code, action):
+    endpoint, _, label = SWITCH_ACTIONS[action]
+    body = {"order_codes": [code]}
+    if action == "cancel":
+        body["reason_code"] = "GHN-CANCEL-OTHER"
+    data = request(config, "/v2/switch-status/" + endpoint, body=body)
+    if len(data) != 1 or data[0].get("order_code") != code or type(data[0].get("result")) is not bool:
+        raise InvalidResponse()
+    if not data[0]["result"]:
+        raise HTTPException(409, f"GHN chưa chấp nhận yêu cầu {label}. Hãy đồng bộ lại vận đơn.")
 
 
 def detail(config, code, client_code):

@@ -4804,7 +4804,8 @@ BEGIN
     END;
     UPDATE dbo.GHN_VAN_DON SET TRANGTHAI_GHN = @TrangThai, CAP_NHAT_GHN = @CapNhat
         WHERE MAVD = @MaVD;
-    IF @CuGHN <> @TrangThai
+    -- Đồng bộ cả vận đơn thử cũ đang mở khi trạng thái nội bộ khác GHN.
+    IF @CuGHN <> @TrangThai OR @Cu <> @Moi
     BEGIN
         UPDATE dbo.VAN_DON SET TRANGTHAI = @Moi,
             NGAY_GIAO_THANH_CONG = CASE WHEN @Moi = 'GIAO_THANH_CONG' THEN SYSUTCDATETIME() END
@@ -4815,6 +4816,8 @@ BEGIN
             WHEN @Moi = 'GIAO_THANH_CONG' THEN 'DA_GIAO'
             WHEN @Moi = 'DA_HOAN_VE' THEN 'YEU_CAU_HOAN_TRA'
             WHEN @Don = 'DANG_CHUAN_BI' AND @Moi <> 'CHO_LAY_HANG' THEN 'DANG_GIAO'
+            WHEN @Don = 'DANG_GIAO' AND @Moi = 'CHO_LAY_HANG' AND @Cu <> @Moi
+                 AND @CuGHN IN ('ready_to_pick','picking','money_collect_picking') THEN 'DANG_CHUAN_BI'
         END;
         IF @Dich IS NOT NULL
         BEGIN
@@ -4825,7 +4828,7 @@ BEGIN
         END;
     END;
     COMMIT;
-    SELECT CAST(CASE WHEN @CuGHN <> @TrangThai THEN 1 ELSE 0 END AS BIT) AS Updated;
+    SELECT CAST(CASE WHEN @CuGHN <> @TrangThai OR @Cu <> @Moi THEN 1 ELSE 0 END AS BIT) AS Updated;
 END;
 GO
 GRANT EXECUTE ON OBJECT::dbo.sp_DongBoGHN TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;

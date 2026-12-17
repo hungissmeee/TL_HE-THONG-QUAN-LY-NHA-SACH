@@ -70,26 +70,6 @@ SHIPMENT_TRANSITIONS = {
 }
 
 
-class SimulationWrite(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    previous_status: str = Field(min_length=1, max_length=30)
-    status: str = Field(min_length=1, max_length=30)
-
-
-SIMULATION_LABELS = {
-    "DA_LAY_HANG": "Đã lấy hàng", "DANG_LUU_KHO": "Đang lưu kho", "DANG_GIAO": "Đang giao",
-    "GIAO_THANH_CONG": "Giao thành công", "GIAO_THAT_BAI": "Giao thất bại", "DA_HOAN_VE": "Đã hoàn về",
-}
-
-
-def _simulation_steps(status, carrier_status, simulated):
-    if simulated:
-        return [step for step in SIMULATION_LABELS if step in SHIPMENT_TRANSITIONS.get(status, ())]
-    if status == "CHO_LAY_HANG" and carrier_status in ("ready_to_pick", "picking", "money_collect_picking"):
-        return ["DA_LAY_HANG"]
-    return []
-
-
 def _identity(context: AuthenticatedContext) -> tuple[str, str, bool]:
     user = context.principal.get("user") or {}
     username = str(user.get("username") or "").strip()
@@ -319,15 +299,11 @@ def get_online_order(
                 "location": x[2], "updated_at": x[3],
             } for x in cursor.fetchall()]
             carrier_status = ghn_states.get(shipment_id)
-            simulated = bool(carrier_status and any(
-                event["location"] == ghn_orders.SIMULATION_LOCATION for event in tracking_history
-            ))
-            can_simulate = (selection and selection["ready"] and selection["environment"] == "staging"
-                            and not shipments and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO")
-                            and _can_manage_all(context))
+            can_request = (selection and selection["ready"] and not shipments
+                           and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and _can_manage_all(context))
             shipments.append({
-                "id": shipment_id, "ghn_status": carrier_status, "simulated": simulated,
-                "simulation_steps": _simulation_steps(shipment_row[5], carrier_status, simulated) if can_simulate else [],
+                "id": shipment_id, "ghn_status": carrier_status,
+                "ghn_actions": ghn.allowed_actions(carrier_status) if can_request else [],
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
                 "tracking_url": shipment_row[3],
@@ -804,35 +780,11 @@ def print_ghn_label(order_code: str, shipment_id: int, response: Response,
     return {"url": ghn_orders.print_label(context.db.get_connection(), order_code, shipment_id)}
 
 
-@router.post("/{order_code}/ghn/{shipment_id}/simulate")
-def simulate_ghn(order_code: str, shipment_id: int, payload: SimulationWrite,
-                 context: AuthenticatedContext = Depends(get_authenticated_context)):
-    username, _, _ = _require_online_orders(context)
-    if not _can_manage_all(context):
-        raise HTTPException(403, "Chỉ quản lý hoặc Admin được mô phỏng vận đơn.")
-    config = ghn.require_config()
-    if config.environment != "staging":
-        raise HTTPException(403, "Chỉ mô phỏng vận đơn trên staging.")
-    with ghn_orders.transaction(context.db.get_connection()) as cursor:
-        shipment = ghn_orders.current_shipment(cursor, config, order_code, shipment_id)
-        if (shipment.order_status not in ("DANG_CHUAN_BI", "DANG_GIAO") or shipment.status != payload.previous_status
-                or payload.status not in _simulation_steps(shipment.status, shipment.carrier_status, shipment.simulated)):
-            raise HTTPException(409, "Bước mô phỏng không hợp lệ. Hãy tải lại vận đơn.")
-        note = "Mô phỏng GHN · " + SIMULATION_LABELS[payload.status]
-        _record_shipment_change(cursor, order_code, shipment_id, payload.status, note, ghn_orders.SIMULATION_LOCATION)
-        target = {"GIAO_THANH_CONG": "DA_GIAO", "DA_HOAN_VE": "YEU_CAU_HOAN_TRA"}.get(payload.status)
-        if shipment.order_status == "DANG_CHUAN_BI":
-            target = "DANG_GIAO"
-        if target:
-            _record_order_change(cursor, order_code, username, shipment.order_status, target, note)
-    return {"updated": True, "simulated": True, "status": payload.status}
-
-
 @router.post("/{order_code}/ghn/{shipment_id}/{action}")
-def manage_ghn_shipment(order_code: str, shipment_id: int, action: Literal["sync", "cancel"],
+def manage_ghn_shipment(order_code: str, shipment_id: int, action: Literal["sync", "cancel", "redeliver", "return"],
                         context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
-    if action == "cancel" and not _can_manage_all(context):
-        raise HTTPException(403, "Chỉ quản lý hoặc Admin được hủy vận đơn GHN.")
+    if action != "sync" and not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ quản lý hoặc Admin được gửi yêu cầu thay đổi vận đơn GHN.")
     return ghn_orders.sync(context.db.get_connection(), ghn.require_config(), order_code=order_code,
-                           shipment_id=shipment_id, cancel=action == "cancel")
+                           shipment_id=shipment_id, action=action)

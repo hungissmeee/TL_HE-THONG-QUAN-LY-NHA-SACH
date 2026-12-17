@@ -338,37 +338,60 @@ def check_ghn(case, app):
             case.assertEqual(shipment["to_province_name"], "Huế")
             case.assertEqual(shipment["to_ward_name"], "Phường Vỹ Dạ")
 
-            # The local scenario never writes a carrier event or changes the agreed COD.
+            # A previous staging exercise left a local status ahead of the actual shipment.
             active = response.json()["shipment"]
             prefix = base + "/ghn/" + str(active["shipment_id"])
-            simulate = prefix + "/simulate"
-            step = {"previous_status": "CHO_LAY_HANG", "status": "DA_LAY_HANG"}
-            with patch("backend.ghn.httpx.request") as http:
-                case.assertEqual(warehouse.post(simulate, json=step).status_code, 403)
-                with patch.dict(os.environ, {"BOOKSTORE_GHN_ENV": "production"}):
-                    case.assertEqual(manager.post(simulate, json=step).status_code, 403)
-                    case.assertFalse(manager.get(base).json()["shipments"][0]["simulation_steps"])
-                with patch.dict(os.environ, {"BOOKSTORE_GHN_SHOP_ID": "999"}):
-                    case.assertEqual(manager.post(simulate, json=step).status_code, 404)
-                case.assertEqual(manager.post(simulate, json=dict(step, status="GIAO_THANH_CONG")).status_code, 409)
-                case.assertEqual(manager.post(simulate, json=step).status_code, 200)
-                case.assertEqual(manager.post(simulate, json=step).status_code, 409)
-                for action in ("sync", "cancel", "label"):
-                    case.assertEqual(manager.post(prefix + "/" + action).status_code, 409)
+            case.assertEqual(manager.post(prefix + "/simulate", json={"status":"DA_LAY_HANG"}).status_code, 422)
+            case.assertNotIn("simulation_steps", manager.get(base).json()["shipments"][0])
+            db.cursor().execute("""
+                UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DANG_GIAO' WHERE MADH=?;
+                UPDATE dbo.VAN_DON SET TRANGTHAI='DA_LAY_HANG' WHERE MAVD=?;
+                INSERT dbo.LICH_SU_VAN_DON(MAVD, TRANGTHAI, MO_TA, DIEM_CAP_NHAT)
+                VALUES (?, 'DA_LAY_HANG', N'Thử nghiệm cũ', N'BookHub · mô phỏng staging');
+            """, placed.json()["order_code"], active["shipment_id"], active["shipment_id"])
+            with closing(app.state.online_db_factory()) as conn:
+                pending = ghn_tracking.pending_shipments(conn, ghn.require_config(), 0, 100)
+                case.assertIn(active["tracking_code"], [r[1] for r in pending])
+            provider = FakeGhn()
+            provider.orders[hue.shipments[-1]["client_order_code"]] = active["tracking_code"]
+            commands = []
+
+            def carrier(method, url, **kwargs):
+                if "/switch-status/" in url:
+                    case.assertEqual(method, "POST")
+                    case.assertEqual(kwargs["json"], {"order_codes":[active["tracking_code"]]})
+                    commands.append(url.rsplit("/", 1)[1])
+                    return httpx.Response(200, json={"code":200, "data":[
+                        {"order_code":active["tracking_code"], "result":True}]})
+                return provider(method, url, **kwargs)
+
+            with patch("backend.ghn.httpx.request", carrier):
+                response = manager.post(prefix + "/sync")
+                case.assertEqual(response.status_code, 200, response.text)
+                current = manager.get(base).json()
+                case.assertEqual(current["header"]["status"], "DANG_CHUAN_BI")
+                case.assertEqual(current["shipments"][0]["status"], "CHO_LAY_HANG")
+                case.assertEqual(current["shipments"][0]["ghn_actions"], ["cancel"])
+                case.assertEqual(manager.post(prefix + "/return").status_code, 409)
+                provider.status, provider.updated = "waiting_to_return", "2026-12-16T12:00:00Z"
                 auth = {"X-BookHub-GHN": os.environ["BOOKSTORE_GHN_WEBHOOK_SECRET"]}
                 event["OrderCode"] = active["tracking_code"]
-                case.assertFalse(shop.post(webhook, json=event, headers=auth).json()["updated"])
-                with closing(app.state.online_db_factory()) as conn:
-                    pending = ghn_tracking.pending_shipments(conn, ghn.require_config(), 0, 100)
-                    case.assertNotIn(active["tracking_code"], [r[1] for r in pending])
-                for status in ("DANG_LUU_KHO", "DANG_GIAO", "GIAO_THAT_BAI", "DANG_GIAO", "GIAO_THANH_CONG"):
-                    step = {"previous_status": step["status"], "status": status}
-                    result = manager.post(simulate, json=step)
-                    case.assertEqual(result.status_code, 200, result.text)
+                case.assertTrue(shop.post(webhook, json=event, headers=auth).json()["updated"])
                 current = manager.get(base).json()
-                case.assertTrue(current["shipments"][0]["simulated"])
-                case.assertEqual(current["shipments"][0]["ghn_status"], "ready_to_pick")
-                case.assertEqual(current["header"]["status"], "DA_GIAO")
+                case.assertEqual(current["shipments"][0]["ghn_actions"], ["redeliver", "return"])
+                case.assertEqual(warehouse.get(base).json()["shipments"][0]["ghn_actions"], [])
+                for action in ("redeliver", "return"):
+                    case.assertEqual(warehouse.post(prefix + "/" + action).status_code, 403)
+                    result = manager.post(prefix + "/" + action)
+                    case.assertEqual(result.status_code, 200, result.text)
+                    case.assertTrue(result.json()["accepted"])
+                    case.assertFalse(result.json()["updated"])
+                case.assertEqual(commands, ["storing", "return"])
+                case.assertEqual(manager.get(base).json()["shipments"][0]["ghn_status"], "waiting_to_return")
+                provider.status, provider.updated = "returned", "2026-12-17T12:00:00Z"
+                case.assertTrue(manager.post(prefix + "/sync").json()["updated"])
+                current = manager.get(base).json()
+                case.assertEqual(current["header"]["status"], "YEU_CAU_HOAN_TRA")
                 case.assertEqual(current["header"]["payment_status"], "COD_CHO_THU")
-                case.assertFalse(current["shipments"][0]["simulation_steps"])
-                http.assert_not_called()
+                case.assertEqual(current["shipments"][0]["ghn_actions"], [])
+                case.assertEqual(len(hue.shipments), 2)

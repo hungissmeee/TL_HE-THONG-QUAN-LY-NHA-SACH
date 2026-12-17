@@ -6287,9 +6287,6 @@ textarea:focus-visible {
 .online-shipment-form label{display:flex;flex-direction:column;gap:5px;font-size: 12px;color:var(--text-muted)}
 .online-shipment-form input{width:100%;min-width:0;height:36px;border:1px solid var(--border);border-radius:7px;padding:0 9px;background:var(--surface);color:var(--text-primary);font:inherit}
 .online-shipment-actions{display:flex;flex-wrap:wrap;gap:7px}
-.ghn-simulation{display:grid;gap:7px;border:1px dashed var(--border);padding:12px;border-radius:8px;background:var(--surface-hover)}
-.ghn-simulation strong,.ghn-simulated{font-size:13px;color:var(--text-primary)}
-.ghn-simulation small{color:var(--text-muted);line-height:1.5}
 .online-shipment-empty{border:1px dashed var(--border);border-radius:9px;padding:12px}
 @media(max-width:650px){.online-shipment-form{grid-template-columns:1fr}.online-shipment-top{align-items:flex-start;flex-direction:column}.online-shipment-card,.online-shipment-create{padding:10px}}
 
