@@ -337,6 +337,47 @@ class HueTests(unittest.TestCase):
             lookup("Thuận Hóa")
         self.assertFalse(self.provider.fees)
 
+    def test_invalid_service_responses_do_not_hide_any_of_the_six_ward_quotes(self):
+        self.provider.extra_wards = [(326, "Phường Vỹ Dạ"), (327, "Phường Thủy Xuân"), (328, "Phường An Cựu"),
+                                     (329, "Phường Thuận An"), (330, "Phường Phong Điền")]
+        cases = {
+            "NULL_DATA": httpx.Response(200, json={"code": 200, "data": None}),
+            "MISSING_DATA": httpx.Response(200, json={"code": 200}),
+            "EMPTY_BODY": httpx.Response(200, content=b""),
+            "INVALID_DATA_TYPE": httpx.Response(200, json={"code": 200, "data": {"private": 1}}),
+            "INVALID_ROW": httpx.Response(200, json={"code": 200, "data": [None]}),
+            "INVALID_SERVICE_TYPE": httpx.Response(200, json={"code": 200, "data": [{}]}),
+        }
+        responses = iter(cases.values())
+
+        def provider(method, url, **kwargs):
+            if url.endswith("/available-services"):
+                return next(responses)
+            return self.provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", provider), patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(check_ghn.main(["--hue-routes"]), 0)
+        text = output.getvalue()
+        for diagnostic in cases:
+            self.assertIn("services=" + diagnostic + " | fee=", text)
+        self.assertEqual(text.count("ward_id="), 6)
+        self.assertEqual(text.count("fee=26000"), 5)
+        self.assertIn("fee=SEND_WARD_IS_INVALID | preview=26000", text)
+        self.assertNotIn("private", text)
+        self.assertFalse(self.provider.shipments)
+
+    def test_hue_service_throttling_stops_without_extra_fee_calls(self):
+        def provider(method, url, **kwargs):
+            if url.endswith("/available-services"):
+                return httpx.Response(429, json={"code": 429})
+            return self.provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", provider), patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(check_ghn.main(["--hue-routes"]), 1)
+        self.assertIn("services=429", output.getvalue())
+        self.assertFalse(self.provider.fees)
+        self.assertFalse(self.provider.previews)
+
     def test_hue_route_comparison_uses_distinct_two_level_addresses_on_staging_only(self):
         self.provider.extra_wards = [(326, "Phường Vỹ Dạ"), (327, "Phường Thủy Xuân"), (328, "Phường An Cựu"),
                                      (329, "Phường Thuận An"), (330, "Phường Phong Điền")]

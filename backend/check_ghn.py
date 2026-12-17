@@ -132,7 +132,9 @@ def service_available(config: ghn.Config, district: int, route: dict, service: i
     services = ghn.request(config, ghn.SERVICES_PATH, body={
         "shop_id": config.shop_id, "from_district": district, **route,
     })
-    return any(item.get("service_type_id") == service for item in services)
+    if any(type(item.get("service_type_id")) is not int for item in services):
+        raise ghn.InvalidResponse(reason="INVALID_SERVICE_TYPE")
+    return any(item["service_type_id"] == service for item in services)
 
 
 def check_services(config: ghn.Config, district: int, route: dict, service: int) -> None:
@@ -242,11 +244,20 @@ def _service_probe(config, district, route, service):
         return "NO_PICKUP_DISTRICT"
     try:
         return "OK" if service_available(config, district, route, service) else "NOT_LISTED"
+    except ghn.InvalidResponse as exc:
+        return exc.reason
     except ghn.RejectedRequest as exc:
-        # A mapping error on available-services does not prove that fee will fail.
-        if exc.http_status != 400 or exc.status_code != 422:
+        if _account_unavailable(exc):
             raise
         return exc.ghn_code or f"HTTP_{exc.http_status}"
+    except HTTPException as exc:
+        return f"HTTP_{exc.status_code}"
+
+
+def _account_unavailable(exc: ghn.RejectedRequest) -> bool:
+    return (exc.http_status in (401, 403, 429) or exc.status_code == 503
+            or exc.ghn_code in ("TOKEN_IS_INVALID", "UNAUTHORIZED", "CLIENT_NOT_OWNER_OF_SHOP",
+                                "CLIENT_NOT_BELONG_OF_SHOP", "SHOP_NO_ACTIVE"))
 
 
 def check_hue_routes(config: ghn.Config) -> bool:
@@ -260,12 +271,14 @@ def check_hue_routes(config: ghn.Config) -> bool:
     ok = True
     for name, street in HUE_ROUTES:
         label = "Phường " + name
-        reason = None
+        stage = "catalog"
         try:
             location = ghn.named_location(config, "Huế", label, ward_spellings=HUE_SPELLINGS.get(name, ()))
             label = f"{location.ward} | ward_id={location.ward_id}"
+            stage = "services"
             services = _service_probe(config, district, location.route(street), package["service_type_id"])
             label += f" | services={services}"
+            stage = "fee"
             try:
                 fee, result = ghn.price_destination(config, location, street, package, 150000, "COD")
                 print(f"[GHN] {label} | fee={fee} | format={result.spelling}")
@@ -273,20 +286,25 @@ def check_hue_routes(config: ghn.Config) -> bool:
             except ghn.RejectedRequest as exc:
                 if not ghn.ward_rejected(exc):
                     raise
-                reason = exc.ghn_code
+                label += f" | fee={exc.ghn_code}"
+            stage = "preview"
             # Same public test contact as GHN's staging preview documentation.
             fee, result = ghn.price_destination(config, location, street, package, 150000, "COD",
                                                 contact=("BookHub Test", "0987654321"))
-            print(f"[GHN] {label} | fee={reason} | preview={fee} | format={result.spelling}")
+            print(f"[GHN] {label} | preview={fee} | format={result.spelling}")
         except ghn.RejectedRequest as exc:
             ok = False
-            stage = f"fee={reason} | preview" if reason else exc.operation
             print(f"[GHN] {label} | {stage}={exc.ghn_code or exc.http_status}")
-            if exc.status_code != 422:
+            if _account_unavailable(exc) or (stage == "catalog" and exc.status_code != 422):
+                break
+        except ghn.InvalidResponse as exc:
+            ok = False
+            print(f"[GHN] {label} | {stage}={exc.reason}")
+            if stage == "catalog":
                 break
         except HTTPException as exc:
             ok = False
-            print(f"[GHN] {label} | {exc.detail}")
+            print(f"[GHN] {label} | {stage}={exc.detail}")
             if exc.status_code != 422:
                 break
     return ok

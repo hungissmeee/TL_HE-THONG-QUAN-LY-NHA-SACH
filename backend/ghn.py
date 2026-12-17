@@ -97,7 +97,8 @@ def require_config() -> Config:
 class InvalidResponse(HTTPException):
     """A successful HTTP response with an unexpected payload."""
 
-    def __init__(self, detail="Phản hồi GHN không hợp lệ. Hãy kiểm tra lại trên GHN."):
+    def __init__(self, detail="Phản hồi GHN không hợp lệ. Hãy kiểm tra lại trên GHN.", *, reason="INVALID_RESPONSE"):
+        self.reason = reason  # Fixed local diagnostic, never the carrier response body.
         super().__init__(502, detail)
 
 
@@ -220,7 +221,9 @@ def request(config: Account, path: str, *, query=None, body=None, budget: FeeBud
         result = None
     if not isinstance(result, dict):
         if response.is_success:
-            raise InvalidResponse(f"GHN không trả về đối tượng JSON khi {OPERATIONS.get(path, 'xử lý yêu cầu')}.")
+            reason = "EMPTY_BODY" if not response.content.strip() else "INVALID_JSON_OBJECT"
+            raise InvalidResponse(f"GHN không trả về đối tượng JSON khi {OPERATIONS.get(path, 'xử lý yêu cầu')}.",
+                                  reason=reason)
         result = {}
     if not response.is_success or result.get("code") != 200:
         raise RejectedRequest(path, response.status_code, result)
@@ -232,8 +235,14 @@ def request(config: Account, path: str, *, query=None, body=None, budget: FeeBud
             raise InvalidResponse("GHN trả về trường data sai định dạng khi liệt kê cửa hàng.")
         return data
     expected = list if "/master-data/" in path or path.endswith("/cancel") or path == SERVICES_PATH else dict
-    if not isinstance(data, expected) or (expected is list and not all(isinstance(i, dict) for i in data)):
-        raise InvalidResponse()
+    if "data" not in result:
+        raise InvalidResponse(reason="MISSING_DATA")
+    if data is None:
+        raise InvalidResponse(reason="NULL_DATA")
+    if not isinstance(data, expected):
+        raise InvalidResponse(reason="INVALID_DATA_TYPE")
+    if expected is list and not all(isinstance(i, dict) for i in data):
+        raise InvalidResponse(reason="INVALID_ROW")
     return data
 
 

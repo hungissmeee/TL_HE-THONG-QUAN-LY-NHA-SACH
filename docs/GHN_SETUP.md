@@ -45,6 +45,8 @@ Lệnh lấy mã phường đang hoạt động từ danh mục GHN và thử c�
 
 Mỗi dòng ghi `ward_id`, `services`, `fee` và, nếu có, `preview`. Cột `services` gọi [Lấy dịch vụ](https://developer.ghn.vn/vi/docs/master-data/get-service) một lần cho địa chỉ gốc trước khi thử phí. `OK` cho biết có dịch vụ hàng nhẹ, `NOT_LISTED` là không thấy dịch vụ này, `NO_PICKUP_DISTRICT` là thiếu mã quận/huyện của kho, còn `WARD_IS_INVALID` cho biết GHN không xác định được quận/huyện từ địa chỉ mới. Đây là phép so sánh riêng trong lệnh kiểm tra, không dùng kết quả này để tính tiền hoặc chặn lấy phí trên web.
 
+Nếu GHN trả HTTP 200, `EMPTY_BODY` là nội dung phản hồi rỗng, `MISSING_DATA` là thiếu trường `data`, còn `NULL_DATA` là `data: null`. `INVALID_DATA_TYPE`, `INVALID_ROW` và `INVALID_SERVICE_TYPE` cho biết cấu trúc dữ liệu sai. Danh sách dịch vụ không đọc được vẫn cho phép thử tính phí riêng. Khi gặp lỗi tài khoản hoặc giới hạn yêu cầu, lệnh dừng để tránh gửi thêm.
+
 Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, `format` cho biết cách viết được chấp nhận. `original` dùng tên gốc, `city` dùng “Thành phố Huế”, `tp` dùng “TP. Huế”, còn `number` dùng “Thành phố Huế” và thay đổi tiền tố “Số” trước số nhà. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
 
 ## Cài đặt trên môi trường thử nghiệm
