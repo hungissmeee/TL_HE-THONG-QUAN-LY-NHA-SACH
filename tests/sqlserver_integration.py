@@ -207,6 +207,29 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 ).fetchone()[0], 150)
                 cursor.close()
 
+    def test_install_refuses_an_existing_database_and_objects_reject_legacy_addresses(self):
+        # Use fresh connections because SSMS-style scripts set NOEXEC on failure.
+        db = connect()
+        self.addCleanup(db.close)
+        with self.assertRaisesRegex(RuntimeError, "đã tồn tại"):
+            execute_file(db, "database/script.sql")
+
+        legacy = connect()
+        self.addCleanup(legacy.close)
+        execute_batches(legacy, """
+            CREATE DATABASE CSDLQLNHASACH_CI_ADDRESS;
+            GO
+            USE CSDLQLNHASACH_CI_ADDRESS;
+            GO
+            CREATE TABLE dbo.DIA_CHI_KHACH_HANG (MA_XA CHAR(5) NOT NULL);
+            INSERT dbo.DIA_CHI_KHACH_HANG VALUES ('00001');
+        """, "legacy address fixture")
+        with self.assertRaisesRegex(RuntimeError, "GHN v3"):
+            execute_file(legacy, "database/sql_objects.sql", {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_ADDRESS"})
+        probe = connect("CSDLQLNHASACH_CI_ADDRESS")
+        self.addCleanup(probe.close)
+        self.assertEqual(probe.cursor().execute("SELECT MA_XA FROM dbo.DIA_CHI_KHACH_HANG").fetchone()[0], "00001")
+
     def test_fresh_install_schema_has_no_redundant_header_attributes(self):
         cursor = self.database.cursor()
         try:
@@ -240,16 +263,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cursor.close()
 
     def test_upgrade_preserves_legacy_orders_and_redelivery_on_rerun(self):
-        # The only table definition changed since 28d90c4 was the hold deadline
-        # and its two new columns. Keep the fresh-install database independent.
+        # Reproduce only the older inventory hold layout on a separate database.
+        # This does not convert historical addresses to GHN IDs.
         legacy = connect()
         self.addCleanup(legacy.close)
         db = {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_UPGRADE"}
         execute_file(legacy, "database/script.sql", {
             **db,
             """HAN_GIU DATETIME2(3) NULL, -- NULL sau thanh toán hoặc xác nhận COD
-        GIAVON_XUAT DECIMAL(15,2) NULL,
-        NGAY_NHAP_LAI DATETIME2(3) NULL,""": "HAN_GIU DATETIME2(3) NOT NULL,",
+    GIAVON_XUAT DECIMAL(15,2) NULL,
+    NGAY_NHAP_LAI DATETIME2(3) NULL,""": "HAN_GIU DATETIME2(3) NOT NULL,",
         })
         execute_batches(legacy, """
             INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
@@ -1190,7 +1213,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "receiver_email": registration["email"],
             "ghn_province_id": 17,
             "ghn_ward_id": 10101,
-            "address_detail": "88 Nguyễn Văn Linh",
+            "address_detail": "88 Nguyễn Văn Linh, Phường Hải Châu, TP. Đà Nẵng",
             "note": "Customer save address integration test",
             "payment_method": "COD",
             "save_address": True,
@@ -1227,16 +1250,22 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             saved_address, = client.get(address_path).json()["items"]
             self.assertEqual((saved_address["ghn_province_id"], saved_address["ghn_ward_id"]), (17, 10101))
             self.assertFalse(saved_address["requires_update"])
+            self.assertEqual(saved_address["address_detail"], "88 Nguyễn Văn Linh")
             address = dict(full_name=registration["full_name"], phone=registration["phone"],
-                           ghn_province_id=17, ghn_ward_id=10101, address_detail="12 Nguyễn Văn Linh")
+                           ghn_province_id=17, ghn_ward_id=10101,
+                           address_detail="12 Nguyễn Văn Linh, căn 3, Phường Hải Châu, Đà Nẵng")
             headers = {"X-CSRF-Token": csrf}
             added_address = client.post(address_path, json=address, headers=headers)
             self.assertEqual(added_address.status_code, 201, added_address.text)
+            self.assertEqual(added_address.json()["item"]["address_detail"], "12 Nguyễn Văn Linh, căn 3")
             item_path = address_path + "/" + str(added_address.json()["item"]["address_id"])
             rejected = client.put(item_path, json=dict(address, ghn_ward_id=999), headers=headers)
             self.assertEqual(rejected.status_code, 422, rejected.text)
-            updated = client.put(item_path, json=dict(address, address_detail="16 Nguyễn Văn Linh"), headers=headers)
+            blank = client.put(item_path, json=dict(address, address_detail="Phường Hải Châu, Đà Nẵng"), headers=headers)
+            self.assertEqual(blank.status_code, 422)
+            updated = client.put(item_path, json=dict(address, address_detail="16 Nguyễn Văn Linh, Đà Nẵng"), headers=headers)
             self.assertEqual(updated.status_code, 200, updated.text)
+            self.assertEqual(updated.json()["item"]["address_detail"], "16 Nguyễn Văn Linh")
             self.assertEqual(updated.json()["item"]["ghn_ward_id"], 10101)
             self.assertEqual(client.delete(item_path, headers=headers).status_code, 200)
             changed = client.put(address_path + "/" + str(saved_address["address_id"]),
@@ -1244,7 +1273,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(changed.status_code, 200, changed.text)
             receiver = client.get("/api/v1/storefront/orders/" + order_code).json()["receiver"]
             self.assertEqual((receiver["ghn_province_id"], receiver["ghn_ward_id"]), (17, 10101))
-            self.assertEqual(receiver["address"], order_payload["address_detail"])
+            self.assertEqual(receiver["address"], "88 Nguyễn Văn Linh")
+            self.assertEqual((receiver["ward"], receiver["province"]), ("Phường Hải Châu", "Đà Nẵng"))
+            self.assertNotIn("district", receiver)
 
 
             cursor = self.database.cursor()
@@ -1314,6 +1345,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 headers={"X-CSRF-Token": csrf},
             )
             self.assertEqual(guest_lookup.status_code, 200, guest_lookup.text)
+            self.assertEqual(guest_lookup.json()["item"]["receiver"], receiver)
             self.assertEqual(
                 guest_lookup.json()["item"]["tracking"]["tracking_code"],
                 "GHN-CUSTOMER-TRACK-001",

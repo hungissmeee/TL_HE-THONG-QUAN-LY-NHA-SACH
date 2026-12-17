@@ -202,8 +202,8 @@ def get_online_order(
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
-                   D.TINH_THANH, CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN,
-                   D.PHUONG_XA, D.DIA_CHI_GIAO_HANG, D.GHICHU,
+                   D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.TINH_THANH, D.PHUONG_XA,
+                   D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT
             FROM dbo.DON_HANG_ONLINE D
@@ -313,13 +313,15 @@ def get_online_order(
             })
         return {
             "header": {
-                "order_code": row[0], "customer_code": row[1], "created_at": row[2],
-                "status": row[3], "payment_status": row[4],
-                "receiver_name": row[5], "receiver_phone": row[6], "receiver_email": row[7],
-                "province": row[8], "district": row[9], "ward": row[10],
-                "address": row[11], "note": row[12], "subtotal": row[13],
-                "discount": row[14], "shipping_fee": row[15], "total": row[16],
-                "employee_code": row[17], "updated_at": row[18],
+                "order_code": row.MADH, "customer_code": row.MAKH, "created_at": row.NGAYDAT,
+                "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
+                "receiver_name": row.TEN_NGUOI_NHAN, "receiver_phone": row.SDT_NGUOI_NHAN,
+                "receiver_email": row.EMAIL_NGUOI_NHAN,
+                "ghn_province_id": row.GHN_PROVINCE_ID, "ghn_ward_id": row.GHN_WARD_ID,
+                "province": row.TINH_THANH, "ward": row.PHUONG_XA, "address": row.DIA_CHI_GIAO_HANG,
+                "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
+                "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
+                "employee_code": row.MANV_XULY, "updated_at": row.NGAYCAPNHAT,
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,

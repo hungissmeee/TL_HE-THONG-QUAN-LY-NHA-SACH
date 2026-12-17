@@ -29,6 +29,15 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertNotIn("database/migrations", self.script.lower())
         self.assertNotIn("database/migrations", self.objects.lower())
 
+    def test_new_database_defines_each_table_and_index_once(self):
+        self.assertIn("IF DB_ID(N'CSDLQLNHASACH') IS NOT NULL", self.script)
+        self.assertNotIn("IF OBJECT_ID(", self.script)
+        self.assertNotIn("FROM sys.indexes", self.script)
+        for pattern in (r"CREATE TABLE dbo\.(\w+)", r"CREATE (?:UNIQUE )?INDEX (\w+)"):
+            declarations = re.findall(pattern, self.script, re.IGNORECASE)
+            self.assertTrue(declarations)
+            self.assertEqual(len(declarations), len(set(declarations)))
+
     def test_online_install_keeps_counter_sales_tables_separate(self):
         self.assertNotRegex(
             self.script,
@@ -58,7 +67,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_customer_login_is_stored_in_customer_profile_table(self):
         start = self.script.index("CREATE TABLE dbo.KHACH_HANG")
-        end = self.script.index("END;", start)
+        end = self.script.index(");", start)
         customer = self.script[start:end]
         self.assertIn("MATKHAU_HASH VARCHAR(255) NULL", customer)
         self.assertIn("EMAIL_DA_XAC_THUC", customer)

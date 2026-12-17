@@ -1,16 +1,24 @@
-# Cấu hình SQL Login dịch vụ cho BookHub Online
+# Cài đặt SQL Server cho BookHub Online
 
-Tài liệu này hướng dẫn tạo và kiểm tra tài khoản SQL Server riêng mà Shop dùng để truy cập database. Không dùng tài khoản `admin` hoặc SQL Login của nhân viên cho kết nối storefront.
+Bản cài mới chỉ cần hai file SQL cùng phiên bản với backend. Dùng SQL Server 2017 trở lên với compatibility level tối thiểu 130. Bộ kiểm thử tích hợp chạy trên SQL Server 2022.
+
+| Thứ tự | File | Nội dung |
+| --- | --- | --- |
+| 1 | [script.sql](../database/script.sql) | Tạo database, bảng, chỉ mục, tài khoản và quyền trên bảng |
+| 2 | [sql_objects.sql](../database/sql_objects.sql) | Cài view, thủ tục, trigger và các quyền liên quan |
+
+Shop kết nối bằng SQL Login `bookhub_online_api`. Dùng tài khoản nhân viên riêng để đăng nhập trang quản trị.
 
 ## 1. Khởi tạo database mới
 
-Mở SQL Server Management Studio bằng tài khoản DBA/sysadmin và làm theo đúng thứ tự:
+Mở SQL Server Management Studio bằng tài khoản DBA/sysadmin.
 
-1. Sao lưu/đảm bảo đang cài lên SQL Server thử nghiệm hoặc instance mới.
+1. Kiểm tra instance đang chọn chưa có database `CSDLQLNHASACH`. Nếu đã có, giữ nguyên database và chọn instance khác để thử bản cài mới.
 2. Mở `database/script.sql` trong SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Nếu mật khẩu có dấu nháy đơn, hãy viết hai dấu nháy đơn liên tiếp. Hai biến lần lượt dành cho `admin` và `bookhub_online_api`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chạy toàn bộ `database/script.sql`. Script tạo database `CSDLQLNHASACH`, schema gốc, role và SQL Login/User dịch vụ. Script chủ ý dừng nếu database `CSDLQLNHASACH` đã tồn tại; không dùng nó để nâng cấp database đang vận hành.
 4. Chọn database `CSDLQLNHASACH` rồi chạy toàn bộ `database/sql_objects.sql` để cài view, stored procedure, trigger và quyền SQL.
-5. [Cấu hình GHN](GHN_SETUP.md) rồi chạy `python -m backend.check_ghn`. Các bảng và quyền GHN nằm trong `script.sql`. Thủ tục `sp_DongBoGHN` nằm trong `sql_objects.sql`.
+5. Điền cấu hình ở mục 2 và [cấu hình GHN](GHN_SETUP.md). Chạy `python -m backend.check_ghn` để kiểm tra kết nối và cấu trúc SQL.
+6. Nếu cần dữ liệu thử nghiệm, [tạo lại bộ mẫu](../database/seeds/README.md) theo đúng phiên bản này. Giữ riêng các file dữ liệu mẫu cũ có mã xã quốc gia để đối chiếu khi chuyển đổi.
 
 ### Database đã có dữ liệu
 
@@ -58,7 +66,7 @@ SELECT
 REVERT;
 ```
 
-Tài khoản dịch vụ phải là thành viên của `rl_OnlineStoreApi` và **không** được thuộc `db_owner`, `rl_QuanLy`, `rl_ThuNgan`, `rl_NhanVienKho` hoặc `rl_KeToan`. Script `database/sql_objects.sql` cấp quyền theo allow-list: đọc dữ liệu công khai/giỏ hàng, thao tác checkout, session và payment metadata; không cho đọc giá nhập hoặc tự ý sửa tồn kho.
+Tài khoản dịch vụ phải là thành viên của `rl_OnlineStoreApi` và **không** được thuộc `db_owner`, `rl_QuanLy`, `rl_ThuNgan`, `rl_NhanVienKho` hoặc `rl_KeToan`. Hai file cài đặt chỉ cấp cho Shop các quyền cần thiết để đọc danh mục, quản lý giỏ hàng, đặt hàng, lưu phiên và ghi nhận thanh toán. Shop không được đọc giá nhập hoặc tự ý sửa tồn kho.
 
 Không cấp thêm quyền rộng như `db_datareader`, `db_datawriter` hay `db_owner` cho tài khoản này. Nếu kiểm tra role trả về sai, dừng triển khai và sửa role membership trước khi mở Shop.
 
@@ -71,19 +79,12 @@ Không cấp thêm quyền rộng như `db_datareader`, `db_datawriter` hay `db_
 
 Caddy chỉ mở cổng 80/443. Không forward các cổng SQL Server 1433, FastAPI 8000, Admin static server 12345 hoặc Vite 5173 ra Internet.
 
-## 5. Phạm vi nâng cấp
+## 5. Cách lưu dữ liệu trong bản cài mới
 
-Dùng `database/script.sql` duy nhất khi tạo cơ sở dữ liệu mới theo mục 1. Với BookHub Online đã có đủ bảng và cột của bản `28d90c4`, làm theo phần **Cập nhật từ bản BookHub Online đã có dữ liệu**. Script nâng cấp giữ hàng không chuyển đổi cấu trúc Desktop, địa chỉ cũ hoặc quan hệ danh mục sách cũ.
+Các file `upgrade_online_fulfillment.sql` và `remove_product_slug.sql` dành cho phiên bản cũ. Bỏ qua cả hai khi cài mới. Chúng không chuyển đổi địa chỉ sang GHN v3.
 
-Kết quả cuối của `database/upgrade_online_fulfillment.sql` liệt kê các đơn đang xử lý cần đối soát. Kiểm tra đơn thiếu chi tiết, thiếu dòng giữ hàng, sai số lượng, đã hết hạn hoặc có sản phẩm mà tổng giữ vượt tồn thực tế. Khi nhiều đơn giữ cùng một mặt hàng bị thiếu, danh sách sẽ bao gồm tất cả đơn liên quan. Đối chiếu hàng thực tế và chứng từ trước khi quyết định bổ sung hàng hoặc hủy và hoàn tiền. Script không tự chọn đơn ưu tiên.
-
-Có thể chạy lại trên bản thử nghiệm. Đơn đã duyệt giao lại vẫn ở trạng thái đang giao trong khi chờ lập vận đơn mới. Kiểm thử SQL Server tạo riêng database thử nghiệm cho cấu trúc cũ và chạy lại cả hai script để kiểm tra điều này.
-
-Trước khi triển khai phiên bản bỏ cột `SLUG` trên database đã chạy từ phiên bản cũ, hãy backup dữ liệu và chạy `database/remove_product_slug.sql` bằng DBA. File thu hồi quyền cột cũ, xóa chỉ mục `UX_SAN_PHAM_SLUG`, rồi xóa cột; cần chạy trước khi deploy backend mới. Không chạy file này nếu vẫn triển khai mã nguồn cũ đang phụ thuộc `SLUG`.
-
-Trong mô hình dữ liệu mới:
 - Sách liên kết với nhiều danh mục qua `THUOC_DMS`; không còn cột danh mục đơn `SACH.MADMS`.
-- Sổ địa chỉ và đơn hàng cùng lưu `GHN_PROVINCE_ID`, `GHN_WARD_ID`, `TINH_THANH` và `PHUONG_XA`. Backend xác thực cặp mã với GHN. Đơn hàng giữ nguyên địa chỉ đã chốt khi sổ địa chỉ thay đổi. Môi trường được lưu ở `DIA_CHI_KHACH_HANG` và `GHN_DON_HANG` để tránh dùng nhầm mã staging và production.
+- Sổ địa chỉ và đơn hàng cùng lưu `GHN_PROVINCE_ID`, `GHN_WARD_ID`, `TINH_THANH` và `PHUONG_XA`. Backend xác thực cặp mã với GHN. Cột `DIACHI_CHI_TIET` của sổ địa chỉ và `DIA_CHI_GIAO_HANG` của đơn chỉ chứa số nhà, đường, căn hộ hoặc thôn/ấp. Đơn hàng giữ nguyên địa chỉ đã chốt khi sổ địa chỉ thay đổi. Môi trường được lưu ở `DIA_CHI_KHACH_HANG` và `GHN_DON_HANG` để tránh dùng nhầm mã staging và production.
 - Tổng tiền phiếu nhập được tính từ chi tiết phiếu nhập qua `vw_DanhSachPhieuNhap`; tổng tiền đơn online được tính từ chi tiết đơn qua `vw_TongTienDonHangOnline`. Không lưu lại các tổng này trên bảng header.
 - URL sản phẩm được tự sinh từ tên đã bỏ dấu và mã sản phẩm, ví dụ `/products/bo-but-mau-sp002`. Không lưu slug/URL trong bảng `SAN_PHAM`; mã sản phẩm ở cuối URL giúp phân biệt sản phẩm trùng tên.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.

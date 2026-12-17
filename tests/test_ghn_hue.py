@@ -104,12 +104,29 @@ class HueTests(unittest.TestCase):
         payload = AddressWrite(full_name="BookHub CI", phone="0900000000", address_detail="16 Lê Lợi",
                                ghn_province_id=1234, ghn_ward_id=321)
         with patch.object(ghn, "_match", side_effect=AssertionError("No name lookup")):
-            env, location = _address_to_save(cursor, payload)
+            env, location, street = _address_to_save(cursor, payload)
         self.assertEqual(env, "staging")
+        self.assertEqual(street, "16 Lê Lợi")
         self.assertEqual(location, ghn.Location(1234, 321, "Huế", "Phường Thuận Hóa"))
         cursor.fetchall.assert_not_called()
         with self.assertRaises(HTTPException):
             _address_to_save(cursor, payload.model_copy(update={"ghn_ward_id": 325}))
+
+    def test_only_store_the_street_that_was_quoted(self):
+        cursor = Mock()
+        cursor.fetchone.return_value = (4, 4, 4, 4)
+        address = AddressWrite(full_name="BookHub CI", phone="0900000000",
+                               ghn_province_id=1234, ghn_ward_id=321,
+                               address_detail="16 Lê Lợi, căn 5, Phường Thuận Hóa, TP. Huế")
+        _, location, street = _address_to_save(cursor, address)
+        self.assertEqual(street, "16 Lê Lợi, căn 5")
+        self.assertEqual(location.route(address.address_detail), location.route(street))
+        repeated = address.address_detail + ", Phường Thuận Hóa, Huế"
+        self.assertEqual(location.route(repeated), location.route(street))
+        for invalid in ("Phường Thuận Hóa, Huế", "a," * 100, "\U0001F338" * 128):
+            with self.subTest(invalid=invalid), self.assertRaises(HTTPException) as error:
+                _address_to_save(cursor, address.model_copy(update={"address_detail": invalid}))
+            self.assertEqual(error.exception.status_code, 422)
 
     def test_hue_probe_does_not_change_the_ward_when_ghn_rejects_it(self):
         with patch.object(check_ghn, "problems", return_value=[]), patch("sys.stdout", new_callable=io.StringIO) as output:

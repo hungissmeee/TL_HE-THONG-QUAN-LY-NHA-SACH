@@ -1,21 +1,38 @@
 /*
-    SQL OBJECTS - VIEWS, STORED PROCEDURES, TRIGGERS VA QUYEN
-    Chay sau database/script.sql tren database moi.
-    Yeu cau SQL Server 2016 SP1 tro len (CREATE OR ALTER, OPENJSON).
-    Co the chay lai de cap nhat cac View, Stored Procedure va Trigger.
+    Chạy sau script.sql trên SQL Server 2017 trở lên.
+    Có thể chạy lại trên cùng cấu trúc để cập nhật view, thủ tục, trigger và quyền.
 */
 USE CSDLQLNHASACH;
 GO
 
--- OPENJSON yêu cầu compatibility level 130; CREATE OR ALTER yêu cầu SQL Server 2016 SP1+.
-DECLARE @DatabaseCompatibilityLevel INT =
-    (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME());
+-- SSMS có thể tiếp tục chạy các batch sau GO dù batch hiện tại báo lỗi.
+-- Kiểm tra trước lệnh GRANT hoặc CREATE OR ALTER đầu tiên.
+IF DB_NAME() <> N'CSDLQLNHASACH'
+   OR OBJECT_ID(N'dbo.GHN_DON_HANG', N'U') IS NULL
+   OR OBJECT_ID(N'dbo.GHN_VAN_DON', N'U') IS NULL
+   OR NOT EXISTS (
+       SELECT 1 FROM sys.columns
+       WHERE object_id = OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG')
+         AND name = N'MOI_TRUONG'
+   )
+   OR (SELECT COUNT(*) FROM sys.columns
+       WHERE object_id IN (OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG'), OBJECT_ID(N'dbo.DON_HANG_ONLINE'))
+         AND name IN (N'GHN_PROVINCE_ID', N'GHN_WARD_ID')) <> 4
+BEGIN
+    RAISERROR(N'Chưa có cấu trúc địa chỉ GHN v3. Kiểm tra bản cài mới. Nếu có dữ liệu cũ, hãy sao lưu và chuyển đổi riêng.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
+END;
 
-IF @DatabaseCompatibilityLevel < 130
-    THROW 53000, N'CSDLQLNHASACH cần compatibility level tối thiểu 130 để dùng OPENJSON.', 1;
+IF CONVERT(INT, SERVERPROPERTY('ProductMajorVersion')) < 14
+   OR (SELECT compatibility_level FROM sys.databases WHERE database_id = DB_ID()) < 130
+BEGIN
+    RAISERROR(N'Cần SQL Server 2017 trở lên và compatibility level tối thiểu 130 cho STRING_AGG và OPENJSON.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
+END;
 GO
 
-/* FINAL SCHEMA CONTRACT: tables are created by database/script.sql. */
 GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
 GRANT SELECT (MADMS, TENDMS) ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi;
@@ -4943,4 +4960,7 @@ BEGIN
 END;
 GO
 GRANT EXECUTE ON OBJECT::dbo.sp_DongBoGHN TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;
+GO
+
+SET NOEXEC OFF;
 GO

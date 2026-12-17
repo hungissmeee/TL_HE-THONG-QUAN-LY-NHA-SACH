@@ -379,13 +379,21 @@ def _sign(config, info, payload, session_hash):
 def street_detail(street: str, ward: str, province: str) -> str:
     """Remove only matching administrative suffixes of a pasted full address."""
     parts = [" ".join(part.split()) for part in street.split(",") if part.strip()]
-    if parts and _region_name(parts[-1], province=True) == _region_name(province, province=True):
-        parts.pop()
-    if parts and _region_name(parts[-1]) == _region_name(ward):
-        parts.pop()
+    # A full address can have been pasted and then expanded again by an older UI.
+    # The stored street must still be the same when the parcel is dispatched.
+    while parts:
+        if _region_name(parts[-1], province=True) == _region_name(province, province=True):
+            parts.pop()
+        elif _region_name(parts[-1]) == _region_name(ward):
+            parts.pop()
+        else:
+            break
     if not parts:
         raise HTTPException(422, "Vui lòng nhập số nhà, tên đường hoặc thôn/ấp để GHN xác định điểm giao.")
-    return ", ".join(parts)
+    detail = ", ".join(parts)
+    if len(detail.encode("utf-16-le")) > 2 * 255:
+        raise HTTPException(422, "Địa chỉ chi tiết quá dài. Vui lòng rút gọn số nhà, tên đường hoặc thôn/ấp.")
+    return detail
 
 
 def delivery_address(street: str, ward: str, province: str) -> str:

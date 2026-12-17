@@ -116,7 +116,7 @@ class SqlServerObjectTests(unittest.TestCase):
 
     def test_customer_accounts_are_stored_in_the_customer_profile(self):
         start = self.script.index("CREATE TABLE dbo.KHACH_HANG")
-        end = self.script.index("END;", start)
+        end = self.script.index(");", start)
         customer = self.script[start:end]
         self.assertIn("MATKHAU_HASH VARCHAR(255) NULL", customer)
         self.assertIn("EMAIL_DA_XAC_THUC", customer)

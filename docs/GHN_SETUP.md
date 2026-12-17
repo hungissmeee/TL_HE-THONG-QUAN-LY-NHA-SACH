@@ -93,7 +93,7 @@ Lệnh `python -m backend.check_ghn --api` mở một tiến trình mới. Backe
 2. Nếu dòng này báo `khác .env`, kiểm tra các biến được nêu tên trong môi trường chạy backend. Biến đã đặt ở tiến trình được ưu tiên hơn giá trị trong tệp. Backend không tự đổi cửa hàng khi đang chạy.
 3. Nếu cấu hình khớp, có thể thử riêng thao tác **Lấy phí GHN** với COD và địa chỉ mẫu `15 Thùy Vân, Phường Vũng Tàu, Hồ Chí Minh`. Giữ nguyên giỏ hàng, không đặt đơn. Nếu chỉ địa chỉ mẫu lấy được phí, kiểm tra tuyến và cách ghi địa chỉ giao thật. Khôi phục địa chỉ giao thật trước khi đặt hàng.
 
-Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn/ấp hoặc tòa nhà. BookHub ghép tên phường/xã và tỉnh/thành đã chọn khi báo giá và tạo vận đơn. Nếu dán địa chỉ đầy đủ, các thành phần trùng khớp ở cuối địa chỉ, phân tách bằng dấu phẩy, chỉ được gửi một lần. Khi GHN không xác định được tuyến, BookHub giữ nguyên điểm giao và không thay bằng phí của tuyến khác.
+Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn/ấp hoặc tòa nhà. BookHub ghép tên phường/xã và tỉnh/thành đã chọn khi báo giá và tạo vận đơn. Ví dụ, với `16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế`, nếu hai cấp đã chọn trùng khớp, BookHub lưu `16 Lê Lợi` vào phần chi tiết. Sổ địa chỉ, đơn hàng và vận đơn chỉ hiển thị mỗi cấp một lần. Khi GHN không xác định được tuyến, BookHub giữ nguyên điểm giao và không thay bằng phí của tuyến khác.
 
 ## Kiểm tra từ giỏ hàng đến giao hàng
 

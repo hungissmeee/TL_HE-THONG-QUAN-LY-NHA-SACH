@@ -55,7 +55,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 - Windows 10/11 hoặc Windows Server cho launcher triển khai hiện tại.
 - Python 3.11 trở lên.
 - Node.js 20 trở lên.
-- Microsoft SQL Server và Microsoft ODBC Driver 18 for SQL Server.
+- Microsoft SQL Server 2017 trở lên và Microsoft ODBC Driver 18 for SQL Server.
 - Caddy khi chạy cấu hình tích hợp qua `start.ps1`.
 - Tài khoản SQL Server có quyền DBA/sysadmin để cài đặt schema và đối tượng SQL.
 

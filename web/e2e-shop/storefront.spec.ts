@@ -23,9 +23,8 @@ const legacyAddress={address_id:3,full_name:"Nguyễn An",phone:"0912345678",pro
   address_detail:"99 Nguyễn Văn Linh",is_default:true,note:"Địa chỉ trước khi sắp xếp"};
 const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
   subtotal:150000,discount:0,shipping_fee:30000,total:180000,
-  receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:null,ward:"Phường Hải Châu",
-    address:"12 Nguyễn Văn Linh",ghn_province_id:1000017,ghn_ward_id:1000101,commune:"Phường Hải Châu",
-    requires_update:false},
+  receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",ward:"Phường Hải Châu",
+    address:"12 Nguyễn Văn Linh",ghn_province_id:1000017,ghn_ward_id:1000101},
   note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
   status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],
   tracking:{
@@ -496,7 +495,7 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
   await expect(timeline.nth(0)).toContainText("10:00 14-12-2026");
   await expect(timeline.nth(1)).toContainText("09:00 14-12-2026");
   await expect(timeline.nth(2)).toContainText("08:00 14-12-2026");
-  await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
+  await expect(page.getByText("12 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng",{exact:true})).toBeVisible();
 });
 
 

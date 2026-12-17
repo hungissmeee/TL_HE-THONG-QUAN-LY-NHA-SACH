@@ -56,8 +56,7 @@ type OnlineOrderDetail = {
     receiver_phone: string;
     receiver_email: string | null;
     province: string;
-    district: string;
-    ward: string | null;
+    ward: string;
     address: string;
     note: string | null;
     subtotal: number | string;
@@ -587,7 +586,6 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                     {[
                       detail.header.address,
                       detail.header.ward,
-                      detail.header.district,
                       detail.header.province,
                     ]
                       .filter(Boolean)

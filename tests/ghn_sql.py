@@ -235,11 +235,18 @@ def check_ghn(case, app):
             case.assertTrue(replay.json()["idempotent_replay"])
             case.assertEqual(replay.json()["order_code"], code)
             row = db.cursor().execute("""
-                SELECT D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.TINH_THANH, D.PHUONG_XA, G.MOI_TRUONG
+                SELECT D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.TINH_THANH, D.PHUONG_XA, G.MOI_TRUONG,
+                       D.DIA_CHI_GIAO_HANG
                 FROM dbo.GHN_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH WHERE G.MADH = ?;
             """, code).fetchone()
-            case.assertEqual(tuple(row), (1234, 321, "Huế", "Phường Thuận Hóa", "staging"))
+            case.assertEqual(tuple(row), (1234, 321, "Huế", "Phường Thuận Hóa", "staging", "16 Lê Lợi"))
             base = "/api/v1/online-orders/" + code
+            receiver = shop.get(store + "/orders/" + code).json()["receiver"]
+            header = warehouse.get(base).json()["header"]
+            for field in ("ghn_province_id", "ghn_ward_id", "province", "ward", "address"):
+                case.assertEqual(header[field], receiver[field])
+            case.assertEqual(header["address"], "16 Lê Lợi")
+            case.assertNotIn("district", header)
             for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
                 response = warehouse.patch(base + "/status", json={"status": status})
                 case.assertEqual(response.status_code, 200, response.text)

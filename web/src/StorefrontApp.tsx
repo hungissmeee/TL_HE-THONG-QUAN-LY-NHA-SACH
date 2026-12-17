@@ -97,8 +97,8 @@ type OrderDetail = {
   order_code:string;created_at:string;status:string;payment_status:string;
   subtotal:number|string;discount:number|string;shipping_fee:number|string;total:number|string;
   receiver:{
-    name:string;phone:string;province:string;district:string|null;ward:string|null;address:string;
-    ghn_province_id:number;ghn_ward_id:number;commune:string;requires_update:boolean;
+    name:string;phone:string;province:string;ward:string;address:string;
+    ghn_province_id:number;ghn_ward_id:number;
   };
   note:string|null;payment_method:string|null;
   items:{product_code:string;name:string;unit_price:number|string;vat:number|string;
@@ -403,8 +403,7 @@ function OrderView({
             <div className="delivery-recipient">
               <b>{order.receiver.name}</b>
               <span>{order.receiver.phone}</span>
-              <p>{order.receiver.address}, {order.receiver.commune||[order.receiver.ward,order.receiver.district].filter(Boolean).join(", ")}, {order.receiver.province}</p>
-              {order.receiver.requires_update&&<small className="address-legacy-warning">Địa chỉ này được lưu theo đơn vị hành chính cũ tại thời điểm đặt hàng.</small>}
+              <p>{order.receiver.address}, {order.receiver.ward}, {order.receiver.province}</p>
               {order.note&&<small>Ghi chú: {order.note}</small>}
             </div>
             <div className="delivery-timeline-column">
