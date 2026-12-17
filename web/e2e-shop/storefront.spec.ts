@@ -149,7 +149,7 @@ async function mockApi(
       if(addresses.length&&!addresses.some(x=>x.is_default))addresses[0]={...addresses[0],is_default:true};
       return respond({deleted:true,address_id:id});
     }
-    if(path.endsWith("/cart/items")&&method==="POST"){cart=fullCart((cart.items[0]?.quantity||0)+1);return respond(cart);}
+    if(path.endsWith("/cart/items")&&method==="POST"){cart=fullCart((cart.items[0]?.quantity||0)+req.postDataJSON().quantity);return respond(cart);}
     if(/\/cart\/items\/[^/]+$/.test(path)&&method==="PATCH"){cart=fullCart(req.postDataJSON().quantity);return respond(cart);}
     if(/\/cart\/items\/[^/]+$/.test(path)&&method==="DELETE"){cart=emptyCart();return respond(cart);}
     if(path.endsWith("/auth/login")&&method==="POST"){
@@ -302,10 +302,66 @@ async function mockApi(
 test("catalog and product detail fit mobile without popup",async({page})=>{
   await mockApi(page);await page.setViewportSize({width:390,height:844});await page.goto("/");
   await expect(page.getByRole("heading",{name:"Sản phẩm nổi bật"})).toBeVisible();
+  await expect(page.getByRole("link",{name:product.name})).toHaveAttribute("href",product.url);
+  await expect(page.getByRole("button",{name:/thêm.*giỏ/i})).toHaveCount(0);
   const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);expect(fits).toBeTruthy();
   await page.getByRole("link",{name:"Sách kiểm thử Lạc Việt"}).click();
   await expect(page).toHaveURL(/\/products\/sach-kiem-thu-lac-viet-sp000001$/);
   await expect(page.getByText("9786040000001")).toBeVisible();
+});
+
+test("quantity entry respects stock and cart edits commit once without deleting on clear", async ({page}) => {
+  const state=await mockApi(page);
+  const edits:number[]=[];
+  page.on("request",request=>{
+    if(request.method()==="PATCH"&&request.url().includes("/cart/items/")) edits.push(request.postDataJSON().quantity);
+  });
+  await page.setViewportSize({width:320,height:740});
+  await page.goto(product.url);
+  const quantity=page.getByRole("spinbutton",{name:"Số lượng sản phẩm"});
+  const plus=page.getByRole("button",{name:"Tăng số lượng sản phẩm"});
+  await expect(page.getByRole("button",{name:"Giảm số lượng sản phẩm"})).toBeDisabled();
+  await quantity.fill("99");
+  await expect(quantity).toHaveValue("8");
+  await expect(plus).toBeDisabled();
+  await quantity.fill("2");
+  await plus.click();
+  await expect(quantity).toHaveValue("3");
+  await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
+  await expect(quantity).toHaveAttribute("max","5");
+  expect(state.getCart().item_count).toBe(3);
+  await page.locator(".shop-cart-link").click();
+  const input=page.getByRole("spinbutton",{name:"Số lượng "+product.name});
+  await input.fill("");
+  await input.blur();
+  await expect(input).toHaveValue("3");
+  expect(edits).toEqual([]);
+  await input.fill("7");
+  await input.press("Enter");
+  await expect(input).toHaveValue("7");
+  await expect(page.locator(".cart-line-total")).toContainText("1.050.000");
+  await input.fill("4");
+  await page.getByRole("button",{name:"Tăng số lượng "+product.name}).click();
+  await expect(input).toHaveValue("5");
+  await page.getByRole("button",{name:"Giảm số lượng "+product.name}).click();
+  await expect(input).toHaveValue("4");
+  await input.fill("99");
+  await input.blur();
+  await expect(input).toHaveValue("8");
+  await expect(page.getByRole("button",{name:"Tăng số lượng "+product.name})).toBeDisabled();
+  expect(edits).toEqual([7,5,4,8]);
+  for(const width of [320,390,768,1024,1366]){
+    await page.setViewportSize({width,height:844});
+    const fits=await page.locator(".cart-line").evaluate(line=>{
+      const bounds=line.getBoundingClientRect();
+      const children=Array.from(line.children,el=>el.getBoundingClientRect());
+      return children.every((r,i)=>r.left>=bounds.left-1&&r.right<=bounds.right+1&&
+        children.slice(i+1).every(other=>r.right<=other.left||r.left>=other.right||r.bottom<=other.top||r.top>=other.bottom));
+    });
+    expect(fits).toBe(true);
+  }
+  await page.getByRole("button",{name:"Xóa "+product.name}).click();
+  await expect(page.getByText("Giỏ hàng đang trống")).toBeVisible();
 });
 
 test("non-book products use generic attributes instead of book metadata",async({page})=>{
@@ -332,7 +388,9 @@ async function fillRecipient(page:import("@playwright/test").Page,withStreet=tru
 test("a changed basket at the same total requires review before placing a new order",async({page})=>{
   const state=await mockApi(page,{staleCart:true});
   await page.goto("/");
-  await page.getByRole("button",{name:/Thêm Sách kiểm thử Lạc Việt vào giỏ/}).click();
+  await page.getByRole("link",{name:product.name,exact:true}).click();
+  await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
+  await expect(page.getByRole("status")).toContainText("Đã thêm sản phẩm");
   await page.locator(".shop-header-action.shop-cart-link").click();
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();
   await fillRecipient(page);
@@ -355,7 +413,9 @@ test("a changed basket at the same total requires review before placing a new or
 
 test("cart and COD checkout work as separate pages",async({page})=>{
   const apiState=await mockApi(page);await page.goto("/");
-  await page.getByRole("button",{name:/Thêm Sách kiểm thử Lạc Việt vào giỏ/}).click();
+  await page.getByRole("link",{name:product.name,exact:true}).click();
+  await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
+  await expect(page.getByRole("status")).toContainText("Đã thêm sản phẩm");
   await page.locator(".shop-header-action.shop-cart-link").click();
   await expect(page).toHaveURL(/\/cart$/);
   await page.getByRole("link",{name:/Tiến hành thanh toán/}).click();

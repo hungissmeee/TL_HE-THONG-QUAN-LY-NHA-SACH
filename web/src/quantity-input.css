@@ -1,0 +1,61 @@
+.quantity-input {
+  --step-size: 36px;
+  display: inline-grid;
+  grid-template-columns: var(--step-size) 4.25rem var(--step-size);
+  align-items: stretch;
+  width: fit-content;
+  flex: none;
+  vertical-align: middle;
+  background: #fff;
+  border: 1px solid #cfc5c4;
+  border-radius: 8px;
+  color: var(--lv-ink);
+}
+.quantity-input:focus-within {
+  border-color: var(--lv-red);
+  box-shadow: 0 0 0 3px var(--lv-red-soft);
+}
+.quantity-input > button[type=button] {
+  display: grid;
+  place-items: center;
+  width: var(--step-size);
+  height: var(--step-size);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--lv-red);
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.quantity-input > button:enabled:is(:hover, :active) { background: var(--lv-red-soft); }
+.quantity-input > button:disabled { color: #afa4a5; cursor: default; opacity: 1; }
+.quantity-input > input[type=number] {
+  box-sizing: border-box;
+  appearance: textfield;
+  width: 100%;
+  min-width: 0;
+  height: var(--step-size);
+  min-height: 0;
+  padding: 0 2px;
+  margin: 0;
+  text-align: center;
+  font: 600 15px/1 var(--lv-font);
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  border: solid var(--lv-divider);
+  border-width: 0 1px;
+  border-radius: 0 !important;
+  outline: none;
+  background: #fff;
+  box-shadow: none !important;
+}
+.quantity-input > input::-webkit-inner-spin-button,
+.quantity-input > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.quantity-input > input:invalid { color: var(--lv-red); background: var(--lv-red-soft); }
+@media (max-width: 850px) {
+  .quantity-input { --step-size: 40px; }
+  .quantity-input > input[type=number] { font-size: 16px; }
+}

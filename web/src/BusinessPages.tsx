@@ -99,7 +99,11 @@ function compareSortValues(left:unknown,right:unknown):number {
 function SortHeader({label,active,direction,onClick}:{label:string;active:boolean;direction:SortDirection;onClick:()=>void}) {
   return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span aria-hidden="true">{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;
 }
-type ProductSortKey = "masp"|"tensp"|"loai"|"dvt"|"gianhap"|"giaban"|"slton"|"vat"|"barcode";
+const productColumns = [
+  ["masp","Mã sản phẩm"], ["tensp","Tên sản phẩm"], ["loai","Loại sản phẩm"], ["dvt","Đơn vị tính"],
+  ["gianhap","Giá nhập"], ["giaban","Giá bán"], ["slton","Số lượng tồn"], ["vat","VAT (%)"], ["barcode","Mã vạch"],
+] as const;
+type ProductSortKey = typeof productColumns[number][0];
 
 export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [items,setItems]=useState<CatalogItem[]>([]);
@@ -595,13 +599,36 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
-    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr><th>Ảnh</th><th><SortHeader label="Mã sản phẩm" active={sortKey==="masp"} direction={sortDirection} onClick={()=>toggleSort("masp")}/></th><th><SortHeader label="Tên sản phẩm" active={sortKey==="tensp"} direction={sortDirection} onClick={()=>toggleSort("tensp")}/></th><th><SortHeader label="Loại sản phẩm" active={sortKey==="loai"} direction={sortDirection} onClick={()=>toggleSort("loai")}/></th><th><SortHeader label="Đơn vị tính" active={sortKey==="dvt"} direction={sortDirection} onClick={()=>toggleSort("dvt")}/></th><th className="number-cell"><SortHeader label="Giá nhập" active={sortKey==="gianhap"} direction={sortDirection} onClick={()=>toggleSort("gianhap")}/></th><th className="number-cell"><SortHeader label="Giá bán" active={sortKey==="giaban"} direction={sortDirection} onClick={()=>toggleSort("giaban")}/></th><th className="number-cell"><SortHeader label="Số lượng tồn" active={sortKey==="slton"} direction={sortDirection} onClick={()=>toggleSort("slton")}/></th><th className="number-cell"><SortHeader label="VAT (%)" active={sortKey==="vat"} direction={sortDirection} onClick={()=>toggleSort("vat")}/></th><th><SortHeader label="Mã vạch" active={sortKey==="barcode"} direction={sortDirection} onClick={()=>toggleSort("barcode")}/></th>
+    <div className="product-mobile-sort">
+      <label>Sắp xếp theo
+        <select value={sortKey} onChange={e=>toggleSort(e.target.value as ProductSortKey)}>
+          {productColumns.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <button type="button" className="secondary-button" onClick={()=>toggleSort(sortKey)}>
+        {sortDirection==="asc"?"↑ Tăng dần":"↓ Giảm dần"}
+      </button>
+    </div>
+    <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table product-table"><thead><tr>
+      <th>Ảnh</th>
+      {productColumns.map(([key,label])=><th key={key}>
+        <SortHeader label={label} active={sortKey===key} direction={sortDirection} onClick={()=>toggleSort(key)}/>
+      </th>)}
       <th className="number-cell">Khối lượng (g)</th>
       <th className="number-cell" title="Dài × rộng × cao. Dấu — dùng giá trị mặc định khi tính cước.">Kích thước (mm)</th>
     </tr></thead><tbody>
-      {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={productImageUrl(item)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td><td className="code-cell">{item.masp}</td><td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.short_description&&<small className="product-short-description">{item.short_description}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td><td>{item.loai}</td><td>{item.dvt}</td><td className="number-cell">{money(item.gianhap)}</td><td className="number-cell">{money(item.giaban)}</td><td className="number-cell">{item.slton}</td><td className="number-cell">{money(item.vat)}</td><td>{item.barcode||"—"}</td>
-        <td className="number-cell">{item.packing?.weight_g ?? "Mặc định"}</td>
-        <td className="number-cell">{productSize(item.packing)}</td>
+      {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={productImageUrl(item)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td>
+        <td className="code-cell">{item.masp}</td>
+        <td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.short_description&&<small className="product-short-description">{item.short_description}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td>
+        <td data-label="Loại sản phẩm">{item.loai}</td>
+        <td data-label="Đơn vị tính">{item.dvt}</td>
+        <td className="number-cell" data-label="Giá nhập">{money(item.gianhap)}</td>
+        <td className="number-cell" data-label="Giá bán">{money(item.giaban)}</td>
+        <td className="number-cell" data-label="Số lượng tồn">{item.slton}</td>
+        <td className="number-cell" data-label="VAT (%)">{money(item.vat)}</td>
+        <td data-label="Mã vạch">{item.barcode||"—"}</td>
+        <td className="number-cell" data-label="Khối lượng (g)">{item.packing?.weight_g ?? "Mặc định"}</td>
+        <td className="number-cell" data-label="Kích thước (mm)">{productSize(item.packing)}</td>
       </tr>)}
       {!items.length&&<tr><td colSpan={12} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>

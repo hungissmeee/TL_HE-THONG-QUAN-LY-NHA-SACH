@@ -1,3 +1,4 @@
+import { QuantityInput } from "./QuantityInput";
 import { useEffect, useState, type FormEvent, type SyntheticEvent } from "react";
 import { SupportChat } from "./SupportChat";
 import { ReturnHistory, type Returns } from "./OrderSupport";
@@ -6,7 +7,7 @@ import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
-  ClipboardList, Gift, Home, LogOut, MapPin, Minus, Package, Pencil, PenLine,
+  ClipboardList, Gift, Home, LogOut, MapPin, Package, Pencil, PenLine,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
   Truck, UserRound, X,
 } from "lucide-react";
@@ -122,6 +123,7 @@ type OrderDetail = {
 };
 
 const API="/api/v1/storefront";
+const MAX_CART_QUANTITY=50;
 const PAGE_SIZE=24;
 const ORDER_PAGE_SIZE=20;
 const localProductImageUrl=(productCode:string)=>`/assets/products/${encodeURIComponent(productCode)}.webp`;
@@ -396,9 +398,9 @@ function LocationFields({regions,onSelect}:{
   </>;
 }
 function Header({
-  customer,count,search,setSearch,onSearch,
+  customer,count,search,setSearch,onSearch,productType,
 }:{
-  customer:Customer|null;count:number;search:string;setSearch:(v:string)=>void;onSearch:(e:FormEvent<HTMLFormElement>)=>void;
+  customer:Customer|null;count:number;productType:string;search:string;setSearch:(v:string)=>void;onSearch:(e:FormEvent<HTMLFormElement>)=>void;
 }){
   return <header className="shop-header">
     <div className="shop-topline">
@@ -411,25 +413,26 @@ function Header({
         <BookstoreBrand/>
       </a>
       <form className="shop-search" onSubmit={onSearch}>
-        <Search size={18}/><input aria-label="Tìm kiếm sản phẩm" value={search}
-          onChange={e=>setSearch(e.target.value)} placeholder="Tìm sách, văn phòng phẩm, đồ dùng..."/>
-        <button type="submit">Tìm kiếm</button>
+        <input type="search" aria-label="Tìm kiếm sản phẩm" value={search}
+          onChange={e=>setSearch(e.target.value)} placeholder="Tìm sách, văn phòng phẩm…"/>
+        <button type="submit" aria-label="Tìm kiếm"><Search size={18}/></button>
       </form>
       <div className="shop-header-actions">
-        <a className="shop-header-action" href="/orders/lookup"><ClipboardList size={19}/><span>Tra cứu đơn</span></a>
-        <a className="shop-header-action" href="/account"><UserRound size={19}/><span>{customer?customer.full_name.split(" ").slice(-1)[0]:"Tài khoản"}</span></a>
-        <a className="shop-header-action shop-cart-link" href="/cart"><ShoppingCart size={20}/><span>Giỏ hàng</span>{count>0&&<b>{count}</b>}</a>
+        <SupportChat api={api} customer={customer?.customer_code}/>
+        <a className="shop-header-action" href="/orders/lookup" aria-label="Tra cứu đơn"><ClipboardList size={19}/><span>Tra cứu đơn</span></a>
+        <a className="shop-header-action" href="/account" aria-label="Tài khoản"><UserRound size={19}/><span>{customer?customer.full_name.split(" ").slice(-1)[0]:"Tài khoản"}</span></a>
+        <a className="shop-header-action shop-cart-link" href="/cart" aria-label={"Giỏ hàng"+(count?" ("+count+")":"")}><ShoppingCart size={20}/><span>Giỏ hàng</span>{count>0&&<b>{count}</b>}</a>
       </div>
     </div>
     <nav className="shop-nav">
-      <a className="shop-nav-featured" href="/"><Home size={15}/> Trang chủ</a>
-      <a href="/?type=book">Sách</a><a href="/?type=other">Sản phẩm khác</a>
+      <a className={window.location.pathname==="/"&&!productType?"shop-nav-featured":""} href="/"><Home size={15}/> Trang chủ</a>
+      <a className={productType==="book"?"shop-nav-featured":""} href="/?type=book">Sách</a><a className={productType==="other"?"shop-nav-featured":""} href="/?type=other">Sản phẩm khác</a>
       <a href="/#store-products">Hàng mới về</a><a href="/orders/lookup">Theo dõi đơn hàng</a>
       <a href="/account">Tài khoản của tôi</a><span className="shop-nav-trust"><ShieldCheck size={15}/> Thanh toán an toàn</span>
     </nav>
   </header>;
 }
-function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()=>void}){
+function ProductCard({product}:{product:Product}){
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
   const typeLabel=product.product_type||"Chưa phân loại";
@@ -440,24 +443,23 @@ function ProductCard({product,busy,onAdd}:{product:Product;busy:boolean;onAdd:()
   const metadataText=isBook
     ? [product.category_name,product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+String(product.manufactured_at).slice(0,10)):"";
-  return <article className="book-card product-card">
-    <a className="book-cover" href={key}
-      aria-label={"Xem ảnh bìa sản phẩm "+product.product_code}>
+  return <a className="book-card product-card" href={key} aria-label={product.name}>
+    <div className="book-cover">
       <img src={productImageUrl(product.product_code,product.image_url)} alt=""
         loading="lazy" onError={handleProductImageError}/>
       <span className="product-type-tag">{typeLabel}</span>
-      {product.stock_quantity<=0&&<span className="book-unavailable">Tạm hết hàng</span>}
-    </a>
+    </div>
     <div className="book-card-body">
-      <a className="book-title" href={key}>{product.name}</a>
+      <span className="book-title">{product.name}</span>
       <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
       <strong className="book-price">{money(product.price)}</strong>
-      <div className="book-card-actions"><span>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
-        <button disabled={busy||product.stock_quantity<=0} onClick={onAdd} aria-label={"Thêm "+product.name+" vào giỏ"}><ShoppingBag size={15}/> Thêm vào giỏ</button>
+      <div className="book-card-actions">
+        <span className={product.stock_quantity>0?"in-stock":"out-stock"}>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
+        <span className="book-detail-link">Chi tiết <ChevronRight size={15}/></span>
       </div>
     </div>
-  </article>;
+  </a>;
 }
 
 function OrderView({
@@ -899,9 +901,9 @@ function StorefrontApp(){
     setCheckout(old=>({...old,receiver_name:address.full_name,receiver_phone:address.phone,
       address_detail:address.address_detail,note:address.note||""}));
   }
-  async function addToCart(code:string,quantity=1){
+  async function addToCart(code:string,quantity:number){
     setBusy(true);setError("");setNotice("");
-    try{setCart(await api<Cart>("/cart/items",{method:"POST",body:JSON.stringify({product_code:code,quantity})}));notifyCartChanged();setNotice("Đã thêm sản phẩm vào giỏ hàng.");}
+    try{setCart(await api<Cart>("/cart/items",{method:"POST",body:JSON.stringify({product_code:code,quantity})}));setDetailQuantity(1);notifyCartChanged();setNotice("Đã thêm sản phẩm vào giỏ hàng.");}
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể thêm sản phẩm vào giỏ.");}
     finally{setBusy(false);}
   }
@@ -1202,7 +1204,7 @@ function StorefrontApp(){
     if(search.trim())params.set("q",search.trim());
     if(productType)params.set("type",productType);
     if(genre&&productType!=="other")params.set("genre",genre);
-    go("/"+(params.size?"?"+params.toString():""));
+    go("/"+(params.size?"?"+params.toString():"")+"#store-products");
   }
 
   const title=page==="home"?"Khám phá sản phẩm":page==="product"?(detail?.name||"Chi tiết sản phẩm"):
@@ -1210,6 +1212,9 @@ function StorefrontApp(){
     page==="addresses"?"Sổ địa chỉ":page==="orders"?"Đơn hàng của tôi":
     page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":page==="payment"?"Kết quả thanh toán":"Không tìm thấy trang";
 
+  const inCart=cart?.items.find(item=>item.product_code===detail?.product_code)?.quantity??0;
+  const addLimit=Math.max(0,Math.min(MAX_CART_QUANTITY,detail?.stock_quantity??0)-inCart);
+  const quantityToAdd=Math.min(detailQuantity,addLimit);
   const detailIsBook=detail?.product_type==="Sách";
   const detailImages=detail?.images||[];
   const selectedProductImage=detailImages[activeImage]||detailImages[0];
@@ -1218,13 +1223,14 @@ function StorefrontApp(){
     :"";
 
   return <div className="shop-shell">
-    <Header customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
+    <Header productType={page==="home"?productType:""} customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
     {error&&<div className="shop-global-message shop-error" role="alert"><span>{error}</span><button aria-label="Đóng thông báo" onClick={()=>setError("")}><X size={16}/></button></div>}
     {notice&&<div className="shop-global-message shop-success" role="status"><span>{notice}</span><button aria-label="Đóng thông báo" onClick={()=>setNotice("")}><X size={16}/></button></div>}
     <main className="shop-main">
-      <div className="shop-breadcrumb"><a href="/">Trang chủ</a><ChevronRight size={14}/><span>{title}</span></div>
+      {page!=="home"&&<div className="shop-breadcrumb"><a href="/">Trang chủ</a><ChevronRight size={14}/><span>{title}</span></div>}
 
-      {page==="home"&&<>
+      {page==="home"&&<div className="shop-home">
+        {!queryParams.get("q")&&!queryParams.get("type")&&<>
         <section className="shop-hero">
           <div className="shop-hero-content">
             <span className="shop-kicker">NHÀ SÁCH LẠC VIỆT · KHÔNG GIAN MUA SẮM</span>
@@ -1241,7 +1247,6 @@ function StorefrontApp(){
               <div className="hero-object hero-stationery-object"><Pencil size={32}/><PenLine size={30}/></div>
               <div className="hero-object hero-gift-object"><Gift size={36}/></div>
             </div>
-            <span className="shop-hero-sticker">Chọn điều<br/>bạn cần<br/>mỗi ngày</span>
           </div>
         </section>
         <section className="shop-benefits">
@@ -1250,15 +1255,16 @@ function StorefrontApp(){
           <div><Package size={22}/><span><b>Nhiều nhóm sản phẩm</b><small>Sách và hàng hóa tiện ích</small></span></div>
           <div><ShieldCheck size={22}/><span><b>Mua sắm an tâm</b><small>Thông tin đơn hàng minh bạch</small></span></div>
         </section>
+        </>}
         <section className="shop-category-section" id="genres">
           <div className="shop-section-heading"><div><span className="shop-kicker">KHÁM PHÁ DANH MỤC</span><h2>Bạn đang tìm gì?</h2></div></div>
           <div className="shop-type-grid">
-            <button className={!productType?"active":""} onClick={()=>{setProductType("");setGenre("");}}>
+            <button aria-pressed={!productType} className={!productType?"active":""} onClick={()=>{setProductType("");setGenre("");}}>
               <span className="shop-type-icon"><ShoppingBag size={22}/></span>
               <span><b>Tất cả sản phẩm</b><small>Khám phá toàn bộ cửa hàng</small></span>
               <strong>{productTypes.reduce((total,item)=>total+item.product_count,0)}</strong>
             </button>
-            {productTypes.map(item=><button key={item.code} className={productType===item.code?"active":""}
+            {productTypes.map(item=><button key={item.code} aria-pressed={productType===item.code} className={productType===item.code?"active":""}
               onClick={()=>{setProductType(item.code);setGenre("");}}>
               <span className="shop-type-icon">{item.code==="book"?<BookOpen size={22}/>:<Package size={22}/>}</span>
               <span><b>{item.name}</b><small>{item.code==="book"?"Sách theo nhiều thể loại":"Các sản phẩm khác đang kinh doanh"}</small></span>
@@ -1267,28 +1273,28 @@ function StorefrontApp(){
           </div>
           {productType!=="other"&&<div className="shop-genre-block">
             <div className="shop-genre-heading"><b>Thể loại sách</b><span>Chọn nhanh chủ đề bạn yêu thích</span></div>
-            <div className="shop-genre-list"><button className={!genre?"active":""} onClick={()=>setGenre("")}>Tất cả thể loại</button>
-              {genres.map(item=><button key={item.code} className={genre===item.code?"active":""} onClick={()=>setGenre(item.code)}>{item.name}<small>{item.product_count}</small></button>)}</div>
+            <div className="shop-genre-list"><button aria-pressed={!genre} className={!genre?"active":""} onClick={()=>setGenre("")}>Tất cả thể loại</button>
+              {genres.map(item=><button key={item.code} aria-pressed={genre===item.code} className={genre===item.code?"active":""} onClick={()=>setGenre(item.code)}>{item.name}<small>{item.product_count}</small></button>)}</div>
           </div>}
         </section>
         <section className="shop-products-section" id="store-products">
           <div className="shop-section-heading shop-products-heading">
             <div><span className="shop-kicker">{search?"KẾT QUẢ TÌM KIẾM":"GIAN HÀNG LẠC VIỆT"}</span>
               <h2>{search?"Sản phẩm phù hợp":genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>
-              <p>{search?"Từ khóa: "+search:"Từ những sản phẩm hay đến các sản phẩm hữu ích cho mỗi ngày."}</p></div>
+              <p>{search?"Từ khóa: "+search:"Chọn một sản phẩm để xem thông tin chi tiết."}</p></div>
             <label className="shop-sort">Sắp xếp<select value={sort} onChange={e=>setSort(e.target.value)}>
               <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
               <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
             </select></label>
           </div>
           {loading&&products.length===0?<div className="shop-loading">Đang tải sản phẩm...</div>:
-            products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item} busy={busy} onAdd={()=>addToCart(item.product_code)}/>)}</div>:
+            products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item}/>)}</div>:
               <div className="shop-empty"><Package size={35}/><b>Chưa tìm thấy sản phẩm phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sản phẩm.</span><button className="shop-button shop-button-outline" onClick={()=>{setSearch("");setProductType("");setGenre("");}}>Xem tất cả sản phẩm</button></div>}
           {hasMore&&<div className="shop-load-more"><button className="shop-button shop-button-outline" disabled={loading} onClick={()=>{
             setLoading(true);loadProducts(true).catch(reason=>setError(reason instanceof Error?reason.message:"Không tải thêm được sản phẩm.")).finally(()=>setLoading(false));
           }}>{loading?"Đang tải...":"Xem thêm sản phẩm"} <ChevronDown size={17}/></button></div>}
         </section>
-      </>}
+      </div>}
 
       {page==="product"&&<section className="shop-page product-page">
         {loading&&!detail?<div className="shop-loading">Đang tải thông tin sản phẩm...</div>:detail?
@@ -1304,13 +1310,21 @@ function StorefrontApp(){
                 </button>)}</div>}
             </div>
             <div className="product-detail-info">
-              <span className="shop-kicker">{detailIsBook?"SÁCH":detail.brand||"SẢN PHẨM LẠC VIỆT"}</span>
               <div className="product-detail-type">{detail.product_type||"Chưa phân loại"}</div>
               <h1>{detail.name}</h1>
               {detailIsBook&&<p className="product-authors">{detail.authors.join(", ")||detail.publisher||"Thông tin tác giả đang cập nhật"}</p>}
               {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
               <strong className="product-detail-price">{money(detail.price)}</strong>
-              <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · Có thể đặt mua":"Tạm hết hàng"}</span>
+              <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · "+detail.stock_quantity+" sản phẩm":"Tạm hết hàng"}</span>
+              {inCart>0&&<a className="shop-text-button" href="/cart">Đã có {inCart} trong giỏ · Xem giỏ hàng <ChevronRight size={15}/></a>}
+              {addLimit>0?<div className="product-purchase-row">
+                <div className="product-detail-quantity"><span>Số lượng · Tối đa {addLimit}</span>
+                  <QuantityInput label="Số lượng sản phẩm" value={quantityToAdd} max={addLimit}
+                    disabled={busy} onChange={setDetailQuantity}/>
+                </div>
+                <button type="button" className="shop-button shop-button-primary product-add-button" disabled={busy||!cart}
+                  onClick={()=>addToCart(detail.product_code,quantityToAdd)}><ShoppingCart size={18}/> Thêm vào giỏ hàng</button>
+              </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm số lượng tối đa có thể mua.</p>}
               <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>
               <dl className="product-meta">
                 {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}
@@ -1322,25 +1336,15 @@ function StorefrontApp(){
                 {!detailIsBook&&detail.brand_origin&&<div><dt>Xuất xứ</dt><dd>{detail.brand_origin}</dd></div>}
                 {!detailIsBook&&detail.manufactured_at&&<div><dt>Ngày sản xuất</dt><dd>{dateTime(detail.manufactured_at)}</dd></div>}
               </dl>
-              <div className="product-purchase-row">
-                <div className="product-detail-quantity"><span>Số lượng</span>
-                  <div className="cart-quantity">
-                    <button type="button" aria-label="Giảm số lượng sản phẩm" disabled={detailQuantity<=1} onClick={()=>setDetailQuantity(value=>Math.max(1,value-1))}><Minus size={14}/></button>
-                    <b>{detailQuantity}</b>
-                    <button type="button" aria-label="Tăng số lượng sản phẩm" disabled={detailQuantity>=Math.min(50,detail.stock_quantity)} onClick={()=>setDetailQuantity(value=>Math.min(Math.min(50,detail.stock_quantity),value+1))}><Plus size={14}/></button>
-                  </div>
-                </div>
-                <button className="shop-button shop-button-primary product-add-button" disabled={busy||detail.stock_quantity<1} onClick={()=>addToCart(detail.product_code,detailQuantity)}><ShoppingCart size={18}/> Thêm vào giỏ hàng</button>
-              </div>
-              <a className="shop-text-button" href="/"><ArrowLeft size={15}/> Tiếp tục mua sắm</a>
+              <a className="shop-text-button" href="/#store-products"><ArrowLeft size={15}/> Tiếp tục mua sắm</a>
             </div>
           </div>:<div className="shop-empty"><b>Không tìm thấy sản phẩm</b><a href="/">Về trang chủ</a></div>}
       </section>}
 
       {page==="cart"&&<section className="shop-page cart-page">
         <div className="shop-page-heading"><span className="shop-kicker">GIỎ HÀNG LẠC VIỆT</span><h1>Giỏ hàng</h1><p>{count} sản phẩm đang có trong giỏ.</p></div>
-        {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={40}/><b>Giỏ hàng đang trống</b><span>Khám phá sản phẩm và các sản phẩm đang có tại Lạc Việt.</span><a className="shop-button shop-button-primary" href="/">Tiếp tục mua sắm <ArrowRight size={16}/></a></div>:
-          <div className="cart-layout"><div className="cart-lines">
+        {!cart?.items.length?<div className="shop-empty shop-empty-card"><ShoppingCart size={40}/><b>Giỏ hàng đang trống</b><span>Chọn sản phẩm bạn yêu thích để bắt đầu mua sắm.</span><a className="shop-button shop-button-primary" href="/#store-products">Tiếp tục mua sắm <ArrowRight size={16}/></a></div>:
+          <div className="cart-layout"><div className="cart-lines" aria-busy={busy}>
             <div className="cart-table-head"><span>Thông tin sản phẩm</span><span>Đơn giá</span><span>Số lượng</span><span>Thành tiền</span><span/></div>
             {cart.items.map(item=><article className="cart-line" key={item.product_code}>
             <div className="cart-line-product">
@@ -1352,16 +1356,17 @@ function StorefrontApp(){
               </div>
             </div>
             <strong className="cart-line-price">{money(item.unit_price)}</strong>
-            <div className="cart-quantity"><button aria-label="Giảm số lượng" disabled={busy||item.quantity<=1} onClick={()=>changeQuantity(item.product_code,item.quantity-1)}><Minus size={14}/></button>
-              <b>{item.quantity}</b><button aria-label="Tăng số lượng" disabled={busy||item.quantity>=50||item.quantity>=item.available_quantity} onClick={()=>changeQuantity(item.product_code,item.quantity+1)}><Plus size={14}/></button></div>
-            <strong className="cart-line-total">{money(item.line_total)}</strong>
+            <QuantityInput label={"Số lượng "+item.name} value={item.quantity}
+              max={Math.min(MAX_CART_QUANTITY,item.available_quantity)} disabled={busy} commitOnBlur
+              onChange={n=>changeQuantity(item.product_code,n)}/>
+            <strong className="cart-line-total" aria-live="polite">{money(item.line_total)}</strong>
             <button className="cart-remove" aria-label={"Xóa "+item.name} disabled={busy} onClick={()=>changeQuantity(item.product_code,0)}><Trash2 size={17}/></button>
-          </article>)}<a className="shop-text-button" href="/"><ArrowLeft size={15}/> Tiếp tục mua sắm</a></div>
+          </article>)}<a className="shop-text-button" href="/#store-products"><ArrowLeft size={15}/> Tiếp tục mua sắm</a></div>
           <aside className="cart-summary"><h2>Thông tin đơn hàng</h2><div><span>Tạm tính</span><b>{money(subtotal)}</b></div>
             <div><span>Vận chuyển</span><span>GHN tính phí khi thanh toán</span></div>
             <div className="cart-total"><span>Tổng tiền hàng</span><strong>{money(subtotal)}</strong></div>
-            {unavailable&&<p className="shop-inline-error">Có sản phẩm vượt tồn kho. Vui lòng điều chỉnh số lượng.</p>}
-            <a className={"shop-button shop-button-primary shop-button-block "+(unavailable?"disabled-link":"")} aria-disabled={unavailable} href={unavailable?"#":"/checkout"}>Tiến hành thanh toán <ArrowRight size={17}/></a>
+            {unavailable&&<p className="shop-inline-error">Vui lòng giảm số lượng hoặc xóa sản phẩm hết hàng.</p>}
+            <a className={"shop-button shop-button-primary shop-button-block "+(unavailable||busy?"disabled-link":"")} aria-disabled={unavailable||busy} href={unavailable||busy?undefined:"/checkout"}>Tiến hành thanh toán <ArrowRight size={17}/></a>
             <small>Tồn kho và tổng tiền cuối cùng được máy chủ kiểm tra khi đặt hàng.</small>
           </aside></div>}
       </section>}
@@ -1807,7 +1812,7 @@ function StorefrontApp(){
                 </button>}
               {customer&&["CHO_XAC_NHAN","DA_XAC_NHAN"].includes(order.status)&&order.payment_status!=="COD_CHO_THU"&&
                 <small className="order-cancel-note">Đơn này chưa đủ điều kiện tự hủy. Đơn thanh toán trực tuyến cần được kiểm tra hoàn tiền trước khi hủy.</small>}
-              <a className="shop-button shop-button-primary" href="/">Tiếp tục mua sắm <ArrowRight size={16}/></a>
+              <a className="shop-button shop-button-primary" href="/#store-products">Tiếp tục mua sắm <ArrowRight size={16}/></a>
             </div>
           </div>
         </>:<div className="shop-empty shop-empty-card"><Package size={35}/><b>Không thể tải đơn hàng</b><span>Đơn khách vãng lai có thể tra cứu bằng mã đơn và số điện thoại.</span><a className="shop-button shop-button-primary" href="/orders/lookup">Tra cứu đơn hàng</a></div>}
@@ -1815,7 +1820,6 @@ function StorefrontApp(){
 
       {page==="not-found"&&<section className="shop-page"><div className="shop-empty shop-empty-card"><BookOpen size={35}/><b>Trang bạn tìm không tồn tại</b><a className="shop-button shop-button-primary" href="/">Về trang chủ</a></div></section>}
     </main>
-    <SupportChat api={api} customer={customer?.customer_code}/>
     <footer className="shop-footer">
       <div className="shop-footer-main"><div className="shop-footer-brand"><span className="shop-brand-mark"><b>LV</b></span><div><b>Nhà sách Lạc Việt</b><small>Tri thức · Sáng tạo · Tiện ích</small></div></div>
         <p>Không gian mua sắm sách và nhiều sản phẩm hữu ích cho học tập, công việc và cuộc sống.</p></div>

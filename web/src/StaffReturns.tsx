@@ -1,3 +1,4 @@
+import { QuantityInput } from "./QuantityInput";
 import { useMemo, useState } from "react";
 import { apiRequest } from "./api";
 import { retryKeys } from "./checkoutRetry";
@@ -107,9 +108,10 @@ export function StaffReturns({ code, info, products, canManage, saving, run }: P
                 }} />
               <span>{name}<small>{key} · Còn được trả {max}/{quantity}</small></span>
             </label>
-            {selected && <input type="number" min={1} max={max} step={1} required disabled={saving}
-              aria-label={"Số lượng trả " + name} value={quantities[key] || ""}
-              onChange={e => setQuantities({ ...quantities, [key]: Number(e.target.value) })} />}
+            {selected && <QuantityInput label={"Số lượng trả " + name} value={quantities[key]}
+              max={max} disabled={saving} requireCorrection onChange={n => setQuantities({ ...quantities, [key]: n })} />}
+            {selected && (quantities[key] < 1 || quantities[key] > max) &&
+              <small role="alert">Nhập số lượng từ 1 đến {max}.</small>}
           </div>;
         })}
         <label>Lý do khách muốn trả

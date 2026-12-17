@@ -446,6 +446,26 @@ test("import list opens detail with a single row click", async ({ page }) => {
 
 
 
+async function checkQuantityControls(workspace: import("@playwright/test").Locator, label: string, min: number) {
+  const input = workspace.getByRole("spinbutton", { name: label, exact: true });
+  const name = label.charAt(0).toLowerCase() + label.slice(1);
+  const minus = workspace.getByRole("button", { name: "Giảm " + name });
+  const plus = workspace.getByRole("button", { name: "Tăng " + name });
+  await expect(minus).toBeDisabled();
+  await plus.click();
+  await expect(input).toHaveValue(String(min + 1));
+  await minus.click();
+  await expect(input).toHaveValue(String(min));
+  await input.fill("2");
+  await expect(input).toHaveValue("2");
+  await input.fill(String(min));
+  await input.blur();
+  const scroll = workspace.locator(".pos-cart-card .table-scroll");
+  if (await scroll.count()) {
+    expect(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+}
+
 test("purchase receipt creation uses POS cart and supplier summary layout", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
@@ -501,6 +521,7 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
 
   await workspace.getByLabel("Tìm sản phẩm").fill("SP000009");
   await workspace.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
+  await checkQuantityControls(workspace, "Số lượng SP000009", 1);
   await workspace.getByRole("textbox", { name: "Nhà cung cấp", exact: true }).fill("Nhà cung cấp thử nghiệm");
   await workspace.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
   await workspace.getByRole("button", { name: "Lập phiếu nhập" }).click();
@@ -653,6 +674,14 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(page.getByRole("columnheader", { name: "Khối lượng (g)" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "243", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "210 × 150 × 12" })).toBeVisible();
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({width: 320, height: 740});
+  await page.getByRole("combobox", {name: "Sắp xếp theo"}).selectOption("slton");
+  await page.getByRole("button", {name: /Tăng dần/}).click();
+  await expect(page.getByRole("button", {name: /Giảm dần/})).toBeVisible();
+  const productTable = page.locator(".table-scroll:has(.product-table)");
+  expect(await productTable.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.setViewportSize(desktop);
   expect(submitted).toMatchObject({
     tensp: "Sách kiểm thử",
     packing: { weight_g: 243, length_mm: 210, width_mm: 150, height_mm: 12 },
@@ -847,7 +876,10 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await expect(workspace.getByText("Sách thử nghiệm")).toBeVisible();
 
   const cartRow = workspace.locator(".invoice-cart-table tbody tr").filter({ hasText: "SP000001" });
-  const quantityInput = workspace.getByLabel("Số lượng SP000001");
+  await checkQuantityControls(workspace, "Số lượng SP000001", 1);
+  const quantityInput = workspace.getByRole("spinbutton", { name: "Số lượng SP000001" });
+  await quantityInput.fill("5");
+  await expect(workspace.getByRole("button", { name: "Tăng số lượng SP000001" })).toBeDisabled();
   await expect(cartRow).toHaveCount(1);
   await quantityInput.click();
   await quantityInput.press("Control+A");
@@ -991,20 +1023,21 @@ test("return creation calculates preview and persists selected returned quantity
   await expect(workspace.getByLabel("Hóa đơn gốc")).toHaveValue(/HD000001/);
   expect(await workspace.locator(".return-pos-layout").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length)).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await checkQuantityControls(workspace, "Số lượng trả SP000001", 0);
   await workspace.getByLabel("Lý do đổi trả").fill("Sách bị lỗi");
-  await workspace.getByLabel("Số lượng trả SP000001").fill("1");
+  await workspace.getByRole("spinbutton", { name: "Số lượng trả SP000001" }).fill("1");
   await expect(workspace.getByText("Tiền hoàn dự kiến")).toBeVisible();
   const refundAmount = workspace.locator(".return-summary-values strong").nth(2);
   await expect(refundAmount).toHaveText("10.000,00 đ");
 
-  await workspace.getByLabel("Số lượng trả SP000001").fill("2");
+  await workspace.getByRole("spinbutton", { name: "Số lượng trả SP000001" }).fill("2");
   const saveReturn = workspace.getByRole("button", { name: "Đang tính tiền..." });
   await expect(saveReturn).toBeDisabled();
   await expect(workspace.locator(".return-summary-values")).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "Xác nhận lập phiếu" })).toBeEnabled();
   await expect(refundAmount).toHaveText("20.000,00 đ");
   await expect(workspace.getByRole("button", { name: "Xác nhận lập phiếu" })).toBeEnabled();
-  await workspace.getByLabel("Số lượng trả SP000001").fill("1");
+  await workspace.getByRole("spinbutton", { name: "Số lượng trả SP000001" }).fill("1");
   await expect(refundAmount).toHaveText("10.000,00 đ");
   await workspace.getByRole("button", { name: "Xác nhận lập phiếu" }).click();
   await expect(page.getByText("Đã lập phiếu DT000777 cho hóa đơn HD000001. Tổng tiền hoàn: 10.000,00 đ.")).toBeVisible();
@@ -1972,10 +2005,11 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await dialog.getByText("Lập phiếu trả hàng").click();
   await dialog.getByLabel("Kênh khách đã liên hệ").selectOption("CHAT");
   await dialog.getByRole("checkbox", { name: /Sách văn học/ }).check();
+  await checkQuantityControls(dialog, "Số lượng trả Sách văn học", 1);
   await dialog.getByLabel("Lý do khách muốn trả").fill("Rách bìa");
-  await dialog.getByLabel("Số lượng trả Sách văn học").fill("4");
+  await dialog.getByRole("spinbutton", { name: "Số lượng trả Sách văn học" }).fill("4");
   await expect(dialog.getByText("Gửi duyệt")).toBeDisabled();
-  await dialog.getByLabel("Số lượng trả Sách văn học").fill("2");
+  await dialog.getByRole("spinbutton", { name: "Số lượng trả Sách văn học" }).fill("2");
   await dialog.getByText("Gửi duyệt").click();
   await expect(dialog.getByText("Chờ duyệt", { exact: true })).toBeVisible();
   await dialog.getByLabel("Đóng chi tiết đơn hàng").click();

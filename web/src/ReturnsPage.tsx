@@ -1,5 +1,6 @@
+import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, LoaderCircle, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, LoaderCircle, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
@@ -304,7 +305,7 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
   return <section className="pos-page-shell return-pos-page" aria-label="Lập phiếu đổi trả">
     <div className="pos-page-header">
       <div><h2>Lập phiếu đổi trả</h2><p>Chọn hóa đơn gốc, xác định hàng trả và kiểm tra khoản hoàn trước khi lưu</p></div>
-      <button type="button" className="secondary-button" onClick={onClose} disabled={saving}><X size={16}/> Quay lại danh sách</button>
+      <button type="button" className="secondary-button" onClick={onClose} disabled={saving}><ArrowLeft size={16}/> Quay lại</button>
     </div>
     <div className="pos-page-content">
       <div className="business-form pos-layout return-pos-layout">
@@ -340,10 +341,15 @@ function ReturnCreator({ onClose, onSaved }: { onClose: () => void; onSaved: (me
                     <thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đã mua</th><th>Đã xử lý</th><th>Còn lại</th><th>Số lượng trả</th><th>Tình trạng hàng</th><th>Hình thức xử lý</th></tr></thead>
                     <tbody>
                       {lines.map(line => <tr key={line.product_code} className={line.quantity > 0 ? "return-selected-row" : ""}>
-                        <td className="code-cell">{line.product_code}</td><td><div className="catalog-cart-product"><img src={returnProductImage(line.product_code,line.image_url)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{line.product_name}{returnProductAttributes(line)&&<small>{returnProductAttributes(line)}</small>}</span></div></td><td>{line.purchased}</td><td>{line.processed}</td><td>{line.remaining}</td>
-                        <td><input aria-label={"Số lượng trả " + line.product_code} type="number" min="0" max={line.remaining} step="1" value={line.quantity} onChange={event => updateLine(line.product_code, "quantity", event.target.value)}/></td>
-                        <td><select aria-label={"Tình trạng " + line.product_code} value={line.condition} onChange={event => updateLine(line.product_code, "condition", event.target.value)}><option value={1}>Còn nguyên vẹn</option><option value={0}>Đã hỏng</option></select></td>
-                        <td><select aria-label={"Hình thức " + line.product_code} value={line.action} onChange={event => updateLine(line.product_code, "action", event.target.value)}><option value={0}>Hoàn tiền</option><option value={1}>Đổi cùng mã</option></select></td>
+                        <td className="code-cell">{line.product_code}</td><td><div className="catalog-cart-product"><img src={returnProductImage(line.product_code,line.image_url)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{line.product_name}{returnProductAttributes(line)&&<small>{returnProductAttributes(line)}</small>}</span></div></td>
+                        <td data-label="Đã mua">{line.purchased}</td>
+                        <td data-label="Đã xử lý">{line.processed}</td>
+                        <td data-label="Còn lại">{line.remaining}</td>
+                        <td data-label="Số lượng trả"><QuantityInput label={"Số lượng trả " + line.product_code}
+                          min={0} max={Math.min(line.remaining, 999999)} value={line.quantity} disabled={saving || !line.remaining}
+                          onChange={n => updateLine(line.product_code, "quantity", String(n))}/></td>
+                        <td data-label="Tình trạng hàng"><select aria-label={"Tình trạng " + line.product_code} value={line.condition} onChange={event => updateLine(line.product_code, "condition", event.target.value)}><option value={1}>Còn nguyên vẹn</option><option value={0}>Đã hỏng</option></select></td>
+                        <td data-label="Hình thức xử lý"><select aria-label={"Hình thức " + line.product_code} value={line.action} onChange={event => updateLine(line.product_code, "action", event.target.value)}><option value={0}>Hoàn tiền</option><option value={1}>Đổi cùng mã</option></select></td>
                       </tr>)}
                       {!lines.length && <tr><td colSpan={8} className="empty-cell">Hóa đơn này không còn sản phẩm đủ điều kiện đổi trả.</td></tr>}
                     </tbody>

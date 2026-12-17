@@ -256,7 +256,7 @@ export function PromotionsPage() {
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm theo mã hoặc tên khuyến mãi..."/></div>
         <button className="secondary-button" type="submit">Tìm kiếm</button>
         <button type="button" className="text-button" onClick={() => {setKeyword("");void load("",showInactive);}}>Xóa tìm kiếm</button>
-        <label className="muted"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã ngừng áp dụng</label>
+        <label className="muted promotion-inactive"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã ngừng áp dụng</label>
       </form>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(keyword.trim(), showInactive)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
@@ -268,7 +268,7 @@ export function PromotionsPage() {
     {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
 
     <div className="table-card">
-      <div className="table-footer"><div><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div></div>
+      <div className="table-footer"><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div>
       <div className="table-scroll">
         <table className="data-table promotion-list-table">
           <thead><tr>
