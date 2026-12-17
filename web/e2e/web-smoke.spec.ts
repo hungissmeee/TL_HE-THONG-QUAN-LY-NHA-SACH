@@ -60,7 +60,7 @@ const dailySales = {
 
 async function mockManagerSession(page: import("@playwright/test").Page) {
   await page.route("**/api/v1/overview/orders", route =>
-    route.fulfill({ json: { counts: {}, unpaid: 0, alerts: [] } }));
+    route.fulfill({ json: { counts: {}, unpaid: 0, work: { group: "confirm", confirm: 0, ongoing: 0, items: [] } } }));
   await page.route("**/api/v1/overview/stock?*", route =>
     route.fulfill({ json: { items: [], low: 0, out: 0, threshold: 5 } }));
   await page.addInitScript(() => {
@@ -1353,6 +1353,18 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   await expect(dialog.getByRole("button",{name:/Giao lại|Tạo vận đơn GHN/i})).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"Kiểm nhận và nhập lại kho"})).toBeVisible();
   expect(actions.slice(2)).toEqual(["?previous_shipment_id=0","/1/sync","order-cancel"]);
+
+  // Inspection is recorded in the cancelled order, independently of the overview.
+  await page.route("**"+base+"/"+code+"/reconcile",route=>{
+    expect(route.request().postDataJSON()).toEqual({action:"restock",reference:"BB-001"});
+    Object.assign(header,{awaiting_restock:false});
+    return route.fulfill({json:{updated:true,order_code:code,status:"DA_HUY"}});
+  });
+  page.once("dialog",prompt=>prompt.accept("BB-001"));
+  const restock = dialog.getByRole("button",{name:"Kiểm nhận và nhập lại kho"});
+  await restock.click();
+  await expect(dialog.getByRole("status")).toContainText("Đã ghi nhận đối soát.");
+  await expect(restock).toHaveCount(0);
 });
 
 for (const accepted of [null, true]) {
@@ -1418,9 +1430,6 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   const shipment = { id: 12, tracking_code: "GHN-EXISTING", carrier_name: "GHN", status: "DA_LAY_HANG",
     ghn_status: "picked", shipping_fee: 22500, history: [], ghn_actions: [] };
   const actions: string[] = [];
-  await page.route("**/api/v1/overview/orders", route => route.fulfill({ json: {
-    counts: {}, unpaid: 0, alerts: header.status === "DANG_GIAO" ? [] : [{kind:"missing",count:1,order_code:code}],
-  } }));
   await page.route(url => url.pathname === base, route => route.fulfill({ json: {
     items: [header], total: 1,
   } }));
@@ -1436,11 +1445,11 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
     return route.fulfill({ json: { shipment_id: 12, tracking_code: shipment.tracking_code, shipping_fee: 22500 } });
   });
   await page.goto("/");
-  const alert = page.getByRole("button", { name: /Đã xuất kho, thiếu mã vận đơn.*DH-RECOVER/ });
-  await alert.click();
-  await expect(page.getByRole("combobox", { name: "Việc cần xử lý" })).toHaveValue("missing");
-  await expect(page.getByRole("region", { name: "Đơn cần xử lý" })).toHaveCount(0);
-  await page.getByRole("button", { name: /DH-RECOVER/ }).click();
+  await expect(page.getByText("Không có đơn cần xác nhận.")).toBeVisible();
+  await expect(page.getByText(code)).toHaveCount(0);
+  await page.getByRole("button", {name: "Đơn hàng online", exact: true}).click();
+  await page.getByRole("combobox", {name: "Việc cần xử lý"}).selectOption("missing");
+  await page.getByRole("button", {name: /DH-RECOVER/}).click();
   const dialog = page.getByRole("dialog");
   const recover = dialog.getByRole("button", { name: "Kiểm tra mã GHN" });
   await expect(dialog.getByText(/Đã xuất kho, chưa lưu được mã/)).toBeVisible();
@@ -1450,7 +1459,7 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   await recover.click();
   await expect(dialog.getByText("Mã vận đơn GHN: GHN-EXISTING")).toBeVisible();
   await expect(dialog.locator(".online-shipment-status")).toHaveText("Đã lấy hàng");
-  await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("region", {name: "Đơn cần xử lý"})).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /Kiểm tra mã GHN|Tạo vận đơn|In nhãn|Hủy đơn hàng/ })).toHaveCount(0);
   expect(actions).toEqual(["/ghn/recover", "/ghn/recover"]);
 });
@@ -1605,6 +1614,8 @@ test("warehouse users cannot select manager work queues", async ({ page }) => {
   await page.route(url => url.pathname === "/api/v1/online-orders", route =>
     route.fulfill({ json: { items: [], total: 0 } }));
   await page.goto("/");
+  await expect(page.getByRole("button", {name: /Đơn chờ xác nhận/})).toContainText("0");
+  await expect(page.getByRole("region", {name: "Đơn cần xử lý"})).toHaveCount(0);
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Trạng thái đơn hàng" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Việc cần xử lý" })).toHaveCount(0);
@@ -1660,7 +1671,9 @@ test("overview separates sellable stock and opens the selected order or product 
   let count = 7;
   await page.route("**/api/v1/overview/orders", route => route.fulfill({ json: {
     counts: { CHO_XAC_NHAN: count, DA_XAC_NHAN: 3, DANG_GIAO: 12 }, unpaid: 2,
-    alerts: [{kind: "refund", count: 2, order_code: "DH01234567890123456789"}],
+    work: { group: "confirm", confirm: count - 2, ongoing: 15, items: [
+      { order_code: "DH01234567890123456789", created_at: "2026-12-14T10:00:00Z", status: "CHO_XAC_NHAN" },
+    ] },
   } }));
   await page.route("**/api/v1/overview/stock?*", route => {
     const query = new URL(route.request().url()).searchParams;
@@ -1682,9 +1695,12 @@ test("overview separates sellable stock and opens the selected order or product 
   await expect(pending).toContainText("8");
   const list = page.waitForRequest(r => r.url().includes("online-orders?") && r.url().includes("status=CHO_XAC_NHAN"));
   await pending.click();
-  await list;
+  expect(new URL((await list).url()).searchParams.get("from_overview")).toBe("true");
   await expect(page.getByRole("combobox", { name: "Trạng thái đơn hàng" })).toHaveValue("CHO_XAC_NHAN");
   await expect(page.getByRole("region", { name: "Đơn cần xử lý" })).toHaveCount(0);
+  const reset = page.waitForRequest(r => r.url().includes("online-orders?") && !r.url().includes("from_overview"));
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await reset;
   await page.getByRole("button", { name: "Tổng quan", exact: true }).last().click();
   await page.setViewportSize({ width: 375, height: 810 });
   await expect(page.getByRole("button", {name: /SP001/})).toContainText("4");
@@ -1705,4 +1721,57 @@ test("a stock error does not block order counts or masquerade as zero stock", as
   await expect(page.getByRole("alert")).toContainText("Không thể tổng hợp tồn kho.");
   await expect(page.getByRole("button", { name: /Đơn chờ xác nhận/ })).toContainText("0");
   await expect(page.getByRole("button", { name: /Sắp hết/ })).toHaveCount(0);
+});
+
+test("overview separates new orders from unfinished deliveries until receipt is confirmed", async ({ page }) => {
+  await mockManagerSession(page);
+  const created_at = "2026-12-14T10:00:00Z";
+  let delivered = true;
+  await page.route(url => url.pathname === "/api/v1/overview/orders", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const group = query.get("group") || "confirm";
+    const offset = Number(query.get("offset"));
+    const ongoing = ["DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO", "DANG_GIAO", "DANG_GIAO"];
+    if (delivered) ongoing.push("DA_GIAO");
+    const items = group === "confirm" ? [{ status: "CHO_XAC_NHAN", order_code: "DH-MOI", created_at }]
+      : ongoing.map((status, i) => ({ status, order_code: "DH" + String(i).repeat(20), created_at })).slice(offset, offset + 5);
+    return route.fulfill({ json: {
+      counts: { CHO_XAC_NHAN: 2, DA_XAC_NHAN: 1, DANG_CHUAN_BI: 1, DANG_GIAO: 3, DA_GIAO: Number(delivered) },
+      unpaid: 1, work: { group, confirm: 1, ongoing: ongoing.length, items },
+    } });
+  });
+  const header = {order_code: "DH-MOI", created_at, status: "CHO_XAC_NHAN",
+    payment_status: "COD_CHO_THU", receiver_name: "Khách thử", subtotal: 100000, total: 100000};
+  await page.route(url => url.pathname === "/api/v1/online-orders", route => {
+    expect(new URL(route.request().url()).searchParams.get("keyword")).toBe(header.order_code);
+    return route.fulfill({json: {items: [header], total: 1}});
+  });
+  await page.route("**/api/v1/online-orders/DH-MOI", route => route.fulfill({json: {
+    header, items: [], history: [], payments: [], shipments: [],
+    permissions: {can_manage: true, can_prepare: true, can_cancel: true},
+  }}));
+  await page.setViewportSize({width: 360, height: 800});
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: "Đơn cần xử lý" });
+  await expect(panel.getByRole("button", {name: "Chờ xác nhận 1"})).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByText("DH-MOI")).toBeVisible();
+  await expect(panel).not.toContainText(/GHN|hoàn tiền|nhập lại|đối soát|thiếu mã vận đơn/);
+  await panel.getByRole("button", { name: "Chưa hoàn tất 6" }).click();
+  await expect(panel.getByText("Cần chuẩn bị", {exact:true})).toBeVisible();
+  await expect(panel.getByText("Đang chuẩn bị")).toBeVisible();
+  await expect(panel.getByText("Đang giao", {exact:true})).toHaveCount(3);
+  await expect(panel.getByText("DH-MOI")).toHaveCount(0);
+  await panel.getByRole("button", {name: "Trang đơn sau"}).click();
+  await expect(panel.getByText("Đã giao, chờ khách xác nhận")).toBeVisible();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  delivered = false;
+  await page.getByRole("button", {name: "Làm mới"}).click();
+  await expect(panel.getByText("Đang chuẩn bị")).toBeVisible();
+  await expect(panel.getByText("Đã giao, chờ khách xác nhận")).toHaveCount(0);
+  await expect(panel.getByRole("button", {name: "Trang đơn sau"})).toHaveCount(0);
+  await panel.getByRole("button", {name: "Chờ xác nhận 1"}).click();
+  await panel.getByRole("button", { name: /DH-MOI/ }).click();
+  const dialog = page.getByRole("dialog", {name: "Chi tiết đơn DH-MOI"});
+  await expect(dialog.getByRole("button", {name: "Xác nhận đơn"})).toBeVisible();
+  await expect(panel).toHaveCount(0);
 });

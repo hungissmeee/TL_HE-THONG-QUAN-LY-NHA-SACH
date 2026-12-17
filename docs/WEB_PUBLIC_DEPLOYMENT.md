@@ -206,19 +206,16 @@ Get-ChildItem .\logs\bookhub-api-*.log | Where-Object { $_.LastWriteTime -ge $Bo
 
 Cần có cả `Order expiry and completion first scan completed` và `GHN tracking first scan completed` sau lần khởi động. Kiểm tra cấu hình SQL và GHN nếu thiếu một trong hai dòng. Với nhiều tiến trình API, tác vụ nền chạy ở tiến trình cha. Kiểm tra thêm chứng chỉ công khai, IP khách từ mạng ngoài và quyền truy cập thư mục backup trước khi quyết định mở bán.
 
-### Xử lý cảnh báo
+### Theo dõi công việc trên trang Tổng quan
 
-Trang **Tổng quan** hiển thị đơn chờ xác nhận, đơn đã xác nhận cần chuẩn bị và đơn đang giao. Số đơn chờ xác nhận gồm cả đơn đang chờ thanh toán. Chọn từng nhóm để mở danh sách tương ứng. Mục tồn kho trừ lượng giữ còn hiệu lực, tách sản phẩm còn 1–5 đơn vị khỏi hàng đã hết và loại sản phẩm đã xóa mềm. Chọn sản phẩm để tra theo mã.
+Chọn một thẻ trạng thái để xem danh sách tương ứng. Thẻ **Đơn chờ xác nhận** tính cả đơn đang chờ VNPay và ghi riêng số đơn này. Mục tồn kho trừ lượng giữ còn hiệu lực, tách sản phẩm còn 1–5 đơn vị khỏi hàng đã hết và loại sản phẩm đã xóa mềm. Chọn sản phẩm để tra theo mã.
 
-Quản lý và Admin còn thấy mục **Đơn cần xử lý**. Từng nhóm có số đơn và mã đơn chờ lâu nhất. Chọn nhóm để xem danh sách ưu tiên đơn chờ lâu. Riêng nhóm chờ GHN xác nhận hủy, trang Tổng quan đếm từ 15 phút, bộ lọc ở trang đơn hàng gồm cả yêu cầu mới. Một đơn có thể vừa chờ nhập kho vừa chờ hoàn tiền. Chọn **Làm mới** để cập nhật số liệu.
+Quản lý và Admin có hai nhóm trong **Đơn cần xử lý**. Chọn mã đơn để mở chi tiết. Mỗi trang hiển thị tối đa 5 đơn, mới nhất trước.
 
-| Cảnh báo | Cách xử lý |
-| --- | --- |
-| Chờ GHN xác nhận hủy từ 15 phút | Đồng bộ, đối chiếu yêu cầu ban đầu với GHN. Không tự gửi hủy lần nữa. |
-| Đã xuất kho, thiếu mã vận đơn | Chọn **Kiểm tra mã GHN** và xác minh trước khi bàn giao. |
-| Chờ kiểm nhận và nhập lại | Kiểm đếm hàng về. Hoàn tất hủy nếu còn chờ xử lý và ghi nhận nhập lại một lần. |
-| COD chưa đối soát | So khớp số tiền thu hộ với chứng từ của đơn đã giao. |
-| Chờ hoàn tiền | Ghi nhận sau khi hoàn thực tế và có chứng từ. |
+- **Chờ xác nhận** gồm đơn mới đặt theo hình thức COD hoặc đã thanh toán qua VNPay. Đơn đã hết hạn giữ hàng hoặc chờ thanh toán không vào nhóm này.
+- **Chưa hoàn tất** gồm đơn đã xác nhận cần chuẩn bị, đang chuẩn bị, đang giao hoặc đã giao nhưng khách chưa xác nhận nhận hàng. Đơn rời nhóm khi khách xác nhận hoặc hệ thống tự hoàn tất sau 24 giờ kể từ lúc giao thành công.
+
+Không giới hạn ngày đặt hay hãng vận chuyển. Đơn mới và đơn vừa xác nhận chưa cần mã vận đơn. Từ bước đang chuẩn bị, Tổng quan chỉ lấy đơn có mã trên vận đơn mới nhất. Đơn thiếu mã, đã hủy, hoàn trả hoặc đã hoàn tất vẫn tra cứu được tại **Đơn hàng online**. Các [bộ lọc nghiệp vụ](GHN_SETUP.md#lọc-đơn-cần-xử-lý) trên trang đó vẫn hoạt động độc lập.
 
 Trong log backend, mức ERROR báo lỗi tra cứu lặp theo mã nội bộ MAVD hoặc lỗi đọc danh sách đồng bộ. Cảnh báo xuất hiện ở lần thứ 3 liên tiếp, sau đó ở mỗi bội số của 30. Bộ đếm nằm trong tiến trình và đặt lại sau lần thành công hoặc khi khởi động lại. Mốc cảnh báo không tự thay đổi trạng thái đơn.
 

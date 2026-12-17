@@ -21,6 +21,22 @@ ORDER_STATUSES = {
     "CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI",
     "DANG_GIAO", "DA_GIAO", "DA_HUY", "YEU_CAU_HOAN_TRA", "DA_HOAN_TAT",
 }
+# The first two stages precede shipment creation. Once packing starts,
+# use only the latest tracking code, including for older, non-GHN orders.
+OVERVIEW_ORDERS = """
+    NULLIF(D.MADH, '') IS NOT NULL
+    AND (
+        (D.TRANGTHAI = 'CHO_XAC_NHAN'
+         AND D.TRANGTHAI_THANH_TOAN IN ('COD_CHO_THU', 'THANH_CONG', 'CHO_THANH_TOAN')
+         AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME()))
+        OR D.TRANGTHAI = 'DA_XAC_NHAN'
+        OR (D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO', 'DA_GIAO')
+            AND NULLIF((
+                SELECT TOP (1) V.MA_VAN_DON FROM dbo.VAN_DON V
+                WHERE V.MADH = D.MADH ORDER BY V.MAVD DESC
+            ), '') IS NOT NULL)
+    )
+"""
 TRANSITIONS = {
     "CHO_XAC_NHAN": {"DA_XAC_NHAN"},
     "DA_XAC_NHAN": {"DANG_CHUAN_BI"},
@@ -132,6 +148,7 @@ def _order_summary(row) -> dict:
 
 @router.get("")
 def list_online_orders(
+    from_overview: bool = False,
     queue: Literal["cancel", "restock", "refund", "cod", "missing"] | None = None,
     status: str | None = Query(default=None, max_length=30),
     keyword: str = Query(default="", max_length=150),
@@ -167,6 +184,8 @@ def list_online_orders(
           AND (? IS NULL OR D.NGAYDAT >= ?)
           AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?))
     """
+    if from_overview:
+        filters += " AND " + OVERVIEW_ORDERS
     cursor = context.db.get_connection().cursor()
     try:
         cursor.execute(f"""

@@ -160,10 +160,10 @@ Trong **Đơn hàng online**, Quản lý và Admin chọn một nhóm ở ô **T
 
 | Nhóm | Thời gian chờ và cách xử lý |
 | --- | --- |
-| Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu, kể cả khi chưa đủ 15 phút để hiện trên trang **Tổng quan**. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
+| Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
 | Đã xuất kho, thiếu mã vận đơn | Kiểm tra mã GHN trước khi bàn giao hoặc cấp mã. |
 | COD chưa đối soát | Đơn đã giao hoặc hoàn tất còn chờ thu COD. Đối chiếu chứng từ trước khi xác nhận. |
-| Chờ kiểm nhận và nhập lại | Tính từ khi vận đơn chuyển sang đã hoàn về, gồm cả hủy trước lấy hàng đã xuất kho. Nếu đơn còn chờ xử lý hàng hoàn, chốt hủy trước khi nhập lại. |
+| Chờ kiểm nhận và nhập lại | Tính từ khi vận đơn chuyển sang đã hoàn về, gồm cả hủy trước lấy hàng đã xuất kho. Sau khi chốt hủy và kiểm đếm thực tế, Quản lý hoặc Admin mở chi tiết đơn, chọn **Kiểm nhận và nhập lại kho** và nhập mã biên bản. Chỉ ghi nhận khi toàn bộ hàng có thể bán lại. |
 | Chờ hoàn tiền | Tính từ khi giao dịch chuyển sang chờ hoàn, kể cả IPN đến muộn. Chỉ xác nhận khi đã hoàn đủ tiền và có chứng từ. |
 
 Đơn có thể cùng lúc chờ kiểm nhận và chờ hoàn tiền. Đối soát một việc không làm mất việc còn lại. Nếu dữ liệu cũ thiếu lịch sử, hệ thống dùng mốc cập nhật đơn hoặc ngày đặt để xếp thứ tự.

@@ -2066,7 +2066,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(manager.post(base + "/reconcile", json=dict(confirmation, reference=" ")).status_code, 422)
             self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
             self.assertEqual(client.get(polling).json()["payment_status"], "CHO_HOAN_TIEN")
-            self.assertIn("refund", [a["kind"] for a in manager.get("/api/v1/overview/orders").json()["alerts"]])
+            overview = manager.get("/api/v1/overview/orders").json()
+            self.assertNotIn("alerts", overview)
+            self.assertNotIn("DA_HUY", overview["counts"])
             refund_filter = {"queue": "refund", "keyword": order_code, "status": "DA_HUY"}
             refunds = manager.get("/api/v1/online-orders", params=refund_filter).json()
             self.assertEqual(refunds["total"], 1)

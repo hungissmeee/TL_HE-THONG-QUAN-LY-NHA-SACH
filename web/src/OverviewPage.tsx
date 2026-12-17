@@ -4,11 +4,22 @@ import {
   PackageCheck, RefreshCw, Truck,
 } from "lucide-react";
 import { apiRequest } from "./api";
-import { queueLabels, type OrderFilter } from "./OnlineOrdersPage";
+import type { OrderFilter } from "./OnlineOrdersPage";
 import "./overview.css";
 
-type Task = { kind: keyof typeof queueLabels; count: number; order_code: string };
-type Orders = { counts: Record<string, number>; unpaid: number; alerts?: Task[] | null };
+const orderLabels = {
+  CHO_XAC_NHAN: "Chờ xác nhận",
+  DA_XAC_NHAN: "Cần chuẩn bị",
+  DANG_CHUAN_BI: "Đang chuẩn bị",
+  DANG_GIAO: "Đang giao",
+  DA_GIAO: "Đã giao, chờ khách xác nhận",
+};
+type WorkGroup = "confirm" | "ongoing";
+type OrderWork = {
+  group: WorkGroup; confirm: number; ongoing: number;
+  items: { order_code: string; created_at: string; status: keyof typeof orderLabels }[];
+};
+type Orders = { counts: Record<string, number>; unpaid: number; work?: OrderWork };
 type StockGroup = "low" | "out";
 type Stock = {
   low: number; out: number; threshold: number;
@@ -89,30 +100,64 @@ function StockPanel({ refresh, openProduct }: Pick<Props, "openProduct"> & { ref
   </section>;
 }
 
-function WorkPanel({ alerts, openOrders }: Pick<Props, "openOrders"> & { alerts: Task[] | null }) {
-  return <section className="overview-panel" aria-label="Đơn cần xử lý">
+const orderDate = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit",
+  day: "2-digit", month: "2-digit", year: "numeric",
+});
+
+function WorkPanel({ work, loading, page, select, openOrders }: Pick<Props, "openOrders"> & {
+  work: OrderWork; loading: boolean; page: number;
+  select: (group: WorkGroup, page: number) => void;
+}) {
+  const { group, items } = work;
+  const total = work[group];
+  const start = page * pageSize;
+  return <section className="overview-panel" aria-label="Đơn cần xử lý" aria-busy={loading}>
     <h3><ClipboardList size={19}/> Đơn cần xử lý</h3>
-    {alerts === null ? <p>Chưa thể tổng hợp công việc. Kiểm tra cập nhật CSDL P1.1.</p> : <>
-      <p>Mã đơn dưới mỗi nhóm là đơn chờ lâu nhất.</p>
+    <div className="overview-toggle">
+      {(["confirm", "ongoing"] as const).map(key =>
+        <button key={key} aria-pressed={group === key} onClick={() => select(key, 0)}>
+          {key === "confirm" ? "Chờ xác nhận" : "Chưa hoàn tất"} <b>{formatCount(work[key])}</b>
+        </button>
+      )}
+    </div>
+    <p>{group === "confirm" ? "Đơn COD và đơn đã thanh toán, xếp từ mới đến cũ."
+      : "Đơn chưa giao xong hoặc đang chờ khách xác nhận đã nhận hàng."}</p>
+    {loading ? <p role="status">Đang tải đơn hàng…</p> : !items.length ?
+      <p role="status">{group === "confirm" ? "Không có đơn cần xác nhận." : "Không còn đơn đang xử lý."}</p> :
       <div className="overview-tasks">
-        {(Object.keys(queueLabels) as Task["kind"][]).map(kind => {
-          const task = alerts.find(entry => entry.kind === kind);
-          return <button key={kind} onClick={() => openOrders({ queue: kind })}>
-            <span>{queueLabels[kind]}{kind === "cancel" && " từ 15 phút"}
-              {task && <small>{task.order_code}</small>}
-            </span>
-            <b className={task ? "active" : ""}>{formatCount(task?.count ?? 0)}</b>
-            <ChevronRight size={16}/>
-          </button>;
-        })}
-      </div>
-    </>}
+        {items.map(item => <button key={item.order_code} onClick={() => openOrders({ code: item.order_code })}>
+          <span><strong>{item.order_code}</strong>
+            <small><time dateTime={item.created_at}>{orderDate.format(new Date(item.created_at))}</time></small>
+          </span>
+          <b className={item.status}>{orderLabels[item.status]}</b>
+          <ChevronRight size={16}/>
+        </button>)}
+      </div>}
+    {!loading && total > pageSize && start < total && <div className="overview-pages">
+      <span>{start + 1}–{Math.min(start + pageSize, total)} / {formatCount(total)} đơn</span>
+      <button aria-label="Trang đơn trước" disabled={loading || !page} onClick={() => select(group, page - 1)}>
+        <ChevronLeft size={17}/>
+      </button>
+      <button aria-label="Trang đơn sau" disabled={loading || start + pageSize >= total} onClick={() => select(group, page + 1)}>
+        <ChevronRight size={17}/>
+      </button>
+    </div>}
   </section>;
 }
 
 export function OverviewPage({ canSeeStock, openOrders, openProduct }: Props) {
   const [refresh, setRefresh] = useState(0);
-  const { data, error, loading } = useOverview<Orders>("orders", refresh);
+  const [selection, setSelection] = useState<{ group?: WorkGroup; page: number }>({ page: 0 });
+  const { group, page } = selection;
+  const path = group ? `orders?group=${group}&offset=${page * pageSize}&limit=${pageSize}` : "orders";
+  const { data, error, loading } = useOverview<Orders>(path, refresh);
+  const work = data?.work;
+  useEffect(() => {
+    if (!work || loading || work.group !== group || !page) return;
+    const last = Math.max(0, Math.ceil(work[group] / pageSize) - 1);
+    if (page > last) setSelection({ group, page: last });
+  }, [work, loading, group, page]);
   return <div className="overview">
     <div className="overview-heading">
       <h2>Hoạt động nhà sách</h2>
@@ -134,7 +179,8 @@ export function OverviewPage({ canSeeStock, openOrders, openProduct }: Props) {
       </section>}
     <div className="overview-columns">
       {canSeeStock && <StockPanel refresh={refresh} openProduct={openProduct}/>}
-      {data?.alerts !== undefined && <WorkPanel alerts={data.alerts} openOrders={openOrders}/>}
+      {work && <WorkPanel work={work} loading={loading} page={page} openOrders={openOrders}
+        select={(group, page) => setSelection({ group, page })}/>}
     </div>
   </div>;
 }

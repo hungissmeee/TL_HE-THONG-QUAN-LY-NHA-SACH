@@ -1,6 +1,7 @@
 """Validate staff order updates through the same router used by the web app."""
 
 import unittest
+from datetime import datetime
 from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
@@ -39,11 +40,14 @@ class OrderDeliveryRulesTests(unittest.TestCase):
             self.assertEqual(client.get("/api/v1/overview/stock?group=bad").status_code, 422)
         ctx.db.get_connection.assert_not_called()
 
-    def test_missing_work_view_does_not_break_order_list_or_home_counts(self):
+    def test_overview_lists_only_open_work_without_loading_historical_queues(self):
         ctx = Mock(principal={"user": {"username": "admin"}, "permissions": ["home", "online_orders"]})
         cursor = ctx.db.get_connection.return_value.cursor.return_value
-        cursor.fetchall.side_effect = [[], [("CHO_XAC_NHAN", 8, 2)]]
-        cursor.fetchone.side_effect = [(0,), (None,)]
+        placed = datetime(2026, 12, 1, 10, 30)
+        counts = [("CHO_XAC_NHAN", 8, 2), ("DA_GIAO", 1, 0)]
+        cursor.fetchall.side_effect = [[], counts, [("DH01", placed, "CHO_XAC_NHAN")],
+                                      counts, [("DH02", placed, "DA_GIAO")], counts]
+        cursor.fetchone.side_effect = [(0,)]
         app = FastAPI()
         app.include_router(router)
         app.include_router(overview_router)
@@ -53,9 +57,24 @@ class OrderDeliveryRulesTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertNotIn("alerts", response.json())
             self.assertNotIn("vw_ViecCanXuLyDonOnline", str(cursor.execute.call_args_list))
-            self.assertEqual(client.get("/api/v1/overview/orders").json(), {
-                "counts": {"CHO_XAC_NHAN": 8}, "unpaid": 2, "alerts": None,
+            path = "/api/v1/overview/orders"
+            result = client.get(path).json()
+            self.assertNotIn("alerts", result)
+            self.assertEqual(result["counts"], {"CHO_XAC_NHAN": 8, "DA_GIAO": 1})
+            self.assertEqual(result["unpaid"], 2)
+            created = result["work"]["items"][0].pop("created_at")
+            self.assertEqual(created.replace("+00:00", "Z"), "2026-12-01T10:30:00Z")
+            self.assertEqual(result["work"], {
+                "group": "confirm", "confirm": 6, "ongoing": 1,
+                "items": [{"order_code": "DH01", "status": "CHO_XAC_NHAN"}],
             })
+            delivery = client.get(path, params={"group": "ongoing", "limit": 1}).json()["work"]
+            self.assertEqual(delivery["items"][0]["status"], "DA_GIAO")
+            for query in ("group=refund", "limit=51", "offset=-1"):
+                self.assertEqual(client.get(path + "?" + query).status_code, 422)
+            ctx.principal["user"] = {"username": "warehouse", "role": "Nhân viên kho"}
+            self.assertNotIn("work", client.get(path).json())
+            self.assertNotIn("vw_ViecCanXuLyDonOnline", str(cursor.execute.call_args_list))
 
     def test_cod_requires_one_matching_transaction_and_both_updates(self):
         context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})

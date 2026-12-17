@@ -1,53 +1,64 @@
 """Số liệu vận hành tại trang Tổng quan của nhân viên."""
 
 import logging
+from datetime import timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
-from backend.routes.online_orders import _can_manage_all, _require_online_orders
+from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
 
 router = APIRouter(prefix="/api/v1/overview", tags=["overview"])
 logger = logging.getLogger("bookstore.web.overview")
 LOW_STOCK = 5
 
 
-def _order_alerts(cursor):
-    """Return one actionable order per queue, counting orders rather than product lines."""
-    cursor.execute("""
-        WITH Alerts AS (
-            SELECT LOAI, MADH, COUNT_BIG(*) OVER (PARTITION BY LOAI) AS total,
-                   ROW_NUMBER() OVER (PARTITION BY LOAI ORDER BY CHO_TU, MADH) AS position
-            FROM dbo.vw_ViecCanXuLyDonOnline
-            WHERE LOAI <> 'cancel' OR CHO_TU <= DATEADD(minute, -15, SYSUTCDATETIME())
-        )
-        SELECT LOAI, total, MADH FROM Alerts WHERE position=1 ORDER BY LOAI;
-    """)
-    return [{"kind": kind, "count": count, "order_code": code} for kind, count, code in cursor.fetchall()]
-
-
 @router.get("/orders")
-def order_overview(context: AuthenticatedContext = Depends(get_authenticated_context)):
+def order_overview(
+    group: Literal["confirm", "ongoing"] | None = None,
+    offset: int = Query(default=0, ge=0, le=1000000),
+    limit: int = Query(default=5, ge=1, le=50),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
     require_page(context, "home")
     _require_online_orders(context)
     cursor = context.db.get_connection().cursor()
     try:
-        cursor.execute("""
-            SELECT TRANGTHAI, COUNT_BIG(*),
-                   COUNT_BIG(CASE WHEN TRANGTHAI_THANH_TOAN='CHO_THANH_TOAN' THEN 1 END)
-            FROM dbo.DON_HANG_ONLINE
-            WHERE TRANGTHAI IN ('CHO_XAC_NHAN', 'DA_XAC_NHAN', 'DANG_GIAO')
-            GROUP BY TRANGTHAI;
+        cursor.execute(f"""
+            SELECT D.TRANGTHAI, COUNT_BIG(*),
+                   COUNT_BIG(CASE WHEN D.TRANGTHAI_THANH_TOAN='CHO_THANH_TOAN' THEN 1 END)
+            FROM dbo.DON_HANG_ONLINE D
+            WHERE {OVERVIEW_ORDERS}
+            GROUP BY D.TRANGTHAI;
         """)
         rows = cursor.fetchall()
-        result = {"counts": {status: count for status, count, _ in rows},
-                  "unpaid": sum(n for status, _, n in rows if status == "CHO_XAC_NHAN")}
-        if _can_manage_all(context):
-            # The P1.1 view is optional for the status totals and the regular order list.
-            cursor.execute("SELECT OBJECT_ID(N'dbo.vw_ViecCanXuLyDonOnline', N'V');")
-            result["alerts"] = _order_alerts(cursor) if cursor.fetchone()[0] is not None else None
+        counts = {status: count for status, count, _ in rows}
+        unpaid = sum(n for status, _, n in rows if status == "CHO_XAC_NHAN")
+        result = {"counts": counts, "unpaid": unpaid}
+        if not _can_manage_all(context):
+            return result
+
+        # A pending VNPay payment cannot yet be confirmed by staff.
+        pending = counts.get("CHO_XAC_NHAN", 0)
+        confirm = pending - unpaid
+        ongoing = sum(counts.values()) - pending
+        selected = group or ("ongoing" if ongoing and not confirm else "confirm")
+        condition = ("D.TRANGTHAI = 'CHO_XAC_NHAN' AND D.TRANGTHAI_THANH_TOAN IN ('COD_CHO_THU', 'THANH_CONG')"
+                     if selected == "confirm" else "D.TRANGTHAI <> 'CHO_XAC_NHAN'")
+        cursor.execute(f"""
+            SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI
+            FROM dbo.DON_HANG_ONLINE D
+            WHERE {OVERVIEW_ORDERS} AND {condition}
+            ORDER BY D.NGAYDAT DESC, D.MADH DESC
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+        """, offset, limit)
+        result["work"] = {
+            "group": selected, "confirm": confirm, "ongoing": ongoing,
+            "items": [{"order_code": code, "created_at": created.replace(tzinfo=timezone.utc),
+                       "status": status} for code, created, status in cursor.fetchall()],
+        }
         return result
     except Exception as exc:
         logger.exception("Không thể tổng hợp đơn hàng online")

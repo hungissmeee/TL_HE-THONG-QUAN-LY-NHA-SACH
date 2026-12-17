@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { apiRequest, type User } from "./api";
 
-export const queueLabels = {
+const queueLabels = {
   cancel: "Chờ GHN xác nhận hủy",
   missing: "Đã xuất kho, thiếu mã vận đơn",
   restock: "Chờ kiểm nhận và nhập lại",
@@ -21,7 +21,7 @@ export const queueLabels = {
   refund: "Chờ hoàn tiền",
 };
 
-export type OrderFilter = { status?: string; queue?: keyof typeof queueLabels };
+export type OrderFilter = { status?: string; code?: string };
 
 type OnlineOrder = {
   order_code: string;
@@ -277,10 +277,12 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
   const [items, setItems] = useState<OnlineOrder[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState(initial?.status ?? "");
-  const [queue, setQueue] = useState<string>(initial?.queue ?? "");
+  const [queue, setQueue] = useState("");
+  const [fromOverview, setFromOverview] = useState(Boolean(initial?.status));
+  const selectedCode = useRef(initial?.code);
   const [now, setNow] = useState(Date.now);
   const listRequest = useRef<AbortController | null>(null);
-  const [keyword, setKeyword] = useState("");
+  const [keyword, setKeyword] = useState(initial?.code ?? "");
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -312,6 +314,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         limit: "25",
         offset: String(page * 25),
       });
+      if (fromOverview) query.set("from_overview", "true");
       if (status) query.set("status", status);
       if (queue) query.set("queue", queue);
       if (keyword.trim()) query.set("keyword", keyword.trim());
@@ -339,7 +342,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [keyword, page, status, queue]);
+  }, [keyword, page, status, queue, fromOverview]);
 
   useEffect(() => {
     void loadOrders();
@@ -370,6 +373,14 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     }, 30000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [detail, saving, queue, loadOrders]);
+
+  // Only open the selected result once. Refreshing after an action must not reopen it.
+  useEffect(() => {
+    const code = selectedCode.current;
+    if (!code || !items.some(item => item.order_code === code)) return;
+    selectedCode.current = undefined;
+    void openOrder(code);
+  }, [items]);
 
   async function openOrder(orderCode: string) {
     if (!detail || detail.header.order_code !== orderCode) {
@@ -679,6 +690,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
           aria-label="Trạng thái đơn hàng"
           value={status}
           onChange={(event) => {
+            setFromOverview(false);
             setStatus(event.target.value);
             setPage(0);
           }}
@@ -692,7 +704,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         </select>
         {canManage && (
           <select aria-label="Việc cần xử lý" value={queue}
-            onChange={event => { setQueue(event.target.value); setPage(0); }}>
+            onChange={event => { setFromOverview(false); setQueue(event.target.value); setPage(0); }}>
             <option value="">Tất cả công việc</option>
             {Object.entries(queueLabels).map(([key, label]) => (
               <option key={key} value={key}>{label}</option>
@@ -702,10 +714,10 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
       </div>
 
       <div className="online-orders-count" aria-live="polite">
-        {total.toLocaleString("vi-VN")} đơn hàng{queue && " · Ưu tiên đơn chờ lâu nhất"}
+        {total.toLocaleString("vi-VN")} đơn hàng{fromOverview && " · Đơn từ Tổng quan"}{queue && " · Ưu tiên đơn chờ lâu nhất"}
         {Boolean(queue || status || keyword) && (
           <button className="text-button" onClick={() => {
-            setQueue(""); setStatus(""); setKeyword(""); setPage(0);
+            setFromOverview(false); setQueue(""); setStatus(""); setKeyword(""); setPage(0);
           }}>Xóa bộ lọc</button>
         )}
       </div>

@@ -34,7 +34,7 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cho 
 - Admin tự xin mã GHN khi chuẩn bị hàng, hỗ trợ in nhãn A5, đồng bộ vận đơn và đối soát COD. Quản lý hoặc Admin hủy đơn kèm lý do. Khi còn chờ lấy hàng, lý do chỉ hiện cho khách sau khi GHN xác nhận hủy.
 - P1.1 đã bổ sung [bộ lọc việc cần xử lý](GHN_SETUP.md#lọc-đơn-cần-xử-lý), thời gian chờ, lần đồng bộ GHN gần nhất và hướng xử lý khi bị từ chối hủy. CSDL đang dùng cần [cập nhật P1.1](ONLINE_DATABASE_SETUP.md#cập-nhật-p11).
 - P1.2 dùng [số đo từng sản phẩm](GHN_SETUP.md#thông-số-và-giới-hạn) cho kiện GHN và giữ phí khách đã chốt. Xem [cách cập nhật P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p12).
-- Trang Tổng quan hiển thị hàng sắp hết, hàng đã hết, tiến độ đơn online và công việc cần xử lý theo quyền.
+- Trang Tổng quan hiển thị hàng sắp hết, hàng đã hết, tiến độ đơn online và hai nhóm **Chờ xác nhận**, **Chưa hoàn tất** cho Quản lý và Admin.
 - Caddy phục vụ Shop và Admin qua HTTPS; Admin truy cập tại `/admin/`, dịch vụ nội bộ bind `127.0.0.1:12345`.
 
 ## Các hạng mục cần tiếp tục
