@@ -2289,7 +2289,7 @@ CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham
     @GenresJson NVARCHAR(MAX) = N'[]',
     @MO_TA_NGAN NVARCHAR(500) = NULL,
     @MO_TA_CHI_TIET NVARCHAR(MAX) = NULL,
-    -- NULL giữ nguyên nội dung web khi phần mềm cũ chỉ lưu thông tin tại quầy.
+    -- NULL giữ nguyên nội dung web khi chỉ sửa thông tin bán tại quầy.
     @HIEN_THI_ONLINE BIT = NULL
 AS
 BEGIN
@@ -2816,144 +2816,6 @@ BEGIN
     ORDER BY P.KY;
 END;
 GO
-
-
-
-/* =========================================================
-   3. WORK SHIFT READ MODELS - STORED PROCEDURES
-   ========================================================= */
-
-
-
-
-/* =========================================================
-   3. INVOICE READ / VALIDATION PROCEDURES
-   ========================================================= */
-
-
-
-CREATE OR ALTER PROCEDURE dbo.sp_KiemTraGiaVaVATHoaDon
-    @ChiTietJson NVARCHAR(MAX),
-    @MAKM VARCHAR(20) = NULL,
-    @TyLeGiamDuKien DECIMAL(5,2) = 0
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    IF ISJSON(@ChiTietJson) <> 1
-        THROW 51120, N'Danh sách kiểm tra giỏ hàng không phải JSON hợp lệ.', 1;
-    IF @TyLeGiamDuKien IS NULL OR @TyLeGiamDuKien < 0 OR @TyLeGiamDuKien > 100
-        THROW 51121, N'Tỷ lệ giảm dự kiến không hợp lệ.', 1;
-
-    DECLARE @Items TABLE (
-        MASP VARCHAR(20) NOT NULL PRIMARY KEY,
-        DONGIA DECIMAL(15,2) NOT NULL,
-        VAT DECIMAL(5,2) NOT NULL
-    );
-    DECLARE @CurrentProducts TABLE (
-        MASP VARCHAR(20) NOT NULL PRIMARY KEY,
-        GIANHAP DECIMAL(15,2) NOT NULL
-    );
-
-    INSERT INTO @Items (MASP, DONGIA, VAT)
-    SELECT MASP, DONGIA, VAT
-    FROM OPENJSON(@ChiTietJson)
-    WITH (
-        MASP VARCHAR(20) '$.product_code',
-        DONGIA DECIMAL(15,2) '$.price',
-        VAT DECIMAL(5,2) '$.vat'
-    );
-
-    IF (SELECT COUNT(*) FROM @Items) <> (SELECT COUNT(*) FROM OPENJSON(@ChiTietJson))
-        THROW 51122, N'Giỏ hàng có mã sản phẩm trùng hoặc thiếu dữ liệu.', 1;
-    IF EXISTS (SELECT 1 FROM @Items WHERE DONGIA <= 0 OR VAT < 0 OR VAT > 100)
-        THROW 51123, N'Giá bán hoặc VAT trong giỏ hàng không hợp lệ.', 1;
-
-    INSERT INTO @CurrentProducts (MASP, GIANHAP)
-    SELECT SP.MASP, SP.GIANHAP
-    FROM @Items I
-    INNER JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
-        ON SP.MASP = I.MASP
-    WHERE ISNULL(SP.IS_DELETED, 0) = 0
-      AND SP.GIABAN = I.DONGIA
-      AND SP.VAT = I.VAT;
-
-    IF (SELECT COUNT(*) FROM @CurrentProducts) <> (SELECT COUNT(*) FROM @Items)
-        THROW 51124, N'Sản phẩm không còn hoạt động hoặc giá bán/VAT đã thay đổi. Hãy tải lại giỏ hàng.', 1;
-
-    IF @MAKM IS NULL
-    BEGIN
-        IF @TyLeGiamDuKien <> 0
-            THROW 51125, N'Không có mã khuyến mãi nhưng tỷ lệ giảm dự kiến khác 0.', 1;
-    END
-    ELSE
-    BEGIN
-        DECLARE @CurrentDiscount DECIMAL(5,2);
-        DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-        SELECT @CurrentDiscount = TYLEGIAM
-        FROM dbo.CHUONG_TRINH_KM WITH (UPDLOCK, HOLDLOCK)
-        WHERE MAKM = @MAKM
-          AND NGAYBD <= @Now
-          AND NGAYKT >= @Now
-          AND ISNULL(IS_DELETED, 0) = 0;
-
-        IF @CurrentDiscount IS NULL OR @CurrentDiscount <> @TyLeGiamDuKien
-            THROW 51126, N'Chương trình khuyến mãi đã hết hạn hoặc thay đổi tỷ lệ giảm. Hãy tải lại biểu mẫu trước khi thanh toán.', 1;
-    END;
-
-    SELECT MASP, GIANHAP
-    FROM @CurrentProducts
-    ORDER BY MASP;
-END;
-GO
-
-CREATE OR ALTER PROCEDURE dbo.sp_XacNhanCaHienTai
-    @MANV VARCHAR(20),
-    @MACA INT
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @Now DATETIME2(7) = SYSDATETIME();
-
-    IF NOT EXISTS (
-        SELECT 1
-        FROM dbo.NHAN_VIEN NV WITH (UPDLOCK, HOLDLOCK)
-        INNER JOIN dbo.LAMCA L WITH (UPDLOCK, HOLDLOCK)
-            ON L.MANV = NV.MANV
-        INNER JOIN dbo.CA_LAM_VIEC C WITH (UPDLOCK, HOLDLOCK)
-            ON C.MACA = L.MACA
-        CROSS APPLY (
-            SELECT
-                DATEADD(
-                    SECOND,
-                    DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                    CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                ) AS StartAt,
-                DATEADD(
-                    SECOND,
-                    DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                    DATEADD(
-                        DAY,
-                        CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                    )
-                ) AS EndAt
-        ) AS ShiftTime
-        WHERE NV.MANV = @MANV
-          AND C.MACA = @MACA
-          AND C.NGAYLAM >= CONVERT(DATE, @Now)
-          AND C.NGAYLAM < DATEADD(DAY, 1, CONVERT(DATE, @Now))
-          AND @Now >= ShiftTime.StartAt
-          AND @Now < ShiftTime.EndAt
-          AND C.TMCUOICA IS NULL
-    )
-        THROW 51127, N'Ca làm việc đã kết thúc, đã được chốt hoặc nhân viên không còn đăng ký hiệu lực.', 1;
-
-    SELECT CAST(1 AS BIT) AS SUCCESS;
-END;
-GO
-
 
 /* =========================================================
    3. RETURN READ / AUTHORIZATION PROCEDURES
@@ -4291,10 +4153,6 @@ GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_ThuNgan;
 
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLyDoiTra TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_KiemTraGiaVaVATHoaDon TO rl_ThuNgan;
-GRANT EXECUTE ON dbo.sp_XacNhanCaHienTai TO rl_QuanLy;
-GRANT EXECUTE ON dbo.sp_XacNhanCaHienTai TO rl_ThuNgan;
 
 GRANT SELECT ON dbo.vw_ThongTinSanPham TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_ThongTinSanPham TO rl_ThuNgan;
@@ -4700,7 +4558,7 @@ GRANT EXECUTE ON OBJECT::dbo.sp_GhiNhanDangNhapKhachHang
     TO rl_OnlineStoreApi;
 GO
 
-/* Migrate away legacy direct column grants on customer credentials/profile. */
+-- Chỉ cho phép cập nhật tài khoản khách hàng qua thủ tục.
 REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG (
     HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
     EMAIL_DA_XAC_THUC, LAN_DANG_NHAP_CUOI, NGAYCAPNHAT

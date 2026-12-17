@@ -94,7 +94,7 @@ class ReportsApiTests(unittest.TestCase):
         denied = self._get_as(self.cashier, "/api/v1/reports")
         self.assertEqual(denied.status_code, 403)
 
-    def test_grouped_report_payload_preserves_desktop_column_groups(self):
+    def test_grouped_report_payload_preserves_column_groups(self):
         payload = _payload("stock_movement", REPORTS["stock_movement"], [], "day")
         self.assertEqual(
             payload["group_headers"],

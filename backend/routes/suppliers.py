@@ -1,4 +1,4 @@
-"""API nhà cung cấp; giữ quyền và trạng thái theo nghiệp vụ Desktop/SQL Server."""
+"""API quản lý nhà cung cấp."""
 
 import logging
 

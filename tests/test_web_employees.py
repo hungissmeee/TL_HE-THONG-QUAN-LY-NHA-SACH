@@ -1,7 +1,6 @@
 """Contract tests for employee and SQL Login management routes."""
 
 import unittest
-from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 

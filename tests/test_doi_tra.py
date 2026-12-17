@@ -2,7 +2,10 @@
 
 import json
 import unittest
-from tests._test_support import *
+from decimal import Decimal
+
+from core.doi_tra.repository import ReturnRepository
+from core.doi_tra.service import ReturnService
 
 
 class FakeReturnRepository(ReturnRepository):
@@ -171,78 +174,6 @@ class ReturnServiceTests(unittest.TestCase):
         self.assertEqual(result["total_refund"], Decimal("0.00"))
 
 
-@desktop_only
-class ReturnDialogInputTests(unittest.TestCase):
-    """Kiểm thử nhập mã hóa đơn và số lượng trong form đổi trả."""
-
-    def test_invoice_search_resolves_exact_invoice_code_case_insensitively(self):
-        from PySide6.QtWidgets import QComboBox
-
-        combo = QComboBox()
-        combo.setEditable(True)
-        combo.addItem("HD000001 | 27/11/2026", "HD000001")
-        combo.addItem("HD000002 | 27/11/2026", "HD000002")
-
-        self.assertEqual(
-            CreateReturnDialog._find_invoice_index(combo, "hd000002"),
-            1,
-        )
-        self.assertEqual(
-            CreateReturnDialog._find_invoice_index(combo, "HD999999"),
-            -1,
-        )
-        combo.close()
-
-    def test_quantity_input_accepts_integer_and_empty_as_zero(self):
-        self.assertEqual(CreateReturnDialog._parse_quantity_input("5"), 5)
-        self.assertEqual(CreateReturnDialog._parse_quantity_input("0"), 0)
-        self.assertEqual(CreateReturnDialog._parse_quantity_input(""), 0)
-
-    def test_quantity_input_rejects_negative_and_non_numeric_values(self):
-        for value in ("-1", "1.5", "abc"):
-            with self.subTest(value=value):
-                with self.assertRaises(ValueError):
-                    CreateReturnDialog._parse_quantity_input(value)
-
-
-class InventoryRestorationTests(unittest.TestCase):
-    """Kiểm thử hoàn tồn kho đồng thời kích hoạt lại sản phẩm đã xóa mềm."""
-
-    def test_restore_and_activate_product_adds_stock_and_clears_soft_delete(self):
-        from core.sql_support import restore_and_activate_product
-
-        class RecordingCursor:
-            rowcount = 1
-
-            def execute(self, sql, *params):
-                self.sql = sql
-                self.params = params
-                return self
-
-        cursor = RecordingCursor()
-        restored = restore_and_activate_product(cursor, "SP001", 3)
-
-        self.assertTrue(restored)
-        self.assertIn("SET IS_DELETED = 0", cursor.sql)
-        self.assertIn("SLTON = ISNULL(SLTON, 0) + ?", cursor.sql)
-        self.assertIn("WHERE MASP = ?", cursor.sql)
-        self.assertEqual(cursor.params, (3, "SP001"))
-
-    def test_restore_and_activate_product_reports_missing_product(self):
-        from core.sql_support import restore_and_activate_product
-
-        class MissingProductCursor:
-            rowcount = 0
-
-            def execute(self, sql, *params):
-                self.sql = sql
-                self.params = params
-                return self
-
-        cursor = MissingProductCursor()
-        self.assertFalse(restore_and_activate_product(cursor, "SP404", 1))
-
-
 class ReturnRepositoryProcedureTests(unittest.TestCase):
     class CaptureRepository(ReturnRepository):
         def __init__(self):
@@ -385,27 +316,6 @@ class ReturnRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(self.repository.calls, [])
 
 
-class ReturnVoucherDeletionTests(unittest.TestCase):
-    """Kiểm thử tính toán biến động tồn kho khi xóa phiếu đổi trả."""
-
-    def test_delete_refunded_intact_goods_reverses_stock_decrease(self):
-        actions = ReturnRepository.build_inventory_reversal_actions([
-            ("SP001", 2, 1, 0),
-        ])
-        self.assertEqual(actions, [("SP001", 2, "SUBTRACT")])
-
-    def test_delete_refunded_damaged_goods_does_not_change_stock(self):
-        actions = ReturnRepository.build_inventory_reversal_actions([
-            ("SP002", 3, 0, 0),
-        ])
-        self.assertEqual(actions, [])
-
-    def test_delete_exchanged_damaged_goods_restores_replacement_stock(self):
-        actions = ReturnRepository.build_inventory_reversal_actions([
-            ("SP003", 1, 0, 1),
-        ])
-        self.assertEqual(actions, [("SP003", 1, "ADD")])
-
     def test_only_intact_refund_lines_require_stock_in_and_restore_check(self):
         items = [
             {"product_code": "SP003", "condition": 1, "action": 0},
@@ -418,30 +328,6 @@ class ReturnVoucherDeletionTests(unittest.TestCase):
             ReturnRepository.get_stock_in_product_codes(items),
             ["SP001", "SP003"],
         )
-
-    def test_delete_multiple_return_lines_builds_all_reversals(self):
-        actions = ReturnRepository.build_inventory_reversal_actions([
-            ("SP001", 2, 1, 0),
-            ("SP002", 1, 0, 0),
-            ("SP003", 4, 0, 1),
-        ])
-        self.assertEqual(actions, [
-            ("SP001", 2, "SUBTRACT"),
-            ("SP003", 4, "ADD"),
-        ])
-
-    def test_delete_refuses_invalid_quantity_or_return_state(self):
-        invalid_details = [
-            ("SP001", 0, 1, 0),
-            ("SP001", -1, 0, 1),
-            ("SP001", 1, None, 0),
-            ("SP001", 1, 1, None),
-            ("SP001", 1, 1, 1),
-        ]
-        for detail in invalid_details:
-            with self.subTest(detail=detail):
-                with self.assertRaises(ValueError):
-                    ReturnRepository.build_inventory_reversal_actions([detail])
 
 
 if __name__ == "__main__":

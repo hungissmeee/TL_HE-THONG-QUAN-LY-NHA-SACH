@@ -6,7 +6,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.app import create_app
+import backend.app  # noqa: F401 - Register routers before importing them directly.
 from backend.routes.storefront import get_online_db, require_store_mutation, router as storefront_router
 from backend.email_delivery import EmailDeliveryError
 

@@ -5,7 +5,7 @@ from core.sql_support import resolve_connection
 
 
 class PhieuNhapRepository:
-    """Truy vấn và giao dịch phiếu nhập, không phụ thuộc PySide6."""
+    """Truy vấn và giao dịch phiếu nhập."""
 
     def __init__(self, connection_source):
         self.connection_source = connection_source
@@ -227,35 +227,6 @@ class PhieuNhapRepository:
             return {"header": header, "items": items}
         finally:
             cursor.close()
-
-    @staticmethod
-
-    def _assert_header_edit_permission(status, username, role, is_admin=False):
-        """Quản lý/nhân viên kho được sửa thông tin chung trên phiếu còn hiệu lực."""
-        if int(status or 0) != 1:
-            raise ValueError("Phiếu nhập đã bị hủy, không được chỉnh sửa nữa.")
-        role = str(role or "").strip().casefold()
-        username = str(username or "").strip()
-        admin = bool(is_admin) or username.casefold() == "admin"
-        if not (admin or role in {"quản lý", "nhân viên kho"}):
-            raise PermissionError(
-                "Chỉ Quản lý, Nhân viên kho hoặc Admin được sửa thông tin chung phiếu nhập."
-            )
-
-    @staticmethod
-
-    def _assert_modify_permission(header, username, role, is_admin=False):
-        """Sửa chi tiết theo quyền SQL hiện tại; thời hạn 5 phút chỉ áp dụng cho hủy phiếu."""
-        status, _owner, _within_five_minutes = header
-        if int(status or 0) != 1:
-            raise ValueError("Phiếu nhập đã bị hủy, không được chỉnh sửa nữa.")
-        role = str(role or "").strip().casefold()
-        username = str(username or "").strip()
-        admin = bool(is_admin) or username.casefold() == "admin"
-        manager = role == "quản lý"
-        warehouse = role == "nhân viên kho"
-        if not (admin or manager or warehouse):
-            raise PermissionError("Tài khoản không có quyền chỉnh sửa chi tiết phiếu nhập.")
 
     def update_import_header(
         self, import_code, supplier_code, supplier_invoice,

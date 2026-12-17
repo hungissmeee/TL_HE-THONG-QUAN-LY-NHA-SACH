@@ -53,11 +53,23 @@ class PermissionPolicyTests(unittest.TestCase):
         self.assertIn("employees", permissions_for("ADMIN", "Quản trị hệ thống"))
         self.assertIn("report_center", permissions_for("admin", "Quản trị hệ thống"))
 
-    def test_cashier_receives_only_desktop_allowed_pages(self):
+    def test_cashier_receives_only_sales_and_shift_pages(self):
         self.assertEqual(
             permissions_for("NV001", "Thu ngân"),
             ["home", "invoices", "products", "shifts"],
         )
+
+    def test_staff_permissions_follow_job_responsibilities(self):
+        cases = (
+            ("Quản lý", {"invoices", "report_center", "online_orders"}, {"employees"}),
+            ("Nhân viên kho", {"imports", "suppliers", "online_orders"}, {"invoices", "report_center", "employees"}),
+            ("Kế toán", {"report_center", "returns"}, {"promotions", "employees", "online_orders"}),
+        )
+        for role, allowed, denied in cases:
+            with self.subTest(role=role):
+                pages = set(permissions_for("NV001", role))
+                self.assertTrue(allowed <= pages)
+                self.assertFalse(denied & pages)
 
     def test_unknown_role_is_restricted_to_home(self):
         self.assertEqual(permissions_for("NV001", "Vai trò lạ"), ["home"])

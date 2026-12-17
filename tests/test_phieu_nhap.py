@@ -1,8 +1,11 @@
 """Unit tests for phieu nhap functionality."""
 
 import unittest
+from decimal import Decimal
 from pathlib import Path
-from tests._test_support import *
+
+from core.phieu_nhap.repository import PhieuNhapRepository
+from core.phieu_nhap.service import PhieuNhapService
 
 
 class FakeImportRepository(PhieuNhapRepository):
@@ -175,7 +178,6 @@ class ImportServiceTests(unittest.TestCase):
     def test_cancel_import_normalizes_code(self):
         self.assertTrue(self.service.cancel_import(" PN000001 ", "NV001", ""))
         self.assertEqual(self.repository.cancelled, "PN000001")
-
 
 
 class ImportRepositoryProcedureTests(unittest.TestCase):

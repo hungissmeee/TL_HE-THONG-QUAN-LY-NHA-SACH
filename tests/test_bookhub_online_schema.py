@@ -26,8 +26,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", self.objects)
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", self.objects)
         self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", self.objects)
-        self.assertNotIn("database/migrations", self.script.lower())
-        self.assertNotIn("database/migrations", self.objects.lower())
 
     def test_new_database_defines_each_table_and_index_once(self):
         self.assertIn("IF DB_ID(N'CSDLQLNHASACH') IS NOT NULL", self.script)
@@ -201,13 +199,8 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             r"GRANT EXECUTE ON OBJECT::dbo\.sp_HuyDonHangOnline_KhachHang\s+TO rl_OnlineStoreApi",
         )
 
-    def test_product_slug_removal_migration_is_available(self):
-        migration = (ROOT / "database" / "remove_product_slug.sql").read_text(encoding="utf-8-sig")
-        self.assertIn("DROP COLUMN SLUG", migration)
-        self.assertIn("DROP INDEX UX_SAN_PHAM_SLUG", migration)
-        self.assertNotIn("SLUG", self.script)
-
     def test_product_online_metadata_and_image_roles_are_in_the_install_script(self):
+        self.assertNotIn("SLUG", self.script)
         table = self.script.split("CREATE TABLE dbo.SAN_PHAM (", 1)[1].split(");", 1)[0]
         procedure = self.objects.split("CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham", 1)[1].split("\nGO", 1)[0]
         for column in (

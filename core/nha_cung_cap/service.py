@@ -4,7 +4,7 @@ from core.nha_cung_cap.repository import NhaCungCapRepository
 
 
 class NhaCungCapService:
-    """Nghiệp vụ nhà cung cấp dùng chung cho Desktop và Backend."""
+    """Nghiệp vụ nhà cung cấp."""
 
     def __init__(self, repository):
         if not isinstance(repository, NhaCungCapRepository):

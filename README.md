@@ -2,8 +2,6 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
-> README này mô tả **phiên bản Web**. Tài liệu Desktop PySide6 cũ được lưu riêng tại [docs/README_DESKTOP_LEGACY.md](docs/README_DESKTOP_LEGACY.md) để tham khảo; không dùng hướng dẫn Desktop cho việc cài đặt BookHub Online.
-
 ## 1. Thành phần hệ thống
 
 | Thành phần | Công nghệ | Trách nhiệm |
@@ -167,7 +165,7 @@ Các workflow trên GitHub Actions hiện bao gồm:
 | BookHub Online storefront build | Build Shop/Admin và smoke test static server |
 | CI - Web frontend | TypeScript, Vite build và Playwright E2E cho Admin/Shop |
 
-CI xanh là điều kiện cần, không thay thế việc backup/restore, thử migration trên bản sao dữ liệu thật, xác minh role bằng tài khoản SQL riêng, kiểm thử thanh toán và nghiệm thu trên máy chủ triển khai.
+CI xanh là điều kiện cần, không thay thế việc backup/restore, xác minh role bằng tài khoản SQL riêng, kiểm thử thanh toán và nghiệm thu trên máy chủ triển khai.
 
 ## 9. Tài liệu liên quan
 
@@ -177,4 +175,4 @@ CI xanh là điều kiện cần, không thay thế việc backup/restore, thử
 - [docs/WEB_PUBLIC_DEPLOYMENT.md](docs/WEB_PUBLIC_DEPLOYMENT.md) – Triển khai Windows/Caddy/HTTPS.
 - [docs/VNPAY_SANDBOX_SETUP.md](docs/VNPAY_SANDBOX_SETUP.md) – Thiết lập VNPay Sandbox.
 - [docs/BOOKHUB_ONLINE_ROADMAP.md](docs/BOOKHUB_ONLINE_ROADMAP.md) – Trạng thái và lộ trình phát triển.
-- [docs/README_DESKTOP_LEGACY.md](docs/README_DESKTOP_LEGACY.md) – Tài liệu Desktop PySide6 cũ, chỉ dùng tham khảo.
+- [database/seeds/README.md](database/seeds/README.md) – Nạp danh mục sản phẩm và dữ liệu thử nghiệm tùy chọn.

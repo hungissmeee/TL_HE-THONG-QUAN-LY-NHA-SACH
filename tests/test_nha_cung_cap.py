@@ -1,7 +1,9 @@
 """Unit tests for nha cung cap functionality."""
 
 import unittest
-from tests._test_support import *
+
+from core.nha_cung_cap.repository import NhaCungCapRepository
+from core.nha_cung_cap.service import NhaCungCapService
 
 
 class FakeSupplierRepository(NhaCungCapRepository):
@@ -53,7 +55,6 @@ class SupplierServiceTests(unittest.TestCase):
     def test_supplier_status_delegates_normalized_code(self):
         self.assertTrue(self.service.set_supplier_status(" NCC001 ", True))
         self.assertEqual(self.repository.status, ("NCC001", True))
-
 
 
 class SupplierRepositoryProcedureTests(unittest.TestCase):

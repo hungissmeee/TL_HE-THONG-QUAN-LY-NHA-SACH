@@ -1,4 +1,4 @@
-"""Service nghiệp vụ hóa đơn bán hàng dùng chung cho Desktop và Backend."""
+"""Service nghiệp vụ hóa đơn bán hàng."""
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 

@@ -1,66 +1,30 @@
-"""Tests for internal-shipment gates in online order completion."""
+"""Validate staff order updates through the same router used by the web app."""
 
-import ast
 import unittest
-from pathlib import Path
+from unittest.mock import Mock
 
-from fastapi import HTTPException
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-
-SOURCE_PATH = Path(__file__).resolve().parents[1] / "backend" / "routes" / "online_orders.py"
-SOURCE = SOURCE_PATH.read_text(encoding="utf-8")
-TREE = ast.parse(SOURCE)
-
-
-def _function_node(name: str) -> ast.FunctionDef:
-    for node in TREE.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
-            return node
-    raise AssertionError(f"Function not found: {name}")
+from backend.app import get_authenticated_context
+from backend.routes.online_orders import OrderStatusWrite, router
 
 
-def _load_standalone_function(name: str):
-    node = _function_node(name)
-    module = ast.Module(body=[node], type_ignores=[])
-    namespace = {"HTTPException": HTTPException}
-    exec(compile(module, str(SOURCE_PATH), "exec"), namespace)
-    return namespace[name]
-
-
-def _source_for(name: str) -> str:
-    return ast.get_source_segment(SOURCE, _function_node(name)) or ""
-
-
-class InternalDeliveryRulesTests(unittest.TestCase):
+class OrderDeliveryRulesTests(unittest.TestCase):
     def test_staff_cannot_mark_order_delivered_or_completed_manually(self):
-        validate_manual_status = _load_standalone_function("_validate_manual_order_status")
+        context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: context
+        with TestClient(app) as client:
+            for status in ("DA_GIAO", "DA_HOAN_TAT"):
+                with self.subTest(status=status):
+                    response = client.patch("/api/v1/online-orders/DH01/status", json={"status": status})
+                    self.assertEqual(response.status_code, 422)
+                    self.assertEqual(response.json()["detail"][0]["loc"], ["body", "status"])
+        context.db.get_connection.assert_not_called()
 
-        for status in ("DA_GIAO", "DA_HOAN_TAT"):
-            with self.subTest(status=status):
-                with self.assertRaises(HTTPException) as caught:
-                    validate_manual_status(status)
-                self.assertEqual(caught.exception.status_code, 409)
-
-    def test_staff_can_update_pre_delivery_statuses(self):
-        validate_manual_status = _load_standalone_function("_validate_manual_order_status")
-
+    def test_staff_can_request_pre_delivery_statuses_or_cancellation(self):
         for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO", "DA_HUY"):
             with self.subTest(status=status):
-                validate_manual_status(status)
-
-    def test_order_status_endpoint_uses_manual_completion_guard(self):
-        source = _source_for("update_online_order_status")
-
-        self.assertIn("_validate_manual_order_status(payload.status)", source)
-        self.assertNotIn("_require_delivered_shipment", source)
-
-    def test_shipment_success_updates_parent_order_to_delivered(self):
-        source = _source_for("update_online_shipment_status")
-
-        self.assertIn('if payload.status == "GIAO_THANH_CONG":', source)
-        self.assertIn("SET TRANGTHAI = 'DA_GIAO'", source)
-        self.assertIn("WHERE MADH = ? AND TRANGTHAI = 'DANG_GIAO'", source)
-
-
-if __name__ == "__main__":
-    unittest.main()
+                self.assertEqual(OrderStatusWrite(status=status).status, status)

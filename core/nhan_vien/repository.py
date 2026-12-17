@@ -1,7 +1,6 @@
 """Repository hồ sơ nhân viên và tài khoản SQL Server.
 
-Các thao tác quản trị Login/User chỉ dành cho phiên Desktop đăng nhập bằng
-tài khoản admin. Không expose trực tiếp các thao tác này thành API Web.
+Chỉ phiên đăng nhập bằng tài khoản admin được quản trị login và user.
 """
 
 from core.sql_support import resolve_connection

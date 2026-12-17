@@ -1,4 +1,4 @@
-"""Chính sách trang web được đồng bộ từ ui/permissions.py của ứng dụng desktop."""
+"""Phân quyền truy cập các trang quản trị BookHub."""
 
 ROLE_PAGE_ACCESS = {
     "Quản lý": (

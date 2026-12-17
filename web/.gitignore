@@ -1,3 +1,8 @@
 node_modules/
 dist/
 *.local
+dist-admin/
+dist-shop/
+*.tsbuildinfo
+playwright-report/
+test-results/

@@ -1,4 +1,4 @@
-"""Service nghiệp vụ sản phẩm dùng chung cho Desktop và Backend."""
+"""Service nghiệp vụ sản phẩm."""
 
 from decimal import Decimal, InvalidOperation
 

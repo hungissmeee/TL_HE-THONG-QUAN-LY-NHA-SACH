@@ -4,7 +4,7 @@ from core.sql_support import resolve_connection
 
 
 class NhaCungCapRepository:
-    """Truy cập dữ liệu nhà cung cấp; không phụ thuộc giao diện Desktop."""
+    """Truy cập dữ liệu nhà cung cấp."""
 
     def __init__(self, connection_source):
         self.connection_source = connection_source

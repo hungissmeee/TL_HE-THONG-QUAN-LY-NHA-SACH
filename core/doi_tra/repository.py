@@ -4,7 +4,6 @@ import json
 from decimal import Decimal
 
 from core.sql_support import resolve_connection
-from core.doi_tra.calculation import calculate_invoice_refund
 
 
 class ReturnRepository:
@@ -265,34 +264,6 @@ class ReturnRepository:
                 "manufactured_at": extra(12), "image_url": extra(13),
             })
         return {"header": header, "items": items}
-
-    @staticmethod
-
-    def build_inventory_reversal_actions(details):
-        """Lập các biến động kho cần đảo khi xóa phiếu đổi trả."""
-        actions = []
-        for detail in details:
-            product_code = str(detail[0] or "").strip()
-            quantity = int(detail[1] or 0)
-            condition = detail[2]
-            action = detail[3]
-            if not product_code or quantity <= 0:
-                raise ValueError(
-                    "Chi tiết đổi trả có mã sản phẩm hoặc số lượng không hợp lệ."
-                )
-            if condition not in (0, 1) or action not in (0, 1):
-                raise ValueError(
-                    f"Chi tiết sản phẩm {product_code} thiếu tình trạng hàng hoặc hình thức xử lý hợp lệ."
-                )
-            if action == 1:
-                if condition != 0:
-                    raise ValueError(
-                        f"Sản phẩm {product_code}: dữ liệu đổi hàng không hợp lệ vì hàng trả không bị hỏng."
-                    )
-                actions.append((product_code, quantity, "ADD"))
-            elif condition == 1:
-                actions.append((product_code, quantity, "SUBTRACT"))
-        return actions
 
     @staticmethod
 

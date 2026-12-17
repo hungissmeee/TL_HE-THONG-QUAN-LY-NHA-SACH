@@ -356,7 +356,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
                 status_code=503,
                 detail=(
                     "Kho phiên SQL Server chưa được cấu hình. "
-                    "Kiểm tra migration 034 và BOOKSTORE_SESSION_ENCRYPTION_KEY."
+                    "Kiểm tra bảng dbo.BOOKHUB_WEB_SESSION và BOOKSTORE_SESSION_ENCRYPTION_KEY."
                 ),
             )
         try:
@@ -404,7 +404,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         if app.state.require_persistent_sessions and not app.state.session_store.persistent:
             raise HTTPException(
                 status_code=503,
-                detail="Kho phiên nhân viên chưa sẵn sàng. Chạy start.ps1 để tạo khóa session và kiểm tra migration 034.",
+                detail="Kho phiên nhân viên chưa sẵn sàng. Chạy start.ps1 để tạo khóa session và kiểm tra bảng dbo.BOOKHUB_WEB_SESSION.",
             )
         username, ip = payload.username.strip(), _client_ip(request)
         if not username:

@@ -18,7 +18,6 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.online_security import (
-    StoreSessionStore,
     hash_password,
     hash_session_key,
     verify_password,

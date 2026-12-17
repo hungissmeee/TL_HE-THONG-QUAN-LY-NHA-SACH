@@ -262,93 +262,63 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         finally:
             cursor.close()
 
-    def test_upgrade_preserves_legacy_orders_and_redelivery_on_rerun(self):
-        # Reproduce only the older inventory hold layout on a separate database.
-        # This does not convert historical addresses to GHN IDs.
-        legacy = connect()
-        self.addCleanup(legacy.close)
-        db = {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_UPGRADE"}
-        execute_file(legacy, "database/script.sql", {
-            **db,
-            """HAN_GIU DATETIME2(3) NULL, -- NULL sau thanh toán hoặc xác nhận COD
-    GIAVON_XUAT DECIMAL(15,2) NULL,
-    NGAY_NHAP_LAI DATETIME2(3) NULL,""": "HAN_GIU DATETIME2(3) NOT NULL,",
-        })
-        execute_batches(legacy, """
-            INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
-            VALUES ('CI-BOOK', N'Book', N'Quyển', 20000, 3, 0),
-                   ('CI-SHORT', N'Pen', N'Cây', 20000, 0, 0);
+    def test_sale_return_and_reversal_use_current_prices_and_restore_stock_once(self):
+        import json
 
-            INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
-                TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, GHN_PROVINCE_ID, GHN_WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG)
-            SELECT code, state, payment, N'CI', '0900000000', 17, 10101, N'A', N'B', N'C'
-            FROM (VALUES
-                ('PAID', 'CHO_XAC_NHAN', 'THANH_CONG'),
-                ('CONFIRMED', 'DA_XAC_NHAN', 'COD_CHO_THU'),
-                ('PENDING', 'CHO_XAC_NHAN', 'COD_CHO_THU'),
-                ('EXPIRED', 'DANG_CHUAN_BI', 'THANH_CONG'),
-                ('SHORT', 'DA_XAC_NHAN', 'COD_CHO_THU'),
-                ('CANCELLED', 'DA_HUY', 'CHO_THANH_TOAN'),
-                ('RETURNED', 'DANG_GIAO', 'COD_CHO_THU'),
-                ('RESHIPPED', 'DANG_GIAO', 'COD_CHO_THU')
-            ) orders(code, state, payment);
-
-            INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
-                (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG)
-            SELECT MADH, IIF(MADH = 'SHORT', 'CI-SHORT', 'CI-BOOK'), N'CI', 20000, 0, 1
-            FROM dbo.DON_HANG_ONLINE;
-
-            INSERT INTO dbo.GIU_HANG_DON_HANG (MADH, MASP, SOLUONG_GIU, HAN_GIU, TRANGTHAI)
-            SELECT MADH, MASP, 1, DATEADD(hour, IIF(MADH='EXPIRED', -1, 1), SYSUTCDATETIME()),
-                   CASE WHEN MADH IN ('RETURNED','RESHIPPED') THEN 'DA_XUAT'
-                        WHEN MADH = 'CANCELLED' THEN 'HET_HAN' ELSE 'DANG_GIU' END
-            FROM dbo.CHI_TIET_DON_HANG_ONLINE;
-            INSERT INTO dbo.GIAO_DICH_THANH_TOAN (MADH, PHUONG_THUC, SOTIEN)
-            VALUES ('CANCELLED', 'VNPAY', 20000);
-            INSERT INTO dbo.VAN_DON (MADH, DON_VI_VAN_CHUYEN, TRANGTHAI)
-            VALUES ('RETURNED', N'CI', 'DA_HOAN_VE'), ('RESHIPPED', N'CI', 'DA_HOAN_VE');
-            INSERT INTO dbo.VAN_DON (MADH, DON_VI_VAN_CHUYEN, TRANGTHAI)
-            VALUES ('RESHIPPED', N'CI', 'DANG_GIAO');
-        """, "seed pre-upgrade orders")
-
-        cursor = legacy.cursor()
+        db = connect()
+        self.addCleanup(db.close)
+        name = "CSDLQLNHASACH_CI_POS"
+        for script in ("database/script.sql", "database/sql_objects.sql"):
+            execute_file(db, script, {"CSDLQLNHASACH": name})
+        admin = connect(name, user="admin", password=self.admin_password)
+        self.addCleanup(admin.close)
+        cursor = admin.cursor()
         self.addCleanup(cursor.close)
-        def run_upgrade():
-            review = execute_file(legacy, "database/upgrade_online_fulfillment.sql", db)
-            self.assertEqual([row[0] for row in review], ["EXPIRED", "SHORT"])
-            execute_file(legacy, "database/sql_objects.sql", db)
-            holds = cursor.execute("""
-                SELECT MADH, HAN_GIU, GIAVON_XUAT, NGAY_NHAP_LAI
-                FROM dbo.GIU_HANG_DON_HANG ORDER BY MADH;
-            """).fetchall()
-            self.assertEqual(len(holds), 8)
-            self.assertEqual({x[0] for x in holds if x[1] is None}, {"PAID", "CONFIRMED", "SHORT"})
-            self.assertTrue(all(x[2] is None and x[3] is None for x in holds))
-            self.assertEqual(cursor.execute("""
-                SELECT GIU FROM dbo.vw_SoLuongGiuOnline WHERE MASP='CI-BOOK';
-            """).fetchone()[0], 3)
-            self.assertEqual(cursor.execute("""
-                SELECT COUNT(*) FROM sys.indexes
-                WHERE object_id=OBJECT_ID('dbo.GIU_HANG_DON_HANG') AND name='IX_GIU_HANG_DH_MASP_TT_HAN';
-            """).fetchone()[0], 1)
-            self.assertEqual(tuple(cursor.execute("""
-                SELECT D.TRANGTHAI_THANH_TOAN, P.TRANGTHAI FROM dbo.DON_HANG_ONLINE D
-                JOIN dbo.GIAO_DICH_THANH_TOAN P ON P.MADH=D.MADH WHERE D.MADH='CANCELLED';
-            """).fetchone()), ("HET_HAN", "HET_HAN"))
-            return dict((x[0], x[1]) for x in cursor.execute("""
-                SELECT MADH, TRANGTHAI FROM dbo.DON_HANG_ONLINE WHERE MADH IN ('RETURNED','RESHIPPED');
-            """).fetchall())
+        cursor.execute("""
+            INSERT dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT)
+            VALUES ('CI-POS', N'Sách', N'Cuốn', 50000, 2, 0);
+        """)
 
-        self.assertEqual(run_upgrade(), {"RETURNED": "YEU_CAU_HOAN_TRA", "RESHIPPED": "DANG_GIAO"})
-        execute_batches(legacy, """
-            UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DANG_GIAO' WHERE MADH='RETURNED';
-            INSERT INTO dbo.LICH_SU_DON_HANG (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT)
-            VALUES ('RETURNED', 'YEU_CAU_HOAN_TRA', 'DANG_GIAO', 'NHAN_VIEN');
-        """, "approve redelivery before creating the replacement shipment")
-        self.assertEqual(run_upgrade(), {"RETURNED": "DANG_GIAO", "RESHIPPED": "DANG_GIAO"})
-        self.assertEqual(cursor.execute("""
-            SELECT COUNT(*) FROM dbo.LICH_SU_DON_HANG WHERE NGUOI_CAP_NHAT='BOOKHUB_UPGRADE';
-        """).fetchone()[0], 1)
+        def inventory():
+            return tuple(cursor.execute(
+                "SELECT SLTON, IS_DELETED FROM dbo.SAN_PHAM WHERE MASP = 'CI-POS'"
+            ).fetchone())
+
+        def sell(price, vat):
+            items = [{"product_code": "CI-POS", "quantity": 1, "price": price, "vat": vat}]
+            return cursor.execute("""
+                EXEC dbo.sp_TaoHoaDon @MANV='admin', @TIENKHACHDUA=100000, @ChiTietJson=?;
+            """, json.dumps(items)).fetchone()[0]
+
+        for price, vat in ((49000, 0), (50000, 5)):
+            with self.subTest(price=price, vat=vat):
+                with self.assertRaisesRegex(pyodbc.Error, "51111"):
+                    sell(price, vat)
+                self.assertEqual(inventory(), (2, False))
+
+        invoice = sell(50000, 0)
+        self.assertEqual(inventory(), (1, False))
+        cursor.execute("UPDATE dbo.SAN_PHAM SET IS_DELETED=1 WHERE MASP='CI-POS';")
+        refund = """
+            EXEC dbo.sp_TaoPhieuDoiTra @MAHD=?, @MANV='admin', @LY_DO=N'Hoàn sách',
+                @ChiTietJson=N'[{"product_code":"CI-POS","quantity":1,"condition":1,"action":0}]',
+                @RestoreJson=?;
+        """
+        with self.assertRaisesRegex(pyodbc.Error, "51814"):
+            cursor.execute(refund, invoice, "[]")
+        self.assertEqual(inventory(), (1, True))
+        voucher = cursor.execute(refund, invoice, '["CI-POS"]').fetchone()[0]
+        self.assertEqual(inventory(), (2, False))
+        with self.assertRaisesRegex(pyodbc.Error, "51204"):
+            cursor.execute("EXEC dbo.sp_HuyHoaDon @MAHD=?, @MANV='admin';", invoice)
+        self.assertEqual(inventory(), (2, False))
+
+        delete_return = "EXEC dbo.sp_XoaPhieuDoiTra @MAPDT=?;"
+        cursor.execute(delete_return, voucher).fetchone()
+        self.assertEqual(inventory(), (1, False))
+        with self.assertRaisesRegex(pyodbc.Error, "51902"):
+            cursor.execute(delete_return, voucher)
+        self.assertEqual(inventory(), (1, False))
 
     def test_product_web_fields_survive_counter_only_edits(self):
         from core.san_pham.repository import SanPhamRepository

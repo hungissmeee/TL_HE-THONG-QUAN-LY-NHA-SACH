@@ -1,7 +1,10 @@
 """Unit tests for ca lam viec functionality."""
 
 import unittest
-from tests._test_support import *
+from decimal import Decimal
+
+from core.ca_lam_viec.repository import CaLamViecRepository
+from core.ca_lam_viec.service import CaLamViecService
 
 
 class FakeShiftRepository(CaLamViecRepository):
@@ -263,45 +266,6 @@ class ShiftServiceTests(unittest.TestCase):
             with self.subTest(shift_id=shift_id):
                 with self.assertRaises(ValueError):
                     self.service.register_current_shift(shift_id, "NV001")
-
-
-@desktop_only
-class ShiftScheduleTests(unittest.TestCase):
-    """Kiểm thử lịch ba ca cố định được thiết lập trong biểu mẫu."""
-
-    def test_shift_form_returns_the_three_fixed_time_ranges(self):
-        dialog = ShiftCreateDialog()
-        self.addCleanup(dialog.close)
-
-        expected = {
-            0: ("07:00:00", "12:00:00"),
-            1: ("12:00:00", "17:00:00"),
-            2: ("17:00:00", "22:00:00"),
-        }
-
-        for index, times in expected.items():
-            with self.subTest(shift=index + 1):
-                dialog.shift_number.setCurrentIndex(index)
-                values = dialog.get_values()
-                self.assertEqual((values["tgmo"], values["tgdong"]), times)
-                self.assertEqual(values["soca"], index + 1)
-
-
-@desktop_only
-class ShiftCashInputValidationTests(unittest.TestCase):
-    """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
-
-    def test_shift_opening_cash_accepts_zero(self):
-        self.assertEqual(
-            ShiftCreateDialog._parse_cash("0", "tiền đầu ca"),
-            Decimal("0.00"),
-        )
-
-    def test_shift_opening_cash_rejects_invalid_and_negative_values(self):
-        for invalid in ("", "abc", "-1", "Infinity"):
-            with self.subTest(value=invalid):
-                with self.assertRaises(ValueError):
-                    ShiftCreateDialog._parse_cash(invalid, "tiền đầu ca")
 
 
 if __name__ == "__main__":

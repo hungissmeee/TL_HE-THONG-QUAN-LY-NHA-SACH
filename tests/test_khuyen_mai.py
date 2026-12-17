@@ -1,7 +1,11 @@
 """Unit tests for khuyen mai functionality."""
 
 import unittest
-from tests._test_support import *
+from datetime import datetime
+from decimal import Decimal
+
+from core.khuyen_mai.repository import KhuyenMaiRepository
+from core.khuyen_mai.service import KhuyenMaiService
 
 
 class FakePromotionRepository(KhuyenMaiRepository):
@@ -95,7 +99,6 @@ class PromotionServiceTests(unittest.TestCase):
             "KM001",
         )
         self.assertEqual(self.repository.deleted, "KM001")
-
 
 
 class PromotionRepositoryProcedureTests(unittest.TestCase):

@@ -48,18 +48,15 @@ class SqlServerObjectTests(unittest.TestCase):
         return match.group(1)
 
     def test_installation_uses_only_the_two_consolidated_sql_files(self):
-        self.assertTrue(SCRIPT_FILE.is_file())
-        self.assertTrue(OBJECTS_FILE.is_file())
+        database_dir = SCRIPT_FILE.parent
+        scripts = {p.relative_to(database_dir).as_posix() for p in database_dir.rglob("*.sql")}
+        self.assertEqual(scripts, {"script.sql", "sql_objects.sql"})
         self.assertIn("CREATE DATABASE CSDLQLNHASACH", self.script)
         self.assertIn("CREATE TABLE dbo.THUOC_DMS", self.script)
         book = self.script.split("CREATE TABLE dbo.SACH", 1)[1].split(");", 1)[0]
         self.assertNotRegex(book, r"\bMADMS\b")
-        self.assertNotIn("COL_LENGTH(", self.sql)
-        self.assertNotRegex(self.sql, r"(?im)^\s*ALTER\s+TABLE\s+dbo\.")
         self.assertIn("USE CSDLQLNHASACH;", self.script)
         self.assertIn("USE CSDLQLNHASACH;", self.sql)
-        self.assertNotIn("database/migrations", self.script.lower())
-        self.assertNotIn("database/migrations", self.sql.lower())
         self.assertNotIn("CREATE OR ALTER VIEW", self.script)
         self.assertNotIn("CREATE OR ALTER TRIGGER", self.script)
         self.assertIn("CREATE OR ALTER VIEW", self.sql)
@@ -149,7 +146,6 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertNotIn("COL_LENGTH(", self.sql)
         self.assertNotRegex(self.sql, r"(?im)^\s*ALTER\s+TABLE\s+dbo\.")
         self.assertNotRegex(self.script, r"(?im)^\s*ALTER\s+TABLE\s+dbo\.")
-        self.assertNotIn("address_administrative_upgrade.sql", self.script)
         purchase = self.script.split("CREATE TABLE dbo.PHIEU_NHAP", 1)[1].split(");", 1)[0]
         self.assertNotIn("TONGTRIGIA", purchase)
         self.assertIn("vw_DanhSachPhieuNhap", self.sql)

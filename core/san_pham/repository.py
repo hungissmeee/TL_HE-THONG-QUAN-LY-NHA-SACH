@@ -40,7 +40,7 @@ class ProductHasStockError(RuntimeError):
 
 
 class SanPhamRepository:
-    """Chứa SQL và transaction cho phân hệ sản phẩm; không phụ thuộc PySide6."""
+    """Chứa SQL và transaction cho phân hệ sản phẩm."""
 
     def __init__(self, connection_source):
         self.connection_source = connection_source

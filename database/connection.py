@@ -7,9 +7,10 @@ import pyodbc
 
 DB_NAME = "CSDLQLNHASACH"
 
-class Database:
 
-    """Quản lý kết nối và phiên đăng nhập SQL Server của ứng dụng Desktop."""
+class Database:
+    """Cấu hình kết nối SQL Server và quản lý phiên đăng nhập nhân viên."""
+
     def __init__(self):
         """Khởi tạo trạng thái kết nối và cấu hình SQL Server của ứng dụng."""
         self.conn = None
@@ -31,7 +32,7 @@ class Database:
         """Bao giá trị theo cú pháp ODBC, kể cả khi chứa dấu ngoặc nhọn đóng."""
         return "{" + str(value).replace("}", "}}") + "}"
 
-    def _connection_string(self, username, password):
+    def connection_string(self, username, password):
         """Tạo chuỗi kết nối SQL Server từ cấu hình môi trường và thông tin đăng nhập."""
         return (
             f"DRIVER={self._odbc_value(self.driver)};"
@@ -49,7 +50,7 @@ class Database:
         self.close()
 
         self.conn = pyodbc.connect(
-            self._connection_string(username, password),
+            self.connection_string(username, password),
             timeout=5
         )
 
@@ -72,7 +73,7 @@ class Database:
         try:
             # Tạo kết nối tạm thời bằng mật khẩu hiện tại
             temp_conn = pyodbc.connect(
-                self._connection_string(
+                self.connection_string(
                     self.username,
                     old_password
                 ),

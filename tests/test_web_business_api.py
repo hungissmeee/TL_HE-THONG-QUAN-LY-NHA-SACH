@@ -12,7 +12,6 @@ from backend.routes.common import require_page
 from backend.routes.products import ProductWrite
 from backend.routes.imports import ImportCreate, ImportDetailsWrite
 from backend.routes.invoices import InvoiceCreate
-from core.catalog_config import CATALOGS
 from core.san_pham.repository import ProductHasStockError
 
 

@@ -1,13 +1,12 @@
 """Repository SQL và transaction cho nghiệp vụ hóa đơn bán hàng."""
 
 import json
-from decimal import Decimal
 
 from core.sql_support import resolve_connection
 
 
 class HoaDonRepository:
-    """Truy vấn, xác thực và ghi nhận hóa đơn; độc lập với PySide6."""
+    """Truy vấn, xác thực và ghi nhận hóa đơn."""
 
     def __init__(self, connection_source):
         self.connection_source = connection_source
@@ -253,71 +252,6 @@ class HoaDonRepository:
             return {"header": header, "items": items}
         finally:
             cursor.close()
-
-    @staticmethod
-
-    def assert_cart_prices_unchanged(cursor, cart, promotion_code, expected_discount_rate):
-        """Đối chiếu giá/VAT/khuyến mãi qua Stored Procedure; trả lại ảnh chụp giá vốn."""
-        details = [
-            {
-                "product_code": str(product_code),
-                "price": str(item["price"]),
-                "vat": str(item["vat"]),
-            }
-            for product_code, item in (cart or {}).items()
-        ]
-        details_json = json.dumps(
-            details, ensure_ascii=False, separators=(",", ":")
-        )
-        cursor.execute(
-            "EXEC dbo.sp_KiemTraGiaVaVATHoaDon ?, ?, ?",
-            details_json,
-            promotion_code,
-            expected_discount_rate,
-        )
-        snapshots = {}
-        for row in cursor.fetchall():
-            cost = Decimal(str(row[1] or 0))
-            if not cost.is_finite() or cost < 0:
-                raise RuntimeError(
-                    f"Giá vốn bình quân của sản phẩm {row[0]} không hợp lệ."
-                )
-            snapshots[str(row[0])] = cost
-
-        if len(snapshots) != len(details):
-            raise RuntimeError(
-                "Không thể xác nhận đầy đủ giá bán/VAT hiện tại của giỏ hàng."
-            )
-        return snapshots
-
-    @staticmethod
-
-    @staticmethod
-
-    def assert_active_shift(cursor, employee, shift):
-        """Kiểm tra lại ca bằng Stored Procedure trong transaction hiện tại."""
-        employee_code = (employee or {}).get("manv")
-        shift_code = (shift or {}).get("maca")
-        if not employee_code or shift_code is None:
-            raise RuntimeError("Không xác định được nhân viên hoặc ca làm việc hiện tại.")
-        cursor.execute(
-            "EXEC dbo.sp_XacNhanCaHienTai ?, ?",
-            str(employee_code),
-            int(shift_code),
-        )
-        row = cursor.fetchone()
-        if row is None or not bool(row[0]):
-            raise RuntimeError(
-                "Ca làm việc của bạn đã kết thúc, đã được chốt hoặc không còn đăng ký hiệu lực. Hóa đơn chưa được lưu."
-            )
-
-    @staticmethod
-
-    def assert_no_return_vouchers(has_return_vouchers):
-        if has_return_vouchers:
-            raise RuntimeError(
-                "Không thể hủy hóa đơn đã phát sinh phiếu đổi trả. Hãy xử lý chứng từ đổi trả trước."
-            )
 
     def create_invoice(self, payload, is_admin=False):
         """Gọi Stored Procedure tạo hóa đơn; Trigger chịu trách nhiệm trừ tồn kho."""

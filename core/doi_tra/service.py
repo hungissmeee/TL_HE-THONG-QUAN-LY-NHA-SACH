@@ -1,4 +1,4 @@
-"""Service nghiệp vụ đổi trả dùng chung cho Desktop và Backend."""
+"""Service nghiệp vụ đổi trả."""
 
 from core.doi_tra.repository import ReturnRepository
 from core.doi_tra.calculation import calculate_invoice_refund

@@ -16,6 +16,18 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
                 connect_online_database()
             connect.assert_not_called()
 
+    @patch.dict(os.environ, {
+        "BOOKSTORE_ONLINE_SQL_USER": "shop",
+        "BOOKSTORE_ONLINE_SQL_PASSWORD": "a}b;c",
+        "BOOKSTORE_SQL_DATABASE": "TestShop",
+    }, clear=True)
+    @patch("backend.online_database.pyodbc.connect")
+    def test_storefront_uses_service_credentials_and_shared_odbc_escaping(self, connect):
+        self.assertIs(connect_online_database(), connect.return_value)
+        connection_string, = connect.call_args.args
+        self.assertIn("DATABASE={TestShop};UID={shop};PWD={a}}b;c};", connection_string)
+        self.assertEqual(connect.call_args.kwargs, {"timeout": 8, "autocommit": False})
+
     def test_api_returns_actionable_configuration_message(self):
         app = create_app()
         app.state.online_db_factory = lambda: (_ for _ in ()).throw(RuntimeError("missing config"))
@@ -84,17 +96,6 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertIn("GRANT INSERT ON OBJECT::dbo.VW_ONLINE_DON_HANG_TAO TO rl_OnlineStoreApi", script)
         self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", script)
         self.assertIn("GRANT EXECUTE ON OBJECT::dbo.sp_HuyDonHangOnline_KhachHang", script)
-
-    def test_install_pair_is_the_only_database_setup_entrypoint(self):
-        database_dir = ROOT / "database"
-        self.assertTrue((database_dir / "script.sql").is_file())
-        self.assertTrue((database_dir / "sql_objects.sql").is_file())
-        self.assertFalse((database_dir / "migrations").exists())
-        self.assertTrue((database_dir / "remove_product_slug.sql").is_file())
-        self.assertFalse((database_dir / "address_administrative_upgrade.sql").exists())
-        self.assertFalse((database_dir / "setup_online_login.sql").exists())
-        self.assertFalse((database_dir / "rollback_shipping_webhook.sql").exists())
-        self.assertFalse((ROOT / "scripts" / "verify_online_database.sql").exists())
 
     def test_start_script_writes_utf8_without_bom(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")

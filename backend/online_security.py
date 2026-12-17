@@ -163,33 +163,6 @@ class StoreSessionStore:
             record["last_seen_at"] = now
             return dict(record)
 
-    def attach_customer(self, session_id: str, customer_code: str) -> None:
-        if self.persistent:
-            connection = self._connect()
-            cursor = connection.cursor()
-            try:
-                cursor.execute("""
-                    UPDATE dbo.BOOKHUB_STOREFRONT_SESSION
-                    SET MAKH = ?, LAST_SEEN_AT = SYSUTCDATETIME()
-                    OUTPUT INSERTED.SESSION_HASH
-                    WHERE SESSION_HASH = ? AND EXPIRES_AT > SYSUTCDATETIME();
-                """, customer_code, hash_session_key(session_id))
-                if cursor.fetchone() is None:
-                    raise RuntimeError("Phiên storefront đã hết hạn.")
-                connection.commit()
-            except Exception:
-                connection.rollback()
-                raise
-            finally:
-                cursor.close()
-                connection.close()
-            return
-        with self._lock:
-            record = self._sessions.get(session_id)
-            if record is None:
-                raise RuntimeError("Phiên storefront đã hết hạn.")
-            record["customer_code"] = customer_code
-
     def is_login_rate_limited(self, identifier: str, client_ip: str, limit: int = 5) -> bool:
         identity = f"{identifier.casefold()}|{client_ip}"
         if self._rate_limiter:

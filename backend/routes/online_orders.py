@@ -58,10 +58,6 @@ class ShipmentStatusWrite(BaseModel):
         return value.strip() or None
 
 
-SHIPMENT_STATUSES = {
-    "CHO_LAY_HANG", "DA_LAY_HANG", "DANG_LUU_KHO",
-    "DANG_GIAO", "GIAO_THANH_CONG", "GIAO_THAT_BAI", "DA_HOAN_VE",
-}
 SHIPMENT_TRANSITIONS = {
     "CHO_LAY_HANG": {"DA_LAY_HANG", "GIAO_THAT_BAI"},
     "DA_LAY_HANG": {"DANG_LUU_KHO", "DANG_GIAO", "GIAO_THAT_BAI"},
@@ -336,19 +332,6 @@ def get_online_order(
         cursor.close()
 
 
-def _validate_manual_order_status(status: str) -> None:
-    if status == "DA_GIAO":
-        raise HTTPException(
-            status_code=409,
-            detail="Chỉ vận đơn được xác nhận giao thành công mới có thể chuyển đơn sang trạng thái đã giao.",
-        )
-    if status == "DA_HOAN_TAT":
-        raise HTTPException(
-            status_code=409,
-            detail="Đơn chỉ được hoàn tất khi khách hàng xác nhận đã nhận hàng hoặc hệ thống tự động hoàn tất sau 24 giờ.",
-        )
-
-
 def _cancel_payment(cursor, order_code: str, payment_status: str) -> None:
     if payment_status in {"CHO_HOAN_TIEN", "DA_HOAN_TIEN", "COD_DA_THU"}:
         raise HTTPException(status_code=409, detail="Giao dịch cần đối soát trước khi hủy.")
@@ -478,7 +461,6 @@ def update_online_order_status(
         current_status, payment_status = str(order[0]), str(order[1])
         if payload.status not in TRANSITIONS.get(current_status, set()):
             raise HTTPException(status_code=409, detail=f"Không thể chuyển đơn từ {current_status} sang {payload.status}.")
-        _validate_manual_order_status(payload.status)
         if payload.status == "DA_HUY":
             _cancel_payment(cursor, order_code, payment_status)
             cursor.execute("""

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
-from backend.routes.common import require_page, service_error
+from backend.routes.common import service_error
 from core.catalog_config import CATALOGS
 from core.danh_muc.repository import CatalogRepository
 from core.danh_muc.service import CatalogService

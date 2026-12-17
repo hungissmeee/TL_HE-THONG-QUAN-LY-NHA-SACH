@@ -1,4 +1,4 @@
-"""Service nghiệp vụ phiếu nhập kho dùng chung cho Desktop và Backend."""
+"""Service nghiệp vụ phiếu nhập kho."""
 
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 

@@ -5,14 +5,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from core.catalog_config import CATALOGS
 from core.san_pham.repository import SanPhamRepository
 from core.san_pham.service import SanPhamService
-
-# Legacy desktop dialogs are absent from web-only checkouts.
-HAS_DESKTOP_UI = (Path(__file__).resolve().parents[1] / "ui").is_dir()
-if HAS_DESKTOP_UI:
-    from tests._test_support import ProductFormDialog, find_matching_product_codes
 
 
 class FakeProductRepository(SanPhamRepository):
@@ -116,6 +110,7 @@ class ProductListColumnTests(unittest.TestCase):
 
     def test_isbn_remains_searchable(self):
         import inspect
+
         from core.san_pham import repository
 
         repository_source = inspect.getsource(repository)
@@ -132,16 +127,6 @@ class ProductListColumnTests(unittest.TestCase):
         self.assertIn("V.MATH LIKE N'%' + @Keyword", repository_source)
         self.assertIn("THUOC_TG", repository_source)
         self.assertIn("THUOC_TL", repository_source)
-
-    @unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
-    def test_isbn_visible_in_desktop_book_details(self):
-        import inspect
-        from ui.san_pham.chi_tiet import ProductDetailDialog
-
-        detail_source = inspect.getsource(ProductDetailDialog.setup_ui)
-        self.assertIn("detail.get('isbn')", detail_source)
-        self.assertIn("'ISBN:'", detail_source)
-
 
 
 class ProductRepositoryProcedureTests(unittest.TestCase):
@@ -333,105 +318,6 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         self.assertIn("FROM dbo.SAN_PHAM", cursor.calls[-1][0])
         self.assertEqual(cursor.calls[-1][1], ())
         self.assertEqual(connection.commits, 1)
-
-
-@unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
-class ProductLookupTests(unittest.TestCase):
-    """Kiểm thử tra cứu sản phẩm bằng mã sản phẩm, barcode và ISBN."""
-
-    def setUp(self):
-        self.products = {
-            "SP001": {
-                "tensp": "Yuru Camp - Tập 1",
-                "barcode": "8931234567890",
-                "isbn": "9786041234567",
-            },
-            "SP002": {
-                "tensp": "Sổ tay",
-                "barcode": "8939876543210",
-                "isbn": "",
-            },
-        }
-
-    def test_lookup_by_exact_barcode(self):
-        self.assertEqual(
-            find_matching_product_codes(self.products, "8931234567890"),
-            ["SP001"],
-        )
-
-    def test_lookup_book_by_exact_isbn(self):
-        self.assertEqual(
-            find_matching_product_codes(self.products, "9786041234567"),
-            ["SP001"],
-        )
-
-    def test_lookup_by_partial_barcode(self):
-        self.assertEqual(
-            find_matching_product_codes(self.products, "893987"),
-            ["SP002"],
-        )
-
-    def test_lookup_ignores_case_and_outer_spaces(self):
-        self.assertEqual(
-            find_matching_product_codes(self.products, "  yuru camp  "),
-            ["SP001"],
-        )
-
-    def test_empty_lookup_returns_no_products(self):
-        self.assertEqual(find_matching_product_codes(self.products, "  "), [])
-
-
-@unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
-class CatalogAddDialogTests(unittest.TestCase):
-    """Kiểm thử popup thêm danh mục dùng chung."""
-
-    def test_add_dialog_builds_fields_and_preserves_auto_generated_code(self):
-        from ui.danh_muc import CatalogAddDialog
-
-        dialog = CatalogAddDialog(
-            CATALOGS["publishers"],
-            code_preview="NXB012",
-        )
-        self.addCleanup(dialog.close)
-
-        self.assertEqual(dialog.windowTitle(), "Thêm nhà xuất bản")
-        self.assertEqual(dialog.inputs["MANXB"].text(), "NXB012")
-        self.assertTrue(dialog.inputs["MANXB"].isReadOnly())
-
-        dialog.inputs["TENNXB"].setText("Nhà xuất bản thử nghiệm")
-        dialog.inputs["DIACHI"].setText("Huế")
-        self.assertEqual(
-            dialog.get_values(),
-            ["NXB012", "Nhà xuất bản thử nghiệm", "Huế"],
-        )
-
-    def test_add_dialog_reuses_one_generic_form_for_each_catalog(self):
-        from ui.danh_muc import CatalogAddDialog
-
-        for catalog_type, config in CATALOGS.items():
-            with self.subTest(catalog_type=catalog_type):
-                dialog = CatalogAddDialog(config)
-                self.assertEqual(
-                    set(dialog.inputs),
-                    {field[0] for field in config["fields"]},
-                )
-                self.assertTrue(dialog.inputs[config["id_column"]].isReadOnly())
-                dialog.close()
-
-
-@unittest.skipUnless(HAS_DESKTOP_UI, "Requires the legacy desktop UI")
-class ProductInputValidationTests(unittest.TestCase):
-    """Kiểm thử các quy tắc chuyển đổi số và kiểm tra dữ liệu đầu vào."""
-
-    def test_product_decimal_accepts_comma_decimal_separator(self):
-        self.assertEqual(
-            ProductFormDialog.parse_decimal("12,50", "Giá bán"),
-            Decimal("12.50"),
-        )
-
-    def test_product_decimal_rejects_negative_value(self):
-        with self.assertRaisesRegex(ValueError, "không được âm"):
-            ProductFormDialog.parse_decimal("-1", "Giá bán")
 
 
 if __name__ == "__main__":

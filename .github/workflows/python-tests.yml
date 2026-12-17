@@ -16,6 +16,7 @@ on:
       - "refactor-app"
       - "refactor-sqlserver"
       - "refactor/**"
+      - "fix/refactor-business-logic-and-setup"
   workflow_dispatch:
 
 permissions:
@@ -30,8 +31,6 @@ jobs:
     name: Compile và unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      QT_QPA_PLATFORM: offscreen
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -66,28 +65,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Qt and ODBC system libraries
+      - name: Install ODBC system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libegl1 \
-            libgl1 \
-            libxkbcommon-x11-0 \
-            libxcb-cursor0 \
-            unixodbc \
-            unixodbc-dev
+          sudo apt-get install -y unixodbc unixodbc-dev
 
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt -r backend/requirements.txt
+          python -m pip install -r backend/requirements.txt
 
-      - name: Compile modules present in this repository
-        run: |
-          paths=(core database backend tests)
-          if [ -f main.py ]; then paths+=(main.py); fi
-          if [ -d ui ]; then paths+=(ui); fi
-          python -m compileall -q "${paths[@]}"
+      - name: Compile Python modules
+        run: python -m compileall -q core database backend scripts tests
 
       - name: Run unit tests for the current application surface
         run: |
