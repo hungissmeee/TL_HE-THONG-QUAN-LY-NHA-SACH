@@ -200,14 +200,23 @@ def check_ghn(case, app, execute_file):
         # dispatch with the three-level names actually quoted, even after a restart.
         from tests.test_ghn_hue import HueGhn
         hue = HueGhn()
-        with patch("backend.ghn.httpx.request", hue):
+        # Isolate the carrier catalog from the Đà Nẵng-only fake cached above.
+        with patch.dict(os.environ, ghn_settings()), patch("backend.ghn.httpx.request", hue):
             headers = {"X-CSRF-Token": case._current_storefront_csrf(shop), "Idempotency-Key": "ci-hue"}
             cart = shop.post(items, json=item, headers=headers).json()
             destination = dict(province_code="46", commune_code="19789", payment_method="COD",
                                address_detail="16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế", cart_revision=cart["revision"])
+            for key, name in (("19867", "Xã Quảng Điền"), ("19774", "Phường Kim Long")):
+                supported = dict(destination, commune_code=key, address_detail="Địa chỉ kiểm thử")
+                direct = shop.post(quote_path, json=supported, headers=headers)
+                case.assertEqual(direct.status_code, 200, direct.text)
+                case.assertNotIn("ghn_areas", direct.json())
+                case.assertTrue(hue.fees[-1]["is_new_to_address"])
+                case.assertTrue(hue.fees[-1]["to_address_v2"].endswith(name + ", Huế"))
             prompt = shop.post(quote_path, json=destination, headers=headers)
             case.assertEqual(prompt.status_code, 422, prompt.text)
             case.assertNotIn("quote", prompt.json())
+            case.assertIn("ghn_areas", prompt.json(), prompt.text)
             case.assertEqual({opt["key"] for opt in prompt.json()["ghn_areas"]}, {"123:001", "123:002"})
             case.assertEqual(shop.get(store + "/cart").json()["revision"], cart["revision"])
             forged = shop.post(quote_path, json=dict(destination, ghn_area="111:001"), headers=headers)

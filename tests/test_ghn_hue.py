@@ -33,7 +33,8 @@ class HueGhn:
         if url.endswith("/province/all"):
             data = [{"name": "Huế", "_id": 1234, "status": 1}]
         elif url.endswith("/ward/all-by-province-id"):
-            data = [{"name": "Phường Thuận Hóa", "_id": 321, "parent_id": 1234, "status": 1}]
+            data = [{"name": name, "_id": code, "parent_id": 1234, "status": 1} for code, name in (
+                (321, "Phường Thuận Hóa"), (322, "Xã Quảng Điền"), (323, "Phường Kim Long"))]
         elif url.endswith("/shop/all"):
             data = {"shops": [{"_id": 12345, "status": 1, "district_id": 11, "ward_code": "055"}]}
         elif url.endswith("/province"):
@@ -47,6 +48,9 @@ class HueGhn:
             data = self.wards
         elif url.endswith("/fee"):
             self.fees.append(json)
+            if json["is_new_to_address"] and json["to_ward_id_v2"] in (322, 323):
+                assert "to_district_id" not in json and "to_ward_code" not in json
+                return httpx.Response(200, json={"code": 200, "data": {"total": 26000}})
             if json["is_new_to_address"]:
                 assert json["to_ward_id_v2"] == 321
                 return httpx.Response(400, json={"code": 400, "code_message": "SEND_WARD_IS_INVALID"})
