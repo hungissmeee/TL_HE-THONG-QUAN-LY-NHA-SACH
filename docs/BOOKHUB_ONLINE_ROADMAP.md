@@ -1,6 +1,6 @@
 # BookHub Online · Lộ trình sau P1.3A
 
-**Đã triển khai [P1.3A](#p13a--tiếp-nhận-và-duyệt-yêu-cầu)** trên nhánh `feature/bookhub-online`. Khách liên hệ nhân viên qua chat theo đơn hoặc trao đổi trực tiếp. Nhân viên lập phiếu trong 7 ngày kể từ lúc giao thành công. Quản lý hoặc Admin xét duyệt. [Hướng dẫn nâng cấp từ P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p13a).
+**Đã triển khai [P1.3A](#p13a--tiếp-nhận-và-duyệt-yêu-cầu)** trên nhánh `feature/bookhub-online`. Khách liên hệ nhân viên qua chat toàn hệ thống hoặc trao đổi trực tiếp. Nhân viên lập phiếu trong 7 ngày kể từ lúc giao thành công. Quản lý hoặc Admin xét duyệt. [Hướng dẫn nâng cấp từ P1.2 hoặc P1.3A cũ](ONLINE_DATABASE_SETUP.md#chat-toàn-hệ-thống).
 
 **Tiếp theo là [P1.3B](#p13b--kiểm-nhận-từng-món)** để kho đối chiếu hàng thực nhận với từng phiếu đã duyệt. Các ô trống đánh dấu việc còn làm hoặc cần xác minh tại nơi vận hành.
 
@@ -42,9 +42,9 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 
 ### P1.3A · Tiếp nhận và duyệt yêu cầu
 
-- [x] **Shop → Đơn hàng của tôi → Chi tiết → Liên hệ nhân viên**. Khách đăng nhập là chủ đơn có thể nhắn tin về từng đơn, kể cả trước khi giao. Khi muốn trả, khách gửi tên sản phẩm, số lượng và lý do. Tin nhắn không tự tạo phiếu. Shop không có nút hay API tự trả hàng. Tra cứu bằng mã đơn và số điện thoại không hiển thị tin nhắn hay phiếu.
-- [x] **Admin → Đơn hàng online → Chờ trả lời khách**. Nhân viên kho, Quản lý và Admin có thể xem hội thoại và trả lời. Mở hộp chat để tự nhận tin mới mỗi 5 giây. Đơn ra khỏi bộ lọc sau khi nhân viên trả lời và xuất hiện lại khi khách nhắn tiếp.
-- [x] **Lập phiếu trả hàng**. Sau khi xác minh người liên hệ, nhân viên chọn kênh Chat, Điện thoại hoặc Trực tiếp, chọn sản phẩm, số lượng và ghi lý do cho khách. Kênh Chat yêu cầu đã có tin từ khách trên đơn. Khách mua vãng lai được nhân viên tiếp nhận ngoài chat sau khi xác minh.
+- [x] **Shop → Liên hệ nhân viên**. Khách đăng nhập nhắn tin từ mọi trang, kể cả khi chưa đặt hàng. Mỗi tài khoản có một lịch sử riêng. Khi muốn trả hàng, khách gửi mã đơn, tên sản phẩm, số lượng và lý do. Tin nhắn không tự tạo phiếu.
+- [x] **Admin → Tin nhắn**. Nhân viên kho, Quản lý và Admin xem hộp thư ngay trên thanh đầu trang. Bộ lọc **Chờ trả lời** liệt kê khách có tin cuối do khách gửi. Hộp thư và cuộc trò chuyện nhận cập nhật qua SSE. Khi kết nối lại, giao diện tải tiếp từ tin cuối đã nhận.
+- [x] **Lập phiếu trả hàng**. Nhân viên xác minh người liên hệ, mở đúng đơn và chọn kênh Chat, Điện thoại hoặc Trực tiếp. Kênh Chat yêu cầu có tin của chủ đơn từ lúc đặt hàng hoặc tin cũ của chính đơn đó. Nhân viên đối chiếu mã đơn và nội dung trước khi lập phiếu. Khách mua vãng lai được nhân viên tiếp nhận ngoài chat sau khi xác minh.
 - [x] **Điều kiện**. Khi lập phiếu, đơn phải ở `DA_GIAO` hoặc `DA_HOAN_TAT`. Vận đơn mới nhất phải có mã, đã giao thành công và còn trong hạn 7 ngày kể từ `NGAY_GIAO_THANH_CONG`. Tự hoàn tất sau 24 giờ không đặt lại thời hạn. Chỉ tính phần còn lại sau khi trừ số lượng đang chờ duyệt hoặc đã duyệt.
 - [x] **Admin → Đơn hàng online → Việc cần xử lý → Chờ duyệt trả hàng**. Quản lý hoặc Admin quyết định toàn bộ phiếu một lần. Duyệt chuyển sang *Chờ nhận hàng trả*. Từ chối phải ghi lý do và giải phóng số lượng để lập lại nếu còn hạn. Sau hạn vẫn xử lý được phiếu đã lập đúng hạn.
 - [x] **Lịch sử**. Chủ đơn xem kết quả và phản hồi trong chi tiết đơn. Nhân viên xem thêm người lập, kênh tiếp nhận và người duyệt. Giữ nguyên đơn gốc, vận đơn, tiền và tồn kho. Trước khi vận hành, chốt cách tiếp nhận hàng trả và hoàn tiền trong khi chờ P1.3B–C.
@@ -82,7 +82,9 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 | Quản lý từ chối yêu cầu trả hai cuốn | Khách thấy lý do. Nếu còn trong hạn, nhân viên có thể lập lại phiếu tối đa ba cuốn. |
 | Nhân viên lập phiếu trước và sau khi hết hạn | API xét thời điểm giao thành công. Tự hoàn tất đơn không làm bắt đầu lại thời hạn. |
 | Khách khác hoặc tra cứu vãng lai | Không đọc hay ghi được hội thoại của chủ đơn và không xem được phiếu. |
-| Chủ đơn gửi tin rồi nhân viên trả lời | Đơn xuất hiện rồi rời bộ lọc chờ trả lời. Chưa có phiếu cho đến khi nhân viên lập. |
+| Khách chưa có đơn gửi tin từ trang chủ | Admin thấy hội thoại ngay. Chỉ khách đó và nhân viên được phân quyền đọc được tin. |
+| Nhân viên trả lời khi khách thu gọn chat | Khách thấy báo tin mới. Hội thoại rời bộ lọc chờ trả lời. |
+| Mất mạng, kết nối lại hoặc đổi trang | Lịch sử liền mạch, tin bị lỡ xuất hiện đúng một lần. |
 | Đơn chưa giao | Có thể trao đổi qua chat. API từ chối lập phiếu. |
 | Hai quản lý duyệt và từ chối cùng lúc | Chỉ một quyết định có hiệu lực. Người thao tác sau thấy trạng thái mới. |
 | Khách xác nhận hoặc tác vụ nền tự hoàn tất đơn lúc đang chờ duyệt | Yêu cầu vẫn tra được, thời hạn vẫn tính từ lúc giao và lịch sử không bị nhân đôi. |
@@ -135,7 +137,8 @@ Bắt đầu với **P1.3B**. Dùng phiếu `CHO_NHAN_HANG` và các dòng `CHI_
 | Phần việc | Điểm bắt đầu trong dự án |
 | --- | --- |
 | SQL Server | [Bảng và quyền](../database/script.sql), [thủ tục và báo cáo](../database/sql_objects.sql), [hướng dẫn nâng cấp CSDL đang dùng](ONLINE_DATABASE_SETUP.md) |
-| Tiếp nhận và duyệt | [Dịch vụ](../backend/order_support.py), [chat và lịch sử](../web/src/OrderSupport.tsx), [lập và duyệt phiếu](../web/src/StaffReturns.tsx), [kiểm thử tích hợp](../tests/order_support_sql.py) |
+| Chat toàn hệ thống | [API và SSE](../backend/routes/chat.py), [hộp chat](../web/src/SupportChat.tsx), [kiểm thử phân quyền và sự kiện](../tests/test_chat.py) |
+| Tiếp nhận và duyệt | [Dịch vụ](../backend/order_support.py), [lịch sử trả hàng](../web/src/OrderSupport.tsx), [lập và duyệt phiếu](../web/src/StaffReturns.tsx), [kiểm thử tích hợp](../tests/order_support_sql.py) |
 | API và quyền sở hữu đơn | [Shop](../backend/routes/storefront.py), [Admin](../backend/routes/online_orders.py) |
 | Giao diện | [Đơn của khách](../web/src/StorefrontApp.tsx), [chi tiết đơn Admin](../web/src/OnlineOrdersPage.tsx) |
 | Kiểm thử | [SQL Server riêng](../tests/sqlserver_integration.py), [quy tắc giao hàng](../tests/test_online_order_delivery_rules.py), [Admin](../web/e2e/web-smoke.spec.ts), [Shop](../web/e2e-shop/storefront.spec.ts) |

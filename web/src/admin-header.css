@@ -13,7 +13,7 @@
     background: white;
     box-shadow: 0 2px 12px rgba(79, 27, 30, .08);
   }
-  .admin-strip, .admin-strip strong, .admin-strip span, .admin-actions, .admin-actions button {
+  .admin-strip, .admin-strip strong, .admin-strip span, .admin-actions, .admin-actions > button {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -40,13 +40,13 @@
     height: var(--masthead-height);
     padding: 0 clamp(15px, 2vw, 36px);
   }
-  .admin-header button, .nav-search button {
+  .admin-header .menu-toggle, .admin-header .shop-brand, .admin-actions > button, .nav-search button {
     padding: 0;
     border: 0;
     background: transparent;
   }
   .admin-actions { justify-self: end; gap: clamp(12px, 1.7vw, 28px); }
-  .admin-actions button, .admin-header .menu-toggle {
+  .admin-actions > button, .admin-header .menu-toggle {
     color: var(--text-secondary);
     font-size: 13px;
     font-weight: 500;
@@ -54,7 +54,7 @@
     white-space: nowrap;
     justify-content: center;
   }
-  .admin-actions button:hover, .admin-header .menu-toggle:hover { color: var(--primary); }
+  .admin-actions > button:hover, .admin-header .menu-toggle:hover { color: var(--primary); }
   .admin-header .menu-toggle, .app-shell > .sidebar .drawer-search { display: none; }
   .nav-search {
     display: flex;
@@ -119,8 +119,8 @@
     .admin-strip { font-size: 11px; }
     .admin-strip strong { font-size: 10px; letter-spacing: .6px; }
     .admin-actions { gap: 2px; }
-    .admin-actions button { width: 37px; }
-    .admin-actions span { display: none; }
+    .admin-actions > button { width: 37px; }
+    .admin-actions > button span { display: none; }
     .app-shell > .sidebar .drawer-search {
       display: flex;
       align-items: center;
@@ -150,7 +150,7 @@
   @media (max-width: 370px) {
     .admin-masthead .shop-brand b { font-size: 11px; }
     .login-card h1 { font-size: 21px; }
-    .admin-actions button { width: 33px; }
+    .admin-actions > button { width: 33px; }
     .admin-masthead .shop-brand small { display: none; }
     .login-card .shop-brand b { font-size: 14px; }
     .login-card .shop-brand-mark { width: 42px; height: 42px; }

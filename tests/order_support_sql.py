@@ -1,4 +1,4 @@
-"""Order chat and staff-assisted returns on a delivered three-copy order."""
+"""Account chat and staff-assisted returns on a delivered three-copy order."""
 import os
 import secrets
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +26,9 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     db = case.database
     base = "/api/v1/online-orders/" + code
     owner = "/api/v1/storefront/orders/" + code
+    chat = "/api/v1/storefront/chat/messages"
+    inbox = "/api/v1/chat/conversations"
+    thread = inbox + "/" + customer_code + "/messages"
     csrf = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
     message = {"text": "Hai cuốn sách bị rách bìa.", "client_id": "a" * 32}
     line = {"product_code": "CI-GHN", "quantity": 2}
@@ -50,42 +53,63 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
             SELECT HAS_PERMS_BY_NAME('dbo.sp_LapYeuCauTraHangOnline', 'OBJECT', 'EXECUTE'),
                    HAS_PERMS_BY_NAME('dbo.sp_DuyetTraHangOnline', 'OBJECT', 'EXECUTE'),
                    HAS_PERMS_BY_NAME('dbo.YEU_CAU_TRA_HANG_ONLINE', 'OBJECT', 'UPDATE'),
-                   HAS_PERMS_BY_NAME('dbo.TIN_NHAN_DON_ONLINE', 'OBJECT', 'INSERT')
+                   HAS_PERMS_BY_NAME('dbo.vw_HopThuHoTro', 'OBJECT', 'SELECT'),
+                   HAS_PERMS_BY_NAME('dbo.TIN_NHAN_HO_TRO', 'OBJECT', 'INSERT')
         """).fetchone()
         case.assertFalse(any(perms))
     case.assertEqual(shop.post(owner + "/returns", json=form, headers=csrf).status_code, 404)
-    case.assertEqual(shop.post(owner + "/messages", json=message).status_code, 403)
-    case.assertEqual(shop.post(owner + "/messages", json=dict(message, sender="staff"), headers=csrf).status_code, 422)
-    sent = shop.post(owner + "/messages", json=message, headers=csrf)
+    case.assertEqual(shop.post(chat, json=message).status_code, 403)
+    case.assertEqual(shop.post(chat, json=dict(message, sender="staff"), headers=csrf).status_code, 422)
+    sent = shop.post(chat, json=message, headers=csrf)
     case.assertEqual(sent.status_code, 200, sent.text)
-    case.assertEqual(shop.post(owner + "/messages", json=message, headers=csrf).json(), sent.json())
-    case.assertEqual(shop.post(owner + "/messages", json=dict(message, text="Khác"), headers=csrf).status_code, 409)
-    _queue(case, warehouse, "chat", code)
-    _queue(case, manager, "chat", code)
-    case.assertEqual(warehouse.get(base + "/messages").json()["items"][0]["sender"], "customer")
+    case.assertEqual(shop.post(chat, json=message, headers=csrf).json(), sent.json())
+    case.assertEqual(shop.post(chat, json=dict(message, text="Khác"), headers=csrf).status_code, 409)
+    for staff in (warehouse, manager):
+        conversations = staff.get(inbox, params={"pending": True}).json()
+        case.assertEqual(conversations["pending"], 1)
+        case.assertEqual(conversations["items"][0]["customer_code"], customer_code)
+    case.assertEqual(shop.get(owner + "/messages").status_code, 404)
+    case.assertEqual(warehouse.get(base + "/messages").status_code, 404)
+    case.assertEqual(shop.get(chat, params={"before": 5, "after": 1}).status_code, 422)
+    case.assertEqual(warehouse.get(thread).json()["items"][0]["sender"], "customer")
     case.assertEqual(manager.get(base).json()["returns"]["requests"], [])
     answer = {"text": "Nhà sách đã tiếp nhận thông tin.", "client_id": "b" * 32}
-    replied = warehouse.post(base + "/messages", json=answer)
+    replied = warehouse.post(thread, json=answer)
     case.assertEqual(replied.status_code, 200, replied.text)
-    _queue(case, warehouse, "chat", code, expected=0)
-    conversation = shop.get(owner + "/messages")
+    case.assertEqual(warehouse.get(inbox + "?pending=true").json()["items"], [])
+    case.assertEqual(manager.get(inbox).json()["items"][0]["preview"], answer["text"])
+    conversation = shop.get(chat)
     case.assertNotIn("ci_warehouse", conversation.text)
     case.assertEqual([r["sender"] for r in conversation.json()["items"]], ["customer", "staff"])
-    newer = shop.get(owner + "/messages", params={"after": sent.json()["id"]}).json()
+    newer = shop.get(chat, params={"after": sent.json()["id"]}).json()
     case.assertEqual([r["text"] for r in newer["items"]], [answer["text"]])
-    older = shop.get(owner + "/messages", params={"before": replied.json()["id"]}).json()
+    older = shop.get(chat, params={"before": replied.json()["id"]}).json()
     case.assertEqual([r["text"] for r in older["items"]], [message["text"]])
 
     with TestClient(shop.app) as other:
         token = case._current_storefront_csrf(other)
-        case.assertEqual(other.get(owner + "/messages").status_code, 401)
-        case._register_and_verify_customer(other, {
+        case.assertEqual(other.get(chat).status_code, 401)
+        other_code = case._register_and_verify_customer(other, {
             "full_name": "Other buyer", "email": "other-returns@example.test",
             "phone": "0912345710", "password": secrets.token_hex(16) + "Aa1!",
         }, token)
-        case.assertEqual(other.get(owner + "/messages").status_code, 404)
-        case.assertEqual(other.post(owner + "/messages", json=message,
-                         headers={"X-CSRF-Token": case._current_storefront_csrf(other)}).status_code, 404)
+        # No order and no access to the first buyer, even if the same client key is reused.
+        other_csrf = {"X-CSRF-Token": case._current_storefront_csrf(other)}
+        case.assertEqual(other.get(chat, params={"customer": customer_code}).json()["items"], [])
+        case.assertEqual(other.post(chat, json=dict(message, customer=customer_code), headers=other_csrf).status_code, 422)
+        question = dict(message, text="Nhà sách có sách thiếu nhi không?")
+        case.assertEqual(other.post(chat, json=question, headers=other_csrf).status_code, 200)
+        other_thread = inbox + "/" + other_code + "/messages"
+        case.assertEqual(manager.get(other_thread).json()["items"][0]["text"], question["text"])
+        case.assertEqual(manager.post(other_thread, json=answer).status_code, 200)
+        case.assertNotIn(message["text"], other.get(chat).text)
+        case.assertNotIn(question["text"], shop.get(chat).text)
+        for i in range(19):
+            data = dict(question, client_id=f"{i:032x}")
+            case.assertEqual(other.post(chat, json=data, headers=other_csrf).status_code, 200)
+        limited = dict(question, client_id="f" * 32)
+        case.assertEqual(other.post(chat, json=limited, headers=other_csrf).status_code, 429)
+        case.assertEqual(other.post(chat, json=question, headers=other_csrf).status_code, 200)
 
     case.assertEqual(create("bad", items=[line, line]).status_code, 422)
     case.assertEqual(create("bad", channel=None).status_code, 422)

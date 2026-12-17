@@ -75,6 +75,7 @@ async function mockApi(
   await page.route(url=>new URL(url).pathname.startsWith("/api/v1/storefront"),async route=>{
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
     const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(path.endsWith("/chat/events"))return route.fulfill({status:204});
     if(path.endsWith("/session")&&method==="GET")return respond({ready:true,csrf_token:"e2e-csrf"});
     if(path.endsWith("/shipping/ghn/provinces")&&method==="GET")
       return respond({provinces:[{_id:1000017,name:"Đà Nẵng"},{_id:1000034,name:"Huế"}]});
@@ -1115,37 +1116,72 @@ test("checkout reloads a changed cart from another tab and only reprices a new r
   expect(revisions).toEqual(["a".repeat(64),"b".repeat(64)]);
 });
 
-test("order support shows private decisions and chat without a self-service return", async ({ page }) => {
+test("global chat works before purchase, with order decisions kept separate", async ({ page }) => {
   await mockApi(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  const delivered = { ...order, status: "DA_HOAN_TAT", chat_enabled: true,
+  const delivered = { ...order, status: "DA_HOAN_TAT",
     tracking: { ...order.tracking, status: "GIAO_THANH_CONG", delivered_at: "2026-12-14T10:00:00Z" },
     returns: { window_days: 7, deadline: "2026-12-21T10:00:00Z", blocked: null, remaining: { SP000001: 1 },
       requests: [{ id: 41, reason: "Sách bị rách bìa", status: "TU_CHOI", response: "Cần kiểm tra lại mã sản phẩm.",
         created_at: "2026-12-15T10:00:00Z", reviewed_at: "2026-12-15T11:00:00Z", items: order.items }] } };
   let sent = "";
+  let answer = false;
+  // Deliver a server event independently of the POST response.
+  await page.addInitScript(() => {
+    class Events {
+      onmessage?: () => void;
+      signal = () => this.onmessage?.();
+      constructor(public url: string) { window.addEventListener(url, this.signal); }
+      close() { window.removeEventListener(this.url, this.signal); }
+    }
+    Object.defineProperty(window, "EventSource", { value: Events });
+  });
   await page.route("**/storefront/orders/DH000001", r => r.fulfill({ json: delivered }));
-  await page.route(url => url.pathname.endsWith("/orders/DH000001/messages"), route => {
+  await page.route(url => url.pathname.endsWith("/storefront/chat/messages"), route => {
     if (route.request().method() === "POST") {
       const post = route.request().postDataJSON();
       expect(post.client_id).toMatch(/^[a-f0-9]{32}$/);
+      expect(post).not.toHaveProperty("order_code");
       sent = post.text;
       return route.fulfill({ json: { id: 1 } });
     }
     const after = Number(new URL(route.request().url()).searchParams.get("after"));
-    const items = sent ? [{ id: 1, sender: "customer", text: sent }, { id: 2, sender: "staff", text: "Mình sẽ kiểm tra giúp bạn." }] : [];
-    return route.fulfill({ json: { items: items.filter(m => m.id > after).map(m => ({ ...m, sent_at: "2026-12-15T11:05:00Z" })), more: false } });
+    const items = sent ? [{ id: 1, sender: "customer", text: sent }] : [];
+    if (answer) items.push({ id: 2, sender: "staff", text: "Mình sẽ kiểm tra giúp bạn." });
+    return route.fulfill({ json: { customer_code: "KH000001",
+      items: items.filter(m => m.id > after).map(m => ({ ...m, sent_at: "2026-12-15T11:05:00Z" })), more: false } });
   });
+  await page.goto("/");
+  const launch = page.getByRole("button", { name: "Liên hệ nhân viên" });
+  await launch.click();
+  await page.getByRole("link", { name: "Đăng nhập để trò chuyện" }).click();
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
+  await page.goto("/");
+  await launch.click();
+  const chat = page.getByRole("dialog", { name: "Liên hệ nhân viên" });
+  await chat.getByRole("textbox", { name: "Tin nhắn" }).fill("Nhà sách có sách thiếu nhi không?");
+  await chat.getByRole("button", { name: "Gửi" }).click();
+  await expect(chat.getByRole("log")).toContainText("sách thiếu nhi");
+  await chat.getByLabel("Thu gọn trò chuyện").click();
+  answer = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("/api/v1/storefront/chat/events")));
+  await expect(launch.getByLabel("Có tin nhắn mới")).toBeVisible({ timeout: 2000 });
+  await launch.click();
+  await expect(chat.getByRole("log")).toContainText("Mình sẽ kiểm tra giúp bạn.");
+  await page.goto("/cart");
+  await launch.click();
+  await expect(chat.getByRole("log")).toContainText(sent);
+  await expect(chat.getByRole("log")).toContainText("Mình sẽ kiểm tra giúp bạn.");
+  expect(await chat.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
   await page.goto("/orders/DH000001");
   const panel = page.locator(".order-support");
   await expect(panel).toContainText("7 ngày");
   await expect(panel).toContainText("Đã từ chối");
   await expect(panel).toContainText("Cần kiểm tra lại mã sản phẩm.");
+  await expect(panel.getByRole("log")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /trả hàng|gửi duyệt/i })).toHaveCount(0);
-  await page.getByRole("button", { name: "Liên hệ nhân viên" }).click();
-  await page.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình muốn nhờ kiểm tra cuốn sách này.");
-  await panel.getByRole("button", { name: "Gửi" }).click();
-  await expect(panel.getByRole("log")).toContainText("Mình sẽ kiểm tra giúp bạn.");
-  expect(sent).toBe("Mình muốn nhờ kiểm tra cuốn sách này.");
-  expect(await panel.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+  await expect(launch).toBeVisible();
 });

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type SyntheticEvent } from "react";
-import { OrderChat, ReturnHistory, type Returns } from "./OrderSupport";
+import { SupportChat } from "./SupportChat";
+import { ReturnHistory, type Returns } from "./OrderSupport";
 import { BookstoreBrand } from "./BookstoreBrand";
 import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
@@ -100,7 +101,7 @@ type PaymentStatus = {
   payment_status:string;
 };
 type OrderDetail = {
-  chat_enabled?:boolean;returns?:Returns|null;
+  returns?:Returns|null;
   order_code:string;created_at:string;status:string;payment_status:string;
   subtotal:number|string;discount:number|string;shipping_fee:number|string;total:number|string;
   receiver:{
@@ -562,13 +563,11 @@ function OrderView({
           </div>
       </section>
       <div className="order-detail-main">
-        {order.chat_enabled && <section className="order-support" key={order.order_code}>
-          {order.returns && <ReturnHistory info={order.returns} products={order.items}/>}
-          <OrderChat api={api} path={"/orders/"+encodeURIComponent(order.order_code)+"/messages"}/>
+        {order.returns && <section className="order-support">
+          <ReturnHistory info={order.returns} products={order.items}/>
         </section>}
-        {!order.chat_enabled && ["DA_GIAO","DA_HOAN_TAT"].includes(order.status) &&
-          <section className="order-support">Để được hỗ trợ trả hàng, vui lòng liên hệ nhân viên và cung cấp mã đơn {order.order_code}.
-            {" "}Nếu đơn thuộc tài khoản của bạn, hãy mở Đơn hàng của tôi để trò chuyện với nhân viên.</section>}
+        {!order.returns && ["DA_GIAO","DA_HOAN_TAT"].includes(order.status) &&
+          <section className="order-support">Để được hỗ trợ trả hàng, vui lòng liên hệ nhân viên và cung cấp mã đơn {order.order_code}.</section>}
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
           {order.items.map(item=><div className="order-item" key={item.product_code}>
             <div className="order-item-product">
@@ -1816,6 +1815,7 @@ function StorefrontApp(){
 
       {page==="not-found"&&<section className="shop-page"><div className="shop-empty shop-empty-card"><BookOpen size={35}/><b>Trang bạn tìm không tồn tại</b><a className="shop-button shop-button-primary" href="/">Về trang chủ</a></div></section>}
     </main>
+    <SupportChat api={api} customer={customer?.customer_code}/>
     <footer className="shop-footer">
       <div className="shop-footer-main"><div className="shop-footer-brand"><span className="shop-brand-mark"><b>LV</b></span><div><b>Nhà sách Lạc Việt</b><small>Tri thức · Sáng tạo · Tiện ích</small></div></div>
         <p>Không gian mua sắm sách và nhiều sản phẩm hữu ích cho học tập, công việc và cuộc sống.</p></div>

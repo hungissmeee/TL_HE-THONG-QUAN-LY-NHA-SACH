@@ -48,8 +48,8 @@ def missing_access(cursor) -> list[str]:
                             AND name IN (N'KHOI_LUONG_G', N'DAI_MM', N'RONG_MM', N'CAO_MM')
                             AND HAS_PERMS_BY_NAME(N'dbo.SAN_PHAM', N'OBJECT', N'SELECT', name, N'COLUMN') = 1
                          ) = 4 THEN 1 ELSE 0 END,
-               CASE WHEN HAS_PERMS_BY_NAME(N'dbo.vw_TinNhanDonOnline', N'OBJECT', N'SELECT') = 1
-                     AND HAS_PERMS_BY_NAME(N'dbo.sp_GuiTinNhanDonOnline', N'OBJECT', N'EXECUTE') = 1
+               CASE WHEN HAS_PERMS_BY_NAME(N'dbo.vw_TinNhanHoTro', N'OBJECT', N'SELECT') = 1
+                     AND HAS_PERMS_BY_NAME(N'dbo.sp_GuiTinNhanHoTro', N'OBJECT', N'EXECUTE') = 1
                      AND HAS_PERMS_BY_NAME(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'OBJECT', N'SELECT', N'MAYC', N'COLUMN') = 1
                      AND HAS_PERMS_BY_NAME(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'OBJECT', N'SELECT') = 1
                     THEN 1 ELSE 0 END;
@@ -58,7 +58,7 @@ def missing_access(cursor) -> list[str]:
                    "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "vw_LyDoHuyDon (SELECT)",
                    "thời điểm đồng bộ và từ chối hủy GHN (P1.1)",
                    "số đo trong SAN_PHAM (SELECT, xem mục P1.2 trong docs/ONLINE_DATABASE_SETUP.md)",
-                   "trò chuyện và trả hàng sau giao (P1.3A)")
+                   "chat toàn hệ thống và trả hàng (P1.3A, xem docs/ONLINE_DATABASE_SETUP.md)")
     missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
     if not ghn_orders.location_storage_ready(cursor):
         missing.append("mã tỉnh và phường/xã GHN v3")

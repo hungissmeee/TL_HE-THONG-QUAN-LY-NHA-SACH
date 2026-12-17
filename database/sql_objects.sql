@@ -68,69 +68,74 @@ END;
 GO
 
 IF OBJECT_ID(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.TIN_NHAN_DON_ONLINE', N'U') IS NULL
+   OR OBJECT_ID(N'dbo.TIN_NHAN_HO_TRO', N'U') IS NULL
    OR OBJECT_ID(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'U') IS NULL
 BEGIN
-    RAISERROR(N'Thiếu bảng trả hàng online. Chạy riêng khối P1.3A trong script.sql trước khi cập nhật.', 16, 1);
+    RAISERROR(N'Thiếu bảng chat hoặc trả hàng. Xem hướng dẫn P1.3A và khối CHAT trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
     SET NOEXEC ON;
     RETURN;
 END;
 GO
 
--- Không cấp quyền đọc mã nhân viên hay tự khai người gửi cho Shop.
-CREATE OR ALTER VIEW dbo.vw_TinNhanDonOnline AS
-SELECT MADH, MATIN, NOI_DUNG, NGAY_GUI, CASE WHEN MANV IS NULL THEN 0 ELSE 1 END AS NHAN_VIEN
-FROM dbo.TIN_NHAN_DON_ONLINE;
+-- Shop không được đọc mã nhân viên hay tự khai người gửi.
+CREATE OR ALTER VIEW dbo.vw_TinNhanHoTro AS
+SELECT MAKH, MATIN, NOI_DUNG, NGAY_GUI, MADH_CU, CASE WHEN MANV IS NULL THEN 0 ELSE 1 END AS NHAN_VIEN
+FROM dbo.TIN_NHAN_HO_TRO;
 GO
-GRANT SELECT ON dbo.vw_TinNhanDonOnline TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;
-GO
-
-CREATE OR ALTER VIEW dbo.vw_ChoTraLoiDonOnline AS
-WITH TinCuoi AS (
-    SELECT MADH, MAX(CASE WHEN MANV IS NOT NULL THEN MATIN END) AS DA_TRA_LOI
-    FROM dbo.TIN_NHAN_DON_ONLINE GROUP BY MADH
-)
-SELECT T.MADH, MIN(T.NGAY_GUI) AS CHO_TU FROM dbo.TIN_NHAN_DON_ONLINE T
-JOIN TinCuoi C ON C.MADH = T.MADH
-WHERE T.MANV IS NULL AND T.MATIN > COALESCE(C.DA_TRA_LOI, 0)
-GROUP BY T.MADH;
-GO
-GRANT SELECT ON dbo.vw_ChoTraLoiDonOnline TO rl_QuanLy, rl_NhanVienKho;
+GRANT SELECT ON dbo.vw_TinNhanHoTro TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;
 GO
 
-CREATE OR ALTER PROCEDURE dbo.sp_GuiTinNhanDonOnline
-    @MADH VARCHAR(24), @MaKH VARCHAR(20), @Khoa CHAR(32), @NoiDung NVARCHAR(1000)
+-- Chỉ nhân viên được xem danh sách khách đã nhắn tin.
+CREATE OR ALTER VIEW dbo.vw_HopThuHoTro AS
+SELECT K.MAKH, K.HOTEN, T.MATIN, T.NGAY_GUI, LEFT(T.NOI_DUNG, 120) AS TRICH_DOAN,
+       CASE WHEN T.MANV IS NULL THEN 1 ELSE 0 END AS CHO_TRA_LOI
+FROM dbo.KHACH_HANG K
+CROSS APPLY (
+    SELECT TOP (1) MATIN, NGAY_GUI, NOI_DUNG, MANV
+    FROM dbo.TIN_NHAN_HO_TRO WHERE MAKH = K.MAKH ORDER BY MATIN DESC
+) T;
+GO
+GRANT SELECT ON dbo.vw_HopThuHoTro TO rl_QuanLy, rl_NhanVienKho;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_GuiTinNhanHoTro
+    @MaKH VARCHAR(20), @Khoa CHAR(32), @NoiDung NVARCHAR(1000)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    DECLARE @ChuDon VARCHAR(20), @MaNV VARCHAR(20), @MaTin INT, @KetQua VARCHAR(20) = 'sent';
+    DECLARE @Khach VARCHAR(20), @MaNV VARCHAR(20), @MaTin INT, @KetQua VARCHAR(20) = 'sent';
     IF IS_ROLEMEMBER('rl_OnlineStoreApi') <> 1 SET @MaNV = USER_NAME();
 
     BEGIN TRANSACTION;
-    SELECT @ChuDon = MAKH FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK) WHERE MADH = @MADH;
-    IF @ChuDon IS NULL OR (@MaNV IS NULL AND (@MaKH IS NULL OR @MaKH <> @ChuDon))
-        SET @KetQua = 'missing';
-    ELSE IF EXISTS (SELECT 1 FROM dbo.TIN_NHAN_DON_ONLINE WHERE MADH = @MADH AND KHOA_GUI = @Khoa)
+    -- Tuần tự hóa cả tin đầu tiên và các lần thử lại trong cùng một hội thoại.
+    SELECT @Khach = MAKH FROM dbo.KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
+    WHERE MAKH = @MaKH AND TRANGTHAI = 'HOAT_DONG' AND MATKHAU_HASH IS NOT NULL;
+    IF @Khach IS NULL OR (@MaNV IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM dbo.TIN_NHAN_HO_TRO WHERE MAKH = @Khach AND MANV IS NULL
+    )) SET @KetQua = 'missing';
+    ELSE IF EXISTS (SELECT 1 FROM dbo.TIN_NHAN_HO_TRO
+                    WHERE MAKH = @Khach AND KHOA_GUI = @Khoa AND MADH_CU IS NULL)
     BEGIN
-        SELECT @MaTin = MATIN FROM dbo.TIN_NHAN_DON_ONLINE
-        WHERE MADH = @MADH AND KHOA_GUI = @Khoa AND NOI_DUNG = @NoiDung
+        SELECT @MaTin = MATIN FROM dbo.TIN_NHAN_HO_TRO
+        WHERE MAKH = @Khach AND KHOA_GUI = @Khoa AND MADH_CU IS NULL
+          AND NOI_DUNG COLLATE Latin1_General_100_BIN2 = @NoiDung
           AND (MANV = @MaNV OR (MANV IS NULL AND @MaNV IS NULL));
-        IF @MaTin IS NULL SET @KetQua = 'conflict';
+        SET @KetQua = CASE WHEN @MaTin IS NULL THEN 'conflict' ELSE 'replay' END;
     END
-    ELSE IF @MaNV IS NULL AND (SELECT COUNT(*) FROM dbo.TIN_NHAN_DON_ONLINE
-        WHERE MADH = @MADH AND MANV IS NULL AND NGAY_GUI > DATEADD(MINUTE, -1, SYSUTCDATETIME())) >= 20
+    ELSE IF @MaNV IS NULL AND (SELECT COUNT(*) FROM dbo.TIN_NHAN_HO_TRO
+        WHERE MAKH = @Khach AND MANV IS NULL AND NGAY_GUI > DATEADD(MINUTE, -1, SYSUTCDATETIME())) >= 20
         SET @KetQua = 'limited';
     ELSE
     BEGIN
-        INSERT dbo.TIN_NHAN_DON_ONLINE (MADH, MANV, KHOA_GUI, NOI_DUNG) VALUES (@MADH, @MaNV, @Khoa, @NoiDung);
+        INSERT dbo.TIN_NHAN_HO_TRO (MAKH, MANV, KHOA_GUI, NOI_DUNG) VALUES (@Khach, @MaNV, @Khoa, @NoiDung);
         SET @MaTin = SCOPE_IDENTITY();
     END;
     COMMIT TRANSACTION;
-    SELECT @KetQua AS RESULT, @MaTin AS MATIN;
+    SELECT @KetQua AS RESULT, @MaTin AS MATIN, @Khach AS MAKH;
 END;
 GO
-GRANT EXECUTE ON dbo.sp_GuiTinNhanDonOnline TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_GuiTinNhanHoTro TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
 GO
 
 -- Shop chỉ đọc thông tin công khai của yêu cầu. Nhân viên ghi qua thủ tục.
@@ -172,7 +177,9 @@ BEGIN
     ELSE IF @SoNgay IS NULL OR @SoNgay NOT BETWEEN 1 AND 365 OR @BayGio > DATEADD(DAY, @SoNgay, @Giao)
         SET @KetQua = 'expired';
     ELSE IF @Kenh = 'CHAT' AND NOT EXISTS (
-        SELECT 1 FROM dbo.TIN_NHAN_DON_ONLINE WHERE MADH = @MADH AND MANV IS NULL
+        SELECT 1 FROM dbo.DON_HANG_ONLINE D JOIN dbo.TIN_NHAN_HO_TRO T ON T.MAKH = D.MAKH
+        WHERE D.MADH = @MADH AND T.MANV IS NULL
+          AND (T.MADH_CU = @MADH OR (T.MADH_CU IS NULL AND T.NGAY_GUI >= D.NGAYDAT))
     ) SET @KetQua = 'no_contact';
     ELSE IF NOT EXISTS (SELECT 1 FROM @Dong)
         OR EXISTS (SELECT MASP FROM @Dong GROUP BY MASP HAVING COUNT(*) > 1)

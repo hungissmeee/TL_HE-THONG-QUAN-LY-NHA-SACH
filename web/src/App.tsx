@@ -5,7 +5,8 @@ import {
   Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { BookstoreBrand } from "./BookstoreBrand";
-import { api, type AuthResponse, type User } from "./api";
+import { SupportChat } from "./SupportChat";
+import { api, apiRequest, type AuthResponse, type User } from "./api";
 import { CatalogPage, ProductsPage } from "./BusinessPages";
 import { SuppliersPage } from "./SupplierPage";
 import { ImportsPage } from "./ImportsPage";
@@ -189,6 +190,7 @@ function Navigation({ user, permissions, active, onNavigate, onLogout, onChangeP
           <BookstoreBrand/>
         </button>
         <div className="admin-actions">
+          {permissions.includes("online_orders") && <SupportChat key={user.username} api={apiRequest} staff />}
           <button aria-label="Đổi mật khẩu" title="Đổi mật khẩu" onClick={onChangePassword}>
             <LockKeyhole size={18}/><span>Đổi mật khẩu</span>
           </button>

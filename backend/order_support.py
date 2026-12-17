@@ -1,4 +1,4 @@
-"""Trao đổi theo đơn và tiếp nhận trả hàng sau giao tại nhà sách."""
+"""Trao đổi với khách hàng và tiếp nhận trả hàng sau giao tại nhà sách."""
 
 import hashlib
 import json
@@ -78,49 +78,6 @@ def _check_code(code):
         raise HTTPException(404, "Không tìm thấy đơn hàng.")
 
 
-def messages(db, code: str, *, customer: str | None, before: int, after: int):
-    _check_code(code)
-    if before and after:
-        raise HTTPException(422, "Chỉ chọn một mốc tin nhắn.")
-    with transaction(db) as cursor:
-        cursor.execute("""
-            SELECT MADH FROM dbo.DON_HANG_ONLINE
-            WHERE MADH = ? AND MAKH IS NOT NULL AND (? IS NULL OR MAKH = ?);
-        """, code, customer, customer)
-        if not cursor.fetchone():
-            raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
-        direction = "ASC" if after else "DESC"
-        cursor.execute(f"""
-            SELECT TOP (41) MATIN, NOI_DUNG, NGAY_GUI, NHAN_VIEN
-            FROM dbo.vw_TinNhanDonOnline
-            WHERE MADH = ? AND MATIN > ? AND (? = 0 OR MATIN < ?)
-            ORDER BY MATIN {direction};
-        """, code, after, before, before)
-        rows = cursor.fetchall()
-    batch = rows[:40]
-    if not after:
-        batch.reverse()
-    return {"more": len(rows) > 40, "items": [
-        {"id": r.MATIN, "text": r.NOI_DUNG, "sent_at": _utc(r.NGAY_GUI),
-         "sender": "staff" if r.NHAN_VIEN else "customer"} for r in batch
-    ]}
-
-
-def send_message(db, code: str, payload: Message, *, customer: str | None):
-    _check_code(code)
-    with transaction(db) as cursor:
-        cursor.execute("EXEC dbo.sp_GuiTinNhanDonOnline ?, ?, ?, ?;",
-                       code, customer, payload.client_id, payload.text)
-        result, message_id = cursor.fetchone()
-        if result == "missing":
-            raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
-        if result == "limited":
-            raise HTTPException(429, "Bạn đã gửi nhiều tin liên tiếp. Vui lòng thử lại sau một phút.")
-        if result != "sent":
-            raise HTTPException(409, "Mã tin nhắn đã được dùng.")
-        return {"id": message_id}
-
-
 def return_info(cursor, code, status, shipment, items, *, staff):
     if status not in ("DA_GIAO", "DA_HOAN_TAT"):
         return None
@@ -183,7 +140,7 @@ def create_return(db, code: str, payload: ReturnRequest, key: str):
                 "conflict": "Mã gửi đã dùng cho một yêu cầu khác.",
                 "undelivered": "Đơn chưa có vận đơn giao thành công hợp lệ.",
                 "expired": "Đơn đã hết hạn hoặc tạm ngừng tiếp nhận trả hàng.",
-                "no_contact": "Chưa có tin nhắn của khách trong đơn này.",
+                "no_contact": "Chưa có tin nhắn của chủ đơn kể từ khi đặt hàng.",
                 "quantity": "Sản phẩm không thuộc đơn hoặc số lượng vượt quá số còn được trả.",
             }[result])
         return {"id": request_id, "idempotent_replay": result == "replay"}

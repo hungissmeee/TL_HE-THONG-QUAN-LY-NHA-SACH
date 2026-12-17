@@ -2133,29 +2133,11 @@ def get_store_order(
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
         result = _store_order_detail_payload(cursor, order_code, row)
         if session.get("customer_code") and row.MAKH == session["customer_code"]:
-            result["chat_enabled"] = True
             result["returns"] = order_support.return_info(
                 cursor, row.MADH, row.TRANGTHAI, result["tracking"], result["items"], staff=False)
         return result
     finally:
         cursor.close()
-
-
-@router.get("/orders/{order_code}/messages")
-def customer_messages(
-    order_code: str, before: int = Query(0, ge=0, le=2147483647), after: int = Query(0, ge=0, le=2147483647),
-    session: dict = Depends(get_store_session), connection=Depends(get_online_db),
-):
-    return order_support.messages(connection, order_code, customer=_require_customer_code(session),
-                                  before=before, after=after)
-
-
-@router.post("/orders/{order_code}/messages")
-def customer_send_message(
-    order_code: str, payload: order_support.Message,
-    session: dict = Depends(require_store_mutation), connection=Depends(get_online_db),
-):
-    return order_support.send_message(connection, order_code, payload, customer=_require_customer_code(session))
 
 
 def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:

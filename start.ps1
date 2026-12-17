@@ -192,7 +192,7 @@ if (-not (Test-Path $Python)) {
 }
 
 Write-Host "Kiem tra dependencies backend..."
-& $Python -c "import dotenv, fastapi, uvicorn, pyodbc, cryptography, multipart"
+& $Python -c "import dotenv, fastapi, uvicorn, pyodbc, cryptography, multipart, inspect; assert 'scope' in inspect.signature(fastapi.Depends).parameters"
 if ($LASTEXITCODE -ne 0) {
     $BackendRequirements = Join-Path (Join-Path $ProjectRoot "backend") "requirements.txt"
     Write-Host "Dang cai dependencies backend tu $BackendRequirements..."

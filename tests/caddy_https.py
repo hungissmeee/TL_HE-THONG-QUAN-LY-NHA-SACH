@@ -138,6 +138,22 @@ class CaddyHttpsTests(unittest.TestCase):
                 self.assertEqual(limit.call_args.args[-1], "127.0.0.2")
             self.assertEqual(lookup.headers["retry-after"], "900")
 
+        # A small SSE frame must arrive immediately through the HTTPS compression proxy.
+        token, csrf, _ = stores.create("KH-HTTPS")
+        with httpx.Client(base_url=url, verify=context, trust_env=False, timeout=3,
+                          cookies={"bookstore_store_session": token, "bookstore_store_csrf": csrf}) as chat:
+            with chat.stream("GET", STORE + "/chat/events") as events:
+                self.assertEqual(events.status_code, 200)
+                self.assertTrue(events.headers["content-type"].startswith("text/event-stream"))
+                lines = events.iter_lines()
+                self.assertEqual([next(lines), next(lines), next(lines)], ["retry: 1500", "data: sync", ""])
+                db.cursor.return_value.fetchone.return_value = ("sent", 1, "KH-HTTPS")
+                sent = chat.post(STORE + "/chat/messages", headers={"X-CSRF-Token": csrf},
+                                 json={"text": "Tin thử riêng tư", "client_id": "b" * 32})
+                self.assertEqual(sent.status_code, 200)
+                self.assertEqual(next(lines), "data: sync")
+                db.cursor.return_value.fetchone.return_value = None
+
         callback = STORE + "/shipping/ghn/webhook"
         payload = {"ShopID": 12345, "OrderCode": "CI-HTTPS"}
         self.assertEqual(client.post(callback, json=payload).status_code, 403)

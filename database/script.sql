@@ -674,20 +674,51 @@ CREATE TABLE dbo.CHI_TIET_TRA_HANG_ONLINE (
     CONSTRAINT FK_CTTH_DONG FOREIGN KEY (MADH, MASP) REFERENCES dbo.CHI_TIET_DON_HANG_ONLINE(MADH, MASP)
 );
 
--- Mỗi đơn có một hội thoại riêng. MANV rỗng khi người gửi là khách.
-CREATE TABLE dbo.TIN_NHAN_DON_ONLINE (
-    MADH VARCHAR(24) NOT NULL REFERENCES dbo.DON_HANG_ONLINE(MADH),
+COMMIT TRANSACTION;
+SET XACT_ABORT OFF;
+GO
+
+-- BEGIN CHAT
+-- Nếu đã có P1.3A theo đơn, chỉ chạy khối CHAT trong CSDLQLNHASACH.
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+IF DB_NAME() <> N'CSDLQLNHASACH' OR OBJECT_ID(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'U') IS NULL
+    THROW 51000, N'Cần CSDLQLNHASACH đã cài phần trả hàng P1.3A.', 1;
+IF EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID(N'dbo.TIN_NHAN_HO_TRO'))
+    THROW 51000, N'Đã có bảng chat toàn hệ thống. Dừng để tránh nhập trùng.', 1;
+
+-- Mỗi khách có một hội thoại. Chỉ tin nhập từ P1.3A cũ có mã đơn.
+CREATE TABLE dbo.TIN_NHAN_HO_TRO (
+    MAKH VARCHAR(20) NOT NULL REFERENCES dbo.KHACH_HANG(MAKH),
     MATIN INT IDENTITY(1,1) NOT NULL,
     MANV VARCHAR(20) NULL REFERENCES dbo.NHAN_VIEN(MANV),
     KHOA_GUI CHAR(32) NOT NULL,
     NOI_DUNG NVARCHAR(1000) NOT NULL CHECK (LEN(LTRIM(RTRIM(NOI_DUNG))) > 0),
     NGAY_GUI DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT PK_TIN_NHAN_DON PRIMARY KEY (MADH, MATIN),
-    CONSTRAINT UQ_TIN_NHAN_GUI UNIQUE (MADH, KHOA_GUI)
+    MADH_CU VARCHAR(24) NULL,
+    CONSTRAINT PK_TIN_NHAN_HO_TRO PRIMARY KEY (MAKH, MATIN)
 );
+CREATE UNIQUE INDEX UX_TIN_NHAN_HO_TRO_GUI ON dbo.TIN_NHAN_HO_TRO (MAKH, KHOA_GUI) WHERE MADH_CU IS NULL;
+CREATE INDEX IX_TIN_NHAN_HO_TRO_GIO ON dbo.TIN_NHAN_HO_TRO (MAKH, NGAY_GUI) WHERE MANV IS NULL;
+
+-- Bản cài mới không có bảng cũ. Chỉ biên dịch truy vấn sao chép khi nâng cấp.
+-- Giữ cả khóa gửi trùng giữa các đơn. Nếu thiếu chủ đơn, NOT NULL hủy giao dịch.
+IF EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID(N'dbo.TIN_NHAN_DON_ONLINE'))
+BEGIN
+    EXEC sys.sp_executesql N'
+        SET IDENTITY_INSERT dbo.TIN_NHAN_HO_TRO ON;
+        INSERT dbo.TIN_NHAN_HO_TRO (MAKH, MATIN, MANV, KHOA_GUI, NOI_DUNG, NGAY_GUI, MADH_CU)
+        SELECT D.MAKH, T.MATIN, T.MANV, T.KHOA_GUI, T.NOI_DUNG, T.NGAY_GUI, T.MADH
+        FROM dbo.TIN_NHAN_DON_ONLINE T LEFT JOIN dbo.DON_HANG_ONLINE D ON D.MADH = T.MADH;
+        SET IDENTITY_INSERT dbo.TIN_NHAN_HO_TRO OFF;';
+    -- Giữ nguyên bảng gốc để đối chiếu, đóng các điểm truy cập cũ.
+    DROP PROCEDURE IF EXISTS dbo.sp_GuiTinNhanDonOnline;
+    DROP VIEW IF EXISTS dbo.vw_ChoTraLoiDonOnline, dbo.vw_TinNhanDonOnline;
+END;
 COMMIT TRANSACTION;
 SET XACT_ABORT OFF;
 GO
+-- END CHAT
 -- END P1.3A
 
 -- Một dòng giữ chỗ bao phủ toàn bộ số lượng ở dòng đặt hàng tương ứng.

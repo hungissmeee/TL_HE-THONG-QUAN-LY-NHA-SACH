@@ -58,6 +58,11 @@ const dailySales = {
   no_date: false,
 };
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/chat/events", route => route.fulfill({ status: 204 }));
+  await page.route("**/api/v1/chat/conversations?*", route => route.fulfill({ json: { items: [], pending: 0, total: 0 } }));
+});
+
 async function mockManagerSession(page: import("@playwright/test").Page) {
   await page.route("**/api/v1/overview/orders", route =>
     route.fulfill({ json: { counts: {}, unpaid: 0, work: { group: "confirm", confirm: 0, ongoing: 0, items: [] } } }));
@@ -1839,7 +1844,7 @@ test("overview separates new orders from unfinished deliveries until receipt is 
   await expect(panel).toHaveCount(0);
 });
 
-test("order support lets staff reply and managers review partial returns", async ({ page }) => {
+test("staff reply from the global inbox and review returns separately in order details", async ({ page }) => {
   await mockManagerSession(page);
   const base = "/api/v1/online-orders", code = "DH-CHAT", path = base + "/" + code;
   const stamp = "2026-12-16T09:00:00Z";
@@ -1860,13 +1865,22 @@ test("order support lets staff reply and managers review partial returns", async
       remaining: { SP01: requests.length ? 1 : 3 }, requests },
     permissions: { can_manage: true, can_prepare: true, can_cancel: false },
   } }));
-  await page.route(url => url.pathname === path + "/messages", route => {
+  const inbox = "/api/v1/chat/conversations";
+  await page.route(url => url.pathname === inbox, route => {
+    const last = messages[messages.length - 1];
+    const pending = last.sender === "customer";
+    const items = !pending && route.request().url().includes("pending=true") ? [] : [
+      { customer_code: "KH01", name: header.receiver_name, preview: last.text, pending, sent_at: stamp },
+    ];
+    return route.fulfill({ json: { items, total: items.length, pending: Number(pending) } });
+  });
+  await page.route(url => url.pathname === inbox + "/KH01/messages", route => {
     if (route.request().method() === "POST") {
       messages.push({ id: 2, text: route.request().postDataJSON().text, sender: "staff", sent_at: stamp });
       return route.fulfill({ json: { id: 2 } });
     }
     const after = Number(new URL(route.request().url()).searchParams.get("after"));
-    return route.fulfill({ json: { items: messages.filter(m => m.id > after), more: false } });
+    return route.fulfill({ json: { customer_code: "KH01", items: messages.filter(m => m.id > after), more: false } });
   });
   await page.route("**" + path + "/returns", route => {
     const body = route.request().postDataJSON();
@@ -1882,16 +1896,23 @@ test("order support lets staff reply and managers review partial returns", async
     return route.fulfill({ json: { id: 7 } });
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Tin nhắn khách hàng" }).click();
+  const chat = page.getByRole("dialog", { name: "Tin nhắn khách hàng" });
+  await chat.getByRole("button", { name: "Chờ trả lời 1" }).click();
+  await chat.getByRole("button", { name: /Nguyễn An/ }).click();
+  await expect(chat.getByRole("log")).toContainText(messages[0].text);
+  await chat.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình sẽ lập phiếu để quản lý xem xét.");
+  await chat.getByRole("button", { name: "Gửi", exact: true }).click();
+  await expect(chat.getByRole("log")).toContainText("Mình sẽ lập phiếu");
+  await chat.getByLabel("Quay lại hộp thư").click();
+  await expect(chat).toContainText("Đã trả lời tất cả khách hàng.");
+  await chat.getByLabel("Thu gọn trò chuyện").click();
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   const queue = page.getByLabel("Việc cần xử lý");
-  await queue.selectOption("chat");
-  await expect.poll(() => lastQueue).toBe("chat");
+  await expect(queue.locator('option[value="chat"]')).toHaveCount(0);
   await page.getByRole("button", { name: /DH-CHAT/ }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("log")).toContainText(messages[0].text);
-  await dialog.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình sẽ lập phiếu để quản lý xem xét.");
-  await dialog.getByRole("button", { name: "Gửi", exact: true }).click();
-  await expect(dialog.getByRole("log")).toContainText("Mình sẽ lập phiếu");
+  await expect(dialog.getByRole("log")).toHaveCount(0);
   await dialog.getByText("Lập phiếu trả hàng").click();
   await dialog.getByLabel("Kênh khách đã liên hệ").selectOption("CHAT");
   await dialog.getByRole("checkbox", { name: /Sách văn học/ }).check();

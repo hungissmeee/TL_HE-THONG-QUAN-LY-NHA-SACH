@@ -7,7 +7,7 @@ Dùng SQL Server 2017 trở lên và hai tệp SQL cùng phiên bản với ứn
 | 1 | [script.sql](../database/script.sql) | Tạo cơ sở dữ liệu, bảng, ràng buộc và chỉ mục |
 | 2 | [sql_objects.sql](../database/sql_objects.sql) | Tạo các view, hàm, thủ tục và trigger trên cấu trúc vừa cài |
 
-Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu đã tồn tại, bước 1 sẽ dừng để tránh ghi đè. Hãy giữ nguyên dữ liệu hiện tại, sao lưu và dùng môi trường trống để thử bản mới. Hai tệp trên không chuyển đổi dữ liệu cũ.
+Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu đã tồn tại, bước 1 sẽ dừng để tránh ghi đè. Hãy giữ nguyên dữ liệu hiện tại, sao lưu và dùng môi trường trống để thử bản mới. Các khối nâng cấp bên dưới chỉ áp dụng cho đúng phiên bản được ghi ở từng mục.
 
 ## Cập nhật chức năng hủy đơn
 
@@ -92,14 +92,27 @@ Nếu đã nạp danh mục mẫu SP001–SP500 trước khi có số đo, có t
 
 ## Cập nhật P1.3A
 
-Bản cài mới đã có ba bảng. Nếu đang dùng P1.2, **không chạy toàn bộ** `script.sql`. Dừng backend, sao lưu CSDL và mở SSMS bằng tài khoản quản trị.
+Dừng backend, sao lưu CSDL, mở cửa sổ truy vấn mới trong SSMS bằng tài khoản quản trị và chọn `CSDLQLNHASACH`. **Không chạy toàn bộ `script.sql` trên CSDL đang dùng.**
 
-1. Chọn `CSDLQLNHASACH`. Trong [database/script.sql](../database/script.sql), chỉ chọn và chạy **từ dòng `-- BEGIN P1.3A` đến `-- END P1.3A`**. Khối này tạo ba bảng trong một giao dịch. Bỏ qua bước này nếu đã tạo đủ ba bảng đúng phiên bản.
-2. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản. Nếu SSMS báo lỗi, dừng ở lỗi đầu tiên và kiểm tra lại cấu trúc trước khi khởi động dịch vụ.
-3. `BOOKSTORE_RETURN_WINDOW_DAYS=7` trong `.env` đặt hạn lập phiếu kể từ lúc giao thành công. Thiếu biến thì mặc định 7 ngày. Giá trị 0 hoặc ngoài khoảng 1–365 tạm dừng lập phiếu mới. Nhân viên vẫn có thể trả lời chat và xử lý phiếu đã lập.
-4. Chạy `python -m backend.check_ghn` bằng Python của dự án, rồi `.\start.ps1`. Kiểm tra [quy trình P1.3A](BOOKHUB_ONLINE_ROADMAP.md#p13a--tiếp-nhận-và-duyệt-yêu-cầu) trên một đơn thử đã giao. Không cần nạp lại dữ liệu mẫu.
+### Chat toàn hệ thống
 
-Ba bảng mới gồm `TIN_NHAN_DON_ONLINE`, `YEU_CAU_TRA_HANG_ONLINE` và `CHI_TIET_TRA_HANG_ONLINE`. Mã nhân viên lấy từ người dùng SQL đang thao tác. Shop chỉ được gửi tin nhắn và đọc phần thông tin khách cần xem. Tài khoản dịch vụ không có quyền lập hoặc duyệt phiếu.
+Chọn đúng bước trong [database/script.sql](../database/script.sql) theo các bảng đang có.
+
+| CSDL hiện tại | Vùng cần chọn và chạy một lần |
+| --- | --- |
+| P1.3A cũ có `TIN_NHAN_DON_ONLINE`, chưa có `TIN_NHAN_HO_TRO` | Chỉ từ `-- BEGIN CHAT` đến `-- END CHAT` |
+| P1.2 chưa có hai bảng trả hàng | Từ `-- BEGIN P1.3A` đến `-- END P1.3A`, đã bao gồm khối CHAT |
+| Đã có `TIN_NHAN_HO_TRO`, `YEU_CAU_TRA_HANG_ONLINE` và `CHI_TIET_TRA_HANG_ONLINE` | Bỏ qua bước tạo bảng |
+
+Khối CHAT chép tin cũ vào hội thoại của chủ đơn, giữ người gửi, thời gian, nội dung và mã đơn gốc. Hai đơn cùng khách có thể có khóa gửi trùng nhau. Bảng cũ được giữ để đối chiếu, các view và thủ tục chat theo đơn ngừng hoạt động. Nếu có tin thiếu chủ đơn, giao dịch sẽ dừng để tránh gán sai khách.
+
+1. Sau khi tạo bảng thành công, chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản. Nếu SSMS báo lỗi, dừng ở lỗi đầu tiên và kiểm tra lại cấu trúc.
+2. Giữ `BOOKSTORE_API_WORKERS=1` trong `.env` để Shop và Admin dùng chung tiến trình phát sự kiện. SSE đi qua `/api/` trên cùng tên miền. Caddy đã loại hai đường dẫn sự kiện khỏi bộ nén.
+3. Chạy `.\start.ps1` từ thư mục dự án. Kiểm tra bằng hai phiên trình duyệt riêng. Đăng nhập Shop bằng tài khoản chưa có đơn, mở **Liên hệ nhân viên** ở trang chủ và gửi tin. Mở **Tin nhắn** trên thanh đầu Admin, chọn khách và trả lời. Cả hai bên phải nhận tin mà không tải lại trang. Thử ngắt mạng Shop, gửi thêm tin từ Admin rồi kết nối lại.
+
+### Trả hàng
+
+`BOOKSTORE_RETURN_WINDOW_DAYS=7` trong `.env` đặt hạn lập phiếu kể từ lúc giao thành công. Thiếu biến thì mặc định 7 ngày. Giá trị 0 hoặc ngoài khoảng 1–365 tạm dừng lập phiếu mới. Nhân viên vẫn có thể trả lời chat và xử lý phiếu đã lập. Mã nhân viên lấy từ người dùng SQL đang thao tác. Tài khoản dịch vụ không có quyền lập hoặc duyệt phiếu. Xem [quy trình P1.3A](BOOKHUB_ONLINE_ROADMAP.md#p13a--tiếp-nhận-và-duyệt-yêu-cầu).
 
 ## Kiểm tra sau khi cài
 

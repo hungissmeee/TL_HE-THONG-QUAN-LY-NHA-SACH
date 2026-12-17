@@ -1074,6 +1074,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from backend.online_security import StoreSessionStore, hash_session_key
         from backend.session_store import SessionStore
         from backend.settings import Settings
+        from backend.app import install_chat
         from backend.routes.storefront import router as storefront_router
 
         def connect_as_store_api():
@@ -1090,6 +1091,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         app.state.store_sessions = StoreSessionStore(connection_factory=connect_as_store_api)
         app.state.online_db_factory = connect_as_store_api
         app.include_router(storefront_router)
+        install_chat(app)
 
         stock_before = int(self.database.cursor().execute(
             "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-PROD';"
@@ -2050,7 +2052,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from types import SimpleNamespace
         from fastapi import FastAPI
 
-        from backend.app import AuthenticatedContext, get_authenticated_context
+        from backend.app import AuthenticatedContext, get_authenticated_context, install_chat
         from backend.routes.online_orders import router as online_orders_router
         from backend.routes.overview import router as overview_router
 
@@ -2058,6 +2060,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             raise ValueError("Unexpected SQL test user.")
 
         staff_app = FastAPI()
+        install_chat(staff_app)
         staff_app.include_router(online_orders_router)
         staff_app.include_router(overview_router)
 

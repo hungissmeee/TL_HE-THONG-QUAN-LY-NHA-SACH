@@ -11,12 +11,11 @@ import {
   Truck,
   X,
 } from "lucide-react";
-import { OrderChat, type Returns } from "./OrderSupport";
+import type { Returns } from "./OrderSupport";
 import { StaffReturns } from "./StaffReturns";
 import { apiRequest, type User } from "./api";
 
 const queueLabels = {
-  chat: "Chờ trả lời khách",
   returns: "Chờ duyệt trả hàng",
   cancel: "Chờ GHN xác nhận hủy",
   missing: "Đã xuất kho, thiếu mã vận đơn",
@@ -730,10 +729,6 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
             </option>
           ))}
         </select>
-        {!canManage && <button type="button" className="secondary-button" aria-pressed={queue === "chat"}
-          onClick={() => { setFromOverview(false); setQueue(queue === "chat" ? "" : "chat"); setPage(0); }}>
-          {queue === "chat" ? "Hiện tất cả đơn" : "Chờ trả lời khách"}
-        </button>}
         {canManage && (
           <select aria-label="Việc cần xử lý" value={queue}
             onChange={event => { setFromOverview(false); setQueue(event.target.value); setPage(0); }}>
@@ -805,7 +800,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                   <time className="order-wait" dateTime={order.waiting_since} title={formatDateTime(order.waiting_since)}>
                     {waitLabel(order.waiting_since, now)}
                   </time>
-                  {queue !== "chat" && queue !== "returns" && order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
+                  {queue !== "returns" && order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
                 </div>
               )}
               <ChevronRight size={18} />
@@ -921,11 +916,6 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                 </div>
               </div>
 
-              {detail.header.customer_code && <section className="order-support">
-                <OrderChat key={detail.header.order_code} staff initiallyOpen={queue === "chat"} api={apiRequest}
-                  path={"/api/v1/online-orders/" + encodeURIComponent(detail.header.order_code) + "/messages"}
-                  onSent={() => { if (queue === "chat") void loadOrders(); }} />
-              </section>}
               {detail.returns && <StaffReturns key={detail.header.order_code} code={detail.header.order_code}
                 info={detail.returns} products={detail.items} canManage={!!canManage && detail.permissions.can_manage}
                 saving={saving} run={runReturnAction} />}

@@ -178,11 +178,23 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 
 Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Mọi đơn online mới phải có báo giá [GHN](../docs/GHN_SETUP.md). Gọi `POST /api/v1/storefront/shipping/ghn/quote` với địa chỉ, phương thức thanh toán và `cart_revision`. Khi đặt đơn, gửi lại `cart_revision`, `ghn_quote` và `expected_total`. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí mới. Admin chỉ tạo vận đơn qua GHN.
 
-## Hỗ trợ đơn và trả hàng sau giao
+## Chat hỗ trợ toàn hệ thống
 
-[Cập nhật CSDL P1.3A](../docs/ONLINE_DATABASE_SETUP.md#cập-nhật-p13a) trước khi chạy phiên bản này. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
+[Cập nhật CSDL và chuyển lịch sử cũ](../docs/ONLINE_DATABASE_SETUP.md#chat-toàn-hệ-thống) trước khi chạy. Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin dùng chung hộp thư. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
 
-- Khách đăng nhập là chủ đơn dùng `GET` và `POST /api/v1/storefront/orders/{order_code}/messages`. Nhân viên có quyền đơn online dùng `GET` và `POST /api/v1/online-orders/{order_code}/messages`. Gửi `text` tối đa 1.000 ký tự và `client_id` gồm 32 ký tự hex thường, giữ cùng mã nếu thử lại. Trả tối đa 40 tin mỗi lần. Dùng `before` cho tin cũ hoặc `after` cho tin mới. Khách được gửi tối đa 20 tin trên một đơn trong một phút.
+| Chức năng | Shop | Admin |
+| --- | --- | --- |
+| Báo có thay đổi bằng SSE | `GET /api/v1/storefront/chat/events` | `GET /api/v1/chat/events` |
+| Đọc và gửi tin | `GET`, `POST /api/v1/storefront/chat/messages` | `GET`, `POST /api/v1/chat/conversations/{customer}/messages` |
+| Hộp thư | Khách chỉ thấy hội thoại của mình | `GET /api/v1/chat/conversations` với `pending`, `offset` và `limit` |
+
+- Shop lấy mã khách từ phiên đăng nhập. Khi gửi, giao diện kèm `X-Chat-Customer` để phát hiện tài khoản thay đổi ở tab khác. Nhân viên chỉ trả lời sau khi khách đã nhắn.
+- Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Mỗi khách gửi tối đa 20 tin/phút. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
+- Dùng **một tiến trình API** như cấu hình mặc định `BOOKSTORE_API_WORKERS=1`. Danh sách kết nối SSE nằm trong tiến trình. Cần bổ sung kênh phát sự kiện dùng chung trước khi chạy nhiều worker hoặc nhiều máy chủ API.
+- Kết nối nhận `data: sync` khi mở, khi kết nối lại và sau khi lưu thành công tin của hội thoại. Tín hiệu không mang nội dung hay mã khách. Trình duyệt đọc phần còn thiếu bằng API có xác thực. Dòng giữ kết nối mỗi 20 giây không truy vấn lịch sử.
+
+## Trả hàng sau giao
+
 - Chỉ phía nhân viên có `POST /api/v1/online-orders/{order_code}/returns`. Gửi `Idempotency-Key`, `channel` (`CHAT`, `DIEN_THOAI` hoặc `TRUC_TIEP`), `reason` và `items` gồm `product_code`, `quantity`. Sử dụng `returns.remaining` trong chi tiết đơn để xem số lượng còn lại của từng sản phẩm.
 - Quản lý và Admin dùng `POST /api/v1/online-orders/{order_code}/returns/{request_id}/review`. Gửi `status` bằng `CHO_NHAN_HANG` hoặc `TU_CHOI` và `response` công khai cho khách. Phải có phản hồi khi từ chối. Nếu nhận HTTP 409, tải lại chi tiết đơn để xem quyết định mới nhất.
-- `GET /api/v1/online-orders?queue=chat` liệt kê đơn chờ nhân viên trả lời. `queue=returns` dành cho Quản lý và Admin, mỗi đơn hiện một lần theo phiếu chờ lâu nhất. Tách biệt với quy trình GHN trả kiện.
+- `GET /api/v1/online-orders?queue=returns` dành cho Quản lý và Admin, mỗi đơn hiện một lần theo phiếu chờ lâu nhất. Tách biệt với quy trình GHN trả kiện.

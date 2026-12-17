@@ -273,6 +273,12 @@ def get_authenticated_context(request: Request) -> Generator[AuthenticatedContex
             db.close()
 
 
+def install_chat(app: FastAPI):
+    from backend.routes.chat import ChatEvents, router
+    app.state.chat_events = ChatEvents()
+    app.include_router(router)
+
+
 def create_app(settings: Settings | None = None, session_store: SessionStore | None = None) -> FastAPI:
     app = FastAPI(title="Nhà sách Lạc Việt", version="1.0.0", description="API cho Nhà sách Lạc Việt.", docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json")
 
@@ -308,7 +314,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
 
     configure_file_log()
     if app.state.settings.allowed_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
+        app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token", "X-Chat-Customer", "Idempotency-Key"])
 
     @app.get("/api/v1/health/live", tags=["health"])
     def liveness():
@@ -497,6 +503,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(reports_router)
     app.include_router(storefront_router)
     app.include_router(online_orders_router)
+    install_chat(app)
     return app
 
 
