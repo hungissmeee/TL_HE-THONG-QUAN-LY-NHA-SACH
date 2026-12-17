@@ -1724,7 +1724,7 @@ def list_customer_orders(
                 D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                 T.TONG_THANH_TOAN AS TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
                 P.PHUONG_THUC, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
-                V.URL_TRA_CUU, V.TRANGTHAI
+                V.URL_TRA_CUU, V.TRANGTHAI, V.TRANGTHAI_GHN
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT
                 ON CT.MADH = D.MADH
@@ -1737,17 +1737,18 @@ def list_customer_orders(
             ) P
             OUTER APPLY (
                 SELECT TOP (1)
-                    DON_VI_VAN_CHUYEN, MA_VAN_DON, URL_TRA_CUU, TRANGTHAI
-                FROM dbo.VAN_DON
-                WHERE MADH = D.MADH
-                ORDER BY NGAYTAO DESC, MAVD DESC
+                    VD.DON_VI_VAN_CHUYEN, VD.MA_VAN_DON, VD.URL_TRA_CUU, VD.TRANGTHAI, G.TRANGTHAI_GHN
+                FROM dbo.VAN_DON VD
+                LEFT JOIN dbo.GHN_VAN_DON G ON G.MAVD = VD.MAVD
+                WHERE VD.MADH = D.MADH
+                ORDER BY VD.NGAYTAO DESC, VD.MAVD DESC
             ) V
             WHERE D.MAKH = ?
               AND (? IS NULL OR D.TRANGTHAI = ?)
               AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
             GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
                      D.TRANGTHAI_THANH_TOAN, T.TONG_THANH_TOAN, P.PHUONG_THUC,
-                     V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI
+                     V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI, V.TRANGTHAI_GHN
             ORDER BY D.NGAYDAT DESC, D.MADH DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
         """, customer_code, status, status, keyword, keyword, offset, limit)
@@ -1774,7 +1775,7 @@ def list_customer_orders(
                 "carrier": row[7],
                 "tracking_code": row[8],
                 "tracking_url": _safe_tracking_url(row[9]),
-                "shipment_status": row[10],
+                "shipment_status": row[10], "ghn_status": row[11],
             } for row in rows],
             "total": total,
             "limit": limit,
@@ -1881,11 +1882,12 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
     } for x in cursor.fetchall()]
 
     cursor.execute("""
-        SELECT TOP (1) MAVD, DON_VI_VAN_CHUYEN, MA_VAN_DON,
-               URL_TRA_CUU, TRANGTHAI, NGAY_GIAO_THANH_CONG
-        FROM dbo.VAN_DON
-        WHERE MADH = ?
-        ORDER BY NGAYTAO DESC, MAVD DESC;
+        SELECT TOP (1) V.MAVD, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
+               V.URL_TRA_CUU, V.TRANGTHAI, V.NGAY_GIAO_THANH_CONG, G.TRANGTHAI_GHN
+        FROM dbo.VAN_DON V
+        LEFT JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
+        WHERE V.MADH = ?
+        ORDER BY V.NGAYTAO DESC, V.MAVD DESC;
     """, order_code)
     delivery = cursor.fetchone()
     tracking = None
@@ -1905,7 +1907,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
             "tracking_code": delivery[2],
             "tracking_url": _safe_tracking_url(delivery[3]),
             "status": delivery[4],
-            "delivered_at": delivery[5],
+            "delivered_at": delivery[5], "ghn_status": delivery[6],
             "history": tracking_history,
         }
 

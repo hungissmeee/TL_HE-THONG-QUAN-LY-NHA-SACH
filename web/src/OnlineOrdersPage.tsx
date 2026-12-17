@@ -21,6 +21,7 @@ type OnlineOrder = {
   total: number | string;
   status: string;
   payment_status: string;
+  payment_method: string | null;
   carrier_name: string | null;
   tracking_code: string | null;
   shipment_status: string | null;
@@ -133,6 +134,11 @@ const paymentNames: Record<string, string> = {
   DA_HOAN_TIEN: "Đã hoàn tiền",
 };
 
+function paymentLabel(status: string, payment: string, method?: string | null) {
+  return status === "DA_HUY" && payment === "THAT_BAI" && method === "COD"
+    ? "Không thu COD" : paymentNames[payment] || payment;
+}
+
 const transitions: Record<string, string[]> = {
   CHO_XAC_NHAN: ["DA_XAC_NHAN"],
   DA_XAC_NHAN: ["DANG_CHUAN_BI"],
@@ -213,7 +219,7 @@ function CancelOrderForm({ detail, saving, onBack, onConfirm }: {
       <div>
         <h3>Hủy đơn hàng</h3>
         <p>Đơn đã hủy không thể mở lại. Khách cần đặt đơn mới nếu vẫn muốn mua.</p>
-        {awaitingPickup && <p>BookHub sẽ gửi yêu cầu đến GHN{ghn?.environment === "staging" ? " thử nghiệm" : ""} và chỉ hủy đơn khi GHN xác nhận. Chưa bàn giao kiện hàng cho tài xế.</p>}
+        {awaitingPickup && <p>BookHub sẽ gửi yêu cầu đến GHN{ghn?.environment === "staging" ? " thử nghiệm" : ""} và chỉ hủy đơn khi GHN xác nhận. Vui lòng giữ kiện hàng tại kho.</p>}
         {header.payment_status === "THANH_CONG" && <p>Đơn đã thanh toán sẽ chuyển sang chờ hoàn tiền. Cần hoàn tiền và đối soát riêng.</p>}
         {shipments.length > 0 && <p>Hàng đã xuất cần kiểm đếm trước khi nhập lại kho.</p>}
       </div>
@@ -649,7 +655,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                   {statusNames[order.status] || order.status}
                 </span>
                 <small>
-                  {paymentNames[order.payment_status] || order.payment_status}
+                  {paymentLabel(order.status, order.payment_status, order.payment_method)}
                 </small>
                 {order.carrier_name && (
                   <small>
@@ -732,8 +738,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                 <div>
                   <small>Thanh toán</small>
                   <b>
-                    {paymentNames[detail.header.payment_status] ||
-                      detail.header.payment_status}
+                    {paymentLabel(detail.header.status, detail.header.payment_status, detail.payments[0]?.method)}
                   </b>
                 </div>
                 <div>
@@ -867,7 +872,8 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                     <div className="online-shipment-history">
                       {shipment.history.map((entry, index) => (
                         <div className="online-orders-history" key={index}>
-                          <b>{shipmentStatusNames[entry.status] || entry.status}</b>
+                          <b>{entry.status === "DA_HOAN_VE" && shipment.ghn_status === "cancel"
+                            ? "Hủy trước khi lấy hàng" : shipmentStatusNames[entry.status] || entry.status}</b>
                           <small>
                             {formatDateTime(entry.updated_at)}
                             {entry.location ? " · " + entry.location : ""}
@@ -935,7 +941,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                       <div>
                         <b>
                           {payment.method} ·{" "}
-                          {paymentNames[payment.status] || payment.status}
+                          {paymentLabel(detail.header.status, payment.status, payment.method)}
                         </b>
                         <small>
                           {payment.gateway || "COD"}{" "}

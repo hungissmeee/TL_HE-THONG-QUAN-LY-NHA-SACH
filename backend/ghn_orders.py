@@ -263,6 +263,9 @@ def print_label(db, order_code, shipment_id):
         shipment = current_shipment(cursor, config, order_code, shipment_id)
         if shipment.order_status not in ("DANG_CHUAN_BI", "DANG_GIAO") or shipment.status != "CHO_LAY_HANG":
             raise HTTPException(409, "Chỉ in nhãn cho vận đơn đang chờ lấy hàng.")
+        cursor.execute("SELECT MADH FROM dbo.YEU_CAU_HUY_DON WHERE MADH = ?;", order_code)
+        if cursor.fetchone():
+            raise HTTPException(409, "Đang chờ GHN xác nhận hủy đơn. Không thể in nhãn.")
     return ghn.label_url(config, shipment.code)
 
 
@@ -312,14 +315,18 @@ def _request_order_cancel(db, config, shipment, username, reason):
                        shipment.order_code, username, reason)
     try:
         ghn.switch_status(config, shipment.code, "cancel")
-    except HTTPException:
-        # A concurrent callback may already have closed the order. Keep its public reason.
+    except HTTPException as exc:
+        # A lost POST response is ambiguous. Read the shipment once, never resend the POST.
+        if exc.status_code >= 500 and not isinstance(exc, ghn.RejectedRequest):
+            try:
+                status, updated = _carrier_state(config, shipment)
+            except HTTPException:
+                pass
+            else:
+                if status == "cancel":
+                    return _record_carrier_state(db, shipment, status, updated)
         with transaction(db) as cursor:
-            cursor.execute("""
-                DELETE Y FROM dbo.YEU_CAU_HUY_DON Y
-                JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = Y.MADH
-                WHERE D.MADH = ? AND D.TRANGTHAI <> 'DA_HUY';
-            """, shipment.order_code)
+            cursor.execute("EXEC dbo.sp_BoYeuCauHuyDon ?;", shipment.order_code)
         raise
 
 
@@ -346,7 +353,9 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action
         _record_carrier_state(db, shipment, status, updated)
         raise HTTPException(409, "GHN đã đổi trạng thái. Chưa gửi yêu cầu. Hãy kiểm tra lại vận đơn.")
     if action == "cancel":
-        _request_order_cancel(db, config, shipment, *cancellation)
+        recovered = _request_order_cancel(db, config, shipment, *cancellation)
+        if recovered is not None:
+            return {"accepted": True, **recovered}
     else:
         ghn.switch_status(config, shipment.code, action)
     try:

@@ -135,6 +135,21 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(execute.call_args_list[1].args[1:], ("DHCI", "admin", "Hết hàng"))
         self.assertEqual(execute.call_args.args[1:6], ("DHCI", 1, "GHN1", "cancel", provider.updated))
 
+    def test_lost_cancel_response_recovers_from_detail_without_sending_again(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
+                                      "DANG_CHUAN_BI", "ready_to_pick")
+        self.db.cursor.return_value.fetchone.side_effect = [("COD_CHO_THU", None), (True,)]
+        states = [{"status": status, "updated_date": "2026-12-15T10:00:00Z"}
+                  for status in ("ready_to_pick", "cancel")]
+        with (patch.object(ghn_orders, "current_shipment", return_value=current),
+              patch.object(ghn, "detail", side_effect=states),
+              patch.object(ghn, "switch_status", side_effect=HTTPException(502, "timeout")) as switch):
+            result = ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1,
+                                     action="cancel", cancellation=("admin", "Hết hàng"))
+        self.assertEqual(result, {"accepted": True, "updated": True, "ghn_status": "cancel"})
+        switch.assert_called_once_with(self.config, "GHN1", "cancel")
+        self.assertIn("sp_DongBoGHN", self.db.cursor.return_value.execute.call_args.args[0])
+
     def test_accepted_request_does_not_fabricate_an_event_when_detail_is_unavailable(self):
         current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "DANG_LUU_KHO",
                                       "DANG_GIAO", "storing")

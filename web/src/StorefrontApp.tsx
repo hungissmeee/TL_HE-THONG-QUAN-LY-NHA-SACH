@@ -89,7 +89,7 @@ type OrderSummary = {
   order_code:string;created_at:string;status:string;payment_status:string;
   total:number|string;line_count:number;payment_method:string|null;
   carrier:string|null;tracking_code:string|null;tracking_url:string|null;
-  shipment_status:string|null;
+  shipment_status:string|null;ghn_status?:string|null;
 };
 type PaymentStatus = {
   transaction_ref:number;
@@ -112,7 +112,7 @@ type OrderDetail = {
     manufactured_at?:string|null;short_description?:string|null;description?:string|null}[];
   status_history:{previous_status:string|null;status:string;source:string;
     updated_by:string|null;note:string|null;created_at:string}[];
-  tracking:null|{carrier:string;tracking_code:string|null;tracking_url:string|null;
+  tracking:null|{ghn_status?:string|null;carrier:string;tracking_code:string|null;tracking_url:string|null;
     status:string;delivered_at:string|null;
     history:{status:string;description:string|null;location:string|null;created_at:string}[]};
 };
@@ -157,6 +157,11 @@ const labels:Record<string,string>={
   GIAO_THANH_CONG:"Giao thành công",GIAO_THAT_BAI:"Giao chưa thành công",DA_HOAN_VE:"Đã hoàn về",
 };
 const statusLabel=(v:string)=>labels[v]||v.replace(/_/g," ");
+const paymentLabel=(order:OrderSummary|OrderDetail)=>
+  order.status==="DA_HUY"&&order.payment_method==="COD"&&order.payment_status==="THAT_BAI"
+    ?"Không thu COD":statusLabel(order.payment_status);
+const shipmentLabel=(status:string,ghnStatus?:string|null)=>
+  status==="DA_HOAN_VE"&&ghnStatus==="cancel"?"Đã hủy vận đơn":statusLabel(status);
 const timelineDateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
   const d=new Date(v);
@@ -467,7 +472,7 @@ function OrderView({
   const timelineStatusLabel=(event:DeliveryTimelineEvent)=>{
     if(event.kind==="shipment"&&event.status==="GIAO_THANH_CONG")return "Đã giao";
     if(event.kind==="shipment"&&event.status==="DANG_GIAO")return "Đang vận chuyển";
-    return statusLabel(event.status);
+    return event.kind==="shipment"?shipmentLabel(event.status,order.tracking?.ghn_status):statusLabel(event.status);
   };
   const timelineEvents:DeliveryTimelineEvent[]=[
     ...order.status_history
@@ -569,7 +574,7 @@ function OrderView({
       <aside className="order-detail-side">
         <section className="order-panel"><h2>Thanh toán</h2>
           <div><span>Phương thức</span><b>{order.payment_method||"Chưa cập nhật"}</b></div>
-          <div><span>Trạng thái</span><b>{statusLabel(order.payment_status)}</b></div>
+          <div><span>Trạng thái</span><b>{paymentLabel(order)}</b></div>
           <div><span>Tạm tính</span><b>{money(order.subtotal)}</b></div>
           <div><span>Giảm giá</span><b>{money(order.discount)}</b></div>
           <div><span>Vận chuyển</span><b>{money(order.shipping_fee)}</b></div>
@@ -1684,11 +1689,11 @@ function StorefrontApp(){
                 <td><b>{item.order_code}</b></td>
                 <td>{dateTime(item.created_at)}</td>
                 <td><span className="status-pill">{statusLabel(item.status)}</span></td>
-                <td>{statusLabel(item.payment_status)}</td>
+                <td>{paymentLabel(item)}</td>
                 <td>{item.carrier?<div className="orders-shipment-summary">
                   <b>{item.carrier}</b>
                   <small>{item.tracking_code?"Mã vận đơn: "+item.tracking_code:"Chưa có mã vận đơn"}</small>
-                  {item.shipment_status&&<span className="status-pill">{statusLabel(item.shipment_status)}</span>}
+                  {item.shipment_status&&<span className="status-pill">{shipmentLabel(item.shipment_status,item.ghn_status)}</span>}
                   {item.tracking_url&&<a href={item.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
                 </div>:<span className="order-muted">Chưa có vận đơn</span>}</td>
                 <td><b>{money(item.total)}</b></td>
@@ -1700,7 +1705,7 @@ function StorefrontApp(){
                 <div className="order-mobile-shipment">
                   {item.carrier?<><b>{item.carrier}</b>
                     <small>{item.tracking_code?"Mã vận đơn: "+item.tracking_code:"Chưa có mã vận đơn"}</small>
-                    {item.shipment_status&&<span className="status-pill">{statusLabel(item.shipment_status)}</span>}
+                    {item.shipment_status&&<span className="status-pill">{shipmentLabel(item.shipment_status,item.ghn_status)}</span>}
                     {item.tracking_url&&<a href={item.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
                   </>:<small className="order-muted">Chưa có vận đơn</small>}
                 </div>

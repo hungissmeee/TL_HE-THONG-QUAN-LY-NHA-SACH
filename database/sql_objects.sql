@@ -49,7 +49,8 @@ BEGIN
 END;
 GO
 
-GRANT SELECT, INSERT, DELETE ON dbo.YEU_CAU_HUY_DON TO rl_QuanLy;
+GRANT SELECT, INSERT ON dbo.YEU_CAU_HUY_DON TO rl_QuanLy;
+REVOKE DELETE ON dbo.YEU_CAU_HUY_DON FROM rl_QuanLy;
 GRANT SELECT (MADH, LY_DO) ON dbo.YEU_CAU_HUY_DON TO rl_NhanVienKho;
 GO
 
@@ -4786,6 +4787,19 @@ GO
 GRANT EXECUTE ON OBJECT::dbo.sp_TaoTokenKhachHang TO rl_OnlineStoreApi;
 GRANT EXECUTE ON OBJECT::dbo.sp_XacThucEmailKhachHang TO rl_OnlineStoreApi;
 GRANT EXECUTE ON OBJECT::dbo.sp_DatLaiMatKhauKhachHang TO rl_OnlineStoreApi;
+GO
+
+-- Chỉ bỏ yêu cầu chưa chốt. Không cho xóa lý do đã công bố cho khách.
+CREATE OR ALTER PROCEDURE dbo.sp_BoYeuCauHuyDon @MaDH VARCHAR(24)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE Y FROM dbo.YEU_CAU_HUY_DON Y
+    JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = Y.MADH
+    WHERE D.MADH = @MaDH AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO', 'YEU_CAU_HOAN_TRA');
+END;
+GO
+GRANT EXECUTE ON dbo.sp_BoYeuCauHuyDon TO rl_QuanLy;
 GO
 
 -- Dùng chung cho hủy tại cửa hàng và hủy đã được GHN xác nhận.

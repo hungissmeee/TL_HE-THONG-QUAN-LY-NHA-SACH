@@ -403,7 +403,7 @@ def cancel_online_order(order_code: str, payload: OrderCancellation,
             if issued and not latest:
                 raise HTTPException(409, "Đã xuất kho nhưng chưa xác định được vận đơn. Hãy kiểm tra GHN trước khi hủy.")
             if requested:
-                cursor.execute("DELETE FROM dbo.YEU_CAU_HUY_DON WHERE MADH = ?;", order_code)
+                cursor.execute("EXEC dbo.sp_BoYeuCauHuyDon ?;", order_code)
             cursor.execute("INSERT dbo.YEU_CAU_HUY_DON (MADH, MANV, LY_DO) VALUES (?, ?, ?);",
                            order_code, username, payload.reason)
             cursor.execute("EXEC dbo.sp_ChotHuyDonOnline ?;", order_code)

@@ -500,12 +500,17 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
 test("order detail and guest lookup display only the public cancellation reason",async({page})=>{
   await mockApi(page);
   const reason="Sách bị hỏng khi đóng gói. Nhà sách xin lỗi bạn.";
-  const item={...order,status:"DA_HUY",payment_status:"CHO_HOAN_TIEN",tracking:null,cancellation_reason:reason};
+  const item={...order,status:"DA_HUY",payment_method:"VNPAY",payment_status:"CHO_HOAN_TIEN",cancellation_reason:reason,
+    tracking:{...order.tracking,carrier:"GHN",status:"DA_HOAN_VE",ghn_status:"cancel",history:[
+      {status:"DA_HOAN_VE",description:"GHN xác nhận hủy",location:null,created_at:"2026-12-14T10:00:00"},
+    ]}};
   await page.route("**/storefront/orders/DH000001",route=>route.fulfill({json:item}));
   await page.route("**/storefront/orders/lookup",route=>route.fulfill({json:{item}}));
   await page.goto("/orders/DH000001");
   await expect(page.getByText(reason,{exact:true})).toBeVisible();
   await expect(page.getByText("Nhà sách đang xử lý hoàn tiền cho bạn.")).toBeVisible();
+  await expect(page.locator(".delivery-timeline")).toContainText("Đã hủy vận đơn");
+  await expect(page.getByText("Đã hoàn về",{exact:true})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toHaveCount(0);
   await page.goto("/orders/lookup");
   await page.getByLabel("Mã đơn hàng").fill(order.order_code);
@@ -686,6 +691,7 @@ test("customer can cancel their own unprepared COD order",async({page})=>{
   await expect(page.getByRole("status")).toContainText("Đã hủy đơn hàng DH000001");
   await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Đã hủy");
   await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toHaveCount(0);
+  await expect(page.getByText("Không thu COD",{exact:true})).toBeVisible();
   expect(apiState.getCancellationCalls()).toBe(1);
 });
 
