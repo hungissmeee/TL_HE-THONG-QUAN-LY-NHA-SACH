@@ -2077,7 +2077,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 db=SimpleNamespace(get_connection=lambda: connection),
                 principal={
                     "user": {"username": username, "role": display_role},
-                    "permissions": ["home", "products", "online_orders"],
+                    "permissions": ["home", "products", "online_orders", "chat"],
                 },
             )
             try:

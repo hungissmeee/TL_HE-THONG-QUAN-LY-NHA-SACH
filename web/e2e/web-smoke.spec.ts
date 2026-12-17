@@ -12,7 +12,7 @@ const manager = {
   permissions: [
     "home", "products", "suppliers", "imports", "invoices", "returns",
     "promotions", "authors", "genres", "publishers", "brands",
-    "shifts", "report_center", "online_orders",
+    "shifts", "report_center", "online_orders", "chat",
   ],
   csrf_cookie_name: "bookstore_csrf",
 };
@@ -1677,7 +1677,7 @@ test("managers filter pending work across pages, search and order statuses", asy
 test("warehouse users cannot select manager work queues", async ({ page }) => {
   await page.route("**/api/v1/overview/orders", route => route.fulfill({ json: { counts: {}, unpaid: 0 } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
-    ...manager, user: { ...manager.user, username: "KHO", role: "Nhân viên kho" }, permissions: ["home", "online_orders"],
+    ...manager, user: { ...manager.user, username: "KHO", role: "Nhân viên kho" }, permissions: ["home", "online_orders", "chat"],
   } }));
   await page.route(url => url.pathname === "/api/v1/online-orders", route =>
     route.fulfill({ json: { items: [], total: 0 } }));
@@ -1844,7 +1844,64 @@ test("overview separates new orders from unfinished deliveries until receipt is 
   await expect(panel).toHaveCount(0);
 });
 
-test("staff reply from the global inbox and review returns separately in order details", async ({ page }) => {
+test("customer inbox keeps the recipient and drafts separate, supports search and mobile navigation", async ({ page }) => {
+  await mockManagerSession(page);
+  const base = "/api/v1/chat/conversations";
+  const sent_at = "2026-12-16T09:00:00Z";
+  const contacts = [
+    { customer_code: "KH01", name: "Nguyễn An", preview: "Có sách mới không?", pending: true, sent_at },
+    { customer_code: "KH02", name: "Lê Chi", preview: "Đã gửi sách.", pending: false, sent_at },
+  ];
+  await page.route(url => url.pathname === base, route => {
+    const params = new URL(route.request().url()).searchParams;
+    const keyword = params.get("keyword") || "";
+    const items = contacts.filter(c => (params.get("pending") !== "true" || c.pending) &&
+      (c.name.includes(keyword) || c.customer_code.includes(keyword)));
+    return route.fulfill({ json: { items, total: items.length, pending: 1 } });
+  });
+  for (const c of contacts) {
+    await page.route(url => url.pathname === base + "/" + c.customer_code + "/messages", route =>
+      route.fulfill({ json: { customer_code: c.customer_code, more: false, items: [
+        { id: 1, text: c.preview, sender: c.pending ? "customer" : "staff", sent_at },
+      ] } }));
+  }
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mở hộp thư khách hàng" }).click();
+  const inbox = page.getByRole("region", { name: "Tin nhắn khách hàng", exact: true });
+  const list = inbox.getByRole("region", { name: "Danh sách hội thoại" });
+  const composer = inbox.getByRole("textbox", { name: "Tin nhắn" });
+  await expect(inbox.getByRole("log")).toContainText(contacts[0].preview);
+  await composer.fill("Bản nháp cho An");
+  await list.getByRole("button", { name: /Lê Chi/ }).click();
+  await expect(composer).toHaveValue("");
+  await composer.fill("Bản nháp cho Chi");
+  await list.getByRole("button", { name: /Nguyễn An/ }).click();
+  await expect(composer).toHaveValue("Bản nháp cho An");
+  contacts.reverse();
+  await inbox.getByRole("button", { name: "Làm mới hộp thư" }).click();
+  await expect(list.getByRole("button").first()).toContainText("Lê Chi");
+  await expect(inbox.getByRole("heading", { name: "Nguyễn An" })).toBeVisible();
+  await expect(composer).toHaveValue("Bản nháp cho An");
+  await inbox.getByRole("searchbox").fill("KH02");
+  await expect(list.getByRole("button")).toHaveCount(1);
+  await expect(composer).toHaveValue("Bản nháp cho Chi");
+  await inbox.getByRole("button", { name: "Xóa tìm kiếm khách hàng" }).click();
+  await inbox.getByRole("button", { name: "Chờ trả lời 1" }).click();
+  await expect(list.getByRole("button")).toHaveCount(1);
+  await expect(composer).toHaveValue("Bản nháp cho An");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.reload();
+  await expect(list.getByRole("button")).toHaveCount(2);
+  await expect(composer).toBeHidden();
+  await list.getByRole("button", { name: /Lê Chi/ }).click();
+  await expect(list).toBeHidden();
+  await expect(inbox.getByRole("log")).toContainText("Đã gửi sách.");
+  expect(await inbox.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await inbox.getByRole("button", { name: "Quay lại hộp thư" }).click();
+  await expect(list).toBeVisible();
+});
+
+test("staff reply from the dedicated inbox and review returns separately in order details", async ({ page }) => {
   await mockManagerSession(page);
   const base = "/api/v1/online-orders", code = "DH-CHAT", path = base + "/" + code;
   const stamp = "2026-12-16T09:00:00Z";
@@ -1897,16 +1954,15 @@ test("staff reply from the global inbox and review returns separately in order d
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Tin nhắn khách hàng" }).click();
-  const chat = page.getByRole("dialog", { name: "Tin nhắn khách hàng" });
+  const chat = page.getByRole("region", { name: "Tin nhắn khách hàng", exact: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await chat.getByRole("button", { name: "Chờ trả lời 1" }).click();
   await chat.getByRole("button", { name: /Nguyễn An/ }).click();
   await expect(chat.getByRole("log")).toContainText(messages[0].text);
   await chat.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình sẽ lập phiếu để quản lý xem xét.");
   await chat.getByRole("button", { name: "Gửi", exact: true }).click();
   await expect(chat.getByRole("log")).toContainText("Mình sẽ lập phiếu");
-  await chat.getByLabel("Quay lại hộp thư").click();
   await expect(chat).toContainText("Đã trả lời tất cả khách hàng.");
-  await chat.getByLabel("Thu gọn trò chuyện").click();
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   const queue = page.getByLabel("Việc cần xử lý");
   await expect(queue.locator('option[value="chat"]')).toHaveCount(0);

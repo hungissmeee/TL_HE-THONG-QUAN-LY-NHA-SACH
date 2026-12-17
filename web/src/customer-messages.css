@@ -1,0 +1,178 @@
+.admin-actions > button.inbox-link { position: relative; width: 33px; }
+.inbox-link b {
+  position: absolute;
+  min-width: 18px;
+  height: 18px;
+  top: -1px;
+  right: -5px;
+  padding: 0 4px;
+  display: grid;
+  place-items: center;
+  color: white;
+  background: var(--lv-red);
+  border-radius: 16px;
+  font-size: 10px;
+}
+.customer-messages { min-width: 0; color: var(--text); }
+.inbox-heading, .inbox-recipient, .inbox-filters, .inbox-pages, .inbox-contact, .inbox-row, .inbox-search,
+.inbox-state, .customer-messages button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inbox-heading { margin: 0 0 15px; }
+.inbox-heading h1 { margin: 0 auto 0 0; }
+.inbox-state { color: var(--muted); font-size: 13px; gap: 7px; white-space: nowrap; }
+.inbox-state::before { content: ""; height: 8px; width: 8px; border-radius: 50%; background: #cf910f; }
+.inbox-state.connected::before { background: #1a955e; }
+.inbox-layout {
+  display: grid;
+  grid-template-columns: clamp(300px, 32%, 405px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: max(450px, calc(100dvh - var(--header-height) - 106px));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.inbox-layout button {
+  justify-content: center;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+.inbox-layout button:disabled { cursor: default; opacity: .45; }
+.inbox-layout button:focus-visible { outline: 2px solid var(--lv-red); outline-offset: -3px; }
+.inbox-list, .inbox-thread {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.inbox-list { border-right: 1px solid var(--border); }
+.inbox-tools { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
+.inbox-search {
+  gap: 7px;
+  padding: 0 11px;
+  height: 38px;
+  background: #f8f6f6;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.inbox-search:focus-within { border-color: var(--lv-red); }
+.inbox-search svg { flex: none; }
+.customer-messages .inbox-tools .inbox-search input[type="search"] {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font: 13px var(--lv-font);
+  min-height: 34px;
+  border: 0;
+  background: transparent !important;
+  outline: 0;
+  padding: 0;
+  box-shadow: none !important;
+}
+.inbox-search input::-webkit-search-cancel-button { display: none; }
+.inbox-filters { margin-top: 13px; gap: 6px; }
+.inbox-filters button { font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 20px; gap: 6px; }
+.inbox-filters button[aria-pressed=true] { background: var(--lv-red-soft); color: var(--lv-red-dark); }
+.inbox-filters button:hover, .inbox-pages button:enabled:hover { color: var(--lv-red); }
+.inbox-filters b { font-variant-numeric: tabular-nums; color: var(--lv-red); }
+.inbox-contacts { overflow-y: auto; flex: 1; overscroll-behavior: contain; }
+.inbox-layout .inbox-contact {
+  width: 100%;
+  text-align: left;
+  padding: 15px 16px;
+  gap: 12px;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+}
+.inbox-contact:hover { background: #fbf8f8; }
+.inbox-contact[aria-current=true] { box-shadow: inset 3px 0 var(--lv-red); background: #fff3f3; }
+.inbox-avatar {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  width: 40px;
+  flex: none;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 14px;
+  color: #645750;
+  background: #f2eeeb;
+}
+.inbox-contact[aria-current=true] .inbox-avatar, .inbox-recipient .inbox-avatar { background: #f9dfe1; color: var(--lv-red-dark); }
+.inbox-summary { min-width: 0; flex: 1; }
+.inbox-row { justify-content: space-between; }
+.inbox-summary strong, .inbox-preview, .inbox-row small, .inbox-recipient h2 {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inbox-summary strong { font-size: 14px; }
+.inbox-row time, .inbox-row small { font-size: 11px; color: var(--muted); }
+.inbox-preview { font-size: 13px; color: var(--text-secondary); margin: 5px 0 7px; }
+.inbox-row b { color: var(--lv-red); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.inbox-pages { padding: 9px 14px; border-top: 1px solid var(--border); gap: 4px; color: var(--muted); font-size: 12px; }
+.inbox-pages span { margin-right: auto; }
+.inbox-pages button, .inbox-recipient button { width: 30px; height: 30px; border-radius: 7px; }
+.inbox-recipient { padding: 15px 20px; border-bottom: 1px solid var(--border); }
+.inbox-recipient button { display: none; }
+.inbox-recipient > div { min-width: 0; }
+.inbox-recipient h2 { font-size: 16px; margin: 0 0 3px; }
+.inbox-recipient small { color: var(--muted); font-size: 12px; }
+.inbox-empty {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.inbox-empty svg { color: #bd999a; }
+.inbox-empty button { color: var(--lv-red); font-weight: 600; }
+.inbox-thread .chat-log { flex: 1; height: auto; padding: 20px 24px; gap: 13px; font-size: 14px; }
+.inbox-thread .chat-log > button { color: var(--lv-red); font-weight: 600; }
+.inbox-thread .chat-bubble { max-width: min(78%, 580px); padding: 11px 15px; line-height: 1.55; }
+.inbox-thread .chat-compose { padding: 15px 20px 6px; gap: 12px; }
+.inbox-thread .chat-compose textarea { font-size: 14px; }
+.inbox-thread .chat-compose button {
+  display: flex;
+  width: auto;
+  height: 42px;
+  gap: 7px;
+  padding: 0 18px;
+  color: white;
+  background: var(--lv-red);
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.inbox-thread .chat-safety { padding: 0 20px 14px; text-align: left; }
+@media (max-width: 760px) {
+  .inbox-heading { gap: 8px; margin-bottom: 10px; }
+  .inbox-heading .topbar-page-title { font-size: 18px; }
+  .inbox-heading .secondary-button { padding: 8px; }
+  .inbox-state { font-size: 11px; gap: 4px; }
+  .inbox-heading button span, .inbox-thread .chat-compose button span, .inbox-thread .chat-safety { display: none; }
+  .inbox-layout { grid-template-columns: minmax(0, 1fr); height: max(325px, calc(100dvh - var(--header-height) - 90px)); }
+  .inbox-layout.has-selection .inbox-list, .inbox-layout:not(.has-selection) .inbox-thread { display: none; }
+  .inbox-list { border: 0; }
+  .inbox-recipient { padding: 11px; gap: 8px; }
+  .inbox-recipient button { display: flex; flex: none; }
+  .inbox-thread .chat-log { padding: 13px; }
+  .inbox-thread .chat-bubble { max-width: 90%; }
+  .inbox-thread .chat-compose { padding: 10px; }
+  .inbox-thread .chat-compose button { width: 42px; padding: 0; }
+  .inbox-thread .chat-compose textarea, .customer-messages .inbox-tools .inbox-search input[type="search"] { font-size: 16px; }
+}

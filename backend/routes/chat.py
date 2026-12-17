@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.ghn_orders import transaction
 from backend.order_support import Message, _utc
-from backend.routes.online_orders import _require_online_orders
+from backend.routes.common import require_page
 from backend.routes.storefront import (
     _require_customer_code, get_online_db, get_store_session, require_store_mutation,
 )
@@ -78,26 +78,35 @@ def customer_events(request: Request, session: dict = Depends(get_store_session)
 def staff_events(request: Request,
                  context: AuthenticatedContext = Depends(get_authenticated_context, scope="function")):
     # Release the staff SQL connection before starting the long-lived response.
-    _require_online_orders(context)
+    require_page(context, "chat")
     return _events(request, None)
 
 
 @router.get("/chat/conversations")
-def inbox(pending: bool = False, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+def inbox(pending: bool = False, keyword: str = Query("", max_length=150),
+          offset: int = Query(0, ge=0, le=2147483647), limit: int = Query(30, ge=1, le=100),
           context: AuthenticatedContext = Depends(get_authenticated_context)):
-    _require_online_orders(context)
+    require_page(context, "chat")
+    # Search across all pages. The navigation badge always represents the entire inbox.
+    matches = """
+        (? = 0 OR CHO_TRA_LOI = 1)
+        AND (? = N'' OR CHARINDEX(?, HOTEN COLLATE Vietnamese_CI_AI) > 0 OR CHARINDEX(?, MAKH) > 0)
+    """
+    keyword = keyword.strip()
+    params = (int(pending), keyword, keyword, keyword)
     with transaction(context.db.get_connection()) as cursor:
-        cursor.execute("""
-            SELECT COUNT(*), COALESCE(SUM(CHO_TRA_LOI), 0) FROM dbo.vw_HopThuHoTro;
-        """)
+        cursor.execute(f"""
+            SELECT COUNT(CASE WHEN {matches} THEN 1 END), COALESCE(SUM(CHO_TRA_LOI), 0)
+            FROM dbo.vw_HopThuHoTro;
+        """, *params)
         total, waiting = cursor.fetchone()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT MAKH, HOTEN, TRICH_DOAN, NGAY_GUI, CHO_TRA_LOI
-            FROM dbo.vw_HopThuHoTro WHERE ? = 0 OR CHO_TRA_LOI = 1
+            FROM dbo.vw_HopThuHoTro WHERE {matches}
             ORDER BY MATIN DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
-        """, int(pending), offset, limit)
+        """, *params, offset, limit)
         rows = cursor.fetchall()
-    return {"total": waiting if pending else total, "pending": waiting, "items": [
+    return {"total": total, "pending": waiting, "items": [
         {"customer_code": r.MAKH, "name": r.HOTEN, "preview": r.TRICH_DOAN,
          "sent_at": _utc(r.NGAY_GUI), "pending": bool(r.CHO_TRA_LOI)} for r in rows
     ]}
@@ -159,12 +168,12 @@ def customer_send(request: Request, payload: Message, session: dict = Depends(re
 @router.get("/chat/conversations/{customer}/messages")
 def staff_messages(customer: Customer, before: Cursor = 0, after: Cursor = 0,
                    context: AuthenticatedContext = Depends(get_authenticated_context)):
-    _require_online_orders(context)
+    require_page(context, "chat")
     return _messages(context.db.get_connection(), customer, before, after)
 
 
 @router.post("/chat/conversations/{customer}/messages")
 def staff_send(request: Request, customer: Customer, payload: Message,
                context: AuthenticatedContext = Depends(get_authenticated_context)):
-    _require_online_orders(context)
+    require_page(context, "chat")
     return _send(request, context.db.get_connection(), customer, payload)

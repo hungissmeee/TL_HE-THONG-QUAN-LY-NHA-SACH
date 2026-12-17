@@ -108,7 +108,7 @@ Khối CHAT chép tin cũ vào hội thoại của chủ đơn, giữ người g
 
 1. Sau khi tạo bảng thành công, chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản. Nếu SSMS báo lỗi, dừng ở lỗi đầu tiên và kiểm tra lại cấu trúc.
 2. Giữ `BOOKSTORE_API_WORKERS=1` trong `.env` để Shop và Admin dùng chung tiến trình phát sự kiện. SSE đi qua `/api/` trên cùng tên miền. Caddy đã loại hai đường dẫn sự kiện khỏi bộ nén.
-3. Chạy `.\start.ps1` từ thư mục dự án. Kiểm tra bằng hai phiên trình duyệt riêng. Đăng nhập Shop bằng tài khoản chưa có đơn, mở **Liên hệ nhân viên** ở trang chủ và gửi tin. Mở **Tin nhắn** trên thanh đầu Admin, chọn khách và trả lời. Cả hai bên phải nhận tin mà không tải lại trang. Thử ngắt mạng Shop, gửi thêm tin từ Admin rồi kết nối lại.
+3. Chạy `.\start.ps1` từ thư mục dự án. Kiểm tra bằng hai phiên trình duyệt riêng. Đăng nhập Shop bằng tài khoản chưa có đơn, mở **Liên hệ nhân viên** ở trang chủ và gửi tin. Trong Admin, vào **Bán hàng → Tin nhắn khách hàng** hoặc bấm biểu tượng tin nhắn trên thanh đầu trang. Tìm khách theo tên hoặc mã, chọn hội thoại và trả lời. Kiểm tra số khách **Chờ trả lời** giảm sau khi gửi. Cả hai bên phải nhận tin mà không tải lại trang. Thử ngắt mạng Shop, gửi thêm tin từ Admin rồi kết nối lại.
 
 ### Trả hàng
 

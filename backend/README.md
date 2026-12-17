@@ -180,14 +180,15 @@ Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server �
 
 ## Chat hỗ trợ toàn hệ thống
 
-[Cập nhật CSDL và chuyển lịch sử cũ](../docs/ONLINE_DATABASE_SETUP.md#chat-toàn-hệ-thống) trước khi chạy. Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin dùng chung hộp thư. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
+[Cập nhật CSDL và chuyển lịch sử cũ](../docs/ONLINE_DATABASE_SETUP.md#chat-toàn-hệ-thống) trước khi chạy. Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin có quyền `chat` để vào **Bán hàng → Tin nhắn khách hàng**. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
 
 | Chức năng | Shop | Admin |
 | --- | --- | --- |
 | Báo có thay đổi bằng SSE | `GET /api/v1/storefront/chat/events` | `GET /api/v1/chat/events` |
 | Đọc và gửi tin | `GET`, `POST /api/v1/storefront/chat/messages` | `GET`, `POST /api/v1/chat/conversations/{customer}/messages` |
-| Hộp thư | Khách chỉ thấy hội thoại của mình | `GET /api/v1/chat/conversations` với `pending`, `offset` và `limit` |
+| Hộp thư | Khách chỉ thấy hội thoại của mình | `GET /api/v1/chat/conversations` với `keyword`, `pending`, `offset` và `limit` |
 
+- Hộp thư tìm theo tên hoặc mã khách. Dùng `pending=true` để chỉ lấy hội thoại có tin cuối do khách gửi. Kết quả `total` đếm hội thoại khớp bộ lọc, còn `pending` luôn đếm tất cả khách đang chờ trả lời.
 - Shop lấy mã khách từ phiên đăng nhập. Khi gửi, giao diện kèm `X-Chat-Customer` để phát hiện tài khoản thay đổi ở tab khác. Nhân viên chỉ trả lời sau khi khách đã nhắn.
 - Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Mỗi khách gửi tối đa 20 tin/phút. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
 - Dùng **một tiến trình API** như cấu hình mặc định `BOOKSTORE_API_WORKERS=1`. Danh sách kết nối SSE nằm trong tiến trình. Cần bổ sung kênh phát sự kiện dùng chung trước khi chạy nhiều worker hoặc nhiều máy chủ API.

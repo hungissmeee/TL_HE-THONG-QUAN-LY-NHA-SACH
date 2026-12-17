@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
-  FileBarChart, FileInput, FileText, Home, LogOut, Menu, Package, ShoppingBag,
+  FileBarChart, FileInput, FileText, Home, LogOut, Menu, MessageCircle, Package, ShoppingBag,
   Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { BookstoreBrand } from "./BookstoreBrand";
-import { SupportChat } from "./SupportChat";
-import { api, apiRequest, type AuthResponse, type User } from "./api";
+import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
+import { api, type AuthResponse, type User } from "./api";
 import { CatalogPage, ProductsPage } from "./BusinessPages";
 import { SuppliersPage } from "./SupplierPage";
 import { ImportsPage } from "./ImportsPage";
@@ -19,7 +19,7 @@ import { ReportsPage } from "./ReportsPage";
 import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
 import { OverviewPage } from "./OverviewPage";
 
-type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders";
+type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
 type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
@@ -27,6 +27,7 @@ const navGroups: NavGroup[] = [
   { key: "overview", title: "TỔNG QUAN", expanded: true, items: [{ key: "home", label: "Tổng quan", icon: Home }] },
   { key: "sales", title: "BÁN HÀNG", expanded: true, items: [
     { key: "online_orders", label: "Đơn hàng online", icon: ShoppingBag },
+    { key: "chat", label: "Tin nhắn khách hàng", icon: MessageCircle },
     { key: "invoices", label: "Hóa đơn", icon: FileText },
     { key: "returns", label: "Đổi trả", icon: RotateCcw },
     { key: "promotions", label: "Khuyến mãi", icon: Percent },
@@ -50,7 +51,7 @@ const navGroups: NavGroup[] = [
   ] },
 ];
 const pageTitles: Record<PageKey, string> = {
-  home:"Tổng quan", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
+  home:"Tổng quan", chat:"Tin nhắn khách hàng", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
   products:"Sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập",
   authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
   brands:"Thương hiệu", book_categories:"Danh mục sách", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
@@ -122,8 +123,8 @@ function navigationText(text: string) {
   return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").trim();
 }
 
-function Navigation({ user, permissions, active, onNavigate, onLogout, onChangePassword, open, onClose, onOpen }: {
-  user: User; permissions: string[]; active: PageKey; onNavigate: (key: PageKey) => void;
+function Navigation({ user, permissions, pendingChats, active, onNavigate, onLogout, onChangePassword, open, onClose, onOpen }: {
+  user: User; permissions: string[]; pendingChats: number; active: PageKey; onNavigate: (key: PageKey) => void;
   onLogout: () => void; onChangePassword: () => void; open: boolean; onClose: () => void; onOpen: () => void;
 }) {
   const drawer = useRef<HTMLElement>(null);
@@ -190,7 +191,11 @@ function Navigation({ user, permissions, active, onNavigate, onLogout, onChangeP
           <BookstoreBrand/>
         </button>
         <div className="admin-actions">
-          {permissions.includes("online_orders") && <SupportChat key={user.username} api={apiRequest} staff />}
+          {permissions.includes("chat") && <button className="inbox-link" type="button" title="Tin nhắn khách hàng"
+            aria-label="Mở hộp thư khách hàng" onClick={() => visit("chat")}>
+            <MessageCircle size={21}/>
+            {pendingChats > 0 && <b aria-label={pendingChats + " cuộc trò chuyện chờ trả lời"}>{pendingChats}</b>}
+          </button>}
           <button aria-label="Đổi mật khẩu" title="Đổi mật khẩu" onClick={onChangePassword}>
             <LockKeyhole size={18}/><span>Đổi mật khẩu</span>
           </button>
@@ -284,6 +289,7 @@ function ManagementApp() {
   const [auth, setAuth] = useState<AuthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState<PageKey>("home");
+  const chat = useStaffChat(Boolean(auth?.permissions.includes("chat")), active === "chat");
   const [target, setTarget] = useState<{ order?: OrderFilter; product?: string }>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -328,13 +334,15 @@ function ManagementApp() {
   }
 
   return <div className="app-shell">
-    <Navigation onOpen={() => setMenuOpen(true)} user={auth.user} permissions={auth.permissions} active={active} onNavigate={navigateTo} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
+    <Navigation pendingChats={chat.pending} onOpen={() => setMenuOpen(true)} user={auth.user} permissions={auth.permissions} active={active} onNavigate={navigateTo} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-area">
       <div className="page-content">
-        {active !== "online_orders" && (active !== "home" || !auth.permissions.includes("online_orders")) &&
+        {active !== "chat" && active !== "online_orders" && (active !== "home" || !auth.permissions.includes("online_orders")) &&
           <h1 className="topbar-page-title">{pageTitles[active]}</h1>}
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
-        {active === "home" ? (
+        {active === "chat" && auth.permissions.includes("chat") ? (
+          <CustomerMessagesPage chat={chat}/>
+        ) : active === "home" ? (
           auth.permissions.includes("online_orders")
             ? <OverviewPage canSeeStock={auth.permissions.includes("products")}
                 openOrders={order => navigateTo("online_orders", { order })}

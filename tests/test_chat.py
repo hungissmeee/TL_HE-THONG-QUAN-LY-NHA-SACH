@@ -43,7 +43,8 @@ class ChatAccessTests(unittest.TestCase):
         self.client.cookies.set(SESSION_COOKIE, guest)
         for path in ("events", "messages"):
             self.assertEqual(self.client.get("/api/v1/storefront/chat/" + path).status_code, 401)
-        staff = Mock(principal={"user": {"username": "NV1", "role": "Thu ngân"}, "permissions": ["home"]})
+        staff = Mock(principal={"user": {"username": "NV1", "role": "Thu ngân"},
+                                "permissions": ["home", "online_orders"]})
         self.app.dependency_overrides[get_authenticated_context] = lambda: staff
         for path in ("events", "conversations", "conversations/KH1/messages"):
             self.assertEqual(self.client.get("/api/v1/chat/" + path).status_code, 403)

@@ -99,6 +99,13 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         case.assertEqual(other.post(chat, json=dict(message, customer=customer_code), headers=other_csrf).status_code, 422)
         question = dict(message, text="Nhà sách có sách thiếu nhi không?")
         case.assertEqual(other.post(chat, json=question, headers=other_csrf).status_code, 200)
+        found = manager.get(inbox, params={"keyword": "other buyer", "pending": True}).json()
+        case.assertEqual(found["total"], 1)
+        case.assertEqual(found["items"][0]["customer_code"], other_code)
+        no_match = warehouse.get(inbox, params={"keyword": customer_code, "pending": True}).json()
+        case.assertEqual((no_match["total"], no_match["pending"]), (0, 1))
+        case.assertEqual(manager.get(inbox, params={"keyword": customer_code}).json()["total"], 1)
+        case.assertEqual(manager.get(inbox, params={"keyword": "%"}).json()["items"], [])
         other_thread = inbox + "/" + other_code + "/messages"
         case.assertEqual(manager.get(other_thread).json()["items"][0]["text"], question["text"])
         case.assertEqual(manager.post(other_thread, json=answer).status_code, 200)
