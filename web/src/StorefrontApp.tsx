@@ -211,6 +211,57 @@ function Field({
       maxLength={type==="email"?254:type==="password"?128:255}/>
   </label>;
 }
+// Other tabs send only a notification. Fetch the cart with our own session.
+function cartChannel(){
+  try{return new BroadcastChannel("bookhub.cart");}
+  catch{return null;} // Storage may be unavailable. Also recheck when the tab becomes visible.
+}
+function notifyCartChanged(){
+  const channel=cartChannel();
+  channel?.postMessage("changed");
+  channel?.close();
+}
+
+function useCheckoutCartRefresh(enabled:boolean,cartId:number|undefined,setCart:(cart:Cart)=>void){
+  const [checking,setChecking]=useState(false);
+  useEffect(()=>{
+    if(!enabled||!cartId)return;
+    let pending:AbortController|undefined;
+    const refresh=async()=>{
+      if(document.hidden)return;
+      pending?.abort();
+      pending=new AbortController();
+      const {signal}=pending;
+      setChecking(true);
+      try{
+        const fresh=await api<Cart>("/cart",{signal});
+        if(signal.aborted)return;
+        // A sign-in or account change in another tab must not reuse this recipient.
+        if(fresh.cart_id!==cartId){window.location.reload();return;}
+        setCart(fresh);
+      }catch{
+        // A transient background read must not drop the basket. Checkout still
+        // verifies revision, stock and amount before creating any order.
+      }finally{
+        if(!signal.aborted)setChecking(false);
+      }
+    };
+    const restored=(event:PageTransitionEvent)=>{if(event.persisted)void refresh();};
+    const channel=cartChannel();
+    if(channel)channel.onmessage=event=>{if(event.data==="changed")void refresh();};
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("pageshow",restored);
+    return ()=>{
+      pending?.abort();
+      channel?.close();
+      document.removeEventListener("visibilitychange",refresh);
+      window.removeEventListener("pageshow",restored);
+      setChecking(false);
+    };
+  },[enabled,cartId,setCart]);
+  return checking;
+}
+
 // Only forward contact details for a route preview explicitly requested by the shopper.
 function useGhnFee(request:string, contact:string, subtotal:number, setCart:(cart:Cart)=>void){
   const [result,setResult]=useState<FeeResult|null>(null);
@@ -580,6 +631,7 @@ function StorefrontApp(){
     receiver_name:"",receiver_phone:"",receiver_email:"",
     address_detail:"",note:"",payment_method:"COD" as "COD"|"VNPAY",save_address:true,
   });
+  const checkingCart=useCheckoutCartRefresh(page==="checkout"&&!busy,cart?.cart_id,setCart);
   const unavailable=(cart?.items||[]).some(item=>item.quantity>item.available_quantity);
   const contact={receiver_name:checkout.receiver_name.trim(),receiver_phone:checkout.receiver_phone.trim()};
   const street=checkout.address_detail.trim();
@@ -829,7 +881,7 @@ function StorefrontApp(){
   }
   async function addToCart(code:string,quantity=1){
     setBusy(true);setError("");setNotice("");
-    try{setCart(await api<Cart>("/cart/items",{method:"POST",body:JSON.stringify({product_code:code,quantity})}));setNotice("Đã thêm sản phẩm vào giỏ hàng.");}
+    try{setCart(await api<Cart>("/cart/items",{method:"POST",body:JSON.stringify({product_code:code,quantity})}));notifyCartChanged();setNotice("Đã thêm sản phẩm vào giỏ hàng.");}
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể thêm sản phẩm vào giỏ.");}
     finally{setBusy(false);}
   }
@@ -838,6 +890,7 @@ function StorefrontApp(){
     try{
       if(quantity<1){setCart(await api<Cart>("/cart/items/"+encodeURIComponent(code),{method:"DELETE"}));}
       else setCart(await api<Cart>("/cart/items/"+encodeURIComponent(code),{method:"PATCH",body:JSON.stringify({product_code:code,quantity})}));
+      notifyCartChanged();
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể cập nhật giỏ hàng.");}
     finally{setBusy(false);}
   }
@@ -1026,7 +1079,7 @@ function StorefrontApp(){
   }
   async function placeOrder(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(!quote||quoting||busy||unavailable)return;
+    if(!quote||quoting||checkingCart||busy||unavailable)return;
     setBusy(true);setError("");setNotice("");
     try{
       const purchase={
@@ -1041,6 +1094,7 @@ function StorefrontApp(){
       const result=await api<{order_code:string;total:number;payment_url?:string}>("/orders",{
         method:"POST",headers:{"Idempotency-Key":await checkoutKey(JSON.stringify(purchase))},body,
       });
+      notifyCartChanged();
       // The server confirmed order creation; a later intentional order gets a fresh key.
       clearCheckoutKey();
       if(result.payment_url){window.location.assign(result.payment_url);return;}
@@ -1418,7 +1472,7 @@ function StorefrontApp(){
               {error&&<p className="shop-inline-error">{error}</p>}
               <div className="checkout-footer-actions">
                 <a className="shop-text-button" href="/cart"><ArrowLeft size={15}/> Quay lại giỏ hàng</a>
-                <button className="shop-button shop-button-primary" disabled={busy||unavailable||quoting||!quote}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
+                <button className="shop-button shop-button-primary" disabled={busy||checkingCart||unavailable||quoting||!quote}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
               </div>
             </section>
           </form>}

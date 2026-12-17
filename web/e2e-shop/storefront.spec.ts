@@ -1036,3 +1036,34 @@ test("a mismatched quote cannot enable checkout, retry recovers without changing
   await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]000/);
   expect(attempts).toBe(2);
 });
+
+test("checkout reloads a changed cart from another tab and only reprices a new revision",async({page})=>{
+  await mockApi(page);
+  let cart=fullCart();
+  const revisions:string[]=[];
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:cart}));
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
+    const key=route.request().postDataJSON().cart_revision;
+    revisions.push(key);
+    const fee=cart.item_count===1?21000:28000;
+    return route.fulfill({json:{quote:key,shipping_fee:fee,total:cart.subtotal+fee,weight:450}});
+  });
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  const total=page.locator(".checkout-total-final");
+  await expect(total).toContainText(/171[.,]000/);
+  cart={...fullCart(2),revision:"b".repeat(64)};
+  await page.evaluate(()=>{
+    const otherTab=new BroadcastChannel("bookhub.cart");
+    otherTab.postMessage("changed");
+    otherTab.close();
+  });
+  await expect(total).toContainText(/328[.,]000/);
+  await expect(page.getByLabel("Họ và tên người nhận")).toHaveValue("Nguyễn An");
+  const checked=page.waitForResponse("**/api/v1/storefront/cart");
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
+  await checked;
+  await expect(page.getByRole("button",{name:"Đặt hàng"})).toBeEnabled();
+  await expect(total).toContainText(/328[.,]000/);
+  expect(revisions).toEqual(["a".repeat(64),"b".repeat(64)]);
+});
