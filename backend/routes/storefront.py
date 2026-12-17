@@ -23,6 +23,7 @@ from backend.online_security import (
     verify_password,
 )
 from backend.http_utils import secure_cookie_for_request
+from backend.online_order_expiry import lock_order_completion
 from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
@@ -2031,6 +2032,8 @@ def complete_customer_order(
     customer_code = _require_customer_code(session)
     cursor = connection.cursor()
     try:
+        if not lock_order_completion(cursor, sweep=False):
+            raise HTTPException(409, "Hệ thống đang hoàn tất đơn hàng. Vui lòng tải lại trạng thái đơn.")
         cursor.execute("""
             SELECT TRANGTHAI
             FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)

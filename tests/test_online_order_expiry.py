@@ -90,6 +90,7 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         self.assertTrue(connection.fake_cursor.closed)
         statements = "\\n".join(sql for sql, _ in connection.fake_cursor.statements)
         self.assertIn("BookHubOnline:OrderCompletion", statements)
+        self.assertEqual(connection.fake_cursor.statements[0][1], ("Exclusive",))
         self.assertIn("D.TRANGTHAI = 'DA_GIAO'", statements)
         self.assertIn("V.TRANGTHAI = 'GIAO_THANH_CONG'", statements)
         self.assertIn("DATEADD(hour, -24, SYSUTCDATETIME())", statements)

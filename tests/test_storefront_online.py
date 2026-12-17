@@ -598,7 +598,7 @@ class _FakeCustomerCompletionConnection:
 
 class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
     def test_customer_can_complete_order_after_internal_delivery(self):
-        connection = _FakeCustomerCompletionConnection([("DA_GIAO",), (123,)])
+        connection = _FakeCustomerCompletionConnection([(0,), ("DA_GIAO",), (123,)])
 
         result = complete_customer_order(
             "DH-DELIVERED",
@@ -610,6 +610,8 @@ class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
         self.assertFalse(result["already_completed"])
         self.assertTrue(connection.committed)
         self.assertFalse(connection.rolled_back)
+        self.assertIn("BookHubOnline:OrderCompletion", connection.fake_cursor.queries[0])
+        self.assertEqual(connection.fake_cursor.params[0], ("Shared",))
         statements = "\\n".join(connection.fake_cursor.queries)
         self.assertIn("WITH (UPDLOCK, HOLDLOCK)", statements)
         self.assertIn("TRANGTHAI = 'GIAO_THANH_CONG'", statements)
@@ -618,7 +620,7 @@ class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
         self.assertTrue(connection.fake_cursor.closed)
 
     def test_auto_completed_order_is_an_idempotent_customer_success(self):
-        connection = _FakeCustomerCompletionConnection([("DA_HOAN_TAT",)])
+        connection = _FakeCustomerCompletionConnection([(1,), ("DA_HOAN_TAT",)])
 
         result = complete_customer_order(
             "DH-ALREADY-COMPLETE",
@@ -628,11 +630,22 @@ class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
 
         self.assertTrue(result["completed"])
         self.assertTrue(result["already_completed"])
-        self.assertEqual(len(connection.fake_cursor.queries), 1)
+        self.assertEqual(len(connection.fake_cursor.queries), 2)
         self.assertTrue(connection.committed)
 
+    def test_customer_completion_wait_timeout_leaves_the_order_untouched(self):
+        connection = _FakeCustomerCompletionConnection([(-1,)])
+        with self.assertRaises(HTTPException) as caught:
+            complete_customer_order("DH-BUSY", session={"customer_code": "KH001"}, connection=connection)
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(connection.committed)
+        self.assertEqual(len(connection.fake_cursor.queries), 1)
+        self.assertNotIn("DON_HANG_ONLINE", connection.fake_cursor.queries[0])
+
     def test_customer_cannot_complete_order_before_delivery(self):
-        connection = _FakeCustomerCompletionConnection([("DANG_GIAO",)])
+        connection = _FakeCustomerCompletionConnection([(0,), ("DANG_GIAO",)])
 
         with self.assertRaises(HTTPException) as caught:
             complete_customer_order(
@@ -643,10 +656,10 @@ class StorefrontCustomerOrderCompletionTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.status_code, 409)
         self.assertTrue(connection.rolled_back)
-        self.assertEqual(len(connection.fake_cursor.queries), 1)
+        self.assertEqual(len(connection.fake_cursor.queries), 2)
 
     def test_customer_cannot_complete_another_customers_order(self):
-        connection = _FakeCustomerCompletionConnection([None])
+        connection = _FakeCustomerCompletionConnection([(0,), None])
 
         with self.assertRaises(HTTPException) as caught:
             complete_customer_order(

@@ -161,13 +161,14 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
         ready.wait()
         return connection
 
-    with (patch.object(shop.app.state, "online_db_factory", simultaneous_connection),
+    with (case.assertNoLogs("bookstore.web.storefront", level="ERROR"),
+          patch.object(shop.app.state, "online_db_factory", simultaneous_connection),
           ThreadPoolExecutor(max_workers=2) as pool):
         worker = pool.submit(complete_delivered_online_orders, simultaneous_connection)
         customer = pool.submit(shop.post, path, headers=headers)
         response = customer.result(timeout=30)
-        case.assertEqual(response.status_code, 200, response.text)
         completed = worker.result(timeout=30)
+    case.assertEqual(response.status_code, 200, response.text)
     case.assertEqual(completed, int(response.json()["already_completed"]))
     case.assertTrue(shop.post(path, headers=headers).json()["already_completed"])
     case.assertEqual(complete_delivered_online_orders(factory), 0)

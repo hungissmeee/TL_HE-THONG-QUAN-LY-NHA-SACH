@@ -79,6 +79,25 @@ def expire_unpaid_vnpay_orders(
 
 
 
+def lock_order_completion(cursor, *, sweep: bool) -> bool:
+    """Coordinate the multi-order sweep with customer requests before locking any rows.
+
+    Customers can complete different orders concurrently. The worker scans both
+    tables in a single query, which can otherwise lock them in a different order.
+    """
+    cursor.execute("""
+        DECLARE @lock_result INT;
+        EXEC @lock_result = sys.sp_getapplock
+            @Resource = N'BookHubOnline:OrderCompletion',
+            @LockMode = ?,
+            @LockOwner = 'Transaction',
+            @LockTimeout = 10000;
+        SELECT @lock_result;
+    """, "Exclusive" if sweep else "Shared")
+    row = cursor.fetchone()
+    return row is not None and int(row[0]) >= 0
+
+
 def complete_delivered_online_orders(
     connection_factory: Callable[[], object] | None = None,
     *,
@@ -95,18 +114,7 @@ def complete_delivered_online_orders(
     cursor = None
     try:
         cursor = connection.cursor()
-        cursor.execute("""
-            DECLARE @lock_result INT;
-            EXEC @lock_result = sys.sp_getapplock
-                @Resource = N'BookHubOnline:OrderCompletion',
-                @LockMode = 'Exclusive',
-                @LockOwner = 'Transaction',
-                @LockTimeout = 10000;
-            SELECT @lock_result;
-        """)
-        lock_row = cursor.fetchone()
-        if lock_row is None or int(lock_row[0]) < 0:
-            connection.rollback()
+        if not lock_order_completion(cursor, sweep=True):
             raise RuntimeError("Không lấy được khóa hoàn tất đơn hàng online.")
 
         cursor.execute("""
