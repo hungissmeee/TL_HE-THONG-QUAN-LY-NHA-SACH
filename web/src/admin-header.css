@@ -1,0 +1,159 @@
+/* Keep the navigation and the working area below the shared masthead. */
+@media screen {
+  .app-shell {
+    --strip-height: 30px;
+    --masthead-height: 76px;
+    --header-height: calc(var(--strip-height) + var(--masthead-height));
+    --sidebar-width: clamp(210px, 18vw, 245px);
+  }
+  .admin-header {
+    position: sticky;
+    top: 0;
+    z-index: 32;
+    background: white;
+    box-shadow: 0 2px 12px rgba(79, 27, 30, .08);
+  }
+  .admin-strip, .admin-strip strong, .admin-strip span, .admin-actions, .admin-actions button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .admin-strip {
+    padding: 0 clamp(15px, 2vw, 36px);
+    height: var(--strip-height);
+    justify-content: space-between;
+    background: var(--lv-strip);
+    color: white;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .admin-strip strong { font-size: 11px; font-weight: 800; letter-spacing: 1.1px; }
+  .admin-strip > span { min-width: 0; }
+  .admin-strip b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .admin-strip span span { margin-left: 4px; padding-left: 10px; border-left: 1px solid #ffffff60; }
+  .admin-strip svg { flex: none; }
+  .admin-masthead {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 22px;
+    height: var(--masthead-height);
+    padding: 0 clamp(15px, 2vw, 36px);
+  }
+  .admin-header button, .nav-search button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .admin-actions { justify-self: end; gap: clamp(12px, 1.7vw, 28px); }
+  .admin-actions button, .admin-header .menu-toggle {
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    min-height: 40px;
+    white-space: nowrap;
+    justify-content: center;
+  }
+  .admin-actions button:hover, .admin-header .menu-toggle:hover { color: var(--primary); }
+  .admin-header .menu-toggle, .app-shell > .sidebar .drawer-search { display: none; }
+  .nav-search {
+    display: flex;
+    width: min(100%, 340px);
+    min-width: 0;
+    align-items: center;
+    padding: 3px 4px 3px 16px;
+    border-radius: 22px;
+    border: 1px solid #eee9e7;
+    background: #f7f6f5;
+  }
+  .nav-search:focus-within {
+    border-color: var(--control-border-focus);
+    box-shadow: 0 0 0 3px rgba(181,31,43,.08);
+  }
+  .nav-search > input[type="search"]:not([type="checkbox"]):not([type="radio"]) {
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    padding: 0 8px 0 0;
+    outline: none;
+    border: 0;
+    box-shadow: none !important;
+    background: transparent !important;
+    font-size: 13px;
+  }
+  .nav-search button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: white;
+    background: var(--primary);
+  }
+  .nav-search button:not(:disabled):hover { background: var(--lv-red-dark); }
+  .nav-search button:disabled { cursor: default; }
+  .nav-empty { color: var(--muted); padding: 4px 10px; }
+  .app-shell > .main-area { min-height: calc(100dvh - var(--header-height)); }
+  .app-shell > .main-area > .page-content { min-height: auto; }
+  .app-shell > .sidebar .nav-item { min-height: 40px !important; font-size: 14px; }
+  .app-shell > .sidebar .nav-group-toggle { padding-block: 9px; font-weight: 700 !important; }
+  .app-shell > .sidebar .nav-group + .nav-group {
+    border-top: 1px solid #f1edec;
+    padding-top: 6px;
+  }
+  @media (min-width: 851px) {
+    .app-shell > .sidebar {
+      top: var(--header-height) !important;
+      height: calc(100dvh - var(--header-height)) !important;
+      min-height: 0 !important;
+    }
+  }
+  @media (max-width: 850px) {
+    .app-shell { --masthead-height: 64px; --strip-height: 27px; }
+    .admin-masthead { gap: 10px; padding: 0 12px; }
+    .admin-masthead > .nav-search { display: none; }
+    .admin-header .menu-toggle { display: grid; width: 40px; place-items: center; }
+    .admin-header .shop-brand-mark { width: 44px; height: 44px; }
+    .admin-header .shop-brand b { font-size: 15px; }
+    .admin-strip { font-size: 11px; }
+    .admin-strip strong { font-size: 10px; letter-spacing: .6px; }
+    .admin-actions { gap: 2px; }
+    .admin-actions button { width: 37px; }
+    .admin-actions span { display: none; }
+    .app-shell > .sidebar .drawer-search {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 0 12px;
+    }
+    .app-shell > .sidebar .sidebar-close { position: static; }
+    .app-shell > .sidebar:not(.sidebar-open) { box-shadow: none !important; }
+    .app-shell > .sidebar { transition: none !important; }
+    .app-shell > .sidebar.sidebar-open { animation: show-navigation .18s ease-out; }
+    @keyframes show-navigation { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .app-shell > .sidebar.sidebar-open { animation: none; }
+    }
+    .app-shell > .sidebar .nav-search { padding-left: 10px; }
+    .nav-search > input[type="search"]:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
+  }
+  @media (max-width: 560px) {
+    .admin-strip span span { display: none; }
+    .admin-strip { padding: 0 12px; }
+    .admin-header .shop-brand { gap: 6px; }
+    .admin-header .shop-brand b { font-size: 13px; letter-spacing: 0; }
+    .admin-header .shop-brand small { font-size: 9px; letter-spacing: 0; }
+    .admin-header .shop-brand-mark { width: 38px; height: 38px; }
+    .admin-masthead { grid-template-columns: 40px 1fr auto; padding: 0 6px; gap: 3px; }
+  }
+  @media (max-width: 370px) {
+    .admin-masthead .shop-brand b { font-size: 11px; }
+    .login-card h1 { font-size: 21px; }
+    .admin-actions button { width: 33px; }
+    .admin-masthead .shop-brand small { display: none; }
+    .login-card .shop-brand b { font-size: 14px; }
+    .login-card .shop-brand-mark { width: 42px; height: 42px; }
+  }
+}
+@media print { .admin-header { display: none; } }

@@ -20,12 +20,11 @@ Shop lấy dữ liệu từ [danh mục hai cấp](../docs/GHN_SETUP.md). Cả s
 
 Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên và phần địa chỉ chi tiết tại thời điểm đặt. Môi trường thử nghiệm và môi trường thật được tách riêng.
 
-## Responsive
+## Giao diện Admin
 
-- Desktop trên 1100px: sidebar cố định 235px.
-- Tablet và màn hình nhỏ hơn: sidebar chuyển thành drawer có lớp nền che.
-- Mobile tối đa 640px: giảm padding, điều chỉnh topbar và nội dung; bảng dữ liệu giữ khả năng cuộn ngang để không làm mất cột.
-- Dialog giới hạn chiều cao viewport và cuộn nội dung khi cần.
+Admin và Shop dùng chung logo LV, phông chữ và bảng màu trong [BookstoreBrand.tsx](src/BookstoreBrand.tsx) và [brand.css](src/brand.css). Bấm logo để về **Tổng quan**. Gõ tên chức năng có dấu hoặc không dấu để lọc các mục được cấp quyền, rồi chọn một mục hoặc nhấn Enter để mở kết quả đầu tiên.
+
+Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức năng nằm trên thanh đầu trang. Trên điện thoại và máy tính bảng, bấm **Mở menu** để tìm chức năng. Bảng nhiều cột có thể cuộn ngang. Trong **Sản phẩm**, hai cột cuối hiển thị khối lượng và kích thước dùng để [ước tính cước GHN](../docs/GHN_SETUP.md#thông-số-và-giới-hạn).
 
 ## Phân hệ đã nối API
 

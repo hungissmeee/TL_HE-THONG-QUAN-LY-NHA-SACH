@@ -80,6 +80,35 @@ async function mockProductNavigation(page: import("@playwright/test").Page) {
     route.fulfill({ json: { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true } }));
 }
 
+test("admin uses the store brand and only searches authorized functions", async ({ page }) => {
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  await page.goto("/");
+  await expect(page.locator(".admin-header .shop-brand-mark")).toHaveText("LV");
+  await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Tìm chức năng" });
+  await search.fill("nhan vien");
+  await expect(page.getByText("Không tìm thấy chức năng.")).toBeVisible();
+  await search.fill("don hang");
+  await expect(page.getByRole("navigation").getByRole("button")).toHaveText(["Đơn hàng online"]);
+  await search.fill("san pham");
+  await search.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sản phẩm" })).toBeVisible();
+  await expect(search).toHaveValue("");
+  await page.getByRole("button", { name: "Nhà sách Lạc Việt – Trang quản trị" }).click();
+  await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+});
+
+test("staff sign-in uses the store branding and fits small screens", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({status:401, json:{}}));
+  await page.setViewportSize({width:320, height:640});
+  await page.goto("/");
+  await expect(page.locator(".login-card .shop-brand-mark")).toHaveText("LV");
+  await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeDisabled();
+  await expect(page.getByLabel("Tài khoản")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test("restores the last active module after browser reload", async ({ page }) => {
   await mockManagerSession(page);
   await mockProductNavigation(page);

@@ -31,9 +31,9 @@ type Props = {
   openProduct: (code: string) => void;
 };
 const stages = [
-  { status: "CHO_XAC_NHAN", name: "Đơn chờ xác nhận", icon: Clock3, tone: "amber" },
-  { status: "DA_XAC_NHAN", name: "Đơn cần chuẩn bị", icon: PackageCheck, tone: "blue" },
-  { status: "DANG_GIAO", name: "Đơn đang giao", icon: Truck, tone: "teal" },
+  { status: "CHO_XAC_NHAN", name: "Đơn chờ xác nhận", icon: Clock3 },
+  { status: "DA_XAC_NHAN", name: "Đơn cần chuẩn bị", icon: PackageCheck },
+  { status: "DANG_GIAO", name: "Đơn đang giao", icon: Truck },
 ];
 const pageSize = 5;
 const formatCount = (value: number) => value.toLocaleString("vi-VN");
@@ -72,7 +72,7 @@ function StockPanel({ refresh, openProduct }: Pick<Props, "openProduct"> & { ref
     if (data && !loading && page > last) setPage(last);
   }, [data, loading, page, last]);
   return <section className="overview-panel" aria-label="Tồn kho cần bổ sung" aria-busy={loading}>
-    <h3><Boxes size={19}/> Tồn kho cần bổ sung</h3>
+    <h2><Boxes size={19}/> Tồn kho cần bổ sung</h2>
     {error ? <p role="alert">{error}</p> : <>
       <div className="overview-toggle">
         {(["low", "out"] as const).map(key => (
@@ -113,7 +113,7 @@ function WorkPanel({ work, loading, page, select, openOrders }: Pick<Props, "ope
   const total = work[group];
   const start = page * pageSize;
   return <section className="overview-panel" aria-label="Đơn cần xử lý" aria-busy={loading}>
-    <h3><ClipboardList size={19}/> Đơn cần xử lý</h3>
+    <h2><ClipboardList size={19}/> Đơn cần xử lý</h2>
     <div className="overview-toggle">
       {(["confirm", "ongoing"] as const).map(key =>
         <button key={key} aria-pressed={group === key} onClick={() => select(key, 0)}>
@@ -160,16 +160,16 @@ export function OverviewPage({ canSeeStock, openOrders, openProduct }: Props) {
   }, [work, loading, group, page]);
   return <div className="overview">
     <div className="overview-heading">
-      <h2>Hoạt động nhà sách</h2>
+      <h1 className="topbar-page-title">Tổng quan</h1>
       <button className="secondary-button action-button" onClick={() => setRefresh(n => n + 1)} disabled={loading}>
         <RefreshCw size={15} className={loading ? "spin" : ""}/> Làm mới
       </button>
     </div>
     {error ? <div className="business-error" role="alert">{error}</div> :
       <section className="overview-stages" aria-label="Tiến độ đơn hàng online" aria-busy={loading}>
-        {stages.map(({ status, name, icon: Icon, tone }) => (
+        {stages.map(({ status, name, icon: Icon }) => (
           <button key={status} onClick={() => openOrders({ status })}>
-            <span className={"overview-symbol " + tone}><Icon size={22}/></span>
+            <span className="overview-symbol"><Icon size={22}/></span>
             <span>{name}<strong>{data ? formatCount(data.counts[status] ?? 0) : "…"}</strong>
               {status === "CHO_XAC_NHAN" && !!data?.unpaid && <small>{formatCount(data.unpaid)} đơn còn chờ thanh toán</small>}
             </span>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type SyntheticEvent } from "react";
+import { BookstoreBrand } from "./BookstoreBrand";
 import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
 import {
@@ -404,8 +405,7 @@ function Header({
     </div>
     <div className="shop-header-main">
       <a className="shop-brand" href="/" aria-label="Nhà sách Lạc Việt - Trang chủ">
-        <span className="shop-brand-mark"><b>LV</b></span>
-        <span><b>NHÀ SÁCH LẠC VIỆT</b><small>Tri thức · Sáng tạo · Tiện ích</small></span>
+        <BookstoreBrand/>
       </a>
       <form className="shop-search" onSubmit={onSearch}>
         <Search size={18}/><input aria-label="Tìm kiếm sản phẩm" value={search}

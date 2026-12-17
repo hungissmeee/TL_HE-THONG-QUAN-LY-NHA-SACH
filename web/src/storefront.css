@@ -1,7 +1,7 @@
 :root{--shop-ink:#24372f;--shop-muted:#7b8981;--shop-green:#27684f;--shop-green-dark:#1e523e;--shop-green-soft:#eaf3ed;--shop-border:#e5e9e4;--shop-red:#c75e48;--shop-shadow:0 12px 34px rgba(35,55,46,.07)}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:140px}body{margin:0;background:#fcfcfa;color:var(--shop-ink);font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;font-size: 15px}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.55}a{color:inherit;text-decoration:none}
 .shop-shell{min-height:100vh;display:flex;flex-direction:column;overflow-x:clip}.shop-header{position:sticky;top:0;z-index:30;background:#fff;box-shadow:0 2px 12px rgba(33,53,42,.055)}.shop-topline{min-height:31px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 max(4vw,22px);background:#285d48;color:#eef6f0;font-size: 12px}.shop-topline span:last-child{display:flex;align-items:center;gap:7px}
-.shop-header-main{max-width:1440px;min-height:83px;margin:0 auto;padding:14px max(4vw,22px);display:grid;grid-template-columns:190px minmax(220px,1fr) auto;gap:30px;align-items:center}.shop-brand{display:flex;align-items:center;gap:10px;min-width:0;color:var(--shop-ink)}.shop-brand-mark{width:43px;height:43px;display:grid;place-items:center;flex:none;border-radius:12px;background:var(--shop-green);color:white}.shop-brand b{display:block;font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;font-size:23px;letter-spacing:-.7px}.shop-brand small{display:block;margin-top:2px;color:var(--shop-muted);font-size: 11px}
+.shop-header-main{max-width:1440px;min-height:83px;margin:0 auto;padding:14px max(4vw,22px);display:grid;grid-template-columns:190px minmax(220px,1fr) auto;gap:30px;align-items:center}
 .shop-search{height:44px;display:flex;align-items:center;gap:10px;border:1px solid #dfe6df;border-radius:7px;padding:4px 5px 4px 13px;background:#fbfcfa;color:#829087}.shop-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--shop-ink);font-size: 14px}.shop-search button{height:34px;flex:none;border:0;border-radius:5px;padding:0 16px;background:var(--shop-green);color:#fff;font-size: 13px;font-weight:700}.shop-search button:hover{background:var(--shop-green-dark)}
 .shop-header-actions{display:flex;align-items:center;gap:18px}.shop-header-action{position:relative;display:flex;align-items:center;gap:7px;border:0;padding:7px 0;background:transparent;color:#4a5c52;font-size: 12px;white-space:nowrap}.shop-header-action:hover{color:var(--shop-green)}.shop-cart-link b{position:absolute;top:-2px;left:12px;min-width:17px;height:17px;display:grid;place-items:center;border:2px solid white;border-radius:20px;padding:0 4px;background:var(--shop-red);color:#fff;font-size: 10px}
 .shop-nav{max-width:1440px;min-height:43px;margin:0 auto;padding:0 max(4vw,22px);display:flex;align-items:center;gap:30px;border-top:1px solid #f0f2ed}.shop-nav a{height:42px;display:flex;align-items:center;gap:6px;border-bottom:2px solid transparent;color:#526258;font-size: 12px;font-weight:650}.shop-nav a:hover{border-bottom-color:var(--shop-green);color:var(--shop-green)}.shop-nav-trust{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--shop-green);font-size: 11px}
@@ -62,10 +62,19 @@
 @keyframes tracking-refresh-spin{to{transform:rotate(360deg)}}
 @media(max-width:440px){.tracking-panel-heading{align-items:flex-start;flex-direction:column}.tracking-refresh-button{min-height:34px}}
 
-:root{--shop-ink:#302b2b;--shop-muted:#817878;--shop-green:#b51f2b;--shop-green-dark:#8f1722;--shop-green-soft:#fff0f1;--shop-border:#e8e2e1;--shop-red:#bd202d;--shop-shadow:0 12px 30px rgba(75,33,34,.075)}
+:root {
+  --shop-ink: var(--lv-ink);
+  --shop-muted: #817878;
+  --shop-green: var(--lv-red);
+  --shop-green-dark: var(--lv-red-dark);
+  --shop-green-soft: var(--lv-red-soft);
+  --shop-border: var(--lv-divider);
+  --shop-red: var(--lv-active);
+  --shop-shadow: var(--lv-shadow);
+}
 body{background:#fff;color:var(--shop-ink)}
 .shop-header{box-shadow:0 2px 12px rgba(79,27,30,.08)}
-.shop-topline{background:#aa1824;color:#fff;min-height:30px}
+.shop-topline{background:var(--lv-strip);color:#fff;min-height:30px}
 .shop-topline>span:first-child{font-size: 11px;font-weight:800;letter-spacing:1.1px}
 .shop-topline-support{margin-left:auto}
 .shop-header-main{max-width:1320px;min-height:88px;grid-template-columns:minmax(180px,1fr) minmax(280px,1fr) minmax(220px,1fr);grid-template-areas:"search brand actions";gap:24px;padding:12px max(4vw,22px)}
@@ -73,12 +82,7 @@ body{background:#fff;color:var(--shop-ink)}
 .shop-search input{font-size: 13px}
 .shop-search button{width:34px;height:34px;padding:0;border-radius:50%;font-size:0}
 .shop-search button:after{content:"⌕";font-size:19px;line-height:1}
-.shop-brand{grid-area:brand;justify-content:center;gap:11px;color:#2b2929}
-.shop-brand-mark{width:54px;height:54px;border-radius:50%;background:#ba1f2d;color:#fff;border:3px solid #f8dfe1}
-.shop-brand-mark b{font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;font-size:20px;letter-spacing:-1px}
-.shop-brand>span:last-child{text-align:left}
-.shop-brand b{font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;font-size:17px;letter-spacing:.35px}
-.shop-brand small{color:#897d7e;font-size: 10px;letter-spacing:.5px}
+.shop-brand{grid-area:brand}
 .shop-header-actions{grid-area:actions;justify-content:flex-end;gap:16px}
 .shop-header-action{color:#5b5252;font-size: 11px}
 .shop-nav{min-height:42px;border-top:1px solid #f0eeee;gap:0;padding:0 max(4vw,22px)}
@@ -92,7 +96,7 @@ body{background:#fff;color:var(--shop-ink)}
 .shop-hero h1 em{color:#b51f2b}
 .shop-hero p{color:#746464}
 .shop-kicker{color:#b31d2a}
-.shop-button-primary,.shop-search button{background:#b51f2b}
+.shop-button-primary,.shop-search button{background:var(--lv-red)}
 .shop-button-primary:hover:not(:disabled){background:#921723}
 .shop-button-light{border:1px solid #e7c8c8;background:#fff;color:#9e1e29}
 .shop-hero-note{color:#81575a}
@@ -317,7 +321,7 @@ body{background:#fff;color:var(--shop-ink)}
 
 
 /* Shared Vietnamese-friendly typography */
-:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+:root{font-family:var(--lv-font)}
 html,body,#root{font-family:inherit}
 body{font-size:15px;line-height:1.55}
 button,input,select,textarea{font-family:inherit}

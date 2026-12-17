@@ -644,7 +644,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     <section className="online-orders-page">
       <div className="online-orders-heading">
         <div>
-          <h2>Đơn hàng online</h2>
+          <h1 className="topbar-page-title">Đơn hàng online</h1>
           <p>Theo dõi đơn hàng từ Nhà sách Lạc Việt.</p>
         </div>
         <button

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList,
+  AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
   FileBarChart, FileInput, FileText, Home, LogOut, Menu, Package, ShoppingBag,
   Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
+import { BookstoreBrand } from "./BookstoreBrand";
 import { api, type AuthResponse, type User } from "./api";
 import { CatalogPage, ProductsPage } from "./BusinessPages";
 import { SuppliersPage } from "./SupplierPage";
@@ -102,67 +103,130 @@ function LoginScreen({ onLogin }: { onLogin: (result: AuthResponse) => void }) {
   }
   return <main className="login-screen">
     <form className="login-card" onSubmit={submit}>
-      <div className="brand-mark"><BookOpen size={27} strokeWidth={2.2} /></div>
-      <div className="login-heading">NHÀ SÁCH</div>
-      <div className="login-subtitle">LẠC VIỆT</div>
+      <div className="shop-brand"><BookstoreBrand/></div>
       <div className="login-divider" />
-      <h1>Đăng nhập</h1>
-      <p className="muted">Sử dụng tài khoản SQL Server được cấp cho bạn.</p>
+      <h1>Đăng nhập quản trị</h1>
+      <p className="muted">Dùng tài khoản nhân viên được cấp.</p>
       <label htmlFor="username">Tài khoản</label>
       <input id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Nhập tài khoản" required autoFocus />
       <label htmlFor="password">Mật khẩu</label>
       <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Nhập mật khẩu" required />
       {error && <div className="form-error" role="alert"><AlertCircle size={16} />{error}</div>}
       <button className="primary-button login-button" type="submit" disabled={submitting || !username.trim() || !password}>{submitting ? "Đang xác thực..." : "Đăng nhập"}</button>
-      <p className="login-footnote">Phiên đăng nhập được bảo vệ bởi hệ thống.</p>
     </form>
   </main>;
 }
 
-function Sidebar({ user, permissions, active, onNavigate, onLogout, onChangePassword, open, onClose }: {
+function navigationText(text: string) {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").trim();
+}
+
+function Navigation({ user, permissions, active, onNavigate, onLogout, onChangePassword, open, onClose, onOpen }: {
   user: User; permissions: string[]; active: PageKey; onNavigate: (key: PageKey) => void;
-  onLogout: () => void; onChangePassword: () => void; open: boolean; onClose: () => void;
+  onLogout: () => void; onChangePassword: () => void; open: boolean; onClose: () => void; onOpen: () => void;
 }) {
-  const permissionSet = useMemo(() => new Set(permissions), [permissions]);
+  const drawer = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 850px)");
+    const update = () => {
+      if (!drawer.current) return;
+      drawer.current.inert = mobile.matches && !open;
+      if (open && mobile.matches) drawer.current.querySelector<HTMLButtonElement>(".sidebar-close")?.focus({ preventScroll: true });
+    };
+    update();
+    mobile.addEventListener("change", update);
+    return () => mobile.removeEventListener("change", update);
+  }, [open]);
+  const [search, setSearch] = useState("");
+  const keyword = navigationText(search);
+  const groups = useMemo(() => navGroups.map(group => ({
+    ...group,
+    items: group.items.filter(item => permissions.includes(item.key)
+      && navigationText(item.label).includes(keyword)),
+  })).filter(group => group.items.length), [permissions, keyword]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>(
-    () => Object.fromEntries(navGroups.map(group => [group.key, group.expanded])),
+    () => Object.fromEntries(navGroups.map(group => [
+      group.key, group.expanded || group.items.some(item => item.key === active),
+    ])),
   );
+  function closeMenu() {
+    setSearch("");
+    if (open) menuButton.current?.focus({ preventScroll: true });
+    onClose();
+  }
+  function visit(key: PageKey) {
+    const group = groups.find(group => group.items.some(item => item.key === key));
+    if (group && !expanded[group.key]) setExpanded(old => ({ ...old, [group.key]: true }));
+    onNavigate(key);
+    closeMenu();
+  }
+
+  const searchForm = <form className="nav-search" role="search" onSubmit={event => {
+    event.preventDefault();
+    if (keyword && groups.length) visit(groups[0].items[0].key);
+    else event.currentTarget.querySelector("input")?.focus();
+  }}>
+    <input type="search" aria-label="Tìm chức năng" value={search} placeholder="Tìm chức năng…"
+      onChange={event => setSearch(event.target.value)}
+      onKeyDown={event => { if (event.key === "Escape") setSearch(""); }}/>
+    <button type="submit" aria-label="Mở chức năng đầu tiên" disabled={!groups.length}><Search size={17}/></button>
+  </form>;
+
   return <>
-    {open && <button className="sidebar-backdrop" aria-label="Đóng menu" onClick={onClose} />}
-    <aside className={"sidebar " + (open ? "sidebar-open" : "")}>
-      <div className="sidebar-brand">
-        <div className="sidebar-brand-title">NHÀ SÁCH</div>
-        <div className="sidebar-brand-subtitle">LẠC VIỆT</div>
-        <button className="icon-button sidebar-close" aria-label="Đóng menu" onClick={onClose}><X size={19} /></button>
+    <header className="admin-header">
+      <div className="admin-strip">
+        <strong><ShieldCheck size={15}/> QUẢN TRỊ NHÀ SÁCH</strong>
+        <span><UserRound size={14}/><b>{user.employee_name || user.username}</b>
+          <span>{[user.role, user.employee_code, user.phone].filter(Boolean).join(" · ")}</span>
+        </span>
+      </div>
+      <div className="admin-masthead">
+        <button ref={menuButton} className="menu-toggle" aria-label="Mở menu" aria-expanded={open} aria-controls="staff-navigation"
+          onClick={onOpen}><Menu size={22}/></button>
+        {searchForm}
+        <button className="shop-brand" aria-label="Nhà sách Lạc Việt – Trang quản trị" onClick={() => visit("home")}>
+          <BookstoreBrand/>
+        </button>
+        <div className="admin-actions">
+          <button aria-label="Đổi mật khẩu" title="Đổi mật khẩu" onClick={onChangePassword}>
+            <LockKeyhole size={18}/><span>Đổi mật khẩu</span>
+          </button>
+          <button aria-label="Đăng xuất" title="Đăng xuất" onClick={onLogout}>
+            <LogOut size={18}/><span>Đăng xuất</span>
+          </button>
+        </div>
+      </div>
+    </header>
+    {open && <button type="button" className="sidebar-backdrop" aria-hidden="true" tabIndex={-1} onClick={closeMenu} />}
+    <aside ref={drawer} id="staff-navigation" className={"sidebar " + (open ? "sidebar-open" : "")}
+      onKeyDown={event => { if (event.key === "Escape") closeMenu(); }}>
+      <div className="drawer-search">
+        {searchForm}
+        <button className="icon-button sidebar-close" aria-label="Đóng menu" onClick={closeMenu}><X size={19} /></button>
       </div>
       <nav className="sidebar-nav" aria-label="Điều hướng chính">
-        {navGroups.map((group) => {
-          const visibleItems = group.items.filter((item) => permissionSet.has(item.key));
-          if (!visibleItems.length) return null;
+        {!groups.length && <p className="nav-empty" role="status">Không tìm thấy chức năng.</p>}
+        {groups.map(group => {
+          const isOpen = Boolean(keyword || expanded[group.key] || group.key === "overview");
           return <section className="nav-group" key={group.key}>
-            <button
+            {group.key !== "overview" && !keyword && <button
               type="button"
               className="nav-group-toggle"
-              aria-expanded={Boolean(expanded[group.key])}
+              aria-expanded={isOpen}
               onClick={() => setExpanded(old => ({ ...old, [group.key]: !old[group.key] }))}
             >
               <span>{group.title}</span>
-              <ChevronDown size={14} className={expanded[group.key] ? "nav-group-chevron expanded" : "nav-group-chevron"} />
-            </button>
-            {expanded[group.key] && visibleItems.map(({ key, label, icon: Icon }) => <button key={key} className={"nav-item " + (active === key ? "nav-item-active" : "")} onClick={() => { onNavigate(key); onClose(); }}>
+              <ChevronDown size={14} className={isOpen ? "nav-group-chevron expanded" : "nav-group-chevron"} />
+            </button>}
+            {isOpen && group.items.map(({ key, label, icon: Icon }) => <button key={key}
+              className={"nav-item " + (active === key ? "nav-item-active" : "")}
+              aria-current={active === key ? "page" : undefined} onClick={() => visit(key)}>
               <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
             </button>)}
           </section>;
         })}
       </nav>
-      <div className="sidebar-bottom">
-        <div className="profile-card">
-          <div className="avatar">{(user.employee_name || user.username).slice(0, 1).toUpperCase()}</div>
-          <div className="profile-copy"><div className="profile-name">{user.employee_name || user.username}</div><div className="profile-meta">{user.employee_code}</div><div className="profile-meta">{user.role}</div>{user.phone && <div className="profile-meta">{user.phone}</div>}</div>
-        </div>
-        <button className="account-button" onClick={onChangePassword}><LockKeyhole size={15} />Đổi mật khẩu</button>
-        <button className="logout-button" onClick={onLogout}><LogOut size={16} />Đăng xuất</button>
-      </div>
     </aside>
   </>;
 }
@@ -248,7 +312,7 @@ function ManagementApp() {
   }, []);
   useEffect(() => { if (auth && !auth.permissions.includes(active)) setActive("home"); }, [auth, active]);
   async function logout() {
-    try { await api.logout(); clearSavedActivePage(); setAuth(null); setActive("home"); setNotice(""); }
+    try { await api.logout(); clearSavedActivePage(); setAuth(null); setMenuOpen(false); setActive("home"); setNotice(""); }
     catch (error) { setNotice(error instanceof Error ? error.message : "Không thể đăng xuất."); }
   }
   if (checking) return <main className="loading-screen"><div className="loading-spinner" /><span>Đang kiểm tra phiên đăng nhập...</span></main>;
@@ -256,18 +320,17 @@ function ManagementApp() {
   function navigateTo(page: PageKey, selection: typeof target = {}) {
     if (!auth || !auth.permissions.includes(page)) return;
     setTarget(selection);
+    window.scrollTo(0, 0);
     saveActivePage(page);
     setActive(page);
   }
 
   return <div className="app-shell">
-    <Sidebar user={auth.user} permissions={auth.permissions} active={active} onNavigate={navigateTo} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
+    <Navigation onOpen={() => setMenuOpen(true)} user={auth.user} permissions={auth.permissions} active={active} onNavigate={navigateTo} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-area">
-      <header className="topbar">
-        <button className="icon-button menu-toggle" aria-label="Mở menu" onClick={() => setMenuOpen(true)}><Menu size={21} /></button>
-        <h1 className="topbar-page-title">{pageTitles[active]}</h1>
-      </header>
       <div className="page-content">
+        {active !== "online_orders" && (active !== "home" || !auth.permissions.includes("online_orders")) &&
+          <h1 className="topbar-page-title">{pageTitles[active]}</h1>}
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         {active === "home" ? (
           auth.permissions.includes("online_orders")

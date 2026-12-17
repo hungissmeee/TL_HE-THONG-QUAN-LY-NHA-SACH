@@ -1,0 +1,37 @@
+/* Shared by the storefront and the staff application. */
+:root {
+  --lv-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --lv-ink: #302b2b;
+  --lv-secondary: #57494a;
+  --lv-muted: #76696a;
+  --lv-red: #b51f2b;
+  --lv-red-dark: #8f1722;
+  --lv-red-soft: #fff0f1;
+  --lv-strip: #aa1824;
+  --lv-active: #bd202d;
+  --lv-divider: #e8e2e1;
+  --lv-shadow: 0 12px 30px rgba(75, 33, 34, .075);
+}
+.shop-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  color: #2b2929;
+}
+.shop-brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border: 3px solid #f8dfe1;
+  border-radius: 50%;
+  background: #ba1f2d;
+  color: white;
+}
+.shop-brand-mark b { font: 700 20px var(--lv-font); letter-spacing: -1px; }
+.shop-brand > span:last-child { text-align: left; }
+.shop-brand b { display: block; font: 700 17px/1.55 var(--lv-font); letter-spacing: .35px; }
+.shop-brand small { display: block; margin-top: 2px; font-size: 10px; letter-spacing: .5px; color: #897d7e; }
