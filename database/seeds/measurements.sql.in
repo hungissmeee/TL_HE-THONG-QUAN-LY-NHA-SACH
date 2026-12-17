@@ -1,0 +1,52 @@
+/*
+    BookHub P1.2 | Bổ sung số đo cho danh mục mẫu đã nạp từ file 01.
+    Sao lưu và kiểm tra bốn cột số đo trong dbo.SAN_PHAM trước khi chạy bằng quyền quản trị.
+    Chỉ điền ô NULL, kể cả ô đã được xóa thủ công. Không tạo sản phẩm.
+    Số đo tính cho một đơn vị bán, chưa tính bao bì. Có giá trị ước tính,
+    đặc biệt là độ dày sách. Xem database/seeds/README.md trước khi dùng.
+*/
+/*BEGIN*/
+    DECLARE @Mau TABLE (
+        MASP varchar(20) PRIMARY KEY, TENSP nvarchar(150) NOT NULL, DVT nvarchar(30) NOT NULL,
+        LaSach bit NOT NULL, KHOI_LUONG_G int, DAI_MM int,
+        RONG_MM int, CAO_MM int
+    );
+    INSERT @Mau VALUES
+/*MEASUREMENTS*/;
+
+    IF (SELECT COUNT(*) FROM @Mau) <> 500
+        THROW 52120, N'Danh sách số đo không đủ 500 sản phẩm.', 1;
+
+    -- Mã SP có thể đã được dùng cho sản phẩm khác. Không so khớp theo giá hay tồn kho.
+    DECLARE @Khop TABLE (MASP varchar(20) PRIMARY KEY);
+    INSERT @Khop
+    SELECT m.MASP
+    FROM @Mau m JOIN dbo.SAN_PHAM s WITH (UPDLOCK, HOLDLOCK) ON s.MASP=m.MASP
+    WHERE s.IS_DELETED=0
+      AND s.TENSP=m.TENSP COLLATE Latin1_General_100_BIN2
+      AND s.DVT=m.DVT COLLATE Latin1_General_100_BIN2
+      AND ((m.LaSach=1 AND EXISTS (SELECT 1 FROM dbo.SACH b WHERE b.MASP=m.MASP))
+        OR (m.LaSach=0 AND EXISTS (SELECT 1 FROM dbo.SAN_PHAM_KHAC k WHERE k.MASP=m.MASP)));
+
+    DECLARE @soKhop int=@@ROWCOUNT;
+    IF @soKhop=0
+        THROW 52121, N'Không có sản phẩm mẫu trùng khớp. Hãy kiểm tra CSDL đã chọn.', 1;
+
+    UPDATE s
+    SET KHOI_LUONG_G=COALESCE(s.KHOI_LUONG_G,m.KHOI_LUONG_G),
+        DAI_MM=COALESCE(s.DAI_MM,m.DAI_MM),
+        RONG_MM=COALESCE(s.RONG_MM,m.RONG_MM),
+        CAO_MM=COALESCE(s.CAO_MM,m.CAO_MM)
+    FROM dbo.SAN_PHAM s
+    JOIN @Khop k ON k.MASP=s.MASP
+    JOIN @Mau m ON m.MASP=s.MASP
+    WHERE (s.KHOI_LUONG_G IS NULL AND m.KHOI_LUONG_G IS NOT NULL)
+       OR (s.DAI_MM IS NULL AND m.DAI_MM IS NOT NULL)
+       OR (s.RONG_MM IS NULL AND m.RONG_MM IS NOT NULL)
+       OR (s.CAO_MM IS NULL AND m.CAO_MM IS NOT NULL);
+    DECLARE @boSung int=@@ROWCOUNT;
+    IF @soKhop<500
+        SELECT MASP, TENSP AS TenTrongDanhMucMau FROM @Mau
+        WHERE MASP NOT IN (SELECT MASP FROM @Khop) ORDER BY MASP;
+    SELECT @boSung AS DaBoSung, @soKhop-@boSung AS GiuNguyen, 500-@soKhop AS BoQua;
+/*END*/

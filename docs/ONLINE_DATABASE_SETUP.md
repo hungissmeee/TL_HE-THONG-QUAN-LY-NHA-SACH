@@ -89,6 +89,8 @@ GO
 
 Shop tự lấy số đo từ `SAN_PHAM` khi tính cước. Thông số còn trống dùng [cấu hình mặc định](GHN_SETUP.md#thông-số-và-giới-hạn). Việc nâng cấp giữ nguyên đơn và phí đã chốt.
 
+Nếu đã nạp danh mục mẫu SP001–SP500 trước khi có số đo, có thể [bổ sung các ô còn trống](../database/seeds/README.md#bổ-sung-số-đo-cho-danh-mục-đã-nạp) mà không nạp lại sản phẩm và giao dịch.
+
 ## Kiểm tra sau khi cài
 
 1. Làm theo [hướng dẫn cấu hình ứng dụng](../README.md) và [hướng dẫn GHN](GHN_SETUP.md). Giữ thông tin xác thực ngoài mã nguồn.

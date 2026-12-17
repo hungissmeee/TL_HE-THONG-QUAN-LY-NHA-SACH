@@ -69,12 +69,22 @@ def render(template: str, **tokens: str) -> str:
     return sql
 
 
+def measurements(row: dict[str, str]) -> tuple[int | None, ...]:
+    return tuple(int(row[k]) if row[k] else None for k in MEASUREMENT_LIMITS)
+
+
 def catalog_sql() -> str:
     return render("catalog.sql.in", PRODUCTS=sql_values(
         (r["id"], r["title"], r["unit"], int(r["price"]), r["category"], r["genre"],
          r["author"], r["publisher"], r["brand"], int(r["year"]) if r["year"] else None,
-         r["isbn"], r["barcode"], r["variant"], r["url"],
-         *(int(r[k]) if r[k] else None for k in MEASUREMENT_LIMITS)) for r in read_catalog()
+         r["isbn"], r["barcode"], r["variant"], r["url"], *measurements(r)) for r in read_catalog()
+    ))
+
+
+def measurements_sql() -> str:
+    return render("measurements.sql.in", MEASUREMENTS=sql_values(
+        (r["id"], r["title"], r["unit"], int(bool(r["publisher"])), *measurements(r))
+        for r in read_catalog()
     ))
 
 
@@ -108,11 +118,19 @@ def demo_sql(password: str) -> str:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Thư mục xuất bên ngoài Git")
-    parser.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
+    mode.add_argument("--measurements-only", action="store_true",
+                      help="Chỉ tạo tệp bổ sung số đo còn thiếu cho danh mục đã nạp")
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(ROOT):
         parser.error("Chọn thư mục ngoài dự án để tránh đưa tài khoản mẫu lên Git.")
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.measurements_only:
+        path = args.output / "BoSungSoDo.sql"
+        path.write_text(measurements_sql(), encoding="utf-8-sig")
+        print(path.resolve())
+        return
     (args.output / "01_BookHub_DanhMuc.sql").write_text(catalog_sql(), encoding="utf-8-sig")
     if args.demo:
         sql = demo_sql(getpass("Mật khẩu tài khoản thử nghiệm: "))

@@ -270,10 +270,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
     def test_catalog_and_optional_transactions_are_independent_and_repeatable(self):
         from backend.online_security import verify_password
-        from scripts.bookhub_seed import catalog_sql, demo_sql
+        from scripts.bookhub_seed import catalog_sql, demo_sql, measurements_sql
 
         password = temporary_password()
-        catalog, demo = catalog_sql(), demo_sql(password)
+        catalog, demo, update = catalog_sql(), demo_sql(password), measurements_sql()
         self.assertNotIn(password, demo)
         for with_admin in (True, False):
             with self.subTest(with_admin=with_admin):
@@ -297,6 +297,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
                 before = employees()
                 self.assertEqual(len(before), int(with_admin))
+                with self.assertRaisesRegex(RuntimeError, "52121"):
+                    execute_batches(db, update, "measurements without catalog")
                 with self.assertRaisesRegex(RuntimeError, "52111"):
                     execute_batches(db, demo, "demo without catalog")
                 cursor.execute("INSERT dbo.TAC_GIA(MATG,TENTG) VALUES ('CI-AUTHOR',N'Gosho Aoyama');")
@@ -393,7 +395,46 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 """).fetchone()[0], 0)
                 self.check_seed_codes(cursor, rename["CSDLQLNHASACH"], with_admin)
                 self.check_seed_integrity(cursor, with_admin)
+                self.check_seed_measurements(db, cursor, update)
                 cursor.close()
+
+    def check_seed_measurements(self, db, cursor, update):
+        from backend.ghn_orders import measured_items
+        from scripts.bookhub_seed import MEASUREMENT_LIMITS, read_catalog
+
+        def measurements():
+            return {code: tuple(values) for code, *values in cursor.execute("""
+                SELECT MASP, KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM FROM dbo.SAN_PHAM;
+            """)}
+
+        def backfill():
+            return tuple(execute_batches(db, update, "backfill measurements")[0])
+
+        expected = {r["id"]: tuple(int(r[k]) for k in MEASUREMENT_LIMITS) for r in read_catalog()}
+        self.assertEqual(measurements(), expected)
+        stock = "SELECT MASP, GIABAN, GIANHAP, SLTON, VAT FROM dbo.SAN_PHAM ORDER BY MASP"
+        orders = "SELECT MADH, PHI_VAN_CHUYEN, TRANGTHAI FROM dbo.DON_HANG_ONLINE ORDER BY MADH"
+        before = [cursor.execute(q).fetchall() for q in (stock, orders)]
+        # Simulate the former catalog after loading the demo and processing orders.
+        cursor.execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=NULL, DAI_MM=NULL, RONG_MM=NULL, CAO_MM=NULL")
+        self.assertEqual(backfill(), (500, 0, 0))
+        self.assertEqual(measurements(), expected)
+        self.assertEqual(backfill(), (0, 500, 0))
+        self.assertEqual(measured_items(cursor, {"SP068": 2}), [
+            (2, dict(weight_g=135, length_mm=176, width_mm=113, height_mm=11)),
+        ])
+
+        cursor.execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=321, RONG_MM=NULL WHERE MASP='SP001'")
+        cursor.execute("UPDATE dbo.SAN_PHAM SET DAI_MM=NULL, TENSP=N'Khác' WHERE MASP='SP002'")
+        cursor.execute("UPDATE dbo.SAN_PHAM SET DAI_MM=NULL, IS_DELETED=1 WHERE MASP='SP003'")
+        cursor.execute("UPDATE dbo.SAN_PHAM SET DAI_MM=NULL, DVT=N'Hộp' WHERE MASP='SP471'")
+        self.assertEqual(backfill(), (1, 496, 3))
+        self.assertEqual(backfill(), (0, 497, 3))
+        actual = measurements()
+        self.assertEqual(actual["SP001"], (321, *expected["SP001"][1:]))
+        for code in ("SP002", "SP003", "SP471"):
+            self.assertIsNone(actual[code][1])
+        self.assertEqual([cursor.execute(q).fetchall() for q in (stock, orders)], before)
 
     def check_seed_integrity(self, cursor, with_admin):
         violations = {

@@ -1,5 +1,21 @@
 # Dữ liệu BookHub
 
+## Bổ sung số đo cho danh mục đã nạp
+
+Tại thư mục gốc dự án, chạy lệnh sau với Python 3.11 trở lên. Lệnh chỉ xuất tệp SQL, không kết nối CSDL và không ghi lại các file 01, 02.
+
+```powershell
+python -m scripts.bookhub_seed ../bookhub-data --measurements-only
+```
+
+1. Sao lưu CSDL và kiểm tra bảng `dbo.SAN_PHAM` đã có bốn cột `KHOI_LUONG_G`, `DAI_MM`, `RONG_MM`, `CAO_MM`. Nếu thiếu, thực hiện [cập nhật P1.2](../../docs/ONLINE_DATABASE_SETUP.md#cập-nhật-p12) trước.
+2. Trong SSMS, mở `BoSungSoDo.sql` theo đường dẫn vừa in ra, chọn đúng CSDL BookHub và chạy toàn bộ tệp bằng tài khoản quản trị CSDL. **Không cần chạy lại file 01, file 02 hoặc bộ cài.**
+3. Xem dòng kết quả. `DaBoSung` đếm sản phẩm vừa được điền thêm, `GiuNguyen` đếm sản phẩm khớp nhưng không cần cập nhật và `BoQua` đếm mã mẫu không khớp. Với 500 sản phẩm chưa có số đo, kết quả lần đầu là `500, 0, 0`. Chạy lại ngay sẽ ra `0, 500, 0`.
+
+Tệp chỉ điền ô `NULL` (kể cả ô đã xóa thủ công) cho sản phẩm đang sử dụng, khớp mã, tên, đơn vị tính và loại sách hoặc sản phẩm khác. Danh sách mã bỏ qua, nếu có, xuất hiện trước dòng kết quả. Giá, tồn kho, khách hàng, đơn và phí đã chốt được giữ nguyên. Có thể kiểm tra và sửa số đo thực tế tại **Admin → Sản phẩm → Chỉnh sửa**.
+
+## Tạo bộ dữ liệu mới
+
 Chạy từ thư mục gốc dự án với Python 3.11 trở lên và các thư viện của backend.
 
 ```sh
@@ -8,7 +24,7 @@ python -m scripts.bookhub_seed ../bookhub-data --demo
 
 Bỏ `--demo` nếu chỉ cần danh mục. Khi có `--demo`, nhập mật khẩu khách thử nghiệm khi được hỏi. Không lưu mật khẩu hoặc file đã tạo lên Git. Chạy lại công cụ sẽ ghi lại các file trong thư mục đích.
 
-Khi tạo danh mục mới, `catalog.csv` có thể kèm các cột `KHOI_LUONG_G`, `DAI_MM`, `RONG_MM`, `CAO_MM`. Công cụ tự lấy số nguyên theo gram và milimét, bỏ trống thông số chưa biết. Danh mục mẫu chưa có số đo. Shop dùng [cấu hình mặc định](../../docs/GHN_SETUP.md#thông-số-và-giới-hạn) cho phần còn thiếu. Chạy lại file 01 trên danh mục đã đủ 500 sản phẩm sẽ giữ nguyên dữ liệu cũ.
+File 01 lấy đủ bốn số đo cho 500 sản phẩm từ `catalog.csv`. Nếu tùy chỉnh danh mục, nhập số nguyên theo gram và milimét hoặc bỏ trống thông số chưa biết. Shop dùng [cấu hình mặc định](../../docs/GHN_SETUP.md#thông-số-và-giới-hạn) cho phần còn thiếu. Chạy lại file 01 trên danh mục đã đủ 500 sản phẩm sẽ giữ nguyên dữ liệu cũ.
 
 ## Nhập bằng SQL Server Management Studio
 
@@ -32,6 +48,25 @@ Hai file dùng giao dịch riêng. Khi đã nạp đủ, chạy lại đúng hai
 Tác giả, thể loại, nhà xuất bản, thương hiệu và danh mục sách lần lượt dùng tiền tố TG, TL, NXB, TH, DMS và tối thiểu ba chữ số. Nếu đã có tên đang sử dụng thì giữ mã cũ. Mã mới nối tiếp số lớn nhất, kể cả mã đã xóa mềm.
 
 Mã khách gồm KH và 18 ký tự đầu của UUID4 dạng hex viết hoa. Mã đơn online gồm DH và 20 ký tự đầu theo cùng quy tắc. SQL Server tự cấp các khóa IDENTITY.
+
+## Nguồn và cách ước tính số đo
+
+Các số đo dùng để thử tính cước GHN cho **một đơn vị bán**, chưa cộng bao bì vận chuyển. Cạnh dài và cạnh ngắn của mặt đáy lần lượt là `DAI_MM` và `RONG_MM`. `CAO_MM` là độ dày sách hoặc chiều cao món hàng khi xếp. Cân và đo lại trước khi dùng để gửi hàng thật.
+
+| Mã mẫu | Căn cứ |
+| --- | --- |
+| SP001–SP378 | Khổ và số trang tham khảo theo từng bộ Kim Đồng. Lấy khối lượng theo đúng biến thể `variant` của mỗi tập. |
+| SP379 | Ước tính cả bốn số đo theo [tập 16 cùng bộ Takagi](https://nxbkimdong.com.vn/nhat-quy-nhi-ma-thu-ba-takagi-tap-16-tang-kem-postcard) do chưa xác minh được tập 1. |
+| SP380 | Khổ, số trang và khối lượng theo trang Hikaru của sản phẩm. |
+| SP381–SP434 | Khổ và số trang theo NXB Trẻ. Ước tính khối lượng từ diện tích giấy, số tờ và bìa. SP392 được hiểu là khổ 10 × 14,5 cm. |
+| SP435–SP470 | Khổ, khối lượng và số trang theo trang từng cuốn của Kim Đồng. |
+| SP471–SP500 | Dùng bảng thông số Thiên Long nếu có. Phần lớn kích thước là ước tính theo loại hàng. SP487 và SP496 làm tròn lên mm và g. SP491–SP493 dùng chiều dài công bố. |
+
+Độ dày của toàn bộ sách là ước tính. Tính một tờ cho hai trang, khoảng 0,10 mm mỗi tờ, cộng 1 mm cho bìa mềm hoặc 5 mm cho bìa cứng. Với SP383, SP403, SP405 và SP406, giả định bìa cứng và giấy in màu 0,12 mm mỗi tờ. Làm tròn lên mm.
+
+Khối lượng ước tính cho sách NXB Trẻ dùng giấy 70 g/m² hoặc 120 g/m² cho bốn bản in màu trên. Cộng phần bìa theo diện tích một mặt nhân 600 g/m² cho bìa mềm hoặc 3.500 g/m² cho bìa cứng, thêm 5 g cho gáy rồi làm tròn lên bội số 5 g. SP433 tính theo bìa cứng.
+
+SP488 ước tính theo bút gel cùng loại. SP494 và SP495 lấy 100 g chia cho 10 viên theo [gói gôm Thiên Long](https://thienlong.vn/products/combo-10-gom-tay-thien-long-nhieu-mau-ma-hoa-tiet). SP497 và SP499 tính theo cả hộp. Riêng SP499 dùng khối lượng vận chuyển 200 g của biến thể 20 cây do bảng mô tả ghi 50 g. Cần cân lại hộp này.
 
 ## Nguồn danh mục
 
