@@ -111,17 +111,19 @@ def list_shops() -> int:
     if not account:
         raise SetupError("Kiểm tra biến " + ", ".join(invalid) + " trong .env.")
     print(f"[GHN] Đang tra cửa hàng trên {account.environment}.")
-    active = sorted({int(shop["_id"]) for shop in shops_for_account(account) if str(shop.get("status")) == "1"})
+    active = {int(shop["_id"]): shop for shop in shops_for_account(account) if str(shop.get("status")) == "1"}
     if not active:
         raise SetupError("Tài khoản chưa có cửa hàng đang hoạt động. Liên hệ GHN để kiểm tra điểm lấy hàng.")
     if len(active) > 1:
         print("[GHN] Có nhiều cửa hàng. Chỉ chọn một dòng ứng với đúng kho lấy hàng.")
-    for shop_id in active:
+    for shop_id, shop in sorted(active.items()):
+        missing = missing_pickup_fields(shop)
+        print("Hồ sơ thiếu " + ", ".join(missing) if missing else "Có đủ thông tin kho lấy hàng")
         print(f"BOOKSTORE_GHN_SHOP_ID={shop_id}")
     return 0
 
 
-def check_shop(config: ghn.Config) -> None:
+def check_shop(config: ghn.Config) -> dict:
     matched_client = False
     for shop in shops_for_account(config):
         if str(shop.get("client_id")) == str(config.shop_id):
@@ -129,7 +131,7 @@ def check_shop(config: ghn.Config) -> None:
         if int(shop["_id"]) == config.shop_id:
             if str(shop.get("status")) != "1":
                 raise SetupError("Cửa hàng GHN chưa ở trạng thái hoạt động.")
-            return
+            return shop
     if matched_client:
         raise SetupError(
             "BOOKSTORE_GHN_SHOP_ID đang là mã khách hàng (client_id). "
@@ -141,29 +143,76 @@ def check_shop(config: ghn.Config) -> None:
     )
 
 
+def missing_pickup_fields(shop: dict) -> list[str]:
+    missing = [key for key in ("name", "phone", "address")
+               if not isinstance(shop.get(key), str) or not shop[key].strip()]
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", str(shop.get("district_id"))):
+        missing.append("district_id")
+    ward = shop.get("ward_code")
+    if not isinstance(ward, str) or not ward.strip("0 "):
+        missing.append("ward_code")
+    return missing
+
+
+def check_services(config: ghn.Config, district: int, route: dict, service: int) -> None:
+    print("[GHN] Đang kiểm tra dịch vụ từ kho đã đăng ký đến địa chỉ mẫu.")
+    try:
+        services = ghn.request(config, ghn.SERVICES_PATH, body={
+            "shop_id": config.shop_id, "from_district": district, **route,
+        })
+    except HTTPException as exc:
+        # A secondary check must not hide the result of the fee endpoint used by checkout.
+        if isinstance(exc, ghn.RejectedRequest) and exc.http_status in (401, 403, 429):
+            raise
+        print(f"[GHN] {exc.detail}")
+        if isinstance(exc, ghn.RejectedRequest):
+            print_rejection(exc)
+        return
+    if any(item.get("service_type_id") == service for item in services):
+        print("[GHN] GHN có dịch vụ hàng nhẹ cho tuyến mẫu.")
+    else:
+        print("[GHN] GHN chưa liệt kê dịch vụ hàng nhẹ cho tuyến mẫu. Kiểm tra địa chỉ kho và bảng giá trên GHN.")
+
+
+def print_rejection(exc: ghn.RejectedRequest) -> None:
+    print(f"[GHN] HTTP {exc.http_status} | code_message = {exc.ghn_code or 'không có mã chuẩn'}")
+    if exc.ghn_code == "SHOP_INFO_ERROR":
+        print("[GHN] Kiểm tra hồ sơ và địa chỉ lấy hàng của đúng Shop ID trên GHN. "
+              "Nếu đã đủ thông tin, nhờ GHN kiểm tra quyền tính phí của cửa hàng ở môi trường này.")
+
+
 def check_api(config: ghn.Config) -> bool:
     print(f"[GHN] Đang kiểm tra tài khoản trên {config.environment}.")
-    # Listing shops is diagnostic only. Checkout calls the catalog and fee APIs directly.
-    verified = False
+    shop = None
+    district = None
     try:
-        check_shop(config)
-        verified = True
+        shop = check_shop(config)
         print("[GHN] Token truy cập được cửa hàng đang hoạt động.")
+        missing = missing_pickup_fields(shop)
+        if "district_id" not in missing:
+            district = int(shop["district_id"])
+        if missing:
+            print("[GHN] Hồ sơ kho thiếu hoặc sai định dạng các trường " + ", ".join(missing) + ".")
+            if config.environment == "staging":
+                print("[GHN] Chọn hoặc đăng ký kho thử nghiệm bằng python -m backend.setup_ghn_shop.")
     except ghn.InvalidResponse as exc:
         print(f"[GHN] {exc.detail}")
         print("[GHN] Chưa xác minh được cửa hàng qua danh sách. Sẽ thử trực tiếp luồng lấy phí.")
     print("[GHN] Đang tra địa chỉ mẫu GHN.")
     # Public example from GHN Calculate Fee. Never read a real customer's address.
     _, _, route = ghn.destination(config, "Hồ Chí Minh", "Phường Vũng Tàu", "15 Thùy Vân")
-    print("[GHN] Đã tra được tỉnh và phường. Đang tính phí COD cho một sản phẩm.")
+    print("[GHN] Đã tra được tỉnh và phường.")
     package = ghn.parcel(1, Decimal(150000))
+    if district:
+        check_services(config, district, route, package["service_type_id"])
+    print("[GHN] Đang tính phí COD cho một sản phẩm.")
     started = time.monotonic()
     try:
         fee = ghn.calculate_fee(config, route, package, 150000, "COD")
     finally:
         print(f"[GHN] Thời gian tính phí COD {time.monotonic() - started:.2f} giây.")
     print(f"[GHN] Đã lấy được phí mẫu {fee} đồng. Không tạo vận đơn.")
-    return verified
+    return shop is not None
 
 
 def main(argv=None) -> int:
@@ -186,6 +235,9 @@ def main(argv=None) -> int:
         return int(bool(errors))
     except SetupError as exc:
         print(f"[GHN] {exc}")
+    except ghn.RejectedRequest as exc:
+        print(f"[GHN] {exc.detail}")
+        print_rejection(exc)
     except HTTPException as exc:
         print(f"[GHN] {exc.detail}")
     return 1

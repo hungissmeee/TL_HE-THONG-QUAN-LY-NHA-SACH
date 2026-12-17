@@ -16,10 +16,25 @@ Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env
 ## Khi chỉ thấy Token và mã Client
 
 1. Ở máy chạy backend, giữ `BOOKSTORE_GHN_ENV=staging` và đặt Token API thử nghiệm trong `.env`. Có thể để trống `BOOKSTORE_GHN_SHOP_ID` khi tra mã.
-2. Chạy `python -m backend.check_ghn --shops` tại thư mục gốc. Lệnh gọi [Lấy Shop](https://developer.ghn.dev/vi/docs/shop/get-shop) bằng Token. Lệnh chỉ in mã cửa hàng đang hoạt động trên máy của bạn, không cần SQL và không sửa tệp.
+2. Chạy `python -m backend.check_ghn --shops` tại thư mục gốc. Lệnh gọi [Lấy Shop](https://developer.ghn.dev/vi/docs/shop/get-shop) bằng Token. Lệnh in mã cửa hàng đang hoạt động và tên trường còn thiếu của từng kho, không cần SQL và không sửa tệp.
 3. Nếu có dòng `BOOKSTORE_GHN_SHOP_ID=...`, thay dòng tương ứng trong `.env`. Nếu có nhiều dòng, đối chiếu đúng điểm lấy hàng trước khi chọn một mã. Trường `client_id` là mã tài khoản, trường `_id` của từng shop mới là mã cần dùng.
 4. Nếu danh sách trống, hãy kiểm tra thông tin điểm lấy hàng trên [5sao Staging](https://5sao.ghn.dev/). Khi chưa có điểm lấy hàng và không thấy tùy chọn tạo, liên hệ [hỗ trợ GHN](https://ghn.vn/pages/lien-he) để kiểm tra cửa hàng đầu tiên cho tài khoản thử nghiệm. [API tạo thêm cửa hàng](https://developer.ghn.dev/vi/docs/shop/create-shop) yêu cầu một cửa hàng đang hoạt động. Không dùng mã Client hoặc mã ví dụ để thay thế.
 5. Chạy `python -m backend.check_ghn --api`. Khi lấy phí thử thành công, khởi động lại backend và lấy lại phí trong Shop.
+
+## Kho staging chưa có địa chỉ lấy hàng
+
+Cửa hàng có thể đang hoạt động nhưng thiếu `address`, `district_id` và `ward_code`. Nếu gặp `SHOP_INFO_ERROR` khi tính phí, hãy kiểm tra các trường này. Giữ Shop ID đang hoạt động trong `.env` để GHN xác nhận quyền đăng ký kho. Chạy tại thư mục gốc dự án trên máy của bạn.
+
+```powershell
+python -m backend.setup_ghn_shop
+```
+
+1. Nếu có kho đủ thông tin, nhập đúng Shop ID trong danh sách để thử phí với kho đó. Chọn `MOI` khi cần điểm lấy hàng khác. Nếu chưa có kho đủ thông tin, lệnh chuyển thẳng đến bước chọn địa chỉ.
+2. Chọn số thứ tự tỉnh/thành, quận/huyện và phường/xã trong danh mục GHN có hỗ trợ lấy hàng. [API đăng ký kho](https://developer.ghn.dev/vi/docs/shop/create-shop) dùng danh mục ba cấp. Địa chỉ giao của khách vẫn dùng hai cấp.
+3. Nhập số nhà và đường. Nhấn Enter ở phần tên và số điện thoại để dùng lại thông tin của cửa hàng hiện tại, hoặc nhập thông tin liên hệ của kho. Kiểm tra địa chỉ rồi gõ `TAO` để gửi yêu cầu tạo thêm một kho trong tài khoản thử nghiệm. Lệnh giữ nguyên kho cũ, không tạo vận đơn và từ chối chạy trên production.
+4. Giữ lại dòng `BOOKSTORE_GHN_SHOP_ID=...` trên máy. Lệnh tự thử tính phí COD với mã vừa chọn hoặc đăng ký. Nếu nhận được phí mẫu và không còn đơn đang giao ở kho cũ, thay dòng tương ứng trong `.env` bằng dòng đã in. Chạy `python -m backend.check_ghn --api` để kiểm tra lại cấu hình và khởi động lại backend.
+
+Nếu mất kết nối sau khi xác nhận, dùng `python -m backend.check_ghn --shops` trước khi thử lại để tránh tạo trùng. Nếu mã mới đã xuất hiện, chọn lại kho đó để thử phí. Nếu GHN từ chối đăng ký dù đã có Shop ID đang hoạt động, liên hệ GHN để cập nhật điểm lấy hàng trên staging. Không gửi ảnh màn hình có địa chỉ, số điện thoại, mã cửa hàng hoặc Token.
 
 ## Khi Shop báo “GHN tạm thời chưa sẵn sàng”
 
@@ -33,13 +48,15 @@ Trên máy chạy backend, mở PowerShell ở thư mục gốc dự án. Dùng 
 
 ## Khi GHN từ chối yêu cầu
 
-Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mục gốc. Lệnh kiểm tra cả SQL và API GHN ở đúng môi trường cấu hình. Lệnh dùng [Get Shop](https://developer.ghn.vn/en/docs/shop/get-shop) để đối chiếu cửa hàng, tra tỉnh và phường rồi tính phí COD cho một sản phẩm theo kích thước trong cấu hình. Địa chỉ thử lấy từ [ví dụ tính phí của GHN](https://developer.ghn.vn/en/docs/order/calculate-fee). Lệnh không lấy dữ liệu khách hàng, không tạo vận đơn và không đổi môi trường.
+Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mục gốc. Lệnh kiểm tra cả SQL và API GHN ở đúng môi trường cấu hình. Lệnh dùng [Get Shop](https://developer.ghn.vn/en/docs/shop/get-shop) để đối chiếu cửa hàng và báo trường hồ sơ còn thiếu. Khi có mã quận của kho, lệnh tra thêm [dịch vụ theo tuyến](https://developer.ghn.vn/vi/docs/master-data/get-service). Bước tính phí COD dùng một sản phẩm theo kích thước trong cấu hình và [địa chỉ mẫu của GHN](https://developer.ghn.vn/en/docs/order/calculate-fee). Lệnh không lấy dữ liệu khách hàng, không tạo kho hay vận đơn và không đổi môi trường.
 
 | Kết quả | Cách xử lý |
 |---|---|
 | GHN từ chối xác thực | Dùng [Token API](https://developer.ghn.vn/en/docs/token/get-token) cùng môi trường với Shop. Nếu đã giới hạn IP, đối chiếu IP công cộng của máy chạy backend với danh sách cho phép. |
 | Danh sách cửa hàng trống | Kiểm tra tài khoản đã [tạo cửa hàng lấy hàng](https://developer.ghn.vn/en/docs/shop/create-shop) đúng môi trường chưa. Lệnh vẫn thử lấy phí theo đúng cách Shop đang dùng. Nếu có phí nhưng danh sách trống, lệnh trả mã 1 vì chưa xác nhận được cửa hàng. |
 | Không thấy cửa hàng hoặc `CLIENT_NOT_OWNER_OF_SHOP` | Kiểm tra `BOOKSTORE_GHN_SHOP_ID` là mã cửa hàng đang hoạt động (`_id`), tránh nhầm với mã khách hàng (`client_id`). Đối chiếu quyền của tài khoản lấy Token. |
+| `SHOP_INFO_ERROR` | Kiểm tra hồ sơ kho ở trên. Nếu đủ thông tin mà vẫn lỗi, nhờ GHN kiểm tra điểm lấy hàng và quyền tính phí của cửa hàng trong đúng môi trường. |
+| `ROUTE_NOT_FOUND_SERVICE` hoặc `SERVICE_NOT_FOUND_CONFIG_FEE` | Kiểm tra khu vực lấy và giao hàng, dịch vụ hàng nhẹ và bảng giá của cửa hàng với GHN. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
 | `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |
 | `ReadTimeout` hoặc `ConnectTimeout` khi tính phí | Xem thời gian và kết quả cuối của lệnh. Nếu vẫn lỗi 504, thử lấy phí lại sau. Khi cửa hàng và địa chỉ đã được xác nhận, không cần cài lại SQL. |
@@ -81,7 +98,7 @@ Thông số khi lấy phí được giữ trên đơn. Nếu kiện thực tế 
 
 ## Kiểm tra kỹ thuật
 
-Chạy `python -m unittest tests.test_ghn -v` ở gốc dự án. Trong thư mục web, chạy `npm run build`, `npm run test:e2e -- -g GHN` và `npm run test:shop:e2e -- -g GHN` sau khi cài Chromium cho Playwright. Workflow SQL Server chạy kịch bản [ghn_sql.py](../tests/ghn_sql.py) trên database tạm, dùng phản hồi HTTP giả lập của GHN. Không chạy bộ tích hợp SQL Server trên máy chủ có dữ liệu cần giữ.
+Chạy `python -m unittest tests.test_ghn tests.test_setup_ghn_shop -v` ở gốc dự án. Trong thư mục web, chạy `npm run build`, `npm run test:e2e -- -g GHN` và `npm run test:shop:e2e -- -g GHN` sau khi cài Chromium cho Playwright. Workflow SQL Server chạy kịch bản [ghn_sql.py](../tests/ghn_sql.py) trên database tạm, dùng phản hồi HTTP giả lập của GHN. Không chạy bộ tích hợp SQL Server trên máy chủ có dữ liệu cần giữ.
 
 ## Tài liệu API GHN
 

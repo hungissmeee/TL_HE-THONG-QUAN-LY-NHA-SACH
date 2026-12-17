@@ -58,6 +58,20 @@ def check_ghn(case, app, execute_file):
         case.assertEqual(delayed.status_code, 504, delayed.text)
         case.assertNotIn("quote", delayed.json())
         case.assertEqual(cart, shop.get(store + "/cart").json())
+
+        def shop_info_error(method, url, **kwargs):
+            if url.endswith("/fee"):
+                return httpx.Response(400, json={"code": 400, "code_message": "SHOP_INFO_ERROR",
+                                                 "message": "private warehouse information"})
+            return provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", shop_info_error):
+            rejected = shop.post(quote_path, json=address, headers=headers)
+        case.assertEqual(rejected.status_code, 503, rejected.text)
+        case.assertNotIn("quote", rejected.json())
+        case.assertNotIn("private", rejected.text)
+        case.assertNotIn("SHOP_INFO_ERROR", rejected.text)
+        case.assertEqual(cart, shop.get(store + "/cart").json())
         quoted = shop.post(quote_path, json=address, headers=headers)
         case.assertEqual(quoted.status_code, 200, quoted.text)
         case.assertEqual(quoted.json()["total"], 171800)

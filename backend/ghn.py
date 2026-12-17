@@ -23,12 +23,19 @@ GATEWAYS = {
 QUOTE_SECONDS = 600
 TRACKING = re.compile(r"[a-zA-Z0-9_-]{1,100}")
 SHOP_LIST = "/v2/shop/all"
+SHOP_REGISTER = "/v2/shop/register"
 FEE_PATH = "/v2/shipping-order/fee"
+SERVICES_PATH = "/v2/shipping-order/available-services"
 logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
     SHOP_LIST: "kiểm tra cửa hàng",
+    SHOP_REGISTER: "đăng ký kho lấy hàng",
+    "/master-data/province": "tra tỉnh/thành lấy hàng",
+    "/master-data/district": "tra quận/huyện lấy hàng",
+    "/master-data/ward": "tra phường/xã lấy hàng",
     "/v3/master-data/province/all": "tra tỉnh/thành",
     "/v3/master-data/ward/all-by-province-id": "tra phường/xã",
+    SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
     FEE_PATH: "tính phí",
     "/v2/shipping-order/create": "tạo vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
@@ -89,26 +96,45 @@ class InvalidResponse(HTTPException):
         super().__init__(502, detail)
 
 
-def _rejection(path, status, result):
+class RejectedRequest(HTTPException):
+    """Safe public error plus a machine-readable reason for the local diagnostic."""
+
+    def __init__(self, path, status, result):
+        self.http_status = status
+        code = result.get("code_message")
+        code = code.strip() if isinstance(code, str) else ""
+        self.ghn_code = code if len(code) <= 80 and re.fullmatch(r"[A-Z]+(?:_[A-Z0-9]+)+|UNAUTHORIZED", code) else None
+        super().__init__(*_rejection(path, status, result))
+
+
+def _rejection(path, status, result) -> tuple[int, str]:
     # Only display fixed messages. GHN's free-form message can contain customer data.
     action = OPERATIONS.get(path, "xử lý yêu cầu")
     code = result.get("code_message")
     reason = result.get("code")
     if status == 429 or reason == 429:
-        return HTTPException(503, f"GHN đang giới hạn yêu cầu khi {action}. Vui lòng thử lại sau.")
+        return 503, f"GHN đang giới hạn yêu cầu khi {action}. Vui lòng thử lại sau."
     if code in ("CLIENT_NOT_OWNER_OF_SHOP", "CLIENT_NOT_BELONG_OF_SHOP"):
-        return HTTPException(502, f"GHN từ chối khi {action}. Tài khoản chưa có quyền dùng Shop ID này ({code}).")
+        return 502, f"GHN từ chối khi {action}. Tài khoản chưa có quyền dùng Shop ID này ({code})."
     if code == "SHOP_NO_ACTIVE":
-        return HTTPException(502, f"GHN báo cửa hàng chưa hoạt động khi {action} (SHOP_NO_ACTIVE).")
+        return 502, f"GHN báo cửa hàng chưa hoạt động khi {action} (SHOP_NO_ACTIVE)."
+    if code == "SHOP_INFO_ERROR":
+        return 503, f"GHN chưa xác nhận được thông tin cửa hàng khi {action}. Vui lòng liên hệ nhà sách."
     if status in (401, 403) or reason in (401, 403) or code in ("UNAUTHORIZED", "TOKEN_IS_INVALID"):
-        return HTTPException(502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập.")
+        return 502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập."
+    if code == "PHONE_INVALID" and path == SHOP_REGISTER:
+        return 422, "GHN từ chối số điện thoại của kho. Hãy kiểm tra lại số liên hệ."
     if code == "WARD_IS_INVALID":
-        return HTTPException(422, f"GHN chưa xác định được tuyến khi {action}. Kiểm tra số nhà, đường và phường/xã (WARD_IS_INVALID).")
+        return 422, f"GHN chưa xác định được tuyến khi {action}. Kiểm tra số nhà, đường và phường/xã (WARD_IS_INVALID)."
+    if code == "ROUTE_NOT_FOUND_SERVICE":
+        return 422, f"GHN không có tuyến phù hợp khi {action}. Hãy kiểm tra địa chỉ giao hàng."
+    if code == "SERVICE_NOT_FOUND_CONFIG_FEE":
+        return 503, f"GHN chưa có bảng giá cho tuyến này khi {action}. Vui lòng liên hệ nhà sách."
     if status >= 500 or code == "SERVER_ERROR_COMMON":
-        return HTTPException(502, f"Máy chủ GHN gặp lỗi khi {action}. Vui lòng thử lại sau.")
+        return 502, f"Máy chủ GHN gặp lỗi khi {action}. Vui lòng thử lại sau."
     if code == "USER_ERR_COMMON":
-        return HTTPException(502, f"GHN báo dữ liệu không hợp lệ khi {action} (USER_ERR_COMMON).")
-    return HTTPException(502, f"GHN từ chối khi {action} (HTTP {status}). Vui lòng liên hệ nhà sách.")
+        return 502, f"GHN báo dữ liệu không hợp lệ khi {action} (USER_ERR_COMMON)."
+    return 502, f"GHN từ chối khi {action} (HTTP {status}). Vui lòng liên hệ nhà sách."
 
 
 @dataclass
@@ -129,7 +155,7 @@ def _send(config, path, headers, query, body, budget):
     if path == FEE_PATH:
         budget = budget or FeeBudget()
     else:
-        budget = None  # Never replay a shipment creation or cancellation.
+        budget = None  # Never replay registration, shipment creation or cancellation.
     while True:
         timeout = budget.timeout() if budget else httpx.Timeout(7, connect=3)
         start = time.monotonic()
@@ -158,6 +184,8 @@ def _send(config, path, headers, query, body, budget):
 
 def request(config: Account, path: str, *, query=None, body=None, budget: FeeBudget | None = None):
     """Keep credentials server-side. Never propagate provider payloads containing recipient data."""
+    if path == SHOP_REGISTER and config.environment != "staging":
+        raise HTTPException(403, "Chỉ cho phép đăng ký kho thử nghiệm trên GHN staging.")
     headers = {"Token": config.token, "Content-Type": "application/json"}
     if path != SHOP_LIST:
         if not isinstance(config, Config):
@@ -173,7 +201,7 @@ def request(config: Account, path: str, *, query=None, body=None, budget: FeeBud
             raise InvalidResponse(f"GHN không trả về đối tượng JSON khi {OPERATIONS.get(path, 'xử lý yêu cầu')}.")
         result = {}
     if not response.is_success or result.get("code") != 200:
-        raise _rejection(path, response.status_code, result)
+        raise RejectedRequest(path, response.status_code, result)
     data = result.get("data")
     if path == SHOP_LIST:
         if data is None or isinstance(data, list):
@@ -181,7 +209,7 @@ def request(config: Account, path: str, *, query=None, body=None, budget: FeeBud
         if not isinstance(data, dict):
             raise InvalidResponse("GHN trả về trường data sai định dạng khi liệt kê cửa hàng.")
         return data
-    expected = list if "/master-data/" in path or path.endswith("/cancel") else dict
+    expected = list if "/master-data/" in path or path.endswith("/cancel") or path == SERVICES_PATH else dict
     if not isinstance(data, expected) or (expected is list and not all(isinstance(i, dict) for i in data)):
         raise InvalidResponse()
     return data

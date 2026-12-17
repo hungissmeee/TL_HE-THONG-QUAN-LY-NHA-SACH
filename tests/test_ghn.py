@@ -146,15 +146,16 @@ class GhnTests(unittest.TestCase):
             self.assertNotIn(secret, errors)
         self.assertFalse(self.provider.calls)
 
-    def test_api_check_uses_only_shop_catalog_and_fee_endpoints(self):
+    def test_api_check_verifies_service_for_the_selected_shop_before_quoting_cod(self):
         def ok(data):
             return httpx.Response(200, json={"code": 200, "data": data})
 
         pages = [
             ok({"shops": [{"_id": 2, "client_id": 12345, "address": "private"}], "last_offset": 27}),
-            ok({"shops": [{"_id": 12345, "status": 1, "phone": "private"}]}),
+            ok({"shops": [{"_id": 12345, "status": 1, "district_id": 1452, "phone": "private"}]}),
             ok([{"name": "Hồ Chí Minh", "_id": 1000001, "status": 1}]),
             ok([{"name": "Phường Vũng Tàu", "_id": 1003646, "parent_id": 1000001, "status": 1}]),
+            ok([{"service_id": 53320, "service_type_id": 2}]),
             ok({"total": 20900}), ok({"total": 20900}),
         ]
         with (patch.object(check_ghn, "problems", return_value=[]),
@@ -165,15 +166,67 @@ class GhnTests(unittest.TestCase):
             self.assertEqual(check_ghn.main(["--api"]), 0)
         calls = send.call_args_list
         self.assertEqual([call.args[1].split("/")[-1] for call in calls],
-                         ["all", "all", "all", "all-by-province-id", "fee", "fee"])
+                         ["all", "all", "all", "all-by-province-id", "available-services", "fee", "fee"])
         self.assertNotIn("ShopId", calls[0].kwargs["headers"])
         self.assertEqual(calls[1].kwargs["params"]["offset"], 27)
         self.assertEqual(calls[2].kwargs["headers"]["ShopId"], "12345")
+        service_request = calls[4].kwargs["json"]
+        self.assertEqual(service_request["from_district"], 1452)
+        self.assertEqual(service_request["shop_id"], 12345)
+        self.assertEqual(service_request["to_address_v2"], calls[-1].kwargs["json"]["to_address_v2"])
+        self.assertEqual(service_request["to_address_v2"], "15 Thùy Vân, Phường Vũng Tàu, Hồ Chí Minh")
+        self.assertNotIn("from_district", calls[-1].kwargs["json"])
+        self.assertEqual(calls[-1].kwargs["json"]["service_type_id"], 2)
+        self.assertNotIn("service_id", calls[-1].kwargs["json"])
         self.assertEqual(calls[-1].kwargs["json"]["to_ward_id_v2"], 1003646)
         self.assertEqual(calls[-1].kwargs["json"]["cod_value"], 170900)
         self.assertIn("20900", output.getvalue())
         for value in ("private", self.config.token, self.config.webhook_secret):
             self.assertNotIn(value, output.getvalue())
+
+    def test_service_probe_does_not_hide_a_successful_fee(self):
+        with (patch.object(check_ghn, "check_shop", return_value={"district_id": 1452}),
+              patch("backend.ghn.destination", return_value=("City", "Ward", {})),
+              patch("backend.ghn.request", return_value=[{"service_type_id": 5}]) as send,
+              patch("backend.ghn.calculate_fee", return_value=20900),
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            self.assertTrue(check_ghn.check_api(self.config))
+        self.assertIn("chưa liệt kê dịch vụ hàng nhẹ", output.getvalue())
+        self.assertIn("20900", output.getvalue())
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[1], ghn.SERVICES_PATH)
+
+    def test_shop_info_error_identifies_pickup_fields_without_showing_values(self):
+        shop = {"_id": 12345, "name": "private", "phone": "private", "address": " ",
+                "district_id": 1452, "ward_code": "0", "status": 1}
+        replies = [
+            httpx.Response(200, json={"code": 200, "data": {"shops": [shop]}}),
+            httpx.Response(400, json={"code": 400, "code_message": "USER_ERR_COMMON"}),
+            httpx.Response(400, json={"code": 400, "code_message": "SHOP_INFO_ERROR",
+                                      "message": self.config.token, "code_message_value": "private"}),
+        ]
+        with (patch.object(check_ghn, "problems", return_value=[]),
+              patch("backend.ghn.httpx.request", side_effect=replies) as send,
+              patch("backend.ghn.destination", return_value=("City", "Ward", {})),
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            self.assertEqual(check_ghn.main(["--api"]), 1)
+        self.assertEqual(send.call_count, 3)
+        self.assertNotIn("from_ward_code", send.call_args.kwargs["json"])
+        for part in ("address, ward_code", "HTTP 400 | code_message = SHOP_INFO_ERROR", "địa chỉ lấy hàng"):
+            self.assertIn(part, output.getvalue())
+        for value in ("private", self.config.token, "12345", "1452"):
+            self.assertNotIn(value, output.getvalue())
+
+    def test_machine_error_codes_are_local_and_free_form_details_stay_private(self):
+        for reason in ("OTHER_GHN_CODE", "private " + self.config.token, None):
+            response = httpx.Response(400, json={"code": 400, "code_message": reason,
+                                                  "message": "private", "code_message_value": "private"})
+            with (patch("backend.ghn.httpx.request", return_value=response),
+                  self.assertRaises(ghn.RejectedRequest) as error):
+                ghn.request(self.config, ghn.FEE_PATH, body={})
+            self.assertEqual(error.exception.ghn_code, "OTHER_GHN_CODE" if reason == "OTHER_GHN_CODE" else None)
+            self.assertNotIn("OTHER_GHN_CODE", error.exception.detail)
+            self.assertNotIn("private", error.exception.detail)
 
     def test_list_shops_needs_only_a_token_and_shows_active_shop_ids_locally(self):
         response = httpx.Response(200, json={"code": 200, "data": {"shops": [
@@ -241,7 +294,10 @@ class GhnTests(unittest.TestCase):
         for status, reason, expected, api_status in (
             (401, "private", "xác thực", 502),
             (400, "CLIENT_NOT_OWNER_OF_SHOP", "Shop ID", 502),
+            (400, "SHOP_INFO_ERROR", "thông tin cửa hàng", 503),
             (400, "WARD_IS_INVALID", "phường/xã", 422),
+            (400, "ROUTE_NOT_FOUND_SERVICE", "tuyến", 422),
+            (400, "SERVICE_NOT_FOUND_CONFIG_FEE", "bảng giá", 503),
             (400, "USER_ERR_COMMON", "dữ liệu", 502),
             (429, "", "giới hạn", 503),
             (500, "SERVER_ERROR_COMMON", "Máy chủ", 502),
