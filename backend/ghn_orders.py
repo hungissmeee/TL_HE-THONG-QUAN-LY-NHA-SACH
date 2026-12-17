@@ -112,7 +112,7 @@ def prepare_legacy(db, code):
     if int(cod) != cod or not 0 <= cod <= 50_000_000:
         raise HTTPException(409, "Cần đối soát số tiền thu hộ của đơn cũ.")
     # Check route availability with the original COD. The shop absorbs any difference.
-    data = ghn.request(config, "/v2/shipping-order/fee", body={**package, **route, "cod_value": int(cod)})
+    data = ghn.request(config, ghn.FEE_PATH, body={**package, **route, "cod_value": int(cod)})
     if type(data.get("total")) is not int or data["total"] < 0:
         raise ghn.InvalidResponse()
     with transaction(db) as cursor:

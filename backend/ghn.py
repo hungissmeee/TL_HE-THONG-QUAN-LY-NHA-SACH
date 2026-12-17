@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import time
@@ -22,11 +23,13 @@ GATEWAYS = {
 QUOTE_SECONDS = 600
 TRACKING = re.compile(r"[a-zA-Z0-9_-]{1,100}")
 SHOP_LIST = "/v2/shop/all"
+FEE_PATH = "/v2/shipping-order/fee"
+logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
     SHOP_LIST: "kiểm tra cửa hàng",
     "/v3/master-data/province/all": "tra tỉnh/thành",
     "/v3/master-data/ward/all-by-province-id": "tra phường/xã",
-    "/v2/shipping-order/fee": "tính phí",
+    FEE_PATH: "tính phí",
     "/v2/shipping-order/create": "tạo vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
     "/v2/switch-status/cancel": "hủy vận đơn",
@@ -108,21 +111,59 @@ def _rejection(path, status, result):
     return HTTPException(502, f"GHN từ chối khi {action} (HTTP {status}). Vui lòng liên hệ nhà sách.")
 
 
-def request(config: Account, path: str, *, query=None, body=None):
+@dataclass
+class FeeBudget:
+    """One retry and a shared wait budget for all COD adjustments in a quote."""
+    deadline: float = field(default_factory=lambda: time.monotonic() + 45)
+    retried: bool = False
+
+    def timeout(self) -> httpx.Timeout:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise HTTPException(504, "Đã hết thời gian tính phí GHN. Vui lòng lấy phí lại sau.")
+        return httpx.Timeout(min(5, remaining), read=min(20, remaining))
+
+
+def _send(config, path, headers, query, body, budget):
+    action = OPERATIONS.get(path, "xử lý yêu cầu")
+    if path == FEE_PATH:
+        budget = budget or FeeBudget()
+    else:
+        budget = None  # Never replay a shipment creation or cancellation.
+    while True:
+        timeout = budget.timeout() if budget else httpx.Timeout(7, connect=3)
+        start = time.monotonic()
+        try:
+            return httpx.request(
+                "GET" if body is None else "POST", GATEWAYS[config.environment] + path,
+                headers=headers, params=query, json=body, timeout=timeout, follow_redirects=False,
+            )
+        except httpx.HTTPError as exc:
+            elapsed = time.monotonic() - start
+            # Do not log exception text, headers, URL parameters or the request/response body.
+            transient = isinstance(exc, (
+                httpx.TimeoutException, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError,
+            ))
+            retry = bool(budget and not budget.retried and transient and budget.deadline - time.monotonic() > 1)
+            logger.warning("[GHN] %s | %s | %s | %.2fs | retry=%s",
+                           config.environment, action, type(exc).__name__, elapsed, retry)
+            if retry:
+                budget.retried = True
+                time.sleep(0.25)
+                continue
+            if budget and isinstance(exc, httpx.TimeoutException):
+                raise HTTPException(504, "GHN phản hồi quá chậm khi tính phí. Vui lòng lấy phí lại sau.") from None
+            raise HTTPException(502, f"Kết nối đến GHN bị gián đoạn khi {action}. Vui lòng thử lại sau.") from None
+
+
+def request(config: Account, path: str, *, query=None, body=None, budget: FeeBudget | None = None):
     """Keep credentials server-side. Never propagate provider payloads containing recipient data."""
     headers = {"Token": config.token, "Content-Type": "application/json"}
     if path != SHOP_LIST:
         if not isinstance(config, Config):
             raise HTTPException(503, "Chưa cấu hình mã cửa hàng GHN.")
         headers["ShopId"] = str(config.shop_id)
-    try:
-        response = httpx.request(
-            "GET" if body is None else "POST", GATEWAYS[config.environment] + path,
-            headers=headers,
-            params=query, json=body, timeout=httpx.Timeout(7, connect=3), follow_redirects=False,
-        )
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, "Chưa nhận được phản hồi từ GHN. Vui lòng thử lại.") from exc
+    response = _send(config, path, headers, query, body, budget)
     try:
         result = response.json()
     except ValueError:
@@ -219,10 +260,11 @@ def destination(config, province_name, ward_name, street):
 
 def calculate_fee(config, route, package, subtotal: int, payment_method: str) -> int:
     fee = 0
+    budget = FeeBudget()
     # COD includes shipping. Require a quote for the amount actually collected.
     for _ in range(3):
         cod = subtotal + fee if payment_method == "COD" else 0
-        data = request(config, "/v2/shipping-order/fee", body={**route, **package, "cod_value": cod})
+        data = request(config, FEE_PATH, body={**route, **package, "cod_value": cod}, budget=budget)
         price = data.get("total")
         if type(price) is not int or not 0 <= price <= 50_000_000 - subtotal:
             raise InvalidResponse()

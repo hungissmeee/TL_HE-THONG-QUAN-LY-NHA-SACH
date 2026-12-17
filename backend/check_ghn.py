@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import time
 from contextlib import closing
 from decimal import Decimal
 
@@ -156,7 +157,11 @@ def check_api(config: ghn.Config) -> bool:
     _, _, route = ghn.destination(config, "Hồ Chí Minh", "Phường Vũng Tàu", "15 Thùy Vân")
     print("[GHN] Đã tra được tỉnh và phường. Đang tính phí COD cho một sản phẩm.")
     package = ghn.parcel(1, Decimal(150000))
-    fee = ghn.calculate_fee(config, route, package, 150000, "COD")
+    started = time.monotonic()
+    try:
+        fee = ghn.calculate_fee(config, route, package, 150000, "COD")
+    finally:
+        print(f"[GHN] Thời gian tính phí COD {time.monotonic() - started:.2f} giây.")
     print(f"[GHN] Đã lấy được phí mẫu {fee} đồng. Không tạo vận đơn.")
     return verified
 

@@ -42,7 +42,11 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | Không thấy cửa hàng hoặc `CLIENT_NOT_OWNER_OF_SHOP` | Kiểm tra `BOOKSTORE_GHN_SHOP_ID` là mã cửa hàng đang hoạt động (`_id`), tránh nhầm với mã khách hàng (`client_id`). Đối chiếu quyền của tài khoản lấy Token. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
 | `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |
+| `ReadTimeout` hoặc `ConnectTimeout` khi tính phí | Xem thời gian và kết quả cuối của lệnh. Nếu vẫn lỗi 504, thử lấy phí lại sau. Khi cửa hàng và địa chỉ đã được xác nhận, không cần cài lại SQL. |
+| `ConnectError`, `ProxyError`, `ReadError` hoặc `RemoteProtocolError` | Kiểm tra kết nối HTTPS từ máy chạy backend đến GHN và cấu hình proxy. Nếu lỗi kéo dài, ghi lại thời điểm, môi trường và loại lỗi để đối chiếu với GHN. |
 | Lấy được phí mẫu | Thử lấy phí lại trong Shop với địa chỉ đầy đủ. Kiểm tra backend đang chạy cùng phiên bản và cấu hình với lệnh vừa chạy. |
+
+BookHub chờ tối đa 20 giây cho mỗi lần đọc phản hồi tính phí. Các lượt tính lại tiền thu hộ COD dùng chung mốc 45 giây để giới hạn thời gian chờ của lượt tiếp theo. Khi gặp lỗi mạng tạm thời, BookHub thử lại tối đa một lần cho cả báo giá. Dòng `retry=True` cho biết hệ thống đang thử lại. Thao tác tạo và hủy vận đơn không tự gửi lại. Nếu không lấy được cước, giỏ hàng vẫn được giữ và khách chưa thể đặt đơn.
 
 Sau khi sửa `.env`, khởi động lại backend. Khi báo lỗi, chỉ gửi các dòng `[GHN]` từ lệnh kiểm tra. Giữ kín Token, OTP, tệp cấu hình và phản hồi thô của nhà vận chuyển.
 

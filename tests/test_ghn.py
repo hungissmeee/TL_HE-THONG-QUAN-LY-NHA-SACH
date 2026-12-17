@@ -259,6 +259,55 @@ class GhnTests(unittest.TestCase):
             self.assertNotIn("private", error.exception.detail)
             self.assertNotIn(self.config.token, error.exception.detail)
 
+    def test_transient_fee_failure_retries_the_same_cod_only(self):
+        ok = httpx.Response(200, json={"code": 200, "data": {"total": 21800}})
+        for failure in (httpx.ReadTimeout, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.ReadError):
+            with (self.subTest(failure=failure), patch("backend.ghn.time.sleep"),
+                  patch("backend.ghn.httpx.request", side_effect=[ok, failure("private"), ok]) as send,
+                  self.assertLogs("bookstore.ghn", level="WARNING") as logs):
+                total = ghn.calculate_fee(self.config, {"to_address_v2": "private"}, {}, 150000, "COD")
+            self.assertEqual(total, 21800)
+            self.assertEqual([call.kwargs["json"]["cod_value"] for call in send.call_args_list],
+                             [150000, 171800, 171800])
+            self.assertEqual(send.call_args.kwargs["timeout"].read, 20)
+            self.assertIn(failure.__name__, logs.output[0])
+            self.assertNotIn("private", logs.output[0])
+            self.assertNotIn(self.config.token, logs.output[0])
+
+    def test_one_retry_shared_between_cod_rounds_and_timeout_is_reported(self):
+        ok = httpx.Response(200, json={"code": 200, "data": {"total": 21800}})
+        replies = [httpx.ReadTimeout("private"), ok, httpx.ReadTimeout("private")]
+        with (patch("backend.ghn.httpx.request", side_effect=replies) as send,
+              patch("backend.ghn.time.sleep"), self.assertLogs("bookstore.ghn"),
+              self.assertRaises(HTTPException) as error):
+            ghn.calculate_fee(self.config, {}, {}, 150000, "COD")
+        self.assertEqual(error.exception.status_code, 504)
+        self.assertEqual(send.call_count, 3)
+        self.assertNotIn("private", error.exception.detail)
+
+    def test_fee_budget_limits_read_time_and_stops_after_deadline(self):
+        budget = ghn.FeeBudget(deadline=45)
+        with patch("backend.ghn.time.monotonic", return_value=42):
+            self.assertEqual(budget.timeout().read, 3)
+        with patch("backend.ghn.time.monotonic", return_value=45), self.assertRaises(HTTPException) as error:
+            ghn.request(self.config, ghn.FEE_PATH, body={}, budget=budget)
+        self.assertEqual(error.exception.status_code, 504)
+        self.assertFalse(self.provider.calls)
+
+    def test_does_not_replay_mutations_or_provider_rejections(self):
+        for path in ("/v2/shipping-order/create", "/v2/switch-status/cancel"):
+            with (self.subTest(path=path), patch("backend.ghn.httpx.request", side_effect=httpx.ReadTimeout("private")) as send,
+                  self.assertLogs("bookstore.ghn"), self.assertRaises(HTTPException) as error):
+                ghn.request(self.config, path, body={})
+            send.assert_called_once()
+            self.assertEqual(error.exception.status_code, 502)
+        for status in (400, 401, 429, 502):
+            rejected = httpx.Response(status, json={"code": status})
+            with (self.subTest(status=status), patch("backend.ghn.httpx.request", return_value=rejected) as send,
+                  self.assertRaises(HTTPException)):
+                ghn.calculate_fee(self.config, {}, {}, 150000, "COD")
+            send.assert_called_once()
+
     def test_never_guess_ambiguous_or_inactive_wards(self):
         rows = [{"name": "Phường A", "_id": 1}, {"name": "Phường A", "_id": 2}]
         with self.assertRaises(HTTPException):

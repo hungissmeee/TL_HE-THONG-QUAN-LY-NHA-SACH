@@ -3,6 +3,7 @@ import os
 from decimal import Decimal
 from unittest.mock import patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from backend import check_ghn as diagnostics
@@ -46,6 +47,17 @@ def check_ghn(case, app, execute_file):
                        payment_method="COD", cart_revision=cart["revision"])
         quote_path = store + "/shipping/ghn/quote"
         case.assertEqual(shop.post(quote_path, json=address).status_code, 403)
+
+        def slow_fee(method, url, **kwargs):
+            if url.endswith("/fee"):
+                raise httpx.ReadTimeout("slow carrier")
+            return provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", slow_fee):
+            delayed = shop.post(quote_path, json=address, headers=headers)
+        case.assertEqual(delayed.status_code, 504, delayed.text)
+        case.assertNotIn("quote", delayed.json())
+        case.assertEqual(cart, shop.get(store + "/cart").json())
         quoted = shop.post(quote_path, json=address, headers=headers)
         case.assertEqual(quoted.status_code, 200, quoted.text)
         case.assertEqual(quoted.json()["total"], 171800)
