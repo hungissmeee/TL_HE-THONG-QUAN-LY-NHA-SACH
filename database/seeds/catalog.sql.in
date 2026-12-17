@@ -6,7 +6,6 @@
     Phân loại do người biên soạn gán. Mã sản phẩm từ SP001 đến SP500 theo quy tắc của BookHub.
     Mặc định tồn, giá nhập và VAT bằng 0. Rà soát thuế và giá trước khi kinh doanh.
     Số đo mẫu (g, mm) có giá trị ước tính. Cân và đo lại trước khi gửi hàng thật.
-    Với danh mục đã nạp, dùng BoSungSoDo.sql để điền các ô số đo còn trống.
     Không phát sinh khách hàng, nhân viên hay giao dịch.
 */
 /*BEGIN*/

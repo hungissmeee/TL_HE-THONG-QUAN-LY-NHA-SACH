@@ -1470,6 +1470,15 @@ def ghn_callback(payload: GhnCallback, config=Depends(_webhook_config), connecti
     return ghn_orders.sync(connection, config, tracking=payload.OrderCode)
 
 
+# Bind only one owner for order details, payment status and checkout retries.
+_ORDER_OWNER = "(D.MAKH = ? OR D.SESSION_KEY = ?)"
+
+
+def _order_owner(session: dict) -> tuple[str | None, str | None]:
+    customer = session.get("customer_code")
+    return (customer, None) if customer else (None, hash_session_key(session["session_id"]))
+
+
 @router.post("/orders", status_code=201)
 def create_store_order(
     payload: OrderCreate,
@@ -1487,8 +1496,12 @@ def create_store_order(
             # The configuration error names the missing/invalid variable but never exposes secrets.
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    session_hash = hash_session_key(session["session_id"])
-    scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
+    customer_code, guest_key = _order_owner(session)
+    session_hash = guest_key or hash_session_key(session["session_id"])
+    # Scope retries to the account across logins, or to the current guest.
+    # The GHN quote itself is still bound to this session.
+    scope = f"customer:{customer_code}" if customer_code else f"guest:{guest_key}"
+    scoped_idempotency = hashlib.sha256(f"{scope}:{idempotency_key}".encode()).hexdigest()
     # Renewing a quote at the same price does not create a new purchase.
     fingerprint_fields = payload.model_dump(mode="json", exclude={"ghn_quote"})
     fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
@@ -1500,13 +1513,13 @@ def create_store_order(
         if not reservations.lock_stock(cursor):
             raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
         reservations.expire_holds(cursor)
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT D.MADH, T.TONG_THANH_TOAN, D.TRANGTHAI_THANH_TOAN,
                    D.REQUEST_FINGERPRINT, D.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
             INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
-            WHERE D.IDEMPOTENCY_KEY = ? AND D.SESSION_KEY = ?;
-        """, scoped_idempotency, session_hash)
+            WHERE D.IDEMPOTENCY_KEY = ? AND {_ORDER_OWNER};
+        """, scoped_idempotency, customer_code, guest_key)
         existing = cursor.fetchone()
         if existing:
             if str(existing[3]) != request_fingerprint:
@@ -1604,7 +1617,6 @@ def create_store_order(
         if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()
-        customer_code = session.get("customer_code")
         # Use the signed GHN selection for every client. No carrier calls under stock locks.
         payment_status = "COD_CHO_THU" if payload.payment_method == "COD" else "CHO_THANH_TOAN"
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
@@ -1631,7 +1643,7 @@ def create_store_order(
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
             street,
             payload.note.strip() if payload.note else None,
-            shipping_fee, hold_until, scoped_idempotency, session_hash, request_fingerprint)
+            shipping_fee, hold_until, scoped_idempotency, guest_key, request_fingerprint)
 
         ghn_orders.save_selection(cursor, order_code, config, package)
 
@@ -2121,13 +2133,7 @@ def get_store_order(
 ):
     cursor = connection.cursor()
     try:
-        session_hash = hash_session_key(session["session_id"])
-        cursor.execute(_STORE_ORDER_HEADER + """
-              AND (
-                  (? IS NOT NULL AND D.MAKH = ?)
-                  OR D.SESSION_KEY = ?
-              );
-        """, order_code, session.get("customer_code"), session.get("customer_code"), session_hash)
+        cursor.execute(_STORE_ORDER_HEADER + f" AND {_ORDER_OWNER};", order_code, *_order_owner(session))
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
@@ -2328,18 +2334,15 @@ def get_customer_payment_status(
     connection=Depends(get_online_db),
 ):
     """Return the server-confirmed payment status for the signed VNPay return."""
-    customer_code = session.get("customer_code")
-    session_hash = hash_session_key(session["session_id"])
     cursor = connection.cursor()
     try:
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT P.MATT, P.MADH, P.PHUONG_THUC, P.TRANGTHAI,
                    D.TRANGTHAI_THANH_TOAN
             FROM dbo.GIAO_DICH_THANH_TOAN P
             INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = P.MADH
-            WHERE P.MATT = ?
-              AND ((? IS NOT NULL AND D.MAKH = ?) OR D.SESSION_KEY = ?);
-        """, transaction_ref, customer_code, customer_code, session_hash)
+            WHERE P.MATT = ? AND {_ORDER_OWNER};
+        """, transaction_ref, *_order_owner(session))
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch thanh toán.")

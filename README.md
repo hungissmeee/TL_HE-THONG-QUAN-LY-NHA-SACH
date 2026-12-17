@@ -59,8 +59,6 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 ## 5. Cài đặt database
 
-### Database mới
-
 1. Mở `database/script.sql` bằng SSMS.
 2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
@@ -68,20 +66,14 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 5. [Cấu hình GHN](docs/GHN_SETUP.md) và chạy `python -m backend.check_ghn`. Hai file SQL trên đã bao gồm phần GHN.
 6. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.
 
-### Database đã có dữ liệu
-
-Bản này dành cho cài mới, dùng mã tỉnh và phường/xã GHN v3. Nếu database còn dùng `MA_XA` hoặc hai bảng danh mục hành chính quốc gia, hãy giữ nguyên database và ứng dụng cũ. Sao lưu và thử khôi phục trên máy chủ riêng trước khi chuyển đổi. Hai file cài đặt chưa bao gồm bước chuyển đổi dữ liệu cũ.
-
-**Chỉ dùng `database/script.sql` khi cài mới.** `database/sql_objects.sql` cập nhật view, thủ tục, trigger và quyền trên schema hiện có. Script này không tự chuyển đổi các bảng cũ.
-
-Nếu đã dùng P1.3A, xem [hướng dẫn chuyển lịch sử chat và chuẩn hóa chi tiết trả hàng](docs/ONLINE_DATABASE_SETUP.md#cập-nhật-p13a) trước khi chạy lại ứng dụng. Có thể chạy [kiểm kê chỉ đọc](scripts/audit_schema.sql) để đối chiếu với [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
+[Hướng dẫn cài mới và kiểm tra](docs/ONLINE_DATABASE_SETUP.md) có thứ tự chạy cả bốn tệp. Nếu cần dữ liệu mẫu, chọn `CSDLQLNHASACH` và chạy `01_BookHub_DanhMuc_CaiMoi.sql`. Chỉ chạy `02_BookHub_ThuNghiem_CaiMoi.sql` trên máy thử nghiệm sau file 01. Có thể [kiểm kê lược đồ](scripts/audit_schema.sql) và đối chiếu [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
 
 ## 6. Cấu hình môi trường
 
 1. Sao chép `.env.example` tại thư mục gốc thành `.env`.
 2. Cấu hình nhóm `BOOKSTORE_SQL_*` cho SQL Server.
 3. Điền `BOOKSTORE_ONLINE_SQL_USER` và `BOOKSTORE_ONLINE_SQL_PASSWORD` trùng với SQL Login dịch vụ đã tạo trong database.
-4. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` (7 ngày), đặc biệt nếu đang nâng cấp từ file `.env` cũ. Launcher không tự ghi đè giá trị đã có.
+4. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` (7 ngày). Launcher không tự ghi đè giá trị đã có.
 5. Cấu hình `BOOKSTORE_SESSION_ENCRYPTION_KEY`. Launcher có thể tạo khóa khi khởi chạy lần đầu; phải giữ nguyên và backup khóa này an toàn.
 6. Điền Token, Shop ID và môi trường theo [hướng dẫn GHN](docs/GHN_SETUP.md).
 7. Điền VNPay Sandbox nếu cần kiểm thử thanh toán.

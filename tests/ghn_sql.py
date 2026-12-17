@@ -620,13 +620,13 @@ def check_ghn(case, app):
             EXEC dbo.sp_ChotDiaGioi 'staging',17,10101,N'Đà Nẵng',N'Phường Hải Châu',@PB OUTPUT;
             INSERT INTO dbo.DON_HANG_ONLINE
               (MADH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,
-               PB_PHUONG_ID,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
+               PB_PHUONG_ID,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN,MAKH)
             VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000',
-                    @PB,N'Địa chỉ thử nghiệm',15000);
+                    @PB,N'Địa chỉ thử nghiệm',15000,?);
             INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
               (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
             VALUES ('CI-LEGACY','CI-GHN',N'GHN test',150000,0,1);
-        """)
+        """, customer_code)
         manager.app.state.online_db_factory = warehouse.app.state.online_db_factory = app.state.online_db_factory
         legacy = "/api/v1/online-orders/CI-LEGACY"
         case.assertEqual(warehouse.post(legacy + "/ghn/prepare").status_code, 403)

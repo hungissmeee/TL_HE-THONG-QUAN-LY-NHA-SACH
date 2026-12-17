@@ -224,6 +224,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# Generated demo includes customer password hashes
+02_BookHub_ThuNghiem_CaiMoi.sql
+
 # BookHub runtime data
 logs/
 backups/

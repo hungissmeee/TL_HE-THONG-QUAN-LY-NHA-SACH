@@ -16,7 +16,7 @@ Backend được xây dựng bằng FastAPI. API phục vụ ứng dụng Admin 
 
 Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Không sử dụng các biến cũ `BOOKHUB_*`. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` để duy trì phiên Admin trong một tuần; hai giá trị này cũng được ghi trong `.env.example`. Khi đã có `.env` cũ, phải sửa hai dòng này thủ công vì launcher giữ nguyên cấu hình đang tồn tại. `start.ps1` tự tạo khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nếu chưa có; cần backup file `.env` an toàn và không commit file này.
 
-Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Tài khoản cũ có `YEU_CAU_XAC_THUC_EMAIL = 0` vẫn đăng nhập bình thường để tránh khóa các tài khoản hiện hữu. Token xác minh và đặt lại mật khẩu chỉ lưu SHA-256 trong `BOOKHUB_CUSTOMER_AUTH_TOKEN`, hết hạn sau 30 phút và chỉ sử dụng một lần. Thao tác gửi lại xác minh/khôi phục mật khẩu được giới hạn tần suất bằng SQL Server. SMTP sử dụng `BOOKSTORE_SMTP_HOST`, `BOOKSTORE_SMTP_PORT`, `BOOKSTORE_SMTP_USER`, `BOOKSTORE_SMTP_PASSWORD`, `BOOKSTORE_SMTP_FROM` và một trong `BOOKSTORE_SMTP_STARTTLS` hoặc `BOOKSTORE_SMTP_SSL`.
+Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token xác minh và đặt lại mật khẩu chỉ lưu SHA-256 trong `BOOKHUB_CUSTOMER_AUTH_TOKEN`, hết hạn sau 30 phút và chỉ sử dụng một lần. Thao tác gửi lại xác minh/khôi phục mật khẩu được giới hạn tần suất bằng SQL Server. SMTP sử dụng `BOOKSTORE_SMTP_HOST`, `BOOKSTORE_SMTP_PORT`, `BOOKSTORE_SMTP_USER`, `BOOKSTORE_SMTP_PASSWORD`, `BOOKSTORE_SMTP_FROM` và một trong `BOOKSTORE_SMTP_STARTTLS` hoặc `BOOKSTORE_SMTP_SSL`.
 
 ## API hiện có
 
@@ -121,7 +121,7 @@ Tài liệu chi tiết: [WEB_PUBLIC_DEPLOYMENT.md](../docs/WEB_PUBLIC_DEPLOYMENT
 - Session Admin, session Shop và rate-limit được lưu trong SQL Server; không cần Redis. Khóa Fernet nằm ngoài database trong `.env` và phải được backup cùng quy trình triển khai.
 - Thời gian session mặc định là 7 ngày không hoạt động và 7 ngày tuyệt đối. Cấu hình API mặc định dùng một worker; trước khi tăng số worker cần kiểm thử worker hoàn tất đơn, giám sát và tải trên môi trường staging.
 - Rate-limit đăng nhập khách và nhân viên được lưu dùng chung trong SQL Server; giới hạn tra cứu đơn khách vãng lai áp dụng theo IP và cặp mã đơn/số điện thoại.
-- GitHub Actions hiện chạy unit/API tests, TypeScript + hai bản build, Playwright Admin/Shop và kiểm thử SQL Server 2022 trên database mới với quyền tối thiểu. CI xanh không thay thế kiểm thử nâng cấp database đang có dữ liệu.
+- GitHub Actions hiện chạy unit/API tests, TypeScript + hai bản build, Playwright Admin/Shop và kiểm thử SQL Server 2022 trên database mới với quyền tối thiểu.
 - Trước production cần diễn tập backup/restore, migration trên bản sao database hiện tại, xác nhận SQL role bằng từng tài khoản, thử Caddy/HTTPS/IP thực và đối soát kết quả báo cáo với dữ liệu nghiệp vụ.
 
 
@@ -148,7 +148,7 @@ BOOKSTORE_ONLINE_SQL_PASSWORD="THE_PASSWORD_SET_IN_SCRIPT_SQL"
 
 Do not grant `db_owner` to `bookhub_online_api`. Do not commit the real passwords or `.env`. The server session encryption key remains outside SQL Server in `BOOKSTORE_SESSION_ENCRYPTION_KEY`.
 
-The two-file install is for a new database only. `script.sql` deliberately stops when `CSDLQLNHASACH` already exists; it is not an in-place upgrade tool. Existing databases must be backed up and moved through a separately reviewed data-transfer plan.
+The installer stops if `CSDLQLNHASACH` exists. For optional sample data, follow the [fresh installation guide](../docs/ONLINE_DATABASE_SETUP.md).
 
 Register the IPN URL
 `https://<your-domain>/api/v1/storefront/payments/vnpay/ipn`
@@ -160,7 +160,7 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 - `GET /api/v1/storefront/products`, `GET /api/v1/storefront/products/{product-url-key-or-code}`: public catalog; URL chi tiết có dạng `/products/{ten-da-bo-dau}-{ma-san-pham}`.
 - `POST /api/v1/storefront/auth/register`, `POST /api/v1/storefront/auth/login`, `GET /api/v1/storefront/auth/me`, `POST /api/v1/storefront/auth/logout`.
 - `GET /api/v1/storefront/cart`, `POST /api/v1/storefront/cart/items`, `PATCH /api/v1/storefront/cart/items/{product_code}`, `DELETE /api/v1/storefront/cart/items/{product_code}`.
-- `POST /api/v1/storefront/orders`: create an order with `payment_method=COD` or `VNPAY`. Send `Idempotency-Key` and `X-CSRF-Token`.
+- `POST /api/v1/storefront/orders`: create an order with `payment_method=COD` or `VNPAY`. Send `Idempotency-Key` and `X-CSRF-Token`. Reuse the same key and purchase details for retries. Keys are scoped to the customer account or the guest session.
 - `GET /api/v1/storefront/orders/{order_code}`: read an order owned by the current guest session/customer.
 - `GET /api/v1/storefront/payments/vnpay/ipn`: configure as the VNPay server-to-server IPN URL.
 - `GET /api/v1/storefront/payments/vnpay/return`: browser return only; it never marks an order paid.
@@ -180,7 +180,7 @@ Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server �
 
 ## Chat hỗ trợ toàn hệ thống
 
-[Cập nhật CSDL và chuyển lịch sử cũ](../docs/ONLINE_DATABASE_SETUP.md#chat-toàn-hệ-thống) trước khi chạy. Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin có quyền `chat` để vào **Bán hàng → Tin nhắn khách hàng**. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
+Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin có quyền `chat` để vào **Bán hàng → Tin nhắn khách hàng**. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
 
 | Chức năng | Shop | Admin |
 | --- | --- | --- |

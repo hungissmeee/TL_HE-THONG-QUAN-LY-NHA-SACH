@@ -52,6 +52,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("PRIMARY KEY (MATIN)", messages)
         self.assertIn("REFERENCES dbo.KHACH_HANG(MAKH)", messages)
         self.assertNotIn("MADH", messages)
+        self.assertIn("KHOA_GUI CHAR(32) NOT NULL", messages)
         self.assertIn("PRIMARY KEY (MAYC)", table("YEU_CAU_TRA_HANG_ONLINE"))
         lines = table("CHI_TIET_TRA_HANG_ONLINE")
         self.assertIn("PRIMARY KEY (MAYC, MASP)", lines)
@@ -101,7 +102,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("DIA_CHI_GIAO_HANG NVARCHAR(255) NOT NULL", self.script)
         self.assertIn("TENSP_TAI_THOI_DIEM_DAT NVARCHAR(150) NOT NULL", self.script)
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", self.script)
-        self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", self.script)
+        self.assertIn("IDEMPOTENCY_KEY CHAR(64) NULL", self.script)
 
     def test_address_references_a_single_ward_and_orders_keep_the_snapshot(self):
         def table(name):
@@ -194,9 +195,9 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             r"ON dbo\.DANH_MUC_SACH TO rl_OnlineStoreApi"
         )
         self.assertRegex(self.script, grant)
-        self.assertRegex(self.objects, grant)
+        self.assertNotRegex(self.objects, grant)
         self.assertIn("GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi", self.script)
-        self.assertIn("GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi", self.objects)
+        self.assertNotIn("GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi", self.objects)
 
     def test_online_customer_insert_is_limited_by_updatable_views(self):
         for table in ("KHACH_HANG", "DON_HANG_ONLINE"):
@@ -259,7 +260,8 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             self.assertIn(column, table)
             self.assertIn(column, procedure)
         self.assertNotIn("DONG_GOI_SAN_PHAM", self.script + self.objects)
-        self.assertIn("GRANT SELECT (KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM) ON dbo.SAN_PHAM TO rl_OnlineStoreApi", self.objects)
+        self.assertRegex(self.script, r"GRANT SELECT \([^)]*KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM\s*\)"
+                         r" ON dbo\.SAN_PHAM TO rl_OnlineStoreApi")
         self.assertIn("SET ISBN = @ISBN", procedure)
         self.assertIn("@HIEN_THI_ONLINE BIT = NULL", procedure)
         self.assertNotIn("ALTER TABLE dbo.SAN_PHAM", self.script)

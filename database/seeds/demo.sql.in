@@ -175,6 +175,7 @@
 
     DECLARE @PhienBan INT;
     EXEC dbo.sp_ChotDiaGioi @MoiTruong, @ProvinceId, @WardId, @TenTinh, @TenPhuong, @PhienBan OUTPUT;
+    -- Toàn bộ đơn mẫu thuộc tài khoản khách hàng. SESSION_KEY để NULL.
     INSERT dbo.DON_HANG_ONLINE(MADH,MAKH,NGAYDAT,TRANGTHAI,TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,EMAIL_NGUOI_NHAN,PB_PHUONG_ID,
         DIA_CHI_GIAO_HANG,GHICHU,PHI_VAN_CHUYEN,MANV_XULY,NGAYCAPNHAT,HAN_GIU,NGAY_NHAP_LAI)
@@ -266,10 +267,11 @@
         JOIN dbo.GIAO_DICH_THANH_TOAN g ON g.MADH=d.MADH
         CROSS APPLY (SELECT TOP (1) TRANGTHAI_MOI FROM dbo.LICH_SU_DON_HANG l
                      WHERE l.MADH=d.MADH ORDER BY l.NGAYCAPNHAT DESC) v
-        WHERE d.TRANGTHAI=v.TRANGTHAI_MOI AND t.TONG_THANH_TOAN=g.SOTIEN AND t.TIEN_HANG>0)<>300
+        WHERE d.MAKH=o.MAKH AND d.SESSION_KEY IS NULL
+          AND d.TRANGTHAI=v.TRANGTHAI_MOI AND t.TONG_THANH_TOAN=g.SOTIEN AND t.TIEN_HANG>0)<>300
        OR (SELECT COUNT(*) FROM @H h JOIN dbo.vw_DanhSachHoaDon v ON h.MAHD=v.MAHD
            WHERE v.TIENKHACHDUA=v.TONG_THANH_TOAN AND v.TIEN_HANG>0)<>600
-        THROW 52116, N'Sai tổng tiền hoặc lịch sử đơn hàng. Hủy nạp mẫu.', 1;
+        THROW 52116, N'Sai chủ đơn, tổng tiền hoặc lịch sử đơn hàng. Hủy nạp mẫu.', 1;
     IF @nv IS NULL PRINT N'Không có admin. Bỏ qua phân ca nhân viên và phiếu đổi trả.';
     SELECT (SELECT COUNT(*) FROM @K) AS KhachHang, (SELECT COUNT(*) FROM @H) AS HoaDon,
            (SELECT COUNT(*) FROM @O) AS DonOnline, (SELECT COUNT(*) FROM @R) AS DoiTra;

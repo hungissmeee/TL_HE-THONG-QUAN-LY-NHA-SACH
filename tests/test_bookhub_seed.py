@@ -23,18 +23,26 @@ class BookHubSeedTests(unittest.TestCase):
         rows = bookhub_seed.read_catalog()
         rows[0].update(KHOI_LUONG_G="240", DAI_MM="190", RONG_MM="", CAO_MM="12")
         with patch.object(bookhub_seed, "read_catalog", return_value=rows):
-            for generate in (bookhub_seed.catalog_sql, bookhub_seed.measurements_sql):
-                self.assertIn(", 240, 190, NULL, 12)", generate())
+            self.assertIn(", 240, 190, NULL, 12)", bookhub_seed.catalog_sql())
 
-    def test_measurements_only_does_not_regenerate_the_catalog_or_demo(self):
+    def test_fresh_install_outputs_catalog_and_optional_demo(self):
         with TemporaryDirectory() as directory:
             output = Path(directory)
-            args = ["bookhub_seed", directory, "--measurements-only"]
-            with patch("sys.argv", args), patch("builtins.print"):
+            args = ["bookhub_seed", directory]
+            with patch("sys.argv", args):
                 bookhub_seed.main()
-            path = output / "BoSungSoDo.sql"
-            self.assertEqual(list(output.iterdir()), [path])
-            self.assertEqual(path.read_text(encoding="utf-8-sig"), bookhub_seed.measurements_sql())
+            catalog = output / "01_BookHub_DanhMuc_CaiMoi.sql"
+            self.assertEqual(list(output.iterdir()), [catalog])
+            self.assertEqual(catalog.read_text(encoding="utf-8-sig"), bookhub_seed.catalog_sql())
+            with (
+                patch("sys.argv", args + ["--demo"]),
+                patch.object(bookhub_seed, "getpass", return_value="demo"),
+                patch.object(bookhub_seed, "demo_sql", return_value="-- sample") as render,
+            ):
+                bookhub_seed.main()
+            render.assert_called_once_with("demo")
+            demo = output / "02_BookHub_ThuNghiem_CaiMoi.sql"
+            self.assertEqual(demo.read_text(encoding="utf-8-sig"), "-- sample")
 
     def test_bundled_catalog_has_measurements_for_each_sale_unit(self):
         rows = bookhub_seed.read_catalog()

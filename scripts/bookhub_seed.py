@@ -81,13 +81,6 @@ def catalog_sql() -> str:
     ))
 
 
-def measurements_sql() -> str:
-    return render("measurements.sql.in", MEASUREMENTS=sql_values(
-        (r["id"], r["title"], r["unit"], int(bool(r["publisher"])), *measurements(r))
-        for r in read_catalog()
-    ))
-
-
 def names(count: int, seed: int) -> list[str]:
     family = "Nguyễn Trần Phạm Lê Hoàng Đỗ Huỳnh Vũ Phan Đặng Bùi Lý".split()
     given = ("Minh Châu|Ngọc Anh|Hoài An|Tuấn Kiệt|Khánh Linh|Bảo Long|Hải Đăng|Thanh Trúc|"
@@ -118,23 +111,15 @@ def demo_sql(password: str) -> str:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Thư mục xuất bên ngoài Git")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
-    mode.add_argument("--measurements-only", action="store_true",
-                      help="Chỉ tạo tệp bổ sung số đo còn thiếu cho danh mục đã nạp")
+    parser.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(ROOT):
         parser.error("Chọn thư mục ngoài dự án để tránh đưa tài khoản mẫu lên Git.")
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.measurements_only:
-        path = args.output / "BoSungSoDo.sql"
-        path.write_text(measurements_sql(), encoding="utf-8-sig")
-        print(path.resolve())
-        return
-    (args.output / "01_BookHub_DanhMuc.sql").write_text(catalog_sql(), encoding="utf-8-sig")
+    (args.output / "01_BookHub_DanhMuc_CaiMoi.sql").write_text(catalog_sql(), encoding="utf-8-sig")
     if args.demo:
         sql = demo_sql(getpass("Mật khẩu tài khoản thử nghiệm: "))
-        (args.output / "02_BookHub_ThuNghiem.sql").write_text(sql, encoding="utf-8-sig")
+        (args.output / "02_BookHub_ThuNghiem_CaiMoi.sql").write_text(sql, encoding="utf-8-sig")
 
 
 if __name__ == "__main__":

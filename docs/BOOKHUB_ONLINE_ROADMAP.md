@@ -1,6 +1,6 @@
 # BookHub Online · Lộ trình sau P1.3A
 
-**Đã triển khai [P1.3A](#p13a--tiếp-nhận-và-duyệt-yêu-cầu)** trên nhánh `feature/bookhub-online`. Khách liên hệ nhân viên qua chat toàn hệ thống hoặc trao đổi trực tiếp. Nhân viên lập phiếu trong 7 ngày kể từ lúc giao thành công. Quản lý hoặc Admin xét duyệt. [Hướng dẫn nâng cấp từ P1.2 hoặc P1.3A cũ](ONLINE_DATABASE_SETUP.md#chat-toàn-hệ-thống).
+**Đã triển khai [P1.3A](#p13a--tiếp-nhận-và-duyệt-yêu-cầu)** trên nhánh `feature/bookhub-online`. Khách liên hệ nhân viên qua chat toàn hệ thống hoặc trao đổi trực tiếp. Nhân viên lập phiếu trong 7 ngày kể từ lúc giao thành công. Quản lý hoặc Admin xét duyệt.
 
 **Tiếp theo là [P1.3B](#p13b--kiểm-nhận-từng-món)** để kho đối chiếu hàng thực nhận với từng phiếu đã duyệt. Các ô trống đánh dấu việc còn làm hoặc cần xác minh tại nơi vận hành.
 
@@ -19,12 +19,12 @@
 - **Shop** hỗ trợ đăng ký, xác minh email, quên và đổi mật khẩu, cập nhật hồ sơ, sổ địa chỉ, giỏ hàng, thanh toán COD hoặc VNPay, tra cứu và theo dõi đơn. Khách đã đăng nhập có thể xác nhận hoàn tất đơn đã giao.
 - **Admin** có cùng nhận diện Lạc Việt với Shop. Nhân viên nhập khối lượng, dài, rộng và độ dày hoặc chiều cao ngay trong biểu mẫu sản phẩm. [Danh mục mẫu](../database/seeds/README.md) có đủ bốn số đo cho SP001–SP500, gồm cả giá trị ước tính.
 - **Tổng quan** tách hàng sắp hết (còn 1–5 sau khi trừ hàng giữ) và hết hàng. Mục **Đơn cần xử lý** của Quản lý và Admin chỉ có **Chờ xác nhận** và **Chưa hoàn tất**. Đơn cũ còn hợp lệ vẫn hiện. Từ bước đang chuẩn bị, bỏ qua đơn thiếu mã trên vận đơn mới nhất. Đơn chờ VNPay được đếm riêng và chưa thể xác nhận.
-- **Đơn hàng online** có xem trước vận đơn, tạo và khôi phục mã GHN, in nhãn A5, đồng bộ hành trình, hủy có lý do và đối soát COD. Giữ các [bộ lọc nghiệp vụ](GHN_SETUP.md#lọc-đơn-cần-xử-lý) của [P1.1](ONLINE_DATABASE_SETUP.md#cập-nhật-p11) tại đây cùng thời gian chờ và mốc đồng bộ gần nhất. Không thêm lại khối cảnh báo tổng hợp.
+- **Đơn hàng online** có xem trước vận đơn, tạo và khôi phục mã GHN, in nhãn A5, đồng bộ hành trình, hủy có lý do và đối soát COD. Giữ các [bộ lọc nghiệp vụ](GHN_SETUP.md#lọc-đơn-cần-xử-lý) tại đây cùng thời gian chờ và mốc đồng bộ gần nhất. Không thêm lại khối cảnh báo tổng hợp.
 - **Hàng hoàn do vận chuyển** đã có thao tác kiểm nhận toàn bộ kiện đủ điều kiện bán lại sau khi chốt hủy. Với đơn VNPay đã thu tiền, Quản lý hoặc Admin xác nhận đã hoàn tiền sau khi đối chiếu chứng từ bên ngoài. Hai thao tác độc lập.
 
 ### Việc còn lại tại kho
 
-- [ ] Kiểm tra [bốn cột P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p12) trong `SAN_PHAM`. Nếu đã nạp bộ mẫu cũ, sao lưu rồi [chỉ bổ sung ô trống](../database/seeds/README.md#bổ-sung-số-đo-cho-danh-mục-đã-nạp). Kiểm tra các mã bị bỏ qua. Không chạy lại `script.sql` trên CSDL đang dùng.
+- [ ] Kiểm tra `KHOI_LUONG_G`, `DAI_MM`, `RONG_MM` và `CAO_MM` trong `SAN_PHAM` sau khi nạp [danh mục mẫu](../database/seeds/README.md).
 - [ ] Cân thử một cuốn mỏng, một cuốn bìa cứng, một hộp bút và một kiện nhiều món. Ghi mã sản phẩm, số lượng, số đo dự kiến và thực tế, cước khách đã chốt, cước GHN báo và nguyên nhân lệch. Ưu tiên [các số đo ước tính](../database/seeds/README.md#nguồn-và-cách-ước-tính-số-đo).
 - [ ] Sửa số đo **một đơn vị bán** trong Admin, chưa cộng bao bì. Lấy lại báo giá trên Shop và kiểm tra đơn cũ vẫn giữ thông số kiện, phí và tiền thu hộ đã chốt.
 
@@ -136,7 +136,7 @@ Bắt đầu với **P1.3B**. Dùng phiếu `CHO_NHAN_HANG` và các dòng `CHI_
 
 | Phần việc | Điểm bắt đầu trong dự án |
 | --- | --- |
-| SQL Server | [Bảng và quyền](../database/script.sql), [thủ tục và báo cáo](../database/sql_objects.sql), [nâng cấp P1.3A](ONLINE_DATABASE_SETUP.md#cập-nhật-p13a), [rà soát BCNF và bảng dư](ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf) |
+| SQL Server | [Bảng và quyền](../database/script.sql), [thủ tục và báo cáo](../database/sql_objects.sql), [cài mới](ONLINE_DATABASE_SETUP.md), [rà soát BCNF và bảng dư](ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf) |
 | Chat toàn hệ thống | [API và SSE](../backend/routes/chat.py), [hộp chat](../web/src/SupportChat.tsx), [trang quản lý tin nhắn](../web/src/CustomerMessagesPage.tsx), [kiểm thử phân quyền và sự kiện](../tests/test_chat.py) |
 | Tiếp nhận và duyệt | [Dịch vụ](../backend/order_support.py), [lịch sử trả hàng](../web/src/OrderSupport.tsx), [lập và duyệt phiếu](../web/src/StaffReturns.tsx), [kiểm thử tích hợp](../tests/order_support_sql.py) |
 | API và quyền sở hữu đơn | [Shop](../backend/routes/storefront.py), [Admin](../backend/routes/online_orders.py) |

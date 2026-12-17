@@ -1,22 +1,8 @@
 # Dữ liệu BookHub
 
-## Bổ sung số đo cho danh mục đã nạp
-
-Tại thư mục gốc dự án, chạy lệnh sau với Python 3.11 trở lên. Lệnh chỉ xuất tệp SQL, không kết nối CSDL và không ghi lại các file 01, 02.
-
-```powershell
-python -m scripts.bookhub_seed ../bookhub-data --measurements-only
-```
-
-1. Sao lưu CSDL và kiểm tra bảng `dbo.SAN_PHAM` đã có bốn cột `KHOI_LUONG_G`, `DAI_MM`, `RONG_MM`, `CAO_MM`. Nếu thiếu, thực hiện [cập nhật P1.2](../../docs/ONLINE_DATABASE_SETUP.md#cập-nhật-p12) trước.
-2. Trong SSMS, mở `BoSungSoDo.sql` theo đường dẫn vừa in ra, chọn đúng CSDL BookHub và chạy toàn bộ tệp bằng tài khoản quản trị CSDL. **Không cần chạy lại file 01, file 02 hoặc bộ cài.**
-3. Xem dòng kết quả. `DaBoSung` đếm sản phẩm vừa được điền thêm, `GiuNguyen` đếm sản phẩm khớp nhưng không cần cập nhật và `BoQua` đếm mã mẫu không khớp. Với 500 sản phẩm chưa có số đo, kết quả lần đầu là `500, 0, 0`. Chạy lại ngay sẽ ra `0, 500, 0`.
-
-Tệp chỉ điền ô `NULL` (kể cả ô đã xóa thủ công) cho sản phẩm đang sử dụng, khớp mã, tên, đơn vị tính và loại sách hoặc sản phẩm khác. Danh sách mã bỏ qua, nếu có, xuất hiện trước dòng kết quả. Giá, tồn kho, khách hàng, đơn và phí đã chốt được giữ nguyên. Có thể kiểm tra và sửa số đo thực tế tại **Admin → Sản phẩm → Chỉnh sửa**.
-
 ## Tạo bộ dữ liệu mới
 
-Chạy từ thư mục gốc dự án với Python 3.11 trở lên và các thư viện của backend.
+Nếu đã có hai tệp SQL, chuyển đến [nhập bằng SSMS](#nhập-bằng-sql-server-management-studio). Để tạo bộ khác, chạy từ thư mục gốc dự án với Python 3.11 trở lên và các thư viện của backend.
 
 ```sh
 python -m scripts.bookhub_seed ../bookhub-data --demo
@@ -29,8 +15,8 @@ File 01 lấy đủ bốn số đo cho 500 sản phẩm từ `catalog.csv`. Nế
 ## Nhập bằng SQL Server Management Studio
 
 1. Chọn đúng CSDL đã cài `database/script.sql` và `database/sql_objects.sql`. Không chạy lại trình cài mới trên CSDL đang sử dụng. Sao lưu trước khi nạp.
-2. Mở `01_BookHub_DanhMuc.sql` và chạy toàn bộ. File dùng CSDL đang chọn. Mã nội bộ từ SP001 đến SP500. Giá nhập, thuế và tồn khởi tạo bằng 0. Sản phẩm được bật hiển thị online. Shop ghép mô tả ngắn từ thông tin danh mục hiện tại khi chưa có mô tả biên tập. Kiểm tra giá, thuế và quyền dùng ảnh trước khi bán.
-3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu đi kèm dùng một cặp mã từ [ví dụ GHN staging](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) cho Hồ Chí Minh và Phường Vũng Tàu. File 02 dùng chung một tỉnh và một phường cho 150 địa chỉ. 300 đơn dùng chung một phiên bản địa giới và giữ riêng địa chỉ chi tiết. Hạn giữ hàng và ngày nhập lại thuộc đơn. Số lượng giữ lấy từ chi tiết đơn. Dùng file 02 tạo từ phiên bản hiện tại. Mã vận đơn và giao dịch của nhà cung cấp mang dấu DEMO- để nhận biết dữ liệu mô phỏng.
+2. Mở `01_BookHub_DanhMuc_CaiMoi.sql` và chạy toàn bộ. File dùng CSDL đang chọn. Mã nội bộ từ SP001 đến SP500. Giá nhập, thuế và tồn khởi tạo bằng 0. Sản phẩm được bật hiển thị online. Shop ghép mô tả ngắn từ thông tin danh mục hiện tại khi chưa có mô tả biên tập. Kiểm tra giá, thuế và quyền dùng ảnh trước khi bán.
+3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem_CaiMoi.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu đi kèm dùng một cặp mã từ [ví dụ GHN staging](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) cho Hồ Chí Minh và Phường Vũng Tàu. File 02 dùng chung một tỉnh và một phường cho 150 địa chỉ. Mỗi khách có hai đơn. Cả 300 đơn chỉ lưu `MAKH` làm chủ, dùng chung một phiên bản địa giới và giữ riêng địa chỉ chi tiết. Hạn giữ hàng và ngày nhập lại thuộc đơn. Số lượng giữ lấy từ chi tiết đơn. Mã vận đơn và giao dịch của nhà cung cấp mang dấu DEMO- để nhận biết dữ liệu mô phỏng.
 
 Hai file dùng giao dịch riêng. Khi đã nạp đủ, chạy lại đúng hai file sẽ bỏ qua. Mỗi lần xuất mới tạo bộ mã khách và đơn khác nhau. Chỉ dùng file 02 trên bản cài mới sau file 01, trước khi thêm nhà cung cấp, khuyến mãi hoặc chứng từ. Khi phát hiện trùng một phần, hãy kiểm tra thông báo và dữ liệu hiện có. File 02 dừng nếu các sản phẩm đã có biến động hoặc thay đổi giá. Mật khẩu tài khoản cũ không được đặt lại. Nếu không có hồ sơ admin, bỏ qua phân công ca và phiếu đổi trả cần mã nhân viên. Không sửa bảng nhân viên.
 

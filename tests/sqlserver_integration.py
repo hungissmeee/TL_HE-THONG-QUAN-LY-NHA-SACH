@@ -270,10 +270,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
     def test_catalog_and_optional_transactions_are_independent_and_repeatable(self):
         from backend.online_security import verify_password
-        from scripts.bookhub_seed import catalog_sql, demo_sql, measurements_sql
+        from scripts.bookhub_seed import catalog_sql, demo_sql
 
         password = temporary_password()
-        catalog, demo, update = catalog_sql(), demo_sql(password), measurements_sql()
+        catalog, demo = catalog_sql(), demo_sql(password)
         self.assertNotIn(password, demo)
         for with_admin in (True, False):
             with self.subTest(with_admin=with_admin):
@@ -286,6 +286,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                         "SELECT 'admin', N'Admin', N'Admin', NULL WHERE 1=0;"
                     )
                 execute_file(db, "database/script.sql", install)
+                with self.assertRaisesRegex(RuntimeError, "52118"):
+                    execute_batches(db, catalog, "catalog before SQL objects")
                 execute_file(db, "database/sql_objects.sql", rename)
                 cursor = db.cursor()
 
@@ -297,8 +299,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
                 before = employees()
                 self.assertEqual(len(before), int(with_admin))
-                with self.assertRaisesRegex(RuntimeError, "52121"):
-                    execute_batches(db, update, "measurements without catalog")
                 with self.assertRaisesRegex(RuntimeError, "52111"):
                     execute_batches(db, demo, "demo without catalog")
                 cursor.execute("INSERT dbo.TAC_GIA(MATG,TENTG) VALUES ('CI-AUTHOR',N'Gosho Aoyama');")
@@ -393,48 +393,27 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.SAN_PHAM WHERE MO_TA_NGAN IS NOT NULL;
                 """).fetchone()[0], 0)
+                self.assertEqual(cursor.execute("""
+                    SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE WHERE MAKH IS NOT NULL AND SESSION_KEY IS NULL;
+                """).fetchval(), 300)
+                self.assertEqual(execute_batches(db, "DBCC CHECKCONSTRAINTS WITH ALL_CONSTRAINTS, NO_INFOMSGS;",
+                                                 "seed constraints"), [])
                 self.check_seed_codes(cursor, rename["CSDLQLNHASACH"], with_admin)
                 self.check_seed_integrity(cursor, with_admin)
-                self.check_seed_measurements(db, cursor, update)
+                self.check_seed_measurements(cursor)
                 cursor.close()
 
-    def check_seed_measurements(self, db, cursor, update):
+    def check_seed_measurements(self, cursor):
         from backend.ghn_orders import measured_items
-        from scripts.bookhub_seed import MEASUREMENT_LIMITS, read_catalog
+        from scripts.bookhub_seed import measurements, read_catalog
 
-        def measurements():
-            return {code: tuple(values) for code, *values in cursor.execute("""
-                SELECT MASP, KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM FROM dbo.SAN_PHAM;
-            """)}
-
-        def backfill():
-            return tuple(execute_batches(db, update, "backfill measurements")[0])
-
-        expected = {r["id"]: tuple(int(r[k]) for k in MEASUREMENT_LIMITS) for r in read_catalog()}
-        self.assertEqual(measurements(), expected)
-        stock = "SELECT MASP, GIABAN, GIANHAP, SLTON, VAT FROM dbo.SAN_PHAM ORDER BY MASP"
-        orders = "SELECT MADH, PHI_VAN_CHUYEN, TRANGTHAI FROM dbo.DON_HANG_ONLINE ORDER BY MADH"
-        before = [cursor.execute(q).fetchall() for q in (stock, orders)]
-        # Simulate the former catalog after loading the demo and processing orders.
-        cursor.execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=NULL, DAI_MM=NULL, RONG_MM=NULL, CAO_MM=NULL")
-        self.assertEqual(backfill(), (500, 0, 0))
-        self.assertEqual(measurements(), expected)
-        self.assertEqual(backfill(), (0, 500, 0))
+        actual = {code: tuple(values) for code, *values in cursor.execute("""
+            SELECT MASP, KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM FROM dbo.SAN_PHAM;
+        """)}
+        self.assertEqual(actual, {r["id"]: measurements(r) for r in read_catalog()})
         self.assertEqual(measured_items(cursor, {"SP068": 2}), [
             (2, dict(weight_g=135, length_mm=176, width_mm=113, height_mm=11)),
         ])
-
-        cursor.execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=321, RONG_MM=NULL WHERE MASP='SP001'")
-        cursor.execute("UPDATE dbo.SAN_PHAM SET DAI_MM=NULL, TENSP=N'Khác' WHERE MASP='SP002'")
-        cursor.execute("UPDATE dbo.SAN_PHAM SET DAI_MM=NULL, IS_DELETED=1 WHERE MASP='SP003'")
-        cursor.execute("UPDATE dbo.SAN_PHAM SET DAI_MM=NULL, DVT=N'Hộp' WHERE MASP='SP471'")
-        self.assertEqual(backfill(), (1, 496, 3))
-        self.assertEqual(backfill(), (0, 497, 3))
-        actual = measurements()
-        self.assertEqual(actual["SP001"], (321, *expected["SP001"][1:]))
-        for code in ("SP002", "SP003", "SP471"):
-            self.assertIsNone(actual[code][1])
-        self.assertEqual([cursor.execute(q).fetchall() for q in (stock, orders)], before)
 
     def check_seed_integrity(self, cursor, with_admin):
         violations = {
@@ -443,6 +422,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             """,
             "CK_CT_DH_ONLINE_TIEN_GIAM": """
                 UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET TIEN_GIAM=DONGIA*SOLUONG+1;
+            """,
+            "CK_DH_ONLINE_CHU_SO_HUU": """
+                UPDATE dbo.DON_HANG_ONLINE SET SESSION_KEY=REPLICATE('a',64) WHERE MAKH IS NOT NULL;
             """,
             "CK_GIO_HANG_CHU_SO_HUU": """
                 INSERT dbo.GIO_HANG(MAKH, SESSION_KEY, TRANGTHAI)
@@ -580,28 +562,18 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"condition":1,"action":0}]';
         """).fetchone()[0], "PDT000031")
 
-    def test_install_refuses_an_existing_database_and_objects_reject_legacy_addresses(self):
+    def test_install_rejects_existing_database_and_incomplete_schema(self):
         # Use fresh connections because SSMS-style scripts set NOEXEC on failure.
         db = connect()
         self.addCleanup(db.close)
         with self.assertRaisesRegex(RuntimeError, "đã tồn tại"):
             execute_file(db, "database/script.sql")
 
-        legacy = connect()
-        self.addCleanup(legacy.close)
-        execute_batches(legacy, """
-            CREATE DATABASE CSDLQLNHASACH_CI_ADDRESS;
-            GO
-            USE CSDLQLNHASACH_CI_ADDRESS;
-            GO
-            CREATE TABLE dbo.DIA_CHI_KHACH_HANG (MA_XA CHAR(5) NOT NULL);
-            INSERT dbo.DIA_CHI_KHACH_HANG VALUES ('00001');
-        """, "legacy address fixture")
-        with self.assertRaisesRegex(RuntimeError, "GHN v3"):
-            execute_file(legacy, "database/sql_objects.sql", {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_ADDRESS"})
-        probe = connect("CSDLQLNHASACH_CI_ADDRESS")
-        self.addCleanup(probe.close)
-        self.assertEqual(probe.cursor().execute("SELECT MA_XA FROM dbo.DIA_CHI_KHACH_HANG").fetchone()[0], "00001")
+        incomplete = connect()
+        self.addCleanup(incomplete.close)
+        execute_batches(incomplete, "CREATE DATABASE CSDLQLNHASACH_CI_EMPTY;", "empty database")
+        with self.assertRaisesRegex(RuntimeError, "Chưa cài đủ cấu trúc BookHub"):
+            execute_file(incomplete, "database/sql_objects.sql", {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_EMPTY"})
 
     def test_schema_audit_matches_fresh_database(self):
         script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")
@@ -614,17 +586,48 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])
             self.assertTrue(cursor.nextset())
-            self.assertEqual(tuple(cursor.fetchone()), (0, 0, 0, 3))
-            while cursor.nextset():
-                cursor.fetchall()
+            self.assertEqual(tuple(cursor.fetchall()[0]), (1, 0, 0, 0))
+            self.assertTrue(cursor.nextset())
+            self.assertEqual(cursor.fetchval(), 3)
         finally:
             cursor.close()
 
-    def test_support_upgrade_verifies_legacy_messages_and_keeps_return_lines(self):
-        from tests.p13a_upgrade_sql import check_upgrade
-        for already_copied in (False, True):
-            with self.subTest(already_copied=already_copied):
-                check_upgrade(self, already_copied)
+    def test_order_ownership_and_return_line_integrity(self):
+        # Exercise constraints on the same schema as Shop, isolated from checkout tests.
+        db = connect("CSDLQLNHASACH", autocommit=False)
+        self.addCleanup(db.close)
+        cursor = db.cursor()
+
+        def create_order_fixture():
+            cursor.execute("""
+                INSERT dbo.KHACH_HANG (MAKH,HOTEN) VALUES ('KH1',N'An');
+                DECLARE @id INT;
+                EXEC dbo.sp_ChotDiaGioi 'staging',1,2,N'Tỉnh',N'Phường',@id OUTPUT;
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,MAKH,SESSION_KEY,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,PB_PHUONG_ID,DIA_CHI_GIAO_HANG)
+                VALUES ('D1','KH1',NULL,N'An','0900000001',@id,N'A'),
+                       ('D2',NULL,REPLICATE('a',64),N'An','0900000001',@id,N'B');
+                INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT) VALUES ('A',N'A',N'Cái',1,0), ('B',N'B',N'Cái',2,0);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+                    VALUES ('D1','A',N'A',1,0,3), ('D2','B',N'B',2,0,1);
+                INSERT dbo.YEU_CAU_TRA_HANG_ONLINE (MADH,MANV_LAP,KENH,LY_DO,KHOA_GUI,DAU_VAN_TAY)
+                    VALUES ('D1','admin','CHAT',N'Lỗi','key','hash');
+                INSERT dbo.CHI_TIET_TRA_HANG_ONLINE (MAYC,MASP,SOLUONG) VALUES (SCOPE_IDENTITY(),'A',2);
+            """)
+
+        for error, statement in [
+            ("CK_DH_ONLINE_CHU_SO_HUU", "UPDATE dbo.DON_HANG_ONLINE SET MAKH=NULL WHERE MADH='D1'"),
+            ("CK_DH_ONLINE_CHU_SO_HUU", "UPDATE dbo.DON_HANG_ONLINE SET MAKH='KH1' WHERE MADH='D2'"),
+            ("CK_DH_ONLINE_CHU_SO_HUU", "UPDATE dbo.DON_HANG_ONLINE SET SESSION_KEY='' WHERE MADH='D2'"),
+            ("51025", "UPDATE dbo.CHI_TIET_TRA_HANG_ONLINE SET MASP='B' WHERE MASP='A'"),
+            ("51026", "UPDATE dbo.YEU_CAU_TRA_HANG_ONLINE SET MADH='D2' WHERE MADH='D1'"),
+            ("51027", "DELETE dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH='D1'"),
+        ]:
+            with self.subTest(statement=statement):
+                create_order_fixture()
+                with self.assertRaisesRegex(pyodbc.Error, error):
+                    cursor.execute(statement)
+                db.rollback()
 
     def test_fresh_install_schema_has_no_redundant_header_attributes(self):
         cursor = self.database.cursor()
@@ -826,7 +829,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             N'Guest Buyer', '0900000000', 'guest@example.test',
             @PB, N'123 Test Street',
             NULL, 30000, DATEADD(hour,1,SYSUTCDATETIME()),
-            'ci-session:checkout-1', REPLICATE('A',64), REPLICATE('B',64), SYSUTCDATETIME()
+            REPLICATE('C',64), NULL, REPLICATE('B',64), SYSUTCDATETIME()
         );
 
         INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE (
@@ -1362,7 +1365,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(order)
             self.assertEqual(order[0], "CHO_XAC_NHAN")
             self.assertEqual(order[1], "COD_CHO_THU")
-            self.assertEqual(order[2], f"{session_hash[:24]}:{idempotency_key}")
+            expected_key = hashlib.sha256(f"guest:{session_hash}:{idempotency_key}".encode()).hexdigest()
+            self.assertEqual(order[2], expected_key)
             self.assertEqual(order[3], session_hash)
 
             hold = cursor.execute("""
@@ -1379,7 +1383,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             order_count = cursor.execute("""
                 SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE
                 WHERE IDEMPOTENCY_KEY = ? AND SESSION_KEY = ?;
-            """, f"{session_hash[:24]}:{idempotency_key}", session_hash).fetchone()[0]
+            """, expected_key, session_hash).fetchone()[0]
             payment_count = cursor.execute(
                 "SELECT COUNT(*) FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH = ?;",
                 order_code,
@@ -1650,16 +1654,33 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(added.status_code, 200, added.text)
 
-            order_response = client.post(
-                "/api/v1/storefront/orders",
-                json=self._quote(client, csrf, order_payload),
-                headers={
-                    "X-CSRF-Token": csrf,
-                    "Idempotency-Key": "ci-customer-save-address",
-                },
-            )
+            endpoint = "/api/v1/storefront/orders"
+            payload = self._quote(client, csrf, order_payload)
+            headers = {"X-CSRF-Token": csrf, "Idempotency-Key": "ci-customer-save-address"}
+            order_response = client.post(endpoint, json=payload, headers=headers)
             self.assertEqual(order_response.status_code, 201, order_response.text)
             order_code = order_response.json()["order_code"]
+            owner = self.database.cursor().execute("""
+                SELECT MAKH, SESSION_KEY, IDEMPOTENCY_KEY FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+            """, order_code).fetchone()
+            self.assertEqual(tuple(owner[:2]), (customer_code, None))
+            self.assertRegex(owner[2], r"^[0-9a-f]{64}$")
+
+            # A new login must still see the same purchase and cannot create another payment.
+            with TestClient(app) as second:
+                login = second.post("/api/v1/storefront/auth/login",
+                                    json={k: registration[k] for k in ("email", "password")},
+                                    headers={"X-CSRF-Token": self._current_storefront_csrf(second)})
+                self.assertEqual(login.status_code, 200, login.text)
+                retry = {**headers, "X-CSRF-Token": self._current_storefront_csrf(second)}
+                replay = second.post(endpoint, json=payload, headers=retry)
+                self.assertEqual(replay.status_code, 201, replay.text)
+                self.assertTrue(replay.json()["idempotent_replay"])
+                self.assertEqual(replay.json()["order_code"], order_code)
+                changed = second.post(endpoint, json=dict(payload, note="Khác"), headers=retry)
+                self.assertEqual(changed.status_code, 409, changed.text)
+            self.assertEqual(self.database.cursor().execute(
+                "SELECT COUNT(*) FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH=?", order_code).fetchval(), 1)
 
             # Round-trip both the order snapshot and the separate GHN address book.
             address_path = "/api/v1/storefront/addresses"
@@ -2328,6 +2349,23 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(status_response.json()["order_code"], order["order_code"])
 
                 if case == "SUCCESS":
+                    # Signing in claims this guest purchase without retaining the guest key.
+                    order_path = "/api/v1/storefront/orders/" + order["order_code"]
+                    payment_path = f"/api/v1/storefront/payments/{payment_id}"
+                    self.assertEqual(client.get(order_path).status_code, 200)
+                    registration = {"full_name": "Payment owner", "email": "claim@example.test",
+                                    "phone": "0912345790", "password": temporary_password()}
+                    owner = self._register_and_verify_customer(client, registration, csrf)
+                    self.assertEqual(tuple(self.database.cursor().execute(
+                        "SELECT MAKH, SESSION_KEY FROM dbo.DON_HANG_ONLINE WHERE MADH=?",
+                        order["order_code"]).fetchone()), (owner, None))
+                    self.assertEqual(client.get(order_path).status_code, 200)
+                    self.assertEqual(client.get(payment_path).json(), status_response.json())
+                    with TestClient(app) as other:
+                        self._current_storefront_csrf(other)
+                        self.assertEqual(other.get(order_path).status_code, 404)
+                        self.assertEqual(other.get(payment_path).status_code, 404)
+
                     duplicate = client.get(
                         "/api/v1/storefront/payments/vnpay/ipn",
                         params=callback,
@@ -2619,8 +2657,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
             orders = cursor.execute("""
                 SELECT COUNT(*)
-                FROM dbo.DON_HANG_ONLINE
-                WHERE IDEMPOTENCY_KEY LIKE '%ci-race-order-%';
+                FROM dbo.CHI_TIET_DON_HANG_ONLINE
+                WHERE MASP = 'CI-RACE';
             """).fetchone()[0]
             self.assertEqual(orders, 1)
 

@@ -2,6 +2,12 @@
 -- Dùng CSDL hiện hành để không chuyển nhầm từ bản sao sang dữ liệu đang vận hành.
 IF @@TRANCOUNT <> 0 OR DB_ID() <= 4 OR OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
     THROW 52100, N'Chọn CSDL BookHub đã cài đặt và mở cửa sổ không có giao dịch đang chạy.', 1;
+IF OBJECT_ID(N'dbo.vw_TongTienDonHangOnline', N'V') IS NULL OR NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE parent_object_id=OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+      AND name=N'CK_DH_ONLINE_CHU_SO_HUU' AND is_disabled=0 AND is_not_trusted=0
+)
+    THROW 52118, N'Cần cài đủ script.sql và sql_objects.sql trước khi nạp dữ liệu.', 1;
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 SET IMPLICIT_TRANSACTIONS OFF;

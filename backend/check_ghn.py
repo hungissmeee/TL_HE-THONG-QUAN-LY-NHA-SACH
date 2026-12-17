@@ -31,7 +31,7 @@ def check_database(cursor) -> None:
             "BOOKSTORE_SQL_DATABASE và quyền của tài khoản Shop."
         )
     if member != 1:
-        raise SetupError("Tài khoản SQL của Shop chưa thuộc rl_OnlineStoreApi. Kiểm tra mục 3 của docs/ONLINE_DATABASE_SETUP.md.")
+        raise SetupError("Tài khoản SQL của Shop chưa thuộc rl_OnlineStoreApi. Xem docs/ONLINE_DATABASE_SETUP.md.")
 
 
 def missing_access(cursor) -> list[str]:
@@ -52,14 +52,19 @@ def missing_access(cursor) -> list[str]:
                      AND HAS_PERMS_BY_NAME(N'dbo.sp_GuiTinNhanHoTro', N'OBJECT', N'EXECUTE') = 1
                      AND HAS_PERMS_BY_NAME(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'OBJECT', N'SELECT', N'MAYC', N'COLUMN') = 1
                      AND HAS_PERMS_BY_NAME(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'OBJECT', N'SELECT') = 1
-                     AND COL_LENGTH(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'MADH') IS NULL
-                    THEN 1 ELSE 0 END;
+                    THEN 1 ELSE 0 END,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM sys.check_constraints
+                   WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+                     AND name = N'CK_DH_ONLINE_CHU_SO_HUU' AND is_disabled = 0 AND is_not_trusted = 0
+               ) THEN 1 ELSE 0 END;
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",
                    "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "vw_LyDoHuyDon (SELECT)",
-                   "thời điểm đồng bộ và từ chối hủy GHN (P1.1)",
-                   "số đo trong SAN_PHAM (SELECT, xem mục P1.2 trong docs/ONLINE_DATABASE_SETUP.md)",
-                   "chat toàn hệ thống và trả hàng (P1.3A, xem docs/ONLINE_DATABASE_SETUP.md)")
+                   "thời điểm đồng bộ và từ chối hủy GHN",
+                   "số đo trong SAN_PHAM (SELECT)",
+                   "chat toàn hệ thống và trả hàng",
+                   "ràng buộc chủ đơn hàng CK_DH_ONLINE_CHU_SO_HUU")
     missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
     if not ghn_orders.location_storage_ready(cursor):
         missing.append("mã tỉnh và phường/xã GHN v3")

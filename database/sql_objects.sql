@@ -1,28 +1,21 @@
 /*
-    Chạy sau script.sql trên SQL Server 2017 trở lên.
-    Có thể chạy lại trên cùng cấu trúc để cập nhật view, thủ tục, trigger và quyền.
+    Bước 2. Chạy toàn bộ tệp sau khi database/script.sql hoàn tất.
+    Tạo view, hàm, thủ tục, trigger và cấp quyền trên các đối tượng đó.
 */
 USE CSDLQLNHASACH;
 GO
 
--- SSMS có thể tiếp tục chạy các batch sau GO dù batch hiện tại báo lỗi.
--- Kiểm tra trước lệnh GRANT hoặc CREATE OR ALTER đầu tiên.
+-- Dừng các batch tiếp theo trong SSMS nếu chưa có đủ cấu trúc và quyền cơ sở.
 IF DB_NAME() <> N'CSDLQLNHASACH'
-   OR OBJECT_ID(N'dbo.GHN_DON_HANG', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.GHN_VAN_DON', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.TINH_THANH', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.PHUONG_XA', N'U') IS NULL
-   OR NOT EXISTS (SELECT 1 FROM sys.columns
-                  WHERE object_id = OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG') AND name = N'WARD_ID')
-   OR OBJECT_ID(N'dbo.PHIEN_BAN_TINH', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.PHIEN_BAN_PHUONG', N'U') IS NULL
-   OR (SELECT COUNT(*) FROM sys.columns
-       WHERE object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
-         AND name IN (N'PB_PHUONG_ID', N'HAN_GIU', N'NGAY_NHAP_LAI')) <> 3
-   OR EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.GIU_HANG_DON_HANG')
-              AND name = N'SOLUONG_GIU')
+   OR DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
+   OR OBJECT_ID(N'dbo.BOOKHUB_RATE_LIMIT', N'U') IS NULL
+   OR NOT EXISTS (
+       SELECT 1 FROM sys.check_constraints
+       WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+         AND name = N'CK_DH_ONLINE_CHU_SO_HUU' AND is_disabled = 0 AND is_not_trusted = 0
+   )
 BEGIN
-    RAISERROR(N'Chưa có cấu trúc địa chỉ GHN v3. Kiểm tra bản cài mới. Nếu có dữ liệu cũ, hãy sao lưu và chuyển đổi riêng.', 16, 1);
+    RAISERROR(N'Chưa cài đủ cấu trúc BookHub. Kiểm tra kết quả database/script.sql.', 16, 1);
     SET NOEXEC ON;
     RETURN;
 END;
@@ -34,51 +27,8 @@ BEGIN
     SET NOEXEC ON;
     RETURN;
 END;
-GO
-
-GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
-GRANT SELECT (MADMS, TENDMS) ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
-GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi;
-GO
-
-IF OBJECT_ID(N'dbo.YEU_CAU_HUY_DON', N'U') IS NULL
-BEGIN
-    RAISERROR(N'Chạy riêng khối CREATE TABLE dbo.YEU_CAU_HUY_DON trong script.sql trước khi cập nhật.', 16, 1);
-    SET NOEXEC ON;
-    RETURN;
-END;
-GO
-
-IF (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.GHN_VAN_DON')
-    AND name IN (N'DONG_BO_LAN_CUOI', N'TU_CHOI_HUY_LAN_CUOI')) <> 2
-BEGIN
-    RAISERROR(N'Thiếu thời điểm đồng bộ GHN. Xem mục cập nhật P1.1 trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
-    SET NOEXEC ON;
-    RETURN;
-END;
-GO
-
-IF (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.SAN_PHAM')
-    AND name IN (N'KHOI_LUONG_G', N'DAI_MM', N'RONG_MM', N'CAO_MM')) <> 4
-BEGIN
-    RAISERROR(N'Thiếu số đo trong SAN_PHAM. Xem mục cập nhật P1.2 trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
-    SET NOEXEC ON;
-    RETURN;
-END;
-GO
-
-IF OBJECT_ID(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.TIN_NHAN_HO_TRO', N'U') IS NULL
-   OR OBJECT_ID(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'U') IS NULL
-   OR EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.CHI_TIET_TRA_HANG_ONLINE')
-              AND name = N'MADH')
-   OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.TIN_NHAN_HO_TRO')
-                  AND name = N'KHOA_GUI' AND is_nullable = 1)
-BEGIN
-    RAISERROR(N'Cần nâng cấp chat và trả hàng. Xem mục P1.3A trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
-    SET NOEXEC ON;
-    RETURN;
-END;
+SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
 GO
 
 -- Shop không được đọc mã nhân viên hay tự khai người gửi.
@@ -231,7 +181,6 @@ GO
 GRANT EXECUTE ON dbo.sp_DuyetTraHangOnline TO rl_QuanLy;
 GO
 
-GRANT SELECT (KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM) ON dbo.SAN_PHAM TO rl_OnlineStoreApi;
 GRANT SELECT, INSERT ON dbo.YEU_CAU_HUY_DON TO rl_QuanLy;
 REVOKE DELETE ON dbo.YEU_CAU_HUY_DON FROM rl_QuanLy;
 GRANT SELECT (MADH, LY_DO) ON dbo.YEU_CAU_HUY_DON TO rl_NhanVienKho;
@@ -5162,7 +5111,7 @@ BEGIN
     UPDATE dbo.GHN_VAN_DON SET TRANGTHAI_GHN = @TrangThai, CAP_NHAT_GHN = @CapNhat,
         DONG_BO_LAN_CUOI = SYSUTCDATETIME()
         WHERE MAVD = @MaVD;
-    -- Đồng bộ cả vận đơn thử cũ đang mở khi trạng thái nội bộ khác GHN.
+    -- Ghi lịch sử khi trạng thái GHN hoặc trạng thái nội bộ thay đổi.
     IF @CuGHN <> @TrangThai OR @Cu <> @Moi
     BEGIN
         UPDATE dbo.VAN_DON SET TRANGTHAI = @Moi,

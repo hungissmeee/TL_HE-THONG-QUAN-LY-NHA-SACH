@@ -2,8 +2,6 @@
 
 BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Trang thanh toán tự lấy phí khi có đủ tỉnh/thành, phường/xã và địa chỉ chi tiết. Khách có thể kiểm tra phí và tổng thanh toán trước khi đặt đơn. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
 
-Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env`. Nếu khởi động backend trực tiếp, có thể xóa dòng cấu hình phí cũ. Backend không còn đọc biến đó. Phiên bản này dùng cấu trúc SQL mới cho địa chỉ GHN v3.
-
 ## Danh mục địa chỉ giao hàng hai cấp
 
 Trang thanh toán và sổ địa chỉ lấy danh mục qua backend. Token và Shop ID chỉ dùng trên máy chủ. Shop tải danh sách phường/xã sau khi khách chọn một tỉnh/thành.
@@ -57,7 +55,7 @@ Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, 
 
 ## Cài đặt trên môi trường thử nghiệm
 
-1. Dùng SQL Server thử nghiệm và cài mới theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Chạy `database/script.sql` rồi `database/sql_objects.sql`. Database cũ dùng mã hành chính quốc gia cần chuyển đổi riêng.
+1. Dùng SQL Server thử nghiệm và cài mới theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Chạy `database/script.sql` rồi `database/sql_objects.sql`.
 2. Tạo tài khoản thử nghiệm ở [GHN Staging](https://5sao.ghn.dev/), kiểm tra địa chỉ kho lấy hàng của cửa hàng. Lấy Token API ở mục Quản lý Token của [GHN Developer Staging](https://developer.ghn.dev/) và Shop ID của cửa hàng cùng môi trường. BookHub dùng địa chỉ lấy và trả hàng mặc định của shop.
 3. Chép phần GHN từ [.env.example](../.env.example) vào `.env` ở gốc dự án. Điền Token và Shop ID ở máy chủ. Giữ `BOOKSTORE_GHN_ENV=staging`. Tạo một giá trị bí mật riêng bằng `python -c "import secrets; print(secrets.token_hex(32))"` cho `BOOKSTORE_GHN_WEBHOOK_SECRET`. Không dùng Token GHN làm giá trị này. Không đưa các giá trị bí mật vào frontend, URL hay Git.
 4. Triển khai backend, Admin và Shop cùng phiên bản. Khởi động lại bằng `start.ps1` theo quy trình của dự án. Với bản dựng thủ công, chạy `npm run build` trong `web` rồi triển khai cả `dist-admin` và `dist-shop`.
@@ -195,7 +193,6 @@ Chỉ khi GHN **xác nhận không nhận hoặc đã từ chối yêu cầu** v
 
 ## Đồng bộ trạng thái vận đơn
 
-- Với CSDL đã có cấu trúc GHN hai cấp, làm theo [các bước cập nhật chức năng hủy đơn](ONLINE_DATABASE_SETUP.md#cập-nhật-chức-năng-hủy-đơn).
 - Server tra tối đa 30 vận đơn đang mở của đúng kho và môi trường mỗi đợt, lần lượt theo mã nội bộ. Mặc định nghỉ 60 giây giữa các đợt, có thể đặt `BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS` từ 15 giây. Khi chạy Uvicorn trực tiếp sẽ không có tiến trình này. Trang chi tiết đang mở đọc lại BookHub mỗi 30 giây. GHN staging có thể giữ nguyên trạng thái nếu chưa có sự kiện.
 - Quản lý hoặc Admin có thể yêu cầu GHN thực hiện các thao tác sau trên vận đơn hiện tại. Hãy kiểm tra môi trường và mã đơn trước khi xác nhận.
 
@@ -206,18 +203,9 @@ Chỉ khi GHN **xác nhận không nhận hoặc đã từ chối yêu cầu** v
 
 BookHub tra lại chi tiết trước khi gửi. Nếu GHN đã đổi trạng thái, hãy kiểm tra lại đơn. Với HTTP 200, BookHub vẫn kiểm tra `result` của đúng mã vận đơn, sau đó đọc lại trạng thái từ GHN. Khi chưa nhận được kết quả đồng bộ, chọn **Đồng bộ GHN** trước khi gửi yêu cầu khác.
 
-BookHub đã bỏ chức năng tự tạo sự kiện vận chuyển trên staging. Vận đơn thử còn mở sẽ được đối chiếu với GHN, giữ lại lịch sử cũ. Đơn đã đóng hoặc đã xử lý tiền, tồn kho cần đối soát riêng. BookHub không tự đảo các giao dịch này.
-
-## Đơn đang xử lý khi nâng cấp
-
-- Đơn đã có vận đơn GHN tiếp tục đồng bộ bình thường. Nếu cấu hình thiếu hoặc sai môi trường, kiểm tra tài khoản GHN trước khi xuất kho.
-- Đơn cũ chưa có vận đơn cần quản lý bấm **Chuẩn bị giao qua GHN** ở bước đang chuẩn bị hoặc đang giao. BookHub kiểm tra tuyến, giữ nguyên số tiền khách đã chốt và để nhà sách chịu chênh lệch cước. Với đơn cũ chưa xuất kho, **Bàn giao vận chuyển** sẽ xuất kho và xin mã. Nếu đã xuất kho nhưng còn thiếu mã, đối chiếu với GHN trước khi thử cấp mã.
-- Vận đơn cũ ngoài GHN đang trên đường vẫn có thể cập nhật trạng thái thủ công cho đến khi giao xong hoặc hoàn về. Admin không thể tạo thêm vận đơn thủ công, đổi hãng hoặc nhập cước.
-- Giỏ hàng mở từ trước khi nâng cấp cần tải lại và lấy phí mới.
-
 ## Thông số và giới hạn
 
-Sau khi [cập nhật P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p12), Shop tự lấy số đo của một đơn vị bán từ `dbo.SAN_PHAM` theo mã sản phẩm. `KHOI_LUONG_G` là khối lượng theo gram. `DAI_MM`, `RONG_MM`, `CAO_MM` là chiều dài, chiều rộng và chiều cao (độ dày của sách) theo milimét. Nếu bán theo bộ, dùng số đo của cả bộ.
+Shop tự lấy số đo của một đơn vị bán từ `dbo.SAN_PHAM` theo mã sản phẩm. `KHOI_LUONG_G` là khối lượng theo gram. `DAI_MM`, `RONG_MM`, `CAO_MM` là chiều dài, chiều rộng và chiều cao (độ dày của sách) theo milimét. Nếu bán theo bộ, dùng số đo của cả bộ.
 
 Trong Admin, vào **Sản phẩm → Thêm sản phẩm** hoặc chọn một sản phẩm rồi bấm **Chỉnh sửa**. Phần **Khối lượng và kích thước** nằm ngay dưới giá và VAT. Nhập khối lượng từ 1 đến 19.999 g và mỗi chiều từ 1 đến 2.000 mm bằng số nguyên, chưa tính bao bì. Ô cuối là **Độ dày** với sách và **Chiều cao** với sản phẩm khác.
 

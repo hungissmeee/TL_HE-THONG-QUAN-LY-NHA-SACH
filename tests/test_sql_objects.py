@@ -134,8 +134,9 @@ class SqlServerObjectTests(unittest.TestCase):
     def test_online_order_schema_contains_final_session_and_payment_states(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
         payment = self.script.split("CREATE TABLE dbo.GIAO_DICH_THANH_TOAN", 1)[1].split(");", 1)[0]
-        self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", order)
+        self.assertIn("IDEMPOTENCY_KEY CHAR(64) NULL", order)
         self.assertIn("SESSION_KEY VARCHAR(64) NULL", order)
+        self.assertIn("CK_DH_ONLINE_CHU_SO_HUU", order)
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", order)
         self.assertIn("'HET_HAN'", order)
         self.assertIn("'HET_HAN'", payment)
@@ -204,7 +205,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "REVOKE UPDATE ON OBJECT::dbo.KHACH_HANG FROM rl_OnlineStoreApi;",
             self.sql,
         )
-        self.assertRegex(
+        self.assertNotRegex(
             self.sql,
             r"GRANT SELECT \(YEU_CAU_XAC_THUC_EMAIL\)\s+ON dbo\.KHACH_HANG TO rl_OnlineStoreApi;",
         )
