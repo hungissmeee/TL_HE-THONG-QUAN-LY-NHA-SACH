@@ -407,6 +407,67 @@ class GhnTests(unittest.TestCase):
         with patch("backend.ghn.request", return_value=[dict(rows[0], status=2, parent_id=17)]):
             self.assertFalse(ghn._catalog(self.config, 17, 0))
 
+    def test_send_ward_retries_same_parcel_with_actual_pickup_for_all_cod_rounds(self):
+        route = {"is_new_to_address": True, "to_ward_id_v2": 10101, "to_address_v2": "private"}
+        package = ghn.parcel(1, Decimal("150000"))
+        def ok(data):
+            return httpx.Response(200, json={"code": 200, "data": data})
+
+        replies = [
+            httpx.Response(400, json={"code": 400, "code_message": "SEND_WARD_IS_INVALID"}),
+            ok({"shops": [{"_id": 131, "status": 1, "district_id": 9999, "ward_code": "123"}], "last_offset": 10}),
+            ok({"shops": [{"_id": 12345, "status": 1, "district_id": 1452, "ward_code": "00123"}]}),
+            ok({"total": 21800}), ok({"total": 21800}),
+        ]
+        with patch("backend.ghn.httpx.request", side_effect=replies) as send:
+            self.assertEqual(ghn.calculate_fee(self.config, route, package, 150000, "COD"), 21800)
+        calls = send.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["POST", "GET", "GET", "POST", "POST"])
+        self.assertNotIn("ShopId", calls[1].kwargs["headers"])
+        self.assertEqual(calls[2].kwargs["params"]["offset"], 10)
+        self.assertNotIn("from_district_id", route)
+        self.assertEqual(calls[0].kwargs["json"], {**route, **package, "cod_value": 150000})
+        for call, cod in zip(calls[3:], (150000, 171800)):
+            self.assertEqual(call.kwargs["headers"]["ShopId"], "12345")
+            self.assertEqual(call.kwargs["json"], {**route, **package, "cod_value": cod,
+                             "is_new_from_address": False, "from_district_id": 1452, "from_ward_code": "00123"})
+
+    def test_send_ward_repeated_rejection_stops_without_a_quote_or_further_retries(self):
+        reject = httpx.Response(400, json={"code": 400, "code_message": "SEND_WARD_IS_INVALID"})
+        shop = {"_id": 12345, "status": 1, "district_id": 1452, "ward_code": "00123"}
+        for change, status in (({}, 422), ({"_id": 999}, 503), ({"status": 2}, 503),
+                               ({"ward_code": ""}, 503), ({"district_id": 0}, 503)):
+            directory = httpx.Response(200, json={"code": 200, "data": {"shops": [{**shop, **change}]}})
+            with (self.subTest(change=change),
+                  patch("backend.ghn.httpx.request", side_effect=[reject, directory, reject]) as send,
+                  self.assertRaises(HTTPException) as failure):
+                ghn.calculate_fee(self.config, {}, {}, 150000, "VNPAY")
+            self.assertEqual(failure.exception.status_code, status)
+            self.assertEqual(send.call_count, 2 if change else 3)
+            if not change:
+                self.assertIn("phường/xã", failure.exception.detail)
+                self.assertEqual(send.call_args.kwargs["json"]["cod_value"], 0)
+
+    def test_full_street_address_uses_each_ghn_region_only_once(self):
+        expected = "10 Nguyễn Văn Linh, căn 3, Phường Hải Châu, Đà Nẵng"
+        for ending in ("", ",  ", ", Phường Hải Châu", ", phường Hải Châu, TP. Đà Nẵng",
+                       ", Phường Hải Châu, Thành phố Đà Nẵng", ", Đà Nẵng"):
+            with self.subTest(ending=ending):
+                self.payload.address_detail = "10 Nguyễn   Văn Linh, căn 3" + ending
+                offer = self.quote()
+                self.assertEqual(self.provider.calls[-1][-1]["to_address_v2"], expected)
+                self.assertEqual(offer["total"], 171800)
+
+    def test_only_remove_matching_region_components_and_require_street_detail(self):
+        self.assertEqual(ghn.delivery_address("Thôn A, Xã Hải Châu", "Phường Hải Châu", "Đà Nẵng"),
+                         "Thôn A, Xã Hải Châu, Phường Hải Châu, Đà Nẵng")
+        for detail in (", ,", "Phường Hải Châu", "Phường Hải Châu, Đà Nẵng"):
+            with self.subTest(detail=detail), self.assertRaises(HTTPException) as failure:
+                self.payload.address_detail = detail
+                self.quote()
+            self.assertEqual(failure.exception.status_code, 422)
+        self.assertFalse(any(call[1].endswith("/fee") for call in self.provider.calls))
+
     def test_stale_cart_and_oversized_parcels_do_not_call_provider(self):
         for update in ({"item_count": 80}, {"subtotal": Decimal(5_000_001)}, {"revision":"b"*64}):
             with patch.dict(self.cart, update), self.assertRaises(HTTPException):

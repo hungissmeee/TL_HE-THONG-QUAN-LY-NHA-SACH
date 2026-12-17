@@ -128,6 +128,9 @@ def _rejection(path, status, result) -> tuple[int, str]:
         return 502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập."
     if code == "PHONE_INVALID" and path == SHOP_REGISTER:
         return 422, "GHN từ chối số điện thoại của kho. Hãy kiểm tra lại số liên hệ."
+    if code == "SEND_WARD_IS_INVALID":
+        return 422, (f"GHN chưa xác định được phường/xã trên tuyến này khi {action}. "
+                     "Kiểm tra phường/xã và địa chỉ chi tiết. Nếu đã đúng, vui lòng liên hệ nhà sách.")
     if code == "WARD_IS_INVALID":
         return 422, f"GHN chưa xác định được tuyến khi {action}. Kiểm tra số nhà, đường và phường/xã (WARD_IS_INVALID)."
     if code == "ROUTE_NOT_FOUND_SERVICE":
@@ -158,10 +161,12 @@ def _send(config, path, headers, query, body, budget):
     action = OPERATIONS.get(path, "xử lý yêu cầu")
     if path == FEE_PATH:
         budget = budget or FeeBudget()
-    else:
+    elif path != SHOP_LIST:
         budget = None  # Never replay registration, shipment creation or cancellation.
     while True:
         timeout = budget.timeout() if budget else httpx.Timeout(7, connect=3)
+        if path == SHOP_LIST and budget:
+            timeout = httpx.Timeout(min(timeout.read, 7), connect=min(timeout.connect, 3))
         start = time.monotonic()
         try:
             return httpx.request(
@@ -174,7 +179,8 @@ def _send(config, path, headers, query, body, budget):
             transient = isinstance(exc, (
                 httpx.TimeoutException, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError,
             ))
-            retry = bool(budget and not budget.retried and transient and budget.deadline - time.monotonic() > 1)
+            retry = bool(path == FEE_PATH and budget and not budget.retried and transient
+                         and budget.deadline - time.monotonic() > 1)
             logger.warning("[GHN] %s | %s | %s | %.2fs | retry=%s",
                            config.environment, action, type(exc).__name__, elapsed, retry)
             if retry:
@@ -219,6 +225,36 @@ def request(config: Account, path: str, *, query=None, body=None, budget: FeeBud
     return data
 
 
+def shops_for_account(config: Account, *, budget: FeeBudget | None = None):
+    offset = 0
+    for _ in range(50):
+        data = request(config, SHOP_LIST, query={"offset": offset, "limit": 20}, budget=budget)
+        if "shops" not in data:
+            raise InvalidResponse("GHN không trả về trường data.shops.")
+        shops = data["shops"]
+        if shops is None or shops == []:
+            if offset == 0:
+                raise InvalidResponse(
+                    "GHN trả về danh sách cửa hàng trống. Kiểm tra xem tài khoản đã có cửa hàng "
+                    "và địa chỉ lấy hàng trong môi trường này chưa."
+                )
+            break
+        if not isinstance(shops, list) or not all(isinstance(shop, dict) for shop in shops):
+            raise InvalidResponse("Danh sách data.shops không đúng định dạng.")
+        for shop in shops:
+            if not re.fullmatch(r"[1-9][0-9]{0,9}", str(shop.get("_id", ""))):
+                raise InvalidResponse("GHN trả về cửa hàng thiếu mã _id hợp lệ.")
+            yield shop
+        next_offset = data.get("last_offset")
+        if next_offset in (None, 0):
+            break
+        if type(next_offset) is not int or next_offset <= offset:
+            raise InvalidResponse("Không đọc được trang tiếp theo trong danh sách cửa hàng GHN.")
+        offset = next_offset
+    else:
+        raise InvalidResponse("Chưa kiểm tra hết danh sách cửa hàng. Hãy đối chiếu Shop ID trên GHN.")
+
+
 @lru_cache(maxsize=80)
 def _catalog(config: Config, province: int | None, hour: int):
     path = "/v3/master-data/" + ("ward/all-by-province-id" if province else "province/all")
@@ -235,14 +271,16 @@ def _catalog(config: Config, province: int | None, hour: int):
     raise InvalidResponse()
 
 
-def _match(rows, name: str, *, province=False):
-    def normalized(value):
-        value = unicodedata.normalize("NFC", " ".join(value.casefold().split()))
-        # Keep ward type and Vietnamese tone marks to avoid cross-ward collisions.
-        return re.sub(r"^(?:thành phố|tp\.?|tỉnh)\s+", "", value) if province else value
+def _region_name(value: str, *, province=False) -> str:
+    value = unicodedata.normalize("NFC", " ".join(value.casefold().split()))
+    # Keep ward type and Vietnamese tone marks to avoid cross-ward collisions.
+    return re.sub(r"^(?:thành phố|tp\.?|tỉnh)\s+", "", value) if province else value
 
+
+def _match(rows, name: str, *, province=False):
+    target = _region_name(name, province=province)
     matches = [row for row in rows if isinstance(row.get("name"), str)
-               and normalized(row["name"]) == normalized(name)]
+               and _region_name(row["name"], province=province) == target]
     if len(matches) != 1 or type(matches[0].get("_id")) is not int:
         raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy kiểm tra lại tỉnh và phường/xã.")
     return matches[0]
@@ -280,14 +318,58 @@ def _sign(config, info, payload, session_hash):
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
+def delivery_address(street: str, ward: str, province: str) -> str:
+    """Append GHN's canonical names once, including when a full address was pasted."""
+    parts = [" ".join(part.split()) for part in street.split(",") if part.strip()]
+    if parts and _region_name(parts[-1], province=True) == _region_name(province, province=True):
+        parts.pop()
+    if parts and _region_name(parts[-1]) == _region_name(ward):
+        parts.pop()
+    if not parts:
+        raise HTTPException(422, "Vui lòng nhập số nhà, tên đường hoặc thôn/ấp để GHN xác định điểm giao.")
+    return ", ".join([*parts, ward, province])
+
+
 def destination(config, province_name, ward_name, street):
     hour = int(time.time()) // 3600
     province = _match(_catalog(config, None, hour), province_name, province=True)
     ward = _match(_catalog(config, province["_id"], hour), ward_name)
-    address = f"{street.strip()}, {ward['name']}, {province['name']}"
+    address = delivery_address(street, ward["name"], province["name"])
     return province["name"], ward["name"], {
         "is_new_to_address": True, "to_ward_id_v2": ward["_id"], "to_address_v2": address,
     }
+
+
+def _pickup_codes(config: Config, budget: FeeBudget) -> dict:
+    """Never change shops or infer the origin from the customer's destination."""
+    for shop in shops_for_account(config, budget=budget):
+        if int(shop["_id"]) != config.shop_id:
+            continue
+        district, ward = shop.get("district_id"), shop.get("ward_code")
+        if (str(shop.get("status")) == "1" and re.fullmatch(r"[1-9][0-9]{0,9}", str(district))
+                and isinstance(ward, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", ward) and ward.strip("0")):
+            return {"is_new_from_address": False, "from_district_id": int(district), "from_ward_code": ward}
+        break
+    raise HTTPException(503, "GHN chưa xác nhận được địa chỉ kho lấy hàng. Vui lòng liên hệ nhà sách.")
+
+
+def fee_for_cod(config, route, package, cod: int, budget: FeeBudget) -> tuple[int, dict]:
+    """Use the registered origin explicitly only if the implicit route fails."""
+    def fetch(current_route):
+        return request(config, FEE_PATH, body={**current_route, **package, "cod_value": cod}, budget=budget)
+
+    try:
+        data = fetch(route)
+    except RejectedRequest as exc:
+        if (exc.http_status != 400 or exc.ghn_code != "SEND_WARD_IS_INVALID"
+                or "from_district_id" in route or "is_new_from_address" in route):
+            raise
+        route = {**route, **_pickup_codes(config, budget)}
+        data = fetch(route)
+    price = data.get("total")
+    if type(price) is not int or price < 0:
+        raise InvalidResponse()
+    return price, route
 
 
 def calculate_fee(config, route, package, subtotal: int, payment_method: str) -> int:
@@ -296,9 +378,8 @@ def calculate_fee(config, route, package, subtotal: int, payment_method: str) ->
     # COD includes shipping. Require a quote for the amount actually collected.
     for _ in range(3):
         cod = subtotal + fee if payment_method == "COD" else 0
-        data = request(config, FEE_PATH, body={**route, **package, "cod_value": cod}, budget=budget)
-        price = data.get("total")
-        if type(price) is not int or not 0 <= price <= 50_000_000 - subtotal:
+        price, route = fee_for_cod(config, route, package, cod, budget)
+        if price > 50_000_000 - subtotal:
             raise InvalidResponse()
         if not cod or price == fee:
             return price

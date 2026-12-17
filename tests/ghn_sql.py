@@ -43,7 +43,8 @@ def check_ghn(case, app, execute_file):
             case.assertIs(cart["ghn_available"], True, method)
             case.assertEqual(cart["item_count"], count)
         case.assertEqual(cart, shop.get(store + "/cart").json())
-        address = dict(province_code="48", commune_code="20242", address_detail="10 Nguyễn Văn Linh",
+        address = dict(province_code="48", commune_code="20242",
+                       address_detail="10 Nguyễn Văn Linh, Phường Hải Châu, Thành phố Đà Nẵng",
                        payment_method="COD", cart_revision=cart["revision"])
         quote_path = store + "/shipping/ghn/quote"
         case.assertEqual(shop.post(quote_path, json=address).status_code, 403)
@@ -72,8 +73,23 @@ def check_ghn(case, app, execute_file):
         case.assertNotIn("private", rejected.text)
         case.assertNotIn("SHOP_INFO_ERROR", rejected.text)
         case.assertEqual(cart, shop.get(store + "/cart").json())
-        quoted = shop.post(quote_path, json=address, headers=headers)
+        def require_pickup(method, url, **kwargs):
+            if url.endswith("/shop/all"):
+                return httpx.Response(200, json={"code": 200, "data": {"shops": [
+                    {"_id": 12345, "status": 1, "district_id": 1452, "ward_code": "00123"},
+                ]}})
+            if url.endswith("/fee"):
+                if "from_district_id" not in kwargs["json"]:
+                    return httpx.Response(400, json={"code": 400, "code_message": "SEND_WARD_IS_INVALID"})
+                case.assertEqual(kwargs["json"]["from_district_id"], 1452)
+                case.assertEqual(kwargs["json"]["from_ward_code"], "00123")
+            return provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", require_pickup):
+            quoted = shop.post(quote_path, json=address, headers=headers)
         case.assertEqual(quoted.status_code, 200, quoted.text)
+        quoted_address = provider.calls[-1][-1]["to_address_v2"]
+        case.assertEqual(quoted_address, "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng")
         case.assertEqual(quoted.json()["total"], 171800)
         order = dict(**address, receiver_name="BookHub CI", receiver_phone="0900000000",
                      shipping_method="GHN", expected_total=171800, ghn_quote=quoted.json()["quote"])
@@ -111,6 +127,7 @@ def check_ghn(case, app, execute_file):
         created = warehouse.post(create)
         case.assertEqual(created.status_code, 201, created.text)
         case.assertEqual(len(provider.orders), 1)
+        case.assertEqual(provider.calls[-1][-1]["to_address"], quoted_address)
         case.assertEqual(provider.calls[-1][-1]["cod_amount"], 171800)
         case.assertEqual(warehouse.post(create).status_code, 409)
         first = created.json()["shipment_id"]

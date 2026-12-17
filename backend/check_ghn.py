@@ -76,42 +76,12 @@ def problems() -> list[str]:
     return errors
 
 
-def shops_for_account(config: ghn.Account):
-    offset = 0
-    for _ in range(50):
-        data = ghn.request(config, ghn.SHOP_LIST, query={"offset": offset, "limit": 20})
-        if "shops" not in data:
-            raise ghn.InvalidResponse("GHN không trả về trường data.shops.")
-        shops = data["shops"]
-        if shops is None or shops == []:
-            if offset == 0:
-                raise ghn.InvalidResponse(
-                    "GHN trả về danh sách cửa hàng trống. Kiểm tra xem tài khoản đã có cửa hàng "
-                    "và địa chỉ lấy hàng trong môi trường này chưa."
-                )
-            break
-        if not isinstance(shops, list) or not all(isinstance(shop, dict) for shop in shops):
-            raise ghn.InvalidResponse("Danh sách data.shops không đúng định dạng.")
-        for shop in shops:
-            if not re.fullmatch(r"[1-9][0-9]{0,9}", str(shop.get("_id", ""))):
-                raise ghn.InvalidResponse("GHN trả về cửa hàng thiếu mã _id hợp lệ.")
-            yield shop
-        next_offset = data.get("last_offset")
-        if next_offset in (None, 0):
-            break
-        if type(next_offset) is not int or next_offset <= offset:
-            raise ghn.InvalidResponse("Không đọc được trang tiếp theo trong danh sách cửa hàng GHN.")
-        offset = next_offset
-    else:
-        raise SetupError("Chưa kiểm tra hết danh sách cửa hàng. Hãy đối chiếu Shop ID trên GHN.")
-
-
 def list_shops() -> int:
     account, invalid = ghn.read_account()
     if not account:
         raise SetupError("Kiểm tra biến " + ", ".join(invalid) + " trong .env.")
     print(f"[GHN] Đang tra cửa hàng trên {account.environment}.")
-    active = {int(shop["_id"]): shop for shop in shops_for_account(account) if str(shop.get("status")) == "1"}
+    active = {int(shop["_id"]): shop for shop in ghn.shops_for_account(account) if str(shop.get("status")) == "1"}
     if not active:
         raise SetupError("Tài khoản chưa có cửa hàng đang hoạt động. Liên hệ GHN để kiểm tra điểm lấy hàng.")
     if len(active) > 1:
@@ -125,7 +95,7 @@ def list_shops() -> int:
 
 def check_shop(config: ghn.Config) -> dict:
     matched_client = False
-    for shop in shops_for_account(config):
+    for shop in ghn.shops_for_account(config):
         if str(shop.get("client_id")) == str(config.shop_id):
             matched_client = True
         if int(shop["_id"]) == config.shop_id:

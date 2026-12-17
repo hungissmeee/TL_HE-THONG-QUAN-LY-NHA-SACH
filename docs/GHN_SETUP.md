@@ -58,6 +58,7 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | `SHOP_INFO_ERROR` | Kiểm tra hồ sơ kho ở trên. Nếu đủ thông tin mà vẫn lỗi, nhờ GHN kiểm tra điểm lấy hàng và quyền tính phí của cửa hàng trong đúng môi trường. |
 | `ROUTE_NOT_FOUND_SERVICE` hoặc `SERVICE_NOT_FOUND_CONFIG_FEE` | Kiểm tra khu vực lấy và giao hàng, dịch vụ hàng nhẹ và bảng giá của cửa hàng với GHN. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
+| `SEND_WARD_IS_INVALID` khi tính phí | BookHub tra đúng kho theo Shop ID và thử lại một lần với mã quận và phường lấy hàng do GHN trả về. Nếu vẫn bị từ chối, kiểm tra phường/xã mới và ghi rõ số nhà, đường hoặc thôn/ấp của điểm giao. Đối chiếu địa chỉ kho trên GHN. |
 | `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |
 | `ReadTimeout` hoặc `ConnectTimeout` khi tính phí | Xem thời gian và kết quả cuối của lệnh. Nếu vẫn lỗi 504, thử lấy phí lại sau. Khi cửa hàng và địa chỉ đã được xác nhận, không cần cài lại SQL. |
 | `ConnectError`, `ProxyError`, `ReadError` hoặc `RemoteProtocolError` | Kiểm tra kết nối HTTPS từ máy chạy backend đến GHN và cấu hình proxy. Nếu lỗi kéo dài, ghi lại thời điểm, môi trường và loại lỗi để đối chiếu với GHN. |
@@ -74,6 +75,8 @@ Lệnh `python -m backend.check_ghn --api` mở một tiến trình mới. Backe
 1. Lấy lại phí với giỏ hàng hiện tại. Nếu GHN từ chối, xem dòng `[GHN] Shop` ngay trên cửa sổ backend. Dòng này ghi bước gọi, HTTP của GHN và mã lỗi. Mã 502 trong nhật ký truy cập là trạng thái BookHub trả về trình duyệt.
 2. Nếu dòng này báo `khác .env`, kiểm tra các biến được nêu tên trong môi trường chạy backend. Biến đã đặt ở tiến trình được ưu tiên hơn giá trị trong tệp. Backend không tự đổi cửa hàng khi đang chạy.
 3. Nếu cấu hình khớp, có thể thử riêng thao tác **Lấy phí GHN** với COD và địa chỉ mẫu `15 Thùy Vân, Phường Vũng Tàu, Hồ Chí Minh`. Giữ nguyên giỏ hàng, không đặt đơn. Nếu chỉ địa chỉ mẫu lấy được phí, kiểm tra tuyến và cách ghi địa chỉ giao thật. Khôi phục địa chỉ giao thật trước khi đặt hàng.
+
+Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn/ấp hoặc tòa nhà. BookHub ghép tên phường/xã và tỉnh/thành đã chọn khi báo giá và tạo vận đơn. Nếu dán địa chỉ đầy đủ, các thành phần trùng khớp ở cuối địa chỉ, phân tách bằng dấu phẩy, chỉ được gửi một lần. Khi GHN không xác định được tuyến, BookHub giữ nguyên điểm giao và không thay bằng phí của tuyến khác.
 
 ## Kiểm tra từ giỏ hàng đến giao hàng
 

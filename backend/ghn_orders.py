@@ -112,14 +112,12 @@ def prepare_legacy(db, code):
     if int(cod) != cod or not 0 <= cod <= 50_000_000:
         raise HTTPException(409, "Cần đối soát số tiền thu hộ của đơn cũ.")
     # Check route availability with the original COD. The shop absorbs any difference.
-    data = ghn.request(config, ghn.FEE_PATH, body={**package, **route, "cod_value": int(cod)})
-    if type(data.get("total")) is not int or data["total"] < 0:
-        raise ghn.InvalidResponse()
+    fee, _ = ghn.fee_for_cod(config, route, package, int(cod), ghn.FeeBudget())
     with transaction(db) as cursor:
         if _legacy_order(cursor, code) != snapshot:
             raise HTTPException(409, "Đơn đã thay đổi. Hãy tải lại chi tiết.")
         save_selection(cursor, code, config, province, ward, package)
-    return {"prepared": True, "carrier_fee": data["total"]}
+    return {"prepared": True, "carrier_fee": fee}
 
 
 def _dispatch_snapshot(cursor, config, order_code, previous_id):
@@ -142,7 +140,7 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id):
     latest = cursor.fetchone()
     if (latest and latest[1] != "DA_HOAN_VE") or (latest[0] if latest else 0) != previous_id:
         raise HTTPException(409, "Vận đơn đã thay đổi. Hãy tải lại đơn trước khi tạo vận đơn.")
-    receiver = dict(to_name=row[3], to_phone=row[4], to_address=f"{row[5]}, {row[8]}, {row[7]}",
+    receiver = dict(to_name=row[3], to_phone=row[4], to_address=ghn.delivery_address(row[5], row[8], row[7]),
                     to_province_name=row[7], to_ward_name=row[8])
     parcel = dict(weight=row[9], length=row[10], width=row[11], height=row[12],
                   insurance_value=row[13], service_type_id=2)

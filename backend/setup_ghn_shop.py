@@ -79,7 +79,7 @@ def register(config, current):
 def select_shop(config):
     if config.environment != "staging":
         raise SetupError("Lệnh thiết lập kho chỉ dùng cho staging.")
-    active = {int(shop["_id"]): shop for shop in check_ghn.shops_for_account(config)
+    active = {int(shop["_id"]): shop for shop in ghn.shops_for_account(config)
               if str(shop.get("status")) == "1"}
     if config.shop_id not in active:
         raise SetupError("Cần Shop ID đang hoạt động của tài khoản. Chạy python -m backend.check_ghn --shops.")
