@@ -39,6 +39,17 @@ class TrackingTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             online_orders._require_dispatch(dict(shipping, ready=False), True)
 
+    def test_label_is_withheld_if_a_cancellation_starts_while_ghn_generates_it(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
+                                      "DANG_CHUAN_BI", "ready_to_pick")
+        self.db.cursor.return_value.fetchone.side_effect = [None, ("DHCI",)]
+        with (patch.object(ghn_orders, "current_shipment", return_value=current),
+              patch.object(ghn, "label_url", return_value="unused") as label,
+              self.assertRaises(HTTPException) as caught):
+            ghn_orders.print_label(self.db, current.order_code, current.shipment_id)
+        self.assertEqual(caught.exception.status_code, 409)
+        label.assert_called_once_with(self.config, current.code)
+
     def test_service_error_does_not_undo_dispatch_or_repeat_creation(self):
         result = {"order_code": "DHCI", "status": "DANG_CHUAN_BI"}
         with patch.object(ghn_orders, "create_shipment", side_effect=HTTPException(502, "GHN timeout")) as issue:
@@ -149,6 +160,66 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(result, {"accepted": True, "updated": True, "ghn_status": "cancel"})
         switch.assert_called_once_with(self.config, "GHN1", "cancel")
         self.assertIn("sp_DongBoGHN", self.db.cursor.return_value.execute.call_args.args[0])
+
+    def test_uncertain_cancel_keeps_request_until_a_later_verified_detail(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
+                                      "DANG_CHUAN_BI", "ready_to_pick")
+        for post, lookup in (("lost", "timeout"), ("lost", "stale"), ("ack", "timeout"),
+                             ("ack", "stale"), ("malformed", "stale"), ("server", "timeout")):
+            with self.subTest(post=post, lookup=lookup):
+                provider = FakeGhn()
+                provider.orders[current.client_code] = current.code
+                db = Mock()
+                cursor = db.cursor.return_value
+                cursor.fetchone.side_effect = [("COD_CHO_THU", None)] + (
+                    [(False,)] if lookup == "stale" else []) + [(True,)]
+
+                def delayed(method, url, **kwargs):
+                    if url.endswith("/detail") and provider.status == "cancel":
+                        if lookup == "timeout":
+                            raise httpx.ReadTimeout("lost recovery read")
+                        with patch.object(provider, "status", "ready_to_pick"):
+                            return provider(method, url, **kwargs)
+                    response = provider(method, url, **kwargs)
+                    if url.endswith("/cancel"):
+                        if post == "lost":
+                            raise httpx.RemoteProtocolError("lost after delivery")
+                        if post == "server":
+                            return httpx.Response(502, json={"code": 502})
+                        if post == "malformed":
+                            return httpx.Response(200, json={"code": 200, "data": []})
+                    return response
+
+                with (patch.object(ghn_orders, "current_shipment", return_value=current),
+                      patch("backend.ghn.httpx.request", side_effect=delayed) as send):
+                    result = ghn_orders.sync(db, self.config, order_code="DHCI", shipment_id=1,
+                                             action="cancel", cancellation=("admin", "Hết hàng"))
+                    self.assertIs(result["accepted"], True if post == "ack" else None)
+                    self.assertTrue(result["pending_sync"])
+                    self.assertFalse(result["updated"])
+                    self.assertEqual([c.args[0] for c in send.call_args_list], ["GET", "POST", "GET"])
+                    self.assertNotIn("sp_BoYeuCauHuyDon", str(cursor.execute.call_args_list))
+                    send.side_effect = provider
+                    synced = ghn_orders.sync(db, self.config, tracking=current.code)
+                    self.assertEqual(synced, {"updated": True, "ghn_status": "cancel"})
+                    self.assertEqual([c.args[0] for c in send.call_args_list], ["GET", "POST", "GET", "GET"])
+
+    def test_only_an_explicit_refusal_releases_the_cancel_request(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
+                                      "DANG_CHUAN_BI", "ready_to_pick")
+        for response in (httpx.Response(200, json={"code": 200, "data": [{"order_code": "GHN1", "result": False}]}),
+                         httpx.Response(403, json={"code": 403, "code_message": "UNAUTHORIZED"})):
+            provider = FakeGhn()
+            provider.orders[current.client_code] = current.code
+            self.db.cursor.return_value.fetchone.return_value = ("COD_CHO_THU", None)
+            with (patch.object(ghn_orders, "current_shipment", return_value=current),
+                  patch("backend.ghn.httpx.request", side_effect=lambda method, url, **kw:
+                        response if method == "POST" else provider(method, url, **kw)) as send,
+                  self.assertRaises(HTTPException)):
+                ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1,
+                                action="cancel", cancellation=("admin", "Hết hàng"))
+            self.assertEqual(send.call_count, 2)
+            self.assertIn("sp_BoYeuCauHuyDon", self.db.cursor.return_value.execute.call_args.args[0])
 
     def test_accepted_request_does_not_fabricate_an_event_when_detail_is_unavailable(self):
         current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "DANG_LUU_KHO",

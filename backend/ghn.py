@@ -116,6 +116,13 @@ class RejectedRequest(HTTPException):
         code = result.get("code_message")
         code = code.strip() if isinstance(code, str) else ""
         self.ghn_code = code if len(code) <= 80 and re.fullmatch(r"[A-Z]+(?:_[A-Z0-9]+)+|UNAUTHORIZED", code) else None
+        # RejectedRequest also covers malformed envelopes and gateway failures.
+        # Only a definite client error can release a non-idempotent cancellation.
+        error_code = result.get("code")
+        self.client_rejection = (
+            error_code in (400, 401, 403, 404, 409, 422) and status in (200, error_code)
+            and self.ghn_code not in ("SERVER_ERR_COMMON", "SERVER_ERROR_COMMON")
+        )
         # Staging uses SERVER_ERR_COMMON for several unrelated failures. Never
         # retain free-form carrier messages, which may contain contact details.
         message = result.get("message")
@@ -816,6 +823,10 @@ def allowed_actions(status):
     return ["return"] if status in SWITCH_ACTIONS["return"][1] else []
 
 
+class SwitchRefused(HTTPException):
+    """GHN explicitly returned result=false for the requested tracking code."""
+
+
 def switch_status(config, code, action):
     endpoint, _, label = SWITCH_ACTIONS[action]
     body = {"order_codes": [code]}
@@ -825,7 +836,7 @@ def switch_status(config, code, action):
     if len(data) != 1 or data[0].get("order_code") != code or type(data[0].get("result")) is not bool:
         raise InvalidResponse()
     if not data[0]["result"]:
-        raise HTTPException(409, f"GHN chưa chấp nhận yêu cầu {label}. Hãy đồng bộ lại vận đơn.")
+        raise SwitchRefused(409, f"GHN chưa chấp nhận yêu cầu {label}. Hãy đồng bộ lại vận đơn.")
 
 
 def detail(config, code, client_code):

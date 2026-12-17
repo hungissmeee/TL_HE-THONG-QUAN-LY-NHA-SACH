@@ -497,6 +497,18 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
 });
 
 
+test("pending cancellation stays private until the order is cancelled", async ({ page }) => {
+  await mockApi(page);
+  const reason = "Chưa được công bố cho khách.";
+  const pending = { ...order, status: "DANG_CHUAN_BI", cancellation_reason: reason,
+    tracking: { ...order.tracking, carrier: "GHN", status: "CHO_LAY_HANG", ghn_status: "ready_to_pick", history: [] } };
+  await page.route("**/storefront/orders/DH000001", route => route.fulfill({ json: pending }));
+  await page.goto("/orders/DH000001");
+  await expect(page.getByRole("heading", { name: "Địa chỉ nhận hàng" })).toBeVisible();
+  await expect(page.getByText(reason)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Lý do hủy đơn hàng" })).toHaveCount(0);
+});
+
 test("order detail and guest lookup display only the public cancellation reason",async({page})=>{
   await mockApi(page);
   const reason="Sách bị hỏng khi đóng gói. Nhà sách xin lỗi bạn.";

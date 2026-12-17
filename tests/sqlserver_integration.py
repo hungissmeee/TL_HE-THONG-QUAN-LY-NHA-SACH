@@ -556,10 +556,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         execute_batches(self.database, """
         CREATE USER ci_store_api WITHOUT LOGIN;
         CREATE USER ci_manager WITHOUT LOGIN;
+        CREATE USER ci_manager_b WITHOUT LOGIN;
         CREATE USER ci_warehouse WITHOUT LOGIN;
         CREATE USER ci_cashier WITHOUT LOGIN;
         ALTER ROLE rl_OnlineStoreApi ADD MEMBER ci_store_api;
         ALTER ROLE rl_QuanLy ADD MEMBER ci_manager;
+        ALTER ROLE rl_QuanLy ADD MEMBER ci_manager_b;
         ALTER ROLE rl_NhanVienKho ADD MEMBER ci_warehouse;
         ALTER ROLE rl_ThuNgan ADD MEMBER ci_cashier;
 
@@ -568,6 +570,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.NHAN_VIEN (MANV, TENNV, VAITRO, SDT)
         VALUES
             ('ci_manager', N'CI Manager', N'Quản lý', '0900000001'),
+            ('ci_manager_b', N'CI Manager B', N'Quản lý', '0900000003'),
             ('ci_warehouse', N'CI Warehouse', N'Nhân viên kho', '0900000002');
 
         INSERT INTO dbo.SAN_PHAM (
@@ -1813,7 +1816,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from backend.app import AuthenticatedContext, get_authenticated_context
         from backend.routes.online_orders import router as online_orders_router
 
-        if username not in {"ci_warehouse", "ci_manager"}:
+        if username not in {"ci_warehouse", "ci_manager", "ci_manager_b"}:
             raise ValueError("Unexpected SQL test user.")
 
         staff_app = FastAPI()

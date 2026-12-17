@@ -1,16 +1,38 @@
 """Validate staff order updates through the same router used by the web app."""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.app import get_authenticated_context
-from backend.routes.online_orders import OrderStatusWrite, router
+from backend.routes.online_orders import OrderStatusWrite, ghn, ghn_orders, reservations, router
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
+    def test_cancel_reports_the_committed_order_if_a_callback_wins_the_race(self):
+        context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: context
+        cursor = context.db.get_connection.return_value.cursor.return_value
+        before = ("DANG_CHUAN_BI", "COD_CHO_THU", 1, "CHO_LAY_HANG", None, 1)
+        with (TestClient(app) as client, patch.object(reservations, "lock_stock", return_value=True),
+              patch.object(ghn, "require_config"), patch.object(ghn_orders, "sync") as sync):
+            for status, shipment, carrier, accepted, pending in (
+                ("DANG_CHUAN_BI", "CHO_LAY_HANG", "ready_to_pick", None, True),
+                ("DA_HUY", "DA_HOAN_VE", "cancel", True, False),
+                ("DANG_GIAO", "DA_LAY_HANG", "picked", None, False),
+            ):
+                cursor.fetchone.side_effect = [before, (status, shipment, carrier)]
+                sync.return_value = {"accepted": None, "updated": False, "pending_sync": True}
+                response = client.post("/api/v1/online-orders/DH01/cancel",
+                                       json={"reason": "Hết hàng", "shipment_id": 1})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), {"accepted": accepted, "updated": False,
+                                                   "pending_sync": pending, "status": status, "ghn_status": carrier})
+
     def test_staff_cannot_mark_order_delivered_or_completed_manually(self):
         context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
         app = FastAPI()

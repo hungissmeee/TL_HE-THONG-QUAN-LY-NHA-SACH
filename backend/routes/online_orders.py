@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -211,13 +211,17 @@ def get_online_order(
     _require_online_orders(context)
     cursor = context.db.get_connection().cursor()
     try:
-        cursor.execute("""
+        # Warehouse staff only have column grants for MADH and LY_DO.
+        can_manage = _can_manage_all(context)
+        request_time = "Y.NGAY_YEU_CAU" if can_manage else "NULL"
+        cursor.execute(f"""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
                    DG.PROVINCE_ID, DG.WARD_ID, DG.TINH_THANH, DG.PHUONG_XA,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
-                   T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO
+                   T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO,
+                   {request_time} AS CANCEL_REQUESTED_AT
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH
             JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
@@ -316,7 +320,7 @@ def get_online_order(
             } for x in cursor.fetchall()]
             carrier_status = ghn_states.get(shipment_id)
             can_request = (selection and selection["ready"] and not shipments
-                           and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and _can_manage_all(context))
+                           and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and can_manage)
             shipments.append({
                 "id": shipment_id, "ghn_status": carrier_status,
                 "ghn_actions": ghn.allowed_actions(carrier_status) if can_request else [],
@@ -333,7 +337,7 @@ def get_online_order(
         before_pickup = (row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and latest
                          and latest["status"] == "CHO_LAY_HANG" and ghn.can_cancel(latest["ghn_status"]))
         pending = bool(row.LY_DO and before_pickup)
-        can_cancel = bool(_can_manage_all(context) and (
+        can_cancel = bool(can_manage and (
             (not latest and row.TRANGTHAI in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI")
              and not (selection and selection["dispatched"]))
             or (before_pickup and not pending and selection["ready"])
@@ -348,8 +352,10 @@ def get_online_order(
                 "province_id": row.PROVINCE_ID, "ward_id": row.WARD_ID,
                 "province": row.TINH_THANH, "ward": row.PHUONG_XA, "address": row.DIA_CHI_GIAO_HANG,
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
-                "cancellation_reason": row.LY_DO if pending or row.TRANGTHAI == "DA_HUY" else None,
+                "cancellation_reason": row.LY_DO if (pending and can_manage) or row.TRANGTHAI == "DA_HUY" else None,
                 "cancellation_pending": pending,
+                "cancellation_requested_at": (row.CANCEL_REQUESTED_AT.replace(tzinfo=timezone.utc)
+                                              if pending and row.CANCEL_REQUESTED_AT else None),
                 "awaiting_restock": bool(row.TRANGTHAI == "DA_HUY" and latest and
                                          latest["status"] == "DA_HOAN_VE" and row.NGAY_NHAP_LAI is None),
                 "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
@@ -357,7 +363,7 @@ def get_online_order(
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,
-            "permissions": {"can_manage": _can_manage_all(context), "can_prepare": True, "can_cancel": can_cancel},
+            "permissions": {"can_manage": can_manage, "can_prepare": True, "can_cancel": can_cancel},
         }
     except HTTPException:
         raise
@@ -415,9 +421,20 @@ def cancel_online_order(order_code: str, payload: OrderCancellation,
     result = ghn_orders.sync(db, ghn.require_config(), order_code=order_code, shipment_id=latest,
                              action="cancel", cancellation=(username, payload.reason))
     with ghn_orders.transaction(db) as cursor:
-        cursor.execute("SELECT TRANGTHAI FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;", order_code)
-        result["status"] = cursor.fetchone()[0]
-    result["pending_sync"] = result["status"] != "DA_HUY"
+        # A callback or the worker may have committed while the POST was in flight.
+        cursor.execute("""
+            SELECT D.TRANGTHAI, V.TRANGTHAI, G.TRANGTHAI_GHN
+            FROM dbo.DON_HANG_ONLINE D JOIN dbo.VAN_DON V ON V.MADH = D.MADH
+            JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
+            WHERE D.MADH = ? AND V.MAVD = ?;
+        """, order_code, latest)
+        status, shipment_status, carrier_status = cursor.fetchone()
+    result["status"] = status
+    result["ghn_status"] = carrier_status
+    result["pending_sync"] = (status in ("DANG_CHUAN_BI", "DANG_GIAO") and shipment_status == "CHO_LAY_HANG"
+                              and ghn.can_cancel(carrier_status))
+    if status == "DA_HUY":
+        result["accepted"] = True
     return result
 
 

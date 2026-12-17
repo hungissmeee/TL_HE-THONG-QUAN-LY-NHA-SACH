@@ -154,6 +154,21 @@ Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn
 - Chỉ khi đơn đã hủy, khách mới thấy lý do trong chi tiết đơn hoặc trang tra cứu. Đơn đã hủy không thể mở lại hay cấp vận đơn khác. Khách muốn mua tiếp cần đặt đơn mới.
 - Khi hàng đã xuất, quản lý kiểm đủ hàng có thể bán lại rồi chọn **Kiểm nhận và nhập lại kho** một lần. Với đơn GHN tự hủy hoặc hoàn về ngoài quy trình trên, kiểm tra đơn ở **Chờ kiểm nhận hàng hoàn** rồi bấm **Hủy đơn hàng** và ghi lý do. Đơn đã thu tiền chuyển sang chờ hoàn tiền. Kiểm tra và thực hiện hoàn tiền trước khi ghi nhận đối soát.
 
+### Đối soát yêu cầu hủy đang chờ
+
+BookHub ghi lý do và thời điểm trước khi gửi lệnh hủy. Nếu mất kết nối, lần tra cứu đầu có thể vẫn báo chờ lấy hàng. Tình huống này cũng có thể xảy ra khi backend dừng ngay sau khi ghi yêu cầu. **Không gửi lại lệnh hủy, in nhãn hoặc bàn giao kiện hàng** trong lúc chưa rõ kết quả.
+
+| Kết quả | Cách xử lý |
+| --- | --- |
+| GHN từ chối rõ ràng | BookHub bỏ yêu cầu chưa chốt. Quản lý đồng bộ lại, kiểm tra nguyên nhân và chỉ thao tác tiếp nếu đơn vẫn đủ điều kiện. |
+| GHN báo đã nhận hoặc chưa rõ đã nhận | API trả `accepted: true` hoặc `accepted: null`. Khi còn chờ lấy hàng, `pending_sync: true`. Nút **Đồng bộ GHN**, webhook và tác vụ nền chỉ tra cứu vận đơn. |
+| GHN xác nhận `cancel` đúng vận đơn và kho | BookHub chốt `DA_HUY` một lần và công bố lý do. Kiểm nhận hàng và hoàn tiền vẫn là các bước riêng. |
+| Tài xế đã lấy hàng | Kiểm tra trạng thái mới và làm việc với GHN về việc trả hàng nếu cần. Không chốt hủy trước lấy hàng. |
+
+Nếu sau khi đồng bộ vẫn chưa có kết quả, Quản lý mở chi tiết đơn, đối chiếu mã vận đơn, kho, môi trường và thời điểm ghi nhận với GHN. Lưu mã hỗ trợ để theo dõi đến khi có kết luận. Nếu GHN đã nhận, yêu cầu GHN xác minh kết quả trên chính vận đơn đó rồi đồng bộ lại.
+
+Chỉ khi GHN **xác nhận không nhận hoặc đã từ chối yêu cầu** và không còn lệnh đang gửi, Quản lý mới chuyển mã hỗ trợ cho người phụ trách CSDL. Trong một giao dịch, khóa đơn, đối chiếu đúng vận đơn hiện hành còn chờ lấy hàng và thời điểm của yêu cầu gốc trong `YEU_CAU_HUY_DON` trước khi dùng `dbo.sp_BoYeuCauHuyDon` cho riêng đơn đó. Dừng nếu thông tin thay đổi. Sau đó tải lại chi tiết để Quản lý quyết định bước tiếp theo. Thời gian chờ và trạng thái `ready_to_pick` không đủ để kết luận GHN từ chối.
+
 ## Đồng bộ trạng thái vận đơn
 
 - Với CSDL đã có cấu trúc GHN hai cấp, làm theo [các bước cập nhật chức năng hủy đơn](ONLINE_DATABASE_SETUP.md#cập-nhật-chức-năng-hủy-đơn).

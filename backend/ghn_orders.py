@@ -257,8 +257,7 @@ def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking
     return Shipment(*row) if row else None
 
 
-def print_label(db, order_code, shipment_id):
-    config = ghn.require_config()
+def _printable_code(db, config, order_code, shipment_id):
     with transaction(db) as cursor:
         shipment = current_shipment(cursor, config, order_code, shipment_id)
         if shipment.order_status not in ("DANG_CHUAN_BI", "DANG_GIAO") or shipment.status != "CHO_LAY_HANG":
@@ -266,7 +265,17 @@ def print_label(db, order_code, shipment_id):
         cursor.execute("SELECT MADH FROM dbo.YEU_CAU_HUY_DON WHERE MADH = ?;", order_code)
         if cursor.fetchone():
             raise HTTPException(409, "Đang chờ GHN xác nhận hủy đơn. Không thể in nhãn.")
-    return ghn.label_url(config, shipment.code)
+    return shipment.code
+
+
+def print_label(db, order_code, shipment_id):
+    config = ghn.require_config()
+    code = _printable_code(db, config, order_code, shipment_id)
+    url = ghn.label_url(config, code)
+    # Do not hand out a label if a cancellation started during the network call.
+    if _printable_code(db, config, order_code, shipment_id) != code:
+        raise HTTPException(409, "Mã vận đơn đã thay đổi. Hãy tải lại đơn trước khi in nhãn.")
+    return url
 
 
 def _carrier_state(config, shipment):
@@ -294,7 +303,7 @@ def _record_carrier_state(db, shipment, status, updated):
     return {"updated": changed, "ghn_status": status}
 
 
-def _request_order_cancel(db, config, shipment, username, reason):
+def _request_order_cancel(db, config, shipment, username, reason) -> bool | None:
     # Serialize competing managers and preserve the reason for callbacks or a delayed read.
     # The network call runs outside the SQL transaction.
     with transaction(db) as cursor:
@@ -308,7 +317,7 @@ def _request_order_cancel(db, config, shipment, username, reason):
         """, shipment.order_code)
         payment, pending = cursor.fetchone()
         if pending:
-            raise HTTPException(409, "Đã gửi yêu cầu hủy đơn. Hãy đồng bộ GHN để xem kết quả.")
+            raise HTTPException(409, "Đã ghi nhận yêu cầu hủy đơn. Hãy đồng bộ GHN để xem kết quả.")
         if payment not in ("THANH_CONG", "COD_CHO_THU"):
             raise HTTPException(409, "Cần đối soát thanh toán trước khi hủy đơn.")
         cursor.execute("INSERT dbo.YEU_CAU_HUY_DON (MADH, MANV, LY_DO) VALUES (?, ?, ?);",
@@ -316,18 +325,14 @@ def _request_order_cancel(db, config, shipment, username, reason):
     try:
         ghn.switch_status(config, shipment.code, "cancel")
     except HTTPException as exc:
-        # A lost POST response is ambiguous. Read the shipment once, never resend the POST.
-        if exc.status_code >= 500 and not isinstance(exc, ghn.RejectedRequest):
-            try:
-                status, updated = _carrier_state(config, shipment)
-            except HTTPException:
-                pass
-            else:
-                if status == "cancel":
-                    return _record_carrier_state(db, shipment, status, updated)
-        with transaction(db) as cursor:
-            cursor.execute("EXEC dbo.sp_BoYeuCauHuyDon ?;", shipment.order_code)
-        raise
+        if isinstance(exc, ghn.SwitchRefused) or (isinstance(exc, ghn.RejectedRequest) and exc.client_rejection):
+            with transaction(db) as cursor:
+                cursor.execute("EXEC dbo.sp_BoYeuCauHuyDon ?;", shipment.order_code)
+            raise
+        # No acknowledgement. Keep the durable intent even if the next GET fails
+        # or still reports the pre-pickup state. Only reads may be retried.
+        return None
+    return True
 
 
 def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action="sync", cancellation=None):
@@ -353,17 +358,18 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action
         _record_carrier_state(db, shipment, status, updated)
         raise HTTPException(409, "GHN đã đổi trạng thái. Chưa gửi yêu cầu. Hãy kiểm tra lại vận đơn.")
     if action == "cancel":
-        recovered = _request_order_cancel(db, config, shipment, *cancellation)
-        if recovered is not None:
-            return {"accepted": True, **recovered}
+        accepted = _request_order_cancel(db, config, shipment, *cancellation)
     else:
         ghn.switch_status(config, shipment.code, action)
+        accepted = True
     try:
         status, updated = _carrier_state(config, shipment)
     except HTTPException:
-        # The carrier already acknowledged this request. Do not invite a second POST.
-        return {"accepted": True, "updated": False, "pending_sync": True}
+        return {"accepted": accepted, "updated": False, "pending_sync": True}
     result = _record_carrier_state(db, shipment, status, updated)
-    if action == "cancel" and status != "cancel":
-        result["pending_sync"] = True
-    return {"accepted": True, **result}
+    if action == "cancel":
+        if status == "cancel" and result["updated"]:
+            accepted = True
+        else:
+            result["pending_sync"] = True
+    return {"accepted": accepted, **result}

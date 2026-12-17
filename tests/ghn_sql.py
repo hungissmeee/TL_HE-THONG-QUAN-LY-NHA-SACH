@@ -1,8 +1,9 @@
 """End-to-end GHN scenario on disposable SQL Server, with only the carrier HTTP call mocked."""
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from threading import Event
 from decimal import Decimal
+from threading import Barrier, Event
 from unittest.mock import patch
 
 import httpx
@@ -10,6 +11,88 @@ from fastapi.testclient import TestClient
 
 from backend import check_ghn as diagnostics, ghn, ghn_tracking
 from tests.test_ghn import FakeGhn, ghn_settings
+
+
+def _interrupt_before_post(case, provider, manager, base, decision, code):
+    # A process can stop just after committing the request. New connections must
+    # treat this exactly like a lost reply, even if the carrier still says ready.
+    first = decision["shipment_id"]
+    with (patch.object(ghn, "switch_status", side_effect=RuntimeError("stop before POST")),
+          case.assertRaisesRegex(RuntimeError, "stop before POST")):
+        manager.post(base + "/cancel", json=decision)
+    case.assertEqual(manager.post(base + f"/ghn/{first}/sync").json(),
+                     {"updated": False, "ghn_status": "ready_to_pick"})
+    case.assertEqual(manager.post(base + "/cancel", json=decision).status_code, 409)
+    case.assertEqual(manager.post(base + f"/ghn/{first}/label").status_code, 409)
+    pending = manager.get(base).json()["header"]
+    case.assertTrue(pending["cancellation_pending"])
+    case.assertEqual(pending["cancellation_reason"], decision["reason"])
+    case.assertFalse(any(url.endswith("/cancel") for _, url, *_ in provider.calls))
+    # Test fixture only: we know the POST was never sent. A live operator must
+    # obtain explicit confirmation from GHN before releasing a stranded request.
+    case.database.cursor().execute("EXEC dbo.sp_BoYeuCauHuyDon ?;", code)
+    case.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
+
+
+def _race_cancellations(case, provider, manager, path, decision):
+    # Both managers have checked the same pre-pickup state before either can reserve the POST.
+    preflight = Barrier(2, timeout=15)
+
+    def lose_response(method, url, **kwargs):
+        if url.endswith("/detail") and provider.status == "cancel":
+            raise httpx.ReadTimeout("lost recovery read")
+        response = provider(method, url, **kwargs)
+        if url.endswith("/detail"):
+            preflight.wait()
+        if url.endswith("/cancel"):
+            raise httpx.RemoteProtocolError("carrier processed POST, connection closed")
+        return response
+
+    reasons = [decision["reason"], "Sách bị lỗi in, nhà sách chưa có bản thay thế."]
+    with (TestClient(case._staff_app("ci_manager_b", "Quản lý")) as other,
+          patch("backend.ghn.httpx.request", lose_response),
+          ThreadPoolExecutor(max_workers=2) as pool):
+        futures = [pool.submit(client.post, path, json=dict(decision, reason=reason))
+                   for client, reason in zip((manager, other), reasons)]
+        responses = [future.result(timeout=30) for future in futures]
+    case.assertCountEqual([r.status_code for r in responses], [200, 409], [r.text for r in responses])
+    winner = next(i for i, r in enumerate(responses) if r.status_code == 200)
+    result = responses[winner].json()
+    case.assertIsNone(result["accepted"])
+    case.assertTrue(result["pending_sync"])
+    case.assertEqual(result["status"], "DANG_CHUAN_BI")
+    return reasons[winner], ("ci_manager", "ci_manager_b")[winner]
+
+
+def _race_confirmation(case, provider, shop, manager, sync, shipment):
+    # Force three independent connections to read the same late confirmation before any SQL write.
+    readers = Barrier(3, timeout=15)
+
+    def confirm(method, url, **kwargs):
+        response = provider(method, url, **kwargs)
+        case.assertEqual(method, "GET")
+        case.assertEqual(response.json()["data"]["client_order_code"], "")
+        readers.wait()
+        return response
+
+    def refresh():
+        with closing(shop.app.state.online_db_factory()) as conn:
+            return ghn_tracking.refresh_batch(conn, ghn.require_config(), Event(),
+                                              after=shipment["shipment_id"] - 1, limit=1)
+
+    with (case.assertNoLogs("bookstore.ghn", level="WARNING"),
+          patch("backend.ghn.httpx.request", confirm), ThreadPoolExecutor(max_workers=3) as pool):
+        manual = pool.submit(manager.post, sync)
+        callback = pool.submit(shop.post, "/api/v1/storefront/shipping/ghn/webhook",
+                               json={"OrderCode": shipment["tracking_code"], "ShopID": 12345},
+                               headers={"X-BookHub-GHN": os.environ["BOOKSTORE_GHN_WEBHOOK_SECRET"]})
+        worker = pool.submit(refresh)
+        for future in (manual, callback):
+            response = future.result(timeout=30)
+            case.assertEqual(response.status_code, 200, response.text)
+            case.assertEqual(response.json()["ghn_status"], "cancel")
+        case.assertEqual(worker.result(timeout=30), shipment["shipment_id"])
+    case.assertEqual(manager.post(sync).json(), {"updated": False})
 
 
 def check_ghn(case, app):
@@ -190,27 +273,43 @@ def check_ghn(case, app):
             case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
         case.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
         case.assertIsNone(shop.get(store + "/orders/" + code).json()["cancellation_reason"])
-        # Simulate a lost read after GHN accepts cancellation. The next manual sync
-        # gets status=cancel with an empty client_order_code from /detail.
-        def delayed_cancel(method, url, **kwargs):
-            if url.endswith("/detail") and provider.status == "cancel":
-                raise httpx.ReadTimeout("Simulated unavailable cancellation detail")
-            return provider(method, url, **kwargs)
-
-        with patch("backend.ghn.httpx.request", delayed_cancel):
-            cancelled = manager.post(cancel, json=decision)
-        case.assertEqual(cancelled.status_code, 200, cancelled.text)
-        case.assertTrue(cancelled.json()["pending_sync"])
-        case.assertTrue(manager.get(base).json()["header"]["cancellation_pending"])
+        sync = base + f"/ghn/{first}/sync"
+        _interrupt_before_post(case, provider, manager, base, decision, code)
+        reason, requester = _race_cancellations(case, provider, manager, cancel, decision)
+        with patch.object(provider, "status", "ready_to_pick"):
+            case.assertEqual(manager.post(sync).json(), {"updated": False, "ghn_status": "ready_to_pick"})
+        pending = manager.get(base).json()
+        case.assertTrue(pending["header"]["cancellation_pending"])
+        case.assertEqual(pending["header"]["cancellation_reason"], reason)
+        case.assertIsNotNone(pending["header"]["cancellation_requested_at"])
+        warehouse_header = warehouse.get(base).json()["header"]
+        case.assertTrue(warehouse_header["cancellation_pending"])
+        case.assertIsNone(warehouse_header["cancellation_reason"])
+        case.assertIsNone(warehouse_header["cancellation_requested_at"])
+        case.assertFalse(pending["permissions"]["can_cancel"])
         case.assertEqual(warehouse.post(label).status_code, 409)
         case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
         case.assertIsNone(shop.get(store + "/orders/" + code).json()["cancellation_reason"])
-        case.assertEqual(manager.get(base).json()["shipments"][0]["ghn_status"], "ready_to_pick")
-        sync = base + f"/ghn/{first}/sync"
-        synced = manager.post(sync)
-        case.assertEqual(synced.status_code, 200, synced.text)
-        case.assertEqual(synced.json(), {"updated": True, "ghn_status": "cancel"})
-        case.assertEqual(manager.post(sync).json(), {"updated": False})
+        lookup = {"order_code": code, "receiver_phone": order["receiver_phone"]}
+        guest = shop.post(store + "/orders/lookup", json=lookup, headers=headers)
+        case.assertIsNone(guest.json()["item"]["cancellation_reason"])
+        case.assertNotIn(reason, guest.text)
+        case.assertIsNone(db.cursor().execute("SELECT LY_DO FROM dbo.vw_LyDoHuyDon WHERE MADH=?", code).fetchone())
+        detail = {"order_code": created.json()["tracking_code"], "shop_id": 12345,
+                  "client_order_code": "", "status": "cancel", "updated_date": provider.updated}
+        for mismatch in ({"shop_id": 54321}, {"order_code": "OTHER"}, {"client_order_code": "OTHER"}):
+            invalid = httpx.Response(200, json={"code": 200, "data": {**detail, **mismatch}})
+            with patch("backend.ghn.httpx.request", return_value=invalid):
+                case.assertEqual(manager.post(sync).status_code, 502)
+            case.assertTrue(manager.get(base).json()["header"]["cancellation_pending"])
+        _race_confirmation(case, provider, shop, manager, sync, created.json())
+        transitions = db.cursor().execute("""
+            SELECT TRANGTHAI_MOI, NGUOI_CAP_NHAT FROM dbo.LICH_SU_DON_HANG
+            WHERE MADH = ? AND TRANGTHAI_MOI IN ('DA_HUY','YEU_CAU_HOAN_TRA');
+        """, code).fetchall()
+        case.assertEqual([tuple(row) for row in transitions], [("DA_HUY", requester)])
+        guest = shop.post(store + "/orders/lookup", json=lookup, headers=headers)
+        case.assertEqual(guest.json()["item"]["cancellation_reason"], reason)
         current = manager.get(base).json()
         case.assertEqual(current["header"]["status"], "DA_HUY")
         case.assertTrue(current["header"]["awaiting_restock"])
@@ -254,11 +353,15 @@ def check_ghn(case, app):
         webhook = store + "/shipping/ghn/webhook"
         event = {"OrderCode":second["tracking_code"], "ShopID":12345, "Status":"delivered"}
         auth = {"X-BookHub-GHN":env["BOOKSTORE_GHN_WEBHOOK_SECRET"]}
+        case.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
         provider.status = "picked"
-        for expected in (True, False):
-            result = shop.post(webhook, json=event, headers=auth)
-            case.assertEqual(result.status_code, 200, result.text)
-            case.assertEqual(result.json()["updated"], expected)
+        stale = manager.post(base + "/cancel", json=dict(decision, shipment_id=second["shipment_id"]))
+        case.assertEqual(stale.status_code, 409, stale.text)
+        case.assertEqual(sum(url.endswith("/cancel") for _, url, *_ in provider.calls), 1)
+        case.assertFalse(manager.get(base).json()["permissions"]["can_cancel"])
+        result = shop.post(webhook, json=event, headers=auth)
+        case.assertEqual(result.status_code, 200, result.text)
+        case.assertFalse(result.json()["updated"])
         current = warehouse.get(base).json()
         case.assertEqual(current["header"]["status"], "DANG_GIAO")
         case.assertEqual(current["shipments"][0]["status"], "DA_LAY_HANG")

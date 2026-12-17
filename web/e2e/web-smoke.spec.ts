@@ -1345,6 +1345,60 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   expect(actions.slice(2)).toEqual(["?previous_shipment_id=0","/1/sync","order-cancel"]);
 });
 
+for (const accepted of [null, true]) {
+  test(`GHN cancellation with ${accepted ? "acknowledged" : "unknown"} POST waits for confirmation`, async ({ page }) => {
+    await mockManagerSession(page);
+    const code = "DH-PENDING", base = "/api/v1/online-orders", path = base + "/" + code;
+    const reason = "Sách bị hỏng khi đóng gói.";
+    const header = { order_code: code, created_at: "2026-12-15T08:00:00", status: "DANG_CHUAN_BI",
+      payment_status: "COD_CHO_THU", receiver_name: "Khách thử nghiệm", subtotal: 150000, discount: 0,
+      shipping_fee: 21800, total: 171800, cancellation_pending: false };
+    const shipment = { id: 1, carrier_name: "GHN", tracking_code: "GHN1", status: "CHO_LAY_HANG",
+      shipping_fee: 21800, history: [], ghn_status: "ready_to_pick", ghn_actions: [] };
+    let requests = 0;
+    await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
+    await page.route("**" + path, route => route.fulfill({ json: {
+      header, items: [], history: [], payments: [], shipments: [shipment],
+      ghn: { ready: true, environment: "staging", dispatched: true, weight: 450, length: 28, width: 22, height: 4 },
+      permissions: { can_manage: true, can_prepare: true, can_cancel: requests === 0 },
+    } }));
+    await page.route("**" + path + "/cancel", route => {
+      requests++;
+      expect(route.request().postDataJSON()).toEqual({ reason, shipment_id: 1 });
+      Object.assign(header, { cancellation_pending: true, cancellation_reason: reason,
+        cancellation_requested_at: "2026-12-15T09:00:00Z" });
+      return route.fulfill({ json: { status: header.status, accepted, pending_sync: true } });
+    });
+    await page.route("**" + path + "/ghn/1/sync", route => {
+      Object.assign(header, { status: "DA_HUY", payment_status: "THAT_BAI", cancellation_pending: false,
+        cancellation_requested_at: null, awaiting_restock: true });
+      Object.assign(shipment, { status: "DA_HOAN_VE", ghn_status: "cancel" });
+      return route.fulfill({ json: { updated: true, ghn_status: "cancel" } });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+    const open = page.getByRole("button", { name: /DH-PENDING/ });
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Hủy đơn hàng", exact: true }).click();
+    await dialog.getByLabel("Lý do hủy đơn hàng").fill(reason);
+    await dialog.getByRole("button", { name: "Xác nhận hủy đơn" }).click();
+    await expect(dialog.getByRole("status")).toContainText(accepted ? "GHN đã nhận yêu cầu" : "Chưa rõ GHN đã nhận");
+    await dialog.getByRole("button", { name: "Đóng chi tiết đơn hàng" }).click();
+    await open.click();
+    await expect(dialog.getByText("Đang chờ GHN xác nhận hủy đơn")).toBeVisible();
+    await expect(dialog.getByText(/Ghi nhận lúc/)).toBeVisible();
+    await expect(dialog.getByText(/liên hệ GHN với mã vận đơn/)).toBeVisible();
+    await expect(dialog.getByText(reason, { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /In nhãn A5|Hủy đơn hàng|Kiểm nhận và nhập lại kho/ })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Đồng bộ GHN" }).click();
+    await expect(dialog.getByText("Đã hủy vận đơn", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Kiểm nhận và nhập lại kho" })).toBeVisible();
+    await expect(dialog.getByText("Đang chờ GHN xác nhận hủy đơn")).toHaveCount(0);
+    expect(requests).toBe(1);
+  });
+}
+
 test("GHN issues the label on preparation and only allows confirmed requests to the carrier",async({page})=>{
   await mockManagerSession(page);
   const base="/api/v1/online-orders",code="DH-AUTO";

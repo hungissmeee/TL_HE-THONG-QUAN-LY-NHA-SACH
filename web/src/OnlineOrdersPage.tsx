@@ -69,6 +69,7 @@ type OnlineOrderDetail = {
     note: string | null;
     cancellation_reason?: string | null;
     cancellation_pending?: boolean;
+    cancellation_requested_at?: string | null;
     awaiting_restock?: boolean;
     subtotal: number | string;
     discount: number | string;
@@ -297,6 +298,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
           { signal: controller.signal });
         if (!controller.signal.aborted) {
           setDetail(current);
+          if (detail.header.cancellation_pending && !current.header.cancellation_pending) setNotice("");
           if (current.header.status !== detail.header.status) void loadOrders();
         }
       } catch {
@@ -318,6 +320,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         "/api/v1/online-orders/" + encodeURIComponent(orderCode),
       );
       setDetail(response);
+      return response;
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -373,16 +376,23 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     setError("");
     setNotice("");
     try {
-      const result = await apiRequest<{status: string}>(
+      const result = await apiRequest<{status: string; accepted?: boolean | null}>(
         "/api/v1/online-orders/" + encodeURIComponent(code) + "/cancel", {
           method: "POST", body: JSON.stringify({reason, shipment_id: detail.shipments[0]?.id}),
         });
       setCancelling(false);
       await loadOrders();
-      await openOrder(code);
-      setNotice(result.status === "DA_HUY"
-        ? "Đã hủy đơn hàng. Khách có thể xem lý do trong chi tiết đơn."
-        : "Đang chờ GHN xác nhận hủy. Chưa bàn giao hàng và không cần gửi lại yêu cầu.");
+      const current = await openOrder(code);
+      if (!current) return;
+      if (current.header.status === "DA_HUY") {
+        setNotice("Đã hủy đơn hàng. Khách có thể xem lý do trong chi tiết đơn.");
+      } else if (current.header.cancellation_pending) {
+        setNotice(result.accepted
+          ? "GHN đã nhận yêu cầu. Đơn hàng vẫn đang chờ xác nhận hủy."
+          : "BookHub đã lưu yêu cầu. Chưa rõ GHN đã nhận được hay chưa.");
+      } else {
+        setNotice("Trạng thái vận đơn đã thay đổi. Đơn chưa hủy, hãy kiểm tra lại với GHN.");
+      }
     } catch (err) {
       await openOrder(code);
       setError(err instanceof Error ? err.message : "Chưa thể hủy đơn hàng. Hãy kiểm tra lại trạng thái.");
@@ -722,10 +732,15 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                 onConfirm={reason => void cancelOrder(reason)} />
             ) : <>
             <div className="online-orders-body">
-              {detail.header.cancellation_reason && (
+              {(detail.header.cancellation_pending || detail.header.cancellation_reason) && (
                 <div className="order-cancel-summary">
                   <b>{detail.header.cancellation_pending ? "Đang chờ GHN xác nhận hủy đơn" : "Lý do hủy đơn hàng"}</b>
-                  <p>{detail.header.cancellation_reason}</p>
+                  {detail.header.cancellation_requested_at && <p>Ghi nhận lúc {formatDateTime(detail.header.cancellation_requested_at)}</p>}
+                  {detail.header.cancellation_reason && <p>{detail.header.cancellation_reason}</p>}
+                  {detail.header.cancellation_pending && (
+                    <p>Giữ kiện hàng tại kho. Chọn <strong>Đồng bộ GHN</strong> để kiểm tra, không gửi lại yêu cầu.
+                      {detail.permissions.can_manage && " Nếu vẫn chưa có kết quả, liên hệ GHN với mã vận đơn và thời điểm ghi nhận."}</p>
+                  )}
                 </div>
               )}
               <div className="online-orders-info">
