@@ -740,6 +740,21 @@ function StorefrontApp(){
     return()=>{active=false;};
   },[ready,page,customer,orderKey,ordersPage,ordersStatus,ordersKeyword]);
   useEffect(()=>{
+    if(page!=="order"||!orderKey||!order||busy||refreshingOrder||loading||
+        !["CHO_XAC_NHAN","DA_XAC_NHAN","DANG_CHUAN_BI","DANG_GIAO","YEU_CAU_HOAN_TRA"].includes(order.status))return;
+    const controller=new AbortController();
+    const timer=window.setInterval(async()=>{
+      if(document.hidden)return;
+      try{
+        const latest=await api<OrderDetail>("/orders/"+encodeURIComponent(orderKey),{signal:controller.signal});
+        if(!controller.signal.aborted)setOrder(latest);
+      }catch{
+        // A failed background check should not replace the last visible timeline.
+      }
+    },30000);
+    return()=>{controller.abort();window.clearInterval(timer);};
+  },[page,orderKey,order,busy,refreshingOrder,loading]);
+  useEffect(()=>{
     if(!ready||page!=="payment")return;
     const params=new URLSearchParams(window.location.search);
     const transaction=params.get("transaction")||"";
@@ -1324,10 +1339,13 @@ function StorefrontApp(){
 
             <section className="checkout-panel checkout-delivery-panel">
               <div className="checkout-delivery-summary">
-                <div className="checkout-delivery-title"><Truck size={20}/><div>
+                <strong>Phương thức vận chuyển</strong>
+                <div className={"checkout-delivery-title"+(quote?" quoted":"")}><Truck size={20}/><div>
                   <h2>Giao Hàng Nhanh (GHN)</h2>
-                  <p>{quote?"Phí vận chuyển "+money(quote.shipping_fee):"Phí được tính theo địa chỉ, kiện hàng và cách thanh toán."}</p>
-                </div></div>
+                  <p>{quote?"Mã vận đơn sẽ hiện trong chi tiết đơn khi nhà sách chuẩn bị hàng.":"Phí được tính theo địa chỉ, kiện hàng và cách thanh toán."}</p>
+                </div>
+                  {quote&&<strong aria-label="Phí vận chuyển GHN">{money(quote.shipping_fee)} <Check size={16}/></strong>}
+                </div>
                 {cart.ghn_available?<div className="ghn-quote" aria-live="polite">
                   {preview&&<div className="ghn-preview-offer">
                     <strong>{preview.message}</strong>

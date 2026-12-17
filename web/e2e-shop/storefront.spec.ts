@@ -371,6 +371,7 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await page.getByRole("button",{name:"Lấy phí GHN"}).click();
   await expect(page.locator(".checkout-total-final")).toContainText(/171[.,]800/);
   await expect(page.locator(".checkout-total-breakdown")).toContainText(/21[.,]800/);
+  await expect(page.locator(".checkout-delivery-title.quoted")).toContainText(/21[.,]800/);
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
   const retry=await page.evaluate(()=>sessionStorage.getItem("lacviet.checkout.idempotency"));

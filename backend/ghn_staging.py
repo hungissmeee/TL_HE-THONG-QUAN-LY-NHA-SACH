@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from contextlib import closing
 from dataclasses import replace
 
@@ -17,20 +18,40 @@ def existing_shops(config, city):
     """Use registered pickup codes, never a city substring in a shop's display name."""
     if config.environment != "staging":
         raise SetupError("Chỉ được thử kho khác trên staging.")
-    shops = {int(row["_id"]): row for row in ghn.shops_for_account(config)
-             if str(row.get("status")) == "1"}
-    current = shops.get(config.shop_id)
-    if not current:
+    shops = list(ghn.shops_for_account(config))
+    current = next((row for row in shops if int(row["_id"]) == config.shop_id), None)
+    if not current or str(current.get("status")) != "1":
         raise SetupError("Không xác minh được cửa hàng staging hiện tại.")
-    province = ghn._match([{"name": row.get("ProvinceName"), "_id": row.get("ProvinceID")}
-                           for row in ghn.request(config, "/master-data/province")], city, province=True)
-    districts = ghn.request(config, "/master-data/district", query={"province_id": province["_id"]})
-    eligible = {str(row["DistrictID"]) for row in districts
-                if type(row.get("DistrictID")) is int and row.get("Status", 1) == 1 and row.get("SupportType") in (1, 3)
-                and row.get("ProvinceID", province["_id"]) == province["_id"]}
-    return {key: shop for key, shop in shops.items()
-            if str(shop.get("district_id")) in eligible and not missing_pickup_fields(shop)
-            and current.get("client_id") and shop.get("client_id") == current["client_id"]}
+    provinces = [{"name": row.get("ProvinceName"), "_id": row.get("ProvinceID")}
+                 for row in ghn.request(config, "/master-data/province")]
+    province_id = ghn._match(provinces, city, province=True)["_id"]
+    districts = ghn.request(config, "/master-data/district", query={"province_id": province_id})
+    support = {str(row["DistrictID"]): str(row.get("SupportType")) in ("1", "3")
+               and str(row.get("Status", 1)) == "1" for row in districts
+               if row.get("DistrictID") and str(row.get("ProvinceID", province_id)) == str(province_id)}
+    current_owner = str(current.get("client_id") or "")
+    eligible, excluded = {}, Counter()
+    for shop in shops:
+        district = str(shop.get("district_id"))
+        missing = missing_pickup_fields(shop)
+        if str(shop.get("status")) != "1":
+            excluded["không hoạt động"] += 1
+        elif missing:
+            excluded["thiếu " + ", ".join(missing)] += 1
+        elif district not in support:
+            excluded["mã quận/huyện ngoài danh mục đã chọn"] += 1
+        elif not support[district]:
+            excluded["quận/huyện chưa hỗ trợ lấy hàng"] += 1
+        elif not current_owner or not shop.get("client_id"):
+            excluded["không xác minh được chủ tài khoản"] += 1
+        elif str(shop["client_id"]) != current_owner:
+            excluded["khác chủ tài khoản"] += 1
+        else:
+            eligible[int(shop["_id"])] = shop
+    print(f"[GHN] Số kho được trả về {len(shops)} | đủ điều kiện {len(eligible)}")
+    for reason, count in excluded.items():
+        print(f"[GHN] Bỏ qua {count} kho vì {reason}.")
+    return eligible
 
 
 def try_shop(config, order_code, city):

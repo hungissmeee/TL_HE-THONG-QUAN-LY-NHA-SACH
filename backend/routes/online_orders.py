@@ -6,7 +6,7 @@ import logging
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app import AuthenticatedContext, get_authenticated_context
@@ -39,6 +39,7 @@ class OrderStatusWrite(BaseModel):
         "DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO", "DA_HUY",
     ]
     note: str | None = Field(default=None, max_length=500)
+    confirm_ghn: bool = Field(default=False, strict=True)
 
 
 class ShipmentStatusWrite(BaseModel):
@@ -67,6 +68,26 @@ SHIPMENT_TRANSITIONS = {
     "GIAO_THANH_CONG": set(),
     "DA_HOAN_VE": set(),
 }
+
+
+class SimulationWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previous_status: str = Field(min_length=1, max_length=30)
+    status: str = Field(min_length=1, max_length=30)
+
+
+SIMULATION_LABELS = {
+    "DA_LAY_HANG": "Đã lấy hàng", "DANG_LUU_KHO": "Đang lưu kho", "DANG_GIAO": "Đang giao",
+    "GIAO_THANH_CONG": "Giao thành công", "GIAO_THAT_BAI": "Giao thất bại", "DA_HOAN_VE": "Đã hoàn về",
+}
+
+
+def _simulation_steps(status, carrier_status, simulated):
+    if simulated:
+        return [step for step in SIMULATION_LABELS if step in SHIPMENT_TRANSITIONS.get(status, ())]
+    if status == "CHO_LAY_HANG" and carrier_status in ("ready_to_pick", "picking", "money_collect_picking"):
+        return ["DA_LAY_HANG"]
+    return []
 
 
 def _identity(context: AuthenticatedContext) -> tuple[str, str, bool]:
@@ -297,8 +318,16 @@ def get_online_order(
                 "status": x[0], "description": x[1],
                 "location": x[2], "updated_at": x[3],
             } for x in cursor.fetchall()]
+            carrier_status = ghn_states.get(shipment_id)
+            simulated = bool(carrier_status and any(
+                event["location"] == ghn_orders.SIMULATION_LOCATION for event in tracking_history
+            ))
+            can_simulate = (selection and selection["ready"] and selection["environment"] == "staging"
+                            and not shipments and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO")
+                            and _can_manage_all(context))
             shipments.append({
-                "id": shipment_id, "ghn_status": ghn_states.get(shipment_id),
+                "id": shipment_id, "ghn_status": carrier_status, "simulated": simulated,
+                "simulation_steps": _simulation_steps(shipment_row[5], carrier_status, simulated) if can_simulate else [],
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
                 "tracking_url": shipment_row[3],
@@ -436,6 +465,25 @@ def _dispatch_order(cursor, order_code: str) -> None:
         raise HTTPException(status_code=409, detail="Giữ hàng đã thay đổi. Đã hoàn tác xuất kho.")
 
 
+def _require_dispatch(shipping, confirmed):
+    if not shipping or not shipping["ready"]:
+        raise HTTPException(409, "Cần chuẩn bị GHN đúng cửa hàng và môi trường trước khi xuất kho.")
+    if shipping["environment"] == "production" and not confirmed:
+        raise HTTPException(409, "Cần xác nhận gửi yêu cầu lấy hàng thật cho GHN.")
+
+
+def _issue_after_commit(db, result, previous_id):
+    """The inventory transition is final. Retry only shipment issuance with the same client code."""
+    try:
+        result["shipment"] = ghn_orders.create_shipment(db, result["order_code"], previous_id)
+    except HTTPException as exc:
+        result["shipment_error"] = exc.detail
+    except Exception as exc:
+        logger.error("Không thể lưu kết quả cấp vận đơn GHN (%s)", type(exc).__name__)
+        result["shipment_error"] = "Chưa xác nhận được mã vận đơn trong hệ thống. Hãy tải lại đơn để kiểm tra."
+    return result
+
+
 @router.patch("/{order_code}/status")
 def update_online_order_status(
     order_code: str,
@@ -462,6 +510,12 @@ def update_online_order_status(
         current_status, payment_status = str(order[0]), str(order[1])
         if payload.status not in TRANSITIONS.get(current_status, set()):
             raise HTTPException(status_code=409, detail=f"Không thể chuyển đơn từ {current_status} sang {payload.status}.")
+        issue = False
+        shipping = ghn_orders.selection(cursor, order_code) if (
+            current_status == "DANG_CHUAN_BI" or payload.status == "DANG_CHUAN_BI"
+        ) else None
+        if shipping and shipping["dispatched"]:
+            raise HTTPException(409, "Đơn đã xuất kho. Hãy kiểm tra hoặc hủy vận đơn GHN trước khi kiểm nhận hàng.")
         if payload.status == "DA_HUY":
             _cancel_payment(cursor, order_code, payment_status)
             cursor.execute("""
@@ -473,20 +527,18 @@ def update_online_order_status(
             if payment_status not in {"COD_CHO_THU", "THANH_CONG"}:
                 raise HTTPException(status_code=409, detail="Đơn đang chờ thanh toán VNPay hoặc giao dịch không hợp lệ.")
             _confirm_holds(cursor, order_code)
-        elif payload.status == "DANG_GIAO":
-            if payment_status not in {"THANH_CONG", "COD_CHO_THU", "COD_DA_THU"}:
+        elif payload.status == "DANG_GIAO" or (payload.status == "DANG_CHUAN_BI" and shipping):
+            if payment_status not in {"THANH_CONG", "COD_CHO_THU"}:
                 raise HTTPException(
                     status_code=409,
                     detail="Thanh toán chưa hợp lệ hoặc chưa được xác nhận. Không thể xuất kho.",
                 )
 
-            shipping = ghn_orders.selection(cursor, order_code)
-            if not shipping or not shipping["ready"]:
-                raise HTTPException(409, "Cần chuẩn bị GHN đúng cửa hàng và môi trường trước khi xuất kho.")
+            _require_dispatch(shipping, payload.confirm_ghn)
             _dispatch_order(cursor, order_code)
+            issue = True
         _record_order_change(cursor, order_code, username, current_status, payload.status, payload.note)
         db.commit()
-        return {"updated": True, "order_code": order_code, "previous_status": current_status, "status": payload.status}
     except HTTPException:
         db.rollback()
         raise
@@ -496,6 +548,10 @@ def update_online_order_status(
         raise HTTPException(status_code=400, detail="Không thể cập nhật trạng thái đơn hàng.") from exc
     finally:
         cursor.close()
+    result = {"updated": True, "order_code": order_code, "previous_status": current_status, "status": payload.status}
+    if issue:
+        return _issue_after_commit(db, result, 0)
+    return result
 
 
 @router.post("/{order_code}/ghn/prepare")
@@ -505,6 +561,26 @@ def prepare_legacy_ghn(order_code: str, context: AuthenticatedContext = Depends(
     if not _can_manage_all(context):
         raise HTTPException(403, "Chỉ quản lý hoặc Admin được chuyển đơn cũ sang GHN.")
     return ghn_orders.prepare_legacy(connection, order_code)
+
+
+def _record_shipment_change(cursor, order_code, shipment_id, status, description, location):
+    cursor.execute("""
+        UPDATE dbo.VAN_DON
+        SET TRANGTHAI = ?,
+            NGAY_GIAO_THANH_CONG = CASE
+                WHEN ? = 'GIAO_THANH_CONG' THEN SYSUTCDATETIME()
+                ELSE NGAY_GIAO_THANH_CONG
+            END
+        WHERE MAVD = ? AND MADH = ?;
+    """, status, status, shipment_id, order_code)
+    if cursor.rowcount != 1:
+        raise HTTPException(status_code=409, detail="Vận đơn vừa được cập nhật bởi giao dịch khác.")
+
+    cursor.execute("""
+        INSERT INTO dbo.LICH_SU_VAN_DON
+            (MAVD, TRANGTHAI, MO_TA, DIEM_CAP_NHAT)
+        VALUES (?, ?, ?, ?);
+    """, shipment_id, status, description, location)
 
 
 @router.patch("/{order_code}/shipments/{shipment_id}/status")
@@ -537,64 +613,25 @@ def update_online_shipment_status(
                 status_code=409,
                 detail=f"Không thể chuyển vận đơn từ {current_status} sang {payload.status}.",
             )
-        cursor.execute("""
-            UPDATE dbo.VAN_DON
-            SET TRANGTHAI = ?,
-                NGAY_GIAO_THANH_CONG = CASE
-                    WHEN ? = 'GIAO_THANH_CONG' THEN SYSUTCDATETIME()
-                    ELSE NGAY_GIAO_THANH_CONG
-                END
-            WHERE MAVD = ? AND MADH = ?;
-        """, payload.status, payload.status, shipment_id, order_code)
-        if cursor.rowcount != 1:
-            raise HTTPException(status_code=409, detail="Vận đơn vừa được cập nhật bởi giao dịch khác.")
-
-        cursor.execute("""
-            INSERT INTO dbo.LICH_SU_VAN_DON
-                (MAVD, TRANGTHAI, MO_TA, DIEM_CAP_NHAT)
-            VALUES (?, ?, ?, ?);
-        """, shipment_id, payload.status, payload.description, payload.location)
-
+        _record_shipment_change(cursor, order_code, shipment_id, payload.status, payload.description, payload.location)
         if payload.status == "GIAO_THANH_CONG":
             if order_status == "DANG_GIAO":
-                cursor.execute("""
-                    UPDATE dbo.DON_HANG_ONLINE
-                    SET TRANGTHAI = 'DA_GIAO', MANV_XULY = ?,
-                        NGAYCAPNHAT = SYSUTCDATETIME()
-                    WHERE MADH = ? AND TRANGTHAI = 'DANG_GIAO';
-                """, username, order_code)
-                if cursor.rowcount != 1:
-                    raise HTTPException(status_code=409, detail="Trạng thái đơn hàng vừa thay đổi. Vui lòng tải lại.")
-                order_note = (
-                    f"Vận đơn {shipment_id} của {order_code} đã được đơn vị vận chuyển xác nhận giao thành công."
-                )
-                cursor.execute("""
-                    INSERT INTO dbo.LICH_SU_DON_HANG
-                        (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
-                         NGUOI_CAP_NHAT, GHICHU)
-                    VALUES (?, 'DANG_GIAO', 'DA_GIAO', 'NHAN_VIEN', ?, ?);
-                """, order_code, username, order_note)
+                _record_order_change(cursor, order_code, username, order_status, "DA_GIAO",
+                                     f"Vận đơn {shipment_id} của {order_code} đã được đơn vị vận chuyển xác nhận giao thành công.")
+                order_status = "DA_GIAO"
             elif order_status not in {"DA_GIAO", "DA_HOAN_TAT"}:
-                raise HTTPException(
-                    status_code=409,
-                    detail="Trạng thái đơn hàng không còn phù hợp để xác nhận giao thành công.",
-                )
-
+                raise HTTPException(409, "Trạng thái đơn hàng không còn phù hợp để xác nhận giao thành công.")
         elif payload.status == "DA_HOAN_VE":
             if order_status != "DANG_GIAO":
-                raise HTTPException(status_code=409, detail="Đơn hàng không còn đang giao.")
+                raise HTTPException(409, "Đơn hàng không còn đang giao.")
             _record_order_change(cursor, order_code, username, order_status, "YEU_CAU_HOAN_TRA",
                                  f"Vận đơn {shipment_id} đã hoàn về. Chờ kiểm nhận hàng.")
             order_status = "YEU_CAU_HOAN_TRA"
 
         db.commit()
         return {
-            "updated": True,
-            "order_code": order_code,
-            "shipment_id": shipment_id,
-            "previous_status": current_status,
-            "status": payload.status,
-            "order_status": "DA_GIAO" if payload.status == "GIAO_THANH_CONG" and order_status == "DANG_GIAO" else order_status,
+            "updated": True, "order_code": order_code, "shipment_id": shipment_id,
+            "previous_status": current_status, "status": payload.status, "order_status": order_status,
         }
     except HTTPException:
         db.rollback()
@@ -655,6 +692,7 @@ class ReconciliationWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     action: Literal["restock", "redeliver", "confirm_refund"]
     reference: str = Field(min_length=3, max_length=150)
+    confirm_ghn: bool = Field(default=False, strict=True)
 
 
 def _record_order_change(cursor, code, username, previous, status, note):
@@ -678,6 +716,7 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
     username, _, _ = _require_online_orders(context)
     if not _can_manage_all(context):
         raise HTTPException(status_code=403, detail="Chỉ quản lý hoặc Admin được đối soát đơn.")
+    previous_id = None
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
@@ -710,7 +749,7 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
             if previous != "YEU_CAU_HOAN_TRA" or payment not in {"THANH_CONG", "COD_CHO_THU"}:
                 raise HTTPException(status_code=409, detail="Đơn không chờ kiểm nhận hàng hoàn.")
             cursor.execute("""
-                SELECT TOP (1) TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+                SELECT TOP (1) TRANGTHAI, MAVD FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
                 WHERE MADH = ? ORDER BY MAVD DESC;
             """, order_code)
             shipment = cursor.fetchone()
@@ -721,10 +760,13 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
                 _cancel_payment(cursor, order_code, payment)
                 status, note = "DA_HUY", "Đã kiểm đủ và nhập lại toàn bộ hàng hoàn"
             else:
+                shipping = ghn_orders.selection(cursor, order_code)
+                if shipping:
+                    _require_dispatch(shipping, payload.confirm_ghn)
+                    previous_id = shipment[1]
                 status, note = "DANG_GIAO", "Đã kiểm nhận để giao lại, không trừ kho lần nữa"
         _record_order_change(cursor, order_code, username, previous, status, f"{note}. Mã đối soát {payload.reference}")
         db.commit()
-        return {"updated": True, "order_code": order_code, "status": status}
     except HTTPException:
         db.rollback()
         raise
@@ -734,6 +776,10 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
         raise HTTPException(status_code=409, detail="Không thể đối soát. Đã hoàn tác giao dịch.") from exc
     finally:
         cursor.close()
+    result = {"updated": True, "order_code": order_code, "status": status}
+    if previous_id is not None:
+        return _issue_after_commit(db, result, previous_id)
+    return result
 
 
 @router.post("/{order_code}/ghn/preview")
@@ -748,6 +794,38 @@ def create_ghn_shipment(order_code: str, previous_shipment_id: int = Query(ge=0)
                         context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
     return ghn_orders.create_shipment(context.db.get_connection(), order_code, previous_shipment_id)
+
+
+@router.post("/{order_code}/ghn/{shipment_id}/label")
+def print_ghn_label(order_code: str, shipment_id: int, response: Response,
+                    context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": ghn_orders.print_label(context.db.get_connection(), order_code, shipment_id)}
+
+
+@router.post("/{order_code}/ghn/{shipment_id}/simulate")
+def simulate_ghn(order_code: str, shipment_id: int, payload: SimulationWrite,
+                 context: AuthenticatedContext = Depends(get_authenticated_context)):
+    username, _, _ = _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ quản lý hoặc Admin được mô phỏng vận đơn.")
+    config = ghn.require_config()
+    if config.environment != "staging":
+        raise HTTPException(403, "Chỉ mô phỏng vận đơn trên staging.")
+    with ghn_orders.transaction(context.db.get_connection()) as cursor:
+        shipment = ghn_orders.current_shipment(cursor, config, order_code, shipment_id)
+        if (shipment.order_status not in ("DANG_CHUAN_BI", "DANG_GIAO") or shipment.status != payload.previous_status
+                or payload.status not in _simulation_steps(shipment.status, shipment.carrier_status, shipment.simulated)):
+            raise HTTPException(409, "Bước mô phỏng không hợp lệ. Hãy tải lại vận đơn.")
+        note = "Mô phỏng GHN · " + SIMULATION_LABELS[payload.status]
+        _record_shipment_change(cursor, order_code, shipment_id, payload.status, note, ghn_orders.SIMULATION_LOCATION)
+        target = {"GIAO_THANH_CONG": "DA_GIAO", "DA_HOAN_VE": "YEU_CAU_HOAN_TRA"}.get(payload.status)
+        if shipment.order_status == "DANG_CHUAN_BI":
+            target = "DANG_GIAO"
+        if target:
+            _record_order_change(cursor, order_code, username, shipment.order_status, target, note)
+    return {"updated": True, "simulated": True, "status": payload.status}
 
 
 @router.post("/{order_code}/ghn/{shipment_id}/{action}")

@@ -30,6 +30,7 @@ SHOP_REGISTER = "/v2/shop/register"
 FEE_PATH = "/v2/shipping-order/fee"
 PREVIEW_PATH = "/v2/shipping-order/preview"
 CREATE_PATH = "/v2/shipping-order/create"
+PRINT_PATH = "/v2/a5/gen-token"
 SERVICES_PATH = "/v2/shipping-order/available-services"
 logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
@@ -43,6 +44,7 @@ OPERATIONS = {
     SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
     FEE_PATH: "tính phí",
     CREATE_PATH: "tạo vận đơn",
+    PRINT_PATH: "lấy nhãn in vận đơn",
     PREVIEW_PATH: "xem trước vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
     "/v2/switch-status/cancel": "hủy vận đơn",
@@ -789,6 +791,18 @@ def create(config, client_code, receiver, package, cod):
     if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:
         raise InvalidResponse()
     return code, fee
+
+
+def label_url(config, code):
+    """Request an A5 label for one stored shipment. Never expose the account token."""
+    if not isinstance(code, str) or not TRACKING.fullmatch(code):
+        raise InvalidResponse()
+    data = request(config, PRINT_PATH, body={"order_codes": [code]})
+    token = data.get("token")
+    if not isinstance(token, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", token) or token == config.token:
+        raise InvalidResponse()
+    origin = GATEWAYS[config.environment].split("/shiip/")[0]
+    return f"{origin}/a5/public-api/printA5?token={token}"
 
 
 def cancel(config, code):

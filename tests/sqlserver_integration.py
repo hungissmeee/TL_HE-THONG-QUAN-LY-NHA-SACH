@@ -2628,7 +2628,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail.status_code, 200, detail.text)
             self.assertEqual(detail.json()["header"]["status"], "CHO_XAC_NHAN")
 
-            for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
+            for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
                 response = warehouse.patch(
                     f"/api/v1/online-orders/{order_code}/status",
                     json={"status": status, "note": f"CI warehouse transition {status}"},
@@ -2647,21 +2647,26 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         with TestClient(warehouse_app) as warehouse:
             base = f"/api/v1/online-orders/{order_code}"
-            created_shipment = warehouse.post(base + "/ghn?previous_shipment_id=0")
-            self.assertEqual(created_shipment.status_code, 201, created_shipment.text)
-            shipment_id = created_shipment.json()["shipment_id"]
-            tracking_code = created_shipment.json()["tracking_code"]
+            created_shipment = response.json()["shipment"]
+            shipment_id = created_shipment["shipment_id"]
+            tracking_code = created_shipment["tracking_code"]
+            waiting = warehouse.get(base).json()
+            self.assertEqual(waiting["header"]["status"], "DANG_CHUAN_BI")
+            self.assertEqual(waiting["shipments"][0]["status"], "CHO_LAY_HANG")
+            self.assertTrue(waiting["ghn"]["dispatched"])
             self.assertEqual(self.carrier.calls[-1][-1]["cod_amount"], 221800)
             self.assertEqual(warehouse.post(base + "/ghn?previous_shipment_id=0").status_code, 409)
             manual = warehouse.patch(base + f"/shipments/{shipment_id}/status", json={"status":"GIAO_THANH_CONG"})
             self.assertEqual(manual.status_code, 409, manual.text)
             self.assertEqual(warehouse.patch(base + f"/shipments/{shipment_id}",
                                              json={"shipping_fee":"1"}).status_code, 404)
-            for status in ("picked", "storing", "delivering", "delivered"):
+            for status in ("picking", "picked", "storing", "delivering", "delivered"):
                 self.carrier.status = status
                 sync = warehouse.post(base + f"/ghn/{shipment_id}/sync")
                 self.assertEqual(sync.status_code, 200, sync.text)
                 self.assertTrue(sync.json()["updated"])
+                expected = "DANG_CHUAN_BI" if status == "picking" else "DA_GIAO" if status == "delivered" else "DANG_GIAO"
+                self.assertEqual(warehouse.get(base).json()["header"]["status"], expected)
 
             tracking_detail = warehouse.get(f"/api/v1/online-orders/{order_code}")
             self.assertEqual(tracking_detail.status_code, 200, tracking_detail.text)
@@ -2673,7 +2678,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 tracking_code,
             )
             self.assertEqual(tracking_json["shipments"][0]["status"], "GIAO_THANH_CONG")
-            self.assertEqual(len(tracking_json["shipments"][0]["history"]), 5)
+            self.assertEqual(len(tracking_json["shipments"][0]["history"]), 6)
 
         with TestClient(manager_app) as manager:
             delivered = manager.get(f"/api/v1/online-orders/{order_code}")
@@ -2740,7 +2745,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INNER JOIN dbo.VAN_DON VD ON VD.MAVD = LV.MAVD
                 WHERE VD.MADH = ?;
             """, order_code).fetchone()[0])
-            self.assertEqual(shipment_events, 5)
+            self.assertEqual(shipment_events, 6)
 
             order_delivery_event = cursor.execute("""
                 SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT
@@ -2917,12 +2922,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         def prepare_for_dispatch(test_order_code: str) -> None:
             with TestClient(warehouse_app) as warehouse:
-                for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
-                    response = warehouse.patch(
-                        f"/api/v1/online-orders/{test_order_code}/status",
-                        json={"status": status, "note": f"CI dispatch integrity {status}"},
-                    )
-                    self.assertEqual(response.status_code, 200, response.text)
+                response = warehouse.patch(
+                    f"/api/v1/online-orders/{test_order_code}/status", json={"status": "DA_XAC_NHAN"},
+                )
+                self.assertEqual(response.status_code, 200, response.text)
 
         def snapshot_dispatch_stock() -> dict[str, int]:
             cursor = self.database.cursor()
@@ -2945,7 +2948,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             with TestClient(warehouse_app) as warehouse:
                 response = warehouse.patch(
                     f"/api/v1/online-orders/{test_order_code}/status",
-                    json={"status": "DANG_GIAO", "note": reason},
+                    json={"status": "DANG_CHUAN_BI", "note": reason},
                 )
             self.assertEqual(response.status_code, 409, response.text)
             self.assertIn(expected_message, response.json()["detail"])
@@ -2958,7 +2961,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     WHERE MADH = ?;
                 """, test_order_code).fetchone()
                 self.assertIsNotNone(state)
-                self.assertEqual(state[0], "DANG_CHUAN_BI")
+                self.assertEqual(state[0], "DA_XAC_NHAN")
 
                 after = snapshot_dispatch_stock()
                 self.assertEqual(after, before, "A rejected dispatch must not decrement any product stock.")
@@ -2971,15 +2974,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         base = f"/api/v1/online-orders/{returned}"
         before = snapshot_dispatch_stock()
         with TestClient(warehouse_app) as warehouse, TestClient(manager_app) as manager:
-            dispatched = warehouse.patch(base + "/status", json={"status": "DANG_GIAO"})
+            dispatched = warehouse.patch(base + "/status", json={"status": "DANG_CHUAN_BI"})
             self.assertEqual(dispatched.status_code, 200, dispatched.text)
             out = snapshot_dispatch_stock()
             self.assertEqual(out, {key: value - 1 for key, value in before.items()})
-            previous = 0
+            checked = dispatched
             for decision in ("redeliver", "restock"):
-                created = warehouse.post(base + f"/ghn?previous_shipment_id={previous}")
-                self.assertEqual(created.status_code, 201, created.text)
-                previous = created.json()["shipment_id"]
+                previous = checked.json()["shipment"]["shipment_id"]
                 for step in ("delivery_fail", "returned"):
                     self.carrier.status = step
                     result = warehouse.post(base + f"/ghn/{previous}/sync")

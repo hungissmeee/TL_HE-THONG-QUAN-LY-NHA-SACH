@@ -55,6 +55,21 @@ class StagingDispatch(unittest.TestCase):
         self.assertIn("preview=22500", self.console.getvalue())
         self.assertNotIn("2. ", self.console.getvalue())
 
+    def test_explain_filtered_shops_and_compare_numeric_ids_from_both_catalogs(self):
+        replies = [
+            ok({"shops": [self.source, dict(self.shop, client_id="101", district_id="9"),
+                           dict(self.shop, _id=2, client_id=None), dict(self.shop, _id=3, phone="")]}),
+            self.catalog[1], ok([{"DistrictID": 9, "ProvinceID": "8", "SupportType": "3"}])]
+        self.send.side_effect = replies
+        options = ghn_staging.existing_shops(self.config, "Đà Nẵng")
+        self.assertEqual(list(options), [self.shop["_id"]])
+        output = self.console.getvalue()
+        self.assertIn("không xác minh được chủ tài khoản", output)
+        self.assertIn("thiếu phone", output)
+        self.assertIn("ngoài danh mục", output)
+        self.assertNotIn("Private", output)
+        self.connect.assert_not_called()
+
     def test_no_registration_or_dispatch_on_cancel_wrong_city_or_production(self):
         with patch.dict(os.environ, BOOKSTORE_GHN_ENV="production"):
             self.assertEqual(ghn_staging.main(self.args), 1)

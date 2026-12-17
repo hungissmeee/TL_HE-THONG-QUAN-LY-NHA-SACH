@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime
+from typing import NamedTuple
 
 from fastapi import HTTPException
 
@@ -54,7 +55,9 @@ def selection(cursor, order_code):
     if not installed(cursor):
         return None
     cursor.execute("""
-        SELECT DG.MOI_TRUONG, H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID
+        SELECT DG.MOI_TRUONG, H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID,
+               CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                   WHERE G.MADH = H.MADH AND G.TRANGTHAI = 'DA_XUAT') THEN 1 ELSE 0 END
         FROM dbo.GHN_DON_HANG H JOIN dbo.DON_HANG_ONLINE D ON D.MADH = H.MADH
         JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
         WHERE H.MADH = ?;
@@ -63,7 +66,7 @@ def selection(cursor, order_code):
     if row:
         config = ghn.configured()
         return dict(environment=row[0], weight=row[1], length=row[2], width=row[3], height=row[4],
-                    ready=bool(config and row[0] == config.environment and row[5] == config.shop_id))
+                    dispatched=bool(row[6]), ready=bool(config and row[0] == config.environment and row[5] == config.shop_id))
     return None
 
 
@@ -157,11 +160,24 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False
         WHERE D.MADH = ? AND H.SHOP_ID = ? AND DG.MOI_TRUONG = ?;
     """, order_code, config.shop_id, config.environment)
     row = cursor.fetchone()
-    allowed = {"DANG_CHUAN_BI", "DANG_GIAO"} if preview else {"DANG_GIAO"}
+    allowed = {"DANG_CHUAN_BI", "DANG_GIAO"}
+    if preview:
+        allowed.add("DA_XAC_NHAN")
     if not row or row[1] not in allowed or row[2] not in {"COD_CHO_THU", "THANH_CONG"}:
         if preview:
-            raise HTTPException(409, "Chỉ kiểm tra vận đơn GHN đang chuẩn bị hoặc đã xuất kho, đúng cửa hàng và đủ điều kiện thanh toán.")
+            raise HTTPException(409, "Chỉ xem trước đơn GHN đã xác nhận, đúng cửa hàng và đủ điều kiện thanh toán.")
         raise HTTPException(409, "Cần đơn GHN đã xuất kho, thanh toán hợp lệ và đúng cửa hàng, môi trường.")
+    if not preview and row[1] == "DANG_CHUAN_BI":
+        # A pre-upgrade order can still be awaiting its first stock issue.
+        cursor.execute("""
+            SELECT COUNT_BIG(*), COUNT_BIG(G.MASP)
+            FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+            LEFT JOIN dbo.GIU_HANG_DON_HANG G ON G.MADH = CT.MADH AND G.MASP = CT.MASP AND G.TRANGTHAI = 'DA_XUAT'
+            WHERE CT.MADH = ?;
+        """, order_code)
+        expected, issued = cursor.fetchone()
+        if not expected or expected != issued:
+            raise HTTPException(409, "Đơn chưa xuất đủ hàng để tạo vận đơn.")
     cursor.execute("""
         SELECT TOP (1) MAVD, TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
         WHERE MADH = ? ORDER BY MAVD DESC;
@@ -212,25 +228,62 @@ def create_shipment(db, order_code, previous_id):
     return {"shipment_id": shipment_id, "tracking_code": code, "shipping_fee": fee}
 
 
+# Only the local timeline advances during a staging exercise. Keep the last
+# carrier status and timestamp intact so a test event cannot impersonate GHN.
+SIMULATION_LOCATION = "BookHub · mô phỏng staging"
+
+
+class Shipment(NamedTuple):
+    order_code: str
+    shipment_id: int
+    code: str
+    client_code: str
+    status: str
+    order_status: str
+    carrier_status: str
+    simulated: bool
+
+
+def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking=None):
+    """Lock the current shipment of the configured shop for one short SQL transaction."""
+    condition = "V.MA_VAN_DON = ?" if tracking else "V.MADH = ? AND V.MAVD = ?"
+    params = (tracking,) if tracking else (order_code, shipment_id)
+    cursor.execute(f"""
+        SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN,
+               CASE WHEN EXISTS (
+                   SELECT 1 FROM dbo.LICH_SU_VAN_DON L WHERE L.MAVD = V.MAVD AND L.DIEM_CAP_NHAT = ?
+               ) THEN 1 ELSE 0 END
+        FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.GHN_DON_HANG H ON D.MADH = H.MADH
+        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+        JOIN dbo.VAN_DON V WITH (UPDLOCK, HOLDLOCK) ON V.MADH = D.MADH
+        JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
+        WHERE H.SHOP_ID = ? AND DG.MOI_TRUONG = ? AND {condition}
+          AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD);
+    """, SIMULATION_LOCATION, config.shop_id, config.environment, *params)
+    row = cursor.fetchone()
+    if not row and not tracking:
+        raise HTTPException(404, "Không tìm thấy vận đơn GHN hiện hành của cửa hàng này.")
+    return Shipment(*row) if row else None
+
+
+def print_label(db, order_code, shipment_id):
+    config = ghn.require_config()
+    with transaction(db) as cursor:
+        shipment = current_shipment(cursor, config, order_code, shipment_id)
+        if shipment.order_status not in ("DANG_CHUAN_BI", "DANG_GIAO") or shipment.status != "CHO_LAY_HANG":
+            raise HTTPException(409, "Chỉ in nhãn cho vận đơn đang chờ lấy hàng.")
+    return ghn.label_url(config, shipment.code)
+
+
 def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel=False):
     with transaction(db) as cursor:
-        condition = "V.MA_VAN_DON = ?" if tracking else "V.MADH = ? AND V.MAVD = ?"
-        params = (tracking,) if tracking else (order_code, shipment_id)
-        cursor.execute(f"""
-            SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI
-            FROM dbo.GHN_VAN_DON G
-            INNER JOIN dbo.VAN_DON V ON V.MAVD = G.MAVD
-            INNER JOIN dbo.GHN_DON_HANG H ON V.MADH = H.MADH
-            INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = V.MADH
-            JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
-            WHERE H.SHOP_ID = ? AND DG.MOI_TRUONG = ? AND {condition};
-        """, config.shop_id, config.environment, *params)
-        row = cursor.fetchone()
-    if not row:
+        shipment = current_shipment(cursor, config, order_code, shipment_id, tracking)
+    if not shipment or shipment.simulated:
         if tracking:
             return {"updated": False}
-        raise HTTPException(404, "Không tìm thấy vận đơn GHN của cửa hàng này.")
-    order_code, shipment_id, code, client_code, current = row
+        raise HTTPException(409, "Vận đơn đang mô phỏng trong BookHub. Đã dừng đồng bộ và hủy qua GHN.")
+    order_code, shipment_id, code, client_code, current = shipment[:5]
     if current in {"GIAO_THANH_CONG", "DA_HOAN_VE"}:
         if cancel:
             raise HTTPException(409, "Vận đơn đã kết thúc.")
@@ -252,6 +305,11 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel
     if data.get("is_partial_return") or data.get("partial_return_code"):
         raise HTTPException(409, "Đơn hoàn một phần cần đối soát trực tiếp với GHN.")
     with transaction(db) as cursor:
+        # A staging exercise may have started while /detail was in flight.
+        if config.environment == "staging":
+            latest = current_shipment(cursor, config, order_code, shipment_id, tracking)
+            if not latest or latest.simulated:
+                return {"updated": False}
         cursor.execute("""
             EXEC dbo.sp_DongBoGHN ?, ?, ?, ?, ?, ?;
         """, order_code, shipment_id, code, status, updated, "GHN · " + MESSAGES[status])

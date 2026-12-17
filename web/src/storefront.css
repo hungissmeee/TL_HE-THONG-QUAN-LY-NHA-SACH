@@ -363,7 +363,10 @@ button,input,select,textarea{font-family:inherit}
 .checkout-delivery-panel{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);align-items:stretch;padding:0!important}
 .checkout-delivery-summary{display:flex;flex-direction:column;justify-content:center;gap:13px;padding:18px 20px;border-right:1px solid #eeece9}
 .checkout-delivery-title{display:flex;align-items:flex-start;gap:10px;color:#bd5547}
-.checkout-delivery-title>div{flex:1}
+.checkout-delivery-title>div{flex:1;min-width:145px}
+.checkout-delivery-title.quoted{align-items:center;flex-wrap:wrap;border-radius:9px;padding:13px;border:1px solid #90beaf;background:#f4fbf8;color:#17644d}
+.checkout-delivery-title.quoted strong{display:flex;align-items:center;gap:5px;margin-left:auto;white-space:nowrap}
+.checkout-delivery-title.quoted p{color:#42665b}
 .checkout-delivery-title h2{font-size:16px}
 .checkout-note-field{display:flex;flex-direction:column;justify-content:center;padding:18px 20px}
 .checkout-note-field textarea{min-height:76px!important;resize:vertical}

@@ -107,6 +107,7 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | Danh sách cửa hàng trống | Kiểm tra tài khoản đã [tạo cửa hàng lấy hàng](https://developer.ghn.vn/en/docs/shop/create-shop) đúng môi trường chưa. Lệnh vẫn thử lấy phí theo đúng cách Shop đang dùng. Nếu có phí nhưng danh sách trống, lệnh trả mã 1 vì chưa xác nhận được cửa hàng. |
 | Không thấy cửa hàng hoặc `CLIENT_NOT_OWNER_OF_SHOP` | Kiểm tra `BOOKSTORE_GHN_SHOP_ID` là mã cửa hàng đang hoạt động (`_id`), tránh nhầm với mã khách hàng (`client_id`). Đối chiếu quyền của tài khoản lấy Token. |
 | `SHOP_INFO_ERROR` | Kiểm tra hồ sơ kho ở trên. Nếu đủ thông tin mà vẫn lỗi, nhờ GHN kiểm tra điểm lấy hàng và quyền tính phí của cửa hàng trong đúng môi trường. |
+| `SERVER_ERR_COMMON` kèm thông báo không lấy được thông tin kho | Thử **Xem trước vận đơn GHN** trong Admin. Kiểm tra kho lấy hàng, kho nhận hoàn và Shop ID trên GHN. Tính phí thành công chưa đảm bảo tạo được vận đơn. |
 | `ROUTE_NOT_FOUND_SERVICE` hoặc `SERVICE_NOT_FOUND_CONFIG_FEE` | Kiểm tra khu vực lấy và giao hàng, dịch vụ hàng nhẹ và bảng giá của cửa hàng với GHN. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
 | `SEND_WARD_IS_INVALID` khi tính phí | BookHub tra đúng kho theo Shop ID và thử lại một lần với mã quận và phường lấy hàng do GHN trả về. Nếu vẫn bị từ chối, đối chiếu địa chỉ kho, kiểm tra số nhà, đường hoặc thôn/ấp của điểm giao và thử xem trước với địa chỉ hai cấp đã chọn. |
@@ -118,6 +119,18 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 BookHub chờ tối đa 20 giây cho mỗi lần đọc phản hồi tính phí. Các lượt tính lại tiền thu hộ COD dùng chung mốc 45 giây để giới hạn thời gian chờ của lượt tiếp theo. Khi gặp lỗi mạng tạm thời ở API tính phí, BookHub thử lại tối đa một lần cho cả báo giá. API xem trước không tự thử lại khi lỗi mạng. Dòng `retry=True` cho biết hệ thống đang thử lại. Thao tác tạo và hủy vận đơn không tự gửi lại. Nếu không lấy được cước, giỏ hàng vẫn được giữ và khách chưa thể đặt đơn.
 
 Sau khi sửa `.env`, khởi động lại backend. Khi báo lỗi, chỉ gửi các dòng `[GHN]` từ lệnh kiểm tra. Giữ kín Token, OTP, tệp cấu hình và phản hồi thô của nhà vận chuyển.
+
+## Thử một kho khác trên staging
+
+Trong **Đơn hàng online**, mở đơn đã xác nhận, đang chuẩn bị hoặc đã xuất kho, chọn **Xem trước vận đơn GHN**. BookHub gửi thông tin người nhận, kiện hàng và tiền thu hộ của đơn đến [API xem trước](https://developer.ghn.dev/vi/docs/order/preview). Thao tác này không tạo vận đơn, không xuất kho và không thay đổi số tiền khách đã chốt. Với đơn GHN mới, kiểm tra xong thì chọn **Chuẩn bị hàng** để xuất kho và tạo vận đơn.
+
+Để đối chiếu trước khi đổi kho, trên máy chạy Shop dùng lệnh sau với mã đơn thử nghiệm chưa từng có vận đơn.
+
+```powershell
+python -m backend.ghn_staging MA_DON --city "Đà Nẵng"
+```
+
+Danh sách dùng mã quận/huyện của kho đã đăng ký trên GHN, giới hạn ở các kho đang hoạt động cùng chủ tài khoản, có thông tin liên hệ và hỗ trợ lấy hàng. Chỉ chọn kho được phép xử lý đơn thử nghiệm. Nhấn Enter để hủy. Sau khi chọn, BookHub giữ nguyên địa chỉ giao hai cấp và COD, chỉ thay Shop ID trong yêu cầu xem trước. Không gửi ảnh chụp danh sách kho, thông tin khách hoặc Token khi báo lỗi.
 
 ## Có phí mẫu nhưng web báo 502
 
@@ -133,15 +146,23 @@ Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn
 
 - Trong Shop chọn một sản phẩm còn hàng, điền địa chỉ hai cấp và số nhà, tên đường. Chọn cách thanh toán và nhấn **Lấy phí GHN**. Báo giá hiệu lực 10 phút, gắn với phiên, giỏ, địa chỉ và phương thức thanh toán. Đổi phường hoặc chuyển COD sang VNPay phải lấy lại phí. Khi không xác định được địa chỉ duy nhất, kiểm tra lại địa chỉ và lấy phí lần nữa.
 - Kiểm tra tổng và đặt đơn. Đối với COD, GHN thu hộ tổng giá hàng và phí khách đã duyệt. Với đơn VNPay đã thanh toán, tiền thu hộ bằng 0. Shop trả phí dịch vụ cho GHN trong cả hai trường hợp. Phí tại thời điểm tạo vận đơn được lưu riêng, không thay đổi số tiền trên đơn hàng.
-- Vào **Đơn hàng online** trong Admin, xác nhận, chuẩn bị rồi xuất kho. Đối chiếu kiện và nhấn **Tạo vận đơn GHN**. Nếu mất phản hồi, mở lại chi tiết và thử lại cùng thao tác. BookHub dùng cùng mã yêu cầu cho đến khi có vận đơn, kể cả khi GHN đã nhận yêu cầu trước đó. Không tạo thêm thủ công trên cổng GHN.
-- Chọn **Đồng bộ GHN** hoặc chờ webhook. Backend tra cứu lại mã vận đơn, mã yêu cầu và Shop ID từ GHN, chỉ cập nhật vận đơn mới nhất. Theo dõi kết quả trong lịch sử giao hàng Admin và trang tra cứu đơn của khách. Trạng thái giao thành công không tự xác nhận COD. Quản lý xác nhận sau đối soát.
+- Vào **Đơn hàng online** trong Admin, chọn **Xác nhận đơn** rồi đối chiếu kiện hàng. Khi bấm **Chuẩn bị hàng**, BookHub kiểm tra giữ hàng, trừ tồn một lần và tự gửi yêu cầu tạo vận đơn cho GHN. Production yêu cầu xác nhận lấy hàng thật. Khi GHN trả mã, có thể bấm **In nhãn A5** trong lúc chờ lấy hàng. Đơn vẫn ở trạng thái **Đang chuẩn bị** cho đến khi GHN báo đã lấy hàng hoặc có diễn biến tiếp theo.
+- Nếu mất phản hồi sau khi đã xuất kho, tải lại chi tiết. Chỉ bấm **Tạo vận đơn GHN** nếu vẫn chưa có mã. BookHub dùng cùng mã yêu cầu cho đến khi có vận đơn, kể cả khi GHN đã nhận yêu cầu trước đó. Không tạo thêm thủ công trên cổng GHN.
+- Server tự đồng bộ qua webhook và kiểm tra định kỳ. Khi cần kiểm tra ngay, chọn **Đồng bộ GHN**. Backend tra cứu lại mã vận đơn, mã yêu cầu và Shop ID từ GHN, chỉ cập nhật vận đơn mới nhất. Theo dõi kết quả trong lịch sử giao hàng Admin và trang tra cứu đơn của khách. Trạng thái giao thành công không tự xác nhận COD. Quản lý xác nhận sau đối soát.
 - Quản lý hoặc Admin có thể **Hủy vận đơn GHN** trước khi lấy hàng. Sau khi GHN xác nhận hủy hoặc hoàn về, kiểm nhận hàng thật rồi chọn nhập lại hoặc giao lại. Giao lại sinh mã yêu cầu mới và không xuất kho lần hai. Sự cố mất, hỏng, tiêu hủy và hoàn một phần cần đối soát riêng. Tích hợp này không tự hoàn tiền hay nhập kho một phần.
+
+## Đồng bộ tự động và mô phỏng
+
+- Với CSDL đã có cấu trúc GHN hai cấp, chạy lại **database/sql_objects.sql** trong SSMS để cập nhật `sp_DongBoGHN`. Không chạy lại `script.sql` trên CSDL đang dùng. Khởi động lại bằng `python -m backend` và build lại Admin, Shop.
+- Server tra tối đa 30 vận đơn đang mở của đúng kho và môi trường mỗi đợt, lần lượt theo mã nội bộ. Mặc định nghỉ 60 giây giữa các đợt, có thể đặt `BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS` từ 15 giây. Khi chạy Uvicorn trực tiếp sẽ không có tiến trình này. Trang chi tiết đang mở đọc lại BookHub mỗi 30 giây. GHN staging có thể giữ nguyên trạng thái nếu chưa có sự kiện.
+- Trên **staging**, quản lý hoặc Admin mở vận đơn đang chờ lấy, chọn **Đã lấy hàng** trong phần **Mô phỏng giao hàng** và xác nhận. Từ đó BookHub chỉ áp dụng các bước mô phỏng cho vận đơn này, bỏ qua webhook, đồng bộ định kỳ và hủy qua GHN. Mã, trạng thái gốc trên GHN vẫn giữ nguyên. Chỉ dùng với dữ liệu thử.
+- Có thể thử giao thành công, giao thất bại rồi thử giao lại hoặc hoàn về. Lịch sử ghi rõ mô phỏng trên cả Admin và Shop. Thao tác này thay đổi trạng thái đơn trong CSDL, không xác nhận đã thu COD, hoàn tiền hoặc nhập lại hàng. Đơn giao thành công vẫn tuân theo quy tắc hoàn tất sau 24 giờ. Để thử đồng bộ thật, dùng một vận đơn khác.
 
 ## Đơn đang xử lý khi nâng cấp
 
 - Đơn đã có vận đơn GHN tiếp tục đồng bộ bình thường. Nếu cấu hình thiếu hoặc sai môi trường, kiểm tra tài khoản GHN trước khi xuất kho.
-- Đơn cũ chưa có vận đơn, hoặc đã kiểm nhận để giao lại, cần quản lý bấm **Chuẩn bị giao qua GHN** ở bước đang chuẩn bị hoặc đang giao. BookHub kiểm tra tuyến, giữ nguyên số tiền khách đã chốt và để nhà sách chịu chênh lệch cước. Sau khi xuất kho, nhấn **Tạo vận đơn GHN** riêng để gửi yêu cầu lấy hàng.
-- Chỉ vận đơn cũ đang trên đường mới còn thao tác cập nhật trạng thái thủ công cho đến khi giao xong hoặc hoàn về. Admin không thể tạo thêm vận đơn thủ công, đổi hãng hoặc nhập cước.
+- Đơn cũ chưa có vận đơn, hoặc đã kiểm nhận để giao lại, cần quản lý bấm **Chuẩn bị giao qua GHN** ở bước đang chuẩn bị hoặc đang giao. BookHub kiểm tra tuyến, giữ nguyên số tiền khách đã chốt và để nhà sách chịu chênh lệch cước. Với đơn cũ chưa xuất kho, **Bàn giao vận chuyển** sẽ xuất kho và xin mã. Nếu hàng đã xuất và thiếu mã, dùng **Tạo vận đơn GHN**.
+- Vận đơn cũ ngoài GHN đang trên đường vẫn có thể cập nhật trạng thái thủ công cho đến khi giao xong hoặc hoàn về. Admin không thể tạo thêm vận đơn thủ công, đổi hãng hoặc nhập cước.
 - Giỏ hàng mở từ trước khi nâng cấp cần tải lại và lấy phí mới.
 
 ## Thông số và giới hạn
@@ -156,15 +177,16 @@ BookHub đang hỗ trợ một kiện nhẹ dưới 20 kg, giá trị nguyên đ
 | `BOOKSTORE_GHN_WIDTH_CM` | 22 | Chiều rộng theo cm |
 | `BOOKSTORE_GHN_ITEM_CM` | 2 | Độ dày mỗi sản phẩm theo cm, cộng thêm 2 cm cho bao bì |
 
-Thông số khi lấy phí được giữ trên đơn. Nếu kiện thực tế lệch đáng kể, dừng trước khi tạo vận đơn và kiểm tra với quản lý. Bản này chưa hỗ trợ nhiều kiện, in tem hay đồng bộ các điều chỉnh cước sau khi GHN cân lại.
+Thông số khi lấy phí được giữ trên đơn. Nếu kiện thực tế lệch đáng kể, dừng trước khi tạo vận đơn và kiểm tra với quản lý. Bản này chưa hỗ trợ nhiều kiện hoặc đồng bộ các điều chỉnh cước sau khi GHN cân lại.
 
 ## Kiểm tra kỹ thuật
 
-Chạy `python -m unittest tests.test_ghn tests.test_setup_ghn_shop -v` ở gốc dự án. Trong thư mục web, chạy `npm run build`, `npm run test:e2e -- -g GHN` và `npm run test:shop:e2e -- -g GHN` sau khi cài Chromium cho Playwright. Workflow SQL Server chạy kịch bản [ghn_sql.py](../tests/ghn_sql.py) trên database tạm, dùng phản hồi HTTP giả lập của GHN. Không chạy bộ tích hợp SQL Server trên máy chủ có dữ liệu cần giữ.
+Chạy `python -m unittest tests.test_ghn tests.test_ghn_tracking tests.test_ghn_staging tests.test_setup_ghn_shop -v` ở gốc dự án. Trong thư mục web, chạy `npm run build`, `npm run test:e2e -- -g GHN` và `npm run test:shop:e2e -- -g GHN` sau khi cài Chromium cho Playwright. Workflow SQL Server chạy kịch bản [ghn_sql.py](../tests/ghn_sql.py) trên database tạm, dùng phản hồi HTTP giả lập của GHN. Không chạy bộ tích hợp SQL Server trên máy chủ có dữ liệu cần giữ.
 
 ## Tài liệu API GHN
 
 - [Tỉnh/thành](https://developer.ghn.vn/en/docs/master-data/get-province-new) và [phường/xã hai cấp](https://developer.ghn.vn/en/docs/master-data/get-ward-new)
 - [Tính phí](https://developer.ghn.vn/en/docs/order/calculate-fee) và [tạo đơn](https://developer.ghn.vn/en/docs/order/create)
 - [Thông tin vận đơn](https://developer.ghn.vn/en/docs/order/info), [hủy đơn](https://developer.ghn.vn/en/docs/order/cancel) và [bảng trạng thái](https://developer.ghn.vn/en/docs/master-data/order-status)
+- [In nhãn vận đơn](https://developer.ghn.dev/vi/docs/order/print)
 - [Đăng ký webhook](https://developer.ghn.vn/en/docs/webhook/callback-order-status)

@@ -10,6 +10,7 @@ import uvicorn
 from dotenv import load_dotenv
 from uvicorn.config import LOGGING_CONFIG
 
+from backend.ghn_tracking import run_tracking_worker
 from backend.online_order_expiry import run_online_order_expiry_worker
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,7 +34,11 @@ def main() -> None:
         name="bookhub-online-order-expiry",
         daemon=True,
     )
+    tracking_worker = threading.Thread(
+        target=run_tracking_worker, args=(stop_event,), name="bookhub-ghn-tracking", daemon=True,
+    )
     expiry_worker.start()
+    tracking_worker.start()
 
     # Show safe carrier diagnostics alongside access logs and retain the application's file log.
     loggers = {**LOGGING_CONFIG["loggers"],
@@ -53,6 +58,7 @@ def main() -> None:
     finally:
         stop_event.set()
         expiry_worker.join(timeout=10)
+        tracking_worker.join(timeout=10)
 
 
 if __name__ == "__main__":
