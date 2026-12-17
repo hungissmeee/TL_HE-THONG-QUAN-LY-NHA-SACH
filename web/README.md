@@ -24,7 +24,9 @@ Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên 
 
 Admin và Shop dùng chung logo LV, phông chữ và bảng màu trong [BookstoreBrand.tsx](src/BookstoreBrand.tsx) và [brand.css](src/brand.css). Bấm logo để về **Tổng quan**. Gõ tên chức năng có dấu hoặc không dấu để lọc các mục được cấp quyền, rồi chọn một mục hoặc nhấn Enter để mở kết quả đầu tiên.
 
-Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức năng nằm trên thanh đầu trang. Trên điện thoại và máy tính bảng, bấm **Mở menu** để tìm chức năng. Bảng nhiều cột có thể cuộn ngang. Trong **Sản phẩm**, hai cột cuối hiển thị khối lượng và kích thước dùng để [ước tính cước GHN](../docs/GHN_SETUP.md#thông-số-và-giới-hạn).
+Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức năng nằm trên thanh đầu trang. Trên điện thoại và máy tính bảng, bấm **Mở menu** để tìm chức năng. Bảng nhiều cột có thể cuộn ngang.
+
+Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích thước** ngay dưới phần giá và VAT. Hai cột cuối trong danh sách hiển thị các số đo dùng để [ước tính cước GHN](../docs/GHN_SETUP.md#thông-số-và-giới-hạn).
 
 ## Phân hệ đã nối API
 

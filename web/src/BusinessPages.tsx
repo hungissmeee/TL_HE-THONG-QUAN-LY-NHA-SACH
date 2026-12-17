@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
@@ -7,9 +7,13 @@ type CatalogKey = "authors" | "genres" | "publishers" | "brands" | "book_categor
 type CatalogItem = { code: string; name: string; extra: string | null };
 type CatalogResponse = { items: CatalogItem[]; permissions: { can_add: boolean; can_edit: boolean; can_delete: boolean } };
 type LookupItem = { code: string; name: string; is_deleted: boolean };
-type Packing = {
-  weight_g: number | null; length_mm: number | null; width_mm: number | null; height_mm: number | null;
-};
+const measurementFields = [
+  { name: "weight_g", label: "Khối lượng (g)", max: 19999 },
+  { name: "length_mm", label: "Chiều dài (mm)", max: 2000 },
+  { name: "width_mm", label: "Chiều rộng (mm)", max: 2000 },
+  { name: "height_mm", label: "Chiều cao (mm)", max: 2000 },
+] as const;
+type Packing = Record<typeof measurementFields[number]["name"], number | null>;
 type Product = {
   packing?: Packing | null;
   masp: string; tensp: string; loai: string; dvt: string;
@@ -37,6 +41,7 @@ type PendingFilePreview = PendingFileImage & {preview:string};
 type PendingAssetImage = {key:string;image_url:string;alt:string};
 type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boolean; can_edit_sale_price: boolean };
 type ProductWrite = {
+  packing?: Packing;
   tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
   product_type: "book" | "other"; isbn: string | null; namxb: number | null;
   manxb: string | null; book_categories: string[]; authors: string[]; genres: string[];
@@ -247,6 +252,7 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
 
 function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:(message:string)=>void}) {
   const isEdit=product!==null;
+  const savedPacking = useRef(product?.packing);
   const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[],book_categories:[]});
   const [type,setType]=useState<"book"|"other">(product?.loai==="Sản phẩm khác"?"other":"book");
   const [publisher,setPublisher]=useState(product?.manxb||"");const [brand,setBrand]=useState(product?.math||"");
@@ -387,6 +393,14 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
     const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,show_online:form.get("show_online")==="on"};
+    const packing: Packing = { weight_g: null, length_mm: null, width_mm: null, height_mm: null };
+    for (const { name } of measurementFields) {
+      const value = val(name);
+      if (value) packing[name] = Number(value);
+    }
+    if (measurementFields.some(({ name }) => packing[name] !== (savedPacking.current?.[name] ?? null))) {
+      payload.packing = packing;
+    }
     if(visibleImages.length+pendingFiles.length+pendingAssets.length>maxImages){
       setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
     }
@@ -399,6 +413,8 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         const created=await apiRequest<{product_code:string}>("/api/v1/products",{method:"POST",body:JSON.stringify(payload)});
         savedCode=created.product_code;setCreatedProductCode(savedCode);setNextCode(savedCode);
       }
+      // The product is already saved even if an image upload has to be retried.
+      savedPacking.current = packing;
 
       for(const imageId of [...removedImageIds]){
         await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode)+"/images/"+imageId,{method:"DELETE"});
@@ -450,6 +466,22 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>Số lượng tồn (tự động)<input value={product?.slton??"0"} readOnly/></label>
         <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={product?.vat??"0"}/></label>
       </div>
+      <section className="subform-section product-measurements" aria-labelledby="product-measurements-title">
+        <h3 id="product-measurements-title">Khối lượng và kích thước</h3>
+        <p id="product-measurements-hint">Nhập số đo của một sản phẩm, chưa tính bao bì. Khi tính phí vận chuyển, Shop dùng giá trị mặc định cho từng ô trống.</p>
+        <div className="form-grid">
+          {measurementFields.map(({ name, label, max }) => (
+            <label key={name}>
+              {name === "height_mm" && type === "book" ? "Độ dày (mm)" : label}
+              <input name={name} type="number" inputMode="numeric" min={1} max={max} step={1}
+                defaultValue={product?.packing?.[name] ?? ""} placeholder="Mặc định"
+                aria-describedby="product-measurements-hint"
+                onInvalid={event => event.currentTarget.setCustomValidity("Nhập số nguyên từ 1 đến " + max + " hoặc để trống.")}
+                onInput={event => event.currentTarget.setCustomValidity("")}/>
+            </label>
+          ))}
+        </div>
+      </section>
       {type==="book"?<div className="subform-section"><h3>Thông tin sách</h3><div className="form-grid">
         <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
         <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>

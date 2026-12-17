@@ -512,6 +512,7 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
 test("product creation completes lookup, validation and save flow", async ({ page }) => {
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
+  const edits: Record<string, unknown>[] = [];
   let created = false;
   const imageUploads: Array<{ filename: string; isPrimary: boolean }> = [];
   const imageDeletes: number[] = [];
@@ -522,7 +523,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     isbn: null, namxb: null, manxb: "NXB001",
     ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
     description: null, show_online: false, authors: [], genres: [],
-    packing: { weight_g: 243, length_mm: 210, width_mm: 150, height_mm: 12 },
+    packing: null as Record<string, number | null> | null,
     selected_author_codes: [], selected_genre_codes: [], selected_book_category_codes: ["DMS001"], ten_nxb: "NXB Thử nghiệm",
   };
   const permissions = { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true };
@@ -582,7 +583,9 @@ test("product creation completes lookup, validation and save flow", async ({ pag
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: productRecord, permissions }) });
     }
     if (url.pathname === "/api/v1/products/SP000777" && method === "PUT") {
-      expect(request.postDataJSON()).not.toHaveProperty("packing");
+      const edit = request.postDataJSON();
+      edits.push(edit);
+      if ("packing" in edit) productRecord.packing = edit.packing;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, product_code: "SP000777" }) });
     }
     if (url.pathname === "/api/v1/products" && method === "GET") {
@@ -590,7 +593,9 @@ test("product creation completes lookup, validation and save flow", async ({ pag
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items, keyword: "" }) });
     }
     if (url.pathname === "/api/v1/products" && method === "POST") {
-      submitted = request.postDataJSON() as Record<string, unknown>;
+      const item = request.postDataJSON();
+      submitted = item;
+      productRecord.packing = item.packing;
       created = true;
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, product_code: "SP000777" }) });
     }
@@ -604,7 +609,17 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
   await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
   await expect(dialog.getByText("Đóng gói GHN")).toHaveCount(0);
-  await expect(dialog.locator('[name="weight_g"], [name="length_mm"], [name="width_mm"], [name="height_mm"]')).toHaveCount(0);
+  const weight = dialog.getByLabel("Khối lượng (g)");
+  await expect(weight).toHaveValue("");
+  await weight.fill("0");
+  expect(await weight.evaluate(input => input.matches(":invalid"))).toBe(true);
+  await weight.fill("243");
+  await dialog.getByLabel("Chiều dài (mm)").fill("210");
+  await dialog.getByLabel("Chiều rộng (mm)").fill("150");
+  await dialog.getByLabel("Độ dày (mm)").fill("12");
+  await dialog.getByLabel("Loại sản phẩm").selectOption("other");
+  await expect(dialog.getByLabel("Chiều cao (mm)")).toHaveValue("12");
+  await dialog.getByLabel("Loại sản phẩm").selectOption("book");
   await dialog.getByLabel("Đơn vị tính").fill("Quyển");
   await dialog.getByLabel("Giá bán").fill("25000");
   const publisher = dialog.getByRole("combobox", { name: "Nhà xuất bản" });
@@ -633,9 +648,9 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(page.getByRole("columnheader", { name: "Khối lượng (g)" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "243", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "210 × 150 × 12" })).toBeVisible();
-  expect(submitted).not.toHaveProperty("packing");
   expect(submitted).toMatchObject({
     tensp: "Sách kiểm thử",
+    packing: { weight_g: 243, length_mm: 210, width_mm: 150, height_mm: 12 },
     dvt: "Quyển",
     giaban: "25000",
     product_type: "book",
@@ -656,7 +671,10 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(detailDialog.getByText("210 × 150 × 12")).toBeVisible();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
   const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
-  await expect(editDialog.locator('[name="weight_g"], [name="length_mm"], [name="width_mm"], [name="height_mm"]')).toHaveCount(0);
+  await expect(editDialog.getByLabel("Khối lượng (g)")).toHaveValue("243");
+  await expect(editDialog.getByLabel("Chiều dài (mm)")).toHaveValue("210");
+  await expect(editDialog.getByLabel("Chiều rộng (mm)")).toHaveValue("150");
+  await expect(editDialog.getByLabel("Độ dày (mm)")).toHaveValue("12");
   await expect(editDialog.locator(".product-image-card")).toHaveCount(2);
   await editDialog.locator(".product-image-card").first().getByRole("button", { name: "Bỏ ảnh" }).click();
   await expect(editDialog.locator(".product-image-card")).toHaveCount(1);
@@ -665,6 +683,21 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   expect(imageDeletes).toEqual([1]);
   expect(savedImages).toHaveLength(1);
   expect(savedImages[0]).toMatchObject({ image_id: 2, is_primary: true });
+  expect(edits[0]).not.toHaveProperty("packing");
+
+  await page.getByRole("button", { name: "Sách kiểm thử", exact: true }).click();
+  await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
+  await editDialog.getByLabel("Khối lượng (g)").clear();
+  const thickness = editDialog.getByLabel("Độ dày (mm)");
+  await thickness.fill("2001");
+  await editDialog.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(thickness).toBeFocused();
+  expect(edits).toHaveLength(1);
+  await thickness.fill("18");
+  await editDialog.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("cell", { name: "210 × 150 × 18" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Mặc định" })).toBeVisible();
+  expect(edits[1].packing).toEqual({ weight_g: null, length_mm: 210, width_mm: 150, height_mm: 18 });
 });
 
 test("supplier creation and deactivate/reactivate flow updates the list", async ({ page }) => {
