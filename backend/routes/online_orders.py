@@ -6,13 +6,13 @@ import logging
 from datetime import date, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.storefront import get_online_db
-from backend import reservations, ghn, ghn_orders
+from backend import reservations, ghn, ghn_orders, order_support
 
 logger = logging.getLogger("bookstore.web.online_orders")
 router = APIRouter(prefix="/api/v1/online-orders", tags=["online-orders"])
@@ -149,7 +149,7 @@ def _order_summary(row) -> dict:
 @router.get("")
 def list_online_orders(
     from_overview: bool = False,
-    queue: Literal["cancel", "restock", "refund", "cod", "missing"] | None = None,
+    queue: Literal["cancel", "restock", "refund", "cod", "missing", "returns", "chat"] | None = None,
     status: str | None = Query(default=None, max_length=30),
     keyword: str = Query(default="", max_length=150),
     start_date: date | None = None,
@@ -160,7 +160,7 @@ def list_online_orders(
 ):
     _require_online_orders(context)
     can_manage = _can_manage_all(context)
-    if queue and not can_manage:
+    if queue and queue != "chat" and not can_manage:
         raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được lọc đơn cần xử lý.")
     if status and status not in ORDER_STATUSES:
         raise HTTPException(status_code=422, detail="Trạng thái đơn hàng không hợp lệ.")
@@ -172,7 +172,10 @@ def list_online_orders(
     times, ordering = "NULL, NULL", "D.NGAYDAT DESC, D.MADH DESC"
     keyword = keyword.strip()
     params = [status, status, keyword, keyword, keyword, keyword, start_date, start_date, end_date, end_date]
-    if queue:
+    if queue == "chat":
+        source += " JOIN dbo.vw_ChoTraLoiDonOnline Q ON Q.MADH = D.MADH"
+        times, ordering = "Q.CHO_TU, NULL", "Q.CHO_TU, D.MADH"
+    elif queue:
         source += " JOIN dbo.vw_ViecCanXuLyDonOnline Q ON Q.MADH = D.MADH AND Q.LOAI = ?"
         params.insert(0, queue)
         times, ordering = "Q.CHO_TU, Q.DONG_BO_LAN_CUOI", "Q.CHO_TU, D.MADH"
@@ -401,6 +404,7 @@ def get_online_order(
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,
+            "returns": order_support.return_info(cursor, row.MADH, row.TRANGTHAI, latest, items, staff=True),
             "permissions": {"can_manage": can_manage, "can_prepare": True, "can_cancel": can_cancel},
         }
     except HTTPException:
@@ -410,6 +414,43 @@ def get_online_order(
         raise HTTPException(status_code=400, detail="Không thể tải chi tiết đơn hàng.") from exc
     finally:
         cursor.close()
+
+
+@router.get("/{order_code}/messages")
+def staff_messages(
+    order_code: str, before: int = Query(0, ge=0, le=2147483647), after: int = Query(0, ge=0, le=2147483647),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_online_orders(context)
+    return order_support.messages(context.db.get_connection(), order_code, customer=None, before=before, after=after)
+
+
+@router.post("/{order_code}/messages")
+def staff_send_message(order_code: str, payload: order_support.Message,
+                       context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return order_support.send_message(context.db.get_connection(), order_code, payload, customer=None)
+
+
+@router.post("/{order_code}/returns")
+def create_order_return(
+    order_code: str, payload: order_support.ReturnRequest,
+    idempotency_key: str = Header(alias="Idempotency-Key", pattern=r"^[A-Za-z0-9._-]{1,50}$"),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_online_orders(context)
+    return order_support.create_return(context.db.get_connection(), order_code, payload, idempotency_key)
+
+
+@router.post("/{order_code}/returns/{request_id}/review")
+def review_order_return(
+    order_code: str, payload: order_support.Decision, request_id: int = Path(ge=1, le=2147483647),
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ Quản lý hoặc Admin được xét duyệt trả hàng.")
+    return order_support.review_return(context.db.get_connection(), order_code, request_id, payload)
 
 
 @router.post("/{order_code}/cancel")

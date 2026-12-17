@@ -1114,3 +1114,38 @@ test("checkout reloads a changed cart from another tab and only reprices a new r
   await expect(total).toContainText(/328[.,]000/);
   expect(revisions).toEqual(["a".repeat(64),"b".repeat(64)]);
 });
+
+test("order support shows private decisions and chat without a self-service return", async ({ page }) => {
+  await mockApi(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const delivered = { ...order, status: "DA_HOAN_TAT", chat_enabled: true,
+    tracking: { ...order.tracking, status: "GIAO_THANH_CONG", delivered_at: "2026-12-14T10:00:00Z" },
+    returns: { window_days: 7, deadline: "2026-12-21T10:00:00Z", blocked: null, remaining: { SP000001: 1 },
+      requests: [{ id: 41, reason: "Sách bị rách bìa", status: "TU_CHOI", response: "Cần kiểm tra lại mã sản phẩm.",
+        created_at: "2026-12-15T10:00:00Z", reviewed_at: "2026-12-15T11:00:00Z", items: order.items }] } };
+  let sent = "";
+  await page.route("**/storefront/orders/DH000001", r => r.fulfill({ json: delivered }));
+  await page.route(url => url.pathname.endsWith("/orders/DH000001/messages"), route => {
+    if (route.request().method() === "POST") {
+      const post = route.request().postDataJSON();
+      expect(post.client_id).toMatch(/^[a-f0-9]{32}$/);
+      sent = post.text;
+      return route.fulfill({ json: { id: 1 } });
+    }
+    const after = Number(new URL(route.request().url()).searchParams.get("after"));
+    const items = sent ? [{ id: 1, sender: "customer", text: sent }, { id: 2, sender: "staff", text: "Mình sẽ kiểm tra giúp bạn." }] : [];
+    return route.fulfill({ json: { items: items.filter(m => m.id > after).map(m => ({ ...m, sent_at: "2026-12-15T11:05:00Z" })), more: false } });
+  });
+  await page.goto("/orders/DH000001");
+  const panel = page.locator(".order-support");
+  await expect(panel).toContainText("7 ngày");
+  await expect(panel).toContainText("Đã từ chối");
+  await expect(panel).toContainText("Cần kiểm tra lại mã sản phẩm.");
+  await expect(page.getByRole("button", { name: /trả hàng|gửi duyệt/i })).toHaveCount(0);
+  await page.getByRole("button", { name: "Liên hệ nhân viên" }).click();
+  await page.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình muốn nhờ kiểm tra cuốn sách này.");
+  await panel.getByRole("button", { name: "Gửi" }).click();
+  await expect(panel.getByRole("log")).toContainText("Mình sẽ kiểm tra giúp bạn.");
+  expect(sent).toBe("Mình muốn nhờ kiểm tra cuốn sách này.");
+  expect(await panel.evaluate(el => el.clientWidth >= el.scrollWidth && el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+});

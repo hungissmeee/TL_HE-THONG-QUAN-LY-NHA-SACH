@@ -1,14 +1,14 @@
-# BookHub Online · Lộ trình sau P1.2
+# BookHub Online · Lộ trình sau P1.3A
 
-**Đề xuất bắt đầu với [P1.3A](#p13a--gửi-và-duyệt-yêu-cầu)** để khách chọn sản phẩm đã nhận, gửi yêu cầu trả hàng và theo dõi kết quả. Quản lý duyệt ngay trong chi tiết đơn. Ở bước này, tồn kho và số tiền đã thu vẫn giữ nguyên.
+**Đã triển khai [P1.3A](#p13a--tiếp-nhận-và-duyệt-yêu-cầu)** trên nhánh `feature/bookhub-online`. Khách liên hệ nhân viên qua chat theo đơn hoặc trao đổi trực tiếp. Nhân viên lập phiếu trong 7 ngày kể từ lúc giao thành công. Quản lý hoặc Admin xét duyệt. [Hướng dẫn nâng cấp từ P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p13a).
 
-Mốc đối chiếu là [`9d22a23`](https://github.com/hungissmeee/TL_HE-THONG-QUAN-LY-NHA-SACH/commit/9d22a23189b671e3e1f2e1bbefd60c655aa25b33) trên nhánh `feature/bookhub-online`. Các mục từ P1.3 trở đi là đề xuất. Ô trống đánh dấu việc còn làm hoặc cần xác minh tại nơi vận hành.
+**Tiếp theo là [P1.3B](#p13b--kiểm-nhận-từng-món)** để kho đối chiếu hàng thực nhận với từng phiếu đã duyệt. Các ô trống đánh dấu việc còn làm hoặc cần xác minh tại nơi vận hành.
 
 | Ưu tiên | Kết quả cần đạt | Trạng thái |
 | --- | --- | --- |
 | [P0](#p0) | Khôi phục được dữ liệu và vận hành ổn định trên máy chủ thật | Nghiệm thu song song, trước khi mở bán |
 | [P1.2](#p12) | Đối chiếu số đo mẫu với kiện thật và cước GHN | Đã có mã nguồn, cần cân đo tại kho |
-| [P1.3](#p13) | Tiếp nhận yêu cầu trả hàng, kiểm hàng, ghi nhận hoàn tiền và xử lý đổi hàng | Bắt đầu từ P1.3A |
+| [P1.3](#p13) | Tiếp nhận yêu cầu trả hàng, kiểm hàng, ghi nhận hoàn tiền và xử lý đổi hàng | Đã có P1.3A, tiếp tục P1.3B |
 | [P1.4–P1.6](#p14-đến-p16) | Quản trị tài khoản khách, voucher và thông báo đơn hàng | Dự kiến sau P1.3 |
 | [P2](#p2) | Báo cáo hai kênh, vận chuyển, hiệu năng và trải nghiệm Shop | Xếp thứ tự theo số liệu vận hành |
 
@@ -40,24 +40,21 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 | Khách nhận hàng rồi muốn trả một phần hoặc cả đơn | Tạo yêu cầu hậu mãi riêng, gắn với mã đơn và từng dòng sản phẩm. Giữ lịch sử giao thành công. |
 | Khách mang hàng mua tại quầy đến đổi trả | Giữ quy trình phiếu đổi trả theo hóa đơn tại quầy. |
 
-**Bốn quyết định cần chốt với nhà sách trước khi áp dụng**
+### P1.3A · Tiếp nhận và duyệt yêu cầu
+
+- [x] **Shop → Đơn hàng của tôi → Chi tiết → Liên hệ nhân viên**. Khách đăng nhập là chủ đơn có thể nhắn tin về từng đơn, kể cả trước khi giao. Khi muốn trả, khách gửi tên sản phẩm, số lượng và lý do. Tin nhắn không tự tạo phiếu. Shop không có nút hay API tự trả hàng. Tra cứu bằng mã đơn và số điện thoại không hiển thị tin nhắn hay phiếu.
+- [x] **Admin → Đơn hàng online → Chờ trả lời khách**. Nhân viên kho, Quản lý và Admin có thể xem hội thoại và trả lời. Mở hộp chat để tự nhận tin mới mỗi 5 giây. Đơn ra khỏi bộ lọc sau khi nhân viên trả lời và xuất hiện lại khi khách nhắn tiếp.
+- [x] **Lập phiếu trả hàng**. Sau khi xác minh người liên hệ, nhân viên chọn kênh Chat, Điện thoại hoặc Trực tiếp, chọn sản phẩm, số lượng và ghi lý do cho khách. Kênh Chat yêu cầu đã có tin từ khách trên đơn. Khách mua vãng lai được nhân viên tiếp nhận ngoài chat sau khi xác minh.
+- [x] **Điều kiện**. Khi lập phiếu, đơn phải ở `DA_GIAO` hoặc `DA_HOAN_TAT`. Vận đơn mới nhất phải có mã, đã giao thành công và còn trong hạn 7 ngày kể từ `NGAY_GIAO_THANH_CONG`. Tự hoàn tất sau 24 giờ không đặt lại thời hạn. Chỉ tính phần còn lại sau khi trừ số lượng đang chờ duyệt hoặc đã duyệt.
+- [x] **Admin → Đơn hàng online → Việc cần xử lý → Chờ duyệt trả hàng**. Quản lý hoặc Admin quyết định toàn bộ phiếu một lần. Duyệt chuyển sang *Chờ nhận hàng trả*. Từ chối phải ghi lý do và giải phóng số lượng để lập lại nếu còn hạn. Sau hạn vẫn xử lý được phiếu đã lập đúng hạn.
+- [x] **Lịch sử**. Chủ đơn xem kết quả và phản hồi trong chi tiết đơn. Nhân viên xem thêm người lập, kênh tiếp nhận và người duyệt. Giữ nguyên đơn gốc, vận đơn, tiền và tồn kho. Trước khi vận hành, chốt cách tiếp nhận hàng trả và hoàn tiền trong khi chờ P1.3B–C.
+
+**Cần chốt trước các bước sau**
 
 | Quyết định | Phương án đề xuất để phát triển và thử nghiệm |
 | --- | --- |
-| Đơn nào được trả và thời hạn bao lâu? | Tính thời hạn từ lúc giao thành công, cấu hình theo chính sách của nhà sách. Xét cả `DA_GIAO` và `DA_HOAN_TAT`. Mốc tự hoàn tất 24 giờ không quyết định hạn trả. |
-| Ai được gửi yêu cầu? | Bản đầu cho khách đăng nhập sở hữu đơn. Khách vãng lai liên hệ nhân viên để xác minh. Tra cứu bằng mã đơn và số điện thoại chỉ cho phép xem. |
 | Ai chịu phí và số tiền hoàn tính thế nào? | Dựa trên tiền thực trả của từng dòng, có phân bổ giảm giá và xử lý làm tròn. Chốt riêng phí giao đi, phí gửi trả và cách xác minh người nhận tiền COD. |
 | Hàng nào được bán lại và khi nào được đổi? | Phân loại hàng bán lại được, hàng lỗi và hàng còn thiếu. Xử lý đổi sản phẩm sau khi có quy tắc về chênh lệch giá, phí vận chuyển và tồn thay thế. |
-
-### P1.3A · Gửi và duyệt yêu cầu
-
-Phạm vi bản đầu gồm năm phần dưới đây. [Bảng bàn giao](#bàn-giao-cho-lần-phát-triển-tiếp-theo) liên kết tới từng tệp nguồn.
-
-- [ ] **CSDL** lưu mã yêu cầu, mã đơn, thời điểm, lý do, người xử lý, các dòng sản phẩm, số lượng và lịch sử quyết định. Liên kết đúng cặp `MADH`, `MASP` của chi tiết đơn. Tách trạng thái yêu cầu khỏi trạng thái giao hàng.
-- [ ] **Shop → Đơn hàng của tôi** cho chọn từng món, nhập số lượng và lý do. Hiển thị số lượng còn được trả, trạng thái và lý do từ chối. Khi chưa đủ điều kiện, giải thích ngay tại đơn.
-- [ ] **API** kiểm tra chủ đơn, giao thành công, hạn trả và số lượng còn lại trong cùng giao dịch. Yêu cầu đang chờ hoặc đã được chấp nhận chiếm phần số lượng tương ứng. Khi từ chối, trả lại quyền yêu cầu cho phần đó. Gửi lặp cùng yêu cầu chỉ tạo một hồ sơ.
-- [ ] **Admin → Đơn hàng online** có bộ lọc yêu cầu chờ duyệt. Quản lý hoặc Admin mở chi tiết để duyệt hoặc từ chối kèm lý do. Đề xuất duyệt cả yêu cầu ở bản đầu. Nhân viên kho không có quyền duyệt.
-- [ ] **Lịch sử yêu cầu** ghi nhận chuyển từ *Chờ duyệt* sang *Chờ nhận hàng trả* hoặc *Đã từ chối*. Cả hai giữ nguyên tồn kho, tiền và đơn gốc. Chỉ mở tính năng cho khách thật khi cửa hàng đã có cách tiếp nhận hàng và xử lý hoàn tiền.
 
 ### P1.3B · Kiểm nhận từng món
 
@@ -81,10 +78,12 @@ Phạm vi bản đầu gồm năm phần dưới đây. [Bảng bàn giao](#bàn
 | Tình huống thử | Kết quả mong đợi |
 | --- | --- |
 | Đơn đã giao ba cuốn. Khách đề nghị trả hai | Lưu một yêu cầu, còn một cuốn có thể đề nghị trả. Số lượng trong kho giữ nguyên. |
-| Khách gửi lại yêu cầu do mất mạng hoặc mở hai tab cùng trả vượt số lượng | Trả về yêu cầu đã tạo khi gửi lặp. Tổng số lượng yêu cầu trả của đơn ba cuốn không vượt ba. |
-| Quản lý từ chối yêu cầu trả hai cuốn | Khách thấy lý do. Nếu còn trong hạn, khách lại có thể yêu cầu trả tối đa ba cuốn. |
-| Khách gửi yêu cầu trước và sau khi hết hạn | API xét thời điểm giao thành công. Tự hoàn tất đơn không làm bắt đầu lại thời hạn. |
-| Khách khác, khách tra cứu vãng lai hoặc đơn chưa giao | Chặn ở API, không lộ chi tiết yêu cầu của người khác. |
+| Nhân viên gửi lại phiếu do mất mạng hoặc hai người cùng lập phiếu vượt số lượng | Trả về yêu cầu đã tạo khi gửi lặp. Tổng số lượng yêu cầu trả của đơn ba cuốn không vượt ba. |
+| Quản lý từ chối yêu cầu trả hai cuốn | Khách thấy lý do. Nếu còn trong hạn, nhân viên có thể lập lại phiếu tối đa ba cuốn. |
+| Nhân viên lập phiếu trước và sau khi hết hạn | API xét thời điểm giao thành công. Tự hoàn tất đơn không làm bắt đầu lại thời hạn. |
+| Khách khác hoặc tra cứu vãng lai | Không đọc hay ghi được hội thoại của chủ đơn và không xem được phiếu. |
+| Chủ đơn gửi tin rồi nhân viên trả lời | Đơn xuất hiện rồi rời bộ lọc chờ trả lời. Chưa có phiếu cho đến khi nhân viên lập. |
+| Đơn chưa giao | Có thể trao đổi qua chat. API từ chối lập phiếu. |
 | Hai quản lý duyệt và từ chối cùng lúc | Chỉ một quyết định có hiệu lực. Người thao tác sau thấy trạng thái mới. |
 | Khách xác nhận hoặc tác vụ nền tự hoàn tất đơn lúc đang chờ duyệt | Yêu cầu vẫn tra được, thời hạn vẫn tính từ lúc giao và lịch sử không bị nhân đôi. |
 | GHN hoàn kiện, đơn cũ thiếu mã vận đơn, hoặc đơn đã hủy | Không tạo yêu cầu trả sau giao khi thiếu bằng chứng giao thành công. Quy trình hủy và nhập lại cũ vẫn hoạt động. |
@@ -131,11 +130,12 @@ Có thể làm song song với P1.3. Khi đánh dấu hoàn thành, ghi môi tr�
 
 ## Bàn giao cho lần phát triển tiếp theo
 
-Bắt đầu với **P1.3A**. Xác định trước những đơn đủ điều kiện và cách tính hạn trả hàng. Triển khai theo thứ tự CSDL → API → Shop và Admin → kiểm thử. Cập nhật trạng thái trong tệp này sau khi có kết quả.
+Bắt đầu với **P1.3B**. Dùng phiếu `CHO_NHAN_HANG` và các dòng `CHI_TIET_TRA_HANG_ONLINE` để lập biên bản. Chốt quy tắc nhận thiếu, hàng lỗi và cách đối chiếu với kho trước khi thay đổi tồn.
 
 | Phần việc | Điểm bắt đầu trong dự án |
 | --- | --- |
 | SQL Server | [Bảng và quyền](../database/script.sql), [thủ tục và báo cáo](../database/sql_objects.sql), [hướng dẫn nâng cấp CSDL đang dùng](ONLINE_DATABASE_SETUP.md) |
+| Tiếp nhận và duyệt | [Dịch vụ](../backend/order_support.py), [chat và lịch sử](../web/src/OrderSupport.tsx), [lập và duyệt phiếu](../web/src/StaffReturns.tsx), [kiểm thử tích hợp](../tests/order_support_sql.py) |
 | API và quyền sở hữu đơn | [Shop](../backend/routes/storefront.py), [Admin](../backend/routes/online_orders.py) |
 | Giao diện | [Đơn của khách](../web/src/StorefrontApp.tsx), [chi tiết đơn Admin](../web/src/OnlineOrdersPage.tsx) |
 | Kiểm thử | [SQL Server riêng](../tests/sqlserver_integration.py), [quy tắc giao hàng](../tests/test_online_order_delivery_rules.py), [Admin](../web/e2e/web-smoke.spec.ts), [Shop](../web/e2e-shop/storefront.spec.ts) |

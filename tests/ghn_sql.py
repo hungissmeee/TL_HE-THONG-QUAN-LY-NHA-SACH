@@ -175,7 +175,7 @@ def _recover_after_sql_failure(case, provider, warehouse, manager, code):
     movements = db.cursor().execute("""
         SELECT COUNT(*), SUM(SL_XUAT), SUM(SL_NHAP) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = ?;
     """, code).fetchone()
-    case.assertEqual(tuple(movements), (1, 1, 0))
+    case.assertEqual(tuple(movements), (1, 3, 0))
     return recovered.json()
 
 
@@ -524,6 +524,9 @@ def check_ghn(case, app):
         case.assertEqual(guest.json()["item"]["cancellation_reason"], reason)
         current = manager.get(base).json()
         case.assertEqual(current["header"]["status"], "DA_HUY")
+        returned = {"channel": "TRUC_TIEP", "reason": "Khách đề nghị trả sách", "items": [item]}
+        case.assertEqual(warehouse.post(base + "/returns", json=returned,
+                         headers={"Idempotency-Key": "cancelled"}).status_code, 409)
         case.assertTrue(current["header"]["awaiting_restock"])
         case.assertNotIn(code, _work(case, manager))
         case.assertNotIn(code, _work(case, manager, "confirm"))
@@ -562,10 +565,12 @@ def check_ghn(case, app):
         case.assertEqual(shop.get(store + "/orders/" + code).json()["cancellation_reason"], reason)
         provider.status = "ready_to_pick"
         headers["Idempotency-Key"] = "ci-ghn-new-order"
-        cart = shop.post(items, json=item, headers=headers).json()
+        # Three copies for the partial return, keeping stock available for later scenarios.
+        db.cursor().execute("UPDATE dbo.SAN_PHAM SET SLTON=6 WHERE MASP='CI-GHN';")
+        cart = shop.post(items, json=dict(item, quantity=3), headers=headers).json()
         address["cart_revision"] = cart["revision"]
         quoted = shop.post(quote_path, json=address, headers=headers)
-        order.update(cart_revision=cart["revision"], ghn_quote=quoted.json()["quote"])
+        order.update(cart_revision=cart["revision"], ghn_quote=quoted.json()["quote"], expected_total=471800)
         placed = shop.post(store + "/orders", json=order, headers=headers)
         case.assertEqual(placed.status_code, 201, placed.text)
         case.assertNotEqual(code, placed.json()["order_code"])
@@ -587,6 +592,8 @@ def check_ghn(case, app):
         current = warehouse.get(base).json()
         case.assertEqual(current["header"]["status"], "DANG_GIAO")
         case.assertEqual(_work(case, manager)[placed.json()["order_code"]], "DANG_GIAO")
+        case.assertEqual(warehouse.post(base + "/returns", json=returned,
+                         headers={"Idempotency-Key": "too-early"}).status_code, 409)
         case.assertEqual(current["shipments"][0]["status"], "DA_LAY_HANG")
         case.assertEqual(Decimal(str(current["header"]["shipping_fee"])), 21800)
         case.assertEqual(Decimal(str(current["shipments"][0]["shipping_fee"])), 22500)
@@ -603,7 +610,9 @@ def check_ghn(case, app):
         case.assertEqual(final["header"]["payment_status"], "COD_CHO_THU")
         case.assertEqual(len(final["shipments"][0]["history"]), 3)
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
-        _race_customer_and_worker(case, shop, manager, placed.json()["order_code"], customer_code)
+        from tests.order_support_sql import check_order_support
+        with patch.dict(os.environ, {"BOOKSTORE_RETURN_WINDOW_DAYS": "7"}):
+            check_order_support(case, shop, manager, warehouse, placed.json()["order_code"], customer_code)
 
         # Existing open orders have a contractual total, even if the current GHN fee differs.
         db.cursor().execute("""

@@ -177,3 +177,12 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 ### Giới hạn vận hành hiện tại
 
 Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Mọi đơn online mới phải có báo giá [GHN](../docs/GHN_SETUP.md). Gọi `POST /api/v1/storefront/shipping/ghn/quote` với địa chỉ, phương thức thanh toán và `cart_revision`. Khi đặt đơn, gửi lại `cart_revision`, `ghn_quote` và `expected_total`. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí mới. Admin chỉ tạo vận đơn qua GHN.
+
+## Hỗ trợ đơn và trả hàng sau giao
+
+[Cập nhật CSDL P1.3A](../docs/ONLINE_DATABASE_SETUP.md#cập-nhật-p13a) trước khi chạy phiên bản này. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.
+
+- Khách đăng nhập là chủ đơn dùng `GET` và `POST /api/v1/storefront/orders/{order_code}/messages`. Nhân viên có quyền đơn online dùng `GET` và `POST /api/v1/online-orders/{order_code}/messages`. Gửi `text` tối đa 1.000 ký tự và `client_id` gồm 32 ký tự hex thường, giữ cùng mã nếu thử lại. Trả tối đa 40 tin mỗi lần. Dùng `before` cho tin cũ hoặc `after` cho tin mới. Khách được gửi tối đa 20 tin trên một đơn trong một phút.
+- Chỉ phía nhân viên có `POST /api/v1/online-orders/{order_code}/returns`. Gửi `Idempotency-Key`, `channel` (`CHAT`, `DIEN_THOAI` hoặc `TRUC_TIEP`), `reason` và `items` gồm `product_code`, `quantity`. Sử dụng `returns.remaining` trong chi tiết đơn để xem số lượng còn lại của từng sản phẩm.
+- Quản lý và Admin dùng `POST /api/v1/online-orders/{order_code}/returns/{request_id}/review`. Gửi `status` bằng `CHO_NHAN_HANG` hoặc `TU_CHOI` và `response` công khai cho khách. Phải có phản hồi khi từ chối. Nếu nhận HTTP 409, tải lại chi tiết đơn để xem quyết định mới nhất.
+- `GET /api/v1/online-orders?queue=chat` liệt kê đơn chờ nhân viên trả lời. `queue=returns` dành cho Quản lý và Admin, mỗi đơn hiện một lần theo phiếu chờ lâu nhất. Tách biệt với quy trình GHN trả kiện.

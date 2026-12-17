@@ -1,0 +1,102 @@
+.order-support {
+  min-width: 0;
+  padding: 16px;
+  color: var(--lv-ink);
+  background: #fff;
+  border: 1px solid var(--lv-divider);
+  border-radius: 10px;
+  font: 13px/1.55 var(--lv-font);
+  overflow-wrap: anywhere;
+}
+.online-orders-body .order-support { margin: 14px 0; }
+.order-support small { display: block; color: var(--lv-muted); font-size: 12px; }
+.order-support p { margin: 4px 0; white-space: pre-wrap; }
+.order-support [role="alert"] { color: var(--lv-red-dark); }
+.order-support .return-history h3 { margin: 0 0 6px; color: var(--lv-ink); font-size: 16px; }
+.return-history + .order-chat, .return-record, .return-form {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lv-divider);
+}
+.order-support .return-record header, .return-actions, .return-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.return-state { border-radius: 16px; padding: 3px 9px; font-size: 12px; font-weight: 600; background: #fff3cf; color: #7a5209; }
+.return-state.TU_CHOI { background: var(--lv-red-soft); color: var(--lv-red-dark); }
+.return-state.CHO_NHAN_HANG { background: #e5f6ee; color: #146041; }
+.return-record ul { padding-left: 18px; margin: 6px 0; }
+.order-support .return-form { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.order-support .return-form label { display: grid; gap: 6px; color: var(--lv-ink); font-size: 13px; }
+.order-support .return-line { flex-wrap: nowrap; margin: 0; }
+.order-support .return-line label { display: flex; align-items: center; cursor: pointer; min-width: 0; }
+.order-support .return-line input[type=checkbox] { width: 16px; height: 16px; flex: none; margin: 0 4px 0 0; accent-color: var(--lv-red); }
+.order-support .return-line input[type=number] { width: 75px; flex: none; }
+.order-support :is(select, textarea, input[type=number]) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #cfc5c4;
+  color: var(--lv-ink);
+  background: #fff;
+  font: inherit;
+  resize: vertical;
+}
+.order-support :is(textarea,input,select,button):focus-visible { outline: 2px solid var(--lv-red); outline-offset: 2px; }
+.return-actions { justify-content: flex-start; margin: 10px 0 0; }
+.return-history + .support-outline { margin-top: 12px; }
+.order-support button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font: 600 13px/1.35 var(--lv-font);
+  min-height: 36px;
+  padding: 8px 13px;
+  cursor: pointer;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: var(--lv-red-dark);
+  background: transparent;
+}
+.order-support button:disabled { cursor: not-allowed; opacity: .55; }
+.order-support button.support-outline { border-color: #d9c7c6; }
+.order-support button.support-primary { background: var(--lv-red); color: #fff; }
+.order-support button:hover:enabled { background: var(--lv-red-soft); }
+.order-support button.support-primary:hover:enabled { background: var(--lv-red-dark); }
+.order-support .chat-toggle { width: 100%; justify-content: flex-start; color: var(--lv-red); background: var(--lv-red-soft); min-height: 42px; }
+.chat-toggle svg:last-child { margin-left: auto; }
+.chat-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.order-support .chat-log {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-height: min(310px, 40vh);
+  overflow: auto;
+  gap: 10px;
+  padding: 12px 2px;
+  overflow-anchor: none;
+}
+.order-support .chat-log > * { flex: none; }
+.order-support .chat-older { align-self: center; }
+.chat-bubble { max-width: 89%; padding: 9px 12px; background: #f6f4f3; border-radius: 12px 12px 12px 2px; }
+.chat-bubble.own { align-self: flex-end; background: var(--lv-red-soft); border-radius: 12px 12px 2px; }
+.order-support .chat-bubble small { font-size: 11px; }
+.order-support .chat-bubble p { margin: 2px 0 0; }
+.order-support .chat-compose { display: flex; align-items: center; gap: 10px; margin: 0 0 7px; }
+.order-support .chat-compose button { flex: none; }
+.order-support .chat-compose textarea { flex: 1; }
+@media (max-width: 600px) {
+  .order-support { padding: 12px; }
+  .order-support .chat-compose { gap: 6px; }
+  .order-support .chat-compose button { padding: 10px; }
+  .order-support .chat-compose button svg { display: none; }
+}

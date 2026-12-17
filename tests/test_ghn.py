@@ -187,13 +187,15 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1,) * 7, (4,) * 6]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1,) * 8, (4,) * 6]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
             cursor.fetchone.side_effect = [(1, 2, 3, 4), (1,) * 6 + (None,), (4,) * 6]
             self.assertIn("P1.2", check_ghn.problems()[0])
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1,) * 7 + (0,), (4,) * 6]
+            self.assertIn("P1.3A", check_ghn.problems()[0])
             cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None, None, 1, 1), (None,) * 6]
             self.assertIn("script.sql", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)

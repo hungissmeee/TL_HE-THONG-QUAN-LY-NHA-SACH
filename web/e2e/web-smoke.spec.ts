@@ -1838,3 +1838,83 @@ test("overview separates new orders from unfinished deliveries until receipt is 
   await expect(dialog.getByRole("button", {name: "Xác nhận đơn"})).toBeVisible();
   await expect(panel).toHaveCount(0);
 });
+
+test("order support lets staff reply and managers review partial returns", async ({ page }) => {
+  await mockManagerSession(page);
+  const base = "/api/v1/online-orders", code = "DH-CHAT", path = base + "/" + code;
+  const stamp = "2026-12-16T09:00:00Z";
+  const header = { order_code: code, customer_code: "KH01", created_at: stamp, status: "DA_HOAN_TAT",
+    payment_status: "COD_CHO_THU", receiver_name: "Nguyễn An", subtotal: 450000, discount: 0,
+    shipping_fee: 21800, total: 471800 };
+  const items = [{ product_code: "SP01", product_name: "Sách văn học", quantity: 3, unit_price: 150000, line_total: 450000 }];
+  const requests: Array<Record<string, unknown>> = [];
+  const messages = [{ id: 1, text: "Hai cuốn sách bị rách bìa.", sender: "customer", sent_at: stamp }];
+  let lastQueue = "";
+  await page.route(url => url.pathname === base, route => {
+    lastQueue = new URL(route.request().url()).searchParams.get("queue") || "";
+    return route.fulfill({ json: { items: [{ ...header, waiting_since: stamp }], total: 1 } });
+  });
+  await page.route("**" + path, route => route.fulfill({ json: {
+    header, items, history: [], payments: [], shipments: [],
+    returns: { window_days: 7, deadline: "2026-12-22T09:00:00Z", blocked: null,
+      remaining: { SP01: requests.length ? 1 : 3 }, requests },
+    permissions: { can_manage: true, can_prepare: true, can_cancel: false },
+  } }));
+  await page.route(url => url.pathname === path + "/messages", route => {
+    if (route.request().method() === "POST") {
+      messages.push({ id: 2, text: route.request().postDataJSON().text, sender: "staff", sent_at: stamp });
+      return route.fulfill({ json: { id: 2 } });
+    }
+    const after = Number(new URL(route.request().url()).searchParams.get("after"));
+    return route.fulfill({ json: { items: messages.filter(m => m.id > after), more: false } });
+  });
+  await page.route("**" + path + "/returns", route => {
+    const body = route.request().postDataJSON();
+    expect(route.request().headers()["idempotency-key"]).toMatch(/^[0-9a-f]{32}$/);
+    expect(body).toEqual({ items: [{ product_code: "SP01", quantity: 2 }], reason: "Rách bìa", channel: "CHAT" });
+    requests.push({ ...body, id: 7, status: "CHO_DUYET", created_by: "NV01", created_at: stamp });
+    return route.fulfill({ json: { id: 7 } });
+  });
+  await page.route("**" + path + "/returns/7/review", route => {
+    const decision = route.request().postDataJSON();
+    expect(decision).toEqual({ status: "CHO_NHAN_HANG", response: "Mang sách đến quầy." });
+    Object.assign(requests[0], decision, { reviewed_by: "QL01", reviewed_at: stamp });
+    return route.fulfill({ json: { id: 7 } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  const queue = page.getByLabel("Việc cần xử lý");
+  await queue.selectOption("chat");
+  await expect.poll(() => lastQueue).toBe("chat");
+  await page.getByRole("button", { name: /DH-CHAT/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("log")).toContainText(messages[0].text);
+  await dialog.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình sẽ lập phiếu để quản lý xem xét.");
+  await dialog.getByRole("button", { name: "Gửi", exact: true }).click();
+  await expect(dialog.getByRole("log")).toContainText("Mình sẽ lập phiếu");
+  await dialog.getByText("Lập phiếu trả hàng").click();
+  await dialog.getByLabel("Kênh khách đã liên hệ").selectOption("CHAT");
+  await dialog.getByRole("checkbox", { name: /Sách văn học/ }).check();
+  await dialog.getByLabel("Lý do khách muốn trả").fill("Rách bìa");
+  await dialog.getByLabel("Số lượng trả Sách văn học").fill("4");
+  await expect(dialog.getByText("Gửi duyệt")).toBeDisabled();
+  await dialog.getByLabel("Số lượng trả Sách văn học").fill("2");
+  await dialog.getByText("Gửi duyệt").click();
+  await expect(dialog.getByText("Chờ duyệt", { exact: true })).toBeVisible();
+  await dialog.getByLabel("Đóng chi tiết đơn hàng").click();
+  await queue.selectOption("returns");
+  await expect.poll(() => lastQueue).toBe("returns");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /DH-CHAT/ }).click();
+  await dialog.getByRole("button", { name: "Từ chối", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Xác nhận từ chối" })).toBeDisabled();
+  await dialog.getByLabel("Lý do từ chối").fill("   ");
+  await expect(dialog.getByRole("button", { name: "Xác nhận từ chối" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Quay lại" }).click();
+  await dialog.getByRole("button", { name: "Duyệt phiếu", exact: true }).click();
+  await dialog.getByLabel(/Hướng dẫn gửi trả/).fill("Mang sách đến quầy.");
+  await dialog.getByText("Xác nhận duyệt").click();
+  await expect(dialog.locator(".return-state")).toHaveText("Chờ nhận hàng trả");
+  await expect(dialog.getByRole("button", { name: "Duyệt phiếu", exact: true })).toHaveCount(0);
+  expect(await dialog.locator(".order-support").last().evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

@@ -20,7 +20,7 @@ class OrderDeliveryRulesTests(unittest.TestCase):
         app.include_router(router)
         app.dependency_overrides[get_authenticated_context] = lambda: context
         with TestClient(app) as client:
-            for queue in ("cancel", "restock", "refund", "cod", "missing"):
+            for queue in ("cancel", "restock", "refund", "cod", "missing", "returns"):
                 self.assertEqual(client.get("/api/v1/online-orders", params={"queue": queue}).status_code, 403)
             context.principal["user"] = {"username": "admin"}
             self.assertEqual(client.get("/api/v1/online-orders?queue=other").status_code, 422)
