@@ -335,7 +335,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     await openOrder(orderCode);
     if (result.shipment_error) {
       setError("Đã ghi nhận xuất kho. " + result.shipment_error +
-        " Nếu chưa có mã, dùng Tạo vận đơn GHN để thử lại. Hệ thống sẽ không trừ kho lần nữa.");
+        " Nếu vẫn thiếu mã, chọn Kiểm tra mã GHN. Thao tác này không tạo vận đơn hoặc trừ kho lần nữa.");
     } else {
       setNotice(result.shipment ? "GHN đã cấp mã " + result.shipment.tracking_code + ". Đang chờ lấy hàng." : fallback);
     }
@@ -401,7 +401,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     }
   }
 
-  async function handleGhn(action: "prepare" | "preview" | "create" | "sync" | "return", shipmentId?: number) {
+  async function handleGhn(action: "prepare" | "preview" | "create" | "recover" | "sync" | "return", shipmentId?: number) {
     if (!detail || saving) return;
     if (action === "prepare" && !window.confirm("Gửi địa chỉ đơn cũ cho GHN để kiểm tra tuyến? Khách vẫn trả đúng tổng đã đặt. Bước này chưa tạo vận đơn.")) return;
     const command = action === "return";
@@ -412,7 +412,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     if (action === "create" && detail.ghn?.environment === "production" &&
         !window.confirm("Xác nhận thông số kiện hàng và gửi yêu cầu lấy hàng thật cho GHN?")) return;
     const orderCode = detail.header.order_code;
-    const suffix = action === "prepare" ? "/prepare" : action === "create" || action === "preview"
+    const suffix = action === "prepare" || action === "recover" ? "/" + action : action === "create" || action === "preview"
       ? (action === "preview" ? "/preview" : "") + "?previous_shipment_id=" + (detail.shipments[0]?.id ?? 0)
       : "/" + shipmentId + "/" + action;
     setSaving(true);
@@ -429,6 +429,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         return;
       }
       setNotice(action === "prepare" ? "Đã kiểm tra tuyến GHN. Cước dự kiến " + formatMoney(result.carrier_fee ?? 0) :
+        action === "recover" ? "Đã khôi phục mã và trạng thái vận đơn từ GHN." :
         action === "create" ? "Đã tạo vận đơn GHN." :
         result.pending_sync ? "GHN đã nhận yêu cầu. Đang chờ đồng bộ, không cần gửi lại." :
         action === "return" ? "GHN đã nhận yêu cầu trả hàng. Chờ hàng về trước khi kiểm nhận." :
@@ -436,7 +437,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       await loadOrders();
       await openOrder(orderCode);
     } catch (reason) {
-      if (command) await openOrder(orderCode);
+      if (command || action === "recover" || action === "create") await openOrder(orderCode);
       setError(reason instanceof Error ? reason.message : "Không thể kết nối GHN.");
     } finally {
       setSaving(false);
@@ -812,29 +813,36 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                 <section className="online-shipment-card">
                   <b>Giao Hàng Nhanh {detail.ghn.environment === "staging" ? "· Thử nghiệm" : "· Đơn thật"}</b>
                   <p>Kiện ước tính {detail.ghn.weight} g · {detail.ghn.length} × {detail.ghn.width} × {detail.ghn.height} cm
-                    · Thu hộ {formatMoney(detail.header.payment_status === "COD_CHO_THU" ? detail.header.total : 0)}</p>
+                    · Thu hộ {formatMoney(["COD_CHO_THU", "COD_DA_THU"].includes(detail.header.payment_status) ? detail.header.total : 0)}</p>
                   {!detail.ghn.ready && <p role="alert">Kiểm tra cấu hình GHN của cửa hàng trước khi xử lý đơn.</p>}
                   {detail.ghn.ready && detail.header.status === "DA_XAC_NHAN" && (
                     <small>Chọn Chuẩn bị hàng để xuất kho và nhận mã vận đơn tự động từ GHN.</small>
                   )}
                   {detail.ghn.ready && ["DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) && detail.permissions.can_prepare &&
                     !detail.shipments.length && (
-                    <>
+                    <div className="online-shipment-actions">
+                      {detail.ghn.dispatched && (
+                        <button className="primary-button" disabled={saving} onClick={() => void handleGhn("recover")}>
+                          Kiểm tra mã GHN
+                        </button>
+                      )}
                       <button className="secondary-button" disabled={saving} onClick={() => void handleGhn("preview")}>
                         Xem trước vận đơn GHN
                       </button>
                       {(detail.ghn.dispatched || detail.header.status === "DANG_GIAO") && (
-                        <button className="primary-button" disabled={saving} onClick={() => void handleGhn("create")}>
+                        <button className="secondary-button" disabled={saving} onClick={() => void handleGhn("create")}>
                           Tạo vận đơn GHN
                         </button>
                       )}
-                    </>
+                    </div>
                   )}
                 </section>
               )}
               {detail.shipments.length === 0 ? (
                 <div className="online-shipment-empty">
-                  Chưa tạo vận đơn cho đơn hàng này.
+                  {detail.ghn?.dispatched
+                    ? "Đã xuất kho, chưa lưu được mã vận đơn. Kiểm tra mã GHN trước khi hủy hoặc bàn giao hàng. Chỉ tạo vận đơn nếu GHN xác nhận chưa cấp mã."
+                    : "Chưa tạo vận đơn cho đơn hàng này."}
                 </div>
               ) : (
                 detail.shipments.map((shipment) => (

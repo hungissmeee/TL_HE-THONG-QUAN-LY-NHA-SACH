@@ -30,6 +30,8 @@ SHOP_REGISTER = "/v2/shop/register"
 FEE_PATH = "/v2/shipping-order/fee"
 PREVIEW_PATH = "/v2/shipping-order/preview"
 CREATE_PATH = "/v2/shipping-order/create"
+CLIENT_DETAIL_PATH = "/v2/shipping-order/detail-by-client-code"
+ORDER_FEE_PATH = "/v2/shipping-order/soc"
 PRINT_PATH = "/v2/a5/gen-token"
 SERVICES_PATH = "/v2/shipping-order/available-services"
 logger = logging.getLogger("bookstore.ghn")
@@ -44,6 +46,8 @@ OPERATIONS = {
     SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
     FEE_PATH: "tính phí",
     CREATE_PATH: "tạo vận đơn",
+    CLIENT_DETAIL_PATH: "tra vận đơn theo mã yêu cầu",
+    ORDER_FEE_PATH: "tra cước vận đơn",
     PRINT_PATH: "lấy nhãn in vận đơn",
     PREVIEW_PATH: "xem trước vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
@@ -793,6 +797,33 @@ def create(config, client_code, receiver, package, cod):
     if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:
         raise InvalidResponse()
     return code, fee
+
+
+def detail_by_client_code(config, client_code, cod):
+    data = request(config, CLIENT_DETAIL_PATH, query={"client_order_code": client_code})
+    code, shop_id = data.get("order_code"), data.get("shop_id")
+    # Without a locally known tracking number, even a cancellation must match the client code.
+    if (not isinstance(code, str) or not TRACKING.fullmatch(code)
+            or type(shop_id) is not int or shop_id != config.shop_id
+            or data.get("client_order_code") != client_code):
+        raise InvalidResponse("Không xác minh được mã vận đơn, mã yêu cầu hoặc cửa hàng GHN.")
+    if type(data.get("cod_amount")) is not int or data["cod_amount"] != cod:
+        raise HTTPException(409, "Tiền thu hộ trên GHN không khớp với đơn hàng. Cần đối soát trước khi lưu mã.")
+    return data
+
+
+def order_fee(config, code):
+    data = request(config, ORDER_FEE_PATH, query={"order_code": code})
+    detail = data.get("detail")
+    if data.get("order_code") != code or not isinstance(detail, dict):
+        raise InvalidResponse("Chưa xác minh được cước của vận đơn GHN.")
+    # GHN omits total for a zero fee. Reject empty or unrelated payloads.
+    if "total" not in detail and type(detail.get("main_service")) is int and detail["main_service"] >= 0:
+        return 0
+    total = detail.get("total")
+    if type(total) is not int or total < 0:
+        raise InvalidResponse("Cước vận đơn GHN không hợp lệ.")
+    return total
 
 
 def label_url(config, code):

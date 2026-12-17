@@ -68,6 +68,60 @@ class TrackingTests(unittest.TestCase):
         with patch.object(ghn_tracking, "pending_shipments", return_value=[]):
             self.assertEqual(ghn_tracking.refresh_batch(self.db, self.config, self.stop, after=6), 0)
 
+    def test_recover_missing_code_uses_only_carrier_reads_and_commits_actual_state(self):
+        snapshot = ("BH-DHCI-0", {}, {}, 171800)
+        data = dict(shop_id=self.config.shop_id, order_code="GHN1", client_order_code=snapshot[0],
+                    status="picked", cod_amount=171800, updated_date="2026-12-15T10:00:00Z")
+        fee = {"order_code": "GHN1", "detail": {"total": 22500}}
+        cursor = self.db.cursor.return_value
+        cursor.fetchone.side_effect = [(7,), (True,)]
+        replies = [httpx.Response(200, json={"code": 200, "data": payload}) for payload in (data, fee)]
+        with (patch.object(ghn_orders, "_dispatch_snapshot", return_value=snapshot) as check,
+              patch("backend.ghn.httpx.request", side_effect=replies) as send):
+            result = ghn_orders.recover_shipment(self.db, "DHCI")
+        self.assertEqual(result["tracking_code"], "GHN1")
+        self.assertEqual(result["shipping_fee"], 22500)
+        self.assertEqual(check.call_count, 2)
+        self.assertEqual([(c.args[0], c.args[1].split("/")[-1], c.kwargs["params"]) for c in send.call_args_list],
+                         [("GET", "detail-by-client-code", {"client_order_code": snapshot[0]}),
+                          ("GET", "soc", {"order_code": "GHN1"})])
+        self.assertIn("sp_DongBoGHN", cursor.execute.call_args.args[0])
+        self.assertEqual(cursor.execute.call_args.args[1:5], ("DHCI", 7, "GHN1", "picked"))
+
+    def test_recovery_never_creates_or_attaches_an_unverified_shipment(self):
+        snapshot = ("BH-DHCI-0", {}, {}, 171800)
+        data = dict(shop_id=self.config.shop_id, order_code="GHN1", client_order_code=snapshot[0],
+                    status="ready_to_pick", cod_amount=171800, updated_date="2026-12-15T10:00:00Z")
+        fee = {"order_code": "GHN1", "detail": {"total": 22500}}
+        for change, cost in (
+            ({"shop_id": 2}, fee), ({"client_order_code": "OTHER"}, fee), ({"order_code": ""}, fee),
+            ({"client_order_code": "", "status": "cancel"}, fee), ({"cod_amount": 0}, fee),
+            ({"status": "unknown"}, fee), ({"updated_date": None}, fee), ({"is_partial_return": True}, fee),
+            ({}, dict(fee, order_code="OTHER")), ({}, dict(fee, detail={})), ({}, dict(fee, detail={"total": -1})),
+        ):
+            replies = [httpx.Response(200, json={"code": 200, "data": payload})
+                       for payload in ({**data, **change}, cost)]
+            with (self.subTest(change=change, fee=cost),
+                  patch.object(ghn_orders, "_dispatch_snapshot", return_value=snapshot),
+                  patch("backend.ghn.httpx.request", side_effect=replies) as send):
+                with self.assertRaises(HTTPException):
+                    ghn_orders.recover_shipment(self.db, "DHCI")
+                self.assertTrue(all(c.args[0] == "GET" for c in send.call_args_list))
+                self.db.cursor.return_value.execute.assert_not_called()
+
+    def test_recovery_rechecks_the_order_after_network_io_even_for_zero_fee(self):
+        snapshot = ("BH-DHCI-0", {}, {}, 0)
+        data = dict(shop_id=self.config.shop_id, order_code="GHN1", client_order_code=snapshot[0],
+                    status="ready_to_pick", cod_amount=0, updated_date="2026-12-15T10:00:00Z")
+        fee = {"order_code": "GHN1", "detail": {"main_service": 0}}
+        with (patch.object(ghn_orders, "_dispatch_snapshot", side_effect=[snapshot, (*snapshot[:3], 171800)]),
+              patch.object(ghn, "request", side_effect=[data, fee]) as request, self.assertRaises(HTTPException) as error):
+            ghn_orders.recover_shipment(self.db, "DHCI")
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(error.exception.status_code, 409)
+        self.db.cursor.return_value.execute.assert_not_called()
+        self.db.rollback.assert_called_once()
+
     def test_rate_limit_pauses_the_batch_and_does_not_expose_messages(self):
         failure = ghn.RejectedRequest("/v2/shipping-order/detail", 429, {"message": "private"})
         with (patch.object(ghn_tracking, "pending_shipments", return_value=[(1, "A"), (2, "B")]),

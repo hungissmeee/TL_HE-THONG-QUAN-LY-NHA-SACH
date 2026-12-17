@@ -148,7 +148,7 @@ def prepare_legacy(db, code):
     return {"prepared": True, "carrier_fee": fee}
 
 
-def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False):
+def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False, recover=False):
     cursor.execute("""
         SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
                D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, DG.TINH_THANH, DG.PHUONG_XA,
@@ -167,7 +167,7 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False
         if preview:
             raise HTTPException(409, "Chỉ xem trước đơn GHN đã xác nhận, đúng cửa hàng và đủ điều kiện thanh toán.")
         raise HTTPException(409, "Cần đơn GHN đã xuất kho, thanh toán hợp lệ và đúng cửa hàng, môi trường.")
-    if not preview and row[1] == "DANG_CHUAN_BI":
+    if recover or (not preview and row[1] == "DANG_CHUAN_BI"):
         # A pre-upgrade order can still be awaiting its first stock issue.
         cursor.execute("""
             SELECT COUNT_BIG(*), COUNT_BIG(G.MASP)
@@ -177,7 +177,7 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False
         """, order_code)
         expected, issued = cursor.fetchone()
         if not expected or expected != issued:
-            raise HTTPException(409, "Đơn chưa xuất đủ hàng để tạo vận đơn.")
+            raise HTTPException(409, "Đơn chưa xuất đủ hàng để ghi nhận vận đơn.")
     cursor.execute("""
         SELECT TOP (1) MAVD FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK) WHERE MADH = ?;
     """, order_code)
@@ -205,8 +205,25 @@ def create_shipment(db, order_code, previous_id):
     # No SQL locks during network I/O. The same attempt always reuses GHN's client_order_code,
     # even if the HTTP response or the subsequent SQL commit is lost.
     code, fee = ghn.create(config, *snapshot)
+    return _save_shipment(db, config, order_code, previous_id, snapshot, code, fee)
+
+
+def recover_shipment(db, order_code):
+    """Reattach the first shipment after a lost response or SQL rollback. Never issue a new one."""
+    config = ghn.require_config()
     with transaction(db) as cursor:
-        if _dispatch_snapshot(cursor, config, order_code, previous_id) != snapshot:
+        snapshot = _dispatch_snapshot(cursor, config, order_code, 0, recover=True)
+    client_code, _, _, cod = snapshot
+    data = ghn.detail_by_client_code(config, client_code, cod)
+    state = _parse_carrier_state(data)
+    code = data["order_code"]
+    fee = ghn.order_fee(config, code)
+    return _save_shipment(db, config, order_code, 0, snapshot, code, fee, state=state)
+
+
+def _save_shipment(db, config, order_code, previous_id, snapshot, code, fee, *, state=None):
+    with transaction(db) as cursor:
+        if _dispatch_snapshot(cursor, config, order_code, previous_id, recover=state is not None) != snapshot:
             raise HTTPException(409, "Thông tin đơn đã đổi. Vui lòng đối soát với GHN.")
         url = "https://donhang.ghn.vn/" if config.environment == "production" else None
         cursor.execute("""
@@ -220,10 +237,17 @@ def create_shipment(db, order_code, previous_id):
             INSERT INTO dbo.GHN_VAN_DON (MAVD, MA_YEU_CAU, TRANGTHAI_GHN)
             VALUES (?, ?, 'ready_to_pick');
         """, shipment_id, snapshot[0])
-        cursor.execute("""
-            INSERT INTO dbo.LICH_SU_VAN_DON (MAVD, TRANGTHAI, MO_TA)
-            VALUES (?, 'CHO_LAY_HANG', N'GHN đã tiếp nhận vận đơn.');
-        """, shipment_id)
+        # A recovered parcel may have already left the warehouse. Apply the
+        # verified status before exposing the shipment or enabling label printing.
+        if state is not None:
+            changed = _apply_carrier_state(cursor, order_code, shipment_id, code, *state)
+            if not changed and state[0] != "ready_to_pick":
+                raise HTTPException(409, "Chưa lưu được trạng thái GHN. Hãy kiểm tra lại mã vận đơn.")
+        if state is None or state[0] == "ready_to_pick":
+            cursor.execute("""
+                INSERT INTO dbo.LICH_SU_VAN_DON (MAVD, TRANGTHAI, MO_TA)
+                VALUES (?, 'CHO_LAY_HANG', N'GHN đã tiếp nhận vận đơn.');
+            """, shipment_id)
     return {"shipment_id": shipment_id, "tracking_code": code, "shipping_fee": fee}
 
 
@@ -279,7 +303,10 @@ def print_label(db, order_code, shipment_id):
 
 
 def _carrier_state(config, shipment):
-    data = ghn.detail(config, shipment.code, shipment.client_code)
+    return _parse_carrier_state(ghn.detail(config, shipment.code, shipment.client_code))
+
+
+def _parse_carrier_state(data):
     status, updated = data.get("status"), data.get("updated_date")
     if not isinstance(status, str) or status not in MESSAGES or not isinstance(updated, str):
         raise ghn.InvalidResponse()
@@ -293,13 +320,17 @@ def _carrier_state(config, shipment):
     return status, updated
 
 
+def _apply_carrier_state(cursor, order_code, shipment_id, code, status, updated):
+    cursor.execute("""
+        EXEC dbo.sp_DongBoGHN ?, ?, ?, ?, ?, ?;
+    """, order_code, shipment_id, code, status, updated, "GHN · " + MESSAGES[status])
+    return bool(cursor.fetchone()[0])
+
+
 def _record_carrier_state(db, shipment, status, updated):
     # SQL rechecks the latest shipment, order and timestamp under lock.
     with transaction(db) as cursor:
-        cursor.execute("""
-            EXEC dbo.sp_DongBoGHN ?, ?, ?, ?, ?, ?;
-        """, shipment.order_code, shipment.shipment_id, shipment.code, status, updated, "GHN · " + MESSAGES[status])
-        changed = bool(cursor.fetchone()[0])
+        changed = _apply_carrier_state(cursor, shipment.order_code, shipment.shipment_id, shipment.code, status, updated)
     return {"updated": changed, "ghn_status": status}
 
 

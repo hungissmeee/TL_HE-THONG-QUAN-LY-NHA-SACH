@@ -714,16 +714,29 @@ def mark_cod_collected(
         if str(order[0]) not in {"DA_GIAO", "DA_HOAN_TAT"} or str(order[1]) != "COD_CHO_THU":
             raise HTTPException(status_code=409, detail="Chỉ xác nhận COD khi đơn đã giao và còn trạng thái chờ thu.")
         cursor.execute("""
+            SELECT P.MATT, P.SOTIEN, T.TONG_THANH_TOAN
+            FROM dbo.GIAO_DICH_THANH_TOAN P WITH (UPDLOCK, HOLDLOCK)
+            JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = P.MADH
+            WHERE P.MADH = ? AND P.PHUONG_THUC = 'COD' AND P.TRANGTHAI IN ('CHO_THANH_TOAN', 'THANH_CONG');
+        """, order_code)
+        payments = cursor.fetchall()
+        if len(payments) != 1 or payments[0][1] != payments[0][2]:
+            raise HTTPException(409, "Cần đúng một giao dịch COD chờ thu khớp tổng tiền đơn hàng. Vui lòng đối soát lại.")
+        cursor.execute("""
+            UPDATE dbo.GIAO_DICH_THANH_TOAN
+            SET TRANGTHAI = 'THANH_CONG', NGAYCAPNHAT = SYSUTCDATETIME()
+            WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
+        """, payments[0][0])
+        if cursor.rowcount != 1:
+            raise HTTPException(409, "Giao dịch COD đã thay đổi. Hãy tải lại đơn.")
+        cursor.execute("""
             UPDATE dbo.DON_HANG_ONLINE
             SET TRANGTHAI_THANH_TOAN = 'COD_DA_THU', MANV_XULY = ?,
                 NGAYCAPNHAT = SYSUTCDATETIME()
             WHERE MADH = ? AND TRANGTHAI_THANH_TOAN = 'COD_CHO_THU';
         """, username, order_code)
-        cursor.execute("""
-            UPDATE dbo.GIAO_DICH_THANH_TOAN
-            SET TRANGTHAI = 'THANH_CONG', NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE MADH = ? AND PHUONG_THUC = 'COD' AND TRANGTHAI = 'CHO_THANH_TOAN';
-        """, order_code)
+        if cursor.rowcount != 1:
+            raise HTTPException(409, "Trạng thái thu COD đã thay đổi. Hãy tải lại đơn.")
         db.commit()
         return {"updated": True, "order_code": order_code, "payment_status": "COD_DA_THU"}
     except HTTPException:
@@ -822,6 +835,12 @@ def create_ghn_shipment(order_code: str, previous_shipment_id: int = Query(ge=0)
                         context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
     return ghn_orders.create_shipment(context.db.get_connection(), order_code, previous_shipment_id)
+
+
+@router.post("/{order_code}/ghn/recover")
+def recover_ghn_shipment(order_code: str, context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_orders.recover_shipment(context.db.get_connection(), order_code)
 
 
 @router.post("/{order_code}/ghn/{shipment_id}/label")

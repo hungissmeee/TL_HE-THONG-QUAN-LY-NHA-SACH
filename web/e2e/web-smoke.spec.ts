@@ -1399,6 +1399,78 @@ for (const accepted of [null, true]) {
   });
 }
 
+test("staff can recover a missing GHN code without issuing stock or requesting another pickup", async ({ page }) => {
+  await mockManagerSession(page);
+  const base = "/api/v1/online-orders", code = "DH-RECOVER", path = base + "/" + code;
+  const header = { order_code: code, created_at: "2026-12-15T08:00:00", status: "DANG_CHUAN_BI",
+    payment_status: "COD_CHO_THU", receiver_name: "Khách thử nghiệm", subtotal: 150000, discount: 0,
+    shipping_fee: 21800, total: 171800 };
+  const shipment = { id: 12, tracking_code: "GHN-EXISTING", carrier_name: "GHN", status: "DA_LAY_HANG",
+    ghn_status: "picked", shipping_fee: 22500, history: [], ghn_actions: [] };
+  const actions: string[] = [];
+  await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
+  await page.route("**" + path, route => route.fulfill({ json: {
+    header, items: [], history: [], payments: [], shipments: header.status === "DANG_GIAO" ? [shipment] : [],
+    ghn: { ready: true, dispatched: true, environment: "staging", weight: 450, length: 28, width: 22, height: 4 },
+    permissions: { can_manage: true, can_prepare: true, can_cancel: false },
+  } }));
+  await page.route("**" + path + "/**", route => {
+    actions.push(route.request().url().split(path)[1]);
+    if (actions.length === 1) return route.fulfill({ status: 502, json: { detail: "Tra cứu GHN tạm gián đoạn." } });
+    header.status = "DANG_GIAO";
+    return route.fulfill({ json: { shipment_id: 12, tracking_code: shipment.tracking_code, shipping_fee: 22500 } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await page.getByRole("button", { name: /DH-RECOVER/ }).click();
+  const dialog = page.getByRole("dialog");
+  const recover = dialog.getByRole("button", { name: "Kiểm tra mã GHN" });
+  await expect(dialog.getByText(/Đã xuất kho, chưa lưu được mã/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Chuẩn bị hàng|Hủy đơn hàng|In nhãn/ })).toHaveCount(0);
+  await recover.click();
+  await expect(dialog.getByRole("alert")).toContainText("Tra cứu GHN tạm gián đoạn");
+  await recover.click();
+  await expect(dialog.getByText("Mã vận đơn GHN: GHN-EXISTING")).toBeVisible();
+  await expect(dialog.locator(".online-shipment-status")).toHaveText("Đã lấy hàng");
+  await expect(dialog.getByRole("button", { name: /Kiểm tra mã GHN|Tạo vận đơn|In nhãn|Hủy đơn hàng/ })).toHaveCount(0);
+  expect(actions).toEqual(["/ghn/recover", "/ghn/recover"]);
+});
+
+test("completing a delivered order leaves COD for separate manager reconciliation", async ({ page }) => {
+  await mockManagerSession(page);
+  const base = "/api/v1/online-orders", code = "DH-COD", path = base + "/" + code;
+  const header = { order_code: code, created_at: "2026-12-15T08:00:00", status: "DA_HOAN_TAT",
+    payment_status: "COD_CHO_THU", receiver_name: "Khách thử nghiệm", subtotal: 150000, discount: 0,
+    shipping_fee: 21800, total: 171800 };
+  let collected = 0;
+  await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
+  await page.route("**" + path, route => route.fulfill({ json: {
+    header, items: [], history: [], payments: [{ method: "COD", amount: header.total, id: 1,
+      status: collected ? "THANH_CONG" : "CHO_THANH_TOAN" }],
+    shipments: [{ id: 1, carrier_name: "GHN", tracking_code: "GHN-COD", status: "GIAO_THANH_CONG",
+      ghn_status: "delivered", shipping_fee: 22500, history: [] }],
+    ghn: { ready: true, dispatched: true, environment: "staging", weight: 450, length: 28, width: 22, height: 4 },
+    permissions: { can_manage: true, can_prepare: true, can_cancel: false },
+  } }));
+  await page.route("**" + path + "/cod-collected", route => {
+    collected++;
+    header.payment_status = "COD_DA_THU";
+    return route.fulfill({ json: { updated: true, payment_status: header.payment_status } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await page.getByRole("button", { name: /DH-COD/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Chờ thu COD", { exact: true })).toBeVisible();
+  const confirm = dialog.getByRole("button", { name: "Xác nhận đã thu COD" });
+  await confirm.click();
+  await expect(dialog.getByText("Đã thu COD", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Hoàn tất", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/Thu hộ 171[.,]800/);
+  await expect(confirm).toHaveCount(0);
+  expect(collected).toBe(1);
+});
+
 test("GHN issues the label on preparation and only allows confirmed requests to the carrier",async({page})=>{
   await mockManagerSession(page);
   const base="/api/v1/online-orders",code="DH-AUTO";

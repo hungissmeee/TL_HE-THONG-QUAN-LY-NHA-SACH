@@ -1673,6 +1673,30 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail.status_code, 200, detail.text)
             self.assertEqual(detail.json()["status"], "DA_HUY")
 
+            managed = place_cod_order("ci-manager-cancel-held", "101 Nguyễn Văn Linh")
+            base = f"/api/v1/online-orders/{managed}"
+            reason = "Nhà sách không còn đủ số lượng."
+            calls = len(self.carrier.calls)
+            with (TestClient(self._staff_app("ci_manager", "Quản lý")) as manager,
+                  TestClient(self._staff_app("ci_warehouse", "Nhân viên kho")) as warehouse):
+                self.assertEqual(warehouse.patch(base + "/status", json={"status": "DA_XAC_NHAN"}).status_code, 200)
+                self.assertEqual(warehouse.post(base + "/cancel", json={"reason": reason}).status_code, 403)
+                self.assertEqual(manager.post(base + "/cancel", json={"reason": "  "}).status_code, 422)
+                self.assertEqual(manager.post(base + "/cancel", json={"reason": reason}).status_code, 200)
+                self.assertEqual(manager.post(base + "/cancel", json={"reason": "Khác"}).status_code, 409)
+                self.assertEqual(manager.post(base + "/reconcile",
+                                              json={"action": "restock", "reference": "CI-HELD"}).status_code, 409)
+            self.assertEqual(len(self.carrier.calls), calls)
+            state = self.database.cursor().execute("""
+                SELECT G.TRANGTHAI, P.TRANGTHAI,
+                    (SELECT COUNT(*) FROM dbo.LICH_SU_DON_HANG H
+                     WHERE H.MADH = G.MADH AND H.TRANGTHAI_MOI = 'DA_HUY'),
+                    (SELECT COUNT(*) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = G.MADH)
+                FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.GIAO_DICH_THANH_TOAN P ON P.MADH = G.MADH
+                WHERE G.MADH = ?;
+            """, managed).fetchone()
+            self.assertEqual(tuple(state), ("DA_GIAI_PHONG", "THAT_BAI", 1, 0))
+
             prepared_order = place_cod_order(
                 "ci-customer-cancel-prepared", "100 Nguyễn Văn Linh"
             )
@@ -1713,6 +1737,21 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(prepared_cancel.status_code, 409, prepared_cancel.text)
             self.assertIn("kho chưa bắt đầu chuẩn bị", prepared_cancel.json()["detail"])
+            # A new login has a different session key. Ownership must still grant access.
+            public = owner.get(f"/api/v1/storefront/orders/{managed}")
+            self.assertEqual(public.json()["cancellation_reason"], reason)
+            self.assertNotIn("ci_manager", public.text)
+
+        with TestClient(app) as guest:
+            headers = {"X-CSRF-Token": self._current_storefront_csrf(guest)}
+            self.assertEqual(guest.get(f"/api/v1/storefront/orders/{managed}").status_code, 404)
+            lookup = "/api/v1/storefront/orders/lookup"
+            wrong = guest.post(lookup, headers=headers, json={"order_code": managed, "receiver_phone": "0900009999"})
+            self.assertEqual(wrong.status_code, 404)
+            self.assertNotIn(reason, wrong.text)
+            match = guest.post(lookup, headers=headers, json={"order_code": managed, "receiver_phone": registration["phone"]})
+            self.assertEqual(match.json()["item"]["cancellation_reason"], reason)
+            self.assertNotIn("ci_manager", match.text)
 
         with TestClient(app) as another_customer:
             session = another_customer.get("/api/v1/storefront/session")
@@ -1728,6 +1767,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 session.json()["csrf_token"],
             )
             csrf_other = self._current_storefront_csrf(another_customer)
+            self.assertEqual(another_customer.get(f"/api/v1/storefront/orders/{managed}").status_code, 404)
             wrong_owner = another_customer.post(
                 f"/api/v1/storefront/orders/{prepared_order}/cancel",
                 headers={"X-CSRF-Token": csrf_other},
@@ -1846,8 +1886,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         staff_app.dependency_overrides[get_authenticated_context] = override_authenticated_context
         return staff_app
 
-    def _check_cancelled_vnpay_refund(self, client, headers, order_code, payment_id, callback):
-        """A real staff cancellation followed by a signed capture, retries and two confirmations."""
+    def _check_cancelled_vnpay_refund(self, client, headers, order_code, payment_id, callback, *, paid_first):
+        """A signed capture before or after staff cancellation, retries and competing confirmations."""
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from fastapi.testclient import TestClient
@@ -1858,13 +1898,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         confirmation = {"action": "confirm_refund", "reference": "CI-REFUND-PRIVATE"}
         manager_app = self._staff_app("ci_manager", "Quản lý")
         with TestClient(manager_app) as manager:
+            self.assertEqual(client.get(polling).json()["payment_status"], "CHO_THANH_TOAN")
+            if paid_first:
+                self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "00")
+                self.assertEqual(client.get(polling).json()["payment_status"], "THANH_CONG")
             self.assertEqual(manager.patch(base + "/status", json={"status": "DA_HUY", "note": "CI-INTERNAL"}).status_code, 422)
             cancelled = manager.post(base + "/cancel", json={"reason": "  Sản phẩm tạm hết hàng.  "})
             self.assertEqual(cancelled.status_code, 200, cancelled.text)
-            self.assertEqual(client.get(polling).json()["payment_status"], "THAT_BAI")
-            self.assertEqual(manager.post(base + "/reconcile", json=confirmation).status_code, 409)
-            first = client.get(ipn, params=callback)
-            self.assertEqual(first.json()["RspCode"], "00", first.text)
+            if not paid_first:
+                self.assertEqual(client.get(polling).json()["payment_status"], "THAT_BAI")
+                self.assertEqual(manager.post(base + "/reconcile", json=confirmation).status_code, 409)
+                first = client.get(ipn, params=callback)
+                self.assertEqual(first.json()["RspCode"], "00", first.text)
+            self.assertEqual(manager.post(base + "/cancel", json={"reason": "Khác"}).status_code, 409)
+            self.assertEqual(manager.post(base + "/reconcile", json=dict(confirmation, reference=" ")).status_code, 422)
             self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
             self.assertEqual(client.get(polling).json()["payment_status"], "CHO_HOAN_TIEN")
             detail = manager.get(base).json()
@@ -1890,7 +1937,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             detail = manager.get(base).json()
             self.assertEqual(detail["header"]["status"], "DA_HUY")
             self.assertEqual(len(detail["payments"]), 1)
-            self.assertEqual(sum(h["updated_by"] == "VNPAY" for h in detail["history"]), 1)
+            self.assertEqual(sum(h["updated_by"] == "VNPAY" for h in detail["history"]), 0 if paid_first else 1)
             self.assertEqual(sum(confirmation["reference"] in (h["note"] or "") for h in detail["history"]), 1)
 
         # Keep the complete audit trail in Admin only, including for guest order lookup.
@@ -1900,7 +1947,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for result in (lookup, client.get(f"/api/v1/storefront/orders/{order_code}")):
             self.assertEqual(result.status_code, 200, result.text)
             self.assertIn("Sản phẩm tạm hết hàng.", result.text)
-            for private in ("CI-INTERNAL", confirmation["reference"], "ci_manager"):
+            for private in ("CI-INTERNAL", confirmation["reference"], callback["vnp_TransactionNo"], "ci_manager"):
                 self.assertNotIn(private, result.text)
         public = lookup.json()["item"]
         self.assertEqual(public["payment_status"], "DA_HOAN_TIEN")
@@ -2003,8 +2050,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(return_query["payment"], [expected_return_status])
                 self.assertEqual(return_query["transaction"], [str(payment_id)])
 
-                if case == "CANCELLED":
-                    self._check_cancelled_vnpay_refund(client, headers, order["order_code"], payment_id, callback)
+                if case in ("CANCELLED", "PAID_CANCEL"):
+                    self._check_cancelled_vnpay_refund(client, headers, order["order_code"], payment_id, callback,
+                                                       paid_first=case == "PAID_CANCEL")
                     return order["order_code"], payment_id
 
                 if case == "SUCCESS":
@@ -2058,6 +2106,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             success_order, success_payment = checkout_and_notify("SUCCESS", "00", "00")
             failure_order, failure_payment = checkout_and_notify("FAILURE", "24", "02")
             checkout_and_notify("CANCELLED", "00", "00")
+            checkout_and_notify("PAID_CANCEL", "00", "00")
             for case in ("NOREF1", "NOREF2"):
                 checkout_and_notify(case, "24", "02")
 
@@ -2998,6 +3047,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             closed = manager.post(base + "/cancel", json={"reason": "Hàng đã hoàn về.", "shipment_id": shipment_id})
             self.assertEqual(closed.status_code, 200, closed.text)
             self.assertEqual(closed.json()["status"], "DA_HUY")
+            self.assertEqual(warehouse.post(base + "/ghn?previous_shipment_id=0").status_code, 409)
+            self.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 409)
+            self.assertEqual(manager.post(base + f"/ghn/{shipment_id}/redeliver").status_code, 422)
             self.assertEqual(snapshot_dispatch_stock(), out)
             self.assertEqual(warehouse.post(base + "/reconcile", json=payload).status_code, 403)
             checked = manager.post(base + "/reconcile", json=payload)

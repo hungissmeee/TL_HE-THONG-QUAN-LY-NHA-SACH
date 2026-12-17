@@ -28,6 +28,7 @@ class FakeGhn:
     def __init__(self, prefix="GHN"):
         self.prefix = prefix
         self.orders = {}
+        self.cod_amounts = {}
         self.calls = []
         self.status = "ready_to_pick"
         self.updated = "2026-12-15T10:00:00.000Z"
@@ -59,10 +60,20 @@ class FakeGhn:
             assert json["to_ward_name"] == "Phường Hải Châu" and json["is_new_to_address"]
             client = json["client_order_code"]
             code = self.orders.setdefault(client, self.prefix + str(len(self.orders) + 1))
+            self.cod_amounts.setdefault(code, json["cod_amount"])
             if self.lose_response:
                 self.lose_response = False
                 raise httpx.ReadTimeout("Simulated lost response")
             data = {"order_code": code, "total_fee": 22500}
+        elif url.endswith("/detail-by-client-code"):
+            assert method == "GET"
+            client = params["client_order_code"]
+            code = self.orders[client]
+            data = {"order_code": code, "client_order_code": client, "shop_id": 12345,
+                    "cod_amount": self.cod_amounts[code], "status": self.status, "updated_date": self.updated}
+        elif url.endswith("/soc"):
+            assert method == "GET" and params["order_code"] in self.orders.values()
+            data = {"order_code": params["order_code"], "detail": {"total": 22500}}
         elif url.endswith("/detail"):
             code = params["order_code"]
             client = next(k for k, v in self.orders.items() if v == code)

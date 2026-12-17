@@ -1,5 +1,6 @@
 """End-to-end GHN scenario on disposable SQL Server, with only the carrier HTTP call mocked."""
 import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from decimal import Decimal
@@ -10,6 +11,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend import check_ghn as diagnostics, ghn, ghn_tracking
+from backend.online_order_expiry import complete_delivered_online_orders
 from tests.test_ghn import FakeGhn, ghn_settings
 
 
@@ -93,6 +95,103 @@ def _race_confirmation(case, provider, shop, manager, sync, shipment):
             case.assertEqual(response.json()["ghn_status"], "cancel")
         case.assertEqual(worker.result(timeout=30), shipment["shipment_id"])
     case.assertEqual(manager.post(sync).json(), {"updated": False})
+
+
+def _recover_after_sql_failure(case, provider, warehouse, manager, code):
+    db = case.database
+    base = "/api/v1/online-orders/" + code
+    confirmed = warehouse.patch(base + "/status", json={"status": "DA_XAC_NHAN"})
+    case.assertEqual(confirmed.status_code, 200, confirmed.text)
+    case.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 409)
+    # On the disposable DB, reject the second insert after GHN has returned a
+    # real-looking tracking number. The first insert must roll back with it.
+    db.cursor().execute("""
+        ALTER TABLE dbo.GHN_VAN_DON WITH NOCHECK ADD CONSTRAINT CK_CI_BlockShipment CHECK (MAVD < 0);
+    """)
+    try:
+        response = warehouse.patch(base + "/status", json={"status": "DANG_CHUAN_BI"})
+    finally:
+        db.cursor().execute("ALTER TABLE dbo.GHN_VAN_DON DROP CONSTRAINT CK_CI_BlockShipment;")
+    case.assertEqual(response.status_code, 200, response.text)
+    case.assertIn("shipment_error", response.json())
+    client_code = f"BH-{code}-0"
+    tracking = provider.orders[client_code]
+    before = len(provider.calls)
+    current = manager.get(base).json()
+    case.assertTrue(current["ghn"]["dispatched"])
+    case.assertFalse(current["permissions"]["can_cancel"])
+    case.assertEqual(current["shipments"], [])
+    case.assertEqual(manager.post(base + "/cancel", json={"reason": "Chưa có mã"}).status_code, 409)
+    case.assertEqual(warehouse.patch(base + "/status", json={"status": "DANG_CHUAN_BI"}).status_code, 409)
+    case.assertEqual(len(provider.calls), before)
+    with patch("backend.ghn.httpx.request", side_effect=httpx.ReadTimeout("lookup unavailable")) as read:
+        case.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 502)
+        case.assertEqual([call.args[0] for call in read.call_args_list], ["GET"])
+    case.assertFalse(manager.get(base).json()["shipments"])
+    recovered = warehouse.post(base + "/ghn/recover")
+    case.assertEqual(recovered.status_code, 200, recovered.text)
+    case.assertEqual(recovered.json()["tracking_code"], tracking)
+    case.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 409)
+    case.assertEqual(warehouse.post(base + "/ghn?previous_shipment_id=0").status_code, 409)
+    case.assertEqual([(m, url.rsplit("/", 1)[1]) for m, url, *_ in provider.calls[before:]],
+                     [("GET", "detail-by-client-code"), ("GET", "soc")])
+    case.assertEqual(sum(url.endswith("/create") and body["client_order_code"] == client_code
+                         for _, url, _, body in provider.calls), 1)
+    movements = db.cursor().execute("""
+        SELECT COUNT(*), SUM(SL_XUAT), SUM(SL_NHAP) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = ?;
+    """, code).fetchone()
+    case.assertEqual(tuple(movements), (1, 1, 0))
+    return recovered.json()
+
+
+def _race_customer_and_worker(case, shop, manager, code, customer_code):
+    db = case.database
+    factory = shop.app.state.online_db_factory
+    path = f"/api/v1/storefront/orders/{code}/complete"
+    headers = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
+    case.assertEqual(complete_delivered_online_orders(factory), 0)
+    db.cursor().execute("""
+        UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(hour, -24, SYSUTCDATETIME())
+        WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
+    """, code)
+    ready = Barrier(2, timeout=15)
+
+    def simultaneous_connection():
+        connection = factory()
+        ready.wait()
+        return connection
+
+    with (patch.object(shop.app.state, "online_db_factory", simultaneous_connection),
+          ThreadPoolExecutor(max_workers=2) as pool):
+        worker = pool.submit(complete_delivered_online_orders, simultaneous_connection)
+        customer = pool.submit(shop.post, path, headers=headers)
+        response = customer.result(timeout=30)
+        case.assertEqual(response.status_code, 200, response.text)
+        completed = worker.result(timeout=30)
+    case.assertEqual(completed, int(response.json()["already_completed"]))
+    case.assertTrue(shop.post(path, headers=headers).json()["already_completed"])
+    case.assertEqual(complete_delivered_online_orders(factory), 0)
+    events = db.cursor().execute("""
+        SELECT TRANGTHAI_CU, NGUON_CAP_NHAT, NGUOI_CAP_NHAT FROM dbo.LICH_SU_DON_HANG
+        WHERE MADH = ? AND TRANGTHAI_MOI = 'DA_HOAN_TAT';
+    """, code).fetchall()
+    actor = ("HE_THONG", "BOOKHUB_AUTO_COMPLETE") if completed else ("KHACH_HANG", customer_code)
+    case.assertEqual([tuple(row) for row in events], [("DA_GIAO", *actor)])
+    base = "/api/v1/online-orders/" + code
+    order = manager.get(base).json()
+    case.assertEqual(order["header"]["status"], "DA_HOAN_TAT")
+    case.assertEqual(order["header"]["payment_status"], "COD_CHO_THU")
+    case.assertEqual(order["payments"][0]["status"], "CHO_THANH_TOAN")
+    db.cursor().execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET SOTIEN = SOTIEN - 1 WHERE MADH = ?;", code)
+    case.assertEqual(manager.post(base + "/cod-collected").status_code, 409)
+    case.assertEqual(manager.get(base).json()["header"]["payment_status"], "COD_CHO_THU")
+    db.cursor().execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET SOTIEN = SOTIEN + 1 WHERE MADH = ?;", code)
+    case.assertEqual(manager.post(base + "/cod-collected").status_code, 200)
+    case.assertEqual(manager.post(base + "/cod-collected").status_code, 409)
+    final = manager.get(base).json()
+    case.assertEqual(final["header"]["status"], "DA_HOAN_TAT")
+    case.assertEqual(final["header"]["payment_status"], "COD_DA_THU")
+    case.assertEqual([p["status"] for p in final["payments"]], ["THANH_CONG"])
 
 
 def check_ghn(case, app):
@@ -228,6 +327,8 @@ def check_ghn(case, app):
         case.assertEqual(len(provider.orders), 1)
         case.assertIn("shipment_error", response.json())
         case.assertTrue(current["ghn"]["dispatched"])
+        case.assertFalse(current["permissions"]["can_cancel"])
+        case.assertEqual(manager.post(base + "/cancel", json={"reason": "Chưa rõ mã vận đơn"}).status_code, 409)
         for invalid in ("DANG_CHUAN_BI", "DANG_GIAO"):
             case.assertEqual(manager.patch(base + "/status", json={"status": invalid}).status_code, 409)
         manual = warehouse.post(base + "/shipments", json={"carrier_name":"Lạc Việt"})
@@ -332,9 +433,16 @@ def check_ghn(case, app):
         case.assertNotIn(inspection["reference"], public.text)
         case.assertEqual(warehouse.post(create).status_code, 409)
         case.assertEqual(warehouse.post(base + f"/ghn?previous_shipment_id={first}").status_code, 409)
+        case.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 409)
         case.assertEqual(warehouse.post(label).status_code, 409)
 
         # A new checkout and stock issue are the only way to ship these items again.
+        customer_code = case._register_and_verify_customer(shop, {
+            "full_name": "GHN Delivery Buyer", "email": "ghn-delivery@example.test",
+            "phone": "0912345709", "password": secrets.token_hex(16) + "Aa1!",
+        }, case._current_storefront_csrf(shop))
+        headers["X-CSRF-Token"] = case._current_storefront_csrf(shop)
+        case.assertEqual(shop.get(store + "/orders/" + code).json()["cancellation_reason"], reason)
         provider.status = "ready_to_pick"
         headers["Idempotency-Key"] = "ci-ghn-new-order"
         cart = shop.post(items, json=item, headers=headers).json()
@@ -345,10 +453,7 @@ def check_ghn(case, app):
         case.assertEqual(placed.status_code, 201, placed.text)
         case.assertNotEqual(code, placed.json()["order_code"])
         base = "/api/v1/online-orders/" + placed.json()["order_code"]
-        for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
-            response = warehouse.patch(base + "/status", json={"status": status})
-            case.assertEqual(response.status_code, 200, response.text)
-        second = response.json()["shipment"]
+        second = _recover_after_sql_failure(case, provider, warehouse, manager, placed.json()["order_code"])
         case.assertEqual(len(provider.orders), 2)
         webhook = store + "/shipping/ghn/webhook"
         event = {"OrderCode":second["tracking_code"], "ShopID":12345, "Status":"delivered"}
@@ -379,6 +484,7 @@ def check_ghn(case, app):
         case.assertEqual(final["header"]["payment_status"], "COD_CHO_THU")
         case.assertEqual(len(final["shipments"][0]["history"]), 3)
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
+        _race_customer_and_worker(case, shop, manager, placed.json()["order_code"], customer_code)
 
         # Existing open orders have a contractual total, even if the current GHN fee differs.
         db.cursor().execute("""

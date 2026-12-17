@@ -11,6 +11,32 @@ from backend.routes.online_orders import OrderStatusWrite, ghn, ghn_orders, rese
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
+    def test_cod_requires_one_matching_transaction_and_both_updates(self):
+        context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: context
+        payment = (123, 171800, 171800)
+        with TestClient(app) as client:
+            for rows, affected, expected in (
+                ([], 0, 409), ([payment, payment], 2, 409), ([(123, 1, 171800)], 1, 409),
+                ([payment], 0, 409), ([payment], 1, 200),
+            ):
+                with self.subTest(rows=rows, affected=affected):
+                    db = context.db.get_connection.return_value = Mock()
+                    cursor = db.cursor.return_value
+                    cursor.fetchone.return_value = ("DA_HOAN_TAT", "COD_CHO_THU")
+                    cursor.fetchall.return_value = rows
+                    cursor.rowcount = affected
+                    response = client.post("/api/v1/online-orders/DH01/cod-collected")
+                    self.assertEqual(response.status_code, expected, response.text)
+                    if expected == 409:
+                        db.commit.assert_not_called()
+                        db.rollback.assert_called_once()
+                    else:
+                        db.commit.assert_called_once()
+                        self.assertEqual(response.json()["payment_status"], "COD_DA_THU")
+
     def test_cancel_reports_the_committed_order_if_a_callback_wins_the_race(self):
         context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
         app = FastAPI()
