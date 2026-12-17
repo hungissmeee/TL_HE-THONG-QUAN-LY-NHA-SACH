@@ -156,11 +156,13 @@ Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn
 
 ### Lọc đơn cần xử lý
 
-Trong **Đơn hàng online**, Quản lý và Admin chọn một nhóm ở ô **Tất cả công việc**. Có thể lọc thêm theo trạng thái và tìm theo mã đơn, tên hoặc số điện thoại. Đơn chờ lâu nhất hiện trước. Chọn **Xóa bộ lọc** để trở lại tổng quan.
+Trong **Đơn hàng online**, Quản lý và Admin chọn một nhóm ở ô **Tất cả công việc**. Có thể lọc thêm theo trạng thái và tìm theo mã đơn, tên hoặc số điện thoại. Đơn chờ lâu nhất hiện trước. Chọn **Xóa bộ lọc** để xem lại toàn bộ danh sách.
 
 | Nhóm | Thời gian chờ và cách xử lý |
 | --- | --- |
-| Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu, kể cả khi chưa đủ 15 phút để hiện cảnh báo. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
+| Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu, kể cả khi chưa đủ 15 phút để hiện trên trang **Tổng quan**. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
+| Đã xuất kho, thiếu mã vận đơn | Kiểm tra mã GHN trước khi bàn giao hoặc cấp mã. |
+| COD chưa đối soát | Đơn đã giao hoặc hoàn tất còn chờ thu COD. Đối chiếu chứng từ trước khi xác nhận. |
 | Chờ kiểm nhận và nhập lại | Tính từ khi vận đơn chuyển sang đã hoàn về, gồm cả hủy trước lấy hàng đã xuất kho. Nếu đơn còn chờ xử lý hàng hoàn, chốt hủy trước khi nhập lại. |
 | Chờ hoàn tiền | Tính từ khi giao dịch chuyển sang chờ hoàn, kể cả IPN đến muộn. Chỉ xác nhận khi đã hoàn đủ tiền và có chứng từ. |
 
@@ -215,7 +217,11 @@ BookHub đã bỏ chức năng tự tạo sự kiện vận chuyển trên stagi
 
 ## Thông số và giới hạn
 
-BookHub đang hỗ trợ một kiện nhẹ dưới 20 kg, giá trị nguyên đồng tối đa 5 triệu đồng. Khách cần tách đơn khi vượt giới hạn. Tham số dưới đây là ước tính do danh mục chưa có số đo từng SKU. Cần cân đo và hiệu chỉnh theo hàng thực tế trước khi bật sản xuất.
+Sau khi [cập nhật P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p12), vào **Sản phẩm → Thêm hoặc chỉnh sửa → Đóng gói GHN**. Nhập số nguyên cho một đơn vị bán, gồm khối lượng theo gram và dài, rộng, dày theo milimét. Nếu bán theo bộ, đo cả bộ. Chừa trống thông số chưa đo để dùng giá trị mặc định tương ứng. Xóa cả bốn ô rồi lưu để bỏ số đo của sản phẩm.
+
+BookHub tính một kiện xếp chồng. Mỗi món được xoay cạnh dài theo cùng hướng. Đáy kiện lấy cạnh dài lớn nhất và cạnh ngắn lớn nhất. Độ dày và khối lượng nhân theo số lượng rồi cộng bao bì một lần. Kích thước làm tròn lên cm sau khi cộng. Với món khó xếp chồng, cần kiểm tra kiện thực tế trước khi bàn giao.
+
+Một kiện phải dưới 20 kg kể cả bao bì, mỗi chiều tối đa 200 cm, giá trị nguyên đồng tối đa 5 triệu đồng. Khách cần tách đơn khi vượt giới hạn. Các ô thiếu số đo dùng cấu hình dưới đây.
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---:|---|
@@ -225,7 +231,9 @@ BookHub đang hỗ trợ một kiện nhẹ dưới 20 kg, giá trị nguyên đ
 | `BOOKSTORE_GHN_WIDTH_CM` | 22 | Chiều rộng theo cm |
 | `BOOKSTORE_GHN_ITEM_CM` | 2 | Độ dày mỗi sản phẩm theo cm, cộng thêm 2 cm cho bao bì |
 
-Thông số khi lấy phí được giữ trên đơn. Nếu kiện thực tế lệch đáng kể, dừng trước khi tạo vận đơn và kiểm tra với quản lý. Bản này chưa hỗ trợ nhiều kiện hoặc đồng bộ các điều chỉnh cước sau khi GHN cân lại.
+Nếu số đo thay đổi làm thay đổi thông số kiện trước khi đặt, Shop giữ giỏ và yêu cầu kiểm tra lại phí. Khi đặt xong, BookHub lưu thông số kiện trên đơn để xem trước và tạo vận đơn. Việc sửa sản phẩm sau đó không thay đổi đơn đã đặt. Chi tiết vận đơn cho Quản lý và Admin biết cước GHN chênh bao nhiêu so với phí đã chốt cho khách. Giá khách trả và số tiền thu hộ giữ nguyên.
+
+Nếu kiện thực tế lệch đáng kể, dừng trước khi tạo vận đơn và kiểm tra với quản lý. Bản này chưa hỗ trợ nhiều kiện hoặc đồng bộ các điều chỉnh cước sau khi GHN cân lại.
 
 ## Kiểm tra kỹ thuật
 

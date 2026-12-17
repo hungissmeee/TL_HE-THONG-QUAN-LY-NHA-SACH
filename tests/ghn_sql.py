@@ -98,9 +98,9 @@ def _race_confirmation(case, provider, shop, manager, sync, shipment):
 
 
 def _alerts(case, client):
-    listing = client.get("/api/v1/online-orders")
+    listing = client.get("/api/v1/overview/orders")
     case.assertEqual(listing.status_code, 200, listing.text)
-    alerts = listing.json()["alerts"]
+    alerts = listing.json().get("alerts", [])
     for item in alerts:
         case.assertEqual(set(item), {"kind", "order_code", "count"})
         case.assertGreater(item["count"], 0)
@@ -112,7 +112,7 @@ def _queue(case, client, kind, code, *, expected=1, **filters):
     case.assertEqual(listing.status_code, 200, listing.text)
     result = listing.json()
     case.assertEqual(result["total"], expected)
-    case.assertEqual(result["alerts"], [])
+    case.assertNotIn("alerts", result)
     rows = result["items"]
     if not expected or filters.get("offset"):
         case.assertEqual(rows, [])
@@ -148,6 +148,7 @@ def _recover_after_sql_failure(case, provider, warehouse, manager, code):
     case.assertFalse(current["permissions"]["can_cancel"])
     case.assertEqual(current["shipments"], [])
     case.assertEqual(_alerts(case, manager)["missing"], code)
+    _queue(case, manager, "missing", code)
     case.assertEqual(_alerts(case, warehouse), {})
     case.assertEqual(manager.post(base + "/cancel", json={"reason": "Chưa có mã"}).status_code, 409)
     case.assertEqual(warehouse.patch(base + "/status", json={"status": "DANG_CHUAN_BI"}).status_code, 409)
@@ -213,6 +214,7 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
     case.assertEqual(order["header"]["payment_status"], "COD_CHO_THU")
     case.assertEqual(order["payments"][0]["status"], "CHO_THANH_TOAN")
     case.assertEqual(_alerts(case, manager)["cod"], code)
+    _queue(case, manager, "cod", code)
     db.cursor().execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET SOTIEN = SOTIEN - 1 WHERE MADH = ?;", code)
     case.assertEqual(manager.post(base + "/cod-collected").status_code, 409)
     case.assertEqual(manager.get(base).json()["header"]["payment_status"], "COD_CHO_THU")
@@ -231,6 +233,13 @@ def check_ghn(case, app):
     db.cursor().execute("""
         INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE)
         VALUES ('CI-GHN', N'GHN test', N'Cuốn', 150000, 4, 0, 1);
+        INSERT INTO dbo.DONG_GOI_SAN_PHAM (MASP,KHOI_LUONG_G,DAI_MM,RONG_MM,CAO_MM)
+        VALUES ('CI-GHN', 231, 212, 152, 14);
+        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE, IS_DELETED)
+        VALUES ('CI-PEN', N'Bút', N'Cây', 12000, 6, 0, 1, 0),
+               ('CI-OUT', N'Hết hàng', N'Cây', 12000, 0, 0, 0, 0),
+               ('CI-HIDDEN', N'Ngừng bán', N'Cây', 12000, 0, 0, 0, 1);
+        INSERT INTO dbo.DONG_GOI_SAN_PHAM (MASP, KHOI_LUONG_G) VALUES ('CI-PEN', 10);
     """)
     provider = FakeGhn()
     env = ghn_settings()
@@ -263,6 +272,14 @@ def check_ghn(case, app):
                        payment_method="COD", cart_revision=cart["revision"])
         quote_path = store + "/shipping/ghn/quote"
         case.assertEqual(shop.post(quote_path, json=address).status_code, 403)
+
+        mixed = shop.post(items, json={"product_code": "CI-PEN", "quantity": 2}, headers=headers).json()
+        offer = shop.post(quote_path, json=dict(address, cart_revision=mixed["revision"]), headers=headers)
+        case.assertEqual(offer.status_code, 200, offer.text)
+        case.assertEqual(offer.json()["weight"], 351)
+        case.assertEqual([provider.calls[-1][-1][k] for k in ("length", "width", "height")], [28, 22, 8])
+        removed = shop.delete(items + "/CI-PEN", headers=headers)
+        case.assertEqual(removed.json()["revision"], cart["revision"])
 
         def slow_fee(method, url, **kwargs):
             if url.endswith("/fee"):
@@ -306,6 +323,8 @@ def check_ghn(case, app):
         quoted_address = provider.calls[-1][-1]["to_address_v2"]
         case.assertEqual(quoted_address, "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng")
         case.assertEqual(quoted.json()["total"], 171800)
+        parcel = dict(weight=331, length=22, width=16, height=4)
+        case.assertEqual({k: provider.calls[-1][-1][k] for k in parcel}, parcel)
         order = dict(**address, receiver_name="BookHub CI", receiver_phone="0900000000",
                      shipping_method="GHN", expected_total=171800, ghn_quote=quoted.json()["quote"])
         headers["Idempotency-Key"] = "ghn-ci-1"
@@ -324,11 +343,31 @@ def check_ghn(case, app):
         case.assertEqual(shop.get(store + "/cart").json()["revision"], cart["revision"])
         wrong = shop.post(store + "/orders", json=dict(order, address_detail="Changed"), headers=headers)
         case.assertEqual(wrong.status_code, 409, wrong.text)
+        db.cursor().execute("UPDATE dbo.DONG_GOI_SAN_PHAM SET KHOI_LUONG_G=430 WHERE MASP='CI-GHN';")
+        stale = shop.post(store + "/orders", json=order, headers=headers)
+        case.assertEqual(stale.status_code, 409, stale.text)
+        case.assertIn("đóng gói", stale.text)
+        case.assertEqual(shop.get(store + "/cart").json()["item_count"], 1)
+        db.cursor().execute("UPDATE dbo.DONG_GOI_SAN_PHAM SET KHOI_LUONG_G=231 WHERE MASP='CI-GHN';")
         placed = shop.post(store + "/orders", json=order, headers=headers)
         case.assertEqual(placed.status_code, 201, placed.text)
+        db.cursor().execute("UPDATE dbo.DONG_GOI_SAN_PHAM SET KHOI_LUONG_G=430 WHERE MASP='CI-GHN';")
         replay = shop.post(store + "/orders", json=order, headers=headers)
         case.assertTrue(replay.json()["idempotent_replay"])
         code = placed.json()["order_code"]
+        case.assertNotIn("alerts", manager.get("/api/v1/online-orders").json())
+        case.assertNotIn("alerts", warehouse.get("/api/v1/overview/orders").json())
+        case.assertGreaterEqual(manager.get("/api/v1/overview/orders").json()["counts"]["CHO_XAC_NHAN"], 1)
+        stock = warehouse.get("/api/v1/overview/stock?group=low&limit=50")
+        case.assertEqual(stock.status_code, 200, stock.text)
+        book = next(row for row in stock.json()["items"] if row["code"] == "CI-GHN")
+        case.assertEqual((book["on_hand"], book["available"]), (4, 3))
+        case.assertNotIn("CI-PEN", stock.text)
+        empty = manager.get("/api/v1/overview/stock?group=out&limit=50").json()
+        codes = [item["code"] for item in empty["items"]]
+        case.assertIn("CI-OUT", codes)
+        case.assertNotIn("CI-HIDDEN", codes)
+        case.assertEqual(manager.get("/api/v1/overview/stock?offset=99999").json()["items"], [])
         base = "/api/v1/online-orders/" + code
         create = base + "/ghn?previous_shipment_id=0"
         preview = base + "/ghn/preview?previous_shipment_id=0"
@@ -371,6 +410,7 @@ def check_ghn(case, app):
         case.assertEqual(provider.calls[-1][-1]["to_address"], quoted_address)
         case.assertEqual(provider.calls[-1][-1]["cod_amount"], 171800)
         case.assertEqual(previews, [provider.calls[-1][-1]] * 2)
+        case.assertEqual({k: previews[0][k] for k in parcel}, parcel)
         case.assertEqual(warehouse.post(preview).status_code, 409)
         case.assertEqual(warehouse.post(create).status_code, 409)
         first = created.json()["shipment_id"]
@@ -574,6 +614,7 @@ def check_ghn(case, app):
         prepared = manager.post(legacy + "/ghn/prepare")
         case.assertEqual(prepared.status_code, 200, prepared.text)
         case.assertEqual(prepared.json()["carrier_fee"], 21800)
+        case.assertEqual(provider.calls[-1][-1]["weight"], 530)
         case.assertEqual(provider.calls[-1][-1]["cod_value"], 165000)
         case.assertEqual(manager.post(legacy + "/ghn/prepare").status_code, 409)
         kept = manager.get(legacy).json()

@@ -13,20 +13,15 @@ import {
 } from "lucide-react";
 import { apiRequest, type User } from "./api";
 
-const alertLabels = {
-  cancel: "Chờ GHN xác nhận hủy từ 15 phút",
+export const queueLabels = {
+  cancel: "Chờ GHN xác nhận hủy",
   missing: "Đã xuất kho, thiếu mã vận đơn",
   restock: "Chờ kiểm nhận và nhập lại",
   cod: "COD chưa đối soát",
   refund: "Chờ hoàn tiền",
 };
-type OrderAlert = { kind: keyof typeof alertLabels; count: number; order_code: string };
 
-const queueLabels = {
-  cancel: "Chờ GHN xác nhận hủy",
-  restock: alertLabels.restock,
-  refund: alertLabels.refund,
-};
+export type OrderFilter = { status?: string; queue?: keyof typeof queueLabels };
 
 type OnlineOrder = {
   order_code: string;
@@ -207,6 +202,12 @@ function formatMoney(value: unknown): string {
   }).format(Number(value || 0));
 }
 
+function CarrierFeeDifference({ shipment, agreed }: { shipment: OnlineShipment; agreed: number | string }) {
+  const difference = Number(shipment.shipping_fee) - Number(agreed);
+  if (!shipment.ghn_status || !difference) return null;
+  return <span>Cước GHN {difference > 0 ? "cao" : "thấp"} hơn phí khách trả {formatMoney(Math.abs(difference))}</span>;
+}
+
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("vi-VN");
 }
@@ -272,12 +273,11 @@ function CancelOrderForm({ detail, saving, onBack, onConfirm }: {
   );
 }
 
-export function OnlineOrdersPage({ user }: { user?: User }) {
+export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: OrderFilter }) {
   const [items, setItems] = useState<OnlineOrder[]>([]);
-  const [alerts, setAlerts] = useState<OrderAlert[]>([]);
   const [total, setTotal] = useState(0);
-  const [status, setStatus] = useState("");
-  const [queue, setQueue] = useState("");
+  const [status, setStatus] = useState(initial?.status ?? "");
+  const [queue, setQueue] = useState<string>(initial?.queue ?? "");
   const [now, setNow] = useState(Date.now);
   const listRequest = useRef<AbortController | null>(null);
   const [keyword, setKeyword] = useState("");
@@ -316,7 +316,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       if (queue) query.set("queue", queue);
       if (keyword.trim()) query.set("keyword", keyword.trim());
 
-      const response = await apiRequest<{ items: OnlineOrder[]; total: number; alerts?: OrderAlert[] }>(
+      const response = await apiRequest<{ items: OnlineOrder[]; total: number }>(
         "/api/v1/online-orders?" + query.toString(),
         { signal: controller.signal },
       );
@@ -326,12 +326,10 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         return;
       }
       setItems(response.items);
-      setAlerts(response.alerts ?? []);
       setTotal(response.total);
     } catch (reason) {
       if (controller.signal.aborted) return;
       setItems([]);
-      setAlerts([]);
       setTotal(0);
       setError(
         reason instanceof Error
@@ -665,17 +663,6 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         </div>
       )}
 
-      {canManage && alerts.length > 0 && (
-        <section className="order-alerts" aria-label="Đơn cần xử lý">
-          <strong><AlertCircle size={16} /> Đơn cần xử lý</strong>
-          {alerts.map(alert => (
-            <button key={alert.kind} disabled={loading || saving} onClick={() => void openOrder(alert.order_code)}
-              title={"Mở đơn " + alert.order_code}>
-              <b>{alert.count}</b> {alertLabels[alert.kind]} <ChevronRight size={14} />
-            </button>
-          ))}
-        </section>
-      )}
       <div className="online-orders-filter">
         <label>
           <Search size={16} />
@@ -926,7 +913,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
               {detail.ghn && (
                 <section className="online-shipment-card">
                   <b>Giao Hàng Nhanh {detail.ghn.environment === "staging" ? "· Thử nghiệm" : "· Đơn thật"}</b>
-                  <p>Kiện ước tính {detail.ghn.weight} g · {detail.ghn.length} × {detail.ghn.width} × {detail.ghn.height} cm
+                  <p>Kiện đã chốt {detail.ghn.weight} g · {detail.ghn.length} × {detail.ghn.width} × {detail.ghn.height} cm
                     · Thu hộ {formatMoney(["COD_CHO_THU", "COD_DA_THU"].includes(detail.header.payment_status) ? detail.header.total : 0)}</p>
                   {!detail.ghn.ready && <p role="alert">Kiểm tra cấu hình GHN của cửa hàng trước khi xử lý đơn.</p>}
                   {detail.ghn.ready && detail.header.status === "DA_XAC_NHAN" && (
@@ -985,6 +972,8 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
 
                       <div className="online-shipment-meta">
                         <span>Phí vận chuyển: {formatMoney(shipment.shipping_fee)}</span>
+                        {detail.permissions.can_manage &&
+                          <CarrierFeeDifference shipment={shipment} agreed={detail.header.shipping_fee} />}
                         {shipment.ghn_status && <span>{lastSync(shipment.ghn_synced_at)}</span>}
                         {shipment.delivered_at && (
                           <span>Giao lúc: {formatDateTime(shipment.delivered_at)}</span>

@@ -101,6 +101,29 @@ class GhnTests(unittest.TestCase):
     def quote(self):
         return ghn.quote(self.config, self.payload, self.cart, "session")
 
+    def test_mixed_parcel_stacks_units_before_rounding_and_falls_back_per_field(self):
+        lines = [(2, dict(weight_g=230, length_mm=142, width_mm=303, height_mm=11)),
+                 (1, dict(weight_g=None, length_mm=235, width_mm=248, height_mm=5))]
+        # Two books, one partially measured item and one item with no measurements.
+        expected = dict(weight=1260, length=31, width=24, height=7,
+                        insurance_value=150000, service_type_id=2)
+        self.assertEqual(ghn.parcel(4, Decimal(150000), measured=lines), expected)
+        self.assertEqual(ghn.parcel(4, Decimal(150000), measured=reversed(lines)), expected)
+        offer = ghn.quote(self.config, self.payload, dict(self.cart, item_count=4), "session", measured=lines)
+        self.assertEqual(ghn.verify_quote(self.config, self.checkout(offer), "session")[2], expected)
+        for key, value in expected.items():
+            self.assertEqual(self.provider.calls[-1][-1][key], value)
+
+    def test_weight_and_dimension_limits_include_packaging(self):
+        spec = dict(weight_g=19899, length_mm=2000, width_mm=1, height_mm=1980)
+        package = ghn.parcel(1, Decimal(5000000), measured=[(1, spec)])
+        self.assertEqual((package["weight"], package["height"], package["width"]), (19999, 200, 1))
+        for change in (dict(weight_g=19900), dict(height_mm=1981), dict(length_mm=2001)):
+            with self.subTest(change=change), self.assertRaises(HTTPException) as raised:
+                ghn.quote(self.config, self.payload, self.cart, "session", measured=[(1, spec | change)])
+            self.assertEqual(raised.exception.status_code, 422)
+        self.assertFalse(self.provider.calls)
+
     def checkout(self, quote):
         return OrderCreate(**self.payload.model_dump(), shipping_method="GHN", expected_total=quote["total"],
                            receiver_name="BookHub CI", receiver_phone="0900000000", ghn_quote=quote["quote"])
@@ -164,12 +187,14 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1, 1), (4, 4, 4, 4)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1,) * 7, (4,) * 6]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None, None), (None,)*4]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1,) * 6 + (None,), (4,) * 6]
+            self.assertIn("P1.2", check_ghn.problems()[0])
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None, None, 1, 1), (None,) * 6]
             self.assertIn("script.sql", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)
 

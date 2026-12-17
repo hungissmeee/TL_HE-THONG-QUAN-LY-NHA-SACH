@@ -7,7 +7,11 @@ type CatalogKey = "authors" | "genres" | "publishers" | "brands" | "book_categor
 type CatalogItem = { code: string; name: string; extra: string | null };
 type CatalogResponse = { items: CatalogItem[]; permissions: { can_add: boolean; can_edit: boolean; can_delete: boolean } };
 type LookupItem = { code: string; name: string; is_deleted: boolean };
+type Packing = {
+  weight_g: number | null; length_mm: number | null; width_mm: number | null; height_mm: number | null;
+};
 type Product = {
+  packing?: Packing | null;
   masp: string; tensp: string; loai: string; dvt: string;
   gianhap: number | string | null; giaban: number | string | null; slton: number;
   vat: number | string | null; barcode: string | null; image_url?: string | null;
@@ -27,6 +31,7 @@ type PendingFilePreview = PendingFileImage & {preview:string};
 type PendingAssetImage = {key:string;image_url:string;alt:string};
 type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boolean; can_edit_sale_price: boolean };
 type ProductWrite = {
+  packing?: Packing;
   tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
   product_type: "book" | "other"; isbn: string | null; namxb: number | null;
   manxb: string | null; book_categories: string[]; authors: string[]; genres: string[];
@@ -377,6 +382,14 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
     const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,show_online:form.get("show_online")==="on"};
+    const measure=(field:keyof Packing)=>val(field)?Number(val(field)):null;
+    const packing: Packing = {
+      weight_g:measure("weight_g"), length_mm:measure("length_mm"),
+      width_mm:measure("width_mm"), height_mm:measure("height_mm"),
+    };
+    if (Object.entries(packing).some(([key,value]) => value !== (product?.packing?.[key as keyof Packing] ?? null))) {
+      payload.packing = packing;
+    }
     if(visibleImages.length+pendingFiles.length+pendingAssets.length>maxImages){
       setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
     }
@@ -439,6 +452,16 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={product?.giaban??"0"} readOnly={!permissions.can_edit_sale_price} required/></label>
         <label>Số lượng tồn (tự động)<input value={product?.slton??"0"} readOnly/></label>
         <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={product?.vat??"0"}/></label>
+      </div>
+      <div className="subform-section">
+        <h3>Đóng gói GHN</h3>
+        <p className="business-description">Đo một đơn vị bán, chưa tính bao bì ngoài. Ô để trống sẽ dùng số đo mặc định.</p>
+        <div className="form-grid">
+          <label>Khối lượng (g)<input type="number" name="weight_g" min="1" max="19999" step="1" defaultValue={product?.packing?.weight_g ?? ""}/></label>
+          <label>Chiều dài (mm)<input type="number" name="length_mm" min="1" max="2000" step="1" defaultValue={product?.packing?.length_mm ?? ""}/></label>
+          <label>Chiều rộng (mm)<input type="number" name="width_mm" min="1" max="2000" step="1" defaultValue={product?.packing?.width_mm ?? ""}/></label>
+          <label>Độ dày / chiều cao (mm)<input type="number" name="height_mm" min="1" max="2000" step="1" defaultValue={product?.packing?.height_mm ?? ""}/></label>
+        </div>
       </div>
       {type==="book"?<div className="subform-section"><h3>Thông tin sách</h3><div className="form-grid">
         <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
@@ -503,7 +526,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   </Modal>;
 }
 
-export function ProductsPage() {
+export function ProductsPage({ initialCode }: { initialCode?: string }) {
   const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
   const [keyword,setKeyword]=usePersistentState("bookhub.pageState.products.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.products.query","");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
@@ -517,7 +540,13 @@ export function ProductsPage() {
     catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm.");}
     finally{setLoading(false);}
   },[]);
-  useEffect(()=>{void load(query);},[load]);
+  useEffect(() => {
+    if (initialCode) {
+      setKeyword(initialCode);
+      setQuery(initialCode);
+    }
+    void load(initialCode || query);
+  }, [load, initialCode]);
   function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
   async function openDetail(code:string){
     setError("");

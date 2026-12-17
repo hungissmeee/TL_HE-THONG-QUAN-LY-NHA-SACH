@@ -473,6 +473,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
 
     from backend.routes.catalogs import router as catalogs_router
     from backend.routes.products import router as products_router
+    from backend.routes.overview import router as overview_router
     from backend.routes.suppliers import router as suppliers_router
     from backend.routes.imports import router as imports_router
     from backend.routes.invoices import router as invoices_router
@@ -484,6 +485,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.storefront import router as storefront_router
     from backend.routes.online_orders import router as online_orders_router
     app.include_router(products_router)
+    app.include_router(overview_router)
     app.include_router(catalogs_router)
     app.include_router(suppliers_router)
     app.include_router(imports_router)

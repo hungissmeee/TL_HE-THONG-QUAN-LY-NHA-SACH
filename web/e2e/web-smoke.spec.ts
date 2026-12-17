@@ -59,6 +59,10 @@ const dailySales = {
 };
 
 async function mockManagerSession(page: import("@playwright/test").Page) {
+  await page.route("**/api/v1/overview/orders", route =>
+    route.fulfill({ json: { counts: {}, unpaid: 0, alerts: [] } }));
+  await page.route("**/api/v1/overview/stock?*", route =>
+    route.fulfill({ json: { items: [], low: 0, out: 0, threshold: 5 } }));
   await page.addInitScript(() => {
     document.cookie = "bookstore_csrf=e2e-csrf-token; path=/; SameSite=Lax";
   });
@@ -489,6 +493,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     isbn: null, namxb: null, manxb: "NXB001",
     ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
     description: null, show_online: false, authors: [], genres: [],
+    packing: { weight_g: 243, length_mm: null, width_mm: null, height_mm: 12 },
     selected_author_codes: [], selected_genre_codes: [], selected_book_category_codes: ["DMS001"], ten_nxb: "NXB Thử nghiệm",
   };
   const permissions = { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true };
@@ -571,6 +576,8 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
   await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
   await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
+  await dialog.getByLabel("Khối lượng (g)").fill("243");
+  await dialog.getByLabel("Độ dày / chiều cao (mm)").fill("12");
   await dialog.getByLabel("Đơn vị tính").fill("Quyển");
   await dialog.getByLabel("Giá bán").fill("25000");
   const publisher = dialog.getByRole("combobox", { name: "Nhà xuất bản" });
@@ -598,6 +605,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(page.getByText("Sách kiểm thử")).toBeVisible();
   expect(submitted).toMatchObject({
     tensp: "Sách kiểm thử",
+    packing: { weight_g: 243, length_mm: null, width_mm: null, height_mm: 12 },
     dvt: "Quyển",
     giaban: "25000",
     product_type: "book",
@@ -617,6 +625,8 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(detailDialog.locator(".product-detail-gallery-item")).toHaveCount(2);
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
   const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
+  await expect(editDialog.getByLabel("Khối lượng (g)")).toHaveValue("243");
+  await expect(editDialog.getByLabel("Chiều dài (mm)")).toHaveValue("");
   await expect(editDialog.locator(".product-image-card")).toHaveCount(2);
   await editDialog.locator(".product-image-card").first().getByRole("button", { name: "Bỏ ảnh" }).click();
   await expect(editDialog.locator(".product-image-card")).toHaveCount(1);
@@ -1158,7 +1168,7 @@ test("a legacy order needs GHN preparation before dispatch and keeps the custome
   page.once("dialog",prompt=>prompt.accept());
   await dialog.getByRole("button",{name:"Chuẩn bị giao qua GHN"}).click();
   await expect(dispatch).toBeEnabled();
-  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/165[.,]000/);
+  await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/165[.,]000/);
 });
 
 test("Admin can create an employee and manage that employee SQL Login", async ({ page }) => {
@@ -1310,14 +1320,14 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   await page.getByRole("button",{name:"Đơn hàng online",exact:true}).click();
   await page.getByRole("button",{name:/DH-GHN/}).click();
   const dialog=page.getByRole("dialog");
-  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/171[.,]800/);
+  await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/171[.,]800/);
   await expect(dialog.getByLabel("Mã vận đơn nội bộ")).toHaveCount(0);
   const preview=dialog.getByRole("button",{name:"Xem trước vận đơn GHN"});
   await preview.click();
   await expect(dialog.getByRole("alert")).toContainText("GHN không lấy được thông tin kho");
   await preview.click();
   await expect(dialog.getByRole("status")).toContainText(/22[.,]500.*Chưa tạo vận đơn/);
-  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/171[.,]800/);
+  await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/171[.,]800/);
   await expect(dialog.getByText("Chưa tạo vận đơn cho đơn hàng này.")).toBeVisible();
   expect(actions).toEqual(["/preview?previous_shipment_id=0","/preview?previous_shipment_id=0"]);
   await dialog.getByRole("button",{name:"Tạo vận đơn GHN"}).click();
@@ -1408,8 +1418,11 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   const shipment = { id: 12, tracking_code: "GHN-EXISTING", carrier_name: "GHN", status: "DA_LAY_HANG",
     ghn_status: "picked", shipping_fee: 22500, history: [], ghn_actions: [] };
   const actions: string[] = [];
+  await page.route("**/api/v1/overview/orders", route => route.fulfill({ json: {
+    counts: {}, unpaid: 0, alerts: header.status === "DANG_GIAO" ? [] : [{kind:"missing",count:1,order_code:code}],
+  } }));
   await page.route(url => url.pathname === base, route => route.fulfill({ json: {
-    items: [header], total: 1, alerts: header.status === "DANG_GIAO" ? [] : [{kind:"missing",count:1,order_code:code}],
+    items: [header], total: 1,
   } }));
   await page.route("**" + path, route => route.fulfill({ json: {
     header, items: [], history: [], payments: [], shipments: header.status === "DANG_GIAO" ? [shipment] : [],
@@ -1423,9 +1436,11 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
     return route.fulfill({ json: { shipment_id: 12, tracking_code: shipment.tracking_code, shipping_fee: 22500 } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
-  const alert = page.getByRole("button", { name: /1 Đã xuất kho, thiếu mã vận đơn/ });
+  const alert = page.getByRole("button", { name: /Đã xuất kho, thiếu mã vận đơn.*DH-RECOVER/ });
   await alert.click();
+  await expect(page.getByRole("combobox", { name: "Việc cần xử lý" })).toHaveValue("missing");
+  await expect(page.getByRole("region", { name: "Đơn cần xử lý" })).toHaveCount(0);
+  await page.getByRole("button", { name: /DH-RECOVER/ }).click();
   const dialog = page.getByRole("dialog");
   const recover = dialog.getByRole("button", { name: "Kiểm tra mã GHN" });
   await expect(dialog.getByText(/Đã xuất kho, chưa lưu được mã/)).toBeVisible();
@@ -1470,7 +1485,8 @@ test("completing a delivered order leaves COD for separate manager reconciliatio
   await confirm.click();
   await expect(dialog.getByText("Đã thu COD", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Hoàn tất", { exact: true })).toBeVisible();
-  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/Thu hộ 171[.,]800/);
+  await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/Thu hộ 171[.,]800/);
+  await expect(dialog.getByText(/Cước GHN cao hơn phí khách trả 700/)).toBeVisible();
   await expect(confirm).toHaveCount(0);
   expect(collected).toBe(1);
 });
@@ -1582,6 +1598,7 @@ test("managers filter pending work across pages, search and order statuses", asy
 });
 
 test("warehouse users cannot select manager work queues", async ({ page }) => {
+  await page.route("**/api/v1/overview/orders", route => route.fulfill({ json: { counts: {}, unpaid: 0 } }));
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
     ...manager, user: { ...manager.user, username: "KHO", role: "Nhân viên kho" }, permissions: ["home", "online_orders"],
   } }));
@@ -1635,4 +1652,57 @@ test("explicit GHN refusal leaves the order open and shows guidance after reopen
   await expect(dialog.getByText(/Đồng bộ GHN gần nhất lúc/)).toBeVisible();
   await expect(cancel).toBeEnabled();
   expect(requests).toBe(1);
+});
+
+test("overview separates sellable stock and opens the selected order or product filter", async ({ page }) => {
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  let count = 7;
+  await page.route("**/api/v1/overview/orders", route => route.fulfill({ json: {
+    counts: { CHO_XAC_NHAN: count, DA_XAC_NHAN: 3, DANG_GIAO: 12 }, unpaid: 2,
+    alerts: [{kind: "refund", count: 2, order_code: "DH01234567890123456789"}],
+  } }));
+  await page.route("**/api/v1/overview/stock?*", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const out = query.get("group") === "out";
+    const code = out ? "SP008" : query.get("offset") === "5" ? "SP006" : "SP001";
+    return route.fulfill({ json: {
+      items: [{code, name: "Sách kiểm thử", on_hand: 8, available: out ? 0 : 4, unit: "Cuốn"}],
+      low: 7, out: 1, threshold: 5,
+    } });
+  });
+  await page.route(url => url.pathname === "/api/v1/online-orders", route =>
+    route.fulfill({ json: { items: [], total: 0, alerts: [{kind:"refund", count:2, order_code:"DH001"}] } }));
+  await page.goto("/");
+  const pending = page.getByRole("button", { name: /Đơn chờ xác nhận/ });
+  await expect(pending).toContainText("7");
+  await expect(pending).toContainText("2 đơn còn chờ thanh toán");
+  count = 8;
+  await page.getByRole("button", {name:"Làm mới"}).click();
+  await expect(pending).toContainText("8");
+  const list = page.waitForRequest(r => r.url().includes("online-orders?") && r.url().includes("status=CHO_XAC_NHAN"));
+  await pending.click();
+  await list;
+  await expect(page.getByRole("combobox", { name: "Trạng thái đơn hàng" })).toHaveValue("CHO_XAC_NHAN");
+  await expect(page.getByRole("region", { name: "Đơn cần xử lý" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Tổng quan", exact: true }).last().click();
+  await page.setViewportSize({ width: 375, height: 810 });
+  await expect(page.getByRole("button", {name: /SP001/})).toContainText("4");
+  await page.getByRole("button", {name: "Trang tồn kho sau"}).click();
+  await expect(page.getByText(/SP006/)).toBeVisible();
+  await page.getByRole("button", {name: /Hết hàng/}).click();
+  await expect(page.getByText(/SP008/)).toBeVisible();
+  expect(await page.locator(".overview").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole("button", {name: /SP008/}).click();
+  await expect(page.getByPlaceholder(/Tìm theo mã, mã vạch/)).toHaveValue("SP008");
+});
+
+test("a stock error does not block order counts or masquerade as zero stock", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/overview/stock?*", route =>
+    route.fulfill({ status: 503, json: { detail: "Không thể tổng hợp tồn kho." } }));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Không thể tổng hợp tồn kho.");
+  await expect(page.getByRole("button", { name: /Đơn chờ xác nhận/ })).toContainText("0");
+  await expect(page.getByRole("button", { name: /Sắp hết/ })).toHaveCount(0);
 });

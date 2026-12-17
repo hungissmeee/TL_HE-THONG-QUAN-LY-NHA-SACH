@@ -39,6 +39,8 @@ GO
 GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
 GRANT SELECT (MADMS, TENDMS) ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi;
+IF OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NOT NULL
+    GRANT SELECT ON dbo.DONG_GOI_SAN_PHAM TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
 GO
 
 IF OBJECT_ID(N'dbo.YEU_CAU_HUY_DON', N'U') IS NULL
@@ -2406,7 +2408,9 @@ CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham
     @MO_TA_NGAN NVARCHAR(500) = NULL,
     @MO_TA_CHI_TIET NVARCHAR(MAX) = NULL,
     -- NULL giữ nguyên nội dung web khi chỉ sửa thông tin bán tại quầy.
-    @HIEN_THI_ONLINE BIT = NULL
+    @HIEN_THI_ONLINE BIT = NULL,
+    @LuuDongGoi BIT = 0,
+    @KhoiLuongG INT = NULL, @DaiMM INT = NULL, @RongMM INT = NULL, @CaoMM INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -2688,6 +2692,15 @@ BEGIN
                        MATH = @MATH
                 WHERE MASP = @Code;
             END;
+        END;
+
+        -- Bỏ qua khi chương trình cũ chỉ cập nhật thông tin bán hàng.
+        IF @LuuDongGoi = 1
+        BEGIN
+            DELETE FROM dbo.DONG_GOI_SAN_PHAM WHERE MASP = @Code;
+            IF COALESCE(@KhoiLuongG, @DaiMM, @RongMM, @CaoMM) IS NOT NULL
+                INSERT INTO dbo.DONG_GOI_SAN_PHAM (MASP, KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM)
+                VALUES (@Code, @KhoiLuongG, @DaiMM, @RongMM, @CaoMM);
         END;
 
         COMMIT TRANSACTION;

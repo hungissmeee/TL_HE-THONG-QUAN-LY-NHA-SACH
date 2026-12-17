@@ -671,8 +671,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "product_type": "other", "tensp": "Bút", "dvt": "Cây",
             "giaban": Decimal("12000"), "vat": Decimal("0"), "math": "TH001",
         }
+        packing = dict(weight_g=15, length_mm=143, width_mm=None, height_mm=11)
         code = catalog.save_product({
-            **data, "short_description": "Mẫu", "description": "Bút xanh", "show_online": True,
+            **data, "short_description": "Mẫu", "description": "Bút xanh", "show_online": True, "packing": packing,
         })
         before = catalog.get_product_detail(code)
         self.assertTrue(before["show_online"])
@@ -683,7 +684,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(edited["tensp"], "Bút bi")
         for key in ("short_description", "description", "show_online", "web_updated_at"):
             self.assertEqual(edited[key], before[key])
-        catalog.save_product({**data, "show_online": False}, product_code=code)
+        self.assertEqual(catalog.get_product_for_edit(code)["packing"], packing)
+        with self.assertRaises(pyodbc.Error):
+            catalog.save_product({**data, "tensp": "Không ghi", "packing": dict(packing, height_mm=0)}, code)
+        self.assertEqual(catalog.get_product_for_edit(code)["packing"], packing)
+        self.assertEqual(catalog.get_product(code)["tensp"], "Bút bi")
+        catalog.save_product({**data, "show_online": False, "packing": dict.fromkeys(packing)}, product_code=code)
+        self.assertIsNone(catalog.get_product_for_edit(code)["packing"])
         hidden = catalog.get_product(code)
         self.assertFalse(hidden["show_online"])
         self.assertIsNone(hidden["description"])
@@ -1998,12 +2005,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         from backend.app import AuthenticatedContext, get_authenticated_context
         from backend.routes.online_orders import router as online_orders_router
+        from backend.routes.overview import router as overview_router
 
         if username not in {"ci_warehouse", "ci_manager", "ci_manager_b"}:
             raise ValueError("Unexpected SQL test user.")
 
         staff_app = FastAPI()
         staff_app.include_router(online_orders_router)
+        staff_app.include_router(overview_router)
 
         def override_authenticated_context():
             connection = connect("CSDLQLNHASACH", autocommit=False)
@@ -2018,7 +2027,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 db=SimpleNamespace(get_connection=lambda: connection),
                 principal={
                     "user": {"username": username, "role": display_role},
-                    "permissions": ["online_orders"],
+                    "permissions": ["home", "products", "online_orders"],
                 },
             )
             try:
@@ -2057,7 +2066,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(manager.post(base + "/reconcile", json=dict(confirmation, reference=" ")).status_code, 422)
             self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
             self.assertEqual(client.get(polling).json()["payment_status"], "CHO_HOAN_TIEN")
-            self.assertIn("refund", [a["kind"] for a in manager.get("/api/v1/online-orders").json()["alerts"]])
+            self.assertIn("refund", [a["kind"] for a in manager.get("/api/v1/overview/orders").json()["alerts"]])
             refund_filter = {"queue": "refund", "keyword": order_code, "status": "DA_HUY"}
             refunds = manager.get("/api/v1/online-orders", params=refund_filter).json()
             self.assertEqual(refunds["total"], 1)

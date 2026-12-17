@@ -1442,7 +1442,10 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
             raise HTTPException(503, "Chưa cài đặt dữ liệu vận chuyển GHN.")
         ghn_orders.require_location_storage(cursor)
         cart = storefront_catalog.cart_payload(cursor, _ensure_cart(cursor, session))
-    return ghn.quote(config, payload, cart, session_hash)
+        measured = ghn_orders.measured_items(cursor, {
+            item["product_code"]: item["quantity"] for item in cart["items"]
+        })
+    return ghn.quote(config, payload, cart, session_hash, measured=measured)
 
 
 def _webhook_config(request: Request):
@@ -1593,7 +1596,8 @@ def create_store_order(
             raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
         ghn_orders.require_location_storage(cursor)
         shipping_fee, location, package = ghn.verify_quote(config, payload, session_hash)
-        if package != ghn.parcel(sum(line[4] for line in order_lines), subtotal):
+        measured = ghn_orders.measured_items(cursor, quantities, lock=True)
+        if package != ghn.parcel(sum(quantities.values()), subtotal, measured=measured):
             raise HTTPException(409, "Thông số đóng gói đã thay đổi. Vui lòng kiểm tra lại phí giao hàng.")
         street, order_city = location.order_parts(payload.address_detail)
         total = subtotal + shipping_fee

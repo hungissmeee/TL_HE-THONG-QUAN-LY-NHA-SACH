@@ -14,7 +14,8 @@ import { ReturnsPage } from "./ReturnsPage";
 import { EmployeesPage } from "./EmployeesPage";
 import { ShiftsPage } from "./ShiftsPage";
 import { ReportsPage } from "./ReportsPage";
-import { OnlineOrdersPage } from "./OnlineOrdersPage";
+import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
+import { OverviewPage } from "./OverviewPage";
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
@@ -217,6 +218,7 @@ function ManagementApp() {
   const [auth, setAuth] = useState<AuthResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [active, setActive] = useState<PageKey>("home");
+  const [target, setTarget] = useState<{ order?: OrderFilter; product?: string }>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
@@ -251,8 +253,9 @@ function ManagementApp() {
   }
   if (checking) return <main className="loading-screen"><div className="loading-spinner" /><span>Đang kiểm tra phiên đăng nhập...</span></main>;
   if (!auth) return <><LoginScreen onLogin={(result) => { clearSavedActivePage(); setAuth(result); setActive("home"); setNotice(""); }} />{notice && <div className="connection-notice" role="alert"><AlertCircle size={16} />{notice}</div>}</>;
-  function navigateTo(page: PageKey) {
+  function navigateTo(page: PageKey, selection: typeof target = {}) {
     if (!auth || !auth.permissions.includes(page)) return;
+    setTarget(selection);
     saveActivePage(page);
     setActive(page);
   }
@@ -266,7 +269,13 @@ function ManagementApp() {
       </header>
       <div className="page-content">
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
-        {active === "home" ? <HomePage user={auth.user} /> : active === "products" ? <ProductsPage /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        {active === "home" ? (
+          auth.permissions.includes("online_orders")
+            ? <OverviewPage canSeeStock={auth.permissions.includes("products")}
+                openOrders={order => navigateTo("online_orders", { order })}
+                openProduct={product => navigateTo("products", { product })} />
+            : <HomePage user={auth.user} />
+        ) : active === "products" ? <ProductsPage initialCode={target.product} /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? <CatalogPage catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}

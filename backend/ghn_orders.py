@@ -8,6 +8,7 @@ from typing import NamedTuple
 from fastapi import HTTPException
 
 from backend import ghn
+from core.san_pham.packing import read_packing
 
 MESSAGES = {
     "ready_to_pick": "Chờ lấy hàng", "picking": "Đang đến lấy hàng",
@@ -100,13 +101,17 @@ def transaction(db):
         cursor.close()
 
 
+def measured_items(cursor, quantities, *, lock=False):
+    specs = read_packing(cursor, quantities, lock=lock)
+    return [(qty, specs[code]) for code, qty in quantities.items() if code in specs]
+
+
 def _legacy_order(cursor, code, environment):
     if not installed(cursor):
         raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
     cursor.execute("""
         SELECT DG.PROVINCE_ID, DG.WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
                T.TIEN_HANG - T.TIEN_GIAM, T.TONG_THANH_TOAN,
-               (SELECT SUM(CT.SOLUONG) FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH),
                DG.TINH_THANH, DG.PHUONG_XA, DG.MOI_TRUONG
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
         JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
@@ -117,11 +122,14 @@ def _legacy_order(cursor, code, environment):
           AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON V WHERE V.MADH = D.MADH);
     """, code)
     row = cursor.fetchone()
-    if not row or not row[6]:
+    if not row:
         raise HTTPException(409, "Chỉ chuyển đơn cũ đang chuẩn bị hoặc chờ tạo vận đơn sang GHN.")
-    if row[9] != environment:
+    if row[8] != environment:
         raise HTTPException(409, "Địa chỉ trên đơn thuộc môi trường khác. Vui lòng kiểm tra cấu hình GHN.")
-    return tuple(row[:9])
+    cursor.execute("SELECT MASP, SOLUONG FROM dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH = ?;", code)
+    quantities = dict(cursor.fetchall())
+    package = ghn.parcel(sum(quantities.values()), row[4], measured=measured_items(cursor, quantities, lock=True))
+    return (*row[:8], package)
 
 
 def prepare_legacy(db, code):
@@ -130,8 +138,7 @@ def prepare_legacy(db, code):
     with transaction(db) as cursor:
         # Fulfillment reads only the order snapshot, never a customer address book.
         snapshot = _legacy_order(cursor, code, config.environment)
-    province_id, ward_id, street, payment, subtotal, total, quantity, province, ward = snapshot
-    package = ghn.parcel(quantity, subtotal)
+    province_id, ward_id, street, payment, subtotal, total, province, ward, package = snapshot
     location = ghn.selected_location(config, province_id, ward_id)
     if (location.province, location.ward) != (province, ward):
         raise HTTPException(409, "Địa chỉ trên đơn khác danh mục GHN hiện tại. Cần đối chiếu trước khi giao.")

@@ -38,9 +38,39 @@ GO
 ```
 
 2. Khi khối trên hoàn tất, chạy toàn bộ [sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, quyền và thủ tục. Kiểm tra không còn lỗi trong SSMS.
-3. Chạy `python -m backend.check_ghn` và khởi động lại bằng `.\start.ps1`. Trong Admin, mở **Đơn hàng online** và kiểm tra ba nhóm trong bộ lọc công việc.
+3. Chạy `python -m backend.check_ghn` và khởi động lại bằng `.\start.ps1`. Trong Admin, mở **Đơn hàng online** và kiểm tra bộ lọc công việc.
 
 Hai cột lưu giờ UTC. Vận đơn cũ có thể trống cả hai mốc. Không chép `CAP_NHAT_GHN` sang `DONG_BO_LAN_CUOI` vì thời điểm GHN cập nhật vận đơn có thể sớm hơn lần BookHub đồng bộ thành công.
+
+## Cập nhật P1.2
+
+Nếu đã cài mới bằng hai tệp của P1.2, bỏ qua bước này. Nếu đang dùng P1.1, dừng backend và sao lưu CSDL trước khi cập nhật. **Không chạy lại toàn bộ `script.sql`.**
+
+1. Trong cửa sổ mới của SSMS, dùng tài khoản quản trị chạy đoạn dưới. Đoạn này chỉ thêm bảng số đo khi chưa có bảng và có thể chạy lại.
+
+```sql
+USE CSDLQLNHASACH;
+GO
+IF DB_NAME() <> N'CSDLQLNHASACH' OR OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
+    THROW 53521, N'Kiểm tra lại CSDL và bảng SAN_PHAM.', 1;
+IF OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DONG_GOI_SAN_PHAM (
+        MASP VARCHAR(20) NOT NULL PRIMARY KEY REFERENCES dbo.SAN_PHAM(MASP) ON UPDATE CASCADE ON DELETE CASCADE,
+        KHOI_LUONG_G INT NULL CHECK (KHOI_LUONG_G BETWEEN 1 AND 19999),
+        DAI_MM INT NULL CHECK (DAI_MM BETWEEN 1 AND 2000),
+        RONG_MM INT NULL CHECK (RONG_MM BETWEEN 1 AND 2000),
+        CAO_MM INT NULL CHECK (CAO_MM BETWEEN 1 AND 2000),
+        CHECK (COALESCE(KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM) IS NOT NULL)
+    );
+END;
+GO
+```
+
+2. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật `sp_LuuSanPham` và quyền đọc số đo. Kiểm tra SSMS không báo lỗi.
+3. Chạy `python -m backend.check_ghn` rồi khởi động lại bằng `.\start.ps1`. Mở **Sản phẩm → Chỉnh sửa → Đóng gói GHN** và nhập số đo thực tế theo [quy tắc đóng gói](GHN_SETUP.md#thông-số-và-giới-hạn).
+
+Bản cập nhật giữ nguyên đơn đã chốt. Khi chưa có bảng mới hoặc sản phẩm chưa có số đo, Shop vẫn dùng cấu hình ước tính. Cần hoàn thành cả hai bước SQL để lưu và sử dụng số đo mới. Trang **Tổng quan** dùng dữ liệu sẵn có của P1.1.
 
 ## Kiểm tra sau khi cài
 

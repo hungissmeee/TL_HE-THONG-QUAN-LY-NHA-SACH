@@ -208,7 +208,9 @@ Cần có cả `Order expiry and completion first scan completed` và `GHN track
 
 ### Xử lý cảnh báo
 
-Quản lý hoặc Admin mở **Đơn hàng online**, xóa bộ lọc, về trang đầu và chọn **Làm mới**. Mỗi cảnh báo hiển thị số đơn trên toàn hệ thống. Chọn cảnh báo để mở một đơn cần xử lý. Một đơn có thể vừa chờ nhập kho vừa chờ hoàn tiền.
+Trang **Tổng quan** hiển thị đơn chờ xác nhận, đơn đã xác nhận cần chuẩn bị và đơn đang giao. Số đơn chờ xác nhận gồm cả đơn đang chờ thanh toán. Chọn từng nhóm để mở danh sách tương ứng. Mục tồn kho trừ lượng giữ còn hiệu lực, tách sản phẩm còn 1–5 đơn vị khỏi hàng đã hết và loại sản phẩm đã xóa mềm. Chọn sản phẩm để tra theo mã.
+
+Quản lý và Admin còn thấy mục **Đơn cần xử lý**. Từng nhóm có số đơn và mã đơn chờ lâu nhất. Chọn nhóm để xem danh sách ưu tiên đơn chờ lâu. Riêng nhóm chờ GHN xác nhận hủy, trang Tổng quan đếm từ 15 phút, bộ lọc ở trang đơn hàng gồm cả yêu cầu mới. Một đơn có thể vừa chờ nhập kho vừa chờ hoàn tiền. Chọn **Làm mới** để cập nhật số liệu.
 
 | Cảnh báo | Cách xử lý |
 | --- | --- |

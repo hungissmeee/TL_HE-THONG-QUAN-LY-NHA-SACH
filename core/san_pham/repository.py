@@ -3,6 +3,7 @@
 import json
 
 from core.sql_support import resolve_connection
+from core.san_pham.packing import read_packing
 
 
 _PRODUCT_COLUMNS = """
@@ -178,6 +179,7 @@ class SanPhamRepository:
             product["selected_book_category_codes"] = {
                 item[0] for item in cursor.fetchall()
             }
+            product["packing"] = read_packing(cursor, [row[0]]).get(row[0])
             return product
         finally:
             cursor.close()
@@ -375,13 +377,25 @@ class SanPhamRepository:
         try:
             # NULL giữ nguyên nội dung web. False lưu mô tả và ẩn sản phẩm.
             show_online = data.get("show_online")
-            cursor.execute("""
+            extra_sql, extra_values = "", ()
+            packing = data.get("packing")
+            if packing is not None:
+                cursor.execute("""
+                    SELECT 1 FROM sys.parameters
+                    WHERE object_id=OBJECT_ID(N'dbo.sp_LuuSanPham') AND name=N'@LuuDongGoi'
+                      AND OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NOT NULL;
+                """)
+                if not cursor.fetchone():
+                    raise ValueError("Cần cập nhật CSDL theo mục P1.2 trong docs/ONLINE_DATABASE_SETUP.md trước khi lưu số đo.")
+                extra_sql = ", @LuuDongGoi=1, @KhoiLuongG=?, @DaiMM=?, @RongMM=?, @CaoMM=?"
+                extra_values = (packing["weight_g"], packing["length_mm"], packing["width_mm"], packing["height_mm"])
+            cursor.execute(f"""
                 EXEC dbo.sp_LuuSanPham
                     @MASP = ?, @LOAI = ?, @TENSP = ?, @DVT = ?, @BARCODE = ?,
                     @GIABAN = ?, @VAT = ?, @ISBN = ?, @NAMXB = ?, @MANXB = ?,
                     @NGAYSX = ?, @MATH = ?, @AuthorsJson = ?, @GenresJson = ?,
                     @BookCategoriesJson = ?, @MO_TA_NGAN = ?, @MO_TA_CHI_TIET = ?,
-                    @HIEN_THI_ONLINE = ?;
+                    @HIEN_THI_ONLINE = ?{extra_sql};
             """,
                 str(product_code).strip() if product_code else None,
                 data["product_type"], data["tensp"], data["dvt"], data.get("barcode"),
@@ -389,7 +403,7 @@ class SanPhamRepository:
                 data.get("manxb"), data.get("ngaysx"), data.get("math"),
                 _codes_json(data.get("authors")), _codes_json(data.get("genres")),
                 _codes_json(data.get("book_categories")),
-                data.get("short_description"), data.get("description"), show_online,
+                data.get("short_description"), data.get("description"), show_online, *extra_values,
             )
             row = cursor.fetchone()
             if row is None or not row[0]:

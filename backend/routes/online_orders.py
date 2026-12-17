@@ -130,23 +130,9 @@ def _order_summary(row) -> dict:
     }
 
 
-def _order_alerts(cursor):
-    """Return one actionable order per queue, counting orders rather than product lines."""
-    cursor.execute("""
-        WITH Alerts AS (
-            SELECT LOAI, MADH, COUNT_BIG(*) OVER (PARTITION BY LOAI) AS total,
-                   ROW_NUMBER() OVER (PARTITION BY LOAI ORDER BY CHO_TU, MADH) AS position
-            FROM dbo.vw_ViecCanXuLyDonOnline
-            WHERE LOAI <> 'cancel' OR CHO_TU <= DATEADD(minute, -15, SYSUTCDATETIME())
-        )
-        SELECT LOAI, total, MADH FROM Alerts WHERE position=1 ORDER BY LOAI;
-    """)
-    return [{"kind": kind, "count": count, "order_code": code} for kind, count, code in cursor.fetchall()]
-
-
 @router.get("")
 def list_online_orders(
-    queue: Literal["cancel", "restock", "refund"] | None = None,
+    queue: Literal["cancel", "restock", "refund", "cod", "missing"] | None = None,
     status: str | None = Query(default=None, max_length=30),
     keyword: str = Query(default="", max_length=150),
     start_date: date | None = None,
@@ -214,10 +200,8 @@ def list_online_orders(
         rows = [_order_summary(row) for row in cursor.fetchall()]
         cursor.execute(f"SELECT COUNT_BIG(*) {source} {filters};", *params)
         total_rows = int(cursor.fetchone()[0])
-        overview = can_manage and not (queue or status or keyword or start_date or end_date or offset)
         return {
             "items": rows, "total": total_rows, "limit": limit, "offset": offset,
-            "alerts": _order_alerts(cursor) if overview else [],
             "permissions": {
                 "can_manage": can_manage,
                 "can_prepare": True,

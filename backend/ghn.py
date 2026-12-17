@@ -446,11 +446,26 @@ def _spec(name, default):
     raise HTTPException(503, "Cấu hình đóng gói GHN không hợp lệ.")
 
 
-def parcel(quantity: int, subtotal: Decimal) -> dict:
-    # Catalog currently has no weight/dimensions. Persist the quoted estimate with the order.
-    weight = _spec("PACKING_G", 100) + quantity * _spec("ITEM_G", 350)
-    length, width = _spec("LENGTH_CM", 28), _spec("WIDTH_CM", 22)
-    height = 2 + quantity * _spec("ITEM_CM", 2)
+def parcel(quantity: int, subtotal: Decimal, *, measured=()) -> dict:
+    """Stack flat items, using defaults only for missing units or measurements."""
+    weight = _spec("PACKING_G", 100)
+    height_mm = 20
+    length_mm = width_mm = 0
+    lines = list(measured)
+    remaining = quantity - sum(count for count, _ in lines)
+    if remaining < 0 or any(count <= 0 for count, _ in lines):
+        raise HTTPException(409, "Số lượng đóng gói không khớp với giỏ hàng.")
+    if remaining:
+        lines.append((remaining, {}))
+    for count, spec in lines:
+        weight += count * (spec.get("weight_g") or _spec("ITEM_G", 350))
+        height_mm += count * (spec.get("height_mm") or _spec("ITEM_CM", 2) * 10)
+        a = spec.get("length_mm") or _spec("LENGTH_CM", 28) * 10
+        b = spec.get("width_mm") or _spec("WIDTH_CM", 22) * 10
+        length_mm = max(length_mm, a, b)
+        width_mm = max(width_mm, min(a, b))
+    # GHN expects whole cm. Round up after multiplying quantities and stacking.
+    length, width, height = ((mm + 9) // 10 for mm in (length_mm, width_mm, height_mm))
     if quantity <= 0 or weight >= 20000 or max(length, width, height) > 200:
         raise HTTPException(422, "Kiện hàng vượt giới hạn GHN một kiện nhẹ. Hãy tách thành các đơn nhỏ hơn.")
     if subtotal != int(subtotal) or not 0 < subtotal <= 5_000_000:
@@ -708,10 +723,10 @@ def _check_preview_ticket(config, payload, session_hash, location):
         raise HTTPException(409, "Yêu cầu xem trước đã hết hạn hoặc địa chỉ đã đổi. Vui lòng lấy phí lại.")
 
 
-def quote(config, payload, cart, session_hash):
+def quote(config, payload, cart, session_hash, *, measured=()):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
-    package = parcel(cart["item_count"], cart["subtotal"])
+    package = parcel(cart["item_count"], cart["subtotal"], measured=measured)
     subtotal = int(cart["subtotal"])
     preview = payload.preview
     location = None

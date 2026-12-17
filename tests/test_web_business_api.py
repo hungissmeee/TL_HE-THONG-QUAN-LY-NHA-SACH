@@ -423,6 +423,17 @@ class BusinessRouteContractTests(unittest.TestCase):
         self.assertEqual(payload.authors, ["TG001"])
         self.assertEqual(payload.namxb, 2025)
 
+    def test_packing_accepts_unknown_fields_as_null_and_rejects_invalid_measurements(self):
+        product = dict(tensp="Sách", dvt="Cuốn", giaban=12000, product_type="book")
+        self.assertNotIn("packing", products._product_payload(ProductWrite(**product)))
+        packing = dict(weight_g=172, length_mm=None, width_mm=None, height_mm=12)
+        payload = ProductWrite(**product, packing=packing)
+        self.assertEqual(products._product_payload(payload)["packing"], packing)
+        for change in ({"weight_g": 0}, {"length_mm": 2001}, {"height_mm": 0.5},
+                       {"weight_g": True}, {"width_mm": -1}, {"weight": 200}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ProductWrite(**product, packing=packing | change)
+
     def test_product_list_calls_shared_service(self):
         service = FakeProductService()
         with patch.object(products, "_service", return_value=service):

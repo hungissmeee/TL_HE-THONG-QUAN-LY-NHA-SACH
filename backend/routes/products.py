@@ -61,6 +61,14 @@ class ProductPrimaryAssetWrite(BaseModel):
     is_primary: bool | None = None
 
 
+class ProductPacking(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    weight_g: int | None = Field(ge=1, le=19999)
+    length_mm: int | None = Field(ge=1, le=2000)
+    width_mm: int | None = Field(ge=1, le=2000)
+    height_mm: int | None = Field(ge=1, le=2000)
+
+
 class ProductWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tensp: str = Field(min_length=1, max_length=150)
@@ -80,6 +88,7 @@ class ProductWrite(BaseModel):
     short_description: str | None = Field(default=None, max_length=500)
     description: str | None = Field(default=None, max_length=50000)
     show_online: bool = False
+    packing: ProductPacking | None = None
 
 
 def _image_management_allowed(service: SanPhamService) -> bool:
@@ -138,6 +147,8 @@ def _insert_product_image(
 
 def _product_payload(payload: ProductWrite) -> dict:
     data = payload.model_dump()
+    if payload.packing is None:
+        data.pop("packing")
     web_fields = {"short_description", "description", "show_online"}
     if not web_fields.intersection(payload.model_fields_set):
         for field in web_fields:

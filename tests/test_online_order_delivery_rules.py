@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import get_authenticated_context
 from backend.routes.online_orders import OrderStatusWrite, ghn, ghn_orders, reservations, router
+from backend.routes.overview import router as overview_router
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
@@ -18,11 +19,43 @@ class OrderDeliveryRulesTests(unittest.TestCase):
         app.include_router(router)
         app.dependency_overrides[get_authenticated_context] = lambda: context
         with TestClient(app) as client:
-            for queue in ("cancel", "restock", "refund"):
+            for queue in ("cancel", "restock", "refund", "cod", "missing"):
                 self.assertEqual(client.get("/api/v1/online-orders", params={"queue": queue}).status_code, 403)
             context.principal["user"] = {"username": "admin"}
             self.assertEqual(client.get("/api/v1/online-orders?queue=other").status_code, 422)
         context.db.get_connection.assert_not_called()
+
+    def test_overview_requires_module_permissions_before_reading_data(self):
+        ctx = Mock(principal={"user": {"username": "NV1", "role": "Thu ngân"},
+                              "permissions": ["home", "products"]})
+        app = FastAPI()
+        app.include_router(overview_router)
+        app.dependency_overrides[get_authenticated_context] = lambda: ctx
+        with TestClient(app) as client:
+            for endpoint in ("orders", "stock"):
+                self.assertEqual(client.get("/api/v1/overview/" + endpoint).status_code, 403)
+            ctx.principal = {"user": {"username": "admin"}, "permissions": ["home", "online_orders"]}
+            self.assertEqual(client.get("/api/v1/overview/stock").status_code, 403)
+            self.assertEqual(client.get("/api/v1/overview/stock?group=bad").status_code, 422)
+        ctx.db.get_connection.assert_not_called()
+
+    def test_missing_work_view_does_not_break_order_list_or_home_counts(self):
+        ctx = Mock(principal={"user": {"username": "admin"}, "permissions": ["home", "online_orders"]})
+        cursor = ctx.db.get_connection.return_value.cursor.return_value
+        cursor.fetchall.side_effect = [[], [("CHO_XAC_NHAN", 8, 2)]]
+        cursor.fetchone.side_effect = [(0,), (None,)]
+        app = FastAPI()
+        app.include_router(router)
+        app.include_router(overview_router)
+        app.dependency_overrides[get_authenticated_context] = lambda: ctx
+        with TestClient(app) as client:
+            response = client.get("/api/v1/online-orders")
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("alerts", response.json())
+            self.assertNotIn("vw_ViecCanXuLyDonOnline", str(cursor.execute.call_args_list))
+            self.assertEqual(client.get("/api/v1/overview/orders").json(), {
+                "counts": {"CHO_XAC_NHAN": 8}, "unpaid": 2, "alerts": None,
+            })
 
     def test_cod_requires_one_matching_transaction_and_both_updates(self):
         context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
