@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from backend import ghn, ghn_orders, ghn_tracking
 from backend import app as _app  # Initialize the FastAPI route registry first.
 from backend.routes import online_orders
-from tests.test_ghn import ghn_settings
+from tests.test_ghn import FakeGhn, ghn_settings
 
 
 class TrackingTests(unittest.TestCase):
@@ -113,6 +113,22 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 409)
         switch.assert_not_called()
         record.assert_called_once_with(self.db, current, "picked", "2026-12-15T10:00:00Z")
+
+    def test_cancel_records_confirmed_status_even_when_ghn_clears_client_code(self):
+        current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
+                                      "DANG_CHUAN_BI", "ready_to_pick")
+        provider = FakeGhn()
+        provider.orders[current.client_code] = current.code
+        self.db.cursor.return_value.fetchone.return_value = (True,)
+        with (patch.object(ghn_orders, "current_shipment", return_value=current),
+              patch("backend.ghn.httpx.request", provider)):
+            result = ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action="cancel")
+        self.assertEqual(result, {"accepted": True, "updated": True, "ghn_status": "cancel"})
+        self.assertEqual([(method, url.rsplit("/", 1)[1]) for method, url, *_ in provider.calls],
+                         [("GET", "detail"), ("POST", "cancel"), ("GET", "detail")])
+        execute = self.db.cursor.return_value.execute
+        execute.assert_called_once()
+        self.assertEqual(execute.call_args.args[1:6], ("DHCI", 1, "GHN1", "cancel", provider.updated))
 
     def test_accepted_request_does_not_fabricate_an_event_when_detail_is_unavailable(self):
         current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "DANG_LUU_KHO",

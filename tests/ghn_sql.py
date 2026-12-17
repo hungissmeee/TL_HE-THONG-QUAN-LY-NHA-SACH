@@ -170,9 +170,29 @@ def check_ghn(case, app):
             case.assertEqual(send.call_args.kwargs["json"], {"order_codes": [created.json()["tracking_code"]]})
         cancel = base + f"/ghn/{first}/cancel"
         case.assertEqual(warehouse.post(cancel).status_code, 403)
-        cancelled = manager.post(cancel)
+        # Simulate a lost read after GHN accepts cancellation. The next manual sync
+        # gets status=cancel with an empty client_order_code from /detail.
+        def delayed_cancel(method, url, **kwargs):
+            if url.endswith("/detail") and provider.status == "cancel":
+                raise httpx.ReadTimeout("Simulated unavailable cancellation detail")
+            return provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", delayed_cancel):
+            cancelled = manager.post(cancel)
         case.assertEqual(cancelled.status_code, 200, cancelled.text)
-        case.assertEqual(manager.get(base).json()["header"]["status"], "YEU_CAU_HOAN_TRA")
+        case.assertTrue(cancelled.json()["pending_sync"])
+        case.assertEqual(manager.get(base).json()["shipments"][0]["ghn_status"], "ready_to_pick")
+        sync = base + f"/ghn/{first}/sync"
+        synced = manager.post(sync)
+        case.assertEqual(synced.status_code, 200, synced.text)
+        case.assertEqual(synced.json(), {"updated": True, "ghn_status": "cancel"})
+        case.assertEqual(manager.post(sync).json(), {"updated": False})
+        current = manager.get(base).json()
+        case.assertEqual(current["header"]["status"], "YEU_CAU_HOAN_TRA")
+        case.assertEqual(current["shipments"][0]["ghn_status"], "cancel")
+        case.assertEqual(len(current["shipments"][0]["history"]), 2)
+        case.assertEqual(sum(url.endswith("/cancel") for _, url, *_ in provider.calls), 1)
+        case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
         checked = manager.post(base + "/reconcile", json={"action":"redeliver", "reference":"CI-GHN-1"})
         case.assertEqual(checked.status_code, 200, checked.text)
         case.assertEqual(warehouse.post(create).status_code, 409)

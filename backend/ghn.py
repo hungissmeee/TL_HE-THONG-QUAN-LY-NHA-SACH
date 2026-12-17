@@ -827,7 +827,12 @@ def switch_status(config, code, action):
 
 def detail(config, code, client_code):
     data = request(config, "/v2/shipping-order/detail", query={"order_code": code})
-    if (data.get("order_code") != code or data.get("client_order_code") != client_code
-            or data.get("shop_id") != config.shop_id):
-        raise InvalidResponse()
+    shop_id = data.get("shop_id")
+    if data.get("order_code") != code or type(shop_id) is not int or shop_id != config.shop_id:
+        raise InvalidResponse("Mã vận đơn hoặc cửa hàng GHN không khớp. Chưa đồng bộ vận đơn.")
+    # GHN can clear client_order_code after cancellation. A conflicting code is never valid.
+    received = data.get("client_order_code")
+    cleared_on_cancel = data.get("status") == "cancel" and received in (None, "")
+    if received != client_code and not cleared_on_cancel:
+        raise InvalidResponse("Mã đơn đối tác trên GHN không khớp. Chưa đồng bộ vận đơn.")
     return data

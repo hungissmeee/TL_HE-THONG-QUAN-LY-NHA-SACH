@@ -66,7 +66,7 @@ class FakeGhn:
         elif url.endswith("/detail"):
             code = params["order_code"]
             client = next(k for k, v in self.orders.items() if v == code)
-            data = {"order_code": code, "client_order_code": client, "shop_id": 12345,
+            data = {"order_code": code, "client_order_code": "" if self.status == "cancel" else client, "shop_id": 12345,
                     "status": self.status, "updated_date": self.updated}
         elif url.endswith("/cancel"):
             self.status = "cancel"
@@ -129,6 +129,19 @@ class GhnTests(unittest.TestCase):
         self.assertEqual(self.provider.calls[-1][0], "GET")
         with self.assertRaises(HTTPException):
             ghn.detail(self.config, "GHN1", "BH-OTHER")
+
+    def test_only_cancel_can_omit_client_code_and_must_match_tracking_and_shop(self):
+        cancelled = {"order_code": "GHN1", "shop_id": self.config.shop_id, "status": "cancel"}
+        for extra in ({}, {"client_order_code": None}, {"client_order_code": ""}, {"client_order_code": "BH-CI"}):
+            with self.subTest(extra=extra), patch.object(ghn, "request", return_value={**cancelled, **extra}):
+                self.assertEqual(ghn.detail(self.config, "GHN1", "BH-CI")["status"], "cancel")
+        for change in ({"order_code": "OTHER"}, {"shop_id": 54321}, {"client_order_code": "BH-OTHER"},
+                       {"client_order_code": False}, {"client_order_code": 0}, {"client_order_code": []},
+                       {"status": "ready_to_pick", "client_order_code": ""}, {"status": "delivered"},
+                       {"status": "returned", "client_order_code": None}):
+            with (self.subTest(change=change), patch.object(ghn, "request", return_value={**cancelled, **change}),
+                  self.assertRaises(ghn.InvalidResponse)):
+                ghn.detail(self.config, "GHN1", "BH-CI")
 
     def test_disabled_if_incomplete_or_unknown_environment(self):
         for field in ("BOOKSTORE_GHN_SHOP_ID", "BOOKSTORE_GHN_TOKEN", "BOOKSTORE_GHN_ENV"):
