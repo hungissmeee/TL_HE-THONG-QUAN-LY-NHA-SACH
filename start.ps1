@@ -207,14 +207,14 @@ $EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
 $EscapedCaddy = $CaddyPath.Replace("'", "''")
 $EscapedCaddyfile = $Caddyfile.Replace("'", "''")
-$BackendCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
+$BackendCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Backend API'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
 $AdminServerScript = Join-Path (Join-Path $ProjectRoot 'scripts') 'serve_admin.py'
 if (-not (Test-Path -LiteralPath $AdminServerScript)) {
     throw "Khong tim thay scripts\serve_admin.py."
 }
 $EscapedAdminServer = $AdminServerScript.Replace("'", "''")
-$AdminCommand = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
-$CaddyCommandLine = "Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
+$AdminCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Admin'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
+$CaddyCommandLine = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Caddy HTTPS'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
 
 Write-Host "Kiem tra Caddyfile..."
 Push-Location $ProjectRoot

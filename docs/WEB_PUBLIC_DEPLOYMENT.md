@@ -146,6 +146,8 @@ Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/4
 
 ## 8. Logs, health và backup
 
+- `start.ps1` mở ba cửa sổ riêng. Xem yêu cầu API trong **BookHub - Backend API**. Hai cửa sổ **BookHub - Admin** và **BookHub - Caddy HTTPS** phục vụ giao diện quản trị và HTTPS.
+- Để kiểm tra, chạy `Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/live` trong PowerShell khác. Cửa sổ backend sẽ in một dòng có `request_id`, `method=GET`, `path=/api/v1/health/live`, `status=200` và `duration_ms`. Với đường dẫn động, log hiển thị mẫu như `/api/v1/online-orders/{order_code}`.
 - Backend log xoay vòng tại `logs/bookhub-api-<pid>.log`, không ghi body, cookie, token hay query string.
 - `/api/v1/health/live` kiểm tra tiến trình; `/api/v1/health/ready` kiểm tra SQL và kho session/rate-limit.
 - Dùng `scripts/backup_database.ps1` để tạo backup COPY_ONLY có CHECKSUM và chạy `RESTORE VERIFYONLY`.

@@ -46,8 +46,13 @@ def main() -> None:
     formatters = {**LOGGING_CONFIG["formatters"], "default": {
         **LOGGING_CONFIG["formatters"]["default"], "()": "backend.operational_logging.SafeFormatter",
     }}
-    loggers = {**LOGGING_CONFIG["loggers"],
-               "bookstore.ghn": {"handlers": ["default"], "level": "WARNING", "propagate": True}}
+    loggers = {
+        **LOGGING_CONFIG["loggers"],
+        # Send the sanitized middleware record to the console once. Propagation
+        # keeps the rotating file handler on the parent bookstore logger.
+        "bookstore.access": {"handlers": ["default"], "level": "INFO", "propagate": True},
+        "bookstore.ghn": {"handlers": ["default"], "level": "WARNING", "propagate": True},
+    }
     try:
         uvicorn.run(
             "backend.app:app",

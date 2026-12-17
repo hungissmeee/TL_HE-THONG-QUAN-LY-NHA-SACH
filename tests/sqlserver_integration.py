@@ -225,10 +225,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     listener.bind(("127.0.0.1", 0))
                     port = listener.getsockname()[1]
                 base = f"http://127.0.0.1:{port}/api/v1"
-                with tempfile.TemporaryDirectory() as folder:
+                with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile() as console:
                     env = dict(settings, BOOKSTORE_LOG_DIR=folder, BOOKSTORE_API_PORT=str(port))
                     process = subprocess.Popen([sys.executable, "-m", "backend"], cwd=ROOT, env=env,
-                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                               stdout=console, stderr=subprocess.STDOUT)
                     try:
                         deadline = time.monotonic() + 25
                         while time.monotonic() < deadline:
@@ -250,6 +250,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                         if csrf is not None:
                             self.assertTrue(secrets.compare_digest(csrf, current), "Session lost on restart")
                         csrf = current
+                        probe = client.get(base + "/health/live?vnp_SecureHash=private-query",
+                                           headers={"Cookie": "probe=private-cookie"})
+                        self.assertEqual(probe.status_code, 200)
                     finally:
                         process.terminate()
                         try:
@@ -257,6 +260,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                         except subprocess.TimeoutExpired:
                             process.kill()
                             process.wait()
+                    console.seek(0)
+                    logs = "".join(path.read_text(encoding="utf-8") for path in Path(folder).glob("*.log"))
+                    for output in (console.read().decode("utf-8", errors="replace"), logs):
+                        self.assertEqual(output.count(probe.headers["x-request-id"]), 1)
+                        self.assertIn("method=GET path=/api/v1/health/live status=200 duration_ms=", output)
+                        self.assertNotIn("private-query", output)
+                        self.assertNotIn("private-cookie", output)
 
     def test_catalog_and_optional_transactions_are_independent_and_repeatable(self):
         from backend.online_security import verify_password
