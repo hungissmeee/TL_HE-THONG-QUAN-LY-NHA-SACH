@@ -603,6 +603,29 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.addCleanup(probe.close)
         self.assertEqual(probe.cursor().execute("SELECT MA_XA FROM dbo.DIA_CHI_KHACH_HANG").fetchone()[0], "00001")
 
+    def test_schema_audit_matches_fresh_database(self):
+        script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")
+        cursor = self.database.cursor()
+        try:
+            cursor.execute(script.rsplit("\nGO", 1)[0])
+            tables = cursor.fetchall()
+            self.assertEqual(len(tables), 48)
+            self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
+            self.assertTrue(cursor.nextset())
+            self.assertEqual(cursor.fetchall(), [])
+            self.assertTrue(cursor.nextset())
+            self.assertEqual(tuple(cursor.fetchone()), (0, 0, 0, 3))
+            while cursor.nextset():
+                cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def test_support_upgrade_verifies_legacy_messages_and_keeps_return_lines(self):
+        from tests.p13a_upgrade_sql import check_upgrade
+        for already_copied in (False, True):
+            with self.subTest(already_copied=already_copied):
+                check_upgrade(self, already_copied)
+
     def test_fresh_install_schema_has_no_redundant_header_attributes(self):
         cursor = self.database.cursor()
         try:

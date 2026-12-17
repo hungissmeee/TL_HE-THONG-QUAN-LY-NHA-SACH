@@ -118,7 +118,7 @@ def _messages(db, customer, before, after):
     direction = "ASC" if after else "DESC"
     with transaction(db) as cursor:
         cursor.execute(f"""
-            SELECT TOP (41) MATIN, NOI_DUNG, NGAY_GUI, NHAN_VIEN, MADH_CU
+            SELECT TOP (41) MATIN, NOI_DUNG, NGAY_GUI, NHAN_VIEN
             FROM dbo.vw_TinNhanHoTro
             WHERE MAKH = ? AND MATIN > ? AND (? = 0 OR MATIN < ?)
             ORDER BY MATIN {direction};
@@ -129,7 +129,7 @@ def _messages(db, customer, before, after):
         batch.reverse()
     return {"customer_code": customer, "more": len(rows) > 40, "items": [
         {"id": r.MATIN, "text": r.NOI_DUNG, "sent_at": _utc(r.NGAY_GUI),
-         "legacy_order": r.MADH_CU, "sender": "staff" if r.NHAN_VIEN else "customer"} for r in batch
+         "sender": "staff" if r.NHAN_VIEN else "customer"} for r in batch
     ]}
 
 

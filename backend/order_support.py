@@ -87,7 +87,7 @@ def return_info(cursor, code, status, shipment, items, *, staff):
         SELECT Y.MAYC, Y.NGAY_YEU_CAU, Y.LY_DO, Y.TRANGTHAI, Y.NGAY_DUYET, Y.PHAN_HOI,
                T.MASP, T.SOLUONG {extra}
         FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
-        JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T ON T.MADH = Y.MADH AND T.MAYC = Y.MAYC
+        JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T ON T.MAYC = Y.MAYC
         WHERE Y.MADH = ? ORDER BY Y.MAYC DESC, T.MASP;
     """, code)
     requests = {}

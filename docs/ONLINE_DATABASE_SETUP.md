@@ -96,19 +96,22 @@ Dừng backend, sao lưu CSDL, mở cửa sổ truy vấn mới trong SSMS bằn
 
 ### Chat toàn hệ thống
 
-Chọn đúng bước trong [database/script.sql](../database/script.sql) theo các bảng đang có.
+Kiểm tra cấu trúc bằng [scripts/audit_schema.sql](../scripts/audit_schema.sql) với tài khoản quản trị. Tệp này chỉ đọc. Đối chiếu với bảng sau và chọn **một** cách nâng cấp.
 
-| CSDL hiện tại | Vùng cần chọn và chạy một lần |
+| CSDL hiện tại | Cách nâng cấp |
 | --- | --- |
-| P1.3A cũ có `TIN_NHAN_DON_ONLINE`, chưa có `TIN_NHAN_HO_TRO` | Chỉ từ `-- BEGIN CHAT` đến `-- END CHAT` |
-| P1.2 chưa có hai bảng trả hàng | Từ `-- BEGIN P1.3A` đến `-- END P1.3A`, đã bao gồm khối CHAT |
-| Đã có `TIN_NHAN_HO_TRO`, `YEU_CAU_TRA_HANG_ONLINE` và `CHI_TIET_TRA_HANG_ONLINE` | Bỏ qua bước tạo bảng |
+| P1.3A đã có hai bảng trả hàng, đang dùng chat theo đơn, chat theo khách hoặc còn cả hai bảng chat | Chạy toàn bộ [scripts/upgrade_p13a.sql](../scripts/upgrade_p13a.sql) trong cửa sổ mới đã chọn `CSDLQLNHASACH`. |
+| P1.2 chưa có hai bảng trả hàng và chưa có chat | Chỉ chọn từ `-- BEGIN P1.3A` đến `-- END P1.3A` trong [database/script.sql](../database/script.sql). |
+| Đã nâng cấp bản này, chỉ còn chat theo khách và chi tiết trả không còn mã đơn | Bỏ qua bước chuyển bảng. |
 
-Khối CHAT chép tin cũ vào hội thoại của chủ đơn, giữ người gửi, thời gian, nội dung và mã đơn gốc. Hai đơn cùng khách có thể có khóa gửi trùng nhau. Bảng cũ được giữ để đối chiếu, các view và thủ tục chat theo đơn ngừng hoạt động. Nếu có tin thiếu chủ đơn, giao dịch sẽ dừng để tránh gán sai khách.
+**Khi nâng cấp P1.3A**, chương trình đối chiếu từng tin theo mã tin, chủ đơn, người gửi, giờ gửi và nội dung. Nếu có cả hai bảng, chương trình kiểm tra thêm mã đơn và khóa gửi trước khi gỡ liên kết. Nếu thiếu chủ đơn, sai tin hoặc trùng mã phiếu giữa các đơn, giao dịch sẽ hoàn tác. Khi gặp lỗi, giữ nguyên bản sao lưu, dừng tại đó và kiểm tra dữ liệu. Không tự xóa bảng để bỏ qua lỗi.
 
-1. Sau khi tạo bảng thành công, chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản. Nếu SSMS báo lỗi, dừng ở lỗi đầu tiên và kiểm tra lại cấu trúc.
-2. Giữ `BOOKSTORE_API_WORKERS=1` trong `.env` để Shop và Admin dùng chung tiến trình phát sự kiện. SSE đi qua `/api/` trên cùng tên miền. Caddy đã loại hai đường dẫn sự kiện khỏi bộ nén.
-3. Chạy `.\start.ps1` từ thư mục dự án. Kiểm tra bằng hai phiên trình duyệt riêng. Đăng nhập Shop bằng tài khoản chưa có đơn, mở **Liên hệ nhân viên** ở trang chủ và gửi tin. Trong Admin, vào **Bán hàng → Tin nhắn khách hàng** hoặc bấm biểu tượng tin nhắn trên thanh đầu trang. Tìm khách theo tên hoặc mã, chọn hội thoại và trả lời. Kiểm tra số khách **Chờ trả lời** giảm sau khi gửi. Cả hai bên phải nhận tin mà không tải lại trang. Thử ngắt mạng Shop, gửi thêm tin từ Admin rồi kết nối lại.
+Sau khi đối chiếu thành công, lịch sử nằm trong `TIN_NHAN_HO_TRO`. Bảng `TIN_NHAN_DON_ONLINE`, hai view và thủ tục chat theo đơn cùng cột `MADH_CU` được gỡ bỏ. Mã đơn trong nội dung khách tự gõ vẫn giữ nguyên. Nhãn đơn cũ và khóa gửi chỉ dùng trong phạm vi đơn không được chuyển sang hội thoại chung. Có thể tra cứu liên kết cũ trong bản sao lưu. Khóa gửi của chat toàn hệ thống vẫn còn hiệu lực. Mã phiếu, đơn gốc của phiếu và số lượng trả được giữ nguyên.
+
+1. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) **trước khi khởi động lại**. Bước này cập nhật view, quyền, thủ tục và ba trigger bảo vệ liên kết giữa phiếu trả và đơn hàng.
+2. Chạy lại [scripts/audit_schema.sql](../scripts/audit_schema.sql). Kiểm tra ba cờ cấu trúc cũ đều bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3. Xem [kết quả rà soát BCNF](#rà-soát-3nf-và-bcnf) để đọc các bảng kết quả còn lại.
+3. Giữ `BOOKSTORE_API_WORKERS=1` trong `.env` để Shop và Admin dùng chung tiến trình phát sự kiện. SSE đi qua `/api/` trên cùng tên miền. Caddy đã loại hai đường dẫn sự kiện khỏi bộ nén.
+4. Chạy `.\start.ps1` từ thư mục dự án. Kiểm tra bằng hai phiên trình duyệt riêng. Đăng nhập Shop bằng tài khoản chưa có đơn, mở **Liên hệ nhân viên** ở trang chủ và gửi tin. Trong Admin, vào **Bán hàng → Tin nhắn khách hàng** hoặc bấm biểu tượng tin nhắn trên thanh đầu trang. Tìm khách theo tên hoặc mã, chọn hội thoại và trả lời. Kiểm tra số khách **Chờ trả lời** giảm sau khi gửi. Cả hai bên phải nhận tin mà không tải lại trang. Thử ngắt mạng Shop, gửi thêm tin từ Admin rồi kết nối lại.
 
 ### Trả hàng
 
@@ -139,8 +142,36 @@ Khối CHAT chép tin cũ vào hội thoại của chủ đơn, giữ người g
 
 Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub. Với mỗi phụ thuộc hàm không tầm thường, BCNF yêu cầu vế quyết định là siêu khóa. 3NF còn cho phép từng thuộc tính ở vế phải thuộc một khóa ứng viên. Giá trị lặp ở dữ liệu mẫu chưa đủ để kết luận có phụ thuộc hàm. Một số biện pháp dưới đây xử lý tính nhất quán giữa các bảng, ngoài phạm vi của hai dạng chuẩn.
 
+### Kết quả trên bản cài mới
+
+Đã đối chiếu 48 bảng với khóa, chỉ mục, view, thủ tục và các truy vấn ứng dụng. Bản cài thử SQL Server 2022 có 48 khóa chính, 58 khóa ngoại đang bật và đã được kiểm tra, 7 chỉ mục duy nhất bổ sung trên toàn bảng và 13 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho tập dòng thỏa điều kiện. Cột `IDENTITY` tự cấp số, tự nó không bảo đảm duy nhất.
+
+| Phụ thuộc đã xử lý | Lý do và thay đổi |
+| --- | --- |
+| `TIN_NHAN_HO_TRO` trước đây có `MADH_CU → MAKH` trên tập tin nhập từ đơn | Một đơn thuộc một khách nhưng có nhiều tin. Đây là phụ thuộc **có điều kiện** vì tin mới không có mã đơn. Bỏ `MADH_CU` và khóa chính ghép cũ. Khóa chính mới là `MATIN`. Chỉ mục theo `(MAKH, MATIN)` phục vụ đọc lịch sử. |
+| `CHI_TIET_TRA_HANG_ONLINE` trước đây có `MAYC → MADH` nếu mỗi mã phiếu nhận diện một phiếu toàn hệ thống | Một phiếu có nhiều sản phẩm nên `MAYC` không phải siêu khóa của chi tiết. Lược đồ cũ chỉ buộc duy nhất cặp `(MADH, MAYC)`. Bản mới kiểm tra trùng trước khi đặt `MAYC` làm khóa chính của đầu phiếu và bỏ `MADH` khỏi chi tiết. Phép nối theo `MAYC` khôi phục đơn gốc. Khóa chi tiết là `(MAYC, MASP)`, xác định `SOLUONG`. |
+
+**Điểm còn phụ thuộc nghiệp vụ**
+
+- Với đơn của khách đăng nhập, mã phiên được xoay khi đăng nhập và một phiên có thể đặt nhiều đơn. Nếu quy ước mỗi mã phiên luôn thuộc duy nhất một khách, `SESSION_KEY → MAKH` là phụ thuộc có điều kiện trên các dòng có cả hai mã. Khi đó tập này chưa đạt BCNF. Đơn vãng lai có thể thiếu `MAKH` và việc nhận đơn khi đăng nhập xóa mã phiên cũ. Bản này giữ nguyên đường kiểm tra quyền xem đơn, thanh toán và gửi lại yêu cầu. Nếu tách, ưu tiên chỉ lưu phiên cho đơn vãng lai và kiểm tra yêu cầu gửi lại của chủ tài khoản bằng khóa chống trùng đã gắn phạm vi cùng mã khách. Không nối lịch sử đơn với một bảng phiên có thể hết hạn rồi bị dọn.
+- Nếu mọi dòng giữ kho của một đơn bắt buộc luôn cùng trạng thái thì `MADH → TRANGTHAI` trong `GIU_HANG_DON_HANG` sẽ vi phạm BCNF. Hiện trạng thái được kiểm tra riêng theo dòng. Bộ kiểm thử có tình huống một dòng được giải phóng, dòng khác vẫn giữ, khiến cả đơn bị chặn xuất. Chuyển trạng thái lên đơn sẽ làm mất thông tin này.
+- Tên sách, giá, VAT và giá vốn trên chứng từ là giá trị tại thời điểm giao dịch. Cùng mã sản phẩm có thể có giá khác nhau ở các đơn. Phí báo khách và phí thực tế của hãng vận chuyển cũng có thể khác nhau. Giữ các giá trị lịch sử này. Số dư tồn kho và số tiền hoàn cần đối soát với giao dịch, đây là kiểm tra giữa nhiều bảng.
+
+### Bảng có thể bỏ
+
+- **Đã loại bỏ** `TIN_NHAN_DON_ONLINE` khi nâng cấp thành công. Bản cài mới chỉ có một bảng tin nhắn.
+- **Có thể còn từ phiên bản trước** `DONG_GOI_SAN_PHAM`. Bản cài mới lưu bốn số đo trực tiếp trên `SAN_PHAM`. [Tệp kiểm kê](../scripts/audit_schema.sql) liệt kê cột bổ sung, đối tượng SQL tham chiếu, mã sản phẩm trùng hoặc trống và số dòng chưa khớp. Chỉ cân nhắc bỏ sau khi sao lưu, xử lý hết chênh lệch và xác nhận không còn báo cáo ngoài hệ thống, SQL động, trigger hoặc tác vụ dùng bảng này. Không ghi đè số đo đang dùng bằng bản cũ.
+- **Chưa thấy bảng thừa khác** trong 48 bảng của bản cài. Bảng xuất hiện ngoài danh sách cần kiểm tra nguồn gốc. Bảng trống hoặc không có khóa ngoại trỏ đến vẫn có thể cần cho ứng dụng. Ví dụ, `BOOKHUB_RATE_LIMIT` được dùng trực tiếp để giới hạn yêu cầu.
+
+Tệp kiểm kê chỉ đọc lược đồ `dbo`. Hai thống kê cuối tìm phản ví dụ cho các giả thiết về giữ kho và chủ phiên, không hiển thị mã phiên. Kết quả không có phản ví dụ trên một bộ dữ liệu chưa đủ chứng minh toàn bộ hệ thống đạt BCNF.
+
+### Quy tắc theo nhóm bảng
+
 | Nhóm bảng | Quy tắc và cách lưu |
 | --- | --- |
+| `TIN_NHAN_HO_TRO` | Mỗi tin thuộc một tài khoản. Người gửi là khách khi `MANV` trống. Cặp `(MAKH, KHOA_GUI)` duy nhất khi có khóa gửi. |
+| `YEU_CAU_TRA_HANG_ONLINE`, `CHI_TIET_TRA_HANG_ONLINE` | Mã phiếu và cặp (đơn, khóa gửi) là hai khóa ứng viên trên đầu phiếu. Ba trigger chặn ghi dòng ngoài đơn, đổi đơn gốc của phiếu và xóa hoặc đổi mã dòng đặt hàng đã có phiếu. |
+| `YEU_CAU_HUY_DON` | Mỗi đơn có tối đa một yêu cầu hủy của nhà sách, với lý do có thể công bố riêng cho khách. Lịch sử xử lý nội bộ có nhiều sự kiện trên một đơn. |
 | `TINH_THANH`, `PHUONG_XA`, `DIA_CHI_KHACH_HANG` | Trong mỗi môi trường, mã phường xác định tỉnh và tên phường hiện tại. Sổ địa chỉ không lặp tỉnh. Cùng khách, địa giới, tên, điện thoại và địa chỉ chi tiết chỉ lưu một lần. |
 | `PHIEN_BAN_TINH`, `PHIEN_BAN_PHUONG`, `DON_HANG_ONLINE` | Mỗi bộ (môi trường, mã tỉnh, tên tỉnh) và (phiên bản tỉnh, mã phường, tên phường) là một khóa ứng viên. `sp_ChotDiaGioi` dùng lại bản khớp hoặc tạo bản mới trong giao dịch. Khóa ngoại bắt buộc trên đơn và phường bảo đảm mỗi đơn nối lại đúng một cặp tên. Ứng dụng chỉ đọc các bản đã chốt. |
 | `CHI_TIET_DON_HANG_ONLINE`, `GIU_HANG_DON_HANG` | Mỗi cặp (đơn, sản phẩm) có một số lượng. BookHub giữ đủ dòng và xuất đủ đơn. Khóa ngoại ghép ngăn giữ sản phẩm ngoài đơn. Nếu sau này giao một phần, cần ghi từng lần phân bổ và kiểm tra tổng. |

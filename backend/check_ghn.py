@@ -52,6 +52,7 @@ def missing_access(cursor) -> list[str]:
                      AND HAS_PERMS_BY_NAME(N'dbo.sp_GuiTinNhanHoTro', N'OBJECT', N'EXECUTE') = 1
                      AND HAS_PERMS_BY_NAME(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'OBJECT', N'SELECT', N'MAYC', N'COLUMN') = 1
                      AND HAS_PERMS_BY_NAME(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'OBJECT', N'SELECT') = 1
+                     AND COL_LENGTH(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'MADH') IS NULL
                     THEN 1 ELSE 0 END;
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",

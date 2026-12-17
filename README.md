@@ -74,7 +74,7 @@ Bản này dành cho cài mới, dùng mã tỉnh và phường/xã GHN v3. Nế
 
 **Chỉ dùng `database/script.sql` khi cài mới.** `database/sql_objects.sql` cập nhật view, thủ tục, trigger và quyền trên schema hiện có. Script này không tự chuyển đổi các bảng cũ.
 
-Hướng dẫn chi tiết: [docs/ONLINE_DATABASE_SETUP.md](docs/ONLINE_DATABASE_SETUP.md).
+Nếu đã dùng P1.3A, xem [hướng dẫn chuyển lịch sử chat và chuẩn hóa chi tiết trả hàng](docs/ONLINE_DATABASE_SETUP.md#cập-nhật-p13a) trước khi chạy lại ứng dụng. Có thể chạy [kiểm kê chỉ đọc](scripts/audit_schema.sql) để đối chiếu với [kết quả rà soát BCNF](docs/ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf).
 
 ## 6. Cấu hình môi trường
 

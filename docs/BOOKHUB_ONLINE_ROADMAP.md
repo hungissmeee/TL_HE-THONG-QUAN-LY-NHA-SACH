@@ -44,7 +44,7 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 
 - [x] **Shop → Liên hệ nhân viên**. Khách đăng nhập nhắn tin từ mọi trang, kể cả khi chưa đặt hàng. Mỗi tài khoản có một lịch sử riêng. Khi muốn trả hàng, khách gửi mã đơn, tên sản phẩm, số lượng và lý do. Tin nhắn không tự tạo phiếu.
 - [x] **Admin → Bán hàng → Tin nhắn khách hàng**. Nhân viên kho, Quản lý và Admin mở trang riêng để tìm khách theo tên hoặc mã và trả lời. Biểu tượng trên thanh đầu trang dẫn tới hộp thư và hiển thị số khách **Chờ trả lời** (tin cuối do khách gửi). Trên điện thoại, dùng mũi tên quay lại danh sách. Khi chuyển giữa các khách trên trang, hệ thống giữ bản nháp riêng cho từng người. Bản nháp được xóa khi rời trang. Hộp thư và cuộc trò chuyện nhận cập nhật qua SSE và tự tải tin thiếu khi kết nối lại.
-- [x] **Lập phiếu trả hàng**. Nhân viên xác minh người liên hệ, mở đúng đơn và chọn kênh Chat, Điện thoại hoặc Trực tiếp. Kênh Chat yêu cầu có tin của chủ đơn từ lúc đặt hàng hoặc tin cũ của chính đơn đó. Nhân viên đối chiếu mã đơn và nội dung trước khi lập phiếu. Khách mua vãng lai được nhân viên tiếp nhận ngoài chat sau khi xác minh.
+- [x] **Lập phiếu trả hàng**. Nhân viên xác minh người liên hệ, mở đúng đơn và chọn kênh Chat, Điện thoại hoặc Trực tiếp. Kênh Chat yêu cầu có tin của chủ đơn từ lúc đặt hàng. Nhân viên đối chiếu mã đơn và nội dung trước khi lập phiếu. Khách mua vãng lai được nhân viên tiếp nhận ngoài chat sau khi xác minh.
 - [x] **Điều kiện**. Khi lập phiếu, đơn phải ở `DA_GIAO` hoặc `DA_HOAN_TAT`. Vận đơn mới nhất phải có mã, đã giao thành công và còn trong hạn 7 ngày kể từ `NGAY_GIAO_THANH_CONG`. Tự hoàn tất sau 24 giờ không đặt lại thời hạn. Chỉ tính phần còn lại sau khi trừ số lượng đang chờ duyệt hoặc đã duyệt.
 - [x] **Admin → Đơn hàng online → Việc cần xử lý → Chờ duyệt trả hàng**. Quản lý hoặc Admin quyết định toàn bộ phiếu một lần. Duyệt chuyển sang *Chờ nhận hàng trả*. Từ chối phải ghi lý do và giải phóng số lượng để lập lại nếu còn hạn. Sau hạn vẫn xử lý được phiếu đã lập đúng hạn.
 - [x] **Lịch sử**. Chủ đơn xem kết quả và phản hồi trong chi tiết đơn. Nhân viên xem thêm người lập, kênh tiếp nhận và người duyệt. Giữ nguyên đơn gốc, vận đơn, tiền và tồn kho. Trước khi vận hành, chốt cách tiếp nhận hàng trả và hoàn tiền trong khi chờ P1.3B–C.
@@ -136,7 +136,7 @@ Bắt đầu với **P1.3B**. Dùng phiếu `CHO_NHAN_HANG` và các dòng `CHI_
 
 | Phần việc | Điểm bắt đầu trong dự án |
 | --- | --- |
-| SQL Server | [Bảng và quyền](../database/script.sql), [thủ tục và báo cáo](../database/sql_objects.sql), [hướng dẫn nâng cấp CSDL đang dùng](ONLINE_DATABASE_SETUP.md) |
+| SQL Server | [Bảng và quyền](../database/script.sql), [thủ tục và báo cáo](../database/sql_objects.sql), [nâng cấp P1.3A](ONLINE_DATABASE_SETUP.md#cập-nhật-p13a), [rà soát BCNF và bảng dư](ONLINE_DATABASE_SETUP.md#rà-soát-3nf-và-bcnf) |
 | Chat toàn hệ thống | [API và SSE](../backend/routes/chat.py), [hộp chat](../web/src/SupportChat.tsx), [trang quản lý tin nhắn](../web/src/CustomerMessagesPage.tsx), [kiểm thử phân quyền và sự kiện](../tests/test_chat.py) |
 | Tiếp nhận và duyệt | [Dịch vụ](../backend/order_support.py), [lịch sử trả hàng](../web/src/OrderSupport.tsx), [lập và duyệt phiếu](../web/src/StaffReturns.tsx), [kiểm thử tích hợp](../tests/order_support_sql.py) |
 | API và quyền sở hữu đơn | [Shop](../backend/routes/storefront.py), [Admin](../backend/routes/online_orders.py) |

@@ -36,6 +36,28 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             self.assertTrue(declarations)
             self.assertEqual(len(declarations), len(set(declarations)))
 
+    def test_audit_inventory_matches_the_installation(self):
+        audit = (ROOT / "scripts" / "audit_schema.sql").read_text(encoding="utf-8-sig")
+        inventory = audit.split("SELECT TEN FROM (VALUES", 1)[1].split(") V(TEN)", 1)[0]
+        self.assertCountEqual(re.findall(r"\('([A-Z_]+)'\)", inventory),
+                              re.findall(r"CREATE TABLE dbo\.(\w+)", self.script))
+
+    def test_chat_has_one_owner_and_returns_store_the_order_only_in_the_header(self):
+        def table(name):
+            return self.script.split("CREATE TABLE dbo." + name + " (", 1)[1].split(");", 1)[0]
+
+        for old in ("TIN_NHAN_DON_ONLINE", "MADH_CU", "sp_GuiTinNhanDonOnline", "vw_TinNhanDonOnline"):
+            self.assertNotIn(old, self.script + self.objects)
+        messages = table("TIN_NHAN_HO_TRO")
+        self.assertIn("PRIMARY KEY (MATIN)", messages)
+        self.assertIn("REFERENCES dbo.KHACH_HANG(MAKH)", messages)
+        self.assertNotIn("MADH", messages)
+        self.assertIn("PRIMARY KEY (MAYC)", table("YEU_CAU_TRA_HANG_ONLINE"))
+        lines = table("CHI_TIET_TRA_HANG_ONLINE")
+        self.assertIn("PRIMARY KEY (MAYC, MASP)", lines)
+        self.assertIn("REFERENCES dbo.YEU_CAU_TRA_HANG_ONLINE(MAYC)", lines)
+        self.assertNotIn("MADH", lines)
+
     def test_online_install_keeps_counter_sales_tables_separate(self):
         self.assertNotRegex(
             self.script,

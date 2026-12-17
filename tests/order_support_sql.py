@@ -80,6 +80,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     case.assertEqual(manager.get(inbox).json()["items"][0]["preview"], answer["text"])
     conversation = shop.get(chat)
     case.assertNotIn("ci_warehouse", conversation.text)
+    case.assertEqual(set(conversation.json()["items"][0]), {"id", "text", "sender", "sent_at"})
     case.assertEqual([r["sender"] for r in conversation.json()["items"]], ["customer", "staff"])
     newer = shop.get(chat, params={"after": sent.json()["id"]}).json()
     case.assertEqual([r["text"] for r in newer["items"]], [answer["text"]])

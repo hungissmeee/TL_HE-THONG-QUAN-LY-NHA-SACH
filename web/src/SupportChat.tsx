@@ -4,7 +4,7 @@ import { newKey } from "./checkoutRetry";
 import "./support-chat.css";
 
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
-type Message = { id: number; text: string; sender: "customer" | "staff"; sent_at: string; legacy_order?: string };
+type Message = { id: number; text: string; sender: "customer" | "staff"; sent_at: string };
 type History = { customer_code: string; items: Message[]; more: boolean };
 export const staffBase = "/api/v1/chat/conversations";
 const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
@@ -231,7 +231,6 @@ export function Conversation({ api, code, staff = false, open, revision, onSent,
       {items.map(m => {
         const own = (m.sender === "staff") === staff;
         return <div key={m.id} className={"chat-bubble" + (own ? " own" : "")}>
-          {m.legacy_order && <small>Đơn {m.legacy_order}</small>}
           <p>{m.text}</p>
           <small>{stamp(m.sent_at)}{own && <Check size={13} aria-label="Đã gửi"/>}</small>
         </div>;

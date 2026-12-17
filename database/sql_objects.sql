@@ -70,8 +70,12 @@ GO
 IF OBJECT_ID(N'dbo.YEU_CAU_TRA_HANG_ONLINE', N'U') IS NULL
    OR OBJECT_ID(N'dbo.TIN_NHAN_HO_TRO', N'U') IS NULL
    OR OBJECT_ID(N'dbo.CHI_TIET_TRA_HANG_ONLINE', N'U') IS NULL
+   OR EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.CHI_TIET_TRA_HANG_ONLINE')
+              AND name = N'MADH')
+   OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.TIN_NHAN_HO_TRO')
+                  AND name = N'KHOA_GUI' AND is_nullable = 1)
 BEGIN
-    RAISERROR(N'Thiếu bảng chat hoặc trả hàng. Xem hướng dẫn P1.3A và khối CHAT trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
+    RAISERROR(N'Cần nâng cấp chat và trả hàng. Xem mục P1.3A trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
     SET NOEXEC ON;
     RETURN;
 END;
@@ -79,7 +83,7 @@ GO
 
 -- Shop không được đọc mã nhân viên hay tự khai người gửi.
 CREATE OR ALTER VIEW dbo.vw_TinNhanHoTro AS
-SELECT MAKH, MATIN, NOI_DUNG, NGAY_GUI, MADH_CU, CASE WHEN MANV IS NULL THEN 0 ELSE 1 END AS NHAN_VIEN
+SELECT MAKH, MATIN, NOI_DUNG, NGAY_GUI, CASE WHEN MANV IS NULL THEN 0 ELSE 1 END AS NHAN_VIEN
 FROM dbo.TIN_NHAN_HO_TRO;
 GO
 GRANT SELECT ON dbo.vw_TinNhanHoTro TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;
@@ -111,14 +115,15 @@ BEGIN
     -- Tuần tự hóa cả tin đầu tiên và các lần thử lại trong cùng một hội thoại.
     SELECT @Khach = MAKH FROM dbo.KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
     WHERE MAKH = @MaKH AND TRANGTHAI = 'HOAT_DONG' AND MATKHAU_HASH IS NOT NULL;
-    IF @Khach IS NULL OR (@MaNV IS NOT NULL AND NOT EXISTS (
+    IF NULLIF(@Khoa, '') IS NULL SET @KetQua = 'conflict';
+    ELSE IF @Khach IS NULL OR (@MaNV IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM dbo.TIN_NHAN_HO_TRO WHERE MAKH = @Khach AND MANV IS NULL
     )) SET @KetQua = 'missing';
     ELSE IF EXISTS (SELECT 1 FROM dbo.TIN_NHAN_HO_TRO
-                    WHERE MAKH = @Khach AND KHOA_GUI = @Khoa AND MADH_CU IS NULL)
+                    WHERE MAKH = @Khach AND KHOA_GUI = @Khoa)
     BEGIN
         SELECT @MaTin = MATIN FROM dbo.TIN_NHAN_HO_TRO
-        WHERE MAKH = @Khach AND KHOA_GUI = @Khoa AND MADH_CU IS NULL
+        WHERE MAKH = @Khach AND KHOA_GUI = @Khoa
           AND NOI_DUNG COLLATE Latin1_General_100_BIN2 = @NoiDung
           AND (MANV = @MaNV OR (MANV IS NULL AND @MaNV IS NULL));
         SET @KetQua = CASE WHEN @MaTin IS NULL THEN 'conflict' ELSE 'replay' END;
@@ -179,7 +184,7 @@ BEGIN
     ELSE IF @Kenh = 'CHAT' AND NOT EXISTS (
         SELECT 1 FROM dbo.DON_HANG_ONLINE D JOIN dbo.TIN_NHAN_HO_TRO T ON T.MAKH = D.MAKH
         WHERE D.MADH = @MADH AND T.MANV IS NULL
-          AND (T.MADH_CU = @MADH OR (T.MADH_CU IS NULL AND T.NGAY_GUI >= D.NGAYDAT))
+          AND T.NGAY_GUI >= D.NGAYDAT
     ) SET @KetQua = 'no_contact';
     ELSE IF NOT EXISTS (SELECT 1 FROM @Dong)
         OR EXISTS (SELECT MASP FROM @Dong GROUP BY MASP HAVING COUNT(*) > 1)
@@ -189,8 +194,8 @@ BEGIN
             OUTER APPLY (
                 SELECT SUM(T.SOLUONG) AS DA_YEU_CAU
                 FROM dbo.CHI_TIET_TRA_HANG_ONLINE T
-                JOIN dbo.YEU_CAU_TRA_HANG_ONLINE Y ON Y.MADH = T.MADH AND Y.MAYC = T.MAYC
-                WHERE T.MADH = @MADH AND T.MASP = C.MASP AND Y.TRANGTHAI <> 'TU_CHOI'
+                JOIN dbo.YEU_CAU_TRA_HANG_ONLINE Y ON Y.MAYC = T.MAYC
+                WHERE Y.MADH = @MADH AND T.MASP = C.MASP AND Y.TRANGTHAI <> 'TU_CHOI'
             ) A
             WHERE C.MASP IS NULL OR D.SOLUONG IS NULL OR D.SOLUONG < 1
                OR D.SOLUONG > C.SOLUONG - COALESCE(A.DA_YEU_CAU, 0)
@@ -200,8 +205,8 @@ BEGIN
         INSERT dbo.YEU_CAU_TRA_HANG_ONLINE (MADH, MANV_LAP, KHOA_GUI, DAU_VAN_TAY, LY_DO, NGAY_YEU_CAU, KENH)
             VALUES (@MADH, USER_NAME(), @Khoa, @DauVanTay, @LyDo, @BayGio, @Kenh);
         SET @MaYC = SCOPE_IDENTITY();
-        INSERT dbo.CHI_TIET_TRA_HANG_ONLINE (MADH, MAYC, MASP, SOLUONG)
-            SELECT @MADH, @MaYC, C.MASP, D.SOLUONG FROM @Dong D
+        INSERT dbo.CHI_TIET_TRA_HANG_ONLINE (MAYC, MASP, SOLUONG)
+            SELECT @MaYC, C.MASP, D.SOLUONG FROM @Dong D
             JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = @MADH AND C.MASP = D.MASP;
     END;
     COMMIT TRANSACTION;
@@ -597,6 +602,44 @@ GO
 /* =========================================================
    2. TRIGGERS - DATA INTEGRITY
    ========================================================= */
+
+-- MADH chỉ nằm trên phiếu trả. Bảo vệ liên kết với dòng đặt hàng ở cả ba hướng ghi.
+CREATE OR ALTER TRIGGER dbo.trg_ChiTietTraOnline_KiemTraDong
+ON dbo.CHI_TIET_TRA_HANG_ONLINE AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM inserted I
+        JOIN dbo.YEU_CAU_TRA_HANG_ONLINE Y WITH (HOLDLOCK) ON Y.MAYC = I.MAYC
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_DON_HANG_ONLINE C WITH (HOLDLOCK)
+                          WHERE C.MADH = Y.MADH AND C.MASP = I.MASP)
+    ) THROW 51025, N'Sản phẩm trả không thuộc đơn hàng của phiếu.', 1;
+END;
+GO
+CREATE OR ALTER TRIGGER dbo.trg_TraOnline_GiuDonGoc
+ON dbo.YEU_CAU_TRA_HANG_ONLINE AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF UPDATE(MADH) AND EXISTS (
+        SELECT 1 FROM inserted I JOIN deleted D ON D.MAYC = I.MAYC WHERE D.MADH <> I.MADH
+    ) THROW 51026, N'Không thể chuyển phiếu trả sang đơn khác.', 1;
+END;
+GO
+CREATE OR ALTER TRIGGER dbo.trg_ChiTietDonOnline_GiuDongDaTra
+ON dbo.CHI_TIET_DON_HANG_ONLINE AFTER UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM deleted D
+        JOIN dbo.YEU_CAU_TRA_HANG_ONLINE Y WITH (HOLDLOCK) ON Y.MADH = D.MADH
+        JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T WITH (HOLDLOCK) ON T.MAYC = Y.MAYC AND T.MASP = D.MASP
+        WHERE NOT EXISTS (SELECT 1 FROM inserted I WHERE I.MADH = D.MADH AND I.MASP = D.MASP)
+    ) THROW 51027, N'Không thể xóa dòng đặt hàng đã có phiếu trả.', 1;
+END;
+GO
 
 -- Hai nhóm sản phẩm loại trừ nhau, kể cả khi nhập dữ liệu trực tiếp nhiều dòng.
 CREATE OR ALTER TRIGGER dbo.trg_Sach_KiemTraLoai
