@@ -8,6 +8,7 @@ from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
+from uvicorn.config import LOGGING_CONFIG
 
 from backend.online_order_expiry import run_online_order_expiry_worker
 
@@ -34,9 +35,13 @@ def main() -> None:
     )
     expiry_worker.start()
 
+    # Show safe carrier diagnostics alongside access logs and retain the application's file log.
+    loggers = {**LOGGING_CONFIG["loggers"],
+               "bookstore.ghn": {"handlers": ["default"], "level": "WARNING", "propagate": True}}
     try:
         uvicorn.run(
             "backend.app:app",
+            log_config={**LOGGING_CONFIG, "loggers": loggers},
             host=os.getenv("BOOKSTORE_API_HOST", "127.0.0.1"),
             port=int(os.getenv("BOOKSTORE_API_PORT", "8000")),
             workers=workers,

@@ -228,6 +228,40 @@ class GhnTests(unittest.TestCase):
             self.assertNotIn("OTHER_GHN_CODE", error.exception.detail)
             self.assertNotIn("private", error.exception.detail)
 
+    def test_web_quote_reports_provider_code_and_stale_settings_only_to_the_backend(self):
+        saved = dict(self.env, BOOKSTORE_GHN_SHOP_ID="56789", BOOKSTORE_GHN_TOKEN="other-private-token")
+        response = httpx.Response(400, json={"code": 400, "code_message": "TEST_GHN_REJECTION",
+                                            "message": self.payload.address_detail, "code_message_value": "private"})
+        with (patch("backend.ghn.destination", return_value=("City", "Ward", {})),
+              patch("backend.ghn.dotenv_values", return_value=saved),
+              patch("backend.ghn.httpx.request", return_value=response) as send,
+              self.assertLogs("bookstore.ghn", level="WARNING") as logs,
+              self.assertRaises(ghn.RejectedRequest) as failure):
+            self.quote()
+        send.assert_called_once()
+        self.assertEqual(send.call_args.kwargs["headers"]["ShopId"], str(self.config.shop_id))
+        self.assertEqual(failure.exception.status_code, 502)
+        message = logs.output[0]
+        for text in ("TEST_GHN_REJECTION", "BOOKSTORE_GHN_SHOP_ID", "BOOKSTORE_GHN_TOKEN"):
+            self.assertIn(text, message)
+            self.assertNotIn(text, failure.exception.detail)
+        self.assertIn("tính phí | HTTP 400", message)
+        for value in ("private", self.config.token, str(self.config.shop_id), "56789",
+                      self.payload.address_detail, self.config.webhook_secret):
+            self.assertNotIn(value, message)
+
+    def test_web_quote_identifies_lookup_errors_even_if_env_is_unreadable(self):
+        response = httpx.Response(403, json={"code": 403, "code_message": "private data"})
+        with (patch("backend.ghn.dotenv_values", side_effect=PermissionError("private")),
+              patch("backend.ghn.httpx.request", return_value=response),
+              self.assertLogs("bookstore.ghn", level="WARNING") as logs,
+              self.assertRaises(ghn.RejectedRequest) as failure):
+            self.quote()
+        self.assertIn("tra tỉnh/thành | HTTP 403", logs.output[0])
+        self.assertIn("không đọc được .env", logs.output[0])
+        self.assertNotIn("private", logs.output[0])
+        self.assertEqual(failure.exception.status_code, 502)
+
     def test_list_shops_needs_only_a_token_and_shows_active_shop_ids_locally(self):
         response = httpx.Response(200, json={"code": 200, "data": {"shops": [
             {"_id": 42, "client_id": 99999, "status": 1, "address": "private"},

@@ -14,7 +14,10 @@ from decimal import Decimal
 from functools import lru_cache
 
 import httpx
+from dotenv import dotenv_values
 from fastapi import HTTPException
+
+from backend import PROJECT_ROOT
 
 GATEWAYS = {
     "staging": "https://dev-online-gateway.ghn.vn/shiip/public-api",
@@ -101,6 +104,7 @@ class RejectedRequest(HTTPException):
 
     def __init__(self, path, status, result):
         self.http_status = status
+        self.operation = OPERATIONS.get(path, "xử lý yêu cầu")
         code = result.get("code_message")
         code = code.strip() if isinstance(code, str) else ""
         self.ghn_code = code if len(code) <= 80 and re.fullmatch(r"[A-Z]+(?:_[A-Z0-9]+)+|UNAUTHORIZED", code) else None
@@ -302,13 +306,47 @@ def calculate_fee(config, route, package, subtotal: int, payment_method: str) ->
     raise HTTPException(503, "Phí thu hộ GHN thay đổi. Vui lòng lấy lại phí.")
 
 
+def _quote_config_status(config: Config) -> str:
+    """Compare with the file only for diagnostics. Never silently switch the active shop."""
+    try:
+        saved = dotenv_values(PROJECT_ROOT / ".env", encoding="utf-8-sig", interpolate=False)
+    except (OSError, UnicodeError):
+        return "không đọc được .env"
+    fields = {
+        "BOOKSTORE_GHN_ENV": config.environment,
+        "BOOKSTORE_GHN_SHOP_ID": str(config.shop_id),
+        "BOOKSTORE_GHN_TOKEN": config.token,
+    }
+    different = []
+    checked = 0
+    for key, value in fields.items():
+        raw = (saved.get(key) or "").strip()
+        if not raw or "${" in raw:
+            continue
+        checked += 1
+        if key == "BOOKSTORE_GHN_ENV":
+            raw = raw.lower()
+        if raw != value:
+            different.append(key)
+    if different:
+        return "khác .env ở " + ", ".join(different) + ". Kiểm tra biến môi trường và khởi động lại backend."
+    return "khớp .env" if checked == len(fields) else "chưa đối chiếu đủ cấu hình trong .env"
+
+
 def quote(config, payload, cart, session_hash, province_name, ward_name):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"])
-    province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
     subtotal = int(cart["subtotal"])
-    fee = calculate_fee(config, route, package, subtotal, payload.payment_method)
+    try:
+        province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
+        fee = calculate_fee(config, route, package, subtotal, payload.payment_method)
+    except RejectedRequest as exc:
+        # The web access log only shows BookHub's status, which may differ from GHN's.
+        logger.warning("[GHN] Shop | %s | %s | HTTP %s | code_message = %s | %s",
+                       config.environment, exc.operation, exc.http_status, exc.ghn_code or "không có mã chuẩn",
+                       _quote_config_status(config))
+        raise
     expires = int(time.time()) + QUOTE_SECONDS
     info = [expires, fee, province, ward, package]
     token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)

@@ -67,6 +67,14 @@ BookHub chờ tối đa 20 giây cho mỗi lần đọc phản hồi tính phí.
 
 Sau khi sửa `.env`, khởi động lại backend. Khi báo lỗi, chỉ gửi các dòng `[GHN]` từ lệnh kiểm tra. Giữ kín Token, OTP, tệp cấu hình và phản hồi thô của nhà vận chuyển.
 
+## Có phí mẫu nhưng web báo 502
+
+Lệnh `python -m backend.check_ghn --api` mở một tiến trình mới. Backend đang chạy có thể vẫn dùng mã nguồn hoặc cấu hình cũ. Trong cửa sổ backend, nhấn Ctrl+C rồi chạy `python -m backend` tại đúng thư mục vừa kiểm tra với cùng môi trường Python. Có thể giữ nguyên Caddy và Admin.
+
+1. Lấy lại phí với giỏ hàng hiện tại. Nếu GHN từ chối, xem dòng `[GHN] Shop` ngay trên cửa sổ backend. Dòng này ghi bước gọi, HTTP của GHN và mã lỗi. Mã 502 trong nhật ký truy cập là trạng thái BookHub trả về trình duyệt.
+2. Nếu dòng này báo `khác .env`, kiểm tra các biến được nêu tên trong môi trường chạy backend. Biến đã đặt ở tiến trình được ưu tiên hơn giá trị trong tệp. Backend không tự đổi cửa hàng khi đang chạy.
+3. Nếu cấu hình khớp, có thể thử riêng thao tác **Lấy phí GHN** với COD và địa chỉ mẫu `15 Thùy Vân, Phường Vũng Tàu, Hồ Chí Minh`. Giữ nguyên giỏ hàng, không đặt đơn. Nếu chỉ địa chỉ mẫu lấy được phí, kiểm tra tuyến và cách ghi địa chỉ giao thật. Khôi phục địa chỉ giao thật trước khi đặt hàng.
+
 ## Kiểm tra từ giỏ hàng đến giao hàng
 
 - Trong Shop chọn một sản phẩm còn hàng, điền địa chỉ hai cấp và số nhà, tên đường. Chọn cách thanh toán và nhấn **Lấy phí GHN**. Báo giá hiệu lực 10 phút, gắn với phiên, giỏ, địa chỉ và phương thức thanh toán. Đổi phường hoặc chuyển COD sang VNPay phải lấy lại phí. Khi không xác định được địa chỉ duy nhất, kiểm tra lại địa chỉ và lấy phí lần nữa.
