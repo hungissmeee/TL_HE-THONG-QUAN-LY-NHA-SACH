@@ -11,10 +11,25 @@ Bỏ `--demo` nếu chỉ cần danh mục. Khi có `--demo`, nhập mật khẩ
 ## Nhập bằng SQL Server Management Studio
 
 1. Chọn đúng CSDL đã cài `database/script.sql` và `database/sql_objects.sql`. Không chạy lại trình cài mới trên CSDL đang sử dụng. Sao lưu trước khi nạp.
-2. Mở `01_BookHub_DanhMuc.sql` và chạy toàn bộ. File dùng CSDL đang chọn. Mã nội bộ từ SPBH0001 đến SPBH0500. Giá nhập, thuế và tồn khởi tạo bằng 0. Sản phẩm được bật hiển thị online. Kiểm tra giá, thuế và quyền dùng ảnh trước khi bán.
-3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu đi kèm dùng một cặp mã từ [ví dụ GHN staging](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) cho Hồ Chí Minh và Phường Vũng Tàu. Tạo lại file 02 từ mẫu mới để dùng với cấu trúc hai cấp. File cũ dùng mã xã quốc gia cần được chuyển đổi riêng.
+2. Mở `01_BookHub_DanhMuc.sql` và chạy toàn bộ. File dùng CSDL đang chọn. Mã nội bộ từ SP001 đến SP500. Giá nhập, thuế và tồn khởi tạo bằng 0. Sản phẩm được bật hiển thị online. Kiểm tra giá, thuế và quyền dùng ảnh trước khi bán.
+3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu đi kèm dùng một cặp mã từ [ví dụ GHN staging](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) cho Hồ Chí Minh và Phường Vũng Tàu. Đơn hàng sao chép mã và tên tỉnh, phường cùng địa chỉ chi tiết tại lúc tạo đơn. Mã vận đơn và giao dịch của nhà cung cấp mang dấu DEMO- để nhận biết dữ liệu mô phỏng.
 
-Hai file dùng giao dịch riêng. Khi đã nạp đủ, chạy lại sẽ bỏ qua. Khi phát hiện trùng một phần, hãy kiểm tra thông báo và dữ liệu hiện có. File 02 dừng nếu các sản phẩm đã có biến động hoặc thay đổi giá. Mật khẩu tài khoản cũ không được đặt lại. Nếu không có hồ sơ admin, bỏ qua phân công ca và phiếu đổi trả cần mã nhân viên. Không sửa bảng nhân viên.
+Hai file dùng giao dịch riêng. Khi đã nạp đủ, chạy lại đúng hai file sẽ bỏ qua. Mỗi lần xuất mới tạo bộ mã khách và đơn khác nhau. Chỉ dùng file 02 trên bản cài mới sau file 01, trước khi thêm nhà cung cấp, khuyến mãi hoặc chứng từ. Khi phát hiện trùng một phần, hãy kiểm tra thông báo và dữ liệu hiện có. File 02 dừng nếu các sản phẩm đã có biến động hoặc thay đổi giá. Mật khẩu tài khoản cũ không được đặt lại. Nếu không có hồ sơ admin, bỏ qua phân công ca và phiếu đổi trả cần mã nhân viên. Không sửa bảng nhân viên.
+
+## Mã sinh trên bản cài mới
+
+| Đối tượng | Mã mẫu | Mã tiếp theo |
+| --- | --- | --- |
+| Sản phẩm | SP001 – SP500 | SP501 |
+| Nhà cung cấp | NCC001 – NCC005 | NCC006 |
+| Khuyến mãi | KM000001 – KM000003 | KM000004 |
+| Phiếu nhập | PN000001 – PN000025 | PN000026 |
+| Hóa đơn | HD000001 – HD000600 | HD000601 |
+| Phiếu đổi trả khi có hồ sơ admin | PDT000001 – PDT000030 | PDT000031 |
+
+Tác giả, thể loại, nhà xuất bản, thương hiệu và danh mục sách lần lượt dùng tiền tố TG, TL, NXB, TH, DMS và tối thiểu ba chữ số. Nếu đã có tên đang sử dụng thì giữ mã cũ. Mã mới nối tiếp số lớn nhất, kể cả mã đã xóa mềm.
+
+Mã khách gồm KH và 18 ký tự đầu của UUID4 dạng hex viết hoa. Mã đơn online gồm DH và 20 ký tự đầu theo cùng quy tắc. SQL Server tự cấp các khóa IDENTITY.
 
 ## Nguồn danh mục
 

@@ -1,7 +1,7 @@
 /*
     BOOKHUB 02 | CHỈ DÙNG TRÊN BẢN SAO THỬ NGHIỆM SAU FILE 01
     150 khách mẫu có chung mật khẩu thử nghiệm, email thuộc miền .test.
-    Các địa chỉ, chi phí, tồn kho, chứng từ và giao dịch đều mô phỏng.
+    Địa chỉ dùng mã GHN staging. Số nhà, chi phí, tồn kho, chứng từ và giao dịch đều mô phỏng.
     Tắt kết nối thanh toán, gửi thư, giao hàng thật trong môi trường thử nghiệm.
     Chỉ đọc mã admin nếu có. Không tạo hay sửa nhân viên, login, phiên hoặc token.
 */
@@ -14,11 +14,18 @@
     INSERT @K VALUES
 /*CUSTOMERS*/;
 
+    DECLARE @MaDon TABLE (n int PRIMARY KEY, MADH varchar(22) UNIQUE);
+    INSERT @MaDon VALUES
+/*ORDER_CODES*/;
+
+    -- Nhận diện đúng bộ mẫu, kể cả khi đã phát sinh thêm chứng từ sau lần nạp đầu.
     IF (SELECT COUNT(*) FROM @K k JOIN dbo.KHACH_HANG h WITH (UPDLOCK,HOLDLOCK)
         ON h.MAKH=k.MAKH AND h.EMAIL=k.Email) = 150
-       AND (SELECT COUNT(*) FROM dbo.PHIEU_NHAP WHERE MAPN LIKE 'PNBH%')=25
-       AND (SELECT COUNT(*) FROM dbo.HOA_DON WHERE MAHD LIKE 'HDBH%')=600
-       AND (SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'DHBH%')=300
+       AND (SELECT COUNT(*) FROM @MaDon o JOIN dbo.DON_HANG_ONLINE d ON d.MADH=o.MADH
+            JOIN @K k ON k.n=1+(o.n-1)%150 AND k.MAKH=d.MAKH)=300
+       AND (SELECT COUNT(*) FROM dbo.PHIEU_NHAP WHERE MAPN BETWEEN 'PN000001' AND 'PN000025'
+            AND SHDNCC LIKE 'DEMO-%')=25
+       AND (SELECT COUNT(*) FROM dbo.HOA_DON WHERE MAHD BETWEEN 'HD000001' AND 'HD000600')=600
     BEGIN
         COMMIT TRANSACTION;
         PRINT N'Dữ liệu thử nghiệm đã được nạp. Không đặt lại mật khẩu, tồn kho hay giao dịch.';
@@ -37,6 +44,14 @@
     IF NOT EXISTS (SELECT 1 FROM sys.triggers WHERE object_id=OBJECT_ID(N'dbo.trg_CTHD_TruTonKho') AND is_disabled=0)
         THROW 52112, N'Cần cài đầy đủ database/sql_objects.sql và bật trigger trừ tồn.', 1;
 
+    -- Chỉ nạp chứng từ vào bản thử nghiệm mới. Không trộn với nghiệp vụ đã có.
+    IF EXISTS (SELECT 1 FROM dbo.PHIEU_NHAP WITH (UPDLOCK,HOLDLOCK))
+       OR EXISTS (SELECT 1 FROM dbo.HOA_DON WITH (UPDLOCK,HOLDLOCK))
+       OR EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK,HOLDLOCK))
+       OR EXISTS (SELECT 1 FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK,HOLDLOCK))
+       OR EXISTS (SELECT 1 FROM dbo.CHUONG_TRINH_KM WITH (UPDLOCK,HOLDLOCK))
+        THROW 52117, N'Cần bản cài mới sau file 01, chưa có chứng từ, nhà cung cấp hoặc khuyến mãi.', 1;
+
     DECLARE @nv varchar(20)=(SELECT MANV FROM dbo.NHAN_VIEN WHERE MANV='admin');
     DECLARE @today date=CONVERT(date,DATEADD(hour,7,@now));
     DECLARE @days TABLE (n int PRIMARY KEY, Ngay date UNIQUE);
@@ -50,7 +65,7 @@
     IF @@ROWCOUNT <> 60 THROW 52113, N'Không đủ ngày trống để tạo ca mô phỏng.', 1;
     DECLARE @first datetime=(SELECT MIN(Ngay) FROM @days);
 
-    -- Mỗi khách có một địa chỉ mặc định theo danh mục xã/phường đang dùng.
+    -- Mỗi khách có một địa chỉ mặc định hai cấp trên GHN staging.
     INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,SDT,MATKHAU_HASH,EMAIL_DA_XAC_THUC,YEU_CAU_XAC_THUC_EMAIL,NGAYTAO)
     SELECT MAKH,Ten,Email,SDT,MatKhau,1,0,DATEADD(day,-10-n%45,@first) FROM @K;
     -- Cặp mã staging trong ví dụ GHN v3. Chỉ số nhà và thông tin khách là mô phỏng.
@@ -64,21 +79,29 @@
     FROM @K;
 
     -- 25 phiếu nhập, mỗi phiếu 20 mặt hàng. Chỉ phiếu nhập cấp tồn đầu.
+    DECLARE @NCC TABLE (n int PRIMARY KEY, Ma varchar(20) UNIQUE);
+    INSERT @NCC SELECT n, 'NCC'+RIGHT('000'+CONVERT(varchar(3),n),3) FROM @P WHERE n<=5;
     INSERT dbo.NHA_CUNG_CAP(MANCC,TENNCC)
-    SELECT CONCAT('NCCBH',n), CONCAT(N'[Mẫu] Nhà cung cấp ',n) FROM @P WHERE n<=5;
-    INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,SHDNCC,MANV,MANCC,TRANGTHAI)
-    SELECT CONCAT('PNBH',n),DATEADD(hour,4*n,DATEADD(day,-6,@first)),N'Nhập hàng',
-           CONCAT('DEMO-',n),@nv,CONCAT('NCCBH',1+(n-1)%5),1 FROM @P WHERE n<=25;
-    INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT)
-    SELECT CONCAT('PNBH',1+(n-1)/20),MASP,ROUND(Gia*(60+n%13)/100.0,-2),45+n*37%81,0 FROM @P;
-    UPDATE s SET s.GIANHAP=d.DONGIA,s.SLTON=d.SOLUONG
-    FROM dbo.SAN_PHAM s JOIN @P p ON s.MASP=p.MASP
-    JOIN dbo.CHI_TIET_PHIEU_NHAP d ON d.MASP=p.MASP AND d.MAPN=CONCAT('PNBH',1+(p.n-1)/20);
+    SELECT Ma, CONCAT(N'[Mẫu] Nhà cung cấp ',n) FROM @NCC;
 
-    -- Ca và hóa đơn dùng giờ Việt Nam. Không gán hóa đơn cho nhân viên khác nếu không có admin.
+    DECLARE @PN TABLE (n int PRIMARY KEY, Ma varchar(20) UNIQUE);
+    INSERT @PN SELECT n, 'PN'+RIGHT('000000'+CONVERT(varchar(6),n),6) FROM @P WHERE n<=25;
+    INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,SHDNCC,MANV,MANCC,TRANGTHAI)
+    SELECT pn.Ma,DATEADD(hour,4*pn.n,DATEADD(day,-6,@first)),N'Nhập hàng',
+           CONCAT('DEMO-',pn.n),@nv,ncc.Ma,1 FROM @PN pn JOIN @NCC ncc ON ncc.n=1+(pn.n-1)%5;
+    INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT)
+    SELECT pn.Ma,p.MASP,ROUND(p.Gia*(60+p.n%13)/100.0,-2),45+p.n*37%81,0
+    FROM @P p JOIN @PN pn ON pn.n=1+(p.n-1)/20;
+    UPDATE s SET s.GIANHAP=d.DONGIA,s.SLTON=d.SOLUONG
+    FROM dbo.SAN_PHAM s JOIN dbo.CHI_TIET_PHIEU_NHAP d ON d.MASP=s.MASP
+    JOIN @PN pn ON pn.Ma=d.MAPN;
+
+    -- Ca và hóa đơn dùng giờ Việt Nam. Chỉ gắn với admin nếu đã có hồ sơ.
+    DECLARE @KM TABLE (n int PRIMARY KEY, Ma varchar(20) UNIQUE);
+    INSERT @KM SELECT n, 'KM'+RIGHT('000000'+CONVERT(varchar(6),n),6) FROM @P WHERE n<=3;
     INSERT dbo.CHUONG_TRINH_KM(MAKM,TYLEGIAM,TENKM,NGAYBD,NGAYKT)
-    SELECT CONCAT('KMBH',n),n*5,CONCAT(N'[Mẫu] Giảm ',n*5,N'%'),@first,DATEADD(second,-1,CAST(@today AS datetime))
-    FROM @P WHERE n<=3;
+    SELECT Ma,n*5,CONCAT(N'[Mẫu] Giảm ',n*5,N'%'),@first,DATEADD(second,-1,CAST(@today AS datetime))
+    FROM @KM;
     DECLARE @shifts TABLE (MACA int PRIMARY KEY, Ngay date, Ca int);
     INSERT dbo.CA_LAM_VIEC(SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA,TMCUOICA)
     OUTPUT inserted.MACA,inserted.NGAYLAM,inserted.SOCA INTO @shifts
@@ -88,13 +111,14 @@
 
     DECLARE @H TABLE(n int PRIMARY KEY, MAHD varchar(20) UNIQUE, MACA int, Ngay datetime);
     INSERT @H
-    SELECT z.n,CONCAT('HDBH',z.n),s.MACA,
+    SELECT z.n,'HD'+RIGHT('000000'+CONVERT(varchar(6),z.n),6),s.MACA,
         DATEADD(minute,480+(s.Ca-1)*360+v.stt*60,CAST(s.Ngay AS datetime))
     FROM @shifts s JOIN @days d ON d.Ngay=s.Ngay
     CROSS JOIN (VALUES (1),(2),(3),(4),(5)) v(stt)
     CROSS APPLY (VALUES ((d.n-1)*10+(s.Ca-1)*5+v.stt)) z(n);
     INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV,MAKM,MACA)
-    SELECT MAHD,Ngay,0,1,@nv,CASE WHEN n%4=0 THEN CONCAT('KMBH',1+n%3) END,MACA FROM @H;
+    SELECT h.MAHD,h.Ngay,0,1,@nv,km.Ma,h.MACA
+    FROM @H h LEFT JOIN @KM km ON h.n%4=0 AND km.n=1+h.n%3;
     -- Trigger của ứng dụng tự trừ hàng bán tại quầy.
     INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
     SELECT h.MAHD,p.MASP,p.Gia,1+(h.n+v.stt)%2,0,s.GIANHAP FROM @H h
@@ -109,7 +133,7 @@
         DECLARE @R TABLE (Ma varchar(20) PRIMARY KEY, HD varchar(20), SP varchar(20),
                           Doi int, Hoan decimal(15,2), Ngay datetime);
         INSERT @R
-        SELECT CONCAT('PDTBH',h.n),h.MAHD,p.MASP,(h.n/20)%2,
+        SELECT 'PDT'+RIGHT('000000'+CONVERT(varchar(6),h.n/20),6),h.MAHD,p.MASP,(h.n/20)%2,
             CASE WHEN (h.n/20)%2=1 THEN 0 ELSE ROUND(p.Gia*(100-COALESCE(t.TYLEGIAM,0))/100,2) END,
             DATEADD(minute,25,h.Ngay)
         FROM @H h JOIN @P p ON p.n=1+(h.n*37)%500
@@ -131,7 +155,7 @@
     DECLARE @O TABLE(n int PRIMARY KEY, MADH varchar(24) UNIQUE, MAKH varchar(20), K int,
         Ngay datetime2(3), TT varchar(30), ThanhToan varchar(30), PT varchar(8), Phi int);
     INSERT @O
-    SELECT p.n,CONCAT('DHBH',RIGHT('0000'+CONVERT(varchar(4),p.n),4)),c.MAKH,v.K,
+    SELECT p.n,p.MADH,c.MAKH,v.K,
         CASE WHEN v.K=16 THEN DATEADD(minute,-p.n,@now)
              WHEN v.K IN (13,14,15) THEN DATEADD(minute,-300-p.n,@now)
              WHEN v.K=12 THEN DATEADD(day,-2,@now)
@@ -145,7 +169,7 @@
              WHEN v.K<=12 AND v.K%2=0 THEN 'COD_DA_THU' ELSE 'THANH_CONG' END,
         CASE WHEN v.K%2=0 OR v.K=13 THEN 'COD' ELSE 'VNPAY' END,
         CASE p.n%3 WHEN 0 THEN 0 WHEN 1 THEN 15000 ELSE 25000 END
-    FROM @P p JOIN @K c ON c.n=1+(p.n-1)%150 CROSS APPLY (VALUES (p.n%20)) v(K) WHERE p.n<=300;
+    FROM @MaDon p JOIN @K c ON c.n=1+(p.n-1)%150 CROSS APPLY (VALUES (p.n%20)) v(K);
 
     INSERT dbo.DON_HANG_ONLINE(MADH,MAKH,NGAYDAT,TRANGTHAI,TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,EMAIL_NGUOI_NHAN,GHN_PROVINCE_ID,GHN_WARD_ID,TINH_THANH,PHUONG_XA,

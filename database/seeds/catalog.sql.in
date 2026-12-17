@@ -3,7 +3,7 @@
     380 tập truyện tranh, 90 sách khác, 30 văn phòng phẩm.
     Mỗi dòng có URL nguồn. Khi có tên biến thể, giá là giá niêm yết tham khảo
     của trang nhiều tập. Năm là năm trên biến thể hoặc lần in được công bố.
-    Phân loại do người biên soạn gán. Mã SPBH là mã nội bộ, không phải mã vạch.
+    Phân loại do người biên soạn gán. Mã sản phẩm từ SP001 đến SP500 theo quy tắc của BookHub.
     Mặc định tồn, giá nhập và VAT bằng 0. Rà soát thuế và giá trước khi kinh doanh.
     Không phát sinh khách hàng, nhân viên hay giao dịch.
 */
@@ -51,18 +51,30 @@
         UNION SELECT 'DMS', DanhMuc FROM @P WHERE NXB IS NOT NULL
         UNION SELECT 'TG', a.value FROM @P p CROSS APPLY STRING_SPLIT(p.TacGia,N'|') a
     ), HienCo AS (
-        SELECT 'NXB' Loai, TENNXB Ten, MANXB Ma FROM dbo.NHA_XUAT_BAN WHERE IS_DELETED=0
-        UNION ALL SELECT 'TH', TENTH, MATH FROM dbo.THUONG_HIEU WHERE IS_DELETED=0
-        UNION ALL SELECT 'TL', TENTL, MATL FROM dbo.THE_LOAI WHERE IS_DELETED=0
-        UNION ALL SELECT 'DMS', TENDMS, MADMS FROM dbo.DANH_MUC_SACH WHERE IS_DELETED=0
-        UNION ALL SELECT 'TG', TENTG, MATG FROM dbo.TAC_GIA WHERE IS_DELETED=0
+        SELECT 'NXB' Loai, TENNXB Ten, MANXB Ma, IS_DELETED FROM dbo.NHA_XUAT_BAN WITH (UPDLOCK,HOLDLOCK)
+        UNION ALL SELECT 'TH', TENTH, MATH, IS_DELETED FROM dbo.THUONG_HIEU WITH (UPDLOCK,HOLDLOCK)
+        UNION ALL SELECT 'TL', TENTL, MATL, IS_DELETED FROM dbo.THE_LOAI WITH (UPDLOCK,HOLDLOCK)
+        UNION ALL SELECT 'DMS', TENDMS, MADMS, IS_DELETED FROM dbo.DANH_MUC_SACH WITH (UPDLOCK,HOLDLOCK)
+        UNION ALL SELECT 'TG', TENTG, MATG, IS_DELETED FROM dbo.TAC_GIA WITH (UPDLOCK,HOLDLOCK)
+    ), Moc AS (
+        -- sp_ThemDanhMuc tính cả mã của bản ghi đã xóa mềm khi lấy số lớn nhất.
+        SELECT Loai, MAX(TRY_CONVERT(bigint, SUBSTRING(Ma,LEN(Loai)+1,18))) SoCuoi
+        FROM HienCo WHERE UPPER(LEFT(Ma,LEN(Loai)))=Loai GROUP BY Loai
+    ), Ghep AS (
+        SELECT c.Loai, c.Ten, MIN(h.Ma) Ma
+        FROM CanDung c LEFT JOIN HienCo h ON h.Loai=c.Loai AND h.Ten=c.Ten AND h.IS_DELETED=0
+        GROUP BY c.Loai,c.Ten
+    ), Moi AS (
+        SELECT g.Loai, g.Ten, COALESCE(m.SoCuoi,0) +
+               ROW_NUMBER() OVER(PARTITION BY g.Loai ORDER BY g.Ten) So
+        FROM Ghep g LEFT JOIN Moc m ON m.Loai=g.Loai WHERE g.Ma IS NULL
     )
-    INSERT @D
-    SELECT c.Loai, c.Ten, COALESCE(MIN(h.Ma),CONCAT(c.Loai,'BH',
-           RIGHT('000'+CONVERT(varchar(4),ROW_NUMBER() OVER(PARTITION BY c.Loai ORDER BY c.Ten)),4))),
-           CASE WHEN MIN(h.Ma) IS NULL THEN 0 ELSE 1 END
-    FROM CanDung c LEFT JOIN HienCo h ON h.Loai=c.Loai AND h.Ten=c.Ten
-    GROUP BY c.Loai,c.Ten;
+    INSERT @D (Loai,Ten,Ma,DaCo)
+    SELECT Loai,Ten,Ma,1 FROM Ghep WHERE Ma IS NOT NULL
+    UNION ALL
+    SELECT Loai,Ten,Loai + CASE WHEN So<1000 THEN RIGHT('000'+CONVERT(varchar(18),So),3)
+                                ELSE CONVERT(varchar(18),So) END,0
+    FROM Moi;
 
     INSERT dbo.NHA_XUAT_BAN(MANXB,TENNXB) SELECT Ma,Ten FROM @D WHERE Loai='NXB' AND DaCo=0;
     INSERT dbo.THUONG_HIEU(MATH,TENTH) SELECT Ma,Ten FROM @D WHERE Loai='TH' AND DaCo=0;

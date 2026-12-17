@@ -164,6 +164,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "52111"):
                     execute_batches(db, demo, "demo without catalog")
                 cursor.execute("INSERT dbo.TAC_GIA(MATG,TENTG) VALUES ('CI-AUTHOR',N'Gosho Aoyama');")
+                if not with_admin:
+                    # Deleted codes still count and crossing 999 must not wrap to 000.
+                    cursor.execute("INSERT dbo.THE_LOAI(MATL,TENTL,IS_DELETED) VALUES ('TL999',N'Archived',1);")
                 execute_batches(db, catalog, "catalog")
                 self.assertEqual(employees(), before)
                 self.assertEqual(count("KHACH_HANG"), 0)
@@ -177,15 +180,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "SELECT COUNT(*) FROM dbo.THUOC_TG WHERE MATG='CI-AUTHOR';"
                 ).fetchone()[0], 55)
                 # Preserve edits to pre-existing stock and abort the whole second file.
-                cursor.execute("UPDATE dbo.SAN_PHAM SET SLTON=1 WHERE MASP='SPBH0500';")
+                cursor.execute("UPDATE dbo.SAN_PHAM SET SLTON=1 WHERE MASP='SP500';")
                 with self.assertRaisesRegex(RuntimeError, "52111"):
                     execute_batches(db, demo, "edited stock")
                 self.assertEqual(count("KHACH_HANG"), 0)
-                cursor.execute("UPDATE dbo.SAN_PHAM SET SLTON=0 WHERE MASP='SPBH0500';")
+                cursor.execute("UPDATE dbo.SAN_PHAM SET SLTON=0 WHERE MASP='SP500';")
                 execute_batches(db, demo, "demo")
                 stock = cursor.execute("SELECT SUM(SLTON) FROM dbo.SAN_PHAM").fetchone()[0]
                 self.assertGreater(stock, 0)
-                cursor.execute("UPDATE dbo.KHACH_HANG SET HOTEN=N'Changed' WHERE MAKH='KHBH0001';")
+                cursor.execute("UPDATE dbo.KHACH_HANG SET HOTEN=N'Changed' WHERE EMAIL='kh001@bookhub.test';")
                 execute_batches(db, catalog, "repeat catalog")
                 execute_batches(db, demo, "repeat demo")
                 self.assertEqual(employees(), before)
@@ -205,7 +208,68 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(cursor.execute(
                     "SELECT COUNT(DISTINCT MATKHAU_HASH) FROM dbo.KHACH_HANG"
                 ).fetchone()[0], 150)
+                for code, in cursor.execute("SELECT MAKH FROM dbo.KHACH_HANG"):
+                    self.assertRegex(code, r"^KH[0-9A-F]{12}4[0-9A-F]{3}[89AB][0-9A-F]$")
+                for code, in cursor.execute("SELECT MADH FROM dbo.DON_HANG_ONLINE"):
+                    self.assertRegex(code, r"^DH[0-9A-F]{12}4[0-9A-F]{3}[89AB][0-9A-F]{3}$")
+                self.assertEqual(cursor.execute("""
+                    SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
+                    JOIN dbo.DIA_CHI_KHACH_HANG a ON a.MAKH=d.MAKH AND a.MACDINH=1
+                    WHERE a.MOI_TRUONG='staging' AND a.GHN_PROVINCE_ID=d.GHN_PROVINCE_ID
+                      AND a.GHN_WARD_ID=d.GHN_WARD_ID AND a.TINH_THANH=d.TINH_THANH
+                      AND a.PHUONG_XA=d.PHUONG_XA AND a.DIACHI_CHI_TIET=d.DIA_CHI_GIAO_HANG
+                """).fetchone()[0], 300)
+                self.check_seed_codes(cursor, rename["CSDLQLNHASACH"], with_admin)
                 cursor.close()
+
+    def check_seed_codes(self, cursor, database, with_admin):
+        from core.catalog_config import CATALOGS
+        from core.danh_muc.repository import CatalogRepository
+        from core.khuyen_mai.repository import KhuyenMaiRepository
+        from core.nha_cung_cap.repository import NhaCungCapRepository
+        from core.san_pham.repository import SanPhamRepository
+
+        def sequence(table, column, prefix, width, first=1):
+            codes = {r[0] for r in cursor.execute(f"SELECT {column} FROM dbo.{table}")} - {"CI-AUTHOR"}
+            numbers = range(first, first + len(codes))
+            self.assertEqual(codes, {f"{prefix}{n:0{width}d}" for n in numbers}, table)
+            return f"{prefix}{numbers.stop:0{width}d}"
+
+        self.assertEqual(sequence("SAN_PHAM", "MASP", "SP", 3), "SP501")
+        self.assertEqual(sequence("NHA_CUNG_CAP", "MANCC", "NCC", 3), "NCC006")
+        self.assertEqual(sequence("CHUONG_TRINH_KM", "MAKM", "KM", 6), "KM000004")
+        self.assertEqual(sequence("PHIEU_NHAP", "MAPN", "PN", 6), "PN000026")
+        self.assertEqual(sequence("HOA_DON", "MAHD", "HD", 6), "HD000601")
+        self.assertEqual(sequence("PHIEU_DOI_TRA", "MAPDT", "PDT", 6),
+                         "PDT000031" if with_admin else "PDT000001")
+        admin = connect(database, user="admin", password=self.admin_password)
+        self.addCleanup(admin.close)
+        self.assertEqual(SanPhamRepository(admin).preview_next_product_code(), "SP501")
+        self.assertEqual(NhaCungCapRepository(admin).preview_next_code(), "NCC006")
+        self.assertEqual(KhuyenMaiRepository(admin).preview_next_code(), "KM000004")
+        for key, info in CATALOGS.items():
+            first = 999 if key == "genres" and not with_admin else 1
+            expected = sequence(info["table"], info["id_column"], info["code_prefix"], 3, first)
+            self.assertEqual(CatalogRepository(admin, key).preview_next_code(), expected)
+
+        if not with_admin:
+            return
+        # Issue the next documents in the disposable CI database using the actual procedures.
+        c = admin.cursor()
+        self.addCleanup(c.close)
+        self.assertEqual(c.execute("""
+            EXEC dbo.sp_TaoPhieuNhap @MANCC='NCC001', @LOAIPHIEUNHAP=N'Nhập hàng', @MANV='admin',
+                @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"price":10000,"vat":0}]';
+        """).fetchone()[0], "PN000026")
+        self.assertEqual(c.execute("""
+            DECLARE @items nvarchar(max) = (SELECT MASP AS product_code, 1 AS quantity,
+                GIABAN AS price, VAT AS vat FROM dbo.SAN_PHAM WHERE MASP='SP001' FOR JSON PATH);
+            EXEC dbo.sp_TaoHoaDon @MANV='admin', @TIENKHACHDUA=1000000, @ChiTietJson=@items;
+        """).fetchone()[0], "HD000601")
+        self.assertEqual(c.execute("""
+            EXEC dbo.sp_TaoPhieuDoiTra @MAHD='HD000601', @LY_DO=N'Hoàn sách', @MANV='admin',
+                @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"condition":1,"action":0}]';
+        """).fetchone()[0], "PDT000031")
 
     def test_install_refuses_an_existing_database_and_objects_reject_legacy_addresses(self):
         # Use fresh connections because SSMS-style scripts set NOEXEC on failure.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import uuid
 from getpass import getpass
 from pathlib import Path
 from random import Random
@@ -30,7 +31,7 @@ def read_catalog() -> list[dict[str, str]]:
             raise ValueError(f"Duplicate {key} in catalog")
     for n, row in enumerate(rows, 1):
         source = urlsplit(row["url"])
-        if (row["id"] != f"SPBH{n:04d}" or not 0 < len(row["title"]) <= 150
+        if (row["id"] != f"SP{n:03d}" or not 0 < len(row["title"]) <= 150
                 or int(row["price"]) <= 0 or source.scheme != "https" or not source.hostname
                 or row["url"].count("://") != 1 or any(c.isspace() for c in row["url"])
                 or bool(row["publisher"]) == bool(row["brand"])
@@ -83,13 +84,15 @@ def demo_sql(password: str) -> str:
 
     if not password:
         raise ValueError("Cần mật khẩu cho tài khoản thử nghiệm.")
+    # Same UUID4 prefixes and lengths as customer registration and checkout.
     return render(
         "demo.sql.in",
+        ORDER_CODES=sql_values((n, "DH" + uuid.uuid4().hex[:20].upper()) for n in range(1, 301)),
         EXPECTED=sql_values(
             (n, r["id"], r["title"], int(r["price"])) for n, r in enumerate(read_catalog(), 1)
         ),
         CUSTOMERS=sql_values(
-            (n, f"KHBH{n:04d}", name, f"kh{n:03d}@bookhub.test", f"000500{n:04d}",
+            (n, "KH" + uuid.uuid4().hex[:18].upper(), name, f"kh{n:03d}@bookhub.test", f"000500{n:04d}",
              hash_password(password)) for n, name in enumerate(names(150, 2026), 1)
         ),
     )
