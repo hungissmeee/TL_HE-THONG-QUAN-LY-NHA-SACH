@@ -1,26 +1,24 @@
 # Web – Nhà sách Lạc Việt
 
-Frontend sử dụng React, TypeScript, Vite và lucide-react. Giao diện gọi FastAPI; trình duyệt không kết nối trực tiếp SQL Server.
-
-## Hai ứng dụng frontend độc lập
-
-- **Quản trị nhân viên:** source `src/main.tsx`, build output `web/dist-admin`; production được phục vụ qua static server loopback tại `127.0.0.1:12345`, Caddy proxy qua HTTPS path `/admin/`. Vite dev server chỉ dùng cho phát triển nội bộ.
-- **Cửa hàng khách hàng:** bản build tĩnh tại `web/dist-shop`, entry `storefront.html`, source `src/shop-main.tsx`; Caddy phục vụ công khai qua HTTPS.
-- Cả hai frontend gọi cùng FastAPI tại `BOOKSTORE_API_TARGET` (mặc định `http://127.0.0.1:8000`). Chúng không còn dùng chung một route hoặc một bundle frontend.
-- Chạy riêng bằng `npm run dev:admin` và `npm run dev:shop`; build riêng bằng `npm run build:admin` và `npm run build:shop`.
+Admin và Shop dùng React, TypeScript, Vite và lucide-react. Cả hai giao diện gọi FastAPI. Backend quản lý truy cập SQL Server.
 
 ## Chạy thử nghiệm
 
 1. Cài Python 3.11+, Node.js 20+, SQL Server và Microsoft ODBC Driver 18.
-2. Sao chép `.env.example` ở thư mục gốc thành `.env`; cập nhật các biến `BOOKSTORE_SQL_*` và SQL Login dịch vụ Shop.
-3. Cài Caddy trên Windows và bảo đảm lệnh `caddy version` chạy được trong PowerShell.
-4. Trước lần chạy đầu trên máy Windows mới, mở PowerShell và chạy `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force` một lần để lưu chính sách cho tài khoản Windows hiện tại. Thiết lập tồn tại qua các phiên PowerShell và không cần quyền Administrator. Sau đó chạy `.\start.ps1` tại thư mục gốc.
-5. Script build cả Admin và Shop, sau đó khởi chạy Backend, Admin static server và Caddy.
-5. Truy cập Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`. Admin upstream giữ port 12345 nhưng chỉ bind `127.0.0.1`; không mở cổng này ra LAN/Internet.
+2. Thực hiện [cài mới database](../docs/ONLINE_DATABASE_SETUP.md) và [cấu hình ứng dụng](../README.md). Sử dụng cùng phiên bản cho SQL, backend và web. Giữ cấu hình riêng ngoài Git.
+3. Trên Windows, chạy `./start.ps1` tại thư mục gốc để khởi động hệ thống. Xem [hướng dẫn triển khai](../docs/WEB_PUBLIC_DEPLOYMENT.md) khi cần cấu hình HTTPS.
+4. Để phát triển giao diện riêng, chạy `npm install` trong thư mục `web`. Chạy `npm run dev:admin` cho Admin tại `127.0.0.1:12345` hoặc `npm run dev:shop` cho Shop. Dùng `npm run build:admin` và `npm run build:shop` để build riêng từng ứng dụng.
 
-Chạy thủ công khi phát triển: backend dùng `python -m backend`; Admin dùng `npm run dev:admin` tại `http://localhost:12345`; Shop dev server tùy chọn dùng `npm run dev:shop` trên loopback port 5173. URL HTTP localhost này chỉ dùng cho phát triển, không phải địa chỉ production. Cả hai Vite server proxy `/api` về FastAPI tại `127.0.0.1:8000`.
+## Địa chỉ giao hàng Shop
 
-Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuyển tiếp tới máy chủ để tự cấp/gia hạn TLS. Admin port 12345, API 8000 và SQL Server không được forward ra Internet.
+Shop lấy dữ liệu từ [danh mục hai cấp](../docs/GHN_SETUP.md). Cả sổ địa chỉ và trang thanh toán đều dùng quy trình sau.
+
+1. Lấy tỉnh/thành qua `GET /api/v1/storefront/shipping/ghn/provinces`. Dùng giá trị `_id` của tỉnh làm `province_id`.
+2. Lấy phường, xã hoặc đặc khu qua `GET /api/v1/storefront/shipping/ghn/wards?province_id=…`. Dùng `_id` của mục đã chọn làm `ward_id`.
+3. Gửi `province_id` và `ward_id` dạng số nguyên khi lưu địa chỉ, lấy phí và đặt hàng. Backend kiểm tra phường thuộc tỉnh đã chọn và lấy tên từ danh mục. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí lại.
+4. Khi tải sổ địa chỉ, dùng đúng cặp ID do backend trả về. Nếu cặp mã đã hết hiệu lực hoặc `requires_update` là `true`, yêu cầu khách chọn lại. Hai địa phương có thể trùng tên.
+
+Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên và phần địa chỉ chi tiết tại thời điểm đặt. Môi trường thử nghiệm và môi trường thật được tách riêng.
 
 ## Responsive
 
@@ -44,26 +42,6 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 - **Tài khoản:** đổi mật khẩu SQL Login từ giao diện, giữ phiên hiện tại sau khi SQL Server xác nhận thành công.
 - **Xác thực:** SQL Login riêng từng nhân viên, cookie session HttpOnly, CSRF token, kiểm tra lại SQL identity/role ở mỗi request và thu hồi session khi đăng xuất hoặc identity bị vô hiệu hóa.
 
-## Giới hạn và kiểm thử
+## Kiểm thử
 
-- Session Admin, session khách Shop và rate-limit được lưu trong SQL Server; token session chỉ lưu dưới dạng SHA-256 và mật khẩu SQL nhân viên được mã hóa bằng khóa Fernet nằm ngoài database.
-- CI chạy unit/API tests với SQL giả lập và session store trong RAM; đây không thay thế kiểm thử tích hợp trên SQL Server thật.
-- Đã có bộ kiểm thử trình duyệt Playwright chạy trong GitHub Actions; vẫn cần kiểm tra thực tế trên các thiết bị và trình duyệt mục tiêu.
-- Trước production cần thử `database/script.sql` và `database/sql_objects.sql` trên database thử nghiệm, xác nhận quyền của các role và đối chiếu kết quả báo cáo với ứng dụng desktop.
-
-
-## Triển khai HTTPS
-
-- Caddy nhận port 80/443 và cấp TLS cho cả Shop và Admin trên cùng hostname.
-- Shop phục vụ tại `/`; Admin tại `/admin/`; API tại `/api/*`.
-- Admin production static server bind `127.0.0.1:12345`; không đưa Vite HMR/dev server ra Internet.
-- Chạy các tiến trình bằng `start.ps1`; script build Admin/Shop và mở Backend, Admin static server, Caddy.
-- Router chỉ forward TCP 80 và 443. Không forward 12345, 5173, 8000 hoặc SQL Server.
-- Xem [hướng dẫn Caddy/HTTPS](../docs/WEB_PUBLIC_DEPLOYMENT.md).
-
-
-## Địa chỉ giao hàng Shop
-
-- Shop dùng hai cấp **Tỉnh/Thành phố → Phường/Xã/Đặc khu**. Thanh toán và sổ địa chỉ dùng [danh mục GHN v3](../docs/GHN_SETUP.md) qua `GET /api/v1/storefront/shipping/ghn/provinces` và `GET /api/v1/storefront/shipping/ghn/wards?province_id=…`.
-- Gửi `ghn_province_id` và `ghn_ward_id` dạng số nguyên. Backend kiểm tra mã phường thuộc tỉnh đã chọn và giữ nguyên tên GHN khi tạo vận đơn. Đổi tỉnh, phường, địa chỉ chi tiết hoặc phương thức thanh toán sẽ cần lấy phí lại.
-- Sổ địa chỉ và đơn hàng lưu mã GHN v3 và tên chính thức của hai cấp. Khi tải lại, Shop chọn theo cặp ID đã lưu. Nếu mã không thuộc danh mục hiện tại thì khách cần chọn lại, kể cả khi trùng tên. Thay đổi sổ địa chỉ không cập nhật đơn đã đặt.
+Trong thư mục `web`, chạy `npm run build`, sau đó chạy `npm run test:e2e` và `npm run test:shop:e2e` với Chromium đã cài cho Playwright. Kiểm thử trình duyệt sử dụng phản hồi API mô phỏng. CI chạy thêm kiểm thử tích hợp trên SQL Server, bao gồm kiểm tra quyền và đối chiếu đơn cũ sau khi cập nhật tên địa giới.
