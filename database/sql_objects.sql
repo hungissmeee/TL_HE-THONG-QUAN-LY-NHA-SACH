@@ -313,7 +313,9 @@ GO
 CREATE OR ALTER VIEW dbo.vw_DiaGioiDonHang
 AS
 SELECT P.PB_PHUONG_ID, T.MOI_TRUONG, T.PROVINCE_ID, P.WARD_ID,
-       T.TEN_TINH AS TINH_THANH, P.TEN_PHUONG AS PHUONG_XA
+       -- Dùng cùng quy tắc so sánh với sổ địa chỉ. Khóa phiên bản vẫn phân biệt dấu và hoa thường.
+       T.TEN_TINH COLLATE DATABASE_DEFAULT AS TINH_THANH,
+       P.TEN_PHUONG COLLATE DATABASE_DEFAULT AS PHUONG_XA
 FROM dbo.PHIEN_BAN_PHUONG P
 JOIN dbo.PHIEN_BAN_TINH T ON T.PB_TINH_ID = P.PB_TINH_ID;
 GO
@@ -1893,14 +1895,8 @@ BEGIN
         DECLARE @StartAt DATETIME2;
         DECLARE @ClosingCash DECIMAL(15,2);
 
-        SELECT
-            @StartAt = DATEADD(
-                SECOND,
-                DATEDIFF(SECOND, CAST('00:00:00' AS TIME), TGMO),
-                CAST(CAST(NGAYLAM AS DATE) AS DATETIME2)
-            ),
-            @ClosingCash = TMCUOICA
-        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        SELECT @StartAt = StartAt, @ClosingCash = TMCUOICA
+        FROM dbo.vw_ThongTinCaLamViec WITH (UPDLOCK, HOLDLOCK)
         WHERE MACA = @MACA;
 
         IF @StartAt IS NULL
@@ -3871,7 +3867,7 @@ BEGIN
 
     UPDATE SP
     SET GIANHAP = ROUND((CAST(SP.SLTON AS DECIMAL(18,2)) * SP.GIANHAP
-                    + C.SOLUONG * COALESCE(G.GIAVON_XUAT, SP.GIANHAP))
+                    + C.SOLUONG * G.GIAVON_XUAT)
                     / (SP.SLTON + C.SOLUONG), 2),
         SLTON = SP.SLTON + C.SOLUONG
     FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
@@ -3891,7 +3887,7 @@ GRANT EXECUTE ON dbo.sp_NhapLaiDonOnline TO rl_QuanLy;
 GO
 
 -- Thời gian online lưu UTC. Chứng từ tại quầy sử dụng giờ Việt Nam.
--- Dữ liệu cũ chưa lưu giá vốn xuất dùng giá nhập hiện tại để ước tính.
+-- Lấy đúng giá vốn đã chốt lúc xuất, kể cả khi giá nhập thay đổi sau đó.
 CREATE OR ALTER VIEW dbo.vw_BienDongKho
 AS
 SELECT CT.MASP, PN.NGAYNHAP AS NGAY, PN.MAPN AS CHUNG_TU,
@@ -3941,19 +3937,17 @@ GROUP BY CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT, CTHD.GIAVON
 UNION ALL
 SELECT G.MASP, DATEADD(hour, 7, G.NGAYCAPNHAT), G.MADH,
     N'Đơn online', N'Xuất giao hàng', 0, 0,
-    C.SOLUONG, C.SOLUONG * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0)
+    C.SOLUONG, C.SOLUONG * G.GIAVON_XUAT
 FROM dbo.GIU_HANG_DON_HANG G
 JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
-JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
 WHERE G.TRANGTHAI = 'DA_XUAT'
 
 UNION ALL
 SELECT G.MASP, DATEADD(hour, 7, D.NGAY_NHAP_LAI), G.MADH,
     N'Hoàn online', N'Nhập lại hàng hoàn', C.SOLUONG,
-    C.SOLUONG * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0), 0, 0
+    C.SOLUONG * G.GIAVON_XUAT, 0, 0
 FROM dbo.GIU_HANG_DON_HANG G
 JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
-JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
 JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
 WHERE G.TRANGTHAI = 'DA_XUAT' AND D.NGAY_NHAP_LAI IS NOT NULL;
 GO

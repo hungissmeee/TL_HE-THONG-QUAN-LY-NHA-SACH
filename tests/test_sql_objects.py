@@ -282,6 +282,12 @@ class SqlServerObjectTests(unittest.TestCase):
                 self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_QuanLy", self.sql)
                 self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_KeToan", self.sql)
 
+    def test_shift_operations_share_the_same_boundary_calculation(self):
+        for name in ("sp_DangKyCa", "sp_ChotCa", "sp_XoaCa"):
+            procedure = self._procedure(self.sql, name)
+            self.assertIn("dbo.vw_ThongTinCaLamViec WITH (UPDLOCK, HOLDLOCK)", procedure)
+            self.assertNotIn("DATEDIFF(SECOND", procedure)
+
     def test_purchase_history_has_one_rule_for_preview_update_and_cancel(self):
         for procedure in ("sp_HuyPhieuNhap", "sp_SuaChiTietPhieuNhap", "sp_KiemTraLichSuKhoSauPhieuNhap"):
             body = self.sql.split("CREATE OR ALTER PROCEDURE dbo." + procedure, 1)[1].split("\nGO", 1)[0]

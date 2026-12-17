@@ -21,7 +21,7 @@ Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu
 - BookHub dùng trực tiếp ID của danh mục hai cấp. Khóa của `TINH_THANH` là `(MOI_TRUONG, PROVINCE_ID)`. Khóa của `PHUONG_XA` là `(MOI_TRUONG, WARD_ID)`. Mỗi phường tham chiếu một tỉnh trong cùng môi trường.
 - Sổ địa chỉ lưu `MOI_TRUONG` và `WARD_ID`. Đọc `vw_DiaChiKhachHang` để lấy đủ hai mã và hai tên. Thủ tục `sp_LuuDiaGioi` cập nhật địa giới khi khách lưu địa chỉ đã xác thực. Không cần nạp trước danh sách toàn quốc.
 - Đơn hàng lưu `PB_PHUONG_ID` và địa chỉ chi tiết. Đọc `vw_DiaGioiDonHang` theo khóa này để lấy đúng môi trường, hai ID và hai tên lúc đặt. Sửa sổ địa chỉ hay đổi tên địa giới vẫn giữ nguyên đơn cũ. Đơn thử nghiệm không dùng được với kho production.
-- Thời hạn `HAN_GIU` và thời điểm kiểm nhận `NGAY_NHAP_LAI` thuộc `DON_HANG_ONLINE`. Trạng thái giữ hàng và giá vốn xuất thuộc từng dòng giữ. Số lượng lấy từ dòng đơn tương ứng.
+- Thời hạn `HAN_GIU` và thời điểm kiểm nhận `NGAY_NHAP_LAI` thuộc `DON_HANG_ONLINE`. Mỗi dòng đã xuất phải có thời điểm và giá vốn khi xuất. Báo cáo và nhập lại hàng hoàn dùng giá vốn này dù giá nhập hiện tại thay đổi. Số lượng lấy từ dòng đơn tương ứng.
 - Giao dịch phân biệt mã đối tác theo `(PHUONG_THUC, MA_GIAO_DICH_NCC)` khi có mã. Với các phương thức hiện tại, tên cổng được suy ra từ phương thức. Phiên nhân viên chỉ lưu tên đăng nhập ở cột `USERNAME`.
 - Sách có thể thuộc nhiều danh mục qua `THUOC_DMS`. Đường dẫn sản phẩm được tạo từ tên và mã sản phẩm.
 - Dùng `vw_DanhSachPhieuNhap` và `vw_TongTienDonHangOnline` để đọc tổng tiền tính từ các dòng chi tiết.

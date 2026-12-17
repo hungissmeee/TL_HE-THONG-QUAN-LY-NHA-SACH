@@ -242,6 +242,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 """)
                 self.assertEqual(count("PHIEN_BAN_TINH"), 3)
                 self.assertEqual(count("PHIEN_BAN_PHUONG"), 4)
+                cursor.execute("""
+                    DECLARE @id INT;
+                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'New city',N'NEW WARD',@id OUTPUT;
+                """)
+                self.assertEqual(count("PHIEN_BAN_PHUONG"), 5)
+                self.assertEqual(cursor.execute("""
+                    SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
+                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.PB_PHUONG_ID=d.PB_PHUONG_ID
+                    WHERE TINH_THANH=N'Hồ Chí Minh' AND PHUONG_XA=N'Phường Vũng Tàu';
+                """).fetchone()[0], 300)
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.SAN_PHAM WHERE MO_TA_NGAN IS NOT NULL;
                 """).fetchone()[0], 0)
@@ -251,6 +261,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
     def check_seed_integrity(self, cursor, with_admin):
         violations = {
+            "CK_GIU_HANG_DH_XUAT": """
+                UPDATE dbo.GIU_HANG_DON_HANG SET GIAVON_XUAT=NULL WHERE TRANGTHAI='DA_XUAT';
+            """,
+            "CK_CT_DH_ONLINE_TIEN_GIAM": """
+                UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET TIEN_GIAM=DONGIA*SOLUONG+1;
+            """,
             "CK_GIO_HANG_CHU_SO_HUU": """
                 INSERT dbo.GIO_HANG(MAKH, SESSION_KEY, TRANGTHAI)
                 SELECT TOP (1) MAKH, 'two-owners', 'DA_HUY' FROM dbo.KHACH_HANG;
@@ -327,6 +343,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertFalse(later_movement())
         cursor.execute("UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI='20990104' WHERE MADH=?", order)
         self.assertTrue(later_movement())
+        cursor.execute("UPDATE dbo.SAN_PHAM SET GIANHAP=GIANHAP+1234 WHERE MASP=?", product)
+        issued, returned, cost = cursor.execute("""
+            SELECT SUM(V.GT_XUAT), SUM(V.GT_NHAP), MAX(G.GIAVON_XUAT * CT.SOLUONG)
+            FROM dbo.vw_BienDongKho V
+            JOIN dbo.GIU_HANG_DON_HANG G ON G.MADH=V.CHUNG_TU AND G.MASP=V.MASP
+            JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH=G.MADH AND CT.MASP=G.MASP
+            WHERE V.CHUNG_TU=? AND V.MASP=?;
+        """, order, product).fetchone()
+        self.assertGreater(cost, 0)
+        self.assertEqual((issued, returned), (cost, cost))
 
     def check_seed_codes(self, cursor, database, with_admin):
         from core.catalog_config import CATALOGS
@@ -767,7 +793,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.execute_as("ci_warehouse", """
         UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DANG_CHUAN_BI' WHERE MADH='CI-ORDER';
         UPDATE dbo.SAN_PHAM SET SLTON=SLTON-1 WHERE MASP='CI-PROD';
-        UPDATE dbo.GIU_HANG_DON_HANG SET TRANGTHAI='DA_XUAT' WHERE MADH='CI-ORDER';
+        UPDATE G SET TRANGTHAI='DA_XUAT', NGAYCAPNHAT=SYSUTCDATETIME(), GIAVON_XUAT=SP.GIANHAP
+        FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP=G.MASP WHERE G.MADH='CI-ORDER';
         """)
         connection = connect("CSDLQLNHASACH")
         try:
