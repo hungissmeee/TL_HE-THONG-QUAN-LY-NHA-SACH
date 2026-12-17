@@ -28,7 +28,10 @@ type CartItem = {
   brand_origin?:string|null; manufactured_at?:string|null;
   short_description?:string|null; description?:string|null;
 };
-type GhnQuote = {quote:string;shipping_fee:number;total:number;expires_at:number;weight:number;request:string};
+class GhnPreviewOffered extends Error {
+  constructor(message:string, readonly ticket:string){super(message);}
+}
+type GhnQuote = {contact?:string;quote:string;shipping_fee:number;total:number;expires_at:number;weight:number;request:string};
 type Cart = {ghn_available:boolean;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;item_count:number};
 
 function CheckoutTotal({cart,quote}:{cart:Cart;quote:GhnQuote|null}){
@@ -180,6 +183,12 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
   }
   const payload=await response.json().catch(()=>null) as unknown;
   if(!response.ok){
+    if(response.status===422&&path==="/shipping/ghn/quote"){
+      const detail=(payload as {detail?:{message?:string;preview_ticket?:string}}|null)?.detail;
+      if(typeof detail?.message==="string"&&typeof detail.preview_ticket==="string"){
+        throw new GhnPreviewOffered(detail.message,detail.preview_ticket);
+      }
+    }
     const error=new Error(apiErrorMessage(payload,response.status)) as Error&{status?:number};
     error.status=response.status;
     throw error;
@@ -513,12 +522,20 @@ function StorefrontApp(){
   });
   const [shippingQuote,setShippingQuote]=useState<GhnQuote|null>(null);
   const [quoting,setQuoting]=useState(false);
-  const quoteRequest=JSON.stringify({
+  const [previewOffer,setPreviewOffer]=useState<{request:string;ticket:string;message:string}|null>(null);
+  const contact={receiver_name:checkout.receiver_name.trim(),receiver_phone:checkout.receiver_phone.trim()};
+  const quoteFields={
     ...deliveryIds,
     address_detail:checkout.address_detail.trim(),payment_method:checkout.payment_method,
     cart_revision:cart?.revision,
-  });
-  const quote=cart?.ghn_available&&shippingQuote?.request===quoteRequest?shippingQuote:null;
+  };
+  const quoteRequest=JSON.stringify(quoteFields);
+  const preview=previewOffer?.request===quoteRequest?previewOffer:null;
+  useEffect(()=>{
+    if(previewOffer&&!preview)setPreviewOffer(null);
+  },[previewOffer,preview]);
+  const quote=cart?.ghn_available&&shippingQuote?.request===quoteRequest
+    &&(!shippingQuote.contact||shippingQuote.contact===JSON.stringify(contact))?shippingQuote:null;
   useEffect(()=>{
     if(!shippingQuote)return;
     if(!quote){setShippingQuote(null);return;}
@@ -528,12 +545,22 @@ function StorefrontApp(){
     },Math.max(0,quote.expires_at*1000-Date.now()));
     return ()=>window.clearTimeout(timer);
   },[quote,shippingQuote]);
-  async function loadGhnFee(){
-    setQuoting(true);setShippingQuote(null);setError("");
+  async function loadGhnFee(usePreview=false){
+    const offer=usePreview?preview:null;
+    if(usePreview&&!offer)return;
+    if(offer&&(contact.receiver_name.length<2||contact.receiver_phone.length>15||!/^\+?[0-9]{9,15}$/.test(contact.receiver_phone))){
+      setError("Hãy kiểm tra tên và số điện thoại người nhận trước khi xem trước với GHN.");return;
+    }
+    const body=offer?JSON.stringify({...quoteFields,preview:{...contact,ticket:offer.ticket}}):quoteRequest;
+    setQuoting(true);setShippingQuote(null);setError("");setPreviewOffer(null);
     try{
-      const result=await api<GhnQuote>("/shipping/ghn/quote",{method:"POST",body:quoteRequest});
-      setShippingQuote({...result,request:quoteRequest});
+      const result=await api<GhnQuote>("/shipping/ghn/quote",{method:"POST",body});
+      setShippingQuote({...result,request:quoteRequest,contact:offer?JSON.stringify(contact):undefined});
     }catch(reason){
+      if(reason instanceof GhnPreviewOffered){
+        setPreviewOffer({request:quoteRequest,ticket:reason.ticket,message:reason.message});
+        return;
+      }
       setError(reason instanceof Error?reason.message:"Không thể lấy phí GHN.");
       if((reason as {status?:number}).status===409)await loadCart().catch(()=>setError("Hãy tải lại giỏ hàng."));
     }finally{setQuoting(false);}
@@ -1302,9 +1329,18 @@ function StorefrontApp(){
                   <p>{quote?"Phí vận chuyển "+money(quote.shipping_fee):"Phí được tính theo địa chỉ, kiện hàng và cách thanh toán."}</p>
                 </div></div>
                 {cart.ghn_available?<div className="ghn-quote" aria-live="polite">
+                  {preview&&<div className="ghn-preview-offer">
+                    <strong>{preview.message}</strong>
+                    <small>Nếu địa chỉ đã đúng, bạn có thể thử xem trước vận đơn. Khi bấm nút dưới đây, Shop sẽ gửi tên, số điện thoại và địa chỉ người nhận cho GHN để tính phí. Thao tác này không tạo đơn.</small>
+                    <button type="button" className="shop-button shop-button-secondary"
+                      disabled={busy||quoting||unavailable} onClick={()=>loadGhnFee(true)}>
+                      Thử tính phí qua xem trước GHN
+                    </button>
+                  </div>}
                   <small>{quote?`Kiện ước tính ${quote.weight} g · Phí có hiệu lực đến ${new Date(quote.expires_at*1000).toLocaleTimeString("vi-VN")}.`:
+                    preview?"Bạn cũng có thể sửa địa chỉ rồi lấy phí lại.":
                     "Nhập đủ địa chỉ và chọn cách thanh toán. Khi lấy phí, địa chỉ giao hàng sẽ được gửi cho GHN."}</small>
-                  <button type="button" className="shop-button shop-button-secondary" onClick={loadGhnFee}
+                  <button type="button" className="shop-button shop-button-secondary" onClick={()=>loadGhnFee()}
                     disabled={busy||quoting||unavailable||!regions.wardId||!checkout.address_detail.trim()}>
                     {quoting?"Đang lấy phí…":quote?"Cập nhật phí GHN":"Lấy phí GHN"}
                   </button>

@@ -22,6 +22,10 @@ class HueGhn:
         self.shipments = []
         self.queries = []
         self.reject = True
+        self.rejected_wards = {321}
+        self.extra_wards = []
+        self.previews = []
+        self.reject_preview = False
 
     def __call__(self, method, url, *, params, json, headers, **kwargs):
         if "/master-data/" in url:
@@ -36,6 +40,8 @@ class HueGhn:
             assert params == {"province_id": 1234, "offset": 0, "limit": 200}
             data = [{"name": name, "_id": code, "parent_id": 1234, "status": 1} for code, name in (
                 (321, "Phường Thuận Hóa"), (322, "Xã Quảng Điền"), (323, "Phường Kim Long"))]
+            data.extend({"name": name, "_id": code, "parent_id": 1234, "status": 1}
+                        for code, name in self.extra_wards)
             data.extend([{"_id": 324, "name": "Inactive", "parent_id": 1234, "status": 0},
                          {"_id": 325, "name": "Other province", "parent_id": 4321, "status": 1}])
         elif url.endswith("/shop/all"):
@@ -44,12 +50,20 @@ class HueGhn:
             assert json["is_new_to_address"] is True
             assert "to_district_id" not in json and "to_ward_code" not in json
             self.fees.append(json)
-            if json["to_ward_id_v2"] == 321 and self.reject:
+            if json["to_ward_id_v2"] in self.rejected_wards and self.reject:
                 return httpx.Response(400, json={"code": 400, "code_message": "SEND_WARD_IS_INVALID"})
             data = {"total": 26000}
+        elif url.endswith("/preview"):
+            assert json["is_new_to_address"] is True and "to_district_name" not in json
+            assert "client_order_code" not in json
+            self.previews.append(json)
+            if self.reject_preview:
+                return httpx.Response(400, json={"code": 400, "code_message": "RECEIVE_WARD_IS_INVALID",
+                                                 "message": json["to_phone"]})
+            data = {"total_fee": 26000, "order_code": ""}
         elif url.endswith("/create"):
             self.shipments.append(json)
-            data = {"total_fee": 26000, "order_code": "MOCK-HUE-1"}
+            data = {"total_fee": 26000, "order_code": f"MOCK-HUE-{len(self.shipments)}"}
         else:
             raise AssertionError(url)
         return httpx.Response(200, json={"code": 200, "data": data})
@@ -160,4 +174,105 @@ class HueTests(unittest.TestCase):
                            {"ghn_quote": offer["quote"].replace("Thuận Hóa", "Kim Long")}):
                 with self.assertRaises(HTTPException):
                     ghn.verify_quote(self.config, order.model_copy(update=update), "session")
+        self.assertFalse(self.provider.shipments)
+
+    def preview_request(self, method="COD"):
+        self.provider.extra_wards = [(326, "Phường Vỹ Dạ")]
+        self.provider.rejected_wards = {326}
+        address = dict(self.details, province_id=1234, ward_id=326, address_detail="20 Lâm Hoằng",
+                       payment_method=method)
+        with self.assertRaises(ghn.RejectedRequest) as exc:
+            ghn.quote(self.config, ShippingQuoteRequest(**address), self.cart, "session")
+        ticket = exc.exception.detail["preview_ticket"]
+        self.assertFalse(self.provider.previews)
+        return ShippingQuoteRequest(**address, preview=dict(
+            ticket=ticket, receiver_name="BookHub CI", receiver_phone="0900000000",
+        ))
+
+    def test_two_level_preview_quotes_match_dispatch_and_never_create_shipments(self):
+        for method, expected in (("COD", [150000, 176000]), ("VNPAY", [0])):
+            self.provider.previews.clear()
+            payload = self.preview_request(method)
+            offer = ghn.quote(self.config, payload, self.cart, "session")
+            self.assertEqual(offer["total"], 176000)
+            self.assertNotIn(payload.preview.receiver_phone, offer["quote"])
+            self.assertNotIn(payload.preview.receiver_name, offer["quote"])
+            self.assertEqual([p["cod_amount"] for p in self.provider.previews], expected)
+            for body in self.provider.previews:
+                self.assertEqual(body["to_address"], "20 Lâm Hoằng, Phường Vỹ Dạ, Huế")
+                self.assertEqual(body["to_ward_name"], "Phường Vỹ Dạ")
+            order = OrderCreate(**payload.model_dump(), receiver_name="BookHub CI", receiver_phone="0900000000",
+                                expected_total=offer["total"], ghn_quote=offer["quote"])
+            self.assertEqual(ghn.verify_quote(self.config, order, "session")[1].ward_id, 326)
+            for update in ({"receiver_phone": "0900000001"}, {"receiver_name": "Other buyer"}, {"ward_id": 321}):
+                with self.assertRaises(HTTPException) as exc:
+                    ghn.verify_quote(self.config, order.model_copy(update=update), "session")
+                self.assertEqual(exc.exception.status_code, 409)
+            self.assertFalse(self.provider.shipments)
+
+    def test_preview_ticket_cannot_change_route_cart_payment_or_session(self):
+        payload = self.preview_request()
+        for update, session in (({"ward_id": 322}, "session"), ({"address_detail": "Other"}, "session"),
+                                ({"payment_method": "VNPAY"}, "session"), ({}, "another")):
+            with self.assertRaises(HTTPException) as exc:
+                ghn.quote(self.config, payload.model_copy(update=update), self.cart, session)
+            self.assertEqual(exc.exception.status_code, 409)
+        with patch("backend.ghn.time.time", return_value=int(payload.preview.ticket.split(".")[0])):
+            with self.assertRaises(HTTPException) as exc:
+                ghn.quote(self.config, payload, self.cart, "session")
+            self.assertEqual(exc.exception.status_code, 409)
+        self.assertFalse(self.provider.previews)
+        self.assertFalse(self.provider.shipments)
+
+    def test_no_price_when_both_apis_reject_or_preview_is_malformed(self):
+        payload = self.preview_request()
+        self.provider.reject_preview = True
+        with self.assertRaises(ghn.RejectedRequest) as exc:
+            ghn.quote(self.config, payload, self.cart, "session")
+        self.assertEqual(exc.exception.status_code, 422)
+        self.assertIsInstance(exc.exception.detail, str)
+        self.assertNotIn("0900000000", exc.exception.detail)
+        self.assertEqual(len(self.provider.previews), 1)
+        for data in ({"total_fee": 9999, "order_code": "not-empty"}, {"order_code": "", "total_fee": -1},
+                     {"order_code": "", "total_fee": True}, {"total_fee": 0}):
+            with patch("backend.ghn.request", return_value=data), self.assertRaises(ghn.InvalidResponse):
+                ghn.quote(self.config, payload, self.cart, "session")
+        self.assertFalse(self.provider.shipments)
+
+    def test_hue_diagnostics_preserve_ghn_spelling_and_refuse_ambiguous_ids(self):
+        self.provider.extra_wards = [(327, "Phường Thuỷ Xuân"), (328, "Phường Thuận Hoá")]
+
+        def lookup(name):
+            return ghn.named_location(self.config, "Huế", "Phường " + name,
+                                      ward_spellings=check_ghn.HUE_SPELLINGS[name])
+
+        self.assertEqual(lookup("Thủy Xuân"), ghn.Location(1234, 327, "Huế", "Phường Thuỷ Xuân"))
+        with self.assertRaises(HTTPException):
+            lookup("Thuận Hóa")
+        self.assertFalse(self.provider.fees)
+
+    def test_hue_route_comparison_uses_distinct_two_level_addresses_on_staging_only(self):
+        self.provider.extra_wards = [(326, "Phường Vỹ Dạ"), (327, "Phường Thủy Xuân"), (328, "Phường An Cựu"),
+                                     (329, "Phường Thuận An"), (330, "Phường Phong Điền")]
+        self.provider.rejected_wards = {326, 327, 328}
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            self.assertEqual(check_ghn.main(["--hue-routes"]), 0)
+            message = output.getvalue()
+            self.assertEqual(message.count("fee=26000"), 3)
+            self.assertEqual(message.count("preview=26000"), 3)
+            for ward, street in check_ghn.HUE_ROUTES:
+                self.assertIn("Phường " + ward, message)
+                self.assertNotIn(street, message)
+            self.assertNotIn(self.config.token, message)
+            self.assertNotIn("0987654321", message)
+            self.assertEqual(len({f["to_address_v2"] for f in self.provider.fees}), 6)
+            self.assertEqual({x["to_ward_name"] for x in self.provider.previews},
+                             {"Phường Vỹ Dạ", "Phường Thủy Xuân", "Phường An Cựu"})
+            self.provider.reject_preview = True
+            self.assertEqual(check_ghn.main(["--hue-routes"]), 1)
+            self.assertIn("preview=RECEIVE_WARD_IS_INVALID", output.getvalue())
+            count = len(self.provider.fees)
+            with patch.dict(os.environ, {"BOOKSTORE_GHN_ENV": "production"}):
+                self.assertEqual(check_ghn.main(["--hue-routes"]), 1)
+            self.assertEqual(len(self.provider.fees), count)
         self.assertFalse(self.provider.shipments)

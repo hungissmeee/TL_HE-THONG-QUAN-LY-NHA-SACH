@@ -513,4 +513,6 @@ button,input,select,textarea{font-family:inherit}
 .auth-feedback[role=alert]{font-weight:600}
 
 .ghn-quote {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;line-height:1.5;color:#526459}
+.ghn-preview-offer {flex:1 0 100%;min-width:0;display:grid;justify-items:start;gap:9px;background:#fff8f0;color:#744829;padding:13px;border-radius:6px;font-size:14px}
+.ghn-preview-offer button {max-width:100%;white-space:normal;height:auto}
 .ghn-quote button:disabled {opacity:.6;cursor:default}

@@ -138,11 +138,19 @@ class DeliveryLocation(BaseModel):
     ward_id: int = Field(strict=True, gt=0, le=2147483647)
 
 
+class GhnPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    ticket: str = Field(pattern=r"^[0-9]{1,12}\.[0-9a-f]{64}$")
+    receiver_name: str = Field(min_length=2, max_length=150)
+    receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
+
+
 class ShippingQuoteRequest(DeliveryLocation):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     address_detail: str = Field(min_length=1, max_length=255)
     payment_method: Literal["COD", "VNPAY"]
     cart_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+    preview: GhnPreview | None = Field(default=None, exclude=True, repr=False)
 
 
 class OrderCreate(DeliveryLocation):

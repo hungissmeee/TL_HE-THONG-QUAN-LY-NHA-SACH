@@ -166,8 +166,7 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id):
     latest = cursor.fetchone()
     if (latest and latest[1] != "DA_HOAN_VE") or (latest[0] if latest else 0) != previous_id:
         raise HTTPException(409, "Vận đơn đã thay đổi. Hãy tải lại đơn trước khi tạo vận đơn.")
-    receiver = dict(to_name=row[3], to_phone=row[4], to_province_name=row[7], to_ward_name=row[8],
-                    to_address=ghn.delivery_address(row[5], row[8], row[7]))
+    receiver = ghn.shipment_receiver(row[3], row[4], row[5], row[8], row[7])
     parcel = dict(weight=row[9], length=row[10], width=row[11], height=row[12],
                   insurance_value=row[13], service_type_id=2)
     cod = int(row[6]) if row[2] == "COD_CHO_THU" else 0

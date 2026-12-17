@@ -21,7 +21,23 @@ Cập nhật cả Shop và backend cùng phiên bản. BookHub dùng trực ti�
 
 Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu cầu chọn lại khi cặp mã không còn hợp lệ hoặc môi trường thay đổi. Khi đặt hàng, `sp_ChotDiaGioi` chốt hai mã và tên của báo giá. Các đơn trùng địa giới và tên trong cùng môi trường dùng chung phiên bản. `PB_PHUONG_ID` chỉ liên kết lịch sử trong SQL. Khi gọi GHN, ứng dụng lấy ID gốc từ `vw_DiaGioiDonHang`. Hệ thống kiểm tra môi trường của đơn trước khi tạo hoặc đồng bộ vận đơn.
 
-Trên staging, chạy `python -m backend.check_ghn --hue` để thử riêng địa chỉ mẫu 16 Lê Lợi, Phường Thuận Hóa, Huế. Lệnh chỉ tra danh mục và tính phí COD. Nếu danh mục có phường nhưng GHN từ chối báo giá, ghi lại môi trường, thời điểm và mã lỗi để đối chiếu với GHN. Không dùng phí của địa chỉ khác.
+### Khi GHN từ chối phường/xã
+
+Nếu GHN trả HTTP 400 với mã lỗi phường/xã ở bước tính phí, Shop trả HTTP 422 và cho khách kiểm tra lại địa chỉ. Khách có thể bấm **Thử tính phí qua xem trước GHN**. Chỉ khi khách bấm nút, Shop mới gửi thêm tên và số điện thoại người nhận cho [API xem trước](https://developer.ghn.vn/vi/docs/order/preview). GHN nhận cùng địa chỉ hai cấp, thông tin kiện và tiền thu hộ như khi tạo vận đơn. Thao tác này không tạo vận đơn.
+
+Shop chỉ nhận báo giá xem trước khi GHN trả về `order_code` rỗng và `total_fee` hợp lệ. Nếu đổi tên hoặc số điện thoại sau khi xem trước, khách phải lấy lại phí. Nếu cả hai cách đều thất bại, Shop giữ nguyên giỏ hàng, không đổi phường hoặc lấy cước của địa chỉ khác.
+
+### Kiểm tra các tuyến Huế trên staging
+
+Chạy `python -m backend.check_ghn --hue` để thử tính phí đến 16 Lê Lợi, Phường Thuận Hóa. Để so sánh Thuận Hóa, Thuận An, Phong Điền, Vỹ Dạ, Thủy Xuân và An Cựu, chạy từ thư mục gốc của dự án trên máy có cấu hình staging.
+
+```powershell
+python -m backend.check_ghn --hue-routes
+```
+
+Lệnh lấy mã phường đang hoạt động từ danh mục GHN và thử cùng một kiện COD tại sáu [địa chỉ công khai của thành phố Huế](https://hue.gov.vn/Portals/0/Uploads/00.00.H57/Nam2025/Thang6/00.00.H57_237_TB_UBND_2025_PL6.pdf). Nếu lỗi phường/xã, lệnh thử thêm API xem trước với người nhận mẫu. Lệnh không dùng dữ liệu khách hàng, không cần SQL và không tạo đơn. Kết quả chỉ áp dụng cho từng địa chỉ mẫu tại thời điểm thử.
+
+Mỗi dòng ghi `ward_id`, `fee` và, nếu có, `preview`. Giá trị số là cước tính bằng đồng. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
 
 ## Cài đặt trên môi trường thử nghiệm
 
@@ -77,13 +93,13 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | `SHOP_INFO_ERROR` | Kiểm tra hồ sơ kho ở trên. Nếu đủ thông tin mà vẫn lỗi, nhờ GHN kiểm tra điểm lấy hàng và quyền tính phí của cửa hàng trong đúng môi trường. |
 | `ROUTE_NOT_FOUND_SERVICE` hoặc `SERVICE_NOT_FOUND_CONFIG_FEE` | Kiểm tra khu vực lấy và giao hàng, dịch vụ hàng nhẹ và bảng giá của cửa hàng với GHN. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
-| `SEND_WARD_IS_INVALID` khi tính phí | BookHub tra đúng kho theo Shop ID và thử lại một lần với mã quận và phường lấy hàng do GHN trả về. Nếu vẫn bị từ chối, kiểm tra phường/xã mới và ghi rõ số nhà, đường hoặc thôn/ấp của điểm giao. Đối chiếu địa chỉ kho trên GHN. |
+| `SEND_WARD_IS_INVALID` khi tính phí | BookHub tra đúng kho theo Shop ID và thử lại một lần với mã quận và phường lấy hàng do GHN trả về. Nếu vẫn bị từ chối, đối chiếu địa chỉ kho, kiểm tra số nhà, đường hoặc thôn/ấp của điểm giao và thử xem trước với địa chỉ hai cấp đã chọn. |
 | `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |
 | `ReadTimeout` hoặc `ConnectTimeout` khi tính phí | Xem thời gian và kết quả cuối của lệnh. Nếu vẫn lỗi 504, thử lấy phí lại sau. Khi cửa hàng và địa chỉ đã được xác nhận, không cần cài lại SQL. |
 | `ConnectError`, `ProxyError`, `ReadError` hoặc `RemoteProtocolError` | Kiểm tra kết nối HTTPS từ máy chạy backend đến GHN và cấu hình proxy. Nếu lỗi kéo dài, ghi lại thời điểm, môi trường và loại lỗi để đối chiếu với GHN. |
 | Lấy được phí mẫu | Thử lấy phí lại trong Shop với địa chỉ đầy đủ. Kiểm tra backend đang chạy cùng phiên bản và cấu hình với lệnh vừa chạy. |
 
-BookHub chờ tối đa 20 giây cho mỗi lần đọc phản hồi tính phí. Các lượt tính lại tiền thu hộ COD dùng chung mốc 45 giây để giới hạn thời gian chờ của lượt tiếp theo. Khi gặp lỗi mạng tạm thời, BookHub thử lại tối đa một lần cho cả báo giá. Dòng `retry=True` cho biết hệ thống đang thử lại. Thao tác tạo và hủy vận đơn không tự gửi lại. Nếu không lấy được cước, giỏ hàng vẫn được giữ và khách chưa thể đặt đơn.
+BookHub chờ tối đa 20 giây cho mỗi lần đọc phản hồi tính phí. Các lượt tính lại tiền thu hộ COD dùng chung mốc 45 giây để giới hạn thời gian chờ của lượt tiếp theo. Khi gặp lỗi mạng tạm thời ở API tính phí, BookHub thử lại tối đa một lần cho cả báo giá. API xem trước không tự thử lại khi lỗi mạng. Dòng `retry=True` cho biết hệ thống đang thử lại. Thao tác tạo và hủy vận đơn không tự gửi lại. Nếu không lấy được cước, giỏ hàng vẫn được giữ và khách chưa thể đặt đơn.
 
 Sau khi sửa `.env`, khởi động lại backend. Khi báo lỗi, chỉ gửi các dòng `[GHN]` từ lệnh kiểm tra. Giữ kín Token, OTP, tệp cấu hình và phản hồi thô của nhà vận chuyển.
 

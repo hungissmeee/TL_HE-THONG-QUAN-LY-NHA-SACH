@@ -203,19 +203,20 @@ def check_ghn(case, app):
         # A v3 selection must survive quote, purchase, retry and dispatch unchanged.
         from tests.test_ghn_hue import HueGhn
         hue = HueGhn()
+        hue.extra_wards = [(326, "Phường Vỹ Dạ")]
         with patch.dict(os.environ, ghn_settings()), patch("backend.ghn.httpx.request", hue):
             headers = {"X-CSRF-Token": case._current_storefront_csrf(shop), "Idempotency-Key": "ci-hue"}
             cart = shop.post(items, json=item, headers=headers).json()
             city, = shop.get(store + "/shipping/ghn/provinces").json()["provinces"]
             case.assertEqual(city, {"name": "Huế", "_id": 1234})
             wards = shop.get(store + "/shipping/ghn/wards", params={"province_id": city["_id"]}).json()["wards"]
-            case.assertEqual([item["_id"] for item in wards], [321, 322, 323])
+            case.assertEqual([item["_id"] for item in wards], [321, 322, 323, 326])
             destination = dict(province_id=city["_id"], ward_id=wards[0]["_id"], payment_method="COD",
                                address_detail="16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế", cart_revision=cart["revision"])
             invalid = shop.post(quote_path, json=dict(destination, ward_id=325), headers=headers)
             case.assertEqual(invalid.status_code, 422)
             case.assertFalse(hue.fees)
-            for ward in wards[1:]:
+            for ward in wards[1:3]:
                 supported = dict(destination, ward_id=ward["_id"], address_detail="Địa chỉ kiểm thử")
                 direct = shop.post(quote_path, json=supported, headers=headers)
                 case.assertEqual(direct.status_code, 200, direct.text)
@@ -267,3 +268,33 @@ def check_ghn(case, app):
             case.assertEqual(shipment["to_address"], "16 Lê Lợi, Phường Thuận Hóa, Huế")
             case.assertEqual(shipment["to_address"], hue.fees[-1]["to_address_v2"])
             case.assertEqual(shipment["cod_amount"], 176000)
+
+            # The second quote must use the same two-level address as the eventual carrier request.
+            headers["Idempotency-Key"] = "ci-hue-preview"
+            hue.reject = True
+            hue.rejected_wards = {326}
+            cart = shop.post(items, json=item, headers=headers).json()
+            destination = dict(province_id=1234, ward_id=326, address_detail="20 Lâm Hoằng", payment_method="COD",
+                               cart_revision=cart["revision"])
+            rejected = shop.post(quote_path, json=destination, headers=headers)
+            case.assertEqual(rejected.status_code, 422, rejected.text)
+            case.assertFalse(hue.previews)
+            buyer = dict(receiver_name="BookHub CI", receiver_phone="0900000000")
+            preview = dict(buyer, ticket=rejected.json()["detail"]["preview_ticket"])
+            offer = shop.post(quote_path, json=dict(destination, preview=preview), headers=headers)
+            case.assertEqual(offer.status_code, 200, offer.text)
+            order = dict(destination, **buyer, expected_total=176000, ghn_quote=offer.json()["quote"])
+            placed = shop.post(store + "/orders", json=order, headers=headers)
+            case.assertEqual(placed.status_code, 201, placed.text)
+            base = "/api/v1/online-orders/" + placed.json()["order_code"]
+            case.assertEqual(warehouse.get(base).json()["header"]["ward_id"], 326)
+            for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
+                response = warehouse.patch(base + "/status", json={"status": status})
+                case.assertEqual(response.status_code, 200, response.text)
+            case.assertEqual(len(hue.shipments), 1)
+            dispatched = warehouse.post(base + "/ghn?previous_shipment_id=0")
+            case.assertEqual(dispatched.status_code, 201, dispatched.text)
+            shipment = hue.shipments[-1].copy()
+            case.assertTrue(shipment.pop("client_order_code"))
+            case.assertEqual(shipment, hue.previews[-1])
+            case.assertEqual(shipment["to_address"], "20 Lâm Hoằng, Phường Vỹ Dạ, Huế")

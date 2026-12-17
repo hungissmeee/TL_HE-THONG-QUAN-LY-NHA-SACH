@@ -198,16 +198,78 @@ def check_hue(config: ghn.Config) -> None:
     print(f"[GHN] Phí COD mẫu đến Huế là {fee} đồng. Không tạo vận đơn.")
 
 
+# Public service addresses from the Huế city notice 237/TB-UBND (28 June 2025).
+# These are staging fixtures only, never substitutes for a buyer's street or ward.
+HUE_ROUTES = (
+    ("Thuận Hóa", "02 Lê Hồng Phong"),
+    ("Thuận An", "164 Kinh Dương Vương"),
+    ("Phong Điền", "31 Đường Phò Trạch"),
+    ("Vỹ Dạ", "20 Lâm Hoằng"),
+    ("Thủy Xuân", "38 Lê Ngô Cát"),
+    ("An Cựu", "67A Hoàng Quốc Việt"),
+)
+
+
+# Diagnostics only. Require one unique ID and always send the spelling from GHN.
+HUE_SPELLINGS = {
+    "Thủy Xuân": ("Phường Thuỷ Xuân",),
+    "Thuận Hóa": ("Phường Thuận Hoá",),
+    "Vỹ Dạ": ("Phường Vĩ Dạ",),
+}
+
+
+def check_hue_routes(config: ghn.Config) -> bool:
+    """Compare the same parcel at six public addresses without touching customer data."""
+    if config.environment != "staging":
+        raise SetupError("Chỉ thử các tuyến Huế mẫu trên staging.")
+    package = ghn.parcel(1, Decimal(150000))
+    print("[GHN] Huế | staging | COD mẫu | Không tạo vận đơn.")
+    ok = True
+    for name, street in HUE_ROUTES:
+        label = "Phường " + name
+        reason = None
+        try:
+            location = ghn.named_location(config, "Huế", label, ward_spellings=HUE_SPELLINGS.get(name, ()))
+            label = f"{location.ward} | ward_id={location.ward_id}"
+            try:
+                fee = ghn.calculate_fee(config, location.route(street), package, 150000, "COD")
+                print(f"[GHN] {label} | fee={fee}")
+                continue
+            except ghn.RejectedRequest as exc:
+                if not ghn.ward_rejected(exc):
+                    raise
+                reason = exc.ghn_code
+            # Same public test contact as GHN's staging preview documentation.
+            receiver = ghn.shipment_receiver("BookHub Test", "0987654321", street, location.ward, location.province)
+            fee = ghn.preview_fee(config, receiver, package, 150000, "COD")
+            print(f"[GHN] {label} | fee={reason} | preview={fee}")
+        except ghn.RejectedRequest as exc:
+            ok = False
+            stage = f"fee={reason} | preview" if reason else exc.operation
+            print(f"[GHN] {label} | {stage}={exc.ghn_code or exc.http_status}")
+            if exc.status_code != 422:
+                break
+        except HTTPException as exc:
+            ok = False
+            print(f"[GHN] {label} | {exc.detail}")
+            if exc.status_code != 422:
+                break
+    return ok
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Kiểm tra cấu hình GHN của BookHub.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--shops", action="store_true", help="Tra mã cửa hàng đang hoạt động bằng Token, không cần SQL hoặc Shop ID.")
     mode.add_argument("--api", action="store_true", help="Kiểm tra cửa hàng và lấy phí mẫu qua API GHN.")
     mode.add_argument("--hue", action="store_true", help="Thử phí mẫu hai cấp ở phường Thuận Hóa trên staging.")
+    mode.add_argument("--hue-routes", action="store_true", help="So sánh sáu tuyến Huế trên staging, không tạo đơn.")
     args = parser.parse_args(argv)
     try:
         if args.shops:
             return list_shops()
+        if args.hue_routes:
+            return int(not check_hue_routes(ghn.require_config()))
         errors = problems()
         for error in errors:
             print(f"[GHN] {error}")

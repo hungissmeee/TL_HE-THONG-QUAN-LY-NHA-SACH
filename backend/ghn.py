@@ -28,6 +28,7 @@ TRACKING = re.compile(r"[a-zA-Z0-9_-]{1,100}")
 SHOP_LIST = "/v2/shop/all"
 SHOP_REGISTER = "/v2/shop/register"
 FEE_PATH = "/v2/shipping-order/fee"
+PREVIEW_PATH = "/v2/shipping-order/preview"
 SERVICES_PATH = "/v2/shipping-order/available-services"
 logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
@@ -41,6 +42,7 @@ OPERATIONS = {
     SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
     FEE_PATH: "tính phí",
     "/v2/shipping-order/create": "tạo vận đơn",
+    PREVIEW_PATH: "xem trước vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
     "/v2/switch-status/cancel": "hủy vận đơn",
 }
@@ -112,6 +114,14 @@ class RejectedRequest(HTTPException):
         super().__init__(*_rejection(path, status, result))
 
 
+WARD_ERRORS = {"SEND_WARD_IS_INVALID", "RECEIVE_WARD_IS_INVALID", "WARD_IS_INVALID"}
+
+
+def ward_rejected(exc: RejectedRequest) -> bool:
+    return (exc.path == FEE_PATH and exc.http_status == 400 and exc.status_code == 422
+            and exc.ghn_code in WARD_ERRORS)
+
+
 def _rejection(path, status, result) -> tuple[int, str]:
     # Only display fixed messages. GHN's free-form message can contain customer data.
     action = OPERATIONS.get(path, "xử lý yêu cầu")
@@ -160,7 +170,7 @@ class FeeBudget:
 
 def _send(config, path, headers, query, body, budget):
     action = OPERATIONS.get(path, "xử lý yêu cầu")
-    if path == FEE_PATH:
+    if path in (FEE_PATH, PREVIEW_PATH):
         budget = budget or FeeBudget()
     elif path != SHOP_LIST:
         budget = None  # Never replay registration, shipment creation or cancellation.
@@ -321,11 +331,12 @@ def selected_location(config: Config, province_id: int, ward_id: int) -> Locatio
     return Location.from_regions(province, ward)
 
 
-def named_location(config: Config, province_name: str, ward_name: str) -> Location:
+def named_location(config: Config, province_name: str, ward_name: str,
+                   *, ward_spellings: tuple[str, ...] = ()) -> Location:
     """Resolve the public test destinations in the setup and diagnostic tools."""
     hour = int(time.time()) // 3600
     province = _match(_catalog(config, None, hour), province_name, province=True)
-    ward = _match(_catalog(config, province["_id"], hour), ward_name)
+    ward = _match(_catalog(config, province["_id"], hour), ward_name, *ward_spellings)
     return Location.from_regions(province, ward)
 
 
@@ -335,10 +346,10 @@ def _region_name(value: str, *, province=False) -> str:
     return re.sub(r"^(?:thành phố|tp\.?|tỉnh)\s+", "", value) if province else value
 
 
-def _match(rows, name: str, *, province=False):
-    target = _region_name(name, province=province)
+def _match(rows, name: str, *spellings: str, province=False):
+    targets = {_region_name(value, province=province) for value in (name, *spellings)}
     matches = [row for row in rows if isinstance(row.get("name"), str)
-               and _region_name(row["name"], province=province) == target]
+               and _region_name(row["name"], province=province) in targets]
     if len(matches) != 1 or type(matches[0].get("_id")) is not int:
         raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy kiểm tra lại tỉnh và phường/xã.")
     return matches[0]
@@ -367,10 +378,12 @@ def parcel(quantity: int, subtotal: Decimal) -> dict:
                 service_type_id=2, insurance_value=int(subtotal))
 
 
-def _sign(config, info, payload, session_hash):
+def _sign(config, info, payload, session_hash, receiver=None):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
                payload.province_id, payload.ward_id, payload.address_detail.strip(),
                payload.payment_method, info]
+    if receiver is not None:
+        binding.extend([receiver.receiver_name.strip(), receiver.receiver_phone.strip()])
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
     key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
@@ -378,6 +391,7 @@ def _sign(config, info, payload, session_hash):
 
 def street_detail(street: str, ward: str, province: str) -> str:
     """Remove only matching administrative suffixes of a pasted full address."""
+    street = unicodedata.normalize("NFC", street)
     parts = [" ".join(part.split()) for part in street.split(",") if part.strip()]
     # A full address can have been pasted and then expanded again by an older UI.
     # The stored street must still be the same when the parcel is dispatched.
@@ -438,12 +452,42 @@ def fee_for_cod(config, route, package, cod: int, budget: FeeBudget) -> tuple[in
 
 
 def calculate_fee(config, route, package, subtotal: int, payment_method: str) -> int:
-    fee = 0
     budget = FeeBudget()
+
+    def fetch(cod):
+        nonlocal route
+        price, route = fee_for_cod(config, route, package, cod, budget)
+        return price
+
+    return _price_with_cod(fetch, subtotal, payment_method)
+
+
+def shipment_receiver(name, phone, street, ward, province):
+    return dict(to_name=name, to_phone=phone, to_province_name=province, to_ward_name=ward,
+                to_address=delivery_address(street, ward, province))
+
+
+def preview_fee(config, receiver, package, subtotal, payment_method):
+    """GHN preview uses the same two-level names and body as dispatch. It never creates a shipment."""
+    budget = FeeBudget()
+
+    def fetch(cod):
+        body = shipment_body(receiver, package, cod)
+        data = request(config, PREVIEW_PATH, body=body, budget=budget)
+        price = data.get("total_fee")
+        if data.get("order_code") != "" or type(price) is not int or price < 0:
+            raise InvalidResponse()
+        return price
+
+    return _price_with_cod(fetch, subtotal, payment_method)
+
+
+def _price_with_cod(fetch, subtotal, payment_method):
+    fee = 0
     # COD includes shipping. Require a quote for the amount actually collected.
     for _ in range(3):
         cod = subtotal + fee if payment_method == "COD" else 0
-        price, route = fee_for_cod(config, route, package, cod, budget)
+        price = fetch(cod)
         if price > 50_000_000 - subtotal:
             raise InvalidResponse()
         if not cod or price == fee:
@@ -479,23 +523,57 @@ def _quote_config_status(config: Config) -> str:
     return "khớp .env" if checked == len(fields) else "chưa đối chiếu đủ cấu hình trong .env"
 
 
+def _preview_ticket(config, payload, session_hash, location, expires):
+    info = ["allow-preview", expires, asdict(location)]
+    return f"{expires}." + _sign(config, info, payload, session_hash)
+
+
+def _check_preview_ticket(config, payload, session_hash, location):
+    ticket = payload.preview.ticket
+    expires = int(ticket.split(".", 1)[0])
+    expected = _preview_ticket(config, payload, session_hash, location, expires)
+    if expires <= time.time() or not hmac.compare_digest(ticket, expected):
+        raise HTTPException(409, "Yêu cầu xem trước đã hết hạn hoặc địa chỉ đã đổi. Vui lòng lấy phí lại.")
+
+
 def quote(config, payload, cart, session_hash):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"])
     subtotal = int(cart["subtotal"])
+    preview = payload.preview
+    location = None
     try:
         location = selected_location(config, payload.province_id, payload.ward_id)
-        fee = calculate_fee(config, location.route(payload.address_detail), package, subtotal, payload.payment_method)
+        if preview:
+            _check_preview_ticket(config, payload, session_hash, location)
+            receiver = shipment_receiver(preview.receiver_name, preview.receiver_phone, payload.address_detail,
+                                         location.ward, location.province)
+            fee = preview_fee(config, receiver, package, subtotal, payload.payment_method)
+        else:
+            fee = calculate_fee(config, location.route(payload.address_detail), package, subtotal, payload.payment_method)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
         logger.warning("[GHN] Shop | %s | %s | HTTP %s | code_message = %s | %s",
                        config.environment, exc.operation, exc.http_status, exc.ghn_code or "không có mã chuẩn",
                        _quote_config_status(config))
+        if location and not preview and ward_rejected(exc):
+            # Only a failed fee request unlocks preview. Sending name and phone requires a second click.
+            expires = int(time.time()) + QUOTE_SECONDS
+            exc.detail = {
+                "message": "GHN chưa xác định được tuyến. Kiểm tra số nhà, tên đường hoặc thôn/tổ có thuộc phường/xã đã chọn.",
+                "preview_ticket": _preview_ticket(config, payload, session_hash, location, expires),
+            }
+        if exc.path == PREVIEW_PATH and exc.ghn_code in WARD_ERRORS and exc.status_code == 422:
+            exc.detail = ("GHN chưa định tuyến được địa chỉ này cả khi xem trước. "
+                          "Hãy kiểm tra số nhà, tên đường hoặc thôn/tổ thuộc phường đã chọn. "
+                          "Nếu đã đúng, vui lòng báo nhà sách. Giỏ hàng vẫn được giữ.")
         raise
     expires = int(time.time()) + QUOTE_SECONDS
     info = [expires, fee, asdict(location), package]
-    token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)
+    if preview:
+        info.append("preview")
+    token = json.dumps([info, _sign(config, info, payload, session_hash, preview)], ensure_ascii=False)
     return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
             "weight": package["weight"]}
 
@@ -503,9 +581,13 @@ def quote(config, payload, cart, session_hash):
 def verify_quote(config, payload, session_hash):
     try:
         info, signature = json.loads(payload.ghn_quote)
-        if not hmac.compare_digest(signature, _sign(config, info, payload, session_hash)):
+        if not isinstance(info, list) or len(info) not in (4, 5):
             raise ValueError
-        expires, fee, saved, package = info
+        preview = len(info) == 5 and info[-1] == "preview"
+        expected = _sign(config, info, payload, session_hash, payload if preview else None)
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError
+        expires, fee, saved, package = info[:-1] if preview else info
         location = Location(**saved)
         if expires <= time.time():
             raise ValueError
@@ -514,12 +596,16 @@ def verify_quote(config, payload, session_hash):
     return Decimal(fee), location, package
 
 
-def create(config, client_code, receiver, package, cod):
-    body = {
-        **package, **receiver, "client_order_code": client_code, "is_new_to_address": True,
+def shipment_body(receiver, package, cod):
+    return {
+        **package, **receiver, "is_new_to_address": True,
         "payment_type_id": 1, "cod_amount": cod, "required_note": "CHOXEMHANGKHONGTHU",
         "content": "Sách và văn phòng phẩm",
     }
+
+
+def create(config, client_code, receiver, package, cod):
+    body = {**shipment_body(receiver, package, cod), "client_order_code": client_code}
     data = request(config, "/v2/shipping-order/create", body=body)
     code, fee = data.get("order_code"), data.get("total_fee")
     if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:

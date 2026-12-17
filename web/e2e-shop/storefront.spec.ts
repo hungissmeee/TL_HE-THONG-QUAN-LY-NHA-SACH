@@ -84,7 +84,7 @@ async function mockApi(
         {_id:1000101,name:"Phường Hải Châu"},{_id:1000102,name:"Phường Thanh Khê"},
       ]});
       if(province_id===1000034)return respond({province_id,wards:[
-        {_id:1000321,name:"Phường Thuận Hóa"},{_id:1000322,name:"Xã Quảng Điền"},
+        {_id:1000321,name:"Phường Thuận Hóa"},{_id:1000322,name:"Xã Quảng Điền"},{_id:1000326,name:"Phường Vỹ Dạ"},
       ]});
       return respond({detail:"Mã tỉnh GHN không hợp lệ."},422);
     }
@@ -947,4 +947,52 @@ test("checkout uses saved GHN IDs even with duplicate names and blocks obsolete 
   await expect(page.getByText(/Địa chỉ đã lưu chưa khớp danh mục GHN/)).toBeVisible();
   await expect(ward).toHaveValue("");
   await expect(fee).toBeDisabled();
+});
+
+test("Vỹ Dạ preview requires a click and stays bound to the receiver and address",async({page})=>{
+  const state=await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  let previews=0;
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
+    const body=route.request().postDataJSON();
+    expect(body).toMatchObject({province_id:1000034,ward_id:1000326});
+    expect(body).not.toHaveProperty("receiver_phone");
+    expect(body).not.toHaveProperty("receiver_name");
+    if(!body.preview)return route.fulfill({status:422,json:{detail:{
+      message:"GHN chưa xác định được tuyến.",preview_ticket:"only-this-request",
+    }}});
+    expect(body.preview).toEqual({ticket:"only-this-request",receiver_name:"Nguyễn An",receiver_phone:"0912345678"});
+    previews++;
+    return route.fulfill({json:{quote:"preview-hue",weight:450,shipping_fee:26000,total:176000,
+      expires_at:Math.floor(Date.now()/1000)+600}});
+  });
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Huế"});
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Vỹ Dạ"});
+  const street=page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà");
+  const fee=page.getByRole("button",{name:"Lấy phí GHN"}),submit=page.getByRole("button",{name:"Đặt hàng"});
+  const preview=page.getByRole("button",{name:"Thử tính phí qua xem trước GHN"});
+  await street.fill("20 Lâm Hoằng");
+  await fee.click();
+  await expect(preview).toBeVisible();
+  await expect(page.locator(".ghn-preview-offer")).toContainText("tên, số điện thoại và địa chỉ");
+  await expect(submit).toBeDisabled();
+  expect(previews).toBe(0);
+  await street.fill("20 đường Lâm Hoằng");
+  await expect(preview).toHaveCount(0);
+  await fee.click();
+  await preview.click();
+  await expect(page.locator(".checkout-total-final")).toContainText(/176[.,]000/);
+  await expect(submit).toBeEnabled();
+  const phone=page.getByLabel("Số điện thoại");
+  await phone.fill("0912345679");
+  await expect(submit).toBeDisabled();
+  await phone.fill("0912345678");
+  await fee.click();
+  await preview.click();
+  await submit.click();
+  await expect.poll(()=>state.getCheckout()).toMatchObject({ward_id:1000326,ghn_quote:"preview-hue",expected_total:176000});
+  expect(state.getCheckout()).not.toHaveProperty("preview");
+  expect(previews).toBe(2);
 });
