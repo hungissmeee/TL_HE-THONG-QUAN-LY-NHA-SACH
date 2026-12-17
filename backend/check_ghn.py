@@ -1,6 +1,7 @@
 """Read-only check of the local configuration and SQL access used by Shop checkout."""
 
 import argparse
+import json
 import re
 import time
 from contextlib import closing
@@ -192,10 +193,22 @@ def check_hue(config: ghn.Config) -> None:
     """Probe only the two-level public address used in the staging investigation."""
     if config.environment != "staging":
         raise SetupError("Chỉ thử tuyến Huế mẫu trên staging.")
-    province, ward, route = ghn.destination(config, "Huế", "Phường Thuận Hóa", "16 Lê Lợi")
-    print(f"[GHN] Địa chỉ hai cấp từ GHN v3 đã khớp {ward}, {province}. Đang tính phí.")
-    fee = ghn.calculate_fee(config, route, ghn.parcel(1, Decimal(150000)), 150000, "COD")
-    print(f"[GHN] Phí COD mẫu đến Huế là {fee} đồng. Không tạo vận đơn.")
+    location = ghn.named_location(config, "Huế", "Phường Thuận Hóa")
+    print(f"[GHN] Địa chỉ hai cấp từ GHN v3 đã khớp {location.ward}, {location.province}. Đang tính phí.")
+    fee, result = ghn.price_destination(config, location, "16 Lê Lợi", ghn.parcel(1, Decimal(150000)), 150000, "COD")
+    print(f"[GHN] Phí COD mẫu đến Huế là {fee} đồng. Không tạo vận đơn. format={result.spelling}")
+
+
+def list_hue_wards(config: ghn.Config) -> None:
+    province, rows = ghn.inspect_wards(config, "Huế")
+    active = 0
+    print(f"[GHN] {config.environment} | {province['name']} | province_id={province['_id']}")
+    for row in rows:
+        eligible = row.get("status") == 1 and row.get("parent_id") == province["_id"]
+        active += int(eligible)
+        fields = {key: row.get(key) for key in ("_id", "name", "parent_id", "type", "status", "extension_names")}
+        print(json.dumps(fields, ensure_ascii=False))
+    print(f"[GHN] Tổng {len(rows)} | Đang hoạt động và thuộc Huế {active} | Còn lại {len(rows) - active}")
 
 
 # Public service addresses from the Huế city notice 237/TB-UBND (28 June 2025).
@@ -232,17 +245,17 @@ def check_hue_routes(config: ghn.Config) -> bool:
             location = ghn.named_location(config, "Huế", label, ward_spellings=HUE_SPELLINGS.get(name, ()))
             label = f"{location.ward} | ward_id={location.ward_id}"
             try:
-                fee = ghn.calculate_fee(config, location.route(street), package, 150000, "COD")
-                print(f"[GHN] {label} | fee={fee}")
+                fee, result = ghn.price_destination(config, location, street, package, 150000, "COD")
+                print(f"[GHN] {label} | fee={fee} | format={result.spelling}")
                 continue
             except ghn.RejectedRequest as exc:
                 if not ghn.ward_rejected(exc):
                     raise
                 reason = exc.ghn_code
             # Same public test contact as GHN's staging preview documentation.
-            receiver = ghn.shipment_receiver("BookHub Test", "0987654321", street, location.ward, location.province)
-            fee = ghn.preview_fee(config, receiver, package, 150000, "COD")
-            print(f"[GHN] {label} | fee={reason} | preview={fee}")
+            fee, result = ghn.price_destination(config, location, street, package, 150000, "COD",
+                                                contact=("BookHub Test", "0987654321"))
+            print(f"[GHN] {label} | fee={reason} | preview={fee} | format={result.spelling}")
         except ghn.RejectedRequest as exc:
             ok = False
             stage = f"fee={reason} | preview" if reason else exc.operation
@@ -263,11 +276,15 @@ def main(argv=None) -> int:
     mode.add_argument("--shops", action="store_true", help="Tra mã cửa hàng đang hoạt động bằng Token, không cần SQL hoặc Shop ID.")
     mode.add_argument("--api", action="store_true", help="Kiểm tra cửa hàng và lấy phí mẫu qua API GHN.")
     mode.add_argument("--hue", action="store_true", help="Thử phí mẫu hai cấp ở phường Thuận Hóa trên staging.")
+    mode.add_argument("--hue-wards", action="store_true", help="Liệt kê toàn bộ phường/xã Huế từ GHN v3, không tính phí.")
     mode.add_argument("--hue-routes", action="store_true", help="So sánh sáu tuyến Huế trên staging, không tạo đơn.")
     args = parser.parse_args(argv)
     try:
         if args.shops:
             return list_shops()
+        if args.hue_wards:
+            list_hue_wards(ghn.require_config())
+            return 0
         if args.hue_routes:
             return int(not check_hue_routes(ghn.require_config()))
         errors = problems()

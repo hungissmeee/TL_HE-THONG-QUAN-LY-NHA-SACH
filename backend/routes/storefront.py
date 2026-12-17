@@ -1592,7 +1592,7 @@ def create_store_order(
             raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
         ghn_orders.require_location_storage(cursor)
         shipping_fee, location, package = ghn.verify_quote(config, payload, session_hash)
-        street = ghn.street_detail(payload.address_detail, location.ward, location.province)
+        street, order_city = location.order_parts(payload.address_detail)
         total = subtotal + shipping_fee
         if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
@@ -1618,7 +1618,7 @@ def create_store_order(
                     @PhienBan, ?,
                     ?, ?, ?,
                     ?, ?, ?, SYSUTCDATETIME());
-        """, config.environment, location.province_id, location.ward_id, location.province, location.ward,
+        """, config.environment, location.province_id, location.ward_id, order_city, location.ward,
             order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
@@ -1656,7 +1656,8 @@ def create_store_order(
         payment_id = int(cursor.fetchone()[0])
 
         if customer_code and payload.save_address:
-            _save_customer_address_from_order(cursor, str(customer_code), payload, config.environment, location, street)
+            original = ghn.street_detail(payload.address_detail, location.ward, location.province)
+            _save_customer_address_from_order(cursor, str(customer_code), payload, config.environment, location, original)
 
         payment_url = None
         if payment_method == "VNPAY":

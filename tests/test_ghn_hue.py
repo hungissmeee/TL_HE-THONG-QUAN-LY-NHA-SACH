@@ -1,5 +1,6 @@
 """Contract tests for GHN v3 selection and two-level delivery in Huế."""
 import io
+import json
 import os
 import unittest
 from decimal import Decimal
@@ -26,6 +27,9 @@ class HueGhn:
         self.extra_wards = []
         self.previews = []
         self.reject_preview = False
+        self.accept_fee_text = None
+        self.accept_preview_text = None
+        self.pickup_lookups = 0
 
     def __call__(self, method, url, *, params, json, headers, **kwargs):
         if "/master-data/" in url:
@@ -45,19 +49,21 @@ class HueGhn:
             data.extend([{"_id": 324, "name": "Inactive", "parent_id": 1234, "status": 0},
                          {"_id": 325, "name": "Other province", "parent_id": 4321, "status": 1}])
         elif url.endswith("/shop/all"):
+            self.pickup_lookups += 1
             data = {"shops": [{"_id": 12345, "status": 1, "district_id": 11, "ward_code": "055"}]}
         elif url.endswith("/fee"):
             assert json["is_new_to_address"] is True
             assert "to_district_id" not in json and "to_ward_code" not in json
             self.fees.append(json)
-            if json["to_ward_id_v2"] in self.rejected_wards and self.reject:
+            if (json["to_ward_id_v2"] in self.rejected_wards and self.reject
+                    and json["to_address_v2"] != self.accept_fee_text):
                 return httpx.Response(400, json={"code": 400, "code_message": "SEND_WARD_IS_INVALID"})
             data = {"total": 26000}
         elif url.endswith("/preview"):
             assert json["is_new_to_address"] is True and "to_district_name" not in json
             assert "client_order_code" not in json
             self.previews.append(json)
-            if self.reject_preview:
+            if self.reject_preview and json["to_address"] != self.accept_preview_text:
                 return httpx.Response(400, json={"code": 400, "code_message": "RECEIVE_WARD_IS_INVALID",
                                                  "message": json["to_phone"]})
             data = {"total_fee": 26000, "order_code": ""}
@@ -152,7 +158,8 @@ class HueTests(unittest.TestCase):
             self.assertIn("26000", output.getvalue())
             with patch.dict(os.environ, {"BOOKSTORE_GHN_ENV": "production"}):
                 self.assertEqual(check_ghn.main(["--hue"]), 1)
-        self.assertEqual([body["to_ward_id_v2"] for body in self.provider.fees], [321]*4)
+        self.assertEqual([body["to_ward_id_v2"] for body in self.provider.fees], [321]*7)
+        self.assertEqual(self.provider.pickup_lookups, 1)
         self.assertFalse(self.provider.shipments)
 
     def test_cod_and_prepaid_quotes_bind_selected_ids_and_use_ghn_names(self):
@@ -232,12 +239,83 @@ class HueTests(unittest.TestCase):
         self.assertEqual(exc.exception.status_code, 422)
         self.assertIsInstance(exc.exception.detail, str)
         self.assertNotIn("0900000000", exc.exception.detail)
-        self.assertEqual(len(self.provider.previews), 1)
+        self.assertEqual(len(self.provider.previews), 4)
+        self.assertEqual({p["to_address"] for p in self.provider.previews},
+                         {f["to_address_v2"] for f in self.provider.fees})
         for data in ({"total_fee": 9999, "order_code": "not-empty"}, {"order_code": "", "total_fee": -1},
                      {"order_code": "", "total_fee": True}, {"total_fee": 0}):
             with patch("backend.ghn.request", return_value=data), self.assertRaises(ghn.InvalidResponse):
                 ghn.quote(self.config, payload, self.cart, "session")
         self.assertFalse(self.provider.shipments)
+
+    def test_full_ward_listing_paginates_and_keeps_inactive_rows_separate(self):
+        pages = [
+            [{"_id": 1234, "status": 1, "name": "Huế"}],
+            [{"_id": i, "name": f"Phường {i}", "parent_id": 1234, "status": 1, "internal": "private"}
+             for i in range(1, 201)],
+            [{"_id": 201, "name": "Phường cũ", "status": 2, "parent_id": 1234},
+             {"_id": 202, "name": "Khác tỉnh", "status": 1, "parent_id": 5555}],
+        ]
+        with (patch.object(ghn, "request", side_effect=pages) as request,
+              patch.object(check_ghn, "problems", side_effect=AssertionError("no SQL")),
+              patch("sys.stdout", new_callable=io.StringIO) as output):
+            self.assertEqual(check_ghn.main(["--hue-wards"]), 0)
+        self.assertEqual([c.kwargs["query"]["offset"] for c in request.call_args_list], [0, 0, 200])
+        for call in request.call_args_list[1:]:
+            self.assertEqual(call.args[1], "/v3/master-data/ward/all-by-province-id")
+            self.assertEqual(call.kwargs["query"]["province_id"], 1234)
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), 204)
+        self.assertEqual(json.loads(lines[-3])["status"], 2)
+        self.assertIn("thuộc Huế 200 | Còn lại 2", lines[-1])
+        self.assertNotIn("private", output.getvalue())
+        self.assertNotIn(self.config.token, output.getvalue())
+
+    def test_hue_retries_same_house_and_ward_then_keeps_winning_spelling_for_cod(self):
+        self.provider.accept_fee_text = "Số 16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế"
+        payload = ShippingQuoteRequest(**self.details, province_id=1234, ward_id=321)
+        offer = ghn.quote(self.config, payload, self.cart, "session")
+        self.assertEqual(offer["total"], 176000)
+        self.assertNotIn("Lê Lợi", offer["quote"])
+        self.assertEqual(self.provider.pickup_lookups, 1)
+        self.assertEqual([f["cod_value"] for f in self.provider.fees], [150000]*5 + [176000])
+        self.assertEqual({f["to_ward_id_v2"] for f in self.provider.fees}, {321})
+        self.assertEqual([f["to_address_v2"] for f in self.provider.fees], [
+            "16 Lê Lợi, Phường Thuận Hóa, Huế", "16 Lê Lợi, Phường Thuận Hóa, Huế",
+            "16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế", "16 Lê Lợi, Phường Thuận Hóa, TP. Huế",
+            self.provider.accept_fee_text, self.provider.accept_fee_text,
+        ])
+        order = OrderCreate(**payload.model_dump(), receiver_name="BookHub CI", receiver_phone="0900000000",
+                            expected_total=offer["total"], ghn_quote=offer["quote"])
+        _, location, _ = ghn.verify_quote(self.config, order, "session")
+        self.assertEqual(location.province, "Huế")
+        detail, city = location.order_parts(order.address_detail)
+        receiver = ghn.shipment_receiver(order.receiver_name, order.receiver_phone, detail, location.ward, city)
+        self.assertEqual(receiver["to_address"], self.provider.accept_fee_text)
+        self.assertEqual(receiver["to_province_name"], "Huế")
+        bad = order.model_copy(update={"ghn_quote": offer["quote"].replace("number", "city")})
+        with self.assertRaises(HTTPException):
+            ghn.verify_quote(self.config, bad, "session")
+        self.assertFalse(self.provider.previews)
+        self.assertFalse(self.provider.shipments)
+
+    def test_no_spelling_retries_for_provider_failures_or_other_cities(self):
+        location = ghn.Location(1, 2, "Huế", "Phường An Cựu")
+        for status, code in [(429, "SEND_WARD_IS_INVALID"), (400, "SHOP_INFO_ERROR"),
+                             (502, "WARD_IS_INVALID"), (400, "ROUTE_NOT_FOUND_SERVICE")]:
+            with self.subTest(code=code), patch.object(ghn, "request", side_effect=ghn.RejectedRequest(
+                    ghn.FEE_PATH, status, {"code_message": code})) as send:
+                with self.assertRaises(ghn.RejectedRequest):
+                    ghn.price_destination(self.config, location, "20 Trần Phú", {}, 150000, "VNPAY")
+                send.assert_called_once()
+        for province, ward in (("Huế", "Xã Quảng Điền"), ("Đà Nẵng", "Phường Hải Châu")):
+            original = ghn.Location(1, 2, province, ward)
+            self.assertEqual(list(original.spellings("20 Lê Lợi")), [original])
+        for street in ("Kiệt 3, tổ 5", "Chung cư A", "Thôn 1", "2 " + "A"*253):
+            self.assertEqual(len(list(location.spellings(street))), 3)
+        house = "Số 20/3A Lâm Hoằng, tầng 2"
+        numbered = list(location.spellings(house))[-1]
+        self.assertEqual(numbered.order_parts(house), ("20/3A Lâm Hoằng, tầng 2", "Thành phố Huế"))
 
     def test_hue_diagnostics_preserve_ghn_spelling_and_refuse_ambiguous_ids(self):
         self.provider.extra_wards = [(327, "Phường Thuỷ Xuân"), (328, "Phường Thuận Hoá")]
@@ -265,7 +343,8 @@ class HueTests(unittest.TestCase):
                 self.assertNotIn(street, message)
             self.assertNotIn(self.config.token, message)
             self.assertNotIn("0987654321", message)
-            self.assertEqual(len({f["to_address_v2"] for f in self.provider.fees}), 6)
+            self.assertEqual(len({f["to_ward_id_v2"] for f in self.provider.fees}), 6)
+            self.assertEqual(len({f["to_address_v2"] for f in self.provider.fees}), 15)
             self.assertEqual({x["to_ward_name"] for x in self.provider.previews},
                              {"Phường Vỹ Dạ", "Phường Thủy Xuân", "Phường An Cựu"})
             self.provider.reject_preview = True

@@ -21,11 +21,17 @@ Cập nhật cả Shop và backend cùng phiên bản. BookHub dùng trực ti�
 
 Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu cầu chọn lại khi cặp mã không còn hợp lệ hoặc môi trường thay đổi. Khi đặt hàng, `sp_ChotDiaGioi` chốt hai mã và tên của báo giá. Các đơn trùng địa giới và tên trong cùng môi trường dùng chung phiên bản. `PB_PHUONG_ID` chỉ liên kết lịch sử trong SQL. Khi gọi GHN, ứng dụng lấy ID gốc từ `vw_DiaGioiDonHang`. Hệ thống kiểm tra môi trường của đơn trước khi tạo hoặc đồng bộ vận đơn.
 
+### Đọc toàn bộ danh mục Huế
+
+Chạy `python -m backend.check_ghn --hue-wards` trên máy có cấu hình GHN. Lệnh lấy ID của Huế từ danh mục tỉnh/thành rồi đọc hết các trang của [Lấy Phường/Xã (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-ward-new). Mỗi dòng JSON gồm `_id`, `name`, `parent_id`, `type`, `status`, `extension_names`. Dòng cuối đếm các mục đang hoạt động có đúng mã tỉnh cha. Lệnh chỉ đọc danh mục, không cần kết nối SQL và không gọi API tính phí.
+
 ### Khi GHN từ chối phường/xã
 
-Nếu GHN trả HTTP 400 với mã lỗi phường/xã ở bước tính phí, Shop trả HTTP 422 và cho khách kiểm tra lại địa chỉ. Khách có thể bấm **Thử tính phí qua xem trước GHN**. Chỉ khi khách bấm nút, Shop mới gửi thêm tên và số điện thoại người nhận cho [API xem trước](https://developer.ghn.vn/vi/docs/order/preview). GHN nhận cùng địa chỉ hai cấp, thông tin kiện và tiền thu hộ như khi tạo vận đơn. Thao tác này không tạo vận đơn.
+Shop luôn thử địa chỉ gốc trước. Riêng phường ở Huế, khi GHN trả HTTP 400 với mã lỗi phường/xã, Shop thử thêm tối đa ba cách viết tương đương trong cùng thời hạn. Các cách viết chỉ thay tiền tố thành phố và thêm hoặc bỏ chữ “Số” trước số nhà. Mã phường, tên phường, số nhà, tên đường và thông tin kiện hàng giữ nguyên. Shop dừng ngay khi có báo giá hợp lệ. Lỗi xác thực, quá tải hay thiếu dịch vụ không kích hoạt đổi cách viết.
 
-Shop chỉ nhận báo giá xem trước khi GHN trả về `order_code` rỗng và `total_fee` hợp lệ. Nếu đổi tên hoặc số điện thoại sau khi xem trước, khách phải lấy lại phí. Nếu cả hai cách đều thất bại, Shop giữ nguyên giỏ hàng, không đổi phường hoặc lấy cước của địa chỉ khác.
+Nếu GHN vẫn từ chối phường/xã, Shop trả HTTP 422 và cho khách kiểm tra lại địa chỉ. Khách có thể bấm **Thử tính phí qua xem trước GHN**. Chỉ khi khách bấm nút, Shop mới gửi thêm tên và số điện thoại người nhận cho [API xem trước](https://developer.ghn.vn/vi/docs/order/preview). GHN nhận cùng địa chỉ hai cấp, thông tin kiện và tiền thu hộ như khi tạo vận đơn. Thao tác này không tạo vận đơn.
+
+Các lần xem trước cũng dùng quy tắc trên. Đơn hàng lưu cách viết được GHN chấp nhận để gửi lại khi tạo vận đơn. Sổ địa chỉ vẫn lưu địa chỉ gốc với tên chuẩn GHN. Shop chỉ nhận báo giá xem trước khi GHN trả về `order_code` rỗng và `total_fee` hợp lệ. Nếu đổi tên hoặc số điện thoại sau khi xem trước, khách phải lấy lại phí. Nếu cả hai cách đều thất bại, Shop giữ nguyên giỏ hàng, không đổi phường hoặc lấy cước của địa chỉ khác.
 
 ### Kiểm tra các tuyến Huế trên staging
 
@@ -37,7 +43,7 @@ python -m backend.check_ghn --hue-routes
 
 Lệnh lấy mã phường đang hoạt động từ danh mục GHN và thử cùng một kiện COD tại sáu [địa chỉ công khai của thành phố Huế](https://hue.gov.vn/Portals/0/Uploads/00.00.H57/Nam2025/Thang6/00.00.H57_237_TB_UBND_2025_PL6.pdf). Nếu lỗi phường/xã, lệnh thử thêm API xem trước với người nhận mẫu. Lệnh không dùng dữ liệu khách hàng, không cần SQL và không tạo đơn. Kết quả chỉ áp dụng cho từng địa chỉ mẫu tại thời điểm thử.
 
-Mỗi dòng ghi `ward_id`, `fee` và, nếu có, `preview`. Giá trị số là cước tính bằng đồng. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
+Mỗi dòng ghi `ward_id`, `fee` và, nếu có, `preview`. Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, `format` cho biết cách viết được chấp nhận. `original` dùng tên gốc, `city` dùng “Thành phố Huế”, `tp` dùng “TP. Huế”, còn `number` dùng “Thành phố Huế” và thay đổi tiền tố “Số” trước số nhà. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
 
 ## Cài đặt trên môi trường thử nghiệm
 

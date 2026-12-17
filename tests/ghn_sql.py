@@ -273,6 +273,8 @@ def check_ghn(case, app):
             headers["Idempotency-Key"] = "ci-hue-preview"
             hue.reject = True
             hue.rejected_wards = {326}
+            hue.reject_preview = True
+            hue.accept_preview_text = "Số 20 Lâm Hoằng, Phường Vỹ Dạ, Thành phố Huế"
             cart = shop.post(items, json=item, headers=headers).json()
             destination = dict(province_id=1234, ward_id=326, address_detail="20 Lâm Hoằng", payment_method="COD",
                                cart_revision=cart["revision"])
@@ -297,4 +299,6 @@ def check_ghn(case, app):
             shipment = hue.shipments[-1].copy()
             case.assertTrue(shipment.pop("client_order_code"))
             case.assertEqual(shipment, hue.previews[-1])
-            case.assertEqual(shipment["to_address"], "20 Lâm Hoằng, Phường Vỹ Dạ, Huế")
+            case.assertEqual(shipment["to_address"], hue.accept_preview_text)
+            case.assertEqual(shipment["to_province_name"], "Huế")
+            case.assertEqual(shipment["to_ward_name"], "Phường Vỹ Dạ")
