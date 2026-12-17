@@ -337,6 +337,55 @@ class HueTests(unittest.TestCase):
             lookup("Thuận Hóa")
         self.assertFalse(self.provider.fees)
 
+    def test_web_service_lookup_matches_the_documented_http_request_and_honors_tp(self):
+        self.provider.extra_wards = [(1003790, "Phường Vỹ Dạ")]
+        services = []
+
+        def intercept(request):
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(str(request.url),
+                             "https://dev-online-gateway.ghn.vn/shiip/public-api/v2/shipping-order/available-services")
+            self.assertEqual(request.headers["Token"], self.config.token)
+            self.assertEqual(request.headers["ShopId"], str(self.config.shop_id))
+            self.assertEqual(request.headers["Content-Type"], "application/json")
+            data = json.loads(request.content)
+            services.append(data)
+            self.assertFalse(self.provider.fees)
+            response = None if len(services) == 1 else [{"service_id": 53320, "service_type_id": 2}]
+            return httpx.Response(200, json={"code": 200, "data": response})
+
+        def provider(method, url, **kwargs):
+            if url.endswith("/available-services"):
+                return client.request(method, url, **kwargs)
+            return self.provider(method, url, **kwargs)
+
+        payload = ShippingQuoteRequest(**dict(self.details, address_detail="20 Lâm Hoằng"),
+                                       province_id=1234, ward_id=1003790)
+        with httpx.Client(transport=httpx.MockTransport(intercept)) as client, patch("backend.ghn.httpx.request", provider):
+            offer = ghn.quote(self.config, payload, self.cart, "session")
+        self.assertEqual(services, [
+            {"shop_id": 12345, "from_district": 11, "is_new_to_address": True,
+             "to_ward_id_v2": 1003790, "to_address_v2": "20 Lâm Hoằng, Phường Vỹ Dạ, " + city}
+            for city in ("Huế", "TP. Huế")
+        ])
+        self.assertEqual(offer["total"], 176000)
+        self.assertEqual(len(self.provider.fees), 2)
+        self.assertEqual(self.provider.pickup_lookups, 1)
+        for fee in self.provider.fees:
+            self.assertEqual(fee["to_address_v2"], services[1]["to_address_v2"])
+            self.assertEqual(fee["service_type_id"], 2)
+            self.assertNotIn("service_id", fee)
+        self.assertFalse(self.provider.shipments)
+
+    def test_a_heavy_only_service_list_cannot_produce_a_light_order(self):
+        payload = ShippingQuoteRequest(**self.details, province_id=1234, ward_id=321)
+        with patch.object(ghn, "service_types", return_value={5}), self.assertRaises(HTTPException) as failure:
+            ghn.quote(self.config, payload, self.cart, "session")
+        self.assertEqual(failure.exception.status_code, 422)
+        self.assertIn("hàng nhẹ", failure.exception.detail)
+        self.assertFalse(self.provider.fees)
+        self.assertFalse(self.provider.previews)
+
     def test_invalid_service_responses_do_not_hide_any_of_the_six_ward_quotes(self):
         self.provider.extra_wards = [(326, "Phường Vỹ Dạ"), (327, "Phường Thủy Xuân"), (328, "Phường An Cựu"),
                                      (329, "Phường Thuận An"), (330, "Phường Phong Điền")]
@@ -352,6 +401,8 @@ class HueTests(unittest.TestCase):
 
         def provider(method, url, **kwargs):
             if url.endswith("/available-services"):
+                if kwargs["json"]["to_address_v2"].endswith("TP. Huế"):
+                    return cases["NULL_DATA"]
                 return next(responses)
             return self.provider(method, url, **kwargs)
 
@@ -359,7 +410,8 @@ class HueTests(unittest.TestCase):
             self.assertEqual(check_ghn.main(["--hue-routes"]), 0)
         text = output.getvalue()
         for diagnostic in cases:
-            self.assertIn("services=" + diagnostic + " | fee=", text)
+            self.assertIn("services=" + diagnostic + " | ", text)
+        self.assertIn("services=NULL_DATA | services_tp=NULL_DATA | fee=SEND_WARD_IS_INVALID", text)
         self.assertEqual(text.count("ward_id="), 6)
         self.assertEqual(text.count("fee=26000"), 5)
         self.assertIn("fee=SEND_WARD_IS_INVALID | preview=26000", text)
@@ -386,11 +438,12 @@ class HueTests(unittest.TestCase):
             self.assertEqual(check_ghn.main(["--hue-routes"]), 0)
             message = output.getvalue()
             self.assertEqual(message.count("services=OK | fee=26000"), 3)
-            self.assertEqual(message.count("services=WARD_IS_INVALID | fee=SEND_WARD_IS_INVALID"), 3)
-            self.assertEqual(len(self.provider.services), 6)
+            self.assertEqual(message.count("services=WARD_IS_INVALID | services_tp=WARD_IS_INVALID"
+                                           " | fee=SEND_WARD_IS_INVALID"), 3)
+            self.assertEqual(len(self.provider.services), 9)
             for body in self.provider.services:
-                first = next(f for f in self.provider.fees if f["to_ward_id_v2"] == body["to_ward_id_v2"])
-                self.assertEqual(body["to_address_v2"], first["to_address_v2"])
+                self.assertIn(body["to_address_v2"], [f["to_address_v2"] for f in self.provider.fees
+                                                      if f["to_ward_id_v2"] == body["to_ward_id_v2"]])
             self.assertEqual(message.count("preview=26000"), 3)
             for ward, street in check_ghn.HUE_ROUTES:
                 self.assertIn("Phường " + ward, message)

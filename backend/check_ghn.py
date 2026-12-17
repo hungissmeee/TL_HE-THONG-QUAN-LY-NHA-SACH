@@ -128,19 +128,10 @@ def missing_pickup_fields(shop: dict) -> list[str]:
     return missing
 
 
-def service_available(config: ghn.Config, district: int, route: dict, service: int) -> bool:
-    services = ghn.request(config, ghn.SERVICES_PATH, body={
-        "shop_id": config.shop_id, "from_district": district, **route,
-    })
-    if any(type(item.get("service_type_id")) is not int for item in services):
-        raise ghn.InvalidResponse(reason="INVALID_SERVICE_TYPE")
-    return any(item["service_type_id"] == service for item in services)
-
-
 def check_services(config: ghn.Config, district: int, route: dict, service: int) -> None:
     print("[GHN] Đang kiểm tra dịch vụ từ kho đã đăng ký đến địa chỉ mẫu.")
     try:
-        available = service_available(config, district, route, service)
+        available = service in ghn.service_types(config, district, route)
     except HTTPException as exc:
         # A secondary check must not hide the result of the fee endpoint used by checkout.
         if isinstance(exc, ghn.RejectedRequest) and exc.http_status in (401, 403, 429):
@@ -238,22 +229,6 @@ HUE_SPELLINGS = {
 }
 
 
-def _service_probe(config, district, route, service):
-    """Test GHN's mapping of the original address independently of the price."""
-    if district is None:
-        return "NO_PICKUP_DISTRICT"
-    try:
-        return "OK" if service_available(config, district, route, service) else "NOT_LISTED"
-    except ghn.InvalidResponse as exc:
-        return exc.reason
-    except ghn.RejectedRequest as exc:
-        if _account_unavailable(exc):
-            raise
-        return exc.ghn_code or f"HTTP_{exc.http_status}"
-    except HTTPException as exc:
-        return f"HTTP_{exc.status_code}"
-
-
 def _account_unavailable(exc: ghn.RejectedRequest) -> bool:
     return (exc.http_status in (401, 403, 429) or exc.status_code == 503
             or exc.ghn_code in ("TOKEN_IS_INVALID", "UNAUTHORIZED", "CLIENT_NOT_OWNER_OF_SHOP",
@@ -276,11 +251,13 @@ def check_hue_routes(config: ghn.Config) -> bool:
             location = ghn.named_location(config, "Huế", label, ward_spellings=HUE_SPELLINGS.get(name, ()))
             label = f"{location.ward} | ward_id={location.ward_id}"
             stage = "services"
-            services = _service_probe(config, district, location.route(street), package["service_type_id"])
-            label += f" | services={services}"
+            budget = ghn.FeeBudget()
+            choice = ghn.choose_service(config, district, location, street, package["service_type_id"], budget=budget)
+            label += "".join(f" | {key}={value}" for key, value in choice.checks.items())
             stage = "fee"
             try:
-                fee, result = ghn.price_destination(config, location, street, package, 150000, "COD")
+                fee, result = ghn.price_destination(config, location, street, package, 150000, "COD",
+                                                    choice=choice, budget=budget)
                 print(f"[GHN] {label} | fee={fee} | format={result.spelling}")
                 continue
             except ghn.RejectedRequest as exc:

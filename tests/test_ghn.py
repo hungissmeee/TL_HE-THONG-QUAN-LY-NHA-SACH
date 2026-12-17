@@ -36,6 +36,10 @@ class FakeGhn:
     def __call__(self, method, url, *, headers, params, json, **kwargs):
         assert url.startswith(ghn.GATEWAYS["staging"])
         assert headers["Token"] == os.environ["BOOKSTORE_GHN_TOKEN"]
+        if url.endswith("/shop/all"):
+            return httpx.Response(200, json={"code": 200, "data": {"shops": [
+                {"_id": 12345, "status": 1, "district_id": 1452, "ward_code": "00123"},
+            ]}})
         assert headers["ShopId"] == "12345"
         self.calls.append((method, url, params, json))
         if url.endswith("/province/all"):
@@ -43,6 +47,10 @@ class FakeGhn:
         elif url.endswith("/ward/all-by-province-id"):
             assert params["province_id"] == 17
             data = [{"name": "Phường Hải Châu", "_id": 10101, "parent_id": 17, "status": 1}]
+        elif url.endswith("/available-services"):
+            assert method == "POST" and headers["Content-Type"] == "application/json"
+            assert json["shop_id"] == 12345 and json["from_district"] == 1452
+            data = [{"service_type_id": 2, "service_id": 53320}]
         elif url.endswith("/fee"):
             assert json["to_ward_id_v2"] == 10101 and json["is_new_to_address"]
             assert json["to_address_v2"].endswith("Phường Hải Châu, Đà Nẵng")
@@ -89,7 +97,9 @@ class GhnTests(unittest.TestCase):
     def test_cod_quote_includes_shipping_and_is_bound_to_cart_session_address_and_payment(self):
         offer = self.quote()
         self.assertEqual(offer["total"], 171800)
-        self.assertEqual([c[0] for c in self.provider.calls], ["GET","GET","POST","POST"])
+        self.assertEqual([c[0] for c in self.provider.calls], ["GET","GET","POST","POST","POST"])
+        self.assertTrue(self.provider.calls[2][1].endswith("/available-services"))
+        self.assertEqual(self.provider.calls[2][-1]["to_address_v2"], self.provider.calls[3][-1]["to_address_v2"])
         self.assertEqual(self.provider.calls[-1][-1]["cod_value"], offer["total"])
         order = self.checkout(offer)
         self.assertEqual(ghn.verify_quote(self.config, order, "session")[0], 21800)
@@ -233,6 +243,8 @@ class GhnTests(unittest.TestCase):
         response = httpx.Response(400, json={"code": 400, "code_message": "TEST_GHN_REJECTION",
                                             "message": self.payload.address_detail, "code_message_value": "private"})
         with (patch("backend.ghn.selected_location", return_value=ghn.Location(17, 10101, "City", "Ward")),
+              patch("backend.ghn._pickup_codes", return_value={"from_district_id": 1452}),
+              patch("backend.ghn.service_types", return_value={2}),
               patch("backend.ghn.dotenv_values", return_value=saved),
               patch("backend.ghn.httpx.request", return_value=response) as send,
               self.assertLogs("bookstore.ghn", level="WARNING") as logs,

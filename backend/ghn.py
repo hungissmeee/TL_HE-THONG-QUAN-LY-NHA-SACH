@@ -162,6 +162,7 @@ class FeeBudget:
     deadline: float = field(default_factory=lambda: time.monotonic() + 45)
     retried: bool = False
     pickup: dict | None = None
+    explicit_pickup: bool = False
 
     def timeout(self) -> httpx.Timeout:
         remaining = self.deadline - time.monotonic()
@@ -174,11 +175,11 @@ def _send(config, path, headers, query, body, budget):
     action = OPERATIONS.get(path, "xử lý yêu cầu")
     if path in (FEE_PATH, PREVIEW_PATH):
         budget = budget or FeeBudget()
-    elif path != SHOP_LIST:
+    elif path not in (SHOP_LIST, SERVICES_PATH):
         budget = None  # Never replay registration, shipment creation or cancellation.
     while True:
         timeout = budget.timeout() if budget else httpx.Timeout(7, connect=3)
-        if path == SHOP_LIST and budget:
+        if path in (SHOP_LIST, SERVICES_PATH) and budget:
             timeout = httpx.Timeout(min(timeout.read, 7), connect=min(timeout.connect, 3))
         start = time.monotonic()
         try:
@@ -470,16 +471,20 @@ def destination(config, province_name, ward_name, street):
 
 
 def _pickup_codes(config: Config, budget: FeeBudget) -> dict:
-    """Never change shops or infer the origin from the customer's destination."""
+    """Get only codes from the registered pickup. Service discovery only needs its district."""
     for shop in shops_for_account(config, budget=budget):
         if int(shop["_id"]) != config.shop_id:
             continue
+        if str(shop.get("status")) != "1":
+            break
         district, ward = shop.get("district_id"), shop.get("ward_code")
-        if (str(shop.get("status")) == "1" and re.fullmatch(r"[1-9][0-9]{0,9}", str(district))
-                and isinstance(ward, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", ward) and ward.strip("0")):
-            return {"is_new_from_address": False, "from_district_id": int(district), "from_ward_code": ward}
-        break
-    raise HTTPException(503, "GHN chưa xác nhận được địa chỉ kho lấy hàng. Vui lòng liên hệ nhà sách.")
+        codes = {}
+        if re.fullmatch(r"[1-9][0-9]{0,9}", str(district)):
+            codes["from_district_id"] = int(district)
+        if isinstance(ward, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", ward) and ward.strip("0"):
+            codes.update(is_new_from_address=False, from_ward_code=ward)
+        return codes
+    raise HTTPException(503, "GHN chưa xác nhận được cửa hàng lấy hàng. Vui lòng liên hệ nhà sách.")
 
 
 def fee_for_cod(config, route, package, cod: int, budget: FeeBudget) -> tuple[int, dict]:
@@ -487,7 +492,7 @@ def fee_for_cod(config, route, package, cod: int, budget: FeeBudget) -> tuple[in
     def fetch(current_route):
         return request(config, FEE_PATH, body={**current_route, **package, "cod_value": cod}, budget=budget)
 
-    if budget.pickup:
+    if budget.explicit_pickup and budget.pickup:
         route = {**route, **budget.pickup}
     try:
         data = fetch(route)
@@ -495,7 +500,11 @@ def fee_for_cod(config, route, package, cod: int, budget: FeeBudget) -> tuple[in
         if (not ward_rejected(exc) or exc.ghn_code != "SEND_WARD_IS_INVALID"
                 or "from_district_id" in route or "is_new_from_address" in route):
             raise
-        budget.pickup = _pickup_codes(config, budget)
+        if budget.pickup is None:
+            budget.pickup = _pickup_codes(config, budget)
+        if not {"from_district_id", "from_ward_code"} <= budget.pickup.keys():
+            raise HTTPException(503, "GHN chưa xác nhận được địa chỉ kho lấy hàng. Vui lòng liên hệ nhà sách.")
+        budget.explicit_pickup = True
         route = {**route, **budget.pickup}
         data = fetch(route)
     price = data.get("total")
@@ -537,10 +546,63 @@ def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=N
     return _price_with_cod(fetch, subtotal, payment_method)
 
 
-def price_destination(config, location, street, package, subtotal, payment_method, *, contact=None):
+def service_types(config: Config, district: int, route: dict, *, budget=None) -> set[int]:
+    services = request(config, SERVICES_PATH, body={
+        "shop_id": config.shop_id, "from_district": district, **route,
+    }, budget=budget)
+    if any(type(item.get("service_type_id")) is not int for item in services):
+        raise InvalidResponse(reason="INVALID_SERVICE_TYPE")
+    return {item["service_type_id"] for item in services}
+
+
+@dataclass(frozen=True)
+class ServiceChoice:
+    service_type_id: int | None
+    spelling: str
+    checks: dict[str, str]
+
+
+def choose_service(config, district, location, street, service, *, budget=None):
+    """Prefer a confirmed service. A null response provides no price or service decision."""
+    if not district:
+        return ServiceChoice(None, "original", {"services": "NO_PICKUP_DISTRICT"})
+    checks = {}
+    for candidate in location.spellings(street):
+        if candidate.spelling not in ("original", "tp"):
+            continue
+        key = "services" if candidate.spelling == "original" else "services_tp"
+        route = candidate.route(street)
+        try:
+            types = service_types(config, district, route, budget=budget)
+        except InvalidResponse as exc:
+            checks[key] = exc.reason
+            if exc.reason != "NULL_DATA":
+                break
+        except RejectedRequest as exc:
+            if not ward_rejected(exc, SERVICES_PATH):
+                raise
+            checks[key] = exc.ghn_code
+        else:
+            if service in types:
+                checks[key] = "OK"
+                return ServiceChoice(service, candidate.spelling, checks)
+            checks[key] = "NOT_LISTED"
+    return ServiceChoice(None, "original", checks)
+
+
+def price_destination(config, location, street, package, subtotal, payment_method, *,
+                      contact=None, choice=None, budget=None):
     """Only a rejected ward permits another spelling. All attempts share one time budget."""
-    budget = FeeBudget()
+    budget = budget or FeeBudget()
     candidates = location.spellings(street)
+    if choice:
+        if choice.service_type_id is not None:
+            package = {**package, "service_type_id": choice.service_type_id}
+        elif "NOT_LISTED" in choice.checks.values():
+            raise HTTPException(422, "GHN chưa có dịch vụ hàng nhẹ cho địa chỉ này. Giỏ hàng vẫn được giữ.")
+        # If GHN returned null for one spelling, only an actual fee can validate the route.
+        if choice.spelling != "original":
+            candidates = iter(sorted(candidates, key=lambda item: item.spelling != choice.spelling))
     candidate = next(candidates)
     while True:
         try:
@@ -622,12 +684,18 @@ def quote(config, payload, cart, session_hash):
     location = None
     try:
         location = selected_location(config, payload.province_id, payload.ward_id)
-        contact = None
+        contact = choice = None
+        budget = FeeBudget()
         if preview:
             _check_preview_ticket(config, payload, session_hash, location)
             contact = (preview.receiver_name, preview.receiver_phone)
+        else:
+            street = street_detail(payload.address_detail, location.ward, location.province)
+            budget.pickup = _pickup_codes(config, budget)
+            choice = choose_service(config, budget.pickup.get("from_district_id"), location, street,
+                                    package["service_type_id"], budget=budget)
         fee, location = price_destination(config, location, payload.address_detail, package, subtotal,
-                                          payload.payment_method, contact=contact)
+                                          payload.payment_method, contact=contact, choice=choice, budget=budget)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
         logger.warning("[GHN] Shop | %s | %s | HTTP %s | code_message = %s | %s",

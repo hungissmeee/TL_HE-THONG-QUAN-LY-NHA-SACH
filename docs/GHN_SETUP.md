@@ -25,6 +25,12 @@ Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu c�
 
 Chạy `python -m backend.check_ghn --hue-wards` trên máy có cấu hình GHN. Lệnh lấy ID của Huế từ danh mục tỉnh/thành rồi đọc hết các trang của [Lấy Phường/Xã (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-ward-new). Mỗi dòng JSON gồm `_id`, `name`, `parent_id`, `type`, `status`, `extension_names`. Dòng cuối đếm các mục đang hoạt động có đúng mã tỉnh cha. Lệnh chỉ đọc danh mục, không cần kết nối SQL và không gọi API tính phí.
 
+### Chọn dịch vụ trước khi tính phí
+
+Shop gọi [Lấy dịch vụ](https://developer.ghn.vn/vi/docs/master-data/get-service) bằng POST. Header `ShopId` và trường số nguyên `shop_id` trong JSON đều dùng mã cửa hàng đã cấu hình vì đây cũng là cửa hàng có bảng giá mà Shop dùng. `from_district` lấy từ kho của cửa hàng trên GHN. Các số trong ví dụ cURL là dữ liệu mẫu. Điểm giao dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2`.
+
+Shop chỉ hỗ trợ một kiện dưới 20 kg. Khi GHN liệt kê dịch vụ, Shop chọn `service_type_id=2` và chặn báo giá nếu chỉ có hàng nặng hoặc danh sách rỗng. Với phường ở Huế, khi chưa có dịch vụ phù hợp, GHN trả `data: null` hoặc báo lỗi phường, Shop thử thêm địa chỉ kết thúc bằng “TP. Huế”. Nếu GHN nhận dạng cách viết này, Shop ưu tiên dùng nó để tính phí. Khi không đọc được danh sách hoặc GHN chưa xác định được phường, Shop vẫn tra cước trực tiếp với loại hàng nhẹ. Chỉ báo giá hợp lệ từ GHN mới mở nút đặt hàng.
+
 ### Khi GHN từ chối phường/xã
 
 Shop luôn thử địa chỉ gốc trước. Riêng phường ở Huế, khi GHN trả HTTP 400 với mã lỗi phường/xã, Shop thử thêm tối đa ba cách viết tương đương trong cùng thời hạn. Các cách viết chỉ thay tiền tố thành phố và thêm hoặc bỏ chữ “Số” trước số nhà. Mã phường, tên phường, số nhà, tên đường và thông tin kiện hàng giữ nguyên. Shop dừng ngay khi có báo giá hợp lệ. Lỗi xác thực, quá tải hay thiếu dịch vụ không kích hoạt đổi cách viết.
@@ -43,7 +49,7 @@ python -m backend.check_ghn --hue-routes
 
 Lệnh lấy mã phường đang hoạt động từ danh mục GHN và thử cùng một kiện COD tại sáu [địa chỉ công khai của thành phố Huế](https://hue.gov.vn/Portals/0/Uploads/00.00.H57/Nam2025/Thang6/00.00.H57_237_TB_UBND_2025_PL6.pdf). Nếu lỗi phường/xã, lệnh thử thêm API xem trước với người nhận mẫu. Lệnh không dùng dữ liệu khách hàng, không cần SQL và không tạo đơn. Kết quả chỉ áp dụng cho từng địa chỉ mẫu tại thời điểm thử.
 
-Mỗi dòng ghi `ward_id`, `services`, `fee` và, nếu có, `preview`. Cột `services` gọi [Lấy dịch vụ](https://developer.ghn.vn/vi/docs/master-data/get-service) một lần cho địa chỉ gốc trước khi thử phí. `OK` cho biết có dịch vụ hàng nhẹ, `NOT_LISTED` là không thấy dịch vụ này, `NO_PICKUP_DISTRICT` là thiếu mã quận/huyện của kho, còn `WARD_IS_INVALID` cho biết GHN không xác định được quận/huyện từ địa chỉ mới. Đây là phép so sánh riêng trong lệnh kiểm tra, không dùng kết quả này để tính tiền hoặc chặn lấy phí trên web.
+Mỗi dòng ghi `ward_id`, `services`, `fee` và, nếu có, `preview`. Cột `services` cho biết kết quả tra dịch vụ với địa chỉ gốc. Nếu cần thử thêm, cột `services_tp` ghi kết quả với “TP. Huế”. `OK` cho biết có dịch vụ hàng nhẹ, `NOT_LISTED` là không thấy dịch vụ này, `NO_PICKUP_DISTRICT` là thiếu mã quận/huyện của kho, còn `WARD_IS_INVALID` cho biết GHN không xác định được quận/huyện từ địa chỉ mới.
 
 Nếu GHN trả HTTP 200, `EMPTY_BODY` là nội dung phản hồi rỗng, `MISSING_DATA` là thiếu trường `data`, còn `NULL_DATA` là `data: null`. `INVALID_DATA_TYPE`, `INVALID_ROW` và `INVALID_SERVICE_TYPE` cho biết cấu trúc dữ liệu sai. Danh sách dịch vụ không đọc được vẫn cho phép thử tính phí riêng. Khi gặp lỗi tài khoản hoặc giới hạn yêu cầu, lệnh dừng để tránh gửi thêm.
 
