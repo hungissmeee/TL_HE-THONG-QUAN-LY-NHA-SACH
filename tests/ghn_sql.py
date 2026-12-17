@@ -196,48 +196,52 @@ def check_ghn(case, app, execute_file):
         case.assertEqual(Decimal(str(kept["header"]["total"])), 165000)
         case.assertEqual(kept["shipments"], [])
 
-        # Same public address as the staging probe. Preserve the two-level order and
-        # dispatch with the three-level names actually quoted, even after a restart.
+        # A v3 selection must survive quote, purchase, retry and dispatch unchanged.
         from tests.test_ghn_hue import HueGhn
         hue = HueGhn()
-        # Isolate the carrier catalog from the Đà Nẵng-only fake cached above.
         with patch.dict(os.environ, ghn_settings()), patch("backend.ghn.httpx.request", hue):
             headers = {"X-CSRF-Token": case._current_storefront_csrf(shop), "Idempotency-Key": "ci-hue"}
             cart = shop.post(items, json=item, headers=headers).json()
-            destination = dict(province_code="46", commune_code="19789", payment_method="COD",
+            city, = shop.get(store + "/shipping/ghn/provinces").json()["provinces"]
+            case.assertEqual(city, {"name": "Huế", "_id": 1234})
+            wards = shop.get(store + "/shipping/ghn/wards", params={"province_id": city["_id"]}).json()["wards"]
+            case.assertEqual([item["_id"] for item in wards], [321, 322, 323])
+            destination = dict(ghn_province_id=city["_id"], ghn_ward_id=wards[0]["_id"], payment_method="COD",
                                address_detail="16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế", cart_revision=cart["revision"])
-            for key, name in (("19867", "Xã Quảng Điền"), ("19774", "Phường Kim Long")):
-                supported = dict(destination, commune_code=key, address_detail="Địa chỉ kiểm thử")
+            invalid = shop.post(quote_path, json=dict(destination, ghn_ward_id=325), headers=headers)
+            case.assertEqual(invalid.status_code, 422)
+            case.assertFalse(hue.fees)
+            for ward in wards[1:]:
+                supported = dict(destination, ghn_ward_id=ward["_id"], address_detail="Địa chỉ kiểm thử")
                 direct = shop.post(quote_path, json=supported, headers=headers)
                 case.assertEqual(direct.status_code, 200, direct.text)
-                case.assertNotIn("ghn_areas", direct.json())
-                case.assertTrue(hue.fees[-1]["is_new_to_address"])
-                case.assertTrue(hue.fees[-1]["to_address_v2"].endswith(name + ", Huế"))
-            prompt = shop.post(quote_path, json=destination, headers=headers)
-            case.assertEqual(prompt.status_code, 422, prompt.text)
-            case.assertNotIn("quote", prompt.json())
-            case.assertIn("ghn_areas", prompt.json(), prompt.text)
-            case.assertEqual({opt["key"] for opt in prompt.json()["ghn_areas"]}, {"123:001", "123:002"})
+                case.assertEqual(hue.fees[-1]["to_ward_id_v2"], ward["_id"])
+                case.assertTrue(hue.fees[-1]["to_address_v2"].endswith(ward["name"] + ", Huế"))
+            rejected = shop.post(quote_path, json=destination, headers=headers)
+            case.assertEqual(rejected.status_code, 422, rejected.text)
+            case.assertNotIn("quote", rejected.json())
+            case.assertNotIn("ghn_areas", rejected.json())
             case.assertEqual(shop.get(store + "/cart").json()["revision"], cart["revision"])
-            forged = shop.post(quote_path, json=dict(destination, ghn_area="111:001"), headers=headers)
-            case.assertEqual(forged.status_code, 422)
-            destination["ghn_area"] = "123:001"
+            hue.reject = False
             offer = shop.post(quote_path, json=destination, headers=headers)
             case.assertEqual(offer.status_code, 200, offer.text)
-            case.assertEqual(offer.json()["total"], 170900)
+            case.assertEqual(offer.json()["total"], 176000)
             order = dict(destination, receiver_name="BookHub CI", receiver_phone="0900000000",
-                         expected_total=170900, ghn_quote=offer.json()["quote"])
-            changed = shop.post(store + "/orders", json=dict(order, ghn_area="123:002"), headers=headers)
+                         expected_total=176000, ghn_quote=offer.json()["quote"])
+            changed = shop.post(store + "/orders", json=dict(order, ghn_ward_id=322), headers=headers)
             case.assertEqual(changed.status_code, 409)
             placed = shop.post(store + "/orders", json=order, headers=headers)
             case.assertEqual(placed.status_code, 201, placed.text)
             code = placed.json()["order_code"]
+            replay = shop.post(store + "/orders", json=order, headers=headers)
+            case.assertTrue(replay.json()["idempotent_replay"])
+            case.assertEqual(replay.json()["order_code"], code)
             execute_file(db, "database/upgrade_ghn.sql")
             row = db.cursor().execute("""
-                SELECT D.PHUONG_XA, G.TEN_TINH, G.TEN_HUYEN, G.TEN_XA
+                SELECT D.PHUONG_XA, G.TEN_TINH, G.TEN_XA, D.MA_BUU_CHINH
                 FROM dbo.GHN_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH WHERE G.MADH = ?;
             """, code).fetchone()
-            case.assertEqual(tuple(row), ("Phường Thuận Hóa", "Thừa Thiên Huế", "Thành phố Huế", "Phường Vĩnh Ninh"))
+            case.assertEqual(tuple(row), ("Phường Thuận Hóa", "Huế", "Phường Thuận Hóa", "49135"))
             base = "/api/v1/online-orders/" + code
             for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
                 response = warehouse.patch(base + "/status", json={"status": status})
@@ -245,8 +249,10 @@ def check_ghn(case, app, execute_file):
             dispatched = warehouse.post(base + "/ghn?previous_shipment_id=0")
             case.assertEqual(dispatched.status_code, 201, dispatched.text)
             shipment, = hue.shipments
-            case.assertIs(shipment["is_new_to_address"], False)
-            case.assertEqual(shipment["to_address"], "16 Lê Lợi, Phường Vĩnh Ninh, Thành phố Huế, Thừa Thiên Huế")
-            case.assertEqual(shipment["to_district_name"], "Thành phố Huế")
-            case.assertEqual(shipment["to_ward_name"], "Phường Vĩnh Ninh")
-            case.assertEqual(shipment["cod_amount"], 170900)
+            case.assertIs(shipment["is_new_to_address"], True)
+            case.assertNotIn("to_district_name", shipment)
+            case.assertEqual(shipment["to_ward_name"], "Phường Thuận Hóa")
+            case.assertEqual(shipment["to_province_name"], "Huế")
+            case.assertEqual(shipment["to_address"], "16 Lê Lợi, Phường Thuận Hóa, Huế")
+            case.assertEqual(shipment["to_address"], hue.fees[-1]["to_address_v2"])
+            case.assertEqual(shipment["cod_amount"], 176000)

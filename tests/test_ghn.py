@@ -127,15 +127,13 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1, 1)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1)]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None, 1)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None)]
             self.assertIn("upgrade_ghn.sql", check_ghn.problems()[0])
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1, 0)]
-            self.assertIn("GHN_DON_HANG.TEN_HUYEN", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)
 
     def test_local_check_reports_both_blockers_without_printing_values(self):
@@ -407,7 +405,8 @@ class GhnTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             ghn._match(rows, "Xã A")
         with patch("backend.ghn.request", return_value=[dict(rows[0], status=2, parent_id=17)]):
-            self.assertFalse(ghn._catalog(self.config, 17, 0))
+            with self.assertRaises(ghn.InvalidResponse):
+                ghn._catalog(self.config, 17, 0)
 
     def test_send_ward_retries_same_parcel_with_actual_pickup_for_all_cod_rounds(self):
         route = {"is_new_to_address": True, "to_ward_id_v2": 10101, "to_address_v2": "private"}

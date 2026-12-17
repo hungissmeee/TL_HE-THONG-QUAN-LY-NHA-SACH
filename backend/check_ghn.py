@@ -9,7 +9,7 @@ from decimal import Decimal
 import pyodbc
 from fastapi import HTTPException
 
-from backend import ghn, ghn_hue
+from backend import ghn
 from backend.online_database import connect_online_database
 
 
@@ -38,11 +38,10 @@ def missing_access(cursor) -> list[str]:
         SELECT HAS_PERMS_BY_NAME(N'dbo.GHN_DON_HANG', N'OBJECT', N'SELECT'),
                HAS_PERMS_BY_NAME(N'dbo.GHN_DON_HANG', N'OBJECT', N'INSERT'),
                HAS_PERMS_BY_NAME(N'dbo.GHN_VAN_DON', N'OBJECT', N'SELECT'),
-               HAS_PERMS_BY_NAME(N'dbo.sp_DongBoGHN', N'OBJECT', N'EXECUTE'),
-               CASE WHEN COL_LENGTH(N'dbo.GHN_DON_HANG', N'TEN_HUYEN') IS NULL THEN 0 ELSE 1 END;
+               HAS_PERMS_BY_NAME(N'dbo.sp_DongBoGHN', N'OBJECT', N'EXECUTE');
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",
-                   "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "GHN_DON_HANG.TEN_HUYEN")
+                   "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)")
     return [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
 
 
@@ -187,16 +186,12 @@ def check_api(config: ghn.Config) -> bool:
 
 
 def check_hue(config: ghn.Config) -> None:
-    """Read-only fee probe for the former ward of the public 16 Lê Lợi address only."""
+    """Probe only the two-level public address used in the staging investigation."""
     if config.environment != "staging":
         raise SetupError("Chỉ thử tuyến Huế mẫu trên staging.")
-    areas = ghn_hue.delivery_areas(config, "Huế", "Phường Thuận Hóa")
-    matches = [area for area in areas if area.ward.casefold() == "phường vĩnh ninh"]
-    if len(matches) != 1:
-        raise SetupError("GHN chưa trả về duy nhất một phường Vĩnh Ninh hỗ trợ giao hàng.")
-    area = matches[0]
-    print(f"[GHN] Tuyến thử cho 16 Lê Lợi dùng {area.ward}, {area.district}, {area.province}.")
-    fee = ghn.calculate_fee(config, area.route(), ghn.parcel(1, Decimal(150000)), 150000, "COD")
+    province, ward, route = ghn.destination(config, "Huế", "Phường Thuận Hóa", "16 Lê Lợi")
+    print(f"[GHN] Địa chỉ hai cấp từ GHN v3 đã khớp {ward}, {province}. Đang tính phí.")
+    fee = ghn.calculate_fee(config, route, ghn.parcel(1, Decimal(150000)), 150000, "COD")
     print(f"[GHN] Phí COD mẫu đến Huế là {fee} đồng. Không tạo vận đơn.")
 
 
@@ -205,7 +200,7 @@ def main(argv=None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--shops", action="store_true", help="Tra mã cửa hàng đang hoạt động bằng Token, không cần SQL hoặc Shop ID.")
     mode.add_argument("--api", action="store_true", help="Kiểm tra cửa hàng và lấy phí mẫu qua API GHN.")
-    mode.add_argument("--hue", action="store_true", help="Thử phí giao đến phường Vĩnh Ninh cũ trên staging.")
+    mode.add_argument("--hue", action="store_true", help="Thử phí mẫu hai cấp ở phường Thuận Hóa trên staging.")
     args = parser.parse_args(argv)
     try:
         if args.shops:

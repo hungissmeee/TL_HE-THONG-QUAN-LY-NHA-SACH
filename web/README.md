@@ -64,9 +64,8 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 
 ## Địa chỉ giao hàng Shop
 
-- Shop sử dụng mô hình hành chính hai cấp: **Tỉnh/Thành phố → Phường/Xã/Đặc khu**. Không còn nhập hoặc lưu Quận/Huyện như một cấp địa chỉ hiện hành.
-- Danh mục chuẩn nằm trong SQL Server tại `dbo.DON_VI_HANH_CHINH_TINH` và `dbo.DON_VI_HANH_CHINH_XA`. Shop đọc danh mục qua `GET /api/v1/storefront/address-catalog`; không tải một bản JSON độc lập ở frontend.
-- Mã tỉnh được lưu dạng chuỗi 2 ký tự, mã xã/phường dạng chuỗi 5 ký tự để giữ số 0 ở đầu. Backend kiểm tra mã xã thuộc đúng tỉnh đã chọn, sau đó lấy tên chính thức và mã bưu chính từ SQL.
-- `DIA_CHI_KHACH_HANG` lưu mã hành chính cùng tên tỉnh/xã tại thời điểm lưu. `DON_HANG_ONLINE` lưu riêng ảnh chụp địa chỉ đặt hàng, không thay đổi khi danh mục địa giới được cập nhật về sau. Trường `QUAN_HUYEN` cũ được giữ nullable chỉ để đọc dữ liệu lịch sử.
-- Địa chỉ đã lưu từ mô hình cũ và chưa có mã hành chính mới được trả về với `requires_update=true`. Shop hiển thị cảnh báo và yêu cầu người dùng chọn lại tỉnh/xã; hệ thống không tự suy đoán phép chuyển đổi khi một đơn vị cũ có thể đã chia tách.
-- Dữ liệu danh mục được seed trong `database/script.sql`, lấy từ [HuyChuong/vietnam-administrative-units](https://github.com/HuyChuong/vietnam-administrative-units), snapshot 02/11/2026, dữ liệu pháp lý đến 20/09/2026, giấy phép CC BY 4.0. Đối chiếu khung mã theo Quyết định 19/2025/QĐ-TTg.
+- Shop dùng hai cấp **Tỉnh/Thành phố → Phường/Xã/Đặc khu**. Thanh toán và sổ địa chỉ dùng [danh mục GHN v3](../docs/GHN_SETUP.md) qua `GET /api/v1/storefront/shipping/ghn/provinces` và `GET /api/v1/storefront/shipping/ghn/wards?province_id=…`.
+- Gửi `ghn_province_id` và `ghn_ward_id` dạng số nguyên. Backend kiểm tra mã phường thuộc tỉnh đã chọn và giữ nguyên tên GHN khi tạo vận đơn. Đổi tỉnh, phường, địa chỉ chi tiết hoặc phương thức thanh toán sẽ cần lấy phí lại.
+- `DIA_CHI_KHACH_HANG` liên kết tới mã xã trong danh mục hành chính SQL. Backend đối chiếu tên tỉnh và phường của GHN để lấy mã này cùng mã bưu chính. Đơn hàng giữ bản sao địa chỉ khi đặt. API `/address-catalog` vẫn phục vụ các ứng dụng cũ dùng mã hành chính quốc gia.
+- Khách chọn lại tỉnh và phường khi địa chỉ cũ chưa có mã hành chính mới hoặc không khớp duy nhất với danh mục GHN.
+- Danh mục hành chính quốc gia được nạp trong `database/script.sql`, lấy từ [HuyChuong/vietnam-administrative-units](https://github.com/HuyChuong/vietnam-administrative-units), snapshot 02/11/2026, dữ liệu pháp lý đến 20/09/2026, giấy phép CC BY 4.0. Đối chiếu khung mã theo Quyết định 19/2025/QĐ-TTg.

@@ -2,7 +2,24 @@
 
 BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Khi khách chọn **Lấy phí GHN**, Shop mới hiển thị cước và tổng thanh toán. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
 
-Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env`. Nếu khởi động backend trực tiếp, có thể xóa dòng cấu hình phí cũ. Backend không còn đọc biến đó. Để dùng tuyến Huế theo phường/xã cũ, sao lưu rồi chạy lại [upgrade_ghn.sql](../database/upgrade_ghn.sql) trên đúng database, kể cả khi đã cài GHN. Script thêm cột cho phép để trống `GHN_DON_HANG.TEN_HUYEN`, giữ nguyên các đơn đã lưu.
+Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env`. Nếu khởi động backend trực tiếp, có thể xóa dòng cấu hình phí cũ. Backend không còn đọc biến đó. Đã cài GHN theo bản `b71ef41` thì không cần nâng cấp SQL thêm.
+
+## Danh mục địa chỉ giao hàng hai cấp
+
+Trang thanh toán và sổ địa chỉ lấy danh mục qua backend. Token và Shop ID chỉ dùng trên máy chủ. Shop tải danh sách phường/xã sau khi khách chọn một tỉnh/thành.
+
+| Yêu cầu từ Shop | API GHN v3 |
+| --- | --- |
+| `GET /api/v1/storefront/shipping/ghn/provinces` | [Lấy Tỉnh/Thành (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-province-new) |
+| `GET /api/v1/storefront/shipping/ghn/wards?province_id=…` | [Lấy Phường/Xã (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) |
+
+Backend chỉ trả `_id` và `name` của địa chỉ đang hoạt động, kiểm tra `parent_id` và lưu danh mục tối đa một giờ theo cấu hình GHN. Nếu không tải được danh sách, chọn **Tải lại địa chỉ GHN**. Khi đổi tỉnh, Shop xóa phường/xã và báo giá trước đó.
+
+Shop gửi cặp số nguyên `ghn_province_id`, `ghn_ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Đơn mới ở Huế cũng dùng quy trình này. Những đơn đã được xác nhận theo ba cấp ở phiên bản trước vẫn giữ nguyên điểm giao đã chốt.
+
+Địa chỉ đã lưu chỉ được chọn sẵn khi khớp duy nhất với danh mục GHN. Sổ địa chỉ vẫn cần mã hành chính trong SQL. Nếu không đối chiếu được mã, khách có thể bỏ chọn lưu địa chỉ và đặt đơn với báo giá GHN hợp lệ. Máy đã cài GHN chỉ cần cập nhật backend và build lại Shop, giữ nguyên SQL và cấu hình.
+
+Trên staging, chạy `python -m backend.check_ghn --hue` để thử riêng địa chỉ mẫu 16 Lê Lợi, Phường Thuận Hóa, Huế. Lệnh chỉ tra danh mục và tính phí COD. Nếu danh mục có phường nhưng GHN từ chối báo giá, ghi lại môi trường, thời điểm và mã lỗi để đối chiếu với GHN. Không dùng phí của địa chỉ khác.
 
 ## Cài đặt trên môi trường thử nghiệm
 
@@ -78,15 +95,6 @@ Lệnh `python -m backend.check_ghn --api` mở một tiến trình mới. Backe
 
 Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn/ấp hoặc tòa nhà. BookHub ghép tên phường/xã và tỉnh/thành đã chọn khi báo giá và tạo vận đơn. Nếu dán địa chỉ đầy đủ, các thành phần trùng khớp ở cuối địa chỉ, phân tách bằng dấu phẩy, chỉ được gửi một lần. Khi GHN không xác định được tuyến, BookHub giữ nguyên điểm giao và không thay bằng phí của tuyến khác.
 
-## Giao hàng tại Huế
-
-Shop vẫn nhận địa chỉ hành chính hai cấp. Khi GHN từ chối tính phí vì không xác định được phường/xã (`SEND_WARD_IS_INVALID`, `RECEIVE_WARD_IS_INVALID` hoặc `WARD_IS_INVALID`), Shop có thể yêu cầu khách xác nhận thêm khu vực trước sáp nhập. Bước này chỉ áp dụng tại Huế.
-
-1. Chọn **Lấy phí GHN**. Nếu xuất hiện **Phường/xã trước sáp nhập**, chọn đúng địa bàn cũ của điểm giao rồi lấy phí lần nữa. Không chọn địa bàn lân cận để thay thế. Nếu không có lựa chọn phù hợp, hãy liên hệ nhà sách.
-2. Ví dụ, [16 Lê Lợi, phường Thuận Hóa](https://hue.gov.vn/) trước đây thuộc [phường Vĩnh Ninh](https://congbao.hue.gov.vn/2025/06/BanInCB_2025_06_60_signed.pdf#page=36). Trên staging, chạy `python -m backend.check_ghn --hue` để tra đúng tuyến cũ và tính phí COD mẫu cho một sản phẩm. Lệnh không đặt hàng hay tạo vận đơn. Không dùng phường này cho mọi địa chỉ ở Thuận Hóa.
-3. Shop đối chiếu [địa giới quận/huyện](https://xaydungchinhsach.chinhphu.vn/nghi-quyet-so-1314-nq-ubtvqh15-sap-xep-don-vi-hanh-chinh-thanh-pho-hue-119241205103530641.htm) và [40 phường/xã mới](https://xaydungchinhsach.chinhphu.vn/sap-xep-dvhc-danh-sach-40-xa-phuong-moi-cua-thanh-pho-hue-119250622214953671.htm) với danh mục [quận/huyện](https://developer.ghn.vn/vi/docs/master-data/get-district) và [phường/xã](https://developer.ghn.vn/vi/docs/master-data/get-ward) của GHN. Chỉ dùng các khu vực hỗ trợ giao hàng (`SupportType` bằng 2 hoặc 3). Mã quận/huyện và phường/xã lấy trực tiếp từ GHN.
-4. Đơn BookHub và sổ địa chỉ giữ địa chỉ hai cấp. Bảng `GHN_DON_HANG` lưu tên tỉnh, huyện và phường/xã được chọn cho GHN. Khi có `TEN_HUYEN`, vận đơn dùng địa chỉ ba cấp này. Thay phường/xã cũ phải lấy phí mới.
-
 ## Kiểm tra từ giỏ hàng đến giao hàng
 
 - Trong Shop chọn một sản phẩm còn hàng, điền địa chỉ hai cấp và số nhà, tên đường. Chọn cách thanh toán và nhấn **Lấy phí GHN**. Báo giá hiệu lực 10 phút, gắn với phiên, giỏ, địa chỉ và phương thức thanh toán. Đổi phường hoặc chuyển COD sang VNPay phải lấy lại phí. Khi không xác định được địa chỉ duy nhất, kiểm tra lại địa chỉ và lấy phí lần nữa.
@@ -118,7 +126,7 @@ Thông số khi lấy phí được giữ trên đơn. Nếu kiện thực tế 
 
 ## Kiểm tra kỹ thuật
 
-Chạy `python -m unittest tests.test_ghn tests.test_ghn_hue tests.test_setup_ghn_shop -v` ở gốc dự án. Trong thư mục web, chạy `npm run build`, `npm run test:e2e -- -g GHN` và `npm run test:shop:e2e -- -g GHN` sau khi cài Chromium cho Playwright. Workflow SQL Server chạy kịch bản [ghn_sql.py](../tests/ghn_sql.py) trên database tạm, dùng phản hồi HTTP giả lập của GHN. Không chạy bộ tích hợp SQL Server trên máy chủ có dữ liệu cần giữ.
+Chạy `python -m unittest tests.test_ghn tests.test_setup_ghn_shop -v` ở gốc dự án. Trong thư mục web, chạy `npm run build`, `npm run test:e2e -- -g GHN` và `npm run test:shop:e2e -- -g GHN` sau khi cài Chromium cho Playwright. Workflow SQL Server chạy kịch bản [ghn_sql.py](../tests/ghn_sql.py) trên database tạm, dùng phản hồi HTTP giả lập của GHN. Không chạy bộ tích hợp SQL Server trên máy chủ có dữ liệu cần giữ.
 
 ## Tài liệu API GHN
 

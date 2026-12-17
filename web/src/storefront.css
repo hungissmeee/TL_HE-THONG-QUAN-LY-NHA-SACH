@@ -514,5 +514,3 @@ button,input,select,textarea{font-family:inherit}
 
 .ghn-quote {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;line-height:1.5;color:#526459}
 .ghn-quote button:disabled {opacity:.6;cursor:default}
-.ghn-quote .ghn-area {width:100%;min-width:0;gap:6px}
-.ghn-area small {font-weight:400;line-height:1.45;color:#526459}

@@ -260,16 +260,49 @@ def shops_for_account(config: Account, *, budget: FeeBudget | None = None):
 def _catalog(config: Config, province: int | None, hour: int):
     path = "/v3/master-data/" + ("ward/all-by-province-id" if province else "province/all")
     rows = []
+    seen = set()
     for offset in range(0, 4000, 200):
         params = {"offset": offset, "limit": 200}
         if province:
             params["province_id"] = province
         page = request(config, path, query=params)
-        rows.extend(row for row in page if row.get("status") == 1 and
-                    (not province or row.get("parent_id") == province))
+        for row in page:
+            if row.get("status") != 1 or (province and row.get("parent_id") != province):
+                continue
+            key, name = row.get("_id"), row.get("name")
+            if (type(key) is not int or not 0 < key <= 2147483647 or key in seen
+                    or not isinstance(name, str) or not name.strip() or len(name) > (120 if province else 100)):
+                raise InvalidResponse("Danh mục địa chỉ GHN trả về mã hoặc tên không hợp lệ.")
+            seen.add(key)
+            rows.append({"_id": key, "name": name})
         if len(page) < 200:
+            if not rows:
+                # Do not cache a transient empty response for the rest of the hour.
+                raise InvalidResponse("GHN chưa trả về địa chỉ đang hoạt động. Vui lòng thử lại.")
             return rows
     raise InvalidResponse()
+
+
+def regions(config: Config, province_id: int | None = None) -> list[dict]:
+    """Only expose active GHN IDs and canonical names. Never query an arbitrary parent."""
+    hour = int(time.time()) // 3600
+    if province_id is not None:
+        _by_id(_catalog(config, None, hour), province_id)
+    return _catalog(config, province_id, hour)
+
+
+def _by_id(rows, key: int):
+    for row in rows:
+        if row["_id"] == key:
+            return row
+    raise HTTPException(422, "Mã tỉnh hoặc phường/xã GHN không còn hợp lệ. Vui lòng chọn lại địa chỉ.")
+
+
+def selected_regions(config: Config, province_id: int, ward_id: int) -> tuple[dict, dict]:
+    hour = int(time.time()) // 3600
+    province = _by_id(_catalog(config, None, hour), province_id)
+    ward = _by_id(_catalog(config, province_id, hour), ward_id)
+    return province, ward
 
 
 def _region_name(value: str, *, province=False) -> str:
@@ -314,8 +347,8 @@ def _sign(config, info, payload, session_hash):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
                payload.province_code, payload.commune_code, payload.address_detail.strip(),
                payload.payment_method, info]
-    if payload.ghn_area:
-        binding.append(payload.ghn_area)
+    if payload.ghn_province_id is not None:
+        binding.extend([payload.ghn_province_id, payload.ghn_ward_id])
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
     key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
@@ -344,6 +377,10 @@ def destination(config, province_name, ward_name, street):
     hour = int(time.time()) // 3600
     province = _match(_catalog(config, None, hour), province_name, province=True)
     ward = _match(_catalog(config, province["_id"], hour), ward_name)
+    return _destination(province, ward, street)
+
+
+def _destination(province, ward, street):
     address = delivery_address(street, ward["name"], province["name"])
     return province["name"], ward["name"], {
         "is_new_to_address": True, "to_ward_id_v2": ward["_id"], "to_address_v2": address,
@@ -424,19 +461,17 @@ def _quote_config_status(config: Config) -> str:
     return "khớp .env" if checked == len(fields) else "chưa đối chiếu đủ cấu hình trong .env"
 
 
-def quote(config, payload, cart, session_hash, province_name, ward_name, *, area=None):
+def quote(config, payload, cart, session_hash, province_name, ward_name):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"])
     subtotal = int(cart["subtotal"])
     try:
-        if area is None:
-            province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
+        if payload.ghn_province_id is not None:
+            province, ward = selected_regions(config, payload.ghn_province_id, payload.ghn_ward_id)
+            province, ward, route = _destination(province, ward, payload.address_detail)
         else:
-            province, ward, route = area.province, area.ward, area.route()
-            # Require actual street detail even though the three-level fee API uses codes only.
-            street = street_detail(payload.address_detail, ward_name, province_name)
-            street_detail(street, ward, province, area.district)
+            province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
         fee = calculate_fee(config, route, package, subtotal, payload.payment_method)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
@@ -446,8 +481,6 @@ def quote(config, payload, cart, session_hash, province_name, ward_name, *, area
         raise
     expires = int(time.time()) + QUOTE_SECONDS
     info = [expires, fee, province, ward, package]
-    if area:
-        info.append(area.district)
     token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)
     return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
             "weight": package["weight"]}
@@ -458,16 +491,12 @@ def verify_quote(config, payload, session_hash):
         info, signature = json.loads(payload.ghn_quote)
         if not hmac.compare_digest(signature, _sign(config, info, payload, session_hash)):
             raise ValueError
-        if payload.ghn_area:
-            expires, fee, province, ward, package, district = info
-        else:
-            expires, fee, province, ward, package = info
-            district = None
+        expires, fee, province, ward, package = info
         if expires <= time.time():
             raise ValueError
     except (TypeError, ValueError, RecursionError):
         raise HTTPException(409, "Báo giá GHN đã hết hạn hoặc thông tin đã đổi. Hãy lấy lại phí.") from None
-    return Decimal(fee), province, ward, package, district
+    return Decimal(fee), province, ward, package
 
 
 def create(config, client_code, receiver, package, cod):

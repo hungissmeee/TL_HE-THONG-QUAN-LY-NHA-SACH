@@ -666,7 +666,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         cart = client.get("/api/v1/storefront/cart").json()
         self.assertIsNone(cart["total"])
         self.assertIsNone(cart["shipping_fee"])
-        fields = {k: payload[k] for k in ("province_code", "commune_code", "address_detail", "payment_method")}
+        ids = ("ghn_province_id", "ghn_ward_id") if "ghn_province_id" in payload else ("province_code", "commune_code")
+        fields = {k: payload[k] for k in (*ids, "address_detail", "payment_method")}
         offer = client.post("/api/v1/storefront/shipping/ghn/quote",
                             json={**fields, "cart_revision": cart["revision"]}, headers={"X-CSRF-Token": csrf})
         self.assertEqual(offer.status_code, 200, offer.text)
@@ -1202,8 +1203,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "receiver_name": registration["full_name"],
             "receiver_phone": registration["phone"],
             "receiver_email": registration["email"],
-            "province_code": "48",
-            "commune_code": "20242",
+            "ghn_province_id": 17,
+            "ghn_ward_id": 10101,
             "address_detail": "88 Nguyễn Văn Linh",
             "note": "Customer save address integration test",
             "payment_method": "COD",

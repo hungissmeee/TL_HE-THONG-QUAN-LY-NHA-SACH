@@ -57,26 +57,18 @@ def require_legacy_shipment(cursor, order_code):
 
 
 def supports_district(cursor):
+    """Read previously booked three-level shipments without requiring their optional column."""
     cursor.execute("SELECT COL_LENGTH(N'dbo.GHN_DON_HANG', N'TEN_HUYEN');")
     return cursor.fetchone()[0] is not None
 
 
-def save_selection(cursor, order_code, config, province, ward, parcel, district=None):
-    values = (order_code, config.environment, config.shop_id, province, ward, parcel["weight"],
-              parcel["length"], parcel["width"], parcel["height"], parcel["insurance_value"])
-    if district:
-        cursor.execute("""
-            INSERT INTO dbo.GHN_DON_HANG
-                (MADH, MOI_TRUONG, SHOP_ID, TEN_TINH, TEN_XA, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI, TEN_HUYEN)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-        """, *values, district)
-    else:
-        # Keep ordinary checkouts available during a rolling schema upgrade.
-        cursor.execute("""
-            INSERT INTO dbo.GHN_DON_HANG
-                (MADH, MOI_TRUONG, SHOP_ID, TEN_TINH, TEN_XA, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-        """, *values)
+def save_selection(cursor, order_code, config, province, ward, parcel):
+    cursor.execute("""
+        INSERT INTO dbo.GHN_DON_HANG
+            (MADH, MOI_TRUONG, SHOP_ID, TEN_TINH, TEN_XA, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    """, order_code, config.environment, config.shop_id, province, ward, parcel["weight"],
+        parcel["length"], parcel["width"], parcel["height"], parcel["insurance_value"])
 
 
 @contextmanager
