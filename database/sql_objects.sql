@@ -39,8 +39,6 @@ GO
 GRANT SELECT (YEU_CAU_XAC_THUC_EMAIL) ON dbo.KHACH_HANG TO rl_OnlineStoreApi;
 GRANT SELECT (MADMS, TENDMS) ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi;
-IF OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NOT NULL
-    GRANT SELECT ON dbo.DONG_GOI_SAN_PHAM TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
 GO
 
 IF OBJECT_ID(N'dbo.YEU_CAU_HUY_DON', N'U') IS NULL
@@ -60,6 +58,16 @@ BEGIN
 END;
 GO
 
+IF (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.SAN_PHAM')
+    AND name IN (N'KHOI_LUONG_G', N'DAI_MM', N'RONG_MM', N'CAO_MM')) <> 4
+BEGIN
+    RAISERROR(N'Thiếu số đo trong SAN_PHAM. Xem mục cập nhật P1.2 trong docs/ONLINE_DATABASE_SETUP.md.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
+END;
+GO
+
+GRANT SELECT (KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM) ON dbo.SAN_PHAM TO rl_OnlineStoreApi;
 GRANT SELECT, INSERT ON dbo.YEU_CAU_HUY_DON TO rl_QuanLy;
 REVOKE DELETE ON dbo.YEU_CAU_HUY_DON FROM rl_QuanLy;
 GRANT SELECT (MADH, LY_DO) ON dbo.YEU_CAU_HUY_DON TO rl_NhanVienKho;
@@ -151,7 +159,8 @@ SELECT
     DMS.TENDMS,
     SPK.NGAYSX, SPK.MATH, TH.TENTH, TH.XUATXU,
     SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, SP.HIEN_THI_ONLINE, SP.NGAY_CAP_NHAT_WEB,
-    SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG
+    SP.SLTON - COALESCE(H.GIU, 0) AS SL_KHA_DUNG,
+    SP.KHOI_LUONG_G, SP.DAI_MM, SP.RONG_MM, SP.CAO_MM
 FROM dbo.SAN_PHAM SP
 LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
 LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
@@ -2613,11 +2622,16 @@ BEGIN
         BEGIN
             INSERT INTO dbo.SAN_PHAM
                 (MASP, TENSP, DVT, GIANHAP, GIABAN, SLTON, VAT, IS_DELETED, BARCODE,
-                 MO_TA_NGAN, MO_TA_CHI_TIET, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB)
+                 MO_TA_NGAN, MO_TA_CHI_TIET, HIEN_THI_ONLINE, NGAY_CAP_NHAT_WEB,
+                 KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM)
             VALUES
                 (@Code, @TENSP, @DVT, 0, @GIABAN, 0, @VAT, 0, @BARCODE,
                  @MO_TA_NGAN, @MO_TA_CHI_TIET, COALESCE(@HIEN_THI_ONLINE, 0),
-                 CASE WHEN @HIEN_THI_ONLINE IS NOT NULL THEN SYSUTCDATETIME() END);
+                 CASE WHEN @HIEN_THI_ONLINE IS NOT NULL THEN SYSUTCDATETIME() END,
+                 CASE WHEN @LuuDongGoi = 1 THEN @KhoiLuongG END,
+                 CASE WHEN @LuuDongGoi = 1 THEN @DaiMM END,
+                 CASE WHEN @LuuDongGoi = 1 THEN @RongMM END,
+                 CASE WHEN @LuuDongGoi = 1 THEN @CaoMM END);
 
             IF @LOAI = 'book'
             BEGIN
@@ -2658,6 +2672,10 @@ BEGIN
                    BARCODE = @BARCODE,
                    VAT = @VAT,
                    GIABAN = CASE WHEN @IsManager = 1 THEN @GIABAN ELSE GIABAN END,
+                   KHOI_LUONG_G = CASE WHEN @LuuDongGoi = 1 THEN @KhoiLuongG ELSE KHOI_LUONG_G END,
+                   DAI_MM = CASE WHEN @LuuDongGoi = 1 THEN @DaiMM ELSE DAI_MM END,
+                   RONG_MM = CASE WHEN @LuuDongGoi = 1 THEN @RongMM ELSE RONG_MM END,
+                   CAO_MM = CASE WHEN @LuuDongGoi = 1 THEN @CaoMM ELSE CAO_MM END,
                    MO_TA_NGAN = CASE WHEN @HIEN_THI_ONLINE IS NULL THEN MO_TA_NGAN ELSE @MO_TA_NGAN END,
                    MO_TA_CHI_TIET = CASE WHEN @HIEN_THI_ONLINE IS NULL THEN MO_TA_CHI_TIET ELSE @MO_TA_CHI_TIET END,
                    HIEN_THI_ONLINE = COALESCE(@HIEN_THI_ONLINE, HIEN_THI_ONLINE),
@@ -2692,15 +2710,6 @@ BEGIN
                        MATH = @MATH
                 WHERE MASP = @Code;
             END;
-        END;
-
-        -- Bỏ qua khi chương trình cũ chỉ cập nhật thông tin bán hàng.
-        IF @LuuDongGoi = 1
-        BEGIN
-            DELETE FROM dbo.DONG_GOI_SAN_PHAM WHERE MASP = @Code;
-            IF COALESCE(@KhoiLuongG, @DaiMM, @RongMM, @CaoMM) IS NOT NULL
-                INSERT INTO dbo.DONG_GOI_SAN_PHAM (MASP, KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM)
-                VALUES (@Code, @KhoiLuongG, @DaiMM, @RongMM, @CaoMM);
         END;
 
         COMMIT TRANSACTION;

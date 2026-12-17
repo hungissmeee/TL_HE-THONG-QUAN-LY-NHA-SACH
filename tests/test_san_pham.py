@@ -174,6 +174,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
             "SP001", "Sách thử", loai, "Cuốn",
             Decimal("50000"), Decimal("75000"), 2,
             Decimal("8"), "893001", None, None, False, None, None,
+            243, 210, 150, 12,
         )
 
 
@@ -208,6 +209,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         )
         rows = repository.list_products(" Sách ")
         self.assertEqual(rows[0]["masp"], "SP001")
+        self.assertEqual(rows[0]["packing"], dict(weight_g=243, length_mm=210, width_mm=150, height_mm=12))
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
         self.assertNotIn("JOIN dbo.SAN_PHAM", cursor.calls[-1][0])
         self.assertEqual(cursor.calls[-1][1], ("Sách",))

@@ -493,7 +493,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     isbn: null, namxb: null, manxb: "NXB001",
     ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
     description: null, show_online: false, authors: [], genres: [],
-    packing: { weight_g: 243, length_mm: null, width_mm: null, height_mm: 12 },
+    packing: { weight_g: 243, length_mm: 210, width_mm: 150, height_mm: 12 },
     selected_author_codes: [], selected_genre_codes: [], selected_book_category_codes: ["DMS001"], ten_nxb: "NXB Thử nghiệm",
   };
   const permissions = { can_add: true, can_edit: true, can_delete: true, can_edit_sale_price: true };
@@ -553,13 +553,11 @@ test("product creation completes lookup, validation and save flow", async ({ pag
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ item: productRecord, permissions }) });
     }
     if (url.pathname === "/api/v1/products/SP000777" && method === "PUT") {
+      expect(request.postDataJSON()).not.toHaveProperty("packing");
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ updated: true, product_code: "SP000777" }) });
     }
     if (url.pathname === "/api/v1/products" && method === "GET") {
-      const items = created ? [{
-        masp: "SP000777", tensp: "Sách kiểm thử", loai: "Sách", dvt: "Quyển",
-        gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
-      }] : [];
+      const items = created ? [productRecord] : [];
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items, keyword: "" }) });
     }
     if (url.pathname === "/api/v1/products" && method === "POST") {
@@ -576,8 +574,8 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
   await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
   await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
-  await dialog.getByLabel("Khối lượng (g)").fill("243");
-  await dialog.getByLabel("Độ dày / chiều cao (mm)").fill("12");
+  await expect(dialog.getByText("Đóng gói GHN")).toHaveCount(0);
+  await expect(dialog.locator('[name="weight_g"], [name="length_mm"], [name="width_mm"], [name="height_mm"]')).toHaveCount(0);
   await dialog.getByLabel("Đơn vị tính").fill("Quyển");
   await dialog.getByLabel("Giá bán").fill("25000");
   const publisher = dialog.getByRole("combobox", { name: "Nhà xuất bản" });
@@ -603,9 +601,12 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await dialog.getByRole("button", { name: "Thêm sản phẩm" }).click();
 
   await expect(page.getByText("Sách kiểm thử")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Khối lượng (g)" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "243", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "210 × 150 × 12" })).toBeVisible();
+  expect(submitted).not.toHaveProperty("packing");
   expect(submitted).toMatchObject({
     tensp: "Sách kiểm thử",
-    packing: { weight_g: 243, length_mm: null, width_mm: null, height_mm: 12 },
     dvt: "Quyển",
     giaban: "25000",
     product_type: "book",
@@ -623,10 +624,10 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await page.getByRole("button", { name: "Sách kiểm thử", exact: true }).click();
   const detailDialog = page.getByRole("dialog", { name: "Chi tiết sản phẩm" });
   await expect(detailDialog.locator(".product-detail-gallery-item")).toHaveCount(2);
+  await expect(detailDialog.getByText("210 × 150 × 12")).toBeVisible();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
   const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
-  await expect(editDialog.getByLabel("Khối lượng (g)")).toHaveValue("243");
-  await expect(editDialog.getByLabel("Chiều dài (mm)")).toHaveValue("");
+  await expect(editDialog.locator('[name="weight_g"], [name="length_mm"], [name="width_mm"], [name="height_mm"]')).toHaveCount(0);
   await expect(editDialog.locator(".product-image-card")).toHaveCount(2);
   await editDialog.locator(".product-image-card").first().getByRole("button", { name: "Bỏ ảnh" }).click();
   await expect(editDialog.locator(".product-image-card")).toHaveCount(1);

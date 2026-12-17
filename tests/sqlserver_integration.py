@@ -677,6 +677,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         })
         before = catalog.get_product_detail(code)
         self.assertTrue(before["show_online"])
+        self.assertEqual(before["packing"], packing)
+        self.assertEqual(catalog.list_products(code)[0]["packing"], packing)
+        row = connection.cursor().execute(
+            "SELECT KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM FROM dbo.SAN_PHAM WHERE MASP = ?;", code,
+        ).fetchone()
+        self.assertEqual(tuple(row), (15, 143, None, 11))
         self.assertEqual(before["brand_name"], "CI Brand")
         self.assertIsNotNone(before["web_updated_at"])
         catalog.save_product({**data, "tensp": "Bút bi"}, product_code=code)

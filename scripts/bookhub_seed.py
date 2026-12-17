@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT / "database" / "seeds"
+MEASUREMENT_LIMITS = {"KHOI_LUONG_G": 19999, "DAI_MM": 2000, "RONG_MM": 2000, "CAO_MM": 2000}
 
 
 def valid_code(value: str) -> bool:
@@ -31,6 +32,11 @@ def read_catalog() -> list[dict[str, str]]:
             raise ValueError(f"Duplicate {key} in catalog")
     for n, row in enumerate(rows, 1):
         source = urlsplit(row["url"])
+        for field, limit in MEASUREMENT_LIMITS.items():
+            value = (row.get(field) or "").strip()
+            if value and not (value.isascii() and value.isdecimal() and 1 <= int(value) <= limit):
+                raise ValueError(f"Invalid {field} on row {n + 1}")
+            row[field] = value
         if (row["id"] != f"SP{n:03d}" or not 0 < len(row["title"]) <= 150
                 or int(row["price"]) <= 0 or source.scheme != "https" or not source.hostname
                 or row["url"].count("://") != 1 or any(c.isspace() for c in row["url"])
@@ -67,7 +73,8 @@ def catalog_sql() -> str:
     return render("catalog.sql.in", PRODUCTS=sql_values(
         (r["id"], r["title"], r["unit"], int(r["price"]), r["category"], r["genre"],
          r["author"], r["publisher"], r["brand"], int(r["year"]) if r["year"] else None,
-         r["isbn"], r["barcode"], r["variant"], r["url"]) for r in read_catalog()
+         r["isbn"], r["barcode"], r["variant"], r["url"],
+         *(int(r[k]) if r[k] else None for k in MEASUREMENT_LIMITS)) for r in read_catalog()
     ))
 
 

@@ -232,9 +232,12 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         for column in (
             "MO_TA_NGAN", "MO_TA_CHI_TIET",
             "HIEN_THI_ONLINE", "NGAY_CAP_NHAT_WEB",
+            "KHOI_LUONG_G", "DAI_MM", "RONG_MM", "CAO_MM",
         ):
             self.assertIn(column, table)
             self.assertIn(column, procedure)
+        self.assertNotIn("DONG_GOI_SAN_PHAM", self.script + self.objects)
+        self.assertIn("GRANT SELECT (KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM) ON dbo.SAN_PHAM TO rl_OnlineStoreApi", self.objects)
         self.assertIn("SET ISBN = @ISBN", procedure)
         self.assertIn("@HIEN_THI_ONLINE BIT = NULL", procedure)
         self.assertNotIn("ALTER TABLE dbo.SAN_PHAM", self.script)

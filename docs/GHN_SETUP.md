@@ -217,7 +217,9 @@ BookHub đã bỏ chức năng tự tạo sự kiện vận chuyển trên stagi
 
 ## Thông số và giới hạn
 
-Sau khi [cập nhật P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p12), vào **Sản phẩm → Thêm hoặc chỉnh sửa → Đóng gói GHN**. Nhập số nguyên cho một đơn vị bán, gồm khối lượng theo gram và dài, rộng, dày theo milimét. Nếu bán theo bộ, đo cả bộ. Chừa trống thông số chưa đo để dùng giá trị mặc định tương ứng. Xóa cả bốn ô rồi lưu để bỏ số đo của sản phẩm.
+Sau khi [cập nhật P1.2](ONLINE_DATABASE_SETUP.md#cập-nhật-p12), Shop tự lấy số đo của một đơn vị bán từ `dbo.SAN_PHAM` theo mã sản phẩm. `KHOI_LUONG_G` là khối lượng theo gram. `DAI_MM`, `RONG_MM`, `CAO_MM` là chiều dài, chiều rộng và chiều cao (độ dày của sách) theo milimét. Nếu bán theo bộ, dùng số đo của cả bộ.
+
+Admin hiển thị khối lượng và kích thước trong danh sách và chi tiết **Sản phẩm**. “Mặc định” hoặc dấu “—” cho biết thông số còn trống. Shop lấy giá trị cấu hình tương ứng khi ước tính, giữ nguyên các số đo đã biết và không ghi giá trị ước tính vào sản phẩm.
 
 BookHub tính một kiện xếp chồng. Mỗi món được xoay cạnh dài theo cùng hướng. Đáy kiện lấy cạnh dài lớn nhất và cạnh ngắn lớn nhất. Độ dày và khối lượng nhân theo số lượng rồi cộng bao bì một lần. Kích thước làm tròn lên cm sau khi cộng. Với món khó xếp chồng, cần kiểm tra kiện thực tế trước khi bàn giao.
 

@@ -19,6 +19,13 @@ class BookHubSeedTests(unittest.TestCase):
         self.assertLess(len(comics), len(books))
         self.assertLess(len(books), len(rows))
 
+    def test_optional_measurements_are_imported_as_integers_or_null(self):
+        rows = bookhub_seed.read_catalog()
+        rows[0].update(KHOI_LUONG_G="240", DAI_MM="190", RONG_MM="", CAO_MM="12")
+        with patch.object(bookhub_seed, "read_catalog", return_value=rows):
+            sql = bookhub_seed.catalog_sql()
+        self.assertIn(", 240, 190, NULL, 12)", sql)
+
     def test_invalid_catalog_is_rejected_before_sql_generation(self):
         rows = bookhub_seed.read_catalog()
         with TemporaryDirectory() as directory, patch.object(bookhub_seed, "SEEDS", Path(directory)):
@@ -26,6 +33,9 @@ class BookHubSeedTests(unittest.TestCase):
                 ({"id": rows[1]["id"]}, "Duplicate id"),
                 ({"isbn": "9780000000000"}, "Invalid product on row 2"),
                 ({"url": "http://example.org"}, "Invalid product on row 2"),
+                ({"KHOI_LUONG_G": "20000"}, "Invalid KHOI_LUONG_G on row 2"),
+                ({"DAI_MM": "-1"}, "Invalid DAI_MM on row 2"),
+                ({"CAO_MM": "1.5"}, "Invalid CAO_MM on row 2"),
             ):
                 with self.subTest(change=change):
                     with (Path(directory) / "catalog.csv").open("w", encoding="utf-8", newline="") as f:

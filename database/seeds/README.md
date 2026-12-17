@@ -8,6 +8,8 @@ python -m scripts.bookhub_seed ../bookhub-data --demo
 
 Bỏ `--demo` nếu chỉ cần danh mục. Khi có `--demo`, nhập mật khẩu khách thử nghiệm khi được hỏi. Không lưu mật khẩu hoặc file đã tạo lên Git. Chạy lại công cụ sẽ ghi lại các file trong thư mục đích.
 
+Khi tạo danh mục mới, `catalog.csv` có thể kèm các cột `KHOI_LUONG_G`, `DAI_MM`, `RONG_MM`, `CAO_MM`. Công cụ tự lấy số nguyên theo gram và milimét, bỏ trống thông số chưa biết. Danh mục mẫu chưa có số đo. Shop dùng [cấu hình mặc định](../../docs/GHN_SETUP.md#thông-số-và-giới-hạn) cho phần còn thiếu. Chạy lại file 01 trên danh mục đã đủ 500 sản phẩm sẽ giữ nguyên dữ liệu cũ.
+
 ## Nhập bằng SQL Server Management Studio
 
 1. Chọn đúng CSDL đã cài `database/script.sql` và `database/sql_objects.sql`. Không chạy lại trình cài mới trên CSDL đang sử dụng. Sao lưu trước khi nạp.

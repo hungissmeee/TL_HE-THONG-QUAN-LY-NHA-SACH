@@ -37,40 +37,57 @@ IF COL_LENGTH(N'dbo.GHN_VAN_DON', N'TU_CHOI_HUY_LAN_CUOI') IS NULL
 GO
 ```
 
-2. Khi khối trên hoàn tất, chạy toàn bộ [sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, quyền và thủ tục. Kiểm tra không còn lỗi trong SSMS.
-3. Chạy `python -m backend.check_ghn` và khởi động lại bằng `.\start.ps1`. Trong Admin, mở **Đơn hàng online** và kiểm tra bộ lọc công việc.
+2. Tiếp tục với [cập nhật P1.2](#cập-nhật-p12) trước khi chạy `sql_objects.sql`.
 
 Hai cột lưu giờ UTC. Vận đơn cũ có thể trống cả hai mốc. Không chép `CAP_NHAT_GHN` sang `DONG_BO_LAN_CUOI` vì thời điểm GHN cập nhật vận đơn có thể sớm hơn lần BookHub đồng bộ thành công.
 
 ## Cập nhật P1.2
 
-Nếu đã cài mới bằng hai tệp của P1.2, bỏ qua bước này. Nếu đang dùng P1.1, dừng backend và sao lưu CSDL trước khi cập nhật. **Không chạy lại toàn bộ `script.sql`.**
+Bỏ qua mục này nếu đã cài mới bằng hai tệp hiện tại. Với CSDL đang dùng P1.1 hoặc P1.2 có bảng đóng gói riêng, dừng backend và sao lưu CSDL. **Không chạy lại toàn bộ `script.sql`.**
 
-1. Trong cửa sổ mới của SSMS, dùng tài khoản quản trị chạy đoạn dưới. Đoạn này chỉ thêm bảng số đo khi chưa có bảng và có thể chạy lại.
+1. Mở cửa sổ mới trong SSMS và chạy khối sau bằng tài khoản quản trị. Lần đầu thêm cột, khối này lấy số đo đã có theo mã sản phẩm. Bảng cũ được giữ lại để đối chiếu. Chạy lại sau khi đã có đủ bốn cột sẽ giữ nguyên các thay đổi mới, kể cả ô đã xóa.
 
 ```sql
 USE CSDLQLNHASACH;
 GO
-IF DB_NAME() <> N'CSDLQLNHASACH' OR OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
-    THROW 53521, N'Kiểm tra lại CSDL và bảng SAN_PHAM.', 1;
-IF OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.DONG_GOI_SAN_PHAM (
-        MASP VARCHAR(20) NOT NULL PRIMARY KEY REFERENCES dbo.SAN_PHAM(MASP) ON UPDATE CASCADE ON DELETE CASCADE,
-        KHOI_LUONG_G INT NULL CHECK (KHOI_LUONG_G BETWEEN 1 AND 19999),
-        DAI_MM INT NULL CHECK (DAI_MM BETWEEN 1 AND 2000),
-        RONG_MM INT NULL CHECK (RONG_MM BETWEEN 1 AND 2000),
-        CAO_MM INT NULL CHECK (CAO_MM BETWEEN 1 AND 2000),
-        CHECK (COALESCE(KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM) IS NOT NULL)
-    );
-END;
+SET XACT_ABORT ON;
+BEGIN TRY
+    IF DB_NAME() <> N'CSDLQLNHASACH' OR OBJECT_ID(N'dbo.SAN_PHAM', N'U') IS NULL
+        THROW 53521, N'Kiểm tra lại CSDL và bảng SAN_PHAM.', 1;
+    BEGIN TRANSACTION;
+    DECLARE @SoCot INT = (SELECT COUNT(*) FROM sys.columns
+        WHERE object_id = OBJECT_ID(N'dbo.SAN_PHAM')
+          AND name IN (N'KHOI_LUONG_G', N'DAI_MM', N'RONG_MM', N'CAO_MM'));
+
+    IF COL_LENGTH(N'dbo.SAN_PHAM', N'KHOI_LUONG_G') IS NULL
+        ALTER TABLE dbo.SAN_PHAM ADD KHOI_LUONG_G INT NULL CHECK (KHOI_LUONG_G BETWEEN 1 AND 19999);
+    IF COL_LENGTH(N'dbo.SAN_PHAM', N'DAI_MM') IS NULL
+        ALTER TABLE dbo.SAN_PHAM ADD DAI_MM INT NULL CHECK (DAI_MM BETWEEN 1 AND 2000);
+    IF COL_LENGTH(N'dbo.SAN_PHAM', N'RONG_MM') IS NULL
+        ALTER TABLE dbo.SAN_PHAM ADD RONG_MM INT NULL CHECK (RONG_MM BETWEEN 1 AND 2000);
+    IF COL_LENGTH(N'dbo.SAN_PHAM', N'CAO_MM') IS NULL
+        ALTER TABLE dbo.SAN_PHAM ADD CAO_MM INT NULL CHECK (CAO_MM BETWEEN 1 AND 2000);
+
+    IF @SoCot < 4 AND OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NOT NULL
+        EXEC sys.sp_executesql N'
+            UPDATE S SET KHOI_LUONG_G = COALESCE(S.KHOI_LUONG_G, P.KHOI_LUONG_G),
+                         DAI_MM = COALESCE(S.DAI_MM, P.DAI_MM),
+                         RONG_MM = COALESCE(S.RONG_MM, P.RONG_MM),
+                         CAO_MM = COALESCE(S.CAO_MM, P.CAO_MM)
+            FROM dbo.SAN_PHAM S JOIN dbo.DONG_GOI_SAN_PHAM P ON P.MASP = S.MASP;';
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
 GO
 ```
 
-2. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật `sp_LuuSanPham` và quyền đọc số đo. Kiểm tra SSMS không báo lỗi.
-3. Chạy `python -m backend.check_ghn` rồi khởi động lại bằng `.\start.ps1`. Mở **Sản phẩm → Chỉnh sửa → Đóng gói GHN** và nhập số đo thực tế theo [quy tắc đóng gói](GHN_SETUP.md#thông-số-và-giới-hạn).
+2. Khi khối trên chạy thành công, chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, thủ tục và quyền đọc các cột mới. Kiểm tra SSMS không báo lỗi.
+3. Chạy `python -m backend.check_ghn`, khởi động lại bằng `.\start.ps1` và kiểm tra hai cột **Khối lượng (g)** và **Kích thước (mm)** trong **Sản phẩm**.
 
-Bản cập nhật giữ nguyên đơn đã chốt. Khi chưa có bảng mới hoặc sản phẩm chưa có số đo, Shop vẫn dùng cấu hình ước tính. Cần hoàn thành cả hai bước SQL để lưu và sử dụng số đo mới. Trang **Tổng quan** dùng dữ liệu sẵn có của P1.1.
+Shop tự lấy số đo từ `SAN_PHAM` khi tính cước. Thông số còn trống dùng [cấu hình mặc định](GHN_SETUP.md#thông-số-và-giới-hạn). Việc nâng cấp giữ nguyên đơn và phí đã chốt.
 
 ## Kiểm tra sau khi cài
 

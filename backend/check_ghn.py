@@ -43,12 +43,16 @@ def missing_access(cursor) -> list[str]:
                HAS_PERMS_BY_NAME(N'dbo.vw_LyDoHuyDon', N'OBJECT', N'SELECT'),
                CASE WHEN COL_LENGTH(N'dbo.GHN_VAN_DON', N'DONG_BO_LAN_CUOI') IS NOT NULL
                      AND COL_LENGTH(N'dbo.GHN_VAN_DON', N'TU_CHOI_HUY_LAN_CUOI') IS NOT NULL THEN 1 ELSE 0 END,
-               HAS_PERMS_BY_NAME(N'dbo.DONG_GOI_SAN_PHAM', N'OBJECT', N'SELECT');
+               CASE WHEN (SELECT COUNT(*) FROM sys.columns
+                          WHERE object_id = OBJECT_ID(N'dbo.SAN_PHAM')
+                            AND name IN (N'KHOI_LUONG_G', N'DAI_MM', N'RONG_MM', N'CAO_MM')
+                            AND HAS_PERMS_BY_NAME(N'dbo.SAN_PHAM', N'OBJECT', N'SELECT', name, N'COLUMN') = 1
+                         ) = 4 THEN 1 ELSE 0 END;
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",
                    "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "vw_LyDoHuyDon (SELECT)",
                    "thời điểm đồng bộ và từ chối hủy GHN (P1.1)",
-                   "DONG_GOI_SAN_PHAM (SELECT, xem mục P1.2 trong docs/ONLINE_DATABASE_SETUP.md)")
+                   "số đo trong SAN_PHAM (SELECT, xem mục P1.2 trong docs/ONLINE_DATABASE_SETUP.md)")
     missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
     if not ghn_orders.location_storage_ready(cursor):
         missing.append("mã tỉnh và phường/xã GHN v3")

@@ -6307,7 +6307,7 @@ button,input,select,textarea{font-family:inherit}
 .product-list-image{width:48px;height:58px;display:block;object-fit:contain;border:1px solid #39465A;border-radius:4px;padding:2px;background:#1B2431}
 .product-detail-picture{display:flex;justify-content:center;margin-bottom:15px}
 .product-detail-picture img{width:150px;height:190px;object-fit:contain;border:1px solid #39465A;border-radius:6px;padding:7px;background:#1B2431}
-.product-table{min-width:1360px}
+.product-table{min-width:1510px}
 .product-table th:first-child,.product-table td:first-child{width:76px;text-align:center}
 .catalog-result-row{display:flex;align-items:center;gap:10px;text-align:left}
 .catalog-result-row>img,.catalog-cart-product>img{width:42px;height:54px;flex:0 0 auto;object-fit:contain;border:1px solid var(--border);border-radius:4px;padding:2px;background:var(--surface)}

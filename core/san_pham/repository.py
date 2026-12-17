@@ -3,7 +3,7 @@
 import json
 
 from core.sql_support import resolve_connection
-from core.san_pham.packing import read_packing
+from core.san_pham.packing import packing_spec
 
 
 _PRODUCT_COLUMNS = """
@@ -11,7 +11,8 @@ _PRODUCT_COLUMNS = """
     V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
 """
 _PRODUCT_WEB_COLUMNS = """
-    V.MO_TA_NGAN, V.MO_TA_CHI_TIET, V.HIEN_THI_ONLINE, V.NGAY_CAP_NHAT_WEB, A.URL_ANH
+    V.MO_TA_NGAN, V.MO_TA_CHI_TIET, V.HIEN_THI_ONLINE, V.NGAY_CAP_NHAT_WEB, A.URL_ANH,
+    V.KHOI_LUONG_G, V.DAI_MM, V.RONG_MM, V.CAO_MM
 """
 _PRODUCT_SOURCE = """
     FROM dbo.vw_ThongTinSanPham V
@@ -57,7 +58,9 @@ class SanPhamRepository:
             "short_description", "description", "show_online",
             "web_updated_at", "image_url",
         )
-        return dict(zip(keys, row))
+        product = dict(zip(keys, row))
+        product["packing"] = packing_spec(*row[len(keys):len(keys) + 4])
+        return product
 
     def list_products(self, keyword=""):
         """Tìm sản phẩm trực tiếp qua View dùng chung làm read model."""
@@ -157,6 +160,7 @@ class SanPhamRepository:
                 "short_description": extra(14),
                 "description": extra(15), "show_online": bool(extra(16)),
                 "web_updated_at": extra(17), "image_url": extra(18),
+                "packing": packing_spec(extra(19), extra(20), extra(21), extra(22)),
             }
             cursor.execute(
                 "SELECT MATG FROM dbo.THUOC_TG WHERE MASP = ? ORDER BY MATG",
@@ -179,7 +183,6 @@ class SanPhamRepository:
             product["selected_book_category_codes"] = {
                 item[0] for item in cursor.fetchall()
             }
-            product["packing"] = read_packing(cursor, [row[0]]).get(row[0])
             return product
         finally:
             cursor.close()
@@ -380,13 +383,6 @@ class SanPhamRepository:
             extra_sql, extra_values = "", ()
             packing = data.get("packing")
             if packing is not None:
-                cursor.execute("""
-                    SELECT 1 FROM sys.parameters
-                    WHERE object_id=OBJECT_ID(N'dbo.sp_LuuSanPham') AND name=N'@LuuDongGoi'
-                      AND OBJECT_ID(N'dbo.DONG_GOI_SAN_PHAM', N'U') IS NOT NULL;
-                """)
-                if not cursor.fetchone():
-                    raise ValueError("Cần cập nhật CSDL theo mục P1.2 trong docs/ONLINE_DATABASE_SETUP.md trước khi lưu số đo.")
                 extra_sql = ", @LuuDongGoi=1, @KhoiLuongG=?, @DaiMM=?, @RongMM=?, @CaoMM=?"
                 extra_values = (packing["weight_g"], packing["length_mm"], packing["width_mm"], packing["height_mm"])
             cursor.execute(f"""

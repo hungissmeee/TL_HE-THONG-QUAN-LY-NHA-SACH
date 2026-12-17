@@ -12,7 +12,8 @@
         MASP varchar(20) PRIMARY KEY, Ten nvarchar(150) UNIQUE, DVT nvarchar(30),
         Gia int, DanhMuc nvarchar(100), TheLoai nvarchar(100), TacGia nvarchar(500),
         NXB nvarchar(100), ThuongHieu nvarchar(100), Nam int,
-        ISBN varchar(20), Barcode varchar(50), BienThe nvarchar(100), Nguon nvarchar(1000)
+        ISBN varchar(20), Barcode varchar(50), BienThe nvarchar(100), Nguon nvarchar(1000),
+        KHOI_LUONG_G int, DAI_MM int, RONG_MM int, CAO_MM int
     );
     INSERT @P VALUES
 /*PRODUCTS*/;
@@ -83,8 +84,9 @@
     INSERT dbo.TAC_GIA(MATG,TENTG) SELECT Ma,Ten FROM @D WHERE Loai='TG' AND DaCo=0;
 
     -- Tên tác giả, thể loại và nhà xuất bản đã liên kết ở dưới. Shop ghép mô tả khi đọc.
-    INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,BARCODE,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
-    SELECT MASP,Ten,DVT,Gia,0,Barcode,1,@now FROM @P;
+    INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,BARCODE,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB,
+                        KHOI_LUONG_G,DAI_MM,RONG_MM,CAO_MM)
+    SELECT MASP,Ten,DVT,Gia,0,Barcode,1,@now,KHOI_LUONG_G,DAI_MM,RONG_MM,CAO_MM FROM @P;
 
     INSERT dbo.SACH(MASP,ISBN,NAMXB,MANXB)
     SELECT p.MASP,p.ISBN,p.Nam,d.Ma FROM @P p JOIN @D d ON d.Loai='NXB' AND d.Ten=p.NXB;

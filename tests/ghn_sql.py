@@ -236,15 +236,13 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
 def check_ghn(case, app):
     db = case.database
     db.cursor().execute("""
-        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE)
-        VALUES ('CI-GHN', N'GHN test', N'Cuốn', 150000, 4, 0, 1);
-        INSERT INTO dbo.DONG_GOI_SAN_PHAM (MASP,KHOI_LUONG_G,DAI_MM,RONG_MM,CAO_MM)
-        VALUES ('CI-GHN', 231, 212, 152, 14);
+        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE,
+                                  KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM)
+        VALUES ('CI-GHN', N'GHN test', N'Cuốn', 150000, 4, 0, 1, 231, 212, 152, 14),
+               ('CI-PEN', N'Bút', N'Cây', 12000, 6, 0, 1, 10, NULL, NULL, NULL);
         INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE, IS_DELETED)
-        VALUES ('CI-PEN', N'Bút', N'Cây', 12000, 6, 0, 1, 0),
-               ('CI-OUT', N'Hết hàng', N'Cây', 12000, 0, 0, 0, 0),
+        VALUES ('CI-OUT', N'Hết hàng', N'Cây', 12000, 0, 0, 0, 0),
                ('CI-HIDDEN', N'Ngừng bán', N'Cây', 12000, 0, 0, 0, 1);
-        INSERT INTO dbo.DONG_GOI_SAN_PHAM (MASP, KHOI_LUONG_G) VALUES ('CI-PEN', 10);
     """)
     provider = FakeGhn()
     env = ghn_settings()
@@ -348,15 +346,15 @@ def check_ghn(case, app):
         case.assertEqual(shop.get(store + "/cart").json()["revision"], cart["revision"])
         wrong = shop.post(store + "/orders", json=dict(order, address_detail="Changed"), headers=headers)
         case.assertEqual(wrong.status_code, 409, wrong.text)
-        db.cursor().execute("UPDATE dbo.DONG_GOI_SAN_PHAM SET KHOI_LUONG_G=430 WHERE MASP='CI-GHN';")
+        db.cursor().execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=430 WHERE MASP='CI-GHN';")
         stale = shop.post(store + "/orders", json=order, headers=headers)
         case.assertEqual(stale.status_code, 409, stale.text)
         case.assertIn("đóng gói", stale.text)
         case.assertEqual(shop.get(store + "/cart").json()["item_count"], 1)
-        db.cursor().execute("UPDATE dbo.DONG_GOI_SAN_PHAM SET KHOI_LUONG_G=231 WHERE MASP='CI-GHN';")
+        db.cursor().execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=231 WHERE MASP='CI-GHN';")
         placed = shop.post(store + "/orders", json=order, headers=headers)
         case.assertEqual(placed.status_code, 201, placed.text)
-        db.cursor().execute("UPDATE dbo.DONG_GOI_SAN_PHAM SET KHOI_LUONG_G=430 WHERE MASP='CI-GHN';")
+        db.cursor().execute("UPDATE dbo.SAN_PHAM SET KHOI_LUONG_G=430 WHERE MASP='CI-GHN';")
         replay = shop.post(store + "/orders", json=order, headers=headers)
         case.assertTrue(replay.json()["idempotent_replay"])
         code = placed.json()["order_code"]
