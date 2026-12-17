@@ -206,11 +206,16 @@ class SessionStore:
                     UPDATE dbo.BOOKHUB_WEB_SESSION
                     SET SQL_PASSWORD_CIPHER = ?, PRINCIPAL_JSON = ?,
                         LAST_SEEN_AT = SYSUTCDATETIME()
-                    OUTPUT INSERTED.SESSION_HASH
+                    OUTPUT INSERTED.USERNAME
                     WHERE SESSION_HASH = ? AND EXPIRES_AT > SYSUTCDATETIME();
                 """, encrypted_password, self._principal_json(principal), self._session_hash(session_id))
-                if cursor.fetchone() is None:
+                current = cursor.fetchone()
+                if current is None:
                     raise RuntimeError("Phiên đăng nhập đã hết hạn.")
+                cursor.execute("""
+                    DELETE FROM dbo.BOOKHUB_WEB_SESSION
+                    WHERE USERNAME = ? AND SESSION_HASH <> ?;
+                """, current[0], self._session_hash(session_id))
                 connection.commit()
             except Exception:
                 connection.rollback()
@@ -225,6 +230,9 @@ class SessionStore:
                     raise RuntimeError("Phiên đăng nhập đã hết hạn.")
                 stored["sql_password"] = new_password
                 stored["principal"] = principal
+                for sid, other in list(self._sessions.items()):
+                    if sid != session_id and other["username"].casefold() == stored["username"].casefold():
+                        del self._sessions[sid]
         record["sql_password"] = new_password
         record["principal"] = principal
 

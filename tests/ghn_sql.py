@@ -97,6 +97,16 @@ def _race_confirmation(case, provider, shop, manager, sync, shipment):
     case.assertEqual(manager.post(sync).json(), {"updated": False})
 
 
+def _alerts(case, client):
+    listing = client.get("/api/v1/online-orders")
+    case.assertEqual(listing.status_code, 200, listing.text)
+    alerts = listing.json()["alerts"]
+    for item in alerts:
+        case.assertEqual(set(item), {"kind", "order_code", "count"})
+        case.assertGreater(item["count"], 0)
+    return {item["kind"]: item["order_code"] for item in alerts}
+
+
 def _recover_after_sql_failure(case, provider, warehouse, manager, code):
     db = case.database
     base = "/api/v1/online-orders/" + code
@@ -121,6 +131,8 @@ def _recover_after_sql_failure(case, provider, warehouse, manager, code):
     case.assertTrue(current["ghn"]["dispatched"])
     case.assertFalse(current["permissions"]["can_cancel"])
     case.assertEqual(current["shipments"], [])
+    case.assertEqual(_alerts(case, manager)["missing"], code)
+    case.assertEqual(_alerts(case, warehouse), {})
     case.assertEqual(manager.post(base + "/cancel", json={"reason": "Chưa có mã"}).status_code, 409)
     case.assertEqual(warehouse.patch(base + "/status", json={"status": "DANG_CHUAN_BI"}).status_code, 409)
     case.assertEqual(len(provider.calls), before)
@@ -131,6 +143,7 @@ def _recover_after_sql_failure(case, provider, warehouse, manager, code):
     recovered = warehouse.post(base + "/ghn/recover")
     case.assertEqual(recovered.status_code, 200, recovered.text)
     case.assertEqual(recovered.json()["tracking_code"], tracking)
+    case.assertNotIn("missing", _alerts(case, manager))
     case.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 409)
     case.assertEqual(warehouse.post(base + "/ghn?previous_shipment_id=0").status_code, 409)
     case.assertEqual([(m, url.rsplit("/", 1)[1]) for m, url, *_ in provider.calls[before:]],
@@ -183,6 +196,7 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
     case.assertEqual(order["header"]["status"], "DA_HOAN_TAT")
     case.assertEqual(order["header"]["payment_status"], "COD_CHO_THU")
     case.assertEqual(order["payments"][0]["status"], "CHO_THANH_TOAN")
+    case.assertEqual(_alerts(case, manager)["cod"], code)
     db.cursor().execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET SOTIEN = SOTIEN - 1 WHERE MADH = ?;", code)
     case.assertEqual(manager.post(base + "/cod-collected").status_code, 409)
     case.assertEqual(manager.get(base).json()["header"]["payment_status"], "COD_CHO_THU")
@@ -192,6 +206,7 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
     final = manager.get(base).json()
     case.assertEqual(final["header"]["status"], "DA_HOAN_TAT")
     case.assertEqual(final["header"]["payment_status"], "COD_DA_THU")
+    case.assertNotIn("cod", _alerts(case, manager))
     case.assertEqual([p["status"] for p in final["payments"]], ["THANH_CONG"])
 
 
@@ -384,6 +399,12 @@ def check_ghn(case, app):
         case.assertTrue(pending["header"]["cancellation_pending"])
         case.assertEqual(pending["header"]["cancellation_reason"], reason)
         case.assertIsNotNone(pending["header"]["cancellation_requested_at"])
+        case.assertNotIn("cancel", _alerts(case, manager))
+        db.cursor().execute("""
+            UPDATE dbo.YEU_CAU_HUY_DON SET NGAY_YEU_CAU=DATEADD(minute,-16,SYSUTCDATETIME()) WHERE MADH=?;
+        """, code)
+        case.assertEqual(_alerts(case, manager)["cancel"], code)
+        case.assertEqual(_alerts(case, warehouse), {})
         warehouse_header = warehouse.get(base).json()["header"]
         case.assertTrue(warehouse_header["cancellation_pending"])
         case.assertIsNone(warehouse_header["cancellation_reason"])
@@ -415,6 +436,9 @@ def check_ghn(case, app):
         current = manager.get(base).json()
         case.assertEqual(current["header"]["status"], "DA_HUY")
         case.assertTrue(current["header"]["awaiting_restock"])
+        alerts = _alerts(case, manager)
+        case.assertNotIn("cancel", alerts)
+        case.assertEqual(alerts["restock"], code)
         case.assertEqual(current["header"]["payment_status"], "THAT_BAI")
         case.assertFalse(current["permissions"]["can_cancel"])
         case.assertEqual(current["shipments"][0]["ghn_status"], "cancel")
@@ -426,6 +450,7 @@ def check_ghn(case, app):
         case.assertEqual(manager.post(base + "/reconcile", json=inspection).status_code, 200)
         case.assertEqual(manager.post(base + "/reconcile", json=inspection).status_code, 409)
         case.assertFalse(manager.get(base).json()["header"]["awaiting_restock"])
+        case.assertNotIn("restock", _alerts(case, manager))
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 4)
         public = shop.get(store + "/orders/" + code)
         case.assertEqual(public.json()["cancellation_reason"], reason)

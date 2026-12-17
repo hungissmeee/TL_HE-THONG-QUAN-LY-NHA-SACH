@@ -45,6 +45,7 @@ DECLARE @Moves nvarchar(max);
 DECLARE @RestoreSql nvarchar(max);
 DECLARE @CheckDbSql nvarchar(max);
 DECLARE @CleanupSql nvarchar(max);
+DECLARE @RestoredHere bit = 0;
 
 BEGIN TRY
     IF DB_ID(@TargetDatabase) IS NOT NULL
@@ -136,6 +137,7 @@ BEGIN TRY
         N''' WITH ' + STUFF(@Moves, 1, 2, N'') +
         N', CHECKSUM, RECOVERY, STATS = 5;';
     EXEC sys.sp_executesql @RestoreSql;
+    SET @RestoredHere = 1;
 
     SET @CheckDbSql =
         N'DBCC CHECKDB (' + QUOTENAME(@TargetDatabase, N'''') +
@@ -158,7 +160,7 @@ BEGIN TRY
     END
 END TRY
 BEGIN CATCH
-    IF DB_ID(@TargetDatabase) IS NOT NULL
+    IF @RestoredHere = 1 AND DB_ID(@TargetDatabase) IS NOT NULL
     BEGIN
         BEGIN TRY
             SET @CleanupSql =

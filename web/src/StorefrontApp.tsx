@@ -758,7 +758,7 @@ function StorefrontApp(){
       if(accountResult.status==="fulfilled"){
         const account=accountResult.value;
         setCustomer(account.customer);
-        if(account.customer){
+        if(account.customer&&page==="checkout"){
           setCheckout(old=>({...old,receiver_name:account.customer!.full_name,
             receiver_phone:account.customer!.phone||"",receiver_email:account.customer!.email}));
           try{
@@ -952,15 +952,8 @@ function StorefrontApp(){
       await api("/auth/login",{
         method:"POST",body:JSON.stringify({email:auth.email,password:auth.password}),
       });
-      const account=await loadAccount();
+      await loadAccount();
       await loadCart();
-      if(account){
-        setCheckout(old=>({...old,receiver_name:account.full_name,
-          receiver_phone:account.phone||"",receiver_email:account.email}));
-        const saved=await loadAddresses();
-        const primary=saved.find(item=>item.is_default);
-        if(primary)applyAddress(primary);
-      }
       setAuth({full_name:"",email:"",phone:"",password:""});
       setAuthFeedback(null);
       setNotice("Đăng nhập thành công. Giỏ hàng của tài khoản đã được tải.");

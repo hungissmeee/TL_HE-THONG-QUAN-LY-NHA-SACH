@@ -123,6 +123,44 @@ def _order_summary(row) -> dict:
     }
 
 
+def _order_alerts(cursor):
+    """Return one actionable order per queue, counting orders rather than product lines."""
+    cursor.execute("""
+        WITH Pending AS (
+            SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.NGAY_NHAP_LAI,
+                   COALESCE(D.NGAYCAPNHAT,D.NGAYDAT) AS NGAYCAPNHAT, Y.NGAY_YEU_CAU, V.TRANGTHAI AS VAN_DON, V.MA_VAN_DON,
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                       WHERE G.MADH=D.MADH AND G.TRANGTHAI='DA_XUAT') THEN 1 ELSE 0 END AS DA_XUAT
+            FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH=D.MADH
+            OUTER APPLY (
+                SELECT TOP (1) TRANGTHAI, MA_VAN_DON FROM dbo.VAN_DON
+                WHERE MADH=D.MADH ORDER BY MAVD DESC
+            ) V
+            WHERE D.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO','YEU_CAU_HOAN_TRA')
+               OR (D.TRANGTHAI='DA_HUY' AND D.NGAY_NHAP_LAI IS NULL)
+               OR D.TRANGTHAI_THANH_TOAN IN ('CHO_HOAN_TIEN','COD_CHO_THU')
+        ), Alerts AS (
+            SELECT A.kind, P.MADH, COUNT_BIG(*) OVER (PARTITION BY A.kind) AS total,
+                   ROW_NUMBER() OVER (PARTITION BY A.kind ORDER BY A.since_at, P.MADH) AS position
+            FROM Pending P CROSS APPLY (VALUES
+                ('cancel', CASE WHEN P.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO')
+                     AND P.VAN_DON='CHO_LAY_HANG' AND P.NGAY_YEU_CAU <= DATEADD(minute,-15,SYSUTCDATETIME())
+                     THEN P.NGAY_YEU_CAU END),
+                ('missing', CASE WHEN P.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO')
+                     AND P.DA_XUAT=1 AND NULLIF(P.MA_VAN_DON,'') IS NULL THEN P.NGAYCAPNHAT END),
+                ('restock', CASE WHEN P.TRANGTHAI IN ('YEU_CAU_HOAN_TRA','DA_HUY')
+                     AND P.VAN_DON='DA_HOAN_VE' AND P.NGAY_NHAP_LAI IS NULL AND P.DA_XUAT=1 THEN P.NGAYCAPNHAT END),
+                ('cod', CASE WHEN P.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT')
+                     AND P.TRANGTHAI_THANH_TOAN='COD_CHO_THU' THEN P.NGAYCAPNHAT END),
+                ('refund', CASE WHEN P.TRANGTHAI_THANH_TOAN='CHO_HOAN_TIEN' THEN P.NGAYCAPNHAT END)
+            ) A(kind, since_at) WHERE A.since_at IS NOT NULL
+        )
+        SELECT kind, total, MADH FROM Alerts WHERE position=1 ORDER BY kind;
+    """)
+    return [{"kind": kind, "count": count, "order_code": code} for kind, count, code in cursor.fetchall()]
+
+
 @router.get("")
 def list_online_orders(
     status: str | None = Query(default=None, max_length=30),
@@ -187,8 +225,10 @@ def list_online_orders(
         """, status, status, keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(),
             start_date, start_date, end_date, end_date)
         total_rows = int(cursor.fetchone()[0])
+        overview = _can_manage_all(context) and not (status or keyword.strip() or start_date or end_date or offset)
         return {
             "items": rows, "total": total_rows, "limit": limit, "offset": offset,
+            "alerts": _order_alerts(cursor) if overview else [],
             "permissions": {
                 "can_manage": _can_manage_all(context),
                 "can_prepare": True,

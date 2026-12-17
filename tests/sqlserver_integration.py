@@ -105,12 +105,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         # Only the disposable SQL Server instance receives the generated credentials.
         cls.admin_password = temporary_password()
+        cls.service_password = temporary_password()
         execute_file(
             cls.master,
             "database/script.sql",
             {
                 "@AdminPassword NVARCHAR(4000) = NULL": f"@AdminPassword NVARCHAR(4000) = N'{cls.admin_password}'",
-                "@ServicePassword NVARCHAR(4000) = NULL": f"@ServicePassword NVARCHAR(4000) = N'{temporary_password()}'",
+                "@ServicePassword NVARCHAR(4000) = NULL": f"@ServicePassword NVARCHAR(4000) = N'{cls.service_password}'",
             },
         )
         execute_file(cls.master, "database/sql_objects.sql")
@@ -131,6 +132,64 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS USER=N'{principal}';\n{sql}\nREVERT;",
             f"EXECUTE AS {principal}",
         )
+
+    def test_verified_backup_restores_data_and_service_role_in_isolation(self):
+        """Run the PowerShell scripts' SQL batches in the disposable SQL Server container."""
+        from contextlib import closing
+
+        def script_sql(name, **values):
+            source = (ROOT / "scripts" / name).read_text(encoding="utf-8-sig")
+            sql = source.split('$query = @"', 1)[1].split('"@', 1)[0]
+            for key, value in values.items():
+                sql = sql.replace("$" + key, value.replace("'", "''"))
+            self.assertNotIn("$", sql)
+            return sql
+
+        directory = self.master.cursor().execute(
+            "SELECT CONVERT(nvarchar(4000), SERVERPROPERTY('InstanceDefaultDataPath'));"
+        ).fetchval()
+        self.assertTrue(directory)
+        sep = "/" if directory.startswith("/") else "\\"
+        target = "BookHub_RestoreVerify_" + uuid.uuid4().hex
+        directory = directory.rstrip("/\\")
+        backup = directory + sep + target + ".bak"
+        source = "CSDLQLNHASACH"
+        snapshot = """
+            SELECT COUNT_BIG(*), CHECKSUM_AGG(BINARY_CHECKSUM(MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN))
+            FROM dbo.DON_HANG_ONLINE;
+        """
+        expected = tuple(self.database.cursor().execute(snapshot).fetchone())
+        execute_batches(self.master, script_sql("backup_database.ps1", sqlDatabase=source,
+                                                sqlPath=backup), "backup and verify")
+        restore = script_sql("restore_database_test.ps1", sqlBackupFile=backup,
+                             sqlRestoreDirectory=directory, sqlTargetDatabase=target, keepDatabase="1")
+        restore = restore.replace("@RestoreDirectory + N'\\'", f"@RestoreDirectory + N'{sep}'")
+        execute_batches(self.master, restore, "restore and CHECKDB")
+        try:
+            self.assertNotEqual(self.master.cursor().execute(
+                "SELECT DB_ID(?)", target).fetchval(), self.master.cursor().execute("SELECT DB_ID(?)", source).fetchval())
+            with closing(connect(target, user="bookhub_online_api", password=self.service_password)) as db:
+                self.assertEqual(tuple(db.cursor().execute(snapshot).fetchone()), expected)
+                rights = db.cursor().execute("""
+                    SELECT IS_ROLEMEMBER('rl_OnlineStoreApi'), IS_ROLEMEMBER('db_owner'),
+                           IS_SRVROLEMEMBER('sysadmin'), HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE','ALTER'),
+                           HAS_PERMS_BY_NAME('dbo.VAN_DON','OBJECT','UPDATE'),
+                           HAS_PERMS_BY_NAME('dbo.SAN_PHAM','OBJECT','UPDATE'),
+                           HAS_PERMS_BY_NAME('dbo.sp_DongBoGHN','OBJECT','EXECUTE');
+                """).fetchone()
+                self.assertEqual(tuple(rights), (1, 0, 0, 0, 0, 0, 1))
+            # The refusal path must leave the existing database intact, even in CATCH.
+            with self.assertRaisesRegex(RuntimeError, "51000"):
+                execute_batches(self.master, restore, "duplicate restore")
+            self.assertIsNotNone(self.master.cursor().execute("SELECT DB_ID(?)", target).fetchval())
+        finally:
+            execute_batches(self.master, f"""
+                IF DB_ID(N'{target}') IS NOT NULL BEGIN
+                    ALTER DATABASE [{target}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                    DROP DATABASE [{target}];
+                END;
+            """, "drop isolated copy")
+        self.assertEqual(tuple(self.database.cursor().execute(snapshot).fetchone()), expected)
 
     def test_catalog_and_optional_transactions_are_independent_and_repeatable(self):
         from backend.online_security import verify_password
@@ -1098,6 +1157,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         staff_token, staff_csrf, _ = staff_store_a.create(
             "ci_manager", employee_password, principal
         )
+        previous_token, _, _ = staff_store_a.create("ci_manager", employee_password, principal)
+        independent, _, _ = staff_store_a.create("ci_warehouse", temporary_password(), {
+            "user": {"username": "ci_warehouse", "role": "Nhân viên kho"}, "permissions": ["online_orders"]
+        })
         staff_store_b = SessionStore(
             settings, connection_factory=connect_as_store_api,
             encryption_key=encryption_key,
@@ -1114,6 +1177,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         staff_store_b.rotate_sql_password(
             staff_token, staff_session, rotated_password, changed_principal
         )
+        self.assertIsNone(staff_store_a.load(previous_token))
+        self.assertIsNotNone(staff_store_a.load(independent))
+        staff_store_a.revoke(independent)
         self.assertEqual(
             staff_store_a.load(staff_token)["sql_password"], rotated_password
         )
@@ -1914,6 +1980,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(manager.post(base + "/reconcile", json=dict(confirmation, reference=" ")).status_code, 422)
             self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
             self.assertEqual(client.get(polling).json()["payment_status"], "CHO_HOAN_TIEN")
+            self.assertIn("refund", [a["kind"] for a in manager.get("/api/v1/online-orders").json()["alerts"]])
             detail = manager.get(base).json()
             self.assertEqual(detail["header"]["status"], "DA_HUY")
             self.assertEqual(detail["payments"][0]["status"], "CHO_HOAN_TIEN")

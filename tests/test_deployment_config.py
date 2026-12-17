@@ -66,6 +66,8 @@ class DeploymentConfigTests(unittest.TestCase):
         self.assertIn("RESTORE DATABASE ", script)
         self.assertIn("DBCC CHECKDB", script)
         self.assertIn("DB_ID(@TargetDatabase) IS NOT NULL", script)
+        self.assertIn("IF @RestoredHere = 1 AND DB_ID(@TargetDatabase) IS NOT NULL", script)
+        self.assertLess(script.index("EXEC sys.sp_executesql @RestoreSql"), script.index("SET @RestoredHere = 1"))
         self.assertIn("SET SINGLE_USER WITH ROLLBACK IMMEDIATE", script)
         self.assertIn("KeepRestoredDatabase", script)
         self.assertIn("-S $SqlServer -E -b -r 1 -d master -Q $query", script)

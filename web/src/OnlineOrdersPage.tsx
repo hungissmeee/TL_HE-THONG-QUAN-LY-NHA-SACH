@@ -13,6 +13,15 @@ import {
 } from "lucide-react";
 import { apiRequest, type User } from "./api";
 
+const alertLabels = {
+  cancel: "Chờ GHN xác nhận hủy từ 15 phút",
+  missing: "Đã xuất kho, thiếu mã vận đơn",
+  restock: "Chờ kiểm nhận và nhập lại",
+  cod: "COD chưa đối soát",
+  refund: "Chờ hoàn tiền",
+};
+type OrderAlert = { kind: keyof typeof alertLabels; count: number; order_code: string };
+
 type OnlineOrder = {
   order_code: string;
   created_at: string;
@@ -241,6 +250,7 @@ function CancelOrderForm({ detail, saving, onBack, onConfirm }: {
 
 export function OnlineOrdersPage({ user }: { user?: User }) {
   const [items, setItems] = useState<OnlineOrder[]>([]);
+  const [alerts, setAlerts] = useState<OrderAlert[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -267,10 +277,11 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       if (status) query.set("status", status);
       if (keyword.trim()) query.set("keyword", keyword.trim());
 
-      const response = await apiRequest<{ items: OnlineOrder[]; total: number }>(
+      const response = await apiRequest<{ items: OnlineOrder[]; total: number; alerts?: OrderAlert[] }>(
         "/api/v1/online-orders?" + query.toString(),
       );
       setItems(response.items);
+      setAlerts(response.alerts ?? []);
       setTotal(response.total);
     } catch (reason) {
       setError(
@@ -598,6 +609,17 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         </div>
       )}
 
+      {canManage && alerts.length > 0 && (
+        <section className="order-alerts" aria-label="Đơn cần xử lý">
+          <strong><AlertCircle size={16} /> Đơn cần xử lý</strong>
+          {alerts.map(alert => (
+            <button key={alert.kind} disabled={loading || saving} onClick={() => void openOrder(alert.order_code)}
+              title={"Mở đơn " + alert.order_code}>
+              <b>{alert.count}</b> {alertLabels[alert.kind]} <ChevronRight size={14} />
+            </button>
+          ))}
+        </section>
+      )}
       <div className="online-orders-filter">
         <label>
           <Search size={16} />

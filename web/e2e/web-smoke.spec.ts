@@ -1408,7 +1408,9 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   const shipment = { id: 12, tracking_code: "GHN-EXISTING", carrier_name: "GHN", status: "DA_LAY_HANG",
     ghn_status: "picked", shipping_fee: 22500, history: [], ghn_actions: [] };
   const actions: string[] = [];
-  await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
+  await page.route(url => url.pathname === base, route => route.fulfill({ json: {
+    items: [header], total: 1, alerts: header.status === "DANG_GIAO" ? [] : [{kind:"missing",count:1,order_code:code}],
+  } }));
   await page.route("**" + path, route => route.fulfill({ json: {
     header, items: [], history: [], payments: [], shipments: header.status === "DANG_GIAO" ? [shipment] : [],
     ghn: { ready: true, dispatched: true, environment: "staging", weight: 450, length: 28, width: 22, height: 4 },
@@ -1422,7 +1424,8 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
-  await page.getByRole("button", { name: /DH-RECOVER/ }).click();
+  const alert = page.getByRole("button", { name: /1 Đã xuất kho, thiếu mã vận đơn/ });
+  await alert.click();
   const dialog = page.getByRole("dialog");
   const recover = dialog.getByRole("button", { name: "Kiểm tra mã GHN" });
   await expect(dialog.getByText(/Đã xuất kho, chưa lưu được mã/)).toBeVisible();
@@ -1432,6 +1435,7 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   await recover.click();
   await expect(dialog.getByText("Mã vận đơn GHN: GHN-EXISTING")).toBeVisible();
   await expect(dialog.locator(".online-shipment-status")).toHaveText("Đã lấy hàng");
+  await expect(alert).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /Kiểm tra mã GHN|Tạo vận đơn|In nhãn|Hủy đơn hàng/ })).toHaveCount(0);
   expect(actions).toEqual(["/ghn/recover", "/ghn/recover"]);
 });

@@ -6371,3 +6371,32 @@ button,input,select,textarea{font-family:inherit}
 .online-orders-modal .order-cancel-form .modal-actions {margin-top:4px;padding:14px 0 0}
 .order-cancel-summary {padding:14px;margin-bottom:14px;border-radius:8px;border:1px solid var(--border);border-left:3px solid #d46550}
 .order-cancel-summary p {white-space:pre-wrap}
+
+.order-alerts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid #db9233;
+  border-radius: 9px;
+}
+.order-alerts strong, .order-alerts button { display: inline-flex; gap: 7px; align-items: center; }
+.order-alerts strong { margin-right: 6px; }
+.order-alerts button {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  border-radius: 7px;
+  text-align: left;
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.order-alerts button:hover { background: var(--surface-hover); }
+.order-alerts button b { color: #7c4104; background: #ffebc6; border-radius: 5px; padding: 2px 6px; }
+@media (max-width: 650px) {
+  .order-alerts button { width: 100%; }
+  .order-alerts button svg { margin-left: auto; }
+}

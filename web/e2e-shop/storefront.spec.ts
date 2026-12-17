@@ -404,19 +404,30 @@ test("customer login reloads the account cart and can manage addresses",async({p
 
 test("an address from another GHN environment requires confirmation",async({page})=>{
   const apiState=await mockApi(page,{withLegacyAddress:true});
+  const addressReads:string[]=[];
+  page.on("request",request=>{
+    if(request.method()==="GET"&&new URL(request.url()).pathname==="/api/v1/storefront/addresses"){
+      addressReads.push(new URL(request.frame().url()).pathname);
+    }
+  });
   await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
+  await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
+  expect(addressReads).toEqual([]);
   await page.goto("/account/addresses");
   await expect(page.locator(".saved-address-main .address-legacy-warning")).toContainText("xác nhận lại theo danh mục GHN");
+  expect(addressReads).toEqual(["/account/addresses"]);
   await page.getByRole("button",{name:/Sửa/}).click();
   await expect(page.locator(".address-editor .address-legacy-warning")).toContainText("Phường Hải Châu");
   await page.getByLabel("Tỉnh / Thành phố").last().selectOption("1000017");
   await page.getByLabel("Phường / Xã / Đặc khu").last().selectOption("1000101");
   await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").last().fill("99 Nguyễn Văn Linh");
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
+  await expect(page.locator(".saved-address-main")).toContainText("99 Nguyễn Văn Linh");
   await expect(page.locator(".saved-address-main .address-legacy-warning")).toHaveCount(0);
+  expect(addressReads).toEqual(["/account/addresses","/account/addresses"]);
   expect(apiState.getAddresses()[0]).toMatchObject({
     province_id:1000017,ward_id:1000101,commune:"Phường Hải Châu",requires_update:false,
   });

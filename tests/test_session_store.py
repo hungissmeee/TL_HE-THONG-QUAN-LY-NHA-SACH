@@ -44,6 +44,15 @@ class SessionStoreTests(unittest.TestCase):
         self.store.revoke(sid)
         self.assertIsNone(self.store.load(sid))
 
+    def test_password_rotation_only_revokes_other_sessions_of_the_same_employee(self):
+        current, _, record = self.store.create("NV001", "old", self.principal)
+        other, _, _ = self.store.create("nv001", "old", self.principal)
+        independent, _, _ = self.store.create("NV002", "other", {"user": {"username": "NV002"}})
+        self.store.rotate_sql_password(current, record, "new", self.principal)
+        self.assertIsNone(self.store.load(other))
+        self.assertIsNotNone(self.store.load(independent))
+        self.assertEqual(self.store.load(current)["sql_password"], "new")
+
     def test_idle_timeout_expires_session(self):
         with patch("backend.session_store.time.time", return_value=1000):
             sid, _, _ = self.store.create("NV001", "secret", self.principal)
