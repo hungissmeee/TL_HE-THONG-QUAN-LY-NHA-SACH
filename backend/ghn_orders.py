@@ -268,16 +268,28 @@ class Shipment(NamedTuple):
     carrier_status: str
 
 
-def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking=None):
-    """Lock the current shipment of the configured shop for one short SQL transaction."""
+def lock_order_before_shipment(cursor, order_code):
+    # SQL Server may start the join at VAN_DON. Take the order key first,
+    # in the same order as sp_DongBoGHN, before any shipment update lock.
+    cursor.execute("""
+        SELECT TRANGTHAI FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
+        WHERE MADH = ?;
+    """, order_code).fetchone()
+
+
+def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking=None, *, for_cancel=False):
+    """Read-only checks share locks. Reserve update locks only when recording a cancellation."""
+    if for_cancel:
+        lock_order_before_shipment(cursor, order_code)
+    hints = "UPDLOCK, HOLDLOCK" if for_cancel else "HOLDLOCK"
     condition = "V.MA_VAN_DON = ?" if tracking else "V.MADH = ? AND V.MAVD = ?"
     params = (tracking,) if tracking else (order_code, shipment_id)
     cursor.execute(f"""
         SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN
-        FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        FROM dbo.DON_HANG_ONLINE D WITH ({hints})
         JOIN dbo.GHN_DON_HANG H ON D.MADH = H.MADH
         JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
-        JOIN dbo.VAN_DON V WITH (UPDLOCK, HOLDLOCK) ON V.MADH = D.MADH
+        JOIN dbo.VAN_DON V WITH ({hints}) ON V.MADH = D.MADH
         JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
         WHERE H.SHOP_ID = ? AND DG.MOI_TRUONG = ? AND {condition}
           AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD);
@@ -345,7 +357,7 @@ def _request_order_cancel(db, config, shipment, username, reason) -> bool | None
     # Serialize competing managers and preserve the reason for callbacks or a delayed read.
     # The network call runs outside the SQL transaction.
     with transaction(db) as cursor:
-        current = current_shipment(cursor, config, shipment.order_code, shipment.shipment_id)
+        current = current_shipment(cursor, config, shipment.order_code, shipment.shipment_id, for_cancel=True)
         if current != shipment:
             raise HTTPException(409, "Vận đơn vừa thay đổi. Hãy kiểm tra lại trước khi hủy đơn.")
         cursor.execute("""

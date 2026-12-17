@@ -463,6 +463,7 @@ def cancel_online_order(order_code: str, payload: OrderCancellation,
     with ghn_orders.transaction(db) as cursor:
         if not reservations.lock_stock(cursor):
             raise HTTPException(409, "Kho đang bận. Vui lòng thử lại.")
+        ghn_orders.lock_order_before_shipment(cursor, order_code)
         cursor.execute("""
             SELECT D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, V.MAVD, V.TRANGTHAI, Y.MADH,
                    CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG G

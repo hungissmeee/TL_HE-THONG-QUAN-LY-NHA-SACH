@@ -199,6 +199,20 @@ class TrackingTests(unittest.TestCase):
         switch.assert_not_called()
         record.assert_called_once_with(self.db, current, "picked", "2026-12-15T10:00:00Z")
 
+    def test_cancel_preflight_shares_locks_and_reservation_locks_order_before_shipment(self):
+        cursor = Mock()
+        cursor.fetchone.return_value = ("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
+                                        "DANG_CHUAN_BI", "ready_to_pick")
+        ghn_orders.current_shipment(cursor, self.config, "DHCI", 1)
+        self.assertNotIn("UPDLOCK", cursor.execute.call_args.args[0])
+        cursor.reset_mock()
+        ghn_orders.current_shipment(cursor, self.config, "DHCI", 1, for_cancel=True)
+        order, shipment = cursor.execute.call_args_list
+        self.assertIn("DON_HANG_ONLINE WITH (UPDLOCK", order.args[0])
+        self.assertNotIn("VAN_DON", order.args[0])
+        self.assertEqual(order.args[1], "DHCI")
+        self.assertIn("VAN_DON V WITH (UPDLOCK", shipment.args[0])
+
     def test_cancel_records_confirmed_status_even_when_ghn_clears_client_code(self):
         current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
                                       "DANG_CHUAN_BI", "ready_to_pick")
