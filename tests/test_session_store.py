@@ -1,4 +1,5 @@
 """Tests for the process-local session store."""
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -26,6 +27,12 @@ class SessionStoreTests(unittest.TestCase):
         )
         self.store = SessionStore(self.settings)
         self.principal = {"user": {"username": "NV001"}, "permissions": ["home"]}
+
+    def test_persistent_json_omits_login_without_changing_live_principal(self):
+        self.principal["user"]["role"] = "Quản lý"
+        payload = json.loads(self.store._principal_json(self.principal))
+        self.assertEqual(payload, {"user": {"role": "Quản lý"}, "permissions": ["home"]})
+        self.assertEqual(self.principal["user"]["username"], "NV001")
 
     def test_create_password_change_and_revoke(self):
         sid, csrf, record = self.store.create("NV001", "secret", self.principal)

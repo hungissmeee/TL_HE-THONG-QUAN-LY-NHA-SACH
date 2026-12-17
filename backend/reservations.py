@@ -18,32 +18,48 @@ def lock_stock(cursor) -> bool:
 
 
 def payment_deadline(cursor, order_code: str) -> datetime | None:
-    """Return the earliest UTC deadline only when every line is still covered."""
+    """Return the order deadline only when every line is fully reserved."""
     cursor.execute("""
         SELECT COUNT_BIG(*),
                SUM(CASE WHEN GH.MASP IS NULL OR GH.SOLUONG_GIU <> CT.SOLUONG
                         THEN 1 ELSE 0 END),
-               MIN(GH.HAN_GIU)
+               D.HAN_GIU
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+        JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = CT.MADH
         LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
             ON GH.MADH = CT.MADH AND GH.MASP = CT.MASP
-           AND GH.TRANGTHAI = 'DANG_GIU' AND GH.HAN_GIU > SYSUTCDATETIME()
-        WHERE CT.MADH = ?;
+           AND GH.TRANGTHAI = 'DANG_GIU'
+        WHERE CT.MADH = ? AND D.HAN_GIU > SYSUTCDATETIME()
+        GROUP BY D.HAN_GIU;
     """, order_code)
     row = cursor.fetchone()
     return row[2] if row and row[0] and not row[1] else None
 
 
+def expire_holds(cursor, order_code: str | None = None) -> None:
+    """Mark stale lines while holding the stock lock, optionally for one callback."""
+    sql = """
+        UPDATE G SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = SYSUTCDATETIME()
+        FROM dbo.GIU_HANG_DON_HANG G
+        JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+        WHERE G.TRANGTHAI = 'DANG_GIU' AND D.HAN_GIU <= SYSUTCDATETIME()
+    """
+    if order_code is None:
+        cursor.execute(sql)
+    else:
+        cursor.execute(sql + " AND G.MADH = ?", order_code)
+
+
 def expire_order(cursor, order_code: str, previous_status: str) -> None:
     """Close an unpaid locked order together with its holds and payment."""
     cursor.execute("""
-        UPDATE dbo.GIU_HANG_DON_HANG
-        SET TRANGTHAI = CASE
-                WHEN HAN_GIU <= SYSUTCDATETIME() THEN 'HET_HAN'
-                ELSE 'DA_GIAI_PHONG'
-            END,
+        UPDATE G
+        SET TRANGTHAI = CASE WHEN D.HAN_GIU <= SYSUTCDATETIME() THEN 'HET_HAN'
+                             ELSE 'DA_GIAI_PHONG' END,
             NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+        FROM dbo.GIU_HANG_DON_HANG G
+        JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+        WHERE G.MADH = ? AND G.TRANGTHAI = 'DANG_GIU';
     """, order_code)
     cursor.execute("""
         UPDATE dbo.GIAO_DICH_THANH_TOAN

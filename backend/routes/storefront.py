@@ -134,8 +134,8 @@ class CartItemWrite(BaseModel):
 
 class DeliveryLocation(BaseModel):
     # GHN v3 IDs are integers. Only the server can supply the corresponding names.
-    ghn_province_id: int = Field(strict=True, gt=0, le=2147483647)
-    ghn_ward_id: int = Field(strict=True, gt=0, le=2147483647)
+    province_id: int = Field(strict=True, gt=0, le=2147483647)
+    ward_id: int = Field(strict=True, gt=0, le=2147483647)
 
 
 class ShippingQuoteRequest(DeliveryLocation):
@@ -229,32 +229,35 @@ class OrderLookup(BaseModel):
 
 
 
+def _store_region(cursor, environment: str, location: ghn.Location, *, refresh: bool) -> None:
+    """Persist only provider-validated IDs and names in the address transaction."""
+    cursor.execute("""
+        EXEC dbo.sp_LuuDiaGioi ?, ?, ?, ?, ?, ?;
+    """, environment, location.province_id, location.ward_id, location.province, location.ward, refresh)
+
+
 def _address_to_save(cursor, payload):
     config = ghn.require_config()
     ghn_orders.require_location_storage(cursor)
-    location = ghn.selected_location(config, payload.ghn_province_id, payload.ghn_ward_id)
+    location = ghn.selected_location(config, payload.province_id, payload.ward_id)
     street = ghn.street_detail(payload.address_detail, location.ward, location.province)
+    _store_region(cursor, config.environment, location, refresh=True)
     return config.environment, location, street
 
 
 def _save_customer_address_from_order(cursor, customer_code: str, payload: OrderCreate,
                                       environment: str, location: ghn.Location, street: str) -> None:
-    """Reuse the same recipient and street only for this exact pair of GHN IDs."""
+    """A signed quote can supply a new ID but must not overwrite newer catalog names."""
+    _store_region(cursor, environment, location, refresh=False)
     cursor.execute("""
         SELECT TOP (1) MADC
         FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
         WHERE MAKH = ? AND TENNGUOINHAN = ? AND SDT_NGUOINHAN = ? AND DIACHI_CHI_TIET = ?
-          AND MOI_TRUONG = ? AND GHN_PROVINCE_ID = ? AND GHN_WARD_ID = ?
+          AND MOI_TRUONG = ? AND WARD_ID = ?
         ORDER BY MADC;
     """, customer_code, payload.receiver_name, payload.receiver_phone, street,
-        environment, location.province_id, location.ward_id)
-    existing = cursor.fetchone()
-    if existing:
-        cursor.execute("""
-            UPDATE dbo.DIA_CHI_KHACH_HANG
-            SET TINH_THANH = ?, PHUONG_XA = ?
-            WHERE MAKH = ? AND MADC = ?;
-        """, location.province, location.ward, customer_code, existing[0])
+        environment, location.ward_id)
+    if cursor.fetchone():
         return
 
     cursor.execute("""
@@ -273,12 +276,11 @@ def _insert_address(cursor, customer_code, name, phone, street, is_default, note
     cursor.execute("""
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
             MAKH, TENNGUOINHAN, SDT_NGUOINHAN, DIACHI_CHI_TIET, MACDINH, GHICHU,
-            MOI_TRUONG, GHN_PROVINCE_ID, GHN_WARD_ID, TINH_THANH, PHUONG_XA
+            MOI_TRUONG, WARD_ID
         )
         OUTPUT INSERTED.MADC
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-    """, customer_code, name, phone, street, is_default, note,
-        environment, location.province_id, location.ward_id, location.province, location.ward)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    """, customer_code, name, phone, street, is_default, note, environment, location.ward_id)
     return int(cursor.fetchone()[0])
 
 
@@ -1029,8 +1031,8 @@ def _address_record(row, environment) -> dict:
         "address_id": int(row[0]), "full_name": row[1], "phone": row[2],
         "province": row[3], "commune": row[4], "address_detail": row[5],
         "is_default": bool(row[6]), "note": row[7],
-        "ghn_province_id": None if requires_update else row[9],
-        "ghn_ward_id": None if requires_update else row[10],
+        "province_id": None if requires_update else row[9],
+        "ward_id": None if requires_update else row[10],
         "requires_update": requires_update,
     }
 
@@ -1064,8 +1066,8 @@ def list_customer_addresses(
         ghn_orders.require_location_storage(cursor)
         cursor.execute("""
             SELECT A.MADC, A.TENNGUOINHAN, A.SDT_NGUOINHAN, A.TINH_THANH, A.PHUONG_XA,
-                   A.DIACHI_CHI_TIET, A.MACDINH, A.GHICHU, A.MOI_TRUONG, A.GHN_PROVINCE_ID, A.GHN_WARD_ID
-            FROM dbo.DIA_CHI_KHACH_HANG A
+                   A.DIACHI_CHI_TIET, A.MACDINH, A.GHICHU, A.MOI_TRUONG, A.PROVINCE_ID, A.WARD_ID
+            FROM dbo.vw_DiaChiKhachHang A
             WHERE A.MAKH = ?
             ORDER BY A.MACDINH DESC, A.MADC DESC;
         """, customer_code)
@@ -1140,11 +1142,10 @@ def update_customer_address(
             UPDATE dbo.DIA_CHI_KHACH_HANG
             SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?,
                 DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?,
-                MOI_TRUONG = ?, GHN_PROVINCE_ID = ?, GHN_WARD_ID = ?, TINH_THANH = ?, PHUONG_XA = ?
+                MOI_TRUONG = ?, WARD_ID = ?
             WHERE MADC = ? AND MAKH = ?;
         """, payload.full_name, payload.phone, street,
-            payload.is_default, payload.note, environment, location.province_id, location.ward_id,
-            location.province, location.ward, address_id, customer_code)
+            payload.is_default, payload.note, environment, location.ward_id, address_id, customer_code)
         connection.commit()
         return _saved_address_item(payload, address_id, payload.is_default, location, street)
     except HTTPException:
@@ -1482,11 +1483,7 @@ def create_store_order(
     try:
         if not reservations.lock_stock(cursor):
             raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
-        cursor.execute("""
-            UPDATE dbo.GIU_HANG_DON_HANG
-            SET TRANGTHAI = 'HET_HAN', NGAYCAPNHAT = SYSUTCDATETIME()
-            WHERE TRANGTHAI = 'DANG_GIU' AND HAN_GIU <= SYSUTCDATETIME();
-        """)
+        reservations.expire_holds(cursor)
         cursor.execute("""
             SELECT D.MADH, T.TONG_THANH_TOAN, D.TRANGTHAI_THANH_TOAN,
                    D.REQUEST_FINGERPRINT, D.TRANGTHAI
@@ -1591,27 +1588,31 @@ def create_store_order(
         customer_code = session.get("customer_code")
         # Use the signed GHN selection for every client. No carrier calls under stock locks.
         payment_status = "COD_CHO_THU" if payload.payment_method == "COD" else "CHO_THANH_TOAN"
+        hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
+        cursor.execute("SELECT DATEADD(minute, ?, CAST(SYSUTCDATETIME() AS DATETIME2(3)));", hold_minutes)
+        hold_until = cursor.fetchone()[0]
         cursor.execute("""
             INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
                 MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-                GHN_PROVINCE_ID, GHN_WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
-                GHICHU, PHI_VAN_CHUYEN,
+                MOI_TRUONG, PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
+                GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
                 IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
-            VALUES (?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, SYSUTCDATETIME());
+            VALUES (?, ?, 'CHO_XAC_NHAN', ?,
+                    ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?,
+                    ?, ?, ?, SYSUTCDATETIME());
         """, order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
-            location.province_id, location.ward_id, location.province, location.ward, street,
+            config.environment, location.province_id, location.ward_id, location.province, location.ward, street,
             payload.note.strip() if payload.note else None,
-            shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
+            shipping_fee, hold_until, scoped_idempotency, session_hash, request_fingerprint)
 
         ghn_orders.save_selection(cursor, order_code, config, package)
 
-        hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
-        cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", hold_minutes)
-        hold_until = cursor.fetchone()[0]
         for code, name, price, vat, qty in order_lines:
             cursor.execute("""
                 INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
@@ -1620,9 +1621,9 @@ def create_store_order(
             """, order_code, code, name, price, vat, qty)
             cursor.execute("""
                 INSERT INTO dbo.GIU_HANG_DON_HANG
-                    (MADH, MASP, SOLUONG_GIU, HAN_GIU, TRANGTHAI)
-                VALUES (?, ?, ?, ?, 'DANG_GIU');
-            """, order_code, code, qty, hold_until)
+                    (MADH, MASP, SOLUONG_GIU, TRANGTHAI)
+                VALUES (?, ?, ?, 'DANG_GIU');
+            """, order_code, code, qty)
 
         cursor.execute("""
             INSERT INTO dbo.LICH_SU_DON_HANG
@@ -1633,11 +1634,10 @@ def create_store_order(
         payment_method = payload.payment_method
         cursor.execute("""
             INSERT INTO dbo.GIAO_DICH_THANH_TOAN
-                (MADH, PHUONG_THUC, CONG_THANH_TOAN, SOTIEN, TRANGTHAI)
+                (MADH, PHUONG_THUC, SOTIEN, TRANGTHAI)
             OUTPUT INSERTED.MATT
-            VALUES (?, ?, ?, ?, ?);
-        """, order_code, payment_method, "VNPAY" if payment_method == "VNPAY" else None,
-            total, "CHO_THANH_TOAN")
+            VALUES (?, ?, ?, 'CHO_THANH_TOAN');
+        """, order_code, payment_method, total)
         payment_id = int(cursor.fetchone()[0])
 
         if customer_code and payload.save_address:
@@ -1794,7 +1794,7 @@ _STORE_ORDER_HEADER = """
            D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
            D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
            D.GHICHU, P.PHUONG_THUC,
-           D.GHN_PROVINCE_ID, D.GHN_WARD_ID
+           D.PROVINCE_ID, D.WARD_ID
     FROM dbo.DON_HANG_ONLINE D
     LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
     OUTER APPLY (
@@ -1897,7 +1897,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "receiver": {
             "name": row.TEN_NGUOI_NHAN, "phone": row.SDT_NGUOI_NHAN,
             "province": row.TINH_THANH, "ward": row.PHUONG_XA, "address": row.DIA_CHI_GIAO_HANG,
-            "ghn_province_id": row.GHN_PROVINCE_ID, "ghn_ward_id": row.GHN_WARD_ID,
+            "province_id": row.PROVINCE_ID, "ward_id": row.WARD_ID,
         },
         "note": row.GHICHU, "payment_method": row.PHUONG_THUC,
         "items": items, "status_history": status_history,
@@ -2176,16 +2176,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             return "99", "Invalid gateway transaction number"
 
         if success:
-            # Expire this order's stale reservation rows before validating that
-            # every ordered product still has its full, unexpired reservation.
-            cursor.execute("""
-                UPDATE dbo.GIU_HANG_DON_HANG
-                SET TRANGTHAI = 'HET_HAN',
-                    NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ?
-                  AND TRANGTHAI = 'DANG_GIU'
-                  AND HAN_GIU <= SYSUTCDATETIME();
-            """, payment[1])
+            reservations.expire_holds(cursor, payment[1])
             reservation_valid = (
                 payment_status == "CHO_THANH_TOAN"
                 and order[0] == "CHO_XAC_NHAN"
@@ -2253,15 +2244,9 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             """, gateway_transaction, payment_id)
             cursor.execute("""
                 UPDATE dbo.DON_HANG_ONLINE
-                SET TRANGTHAI_THANH_TOAN = 'THANH_CONG',
+                SET HAN_GIU = NULL, TRANGTHAI_THANH_TOAN = 'THANH_CONG',
                     NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = ?;
-            """, payment[1])
-            cursor.execute("""
-                UPDATE dbo.GIU_HANG_DON_HANG
-                SET HAN_GIU = NULL,
-                    NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
             """, payment[1])
         else:
             cursor.execute("""

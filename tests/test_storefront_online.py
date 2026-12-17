@@ -208,8 +208,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
             receiver_email="an@example.test",
-            ghn_province_id=17,
-            ghn_ward_id=10101,
+            province_id=17,
+            ward_id=10101,
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
             save_address=True,
@@ -219,8 +219,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             **QUOTE_FIELDS,
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
-            ghn_province_id=17,
-            ghn_ward_id=10101,
+            province_id=17,
+            ward_id=10101,
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
         ).save_address)
@@ -228,21 +228,21 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
     def test_blank_optional_email_is_normalized_for_both_payment_methods(self):
         for method in ("COD", "VNPAY"):
             order = dict(receiver_name="Nguyễn An", receiver_phone="0912345678",
-                         ghn_province_id=17, ghn_ward_id=10101, address_detail="12 Nguyễn Văn Linh",
+                         province_id=17, ward_id=10101, address_detail="12 Nguyễn Văn Linh",
                          payment_method=method)
             for value in (None, "", "   "):
                 self.assertIsNone(OrderCreate(**QUOTE_FIELDS, **order, receiver_email=value).receiver_email)
             with self.assertRaises(ValueError):
                 OrderCreate(**QUOTE_FIELDS, **order, receiver_email="invalid")
 
-    def test_order_rejects_zero_ghn_province_id(self):
+    def test_order_rejects_zero_province_id(self):
         with self.assertRaises(Exception):
             OrderCreate(
                 **QUOTE_FIELDS,
                 receiver_name="Nguyễn An",
                 receiver_phone="0912345678",
-                ghn_province_id=0,
-                ghn_ward_id=10101,
+                province_id=0,
+                ward_id=10101,
                 address_detail="12 Nguyễn Văn Linh",
                 payment_method="COD",
             )
@@ -1089,8 +1089,7 @@ class VnpayIpnProcessingTests(unittest.TestCase):
         self.assertEqual(connection.rollback_count, 0)
         sql = "\\n".join(query for query, _ in connection.fake_cursor.queries)
         self.assertIn("SET TRANGTHAI = 'THANH_CONG'", sql)
-        self.assertIn("SET TRANGTHAI_THANH_TOAN = 'THANH_CONG'", sql)
-        self.assertIn("SET HAN_GIU = NULL", sql)
+        self.assertRegex(sql, r"UPDATE dbo\.DON_HANG_ONLINE\s+SET HAN_GIU = NULL, TRANGTHAI_THANH_TOAN = 'THANH_CONG'")
         self.assertTrue(connection.fake_cursor.closed)
 
     def test_duplicate_success_callback_is_acknowledged_without_second_update(self):
@@ -1209,8 +1208,8 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
             **QUOTE_FIELDS,
             "receiver_name": "Nguyễn An",
             "receiver_phone": "0912345678",
-            "ghn_province_id": 17,
-            "ghn_ward_id": 10101,
+            "province_id": 17,
+            "ward_id": 10101,
             "address_detail": "12 Nguyễn Văn Linh",
             "payment_method": "COD",
         }
@@ -1233,8 +1232,8 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
         base = {
             "full_name": "Nguyễn An",
             "phone": "0912345678",
-            "ghn_province_id": 17,
-            "ghn_ward_id": 10101,
+            "province_id": 17,
+            "ward_id": 10101,
             "address_detail": "12 Nguyễn Văn Linh",
         }
         for field in ("full_name", "address_detail"):

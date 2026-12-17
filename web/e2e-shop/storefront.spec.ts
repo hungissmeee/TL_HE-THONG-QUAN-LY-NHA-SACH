@@ -15,16 +15,16 @@ const fullCart=(quantity=1)=>({cart_id:1,revision:"a".repeat(64),items:[{product
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
   subtotal:product.price*quantity,ghn_available:true,shipping_fee:null,total:null,item_count:quantity});
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
-  ghn_province_id:1000017,commune:"Phường Hải Châu",ghn_ward_id:1000101,
+  province_id:1000017,commune:"Phường Hải Châu",ward_id:1000101,
   requires_update:false,
   address_detail:"12 Nguyễn Văn Linh",is_default:true,note:""};
 const legacyAddress={address_id:3,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
-  ghn_province_id:null,commune:"Phường Hải Châu",ghn_ward_id:null,requires_update:true,
+  province_id:null,commune:"Phường Hải Châu",ward_id:null,requires_update:true,
   address_detail:"99 Nguyễn Văn Linh",is_default:true,note:"Địa chỉ trước khi sắp xếp"};
 const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
   subtotal:150000,discount:0,shipping_fee:30000,total:180000,
   receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",ward:"Phường Hải Châu",
-    address:"12 Nguyễn Văn Linh",ghn_province_id:1000017,ghn_ward_id:1000101},
+    address:"12 Nguyễn Văn Linh",province_id:1000017,ward_id:1000101},
   note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
   status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],
   tracking:{
@@ -40,11 +40,11 @@ const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_
 function savedCommune(body:Record<string,unknown>){
   expect(body).not.toHaveProperty("province_code");
   expect(body).not.toHaveProperty("commune_code");
-  if(body.ghn_province_id!==1000017)return;
+  if(body.province_id!==1000017)return;
   return [
     {id:1000101,name:"Phường Hải Châu"},
     {id:1000102,name:"Phường Thanh Khê"},
-  ].find(commune=>commune.id===body.ghn_ward_id);
+  ].find(commune=>commune.id===body.ward_id);
 }
 
 async function mockApi(
@@ -380,7 +380,7 @@ test("cart and COD checkout work as separate pages",async({page})=>{
   await page.getByRole("button",{name:"Đặt hàng"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   expect(apiState.getCheckout()).toMatchObject({
-    receiver_name:"Nguyễn An",receiver_email:null,expected_total:171800,shipping_method:"GHN",payment_method:"COD",ghn_province_id:1000017,ghn_ward_id:1000101,
+    receiver_name:"Nguyễn An",receiver_email:null,expected_total:171800,shipping_method:"GHN",payment_method:"COD",province_id:1000017,ward_id:1000101,
   });
   expect(apiState.getCheckoutIdempotencyKeys()).toHaveLength(2);
   expect(apiState.getCheckoutIdempotencyKeys()[0]).toBe(apiState.getCheckoutIdempotencyKeys()[1]);
@@ -420,7 +420,7 @@ test("an address from another GHN environment requires confirmation",async({page
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
   await expect(page.locator(".saved-address-main .address-legacy-warning")).toHaveCount(0);
   expect(apiState.getAddresses()[0]).toMatchObject({
-    ghn_province_id:1000017,ghn_ward_id:1000101,commune:"Phường Hải Châu",requires_update:false,
+    province_id:1000017,ward_id:1000101,commune:"Phường Hải Châu",requires_update:false,
   });
 });
 
@@ -813,7 +813,7 @@ test("GHN requires the current address and payment quote and retries the same pu
   let quotes=0;
   await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
     expect(route.request().postDataJSON()).toMatchObject({
-      ghn_province_id:1000017,ghn_ward_id:1000101,cart_revision:"a".repeat(64),payment_method:"COD",
+      province_id:1000017,ward_id:1000101,cart_revision:"a".repeat(64),payment_method:"COD",
     });
     return route.fulfill({json:{quote:"offer-"+(++quotes),weight:450,shipping_fee:21800,total:171800,
       expires_at:Math.floor(Date.now()/1000)+600}});
@@ -874,12 +874,12 @@ test("Huế uses GHN ward IDs even when only one destination gets a fee",async({
   const ids:number[]=[];
   await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
     const body=route.request().postDataJSON();
-    ids.push(body.ghn_ward_id);
-    expect(body.ghn_province_id).toBe(1000034);
+    ids.push(body.ward_id);
+    expect(body.province_id).toBe(1000034);
     expect(body).not.toHaveProperty("province_code");
     expect(body).not.toHaveProperty("commune_code");
     expect(body).not.toHaveProperty("ghn_area");
-    if(body.ghn_ward_id===1000321)
+    if(body.ward_id===1000321)
       return route.fulfill({status:422,json:{detail:"GHN chưa xác định được phường/xã trên tuyến này."}});
     return route.fulfill({json:{quote:"offer",weight:450,shipping_fee:26000,total:176000,
       expires_at:Math.floor(Date.now()/1000)+600}});

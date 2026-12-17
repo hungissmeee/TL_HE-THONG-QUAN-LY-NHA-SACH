@@ -47,7 +47,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_required_online_tables_are_created(self):
         expected = {
-            "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG",
+            "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG", "TINH_THANH", "PHUONG_XA",
             "GHN_DON_HANG", "GHN_VAN_DON",
             "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
             "CHI_TIET_DON_HANG_ONLINE", "LICH_SU_DON_HANG",
@@ -80,20 +80,30 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", self.script)
         self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", self.script)
 
-    def test_addresses_and_orders_store_the_same_ghn_v3_fields(self):
-        for table in ("DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
-            definition = self.script.split("CREATE TABLE dbo." + table, 1)[1].split(");", 1)[0]
-            for column in ("GHN_PROVINCE_ID INT", "GHN_WARD_ID INT",
-                           "TINH_THANH NVARCHAR(100)", "PHUONG_XA NVARCHAR(120)"):
-                self.assertIn(column + " NOT NULL", definition)
-            for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "MA_BUU_CHINH", "TIEN_HANG", "TIEN_GIAM"):
-                self.assertNotIn(redundant, definition)
+    def test_address_references_a_single_ward_and_orders_keep_the_snapshot(self):
+        def table(name):
+            return self.script.split("CREATE TABLE dbo." + name + " (", 1)[1].split(");", 1)[0]
+
+        province, ward = table("TINH_THANH"), table("PHUONG_XA")
+        address, order = table("DIA_CHI_KHACH_HANG"), table("DON_HANG_ONLINE")
+        self.assertIn("PRIMARY KEY (MOI_TRUONG, PROVINCE_ID)", province)
+        self.assertIn("PRIMARY KEY (MOI_TRUONG, WARD_ID)", ward)
+        self.assertIn("REFERENCES dbo.TINH_THANH(MOI_TRUONG, PROVINCE_ID)", ward)
+        self.assertIn("REFERENCES dbo.PHUONG_XA(MOI_TRUONG, WARD_ID)", address)
+        self.assertNotIn("IDENTITY", province + ward)
+        self.assertNotIn("PROVINCE_ID", address)
+        self.assertNotRegex(address, r"(TINH_THANH|PHUONG_XA) NVARCHAR")
+        self.assertNotIn("GHN_", address + order + province + ward)
+        for column in ("PROVINCE_ID INT", "WARD_ID INT", "TINH_THANH NVARCHAR(100)", "PHUONG_XA NVARCHAR(120)"):
+            self.assertIn(column + " NOT NULL", order)
+        for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "MA_BUU_CHINH", "TIEN_HANG", "TIEN_GIAM"):
+            self.assertNotIn(redundant, address + order)
         self.assertIn("DIACHI_CHI_TIET NVARCHAR(255) NOT NULL", self.script)
         self.assertNotIn("DON_VI_HANH_CHINH_", self.script + self.objects)
         self.assertNotIn("@CommuneCatalog", self.script)
         self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_DongBoGHN", self.objects)
         shipment = self.script.split("CREATE TABLE dbo.GHN_DON_HANG", 1)[1].split(");", 1)[0]
-        for field in ("TEN_TINH", "TEN_XA", "GHN_PROVINCE_ID", "GHN_WARD_ID"):
+        for field in ("TEN_TINH", "TEN_XA", "PROVINCE_ID", "WARD_ID"):
             self.assertNotIn(field, shipment)
 
     def test_historical_order_totals_are_derived_from_detail_lines(self):
@@ -128,7 +138,16 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         reservation = reservation.split(");", 1)[0]
         self.assertIn("SOLUONG_GIU", reservation)
         self.assertNotRegex(reservation, r"UPDATE\s+dbo\.SAN_PHAM")
-        self.assertIn("IX_GIU_HANG_DH_MASP_TT_HAN", self.script)
+        self.assertIn("IX_GIU_HANG_DH_MASP_TT", self.script)
+        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
+        for field in ("HAN_GIU", "NGAY_NHAP_LAI"):
+            self.assertNotIn(field, reservation)
+            self.assertIn(field + " DATETIME2(3)", order)
+
+    def test_payment_has_one_method_and_one_external_reference(self):
+        self.assertNotIn("CONG_THANH_TOAN", self.script)
+        self.assertIn("ON dbo.GIAO_DICH_THANH_TOAN(PHUONG_THUC, MA_GIAO_DICH_NCC)", self.script)
+        self.assertIn("WHERE MA_GIAO_DICH_NCC IS NOT NULL", self.script)
 
     def test_customer_and_service_accounts_have_separate_permissions(self):
         self.assertIn("CREATE LOGIN [bookhub_online_api]", self.script)

@@ -15,9 +15,11 @@ Trang thanh toán và sổ địa chỉ lấy danh mục qua backend. Token và 
 
 Backend chỉ trả `_id` và `name` của địa chỉ đang hoạt động, kiểm tra `parent_id` và lưu danh mục tối đa một giờ theo cấu hình GHN. Nếu không tải được danh sách, chọn **Tải lại địa chỉ GHN**. Khi đổi tỉnh, Shop xóa phường/xã và báo giá trước đó.
 
-Shop gửi cặp số nguyên `ghn_province_id`, `ghn_ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Huế và các tỉnh/thành khác đều dùng quy trình này.
+Shop gửi cặp số nguyên `province_id`, `ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Huế và các tỉnh/thành khác đều dùng quy trình này.
 
-Sổ địa chỉ và đơn hàng lưu mã, tên của cả hai cấp và địa chỉ chi tiết. Shop chọn lại theo đúng cặp ID. Nếu mã không còn hiệu lực, phường chuyển tỉnh hoặc môi trường thay đổi, khách cần chọn lại. Thay đổi địa chỉ trong tài khoản không làm đổi đơn đã đặt.
+Cập nhật cả Shop và backend cùng phiên bản. BookHub dùng trực tiếp `_id` của GHN làm `PROVINCE_ID` và `WARD_ID`, không cấp mã địa giới riêng. Khi khách tạo hoặc sửa địa chỉ, hệ thống cập nhật tên trong danh mục chung theo môi trường. Khi lưu địa chỉ từ báo giá đã ký, hệ thống chỉ thêm mã chưa có để tránh ghi đè tên mới.
+
+Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu cầu chọn lại khi cặp mã không còn hợp lệ hoặc môi trường thay đổi. Đơn đã đặt giữ nguyên hai mã và tên khi đặt. Hệ thống kiểm tra môi trường của đơn trước khi tạo hoặc đồng bộ vận đơn.
 
 Trên staging, chạy `python -m backend.check_ghn --hue` để thử riêng địa chỉ mẫu 16 Lê Lợi, Phường Thuận Hóa, Huế. Lệnh chỉ tra danh mục và tính phí COD. Nếu danh mục có phường nhưng GHN từ chối báo giá, ghi lại môi trường, thời điểm và mã lỗi để đối chiếu với GHN. Không dùng phí của địa chỉ khác.
 

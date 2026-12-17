@@ -85,14 +85,14 @@ class HueTests(unittest.TestCase):
         self.assertEqual(ghn.regions(self.config)[0]["_id"], 1234)
 
     def test_only_one_complete_id_pair_can_be_used(self):
-        pair = dict(ghn_province_id=1234, ghn_ward_id=321)
-        for fields in ({}, {"ghn_province_id": 1234}, dict(pair, ghn_ward_id=True),
-                       dict(pair, ghn_ward_id="321"), dict(pair, ghn_ward_id=-1),
+        pair = dict(province_id=1234, ward_id=321)
+        for fields in ({}, {"province_id": 1234}, dict(pair, ward_id=True),
+                       dict(pair, ward_id="321"), dict(pair, ward_id=-1),
                        dict(pair, province_code="46", commune_code="19789"), dict(pair, ghn_area="123:001")):
             with self.subTest(fields=fields), self.assertRaises(ValidationError):
                 ShippingQuoteRequest(**self.details, **fields)
         for ward in (324, 325, 999):
-            payload = ShippingQuoteRequest(**self.details, ghn_province_id=1234, ghn_ward_id=ward)
+            payload = ShippingQuoteRequest(**self.details, province_id=1234, ward_id=ward)
             with self.assertRaises(HTTPException) as exc:
                 ghn.quote(self.config, payload, self.cart, "session")
             self.assertEqual(exc.exception.status_code, 422)
@@ -102,7 +102,7 @@ class HueTests(unittest.TestCase):
         cursor = Mock()
         cursor.fetchone.return_value = (4, 4, 4, 4)
         payload = AddressWrite(full_name="BookHub CI", phone="0900000000", address_detail="16 Lê Lợi",
-                               ghn_province_id=1234, ghn_ward_id=321)
+                               province_id=1234, ward_id=321)
         with patch.object(ghn, "_match", side_effect=AssertionError("No name lookup")):
             env, location, street = _address_to_save(cursor, payload)
         self.assertEqual(env, "staging")
@@ -110,13 +110,13 @@ class HueTests(unittest.TestCase):
         self.assertEqual(location, ghn.Location(1234, 321, "Huế", "Phường Thuận Hóa"))
         cursor.fetchall.assert_not_called()
         with self.assertRaises(HTTPException):
-            _address_to_save(cursor, payload.model_copy(update={"ghn_ward_id": 325}))
+            _address_to_save(cursor, payload.model_copy(update={"ward_id": 325}))
 
     def test_only_store_the_street_that_was_quoted(self):
         cursor = Mock()
         cursor.fetchone.return_value = (4, 4, 4, 4)
         address = AddressWrite(full_name="BookHub CI", phone="0900000000",
-                               ghn_province_id=1234, ghn_ward_id=321,
+                               province_id=1234, ward_id=321,
                                address_detail="16 Lê Lợi, căn 5, Phường Thuận Hóa, TP. Huế")
         _, location, street = _address_to_save(cursor, address)
         self.assertEqual(street, "16 Lê Lợi, căn 5")
@@ -145,7 +145,7 @@ class HueTests(unittest.TestCase):
         self.provider.reject = False
         for method, cod in (("COD", [150000, 176000]), ("VNPAY", [0])):
             self.provider.fees.clear()
-            payload = ShippingQuoteRequest(**dict(self.details, payment_method=method), ghn_province_id=1234, ghn_ward_id=321)
+            payload = ShippingQuoteRequest(**dict(self.details, payment_method=method), province_id=1234, ward_id=321)
             with patch.object(ghn, "_match", side_effect=AssertionError("No lookup by name")):
                 offer = ghn.quote(self.config, payload, self.cart, "session")
             self.assertEqual(offer["total"], 176000)
@@ -156,7 +156,7 @@ class HueTests(unittest.TestCase):
                                 expected_total=offer["total"], ghn_quote=offer["quote"])
             fee, location, _ = ghn.verify_quote(self.config, order, "session")
             self.assertEqual((fee, location), (26000, ghn.Location(1234, 321, "Huế", "Phường Thuận Hóa")))
-            for update in ({"ghn_province_id": 999}, {"ghn_ward_id": 322}, {"ghn_province_id": None},
+            for update in ({"province_id": 999}, {"ward_id": 322}, {"province_id": None},
                            {"ghn_quote": offer["quote"].replace("Thuận Hóa", "Kim Long")}):
                 with self.assertRaises(HTTPException):
                     ghn.verify_quote(self.config, order.model_copy(update=update), "session")

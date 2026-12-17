@@ -42,7 +42,7 @@ def check_ghn(case, app):
             case.assertIs(cart["ghn_available"], True, method)
             case.assertEqual(cart["item_count"], count)
         case.assertEqual(cart, shop.get(store + "/cart").json())
-        address = dict(ghn_province_id=17, ghn_ward_id=10101,
+        address = dict(province_id=17, ward_id=10101,
                        address_detail="10 Nguyễn Văn Linh, Phường Hải Châu, Thành phố Đà Nẵng",
                        payment_method="COD", cart_revision=cart["revision"])
         quote_path = store + "/shipping/ghn/quote"
@@ -173,8 +173,8 @@ def check_ghn(case, app):
         db.cursor().execute("""
             INSERT INTO dbo.DON_HANG_ONLINE
               (MADH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,
-               GHN_PROVINCE_ID,GHN_WARD_ID,TINH_THANH,PHUONG_XA,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
-            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000',17,10101,
+               MOI_TRUONG,PROVINCE_ID,WARD_ID,TINH_THANH,PHUONG_XA,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
+            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000','staging',17,10101,
                     N'Đà Nẵng',N'Phường Hải Châu',N'Địa chỉ thử nghiệm',15000);
             INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
               (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
@@ -184,6 +184,10 @@ def check_ghn(case, app):
         legacy = "/api/v1/online-orders/CI-LEGACY"
         case.assertEqual(warehouse.post(legacy + "/ghn/prepare").status_code, 403)
         case.assertEqual(warehouse.patch(legacy + "/status", json={"status":"DANG_GIAO"}).status_code, 409)
+        with patch.dict(os.environ, {"BOOKSTORE_GHN_ENV": "production"}):
+            before = len(provider.calls)
+            case.assertEqual(manager.post(legacy + "/ghn/prepare").status_code, 409)
+            case.assertEqual(len(provider.calls), before)
         prepared = manager.post(legacy + "/ghn/prepare")
         case.assertEqual(prepared.status_code, 200, prepared.text)
         case.assertEqual(prepared.json()["carrier_fee"], 21800)
@@ -204,13 +208,13 @@ def check_ghn(case, app):
             case.assertEqual(city, {"name": "Huế", "_id": 1234})
             wards = shop.get(store + "/shipping/ghn/wards", params={"province_id": city["_id"]}).json()["wards"]
             case.assertEqual([item["_id"] for item in wards], [321, 322, 323])
-            destination = dict(ghn_province_id=city["_id"], ghn_ward_id=wards[0]["_id"], payment_method="COD",
+            destination = dict(province_id=city["_id"], ward_id=wards[0]["_id"], payment_method="COD",
                                address_detail="16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế", cart_revision=cart["revision"])
-            invalid = shop.post(quote_path, json=dict(destination, ghn_ward_id=325), headers=headers)
+            invalid = shop.post(quote_path, json=dict(destination, ward_id=325), headers=headers)
             case.assertEqual(invalid.status_code, 422)
             case.assertFalse(hue.fees)
             for ward in wards[1:]:
-                supported = dict(destination, ghn_ward_id=ward["_id"], address_detail="Địa chỉ kiểm thử")
+                supported = dict(destination, ward_id=ward["_id"], address_detail="Địa chỉ kiểm thử")
                 direct = shop.post(quote_path, json=supported, headers=headers)
                 case.assertEqual(direct.status_code, 200, direct.text)
                 case.assertEqual(hue.fees[-1]["to_ward_id_v2"], ward["_id"])
@@ -226,7 +230,7 @@ def check_ghn(case, app):
             case.assertEqual(offer.json()["total"], 176000)
             order = dict(destination, receiver_name="BookHub CI", receiver_phone="0900000000",
                          expected_total=176000, ghn_quote=offer.json()["quote"])
-            changed = shop.post(store + "/orders", json=dict(order, ghn_ward_id=322), headers=headers)
+            changed = shop.post(store + "/orders", json=dict(order, ward_id=322), headers=headers)
             case.assertEqual(changed.status_code, 409)
             placed = shop.post(store + "/orders", json=order, headers=headers)
             case.assertEqual(placed.status_code, 201, placed.text)
@@ -235,7 +239,7 @@ def check_ghn(case, app):
             case.assertTrue(replay.json()["idempotent_replay"])
             case.assertEqual(replay.json()["order_code"], code)
             row = db.cursor().execute("""
-                SELECT D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.TINH_THANH, D.PHUONG_XA, G.MOI_TRUONG,
+                SELECT D.PROVINCE_ID, D.WARD_ID, D.TINH_THANH, D.PHUONG_XA, D.MOI_TRUONG,
                        D.DIA_CHI_GIAO_HANG
                 FROM dbo.GHN_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH WHERE G.MADH = ?;
             """, code).fetchone()
@@ -243,7 +247,7 @@ def check_ghn(case, app):
             base = "/api/v1/online-orders/" + code
             receiver = shop.get(store + "/orders/" + code).json()["receiver"]
             header = warehouse.get(base).json()["header"]
-            for field in ("ghn_province_id", "ghn_ward_id", "province", "ward", "address"):
+            for field in ("province_id", "ward_id", "province", "ward", "address"):
                 case.assertEqual(header[field], receiver[field])
             case.assertEqual(header["address"], "16 Lê Lợi")
             case.assertNotIn("district", header)

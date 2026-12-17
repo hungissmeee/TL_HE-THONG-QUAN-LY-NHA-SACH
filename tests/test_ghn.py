@@ -76,7 +76,7 @@ class GhnTests(unittest.TestCase):
         self.enterContext(patch("backend.ghn.httpx.request", self.provider))
         self.config = ghn.require_config()
         self.cart = {"revision": "a"*64, "items": [1], "subtotal": Decimal(150000), "item_count": 1}
-        self.payload = ShippingQuoteRequest(ghn_province_id=17, ghn_ward_id=10101,
+        self.payload = ShippingQuoteRequest(province_id=17, ward_id=10101,
             address_detail="10 Nguyễn Văn Linh", payment_method="COD", cart_revision=self.cart["revision"])
 
     def quote(self):
@@ -96,7 +96,7 @@ class GhnTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             ghn.verify_quote(self.config, order, "other-session")
         for field, value in (("address_detail", "Địa chỉ khác"), ("cart_revision", "b"*64),
-                             ("payment_method", "VNPAY"), ("ghn_ward_id", 10102),
+                             ("payment_method", "VNPAY"), ("ward_id", 10102),
                              ("ghn_quote", offer["quote"].replace("21800", "500"))):
             with self.subTest(field=field), self.assertRaises(HTTPException):
                 ghn.verify_quote(self.config, order.model_copy(update={field:value}), "session")

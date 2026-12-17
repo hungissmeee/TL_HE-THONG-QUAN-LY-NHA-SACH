@@ -34,10 +34,11 @@ def installed(cursor):
 
 def location_storage_ready(cursor):
     cursor.execute("""
-        SELECT COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'GHN_PROVINCE_ID'),
-               COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'GHN_WARD_ID'),
-               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'GHN_PROVINCE_ID'),
-               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'GHN_WARD_ID');
+        SELECT COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'WARD_ID'),
+               OBJECT_ID(N'dbo.vw_DiaChiKhachHang', N'V'),
+               OBJECT_ID(N'dbo.sp_LuuDiaGioi', N'P'),
+               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'PROVINCE_ID'),
+               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'WARD_ID');
     """)
     return all(x is not None for x in cursor.fetchone())
 
@@ -52,8 +53,9 @@ def selection(cursor, order_code):
     if not installed(cursor):
         return None
     cursor.execute("""
-        SELECT MOI_TRUONG, KHOI_LUONG, DAI, RONG, CAO, SHOP_ID
-        FROM dbo.GHN_DON_HANG WHERE MADH = ?;
+        SELECT D.MOI_TRUONG, H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID
+        FROM dbo.GHN_DON_HANG H JOIN dbo.DON_HANG_ONLINE D ON D.MADH = H.MADH
+        WHERE H.MADH = ?;
     """, order_code)
     row = cursor.fetchone()
     if row:
@@ -74,9 +76,9 @@ def require_legacy_shipment(cursor, order_code):
 def save_selection(cursor, order_code, config, parcel):
     cursor.execute("""
         INSERT INTO dbo.GHN_DON_HANG
-            (MADH, MOI_TRUONG, SHOP_ID, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-    """, order_code, config.environment, config.shop_id, parcel["weight"], parcel["length"],
+            (MADH, SHOP_ID, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
+        VALUES (?, ?, ?, ?, ?, ?, ?);
+    """, order_code, config.shop_id, parcel["weight"], parcel["length"],
         parcel["width"], parcel["height"], parcel["insurance_value"])
 
 
@@ -93,14 +95,14 @@ def transaction(db):
         cursor.close()
 
 
-def _legacy_order(cursor, code):
+def _legacy_order(cursor, code, environment):
     if not installed(cursor):
         raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
     cursor.execute("""
-        SELECT D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
+        SELECT D.PROVINCE_ID, D.WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
                T.TIEN_HANG - T.TIEN_GIAM, T.TONG_THANH_TOAN,
                (SELECT SUM(CT.SOLUONG) FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH),
-               D.TINH_THANH, D.PHUONG_XA
+               D.TINH_THANH, D.PHUONG_XA, D.MOI_TRUONG
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
         JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
         WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
@@ -111,17 +113,17 @@ def _legacy_order(cursor, code):
     row = cursor.fetchone()
     if not row or not row[6]:
         raise HTTPException(409, "Chỉ chuyển đơn cũ đang chuẩn bị hoặc chờ tạo vận đơn sang GHN.")
-    return tuple(row)
+    if row[9] != environment:
+        raise HTTPException(409, "Địa chỉ trên đơn thuộc môi trường khác. Vui lòng kiểm tra cấu hình GHN.")
+    return tuple(row[:9])
 
 
 def prepare_legacy(db, code):
     """Attach an unshipped legacy order without modifying its agreed price or dispatching it."""
     config = ghn.require_config()
-    if config.environment == "production" and code.strip().upper().startswith("DHBH"):
-        raise HTTPException(409, "Đơn dữ liệu mẫu chỉ được dùng với GHN thử nghiệm.")
     with transaction(db) as cursor:
-        require_location_storage(cursor)
-        snapshot = _legacy_order(cursor, code)
+        # Fulfillment reads only the order snapshot, never a customer address book.
+        snapshot = _legacy_order(cursor, code, config.environment)
     province_id, ward_id, street, payment, subtotal, total, quantity, province, ward = snapshot
     package = ghn.parcel(quantity, subtotal)
     location = ghn.selected_location(config, province_id, ward_id)
@@ -134,7 +136,7 @@ def prepare_legacy(db, code):
     # Check route availability with the original COD. The shop absorbs any difference.
     fee, _ = ghn.fee_for_cod(config, route, package, int(cod), ghn.FeeBudget())
     with transaction(db) as cursor:
-        if _legacy_order(cursor, code) != snapshot:
+        if _legacy_order(cursor, code, config.environment) != snapshot:
             raise HTTPException(409, "Đơn đã thay đổi. Hãy tải lại chi tiết.")
         save_selection(cursor, code, config, package)
     return {"prepared": True, "carrier_fee": fee}
@@ -148,7 +150,7 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id):
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
         INNER JOIN dbo.GHN_DON_HANG H ON H.MADH = D.MADH
         INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
-        WHERE D.MADH = ? AND H.SHOP_ID = ? AND H.MOI_TRUONG = ?;
+        WHERE D.MADH = ? AND H.SHOP_ID = ? AND D.MOI_TRUONG = ?;
     """, order_code, config.shop_id, config.environment)
     row = cursor.fetchone()
     if not row or row[1] != "DANG_GIAO" or row[2] not in {"COD_CHO_THU", "THANH_CONG"}:
@@ -206,7 +208,8 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel
             FROM dbo.GHN_VAN_DON G
             INNER JOIN dbo.VAN_DON V ON V.MAVD = G.MAVD
             INNER JOIN dbo.GHN_DON_HANG H ON V.MADH = H.MADH
-            WHERE H.SHOP_ID = ? AND H.MOI_TRUONG = ? AND {condition};
+            INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = V.MADH
+            WHERE H.SHOP_ID = ? AND D.MOI_TRUONG = ? AND {condition};
         """, config.shop_id, config.environment, *params)
         row = cursor.fetchone()
     if not row:

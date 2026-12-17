@@ -58,7 +58,7 @@ def expire_unpaid_vnpay_orders(
                           AND GH.MASP = CT.MASP
                           AND GH.SOLUONG_GIU = CT.SOLUONG
                           AND GH.TRANGTHAI = 'DANG_GIU'
-                          AND GH.HAN_GIU > SYSUTCDATETIME()
+                          AND D.HAN_GIU > SYSUTCDATETIME()
                     )
               )
             ORDER BY D.NGAYDAT, D.MADH;

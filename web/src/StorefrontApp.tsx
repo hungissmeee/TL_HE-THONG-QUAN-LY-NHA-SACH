@@ -67,7 +67,7 @@ type Genre = {code:string;name:string;product_count:number};
 type ProductTypeOption = {code:"book"|"other";name:string;product_count:number};
 type Address = {
   address_id:number;full_name:string;phone:string;province:string;commune:string;
-  ghn_province_id:number|null;ghn_ward_id:number|null;requires_update:boolean;
+  province_id:number|null;ward_id:number|null;requires_update:boolean;
   address_detail:string;is_default:boolean;note:string|null;
 };
 type AddressForm = {
@@ -78,7 +78,7 @@ type GhnRegion = {_id:number;name:string};
 type GhnSelection = {province:number|null;ward:number|null};
 const emptyLocation:GhnSelection={province:null,ward:null};
 function savedLocation(address:Address):GhnSelection{
-  return address.requires_update?emptyLocation:{province:address.ghn_province_id,ward:address.ghn_ward_id};
+  return address.requires_update?emptyLocation:{province:address.province_id,ward:address.ward_id};
 }
 type FormFeedback = {type:"success"|"error";message:string};
 type OrderSummary = {
@@ -98,7 +98,7 @@ type OrderDetail = {
   subtotal:number|string;discount:number|string;shipping_fee:number|string;total:number|string;
   receiver:{
     name:string;phone:string;province:string;ward:string;address:string;
-    ghn_province_id:number;ghn_ward_id:number;
+    province_id:number;ward_id:number;
   };
   note:string|null;payment_method:string|null;
   items:{product_code:string;name:string;unit_price:number|string;vat:number|string;
@@ -472,7 +472,7 @@ function StorefrontApp(){
   const [location,setLocation]=useState<GhnSelection>(emptyLocation);
   const [showAddressForm,setShowAddressForm]=useState(false);
   const regions=useGhnRegions(page==="checkout"||(page==="addresses"&&showAddressForm),location);
-  const deliveryIds={ghn_province_id:regions.provinceId,ghn_ward_id:regions.wardId};
+  const deliveryIds={province_id:regions.provinceId,ward_id:regions.wardId};
   const [selectedAddressRequiresUpdate,setSelectedAddressRequiresUpdate]=useState(false);
   const [addressToConfirm,setAddressToConfirm]=useState<Address|null>(null);
   const [orders,setOrders]=useState<OrderSummary[]>([]);

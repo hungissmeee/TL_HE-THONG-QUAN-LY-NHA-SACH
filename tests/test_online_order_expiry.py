@@ -64,7 +64,7 @@ class OnlineOrderExpiryTests(unittest.TestCase):
         self.assertIn("BookHubOnline:StockReservation", statements)
         self.assertIn("P.PHUONG_THUC = 'VNPAY'", statements)
         self.assertIn("P.TRANGTHAI = 'CHO_THANH_TOAN'", statements)
-        self.assertIn("GH.HAN_GIU > SYSUTCDATETIME()", statements)
+        self.assertIn("D.HAN_GIU > SYSUTCDATETIME()", statements)
         self.assertIn("TRANGTHAI = 'HET_HAN'", statements)
         self.assertIn("ELSE 'DA_GIAI_PHONG'", statements)
         self.assertIn("TRANGTHAI_THANH_TOAN = 'HET_HAN'", statements)

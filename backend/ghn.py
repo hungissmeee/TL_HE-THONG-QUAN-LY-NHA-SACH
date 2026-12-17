@@ -369,7 +369,7 @@ def parcel(quantity: int, subtotal: Decimal) -> dict:
 
 def _sign(config, info, payload, session_hash):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
-               payload.ghn_province_id, payload.ghn_ward_id, payload.address_detail.strip(),
+               payload.province_id, payload.ward_id, payload.address_detail.strip(),
                payload.payment_method, info]
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
     key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
@@ -485,7 +485,7 @@ def quote(config, payload, cart, session_hash):
     package = parcel(cart["item_count"], cart["subtotal"])
     subtotal = int(cart["subtotal"])
     try:
-        location = selected_location(config, payload.ghn_province_id, payload.ghn_ward_id)
+        location = selected_location(config, payload.province_id, payload.ward_id)
         fee = calculate_fee(config, location.route(payload.address_detail), package, subtotal, payload.payment_method)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.

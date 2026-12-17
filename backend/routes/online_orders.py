@@ -198,7 +198,7 @@ def get_online_order(
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
-                   D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.TINH_THANH, D.PHUONG_XA,
+                   D.PROVINCE_ID, D.WARD_ID, D.TINH_THANH, D.PHUONG_XA,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT
@@ -247,14 +247,14 @@ def get_online_order(
             "short_description": x[15], "description": x[16], "image_url": x[17],
         } for x in cursor.fetchall()]
         cursor.execute("""
-            SELECT MATT, PHUONG_THUC, CONG_THANH_TOAN, MA_GIAO_DICH_NCC,
+            SELECT MATT, PHUONG_THUC, MA_GIAO_DICH_NCC,
                    SOTIEN, TRANGTHAI, NGAYTAO, NGAYCAPNHAT
             FROM dbo.GIAO_DICH_THANH_TOAN
             WHERE MADH = ? ORDER BY MATT DESC;
         """, order_code)
         payments = [{
-            "id": x[0], "method": x[1], "gateway": x[2], "gateway_transaction": x[3],
-            "amount": x[4], "status": x[5], "created_at": x[6], "updated_at": x[7],
+            "id": x[0], "method": x[1], "gateway": None if x[1] in ("COD", "BANK_TRANSFER") else x[1],
+            "gateway_transaction": x[2], "amount": x[3], "status": x[4], "created_at": x[5], "updated_at": x[6],
         } for x in cursor.fetchall()]
         cursor.execute("""
             SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
@@ -313,7 +313,7 @@ def get_online_order(
                 "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
                 "receiver_name": row.TEN_NGUOI_NHAN, "receiver_phone": row.SDT_NGUOI_NHAN,
                 "receiver_email": row.EMAIL_NGUOI_NHAN,
-                "ghn_province_id": row.GHN_PROVINCE_ID, "ghn_ward_id": row.GHN_WARD_ID,
+                "province_id": row.PROVINCE_ID, "ward_id": row.WARD_ID,
                 "province": row.TINH_THANH, "ward": row.PHUONG_XA, "address": row.DIA_CHI_GIAO_HANG,
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
                 "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
@@ -354,17 +354,18 @@ def _confirm_holds(cursor, order_code: str) -> None:
     cursor.execute("""
         SELECT COUNT_BIG(*), COUNT_BIG(G.MASP)
         FROM dbo.CHI_TIET_DON_HANG_ONLINE C
+        JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = C.MADH
         LEFT JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK)
           ON G.MADH = C.MADH AND G.MASP = C.MASP AND G.SOLUONG_GIU = C.SOLUONG
-         AND G.TRANGTHAI = 'DANG_GIU' AND (G.HAN_GIU IS NULL OR G.HAN_GIU > SYSUTCDATETIME())
+         AND G.TRANGTHAI = 'DANG_GIU' AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
         WHERE C.MADH = ?;
     """, order_code)
     expected, covered = cursor.fetchone()
     if not expected or expected != covered:
         raise HTTPException(status_code=409, detail="Giữ hàng thiếu hoặc hết hạn. Cần kiểm tra và xử lý hủy đơn.")
     cursor.execute("""
-        UPDATE dbo.GIU_HANG_DON_HANG SET HAN_GIU = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
+        UPDATE dbo.DON_HANG_ONLINE SET HAN_GIU = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
+        WHERE MADH = ?;
     """, order_code)
 
 
@@ -378,13 +379,14 @@ def _dispatch_order(cursor, order_code: str) -> None:
             CASE
                 WHEN GH.MASP IS NOT NULL
                  AND GH.TRANGTHAI = 'DANG_GIU'
-                 AND (GH.HAN_GIU IS NULL OR GH.HAN_GIU > SYSUTCDATETIME())
+                 AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
                  AND GH.SOLUONG_GIU = CT.SOLUONG
                  AND SP.MASP IS NOT NULL
                 THEN 1 ELSE 0
             END AS GIU_HANG_HOP_LE,
             SP.SLTON - COALESCE(H.GIU, 0) + GH.SOLUONG_GIU
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = CT.MADH
         LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
             ON GH.MADH = CT.MADH
            AND GH.MASP = CT.MASP
@@ -427,9 +429,10 @@ def _dispatch_order(cursor, order_code: str) -> None:
         UPDATE G SET TRANGTHAI = 'DA_XUAT', NGAYCAPNHAT = SYSUTCDATETIME(),
                      GIAVON_XUAT = SP.GIANHAP
         FROM dbo.GIU_HANG_DON_HANG G
+        JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
         JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
         WHERE G.MADH = ? AND G.TRANGTHAI = 'DANG_GIU'
-          AND (G.HAN_GIU IS NULL OR G.HAN_GIU > SYSUTCDATETIME());
+          AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME());
     """, order_code)
     if cursor.rowcount != len(order_lines):
         raise HTTPException(status_code=409, detail="Giữ hàng đã thay đổi. Đã hoàn tác xuất kho.")

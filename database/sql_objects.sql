@@ -10,14 +10,13 @@ GO
 IF DB_NAME() <> N'CSDLQLNHASACH'
    OR OBJECT_ID(N'dbo.GHN_DON_HANG', N'U') IS NULL
    OR OBJECT_ID(N'dbo.GHN_VAN_DON', N'U') IS NULL
-   OR NOT EXISTS (
-       SELECT 1 FROM sys.columns
-       WHERE object_id = OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG')
-         AND name = N'MOI_TRUONG'
-   )
+   OR OBJECT_ID(N'dbo.TINH_THANH', N'U') IS NULL
+   OR OBJECT_ID(N'dbo.PHUONG_XA', N'U') IS NULL
+   OR NOT EXISTS (SELECT 1 FROM sys.columns
+                  WHERE object_id = OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG') AND name = N'WARD_ID')
    OR (SELECT COUNT(*) FROM sys.columns
-       WHERE object_id IN (OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG'), OBJECT_ID(N'dbo.DON_HANG_ONLINE'))
-         AND name IN (N'GHN_PROVINCE_ID', N'GHN_WARD_ID')) <> 4
+       WHERE object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+         AND name IN (N'MOI_TRUONG', N'PROVINCE_ID', N'WARD_ID', N'HAN_GIU', N'NGAY_NHAP_LAI')) <> 5
 BEGIN
     RAISERROR(N'Chưa có cấu trúc địa chỉ GHN v3. Kiểm tra bản cài mới. Nếu có dữ liệu cũ, hãy sao lưu và chuyển đổi riêng.', 16, 1);
     SET NOEXEC ON;
@@ -45,15 +44,16 @@ GO
 -- Dùng cùng một số lượng đang giữ cho quầy, Shop và giao dịch kho.
 CREATE OR ALTER VIEW dbo.vw_SoLuongGiuOnline
 AS
-SELECT MASP, SUM(CONVERT(BIGINT, SOLUONG_GIU)) AS GIU
-FROM dbo.GIU_HANG_DON_HANG
-WHERE TRANGTHAI = 'DANG_GIU' AND (HAN_GIU IS NULL OR HAN_GIU > SYSUTCDATETIME())
-GROUP BY MASP;
+SELECT G.MASP, SUM(CONVERT(BIGINT, G.SOLUONG_GIU)) AS GIU
+FROM dbo.GIU_HANG_DON_HANG G
+JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+WHERE G.TRANGTHAI = 'DANG_GIU' AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
+GROUP BY G.MASP;
 GO
 GRANT SELECT ON dbo.vw_SoLuongGiuOnline TO rl_OnlineStoreApi, rl_ThuNgan, rl_QuanLy, rl_NhanVienKho;
-GRANT UPDATE (HAN_GIU, GIAVON_XUAT) ON dbo.GIU_HANG_DON_HANG TO rl_QuanLy, rl_NhanVienKho;
+GRANT UPDATE (GIAVON_XUAT) ON dbo.GIU_HANG_DON_HANG TO rl_QuanLy, rl_NhanVienKho;
 DENY SELECT (GIAVON_XUAT) ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
-DENY UPDATE (GIAVON_XUAT, NGAY_NHAP_LAI) ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
+DENY UPDATE (GIAVON_XUAT) ON dbo.GIU_HANG_DON_HANG TO rl_OnlineStoreApi;
 GO
 
 CREATE OR ALTER VIEW dbo.vw_ThongTinSanPham
@@ -235,6 +235,54 @@ GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_NhanVienKho;
 GO
 
+-- Chỉ đưa địa giới đã được xác thực vào sổ địa chỉ. Đơn đã chốt dùng bản lưu riêng.
+CREATE OR ALTER VIEW dbo.vw_DiaChiKhachHang
+AS
+SELECT A.MADC, A.MAKH, A.TENNGUOINHAN, A.SDT_NGUOINHAN, A.DIACHI_CHI_TIET,
+       A.MACDINH, A.GHICHU, A.MOI_TRUONG, P.PROVINCE_ID, A.WARD_ID,
+       T.TEN_TINH AS TINH_THANH, P.TEN_PHUONG AS PHUONG_XA
+FROM dbo.DIA_CHI_KHACH_HANG A
+JOIN dbo.PHUONG_XA P ON P.MOI_TRUONG = A.MOI_TRUONG AND P.WARD_ID = A.WARD_ID
+JOIN dbo.TINH_THANH T ON T.MOI_TRUONG = P.MOI_TRUONG AND T.PROVINCE_ID = P.PROVINCE_ID;
+GO
+GRANT SELECT ON dbo.vw_DiaChiKhachHang TO rl_OnlineStoreApi;
+GO
+
+-- Ghi tỉnh trước phường và khóa cả khoảng khóa còn trống khi hai khách cùng lưu lần đầu.
+-- Báo giá đã ký chỉ bổ sung mã mới, tránh ghi đè tên vừa cập nhật từ danh mục.
+CREATE OR ALTER PROCEDURE dbo.sp_LuuDiaGioi
+    @MoiTruong VARCHAR(10), @ProvinceId INT, @WardId INT,
+    @TenTinh NVARCHAR(100), @TenPhuong NVARCHAR(120), @CapNhat BIT = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (SELECT 1 FROM dbo.TINH_THANH WITH (UPDLOCK, HOLDLOCK)
+                   WHERE MOI_TRUONG = @MoiTruong AND PROVINCE_ID = @ProvinceId)
+        INSERT dbo.TINH_THANH (MOI_TRUONG, PROVINCE_ID, TEN_TINH)
+        VALUES (@MoiTruong, @ProvinceId, @TenTinh);
+    ELSE IF @CapNhat = 1
+        UPDATE dbo.TINH_THANH SET TEN_TINH = @TenTinh
+        WHERE MOI_TRUONG = @MoiTruong AND PROVINCE_ID = @ProvinceId;
+
+    DECLARE @TinhHienTai INT;
+    SELECT @TinhHienTai = PROVINCE_ID FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK)
+    WHERE MOI_TRUONG = @MoiTruong AND WARD_ID = @WardId;
+    IF @TinhHienTai IS NULL
+        INSERT dbo.PHUONG_XA (MOI_TRUONG, WARD_ID, PROVINCE_ID, TEN_PHUONG)
+        VALUES (@MoiTruong, @WardId, @ProvinceId, @TenPhuong);
+    ELSE IF @CapNhat = 1
+        UPDATE dbo.PHUONG_XA SET TEN_PHUONG = @TenPhuong, PROVINCE_ID = @ProvinceId
+        WHERE MOI_TRUONG = @MoiTruong AND WARD_ID = @WardId;
+    ELSE IF @TinhHienTai <> @ProvinceId
+        THROW 54106, N'Phường/xã đã đổi tỉnh. Hãy chọn lại địa chỉ.', 1;
+    COMMIT TRANSACTION;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_LuuDiaGioi TO rl_OnlineStoreApi;
+GO
+
 CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
 AS
     SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
@@ -246,8 +294,8 @@ AS
     SELECT
         MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-        GHN_PROVINCE_ID, GHN_WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
-        GHICHU, PHI_VAN_CHUYEN,
+        MOI_TRUONG, PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
+        GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
         IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
     FROM dbo.DON_HANG_ONLINE;
 GO
@@ -818,8 +866,9 @@ BEGIN
                   AND HD.NGAYLAP > @NgayNhap
                 UNION ALL
                 SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                JOIN dbo.DON_HANG_ONLINE DH ON DH.MADH = G.MADH
                 WHERE G.MASP = D.MASP AND G.TRANGTHAI = 'DA_XUAT'
-                  AND DATEADD(hour, 7, COALESCE(G.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
+                  AND DATEADD(hour, 7, COALESCE(DH.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
                 UNION ALL
                 SELECT 1
                 FROM dbo.PHIEU_DOI_TRA PDT
@@ -1112,8 +1161,9 @@ BEGIN
                   AND HD.NGAYLAP > @NgayNhap
                 UNION ALL
                 SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                JOIN dbo.DON_HANG_ONLINE DH ON DH.MADH = G.MADH
                 WHERE G.MASP = A.MASP AND G.TRANGTHAI = 'DA_XUAT'
-                  AND DATEADD(hour, 7, COALESCE(G.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
+                  AND DATEADD(hour, 7, COALESCE(DH.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
                 UNION ALL
                 SELECT 1
                 FROM dbo.PHIEU_DOI_TRA PDT
@@ -3853,7 +3903,7 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 54101, N'Phải kiểm nhận trong giao dịch xử lý đơn.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
-                   WHERE MADH = @MADH AND TRANGTHAI = 'YEU_CAU_HOAN_TRA')
+                   WHERE MADH = @MADH AND TRANGTHAI = 'YEU_CAU_HOAN_TRA' AND NGAY_NHAP_LAI IS NULL)
        OR ISNULL((SELECT TOP (1) TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
                   WHERE MADH = @MADH ORDER BY MAVD DESC), '') <> 'DA_HOAN_VE'
         THROW 54102, N'Đơn chưa được vận chuyển hoàn về.', 1;
@@ -3870,14 +3920,14 @@ BEGIN
     INNER JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK) ON G.MASP = SP.MASP
     INNER JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
     WHERE G.MADH = @MADH AND G.TRANGTHAI = 'DA_XUAT'
-      AND G.SOLUONG_GIU = C.SOLUONG AND G.NGAY_NHAP_LAI IS NULL;
+      AND G.SOLUONG_GIU = C.SOLUONG;
     IF @@ROWCOUNT <> @Expected
         THROW 54104, N'Không đủ dòng đã xuất hoặc hàng đã nhập lại.', 1;
 
     -- NGAYCAPNHAT của dòng đã xuất là ngày xuất, không ghi đè khi nhập lại.
-    UPDATE dbo.GIU_HANG_DON_HANG SET NGAY_NHAP_LAI = SYSUTCDATETIME()
-    WHERE MADH = @MADH AND TRANGTHAI = 'DA_XUAT' AND NGAY_NHAP_LAI IS NULL;
-    IF @@ROWCOUNT <> @Expected THROW 54105, N'Không thể xác nhận đủ hàng hoàn.', 1;
+    UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI = SYSUTCDATETIME()
+    WHERE MADH = @MADH AND NGAY_NHAP_LAI IS NULL;
+    IF @@ROWCOUNT <> 1 THROW 54105, N'Không thể xác nhận đủ hàng hoàn.', 1;
 END;
 GO
 GRANT EXECUTE ON dbo.sp_NhapLaiDonOnline TO rl_QuanLy;
@@ -3939,11 +3989,12 @@ FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
 WHERE G.TRANGTHAI = 'DA_XUAT'
 
 UNION ALL
-SELECT G.MASP, DATEADD(hour, 7, G.NGAY_NHAP_LAI), G.MADH,
+SELECT G.MASP, DATEADD(hour, 7, D.NGAY_NHAP_LAI), G.MADH,
     N'Hoàn online', N'Nhập lại hàng hoàn', G.SOLUONG_GIU,
     G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0), 0, 0
 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
-WHERE G.TRANGTHAI = 'DA_XUAT' AND G.NGAY_NHAP_LAI IS NOT NULL;
+JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+WHERE G.TRANGTHAI = 'DA_XUAT' AND D.NGAY_NHAP_LAI IS NOT NULL;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBienDongKho

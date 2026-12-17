@@ -47,8 +47,8 @@ _VALIDATION_FIELD_LABELS = {
     "receiver_name": "Tên người nhận",
     "receiver_phone": "Số điện thoại người nhận",
     "receiver_email": "Email người nhận",
-    "ghn_province_id": "Tỉnh/thành phố",
-    "ghn_ward_id": "Phường/xã",
+    "province_id": "Tỉnh/thành phố",
+    "ward_id": "Phường/xã",
     "address_detail": "Địa chỉ chi tiết",
     "payment_method": "Phương thức thanh toán",
     "start_date": "Ngày bắt đầu",
@@ -151,9 +151,9 @@ def _format_request_validation_errors(errors: list[dict]) -> str:
                 explanation = "phải gồm 9–15 chữ số và có thể bắt đầu bằng dấu +."
             elif field in {"email", "receiver_email"}:
                 explanation = "chưa đúng định dạng. Ví dụ: ten@example.com."
-            elif field == "ghn_province_id":
+            elif field == "province_id":
                 explanation = "chưa đúng mã tỉnh/thành phố."
-            elif field == "ghn_ward_id":
+            elif field == "ward_id":
                 explanation = "chưa đúng mã phường/xã."
             else:
                 explanation = "chưa đúng định dạng."
@@ -421,7 +421,9 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         try:
             db = connect_as_sql_login(username, payload.password)
             principal = read_sql_principal(db, username)
-            session_id, csrf_token, _ = app.state.session_store.create(username, payload.password, principal)
+            session_id, csrf_token, _ = app.state.session_store.create(
+                principal["user"]["username"], payload.password, principal
+            )
             app.state.session_store.clear_login_failures(username, ip)
         except IdentityError as exc:
             raise HTTPException(status_code=403, detail="Tài khoản chưa được cấp quyền hoặc chưa có hồ sơ nhân viên.") from exc

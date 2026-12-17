@@ -42,7 +42,9 @@ class SessionStore:
 
     @staticmethod
     def _principal_json(principal: dict[str, Any]) -> str:
-        return json.dumps(principal, ensure_ascii=False, separators=(",", ":"))
+        # The login is stored once in USERNAME. Never mutate the live principal.
+        user = {key: value for key, value in principal["user"].items() if key != "username"}
+        return json.dumps({**principal, "user": user}, ensure_ascii=False, separators=(",", ":"))
 
     def _connect(self):
         return self._connection_factory()
@@ -130,6 +132,9 @@ class SessionStore:
                 try:
                     password = self._fernet.decrypt(str(row[1]).encode("ascii")).decode("utf-8")
                     principal = json.loads(row[2])
+                    if not isinstance(principal, dict) or not isinstance(principal.get("user"), dict):
+                        raise ValueError("Invalid session principal")
+                    principal["user"]["username"] = row[0]
                 except (InvalidToken, ValueError, TypeError, UnicodeError) as exc:
                     self.revoke(session_id)
                     raise RuntimeError("Không thể giải mã phiên đăng nhập. Kiểm tra BOOKSTORE_SESSION_ENCRYPTION_KEY.") from exc
