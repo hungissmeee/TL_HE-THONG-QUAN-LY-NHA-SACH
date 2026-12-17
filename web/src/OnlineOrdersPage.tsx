@@ -271,15 +271,15 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     }
   }
 
-  async function handleGhn(action: "prepare" | "create" | "sync" | "cancel", shipmentId?: number) {
-    if (!detail) return;
+  async function handleGhn(action: "prepare" | "preview" | "create" | "sync" | "cancel", shipmentId?: number) {
+    if (!detail || saving) return;
     if (action === "prepare" && !window.confirm("Gửi địa chỉ đơn cũ cho GHN để kiểm tra tuyến? Khách vẫn trả đúng tổng đã đặt. Bước này chưa tạo vận đơn.")) return;
     if (action === "cancel" && !window.confirm("Hủy vận đơn GHN và chuyển đơn sang chờ kiểm nhận hàng?")) return;
     if (action === "create" && detail.ghn?.environment === "production" &&
         !window.confirm("Xác nhận thông số kiện hàng và gửi yêu cầu lấy hàng thật cho GHN?")) return;
     const orderCode = detail.header.order_code;
-    const suffix = action === "prepare" ? "/prepare" : action === "create"
-      ? "?previous_shipment_id=" + (detail.shipments[0]?.id ?? 0)
+    const suffix = action === "prepare" ? "/prepare" : action === "create" || action === "preview"
+      ? (action === "preview" ? "/preview" : "") + "?previous_shipment_id=" + (detail.shipments[0]?.id ?? 0)
       : "/" + shipmentId + "/" + action;
     setSaving(true);
     setError("");
@@ -289,6 +289,11 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         "/api/v1/online-orders/" + encodeURIComponent(orderCode) + "/ghn" + suffix,
         {method: "POST"},
       );
+      if (action === "preview") {
+        if (typeof result.carrier_fee !== "number") throw new Error("GHN chưa trả cước dự kiến.");
+        setNotice("GHN báo cước dự kiến " + formatMoney(result.carrier_fee) + ". Chưa tạo vận đơn. Tổng tiền khách trả giữ nguyên.");
+        return;
+      }
       setNotice(action === "prepare" ? "Đã kiểm tra tuyến GHN. Cước dự kiến " + formatMoney(result.carrier_fee ?? 0) :
         action === "create" ? "Đã tạo vận đơn GHN." :
         action === "cancel" && result.ghn_status !== "cancel"
@@ -633,11 +638,18 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                   <p>Kiện ước tính {detail.ghn.weight} g · {detail.ghn.length} × {detail.ghn.width} × {detail.ghn.height} cm
                     · Thu hộ {formatMoney(detail.header.payment_status === "COD_CHO_THU" ? detail.header.total : 0)}</p>
                   {!detail.ghn.ready && <p role="alert">Kiểm tra cấu hình GHN của cửa hàng trước khi xử lý đơn.</p>}
-                  {detail.ghn.ready && detail.header.status === "DANG_GIAO" && detail.permissions.can_prepare &&
+                  {detail.ghn.ready && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) && detail.permissions.can_prepare &&
                     (!detail.shipments.length || detail.shipments[0].status === "DA_HOAN_VE") && (
-                    <button className="primary-button" disabled={saving} onClick={() => void handleGhn("create")}>
-                      Tạo vận đơn GHN
-                    </button>
+                    <>
+                      <button className="secondary-button" disabled={saving} onClick={() => void handleGhn("preview")}>
+                        Xem trước vận đơn GHN
+                      </button>
+                      {detail.header.status === "DANG_GIAO" && (
+                        <button className="primary-button" disabled={saving} onClick={() => void handleGhn("create")}>
+                          Tạo vận đơn GHN
+                        </button>
+                      )}
+                    </>
                   )}
                 </section>
               )}

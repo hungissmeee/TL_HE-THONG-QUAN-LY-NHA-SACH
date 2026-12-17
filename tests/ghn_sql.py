@@ -115,10 +115,28 @@ def check_ghn(case, app):
         code = placed.json()["order_code"]
         base = "/api/v1/online-orders/" + code
         create = base + "/ghn?previous_shipment_id=0"
+        preview = base + "/ghn/preview?previous_shipment_id=0"
         case.assertEqual(warehouse.post(create).status_code, 409)
+        case.assertEqual(warehouse.post(preview).status_code, 409)
+        previews = []
+        def check_preview(method, url, **kwargs):
+            case.assertTrue(url.endswith("/preview"))
+            previews.append(kwargs["json"])
+            return httpx.Response(200, json={"code": 200, "data": {"order_code": "", "total_fee": 22500}})
+
         for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
             response = warehouse.patch(base + "/status", json={"status":status})
             case.assertEqual(response.status_code, 200, response.text)
+            if status in ("DANG_CHUAN_BI", "DANG_GIAO"):
+                with patch("backend.ghn.httpx.request", check_preview):
+                    checked = warehouse.post(preview)
+                case.assertEqual(checked.json(), {"carrier_fee": 22500})
+                current = manager.get(base).json()
+                case.assertEqual(current["shipments"], [])
+                case.assertEqual(current["header"]["status"], status)
+                case.assertEqual(Decimal(str(current["header"]["total"])), 171800)
+                if status == "DANG_CHUAN_BI":
+                    case.assertEqual(warehouse.post(create).status_code, 409)
         manual = warehouse.post(base + "/shipments", json={"carrier_name":"Lạc Việt"})
         case.assertEqual(manual.status_code, 404)
         provider.lose_response = True
@@ -128,6 +146,8 @@ def check_ghn(case, app):
         case.assertEqual(len(provider.orders), 1)
         case.assertEqual(provider.calls[-1][-1]["to_address"], quoted_address)
         case.assertEqual(provider.calls[-1][-1]["cod_amount"], 171800)
+        case.assertEqual(previews, [provider.calls[-1][-1]] * 2)
+        case.assertEqual(warehouse.post(preview).status_code, 409)
         case.assertEqual(warehouse.post(create).status_code, 409)
         first = created.json()["shipment_id"]
         case.assertEqual(warehouse.patch(base + f"/shipments/{first}/status",

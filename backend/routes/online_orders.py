@@ -736,6 +736,13 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
         cursor.close()
 
 
+@router.post("/{order_code}/ghn/preview")
+def preview_ghn_shipment(order_code: str, previous_shipment_id: int = Query(ge=0),
+                         context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_orders.preview_shipment(context.db.get_connection(), order_code, previous_shipment_id)
+
+
 @router.post("/{order_code}/ghn", status_code=201)
 def create_ghn_shipment(order_code: str, previous_shipment_id: int = Query(ge=0),
                         context: AuthenticatedContext = Depends(get_authenticated_context)):

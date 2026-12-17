@@ -1282,7 +1282,7 @@ test("GHN shipments use the provider actions instead of the manual shipping form
     shipping_fee:21800,history:[],ghn_status:"ready_to_pick"};
   await page.route(url=>url.pathname===base,route=>route.fulfill({json:{items:[header],total:1}}));
   await page.route("**"+base+"/"+code,route=>route.fulfill({json:{
-    header,items:[],history:[],payments:[],shipments:actions.length?[shipment]:[],
+    header,items:[],history:[],payments:[],shipments:actions.includes("?previous_shipment_id=0")?[shipment]:[],
     ghn:{ready:true,environment:"staging",weight:450,length:28,width:22,height:4},
     permissions:{can_manage:true,can_prepare:true},
   }}));
@@ -1290,6 +1290,10 @@ test("GHN shipments use the provider actions instead of the manual shipping form
     expect(route.request().method()).toBe("POST");
     const path=route.request().url().split("/ghn")[1];
     actions.push(path);
+    if(path.startsWith("/preview?")){
+      if(actions.length===1) return route.fulfill({status:503,json:{detail:"GHN không lấy được thông tin kho khi xem trước vận đơn."}});
+      return route.fulfill({json:{carrier_fee:22500}});
+    }
     if(path.endsWith("/cancel")){
       shipment.ghn_status="cancel";shipment.status="DA_HOAN_VE";header.status="YEU_CAU_HOAN_TRA";
     }
@@ -1301,6 +1305,14 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   const dialog=page.getByRole("dialog");
   await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/171[.,]800/);
   await expect(dialog.getByLabel("Mã vận đơn nội bộ")).toHaveCount(0);
+  const preview=dialog.getByRole("button",{name:"Xem trước vận đơn GHN"});
+  await preview.click();
+  await expect(dialog.getByRole("alert")).toContainText("GHN không lấy được thông tin kho");
+  await preview.click();
+  await expect(dialog.getByRole("status")).toContainText(/22[.,]500.*Chưa tạo vận đơn/);
+  await expect(dialog.getByText(/Kiện ước tính/)).toContainText(/171[.,]800/);
+  await expect(dialog.getByText("Chưa tạo vận đơn cho đơn hàng này.")).toBeVisible();
+  expect(actions).toEqual(["/preview?previous_shipment_id=0","/preview?previous_shipment_id=0"]);
   await dialog.getByRole("button",{name:"Tạo vận đơn GHN"}).click();
   await expect(dialog.getByText("Mã vận đơn GHN: GHN-CI")).toBeVisible();
   await expect(dialog.getByRole("button",{name:"Sửa thông tin vận đơn"})).toHaveCount(0);
@@ -1309,5 +1321,5 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   page.once("dialog",prompt=>prompt.accept());
   await dialog.getByRole("button",{name:"Hủy vận đơn GHN"}).click();
   await expect(dialog.getByText("Đã hủy vận đơn",{exact:true})).toBeVisible();
-  expect(actions).toEqual(["?previous_shipment_id=0","/1/sync","/1/cancel"]);
+  expect(actions.slice(2)).toEqual(["?previous_shipment_id=0","/1/sync","/1/cancel"]);
 });

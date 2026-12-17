@@ -29,6 +29,7 @@ SHOP_LIST = "/v2/shop/all"
 SHOP_REGISTER = "/v2/shop/register"
 FEE_PATH = "/v2/shipping-order/fee"
 PREVIEW_PATH = "/v2/shipping-order/preview"
+CREATE_PATH = "/v2/shipping-order/create"
 SERVICES_PATH = "/v2/shipping-order/available-services"
 logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
@@ -41,7 +42,7 @@ OPERATIONS = {
     "/v3/master-data/ward/all-by-province-id": "tra phường/xã",
     SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
     FEE_PATH: "tính phí",
-    "/v2/shipping-order/create": "tạo vận đơn",
+    CREATE_PATH: "tạo vận đơn",
     PREVIEW_PATH: "xem trước vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
     "/v2/switch-status/cancel": "hủy vận đơn",
@@ -112,6 +113,19 @@ class RejectedRequest(HTTPException):
         code = result.get("code_message")
         code = code.strip() if isinstance(code, str) else ""
         self.ghn_code = code if len(code) <= 80 and re.fullmatch(r"[A-Z]+(?:_[A-Z0-9]+)+|UNAUTHORIZED", code) else None
+        # Staging uses SERVER_ERR_COMMON for several unrelated failures. Never
+        # retain free-form carrier messages, which may contain contact details.
+        message = result.get("message")
+        self.warehouse_error = (
+            path in (CREATE_PATH, PREVIEW_PATH) and status == 400
+            and self.ghn_code in ("SERVER_ERR_COMMON", "SERVER_ERROR_COMMON")
+            and isinstance(message, str)
+            and "không lấy được thông tin kho" in unicodedata.normalize("NFC", message).casefold()
+        )
+        if self.warehouse_error:
+            super().__init__(503, f"GHN không lấy được thông tin kho khi {self.operation}. "
+                             "Kiểm tra kho lấy hàng và kho nhận hoàn trên GHN theo đúng Shop ID.")
+            return
         super().__init__(*_rejection(path, status, result))
 
 
@@ -140,6 +154,8 @@ def _rejection(path, status, result) -> tuple[int, str]:
         return 502, f"GHN từ chối xác thực khi {action} (HTTP {status}). Nhà sách cần kiểm tra quyền truy cập."
     if code == "PHONE_INVALID" and path == SHOP_REGISTER:
         return 422, "GHN từ chối số điện thoại của kho. Hãy kiểm tra lại số liên hệ."
+    if code == "PHONE_INVALID" and path in (CREATE_PATH, PREVIEW_PATH):
+        return 422, f"GHN từ chối số điện thoại khi {action}. Kiểm tra số liên hệ của kho và người nhận."
     if code in ("SEND_WARD_IS_INVALID", "RECEIVE_WARD_IS_INVALID"):
         return 422, (f"GHN chưa xác định được phường/xã trên tuyến này khi {action}. "
                      "Kiểm tra phường/xã và địa chỉ chi tiết. Nếu đã đúng, vui lòng liên hệ nhà sách.")
@@ -149,7 +165,7 @@ def _rejection(path, status, result) -> tuple[int, str]:
         return 422, f"GHN không có tuyến phù hợp khi {action}. Hãy kiểm tra địa chỉ giao hàng."
     if code == "SERVICE_NOT_FOUND_CONFIG_FEE":
         return 503, f"GHN chưa có bảng giá cho tuyến này khi {action}. Vui lòng liên hệ nhà sách."
-    if status >= 500 or code == "SERVER_ERROR_COMMON":
+    if status >= 500 or code in ("SERVER_ERROR_COMMON", "SERVER_ERR_COMMON"):
         return 502, f"Máy chủ GHN gặp lỗi khi {action}. Vui lòng thử lại sau."
     if code == "USER_ERR_COMMON":
         return 502, f"GHN báo dữ liệu không hợp lệ khi {action} (USER_ERR_COMMON)."
@@ -531,17 +547,20 @@ def shipment_receiver(name, phone, street, ward, province):
                 to_address=delivery_address(street, ward, province))
 
 
+def _preview_price(data):
+    price = data.get("total_fee")
+    if data.get("order_code") != "" or type(price) is not int or price < 0:
+        raise InvalidResponse()
+    return price
+
+
 def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=None):
     """GHN preview uses the same two-level names and body as dispatch. It never creates a shipment."""
     budget = budget or FeeBudget()
 
     def fetch(cod):
         body = shipment_body(receiver, package, cod)
-        data = request(config, PREVIEW_PATH, body=body, budget=budget)
-        price = data.get("total_fee")
-        if data.get("order_code") != "" or type(price) is not int or price < 0:
-            raise InvalidResponse()
-        return price
+        return _preview_price(request(config, PREVIEW_PATH, body=body, budget=budget))
 
     return _price_with_cod(fetch, subtotal, payment_method)
 
@@ -748,9 +767,24 @@ def shipment_body(receiver, package, cod):
     }
 
 
-def create(config, client_code, receiver, package, cod):
+def _staff_request(config, path, client_code, receiver, package, cod):
     body = {**shipment_body(receiver, package, cod), "client_order_code": client_code}
-    data = request(config, "/v2/shipping-order/create", body=body)
+    try:
+        return request(config, path, body=body)
+    except RejectedRequest as exc:
+        logger.warning("[GHN] Admin | %s | %s | HTTP %s | code_message = %s | warehouse_error=%s",
+                       config.environment, exc.operation, exc.http_status,
+                       exc.ghn_code or "không có mã chuẩn", exc.warehouse_error)
+        raise
+
+
+def preview_shipment(config, client_code, receiver, package, cod):
+    """Use the order's agreed COD, including shipping. Do not recalculate the buyer's total."""
+    return _preview_price(_staff_request(config, PREVIEW_PATH, client_code, receiver, package, cod))
+
+
+def create(config, client_code, receiver, package, cod):
+    data = _staff_request(config, CREATE_PATH, client_code, receiver, package, cod)
     code, fee = data.get("order_code"), data.get("total_fee")
     if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:
         raise InvalidResponse()

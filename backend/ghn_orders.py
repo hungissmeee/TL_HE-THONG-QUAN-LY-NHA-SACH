@@ -145,7 +145,7 @@ def prepare_legacy(db, code):
     return {"prepared": True, "carrier_fee": fee}
 
 
-def _dispatch_snapshot(cursor, config, order_code, previous_id):
+def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False):
     cursor.execute("""
         SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
                D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, DG.TINH_THANH, DG.PHUONG_XA,
@@ -157,7 +157,10 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id):
         WHERE D.MADH = ? AND H.SHOP_ID = ? AND DG.MOI_TRUONG = ?;
     """, order_code, config.shop_id, config.environment)
     row = cursor.fetchone()
-    if not row or row[1] != "DANG_GIAO" or row[2] not in {"COD_CHO_THU", "THANH_CONG"}:
+    allowed = {"DANG_CHUAN_BI", "DANG_GIAO"} if preview else {"DANG_GIAO"}
+    if not row or row[1] not in allowed or row[2] not in {"COD_CHO_THU", "THANH_CONG"}:
+        if preview:
+            raise HTTPException(409, "Chỉ kiểm tra vận đơn GHN đang chuẩn bị hoặc đã xuất kho, đúng cửa hàng và đủ điều kiện thanh toán.")
         raise HTTPException(409, "Cần đơn GHN đã xuất kho, thanh toán hợp lệ và đúng cửa hàng, môi trường.")
     cursor.execute("""
         SELECT TOP (1) MAVD, TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
@@ -171,6 +174,13 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id):
                   insurance_value=row[13], service_type_id=2)
     cod = int(row[6]) if row[2] == "COD_CHO_THU" else 0
     return f"BH-{row[0]}-{previous_id}", receiver, parcel, cod
+
+
+def preview_shipment(db, order_code, previous_id):
+    config = ghn.require_config()
+    with transaction(db) as cursor:
+        snapshot = _dispatch_snapshot(cursor, config, order_code, previous_id, preview=True)
+    return {"carrier_fee": ghn.preview_shipment(config, *snapshot)}
 
 
 def create_shipment(db, order_code, previous_id):
