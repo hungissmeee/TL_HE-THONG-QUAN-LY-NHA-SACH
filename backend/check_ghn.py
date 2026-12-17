@@ -128,12 +128,17 @@ def missing_pickup_fields(shop: dict) -> list[str]:
     return missing
 
 
+def service_available(config: ghn.Config, district: int, route: dict, service: int) -> bool:
+    services = ghn.request(config, ghn.SERVICES_PATH, body={
+        "shop_id": config.shop_id, "from_district": district, **route,
+    })
+    return any(item.get("service_type_id") == service for item in services)
+
+
 def check_services(config: ghn.Config, district: int, route: dict, service: int) -> None:
     print("[GHN] Đang kiểm tra dịch vụ từ kho đã đăng ký đến địa chỉ mẫu.")
     try:
-        services = ghn.request(config, ghn.SERVICES_PATH, body={
-            "shop_id": config.shop_id, "from_district": district, **route,
-        })
+        available = service_available(config, district, route, service)
     except HTTPException as exc:
         # A secondary check must not hide the result of the fee endpoint used by checkout.
         if isinstance(exc, ghn.RejectedRequest) and exc.http_status in (401, 403, 429):
@@ -142,7 +147,7 @@ def check_services(config: ghn.Config, district: int, route: dict, service: int)
         if isinstance(exc, ghn.RejectedRequest):
             print_rejection(exc)
         return
-    if any(item.get("service_type_id") == service for item in services):
+    if available:
         print("[GHN] GHN có dịch vụ hàng nhẹ cho tuyến mẫu.")
     else:
         print("[GHN] GHN chưa liệt kê dịch vụ hàng nhẹ cho tuyến mẫu. Kiểm tra địa chỉ kho và bảng giá trên GHN.")
@@ -231,11 +236,26 @@ HUE_SPELLINGS = {
 }
 
 
+def _service_probe(config, district, route, service):
+    """Test GHN's mapping of the original address independently of the price."""
+    if district is None:
+        return "NO_PICKUP_DISTRICT"
+    try:
+        return "OK" if service_available(config, district, route, service) else "NOT_LISTED"
+    except ghn.RejectedRequest as exc:
+        # A mapping error on available-services does not prove that fee will fail.
+        if exc.http_status != 400 or exc.status_code != 422:
+            raise
+        return exc.ghn_code or f"HTTP_{exc.http_status}"
+
+
 def check_hue_routes(config: ghn.Config) -> bool:
     """Compare the same parcel at six public addresses without touching customer data."""
     if config.environment != "staging":
         raise SetupError("Chỉ thử các tuyến Huế mẫu trên staging.")
     package = ghn.parcel(1, Decimal(150000))
+    shop = check_shop(config)
+    district = None if "district_id" in missing_pickup_fields(shop) else int(shop["district_id"])
     print("[GHN] Huế | staging | COD mẫu | Không tạo vận đơn.")
     ok = True
     for name, street in HUE_ROUTES:
@@ -244,6 +264,8 @@ def check_hue_routes(config: ghn.Config) -> bool:
         try:
             location = ghn.named_location(config, "Huế", label, ward_spellings=HUE_SPELLINGS.get(name, ()))
             label = f"{location.ward} | ward_id={location.ward_id}"
+            services = _service_probe(config, district, location.route(street), package["service_type_id"])
+            label += f" | services={services}"
             try:
                 fee, result = ghn.price_destination(config, location, street, package, 150000, "COD")
                 print(f"[GHN] {label} | fee={fee} | format={result.spelling}")

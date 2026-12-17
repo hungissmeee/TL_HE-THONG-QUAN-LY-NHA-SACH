@@ -30,6 +30,7 @@ class HueGhn:
         self.accept_fee_text = None
         self.accept_preview_text = None
         self.pickup_lookups = 0
+        self.services = []
 
     def __call__(self, method, url, *, params, json, headers, **kwargs):
         if "/master-data/" in url:
@@ -51,6 +52,13 @@ class HueGhn:
         elif url.endswith("/shop/all"):
             self.pickup_lookups += 1
             data = {"shops": [{"_id": 12345, "status": 1, "district_id": 11, "ward_code": "055"}]}
+        elif url.endswith("/available-services"):
+            assert json["shop_id"] == 12345 and json["from_district"] == 11
+            assert json["is_new_to_address"] is True and "to_district" not in json
+            self.services.append(json)
+            if json["to_ward_id_v2"] in self.rejected_wards:
+                return httpx.Response(400, json={"code": 400, "code_message": "WARD_IS_INVALID"})
+            data = [{"service_type_id": 2}]
         elif url.endswith("/fee"):
             assert json["is_new_to_address"] is True
             assert "to_district_id" not in json and "to_ward_code" not in json
@@ -336,7 +344,12 @@ class HueTests(unittest.TestCase):
         with patch("sys.stdout", new_callable=io.StringIO) as output:
             self.assertEqual(check_ghn.main(["--hue-routes"]), 0)
             message = output.getvalue()
-            self.assertEqual(message.count("fee=26000"), 3)
+            self.assertEqual(message.count("services=OK | fee=26000"), 3)
+            self.assertEqual(message.count("services=WARD_IS_INVALID | fee=SEND_WARD_IS_INVALID"), 3)
+            self.assertEqual(len(self.provider.services), 6)
+            for body in self.provider.services:
+                first = next(f for f in self.provider.fees if f["to_ward_id_v2"] == body["to_ward_id_v2"])
+                self.assertEqual(body["to_address_v2"], first["to_address_v2"])
             self.assertEqual(message.count("preview=26000"), 3)
             for ward, street in check_ghn.HUE_ROUTES:
                 self.assertIn("Phường " + ward, message)

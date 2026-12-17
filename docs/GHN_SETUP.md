@@ -43,7 +43,9 @@ python -m backend.check_ghn --hue-routes
 
 Lệnh lấy mã phường đang hoạt động từ danh mục GHN và thử cùng một kiện COD tại sáu [địa chỉ công khai của thành phố Huế](https://hue.gov.vn/Portals/0/Uploads/00.00.H57/Nam2025/Thang6/00.00.H57_237_TB_UBND_2025_PL6.pdf). Nếu lỗi phường/xã, lệnh thử thêm API xem trước với người nhận mẫu. Lệnh không dùng dữ liệu khách hàng, không cần SQL và không tạo đơn. Kết quả chỉ áp dụng cho từng địa chỉ mẫu tại thời điểm thử.
 
-Mỗi dòng ghi `ward_id`, `fee` và, nếu có, `preview`. Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, `format` cho biết cách viết được chấp nhận. `original` dùng tên gốc, `city` dùng “Thành phố Huế”, `tp` dùng “TP. Huế”, còn `number` dùng “Thành phố Huế” và thay đổi tiền tố “Số” trước số nhà. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
+Mỗi dòng ghi `ward_id`, `services`, `fee` và, nếu có, `preview`. Cột `services` gọi [Lấy dịch vụ](https://developer.ghn.vn/vi/docs/master-data/get-service) một lần cho địa chỉ gốc trước khi thử phí. `OK` cho biết có dịch vụ hàng nhẹ, `NOT_LISTED` là không thấy dịch vụ này, `NO_PICKUP_DISTRICT` là thiếu mã quận/huyện của kho, còn `WARD_IS_INVALID` cho biết GHN không xác định được quận/huyện từ địa chỉ mới. Đây là phép so sánh riêng trong lệnh kiểm tra, không dùng kết quả này để tính tiền hoặc chặn lấy phí trên web.
+
+Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, `format` cho biết cách viết được chấp nhận. `original` dùng tên gốc, `city` dùng “Thành phố Huế”, `tp` dùng “TP. Huế”, còn `number` dùng “Thành phố Huế” và thay đổi tiền tố “Số” trước số nhà. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
 
 ## Cài đặt trên môi trường thử nghiệm
 
