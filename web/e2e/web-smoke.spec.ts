@@ -1535,3 +1535,104 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   expect(prepares).toBe(1);
   expect(actions).toEqual(["sync","return"]);
 });
+
+test("managers filter pending work across pages, search and order statuses", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.clock.setFixedTime(new Date("2026-12-15T10:17:00Z"));
+  const base = "/api/v1/online-orders";
+  const row = {
+    created_at: "2026-12-15T09:00:00Z", status: "DANG_CHUAN_BI", payment_status: "COD_CHO_THU",
+    receiver_name: "Khách thử nghiệm", total: 171800, carrier_name: "GHN", tracking_code: "GHN-CI",
+  };
+  await page.route(url => url.pathname === base, route => {
+    const query = new URL(route.request().url()).searchParams;
+    const queue = query.get("queue");
+    const offset = query.get("offset");
+    const order = {
+      ...row, order_code: ["DH", queue ?? "all", offset, query.get("keyword"), query.get("status")].filter(Boolean).join("-"),
+      waiting_since: queue ? "2026-12-15T10:00:00Z" : null,
+      ghn_synced_at: queue === "cancel" ? "2026-12-15T10:15:00Z" : null,
+    };
+    if (queue !== "cancel") Object.assign(order, { status: "DA_HUY", payment_status: "CHO_HOAN_TIEN" });
+    return route.fulfill({ json: { items: [order], total: queue === "cancel" ? 26 : 1 } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  const queue = page.getByRole("combobox", { name: "Việc cần xử lý" });
+  const status = page.getByRole("combobox", { name: "Trạng thái đơn hàng" });
+  await queue.selectOption({ label: "Chờ GHN xác nhận hủy" });
+  const pending = page.getByRole("button", { name: /DH-cancel-0/ });
+  await expect(pending).toContainText("Đã chờ 17 phút");
+  await expect(pending).toContainText("Đồng bộ GHN gần nhất lúc");
+  await page.getByRole("button", { name: "Tiếp", exact: true }).click();
+  await expect(page.getByText("DH-cancel-25")).toBeVisible();
+  await queue.selectOption({ label: "Chờ kiểm nhận và nhập lại" });
+  await expect(page.getByText("DH-restock-0")).toBeVisible();
+  await expect(page.getByText("Chưa ghi nhận lần đồng bộ GHN")).toBeVisible();
+  await status.selectOption("DA_HUY");
+  await page.getByPlaceholder(/Tìm mã đơn/).fill("  sach  ");
+  await queue.selectOption({ label: "Chờ hoàn tiền" });
+  await expect(page.getByText("DH-refund-0-sach-DA_HUY")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(queue).toBeInViewport();
+  expect(await page.locator(".online-orders-page").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(page.getByText("DH-all-0")).toBeVisible();
+  await expect(page.locator(".order-wait")).toHaveCount(0);
+});
+
+test("warehouse users cannot select manager work queues", async ({ page }) => {
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    ...manager, user: { ...manager.user, username: "KHO", role: "Nhân viên kho" }, permissions: ["home", "online_orders"],
+  } }));
+  await page.route(url => url.pathname === "/api/v1/online-orders", route =>
+    route.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Trạng thái đơn hàng" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Việc cần xử lý" })).toHaveCount(0);
+});
+
+test("explicit GHN refusal leaves the order open and shows guidance after reopening", async ({ page }) => {
+  await mockManagerSession(page);
+  const base = "/api/v1/online-orders", code = "DH-REFUSED", path = base + "/" + code;
+  const header = { order_code: code, created_at: "2026-12-15T09:00:00Z", status: "DANG_CHUAN_BI",
+    payment_status: "COD_CHO_THU", receiver_name: "Khách thử nghiệm", subtotal: 150000, discount: 0,
+    shipping_fee: 21800, total: 171800 };
+  const shipment = { id: 1, carrier_name: "GHN", tracking_code: "GHN1", status: "CHO_LAY_HANG",
+    shipping_fee: 21800, history: [], ghn_status: "ready_to_pick", ghn_actions: [] };
+  let requests = 0;
+  await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
+  await page.route("**" + path, route => route.fulfill({ json: {
+    header, items: [], history: [], payments: [], shipments: [shipment],
+    ghn: { ready: true, environment: "staging", dispatched: true, weight: 450, length: 28, width: 22, height: 4 },
+    permissions: { can_manage: true, can_prepare: true, can_cancel: true },
+  } }));
+  await page.route("**" + path + "/cancel", route => {
+    requests++;
+    Object.assign(header, { cancellation_refused_at: "2026-12-15T10:00:00Z" });
+    return route.fulfill({ status: 409, json: { detail: "GHN chưa chấp nhận yêu cầu hủy vận đơn." } });
+  });
+  await page.route("**" + path + "/ghn/1/sync", route => {
+    Object.assign(shipment, { ghn_synced_at: "2026-12-15T10:02:00Z" });
+    return route.fulfill({ json: { updated: false, ghn_status: "ready_to_pick" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  const open = page.getByRole("button", { name: /DH-REFUSED/ });
+  await open.click();
+  const dialog = page.getByRole("dialog");
+  const cancel = dialog.getByRole("button", { name: "Hủy đơn hàng", exact: true });
+  await cancel.click();
+  await dialog.getByLabel("Lý do hủy đơn hàng").fill("Sách bị hỏng.");
+  await dialog.getByRole("button", { name: "Xác nhận hủy đơn" }).click();
+  await expect(dialog.getByText(/GHN đã từ chối yêu cầu hủy lúc/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Đóng chi tiết đơn hàng" }).click();
+  await open.click();
+  await expect(dialog.getByText(/kiểm tra nguyên nhân với GHN/)).toBeVisible();
+  await expect(dialog.getByText("Sách bị hỏng.")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Đồng bộ GHN" }).click();
+  await expect(dialog.getByText(/Đồng bộ GHN gần nhất lúc/)).toBeVisible();
+  await expect(cancel).toBeEnabled();
+  expect(requests).toBe(1);
+});

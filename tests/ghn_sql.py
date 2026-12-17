@@ -107,6 +107,22 @@ def _alerts(case, client):
     return {item["kind"]: item["order_code"] for item in alerts}
 
 
+def _queue(case, client, kind, code, *, expected=1, **filters):
+    listing = client.get("/api/v1/online-orders", params={"queue": kind, "keyword": code, **filters})
+    case.assertEqual(listing.status_code, 200, listing.text)
+    result = listing.json()
+    case.assertEqual(result["total"], expected)
+    case.assertEqual(result["alerts"], [])
+    rows = result["items"]
+    if not expected or filters.get("offset"):
+        case.assertEqual(rows, [])
+        return None
+    case.assertEqual([row["order_code"] for row in rows], [code])
+    case.assertTrue(rows[0]["waiting_since"].endswith(("Z", "+00:00")))
+    case.assertNotIn("cancellation_reason", rows[0])
+    return rows[0]
+
+
 def _recover_after_sql_failure(case, provider, warehouse, manager, code):
     db = case.database
     base = "/api/v1/online-orders/" + code
@@ -388,7 +404,12 @@ def check_ghn(case, app):
 
         with patch("backend.ghn.httpx.request", reject_cancel):
             case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
-        case.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
+        refused = manager.get(base).json()
+        case.assertTrue(refused["permissions"]["can_cancel"])
+        case.assertTrue(refused["header"]["cancellation_refused_at"].endswith(("Z", "+00:00")))
+        case.assertIsNone(warehouse.get(base).json()["header"]["cancellation_refused_at"])
+        case.assertIsNone(refused["header"]["cancellation_reason"])
+        _queue(case, manager, "cancel", code, expected=0)
         case.assertIsNone(shop.get(store + "/orders/" + code).json()["cancellation_reason"])
         sync = base + f"/ghn/{first}/sync"
         _interrupt_before_post(case, provider, manager, base, decision, code)
@@ -399,11 +420,23 @@ def check_ghn(case, app):
         case.assertTrue(pending["header"]["cancellation_pending"])
         case.assertEqual(pending["header"]["cancellation_reason"], reason)
         case.assertIsNotNone(pending["header"]["cancellation_requested_at"])
+        case.assertIsNone(pending["header"]["cancellation_refused_at"])
+        synced = pending["shipments"][0]["ghn_synced_at"]
+        case.assertTrue(synced.endswith(("Z", "+00:00")))
+        recent = _queue(case, manager, "cancel", code, status="DANG_CHUAN_BI", limit=1)
+        case.assertEqual(recent["waiting_since"], pending["header"]["cancellation_requested_at"])
+        case.assertEqual(recent["ghn_synced_at"], synced)
+        _queue(case, manager, "cancel", code, offset=1, limit=1)
+        _queue(case, manager, "cancel", code, expected=0, status="DA_HUY")
+        _queue(case, manager, "cancel", code, expected=0, end_date="2001-01-01")
+        _queue(case, manager, "restock", code, expected=0)
+        case.assertEqual(warehouse.get("/api/v1/online-orders?queue=cancel").status_code, 403)
         case.assertNotIn("cancel", _alerts(case, manager))
         db.cursor().execute("""
             UPDATE dbo.YEU_CAU_HUY_DON SET NGAY_YEU_CAU=DATEADD(minute,-16,SYSUTCDATETIME()) WHERE MADH=?;
         """, code)
         case.assertEqual(_alerts(case, manager)["cancel"], code)
+        case.assertLess(_queue(case, manager, "cancel", code)["waiting_since"], recent["waiting_since"])
         case.assertEqual(_alerts(case, warehouse), {})
         warehouse_header = warehouse.get(base).json()["header"]
         case.assertTrue(warehouse_header["cancellation_pending"])
@@ -425,6 +458,7 @@ def check_ghn(case, app):
             with patch("backend.ghn.httpx.request", return_value=invalid):
                 case.assertEqual(manager.post(sync).status_code, 502)
             case.assertTrue(manager.get(base).json()["header"]["cancellation_pending"])
+        case.assertEqual(manager.get(base).json()["shipments"][0]["ghn_synced_at"], synced)
         _race_confirmation(case, provider, shop, manager, sync, created.json())
         transitions = db.cursor().execute("""
             SELECT TRANGTHAI_MOI, NGUOI_CAP_NHAT FROM dbo.LICH_SU_DON_HANG
@@ -439,6 +473,9 @@ def check_ghn(case, app):
         alerts = _alerts(case, manager)
         case.assertNotIn("cancel", alerts)
         case.assertEqual(alerts["restock"], code)
+        _queue(case, manager, "cancel", code, expected=0)
+        _queue(case, manager, "refund", code, expected=0)
+        case.assertGreater(_queue(case, manager, "restock", code)["ghn_synced_at"], synced)
         case.assertEqual(current["header"]["payment_status"], "THAT_BAI")
         case.assertFalse(current["permissions"]["can_cancel"])
         case.assertEqual(current["shipments"][0]["ghn_status"], "cancel")
@@ -451,6 +488,7 @@ def check_ghn(case, app):
         case.assertEqual(manager.post(base + "/reconcile", json=inspection).status_code, 409)
         case.assertFalse(manager.get(base).json()["header"]["awaiting_restock"])
         case.assertNotIn("restock", _alerts(case, manager))
+        _queue(case, manager, "restock", code, expected=0)
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 4)
         public = shop.get(store + "/orders/" + code)
         case.assertEqual(public.json()["cancellation_reason"], reason)

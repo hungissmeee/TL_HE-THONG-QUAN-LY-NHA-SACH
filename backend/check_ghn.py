@@ -40,10 +40,13 @@ def missing_access(cursor) -> list[str]:
                HAS_PERMS_BY_NAME(N'dbo.GHN_DON_HANG', N'OBJECT', N'INSERT'),
                HAS_PERMS_BY_NAME(N'dbo.GHN_VAN_DON', N'OBJECT', N'SELECT'),
                HAS_PERMS_BY_NAME(N'dbo.sp_DongBoGHN', N'OBJECT', N'EXECUTE'),
-               HAS_PERMS_BY_NAME(N'dbo.vw_LyDoHuyDon', N'OBJECT', N'SELECT');
+               HAS_PERMS_BY_NAME(N'dbo.vw_LyDoHuyDon', N'OBJECT', N'SELECT'),
+               CASE WHEN COL_LENGTH(N'dbo.GHN_VAN_DON', N'DONG_BO_LAN_CUOI') IS NOT NULL
+                     AND COL_LENGTH(N'dbo.GHN_VAN_DON', N'TU_CHOI_HUY_LAN_CUOI') IS NOT NULL THEN 1 ELSE 0 END;
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",
-                   "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "vw_LyDoHuyDon (SELECT)")
+                   "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "vw_LyDoHuyDon (SELECT)",
+                   "thời điểm đồng bộ và từ chối hủy GHN (P1.1)")
     missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
     if not ghn_orders.location_storage_ready(cursor):
         missing.append("mã tỉnh và phường/xã GHN v3")

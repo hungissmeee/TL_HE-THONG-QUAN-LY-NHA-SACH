@@ -31,7 +31,8 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cho 
 ### Giao diện
 
 - Shop: trang chủ, danh mục, tìm kiếm, chi tiết sản phẩm, giỏ hàng, checkout, tài khoản, địa chỉ, đơn hàng, tracking, tra cứu khách vãng lai và nút khách hàng chủ động hoàn tất đơn đã giao.
-- Admin: các phân hệ quản trị hiện tại và danh sách/chi tiết đơn online, xử lý đơn, tạo, hủy và đồng bộ vận đơn GHN, theo dõi hành trình và xác nhận COD. Nhân viên không có thao tác hoàn tất đơn thủ công.
+- Admin tự xin mã GHN khi chuẩn bị hàng, hỗ trợ in nhãn A5, đồng bộ vận đơn và đối soát COD. Quản lý hoặc Admin hủy đơn kèm lý do. Khi còn chờ lấy hàng, lý do chỉ hiện cho khách sau khi GHN xác nhận hủy.
+- P1.1 đã bổ sung [ba bộ lọc việc cần xử lý](GHN_SETUP.md#lọc-đơn-cần-xử-lý), thời gian chờ, lần đồng bộ GHN gần nhất và hướng xử lý khi bị từ chối hủy. CSDL đang dùng cần [cập nhật P1.1](ONLINE_DATABASE_SETUP.md#cập-nhật-p11).
 - Caddy phục vụ Shop và Admin qua HTTPS; Admin truy cập tại `/admin/`, dịch vụ nội bộ bind `127.0.0.1:12345`.
 
 ## Các hạng mục cần tiếp tục
@@ -47,7 +48,7 @@ Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cho 
 
 ### P1 – hoàn thiện nghiệp vụ thương mại
 
-1. Bổ sung số đo đóng gói thực tế theo sản phẩm và in tem GHN.
+1. Bổ sung số đo đóng gói thực tế theo sản phẩm khi báo giá, xem trước và tạo vận đơn.
 2. Hậu mãi đơn online: yêu cầu đổi/trả, duyệt, kiểm tra hàng hoàn, cập nhật tồn và ghi nhận hoàn tiền có mã tham chiếu đối soát.
 3. Tài khoản khách: xác minh email, quên/đặt lại mật khẩu, cập nhật hồ sơ và quy trình khóa/mở tài khoản.
 4. Voucher online: mã khuyến mãi, điều kiện, thời hạn, hạn mức, số lượt và chống áp dụng trùng.

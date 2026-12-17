@@ -154,6 +154,20 @@ Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn
 - Chỉ khi đơn đã hủy, khách mới thấy lý do trong chi tiết đơn hoặc trang tra cứu. Đơn đã hủy không thể mở lại hay cấp vận đơn khác. Khách muốn mua tiếp cần đặt đơn mới.
 - Khi hàng đã xuất, quản lý kiểm đủ hàng có thể bán lại rồi chọn **Kiểm nhận và nhập lại kho** một lần. Với đơn GHN tự hủy hoặc hoàn về ngoài quy trình trên, kiểm tra đơn ở **Chờ kiểm nhận hàng hoàn** rồi bấm **Hủy đơn hàng** và ghi lý do. Đơn đã thu tiền chuyển sang chờ hoàn tiền. Kiểm tra và thực hiện hoàn tiền trước khi ghi nhận đối soát.
 
+### Lọc đơn cần xử lý
+
+Trong **Đơn hàng online**, Quản lý và Admin chọn một nhóm ở ô **Tất cả công việc**. Có thể lọc thêm theo trạng thái và tìm theo mã đơn, tên hoặc số điện thoại. Đơn chờ lâu nhất hiện trước. Chọn **Xóa bộ lọc** để trở lại tổng quan.
+
+| Nhóm | Thời gian chờ và cách xử lý |
+| --- | --- |
+| Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu, kể cả khi chưa đủ 15 phút để hiện cảnh báo. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
+| Chờ kiểm nhận và nhập lại | Tính từ khi vận đơn chuyển sang đã hoàn về, gồm cả hủy trước lấy hàng đã xuất kho. Nếu đơn còn chờ xử lý hàng hoàn, chốt hủy trước khi nhập lại. |
+| Chờ hoàn tiền | Tính từ khi giao dịch chuyển sang chờ hoàn, kể cả IPN đến muộn. Chỉ xác nhận khi đã hoàn đủ tiền và có chứng từ. |
+
+Đơn có thể cùng lúc chờ kiểm nhận và chờ hoàn tiền. Đối soát một việc không làm mất việc còn lại. Nếu dữ liệu cũ thiếu lịch sử, hệ thống dùng mốc cập nhật đơn hoặc ngày đặt để xếp thứ tự.
+
+**Đồng bộ GHN gần nhất** là lúc BookHub lưu kết quả tra cứu hợp lệ, kể cả khi trạng thái giữ nguyên. Tra cứu lỗi, sai vận đơn hoặc trả về dữ liệu cũ hơn không làm mới mốc này. Khi GHN từ chối hủy rõ ràng và đơn còn chờ lấy hàng, chi tiết đơn hiển thị thời điểm từ chối cho Quản lý và Admin. Kiểm tra lại với GHN trước khi quyết định xử lý tiếp.
+
 ### Khôi phục mã vận đơn sau khi xuất kho
 
 Nếu GHN đã cấp mã nhưng mất kết nối hoặc SQL Server chưa ghi được kết quả, **Kiểm tra mã GHN** sẽ [tra theo mã yêu cầu ban đầu](https://developer.ghn.vn/vi/docs/order/info-by-client-code) và [đọc cước vận đơn](https://developer.ghn.vn/vi/docs/order/fee). BookHub chỉ gửi GET đến GHN. Thao tác này không yêu cầu lấy hàng lần nữa, không trừ tồn và không đổi phí khách đã trả.

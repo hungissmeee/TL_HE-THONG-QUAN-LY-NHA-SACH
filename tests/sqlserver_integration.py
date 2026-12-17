@@ -91,6 +91,10 @@ def execute_file(connection, relative_path: str, replacements: dict[str, str] | 
 class BookHubSqlServerIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # The fixtures use EXECUTE AS and SET NOEXEC. Some unixODBC versions
+        # retain those settings across pooled connections, including role switches.
+        cls.addClassCleanup(setattr, pyodbc, "pooling", pyodbc.pooling)
+        pyodbc.pooling = False
         deadline = time.monotonic() + 180
         last_error = None
         while time.monotonic() < deadline:
@@ -2044,6 +2048,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(client.get(ipn, params=callback).json()["RspCode"], "02")
             self.assertEqual(client.get(polling).json()["payment_status"], "CHO_HOAN_TIEN")
             self.assertIn("refund", [a["kind"] for a in manager.get("/api/v1/online-orders").json()["alerts"]])
+            refund_filter = {"queue": "refund", "keyword": order_code, "status": "DA_HUY"}
+            refunds = manager.get("/api/v1/online-orders", params=refund_filter).json()
+            self.assertEqual(refunds["total"], 1)
+            self.assertEqual(refunds["items"][0]["order_code"], order_code)
+            self.assertTrue(refunds["items"][0]["waiting_since"].endswith(("Z", "+00:00")))
+            self.assertIsNone(refunds["items"][0]["ghn_synced_at"])
             detail = manager.get(base).json()
             self.assertEqual(detail["header"]["status"], "DA_HUY")
             self.assertEqual(detail["payments"][0]["status"], "CHO_HOAN_TIEN")
@@ -2064,6 +2074,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         final = client.get(polling).json()
         self.assertEqual((final["status"], final["payment_status"]), ("refunded", "DA_HOAN_TIEN"))
         with TestClient(manager_app) as manager:
+            self.assertEqual(manager.get("/api/v1/online-orders", params=refund_filter).json()["total"], 0)
             detail = manager.get(base).json()
             self.assertEqual(detail["header"]["status"], "DA_HUY")
             self.assertEqual(len(detail["payments"]), 1)
@@ -3169,6 +3180,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 result = warehouse.post(base + f"/ghn/{shipment_id}/sync")
                 self.assertEqual(result.status_code, 200, result.text)
             self.assertEqual(warehouse.get(base).json()["header"]["status"], "YEU_CAU_HOAN_TRA")
+            def pending_inspection():
+                return manager.get("/api/v1/online-orders", params={"queue": "restock", "keyword": returned}).json()
+
+            inspection = pending_inspection()
+            self.assertEqual(inspection["total"], 1)
+            self.assertEqual(inspection["items"][0]["line_count"], 2)
+            since = inspection["items"][0]["waiting_since"]
             self.assertEqual(snapshot_dispatch_stock(), out)
             payload = {"action": "restock", "reference": "CI-INSPECT-1"}
             self.assertEqual(manager.post(base + "/reconcile", json={**payload, "action": "redeliver"}).status_code, 422)
@@ -3177,6 +3195,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             closed = manager.post(base + "/cancel", json={"reason": "Hàng đã hoàn về.", "shipment_id": shipment_id})
             self.assertEqual(closed.status_code, 200, closed.text)
             self.assertEqual(closed.json()["status"], "DA_HUY")
+            self.assertEqual(pending_inspection()["items"][0]["waiting_since"], since)
             self.assertEqual(warehouse.post(base + "/ghn?previous_shipment_id=0").status_code, 409)
             self.assertEqual(warehouse.post(base + "/ghn/recover").status_code, 409)
             self.assertEqual(manager.post(base + f"/ghn/{shipment_id}/redeliver").status_code, 422)
@@ -3184,6 +3203,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(warehouse.post(base + "/reconcile", json=payload).status_code, 403)
             checked = manager.post(base + "/reconcile", json=payload)
             self.assertEqual(checked.status_code, 200, checked.text)
+            self.assertEqual(pending_inspection()["total"], 0)
             self.assertEqual(manager.post(base + "/reconcile", json=payload).status_code, 409)
             self.assertEqual(snapshot_dispatch_stock(), before)
             recorded = self.database.cursor().execute("""

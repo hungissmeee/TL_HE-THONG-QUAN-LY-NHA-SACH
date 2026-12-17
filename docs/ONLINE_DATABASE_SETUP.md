@@ -15,9 +15,32 @@ Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu
 
 1. Dừng backend, sao lưu dữ liệu và chọn đúng CSDL `CSDLQLNHASACH` trong SSMS.
 2. Nếu chưa có bảng `dbo.YEU_CAU_HUY_DON`, mở [script.sql](../database/script.sql), tìm và **chỉ bôi đen khối từ `CREATE TABLE dbo.YEU_CAU_HUY_DON (` đến dòng `GO` kế tiếp** rồi chạy vùng chọn. Không chạy toàn bộ tệp cài mới trên CSDL đang sử dụng.
-3. Chạy toàn bộ [sql_objects.sql](../database/sql_objects.sql) để cập nhật quyền, view và thủ tục. Chạy `python -m backend.check_ghn` rồi mở lại bằng `.\start.ps1` để dùng cùng bản Admin, Shop và backend.
+3. Tiếp tục với [cập nhật P1.1](#cập-nhật-p11) bên dưới trước khi chạy `sql_objects.sql`.
 
 Mỗi đơn chỉ có một yêu cầu hủy của nhà sách. Bảng `YEU_CAU_HUY_DON` lưu mã đơn, người yêu cầu, thời điểm và lý do. Shop chỉ đọc lý do của đơn đã hủy qua `vw_LyDoHuyDon`. Ghi chú lịch sử cũ và biên bản đối soát được giữ riêng.
+
+## Cập nhật P1.1
+
+Nếu đã cài mới bằng hai tệp SQL của P1.1, bỏ qua mục này. Với CSDL đang dùng đã có GHN hai cấp và bảng `dbo.YEU_CAU_HUY_DON`, dừng backend, sao lưu CSDL và mở một cửa sổ truy vấn mới trong SSMS. **Không chạy lại toàn bộ `script.sql`.**
+
+1. Chạy khối dưới đây bằng tài khoản quản trị CSDL. Có thể chạy lại nếu một trong hai cột đã tồn tại.
+
+```sql
+USE CSDLQLNHASACH;
+GO
+IF DB_NAME() <> N'CSDLQLNHASACH' OR OBJECT_ID(N'dbo.GHN_VAN_DON', N'U') IS NULL
+    THROW 53520, N'Kiểm tra lại CSDL và bảng GHN_VAN_DON.', 1;
+IF COL_LENGTH(N'dbo.GHN_VAN_DON', N'DONG_BO_LAN_CUOI') IS NULL
+    ALTER TABLE dbo.GHN_VAN_DON ADD DONG_BO_LAN_CUOI DATETIME2(3) NULL;
+IF COL_LENGTH(N'dbo.GHN_VAN_DON', N'TU_CHOI_HUY_LAN_CUOI') IS NULL
+    ALTER TABLE dbo.GHN_VAN_DON ADD TU_CHOI_HUY_LAN_CUOI DATETIME2(3) NULL;
+GO
+```
+
+2. Khi khối trên hoàn tất, chạy toàn bộ [sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, quyền và thủ tục. Kiểm tra không còn lỗi trong SSMS.
+3. Chạy `python -m backend.check_ghn` và khởi động lại bằng `.\start.ps1`. Trong Admin, mở **Đơn hàng online** và kiểm tra ba nhóm trong bộ lọc công việc.
+
+Hai cột lưu giờ UTC. Vận đơn cũ có thể trống cả hai mốc. Không chép `CAP_NHAT_GHN` sang `DONG_BO_LAN_CUOI` vì thời điểm GHN cập nhật vận đơn có thể sớm hơn lần BookHub đồng bộ thành công.
 
 ## Kiểm tra sau khi cài
 

@@ -358,7 +358,7 @@ def _request_order_cancel(db, config, shipment, username, reason) -> bool | None
     except HTTPException as exc:
         if isinstance(exc, ghn.SwitchRefused) or (isinstance(exc, ghn.RejectedRequest) and exc.client_rejection):
             with transaction(db) as cursor:
-                cursor.execute("EXEC dbo.sp_BoYeuCauHuyDon ?;", shipment.order_code)
+                cursor.execute("EXEC dbo.sp_BoYeuCauHuyDon ?, ?;", shipment.order_code, shipment.shipment_id)
             raise
         # No acknowledgement. Keep the durable intent even if the next GET fails
         # or still reports the pre-pickup state. Only reads may be retried.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -22,6 +22,12 @@ const alertLabels = {
 };
 type OrderAlert = { kind: keyof typeof alertLabels; count: number; order_code: string };
 
+const queueLabels = {
+  cancel: "Chờ GHN xác nhận hủy",
+  restock: alertLabels.restock,
+  refund: alertLabels.refund,
+};
+
 type OnlineOrder = {
   order_code: string;
   created_at: string;
@@ -34,6 +40,8 @@ type OnlineOrder = {
   carrier_name: string | null;
   tracking_code: string | null;
   shipment_status: string | null;
+  waiting_since: string | null;
+  ghn_synced_at: string | null;
 };
 
 type ShipmentStatusHistory = {
@@ -50,6 +58,7 @@ type DispatchResult = {
 
 type OnlineShipment = {
   ghn_status?: string;
+  ghn_synced_at?: string | null;
   ghn_actions?: string[];
   id: number;
   carrier_name: string;
@@ -79,6 +88,7 @@ type OnlineOrderDetail = {
     cancellation_reason?: string | null;
     cancellation_pending?: boolean;
     cancellation_requested_at?: string | null;
+    cancellation_refused_at?: string | null;
     awaiting_restock?: boolean;
     subtotal: number | string;
     discount: number | string;
@@ -200,6 +210,20 @@ function formatMoney(value: unknown): string {
 function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("vi-VN");
 }
+
+function waitLabel(since: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(since)) / 60000);
+  if (minutes < 1) return "Chờ dưới 1 phút";
+  if (minutes < 60) return `Đã chờ ${minutes} phút`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Đã chờ ${hours} giờ ${minutes % 60} phút`;
+  return `Đã chờ ${Math.floor(hours / 24)} ngày ${hours % 24} giờ`;
+}
+
+function lastSync(value?: string | null) {
+  return value ? "Đồng bộ GHN gần nhất lúc " + formatDateTime(value) : "Chưa ghi nhận lần đồng bộ GHN";
+}
+
 function orderItemImage(item: OnlineOrderDetail["items"][number]): string {
   return item.image_url || "/assets/products/" + encodeURIComponent(item.product_code) + ".webp";
 }
@@ -253,6 +277,9 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
   const [alerts, setAlerts] = useState<OrderAlert[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState("");
+  const [queue, setQueue] = useState("");
+  const [now, setNow] = useState(Date.now);
+  const listRequest = useRef<AbortController | null>(null);
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -265,7 +292,18 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
 
   const filters = useMemo(() => Object.entries(statusNames), []);
 
+  const showingWait = Boolean(queue || detail?.header.cancellation_requested_at);
+  useEffect(() => {
+    if (!showingWait) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [showingWait]);
+
   const loadOrders = useCallback(async () => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
     setLoading(true);
     setError("");
 
@@ -275,27 +313,39 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         offset: String(page * 25),
       });
       if (status) query.set("status", status);
+      if (queue) query.set("queue", queue);
       if (keyword.trim()) query.set("keyword", keyword.trim());
 
       const response = await apiRequest<{ items: OnlineOrder[]; total: number; alerts?: OrderAlert[] }>(
         "/api/v1/online-orders?" + query.toString(),
+        { signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
+      if (page > 0 && page * 25 >= response.total) {
+        setPage(Math.max(0, Math.ceil(response.total / 25) - 1));
+        return;
+      }
       setItems(response.items);
       setAlerts(response.alerts ?? []);
       setTotal(response.total);
     } catch (reason) {
+      if (controller.signal.aborted) return;
+      setItems([]);
+      setAlerts([]);
+      setTotal(0);
       setError(
         reason instanceof Error
           ? reason.message
           : "Không thể tải đơn hàng online.",
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [keyword, page, status]);
+  }, [keyword, page, status, queue]);
 
   useEffect(() => {
     void loadOrders();
+    return () => listRequest.current?.abort();
   }, [loadOrders]);
 
   useEffect(() => {
@@ -310,14 +360,18 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         if (!controller.signal.aborted) {
           setDetail(current);
           if (detail.header.cancellation_pending && !current.header.cancellation_pending) setNotice("");
-          if (current.header.status !== detail.header.status) void loadOrders();
+          if (current.header.status !== detail.header.status ||
+              current.header.cancellation_pending !== detail.header.cancellation_pending ||
+              (queue && current.shipments[0]?.ghn_synced_at !== detail.shipments[0]?.ghn_synced_at)) {
+            void loadOrders();
+          }
         }
       } catch {
         // Keep the latest visible data until the next refresh.
       }
     }, 30000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [detail, saving, loadOrders]);
+  }, [detail, saving, queue, loadOrders]);
 
   async function openOrder(orderCode: string) {
     if (!detail || detail.header.order_code !== orderCode) {
@@ -405,7 +459,9 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
         setNotice("Trạng thái vận đơn đã thay đổi. Đơn chưa hủy, hãy kiểm tra lại với GHN.");
       }
     } catch (err) {
-      await openOrder(code);
+      await loadOrders();
+      const current = await openOrder(code);
+      if (current?.header.cancellation_refused_at || !current?.permissions.can_cancel) setCancelling(false);
       setError(err instanceof Error ? err.message : "Chưa thể hủy đơn hàng. Hãy kiểm tra lại trạng thái.");
     } finally {
       setSaving(false);
@@ -633,6 +689,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
           />
         </label>
         <select
+          aria-label="Trạng thái đơn hàng"
           value={status}
           onChange={(event) => {
             setStatus(event.target.value);
@@ -646,10 +703,24 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
             </option>
           ))}
         </select>
+        {canManage && (
+          <select aria-label="Việc cần xử lý" value={queue}
+            onChange={event => { setQueue(event.target.value); setPage(0); }}>
+            <option value="">Tất cả công việc</option>
+            {Object.entries(queueLabels).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+        )}
       </div>
 
-      <div className="online-orders-count">
-        {total.toLocaleString("vi-VN")} đơn hàng
+      <div className="online-orders-count" aria-live="polite">
+        {total.toLocaleString("vi-VN")} đơn hàng{queue && " · Ưu tiên đơn chờ lâu nhất"}
+        {Boolean(queue || status || keyword) && (
+          <button className="text-button" onClick={() => {
+            setQueue(""); setStatus(""); setKeyword(""); setPage(0);
+          }}>Xóa bộ lọc</button>
+        )}
       </div>
 
       {loading ? (
@@ -660,15 +731,17 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       ) : items.length === 0 ? (
         <div className="online-orders-empty">
           <PackageCheck size={30} />
-          <b>Chưa có đơn hàng</b>
-          <span>Đơn khách đặt trên Shop sẽ xuất hiện tại đây.</span>
+          {queue || status || keyword ? <b>Không có đơn hàng phù hợp với bộ lọc</b> : <>
+            <b>Chưa có đơn hàng</b>
+            <span>Đơn khách đặt trên Shop sẽ xuất hiện tại đây.</span>
+          </>}
         </div>
       ) : (
         <div className="online-orders-list">
           {items.map((order) => (
             <button
               key={order.order_code}
-              className="online-orders-row"
+              className={queue && order.waiting_since ? "online-orders-row is-queued" : "online-orders-row"}
               onClick={() => void openOrder(order.order_code)}
             >
               <div>
@@ -696,6 +769,14 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                   </small>
                 )}
               </div>
+              {queue && order.waiting_since && (
+                <div className="order-queue-time">
+                  <time className="order-wait" dateTime={order.waiting_since} title={formatDateTime(order.waiting_since)}>
+                    {waitLabel(order.waiting_since, now)}
+                  </time>
+                  {order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
+                </div>
+              )}
               <ChevronRight size={18} />
             </button>
           ))}
@@ -755,10 +836,21 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                 onConfirm={reason => void cancelOrder(reason)} />
             ) : <>
             <div className="online-orders-body">
+              {detail.permissions.can_manage && detail.header.cancellation_refused_at && (
+                <div className="order-cancel-summary">
+                  <b>GHN đã từ chối yêu cầu hủy lúc {formatDateTime(detail.header.cancellation_refused_at)}</b>
+                  <p>Đơn vẫn đang hoạt động. Chọn <strong>Đồng bộ GHN</strong> rồi kiểm tra nguyên nhân với GHN.
+                    Chỉ yêu cầu hủy lại nếu kiện hàng vẫn ở kho và đã xử lý nguyên nhân bị từ chối.</p>
+                </div>
+              )}
               {(detail.header.cancellation_pending || detail.header.cancellation_reason) && (
                 <div className="order-cancel-summary">
                   <b>{detail.header.cancellation_pending ? "Đang chờ GHN xác nhận hủy đơn" : "Lý do hủy đơn hàng"}</b>
-                  {detail.header.cancellation_requested_at && <p>Ghi nhận lúc {formatDateTime(detail.header.cancellation_requested_at)}</p>}
+                  {detail.header.cancellation_requested_at && (
+                    <p>Ghi nhận lúc {formatDateTime(detail.header.cancellation_requested_at)} · <strong>
+                      {waitLabel(detail.header.cancellation_requested_at, now)}
+                    </strong></p>
+                  )}
                   {detail.header.cancellation_reason && <p>{detail.header.cancellation_reason}</p>}
                   {detail.header.cancellation_pending && (
                     <p>Giữ kiện hàng tại kho. Chọn <strong>Đồng bộ GHN</strong> để kiểm tra, không gửi lại yêu cầu.
@@ -893,6 +985,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
 
                       <div className="online-shipment-meta">
                         <span>Phí vận chuyển: {formatMoney(shipment.shipping_fee)}</span>
+                        {shipment.ghn_status && <span>{lastSync(shipment.ghn_synced_at)}</span>}
                         {shipment.delivered_at && (
                           <span>Giao lúc: {formatDateTime(shipment.delivered_at)}</span>
                         )}

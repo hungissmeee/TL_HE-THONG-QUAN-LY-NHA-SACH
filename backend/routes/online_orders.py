@@ -105,6 +105,11 @@ def _can_manage_all(context: AuthenticatedContext) -> bool:
     return is_admin or role.casefold() == "quản lý"
 
 
+def _utc(value):
+    # DATETIME2 fields use SYSUTCDATETIME but the driver returns naive datetimes.
+    return value.replace(tzinfo=timezone.utc) if value is not None else None
+
+
 def _order_summary(row) -> dict:
     return {
         "order_code": row[0],
@@ -120,49 +125,28 @@ def _order_summary(row) -> dict:
         "carrier_name": row[10],
         "tracking_code": row[11],
         "shipment_status": row[12],
+        "waiting_since": _utc(row[13]),
+        "ghn_synced_at": _utc(row[14]),
     }
 
 
 def _order_alerts(cursor):
     """Return one actionable order per queue, counting orders rather than product lines."""
     cursor.execute("""
-        WITH Pending AS (
-            SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.NGAY_NHAP_LAI,
-                   COALESCE(D.NGAYCAPNHAT,D.NGAYDAT) AS NGAYCAPNHAT, Y.NGAY_YEU_CAU, V.TRANGTHAI AS VAN_DON, V.MA_VAN_DON,
-                   CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
-                       WHERE G.MADH=D.MADH AND G.TRANGTHAI='DA_XUAT') THEN 1 ELSE 0 END AS DA_XUAT
-            FROM dbo.DON_HANG_ONLINE D
-            LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH=D.MADH
-            OUTER APPLY (
-                SELECT TOP (1) TRANGTHAI, MA_VAN_DON FROM dbo.VAN_DON
-                WHERE MADH=D.MADH ORDER BY MAVD DESC
-            ) V
-            WHERE D.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO','YEU_CAU_HOAN_TRA')
-               OR (D.TRANGTHAI='DA_HUY' AND D.NGAY_NHAP_LAI IS NULL)
-               OR D.TRANGTHAI_THANH_TOAN IN ('CHO_HOAN_TIEN','COD_CHO_THU')
-        ), Alerts AS (
-            SELECT A.kind, P.MADH, COUNT_BIG(*) OVER (PARTITION BY A.kind) AS total,
-                   ROW_NUMBER() OVER (PARTITION BY A.kind ORDER BY A.since_at, P.MADH) AS position
-            FROM Pending P CROSS APPLY (VALUES
-                ('cancel', CASE WHEN P.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO')
-                     AND P.VAN_DON='CHO_LAY_HANG' AND P.NGAY_YEU_CAU <= DATEADD(minute,-15,SYSUTCDATETIME())
-                     THEN P.NGAY_YEU_CAU END),
-                ('missing', CASE WHEN P.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO')
-                     AND P.DA_XUAT=1 AND NULLIF(P.MA_VAN_DON,'') IS NULL THEN P.NGAYCAPNHAT END),
-                ('restock', CASE WHEN P.TRANGTHAI IN ('YEU_CAU_HOAN_TRA','DA_HUY')
-                     AND P.VAN_DON='DA_HOAN_VE' AND P.NGAY_NHAP_LAI IS NULL AND P.DA_XUAT=1 THEN P.NGAYCAPNHAT END),
-                ('cod', CASE WHEN P.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT')
-                     AND P.TRANGTHAI_THANH_TOAN='COD_CHO_THU' THEN P.NGAYCAPNHAT END),
-                ('refund', CASE WHEN P.TRANGTHAI_THANH_TOAN='CHO_HOAN_TIEN' THEN P.NGAYCAPNHAT END)
-            ) A(kind, since_at) WHERE A.since_at IS NOT NULL
+        WITH Alerts AS (
+            SELECT LOAI, MADH, COUNT_BIG(*) OVER (PARTITION BY LOAI) AS total,
+                   ROW_NUMBER() OVER (PARTITION BY LOAI ORDER BY CHO_TU, MADH) AS position
+            FROM dbo.vw_ViecCanXuLyDonOnline
+            WHERE LOAI <> 'cancel' OR CHO_TU <= DATEADD(minute, -15, SYSUTCDATETIME())
         )
-        SELECT kind, total, MADH FROM Alerts WHERE position=1 ORDER BY kind;
+        SELECT LOAI, total, MADH FROM Alerts WHERE position=1 ORDER BY LOAI;
     """)
     return [{"kind": kind, "count": count, "order_code": code} for kind, count, code in cursor.fetchall()]
 
 
 @router.get("")
 def list_online_orders(
+    queue: Literal["cancel", "restock", "refund"] | None = None,
     status: str | None = Query(default=None, max_length=30),
     keyword: str = Query(default="", max_length=150),
     start_date: date | None = None,
@@ -172,21 +156,45 @@ def list_online_orders(
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
     _require_online_orders(context)
+    can_manage = _can_manage_all(context)
+    if queue and not can_manage:
+        raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được lọc đơn cần xử lý.")
     if status and status not in ORDER_STATUSES:
         raise HTTPException(status_code=422, detail="Trạng thái đơn hàng không hợp lệ.")
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="Ngày bắt đầu không được lớn hơn ngày kết thúc.")
+    # Both the count and the page use exactly the same filters. Only managers
+    # query the work view, which contains the private cancellation timestamp.
+    source = "FROM dbo.DON_HANG_ONLINE D"
+    times, ordering = "NULL, NULL", "D.NGAYDAT DESC, D.MADH DESC"
+    keyword = keyword.strip()
+    params = [status, status, keyword, keyword, keyword, keyword, start_date, start_date, end_date, end_date]
+    if queue:
+        source += " JOIN dbo.vw_ViecCanXuLyDonOnline Q ON Q.MADH = D.MADH AND Q.LOAI = ?"
+        params.insert(0, queue)
+        times, ordering = "Q.CHO_TU, Q.DONG_BO_LAN_CUOI", "Q.CHO_TU, D.MADH"
+    filters = """
+        WHERE (? IS NULL OR D.TRANGTHAI = ?)
+          AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%'
+               OR D.TEN_NGUOI_NHAN LIKE N'%' + ? + N'%'
+               OR D.SDT_NGUOI_NHAN LIKE N'%' + ? + N'%')
+          AND (? IS NULL OR D.NGAYDAT >= ?)
+          AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?))
+    """
     cursor = context.db.get_connection().cursor()
     try:
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT
                 D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
                 T.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
-                P.PHUONG_THUC, COUNT(CT.MASP), COALESCE(SUM(CT.SOLUONG), 0),
-                V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI
-            FROM dbo.DON_HANG_ONLINE D
-            LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH = D.MADH
+                P.PHUONG_THUC, CT.LINES, CT.ITEMS,
+                V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI, {times}
+            {source}
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+            CROSS APPLY (
+                SELECT COUNT(*) AS LINES, SUM(SOLUONG) AS ITEMS
+                FROM dbo.CHI_TIET_DON_HANG_ONLINE WHERE MADH = D.MADH
+            ) CT
             OUTER APPLY (
                 SELECT TOP (1) GD.PHUONG_THUC
                 FROM dbo.GIAO_DICH_THANH_TOAN GD
@@ -199,38 +207,19 @@ def list_online_orders(
                 WHERE VD.MADH = D.MADH
                 ORDER BY VD.MAVD DESC
             ) V
-            WHERE (? IS NULL OR D.TRANGTHAI = ?)
-              AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%'
-                   OR D.TEN_NGUOI_NHAN LIKE N'%' + ? + N'%'
-                   OR D.SDT_NGUOI_NHAN LIKE N'%' + ? + N'%')
-              AND (? IS NULL OR D.NGAYDAT >= ?)
-              AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?))
-            GROUP BY D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                     T.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, P.PHUONG_THUC,
-                     V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI
-            ORDER BY D.NGAYDAT DESC, D.MADH DESC
+            {filters}
+            ORDER BY {ordering}
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
-        """, status, status, keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(),
-            start_date, start_date, end_date, end_date, offset, limit)
+        """, *params, offset, limit)
         rows = [_order_summary(row) for row in cursor.fetchall()]
-        cursor.execute("""
-            SELECT COUNT_BIG(*)
-            FROM dbo.DON_HANG_ONLINE D
-            WHERE (? IS NULL OR D.TRANGTHAI = ?)
-              AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%'
-                   OR D.TEN_NGUOI_NHAN LIKE N'%' + ? + N'%'
-                   OR D.SDT_NGUOI_NHAN LIKE N'%' + ? + N'%')
-              AND (? IS NULL OR D.NGAYDAT >= ?)
-              AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?));
-        """, status, status, keyword.strip(), keyword.strip(), keyword.strip(), keyword.strip(),
-            start_date, start_date, end_date, end_date)
+        cursor.execute(f"SELECT COUNT_BIG(*) {source} {filters};", *params)
         total_rows = int(cursor.fetchone()[0])
-        overview = _can_manage_all(context) and not (status or keyword.strip() or start_date or end_date or offset)
+        overview = can_manage and not (queue or status or keyword or start_date or end_date or offset)
         return {
             "items": rows, "total": total_rows, "limit": limit, "offset": offset,
             "alerts": _order_alerts(cursor) if overview else [],
             "permissions": {
-                "can_manage": _can_manage_all(context),
+                "can_manage": can_manage,
                 "can_prepare": True,
             },
         }
@@ -341,10 +330,11 @@ def get_online_order(
         ghn_states = {}
         if selection:
             cursor.execute("""
-                SELECT G.MAVD, G.TRANGTHAI_GHN FROM dbo.GHN_VAN_DON G
+                SELECT G.MAVD, G.TRANGTHAI_GHN, G.DONG_BO_LAN_CUOI, G.TU_CHOI_HUY_LAN_CUOI
+                FROM dbo.GHN_VAN_DON G
                 INNER JOIN dbo.VAN_DON V ON G.MAVD = V.MAVD WHERE V.MADH = ?;
             """, order_code)
-            ghn_states = {r[0]: r[1] for r in cursor.fetchall()}
+            ghn_states = {r.MAVD: r for r in cursor.fetchall()}
         shipments = []
         for shipment_row in shipment_rows:
             shipment_id = int(shipment_row[0])
@@ -358,11 +348,13 @@ def get_online_order(
                 "status": x[0], "description": x[1],
                 "location": x[2], "updated_at": x[3],
             } for x in cursor.fetchall()]
-            carrier_status = ghn_states.get(shipment_id)
+            carrier = ghn_states.get(shipment_id)
+            carrier_status = carrier.TRANGTHAI_GHN if carrier else None
             can_request = (selection and selection["ready"] and not shipments
                            and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and can_manage)
             shipments.append({
                 "id": shipment_id, "ghn_status": carrier_status,
+                "ghn_synced_at": _utc(carrier.DONG_BO_LAN_CUOI) if carrier else None,
                 "ghn_actions": ghn.allowed_actions(carrier_status) if can_request else [],
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
@@ -377,6 +369,9 @@ def get_online_order(
         before_pickup = (row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and latest
                          and latest["status"] == "CHO_LAY_HANG" and ghn.can_cancel(latest["ghn_status"]))
         pending = bool(row.LY_DO and before_pickup)
+        refused_at = None
+        if can_manage and before_pickup and not pending:
+            refused_at = _utc(ghn_states[latest["id"]].TU_CHOI_HUY_LAN_CUOI)
         can_cancel = bool(can_manage and (
             (not latest and row.TRANGTHAI in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI")
              and not (selection and selection["dispatched"]))
@@ -394,8 +389,8 @@ def get_online_order(
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
                 "cancellation_reason": row.LY_DO if (pending and can_manage) or row.TRANGTHAI == "DA_HUY" else None,
                 "cancellation_pending": pending,
-                "cancellation_requested_at": (row.CANCEL_REQUESTED_AT.replace(tzinfo=timezone.utc)
-                                              if pending and row.CANCEL_REQUESTED_AT else None),
+                "cancellation_requested_at": _utc(row.CANCEL_REQUESTED_AT) if pending else None,
+                "cancellation_refused_at": refused_at,
                 "awaiting_restock": bool(row.TRANGTHAI == "DA_HUY" and latest and
                                          latest["status"] == "DA_HOAN_VE" and row.NGAY_NHAP_LAI is None),
                 "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,

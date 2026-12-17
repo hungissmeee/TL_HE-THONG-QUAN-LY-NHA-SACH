@@ -11,6 +11,19 @@ from backend.routes.online_orders import OrderStatusWrite, ghn, ghn_orders, rese
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
+    def test_order_queues_require_management_and_a_supported_filter(self):
+        context = Mock(principal={"user": {"username": "warehouse", "role": "Nhân viên kho"},
+                                  "permissions": ["online_orders"]})
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: context
+        with TestClient(app) as client:
+            for queue in ("cancel", "restock", "refund"):
+                self.assertEqual(client.get("/api/v1/online-orders", params={"queue": queue}).status_code, 403)
+            context.principal["user"] = {"username": "admin"}
+            self.assertEqual(client.get("/api/v1/online-orders?queue=other").status_code, 422)
+        context.db.get_connection.assert_not_called()
+
     def test_cod_requires_one_matching_transaction_and_both_updates(self):
         context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
         app = FastAPI()
