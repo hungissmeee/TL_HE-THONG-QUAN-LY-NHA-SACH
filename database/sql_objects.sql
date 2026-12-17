@@ -14,9 +14,13 @@ IF DB_NAME() <> N'CSDLQLNHASACH'
    OR OBJECT_ID(N'dbo.PHUONG_XA', N'U') IS NULL
    OR NOT EXISTS (SELECT 1 FROM sys.columns
                   WHERE object_id = OBJECT_ID(N'dbo.DIA_CHI_KHACH_HANG') AND name = N'WARD_ID')
+   OR OBJECT_ID(N'dbo.PHIEN_BAN_TINH', N'U') IS NULL
+   OR OBJECT_ID(N'dbo.PHIEN_BAN_PHUONG', N'U') IS NULL
    OR (SELECT COUNT(*) FROM sys.columns
        WHERE object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
-         AND name IN (N'MOI_TRUONG', N'PROVINCE_ID', N'WARD_ID', N'HAN_GIU', N'NGAY_NHAP_LAI')) <> 5
+         AND name IN (N'PB_PHUONG_ID', N'HAN_GIU', N'NGAY_NHAP_LAI')) <> 3
+   OR EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.GIU_HANG_DON_HANG')
+              AND name = N'SOLUONG_GIU')
 BEGIN
     RAISERROR(N'Chưa có cấu trúc địa chỉ GHN v3. Kiểm tra bản cài mới. Nếu có dữ liệu cũ, hãy sao lưu và chuyển đổi riêng.', 16, 1);
     SET NOEXEC ON;
@@ -44,8 +48,9 @@ GO
 -- Dùng cùng một số lượng đang giữ cho quầy, Shop và giao dịch kho.
 CREATE OR ALTER VIEW dbo.vw_SoLuongGiuOnline
 AS
-SELECT G.MASP, SUM(CONVERT(BIGINT, G.SOLUONG_GIU)) AS GIU
+SELECT G.MASP, SUM(CONVERT(BIGINT, C.SOLUONG)) AS GIU
 FROM dbo.GIU_HANG_DON_HANG G
+JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
 JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
 WHERE G.TRANGTHAI = 'DANG_GIU' AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
 GROUP BY G.MASP;
@@ -182,22 +187,11 @@ CREATE OR ALTER VIEW dbo.vw_ThongTinCaLamViec
 AS
 SELECT
     C.MACA, C.SOCA, C.NGAYLAM,
-    CAST(C.NGAYLAM AS DATE) AS NGAYLAM_NGAY,
     C.TGMO, C.TGDONG,
-    DATEADD(
-        SECOND,
-        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-    ) AS StartAt,
-    DATEADD(
-        SECOND,
-        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-        DATEADD(
-            DAY,
-            CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-        )
-    ) AS EndAt,
+    -- TIME chuyển sang DATETIME2 có ngày gốc 1900-01-01. Cộng số ngày để giữ cả phần lẻ giây.
+    DATEADD(DAY, DATEDIFF(DAY, '19000101', C.NGAYLAM), CAST(C.TGMO AS DATETIME2)) AS StartAt,
+    DATEADD(DAY, DATEDIFF(DAY, '19000101', C.NGAYLAM) + CASE WHEN C.TGDONG < C.TGMO THEN 1 ELSE 0 END,
+            CAST(C.TGDONG AS DATETIME2)) AS EndAt,
     C.TMDAUCA, C.TMCUOICA
 FROM dbo.CA_LAM_VIEC C;
 GO
@@ -283,6 +277,49 @@ GO
 GRANT EXECUTE ON dbo.sp_LuuDiaGioi TO rl_OnlineStoreApi;
 GO
 
+-- Danh mục hiện tại có thể đổi tên sau lúc lấy phí. Chốt đúng tên trên báo giá,
+-- kể cả khi khách mua không đăng nhập hoặc không lưu vào sổ địa chỉ.
+CREATE OR ALTER PROCEDURE dbo.sp_ChotDiaGioi
+    @MoiTruong VARCHAR(10), @ProvinceId INT, @WardId INT,
+    @TenTinh NVARCHAR(100), @TenPhuong NVARCHAR(120), @PhienBan INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @Tinh INT;
+    SET @PhienBan = NULL;
+    BEGIN TRANSACTION;
+    SELECT @Tinh = PB_TINH_ID FROM dbo.PHIEN_BAN_TINH WITH (UPDLOCK, HOLDLOCK)
+    WHERE MOI_TRUONG = @MoiTruong AND PROVINCE_ID = @ProvinceId AND TEN_TINH = @TenTinh;
+    IF @Tinh IS NULL
+    BEGIN
+        INSERT dbo.PHIEN_BAN_TINH (MOI_TRUONG, PROVINCE_ID, TEN_TINH)
+        VALUES (@MoiTruong, @ProvinceId, @TenTinh);
+        SET @Tinh = CONVERT(INT, SCOPE_IDENTITY());
+    END;
+    SELECT @PhienBan = PB_PHUONG_ID FROM dbo.PHIEN_BAN_PHUONG WITH (UPDLOCK, HOLDLOCK)
+    WHERE PB_TINH_ID = @Tinh AND WARD_ID = @WardId AND TEN_PHUONG = @TenPhuong;
+    IF @PhienBan IS NULL
+    BEGIN
+        INSERT dbo.PHIEN_BAN_PHUONG (PB_TINH_ID, WARD_ID, TEN_PHUONG)
+        VALUES (@Tinh, @WardId, @TenPhuong);
+        SET @PhienBan = CONVERT(INT, SCOPE_IDENTITY());
+    END;
+    COMMIT TRANSACTION;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_ChotDiaGioi TO rl_OnlineStoreApi;
+GO
+CREATE OR ALTER VIEW dbo.vw_DiaGioiDonHang
+AS
+SELECT P.PB_PHUONG_ID, T.MOI_TRUONG, T.PROVINCE_ID, P.WARD_ID,
+       T.TEN_TINH AS TINH_THANH, P.TEN_PHUONG AS PHUONG_XA
+FROM dbo.PHIEN_BAN_PHUONG P
+JOIN dbo.PHIEN_BAN_TINH T ON T.PB_TINH_ID = P.PB_TINH_ID;
+GO
+GRANT SELECT ON dbo.vw_DiaGioiDonHang TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
+GO
+
 CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO
 AS
     SELECT MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
@@ -294,7 +331,7 @@ AS
     SELECT
         MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-        MOI_TRUONG, PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
+        PB_PHUONG_ID, DIA_CHI_GIAO_HANG,
         GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
         IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
     FROM dbo.DON_HANG_ONLINE;
@@ -309,6 +346,28 @@ GO
 /* =========================================================
    2. TRIGGERS - DATA INTEGRITY
    ========================================================= */
+
+-- Hai nhóm sản phẩm loại trừ nhau, kể cả khi nhập dữ liệu trực tiếp nhiều dòng.
+CREATE OR ALTER TRIGGER dbo.trg_Sach_KiemTraLoai
+ON dbo.SACH AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted I
+               JOIN dbo.SAN_PHAM_KHAC K WITH (UPDLOCK, HOLDLOCK) ON K.MASP = I.MASP)
+        THROW 51023, N'Mã sản phẩm đã được dùng cho mặt hàng không phải sách.', 1;
+END;
+GO
+CREATE OR ALTER TRIGGER dbo.trg_SanPhamKhac_KiemTraLoai
+ON dbo.SAN_PHAM_KHAC AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted I
+               JOIN dbo.SACH S WITH (UPDLOCK, HOLDLOCK) ON S.MASP = I.MASP)
+        THROW 51024, N'Mã sản phẩm đã được dùng cho sách.', 1;
+END;
+GO
 
 CREATE OR ALTER TRIGGER dbo.trg_CTHD_TruTonKho
 ON dbo.CHI_TIET_HOA_DON
@@ -355,7 +414,7 @@ BEGIN
             FROM inserted I
             INNER JOIN dbo.PHIEU_DOI_TRA PDT ON PDT.MAPDT = I.MAPDT
         ) AS A
-        INNER JOIN dbo.CHI_TIET_HOA_DON HD WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.CHI_TIET_HOA_DON HD WITH (UPDLOCK, HOLDLOCK)
             ON HD.MAHD = A.MAHD AND HD.MASP = A.MASP
         CROSS APPLY (
             SELECT SUM(CT.SOLUONG) AS SOLUONG_DA_XU_LY
@@ -363,9 +422,9 @@ BEGIN
             INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = P.MAPDT
             WHERE P.MAHD = A.MAHD AND CT.MASP = A.MASP
         ) R
-        WHERE R.SOLUONG_DA_XU_LY > HD.SOLUONG
+        WHERE HD.MASP IS NULL OR R.SOLUONG_DA_XU_LY > HD.SOLUONG
     )
-        THROW 51022, N'Tổng số lượng đổi trả vượt quá số lượng đã bán trên hóa đơn.', 1;
+        THROW 51022, N'Sản phẩm không thuộc hóa đơn hoặc số lượng đổi trả vượt quá số lượng đã bán.', 1;
 END;
 GO
 
@@ -780,6 +839,31 @@ BEGIN
 END;
 GO
 
+-- Xem, sửa và hủy phiếu nhập dùng chung mốc phát sinh sau lần nhập.
+-- Chỉ cần kiểm tra sự tồn tại. Không cộng dồn số lượng hoặc giá trị hàng.
+CREATE OR ALTER FUNCTION dbo.fn_BienDongSauNhap (@NgayNhap DATETIME, @KiemTraDoiTra BIT)
+RETURNS TABLE
+AS RETURN (
+    SELECT CT.MASP
+    FROM dbo.PHIEU_NHAP PN JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
+    WHERE PN.TRANGTHAI = 1 AND PN.NGAYNHAP > @NgayNhap
+    UNION ALL
+    SELECT CT.MASP
+    FROM dbo.HOA_DON HD JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
+    WHERE HD.TRANGTHAI = 1 AND HD.NGAYLAP > @NgayNhap
+    UNION ALL
+    SELECT G.MASP
+    FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+    WHERE G.TRANGTHAI = 'DA_XUAT'
+      AND DATEADD(hour, 7, COALESCE(D.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
+    UNION ALL
+    SELECT CT.MASP
+    FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = P.MAPDT
+    WHERE @KiemTraDoiTra = 1 AND P.NGAY_DOI_TRA > @NgayNhap
+      AND (CT.TINHTRANGHANG = 1 OR CT.HINH_THUC_XU_LY = 1)
+);
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_HuyPhieuNhap
     @MAPN VARCHAR(20),
     @MANV VARCHAR(20)
@@ -852,30 +936,7 @@ BEGIN
         IF EXISTS (
             SELECT 1
             FROM @Details D
-            WHERE EXISTS (
-                SELECT 1
-                FROM dbo.PHIEU_NHAP PN
-                INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
-                WHERE PN.MAPN <> @MAPN AND PN.TRANGTHAI = 1
-                  AND CT.MASP = D.MASP AND PN.NGAYNHAP > @NgayNhap
-                UNION ALL
-                SELECT 1
-                FROM dbo.HOA_DON HD
-                INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-                WHERE HD.TRANGTHAI = 1 AND CT.MASP = D.MASP
-                  AND HD.NGAYLAP > @NgayNhap
-                UNION ALL
-                SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
-                JOIN dbo.DON_HANG_ONLINE DH ON DH.MADH = G.MADH
-                WHERE G.MASP = D.MASP AND G.TRANGTHAI = 'DA_XUAT'
-                  AND DATEADD(hour, 7, COALESCE(DH.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
-                UNION ALL
-                SELECT 1
-                FROM dbo.PHIEU_DOI_TRA PDT
-                INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = PDT.MAPDT
-                WHERE CT.MASP = D.MASP AND PDT.NGAY_DOI_TRA > @NgayNhap
-                  AND (CT.TINHTRANGHANG = 1 OR CT.HINH_THUC_XU_LY = 1)
-            )
+            JOIN dbo.fn_BienDongSauNhap(@NgayNhap, 1) M ON M.MASP = D.MASP
         )
             THROW 51506, N'Không thể hủy phiếu nhập vì sản phẩm đã có giao dịch kho phát sinh sau phiếu này.', 1;
 
@@ -993,6 +1054,7 @@ BEGIN
         )
             THROW 51604, N'Nhà cung cấp không tồn tại hoặc đã ngừng sử dụng.', 1;
 
+        SET @SHDNCC = NULLIF(LTRIM(RTRIM(@SHDNCC)), '');
         IF @SHDNCC IS NOT NULL AND EXISTS (
             SELECT 1
             FROM dbo.PHIEU_NHAP WITH (UPDLOCK, HOLDLOCK)
@@ -1147,30 +1209,7 @@ BEGIN
         IF EXISTS (
             SELECT 1
             FROM @Affected A
-            WHERE EXISTS (
-                SELECT 1
-                FROM dbo.PHIEU_NHAP PN
-                INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
-                WHERE PN.MAPN <> @MAPN AND PN.TRANGTHAI = 1
-                  AND CT.MASP = A.MASP AND PN.NGAYNHAP > @NgayNhap
-                UNION ALL
-                SELECT 1
-                FROM dbo.HOA_DON HD
-                INNER JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-                WHERE HD.TRANGTHAI = 1 AND CT.MASP = A.MASP
-                  AND HD.NGAYLAP > @NgayNhap
-                UNION ALL
-                SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
-                JOIN dbo.DON_HANG_ONLINE DH ON DH.MADH = G.MADH
-                WHERE G.MASP = A.MASP AND G.TRANGTHAI = 'DA_XUAT'
-                  AND DATEADD(hour, 7, COALESCE(DH.NGAY_NHAP_LAI, G.NGAYCAPNHAT)) > @NgayNhap
-                UNION ALL
-                SELECT 1
-                FROM dbo.PHIEU_DOI_TRA PDT
-                INNER JOIN dbo.CHI_TIET_DOI_TRA CT ON CT.MAPDT = PDT.MAPDT
-                WHERE CT.MASP = A.MASP AND PDT.NGAY_DOI_TRA > @NgayNhap
-                  AND (CT.TINHTRANGHANG = 1 OR CT.HINH_THUC_XU_LY = 1)
-            )
+            JOIN dbo.fn_BienDongSauNhap(@NgayNhap, 1) M ON M.MASP = A.MASP
         )
             THROW 51711, N'Không thể sửa chi tiết vì sản phẩm đã có giao dịch kho phát sinh sau phiếu nhập.', 1;
 
@@ -1664,34 +1703,17 @@ BEGIN
         )
             THROW 52002, N'Không tìm thấy hồ sơ nhân viên.', 1;
 
-        DECLARE @WorkDate DATE;
-        DECLARE @StartTime TIME(7);
-        DECLARE @EndTime TIME(7);
         DECLARE @StartAt DATETIME2;
         DECLARE @EndAt DATETIME2;
         DECLARE @Now DATETIME2 = SYSDATETIME();
         DECLARE @ClosingCash DECIMAL(15,2);
 
-        SELECT
-            @WorkDate = CAST(NGAYLAM AS DATE),
-            @StartTime = TGMO,
-            @EndTime = TGDONG,
-            @ClosingCash = TMCUOICA
-        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        SELECT @StartAt = StartAt, @EndAt = EndAt, @ClosingCash = TMCUOICA
+        FROM dbo.vw_ThongTinCaLamViec WITH (UPDLOCK, HOLDLOCK)
         WHERE MACA = @MACA;
 
-        IF @WorkDate IS NULL OR @StartTime IS NULL OR @EndTime IS NULL
+        IF @StartAt IS NULL OR @EndAt IS NULL
             THROW 52003, N'Không tìm thấy ca hoặc ca chưa được cấu hình giờ làm.', 1;
-
-        SET @StartAt = DATEADD(
-            SECOND, DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @StartTime),
-            CAST(@WorkDate AS DATETIME2)
-        );
-        SET @EndAt = DATEADD(
-            SECOND, DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @EndTime),
-            DATEADD(DAY, CASE WHEN @EndTime <= @StartTime THEN 1 ELSE 0 END,
-                CAST(@WorkDate AS DATETIME2))
-        );
 
         IF NOT (@Now >= @StartAt AND @Now < @EndAt)
             THROW 52004, N'Chỉ được đăng ký ca đang diễn ra tại thời điểm hiện tại.', 1;
@@ -1706,25 +1728,11 @@ BEGIN
         IF EXISTS (
             SELECT 1
             FROM dbo.LAMCA L
-            INNER JOIN dbo.CA_LAM_VIEC C ON C.MACA = L.MACA
-            CROSS APPLY (
-                SELECT
-                    DATEADD(
-                        SECOND,
-                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                    ) AS ExistingStartAt,
-                    DATEADD(
-                        SECOND,
-                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                        DATEADD(DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2))
-                    ) AS ExistingEndAt
-            ) ExistingShift
+            INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA
             WHERE L.MANV = @MANV
               AND C.MACA <> @MACA
-              AND @StartAt < ExistingShift.ExistingEndAt
-              AND @EndAt > ExistingShift.ExistingStartAt
+              AND @StartAt < C.EndAt
+              AND @EndAt > C.StartAt
         )
             THROW 52007, N'Ca này bị trùng thời gian với ca bạn đã đăng ký.', 1;
 
@@ -1754,9 +1762,6 @@ BEGIN
 
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
-        DECLARE @WorkDate DATE;
-        DECLARE @StartTime TIME(7);
-        DECLARE @EndTime TIME(7);
         DECLARE @EndAt DATETIME2;
         DECLARE @ExistingCash DECIMAL(15,2);
 
@@ -1774,23 +1779,12 @@ BEGIN
                 THROW 52102, N'Chỉ Kế toán hoặc Admin được chốt tiền cuối ca.', 1;
         END;
 
-        SELECT
-            @WorkDate = CAST(NGAYLAM AS DATE),
-            @StartTime = TGMO,
-            @EndTime = TGDONG,
-            @ExistingCash = TMCUOICA
-        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        SELECT @EndAt = EndAt, @ExistingCash = TMCUOICA
+        FROM dbo.vw_ThongTinCaLamViec WITH (UPDLOCK, HOLDLOCK)
         WHERE MACA = @MACA;
 
-        IF @WorkDate IS NULL OR @StartTime IS NULL OR @EndTime IS NULL
+        IF @EndAt IS NULL
             THROW 52103, N'Ca làm việc không còn tồn tại hoặc thiếu thời gian hợp lệ.', 1;
-
-        SET @EndAt = DATEADD(
-            SECOND,
-            DATEDIFF(SECOND, CAST('00:00:00' AS TIME), @EndTime),
-            DATEADD(DAY, CASE WHEN @EndTime <= @StartTime THEN 1 ELSE 0 END,
-                CAST(@WorkDate AS DATETIME2))
-        );
 
         IF SYSDATETIME() < @EndAt
             THROW 52104, N'Chỉ được ghi tiền sau khi ca đã kết thúc.', 1;
@@ -1853,7 +1847,7 @@ BEGIN
 
         IF EXISTS (
             SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
-            WHERE CAST(NGAYLAM AS DATE) = @NGAYLAM AND SOCA = @SOCA
+            WHERE NGAYLAM = @NGAYLAM AND SOCA = @SOCA
         )
             THROW 52203, N'Số ca đã tồn tại trong ngày đã chọn.', 1;
 
@@ -2916,47 +2910,11 @@ BEGIN
     IF @NgayNhap IS NULL
         THROW 51431, N'Không tìm thấy phiếu nhập để kiểm tra lịch sử kho.', 1;
 
-    SELECT
-        CT.MASP,
-        CAST(
-            CASE
-                WHEN EXISTS (
-                    SELECT 1
-                    FROM dbo.PHIEU_NHAP PN
-                    INNER JOIN dbo.CHI_TIET_PHIEU_NHAP CT_PN
-                        ON CT_PN.MAPN = PN.MAPN
-                    WHERE PN.MAPN <> @MAPN
-                      AND ISNULL(PN.TRANGTHAI, 1) = 1
-                      AND CT_PN.MASP = CT.MASP
-                      AND PN.NGAYNHAP > @NgayNhap
-                )
-                OR EXISTS (
-                    SELECT 1
-                    FROM dbo.HOA_DON HD
-                    INNER JOIN dbo.CHI_TIET_HOA_DON CT_HD
-                        ON CT_HD.MAHD = HD.MAHD
-                    WHERE ISNULL(HD.TRANGTHAI, 0) = 1
-                      AND CT_HD.MASP = CT.MASP
-                      AND HD.NGAYLAP > @NgayNhap
-                )
-                OR (
-                    @KiemTraDoiTra = 1
-                    AND EXISTS (
-                        SELECT 1
-                        FROM dbo.PHIEU_DOI_TRA PDT
-                        INNER JOIN dbo.CHI_TIET_DOI_TRA CT_DT
-                            ON CT_DT.MAPDT = PDT.MAPDT
-                        WHERE CT_DT.MASP = CT.MASP
-                          AND PDT.NGAY_DOI_TRA > @NgayNhap
-                          AND (
-                              ISNULL(CT_DT.TINHTRANGHANG, 0) = 1
-                              OR ISNULL(CT_DT.HINH_THUC_XU_LY, 0) = 1
-                          )
-                    )
-                )
-                THEN 1 ELSE 0
-            END AS BIT
-        ) AS HAS_LATER_MOVEMENT
+    SELECT CT.MASP,
+           CAST(CASE WHEN EXISTS (
+               SELECT 1 FROM dbo.fn_BienDongSauNhap(@NgayNhap, @KiemTraDoiTra) M
+               WHERE M.MASP = CT.MASP
+           ) THEN 1 ELSE 0 END AS BIT) AS HAS_LATER_MOVEMENT
     FROM dbo.CHI_TIET_PHIEU_NHAP CT
     WHERE CT.MAPN = @MAPN
     ORDER BY CT.MASP;
@@ -3913,14 +3871,13 @@ BEGIN
 
     UPDATE SP
     SET GIANHAP = ROUND((CAST(SP.SLTON AS DECIMAL(18,2)) * SP.GIANHAP
-                    + G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP))
-                    / (SP.SLTON + G.SOLUONG_GIU), 2),
-        SLTON = SP.SLTON + G.SOLUONG_GIU
+                    + C.SOLUONG * COALESCE(G.GIAVON_XUAT, SP.GIANHAP))
+                    / (SP.SLTON + C.SOLUONG), 2),
+        SLTON = SP.SLTON + C.SOLUONG
     FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
     INNER JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK) ON G.MASP = SP.MASP
     INNER JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
-    WHERE G.MADH = @MADH AND G.TRANGTHAI = 'DA_XUAT'
-      AND G.SOLUONG_GIU = C.SOLUONG;
+    WHERE G.MADH = @MADH AND G.TRANGTHAI = 'DA_XUAT';
     IF @@ROWCOUNT <> @Expected
         THROW 54104, N'Không đủ dòng đã xuất hoặc hàng đã nhập lại.', 1;
 
@@ -3984,15 +3941,19 @@ GROUP BY CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT, CTHD.GIAVON
 UNION ALL
 SELECT G.MASP, DATEADD(hour, 7, G.NGAYCAPNHAT), G.MADH,
     N'Đơn online', N'Xuất giao hàng', 0, 0,
-    G.SOLUONG_GIU, G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0)
-FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
+    C.SOLUONG, C.SOLUONG * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0)
+FROM dbo.GIU_HANG_DON_HANG G
+JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
+JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
 WHERE G.TRANGTHAI = 'DA_XUAT'
 
 UNION ALL
 SELECT G.MASP, DATEADD(hour, 7, D.NGAY_NHAP_LAI), G.MADH,
-    N'Hoàn online', N'Nhập lại hàng hoàn', G.SOLUONG_GIU,
-    G.SOLUONG_GIU * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0), 0, 0
-FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
+    N'Hoàn online', N'Nhập lại hàng hoàn', C.SOLUONG,
+    C.SOLUONG * COALESCE(G.GIAVON_XUAT, SP.GIANHAP, 0), 0, 0
+FROM dbo.GIU_HANG_DON_HANG G
+JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
+JOIN dbo.SAN_PHAM SP ON SP.MASP = G.MASP
 JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
 WHERE G.TRANGTHAI = 'DA_XUAT' AND D.NGAY_NHAP_LAI IS NOT NULL;
 GO
@@ -4179,7 +4140,7 @@ BEGIN
           AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
         GROUP BY HD.MACA
     )
-    SELECT C.MACA, CAST(C.NGAYLAM AS DATE), C.SOCA, C.TGMO, C.TGDONG,
+    SELECT C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
         COALESCE(E.LUOT_NHAN_VIEN, 0), COALESCE(S.SO_HD, 0),
         COALESCE(S.SL_BAN, 0), COALESCE(S.DOAN_SO, 0),
         COALESCE(R.SO_PHIEU_TRA, 0), COALESCE(R.TIEN_HOAN, 0),
@@ -4201,7 +4162,7 @@ GO
    ========================================================= */
 
 GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_QuanLy;
-GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_ThuNgan;
+GRANT SELECT ON dbo.vw_ThongTinCaLamViec TO rl_ThuNgan, rl_NhanVienKho, rl_KeToan;
 
 GRANT EXECUTE ON dbo.sp_KiemTraQuyenQuanLyDoiTra TO rl_QuanLy;
 

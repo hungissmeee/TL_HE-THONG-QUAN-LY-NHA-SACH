@@ -198,11 +198,12 @@ def get_online_order(
         cursor.execute("""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
-                   D.PROVINCE_ID, D.WARD_ID, D.TINH_THANH, D.PHUONG_XA,
+                   DG.PROVINCE_ID, DG.WARD_ID, DG.TINH_THANH, DG.PHUONG_XA,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT
             FROM dbo.DON_HANG_ONLINE D
+            JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             WHERE D.MADH = ?;
         """, order_code)
@@ -356,7 +357,7 @@ def _confirm_holds(cursor, order_code: str) -> None:
         FROM dbo.CHI_TIET_DON_HANG_ONLINE C
         JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = C.MADH
         LEFT JOIN dbo.GIU_HANG_DON_HANG G WITH (UPDLOCK, HOLDLOCK)
-          ON G.MADH = C.MADH AND G.MASP = C.MASP AND G.SOLUONG_GIU = C.SOLUONG
+          ON G.MADH = C.MADH AND G.MASP = C.MASP
          AND G.TRANGTHAI = 'DANG_GIU' AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
         WHERE C.MADH = ?;
     """, order_code)
@@ -374,17 +375,14 @@ def _dispatch_order(cursor, order_code: str) -> None:
         SELECT
             CT.MASP,
             CT.SOLUONG,
-            GH.SOLUONG_GIU,
-            GH.TRANGTHAI,
             CASE
                 WHEN GH.MASP IS NOT NULL
                  AND GH.TRANGTHAI = 'DANG_GIU'
                  AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME())
-                 AND GH.SOLUONG_GIU = CT.SOLUONG
                  AND SP.MASP IS NOT NULL
                 THEN 1 ELSE 0
             END AS GIU_HANG_HOP_LE,
-            SP.SLTON - COALESCE(H.GIU, 0) + GH.SOLUONG_GIU
+            SP.SLTON - COALESCE(H.GIU, 0) + CT.SOLUONG
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WITH (UPDLOCK, HOLDLOCK)
         JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = CT.MADH
         LEFT JOIN dbo.GIU_HANG_DON_HANG GH WITH (UPDLOCK, HOLDLOCK)
@@ -397,16 +395,16 @@ def _dispatch_order(cursor, order_code: str) -> None:
         ORDER BY CT.MASP;
     """, order_code)
     order_lines = cursor.fetchall()
-    if not order_lines or any(int(line[4] or 0) != 1 for line in order_lines):
+    if not order_lines or any(int(line[2] or 0) != 1 for line in order_lines):
         raise HTTPException(
             status_code=409,
-            detail="Một hoặc nhiều dòng giữ hàng bị thiếu, sai số lượng hoặc đã hết hạn. Không thể xuất kho.",
+            detail="Một hoặc nhiều dòng giữ hàng bị thiếu, đã giải phóng hoặc đã hết hạn. Không thể xuất kho.",
         )
 
     insufficient = next(
         (
             line for line in order_lines
-            if line[5] is None or int(line[5]) < int(line[1])
+            if line[3] is None or int(line[3]) < int(line[1])
         ),
         None,
     )

@@ -171,11 +171,13 @@ def check_ghn(case, app):
 
         # Existing open orders have a contractual total, even if the current GHN fee differs.
         db.cursor().execute("""
+            DECLARE @PB INT;
+            EXEC dbo.sp_ChotDiaGioi 'staging',17,10101,N'Đà Nẵng',N'Phường Hải Châu',@PB OUTPUT;
             INSERT INTO dbo.DON_HANG_ONLINE
               (MADH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,
-               MOI_TRUONG,PROVINCE_ID,WARD_ID,TINH_THANH,PHUONG_XA,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
-            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000','staging',17,10101,
-                    N'Đà Nẵng',N'Phường Hải Châu',N'Địa chỉ thử nghiệm',15000);
+               PB_PHUONG_ID,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
+            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000',
+                    @PB,N'Địa chỉ thử nghiệm',15000);
             INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
               (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
             VALUES ('CI-LEGACY','CI-GHN',N'GHN test',150000,0,1);
@@ -239,9 +241,10 @@ def check_ghn(case, app):
             case.assertTrue(replay.json()["idempotent_replay"])
             case.assertEqual(replay.json()["order_code"], code)
             row = db.cursor().execute("""
-                SELECT D.PROVINCE_ID, D.WARD_ID, D.TINH_THANH, D.PHUONG_XA, D.MOI_TRUONG,
+                SELECT DG.PROVINCE_ID, DG.WARD_ID, DG.TINH_THANH, DG.PHUONG_XA, DG.MOI_TRUONG,
                        D.DIA_CHI_GIAO_HANG
-                FROM dbo.GHN_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH WHERE G.MADH = ?;
+                FROM dbo.GHN_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+                JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID WHERE G.MADH = ?;
             """, code).fetchone()
             case.assertEqual(tuple(row), (1234, 321, "Huế", "Phường Thuận Hóa", "staging", "16 Lê Lợi"))
             base = "/api/v1/online-orders/" + code

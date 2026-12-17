@@ -19,7 +19,7 @@ Shop gửi cặp số nguyên `province_id`, `ward_id` khi lấy phí, đặt đ
 
 Cập nhật cả Shop và backend cùng phiên bản. BookHub dùng trực tiếp `_id` của GHN làm `PROVINCE_ID` và `WARD_ID`, không cấp mã địa giới riêng. Khi khách tạo hoặc sửa địa chỉ, hệ thống cập nhật tên trong danh mục chung theo môi trường. Khi lưu địa chỉ từ báo giá đã ký, hệ thống chỉ thêm mã chưa có để tránh ghi đè tên mới.
 
-Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu cầu chọn lại khi cặp mã không còn hợp lệ hoặc môi trường thay đổi. Đơn đã đặt giữ nguyên hai mã và tên khi đặt. Hệ thống kiểm tra môi trường của đơn trước khi tạo hoặc đồng bộ vận đơn.
+Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu cầu chọn lại khi cặp mã không còn hợp lệ hoặc môi trường thay đổi. Khi đặt hàng, `sp_ChotDiaGioi` chốt hai mã và tên của báo giá. Các đơn trùng địa giới và tên trong cùng môi trường dùng chung phiên bản. `PB_PHUONG_ID` chỉ liên kết lịch sử trong SQL. Khi gọi GHN, ứng dụng lấy ID gốc từ `vw_DiaGioiDonHang`. Hệ thống kiểm tra môi trường của đơn trước khi tạo hoặc đồng bộ vận đơn.
 
 Trên staging, chạy `python -m backend.check_ghn --hue` để thử riêng địa chỉ mẫu 16 Lê Lợi, Phường Thuận Hóa, Huế. Lệnh chỉ tra danh mục và tính phí COD. Nếu danh mục có phường nhưng GHN từ chối báo giá, ghi lại môi trường, thời điểm và mã lỗi để đối chiếu với GHN. Không dùng phí của địa chỉ khác.
 

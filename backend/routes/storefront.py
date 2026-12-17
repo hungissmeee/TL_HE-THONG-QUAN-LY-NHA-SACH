@@ -1108,6 +1108,8 @@ def create_customer_address(
         raise
     except Exception as exc:
         connection.rollback()
+        if "UX_DIA_CHI_KH_NGUOI_NHAN" in str(exc):
+            raise HTTPException(409, "Người nhận và địa chỉ này đã có trong sổ địa chỉ.") from exc
         logger.exception("Không thể tạo địa chỉ khách hàng")
         raise HTTPException(status_code=400, detail="Không thể lưu địa chỉ giao hàng.") from exc
     finally:
@@ -1153,6 +1155,8 @@ def update_customer_address(
         raise
     except Exception as exc:
         connection.rollback()
+        if "UX_DIA_CHI_KH_NGUOI_NHAN" in str(exc):
+            raise HTTPException(409, "Người nhận và địa chỉ này đã có trong sổ địa chỉ.") from exc
         logger.exception("Không thể cập nhật địa chỉ khách hàng")
         raise HTTPException(status_code=400, detail="Không thể cập nhật địa chỉ giao hàng.") from exc
     finally:
@@ -1592,22 +1596,25 @@ def create_store_order(
         cursor.execute("SELECT DATEADD(minute, ?, CAST(SYSUTCDATETIME() AS DATETIME2(3)));", hold_minutes)
         hold_until = cursor.fetchone()[0]
         cursor.execute("""
+            DECLARE @PhienBan INT;
+            EXEC dbo.sp_ChotDiaGioi ?, ?, ?, ?, ?, @PhienBan OUTPUT;
             INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
                 MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-                MOI_TRUONG, PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
+                PB_PHUONG_ID, DIA_CHI_GIAO_HANG,
                 GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
                 IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
             VALUES (?, ?, 'CHO_XAC_NHAN', ?,
                     ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?,
+                    @PhienBan, ?,
                     ?, ?, ?,
                     ?, ?, ?, SYSUTCDATETIME());
-        """, order_code, customer_code, payment_status,
+        """, config.environment, location.province_id, location.ward_id, location.province, location.ward,
+            order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
-            config.environment, location.province_id, location.ward_id, location.province, location.ward, street,
+            street,
             payload.note.strip() if payload.note else None,
             shipping_fee, hold_until, scoped_idempotency, session_hash, request_fingerprint)
 
@@ -1621,9 +1628,9 @@ def create_store_order(
             """, order_code, code, name, price, vat, qty)
             cursor.execute("""
                 INSERT INTO dbo.GIU_HANG_DON_HANG
-                    (MADH, MASP, SOLUONG_GIU, TRANGTHAI)
-                VALUES (?, ?, ?, 'DANG_GIU');
-            """, order_code, code, qty)
+                    (MADH, MASP, TRANGTHAI)
+                VALUES (?, ?, 'DANG_GIU');
+            """, order_code, code)
 
         cursor.execute("""
             INSERT INTO dbo.LICH_SU_DON_HANG
@@ -1791,11 +1798,12 @@ _STORE_ORDER_HEADER = """
     SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI,
            D.TRANGTHAI_THANH_TOAN, T.TIEN_HANG, T.TIEN_GIAM,
            D.PHI_VAN_CHUYEN, T.TONG_THANH_TOAN,
-           D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
-           D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
+           D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, DG.TINH_THANH,
+           DG.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
            D.GHICHU, P.PHUONG_THUC,
-           D.PROVINCE_ID, D.WARD_ID
+           DG.PROVINCE_ID, DG.WARD_ID
     FROM dbo.DON_HANG_ONLINE D
+    JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
     LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
     OUTER APPLY (
         SELECT TOP (1) PHUONG_THUC

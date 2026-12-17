@@ -20,20 +20,20 @@ _PRODUCT_JOINS = """
     LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
 """
 _AUTHOR_NAMES = """
-    (SELECT STRING_AGG(TG.TENTG, N', ')
+    (SELECT STRING_AGG(TG.TENTG, N', ') WITHIN GROUP (ORDER BY TG.TENTG)
      FROM dbo.THUOC_TG TTG
      INNER JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
      WHERE TTG.MASP = SP.MASP)
 """
 _GENRE_NAMES = """
-    (SELECT STRING_AGG(TL.TENTL, N', ')
+    (SELECT STRING_AGG(TL.TENTL, N', ') WITHIN GROUP (ORDER BY TL.TENTL)
      FROM dbo.THUOC_TL TTL
      INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
      WHERE TTL.MASP = SP.MASP)
 """
 _CATEGORIES = """
     OUTER APPLY (
-        SELECT STRING_AGG(DM.TENDMS, N', ') AS TENDMS
+        SELECT STRING_AGG(DM.TENDMS, N', ') WITHIN GROUP (ORDER BY DM.TENDMS) AS TENDMS
         FROM dbo.THUOC_DMS TD
         INNER JOIN dbo.DANH_MUC_SACH DM ON DM.MADMS = TD.MADMS
         WHERE TD.MASP = SP.MASP
@@ -100,10 +100,11 @@ def cart_payload(cursor, cart_id: int) -> dict:
             {_AUTHOR_NAMES} AS AUTHORS,
             {_GENRE_NAMES} AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET
+            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, DMS.TENDMS
         FROM dbo.CHI_TIET_GIO_HANG CT
         INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
         {_PRODUCT_JOINS}
+        {_CATEGORIES}
         {_PRIMARY_IMAGE}
         {_ACTIVE_HOLDS}
         WHERE CT.MAGH = ?
@@ -132,7 +133,9 @@ def cart_payload(cursor, cart_id: int) -> dict:
             "brand": row[12],
             "brand_origin": row[13],
             "manufactured_at": row[14],
-            "short_description": row[15],
+            "short_description": _product_summary(
+                row[15], row[17] if len(row) > 17 else None, row[11], row[10], row[9] or row[12],
+            ),
             "description": row[16],
         })
     return {
@@ -246,7 +249,10 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
         "product_code": row[0],
         "name": row[1],
         "url": build_product_url(row[0], row[1]),
-        "short_description": row[2],
+        "short_description": _product_summary(
+            row[2], row[17] if len(row) > 17 else None, row[16] if len(row) > 16 else None,
+            row[8], row[7] or row[11],
+        ),
         "price": row[3],
         "vat": row[4],
         "stock_quantity": max(0, int(row[5])),
@@ -270,6 +276,13 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
         "keyword": keyword,
         "product_type": product_type,
     }
+
+
+def _product_summary(description, *fields):
+    """Prefer editorial copy. Resolve fallback labels from the current catalog."""
+    if description and description.strip():
+        return description
+    return " · ".join(value for value in fields if value) or None
 
 
 def get_product(cursor, product_code: str) -> dict | None:
@@ -314,7 +327,10 @@ def get_product(cursor, product_code: str) -> dict | None:
     return {
         "product_code": row[0], "name": row[1],
         "url": build_product_url(row[0], row[1]),
-        "short_description": row[2], "description": row[3],
+        "short_description": _product_summary(
+            row[2], row[15] if len(row) > 15 else None, ", ".join(genres), ", ".join(authors), row[10] or row[12],
+        ),
+        "description": row[3],
         "unit": row[4], "price": row[5], "vat": row[6],
         "stock_quantity": max(0, int(row[7])), "isbn": row[8], "publication_year": row[9],
         "publisher": row[10], "manufactured_at": row[11],

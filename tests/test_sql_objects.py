@@ -180,7 +180,8 @@ class SqlServerObjectTests(unittest.TestCase):
             r"CREATE\s+OR\s+ALTER\s+PROCEDURE\s+dbo\.(\w+)", self.sql, re.IGNORECASE
         ))
         self.assertGreaterEqual(len(views), 11)
-        self.assertEqual(len(triggers), 2)
+        self.assertIn("trg_Sach_KiemTraLoai", triggers)
+        self.assertIn("trg_SanPhamKhac_KiemTraLoai", triggers)
         self.assertGreaterEqual(len(procedures), 50)
         for name in (
             "vw_ThongTinSanPham", "vw_DanhSachHoaDon",
@@ -280,6 +281,15 @@ class SqlServerObjectTests(unittest.TestCase):
                 self.assertIn(f"CREATE OR ALTER PROCEDURE dbo.{name}", self.sql)
                 self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_QuanLy", self.sql)
                 self.assertIn(f"GRANT EXECUTE ON dbo.{name} TO rl_KeToan", self.sql)
+
+    def test_purchase_history_has_one_rule_for_preview_update_and_cancel(self):
+        for procedure in ("sp_HuyPhieuNhap", "sp_SuaChiTietPhieuNhap", "sp_KiemTraLichSuKhoSauPhieuNhap"):
+            body = self.sql.split("CREATE OR ALTER PROCEDURE dbo." + procedure, 1)[1].split("\nGO", 1)[0]
+            self.assertIn("dbo.fn_BienDongSauNhap(@NgayNhap,", body)
+        movements = self.sql.split("CREATE OR ALTER FUNCTION dbo.fn_BienDongSauNhap", 1)[1].split("\nGO", 1)[0]
+        for table in ("PHIEU_NHAP", "HOA_DON", "GIU_HANG_DON_HANG", "PHIEU_DOI_TRA"):
+            self.assertIn("dbo." + table, movements)
+        self.assertIn("COALESCE(D.NGAY_NHAP_LAI, G.NGAYCAPNHAT)", movements)
 
     def test_inventory_and_return_triggers_enforce_integrity(self):
         invoice_trigger = self.sql.split(

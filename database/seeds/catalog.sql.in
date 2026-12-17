@@ -82,11 +82,9 @@
     INSERT dbo.DANH_MUC_SACH(MADMS,TENDMS) SELECT Ma,Ten FROM @D WHERE Loai='DMS' AND DaCo=0;
     INSERT dbo.TAC_GIA(MATG,TENTG) SELECT Ma,Ten FROM @D WHERE Loai='TG' AND DaCo=0;
 
-    INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,BARCODE,MO_TA_NGAN,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
-    SELECT MASP,Ten,DVT,Gia,0,Barcode,
-        CASE WHEN NXB IS NULL THEN CONCAT(DanhMuc,N' · ',ThuongHieu)
-             ELSE CONCAT(DanhMuc,N' · ',TheLoai,N' · ',REPLACE(TacGia,N'|',N', '),N' · ',NXB) END,
-        1,@now FROM @P;
+    -- Tên tác giả, thể loại và nhà xuất bản đã liên kết ở dưới. Shop ghép mô tả khi đọc.
+    INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,BARCODE,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
+    SELECT MASP,Ten,DVT,Gia,0,Barcode,1,@now FROM @P;
 
     INSERT dbo.SACH(MASP,ISBN,NAMXB,MANXB)
     SELECT p.MASP,p.ISBN,p.Nam,d.Ma FROM @P p JOIN @D d ON d.Loai='NXB' AND d.Ten=p.NXB;

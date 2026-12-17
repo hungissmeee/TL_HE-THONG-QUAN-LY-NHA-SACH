@@ -56,7 +56,6 @@ def expire_unpaid_vnpay_orders(
                         FROM dbo.GIU_HANG_DON_HANG AS GH WITH (UPDLOCK, HOLDLOCK)
                         WHERE GH.MADH = CT.MADH
                           AND GH.MASP = CT.MASP
-                          AND GH.SOLUONG_GIU = CT.SOLUONG
                           AND GH.TRANGTHAI = 'DANG_GIU'
                           AND D.HAN_GIU > SYSUTCDATETIME()
                     )

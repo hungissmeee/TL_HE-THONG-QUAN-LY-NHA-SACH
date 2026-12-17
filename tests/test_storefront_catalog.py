@@ -29,6 +29,20 @@ class StorefrontCatalogTests(unittest.TestCase):
             self.assertIn("SP.IS_DELETED = 0", sql)
             self.assertIn("SP.HIEN_THI_ONLINE = 1", sql)
 
+    def test_product_summary_uses_current_labels_and_preserves_editorial_copy(self):
+        cursor = Mock()
+        def read(description, publisher):
+            cursor.fetchone.return_value = (
+                "SP001", "Sách", description, None, "Cuốn", 10000, 0, 3,
+                None, 2026, publisher, None, None, None, "book", "Truyện tranh",
+            )
+            cursor.fetchall.side_effect = [[], [("A",), ("B",)], [("Phiêu lưu",)]]
+            return storefront_catalog.get_product(cursor, "SP001")["short_description"]
+
+        self.assertEqual(read(None, "NXB A"), "Truyện tranh · Phiêu lưu · A, B · NXB A")
+        self.assertEqual(read(" ", "NXB B"), "Truyện tranh · Phiêu lưu · A, B · NXB B")
+        self.assertEqual(read("Giới thiệu riêng", "NXB B"), "Giới thiệu riêng")
+
     def test_unquoted_cart_only_has_subtotal(self):
         cursor = Mock()
         cursor.fetchall.return_value = [("SP001", "Bút", 12500, 0, 2, None, 3) + (None,) * 10]

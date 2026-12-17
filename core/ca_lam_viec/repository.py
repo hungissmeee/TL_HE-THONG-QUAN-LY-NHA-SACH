@@ -53,7 +53,7 @@ class CaLamViecRepository:
             SELECT
                 C.MACA,
                 C.SOCA,
-                CAST(C.NGAYLAM AS DATE) AS NGAYLAM_NGAY,
+                C.NGAYLAM,
                 C.TGMO,
                 C.TGDONG,
                 COUNT(DISTINCT L.MANV) AS EmployeeCount,
@@ -62,39 +62,14 @@ class CaLamViecRepository:
                     THEN 1 ELSE 0
                 END AS IsRegistered,
                 C.TMCUOICA,
-                CASE WHEN @Now >= ShiftTime.EndAt THEN 1 ELSE 0 END AS IsEnded
-            FROM dbo.CA_LAM_VIEC C
-            CROSS APPLY (
-                SELECT
-                    DATEADD(
-                        SECOND,
-                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                    ) AS StartAt,
-                    DATEADD(
-                        SECOND,
-                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                        DATEADD(
-                            DAY,
-                            CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)
-                        )
-                    ) AS EndAt
-            ) ShiftTime
+                CASE WHEN @Now >= C.EndAt THEN 1 ELSE 0 END AS IsEnded
+            FROM dbo.vw_ThongTinCaLamViec C
             LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
-            WHERE C.TGMO IS NOT NULL
-              AND C.TGDONG IS NOT NULL
-              AND (
-                    (@Now >= ShiftTime.StartAt AND @Now < ShiftTime.EndAt)
-                    OR (
-                        @IsAccountant = 1
-                        AND @Now >= ShiftTime.EndAt
-                        AND C.TMCUOICA IS NULL
-                    )
-              )
-            GROUP BY C.MACA, C.SOCA, CAST(C.NGAYLAM AS DATE),
-                     C.TGMO, C.TGDONG, C.TMCUOICA, ShiftTime.EndAt
-            ORDER BY CAST(C.NGAYLAM AS DATE) DESC, C.SOCA;
+            WHERE (@Now >= C.StartAt AND @Now < C.EndAt)
+               OR (@IsAccountant = 1 AND @Now >= C.EndAt AND C.TMCUOICA IS NULL)
+            GROUP BY C.MACA, C.SOCA, C.NGAYLAM,
+                     C.TGMO, C.TGDONG, C.TMCUOICA, C.EndAt
+            ORDER BY C.NGAYLAM DESC, C.SOCA;
         """, (
             str(username or "").strip(),
             int(bool(is_accountant)),
@@ -270,22 +245,12 @@ class CaLamViecRepository:
                 C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
                 COUNT(DISTINCT L.MANV), C.TMDAUCA, C.TMCUOICA,
                 CASE
-                    WHEN @Now >= ShiftTime.StartAt AND @Now < ShiftTime.EndAt
+                    WHEN @Now >= C.StartAt AND @Now < C.EndAt
                         THEN N'Đang diễn ra'
-                    WHEN @Now < ShiftTime.StartAt THEN N'Sắp bắt đầu'
+                    WHEN @Now < C.StartAt THEN N'Sắp bắt đầu'
                     ELSE N'Đã kết thúc'
                 END AS ShiftStatus
-            FROM dbo.CA_LAM_VIEC C
-            CROSS APPLY (
-                SELECT
-                    DATEADD(SECOND,
-                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGMO),
-                        CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2)) AS StartAt,
-                    DATEADD(SECOND,
-                        DATEDIFF(SECOND, CAST('00:00:00' AS TIME), C.TGDONG),
-                        DATEADD(DAY, CASE WHEN C.TGDONG <= C.TGMO THEN 1 ELSE 0 END,
-                            CAST(CAST(C.NGAYLAM AS DATE) AS DATETIME2))) AS EndAt
-            ) ShiftTime
+            FROM dbo.vw_ThongTinCaLamViec C
             LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
             WHERE (
                 @Period = 'all'
@@ -326,7 +291,7 @@ class CaLamViecRepository:
                 )
             )
             GROUP BY C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-                     C.TMDAUCA, C.TMCUOICA, ShiftTime.StartAt, ShiftTime.EndAt
+                     C.TMDAUCA, C.TMCUOICA, C.StartAt, C.EndAt
             ORDER BY C.NGAYLAM DESC, C.SOCA DESC;
         """, (period, start_date, end_date, keyword))
 
@@ -336,7 +301,7 @@ class CaLamViecRepository:
             DECLARE @Now DATETIME2(7) = SYSDATETIME();
 
             SELECT
-                C.MACA, C.SOCA, C.NGAYLAM_NGAY,
+                C.MACA, C.SOCA, C.NGAYLAM,
                 C.TGMO, C.TGDONG,
                 COUNT(DISTINCT L.MANV),
                 C.TMDAUCA, C.TMCUOICA,
@@ -350,7 +315,7 @@ class CaLamViecRepository:
             LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
             WHERE C.MACA = ?
             GROUP BY
-                C.MACA, C.SOCA, C.NGAYLAM_NGAY, C.TGMO, C.TGDONG,
+                C.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
                 C.TMDAUCA, C.TMCUOICA, C.StartAt, C.EndAt;
         """, (int(shift_id),))
         if row is None:

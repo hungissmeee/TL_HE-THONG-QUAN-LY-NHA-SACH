@@ -5,7 +5,7 @@ Dùng SQL Server 2017 trở lên và hai tệp SQL cùng phiên bản với ứn
 | Bước | Tệp | Kết quả |
 | --- | --- | --- |
 | 1 | [script.sql](../database/script.sql) | Tạo cơ sở dữ liệu, bảng, ràng buộc và chỉ mục |
-| 2 | [sql_objects.sql](../database/sql_objects.sql) | Tạo các view, thủ tục và trigger trên cấu trúc vừa cài |
+| 2 | [sql_objects.sql](../database/sql_objects.sql) | Tạo các view, hàm, thủ tục và trigger trên cấu trúc vừa cài |
 
 Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu đã tồn tại, bước 1 sẽ dừng để tránh ghi đè. Hãy giữ nguyên dữ liệu hiện tại, sao lưu và dùng môi trường trống để thử bản mới. Hai tệp trên không chuyển đổi dữ liệu cũ.
 
@@ -13,18 +13,52 @@ Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu
 
 1. Làm theo [hướng dẫn cấu hình ứng dụng](../README.md) và [hướng dẫn GHN](GHN_SETUP.md). Giữ thông tin xác thực ngoài mã nguồn.
 2. Chạy `python -m backend.check_ghn` để kiểm tra cấu hình và cấu trúc SQL. Nếu thiếu đối tượng SQL, kiểm tra lỗi đầu tiên trong cửa sổ chạy script và đối chiếu phiên bản của hai tệp.
-3. Nếu cần dữ liệu thử, làm theo [hướng dẫn nạp dữ liệu mẫu](../database/seeds/README.md). Có thể nạp riêng danh mục 500 sản phẩm. Tài khoản và giao dịch mô phỏng là phần tùy chọn. Tạo lại file thử nghiệm từ phiên bản này. File 02 cũ có cấu trúc địa chỉ và giữ hàng khác.
+3. Nếu cần dữ liệu thử, làm theo [hướng dẫn nạp dữ liệu mẫu](../database/seeds/README.md). Có thể nạp riêng danh mục 500 sản phẩm. Tài khoản và giao dịch mô phỏng là phần tùy chọn. Dùng cả hai file mẫu cùng phiên bản với bộ cài. File 02 cũ có cấu trúc địa chỉ và giữ hàng khác.
 4. Kiểm tra danh mục ở Admin và Shop. Trên môi trường thử nghiệm, thêm sản phẩm còn hàng vào giỏ và lấy phí GHN. Kiểm tra địa chỉ gồm tỉnh/thành, phường/xã và phần địa chỉ chi tiết.
 
 ## Quy ước dữ liệu
 
 - BookHub dùng trực tiếp ID của danh mục hai cấp. Khóa của `TINH_THANH` là `(MOI_TRUONG, PROVINCE_ID)`. Khóa của `PHUONG_XA` là `(MOI_TRUONG, WARD_ID)`. Mỗi phường tham chiếu một tỉnh trong cùng môi trường.
 - Sổ địa chỉ lưu `MOI_TRUONG` và `WARD_ID`. Đọc `vw_DiaChiKhachHang` để lấy đủ hai mã và hai tên. Thủ tục `sp_LuuDiaGioi` cập nhật địa giới khi khách lưu địa chỉ đã xác thực. Không cần nạp trước danh sách toàn quốc.
-- Đơn hàng lưu riêng môi trường, hai ID, tên địa giới và số nhà tại thời điểm đặt. Sửa sổ địa chỉ hay đổi tên địa giới không sửa đơn cũ. Đơn thử nghiệm không dùng được với kho production.
-- Thời hạn `HAN_GIU` và thời điểm kiểm nhận `NGAY_NHAP_LAI` thuộc `DON_HANG_ONLINE`. Trạng thái giữ hàng, số lượng và giá vốn xuất vẫn thuộc từng sản phẩm.
+- Đơn hàng lưu `PB_PHUONG_ID` và địa chỉ chi tiết. Đọc `vw_DiaGioiDonHang` theo khóa này để lấy đúng môi trường, hai ID và hai tên lúc đặt. Sửa sổ địa chỉ hay đổi tên địa giới vẫn giữ nguyên đơn cũ. Đơn thử nghiệm không dùng được với kho production.
+- Thời hạn `HAN_GIU` và thời điểm kiểm nhận `NGAY_NHAP_LAI` thuộc `DON_HANG_ONLINE`. Trạng thái giữ hàng và giá vốn xuất thuộc từng dòng giữ. Số lượng lấy từ dòng đơn tương ứng.
 - Giao dịch phân biệt mã đối tác theo `(PHUONG_THUC, MA_GIAO_DICH_NCC)` khi có mã. Với các phương thức hiện tại, tên cổng được suy ra từ phương thức. Phiên nhân viên chỉ lưu tên đăng nhập ở cột `USERNAME`.
 - Sách có thể thuộc nhiều danh mục qua `THUOC_DMS`. Đường dẫn sản phẩm được tạo từ tên và mã sản phẩm.
 - Dùng `vw_DanhSachPhieuNhap` và `vw_TongTienDonHangOnline` để đọc tổng tiền tính từ các dòng chi tiết.
 - Quầy và Shop cùng tính lượng giữ hàng qua `vw_SoLuongGiuOnline`. Đơn VNPay chờ tối đa 15 phút và đơn COD chưa xác nhận chờ 48 giờ. Sau khi thanh toán hoặc xác nhận COD, hàng được giữ đến khi xuất hoặc hủy.
 - Khi vận đơn hoàn về, kiểm đếm trước khi nhập lại kho hoặc giao lại. Giữ đơn chờ kiểm nhận nếu hàng thiếu hoặc hỏng. Hệ thống ghi nhận giá vốn lúc xuất và hiển thị thời gian báo cáo theo giờ Việt Nam.
 - Với khoản đã thu cần hoàn, đối chiếu giao dịch và thực hiện hoàn tiền bên ngoài BookHub. Thao tác xác nhận trong BookHub chỉ ghi nhận kết quả. Khách có thể xem mô tả hành trình vận chuyển nên cần giữ ghi chú nội bộ ở trang quản trị.
+
+
+## Rà soát 3NF và BCNF
+
+Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub. Với mỗi phụ thuộc hàm không tầm thường, BCNF yêu cầu vế quyết định là siêu khóa. 3NF còn cho phép từng thuộc tính ở vế phải thuộc một khóa ứng viên. Giá trị lặp ở dữ liệu mẫu chưa đủ để kết luận có phụ thuộc hàm. Một số biện pháp dưới đây xử lý tính nhất quán giữa các bảng, ngoài phạm vi của hai dạng chuẩn.
+
+| Nhóm bảng | Quy tắc và cách lưu |
+| --- | --- |
+| `TINH_THANH`, `PHUONG_XA`, `DIA_CHI_KHACH_HANG` | Trong mỗi môi trường, mã phường xác định tỉnh và tên phường hiện tại. Sổ địa chỉ không lặp tỉnh. Cùng khách, địa giới, tên, điện thoại và địa chỉ chi tiết chỉ lưu một lần. |
+| `PHIEN_BAN_TINH`, `PHIEN_BAN_PHUONG`, `DON_HANG_ONLINE` | Mỗi bộ (môi trường, mã tỉnh, tên tỉnh) và (phiên bản tỉnh, mã phường, tên phường) là một khóa ứng viên. `sp_ChotDiaGioi` dùng lại bản khớp hoặc tạo bản mới trong giao dịch. Khóa ngoại bắt buộc trên đơn và phường bảo đảm mỗi đơn nối lại đúng một cặp tên. Ứng dụng chỉ đọc các bản đã chốt. |
+| `CHI_TIET_DON_HANG_ONLINE`, `GIU_HANG_DON_HANG` | Mỗi cặp (đơn, sản phẩm) có một số lượng. BookHub giữ đủ dòng và xuất đủ đơn. Khóa ngoại ghép ngăn giữ sản phẩm ngoài đơn. Nếu sau này giao một phần, cần ghi từng lần phân bổ và kiểm tra tổng. |
+| `SAN_PHAM`, `SACH`, `SAN_PHAM_KHAC`, `ANH_SAN_PHAM` | Mã sản phẩm xác định thuộc tính chung. Hai bảng con loại trừ nhau. Từng ảnh có khóa riêng. Dữ liệu mẫu để trống mô tả ngắn, Shop ghép từ danh mục khi đọc và ưu tiên nội dung biên tập. |
+| `TAC_GIA`, `THE_LOAI`, `DANH_MUC_SACH`, `THUOC_TG`, `THUOC_TL`, `THUOC_DMS`, `NHA_XUAT_BAN`, `THUONG_HIEU` | Dùng ba bảng liên kết riêng cho các quan hệ nhiều-nhiều. Giữ mã nhà xuất bản trên sách và mã thương hiệu trên sản phẩm khác. Tên trùng nhau chưa đủ để gộp hai tác giả. |
+| `NHAN_VIEN`, `CA_LAM_VIEC`, `LAMCA`, `HOA_DON` | Ngày làm và số ca xác định một ca. Giờ mở, đóng có thể khác theo ngày. `vw_ThongTinCaLamViec` tính cả ca qua đêm. Khi hóa đơn có cả nhân viên và ca thì cặp này phải tồn tại trong phân công. |
+| `NHA_CUNG_CAP`, `PHIEU_NHAP`, `CHI_TIET_PHIEU_NHAP` | Số hóa đơn nhà cung cấp chỉ duy nhất theo nhà cung cấp trên phiếu còn hiệu lực có số. Xem, sửa chi tiết và hủy phiếu cùng dùng `fn_BienDongSauNhap` để kiểm tra cả biến động online. |
+| `CHUONG_TRINH_KM`, `CHI_TIET_HOA_DON`, `PHIEU_DOI_TRA`, `CHI_TIET_DOI_TRA` | Mã sản phẩm hiện tại không quyết định giá bán, thuế và giá vốn lịch sử. Một hóa đơn có thể được trả nhiều lần. Kiểm tra sản phẩm thuộc hóa đơn, tổng số đã xử lý và điều kiện đổi hàng lỗi. Giữ số tiền đã hoàn của từng phiếu. |
+| `KHACH_HANG`, `GIO_HANG`, `CHI_TIET_GIO_HANG` | Giỏ có đúng một chủ là khách đăng nhập hoặc phiên khách vãng lai. Một sản phẩm chỉ có một dòng trên giỏ. Thông tin nhận hàng của từng đơn có thể khác hồ sơ người mua. |
+| `GIAO_DICH_THANH_TOAN`, `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán, giao hàng hoặc cập nhật trạng thái. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |
+| `BOOKHUB_WEB_SESSION`, `BOOKHUB_STOREFRONT_SESSION`, `BOOKHUB_CUSTOMER_AUTH_TOKEN`, `BOOKHUB_RATE_LIMIT` | Phiên và giới hạn yêu cầu có vòng đời riêng. Phiên khách có mã khách phải tham chiếu khách tồn tại. Mỗi cặp khách và mục đích chỉ có tối đa một mã xác thực chưa dùng. |
+
+### Kiểm tra sau khi nạp dữ liệu thử
+
+Trên bộ mẫu mới, truy vấn đầu trả về 300 đơn và một phiên bản phường. Truy vấn sau không được có dòng nào. Kết quả đầu thay đổi khi có thêm đơn ở địa chỉ khác.
+
+```sql
+SELECT COUNT(*) AS SoDon, COUNT(DISTINCT D.PB_PHUONG_ID) AS SoPhienBanPhuong
+FROM dbo.DON_HANG_ONLINE D
+JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID;
+
+SELECT G.MADH, G.MASP
+FROM dbo.GIU_HANG_DON_HANG G
+LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = G.MADH AND C.MASP = G.MASP
+WHERE C.MADH IS NULL;
+```

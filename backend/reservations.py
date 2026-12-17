@@ -21,8 +21,7 @@ def payment_deadline(cursor, order_code: str) -> datetime | None:
     """Return the order deadline only when every line is fully reserved."""
     cursor.execute("""
         SELECT COUNT_BIG(*),
-               SUM(CASE WHEN GH.MASP IS NULL OR GH.SOLUONG_GIU <> CT.SOLUONG
-                        THEN 1 ELSE 0 END),
+               COUNT_BIG(*) - COUNT_BIG(GH.MASP),
                D.HAN_GIU
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
         JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = CT.MADH

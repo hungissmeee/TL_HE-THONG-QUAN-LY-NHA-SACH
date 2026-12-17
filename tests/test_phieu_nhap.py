@@ -165,7 +165,7 @@ class ImportServiceTests(unittest.TestCase):
         product_lock = procedure.index(
             "LEFT JOIN dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)"
         )
-        history_check = procedure.index("FROM dbo.HOA_DON HD")
+        history_check = procedure.index("JOIN dbo.fn_BienDongSauNhap(@NgayNhap, 1)")
         stock_reversal = procedure.index("UPDATE SP")
         self.assertLess(product_lock, history_check)
         self.assertIn("SP.SLTON - COALESCE(H.GIU, 0) < D.SOLUONG", procedure)

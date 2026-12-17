@@ -47,6 +47,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_required_online_tables_are_created(self):
         expected = {
+            "PHIEN_BAN_TINH", "PHIEN_BAN_PHUONG",
             "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG", "TINH_THANH", "PHUONG_XA",
             "GHN_DON_HANG", "GHN_VAN_DON",
             "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
@@ -94,8 +95,12 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertNotIn("PROVINCE_ID", address)
         self.assertNotRegex(address, r"(TINH_THANH|PHUONG_XA) NVARCHAR")
         self.assertNotIn("GHN_", address + order + province + ward)
-        for column in ("PROVINCE_ID INT", "WARD_ID INT", "TINH_THANH NVARCHAR(100)", "PHUONG_XA NVARCHAR(120)"):
-            self.assertIn(column + " NOT NULL", order)
+        for column in ("MOI_TRUONG", "PROVINCE_ID", "WARD_ID", "TINH_THANH", "PHUONG_XA"):
+            self.assertNotIn(column, order)
+        self.assertIn("PB_PHUONG_ID INT NOT NULL REFERENCES dbo.PHIEN_BAN_PHUONG", order)
+        self.assertIn("UNIQUE (MOI_TRUONG, PROVINCE_ID, TEN_TINH)", table("PHIEN_BAN_TINH"))
+        self.assertIn("UNIQUE (PB_TINH_ID, WARD_ID, TEN_PHUONG)", table("PHIEN_BAN_PHUONG"))
+        self.assertIn("REFERENCES dbo.PHIEN_BAN_TINH(PB_TINH_ID)", table("PHIEN_BAN_PHUONG"))
         for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "MA_BUU_CHINH", "TIEN_HANG", "TIEN_GIAM"):
             self.assertNotIn(redundant, address + order)
         self.assertIn("DIACHI_CHI_TIET NVARCHAR(255) NOT NULL", self.script)
@@ -136,7 +141,9 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
     def test_reservation_does_not_directly_decrement_stock(self):
         reservation = self.script.split("CREATE TABLE dbo.GIU_HANG_DON_HANG", 1)[1]
         reservation = reservation.split(");", 1)[0]
-        self.assertIn("SOLUONG_GIU", reservation)
+        self.assertNotIn("SOLUONG_GIU", reservation)
+        self.assertIn("REFERENCES dbo.CHI_TIET_DON_HANG_ONLINE(MADH, MASP)", reservation)
+        self.assertIn("SUM(CONVERT(BIGINT, C.SOLUONG)) AS GIU", self.objects)
         self.assertNotRegex(reservation, r"UPDATE\s+dbo\.SAN_PHAM")
         self.assertIn("IX_GIU_HANG_DH_MASP_TT", self.script)
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]

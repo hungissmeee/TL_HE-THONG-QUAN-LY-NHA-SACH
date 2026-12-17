@@ -195,7 +195,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(cursor.execute("SELECT SUM(SLTON) FROM dbo.SAN_PHAM").fetchone()[0], stock)
                 for table, expected in {
                     "SAN_PHAM": 500, "KHACH_HANG": 150, "DIA_CHI_KHACH_HANG": 150,
-                    "TINH_THANH": 1, "PHUONG_XA": 1,
+                    "TINH_THANH": 1, "PHUONG_XA": 1, "PHIEN_BAN_TINH": 1, "PHIEN_BAN_PHUONG": 1,
                     "GIO_HANG": 75, "PHIEU_NHAP": 25, "HOA_DON": 600,
                     "PHIEU_DOI_TRA": 30 if with_admin else 0, "LAMCA": 120 if with_admin else 0,
                     "DON_HANG_ONLINE": 300, "GIAO_DICH_THANH_TOAN": 300, "VAN_DON": 240,
@@ -215,10 +215,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     self.assertRegex(code, r"^DH[0-9A-F]{12}4[0-9A-F]{3}[89AB][0-9A-F]{3}$")
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
+                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.PB_PHUONG_ID=d.PB_PHUONG_ID
                     JOIN dbo.vw_DiaChiKhachHang a ON a.MAKH=d.MAKH AND a.MACDINH=1
-                    WHERE a.MOI_TRUONG='staging' AND a.MOI_TRUONG=d.MOI_TRUONG AND a.PROVINCE_ID=d.PROVINCE_ID
-                      AND a.WARD_ID=d.WARD_ID AND a.TINH_THANH=d.TINH_THANH
-                      AND a.PHUONG_XA=d.PHUONG_XA AND a.DIACHI_CHI_TIET=d.DIA_CHI_GIAO_HANG
+                    WHERE a.MOI_TRUONG='staging' AND a.MOI_TRUONG=dg.MOI_TRUONG AND a.PROVINCE_ID=dg.PROVINCE_ID
+                      AND a.WARD_ID=dg.WARD_ID AND a.TINH_THANH=dg.TINH_THANH
+                      AND a.PHUONG_XA=dg.PHUONG_XA AND a.DIACHI_CHI_TIET=d.DIA_CHI_GIAO_HANG
                 """).fetchone()[0], 300)
                 cursor.execute("EXEC dbo.sp_LuuDiaGioi 'staging', 1000001, 1003646, N'New city', N'New ward';")
                 self.assertEqual(cursor.execute("""
@@ -226,11 +227,106 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     WHERE TINH_THANH=N'New city' AND PHUONG_XA=N'New ward';
                 """).fetchone()[0], 150)
                 self.assertEqual(cursor.execute("""
-                    SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE
+                    SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
+                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.PB_PHUONG_ID=d.PB_PHUONG_ID
                     WHERE TINH_THANH=N'Hồ Chí Minh' AND PHUONG_XA=N'Phường Vũng Tàu';
                 """).fetchone()[0], 300)
+                # Reusing an exact name pair must be idempotent, including when a name returns.
+                cursor.execute("""
+                    DECLARE @id INT;
+                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'Hồ Chí Minh',N'Phường Vũng Tàu',@id OUTPUT;
+                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'Hồ Chí Minh',N'New ward',@id OUTPUT;
+                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'New city',N'New ward',@id OUTPUT;
+                    EXEC dbo.sp_ChotDiaGioi 'production',1000001,1003646,N'New city',N'New ward',@id OUTPUT;
+                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'New city',N'New ward',@id OUTPUT;
+                """)
+                self.assertEqual(count("PHIEN_BAN_TINH"), 3)
+                self.assertEqual(count("PHIEN_BAN_PHUONG"), 4)
+                self.assertEqual(cursor.execute("""
+                    SELECT COUNT(*) FROM dbo.SAN_PHAM WHERE MO_TA_NGAN IS NOT NULL;
+                """).fetchone()[0], 0)
                 self.check_seed_codes(cursor, rename["CSDLQLNHASACH"], with_admin)
+                self.check_seed_integrity(cursor, with_admin)
                 cursor.close()
+
+    def check_seed_integrity(self, cursor, with_admin):
+        violations = {
+            "CK_GIO_HANG_CHU_SO_HUU": """
+                INSERT dbo.GIO_HANG(MAKH, SESSION_KEY, TRANGTHAI)
+                SELECT TOP (1) MAKH, 'two-owners', 'DA_HUY' FROM dbo.KHACH_HANG;
+            """,
+            "CK_KHACH_HANG_TAI_KHOAN": """
+                UPDATE dbo.KHACH_HANG SET YEU_CAU_XAC_THUC_EMAIL=1 WHERE EMAIL='kh001@bookhub.test';
+            """,
+            "UX_PHIEU_NHAP_NCC_HOA_DON": """
+                INSERT dbo.PHIEU_NHAP(MAPN, NGAYNHAP, LOAIPHIEUNHAP, MANCC, SHDNCC)
+                SELECT 'PN-DUP', NGAYNHAP, LOAIPHIEUNHAP, MANCC, SHDNCC
+                FROM dbo.PHIEU_NHAP WHERE MAPN='PN000001';
+            """,
+            "UQ_CA_NGAY_SOCA": """
+                INSERT dbo.CA_LAM_VIEC(SOCA, TGMO, TGDONG, NGAYLAM, TMDAUCA)
+                SELECT TOP (1) SOCA, TGMO, TGDONG, DATEADD(hour, 6, CAST(NGAYLAM AS datetime)), 0
+                FROM dbo.CA_LAM_VIEC;
+            """,
+            "51023": """
+                INSERT dbo.SACH(MASP,MANXB) SELECT TOP (1) 'SP500',MANXB FROM dbo.NHA_XUAT_BAN;
+            """,
+            "51024": """
+                INSERT dbo.SAN_PHAM_KHAC(MASP,MATH) SELECT TOP (1) 'SP001',MATH FROM dbo.THUONG_HIEU;
+            """,
+        }
+        if with_admin:
+            violations.update({
+                "CK_CTDT_DOI_HANG_LOI": """
+                    UPDATE dbo.CHI_TIET_DOI_TRA SET TINHTRANGHANG=1, HINH_THUC_XU_LY=1;
+                """,
+                "51022": """
+                    INSERT dbo.CHI_TIET_DOI_TRA(MASP, MAPDT, SOLUONG, TINHTRANGHANG, HINH_THUC_XU_LY)
+                    SELECT TOP (1) S.MASP, P.MAPDT, 1, 1, 0 FROM dbo.SAN_PHAM S CROSS JOIN dbo.PHIEU_DOI_TRA P
+                    WHERE NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_HOA_DON C WHERE C.MASP=S.MASP AND C.MAHD=P.MAHD);
+                """,
+                "FK_HD_LAMCA": """
+                    DELETE FROM dbo.LAMCA WHERE MACA=(SELECT TOP (1) MACA FROM dbo.HOA_DON WHERE MACA IS NOT NULL);
+                """,
+            })
+        for constraint, sql in violations.items():
+            with self.subTest(constraint=constraint, with_admin=with_admin):
+                with self.assertRaisesRegex(pyodbc.Error, constraint):
+                    cursor.execute(sql)
+
+        cursor.execute("""
+            INSERT dbo.CA_LAM_VIEC(SOCA, TGMO, TGDONG, NGAYLAM, TMDAUCA)
+            VALUES (3, '22:00:00.125', '06:00:00.250', '20991231', 0);
+        """)
+        duration = cursor.execute("""
+            SELECT DATEDIFF(millisecond, StartAt, EndAt) FROM dbo.vw_ThongTinCaLamViec
+            WHERE NGAYLAM='20991231' AND SOCA=3;
+        """).fetchone()[0]
+        self.assertEqual(duration, 8 * 3600 * 1000 + 125)
+
+        # Isolate the stock effects of online dispatch and return in a disposable seed DB.
+        order, product, receipt = cursor.execute("""
+            SELECT TOP (1) G.MADH, G.MASP, CT.MAPN
+            FROM dbo.GIU_HANG_DON_HANG G
+            JOIN dbo.DON_HANG_ONLINE D ON D.MADH=G.MADH
+            JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MASP=G.MASP
+            WHERE G.TRANGTHAI='DA_XUAT' AND D.NGAY_NHAP_LAI IS NULL;
+        """).fetchone()
+        cursor.execute("UPDATE dbo.PHIEU_NHAP SET NGAYNHAP='20990101' WHERE MAPN=?", receipt)
+
+        def later_movement():
+            rows = cursor.execute("EXEC dbo.sp_KiemTraLichSuKhoSauPhieuNhap ?", receipt).fetchall()
+            return dict((row[0], bool(row[1])) for row in rows)[product]
+
+        self.assertFalse(later_movement())
+        cursor.execute("""
+            UPDATE dbo.GIU_HANG_DON_HANG SET NGAYCAPNHAT='20990102' WHERE MADH=? AND MASP=?;
+        """, order, product)
+        self.assertTrue(later_movement())
+        cursor.execute("UPDATE dbo.PHIEU_NHAP SET NGAYNHAP='20990103' WHERE MAPN=?", receipt)
+        self.assertFalse(later_movement())
+        cursor.execute("UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI='20990104' WHERE MADH=?", order)
+        self.assertTrue(later_movement())
 
     def check_seed_codes(self, cursor, database, with_admin):
         from core.catalog_config import CATALOGS
@@ -308,7 +404,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         cursor = self.database.cursor()
         try:
             columns = {}
-            for table in ("SACH", "PHIEU_NHAP", "DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
+            for table in ("SACH", "PHIEU_NHAP", "DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE", "GIU_HANG_DON_HANG"):
                 columns[table] = {
                     row[0] for row in cursor.execute("""
                         SELECT COLUMN_NAME
@@ -317,6 +413,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     """, table).fetchall()
                 }
 
+            self.assertNotIn("SOLUONG_GIU", columns["GIU_HANG_DON_HANG"])
+            self.assertIn("PB_PHUONG_ID", columns["DON_HANG_ONLINE"])
+            for field in ("MOI_TRUONG", "PROVINCE_ID", "WARD_ID", "TINH_THANH", "PHUONG_XA"):
+                self.assertNotIn(field, columns["DON_HANG_ONLINE"])
             self.assertNotIn("MADMS", columns["SACH"])
             self.assertNotIn("TONGTRIGIA", columns["PHIEU_NHAP"])
             for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "MA_BUU_CHINH"):
@@ -470,17 +570,19 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
         VALUES (@CartId, 'CI-PROD', 1);
 
+        DECLARE @PB INT;
+        EXEC dbo.sp_ChotDiaGioi 'staging',17,10101,N'Đà Nẵng',N'Phường Hải Châu',@PB OUTPUT;
         INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
             MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
             TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-            MOI_TRUONG, PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
+            PB_PHUONG_ID, DIA_CHI_GIAO_HANG,
             GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
             IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
         )
         VALUES (
             'CI-ORDER', 'CI-GUEST', 'CHO_XAC_NHAN', 'COD_CHO_THU',
             N'Guest Buyer', '0900000000', 'guest@example.test',
-            'staging', 17, 10101, N'Đà Nẵng', N'Phường Hải Châu', N'123 Test Street',
+            @PB, N'123 Test Street',
             NULL, 30000, DATEADD(hour,1,SYSUTCDATETIME()),
             'ci-session:checkout-1', REPLICATE('A',64), REPLICATE('B',64), SYSUTCDATETIME()
         );
@@ -490,8 +592,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         )
         VALUES ('CI-ORDER', 'CI-PROD', N'BookHub integration product', 100000, 0, 1, 0);
 
-        INSERT INTO dbo.GIU_HANG_DON_HANG (MADH, MASP, SOLUONG_GIU, TRANGTHAI)
-        VALUES ('CI-ORDER', 'CI-PROD', 1, 'DANG_GIU');
+        INSERT INTO dbo.GIU_HANG_DON_HANG (MADH, MASP, TRANGTHAI)
+        VALUES ('CI-ORDER', 'CI-PROD', 'DANG_GIU');
 
         INSERT INTO dbo.LICH_SU_DON_HANG (
             MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU
@@ -543,8 +645,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         IF NOT EXISTS (SELECT 1 FROM dbo.vw_DiaChiKhachHang WHERE MAKH='CI-GUEST'
                        AND TINH_THANH=N'New province' AND PHUONG_XA=N'New ward')
             THROW 54211, N'Address did not reflect refreshed catalog.', 1;
-        IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE WHERE MADH='CI-ORDER'
-                       AND TINH_THANH=N'Đà Nẵng' AND PHUONG_XA=N'Phường Hải Châu')
+        IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE D
+                       JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID=D.PB_PHUONG_ID
+                       WHERE MADH='CI-ORDER' AND TINH_THANH=N'Đà Nẵng' AND PHUONG_XA=N'Phường Hải Châu')
             THROW 54212, N'Catalog refresh changed a historical order.', 1;
         EXEC dbo.sp_LuuDiaGioi 'staging', 17, 10101, N'Đà Nẵng', N'Phường Hải Châu';
         UPDATE dbo.DIA_CHI_KHACH_HANG
@@ -624,7 +727,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
         denied_base_inserts = (
             "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",
-            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, MOI_TRUONG, PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', 'staging', 17, 10101, N'A', N'B', N'C', 0);",
+            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, PB_PHUONG_ID, DIA_CHI_GIAO_HANG, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', (SELECT TOP (1) PB_PHUONG_ID FROM dbo.vw_DiaGioiDonHang), N'C', 0);",
         )
         for index, statement in enumerate(denied_base_inserts, start=1):
             connection = connect("CSDLQLNHASACH")
@@ -643,6 +746,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             ("SELECT GIANHAP FROM dbo.SAN_PHAM;", "API wholesale-price denial"),
             ("UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI=SYSUTCDATETIME() WHERE MADH='CI-ORDER';",
              "API restock denial"),
+            ("UPDATE dbo.PHIEN_BAN_PHUONG SET TEN_PHUONG=N'Invalid';", "API ward history write denial"),
+            ("UPDATE dbo.PHIEN_BAN_TINH SET TEN_TINH=N'Invalid';", "API province history write denial"),
+            ("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=2;", "API ordered quantity write denial"),
             ("UPDATE dbo.PHUONG_XA SET TEN_PHUONG=N'Invalid';", "API direct catalog write denial"),
             ("UPDATE dbo.SAN_PHAM SET SLTON=SLTON-1 WHERE MASP='CI-PROD';", "API stock-update denial"),
         ):
@@ -1008,8 +1114,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(order[3], session_hash)
 
             hold = cursor.execute("""
-                SELECT SOLUONG_GIU, G.TRANGTHAI, D.HAN_GIU
+                SELECT C.SOLUONG, G.TRANGTHAI, D.HAN_GIU
                 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+                JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
                 WHERE G.MADH = ? AND G.MASP = 'CI-PROD';
             """, order_code).fetchone()
             self.assertIsNotNone(hold)
@@ -1314,6 +1421,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             headers = {"X-CSRF-Token": csrf}
             added_address = client.post(address_path, json=address, headers=headers)
             self.assertEqual(added_address.status_code, 201, added_address.text)
+            duplicate = client.post(address_path, json=address, headers=headers)
+            self.assertEqual(duplicate.status_code, 409, duplicate.text)
             self.assertEqual(added_address.json()["item"]["address_detail"], "12 Nguyễn Văn Linh, căn 3")
             item_path = address_path + "/" + str(added_address.json()["item"]["address_id"])
             rejected = client.put(item_path, json=dict(address, ward_id=999), headers=headers)
@@ -1450,7 +1559,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(tuple(saved[4:]), (17, 10101, "Đà Nẵng", "Phường Hải Châu", "staging"))
             order_snapshot = cursor.execute("""
                 SELECT PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA
-                FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+                FROM dbo.DON_HANG_ONLINE D
+                JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID=D.PB_PHUONG_ID
+                WHERE MADH = ?;
             """, order_code).fetchone()
             self.assertEqual(tuple(order_snapshot), tuple(saved[4:8]))
         finally:
@@ -2181,8 +2292,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(stock, 3, "Concurrent holds must not decrement physical stock.")
 
             active_reserved = cursor.execute("""
-                SELECT COALESCE(SUM(G.SOLUONG_GIU), 0)
+                SELECT COALESCE(SUM(C.SOLUONG), 0)
                 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+                JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
                 WHERE G.MASP = 'CI-RACE' AND G.TRANGTHAI = 'DANG_GIU'
                   AND D.HAN_GIU > SYSUTCDATETIME();
             """).fetchone()[0]
@@ -2196,9 +2308,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(orders, 1)
 
             winning_hold = cursor.execute("""
-                SELECT SOLUONG_GIU, TRANGTHAI
-                FROM dbo.GIU_HANG_DON_HANG
-                WHERE MADH = ? AND MASP = 'CI-RACE';
+                SELECT C.SOLUONG, G.TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG G
+                JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
+                WHERE G.MADH = ? AND G.MASP = 'CI-RACE';
             """, successful_order).fetchone()
             self.assertIsNotNone(winning_hold)
             self.assertEqual(int(winning_hold[0]), 2)
@@ -2308,8 +2421,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(first_hold[0], "HET_HAN")
 
             second_hold = cursor.execute("""
-                SELECT SOLUONG_GIU, G.TRANGTHAI, D.HAN_GIU
+                SELECT C.SOLUONG, G.TRANGTHAI, D.HAN_GIU
                 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+                JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
                 WHERE G.MADH = ? AND G.MASP = 'CI-EXP';
             """, second_order).fetchone()
             self.assertIsNotNone(second_hold)
@@ -2323,8 +2437,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(physical_stock, 2)
 
             active_holds = int(cursor.execute("""
-                SELECT COALESCE(SUM(G.SOLUONG_GIU), 0)
+                SELECT COALESCE(SUM(C.SOLUONG), 0)
                 FROM dbo.GIU_HANG_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH
+                JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
                 WHERE G.MASP = 'CI-EXP' AND G.TRANGTHAI = 'DANG_GIU'
                   AND D.HAN_GIU > SYSUTCDATETIME();
             """).fetchone()[0])
@@ -2623,9 +2738,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(auto_completed_event[3], "BOOKHUB_AUTO_COMPLETE")
 
             hold = cursor.execute("""
-                SELECT SOLUONG_GIU, TRANGTHAI
-                FROM dbo.GIU_HANG_DON_HANG
-                WHERE MADH = ? AND MASP = 'CI-PROD';
+                SELECT C.SOLUONG, G.TRANGTHAI
+                FROM dbo.GIU_HANG_DON_HANG G
+                JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=G.MADH AND C.MASP=G.MASP
+                WHERE G.MADH = ? AND G.MASP = 'CI-PROD';
             """, order_code).fetchone()
             self.assertEqual(int(hold[0]), 2)
             self.assertEqual(hold[1], "DA_XUAT")
@@ -2876,21 +2992,21 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             "giữ hàng",
         )
 
-        # A reservation quantity must be exactly equal to the ordered quantity.
-        wrong_quantity_order = place_dispatch_test_order("QUANTITY")
-        prepare_for_dispatch(wrong_quantity_order)
+        # One released line blocks dispatch of the entire order.
+        released_line_order = place_dispatch_test_order("RELEASED")
+        prepare_for_dispatch(released_line_order)
         cursor = self.database.cursor()
         try:
             cursor.execute("""
                 UPDATE dbo.GIU_HANG_DON_HANG
-                SET SOLUONG_GIU = 2
+                SET TRANGTHAI = 'DA_GIAI_PHONG'
                 WHERE MADH = ? AND MASP = 'CI-DSP-B';
-            """, wrong_quantity_order)
+            """, released_line_order)
         finally:
             cursor.close()
         assert_dispatch_rejected_without_stock_change(
-            wrong_quantity_order,
-            "CI reservation quantity mismatch",
+            released_line_order,
+            "CI released line",
             "giữ hàng",
         )
 

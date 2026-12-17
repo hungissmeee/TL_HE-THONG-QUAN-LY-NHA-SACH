@@ -37,8 +37,9 @@ def location_storage_ready(cursor):
         SELECT COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'WARD_ID'),
                OBJECT_ID(N'dbo.vw_DiaChiKhachHang', N'V'),
                OBJECT_ID(N'dbo.sp_LuuDiaGioi', N'P'),
-               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'PROVINCE_ID'),
-               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'WARD_ID');
+               OBJECT_ID(N'dbo.vw_DiaGioiDonHang', N'V'),
+               OBJECT_ID(N'dbo.sp_ChotDiaGioi', N'P'),
+               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'PB_PHUONG_ID');
     """)
     return all(x is not None for x in cursor.fetchone())
 
@@ -53,8 +54,9 @@ def selection(cursor, order_code):
     if not installed(cursor):
         return None
     cursor.execute("""
-        SELECT D.MOI_TRUONG, H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID
+        SELECT DG.MOI_TRUONG, H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID
         FROM dbo.GHN_DON_HANG H JOIN dbo.DON_HANG_ONLINE D ON D.MADH = H.MADH
+        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
         WHERE H.MADH = ?;
     """, order_code)
     row = cursor.fetchone()
@@ -99,11 +101,12 @@ def _legacy_order(cursor, code, environment):
     if not installed(cursor):
         raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
     cursor.execute("""
-        SELECT D.PROVINCE_ID, D.WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
+        SELECT DG.PROVINCE_ID, DG.WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
                T.TIEN_HANG - T.TIEN_GIAM, T.TONG_THANH_TOAN,
                (SELECT SUM(CT.SOLUONG) FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH),
-               D.TINH_THANH, D.PHUONG_XA, D.MOI_TRUONG
+               DG.TINH_THANH, DG.PHUONG_XA, DG.MOI_TRUONG
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
         JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
         WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
           AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG', 'COD_CHO_THU')
@@ -145,12 +148,13 @@ def prepare_legacy(db, code):
 def _dispatch_snapshot(cursor, config, order_code, previous_id):
     cursor.execute("""
         SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, D.TINH_THANH, D.PHUONG_XA,
+               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, DG.TINH_THANH, DG.PHUONG_XA,
                H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.GIA_KHAI
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
         INNER JOIN dbo.GHN_DON_HANG H ON H.MADH = D.MADH
         INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
-        WHERE D.MADH = ? AND H.SHOP_ID = ? AND D.MOI_TRUONG = ?;
+        WHERE D.MADH = ? AND H.SHOP_ID = ? AND DG.MOI_TRUONG = ?;
     """, order_code, config.shop_id, config.environment)
     row = cursor.fetchone()
     if not row or row[1] != "DANG_GIAO" or row[2] not in {"COD_CHO_THU", "THANH_CONG"}:
@@ -209,7 +213,8 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, cancel
             INNER JOIN dbo.VAN_DON V ON V.MAVD = G.MAVD
             INNER JOIN dbo.GHN_DON_HANG H ON V.MADH = H.MADH
             INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = V.MADH
-            WHERE H.SHOP_ID = ? AND D.MOI_TRUONG = ? AND {condition};
+            JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+            WHERE H.SHOP_ID = ? AND DG.MOI_TRUONG = ? AND {condition};
         """, config.shop_id, config.environment, *params)
         row = cursor.fetchone()
     if not row:
