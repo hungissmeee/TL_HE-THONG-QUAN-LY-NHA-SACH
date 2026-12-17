@@ -104,7 +104,7 @@ type OrderDetail = {
     name:string;phone:string;province:string;ward:string;address:string;
     province_id:number;ward_id:number;
   };
-  note:string|null;payment_method:string|null;
+  note:string|null;payment_method:string|null;cancellation_reason?:string|null;
   items:{product_code:string;name:string;unit_price:number|string;vat:number|string;
     quantity:number;line_total:number|string;image_url?:string|null;isbn?:string|null;
     publication_year?:number|null;publisher?:string|null;authors?:string|null;
@@ -495,6 +495,13 @@ function OrderView({
       <div><span className="shop-kicker">THÔNG TIN ĐƠN HÀNG</span><h1>Đơn hàng {order.order_code}</h1><p>Đặt ngày {dateTime(order.created_at)}</p></div>
       <span className="status-pill status-large">{statusLabel(order.status)}</span>
     </div>
+    {order.status==="DA_HUY"&&order.cancellation_reason&&
+      <section className="order-panel order-cancel-reason">
+        <h2>Lý do hủy đơn hàng</h2>
+        <p>{order.cancellation_reason}</p>
+        {order.payment_status==="CHO_HOAN_TIEN"&&<p>Nhà sách đang xử lý hoàn tiền cho bạn.</p>}
+        <small>Nếu vẫn muốn mua, bạn có thể đặt đơn hàng mới.</small>
+      </section>}
     <div className="order-detail-grid">
       <section className="order-panel order-delivery-panel">
           <div className="delivery-panel-topline">

@@ -1812,8 +1812,9 @@ _STORE_ORDER_HEADER = """
            D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, DG.TINH_THANH,
            DG.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
            D.GHICHU, P.PHUONG_THUC,
-           DG.PROVINCE_ID, DG.WARD_ID
+           DG.PROVINCE_ID, DG.WARD_ID, H.LY_DO
     FROM dbo.DON_HANG_ONLINE D
+    LEFT JOIN dbo.vw_LyDoHuyDon H ON H.MADH = D.MADH
     JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
     LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
     OUTER APPLY (
@@ -1919,6 +1920,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
             "province_id": row.PROVINCE_ID, "ward_id": row.WARD_ID,
         },
         "note": row.GHICHU, "payment_method": row.PHUONG_THUC,
+        "cancellation_reason": row.LY_DO if row.TRANGTHAI == "DA_HUY" else None,
         "items": items, "status_history": status_history,
         "tracking": tracking,
     }

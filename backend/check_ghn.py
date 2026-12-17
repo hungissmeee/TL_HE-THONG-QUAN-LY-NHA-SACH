@@ -39,10 +39,11 @@ def missing_access(cursor) -> list[str]:
         SELECT HAS_PERMS_BY_NAME(N'dbo.GHN_DON_HANG', N'OBJECT', N'SELECT'),
                HAS_PERMS_BY_NAME(N'dbo.GHN_DON_HANG', N'OBJECT', N'INSERT'),
                HAS_PERMS_BY_NAME(N'dbo.GHN_VAN_DON', N'OBJECT', N'SELECT'),
-               HAS_PERMS_BY_NAME(N'dbo.sp_DongBoGHN', N'OBJECT', N'EXECUTE');
+               HAS_PERMS_BY_NAME(N'dbo.sp_DongBoGHN', N'OBJECT', N'EXECUTE'),
+               HAS_PERMS_BY_NAME(N'dbo.vw_LyDoHuyDon', N'OBJECT', N'SELECT');
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",
-                   "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)")
+                   "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)", "vw_LyDoHuyDon (SELECT)")
     missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
     if not ghn_orders.location_storage_ready(cursor):
         missing.append("mã tỉnh và phường/xã GHN v3")

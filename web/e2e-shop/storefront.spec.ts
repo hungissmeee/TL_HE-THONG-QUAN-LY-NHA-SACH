@@ -497,6 +497,24 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
 });
 
 
+test("order detail and guest lookup display only the public cancellation reason",async({page})=>{
+  await mockApi(page);
+  const reason="Sách bị hỏng khi đóng gói. Nhà sách xin lỗi bạn.";
+  const item={...order,status:"DA_HUY",payment_status:"CHO_HOAN_TIEN",tracking:null,cancellation_reason:reason};
+  await page.route("**/storefront/orders/DH000001",route=>route.fulfill({json:item}));
+  await page.route("**/storefront/orders/lookup",route=>route.fulfill({json:{item}}));
+  await page.goto("/orders/DH000001");
+  await expect(page.getByText(reason,{exact:true})).toBeVisible();
+  await expect(page.getByText("Nhà sách đang xử lý hoàn tiền cho bạn.")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toHaveCount(0);
+  await page.goto("/orders/lookup");
+  await page.getByLabel("Mã đơn hàng").fill(order.order_code);
+  await page.getByLabel("Số điện thoại nhận hàng").fill(order.receiver.phone);
+  await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
+  await expect(page.getByRole("heading",{name:"Lý do hủy đơn hàng"})).toBeVisible();
+  await expect(page.getByText(reason,{exact:true})).toBeVisible();
+});
+
 test("guest sees no fabricated carrier when an order has no shipment",async({page})=>{
   await mockApi(page,{withoutTracking:true});
   await page.goto("/orders/lookup");

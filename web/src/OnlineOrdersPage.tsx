@@ -38,16 +38,9 @@ type DispatchResult = {
   shipment_error?: string;
 };
 
-const carrierActions = {
-  cancel: {label: "Hủy vận đơn GHN", confirm: "Gửi yêu cầu hủy vận đơn đến GHN? Khi GHN xác nhận, đơn sẽ chờ kiểm nhận hàng."},
-  redeliver: {label: "Yêu cầu GHN giao lại", confirm: "Yêu cầu GHN giao lại cho người nhận trên cùng vận đơn?"},
-  return: {label: "Yêu cầu GHN trả hàng", confirm: "Yêu cầu GHN trả kiện hàng về kho người gửi? Hàng chỉ được nhập lại sau khi kiểm nhận."},
-};
-type CarrierAction = keyof typeof carrierActions;
-
 type OnlineShipment = {
   ghn_status?: string;
-  ghn_actions?: CarrierAction[];
+  ghn_actions?: string[];
   id: number;
   carrier_name: string;
   tracking_code: string | null;
@@ -73,6 +66,9 @@ type OnlineOrderDetail = {
     ward: string;
     address: string;
     note: string | null;
+    cancellation_reason?: string | null;
+    cancellation_pending?: boolean;
+    awaiting_restock?: boolean;
     subtotal: number | string;
     discount: number | string;
     shipping_fee: number | string;
@@ -111,7 +107,7 @@ type OnlineOrderDetail = {
     updated_at: string;
   }>;
   shipments: OnlineShipment[];
-  permissions: { can_manage: boolean; can_prepare: boolean };
+  permissions: { can_manage: boolean; can_prepare: boolean; can_cancel: boolean };
 };
 
 const statusNames: Record<string, string> = {
@@ -138,9 +134,9 @@ const paymentNames: Record<string, string> = {
 };
 
 const transitions: Record<string, string[]> = {
-  CHO_XAC_NHAN: ["DA_XAC_NHAN", "DA_HUY"],
-  DA_XAC_NHAN: ["DANG_CHUAN_BI", "DA_HUY"],
-  DANG_CHUAN_BI: ["DANG_GIAO", "DA_HUY"],
+  CHO_XAC_NHAN: ["DA_XAC_NHAN"],
+  DA_XAC_NHAN: ["DANG_CHUAN_BI"],
+  DANG_CHUAN_BI: ["DANG_GIAO"],
   DANG_GIAO: [],
   DA_GIAO: [],
 };
@@ -168,14 +164,13 @@ const shipmentTransitions: Record<string, string[]> = {
   DA_LAY_HANG: ["DANG_LUU_KHO", "DANG_GIAO", "GIAO_THAT_BAI"],
   DANG_LUU_KHO: ["DANG_GIAO", "GIAO_THAT_BAI"],
   DANG_GIAO: ["GIAO_THANH_CONG", "GIAO_THAT_BAI"],
-  GIAO_THAT_BAI: ["DANG_GIAO", "DA_HOAN_VE"],
+  GIAO_THAT_BAI: ["DA_HOAN_VE"],
 };
 
 const actionNames: Record<string, string> = {
   DA_XAC_NHAN: "Xác nhận đơn",
   DANG_CHUAN_BI: "Chuẩn bị hàng",
   DANG_GIAO: "Bàn giao vận chuyển",
-  DA_HUY: "Hủy đơn",
 };
 
 function formatMoney(value: unknown): string {
@@ -201,6 +196,42 @@ function orderItemAttributes(item: OnlineOrderDetail["items"][number]): string {
   ].filter(Boolean).join(" · ");
 }
 
+function CancelOrderForm({ detail, saving, onBack, onConfirm }: {
+  detail: OnlineOrderDetail;
+  saving: boolean;
+  onBack: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const {header, shipments, ghn} = detail;
+  const awaitingPickup = shipments[0]?.status === "CHO_LAY_HANG";
+  return (
+    <form className="business-form order-cancel-form" onSubmit={event => {
+      event.preventDefault();
+      if (reason.trim() && !saving) onConfirm(reason.trim());
+    }}>
+      <div>
+        <h3>Hủy đơn hàng</h3>
+        <p>Đơn đã hủy không thể mở lại. Khách cần đặt đơn mới nếu vẫn muốn mua.</p>
+        {awaitingPickup && <p>BookHub sẽ gửi yêu cầu đến GHN{ghn?.environment === "staging" ? " thử nghiệm" : ""} và chỉ hủy đơn khi GHN xác nhận. Chưa bàn giao kiện hàng cho tài xế.</p>}
+        {header.payment_status === "THANH_CONG" && <p>Đơn đã thanh toán sẽ chuyển sang chờ hoàn tiền. Cần hoàn tiền và đối soát riêng.</p>}
+        {shipments.length > 0 && <p>Hàng đã xuất cần kiểm đếm trước khi nhập lại kho.</p>}
+      </div>
+      <label htmlFor="order-cancel-reason">Lý do hủy đơn hàng</label>
+      <textarea id="order-cancel-reason" autoFocus required rows={4} maxLength={500} disabled={saving}
+        value={reason} onChange={event => setReason(event.target.value)} aria-describedby="order-cancel-help"
+        placeholder="Ví dụ, sách bị hỏng khi đóng gói và nhà sách chưa có bản thay thế." />
+      <small id="order-cancel-help">Khách sẽ thấy lý do này trong chi tiết đơn hàng. Không ghi thông tin nội bộ. · {reason.length}/500</small>
+      <div className="modal-actions">
+        <button type="button" className="secondary-button" disabled={saving} onClick={onBack}>Quay lại</button>
+        <button type="submit" className="danger-button" disabled={saving || !reason.trim()}>
+          {saving ? "Đang xử lý…" : "Xác nhận hủy đơn"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function OnlineOrdersPage({ user }: { user?: User }) {
   const [items, setItems] = useState<OnlineOrder[]>([]);
   const [total, setTotal] = useState(0);
@@ -209,6 +240,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState<OnlineOrderDetail | null>(null);
@@ -269,7 +301,10 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
   }, [detail, saving, loadOrders]);
 
   async function openOrder(orderCode: string) {
-    if (!detail || detail.header.order_code !== orderCode) setNotice("");
+    if (!detail || detail.header.order_code !== orderCode) {
+      setNotice("");
+      setCancelling(false);
+    }
     setError("");
 
     try {
@@ -301,8 +336,6 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     if (saving) return;
     const production = ["DANG_CHUAN_BI", "DANG_GIAO"].includes(nextStatus) && detail?.ghn?.environment === "production";
     if (production && !window.confirm("Xuất kho và gửi yêu cầu lấy hàng thật cho GHN ngay bây giờ?")) return;
-    if (nextStatus === "DA_HUY" && detail?.header.payment_status === "THANH_CONG"
-        && !window.confirm("Đơn đã thanh toán. Hủy đơn sẽ giải phóng hàng và chuyển sang chờ hoàn tiền. Tiếp tục?")) return;
     setSaving(true);
     setError("");
 
@@ -327,13 +360,38 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     }
   }
 
-  async function handleGhn(action: "prepare" | "preview" | "create" | "sync" | CarrierAction, shipmentId?: number) {
+  async function cancelOrder(reason: string) {
+    if (!detail?.permissions.can_cancel || saving) return;
+    const code = detail.header.order_code;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{status: string}>(
+        "/api/v1/online-orders/" + encodeURIComponent(code) + "/cancel", {
+          method: "POST", body: JSON.stringify({reason, shipment_id: detail.shipments[0]?.id}),
+        });
+      setCancelling(false);
+      await loadOrders();
+      await openOrder(code);
+      setNotice(result.status === "DA_HUY"
+        ? "Đã hủy đơn hàng. Khách có thể xem lý do trong chi tiết đơn."
+        : "Đang chờ GHN xác nhận hủy. Chưa bàn giao hàng và không cần gửi lại yêu cầu.");
+    } catch (err) {
+      await openOrder(code);
+      setError(err instanceof Error ? err.message : "Chưa thể hủy đơn hàng. Hãy kiểm tra lại trạng thái.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleGhn(action: "prepare" | "preview" | "create" | "sync" | "return", shipmentId?: number) {
     if (!detail || saving) return;
     if (action === "prepare" && !window.confirm("Gửi địa chỉ đơn cũ cho GHN để kiểm tra tuyến? Khách vẫn trả đúng tổng đã đặt. Bước này chưa tạo vận đơn.")) return;
-    const command = action === "cancel" || action === "redeliver" || action === "return";
+    const command = action === "return";
     if (command) {
       const environment = detail.ghn?.environment === "production" ? "Đơn thật" : "Thử nghiệm";
-      if (!window.confirm(environment + " · " + detail.header.order_code + "\n" + carrierActions[action].confirm)) return;
+      if (!window.confirm(environment + " · " + detail.header.order_code + "\n" + "Yêu cầu GHN trả kiện hàng về kho? Cần kiểm nhận hàng trước khi nhập lại.")) return;
     }
     if (action === "create" && detail.ghn?.environment === "production" &&
         !window.confirm("Xác nhận thông số kiện hàng và gửi yêu cầu lấy hàng thật cho GHN?")) return;
@@ -357,9 +415,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       setNotice(action === "prepare" ? "Đã kiểm tra tuyến GHN. Cước dự kiến " + formatMoney(result.carrier_fee ?? 0) :
         action === "create" ? "Đã tạo vận đơn GHN." :
         result.pending_sync ? "GHN đã nhận yêu cầu. Đang chờ đồng bộ, không cần gửi lại." :
-        action === "cancel" && result.ghn_status !== "cancel" ? "Đang chờ GHN xác nhận hủy." :
         action === "return" ? "GHN đã nhận yêu cầu trả hàng. Chờ hàng về trước khi kiểm nhận." :
-        action === "redeliver" ? "GHN đã nhận yêu cầu giao lại trên vận đơn này." :
         "Đã đồng bộ với GHN.");
       await loadOrders();
       await openOrder(orderCode);
@@ -439,10 +495,9 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
     }
   }
 
-  async function reconcile(orderCode: string, action: "restock" | "redeliver" | "confirm_refund") {
+  async function reconcile(orderCode: string, action: "restock" | "confirm_refund") {
     const instruction = {
-      restock: "Chỉ nhập kho khi đã kiểm đủ toàn bộ hàng và có thể bán lại. Đơn sẽ bị hủy. Nhập mã biên bản kiểm nhận.",
-      redeliver: "Giữ nguyên số hàng đã xuất để giao lại. Nhập mã biên bản kiểm nhận.",
+      restock: "Chỉ nhập kho khi đã kiểm đủ toàn bộ hàng và có thể bán lại. Nhập mã biên bản kiểm nhận.",
       confirm_refund: "Chỉ xác nhận khi VNPay đã hoàn đủ tiền. Thao tác này chỉ ghi nhận kết quả. Nhập mã chứng từ hoàn tiền.",
     };
     const reference = window.prompt(instruction[action])?.trim();
@@ -451,17 +506,15 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
       setError("Mã đối soát cần từ 3 đến 150 ký tự.");
       return;
     }
-    const production = action === "redeliver" && detail?.ghn?.environment === "production";
-    if (production && !window.confirm("Tạo vận đơn GHN mới và yêu cầu lấy hàng thật để giao lại?")) return;
     setSaving(true);
     setError("");
     setNotice("");
     try {
       const result = await apiRequest<DispatchResult>("/api/v1/online-orders/" + encodeURIComponent(orderCode) + "/reconcile", {
         method: "POST",
-        body: JSON.stringify({ action, reference, confirm_ghn: production || undefined }),
+        body: JSON.stringify({ action, reference }),
       });
-      await showDispatch(orderCode, result, action === "redeliver" ? "Đã xác nhận giao lại." : "Đã ghi nhận đối soát.");
+      await showDispatch(orderCode, result, "Đã ghi nhận đối soát.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể đối soát đơn.");
     } finally {
@@ -658,7 +711,17 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
 
             {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
             {error && <div className="business-error" role="alert"><AlertCircle size={16}/>{error}<button type="button" onClick={()=>setError("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+            {cancelling && detail.permissions.can_cancel ? (
+              <CancelOrderForm detail={detail} saving={saving} onBack={() => {setCancelling(false); setError("");}}
+                onConfirm={reason => void cancelOrder(reason)} />
+            ) : <>
             <div className="online-orders-body">
+              {detail.header.cancellation_reason && (
+                <div className="order-cancel-summary">
+                  <b>{detail.header.cancellation_pending ? "Đang chờ GHN xác nhận hủy đơn" : "Lý do hủy đơn hàng"}</b>
+                  <p>{detail.header.cancellation_reason}</p>
+                </div>
+              )}
               <div className="online-orders-info">
                 <div>
                   <small>Trạng thái</small>
@@ -715,7 +778,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
 
               <h3>Vận đơn và theo dõi giao hàng</h3>
               {!detail.ghn && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
-                detail.shipments.every(shipment => shipment.status === "DA_HOAN_VE") && (
+                !detail.shipments.length && (
                   <section className="online-shipment-card">
                     <b>Đơn cũ chưa có thông tin GHN</b>
                     <p>Quản lý cần kiểm tra tuyến trước khi gửi hàng. Tổng tiền khách đã đặt được giữ nguyên.</p>
@@ -735,7 +798,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                     <small>Chọn Chuẩn bị hàng để xuất kho và nhận mã vận đơn tự động từ GHN.</small>
                   )}
                   {detail.ghn.ready && ["DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) && detail.permissions.can_prepare &&
-                    (!detail.shipments.length || detail.shipments[0].status === "DA_HOAN_VE") && (
+                    !detail.shipments.length && (
                     <>
                       <button className="secondary-button" disabled={saving} onClick={() => void handleGhn("preview")}>
                         Xem trước vận đơn GHN
@@ -789,16 +852,16 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                       detail.shipments[0].id === shipment.id && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
                       !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status) && (
                        <div className="online-shipment-actions">
-                         {shipment.status === "CHO_LAY_HANG" && (
+                         {shipment.status === "CHO_LAY_HANG" && !detail.header.cancellation_pending && (
                            <button className="primary-button" disabled={saving}
                              onClick={() => void printLabel(shipment.id)}><Printer size={15} /> In nhãn A5</button>
                          )}
                          <button className="secondary-button" disabled={saving}
                            onClick={() => void handleGhn("sync", shipment.id)}>Đồng bộ GHN</button>
-                         {detail.permissions.can_manage && shipment.ghn_actions?.map(action => (
-                           <button key={action} className="secondary-button" disabled={saving}
-                             onClick={() => void handleGhn(action, shipment.id)}>{carrierActions[action].label}</button>
-                         ))}
+                         {detail.permissions.can_manage && shipment.ghn_actions?.includes("return") && (
+                           <button className="secondary-button" disabled={saving}
+                             onClick={() => void handleGhn("return", shipment.id)}>Yêu cầu GHN trả hàng</button>
+                         )}
                        </div>
                     )}
                     <div className="online-shipment-history">
@@ -887,28 +950,24 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
             </div>
 
             <footer className="modal-actions">
-              {canManage && detail.header.status === "YEU_CAU_HOAN_TRA" && <>
-                <button className="primary-button" disabled={saving}
-                  onClick={() => void reconcile(detail.header.order_code, "redeliver")}>Giao lại</button>
+              {canManage && detail.permissions.can_cancel &&
                 <button className="danger-button" disabled={saving}
-                  onClick={() => void reconcile(detail.header.order_code, "restock")}>Nhập lại toàn bộ và hủy đơn</button>
-              </>}
+                  onClick={() => {setNotice(""); setError(""); setCancelling(true);}}>Hủy đơn hàng</button>}
+              {canManage && detail.header.awaiting_restock &&
+                <button className="primary-button" disabled={saving}
+                  onClick={() => void reconcile(detail.header.order_code, "restock")}>Kiểm nhận và nhập lại kho</button>}
               {canManage && detail.header.status === "DA_HUY" && detail.header.payment_status === "CHO_HOAN_TIEN" &&
                 <button className="primary-button" disabled={saving}
                   onClick={() => void reconcile(detail.header.order_code, "confirm_refund")}>Xác nhận đã hoàn tiền</button>}
-              {(detail.ghn?.dispatched ? [] : transitions[detail.header.status] || [])
-                .filter((nextStatus) => (nextStatus !== "DA_HUY" || canManage) && (nextStatus !== "DA_HOAN_TAT" || canManage))
+              {(detail.ghn?.dispatched || detail.shipments.length ? [] : transitions[detail.header.status] || [])
                 .map((nextStatus) => (
                   <button
                     key={nextStatus}
-                    className={
-                      nextStatus === "DA_HUY" ? "danger-button" : "primary-button"
-                    }
+                    className="primary-button"
                     disabled={
                       saving || (nextStatus === "DANG_GIAO" && !detail.ghn?.ready) ||
                       (nextStatus === "DANG_CHUAN_BI" && detail.ghn?.ready === false) ||
-                      (nextStatus !== "DA_HUY" &&
-                        detail.header.payment_status === "CHO_THANH_TOAN")
+                      detail.header.payment_status === "CHO_THANH_TOAN"
                     }
                     onClick={() =>
                       void updateStatus(detail.header.order_code, nextStatus)
@@ -937,6 +996,7 @@ export function OnlineOrdersPage({ user }: { user?: User }) {
                   </button>
                 )}
             </footer>
+            </>}
           </section>
         </div>
       )}

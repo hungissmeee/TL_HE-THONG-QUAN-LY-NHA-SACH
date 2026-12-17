@@ -153,12 +153,12 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1), (4, 4, 4, 4)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1, 1), (4, 4, 4, 4)]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None), (None,)*4]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None, None), (None,)*4]
             self.assertIn("script.sql", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)
 
@@ -414,7 +414,7 @@ class GhnTests(unittest.TestCase):
 
     def test_does_not_replay_mutations_or_provider_rejections(self):
         for path in ("/v2/shipping-order/create", "/v2/switch-status/cancel",
-                     "/v2/switch-status/storing", "/v2/switch-status/return"):
+                     "/v2/switch-status/return"):
             with (self.subTest(path=path), patch("backend.ghn.httpx.request", side_effect=httpx.ReadTimeout("private")) as send,
                   self.assertLogs("bookstore.ghn"), self.assertRaises(HTTPException) as error):
                 ghn.request(self.config, path, body={})

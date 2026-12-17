@@ -519,3 +519,8 @@ button,input,select,textarea{font-family:inherit}
 .ghn-preview-offer {flex:1 0 100%;min-width:0;display:grid;justify-items:start;gap:9px;background:#fff8f0;color:#744829;padding:13px;border-radius:6px;font-size:14px}
 .ghn-preview-offer button {max-width:100%;white-space:normal;height:auto}
 .ghn-quote button:disabled {opacity:.6;cursor:default}
+
+.order-panel.order-cancel-reason{margin-bottom:16px;border-left:4px solid #bb5039}
+.order-panel.order-cancel-reason h2{font-size:16px;margin:0;color:#9b3d2a}
+.order-cancel-reason p{line-height:1.55;margin:8px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.order-cancel-reason small{color:#58635e}

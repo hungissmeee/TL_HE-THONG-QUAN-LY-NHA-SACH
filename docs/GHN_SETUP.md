@@ -150,28 +150,29 @@ Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn
 - Vào **Đơn hàng online** trong Admin, chọn **Xác nhận đơn** rồi đối chiếu kiện hàng. Khi bấm **Chuẩn bị hàng**, BookHub kiểm tra giữ hàng, trừ tồn một lần và tự gửi yêu cầu tạo vận đơn cho GHN. Production yêu cầu xác nhận lấy hàng thật. Khi GHN trả mã, có thể bấm **In nhãn A5** trong lúc chờ lấy hàng. Đơn vẫn ở trạng thái **Đang chuẩn bị** cho đến khi GHN báo đã lấy hàng hoặc có diễn biến tiếp theo.
 - Nếu mất phản hồi sau khi đã xuất kho, tải lại chi tiết. Chỉ bấm **Tạo vận đơn GHN** nếu vẫn chưa có mã. BookHub dùng cùng mã yêu cầu cho đến khi có vận đơn, kể cả khi GHN đã nhận yêu cầu trước đó. Không tạo thêm thủ công trên cổng GHN.
 - Server tự đồng bộ qua webhook và kiểm tra định kỳ. Khi cần kiểm tra ngay, chọn **Đồng bộ GHN**. Backend tra cứu lại mã vận đơn, mã yêu cầu và Shop ID từ GHN, chỉ cập nhật vận đơn mới nhất. Theo dõi kết quả trong lịch sử giao hàng Admin và trang tra cứu đơn của khách. Trạng thái giao thành công không tự xác nhận COD. Quản lý xác nhận sau đối soát.
-- Quản lý hoặc Admin có thể **Hủy vận đơn GHN** trước khi lấy hàng. Sau khi GHN xác nhận hủy hoặc hoàn về, kiểm nhận hàng thật rồi chọn nhập lại hoặc giao lại. Giao lại sinh mã yêu cầu mới và không xuất kho lần hai. Sự cố mất, hỏng, tiêu hủy và hoàn một phần cần đối soát riêng. Tích hợp này không tự hoàn tiền hay nhập kho một phần.
+- Quản lý hoặc Admin chọn **Hủy đơn hàng**, nhập lý do dành cho khách rồi xác nhận. Khi đơn đã có mã và đang chờ lấy hàng, BookHub tự gửi yêu cầu hủy đến GHN. Nếu đang chờ xác nhận, giữ kiện hàng tại kho và chọn **Đồng bộ GHN** để kiểm tra. GHN có thể trả trống mã yêu cầu khi trạng thái là `cancel`. Mã vận đơn và cửa hàng vẫn phải khớp.
+- Chỉ khi đơn đã hủy, khách mới thấy lý do trong chi tiết đơn hoặc trang tra cứu. Đơn đã hủy không thể mở lại hay cấp vận đơn khác. Khách muốn mua tiếp cần đặt đơn mới.
+- Khi hàng đã xuất, quản lý kiểm đủ hàng có thể bán lại rồi chọn **Kiểm nhận và nhập lại kho** một lần. Với đơn GHN tự hủy hoặc hoàn về ngoài quy trình trên, kiểm tra đơn ở **Chờ kiểm nhận hàng hoàn** rồi bấm **Hủy đơn hàng** và ghi lý do. Đơn đã thu tiền chuyển sang chờ hoàn tiền. Kiểm tra và thực hiện hoàn tiền trước khi ghi nhận đối soát.
 
 ## Đồng bộ trạng thái vận đơn
 
-- Với CSDL đã có cấu trúc GHN hai cấp, chạy lại **database/sql_objects.sql** trong SSMS để cập nhật `sp_DongBoGHN`. Không chạy lại `script.sql` trên CSDL đang dùng. Khởi động lại bằng `python -m backend` và build lại Admin, Shop.
+- Với CSDL đã có cấu trúc GHN hai cấp, làm theo [các bước cập nhật chức năng hủy đơn](ONLINE_DATABASE_SETUP.md#cập-nhật-chức-năng-hủy-đơn).
 - Server tra tối đa 30 vận đơn đang mở của đúng kho và môi trường mỗi đợt, lần lượt theo mã nội bộ. Mặc định nghỉ 60 giây giữa các đợt, có thể đặt `BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS` từ 15 giây. Khi chạy Uvicorn trực tiếp sẽ không có tiến trình này. Trang chi tiết đang mở đọc lại BookHub mỗi 30 giây. GHN staging có thể giữ nguyên trạng thái nếu chưa có sự kiện.
 - Quản lý hoặc Admin có thể yêu cầu GHN thực hiện các thao tác sau trên vận đơn hiện tại. Hãy kiểm tra môi trường và mã đơn trước khi xác nhận.
 
 | Thao tác | Trạng thái GHN cho phép trong BookHub |
 | --- | --- |
-| [Hủy vận đơn](https://developer.ghn.vn/vi/docs/order/cancel) | `ready_to_pick`, `picking`, `money_collect_picking` |
-| [Yêu cầu giao lại](https://developer.ghn.vn/vi/docs/order/delivery-again) | `storing`, `waiting_to_return` |
+| [Hủy tự động khi quản lý hủy đơn hàng](https://developer.ghn.vn/vi/docs/order/cancel) | `ready_to_pick`, `picking`, `money_collect_picking` |
 | [Yêu cầu trả hàng](https://developer.ghn.vn/vi/docs/order/return) | `delivery_fail`, `storing`, `waiting_to_return` |
 
-BookHub tra lại chi tiết trước khi gửi. Nếu GHN đã đổi trạng thái, hãy kiểm tra lại đơn. Với HTTP 200, BookHub vẫn kiểm tra `result` của đúng mã vận đơn, sau đó đọc lại trạng thái từ GHN. Khi chưa nhận được kết quả đồng bộ, chọn **Đồng bộ GHN** trước khi gửi yêu cầu khác. Yêu cầu giao lại ở đây dùng cùng mã vận đơn. Giao lại sau khi hàng đã hoàn về và kiểm nhận là nghiệp vụ khác, cần vận đơn mới.
+BookHub tra lại chi tiết trước khi gửi. Nếu GHN đã đổi trạng thái, hãy kiểm tra lại đơn. Với HTTP 200, BookHub vẫn kiểm tra `result` của đúng mã vận đơn, sau đó đọc lại trạng thái từ GHN. Khi chưa nhận được kết quả đồng bộ, chọn **Đồng bộ GHN** trước khi gửi yêu cầu khác.
 
 BookHub đã bỏ chức năng tự tạo sự kiện vận chuyển trên staging. Vận đơn thử còn mở sẽ được đối chiếu với GHN, giữ lại lịch sử cũ. Đơn đã đóng hoặc đã xử lý tiền, tồn kho cần đối soát riêng. BookHub không tự đảo các giao dịch này.
 
 ## Đơn đang xử lý khi nâng cấp
 
 - Đơn đã có vận đơn GHN tiếp tục đồng bộ bình thường. Nếu cấu hình thiếu hoặc sai môi trường, kiểm tra tài khoản GHN trước khi xuất kho.
-- Đơn cũ chưa có vận đơn, hoặc đã kiểm nhận để giao lại, cần quản lý bấm **Chuẩn bị giao qua GHN** ở bước đang chuẩn bị hoặc đang giao. BookHub kiểm tra tuyến, giữ nguyên số tiền khách đã chốt và để nhà sách chịu chênh lệch cước. Với đơn cũ chưa xuất kho, **Bàn giao vận chuyển** sẽ xuất kho và xin mã. Nếu hàng đã xuất và thiếu mã, dùng **Tạo vận đơn GHN**.
+- Đơn cũ chưa có vận đơn cần quản lý bấm **Chuẩn bị giao qua GHN** ở bước đang chuẩn bị hoặc đang giao. BookHub kiểm tra tuyến, giữ nguyên số tiền khách đã chốt và để nhà sách chịu chênh lệch cước. Với đơn cũ chưa xuất kho, **Bàn giao vận chuyển** sẽ xuất kho và xin mã. Nếu hàng đã xuất và thiếu mã, dùng **Tạo vận đơn GHN**.
 - Vận đơn cũ ngoài GHN đang trên đường vẫn có thể cập nhật trạng thái thủ công cho đến khi giao xong hoặc hoàn về. Admin không thể tạo thêm vận đơn thủ công, đổi hãng hoặc nhập cước.
 - Giỏ hàng mở từ trước khi nâng cấp cần tải lại và lấy phí mới.
 

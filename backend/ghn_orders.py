@@ -114,7 +114,7 @@ def _legacy_order(cursor, code, environment):
         WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
           AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG', 'COD_CHO_THU')
           AND NOT EXISTS (SELECT 1 FROM dbo.GHN_DON_HANG G WHERE G.MADH = D.MADH)
-          AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON V WHERE V.MADH = D.MADH AND V.TRANGTHAI <> 'DA_HOAN_VE');
+          AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON V WHERE V.MADH = D.MADH);
     """, code)
     row = cursor.fetchone()
     if not row or not row[6]:
@@ -179,12 +179,11 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False
         if not expected or expected != issued:
             raise HTTPException(409, "Đơn chưa xuất đủ hàng để tạo vận đơn.")
     cursor.execute("""
-        SELECT TOP (1) MAVD, TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
-        WHERE MADH = ? ORDER BY MAVD DESC;
+        SELECT TOP (1) MAVD FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK) WHERE MADH = ?;
     """, order_code)
     latest = cursor.fetchone()
-    if (latest and latest[1] != "DA_HOAN_VE") or (latest[0] if latest else 0) != previous_id:
-        raise HTTPException(409, "Vận đơn đã thay đổi. Hãy tải lại đơn trước khi tạo vận đơn.")
+    if latest or previous_id != 0:
+        raise HTTPException(409, "Đơn đã có vận đơn. Nếu cần gửi hàng lần nữa, hãy tạo đơn hàng mới.")
     receiver = ghn.shipment_receiver(row[3], row[4], row[5], row[8], row[7])
     parcel = dict(weight=row[9], length=row[10], width=row[11], height=row[12],
                   insurance_value=row[13], service_type_id=2)
@@ -292,7 +291,39 @@ def _record_carrier_state(db, shipment, status, updated):
     return {"updated": changed, "ghn_status": status}
 
 
-def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action="sync"):
+def _request_order_cancel(db, config, shipment, username, reason):
+    # Serialize competing managers and preserve the reason for callbacks or a delayed read.
+    # The network call runs outside the SQL transaction.
+    with transaction(db) as cursor:
+        current = current_shipment(cursor, config, shipment.order_code, shipment.shipment_id)
+        if current != shipment:
+            raise HTTPException(409, "Vận đơn vừa thay đổi. Hãy kiểm tra lại trước khi hủy đơn.")
+        cursor.execute("""
+            SELECT D.TRANGTHAI_THANH_TOAN, Y.MADH
+            FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH WHERE D.MADH = ?;
+        """, shipment.order_code)
+        payment, pending = cursor.fetchone()
+        if pending:
+            raise HTTPException(409, "Đã gửi yêu cầu hủy đơn. Hãy đồng bộ GHN để xem kết quả.")
+        if payment not in ("THANH_CONG", "COD_CHO_THU"):
+            raise HTTPException(409, "Cần đối soát thanh toán trước khi hủy đơn.")
+        cursor.execute("INSERT dbo.YEU_CAU_HUY_DON (MADH, MANV, LY_DO) VALUES (?, ?, ?);",
+                       shipment.order_code, username, reason)
+    try:
+        ghn.switch_status(config, shipment.code, "cancel")
+    except HTTPException:
+        # A concurrent callback may already have closed the order. Keep its public reason.
+        with transaction(db) as cursor:
+            cursor.execute("""
+                DELETE Y FROM dbo.YEU_CAU_HUY_DON Y
+                JOIN dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK) ON D.MADH = Y.MADH
+                WHERE D.MADH = ? AND D.TRANGTHAI <> 'DA_HUY';
+            """, shipment.order_code)
+        raise
+
+
+def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action="sync", cancellation=None):
     with transaction(db) as cursor:
         shipment = current_shipment(cursor, config, order_code, shipment_id, tracking)
     if (not shipment or shipment.status in {"GIAO_THANH_CONG", "DA_HOAN_VE"}
@@ -300,7 +331,10 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action
         if action != "sync":
             raise HTTPException(409, "Vận đơn không còn được phép thay đổi.")
         return {"updated": False}
-    if action != "sync" and action not in ghn.allowed_actions(shipment.carrier_status):
+    if action == "cancel":
+        if not cancellation or shipment.status != "CHO_LAY_HANG" or not ghn.can_cancel(shipment.carrier_status):
+            raise HTTPException(409, "Chỉ hủy đơn trước khi GHN lấy hàng. Hãy đồng bộ lại vận đơn.")
+    elif action != "sync" and action not in ghn.allowed_actions(shipment.carrier_status):
         raise HTTPException(409, "Trạng thái vận đơn chưa cho phép yêu cầu này. Hãy đồng bộ lại.")
 
     # Never trust a webhook payload or act on a stale admin view. Read the actual
@@ -311,10 +345,16 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action
     if status != shipment.carrier_status:
         _record_carrier_state(db, shipment, status, updated)
         raise HTTPException(409, "GHN đã đổi trạng thái. Chưa gửi yêu cầu. Hãy kiểm tra lại vận đơn.")
-    ghn.switch_status(config, shipment.code, action)
+    if action == "cancel":
+        _request_order_cancel(db, config, shipment, *cancellation)
+    else:
+        ghn.switch_status(config, shipment.code, action)
     try:
         status, updated = _carrier_state(config, shipment)
     except HTTPException:
         # The carrier already acknowledged this request. Do not invite a second POST.
         return {"accepted": True, "updated": False, "pending_sync": True}
-    return {"accepted": True, **_record_carrier_state(db, shipment, status, updated)}
+    result = _record_carrier_state(db, shipment, status, updated)
+    if action == "cancel" and status != "cancel":
+        result["pending_sync"] = True
+    return {"accepted": True, **result}

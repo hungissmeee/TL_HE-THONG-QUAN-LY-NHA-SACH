@@ -41,6 +41,29 @@ GRANT SELECT (MADMS, TENDMS) ON dbo.DANH_MUC_SACH TO rl_OnlineStoreApi;
 GRANT SELECT ON dbo.THUOC_DMS TO rl_OnlineStoreApi;
 GO
 
+IF OBJECT_ID(N'dbo.YEU_CAU_HUY_DON', N'U') IS NULL
+BEGIN
+    RAISERROR(N'Chạy riêng khối CREATE TABLE dbo.YEU_CAU_HUY_DON trong script.sql trước khi cập nhật.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
+END;
+GO
+
+GRANT SELECT, INSERT, DELETE ON dbo.YEU_CAU_HUY_DON TO rl_QuanLy;
+GRANT SELECT (MADH, LY_DO) ON dbo.YEU_CAU_HUY_DON TO rl_NhanVienKho;
+GO
+
+-- Chỉ công bố lý do khi đơn đã hủy. Không trả mã nhân viên hoặc ghi chú đối soát.
+CREATE OR ALTER VIEW dbo.vw_LyDoHuyDon
+AS
+SELECT Y.MADH, Y.LY_DO
+FROM dbo.YEU_CAU_HUY_DON Y
+JOIN dbo.DON_HANG_ONLINE D ON D.MADH = Y.MADH
+WHERE D.TRANGTHAI = 'DA_HUY';
+GO
+GRANT SELECT ON dbo.vw_LyDoHuyDon TO rl_OnlineStoreApi;
+GO
+
 /* =========================================================
    1. READ MODELS - VIEWS
    ========================================================= */
@@ -3857,7 +3880,7 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 54101, N'Phải kiểm nhận trong giao dịch xử lý đơn.', 1;
     IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
-                   WHERE MADH = @MADH AND TRANGTHAI = 'YEU_CAU_HOAN_TRA' AND NGAY_NHAP_LAI IS NULL)
+                   WHERE MADH = @MADH AND TRANGTHAI = 'DA_HUY' AND NGAY_NHAP_LAI IS NULL)
        OR ISNULL((SELECT TOP (1) TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
                   WHERE MADH = @MADH ORDER BY MAVD DESC), '') <> 'DA_HOAN_VE'
         THROW 54102, N'Đơn chưa được vận chuyển hoàn về.', 1;
@@ -4765,6 +4788,43 @@ GRANT EXECUTE ON OBJECT::dbo.sp_XacThucEmailKhachHang TO rl_OnlineStoreApi;
 GRANT EXECUTE ON OBJECT::dbo.sp_DatLaiMatKhauKhachHang TO rl_OnlineStoreApi;
 GO
 
+-- Dùng chung cho hủy tại cửa hàng và hủy đã được GHN xác nhận.
+-- Gọi trong giao dịch đang khóa đơn. Hàng đã xuất phải kiểm đếm riêng.
+CREATE OR ALTER PROCEDURE dbo.sp_ChotHuyDonOnline @MaDH VARCHAR(24)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF @@TRANCOUNT = 0 THROW 53510, N'Phải xử lý hủy trong giao dịch đơn hàng.', 1;
+    DECLARE @Cu VARCHAR(30), @TT VARCHAR(30), @NhanVien VARCHAR(20), @VanDon VARCHAR(30);
+    SELECT @Cu = D.TRANGTHAI, @TT = D.TRANGTHAI_THANH_TOAN, @NhanVien = Y.MANV
+    FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+    JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH WHERE D.MADH = @MaDH;
+    SELECT TOP (1) @VanDon = TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+    WHERE MADH = @MaDH ORDER BY MAVD DESC;
+    IF @Cu IS NULL OR @Cu NOT IN ('CHO_XAC_NHAN','DA_XAC_NHAN','DANG_CHUAN_BI','DANG_GIAO','YEU_CAU_HOAN_TRA')
+       OR @TT IN ('CHO_HOAN_TIEN','DA_HOAN_TIEN','COD_DA_THU')
+       OR (@VanDon IS NOT NULL AND @VanDon <> 'DA_HOAN_VE')
+       OR (@VanDon IS NULL AND (@Cu IN ('DANG_GIAO','YEU_CAU_HOAN_TRA') OR EXISTS (
+           SELECT 1 FROM dbo.GIU_HANG_DON_HANG WHERE MADH = @MaDH AND TRANGTHAI = 'DA_XUAT')))
+        THROW 53511, N'Đơn chưa đủ điều kiện hủy.', 1;
+
+    DECLARE @Moi VARCHAR(30) = CASE WHEN @TT = 'THANH_CONG' THEN 'CHO_HOAN_TIEN' ELSE 'THAT_BAI' END;
+    UPDATE dbo.GIAO_DICH_THANH_TOAN SET TRANGTHAI = @Moi, NGAYCAPNHAT = SYSUTCDATETIME()
+    WHERE MADH = @MaDH AND TRANGTHAI = CASE WHEN @TT = 'THANH_CONG' THEN 'THANH_CONG' ELSE 'CHO_THANH_TOAN' END;
+    IF @@ROWCOUNT <> 1 AND @TT = 'THANH_CONG' THROW 53512, N'Cần đối soát giao dịch đã thu.', 1;
+    UPDATE dbo.GIU_HANG_DON_HANG SET TRANGTHAI = 'DA_GIAI_PHONG', NGAYCAPNHAT = SYSUTCDATETIME()
+    WHERE MADH = @MaDH AND TRANGTHAI = 'DANG_GIU';
+    UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI = 'DA_HUY', TRANGTHAI_THANH_TOAN = @Moi,
+        MANV_XULY = @NhanVien, HAN_GIU = NULL, NGAYCAPNHAT = SYSUTCDATETIME()
+    WHERE MADH = @MaDH;
+    INSERT dbo.LICH_SU_DON_HANG (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT)
+    VALUES (@MaDH, @Cu, 'DA_HUY', 'NHAN_VIEN', @NhanVien);
+END;
+GO
+GRANT EXECUTE ON dbo.sp_ChotHuyDonOnline TO rl_QuanLy;
+GO
+
 -- Chỉ áp dụng trạng thái của vận đơn GHN mới nhất. Không cấp quyền sửa vận đơn
 -- trực tiếp cho tài khoản Shop. Không thu COD, hoàn tiền hay cộng tồn tại đây.
 CREATE OR ALTER PROCEDURE dbo.sp_DongBoGHN
@@ -4819,7 +4879,9 @@ BEGIN
             WHEN @Don = 'DANG_GIAO' AND @Moi = 'CHO_LAY_HANG' AND @Cu <> @Moi
                  AND @CuGHN IN ('ready_to_pick','picking','money_collect_picking') THEN 'DANG_CHUAN_BI'
         END;
-        IF @Dich IS NOT NULL
+        IF @TrangThai = 'cancel' AND EXISTS (SELECT 1 FROM dbo.YEU_CAU_HUY_DON WHERE MADH = @MaDH)
+            EXEC dbo.sp_ChotHuyDonOnline @MaDH;
+        ELSE IF @Dich IS NOT NULL
         BEGIN
             UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI = @Dich, NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = @MaDH;

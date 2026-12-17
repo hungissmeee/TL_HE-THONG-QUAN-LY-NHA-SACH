@@ -48,7 +48,6 @@ OPERATIONS = {
     PREVIEW_PATH: "xem trước vận đơn",
     "/v2/shipping-order/detail": "tra vận đơn",
     "/v2/switch-status/cancel": "hủy vận đơn",
-    "/v2/switch-status/storing": "yêu cầu giao lại",
     "/v2/switch-status/return": "yêu cầu trả hàng",
 }
 
@@ -804,13 +803,17 @@ def label_url(config, code):
 # The carrier controls all other transitions. These are requests, never local events.
 SWITCH_ACTIONS = {
     "cancel": ("cancel", {"ready_to_pick", "picking", "money_collect_picking"}, "hủy vận đơn"),
-    "redeliver": ("storing", {"storing", "waiting_to_return"}, "giao lại"),
     "return": ("return", {"storing", "delivery_fail", "waiting_to_return"}, "trả hàng"),
 }
 
 
+def can_cancel(status):
+    return status in SWITCH_ACTIONS["cancel"][1]
+
+
 def allowed_actions(status):
-    return [key for key, (_, states, _) in SWITCH_ACTIONS.items() if status in states]
+    # A cancellation is an order decision with a public reason, never a shipment button.
+    return ["return"] if status in SWITCH_ACTIONS["return"][1] else []
 
 
 def switch_status(config, code, action):

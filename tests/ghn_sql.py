@@ -145,7 +145,7 @@ def check_ghn(case, app):
         case.assertEqual(len(provider.orders), 1)
         case.assertIn("shipment_error", response.json())
         case.assertTrue(current["ghn"]["dispatched"])
-        for invalid in ("DANG_CHUAN_BI", "DANG_GIAO", "DA_HUY"):
+        for invalid in ("DANG_CHUAN_BI", "DANG_GIAO"):
             case.assertEqual(manager.patch(base + "/status", json={"status": invalid}).status_code, 409)
         manual = warehouse.post(base + "/shipments", json={"carrier_name":"Lạc Việt"})
         case.assertEqual(manual.status_code, 404)
@@ -168,8 +168,28 @@ def check_ghn(case, app):
             case.assertEqual(result.headers["cache-control"], "no-store")
             case.assertEqual(result.json()["url"], "https://dev-online-gateway.ghn.vn/a5/public-api/printA5?token=print-only")
             case.assertEqual(send.call_args.kwargs["json"], {"order_codes": [created.json()["tracking_code"]]})
-        cancel = base + f"/ghn/{first}/cancel"
-        case.assertEqual(warehouse.post(cancel).status_code, 403)
+        cancel = base + "/cancel"
+        reason = "Sách bị hỏng khi đóng gói, nhà sách chưa có bản thay thế."
+        decision = {"reason": reason, "shipment_id": first}
+        case.assertEqual(manager.post(base + f"/ghn/{first}/cancel").status_code, 422)
+        case.assertEqual(manager.post(base + f"/ghn/{first}/redeliver").status_code, 422)
+        case.assertEqual(warehouse.post(cancel, json=decision).status_code, 403)
+        case.assertEqual(manager.post(cancel, json={"reason": reason}).status_code, 409)
+        case.assertEqual(manager.post(cancel, json=dict(decision, reason="   ")).status_code, 422)
+        case.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
+        case.assertFalse(warehouse.get(base).json()["permissions"]["can_cancel"])
+        case.assertFalse(manager.get(base).json()["shipments"][0]["ghn_actions"])
+
+        def reject_cancel(method, url, **kwargs):
+            if url.endswith("/cancel"):
+                return httpx.Response(200, json={"code": 200, "data": [
+                    {"order_code": created.json()["tracking_code"], "result": False}]})
+            return provider(method, url, **kwargs)
+
+        with patch("backend.ghn.httpx.request", reject_cancel):
+            case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
+        case.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
+        case.assertIsNone(shop.get(store + "/orders/" + code).json()["cancellation_reason"])
         # Simulate a lost read after GHN accepts cancellation. The next manual sync
         # gets status=cancel with an empty client_order_code from /detail.
         def delayed_cancel(method, url, **kwargs):
@@ -178,9 +198,12 @@ def check_ghn(case, app):
             return provider(method, url, **kwargs)
 
         with patch("backend.ghn.httpx.request", delayed_cancel):
-            cancelled = manager.post(cancel)
+            cancelled = manager.post(cancel, json=decision)
         case.assertEqual(cancelled.status_code, 200, cancelled.text)
         case.assertTrue(cancelled.json()["pending_sync"])
+        case.assertTrue(manager.get(base).json()["header"]["cancellation_pending"])
+        case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
+        case.assertIsNone(shop.get(store + "/orders/" + code).json()["cancellation_reason"])
         case.assertEqual(manager.get(base).json()["shipments"][0]["ghn_status"], "ready_to_pick")
         sync = base + f"/ghn/{first}/sync"
         synced = manager.post(sync)
@@ -188,17 +211,43 @@ def check_ghn(case, app):
         case.assertEqual(synced.json(), {"updated": True, "ghn_status": "cancel"})
         case.assertEqual(manager.post(sync).json(), {"updated": False})
         current = manager.get(base).json()
-        case.assertEqual(current["header"]["status"], "YEU_CAU_HOAN_TRA")
+        case.assertEqual(current["header"]["status"], "DA_HUY")
+        case.assertTrue(current["header"]["awaiting_restock"])
+        case.assertEqual(current["header"]["payment_status"], "THAT_BAI")
+        case.assertFalse(current["permissions"]["can_cancel"])
         case.assertEqual(current["shipments"][0]["ghn_status"], "cancel")
         case.assertEqual(len(current["shipments"][0]["history"]), 2)
         case.assertEqual(sum(url.endswith("/cancel") for _, url, *_ in provider.calls), 1)
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
-        checked = manager.post(base + "/reconcile", json={"action":"redeliver", "reference":"CI-GHN-1"})
-        case.assertEqual(checked.status_code, 200, checked.text)
+        case.assertEqual(manager.post(cancel, json=decision).status_code, 409)
+        inspection = {"action": "restock", "reference": "CI-INSPECTION-PRIVATE"}
+        case.assertEqual(manager.post(base + "/reconcile", json=inspection).status_code, 200)
+        case.assertEqual(manager.post(base + "/reconcile", json=inspection).status_code, 409)
+        case.assertFalse(manager.get(base).json()["header"]["awaiting_restock"])
+        case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 4)
+        public = shop.get(store + "/orders/" + code)
+        case.assertEqual(public.json()["cancellation_reason"], reason)
+        case.assertNotIn("ci_manager", public.text)
+        case.assertNotIn(inspection["reference"], public.text)
         case.assertEqual(warehouse.post(create).status_code, 409)
-        second = checked.json()["shipment"]
         case.assertEqual(warehouse.post(base + f"/ghn?previous_shipment_id={first}").status_code, 409)
-        case.assertEqual(warehouse.post(label).status_code, 404)
+        case.assertEqual(warehouse.post(label).status_code, 409)
+
+        # A new checkout and stock issue are the only way to ship these items again.
+        provider.status = "ready_to_pick"
+        headers["Idempotency-Key"] = "ci-ghn-new-order"
+        cart = shop.post(items, json=item, headers=headers).json()
+        address["cart_revision"] = cart["revision"]
+        quoted = shop.post(quote_path, json=address, headers=headers)
+        order.update(cart_revision=cart["revision"], ghn_quote=quoted.json()["quote"])
+        placed = shop.post(store + "/orders", json=order, headers=headers)
+        case.assertEqual(placed.status_code, 201, placed.text)
+        case.assertNotEqual(code, placed.json()["order_code"])
+        base = "/api/v1/online-orders/" + placed.json()["order_code"]
+        for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
+            response = warehouse.patch(base + "/status", json={"status": status})
+            case.assertEqual(response.status_code, 200, response.text)
+        second = response.json()["shipment"]
         case.assertEqual(len(provider.orders), 2)
         webhook = store + "/shipping/ghn/webhook"
         event = {"OrderCode":second["tracking_code"], "ShopID":12345, "Status":"delivered"}
@@ -391,22 +440,24 @@ def check_ghn(case, app):
                 current = manager.get(base).json()
                 case.assertEqual(current["header"]["status"], "DANG_CHUAN_BI")
                 case.assertEqual(current["shipments"][0]["status"], "CHO_LAY_HANG")
-                case.assertEqual(current["shipments"][0]["ghn_actions"], ["cancel"])
+                case.assertEqual(current["shipments"][0]["ghn_actions"], [])
+                case.assertTrue(current["permissions"]["can_cancel"])
                 case.assertEqual(manager.post(prefix + "/return").status_code, 409)
                 provider.status, provider.updated = "waiting_to_return", "2026-12-16T12:00:00Z"
                 auth = {"X-BookHub-GHN": os.environ["BOOKSTORE_GHN_WEBHOOK_SECRET"]}
                 event["OrderCode"] = active["tracking_code"]
                 case.assertTrue(shop.post(webhook, json=event, headers=auth).json()["updated"])
                 current = manager.get(base).json()
-                case.assertEqual(current["shipments"][0]["ghn_actions"], ["redeliver", "return"])
+                case.assertEqual(current["shipments"][0]["ghn_actions"], ["return"])
+                case.assertFalse(current["permissions"]["can_cancel"])
                 case.assertEqual(warehouse.get(base).json()["shipments"][0]["ghn_actions"], [])
-                for action in ("redeliver", "return"):
-                    case.assertEqual(warehouse.post(prefix + "/" + action).status_code, 403)
-                    result = manager.post(prefix + "/" + action)
-                    case.assertEqual(result.status_code, 200, result.text)
-                    case.assertTrue(result.json()["accepted"])
-                    case.assertFalse(result.json()["updated"])
-                case.assertEqual(commands, ["storing", "return"])
+                case.assertEqual(manager.post(prefix + "/redeliver").status_code, 422)
+                case.assertEqual(warehouse.post(prefix + "/return").status_code, 403)
+                result = manager.post(prefix + "/return")
+                case.assertEqual(result.status_code, 200, result.text)
+                case.assertTrue(result.json()["accepted"])
+                case.assertFalse(result.json()["updated"])
+                case.assertEqual(commands, ["return"])
                 case.assertEqual(manager.get(base).json()["shipments"][0]["ghn_status"], "waiting_to_return")
                 provider.status, provider.updated = "returned", "2026-12-17T12:00:00Z"
                 case.assertTrue(manager.post(prefix + "/sync").json()["updated"])

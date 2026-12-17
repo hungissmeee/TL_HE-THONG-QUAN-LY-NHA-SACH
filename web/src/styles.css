@@ -6363,3 +6363,11 @@ button,input,select,textarea{font-family:inherit}
   .product-image-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
   .product-image-card{grid-template-rows:118px 1fr auto;padding:7px}
 }
+
+.online-orders-modal .order-cancel-form {gap:10px;padding:20px}
+.order-cancel-form h3 {margin:0;font-size:16px}
+.order-cancel-form p,.order-cancel-summary p {margin:6px 0 0;line-height:1.55;overflow-wrap:anywhere}
+.order-cancel-form p,.order-cancel-form small {color:var(--text-muted);font-size:13px;line-height:1.55}
+.online-orders-modal .order-cancel-form .modal-actions {margin-top:4px;padding:14px 0 0}
+.order-cancel-summary {padding:14px;margin-bottom:14px;border-radius:8px;border:1px solid var(--border);border-left:3px solid #d46550}
+.order-cancel-summary p {white-space:pre-wrap}

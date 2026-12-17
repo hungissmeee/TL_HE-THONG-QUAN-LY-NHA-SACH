@@ -79,7 +79,7 @@ class TrackingTests(unittest.TestCase):
         self.db.close.assert_called_once()
 
     def test_carrier_actions_require_an_exact_success_for_this_shipment(self):
-        for action, endpoint in (("cancel", "cancel"), ("return", "return"), ("redeliver", "storing")):
+        for action, endpoint in (("cancel", "cancel"), ("return", "return")):
             for data in ([], [{"order_code": "OTHER", "result": True}],
                          [{"order_code": "GHN1", "result": False}], [{"order_code": "GHN1", "result": 1}]):
                 response = httpx.Response(200, json={"code": 200, "data": data})
@@ -99,8 +99,10 @@ class TrackingTests(unittest.TestCase):
                     ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action=action)
             send.assert_not_called()
         self.assertEqual(ghn.allowed_actions("delivery_fail"), ["return"])
-        self.assertEqual(ghn.allowed_actions("waiting_to_return"), ["redeliver", "return"])
+        self.assertEqual(ghn.allowed_actions("waiting_to_return"), ["return"])
         self.assertEqual(ghn.allowed_actions("return"), [])
+        self.assertEqual(ghn.allowed_actions("ready_to_pick"), [])
+        self.assertTrue(ghn.can_cancel("ready_to_pick"))
 
     def test_stale_status_is_synced_before_a_manager_can_act(self):
         current = ghn_orders.Shipment("DHCI", 1, "GHN1", "BH-DHCI-0", "CHO_LAY_HANG",
@@ -109,7 +111,8 @@ class TrackingTests(unittest.TestCase):
               patch.object(ghn, "detail", return_value={"status":"picked","updated_date":"2026-12-15T10:00:00Z"}),
               patch.object(ghn_orders, "_record_carrier_state") as record,
               patch.object(ghn, "switch_status") as switch, self.assertRaises(HTTPException) as caught):
-            ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action="cancel")
+            ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1,
+                                     action="cancel", cancellation=("admin", "Hết hàng"))
         self.assertEqual(caught.exception.status_code, 409)
         switch.assert_not_called()
         record.assert_called_once_with(self.db, current, "picked", "2026-12-15T10:00:00Z")
@@ -119,15 +122,17 @@ class TrackingTests(unittest.TestCase):
                                       "DANG_CHUAN_BI", "ready_to_pick")
         provider = FakeGhn()
         provider.orders[current.client_code] = current.code
-        self.db.cursor.return_value.fetchone.return_value = (True,)
+        self.db.cursor.return_value.fetchone.side_effect = [("COD_CHO_THU", None), (True,)]
         with (patch.object(ghn_orders, "current_shipment", return_value=current),
               patch("backend.ghn.httpx.request", provider)):
-            result = ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1, action="cancel")
+            result = ghn_orders.sync(self.db, self.config, order_code="DHCI", shipment_id=1,
+                                     action="cancel", cancellation=("admin", "Hết hàng"))
         self.assertEqual(result, {"accepted": True, "updated": True, "ghn_status": "cancel"})
         self.assertEqual([(method, url.rsplit("/", 1)[1]) for method, url, *_ in provider.calls],
                          [("GET", "detail"), ("POST", "cancel"), ("GET", "detail")])
         execute = self.db.cursor.return_value.execute
-        execute.assert_called_once()
+        self.assertEqual(execute.call_count, 3)
+        self.assertEqual(execute.call_args_list[1].args[1:], ("DHCI", "admin", "Hết hàng"))
         self.assertEqual(execute.call_args.args[1:6], ("DHCI", 1, "GHN1", "cancel", provider.updated))
 
     def test_accepted_request_does_not_fabricate_an_event_when_detail_is_unavailable(self):

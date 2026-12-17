@@ -9,6 +9,16 @@ Dùng SQL Server 2017 trở lên và hai tệp SQL cùng phiên bản với ứn
 
 Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu đã tồn tại, bước 1 sẽ dừng để tránh ghi đè. Hãy giữ nguyên dữ liệu hiện tại, sao lưu và dùng môi trường trống để thử bản mới. Hai tệp trên không chuyển đổi dữ liệu cũ.
 
+## Cập nhật chức năng hủy đơn
+
+Áp dụng cho CSDL BookHub đã có GHN hai cấp, đã chạy phiên bản trước với `sp_DongBoGHN`. Bản cài mới đã có đầy đủ các đối tượng này.
+
+1. Dừng backend, sao lưu dữ liệu và chọn đúng CSDL `CSDLQLNHASACH` trong SSMS.
+2. Nếu chưa có bảng `dbo.YEU_CAU_HUY_DON`, mở [script.sql](../database/script.sql), tìm và **chỉ bôi đen khối từ `CREATE TABLE dbo.YEU_CAU_HUY_DON (` đến dòng `GO` kế tiếp** rồi chạy vùng chọn. Không chạy toàn bộ tệp cài mới trên CSDL đang sử dụng.
+3. Chạy toàn bộ [sql_objects.sql](../database/sql_objects.sql) để cập nhật quyền, view và thủ tục. Chạy `python -m backend.check_ghn` rồi mở lại bằng `.\start.ps1` để dùng cùng bản Admin, Shop và backend.
+
+Mỗi đơn chỉ có một yêu cầu hủy của nhà sách. Bảng `YEU_CAU_HUY_DON` lưu mã đơn, người yêu cầu, thời điểm và lý do. Shop chỉ đọc lý do của đơn đã hủy qua `vw_LyDoHuyDon`. Ghi chú lịch sử cũ và biên bản đối soát được giữ riêng.
+
 ## Kiểm tra sau khi cài
 
 1. Làm theo [hướng dẫn cấu hình ứng dụng](../README.md) và [hướng dẫn GHN](GHN_SETUP.md). Giữ thông tin xác thực ngoài mã nguồn.
@@ -26,7 +36,7 @@ Chỉ chạy bước 2 sau khi bước 1 hoàn tất. Nếu cơ sở dữ liệu
 - Sách có thể thuộc nhiều danh mục qua `THUOC_DMS`. Đường dẫn sản phẩm được tạo từ tên và mã sản phẩm.
 - Dùng `vw_DanhSachPhieuNhap` và `vw_TongTienDonHangOnline` để đọc tổng tiền tính từ các dòng chi tiết.
 - Quầy và Shop cùng tính lượng giữ hàng qua `vw_SoLuongGiuOnline`. Đơn VNPay chờ tối đa 15 phút và đơn COD chưa xác nhận chờ 48 giờ. Sau khi thanh toán hoặc xác nhận COD, hàng được giữ đến khi xuất hoặc hủy.
-- Khi vận đơn hoàn về, kiểm đếm trước khi nhập lại kho hoặc giao lại. Giữ đơn chờ kiểm nhận nếu hàng thiếu hoặc hỏng. Hệ thống ghi nhận giá vốn lúc xuất và hiển thị thời gian báo cáo theo giờ Việt Nam.
+- Khi vận đơn hoàn về, quản lý hủy đơn và ghi lý do cho khách. Chỉ nhập lại kho khi đã kiểm đếm đủ hàng nguyên vẹn. Muốn gửi hàng tiếp phải tạo đơn mới. Hệ thống ghi nhận giá vốn lúc xuất và hiển thị thời gian báo cáo theo giờ Việt Nam.
 - Với khoản đã thu cần hoàn, đối chiếu giao dịch và thực hiện hoàn tiền bên ngoài BookHub. Thao tác xác nhận trong BookHub chỉ ghi nhận kết quả. Khách có thể xem mô tả hành trình vận chuyển nên cần giữ ghi chú nội bộ ở trang quản trị.
 
 
@@ -45,7 +55,7 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 | `NHA_CUNG_CAP`, `PHIEU_NHAP`, `CHI_TIET_PHIEU_NHAP` | Số hóa đơn nhà cung cấp chỉ duy nhất theo nhà cung cấp trên phiếu còn hiệu lực có số. Xem, sửa chi tiết và hủy phiếu cùng dùng `fn_BienDongSauNhap` để kiểm tra cả biến động online. |
 | `CHUONG_TRINH_KM`, `CHI_TIET_HOA_DON`, `PHIEU_DOI_TRA`, `CHI_TIET_DOI_TRA` | Mã sản phẩm hiện tại không quyết định giá bán, thuế và giá vốn lịch sử. Một hóa đơn có thể được trả nhiều lần. Kiểm tra sản phẩm thuộc hóa đơn, tổng số đã xử lý và điều kiện đổi hàng lỗi. Giữ số tiền đã hoàn của từng phiếu. |
 | `KHACH_HANG`, `GIO_HANG`, `CHI_TIET_GIO_HANG` | Giỏ có đúng một chủ là khách đăng nhập hoặc phiên khách vãng lai. Một sản phẩm chỉ có một dòng trên giỏ. Thông tin nhận hàng của từng đơn có thể khác hồ sơ người mua. |
-| `GIAO_DICH_THANH_TOAN`, `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán, giao hàng hoặc cập nhật trạng thái. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |
+| `GIAO_DICH_THANH_TOAN`, `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán hoặc cập nhật trạng thái. Giữ lịch sử vận đơn cũ, chỉ cấp một vận đơn cho đơn mới. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |
 | `BOOKHUB_WEB_SESSION`, `BOOKHUB_STOREFRONT_SESSION`, `BOOKHUB_CUSTOMER_AUTH_TOKEN`, `BOOKHUB_RATE_LIMIT` | Phiên và giới hạn yêu cầu có vòng đời riêng. Phiên khách có mã khách phải tham chiếu khách tồn tại. Mỗi cặp khách và mục đích chỉ có tối đa một mã xác thực chưa dùng. |
 
 ### Kiểm tra sau khi nạp dữ liệu thử

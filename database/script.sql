@@ -622,6 +622,15 @@ CREATE INDEX IX_LS_DH_MADH_NGAY
     ON dbo.LICH_SU_DON_HANG(MADH, NGAYCAPNHAT DESC);
 GO
 
+-- Lý do công khai được lưu riêng với ghi chú nghiệp vụ và mã đối soát.
+CREATE TABLE dbo.YEU_CAU_HUY_DON (
+    MADH VARCHAR(24) NOT NULL PRIMARY KEY REFERENCES dbo.DON_HANG_ONLINE(MADH),
+    MANV VARCHAR(20) NOT NULL REFERENCES dbo.NHAN_VIEN(MANV),
+    LY_DO NVARCHAR(500) NOT NULL CHECK (LEN(LTRIM(RTRIM(LY_DO))) > 0),
+    NGAY_YEU_CAU DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME()
+);
+GO
+
 -- Một dòng giữ chỗ bao phủ toàn bộ số lượng ở dòng đặt hàng tương ứng.
 -- Chỉ trừ tồn thực tế khi xuất hàng.
 CREATE TABLE dbo.GIU_HANG_DON_HANG (

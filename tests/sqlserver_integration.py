@@ -1855,7 +1855,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         confirmation = {"action": "confirm_refund", "reference": "CI-REFUND-PRIVATE"}
         manager_app = self._staff_app("ci_manager", "Quản lý")
         with TestClient(manager_app) as manager:
-            cancelled = manager.patch(base + "/status", json={"status": "DA_HUY", "note": "CI-INTERNAL"})
+            self.assertEqual(manager.patch(base + "/status", json={"status": "DA_HUY", "note": "CI-INTERNAL"}).status_code, 422)
+            cancelled = manager.post(base + "/cancel", json={"reason": "  Sản phẩm tạm hết hàng.  "})
             self.assertEqual(cancelled.status_code, 200, cancelled.text)
             self.assertEqual(client.get(polling).json()["payment_status"], "THAT_BAI")
             self.assertEqual(manager.post(base + "/reconcile", json=confirmation).status_code, 409)
@@ -1895,10 +1896,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(lookup.status_code, 200, lookup.text)
         for result in (lookup, client.get(f"/api/v1/storefront/orders/{order_code}")):
             self.assertEqual(result.status_code, 200, result.text)
+            self.assertIn("Sản phẩm tạm hết hàng.", result.text)
             for private in ("CI-INTERNAL", confirmation["reference"], "ci_manager"):
                 self.assertNotIn(private, result.text)
         public = lookup.json()["item"]
         self.assertEqual(public["payment_status"], "DA_HOAN_TIEN")
+        self.assertEqual(public["cancellation_reason"], "Sản phẩm tạm hết hàng.")
         self.assertEqual([x["status"] for x in public["status_history"]], ["CHO_XAC_NHAN", "DA_HUY"])
         cursor = self.database.cursor()
         try:
@@ -2637,9 +2640,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(response.json()["status"], status)
 
             # Warehouse may prepare and dispatch, but cannot cancel or collect COD.
-            cancel_denied = warehouse.patch(
-                f"/api/v1/online-orders/{order_code}/status",
-                json={"status": "DA_HUY", "note": "must be manager-only"},
+            cancel_denied = warehouse.post(
+                f"/api/v1/online-orders/{order_code}/cancel",
+                json={"reason": "must be manager-only"},
             )
             self.assertEqual(cancel_denied.status_code, 403, cancel_denied.text)
             cod_denied = warehouse.post(f"/api/v1/online-orders/{order_code}/cod-collected")
@@ -2819,9 +2822,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             cancelled_order = checkout.json()["order_code"]
 
             with TestClient(manager_app) as manager:
-                cancellation = manager.patch(
-                    f"/api/v1/online-orders/{cancelled_order}/status",
-                    json={"status": "DA_HUY", "note": "CI cancellation state test"},
+                cancellation = manager.post(
+                    f"/api/v1/online-orders/{cancelled_order}/cancel",
+                    json={"reason": "CI cancellation state test"},
                 )
                 self.assertEqual(cancellation.status_code, 200, cancellation.text)
             self.assertEqual(post_cod().status_code, 409)
@@ -2978,25 +2981,30 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(dispatched.status_code, 200, dispatched.text)
             out = snapshot_dispatch_stock()
             self.assertEqual(out, {key: value - 1 for key, value in before.items()})
-            checked = dispatched
-            for decision in ("redeliver", "restock"):
-                previous = checked.json()["shipment"]["shipment_id"]
-                for step in ("delivery_fail", "returned"):
-                    self.carrier.status = step
-                    result = warehouse.post(base + f"/ghn/{previous}/sync")
-                    self.assertEqual(result.status_code, 200, result.text)
-                self.assertEqual(warehouse.get(base).json()["header"]["status"], "YEU_CAU_HOAN_TRA")
-                self.assertEqual(snapshot_dispatch_stock(), out)
-                payload = {"action": decision, "reference": "CI-INSPECT-1"}
-                self.assertEqual(warehouse.post(base + "/reconcile", json=payload).status_code, 403)
-                checked = manager.post(base + "/reconcile", json=payload)
-                self.assertEqual(checked.status_code, 200, checked.text)
-                self.assertEqual(manager.post(base + "/reconcile", json=payload).status_code, 409)
-                self.assertEqual(snapshot_dispatch_stock(), before if decision == "restock" else out)
-                recorded = self.database.cursor().execute("""
-                    SELECT NGAY_NHAP_LAI FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
-                """, returned).fetchone()[0]
-                self.assertEqual(recorded is not None, decision == "restock")
+            shipment_id = dispatched.json()["shipment"]["shipment_id"]
+            for step in ("delivery_fail", "returned"):
+                self.carrier.status = step
+                result = warehouse.post(base + f"/ghn/{shipment_id}/sync")
+                self.assertEqual(result.status_code, 200, result.text)
+            self.assertEqual(warehouse.get(base).json()["header"]["status"], "YEU_CAU_HOAN_TRA")
+            self.assertEqual(snapshot_dispatch_stock(), out)
+            payload = {"action": "restock", "reference": "CI-INSPECT-1"}
+            self.assertEqual(manager.post(base + "/reconcile", json={**payload, "action": "redeliver"}).status_code, 422)
+            self.assertEqual(manager.post(base + "/reconcile", json=payload).status_code, 409)
+            self.assertTrue(manager.get(base).json()["permissions"]["can_cancel"])
+            closed = manager.post(base + "/cancel", json={"reason": "Hàng đã hoàn về.", "shipment_id": shipment_id})
+            self.assertEqual(closed.status_code, 200, closed.text)
+            self.assertEqual(closed.json()["status"], "DA_HUY")
+            self.assertEqual(snapshot_dispatch_stock(), out)
+            self.assertEqual(warehouse.post(base + "/reconcile", json=payload).status_code, 403)
+            checked = manager.post(base + "/reconcile", json=payload)
+            self.assertEqual(checked.status_code, 200, checked.text)
+            self.assertEqual(manager.post(base + "/reconcile", json=payload).status_code, 409)
+            self.assertEqual(snapshot_dispatch_stock(), before)
+            recorded = self.database.cursor().execute("""
+                SELECT NGAY_NHAP_LAI FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;
+            """, returned).fetchone()[0]
+            self.assertIsNotNone(recorded)
         movements = self.database.cursor().execute("""
             SELECT COUNT(*), SUM(SL_NHAP), SUM(SL_XUAT) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = ?;
         """, returned).fetchone()

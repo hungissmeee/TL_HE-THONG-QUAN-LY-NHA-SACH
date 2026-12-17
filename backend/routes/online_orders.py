@@ -22,9 +22,9 @@ ORDER_STATUSES = {
     "DANG_GIAO", "DA_GIAO", "DA_HUY", "YEU_CAU_HOAN_TRA", "DA_HOAN_TAT",
 }
 TRANSITIONS = {
-    "CHO_XAC_NHAN": {"DA_XAC_NHAN", "DA_HUY"},
-    "DA_XAC_NHAN": {"DANG_CHUAN_BI", "DA_HUY"},
-    "DANG_CHUAN_BI": {"DANG_GIAO", "DA_HUY"},
+    "CHO_XAC_NHAN": {"DA_XAC_NHAN"},
+    "DA_XAC_NHAN": {"DANG_CHUAN_BI"},
+    "DANG_CHUAN_BI": {"DANG_GIAO"},
     "DANG_GIAO": set(),
     "DA_GIAO": set(),
     "YEU_CAU_HOAN_TRA": set(),
@@ -36,10 +36,25 @@ TRANSITIONS = {
 class OrderStatusWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal[
-        "DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO", "DA_HUY",
+        "DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO",
     ]
     note: str | None = Field(default=None, max_length=500)
     confirm_ghn: bool = Field(default=False, strict=True)
+
+
+class OrderCancellation(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=500)
+    shipment_id: int | None = Field(default=None, gt=0, strict=True)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        if any(not char.isprintable() and char not in "\r\n\t" for char in value):
+            raise ValueError("Lý do hủy chứa ký tự không hợp lệ.")
+        if len(value.encode("utf-16-le")) > 1000:
+            raise ValueError("Lý do hủy tối đa 500 ký tự.")
+        return value
 
 
 class ShipmentStatusWrite(BaseModel):
@@ -64,7 +79,7 @@ SHIPMENT_TRANSITIONS = {
     "DA_LAY_HANG": {"DANG_LUU_KHO", "DANG_GIAO", "GIAO_THAT_BAI"},
     "DANG_LUU_KHO": {"DANG_GIAO", "GIAO_THAT_BAI"},
     "DANG_GIAO": {"GIAO_THANH_CONG", "GIAO_THAT_BAI"},
-    "GIAO_THAT_BAI": {"DANG_GIAO", "DA_HOAN_VE"},
+    "GIAO_THAT_BAI": {"DA_HOAN_VE"},
     "GIAO_THANH_CONG": set(),
     "DA_HOAN_VE": set(),
 }
@@ -202,8 +217,9 @@ def get_online_order(
                    DG.PROVINCE_ID, DG.WARD_ID, DG.TINH_THANH, DG.PHUONG_XA,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
-                   T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT
+                   T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO
             FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH
             JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             WHERE D.MADH = ?;
@@ -313,6 +329,16 @@ def get_online_order(
                 "delivered_at": shipment_row[7],
                 "history": tracking_history,
             })
+        latest = shipments[0] if shipments else None
+        before_pickup = (row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and latest
+                         and latest["status"] == "CHO_LAY_HANG" and ghn.can_cancel(latest["ghn_status"]))
+        pending = bool(row.LY_DO and before_pickup)
+        can_cancel = bool(_can_manage_all(context) and (
+            (not latest and row.TRANGTHAI in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI")
+             and not (selection and selection["dispatched"]))
+            or (before_pickup and not pending and selection["ready"])
+            or (row.TRANGTHAI == "YEU_CAU_HOAN_TRA" and latest and latest["status"] == "DA_HOAN_VE")
+        ))
         return {
             "header": {
                 "order_code": row.MADH, "customer_code": row.MAKH, "created_at": row.NGAYDAT,
@@ -322,12 +348,16 @@ def get_online_order(
                 "province_id": row.PROVINCE_ID, "ward_id": row.WARD_ID,
                 "province": row.TINH_THANH, "ward": row.PHUONG_XA, "address": row.DIA_CHI_GIAO_HANG,
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
+                "cancellation_reason": row.LY_DO if pending or row.TRANGTHAI == "DA_HUY" else None,
+                "cancellation_pending": pending,
+                "awaiting_restock": bool(row.TRANGTHAI == "DA_HUY" and latest and
+                                         latest["status"] == "DA_HOAN_VE" and row.NGAY_NHAP_LAI is None),
                 "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
                 "employee_code": row.MANV_XULY, "updated_at": row.NGAYCAPNHAT,
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,
-            "permissions": {"can_manage": _can_manage_all(context), "can_prepare": True},
+            "permissions": {"can_manage": _can_manage_all(context), "can_prepare": True, "can_cancel": can_cancel},
         }
     except HTTPException:
         raise
@@ -338,22 +368,57 @@ def get_online_order(
         cursor.close()
 
 
-def _cancel_payment(cursor, order_code: str, payment_status: str) -> None:
-    if payment_status in {"CHO_HOAN_TIEN", "DA_HOAN_TIEN", "COD_DA_THU"}:
-        raise HTTPException(status_code=409, detail="Giao dịch cần đối soát trước khi hủy.")
-    paid = payment_status == "THANH_CONG"
-    target = "CHO_HOAN_TIEN" if paid else "THAT_BAI"
-    cursor.execute("""
-        UPDATE dbo.GIAO_DICH_THANH_TOAN
-        SET TRANGTHAI = ?, NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = ? AND TRANGTHAI = ?;
-    """, target, order_code, "THANH_CONG" if paid else "CHO_THANH_TOAN")
-    if paid and cursor.rowcount != 1:
-        raise HTTPException(status_code=409, detail="Cần đối soát giao dịch đã thu trước khi hủy.")
-    cursor.execute("""
-        UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI_THANH_TOAN = ?, NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MADH = ? AND TRANGTHAI_THANH_TOAN = ?;
-    """, target, order_code, payment_status)
+@router.post("/{order_code}/cancel")
+def cancel_online_order(order_code: str, payload: OrderCancellation,
+                        context: AuthenticatedContext = Depends(get_authenticated_context)):
+    username, _, _ = _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ Quản lý hoặc Admin được hủy đơn online.")
+    db = context.db.get_connection()
+    with ghn_orders.transaction(db) as cursor:
+        if not reservations.lock_stock(cursor):
+            raise HTTPException(409, "Kho đang bận. Vui lòng thử lại.")
+        cursor.execute("""
+            SELECT D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, V.MAVD, V.TRANGTHAI, Y.MADH,
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
+                       WHERE G.MADH = D.MADH AND G.TRANGTHAI = 'DA_XUAT') THEN 1 ELSE 0 END
+            FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+            LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH
+            OUTER APPLY (SELECT TOP (1) MAVD, TRANGTHAI FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
+                         WHERE MADH = D.MADH ORDER BY MAVD DESC) V
+            WHERE D.MADH = ?;
+        """, order_code)
+        row = cursor.fetchone()
+        if not row:
+            raise HTTPException(404, "Không tìm thấy đơn hàng.")
+        status, payment, latest, shipment_status, requested, issued = row
+        if latest != payload.shipment_id:
+            raise HTTPException(409, "Vận đơn đã thay đổi. Hãy tải lại đơn trước khi hủy.")
+        if payment in ("CHO_HOAN_TIEN", "DA_HOAN_TIEN", "COD_DA_THU"):
+            raise HTTPException(409, "Giao dịch cần đối soát trước khi hủy.")
+        returned = status == "YEU_CAU_HOAN_TRA" and shipment_status == "DA_HOAN_VE"
+        if requested and not returned:
+            raise HTTPException(409, "Đơn đã hủy hoặc đang chờ GHN xác nhận. Hãy tải lại chi tiết đơn.")
+        if returned or (not latest and status in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI")):
+            if issued and not latest:
+                raise HTTPException(409, "Đã xuất kho nhưng chưa xác định được vận đơn. Hãy kiểm tra GHN trước khi hủy.")
+            if requested:
+                cursor.execute("DELETE FROM dbo.YEU_CAU_HUY_DON WHERE MADH = ?;", order_code)
+            cursor.execute("INSERT dbo.YEU_CAU_HUY_DON (MADH, MANV, LY_DO) VALUES (?, ?, ?);",
+                           order_code, username, payload.reason)
+            cursor.execute("EXEC dbo.sp_ChotHuyDonOnline ?;", order_code)
+            return {"updated": True, "status": "DA_HUY"}
+        if (not latest or shipment_status != "CHO_LAY_HANG"
+                or status not in ("DANG_CHUAN_BI", "DANG_GIAO")):
+            raise HTTPException(409, "Không thể hủy đơn ở trạng thái hiện tại.")
+    # Only contact GHN after releasing the inventory and order locks.
+    result = ghn_orders.sync(db, ghn.require_config(), order_code=order_code, shipment_id=latest,
+                             action="cancel", cancellation=(username, payload.reason))
+    with ghn_orders.transaction(db) as cursor:
+        cursor.execute("SELECT TRANGTHAI FROM dbo.DON_HANG_ONLINE WHERE MADH = ?;", order_code)
+        result["status"] = cursor.fetchone()[0]
+    result["pending_sync"] = result["status"] != "DA_HUY"
+    return result
 
 
 def _confirm_holds(cursor, order_code: str) -> None:
@@ -466,10 +531,7 @@ def update_online_order_status(
     payload: OrderStatusWrite,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    username, role, is_admin = _require_online_orders(context)
-    manager = is_admin or role.casefold() == "quản lý"
-    if payload.status == "DA_HUY" and not manager:
-        raise HTTPException(status_code=403, detail="Chỉ Quản lý hoặc Admin được hủy đơn online.")
+    username, _, _ = _require_online_orders(context)
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
@@ -491,15 +553,8 @@ def update_online_order_status(
             current_status == "DANG_CHUAN_BI" or payload.status == "DANG_CHUAN_BI"
         ) else None
         if shipping and shipping["dispatched"]:
-            raise HTTPException(409, "Đơn đã xuất kho. Hãy kiểm tra hoặc hủy vận đơn GHN trước khi kiểm nhận hàng.")
-        if payload.status == "DA_HUY":
-            _cancel_payment(cursor, order_code, payment_status)
-            cursor.execute("""
-                UPDATE dbo.GIU_HANG_DON_HANG
-                SET TRANGTHAI = 'DA_GIAI_PHONG', NGAYCAPNHAT = SYSUTCDATETIME()
-                WHERE MADH = ? AND TRANGTHAI = 'DANG_GIU';
-            """, order_code)
-        elif payload.status == "DA_XAC_NHAN":
+            raise HTTPException(409, "Đơn đã xuất kho. Hãy kiểm tra trạng thái GHN trong chi tiết đơn.")
+        if payload.status == "DA_XAC_NHAN":
             if payment_status not in {"COD_CHO_THU", "THANH_CONG"}:
                 raise HTTPException(status_code=409, detail="Đơn đang chờ thanh toán VNPay hoặc giao dịch không hợp lệ.")
             _confirm_holds(cursor, order_code)
@@ -666,9 +721,8 @@ def mark_cod_collected(
 
 class ReconciliationWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    action: Literal["restock", "redeliver", "confirm_refund"]
+    action: Literal["restock", "confirm_refund"]
     reference: str = Field(min_length=3, max_length=150)
-    confirm_ghn: bool = Field(default=False, strict=True)
 
 
 def _record_order_change(cursor, code, username, previous, status, note):
@@ -692,20 +746,19 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
     username, _, _ = _require_online_orders(context)
     if not _can_manage_all(context):
         raise HTTPException(status_code=403, detail="Chỉ quản lý hoặc Admin được đối soát đơn.")
-    previous_id = None
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
         if not reservations.lock_stock(cursor):
             raise HTTPException(status_code=409, detail="Kho đang bận. Vui lòng thử lại.")
         cursor.execute("""
-            SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN FROM dbo.DON_HANG_ONLINE
+            SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN, NGAY_NHAP_LAI FROM dbo.DON_HANG_ONLINE
             WITH (UPDLOCK, HOLDLOCK) WHERE MADH = ?;
         """, order_code)
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
-        previous, payment = row
+        previous, payment, restocked_at = row
         if payload.action == "confirm_refund":
             if previous != "DA_HUY" or payment != "CHO_HOAN_TIEN":
                 raise HTTPException(status_code=409, detail="Đơn không chờ hoàn tiền.")
@@ -722,25 +775,10 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
             """, order_code)
             status, note = previous, "Đã kiểm tra chứng từ hoàn tiền"
         else:
-            if previous != "YEU_CAU_HOAN_TRA" or payment not in {"THANH_CONG", "COD_CHO_THU"}:
-                raise HTTPException(status_code=409, detail="Đơn không chờ kiểm nhận hàng hoàn.")
-            cursor.execute("""
-                SELECT TOP (1) TRANGTHAI, MAVD FROM dbo.VAN_DON WITH (UPDLOCK, HOLDLOCK)
-                WHERE MADH = ? ORDER BY MAVD DESC;
-            """, order_code)
-            shipment = cursor.fetchone()
-            if not shipment or shipment[0] != "DA_HOAN_VE":
-                raise HTTPException(status_code=409, detail="Vận đơn chưa hoàn về.")
-            if payload.action == "restock":
-                cursor.execute("EXEC dbo.sp_NhapLaiDonOnline ?;", order_code)
-                _cancel_payment(cursor, order_code, payment)
-                status, note = "DA_HUY", "Đã kiểm đủ và nhập lại toàn bộ hàng hoàn"
-            else:
-                shipping = ghn_orders.selection(cursor, order_code)
-                if shipping:
-                    _require_dispatch(shipping, payload.confirm_ghn)
-                    previous_id = shipment[1]
-                status, note = "DANG_GIAO", "Đã kiểm nhận để giao lại, không trừ kho lần nữa"
+            if previous != "DA_HUY" or restocked_at is not None:
+                raise HTTPException(409, "Chỉ nhập lại hàng đã kiểm đủ của đơn đã hủy, mỗi đơn một lần.")
+            cursor.execute("EXEC dbo.sp_NhapLaiDonOnline ?;", order_code)
+            status, note = previous, "Đã kiểm đủ và nhập lại toàn bộ hàng"
         _record_order_change(cursor, order_code, username, previous, status, f"{note}. Mã đối soát {payload.reference}")
         db.commit()
     except HTTPException:
@@ -752,10 +790,7 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
         raise HTTPException(status_code=409, detail="Không thể đối soát. Đã hoàn tác giao dịch.") from exc
     finally:
         cursor.close()
-    result = {"updated": True, "order_code": order_code, "status": status}
-    if previous_id is not None:
-        return _issue_after_commit(db, result, previous_id)
-    return result
+    return {"updated": True, "order_code": order_code, "status": status}
 
 
 @router.post("/{order_code}/ghn/preview")
@@ -781,7 +816,7 @@ def print_ghn_label(order_code: str, shipment_id: int, response: Response,
 
 
 @router.post("/{order_code}/ghn/{shipment_id}/{action}")
-def manage_ghn_shipment(order_code: str, shipment_id: int, action: Literal["sync", "cancel", "redeliver", "return"],
+def manage_ghn_shipment(order_code: str, shipment_id: int, action: Literal["sync", "return"],
                         context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
     if action != "sync" and not _can_manage_all(context):
