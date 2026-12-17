@@ -94,21 +94,22 @@ class HueTests(unittest.TestCase):
         for ward in (324, 325, 999):
             payload = ShippingQuoteRequest(**self.details, ghn_province_id=1234, ghn_ward_id=ward)
             with self.assertRaises(HTTPException) as exc:
-                ghn.quote(self.config, payload, self.cart, "session", None, None)
+                ghn.quote(self.config, payload, self.cart, "session")
             self.assertEqual(exc.exception.status_code, 422)
         self.assertFalse(self.provider.fees)
 
-    def test_address_book_maps_to_national_codes_only_for_a_unique_exact_match(self):
+    def test_book_and_quote_share_a_canonical_ghn_location_without_national_codes(self):
         cursor = Mock()
+        cursor.fetchone.return_value = (4, 4, 4, 4)
         payload = AddressWrite(full_name="BookHub CI", phone="0900000000", address_detail="16 Lê Lợi",
                                ghn_province_id=1234, ghn_ward_id=321)
-        row = ("46", "19789", "49135", "Huế", "Phường Thuận Hóa")
-        cursor.fetchall.return_value = [row]
-        self.assertEqual(_address_to_save(cursor, payload), ("Huế", "Phường Thuận Hóa", "46", "19789", "49135"))
-        for rows in ([], [row, row], [(*row[:4], "Phường Thuận Hòa")]):
-            cursor.fetchall.return_value = rows
-            with self.assertRaises(HTTPException):
-                _address_to_save(cursor, payload)
+        with patch.object(ghn, "_match", side_effect=AssertionError("No name lookup")):
+            env, location = _address_to_save(cursor, payload)
+        self.assertEqual(env, "staging")
+        self.assertEqual(location, ghn.Location(1234, 321, "Huế", "Phường Thuận Hóa"))
+        cursor.fetchall.assert_not_called()
+        with self.assertRaises(HTTPException):
+            _address_to_save(cursor, payload.model_copy(update={"ghn_ward_id": 325}))
 
     def test_hue_probe_does_not_change_the_ward_when_ghn_rejects_it(self):
         with patch.object(check_ghn, "problems", return_value=[]), patch("sys.stdout", new_callable=io.StringIO) as output:
@@ -129,15 +130,15 @@ class HueTests(unittest.TestCase):
             self.provider.fees.clear()
             payload = ShippingQuoteRequest(**dict(self.details, payment_method=method), ghn_province_id=1234, ghn_ward_id=321)
             with patch.object(ghn, "_match", side_effect=AssertionError("No lookup by name")):
-                offer = ghn.quote(self.config, payload, self.cart, "session", None, None)
+                offer = ghn.quote(self.config, payload, self.cart, "session")
             self.assertEqual(offer["total"], 176000)
             self.assertEqual([f["cod_value"] for f in self.provider.fees], cod)
             self.assertEqual(self.provider.fees[-1]["to_ward_id_v2"], 321)
             self.assertEqual(self.provider.fees[-1]["to_address_v2"], "16 Lê Lợi, Phường Thuận Hóa, Huế")
             order = OrderCreate(**payload.model_dump(), receiver_name="BookHub CI", receiver_phone="0900000000",
                                 expected_total=offer["total"], ghn_quote=offer["quote"])
-            fee, city, ward, _ = ghn.verify_quote(self.config, order, "session")
-            self.assertEqual((fee, city, ward), (26000, "Huế", "Phường Thuận Hóa"))
+            fee, location, _ = ghn.verify_quote(self.config, order, "session")
+            self.assertEqual((fee, location), (26000, ghn.Location(1234, 321, "Huế", "Phường Thuận Hóa")))
             for update in ({"ghn_province_id": 999}, {"ghn_ward_id": 322}, {"ghn_province_id": None},
                            {"ghn_quote": offer["quote"].replace("Thuận Hóa", "Kim Long")}):
                 with self.assertRaises(HTTPException):

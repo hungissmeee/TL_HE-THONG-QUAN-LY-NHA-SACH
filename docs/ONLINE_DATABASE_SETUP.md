@@ -10,24 +10,11 @@ Mở SQL Server Management Studio bằng tài khoản DBA/sysadmin và làm theo
 2. Mở `database/script.sql` trong SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Nếu mật khẩu có dấu nháy đơn, hãy viết hai dấu nháy đơn liên tiếp. Hai biến lần lượt dành cho `admin` và `bookhub_online_api`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
 3. Chạy toàn bộ `database/script.sql`. Script tạo database `CSDLQLNHASACH`, schema gốc, role và SQL Login/User dịch vụ. Script chủ ý dừng nếu database `CSDLQLNHASACH` đã tồn tại; không dùng nó để nâng cấp database đang vận hành.
 4. Chọn database `CSDLQLNHASACH` rồi chạy toàn bộ `database/sql_objects.sql` để cài view, stored procedure, trigger và quyền SQL.
-5. Trên cùng database, chạy [upgrade_ghn.sql](../database/upgrade_ghn.sql) và [cấu hình GHN](GHN_SETUP.md) để nhận đơn online.
+5. [Cấu hình GHN](GHN_SETUP.md) rồi chạy `python -m backend.check_ghn`. Các bảng và quyền GHN nằm trong `script.sql`. Thủ tục `sp_DongBoGHN` nằm trong `sql_objects.sql`.
 
-### Cập nhật từ bản BookHub Online đã có dữ liệu
+### Database đã có dữ liệu
 
-Sao lưu và khôi phục sang một máy chủ thử nghiệm trước. Cả hai script đều dùng tên database cố định `CSDLQLNHASACH`. Kiểm tra tên máy chủ trong SSMS để tránh thao tác nhầm trên hệ thống thật.
-
-1. Đối chiếu các bảng với `database/script.sql`, đặc biệt là `THUOC_DMS` và bốn cột `SAN_PHAM.MO_TA_NGAN`, `MO_TA_CHI_TIET`, `HIEN_THI_ONLINE`, `NGAY_CAP_NHAT_WEB`. Nếu còn thiếu, cần chuyển đổi schema riêng trước khi áp dụng. Không chạy lại script cài mới trên dữ liệu cũ.
-2. Tạm dừng API và tác vụ nền. Chạy `database/upgrade_online_fulfillment.sql` trên bản sao trước rồi chạy `database/sql_objects.sql`. Kiểm tra danh sách đơn thiếu giữ hàng do script trả về. Triển khai backend và hai giao diện cùng phiên bản sau khi kiểm thử. Backend mới đọc thêm các trường từ `vw_ThongTinSanPham` và truyền nội dung web vào `sp_LuuSanPham`.
-3. Nếu chưa cài GHN, chạy [upgrade_ghn.sql](../database/upgrade_ghn.sql) sau khi cài thủ tục. Cấu hình GHN trước khi đặt thử. Thử tạo và sửa sách, sản phẩm khác, chọn tác giả, thể loại và danh mục. Kiểm tra khi ẩn sản phẩm, khi bật lại và khi chỉ cập nhật thông tin tại quầy. Thử thêm vào giỏ, đặt hàng và kiểm tra số lượng khả dụng.
-4. Kiểm tra quyền của quản lý và nhân viên kho. Nội dung web và danh mục sách được ghi qua thủ tục. Các tích hợp cũ ghi trực tiếp các trường này cần chuyển sang thủ tục tương ứng. Quyền cập nhật `SLTON` khi xuất kho và quyền quản lý ảnh vẫn được giữ.
-
-Khi cần quay lại bản trước, khôi phục cả database và backend tương ứng. Chạy lại riêng file thủ tục cũ có thể không khôi phục đầy đủ quyền cũ.
-
-### Phân biệt dữ liệu lịch sử và dữ liệu hiện tại
-
-- Giá, VAT, tên hàng và địa chỉ lúc đặt phải giữ được giá trị cũ sau khi chỉnh sửa sản phẩm hay sổ địa chỉ. Tổng tiền đơn online được tính từ chi tiết qua `vw_TongTienDonHangOnline`.
-- `SAN_PHAM.SLTON` là tồn thực tế. `GIU_HANG_DON_HANG` ghi riêng số lượng giữ, thời hạn và trạng thái để tính số lượng còn có thể bán.
-- `UX_KHACH_HANG_ACCOUNT_EMAIL` chỉ bảo đảm email duy nhất cho hồ sơ có tài khoản. `IX_KHACH_HANG_EMAIL` còn bao gồm cả hồ sơ khách mua không đăng ký. Trước khi cân nhắc bỏ chỉ mục này hoặc `IX_KHACH_HANG_SDT`, cần kiểm tra truy vấn báo cáo bên ngoài và tần suất sử dụng trên SQL Server đang chạy.
+Bản cài mới dùng trực tiếp địa chỉ GHN v3. Nếu database đang có cột `DIA_CHI_KHACH_HANG.MA_XA` hoặc thiếu `GHN_PROVINCE_ID`, `GHN_WARD_ID`, giữ lại phiên bản đang chạy và sao lưu trước khi chuyển đổi riêng. Không chạy hai file cài mới hoặc khởi động backend mới trên database cũ. Thử khôi phục trên instance riêng vì hai file cài mới dùng tên cố định `CSDLQLNHASACH`.
 
 ## 2. Cấu hình file .env
 
@@ -96,7 +83,7 @@ Trước khi triển khai phiên bản bỏ cột `SLUG` trên database đã ch�
 
 Trong mô hình dữ liệu mới:
 - Sách liên kết với nhiều danh mục qua `THUOC_DMS`; không còn cột danh mục đơn `SACH.MADMS`.
-- Sổ địa chỉ khách hàng chỉ lưu mã xã và địa chỉ chi tiết. Tỉnh, tên xã và mã bưu chính được tra từ danh mục hành chính. Đơn hàng giữ địa chỉ giao hàng dạng snapshot để không bị thay đổi khi danh mục hành chính được cập nhật.
+- Sổ địa chỉ và đơn hàng cùng lưu `GHN_PROVINCE_ID`, `GHN_WARD_ID`, `TINH_THANH` và `PHUONG_XA`. Backend xác thực cặp mã với GHN. Đơn hàng giữ nguyên địa chỉ đã chốt khi sổ địa chỉ thay đổi. Môi trường được lưu ở `DIA_CHI_KHACH_HANG` và `GHN_DON_HANG` để tránh dùng nhầm mã staging và production.
 - Tổng tiền phiếu nhập được tính từ chi tiết phiếu nhập qua `vw_DanhSachPhieuNhap`; tổng tiền đơn online được tính từ chi tiết đơn qua `vw_TongTienDonHangOnline`. Không lưu lại các tổng này trên bảng header.
 - URL sản phẩm được tự sinh từ tên đã bỏ dấu và mã sản phẩm, ví dụ `/products/bo-but-mau-sp002`. Không lưu slug/URL trong bảng `SAN_PHAM`; mã sản phẩm ở cuối URL giúp phân biệt sản phẩm trùng tên.
 - Sau khi đổi mật khẩu SQL Login dịch vụ, cập nhật `.env` tương ứng rồi khởi động lại backend.
@@ -141,7 +128,7 @@ Hai giá trị cần trả về là `1`.
 
 ## Tồn kho, hàng hoàn và đối soát VNPay
 
-- Cài mới dùng `script.sql` rồi `sql_objects.sql`. Khi nâng cấp từ bản trước, sao lưu và thử khôi phục trước khi dùng `upgrade_online_fulfillment.sql` rồi `sql_objects.sql`. Giữ API và tác vụ nền ở trạng thái dừng cho đến khi hoàn tất cả hai bước. Nếu nâng cấp thất bại, khôi phục bản sao lưu và phiên bản ứng dụng tương ứng.
+- Chạy `script.sql` rồi `sql_objects.sql` khi cài mới. Lưu bản sao database và bản ứng dụng tương ứng trước khi chuyển đổi hệ thống đã có dữ liệu.
 - `vw_SoLuongGiuOnline` dùng chung cho quầy và Shop. Đơn VNPay chờ tối đa 15 phút, đơn COD chưa xác nhận chờ 48 giờ. Sau khi trả tiền hoặc xác nhận COD, `HAN_GIU = NULL` giữ hàng đến khi xuất hoặc hủy. Các đơn cũ đã mất giữ hàng cần quản lý đối soát, hủy và xử lý hoàn tiền nếu đã thu. Không khôi phục giữ hàng đã hết hạn tự động.
 - Vận đơn hoàn về chuyển đơn sang chờ kiểm nhận. Quản lý chọn giao lại để lập vận đơn mới cho hàng đã xuất, hoặc nhập lại toàn bộ sau khi kiểm đủ và xác nhận hàng còn bán được. Với hàng thiếu hoặc hỏng, giữ đơn chờ kiểm nhận để đối soát thủ công.
 - Giá vốn xuất được chụp lúc giao hàng. Với dòng đã xuất trước nâng cấp và không có giá vốn, báo cáo và nhập lại dùng giá nhập hiện tại để ước tính. Thời điểm xuất và nhập lại lưu UTC, báo cáo chuyển sang giờ Việt Nam.

@@ -14,7 +14,7 @@ BookHub chạy hai luồng bán riêng nhưng chia sẻ dữ liệu sản phẩm
 
 ### Database
 
-Ba file `database/script.sql`, `database/sql_objects.sql` và `database/upgrade_ghn.sql` chứa schema cho storefront, tài khoản khách hàng, địa chỉ, giỏ hàng, đơn hàng, giữ hàng, thanh toán, vận đơn, tracking, quyền SQL tối thiểu, session và rate-limit dùng chung.
+Hai file `database/script.sql` và `database/sql_objects.sql` chứa schema cho storefront, tài khoản khách hàng, địa chỉ, giỏ hàng, đơn hàng, giữ hàng, thanh toán, vận đơn, tracking, quyền SQL tối thiểu, session và rate-limit dùng chung.
 
 ### Backend và bảo mật
 
@@ -38,7 +38,7 @@ Ba file `database/script.sql`, `database/sql_objects.sql` và `database/upgrade_
 
 ### P0 – cần nghiệm thu trên máy chủ thật trước khi mở bán
 
-1. Trên database mới, chạy `database/script.sql`, `database/sql_objects.sql` rồi `database/upgrade_ghn.sql`. Kiểm tra SQL Login `bookhub_online_api` chỉ thuộc role `rl_OnlineStoreApi` và thử quyền bằng tài khoản dịch vụ.
+1. Trên database mới, chạy `database/script.sql` rồi `database/sql_objects.sql`. Kiểm tra SQL Login `bookhub_online_api` chỉ thuộc role `rl_OnlineStoreApi` và thử quyền bằng tài khoản dịch vụ.
 2. Sao lưu và bảo vệ file `.env`, đặc biệt `BOOKSTORE_SESSION_ENCRYPTION_KEY`; diễn tập backup/restore database.
 3. Kiểm thử Shop/Admin sau restart backend, xác nhận phiên vẫn dùng được và đăng nhập lại nếu bị thu hồi.
 4. Kiểm thử giới hạn tra cứu đơn qua IP thật sau Caddy; kiểm tra `Retry-After` khi vượt ngưỡng.

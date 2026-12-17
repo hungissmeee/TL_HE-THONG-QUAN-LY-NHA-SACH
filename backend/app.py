@@ -47,8 +47,8 @@ _VALIDATION_FIELD_LABELS = {
     "receiver_name": "Tên người nhận",
     "receiver_phone": "Số điện thoại người nhận",
     "receiver_email": "Email người nhận",
-    "province_code": "Tỉnh/thành phố",
-    "commune_code": "Phường/xã",
+    "ghn_province_id": "Tỉnh/thành phố",
+    "ghn_ward_id": "Phường/xã",
     "address_detail": "Địa chỉ chi tiết",
     "payment_method": "Phương thức thanh toán",
     "start_date": "Ngày bắt đầu",
@@ -151,9 +151,9 @@ def _format_request_validation_errors(errors: list[dict]) -> str:
                 explanation = "phải gồm 9–15 chữ số và có thể bắt đầu bằng dấu +."
             elif field in {"email", "receiver_email"}:
                 explanation = "chưa đúng định dạng. Ví dụ: ten@example.com."
-            elif field == "province_code":
+            elif field == "ghn_province_id":
                 explanation = "chưa đúng mã tỉnh/thành phố."
-            elif field == "commune_code":
+            elif field == "ghn_ward_id":
                 explanation = "chưa đúng mã phường/xã."
             else:
                 explanation = "chưa đúng định dạng."

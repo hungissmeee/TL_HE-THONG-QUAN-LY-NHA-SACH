@@ -2,7 +2,7 @@
 
 BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Khi khách chọn **Lấy phí GHN**, Shop mới hiển thị cước và tổng thanh toán. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
 
-Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env`. Nếu khởi động backend trực tiếp, có thể xóa dòng cấu hình phí cũ. Backend không còn đọc biến đó. Đã cài GHN theo bản `b71ef41` thì không cần nâng cấp SQL thêm.
+Khi nâng cấp, `start.ps1` tự bỏ biến phí cố định cũ khỏi `.env`. Nếu khởi động backend trực tiếp, có thể xóa dòng cấu hình phí cũ. Backend không còn đọc biến đó. Phiên bản này dùng cấu trúc SQL mới cho địa chỉ GHN v3.
 
 ## Danh mục địa chỉ giao hàng hai cấp
 
@@ -15,15 +15,15 @@ Trang thanh toán và sổ địa chỉ lấy danh mục qua backend. Token và 
 
 Backend chỉ trả `_id` và `name` của địa chỉ đang hoạt động, kiểm tra `parent_id` và lưu danh mục tối đa một giờ theo cấu hình GHN. Nếu không tải được danh sách, chọn **Tải lại địa chỉ GHN**. Khi đổi tỉnh, Shop xóa phường/xã và báo giá trước đó.
 
-Shop gửi cặp số nguyên `ghn_province_id`, `ghn_ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Đơn mới ở Huế cũng dùng quy trình này. Những đơn đã được xác nhận theo ba cấp ở phiên bản trước vẫn giữ nguyên điểm giao đã chốt.
+Shop gửi cặp số nguyên `ghn_province_id`, `ghn_ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Huế và các tỉnh/thành khác đều dùng quy trình này.
 
-Địa chỉ đã lưu chỉ được chọn sẵn khi khớp duy nhất với danh mục GHN. Sổ địa chỉ vẫn cần mã hành chính trong SQL. Nếu không đối chiếu được mã, khách có thể bỏ chọn lưu địa chỉ và đặt đơn với báo giá GHN hợp lệ. Máy đã cài GHN chỉ cần cập nhật backend và build lại Shop, giữ nguyên SQL và cấu hình.
+Sổ địa chỉ và đơn hàng lưu mã, tên của cả hai cấp và địa chỉ chi tiết. Shop chọn lại theo đúng cặp ID. Nếu mã không còn hiệu lực, phường chuyển tỉnh hoặc môi trường thay đổi, khách cần chọn lại. Thay đổi địa chỉ trong tài khoản không làm đổi đơn đã đặt.
 
 Trên staging, chạy `python -m backend.check_ghn --hue` để thử riêng địa chỉ mẫu 16 Lê Lợi, Phường Thuận Hóa, Huế. Lệnh chỉ tra danh mục và tính phí COD. Nếu danh mục có phường nhưng GHN từ chối báo giá, ghi lại môi trường, thời điểm và mã lỗi để đối chiếu với GHN. Không dùng phí của địa chỉ khác.
 
 ## Cài đặt trên môi trường thử nghiệm
 
-1. Dùng bản sao database BookHub Online đã cài đầy đủ theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Sao lưu trước khi nâng cấp. Trong SSMS, chọn đúng database rồi chạy [upgrade_ghn.sql](../database/upgrade_ghn.sql). Nếu đã ở bản `679461b`, đây là script bổ sung duy nhất. Script dùng database đang chọn, có thể chạy lại, tạo hai bảng GHN, một thủ tục đồng bộ và các quyền tương ứng. Tránh chạy lại script cài mới trên database có dữ liệu.
+1. Dùng SQL Server thử nghiệm và cài mới theo [hướng dẫn database](ONLINE_DATABASE_SETUP.md). Chạy `database/script.sql` rồi `database/sql_objects.sql`. Database cũ dùng mã hành chính quốc gia cần chuyển đổi riêng.
 2. Tạo tài khoản thử nghiệm ở [GHN Staging](https://5sao.ghn.dev/), kiểm tra địa chỉ kho lấy hàng của cửa hàng. Lấy Token API ở mục Quản lý Token của [GHN Developer Staging](https://developer.ghn.dev/) và Shop ID của cửa hàng cùng môi trường. BookHub dùng địa chỉ lấy và trả hàng mặc định của shop.
 3. Chép phần GHN từ [.env.example](../.env.example) vào `.env` ở gốc dự án. Điền Token và Shop ID ở máy chủ. Giữ `BOOKSTORE_GHN_ENV=staging`. Tạo một giá trị bí mật riêng bằng `python -c "import secrets; print(secrets.token_hex(32))"` cho `BOOKSTORE_GHN_WEBHOOK_SECRET`. Không dùng Token GHN làm giá trị này. Không đưa các giá trị bí mật vào frontend, URL hay Git.
 4. Triển khai backend, Admin và Shop cùng phiên bản. Khởi động lại bằng `start.ps1` theo quy trình của dự án. Với bản dựng thủ công, chạy `npm run build` trong `web` rồi triển khai cả `dist-admin` và `dist-shop`.
@@ -60,7 +60,7 @@ Thông báo này xuất hiện trước khi Shop gọi API tính phí. Bấm **K
 Trên máy chạy backend, mở PowerShell ở thư mục gốc dự án. Dùng cùng môi trường Python với backend và chạy `python -m backend.check_ghn`. Nếu dùng môi trường ảo của dự án, chạy `.\.venv\Scripts\python.exe -m backend.check_ghn`. Lệnh chỉ đọc cấu hình và kiểm tra cấu trúc SQL bằng tài khoản Shop. Lệnh không in giá trị bí mật và không gọi GHN.
 
 - Nếu lệnh báo tên biến GHN, kiểm tra `.env` ở thư mục gốc. Môi trường là `staging` hoặc `production`, Shop ID là số nguyên dương, Token phải thuộc cùng môi trường. Biến môi trường của tiến trình có ưu tiên cao hơn `.env`. Sau khi sửa, khởi động lại backend.
-- Nếu tài khoản Shop chưa thấy đủ cấu trúc GHN, kiểm tra `BOOKSTORE_SQL_DATABASE`, quyền `rl_OnlineStoreApi` và bước cài `upgrade_ghn.sql` ở trên. Không chạy lại bộ cài mới.
+- Nếu tài khoản Shop chưa thấy đủ cấu trúc GHN, kiểm tra `BOOKSTORE_SQL_DATABASE`, quyền `rl_OnlineStoreApi` và cấu trúc hai file SQL ở trên. Không chạy bộ cài mới trên dữ liệu cũ.
 - Khi kiểm tra cục bộ đạt, bấm **Kiểm tra lại GHN**, nhập đủ địa chỉ rồi chọn **Lấy phí GHN** để kiểm tra kết nối và thông tin tài khoản với dịch vụ thực tế.
 
 ## Khi GHN từ chối yêu cầu

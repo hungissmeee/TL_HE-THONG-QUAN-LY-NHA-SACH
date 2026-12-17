@@ -208,8 +208,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
             receiver_email="an@example.test",
-            province_code="48",
-            commune_code="20242",
+            ghn_province_id=17,
+            ghn_ward_id=10101,
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
             save_address=True,
@@ -219,8 +219,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             **QUOTE_FIELDS,
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
-            province_code="48",
-            commune_code="20242",
+            ghn_province_id=17,
+            ghn_ward_id=10101,
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
         ).save_address)
@@ -228,21 +228,21 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
     def test_blank_optional_email_is_normalized_for_both_payment_methods(self):
         for method in ("COD", "VNPAY"):
             order = dict(receiver_name="Nguyễn An", receiver_phone="0912345678",
-                         province_code="48", commune_code="20242", address_detail="12 Nguyễn Văn Linh",
+                         ghn_province_id=17, ghn_ward_id=10101, address_detail="12 Nguyễn Văn Linh",
                          payment_method=method)
             for value in (None, "", "   "):
                 self.assertIsNone(OrderCreate(**QUOTE_FIELDS, **order, receiver_email=value).receiver_email)
             with self.assertRaises(ValueError):
                 OrderCreate(**QUOTE_FIELDS, **order, receiver_email="invalid")
 
-    def test_order_rejects_codes_with_wrong_lengths(self):
+    def test_order_rejects_zero_ghn_province_id(self):
         with self.assertRaises(Exception):
             OrderCreate(
                 **QUOTE_FIELDS,
                 receiver_name="Nguyễn An",
                 receiver_phone="0912345678",
-                province_code="4",
-                commune_code="20242",
+                ghn_province_id=0,
+                ghn_ward_id=10101,
                 address_detail="12 Nguyễn Văn Linh",
                 payment_method="COD",
             )
@@ -286,7 +286,8 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             for method in (route.methods or set())
         }
         expected = {
-            ("/api/v1/storefront/address-catalog", "GET"),
+            ("/api/v1/storefront/shipping/ghn/provinces", "GET"),
+            ("/api/v1/storefront/shipping/ghn/wards", "GET"),
             ("/api/v1/storefront/addresses", "GET"),
             ("/api/v1/storefront/addresses", "POST"),
             ("/api/v1/storefront/addresses/{address_id}", "PUT"),
@@ -1208,8 +1209,8 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
             **QUOTE_FIELDS,
             "receiver_name": "Nguyễn An",
             "receiver_phone": "0912345678",
-            "province_code": "48",
-            "commune_code": "20242",
+            "ghn_province_id": 17,
+            "ghn_ward_id": 10101,
             "address_detail": "12 Nguyễn Văn Linh",
             "payment_method": "COD",
         }
@@ -1232,8 +1233,8 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
         base = {
             "full_name": "Nguyễn An",
             "phone": "0912345678",
-            "province_code": "48",
-            "commune_code": "20242",
+            "ghn_province_id": 17,
+            "ghn_ward_id": 10101,
             "address_detail": "12 Nguyễn Văn Linh",
         }
         for field in ("full_name", "address_detail"):

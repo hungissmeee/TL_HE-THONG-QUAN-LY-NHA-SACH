@@ -66,6 +66,4 @@ Không commit file `.env`. Caddy cần DNS đúng và TCP 80/443 được chuy�
 
 - Shop dùng hai cấp **Tỉnh/Thành phố → Phường/Xã/Đặc khu**. Thanh toán và sổ địa chỉ dùng [danh mục GHN v3](../docs/GHN_SETUP.md) qua `GET /api/v1/storefront/shipping/ghn/provinces` và `GET /api/v1/storefront/shipping/ghn/wards?province_id=…`.
 - Gửi `ghn_province_id` và `ghn_ward_id` dạng số nguyên. Backend kiểm tra mã phường thuộc tỉnh đã chọn và giữ nguyên tên GHN khi tạo vận đơn. Đổi tỉnh, phường, địa chỉ chi tiết hoặc phương thức thanh toán sẽ cần lấy phí lại.
-- `DIA_CHI_KHACH_HANG` liên kết tới mã xã trong danh mục hành chính SQL. Backend đối chiếu tên tỉnh và phường của GHN để lấy mã này cùng mã bưu chính. Đơn hàng giữ bản sao địa chỉ khi đặt. API `/address-catalog` vẫn phục vụ các ứng dụng cũ dùng mã hành chính quốc gia.
-- Khách chọn lại tỉnh và phường khi địa chỉ cũ chưa có mã hành chính mới hoặc không khớp duy nhất với danh mục GHN.
-- Danh mục hành chính quốc gia được nạp trong `database/script.sql`, lấy từ [HuyChuong/vietnam-administrative-units](https://github.com/HuyChuong/vietnam-administrative-units), snapshot 02/11/2026, dữ liệu pháp lý đến 20/09/2026, giấy phép CC BY 4.0. Đối chiếu khung mã theo Quyết định 19/2025/QĐ-TTg.
+- Sổ địa chỉ và đơn hàng lưu mã GHN v3 và tên chính thức của hai cấp. Khi tải lại, Shop chọn theo cặp ID đã lưu. Nếu mã không thuộc danh mục hiện tại thì khách cần chọn lại, kể cả khi trùng tên. Thay đổi sổ địa chỉ không cập nhật đơn đã đặt.

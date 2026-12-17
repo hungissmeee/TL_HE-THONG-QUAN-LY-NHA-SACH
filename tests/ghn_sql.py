@@ -10,9 +10,8 @@ from backend import check_ghn as diagnostics
 from tests.test_ghn import FakeGhn, ghn_settings
 
 
-def check_ghn(case, app, execute_file):
+def check_ghn(case, app):
     db = case.database
-    execute_file(db, "database/upgrade_ghn.sql")
     db.cursor().execute("""
         INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE)
         VALUES ('CI-GHN', N'GHN test', N'Cuốn', 150000, 4, 0, 1);
@@ -43,7 +42,7 @@ def check_ghn(case, app, execute_file):
             case.assertIs(cart["ghn_available"], True, method)
             case.assertEqual(cart["item_count"], count)
         case.assertEqual(cart, shop.get(store + "/cart").json())
-        address = dict(province_code="48", commune_code="20242",
+        address = dict(ghn_province_id=17, ghn_ward_id=10101,
                        address_detail="10 Nguyễn Văn Linh, Phường Hải Châu, Thành phố Đà Nẵng",
                        payment_method="COD", cart_revision=cart["revision"])
         quote_path = store + "/shipping/ghn/quote"
@@ -144,7 +143,6 @@ def check_ghn(case, app, execute_file):
         second = warehouse.post(base + f"/ghn?previous_shipment_id={first}")
         case.assertEqual(second.status_code, 201, second.text)
         case.assertEqual(len(provider.orders), 2)
-        execute_file(db, "database/upgrade_ghn.sql")
         webhook = store + "/shipping/ghn/webhook"
         event = {"OrderCode":second.json()["tracking_code"], "ShopID":12345, "Status":"delivered"}
         auth = {"X-BookHub-GHN":env["BOOKSTORE_GHN_WEBHOOK_SECRET"]}
@@ -175,8 +173,8 @@ def check_ghn(case, app, execute_file):
         db.cursor().execute("""
             INSERT INTO dbo.DON_HANG_ONLINE
               (MADH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,
-               TINH_THANH,PHUONG_XA,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
-            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000',
+               GHN_PROVINCE_ID,GHN_WARD_ID,TINH_THANH,PHUONG_XA,DIA_CHI_GIAO_HANG,PHI_VAN_CHUYEN)
+            VALUES ('CI-LEGACY','DANG_CHUAN_BI','COD_CHO_THU',N'CI','0900000000',17,10101,
                     N'Đà Nẵng',N'Phường Hải Châu',N'Địa chỉ thử nghiệm',15000);
             INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
               (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
@@ -236,12 +234,11 @@ def check_ghn(case, app, execute_file):
             replay = shop.post(store + "/orders", json=order, headers=headers)
             case.assertTrue(replay.json()["idempotent_replay"])
             case.assertEqual(replay.json()["order_code"], code)
-            execute_file(db, "database/upgrade_ghn.sql")
             row = db.cursor().execute("""
-                SELECT D.PHUONG_XA, G.TEN_TINH, G.TEN_XA, D.MA_BUU_CHINH
+                SELECT D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.TINH_THANH, D.PHUONG_XA, G.MOI_TRUONG
                 FROM dbo.GHN_DON_HANG G JOIN dbo.DON_HANG_ONLINE D ON D.MADH = G.MADH WHERE G.MADH = ?;
             """, code).fetchone()
-            case.assertEqual(tuple(row), ("Phường Thuận Hóa", "Huế", "Phường Thuận Hóa", "49135"))
+            case.assertEqual(tuple(row), (1234, 321, "Huế", "Phường Thuận Hóa", "staging"))
             base = "/api/v1/online-orders/" + code
             for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
                 response = warehouse.patch(base + "/status", json={"status": status})

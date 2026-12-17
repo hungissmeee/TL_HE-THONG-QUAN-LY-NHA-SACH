@@ -32,6 +32,21 @@ def installed(cursor):
     return all(x is not None for x in cursor.fetchone())
 
 
+def location_storage_ready(cursor):
+    cursor.execute("""
+        SELECT COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'GHN_PROVINCE_ID'),
+               COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'GHN_WARD_ID'),
+               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'GHN_PROVINCE_ID'),
+               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'GHN_WARD_ID');
+    """)
+    return all(x is not None for x in cursor.fetchone())
+
+
+def require_location_storage(cursor):
+    if not location_storage_ready(cursor):
+        raise HTTPException(503, "Nhà sách cần cập nhật dữ liệu địa chỉ GHN. Giỏ hàng vẫn được giữ.")
+
+
 def selection(cursor, order_code):
     # Old orders can still be viewed before installing the shipping schema.
     if not installed(cursor):
@@ -56,19 +71,13 @@ def require_legacy_shipment(cursor, order_code):
         raise HTTPException(409, "Đơn GHN chỉ được tạo và cập nhật qua dịch vụ GHN.")
 
 
-def supports_district(cursor):
-    """Read previously booked three-level shipments without requiring their optional column."""
-    cursor.execute("SELECT COL_LENGTH(N'dbo.GHN_DON_HANG', N'TEN_HUYEN');")
-    return cursor.fetchone()[0] is not None
-
-
-def save_selection(cursor, order_code, config, province, ward, parcel):
+def save_selection(cursor, order_code, config, parcel):
     cursor.execute("""
         INSERT INTO dbo.GHN_DON_HANG
-            (MADH, MOI_TRUONG, SHOP_ID, TEN_TINH, TEN_XA, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-    """, order_code, config.environment, config.shop_id, province, ward, parcel["weight"],
-        parcel["length"], parcel["width"], parcel["height"], parcel["insurance_value"])
+            (MADH, MOI_TRUONG, SHOP_ID, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+    """, order_code, config.environment, config.shop_id, parcel["weight"], parcel["length"],
+        parcel["width"], parcel["height"], parcel["insurance_value"])
 
 
 @contextmanager
@@ -88,9 +97,10 @@ def _legacy_order(cursor, code):
     if not installed(cursor):
         raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
     cursor.execute("""
-        SELECT D.TINH_THANH, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
+        SELECT D.GHN_PROVINCE_ID, D.GHN_WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
                T.TIEN_HANG - T.TIEN_GIAM, T.TONG_THANH_TOAN,
-               (SELECT SUM(CT.SOLUONG) FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH)
+               (SELECT SUM(CT.SOLUONG) FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH),
+               D.TINH_THANH, D.PHUONG_XA
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
         JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
         WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
@@ -110,10 +120,14 @@ def prepare_legacy(db, code):
     if config.environment == "production" and code.strip().upper().startswith("DHBH"):
         raise HTTPException(409, "Đơn dữ liệu mẫu chỉ được dùng với GHN thử nghiệm.")
     with transaction(db) as cursor:
+        require_location_storage(cursor)
         snapshot = _legacy_order(cursor, code)
-    city, commune, street, payment, subtotal, total, quantity = snapshot
+    province_id, ward_id, street, payment, subtotal, total, quantity, province, ward = snapshot
     package = ghn.parcel(quantity, subtotal)
-    province, ward, route = ghn.destination(config, city, commune, street)
+    location = ghn.selected_location(config, province_id, ward_id)
+    if (location.province, location.ward) != (province, ward):
+        raise HTTPException(409, "Địa chỉ trên đơn khác danh mục GHN hiện tại. Cần đối chiếu trước khi giao.")
+    route = location.route(street)
     cod = total if payment == "COD_CHO_THU" else 0
     if int(cod) != cod or not 0 <= cod <= 50_000_000:
         raise HTTPException(409, "Cần đối soát số tiền thu hộ của đơn cũ.")
@@ -122,17 +136,15 @@ def prepare_legacy(db, code):
     with transaction(db) as cursor:
         if _legacy_order(cursor, code) != snapshot:
             raise HTTPException(409, "Đơn đã thay đổi. Hãy tải lại chi tiết.")
-        save_selection(cursor, code, config, province, ward, package)
+        save_selection(cursor, code, config, package)
     return {"prepared": True, "carrier_fee": fee}
 
 
 def _dispatch_snapshot(cursor, config, order_code, previous_id):
-    district_column = "H.TEN_HUYEN" if supports_district(cursor) else "NULL"
-    cursor.execute(f"""
+    cursor.execute("""
         SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, H.TEN_TINH, H.TEN_XA,
-               H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.GIA_KHAI,
-               {district_column}, D.PHUONG_XA, D.TINH_THANH
+               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, D.TINH_THANH, D.PHUONG_XA,
+               H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.GIA_KHAI
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
         INNER JOIN dbo.GHN_DON_HANG H ON H.MADH = D.MADH
         INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
@@ -148,12 +160,8 @@ def _dispatch_snapshot(cursor, config, order_code, previous_id):
     latest = cursor.fetchone()
     if (latest and latest[1] != "DA_HOAN_VE") or (latest[0] if latest else 0) != previous_id:
         raise HTTPException(409, "Vận đơn đã thay đổi. Hãy tải lại đơn trước khi tạo vận đơn.")
-    district = row[14]
-    street = ghn.street_detail(row[5], row[15], row[16]) if district else row[5]
     receiver = dict(to_name=row[3], to_phone=row[4], to_province_name=row[7], to_ward_name=row[8],
-                    to_address=ghn.delivery_address(street, row[8], row[7], district))
-    if district:
-        receiver["to_district_name"] = district
+                    to_address=ghn.delivery_address(row[5], row[8], row[7]))
     parcel = dict(weight=row[9], length=row[10], width=row[11], height=row[12],
                   insurance_value=row[13], service_type_id=2)
     cod = int(row[6]) if row[2] == "COD_CHO_THU" else 0

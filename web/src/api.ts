@@ -35,8 +35,8 @@ const validationFieldLabels: Record<string, string> = {
   receiver_name: "Tên người nhận",
   receiver_phone: "Số điện thoại người nhận",
   receiver_email: "Email người nhận",
-  province_code: "Tỉnh/thành phố",
-  commune_code: "Phường/xã",
+  ghn_province_id: "Tỉnh/thành phố",
+  ghn_ward_id: "Phường/xã",
   address_detail: "Địa chỉ chi tiết",
   payment_method: "Phương thức thanh toán",
   start_date: "Ngày bắt đầu",
@@ -134,8 +134,8 @@ export function apiErrorMessage(payload: unknown, status: number): string {
       else if (type === "string_pattern_mismatch") {
         if (["phone", "receiver_phone"].includes(fieldName)) reason = "phải gồm 9–15 chữ số và có thể bắt đầu bằng dấu +.";
         else if (["email", "receiver_email"].includes(fieldName)) reason = "chưa đúng định dạng. Ví dụ: ten@example.com.";
-        else if (fieldName === "province_code") reason = "chưa đúng mã tỉnh/thành phố.";
-        else if (fieldName === "commune_code") reason = "chưa đúng mã phường/xã.";
+        else if (fieldName === "ghn_province_id") reason = "chưa đúng mã tỉnh/thành phố.";
+        else if (fieldName === "ghn_ward_id") reason = "chưa đúng mã phường/xã.";
         else reason = "chưa đúng định dạng.";
       } else if (type === "greater_than") reason = "phải lớn hơn " + String(context.gt ?? "giá trị tối thiểu") + ".";
       else if (type === "greater_than_equal") reason = "phải lớn hơn hoặc bằng " + String(context.ge ?? "giá trị tối thiểu") + ".";

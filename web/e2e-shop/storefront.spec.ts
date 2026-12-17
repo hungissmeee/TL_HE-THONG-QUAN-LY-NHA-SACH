@@ -15,18 +15,17 @@ const fullCart=(quantity=1)=>({cart_id:1,revision:"a".repeat(64),items:[{product
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
   subtotal:product.price*quantity,ghn_available:true,shipping_fee:null,total:null,item_count:quantity});
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
-  province_code:"48",commune:"Phường Hải Châu",commune_code:"20242",postal_code:"50206",
-  requires_update:false,legacy_district:null,legacy_ward:null,
+  ghn_province_id:1000017,commune:"Phường Hải Châu",ghn_ward_id:1000101,
+  requires_update:false,
   address_detail:"12 Nguyễn Văn Linh",is_default:true,note:""};
 const legacyAddress={address_id:3,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
-  province_code:null,commune:null,commune_code:null,postal_code:null,requires_update:true,
-  legacy_district:"Quận Hải Châu",legacy_ward:"Phường Thạch Thang",
+  ghn_province_id:null,commune:"Phường Hải Châu",ghn_ward_id:null,requires_update:true,
   address_detail:"99 Nguyễn Văn Linh",is_default:true,note:"Địa chỉ trước khi sắp xếp"};
 const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
   subtotal:150000,discount:0,shipping_fee:30000,total:180000,
   receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",district:null,ward:"Phường Hải Châu",
-    address:"12 Nguyễn Văn Linh",province_code:"48",commune_code:"20242",commune:"Phường Hải Châu",
-    postal_code:"50206",requires_update:false},
+    address:"12 Nguyễn Văn Linh",ghn_province_id:1000017,ghn_ward_id:1000101,commune:"Phường Hải Châu",
+    requires_update:false},
   note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
   status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],
   tracking:{
@@ -44,8 +43,8 @@ function savedCommune(body:Record<string,unknown>){
   expect(body).not.toHaveProperty("commune_code");
   if(body.ghn_province_id!==1000017)return;
   return [
-    {id:1000101,code:"20242",name:"Phường Hải Châu",postal_code:"50206"},
-    {id:1000102,code:"20209",name:"Phường Thanh Khê",postal_code:"50316"},
+    {id:1000101,name:"Phường Hải Châu"},
+    {id:1000102,name:"Phường Thanh Khê"},
   ].find(commune=>commune.id===body.ghn_ward_id);
 }
 
@@ -128,7 +127,7 @@ async function mockApi(
       const commune=savedCommune(body);
       if(!commune)return respond({detail:"Mã phường/xã không hợp lệ."},422);
       const created={...body,address_id:2,province:"Đà Nẵng",commune:commune.name,
-        province_code:"48",commune_code:commune.code,postal_code:commune.postal_code,requires_update:false,legacy_district:null,legacy_ward:null,
+        requires_update:false,
         is_default:addresses.length===0||body.is_default};
       addresses=created.is_default?[...addresses.map(x=>({...x,is_default:false})),created]:[...addresses,created];
       return respond({item:created},201);
@@ -138,7 +137,7 @@ async function mockApi(
       const commune=savedCommune(body);
       if(!commune)return respond({detail:"Mã phường/xã không hợp lệ."},422);
       const item={...body,address_id:id,province:"Đà Nẵng",commune:commune.name,
-        province_code:"48",commune_code:commune.code,postal_code:commune.postal_code,requires_update:false,legacy_district:null,legacy_ward:null};
+        requires_update:false};
       addresses=addresses.map(x=>x.address_id===id?item:x);return respond({item});
     }
     if(/\/addresses\/\d+\/default$/.test(path)&&method==="POST"){
@@ -406,23 +405,23 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await expect(page.getByText("88 Lê Lợi")).toBeVisible();
 });
 
-test("legacy addresses require an explicit two-level administrative review",async({page})=>{
+test("an address from another GHN environment requires confirmation",async({page})=>{
   const apiState=await mockApi(page,{withLegacyAddress:true});
   await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await page.goto("/account/addresses");
-  await expect(page.locator(".saved-address-main .address-legacy-warning")).toContainText("chưa có mã hành chính mới");
+  await expect(page.locator(".saved-address-main .address-legacy-warning")).toContainText("xác nhận lại theo danh mục GHN");
   await page.getByRole("button",{name:/Sửa/}).click();
-  await expect(page.locator(".address-editor .address-legacy-warning")).toContainText("Quận Hải Châu");
+  await expect(page.locator(".address-editor .address-legacy-warning")).toContainText("Phường Hải Châu");
   await page.getByLabel("Tỉnh / Thành phố").last().selectOption("1000017");
   await page.getByLabel("Phường / Xã / Đặc khu").last().selectOption("1000101");
   await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").last().fill("99 Nguyễn Văn Linh");
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
   await expect(page.locator(".saved-address-main .address-legacy-warning")).toHaveCount(0);
   expect(apiState.getAddresses()[0]).toMatchObject({
-    province_code:"48",commune_code:"20242",commune:"Phường Hải Châu",requires_update:false,
+    ghn_province_id:1000017,ghn_ward_id:1000101,commune:"Phường Hải Châu",requires_update:false,
   });
 });
 
@@ -923,7 +922,7 @@ test("a failed GHN ward list can be reloaded without losing the province",async(
   await expect(ward).toHaveValue("1000321");
 });
 
-test("checkout restores a saved address with GHN IDs and asks again for ambiguous names",async({page})=>{
+test("checkout uses saved GHN IDs even with duplicate names and blocks obsolete IDs",async({page})=>{
   await mockApi(page);
   await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
@@ -940,6 +939,11 @@ test("checkout restores a saved address with GHN IDs and asks again for ambiguou
     route.fulfill({json:{province_id:1000017,wards:[
       {_id:1000101,name:"Phường Hải Châu"},{_id:1000102,name:"Phường Hải Châu"},
     ]}}));
+  await page.reload();
+  await expect(ward).toHaveValue("1000101");
+  await expect(fee).toBeEnabled();
+  await page.route("**/shipping/ghn/wards?province_id=1000017",route=>
+    route.fulfill({json:{province_id:1000017,wards:[{_id:1000102,name:"Phường Hải Châu"}]}}));
   await page.reload();
   await expect(page.getByText(/Địa chỉ đã lưu chưa khớp danh mục GHN/)).toBeVisible();
   await expect(ward).toHaveValue("");

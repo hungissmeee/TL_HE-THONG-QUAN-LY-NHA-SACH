@@ -9,7 +9,7 @@ from decimal import Decimal
 import pyodbc
 from fastapi import HTTPException
 
-from backend import ghn
+from backend import ghn, ghn_orders
 from backend.online_database import connect_online_database
 
 
@@ -42,7 +42,10 @@ def missing_access(cursor) -> list[str]:
     """)
     permissions = ("GHN_DON_HANG (SELECT)", "GHN_DON_HANG (INSERT)",
                    "GHN_VAN_DON (SELECT)", "sp_DongBoGHN (EXECUTE)")
-    return [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
+    missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
+    if not ghn_orders.location_storage_ready(cursor):
+        missing.append("mã tỉnh và phường/xã GHN v3")
+    return missing
 
 
 def sql_error(exc: pyodbc.Error) -> str:
@@ -66,7 +69,7 @@ def problems() -> list[str]:
             missing = missing_access(cursor)
             if missing:
                 errors.append("Shop thiếu đối tượng hoặc quyền " + ", ".join(missing)
-                              + ". Chạy database/upgrade_ghn.sql trên đúng database của Shop.")
+                              + ". Đối chiếu database/script.sql và database/sql_objects.sql. Không cài đè dữ liệu cũ.")
     except SetupError as exc:
         errors.append(str(exc))
     except RuntimeError:

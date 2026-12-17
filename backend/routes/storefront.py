@@ -134,20 +134,9 @@ class CartItemWrite(BaseModel):
 
 
 class DeliveryLocation(BaseModel):
-    # New clients use GHN v3 IDs. Keep the original national-code pair for open
-    # checkouts and older API clients. Never accept a mix of these namespaces.
-    ghn_province_id: int | None = Field(default=None, strict=True, gt=0, le=2147483647)
-    ghn_ward_id: int | None = Field(default=None, strict=True, gt=0, le=2147483647)
-    province_code: str | None = Field(default=None, pattern=r"^\d{2}$")
-    commune_code: str | None = Field(default=None, pattern=r"^\d{5}$")
-
-    @model_validator(mode="after")
-    def validate_location(self):
-        provided = (self.ghn_province_id is not None, self.ghn_ward_id is not None,
-                    self.province_code is not None, self.commune_code is not None)
-        if provided not in ((True, True, False, False), (False, False, True, True)):
-            raise ValueError("Chọn đúng một cặp mã tỉnh/thành và phường/xã.")
-        return self
+    # GHN v3 IDs are integers. Only the server can supply the corresponding names.
+    ghn_province_id: int = Field(strict=True, gt=0, le=2147483647)
+    ghn_ward_id: int = Field(strict=True, gt=0, le=2147483647)
 
 
 class ShippingQuoteRequest(DeliveryLocation):
@@ -241,68 +230,30 @@ class OrderLookup(BaseModel):
 
 
 
-def _resolve_administrative_address(cursor, province_code: str, commune_code: str) -> tuple[str, str, str | None]:
-    cursor.execute("""
-        SELECT T.TEN_TINH, X.TEN_XA, X.MA_BUU_CHINH
-        FROM dbo.DON_VI_HANH_CHINH_TINH T
-        INNER JOIN dbo.DON_VI_HANH_CHINH_XA X
-            ON X.MA_TINH = T.MA_TINH
-        WHERE T.MA_TINH = ?
-          AND X.MA_XA = ?
-          AND T.DANG_SU_DUNG = 1
-          AND X.DANG_SU_DUNG = 1;
-    """, province_code, commune_code)
-    row = cursor.fetchone()
-    if row is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Phường/xã không thuộc tỉnh/thành phố đã chọn hoặc địa chỉ hành chính không còn hiệu lực.",
-        )
-    return str(row[0]), str(row[1]), str(row[2]).strip() if row[2] else None
-
-
-def _book_address(cursor, province: str, ward: str, *, required: bool):
-    """Only the address book needs the national MA_XA FK. Never store GHN IDs in it."""
-    city = re.sub(r"^(?:thành phố|tp\.?|tỉnh)\s+", "", province.strip(), flags=re.IGNORECASE)
-    cursor.execute("""
-        SELECT T.MA_TINH, X.MA_XA, X.MA_BUU_CHINH, T.TEN_TINH, X.TEN_XA
-        FROM dbo.DON_VI_HANH_CHINH_TINH T
-        JOIN dbo.DON_VI_HANH_CHINH_XA X ON X.MA_TINH = T.MA_TINH
-        WHERE T.DANG_SU_DUNG = 1 AND X.DANG_SU_DUNG = 1 AND T.TEN_TINH = ? AND X.TEN_XA = ?;
-    """, city, ward)
-    # SQL Server may use an accent-insensitive collation.
-    rows = [r for r in cursor.fetchall() if r[3].strip().casefold() == city.casefold()
-            and r[4].strip().casefold() == ward.strip().casefold()]
-    if len(rows) == 1:
-        return tuple(str(x).strip() if x else None for x in rows[0][:3])
-    if required:
-        raise HTTPException(422, "Sổ địa chỉ chưa có mã tương ứng với địa chỉ GHN này. "
-                                 "Bạn có thể đặt đơn khi bỏ chọn lưu địa chỉ.")
-    return None, None, None
-
-
 def _address_to_save(cursor, payload):
-    if payload.ghn_province_id is None:
-        city, ward, postal = _resolve_administrative_address(cursor, payload.province_code, payload.commune_code)
-        return city, ward, payload.province_code, payload.commune_code, postal
-    city, ward = ghn.selected_regions(ghn.require_config(), payload.ghn_province_id, payload.ghn_ward_id)
-    codes = _book_address(cursor, city["name"], ward["name"], required=True)
-    return city["name"], ward["name"], *codes
+    config = ghn.require_config()
+    ghn_orders.require_location_storage(cursor)
+    return config.environment, ghn.selected_location(config, payload.ghn_province_id, payload.ghn_ward_id)
 
 
-def _save_customer_address_from_order(cursor, customer_code: str, payload: OrderCreate, commune_code: str) -> None:
-    """Save a validated two-level address once, inside the order transaction."""
+def _save_customer_address_from_order(cursor, customer_code: str, payload: OrderCreate,
+                                      environment: str, location: ghn.Location) -> None:
+    """Reuse the same recipient and street only for this exact pair of GHN IDs."""
     cursor.execute("""
         SELECT TOP (1) MADC
         FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
-        WHERE MAKH = ?
-          AND TENNGUOINHAN = ?
-          AND SDT_NGUOINHAN = ?
-          AND MA_XA = ?
-          AND DIACHI_CHI_TIET = ?;
-    """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
-        commune_code, payload.address_detail.strip())
-    if cursor.fetchone() is not None:
+        WHERE MAKH = ? AND TENNGUOINHAN = ? AND SDT_NGUOINHAN = ? AND DIACHI_CHI_TIET = ?
+          AND MOI_TRUONG = ? AND GHN_PROVINCE_ID = ? AND GHN_WARD_ID = ?
+        ORDER BY MADC;
+    """, customer_code, payload.receiver_name, payload.receiver_phone, payload.address_detail,
+        environment, location.province_id, location.ward_id)
+    existing = cursor.fetchone()
+    if existing:
+        cursor.execute("""
+            UPDATE dbo.DIA_CHI_KHACH_HANG
+            SET TINH_THANH = ?, PHUONG_XA = ?
+            WHERE MAKH = ? AND MADC = ?;
+        """, location.province, location.ward, customer_code, existing[0])
         return
 
     cursor.execute("""
@@ -312,14 +263,22 @@ def _save_customer_address_from_order(cursor, customer_code: str, payload: Order
         ) THEN 0 ELSE 1 END;
     """, customer_code)
     is_default = bool(cursor.fetchone()[0])
+    _insert_address(cursor, customer_code, payload.receiver_name, payload.receiver_phone, payload.address_detail,
+                    is_default, None, environment, location)
+
+
+def _insert_address(cursor, customer_code, name, phone, street, is_default, note,
+                    environment, location: ghn.Location):
     cursor.execute("""
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-            MAKH, TENNGUOINHAN, SDT_NGUOINHAN,
-            MA_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, DIACHI_CHI_TIET, MACDINH, GHICHU,
+            MOI_TRUONG, GHN_PROVINCE_ID, GHN_WARD_ID, TINH_THANH, PHUONG_XA
         )
-        VALUES (?, ?, ?, ?, ?, ?, NULL);
-    """, customer_code, payload.receiver_name.strip(), payload.receiver_phone.strip(),
-        commune_code, payload.address_detail.strip(), is_default)
+        OUTPUT INSERTED.MADC
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    """, customer_code, name, phone, street, is_default, note,
+        environment, location.province_id, location.ward_id, location.province, location.ward)
+    return int(cursor.fetchone()[0])
 
 
 def get_online_db(request: Request):
@@ -1062,26 +1021,24 @@ def _require_customer_code(session: dict) -> str:
     return str(customer_code)
 
 
-def _address_record(row) -> dict:
-    province_code = str(row[9]).strip() if row[9] else None
-    commune_code = str(row[10]).strip() if row[10] else None
-    requires_update = False
+def _address_record(row, environment) -> dict:
+    # Never select a staging ID on production or vice versa.
+    requires_update = row[8] != environment
     return {
-        "address_id": int(row[0]),
-        "full_name": row[1],
-        "phone": row[2],
-        "province": row[3],
-        "province_code": province_code,
-        "commune": row[5],
-        "commune_code": commune_code,
-        "postal_code": str(row[11]).strip() if row[11] else None,
+        "address_id": int(row[0]), "full_name": row[1], "phone": row[2],
+        "province": row[3], "commune": row[4], "address_detail": row[5],
+        "is_default": bool(row[6]), "note": row[7],
+        "ghn_province_id": None if requires_update else row[9],
+        "ghn_ward_id": None if requires_update else row[10],
         "requires_update": requires_update,
-        "legacy_district": None,
-        "legacy_ward": None,
-        "address_detail": row[6],
-        "is_default": bool(row[7]),
-        "note": row[8],
     }
+
+
+def _saved_address_item(payload, address_id, is_default, location):
+    return {"item": {
+        **payload.model_dump(), "address_id": address_id, "province": location.province,
+        "commune": location.ward, "is_default": is_default, "requires_update": False,
+    }}
 
 
 @router.get("/shipping/ghn/provinces")
@@ -1094,43 +1051,6 @@ def ghn_wards(province_id: int = Query(gt=0, le=2147483647)):
     return {"province_id": province_id, "wards": ghn.regions(ghn.require_config(), province_id)}
 
 
-@router.get("/address-catalog")
-def get_address_catalog(connection=Depends(get_online_db)):
-    cursor = connection.cursor()
-    try:
-        cursor.execute("""
-            SELECT T.MA_TINH, T.TEN_TINH, T.LOAI,
-                   X.MA_XA, X.TEN_XA, X.LOAI, X.MA_BUU_CHINH
-            FROM dbo.DON_VI_HANH_CHINH_TINH T
-            INNER JOIN dbo.DON_VI_HANH_CHINH_XA X
-                ON X.MA_TINH = T.MA_TINH
-            WHERE T.DANG_SU_DUNG = 1
-              AND X.DANG_SU_DUNG = 1
-            ORDER BY T.TEN_TINH, X.TEN_XA;
-        """)
-        provinces: dict[str, dict] = {}
-        for row in cursor.fetchall():
-            province_code = str(row[0]).strip()
-            commune_code = str(row[3]).strip()
-            if province_code not in provinces:
-                provinces[province_code] = {
-                    "code": province_code,
-                    "name": row[1],
-                    "type": row[2],
-                    "display_name": f"{row[2]} {row[1]}",
-                    "communes": [],
-                }
-            provinces[province_code]["communes"].append({
-                "code": commune_code,
-                "name": row[4],
-                "type": row[5],
-                "postal_code": str(row[6]).strip() if row[6] else None,
-            })
-        return {"provinces": list(provinces.values())}
-    finally:
-        cursor.close()
-
-
 @router.get("/addresses")
 def list_customer_addresses(
     session: dict = Depends(get_store_session),
@@ -1139,18 +1059,16 @@ def list_customer_addresses(
     customer_code = _require_customer_code(session)
     cursor = connection.cursor()
     try:
+        config = ghn.configured()
+        ghn_orders.require_location_storage(cursor)
         cursor.execute("""
-            SELECT A.MADC, A.TENNGUOINHAN, A.SDT_NGUOINHAN, T.TEN_TINH,
-                   CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, X.TEN_XA,
-                   A.DIACHI_CHI_TIET, A.MACDINH, A.GHICHU,
-                   T.MA_TINH, X.MA_XA, X.MA_BUU_CHINH
+            SELECT A.MADC, A.TENNGUOINHAN, A.SDT_NGUOINHAN, A.TINH_THANH, A.PHUONG_XA,
+                   A.DIACHI_CHI_TIET, A.MACDINH, A.GHICHU, A.MOI_TRUONG, A.GHN_PROVINCE_ID, A.GHN_WARD_ID
             FROM dbo.DIA_CHI_KHACH_HANG A
-            INNER JOIN dbo.DON_VI_HANH_CHINH_XA X ON X.MA_XA = A.MA_XA
-            INNER JOIN dbo.DON_VI_HANH_CHINH_TINH T ON T.MA_TINH = X.MA_TINH
             WHERE A.MAKH = ?
             ORDER BY A.MACDINH DESC, A.MADC DESC;
         """, customer_code)
-        return {"items": [_address_record(row) for row in cursor.fetchall()]}
+        return {"items": [_address_record(row, config.environment if config else None) for row in cursor.fetchall()]}
     finally:
         cursor.close()
 
@@ -1164,7 +1082,7 @@ def create_customer_address(
     customer_code = _require_customer_code(session)
     cursor = connection.cursor()
     try:
-        province_name, commune_name, province_code, commune_code, postal_code = _address_to_save(cursor, payload)
+        environment, location = _address_to_save(cursor, payload)
         cursor.execute("""
             SELECT COUNT_BIG(*)
             FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
@@ -1178,36 +1096,10 @@ def create_customer_address(
                 SET MACDINH = 0
                 WHERE MAKH = ? AND MACDINH = 1;
             """, customer_code)
-        cursor.execute("""
-            INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-                MAKH, TENNGUOINHAN, SDT_NGUOINHAN,
-                MA_XA, DIACHI_CHI_TIET, MACDINH, GHICHU
-            )
-            OUTPUT INSERTED.MADC
-            VALUES (?, ?, ?, ?, ?, ?, ?);
-        """, customer_code, payload.full_name.strip(), payload.phone.strip(),
-            commune_code, payload.address_detail.strip(), make_default,
-            payload.note.strip() or None if payload.note else None)
-        address_id = int(cursor.fetchone()[0])
+        address_id = _insert_address(cursor, customer_code, payload.full_name, payload.phone, payload.address_detail,
+                                     make_default, payload.note, environment, location)
         connection.commit()
-        return {
-            "item": {
-                "address_id": address_id,
-                "full_name": payload.full_name.strip(),
-                "phone": payload.phone.strip(),
-                "province": province_name,
-                "province_code": province_code,
-                "commune": commune_name,
-                "commune_code": commune_code,
-                "postal_code": postal_code,
-                "requires_update": False,
-                "legacy_district": None,
-                "legacy_ward": None,
-                "address_detail": payload.address_detail.strip(),
-                "is_default": make_default,
-                "note": payload.note.strip() or None if payload.note else None,
-            }
-        }
+        return _saved_address_item(payload, address_id, make_default, location)
     except HTTPException:
         connection.rollback()
         raise
@@ -1229,7 +1121,7 @@ def update_customer_address(
     customer_code = _require_customer_code(session)
     cursor = connection.cursor()
     try:
-        province_name, commune_name, province_code, commune_code, postal_code = _address_to_save(cursor, payload)
+        environment, location = _address_to_save(cursor, payload)
         cursor.execute("""
             SELECT MADC
             FROM dbo.DIA_CHI_KHACH_HANG WITH (UPDLOCK, HOLDLOCK)
@@ -1246,29 +1138,14 @@ def update_customer_address(
         cursor.execute("""
             UPDATE dbo.DIA_CHI_KHACH_HANG
             SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?,
-                MA_XA = ?, DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?
+                DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?,
+                MOI_TRUONG = ?, GHN_PROVINCE_ID = ?, GHN_WARD_ID = ?, TINH_THANH = ?, PHUONG_XA = ?
             WHERE MADC = ? AND MAKH = ?;
-        """, payload.full_name.strip(), payload.phone.strip(),
-            commune_code, payload.address_detail.strip(), payload.is_default,
-            payload.note.strip() or None if payload.note else None,
-            address_id, customer_code)
+        """, payload.full_name, payload.phone, payload.address_detail,
+            payload.is_default, payload.note, environment, location.province_id, location.ward_id,
+            location.province, location.ward, address_id, customer_code)
         connection.commit()
-        return {"item": {
-            "address_id": address_id,
-            "full_name": payload.full_name.strip(),
-            "phone": payload.phone.strip(),
-            "province": province_name,
-            "province_code": province_code,
-            "commune": commune_name,
-            "commune_code": commune_code,
-            "postal_code": postal_code,
-            "requires_update": False,
-            "legacy_district": None,
-            "legacy_ward": None,
-            "address_detail": payload.address_detail.strip(),
-            "is_default": payload.is_default,
-            "note": payload.note.strip() or None if payload.note else None,
-        }}
+        return _saved_address_item(payload, address_id, payload.is_default, location)
     except HTTPException:
         connection.rollback()
         raise
@@ -1411,7 +1288,7 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
 def _cart_response(cursor, cart_id: int) -> dict:
     # The Shop replaces its entire cart after every edit, including shipping availability.
     cart = storefront_catalog.cart_payload(cursor, cart_id)
-    cart["ghn_available"] = bool(ghn.configured() and ghn_orders.installed(cursor))
+    cart["ghn_available"] = bool(ghn.configured() and ghn_orders.installed(cursor) and ghn_orders.location_storage_ready(cursor))
     return cart
 
 
@@ -1548,11 +1425,9 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
     with ghn_orders.transaction(connection) as cursor:
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "Chưa cài đặt dữ liệu vận chuyển GHN.")
-        province = ward = None
-        if payload.ghn_province_id is None:
-            province, ward, _ = _resolve_administrative_address(cursor, payload.province_code, payload.commune_code)
+        ghn_orders.require_location_storage(cursor)
         cart = storefront_catalog.cart_payload(cursor, _ensure_cart(cursor, session))
-    return ghn.quote(config, payload, cart, session_hash, province, ward)
+    return ghn.quote(config, payload, cart, session_hash)
 
 
 def _webhook_config(request: Request):
@@ -1598,19 +1473,12 @@ def create_store_order(
     scoped_idempotency = f"{session_hash[:24]}:{idempotency_key}"
     # Renewing a quote at the same price does not create a new purchase.
     fingerprint_fields = payload.model_dump(mode="json", exclude={"ghn_quote"})
-    if payload.ghn_province_id is None:
-        fingerprint_fields.pop("ghn_province_id")
-        fingerprint_fields.pop("ghn_ward_id")
     fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
     request_fingerprint = hashlib.sha256(
         json.dumps(fingerprint_fields, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
     cursor = connection.cursor()
     try:
-        if payload.ghn_province_id is None:
-            province_name, commune_name, postal_code = _resolve_administrative_address(
-                cursor, payload.province_code, payload.commune_code
-            )
         if not reservations.lock_stock(cursor):
             raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
         cursor.execute("""
@@ -1712,37 +1580,32 @@ def create_store_order(
         config = ghn.require_config()
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
-        shipping_fee, province, ward, package = ghn.verify_quote(config, payload, session_hash)
+        ghn_orders.require_location_storage(cursor)
+        shipping_fee, location, package = ghn.verify_quote(config, payload, session_hash)
         total = subtotal + shipping_fee
         if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()
         customer_code = session.get("customer_code")
-        commune_code = payload.commune_code
-        if payload.ghn_province_id is not None:
-            # Read immutable canonical names from the signed quote. No GHN call while stock is locked.
-            province_name, commune_name = province, ward
-            _, commune_code, postal_code = _book_address(
-                cursor, province, ward, required=bool(customer_code and payload.save_address)
-            )
+        # Use the signed GHN selection for every client. No carrier calls under stock locks.
         payment_status = "COD_CHO_THU" if payload.payment_method == "COD" else "CHO_THANH_TOAN"
         cursor.execute("""
             INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
                 MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-                TINH_THANH, PHUONG_XA, MA_BUU_CHINH, DIA_CHI_GIAO_HANG,
+                GHN_PROVINCE_ID, GHN_WARD_ID, TINH_THANH, PHUONG_XA, DIA_CHI_GIAO_HANG,
                 GHICHU, PHI_VAN_CHUYEN,
                 IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
-            VALUES (?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, SYSUTCDATETIME());
+            VALUES (?, ?, 'CHO_XAC_NHAN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, SYSUTCDATETIME());
         """, order_code, customer_code, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
-            province_name, commune_name, postal_code, payload.address_detail.strip(),
+            location.province_id, location.ward_id, location.province, location.ward, payload.address_detail,
             payload.note.strip() if payload.note else None,
             shipping_fee, scoped_idempotency, session_hash, request_fingerprint)
 
-        ghn_orders.save_selection(cursor, order_code, config, province, ward, package)
+        ghn_orders.save_selection(cursor, order_code, config, package)
 
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
         cursor.execute("SELECT DATEADD(minute, ?, SYSUTCDATETIME());", hold_minutes)
@@ -1776,7 +1639,7 @@ def create_store_order(
         payment_id = int(cursor.fetchone()[0])
 
         if customer_code and payload.save_address:
-            _save_customer_address_from_order(cursor, str(customer_code), payload, commune_code)
+            _save_customer_address_from_order(cursor, str(customer_code), payload, config.environment, location)
 
         payment_url = None
         if payment_method == "VNPAY":
@@ -2011,9 +1874,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "receiver": {
             "name": row[9], "phone": row[10], "province": row[11],
             "district": row[12], "ward": row[13], "address": row[14],
-            "province_code": None,
-            "commune_code": None,
-            "postal_code": str(row[19]).strip() if row[19] else None,
+            "ghn_province_id": row[17], "ghn_ward_id": row[18],
             "commune": row[13],
             "requires_update": False,
         },
@@ -2054,7 +1915,7 @@ def lookup_store_order(
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
                    CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
                    D.GHICHU, P.PHUONG_THUC,
-                   CAST(NULL AS CHAR(2)) AS MA_TINH, CAST(NULL AS CHAR(5)) AS MA_XA, D.MA_BUU_CHINH
+                   D.GHN_PROVINCE_ID, D.GHN_WARD_ID
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
@@ -2232,7 +2093,7 @@ def get_store_order(
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.TINH_THANH,
                    CAST(NULL AS NVARCHAR(100)) AS QUAN_HUYEN, D.PHUONG_XA, D.DIA_CHI_GIAO_HANG,
                    D.GHICHU, P.PHUONG_THUC,
-                   CAST(NULL AS CHAR(2)) AS MA_TINH, CAST(NULL AS CHAR(5)) AS MA_XA, D.MA_BUU_CHINH
+                   D.GHN_PROVINCE_ID, D.GHN_WARD_ID
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (

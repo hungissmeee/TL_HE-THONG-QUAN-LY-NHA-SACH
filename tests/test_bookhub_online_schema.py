@@ -41,7 +41,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
     def test_required_online_tables_are_created(self):
         expected = {
             "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG",
-            "DON_VI_HANH_CHINH_TINH", "DON_VI_HANH_CHINH_XA",
+            "GHN_DON_HANG", "GHN_VAN_DON",
             "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
             "CHI_TIET_DON_HANG_ONLINE", "LICH_SU_DON_HANG",
             "GIU_HANG_DON_HANG", "GIAO_DICH_THANH_TOAN",
@@ -73,28 +73,21 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("REQUEST_FINGERPRINT CHAR(64) NULL", self.script)
         self.assertIn("IDEMPOTENCY_KEY VARCHAR(80) NULL", self.script)
 
-    def test_address_book_stores_only_commune_code(self):
-        address = self.script.split("CREATE TABLE dbo.DIA_CHI_KHACH_HANG", 1)[1].split(");", 1)[0]
-        self.assertIn("MA_XA CHAR(5) NOT NULL", address)
-        self.assertIn("DIACHI_CHI_TIET NVARCHAR(255) NOT NULL", address)
-        for redundant in ("TINH_THANH", "QUAN_HUYEN", "PHUONG_XA", "MA_TINH", "MA_BUU_CHINH"):
-            self.assertNotIn(redundant, address)
-        self.assertIn("FK_DIA_CHI_KH_DVHC_XA", address)
-        order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]
-        for snapshot in ("TINH_THANH NVARCHAR(100) NOT NULL", "PHUONG_XA NVARCHAR(120) NOT NULL", "MA_BUU_CHINH CHAR(5) NULL", "DIA_CHI_GIAO_HANG NVARCHAR(255) NOT NULL"):
-            self.assertIn(snapshot, order)
-        for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "TIEN_HANG", "TIEN_GIAM"):
-            self.assertNotIn(redundant, order)
-        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_TINH", self.script)
-        self.assertIn("CREATE TABLE dbo.DON_VI_HANH_CHINH_XA", self.script)
-        self.assertIn("FOREIGN KEY (MA_XA) REFERENCES dbo.DON_VI_HANH_CHINH_XA(MA_XA)", address)
-        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.script)
-        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.script)
-        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_TINH TO rl_OnlineStoreApi", self.objects)
-        self.assertIn("GRANT SELECT ON dbo.DON_VI_HANH_CHINH_XA TO rl_OnlineStoreApi", self.objects)
-        self.assertNotIn("FK_DH_ONLINE_DVHC_XA", self.script)
-        self.assertIn("OPENJSON(@ProvinceCatalog)", self.script)
-        self.assertIn("OPENJSON(@CommuneCatalog)", self.script)
+    def test_addresses_and_orders_store_the_same_ghn_v3_fields(self):
+        for table in ("DIA_CHI_KHACH_HANG", "DON_HANG_ONLINE"):
+            definition = self.script.split("CREATE TABLE dbo." + table, 1)[1].split(");", 1)[0]
+            for column in ("GHN_PROVINCE_ID INT", "GHN_WARD_ID INT",
+                           "TINH_THANH NVARCHAR(100)", "PHUONG_XA NVARCHAR(120)"):
+                self.assertIn(column + " NOT NULL", definition)
+            for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "MA_BUU_CHINH", "TIEN_HANG", "TIEN_GIAM"):
+                self.assertNotIn(redundant, definition)
+        self.assertIn("DIACHI_CHI_TIET NVARCHAR(255) NOT NULL", self.script)
+        self.assertNotIn("DON_VI_HANH_CHINH_", self.script + self.objects)
+        self.assertNotIn("@CommuneCatalog", self.script)
+        self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_DongBoGHN", self.objects)
+        shipment = self.script.split("CREATE TABLE dbo.GHN_DON_HANG", 1)[1].split(");", 1)[0]
+        for field in ("TEN_TINH", "TEN_XA", "GHN_PROVINCE_ID", "GHN_WARD_ID"):
+            self.assertNotIn(field, shipment)
 
     def test_historical_order_totals_are_derived_from_detail_lines(self):
         order = self.script.split("CREATE TABLE dbo.DON_HANG_ONLINE", 1)[1].split(");", 1)[0]

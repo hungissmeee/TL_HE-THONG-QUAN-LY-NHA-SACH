@@ -9,7 +9,7 @@ import os
 import re
 import time
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from functools import lru_cache
 
@@ -298,11 +298,35 @@ def _by_id(rows, key: int):
     raise HTTPException(422, "Mã tỉnh hoặc phường/xã GHN không còn hợp lệ. Vui lòng chọn lại địa chỉ.")
 
 
-def selected_regions(config: Config, province_id: int, ward_id: int) -> tuple[dict, dict]:
+@dataclass(frozen=True)
+class Location:
+    province_id: int
+    ward_id: int
+    province: str
+    ward: str
+
+    @classmethod
+    def from_regions(cls, province, ward):
+        return cls(province["_id"], ward["_id"], province["name"], ward["name"])
+
+    def route(self, street: str) -> dict:
+        return {"is_new_to_address": True, "to_ward_id_v2": self.ward_id,
+                "to_address_v2": delivery_address(street, self.ward, self.province)}
+
+
+def selected_location(config: Config, province_id: int, ward_id: int) -> Location:
     hour = int(time.time()) // 3600
     province = _by_id(_catalog(config, None, hour), province_id)
     ward = _by_id(_catalog(config, province_id, hour), ward_id)
-    return province, ward
+    return Location.from_regions(province, ward)
+
+
+def named_location(config: Config, province_name: str, ward_name: str) -> Location:
+    """Resolve the public test destinations in the setup and diagnostic tools."""
+    hour = int(time.time()) // 3600
+    province = _match(_catalog(config, None, hour), province_name, province=True)
+    ward = _match(_catalog(config, province["_id"], hour), ward_name)
+    return Location.from_regions(province, ward)
 
 
 def _region_name(value: str, *, province=False) -> str:
@@ -345,21 +369,17 @@ def parcel(quantity: int, subtotal: Decimal) -> dict:
 
 def _sign(config, info, payload, session_hash):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
-               payload.province_code, payload.commune_code, payload.address_detail.strip(),
+               payload.ghn_province_id, payload.ghn_ward_id, payload.address_detail.strip(),
                payload.payment_method, info]
-    if payload.ghn_province_id is not None:
-        binding.extend([payload.ghn_province_id, payload.ghn_ward_id])
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
     key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v1", "sha256")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def street_detail(street: str, ward: str, province: str, district: str | None = None) -> str:
+def street_detail(street: str, ward: str, province: str) -> str:
     """Remove only matching administrative suffixes of a pasted full address."""
     parts = [" ".join(part.split()) for part in street.split(",") if part.strip()]
     if parts and _region_name(parts[-1], province=True) == _region_name(province, province=True):
-        parts.pop()
-    if district and parts and _region_name(parts[-1]) == _region_name(district):
         parts.pop()
     if parts and _region_name(parts[-1]) == _region_name(ward):
         parts.pop()
@@ -368,23 +388,13 @@ def street_detail(street: str, ward: str, province: str, district: str | None = 
     return ", ".join(parts)
 
 
-def delivery_address(street: str, ward: str, province: str, district: str | None = None) -> str:
-    detail = street_detail(street, ward, province, district)
-    return ", ".join(part for part in (detail, ward, district, province) if part)
+def delivery_address(street: str, ward: str, province: str) -> str:
+    return ", ".join((street_detail(street, ward, province), ward, province))
 
 
 def destination(config, province_name, ward_name, street):
-    hour = int(time.time()) // 3600
-    province = _match(_catalog(config, None, hour), province_name, province=True)
-    ward = _match(_catalog(config, province["_id"], hour), ward_name)
-    return _destination(province, ward, street)
-
-
-def _destination(province, ward, street):
-    address = delivery_address(street, ward["name"], province["name"])
-    return province["name"], ward["name"], {
-        "is_new_to_address": True, "to_ward_id_v2": ward["_id"], "to_address_v2": address,
-    }
+    location = named_location(config, province_name, ward_name)
+    return location.province, location.ward, location.route(street)
 
 
 def _pickup_codes(config: Config, budget: FeeBudget) -> dict:
@@ -461,18 +471,14 @@ def _quote_config_status(config: Config) -> str:
     return "khớp .env" if checked == len(fields) else "chưa đối chiếu đủ cấu hình trong .env"
 
 
-def quote(config, payload, cart, session_hash, province_name, ward_name):
+def quote(config, payload, cart, session_hash):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"])
     subtotal = int(cart["subtotal"])
     try:
-        if payload.ghn_province_id is not None:
-            province, ward = selected_regions(config, payload.ghn_province_id, payload.ghn_ward_id)
-            province, ward, route = _destination(province, ward, payload.address_detail)
-        else:
-            province, ward, route = destination(config, province_name, ward_name, payload.address_detail)
-        fee = calculate_fee(config, route, package, subtotal, payload.payment_method)
+        location = selected_location(config, payload.ghn_province_id, payload.ghn_ward_id)
+        fee = calculate_fee(config, location.route(payload.address_detail), package, subtotal, payload.payment_method)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
         logger.warning("[GHN] Shop | %s | %s | HTTP %s | code_message = %s | %s",
@@ -480,7 +486,7 @@ def quote(config, payload, cart, session_hash, province_name, ward_name):
                        _quote_config_status(config))
         raise
     expires = int(time.time()) + QUOTE_SECONDS
-    info = [expires, fee, province, ward, package]
+    info = [expires, fee, asdict(location), package]
     token = json.dumps([info, _sign(config, info, payload, session_hash)], ensure_ascii=False)
     return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "expires_at": expires,
             "weight": package["weight"]}
@@ -491,17 +497,18 @@ def verify_quote(config, payload, session_hash):
         info, signature = json.loads(payload.ghn_quote)
         if not hmac.compare_digest(signature, _sign(config, info, payload, session_hash)):
             raise ValueError
-        expires, fee, province, ward, package = info
+        expires, fee, saved, package = info
+        location = Location(**saved)
         if expires <= time.time():
             raise ValueError
     except (TypeError, ValueError, RecursionError):
         raise HTTPException(409, "Báo giá GHN đã hết hạn hoặc thông tin đã đổi. Hãy lấy lại phí.") from None
-    return Decimal(fee), province, ward, package
+    return Decimal(fee), location, package
 
 
 def create(config, client_code, receiver, package, cod):
     body = {
-        **package, **receiver, "client_order_code": client_code, "is_new_to_address": not receiver.get("to_district_name"),
+        **package, **receiver, "client_order_code": client_code, "is_new_to_address": True,
         "payment_type_id": 1, "cod_amount": cod, "required_note": "CHOXEMHANGKHONGTHU",
         "content": "Sách và văn phòng phẩm",
     }

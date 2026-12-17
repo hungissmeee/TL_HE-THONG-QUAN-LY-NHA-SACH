@@ -76,11 +76,11 @@ class GhnTests(unittest.TestCase):
         self.enterContext(patch("backend.ghn.httpx.request", self.provider))
         self.config = ghn.require_config()
         self.cart = {"revision": "a"*64, "items": [1], "subtotal": Decimal(150000), "item_count": 1}
-        self.payload = ShippingQuoteRequest(province_code="48", commune_code="20242",
+        self.payload = ShippingQuoteRequest(ghn_province_id=17, ghn_ward_id=10101,
             address_detail="10 Nguyễn Văn Linh", payment_method="COD", cart_revision=self.cart["revision"])
 
     def quote(self):
-        return ghn.quote(self.config, self.payload, self.cart, "session", "Thành phố Đà Nẵng", "Phường Hải Châu")
+        return ghn.quote(self.config, self.payload, self.cart, "session")
 
     def checkout(self, quote):
         return OrderCreate(**self.payload.model_dump(), shipping_method="GHN", expected_total=quote["total"],
@@ -96,7 +96,7 @@ class GhnTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             ghn.verify_quote(self.config, order, "other-session")
         for field, value in (("address_detail", "Địa chỉ khác"), ("cart_revision", "b"*64),
-                             ("payment_method", "VNPAY"), ("commune_code", "20209"),
+                             ("payment_method", "VNPAY"), ("ghn_ward_id", 10102),
                              ("ghn_quote", offer["quote"].replace("21800", "500"))):
             with self.subTest(field=field), self.assertRaises(HTTPException):
                 ghn.verify_quote(self.config, order.model_copy(update={field:value}), "session")
@@ -127,13 +127,13 @@ class GhnTests(unittest.TestCase):
         with patch.object(check_ghn, "connect_online_database") as connect:
             db = connect.return_value
             cursor = db.cursor.return_value
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1)]
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 1, 1, 1), (4, 4, 4, 4)]
             self.assertEqual(check_ghn.problems(), [])
             db.close.assert_called_once()
             cursor.close.assert_called_once()
             db.commit.assert_not_called()
-            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None)]
-            self.assertIn("upgrade_ghn.sql", check_ghn.problems()[0])
+            cursor.fetchone.side_effect = [(1, 2, 3, 4), (1, 0, 1, None), (None,)*4]
+            self.assertIn("script.sql", check_ghn.problems()[0])
         self.assertFalse(self.provider.calls)
 
     def test_local_check_reports_both_blockers_without_printing_values(self):
@@ -232,7 +232,7 @@ class GhnTests(unittest.TestCase):
         saved = dict(self.env, BOOKSTORE_GHN_SHOP_ID="56789", BOOKSTORE_GHN_TOKEN="other-private-token")
         response = httpx.Response(400, json={"code": 400, "code_message": "TEST_GHN_REJECTION",
                                             "message": self.payload.address_detail, "code_message_value": "private"})
-        with (patch("backend.ghn.destination", return_value=("City", "Ward", {})),
+        with (patch("backend.ghn.selected_location", return_value=ghn.Location(17, 10101, "City", "Ward")),
               patch("backend.ghn.dotenv_values", return_value=saved),
               patch("backend.ghn.httpx.request", return_value=response) as send,
               self.assertLogs("bookstore.ghn", level="WARNING") as logs,
