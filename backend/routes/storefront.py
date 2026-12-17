@@ -301,7 +301,7 @@ def get_online_db(request: Request):
         # must be allowed to reach FastAPI unchanged.
         connection = factory()
     except RuntimeError as exc:
-        logger.warning("Online database configuration is incomplete: %s", exc)
+        logger.warning("Online database configuration is incomplete")
         raise HTTPException(
             status_code=503,
             detail=(
@@ -2361,19 +2361,12 @@ def vnpay_ipn(request: Request, connection=Depends(get_online_db)):
     response_code, message = _process_vnpay_ipn(connection, params)
 
     transaction_ref = str(params.get("vnp_TxnRef") or "").strip()
-    if not re.fullmatch(r"\d{1,20}", transaction_ref):
+    if response_code not in {"00", "02"} or not re.fullmatch(r"[0-9]{1,20}", transaction_ref):
         transaction_ref = "invalid"
-    gateway_response = str(params.get("vnp_ResponseCode") or "missing")
-    transaction_status = str(params.get("vnp_TransactionStatus") or "missing")
     log = logger.info if response_code in {"00", "02"} else logger.warning
     log(
-        "VNPay IPN callback transaction_ref=%s response_code=%s "
-        "transaction_status=%s result_code=%s message=%s",
-        transaction_ref,
-        gateway_response[:8],
-        transaction_status[:8],
-        response_code,
-        message,
+        "VNPay IPN callback transaction_ref=%s result_code=%s",
+        transaction_ref, response_code,
     )
     return {"RspCode": response_code, "Message": message}
 
@@ -2399,16 +2392,13 @@ def vnpay_return(request: Request):
     # but only the independently verified IPN is allowed to update SQL payment state.
     if not valid or not transaction_ref.isdigit():
         status = "invalid"
+        transaction_ref = ""
     elif response_code == "00" and transaction_status == "00":
         status = "success"
     else:
         status = "failed"
 
-    logger.info(
-        "VNPay browser Return received transaction_ref=%s signature_valid=%s response_code=%s transaction_status=%s",
-        transaction_ref or "missing", bool(valid), response_code or "missing",
-        transaction_status or "missing",
-    )
+    logger.info("VNPay browser Return status=%s", status)
 
     frontend = os.getenv("BOOKSTORE_STOREFRONT_URL", "").strip().rstrip("/")
     if not frontend.startswith(("https://", "http://")):

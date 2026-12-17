@@ -48,6 +48,30 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response, connect
 
+    def test_access_log_uses_server_id_and_route_template_instead_of_customer_data(self):
+        with self.assertLogs("bookstore.access", level="INFO") as captured:
+            response = self.client.get("/api/v1/storefront/orders/0912345678?vnp_SecureHash=private",
+                                       headers={"X-Request-ID": "private-request", "Cookie": "sample=private-cookie"})
+            self.client.get("/unmatched/private-path")
+        self.assertRegex(response.headers["x-request-id"], r"^[a-f0-9]{32}$")
+        logs = "\n".join(captured.output)
+        self.assertIn("/api/v1/storefront/orders/{order_code}", logs)
+        self.assertNotIn("0912345678", logs)
+        self.assertNotIn("private", logs)
+
+    def test_operational_log_preserves_exception_type_without_raw_provider_or_sql_details(self):
+        import logging
+        from backend.operational_logging import SafeFormatter
+
+        with self.assertLogs("bookstore.web", level="ERROR") as logged:
+            try:
+                raise RuntimeError("private-address")
+            except RuntimeError:
+                logging.getLogger("bookstore.web").exception("Store operation failed for %s", "private-phone")
+        output = SafeFormatter("%(message)s", use_colors=False).format(logged.records[0])
+        self.assertIn("RuntimeError", output)
+        self.assertNotIn("private", output)
+
     def test_login_sets_httponly_session_and_never_returns_password(self):
         response, connect = self._successful_login()
         self.assertTrue(response.json()["authenticated"])

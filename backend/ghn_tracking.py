@@ -1,11 +1,14 @@
 """Refresh open GHN shipments even when no browser is open or a webhook was missed."""
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import closing
 
 from backend import ghn, ghn_orders
 from backend.online_database import connect_online_database
+
+logger = logging.getLogger("bookstore.ghn_tracking")
 
 
 def pending_shipments(db, config, after, limit):
@@ -28,19 +31,39 @@ def pending_shipments(db, config, after, limit):
         return cursor.fetchall()
 
 
-def refresh_batch(db, config, stop, after=0, limit=30):
+def _record_failure(failures, shipment_id):
+    if failures is None:
+        return
+    count = failures.get(shipment_id, 0) + 1
+    failures[shipment_id] = count
+    if count == 3 or count % 30 == 0:
+        ghn.logger.error("[GHN] Đồng bộ lỗi %d lần liên tiếp | MAVD=%d", count, shipment_id)
+
+
+def refresh_batch(db, config, stop, after=0, limit=30, *, failures=None):
     rows = pending_shipments(db, config, after, limit)
+    if failures:
+        # Retire entries closed by a webhook between sweeps, including the final empty page.
+        active = {row[0] for row in rows}
+        for key in list(failures):
+            if key > after and (len(rows) < limit or key <= rows[-1][0]) and key not in active:
+                del failures[key]
     for shipment_id, code in rows:
         if stop.is_set():
             return after
         try:
             ghn_orders.sync(db, config, tracking=code)
         except ghn.RejectedRequest as exc:
+            _record_failure(failures, shipment_id)
             ghn.logger.warning("[GHN] Đồng bộ định kỳ | HTTP %s | %s", exc.http_status, exc.ghn_code or "-")
             if exc.http_status in (401, 403, 429) or exc.status_code == 503:
                 return after
         except Exception as exc:
+            _record_failure(failures, shipment_id)
             ghn.logger.warning("[GHN] Đồng bộ định kỳ | %s", type(exc).__name__)
+        else:
+            if failures is not None:
+                failures.pop(shipment_id, None)
         after = shipment_id
     return after if len(rows) == limit else 0
 
@@ -48,16 +71,27 @@ def refresh_batch(db, config, stop, after=0, limit=30):
 def run_tracking_worker(stop):
     config = ghn.configured()
     if not config or not os.getenv("BOOKSTORE_ONLINE_SQL_USER") or not os.getenv("BOOKSTORE_ONLINE_SQL_PASSWORD"):
+        logger.warning("GHN tracking disabled: missing carrier or SQL configuration")
         return
     try:
         interval = max(15, int(os.getenv("BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS", "60")))
     except ValueError:
         interval = 60
     after = 0
+    failures = {}
+    read_errors = 0
+    started = False
     while not stop.is_set():
         try:
             with closing(connect_online_database()) as db:
-                after = refresh_batch(db, config, stop, after)
+                after = refresh_batch(db, config, stop, after, failures=failures)
+                read_errors = 0
+                if not started:
+                    logger.info("GHN tracking first scan completed")
+                    started = True
         except Exception as exc:
+            read_errors += 1
+            if read_errors == 3 or read_errors % 30 == 0:
+                ghn.logger.error("[GHN] Không đọc được danh sách đồng bộ %d lần liên tiếp", read_errors)
             ghn.logger.warning("[GHN] Không đọc được danh sách cần đồng bộ | %s", type(exc).__name__)
         stop.wait(interval)

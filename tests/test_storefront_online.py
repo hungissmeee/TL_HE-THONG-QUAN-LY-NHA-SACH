@@ -1192,10 +1192,15 @@ class VnpayIpnRouteTests(unittest.TestCase):
             "RspCode": "97", "Message": "Invalid signature"
         })
         log_output = "\n".join(captured.output)
-        self.assertIn("transaction_ref=123", log_output)
+        self.assertIn("transaction_ref=invalid", log_output)
+        self.assertNotIn("transaction_ref=123", log_output)
         self.assertIn("result_code=97", log_output)
         self.assertNotIn("do-not-log-this", log_output)
         self.assertNotIn("vnp_SecureHash", log_output)
+        with (patch("backend.routes.storefront._process_vnpay_ipn", return_value=("00", "OK")),
+              self.assertLogs("bookstore.web.storefront", level="INFO") as accepted):
+            vnpay_ipn(request, connection=object())
+        self.assertIn("transaction_ref=123", str(accepted.output))
 
 class StorefrontInputNormalizationTests(unittest.TestCase):
     def test_registration_rejects_blank_name_and_trims_phone(self):

@@ -1,6 +1,16 @@
 {
     # The Caddy management API is unnecessary for this single-host deployment.
     admin off
+    # Upstream errors can include a full VNPay query or the GHN webhook header.
+    log default {
+        format filter {
+            wrap json
+            fields {
+                request delete
+                resp_headers delete
+            }
+        }
+    }
 }
 
 hungissmeee.ddns.net {

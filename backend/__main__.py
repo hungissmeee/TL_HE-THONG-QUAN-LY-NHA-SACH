@@ -12,6 +12,7 @@ from uvicorn.config import LOGGING_CONFIG
 
 from backend.ghn_tracking import run_tracking_worker
 from backend.online_order_expiry import run_online_order_expiry_worker
+from backend.operational_logging import configure_file_log
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env", override=False)
@@ -26,6 +27,7 @@ def _as_bool(name: str, default: bool = False) -> bool:
 
 def main() -> None:
     workers = max(1, int(os.getenv("BOOKSTORE_API_WORKERS", "1")))
+    configure_file_log()
 
     stop_event = threading.Event()
     expiry_worker = threading.Thread(
@@ -40,13 +42,17 @@ def main() -> None:
     expiry_worker.start()
     tracking_worker.start()
 
-    # Show safe carrier diagnostics alongside access logs and retain the application's file log.
+    # The API middleware logs route templates. Uvicorn's default access log includes the raw query.
+    formatters = {**LOGGING_CONFIG["formatters"], "default": {
+        **LOGGING_CONFIG["formatters"]["default"], "()": "backend.operational_logging.SafeFormatter",
+    }}
     loggers = {**LOGGING_CONFIG["loggers"],
                "bookstore.ghn": {"handlers": ["default"], "level": "WARNING", "propagate": True}}
     try:
         uvicorn.run(
             "backend.app:app",
-            log_config={**LOGGING_CONFIG, "loggers": loggers},
+            log_config={**LOGGING_CONFIG, "loggers": loggers, "formatters": formatters},
+            access_log=False,
             host=os.getenv("BOOKSTORE_API_HOST", "127.0.0.1"),
             port=int(os.getenv("BOOKSTORE_API_PORT", "8000")),
             workers=workers,

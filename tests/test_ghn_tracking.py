@@ -131,6 +131,23 @@ class TrackingTests(unittest.TestCase):
         sync.assert_called_once()
         self.assertNotIn("private", str(logs.output))
 
+    def test_repeated_sync_errors_are_per_shipment_reset_on_success_and_do_not_log_carrier_data(self):
+        failures = {}
+        problem = httpx.ReadTimeout("private-contact")
+        with (patch.object(ghn_tracking, "pending_shipments", return_value=[(73, "private-code")]) as pending,
+              patch.object(ghn_orders, "sync", side_effect=[problem, problem, None, problem, problem, problem, problem]),
+              self.assertLogs("bookstore.ghn") as logs):
+            for _ in range(7):
+                ghn_tracking.refresh_batch(self.db, self.config, self.stop, failures=failures)
+            self.assertEqual(failures, {73: 4})
+            pending.return_value = []
+            ghn_tracking.refresh_batch(self.db, self.config, self.stop, failures=failures)
+            self.assertEqual(failures, {})
+        errors = [record for record in logs.output if record.startswith("ERROR")]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("MAVD=73", errors[0])
+        self.assertNotIn("private", str(logs.output))
+
     def test_worker_uses_one_connection_per_batch_and_honors_shutdown(self):
         stop = Mock()
         stop.is_set.side_effect = [False, True]
@@ -140,7 +157,7 @@ class TrackingTests(unittest.TestCase):
               patch.object(ghn_tracking, "refresh_batch", return_value=0) as refresh):
             ghn_tracking.run_tracking_worker(stop)
         stop.wait.assert_called_once_with(15)
-        refresh.assert_called_once_with(self.db, self.config, stop, 0)
+        refresh.assert_called_once_with(self.db, self.config, stop, 0, failures={})
         self.db.close.assert_called_once()
 
     def test_carrier_actions_require_an_exact_success_for_this_shipment(self):

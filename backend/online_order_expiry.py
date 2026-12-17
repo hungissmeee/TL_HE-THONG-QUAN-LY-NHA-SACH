@@ -190,9 +190,12 @@ def run_online_order_expiry_worker(
         logger.exception("Invalid online order expiry worker configuration.")
         return
 
+    started = False
     while not stop_event.is_set():
+        expired_ok = False
         try:
             expired_count = expire_unpaid_vnpay_orders(connection_factory, batch_size=batch_size)
+            expired_ok = True
             if expired_count:
                 logger.info("Automatically expired %s pending order(s).", expired_count)
         except Exception:
@@ -201,6 +204,9 @@ def run_online_order_expiry_worker(
             completed_count = complete_delivered_online_orders(
                 connection_factory, batch_size=batch_size
             )
+            if expired_ok and not started:
+                logger.info("Order expiry and completion first scan completed")
+                started = True
             if completed_count:
                 logger.info("Automatically completed %s delivered online order(s).", completed_count)
         except Exception:

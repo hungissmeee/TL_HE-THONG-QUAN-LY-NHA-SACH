@@ -175,3 +175,47 @@ https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 ## 10. Bảo vệ Admin
 
 Admin công khai qua HTTPS nên bất kỳ ai cũng có thể nhìn thấy màn hình đăng nhập; dữ liệu và thao tác vẫn cần SQL Login nhân viên hợp lệ, kiểm tra quyền SQL ở mỗi request, CSRF và giới hạn đăng nhập. Không dùng tài khoản SQL có quyền quản trị database cho người dùng thường. Nếu muốn giới hạn thêm nguồn truy cập, có thể bổ sung VPN hoặc IP allowlist ở Caddy/Firewall.
+
+## 11. Nghiệm thu vận hành trước khi mở bán
+
+### Diễn tập tách biệt
+
+Trong CI, bài `test_verified_backup_restores_data_and_service_role_in_isolation` chạy phần SQL của hai script PowerShell trên SQL Server 2022 tạm. Bài kiểm tra dùng bản sao riêng, so sánh số đơn và trạng thái thanh toán, chạy `DBCC CHECKDB`, xác nhận quyền của login `bookhub_online_api` và kiểm tra từ chối ghi đè. File backup tạm nằm trong container CI. Tài khoản dịch vụ cùng quyền truy cập thư mục thật trên Windows cần được kiểm tra riêng theo mục 8.
+
+Sau khi build cả hai giao diện, có thể chạy bài HTTPS với Caddy trong PATH từ thư mục gốc.
+
+```powershell
+python -m unittest tests.caddy_https -v
+```
+
+Bài này dùng bản sao Caddyfile, cổng loopback tạm, chứng chỉ chỉ tin cậy trong tiến trình thử và IP nguồn 127.0.0.2. Bài kiểm tra bao gồm tải tài nguyên Shop và Admin, cookie Secure, giới hạn tra cứu, webhook GHN, chữ ký IPN và log khi upstream ngừng hoạt động. Dữ liệu SQL được mô phỏng. Không cần DNS, tài khoản vận chuyển hay giao dịch thanh toán thật.
+
+### Kiểm tra sau khi khởi động lại
+
+CI khởi chạy `python -m backend` hai lần trên bản sao SQL bằng cùng khóa phiên và một Shop ID thử không có vận đơn. CI kiểm tra phiên khách còn hiệu lực, API sẵn sàng và mỗi tiến trình chạy xong lượt quét đầu của cả hai tác vụ.
+
+Trên máy Windows, `start.ps1` mở các tiến trình khi được chạy. Script không đăng ký dịch vụ tự khởi động. Khi diễn tập khởi động lại máy, kiểm tra cơ chế khởi chạy đang dùng trước khi chạy launcher thủ công để tránh tạo tiến trình trùng. Kiểm tra URL công khai theo mục 7, sau đó kiểm tra log của tiến trình mới.
+
+```powershell
+$BootTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+Get-ChildItem .\logs\bookhub-api-*.log | Where-Object { $_.LastWriteTime -ge $BootTime } |
+    Select-String -Pattern 'first scan completed|tracking disabled|expiry worker is disabled|Đồng bộ lỗi'
+```
+
+Cần có cả `Order expiry and completion first scan completed` và `GHN tracking first scan completed` sau lần khởi động. Kiểm tra cấu hình SQL và GHN nếu thiếu một trong hai dòng. Với nhiều tiến trình API, tác vụ nền chạy ở tiến trình cha. Kiểm tra thêm chứng chỉ công khai, IP khách từ mạng ngoài và quyền truy cập thư mục backup trước khi quyết định mở bán.
+
+### Xử lý cảnh báo
+
+Quản lý hoặc Admin mở **Đơn hàng online**, xóa bộ lọc, về trang đầu và chọn **Làm mới**. Mỗi cảnh báo hiển thị số đơn trên toàn hệ thống. Chọn cảnh báo để mở một đơn cần xử lý. Một đơn có thể vừa chờ nhập kho vừa chờ hoàn tiền.
+
+| Cảnh báo | Cách xử lý |
+| --- | --- |
+| Chờ GHN xác nhận hủy từ 15 phút | Đồng bộ, đối chiếu yêu cầu ban đầu với GHN. Không tự gửi hủy lần nữa. |
+| Đã xuất kho, thiếu mã vận đơn | Chọn **Kiểm tra mã GHN** và xác minh trước khi bàn giao. |
+| Chờ kiểm nhận và nhập lại | Kiểm đếm hàng về. Hoàn tất hủy nếu còn chờ xử lý và ghi nhận nhập lại một lần. |
+| COD chưa đối soát | So khớp số tiền thu hộ với chứng từ của đơn đã giao. |
+| Chờ hoàn tiền | Ghi nhận sau khi hoàn thực tế và có chứng từ. |
+
+Trong log backend, mức ERROR báo lỗi tra cứu lặp theo mã nội bộ MAVD hoặc lỗi đọc danh sách đồng bộ. Cảnh báo xuất hiện ở lần thứ 3 liên tiếp, sau đó ở mỗi bội số của 30. Bộ đếm nằm trong tiến trình và đặt lại sau lần thành công hoặc khi khởi động lại. Mốc cảnh báo không tự thay đổi trạng thái đơn.
+
+Chạy backend qua `python -m backend` để dùng cấu hình log an toàn và khởi động tác vụ nền. Khi tra log, dùng X-Request-ID do máy chủ trả về. Tránh sao chép URL callback, cookie, khóa GHN hoặc thông tin khách vào phiếu hỗ trợ.

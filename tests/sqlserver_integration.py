@@ -178,6 +178,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                            HAS_PERMS_BY_NAME('dbo.sp_DongBoGHN','OBJECT','EXECUTE');
                 """).fetchone()
                 self.assertEqual(tuple(rights), (1, 0, 0, 0, 0, 0, 1))
+                # An unused test shop keeps both real worker scans local to the restored copy.
+                self.assertEqual(db.cursor().execute(
+                    "SELECT COUNT(*) FROM dbo.GHN_DON_HANG WHERE SHOP_ID=2147483646;"
+                ).fetchval(), 0)
+            self._check_backend_restart(target)
             # The refusal path must leave the existing database intact, even in CATCH.
             with self.assertRaisesRegex(RuntimeError, "51000"):
                 execute_batches(self.master, restore, "duplicate restore")
@@ -190,6 +195,64 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 END;
             """, "drop isolated copy")
         self.assertEqual(tuple(self.database.cursor().execute(snapshot).fetchone()), expected)
+
+    def _check_backend_restart(self, target):
+        import socket
+        import subprocess
+        import sys
+        import tempfile
+        import httpx
+        from cryptography.fernet import Fernet
+
+        self.assertRegex(target, r"^BookHub_RestoreVerify_[a-f0-9]{32}$")
+        settings = {key: value for key, value in os.environ.items() if not key.startswith(("BOOKSTORE_", "BOOKHUB_"))}
+        settings.update(
+            BOOKSTORE_ONLINE_SQL_USER="bookhub_online_api", BOOKSTORE_ONLINE_SQL_PASSWORD=self.service_password,
+            BOOKSTORE_SQL_DATABASE=target, BOOKSTORE_SQL_SERVER=SQL_SERVER, BOOKSTORE_SQL_ENCRYPT="no",
+            BOOKSTORE_API_HOST="127.0.0.1", BOOKSTORE_API_WORKERS="1",
+            BOOKSTORE_SESSION_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+            BOOKSTORE_GHN_ENV="staging", BOOKSTORE_GHN_TOKEN=secrets.token_hex(16),
+            BOOKSTORE_GHN_SHOP_ID="2147483646",
+        )
+        with httpx.Client(trust_env=False, timeout=3) as client:
+            csrf = None
+            for _ in range(2):
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1", 0))
+                    port = listener.getsockname()[1]
+                base = f"http://127.0.0.1:{port}/api/v1"
+                with tempfile.TemporaryDirectory() as folder:
+                    env = dict(settings, BOOKSTORE_LOG_DIR=folder, BOOKSTORE_API_PORT=str(port))
+                    process = subprocess.Popen([sys.executable, "-m", "backend"], cwd=ROOT, env=env,
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    try:
+                        deadline = time.monotonic() + 25
+                        while time.monotonic() < deadline:
+                            self.assertIsNone(process.poll(), "Backend exited before startup")
+                            logs = "".join(path.read_text(encoding="utf-8") for path in Path(folder).glob("*.log"))
+                            if ("GHN tracking first scan completed" in logs and
+                                    "Order expiry and completion first scan completed" in logs):
+                                try:
+                                    if client.get(base + "/health/ready").status_code == 200:
+                                        break
+                                except httpx.ConnectError:
+                                    pass
+                            time.sleep(0.2)
+                        else:
+                            self.fail("Backend or background scans failed: " + logs[-800:])
+                        response = client.get(base + "/storefront/session")
+                        self.assertEqual(response.status_code, 200)
+                        current = response.json()["csrf_token"]
+                        if csrf is not None:
+                            self.assertTrue(secrets.compare_digest(csrf, current), "Session lost on restart")
+                        csrf = current
+                    finally:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=12)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
 
     def test_catalog_and_optional_transactions_are_independent_and_repeatable(self):
         from backend.online_security import verify_password

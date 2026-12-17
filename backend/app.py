@@ -7,8 +7,6 @@ import os
 import secrets
 import time
 import uuid
-from logging.handlers import TimedRotatingFileHandler
-from pathlib import Path
 from dataclasses import dataclass
 from typing import Generator
 
@@ -19,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.session_store import SessionStore
+from backend.operational_logging import configure_file_log
 from backend.settings import Settings
 from backend.http_utils import secure_cookie_for_request
 from backend.sql_identity import IdentityError, connect_as_sql_login, read_sql_principal
@@ -307,30 +306,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         connection_factory=connect_online_database,
     )
 
-    # Rotating server logs are useful on Windows, where the app is normally
-    # run in a few PowerShell windows. Never log request bodies, cookies or query strings.
-    log_directory = os.getenv("BOOKSTORE_LOG_DIR", "logs").strip()
-    if log_directory:
-        Path(log_directory).mkdir(parents=True, exist_ok=True)
-        file_handler = TimedRotatingFileHandler(
-            str(Path(log_directory) / f"bookhub-api-{os.getpid()}.log"),
-            when="midnight",
-            backupCount=14,
-            encoding="utf-8",
-            delay=True,
-        )
-        file_handler.setFormatter(logging.Formatter(
-            "%(asctime)s %(levelname)s %(name)s %(message)s"
-        ))
-        root_logger = logging.getLogger()
-        if not any(
-            isinstance(handler, TimedRotatingFileHandler)
-            and getattr(handler, "baseFilename", "").endswith(f"bookhub-api-{os.getpid()}.log")
-            for handler in root_logger.handlers
-        ):
-            root_logger.addHandler(file_handler)
-            if root_logger.level > logging.INFO:
-                root_logger.setLevel(logging.INFO)
+    configure_file_log()
     if app.state.settings.allowed_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(app.state.settings.allowed_origins), allow_credentials=True, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"])
 
@@ -376,9 +352,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
 
     @app.middleware("http")
     async def request_logging(request: Request, call_next):
-        request_id = request.headers.get("X-Request-ID", "").strip()
-        if not request_id or len(request_id) > 80 or any(ch.isspace() for ch in request_id):
-            request_id = uuid.uuid4().hex
+        request_id = uuid.uuid4().hex
         started = time.perf_counter()
         status_code = 500
         try:
@@ -389,13 +363,13 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         except Exception:
             logger.exception(
                 "Unhandled request error request_id=%s method=%s path=%s",
-                request_id, request.method, request.url.path,
+                request_id, request.method, getattr(request.scope.get("route"), "path", "unmatched"),
             )
             raise
         finally:
             logging.getLogger("bookstore.access").info(
                 "request_id=%s method=%s path=%s status=%s duration_ms=%.1f",
-                request_id, request.method, request.url.path,
+                request_id, request.method, getattr(request.scope.get("route"), "path", "unmatched"),
                 status_code, (time.perf_counter() - started) * 1000,
             )
 
