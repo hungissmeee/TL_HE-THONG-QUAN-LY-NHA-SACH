@@ -188,6 +188,19 @@ const shipmentStatusNames: Record<string, string> = {
   DA_HOAN_VE: "Đã hoàn về",
 };
 
+function orderHistoryDisplay(entry: OnlineOrderDetail["history"][number]) {
+  // Several shipment steps share the order status DANG_GIAO. The saved
+  // event note identifies the step at that time, even after later updates.
+  const channel = entry.source === "NHAN_VIEN" ? "Chuyển thủ công" : entry.source === "HE_THONG" ? "GHN" : null;
+  if (entry.to_status === "DANG_GIAO" && channel) {
+    const step = Object.values(shipmentStatusNames).find(label => entry.note === channel + " · " + label);
+    if (step) {
+      return { title: step === shipmentStatusNames.DA_LAY_HANG ? "Đã lấy hàng thành công" : step, note: channel };
+    }
+  }
+  return { title: statusNames[entry.to_status] || entry.to_status, note: entry.note };
+}
+
 const shipmentTransitions: Record<string, string[]> = {
   CHO_LAY_HANG: ["DA_LAY_HANG", "GIAO_THAT_BAI"],
   DA_LAY_HANG: ["DANG_LUU_KHO", "DANG_GIAO", "GIAO_THAT_BAI"],
@@ -1152,18 +1165,19 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
               </div>
 
               <h3>Lịch sử xử lý</h3>
-              {detail.history.map((entry, index) => (
-                <div className="online-orders-history" key={index}>
-                  <b>
-                    {statusNames[entry.to_status] || entry.to_status}
-                  </b>
-                  <small>
-                    {formatDateTime(entry.updated_at)} ·{" "}
-                    {entry.updated_by || entry.source}
-                  </small>
-                  {entry.note && <span>{entry.note}</span>}
-                </div>
-              ))}
+              {detail.history.map((entry, index) => {
+                const { title, note } = orderHistoryDisplay(entry);
+                return (
+                  <div className="online-orders-history" key={index}>
+                    <b>{title}</b>
+                    <small>
+                      {formatDateTime(entry.updated_at)} ·{" "}
+                      {entry.updated_by || entry.source}
+                    </small>
+                    {note && <span>{note}</span>}
+                  </div>
+                );
+              })}
 
               {detail.payments.length > 0 && (
                 <>
