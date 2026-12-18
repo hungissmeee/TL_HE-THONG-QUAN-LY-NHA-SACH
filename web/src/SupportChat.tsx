@@ -66,7 +66,7 @@ export function SupportChat({ api, customer }: { api: Api; customer?: string }) 
   return <div className="support-chat">
     <button type="button" className="chat-launch" title={label} ref={launcher} aria-expanded={open} aria-label={label}
       hidden={open} onClick={() => setOpen(true)}>
-      <MessageCircle size={20}/>
+      <MessageCircle size={26}/>
       {customer && unread && <b aria-label="Có tin nhắn mới">Mới</b>}
     </button>
     <section className="chat-panel" role="dialog" aria-label={label} hidden={!open}

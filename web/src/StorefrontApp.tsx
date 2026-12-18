@@ -420,7 +420,6 @@ function Header({
         <button type="submit" aria-label="Tìm kiếm"><Search size={18}/></button>
       </form>
       <div className="shop-header-actions">
-        <SupportChat api={api} customer={customer?.customer_code}/>
         <a className="shop-header-action" href="/orders/lookup" aria-label="Tra cứu đơn"><ClipboardList size={19}/><span>Tra cứu đơn</span></a>
         <a className="shop-header-action" href="/account" aria-label="Tài khoản"><UserRound size={19}/><span>{customer?customer.full_name.split(" ").slice(-1)[0]:"Tài khoản"}</span></a>
         <a className="shop-header-action shop-cart-link" href="/cart" aria-label={"Giỏ hàng"+(count?" ("+count+")":"")}><ShoppingCart size={20}/><span>Giỏ hàng</span>{count>0&&<b>{count}</b>}</a>
@@ -1285,6 +1284,7 @@ function StorefrontApp(){
 
   return <div className="shop-shell">
     <Header productType={page==="home"?productType:""} customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
+    <SupportChat api={api} customer={customer?.customer_code}/>
     {error&&<div className="shop-global-message shop-error" role="alert"><span>{error}</span><button aria-label="Đóng thông báo" onClick={()=>setError("")}><X size={16}/></button></div>}
     {notice&&<div className="shop-global-message shop-success" role="status"><span>{notice}</span><button aria-label="Đóng thông báo" onClick={()=>setNotice("")}><X size={16}/></button></div>}
     <main className="shop-main">

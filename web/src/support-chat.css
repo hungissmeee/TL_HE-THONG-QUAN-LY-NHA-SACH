@@ -1,6 +1,10 @@
 .support-chat {
-  flex: none;
-  width: 38px;
+  --chat-gap: 20px;
+  position: fixed;
+  z-index: 32;
+  right: calc(var(--chat-gap) + env(safe-area-inset-right));
+  bottom: calc(var(--chat-gap) + env(safe-area-inset-bottom));
+  display: flex;
   font: 14px/1.45 var(--lv-font);
   color: var(--lv-ink);
   text-align: left;
@@ -22,31 +26,29 @@
 .support-chat :is(a,button):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 .support-chat .chat-launch {
   position: relative;
-  width: 100%;
-  min-height: 40px;
+  width: 56px;
+  aspect-ratio: 1;
   border-radius: 50%;
-  color: var(--lv-red);
-  background: var(--lv-red-soft);
+  color: white;
+  background: var(--lv-red);
+  box-shadow: 0 4px 16px #45141740, 0 0 0 2px white;
 }
 .support-chat .chat-launch:hover, .chat-compose button:enabled:hover { background: var(--lv-red-dark); color: white; }
 .chat-launch b {
   position: absolute;
   top: 1px;
   right: 1px;
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   background: var(--lv-red);
-  border: 1px solid white;
+  border: 2px solid white;
   border-radius: 50%;
   font-size: 0;
 }
 .support-chat .chat-panel {
-  position: fixed;
-  z-index: 32;
-  right: 22px;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  width: min(378px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
+  width: 378px;
+  max-width: calc(100vw - 2 * var(--chat-gap) - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height: calc(100dvh - 2 * var(--chat-gap) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   background: white;
@@ -150,12 +152,9 @@
 .chat-compose button { background: var(--lv-red); color: white; }
 .chat-safety { color: var(--lv-muted); font-size: 11px; padding: 0 12px 13px; text-align: center; }
 @media (max-width: 640px) {
-  .support-chat .chat-panel {
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    width: calc(100vw - 24px);
-    max-height: calc(100dvh - 32px);
-  }
+  .support-chat { --chat-gap: 12px; }
+  .support-chat .chat-launch { width: 48px; }
+  .support-chat .chat-panel { width: 100vw; }
   .chat-compose textarea { font-size: 16px; }
 }
 @media print { .support-chat { display: none; } }

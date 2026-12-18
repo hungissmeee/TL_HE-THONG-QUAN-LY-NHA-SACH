@@ -245,6 +245,7 @@ body{background:#fff;color:var(--shop-ink)}
 }
 @media(max-width:760px){
   .shop-topline{display:none}
+  .shop-footer-bottom{padding-right:76px;text-align:left}
   .shop-header-main{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "search search";gap:8px;padding:8px 4%}
   .shop-brand{justify-content:flex-start;gap:7px}
   .shop-brand b{font-size: 15px}

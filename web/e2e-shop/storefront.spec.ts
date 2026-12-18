@@ -1177,6 +1177,26 @@ test("checkout reloads a changed cart from another tab and only reprices a new r
   expect(revisions).toEqual(["a".repeat(64),"b".repeat(64)]);
 });
 
+test("chat stays in the bottom right while scrolling on desktop and mobile", async ({ page }) => {
+  await mockApi(page);
+  const launch = page.getByRole("button", { name: "Liên hệ nhân viên" });
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 360, height: 740 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(launch).toBeInViewport({ ratio: 1 });
+    const box = (await launch.boundingBox())!;
+    expect(viewport.width - box.x - box.width).toBeLessThanOrEqual(32);
+    expect(viewport.height - box.y - box.height).toBeLessThanOrEqual(32);
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    expect(await launch.boundingBox()).toEqual(box);
+    await launch.click();
+    await expect(page.getByRole("dialog", { name: "Liên hệ nhân viên" })).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Thu gọn trò chuyện" }).click();
+    await expect(launch).toBeFocused();
+  }
+});
+
 test("global chat works before purchase, with order decisions kept separate", async ({ page }) => {
   await mockApi(page);
   await page.setViewportSize({ width: 390, height: 844 });
