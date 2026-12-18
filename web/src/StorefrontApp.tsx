@@ -72,8 +72,8 @@ function orderItemAttributes(item:OrderDetail["items"][number]):string {
   ].filter(Boolean).join(" · ");
 }
 type Customer = {customer_code:string;full_name:string;email:string;phone:string|null};
-type Genre = {code:string;name:string;product_count:number};
-type ProductTypeOption = {code:"book"|"other";name:string;product_count:number};
+type Genre = {code:string;name:string};
+type ProductTypeOption = {code:"book"|"other";name:string};
 type CatalogFilters = {productType:ProductTypeOption["code"]|"";genre:string};
 type Address = {
   address_id:number;full_name:string;phone:string;province:string;commune:string;
@@ -127,7 +127,6 @@ type OrderDetail = {
 };
 
 const API="/api/v1/storefront";
-const MAX_CART_QUANTITY=50;
 const PAGE_SIZE=24;
 const ORDER_PAGE_SIZE=20;
 const localProductImageUrl=(productCode:string)=>`/assets/products/${encodeURIComponent(productCode)}.webp`;
@@ -450,8 +449,7 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
   const trigger=useRef<HTMLButtonElement>(null);
   const open=draft!==null;
   const showGenre=draft?.productType!=="other";
-  const count=[filters.productType,filters.genre].filter(Boolean).length;
-  const total=productTypes.reduce((sum,item)=>sum+item.product_count,0);
+  const active=Boolean(filters.productType||filters.genre);
 
   useEffect(()=>{panel.current?.scrollIntoView({block:"nearest"});},[open,showGenre]);
   useEffect(()=>{
@@ -477,22 +475,21 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
   }
 
   return <div className="catalog-filter" ref={root}>
-    <button type="button" className="catalog-filter-toggle" ref={trigger} aria-expanded={open}
+    <button type="button" className={active?"catalog-filter-toggle active":"catalog-filter-toggle"} ref={trigger} aria-expanded={open}
       aria-controls={open?"catalog-filter-panel":undefined} onClick={()=>setDraft(open?null:filters)}>
       <SlidersHorizontal size={16}/>Bộ lọc
-      {count>0&&<span>{count}</span>}
       <ChevronDown size={15}/>
     </button>
     {draft&&<form ref={panel} id="catalog-filter-panel" className="catalog-filter-panel" aria-label="Lọc sản phẩm"
       onSubmit={event=>{event.preventDefault();onApply(draft);close();}}>
       <div className="catalog-types" role="group" aria-label="Loại sản phẩm">
         <button type="button" aria-pressed={!draft.productType} onClick={()=>setDraft({productType:"",genre:""})}>
-          <ShoppingBag size={17}/><span>Tất cả sản phẩm</span><small>{total}</small>
+          <ShoppingBag size={17}/><span>Tất cả sản phẩm</span>
         </button>
         {productTypes.map(item=><button key={item.code} type="button" aria-pressed={draft.productType===item.code}
           onClick={()=>setDraft({productType:item.code,genre:item.code==="other"?"":draft.genre})}>
           {item.code==="book"?<BookOpen size={17}/>:<Package size={17}/>}
-          <span>{item.name}</span><small>{item.product_count}</small>
+          <span>{item.name}</span>
         </button>)}
       </div>
       {showGenre&&<div className="catalog-genres" role="group" aria-label="Thể loại sách">
@@ -501,7 +498,7 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
           <button type="button" aria-pressed={!draft.genre} onClick={()=>setDraft({...draft,genre:""})}>Tất cả thể loại</button>
           {genres.map(item=><button key={item.code} type="button" aria-pressed={draft.genre===item.code}
             onClick={()=>setDraft({...draft,genre:item.code})}>
-            {item.name}<small>{item.product_count}</small>
+            {item.name}
           </button>)}
         </div>
       </div>}
@@ -934,8 +931,8 @@ function StorefrontApp(){
           if(!active)return;
           setGenres(result.items);
           setProductTypes(result.product_types||[
-            {code:"book",name:"Sách",product_count:0},
-            {code:"other",name:"Sản phẩm khác",product_count:0},
+            {code:"book",name:"Sách"},
+            {code:"other",name:"Sản phẩm khác"},
           ]);
         }).catch(reason=>{
           if(active)setError(old=>old||(reason instanceof Error?reason.message:"Không tải được danh mục sản phẩm."));
@@ -1416,7 +1413,7 @@ function StorefrontApp(){
     page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":page==="payment"?"Kết quả thanh toán":"Không tìm thấy trang";
 
   const inCart=cart?.items.find(item=>item.product_code===detail?.product_code)?.quantity??0;
-  const addLimit=Math.max(0,Math.min(MAX_CART_QUANTITY,detail?.stock_quantity??0)-inCart);
+  const addLimit=Math.max(0,(detail?.stock_quantity??0)-inCart);
   const quantityToAdd=Math.min(detailQuantity,addLimit);
   const detailIsBook=detail?.product_type==="Sách";
   const detailImages=detail?.images||[];
@@ -1514,13 +1511,13 @@ function StorefrontApp(){
               {inCart>0&&<a className="shop-text-button" href="/cart">Đã có {inCart} trong giỏ · Xem giỏ hàng <ChevronRight size={15}/></a>}
               {!cart&&cartFailed&&<div className="shop-inline-error">Chưa tải được giỏ hàng. {retryPage}</div>}
               {addLimit>0?<div className="product-purchase-row">
-                <div className="product-detail-quantity"><span>Số lượng · Tối đa {addLimit}</span>
+                <div className="product-detail-quantity"><span>Số lượng</span>
                   <QuantityInput label="Số lượng sản phẩm" value={quantityToAdd} max={addLimit}
                     disabled={busy} onChange={setDetailQuantity}/>
                 </div>
                 <button type="button" className="shop-button shop-button-primary product-add-button" disabled={busy||!cart}
                   onClick={()=>addToCart(detail.product_code,quantityToAdd)}><ShoppingCart size={18}/> {busy?"Đang thêm...":"Thêm vào giỏ hàng"}</button>
-              </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm số lượng tối đa có thể mua.</p>}
+              </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm hết số hàng còn lại vào giỏ.</p>}
               <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>
               <dl className="product-meta">
                 {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}
@@ -1553,7 +1550,7 @@ function StorefrontApp(){
             </div>
             <strong className="cart-line-price">{money(item.unit_price)}</strong>
             <QuantityInput label={"Số lượng "+item.name} value={item.quantity}
-              max={Math.min(MAX_CART_QUANTITY,item.available_quantity)} disabled={busy} commitOnBlur
+              max={item.available_quantity} disabled={busy} commitOnBlur
               onChange={n=>{cartEdit.current=changeQuantity(item.product_code,n);}}/>
             <strong className="cart-line-total" aria-live="polite">{money(item.line_total)}</strong>
             <button className="cart-remove" aria-label={"Xóa "+item.name} disabled={busy} onClick={()=>{cartEdit.current=changeQuantity(item.product_code,0);}}><Trash2 size={17}/></button>

@@ -364,6 +364,40 @@ test("quantity entry respects stock and cart edits commit once without deleting 
   await expect(page.getByText("Giỏ hàng đang trống")).toBeVisible();
 });
 
+test("product and cart quantities can exceed 50 up to the available stock",async({page})=>{
+  await mockApi(page);
+  const stock=120;
+  const cart=fullCart(15);
+  cart.items[0].available_quantity=stock;
+  await page.route("**/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,stock_quantity:stock}}}));
+  await page.route("**/storefront/cart",route=>route.fulfill({json:cart}));
+  await page.route("**/storefront/cart/items**",route=>{
+    const request=route.request();
+    const quantity=request.postDataJSON().quantity+(request.method()==="POST"?cart.item_count:0);
+    Object.assign(cart,fullCart(quantity));
+    cart.items[0].available_quantity=stock;
+    return route.fulfill({json:cart});
+  });
+  await page.goto(product.url);
+  const amount=page.getByRole("spinbutton",{name:"Số lượng sản phẩm"});
+  await expect(page.locator(".product-detail-quantity>span")).toHaveText("Số lượng");
+  await expect(amount).toHaveAttribute("max","105");
+  await amount.fill("75");
+  await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
+  await expect(amount).toHaveAttribute("max","30");
+  await page.locator(".shop-cart-link").click();
+  const line=page.getByRole("spinbutton",{name:"Số lượng "+product.name});
+  await expect(line).toHaveValue("90");
+  await expect(line).toHaveAttribute("max","120");
+  await line.fill("121");
+  await line.press("Enter");
+  await expect(line).toHaveValue("120");
+  await expect.poll(()=>cart.item_count).toBe(120);
+  await page.goto(product.url);
+  await expect(page.getByText("Bạn đã thêm hết số hàng còn lại vào giỏ.")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Thêm vào giỏ hàng"})).toHaveCount(0);
+});
+
 test("non-book products use generic attributes instead of book metadata",async({page})=>{
   await mockApi(page);
   await page.setViewportSize({width:1280,height:900});
@@ -1394,6 +1428,31 @@ test("global chat works before purchase, with order decisions kept separate", as
   await expect(launch).toBeVisible();
 });
 
+test("typing in the sticky search bar keeps the current scroll position",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({
+    json:{items:Array.from({length:24},(_,i)=>({...product,product_code:"SP"+i}))},
+  }));
+  for(const width of [1366,390]){
+    await page.setViewportSize({width,height:790});
+    await page.goto("/");
+    await expect(page.locator(".book-card")).toHaveCount(24);
+    await page.getByRole("link",{name:"Khám phá sản phẩm"}).click();
+    await expect.poll(()=>page.evaluate(()=>{
+      const top=document.querySelector("#store-products")!.getBoundingClientRect().top;
+      const header=document.querySelector(".shop-header")!.getBoundingClientRect().bottom;
+      return top>=header&&top-header<=25;
+    })).toBe(true);
+    await page.evaluate(()=>window.scrollTo({top:900,behavior:"instant"}));
+    const input=page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"});
+    await input.click();
+    await input.pressSequentially("sach",{delay:100});
+    await input.press("Backspace");
+    await expect(input).toHaveValue("sac");
+    expect(await page.evaluate(()=>window.scrollY)).toBe(900);
+  }
+});
+
 test("the shop only searches on submit and uses a separate results page",async({page})=>{
   await mockApi(page);
   const requests:URLSearchParams[]=[];
@@ -1462,8 +1521,8 @@ test("home keeps type and genre in a single menu and only applies confirmed filt
   await expect(panel).toBeHidden();
   await toggle.click();
   await expect(types.getByRole("button")).toHaveCount(3);
-  await expect(types.getByRole("button",{name:/Tất cả sản phẩm/})).toContainText("2");
-  await expect(technology).toContainText("1");
+  await expect(types.getByRole("button")).toHaveText(["Tất cả sản phẩm","Sách","Sản phẩm khác"]);
+  await expect(genres.getByRole("button")).toHaveText(["Tất cả thể loại","Công nghệ"]);
   await expect(panel.locator("select")).toHaveCount(0);
   await expect.poll(async()=>panel.evaluate(el=>{
     const bounds=el.getBoundingClientRect();
@@ -1484,7 +1543,8 @@ test("home keeps type and genre in a single menu and only applies confirmed filt
   await technology.click();
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   await expect(panel).toBeHidden();
-  await expect(toggle).toContainText("2");
+  await expect(toggle).toHaveText("Bộ lọc");
+  await expect(toggle).toHaveClass(/active/);
   await expect(page.getByRole("heading",{name:"Công nghệ"})).toBeVisible();
   await expect.poll(()=>queries.length).toBe(2);
   expect(queries.at(-1)?.get("product_type")).toBe("book");
@@ -1500,6 +1560,7 @@ test("home keeps type and genre in a single menu and only applies confirmed filt
   await panel.getByRole("button",{name:"Xóa bộ lọc"}).click();
   await expect(page.getByRole("link",{name:product.name})).toBeVisible();
   await expect(toggle).toHaveText("Bộ lọc");
+  await expect(toggle).not.toHaveClass(/active/);
   expect(queries.at(-1)?.has("product_type")).toBe(false);
 });
 

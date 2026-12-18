@@ -50,11 +50,20 @@ TEST_SIGNING_KEY = secrets.token_hex(32)
 
 
 class StorefrontCartTests(unittest.TestCase):
+    def test_logging_in_preserves_large_cart_quantities(self):
+        cursor = Mock()
+        cursor.fetchall.side_effect = [[(1,)], [("SP01", 60), ("SP02", 75)]]
+        cursor.fetchone.side_effect = [(2,), (35,), None]
+        storefront._merge_guest_cart(cursor, "guest", "KH01")
+        writes = [call.args[1:] for call in cursor.execute.call_args_list
+                  if call.args[0].strip().startswith(("INSERT", "UPDATE"))]
+        self.assertEqual(writes, [(95, 2, "SP01"), (2, "SP02", 75), (1,)])
+
     def test_reorder_merges_existing_items_and_adds_new_products_together(self):
         connection = Mock()
         cursor = connection.cursor.return_value
-        cursor.fetchall.return_value = [("SP01", 2, 3), ("SP02", 1, None)]
-        products = {code: (code, "Sách", 50000, 0, 5) for code in ("SP01", "SP02")}
+        cursor.fetchall.return_value = [("SP01", 2, 49), ("SP02", 60, None)]
+        products = {code: (code, "Sách", 50000, 0, 60) for code in ("SP01", "SP02")}
         with (
             patch.object(storefront, "_ensure_cart", return_value=7),
             patch.object(storefront.storefront_catalog, "checkout_products", return_value=products),
@@ -63,12 +72,12 @@ class StorefrontCartTests(unittest.TestCase):
             storefront.reorder_to_cart("DH01", session={"customer_code": "KH01"}, connection=connection)
         self.assertEqual(cursor.execute.call_args.args[1:], (7, "DH01", "KH01"))
         insert, update = cursor.executemany.call_args_list
-        self.assertEqual(insert.args[1], [(7, "SP02", 1)])
-        self.assertEqual(update.args[1], [(5, 7, "SP01")])
+        self.assertEqual(insert.args[1], [(7, "SP02", 60)])
+        self.assertEqual(update.args[1], [(51, 7, "SP01")])
         commit_cart.assert_called_once_with(connection, cursor, 7, changed=True)
 
     def test_reorder_does_not_add_first_product_when_a_later_one_is_unavailable(self):
-        for stock, current in ((None, None), (2, 1), (100, 49)):
+        for stock, current in ((None, None), (2, 1), (100, 99)):
             connection = Mock()
             cursor = connection.cursor.return_value
             cursor.fetchall.return_value = [("SP01", 1, None), ("SP02", 2, current)]
@@ -88,7 +97,7 @@ class StorefrontCartTests(unittest.TestCase):
             connection.rollback.assert_called_once_with()
 
     def test_cart_validates_product_code_and_quantity_before_writing(self):
-        for code, quantity in (("  ", 1), ("SP01", True), ("SP01", 0), ("SP01", 51)):
+        for code, quantity in (("  ", 1), ("SP01", True), ("SP01", 0), ("SP01", 2**31)):
             with self.subTest(code=code, quantity=quantity), self.assertRaises(ValueError):
                 storefront.CartItemWrite(product_code=code, quantity=quantity)
 

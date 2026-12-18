@@ -129,10 +129,14 @@ class CustomerPasswordReset(BaseModel):
         return self
 
 
+# Both the stock and the cart quantity are SQL Server INT columns.
+SQL_INT_MAX = 2_147_483_647
+
+
 class CartItemWrite(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     product_code: str = Field(min_length=1, max_length=20)
-    quantity: int = Field(strict=True, gt=0, le=50)
+    quantity: int = Field(strict=True, gt=0, le=SQL_INT_MAX)
 
 
 class DeliveryLocation(BaseModel):
@@ -431,8 +435,8 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
                 WHERE MAGH = ? AND MASP = ?;
             """, account_cart, product_code)
             current = cursor.fetchone()
-            merged_quantity = min(50, int(quantity) + (int(current[0]) if current else 0))
             if current:
+                merged_quantity = min(SQL_INT_MAX, int(quantity) + int(current[0]))
                 cursor.execute("""
                     UPDATE dbo.CHI_TIET_GIO_HANG
                     SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
@@ -442,7 +446,7 @@ def _merge_guest_cart(cursor, session_hash: str, customer_code: str) -> None:
                 cursor.execute("""
                     INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
                     VALUES (?, ?, ?);
-                """, account_cart, product_code, min(50, int(quantity)))
+                """, account_cart, product_code, quantity)
         cursor.execute("""
             UPDATE dbo.GIO_HANG
             SET TRANGTHAI = 'DA_CHUYEN_DON', NGAYCAPNHAT = SYSUTCDATETIME()
@@ -1347,8 +1351,6 @@ def add_cart_item(
         """, cart_id, code)
         current = cursor.fetchone()
         new_quantity = payload.quantity + (int(current[0]) if current else 0)
-        if new_quantity > 50:
-            raise HTTPException(status_code=422, detail="Mỗi sản phẩm chỉ được đặt tối đa 50 đơn vị trong giỏ hàng.")
         if new_quantity > stock:
             raise HTTPException(status_code=409, detail="Số lượng yêu cầu vượt quá tồn kho hiện tại.")
         if current:
@@ -1848,7 +1850,7 @@ def reorder_to_cart(
             total = quantity + (current or 0)
             if code not in products:
                 raise HTTPException(409, f"Sản phẩm {code} đã ngừng bán. Giỏ hàng chưa thay đổi.")
-            if total > 50 or total > products[code][4]:
+            if total > products[code][4]:
                 raise HTTPException(409, f"Sản phẩm {code} vượt số lượng có thể mua. Giỏ hàng chưa thay đổi.")
             if current is None:
                 inserts.append((cart_id, code, quantity))

@@ -882,7 +882,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.SAN_PHAM (
             MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE
         )
-        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0, 1);
+        VALUES ('CI-PROD', N'BookHub integration product', N'Quyển', 100000, 10, 0, 1),
+               ('CI-BULK', N'BookHub bulk purchase', N'Quyển', 10000, 120, 0, 1);
         """, "create principals and seed product")
 
         # The storefront can read only the public category key and display label.
@@ -1251,6 +1252,21 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 json={"product_code": "CI-PROD", "quantity": 2},
             )
             self.assertEqual(csrf_rejected.status_code, 403)
+
+            # Cart quantities follow current availability, including cumulative additions.
+            items = "/api/v1/storefront/cart/items"
+            bulk = {"product_code": "CI-BULK", "quantity": 55}
+            for expected in (55, 110):
+                added = client.post(items, json=bulk, headers=headers)
+                self.assertEqual(added.status_code, 200, added.text)
+                self.assertEqual(added.json()["item_count"], expected)
+            self.assertEqual(client.post(items, json=bulk, headers=headers).status_code, 409)
+            line = items + "/CI-BULK"
+            updated = client.patch(line, json={**bulk, "quantity": 120}, headers=headers)
+            self.assertEqual(updated.status_code, 200, updated.text)
+            self.assertEqual(updated.json()["item_count"], 120)
+            self.assertEqual(client.patch(line, json={**bulk, "quantity": 121}, headers=headers).status_code, 409)
+            self.assertEqual(client.delete(line, headers=headers).json()["item_count"], 0)
 
             add_response = client.post(
                 "/api/v1/storefront/cart/items",
