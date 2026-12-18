@@ -14,19 +14,20 @@ logger = logging.getLogger("bookstore.ghn_tracking")
 def pending_shipments(db, config, after, limit):
     # Page by ID, not by last carrier update. A stalled parcel must not starve newer ones.
     with ghn_orders.transaction(db) as cursor:
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT TOP (?) V.MAVD, V.MA_VAN_DON
             FROM dbo.VAN_DON V
             JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
             JOIN dbo.GHN_DON_HANG H ON H.MADH = V.MADH
             JOIN dbo.DON_HANG_ONLINE D ON D.MADH = V.MADH
             WHERE V.MAVD > ? AND H.SHOP_ID = ? AND dbo.fn_MoiTruongGHN() = ?
+              AND (? <> 'staging' OR NOT {ghn_orders.MANUAL_EVENT})
               AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
               AND V.TRANGTHAI NOT IN ('GIAO_THANH_CONG', 'DA_HOAN_VE')
               AND G.TRANGTHAI_GHN NOT IN ('exception', 'lost', 'damage', 'scrap')
               AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD)
             ORDER BY V.MAVD;
-        """, limit, after, config.shop_id, config.environment)
+        """, limit, after, config.shop_id, config.environment, config.environment, ghn_orders.MANUAL_LOCATION)
         return cursor.fetchall()
 
 

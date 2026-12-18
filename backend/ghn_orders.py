@@ -267,6 +267,14 @@ def _save_shipment(db, config, order_code, previous_id, snapshot, code, fee, *, 
     return {"shipment_id": shipment_id, "tracking_code": code, "shipping_fee": fee}
 
 
+# Reserved location on GHN events. Only BookHub writes this field for GHN
+# shipments. Keep it stable so a restart cannot resume carrier updates.
+MANUAL_LOCATION = "BookHub · thủ công (staging)"
+MANUAL_EVENT = """EXISTS (
+    SELECT 1 FROM dbo.LICH_SU_VAN_DON L WHERE L.MAVD = V.MAVD AND L.DIEM_CAP_NHAT = ?
+)"""
+
+
 class Shipment(NamedTuple):
     order_code: str
     shipment_id: int
@@ -275,6 +283,7 @@ class Shipment(NamedTuple):
     status: str
     order_status: str
     carrier_status: str
+    manual: bool = False
 
 
 def lock_order_before_shipment(cursor, order_code):
@@ -286,22 +295,23 @@ def lock_order_before_shipment(cursor, order_code):
     """, order_code).fetchone()
 
 
-def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking=None, *, for_cancel=False):
-    """Read-only checks share locks. Reserve update locks only when recording a cancellation."""
-    if for_cancel:
+def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking=None, *, for_update=False):
+    """Reserve the order before a cancellation or manual transition. Reads share locks."""
+    if for_update:
         lock_order_before_shipment(cursor, order_code)
-    hints = "UPDLOCK, HOLDLOCK" if for_cancel else "HOLDLOCK"
+    hints = "UPDLOCK, HOLDLOCK" if for_update else "HOLDLOCK"
     condition = "V.MA_VAN_DON = ?" if tracking else "V.MADH = ? AND V.MAVD = ?"
     params = (tracking,) if tracking else (order_code, shipment_id)
     cursor.execute(f"""
-        SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN
+        SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN,
+               CAST(CASE WHEN ? = 'staging' AND {MANUAL_EVENT} THEN 1 ELSE 0 END AS BIT)
         FROM dbo.DON_HANG_ONLINE D WITH ({hints})
         JOIN dbo.GHN_DON_HANG H ON D.MADH = H.MADH
         JOIN dbo.VAN_DON V WITH ({hints}) ON V.MADH = D.MADH
         JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
         WHERE H.SHOP_ID = ? AND dbo.fn_MoiTruongGHN() = ? AND {condition}
           AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD);
-    """, config.shop_id, config.environment, *params)
+    """, config.environment, MANUAL_LOCATION, config.shop_id, config.environment, *params)
     row = cursor.fetchone()
     if not row and not tracking:
         raise HTTPException(404, "Không tìm thấy vận đơn GHN hiện hành của cửa hàng này.")
@@ -354,26 +364,35 @@ def _apply_carrier_state(cursor, order_code, shipment_id, code, status, updated)
     return bool(cursor.fetchone()[0])
 
 
-def _record_carrier_state(db, shipment, status, updated):
-    # SQL rechecks the latest shipment, order and timestamp under lock.
+def _record_carrier_state(db, config, shipment, status, updated):
     with transaction(db) as cursor:
+        # The carrier read ran outside the transaction. Serialize with manual
+        # updates until the procedure has applied (or rejected) the response.
+        if config.environment == "staging":
+            current = current_shipment(cursor, config, shipment.order_code, shipment.shipment_id, for_update=True)
+            if current.manual:
+                return {"updated": False}
         changed = _apply_carrier_state(cursor, shipment.order_code, shipment.shipment_id, shipment.code, status, updated)
     return {"updated": changed, "ghn_status": status}
+
+
+def payment_and_cancellation(cursor, order_code):
+    cursor.execute("""
+        SELECT D.TRANGTHAI_THANH_TOAN, Y.MADH
+        FROM dbo.DON_HANG_ONLINE D
+        LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH WHERE D.MADH = ?;
+    """, order_code)
+    return cursor.fetchone()
 
 
 def _request_order_cancel(db, config, shipment, username, reason) -> bool | None:
     # Serialize competing managers and preserve the reason for callbacks or a delayed read.
     # The network call runs outside the SQL transaction.
     with transaction(db) as cursor:
-        current = current_shipment(cursor, config, shipment.order_code, shipment.shipment_id, for_cancel=True)
+        current = current_shipment(cursor, config, shipment.order_code, shipment.shipment_id, for_update=True)
         if current != shipment:
             raise HTTPException(409, "Vận đơn vừa thay đổi. Hãy kiểm tra lại trước khi hủy đơn.")
-        cursor.execute("""
-            SELECT D.TRANGTHAI_THANH_TOAN, Y.MADH
-            FROM dbo.DON_HANG_ONLINE D
-            LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH WHERE D.MADH = ?;
-        """, shipment.order_code)
-        payment, pending = cursor.fetchone()
+        payment, pending = payment_and_cancellation(cursor, shipment.order_code)
         if pending:
             raise HTTPException(409, "Đã ghi nhận yêu cầu hủy đơn. Hãy đồng bộ GHN để xem kết quả.")
         if payment not in ("THANH_CONG", "COD_CHO_THU"):
@@ -396,6 +415,10 @@ def _request_order_cancel(db, config, shipment, username, reason) -> bool | None
 def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action="sync", cancellation=None):
     with transaction(db) as cursor:
         shipment = current_shipment(cursor, config, order_code, shipment_id, tracking)
+    if shipment and shipment.manual:
+        if tracking:
+            return {"updated": False}
+        raise HTTPException(409, "Vận đơn đang được xử lý thủ công trên staging. Đã dừng đồng bộ GHN.")
     if (not shipment or shipment.status in {"GIAO_THANH_CONG", "DA_HOAN_VE"}
             or shipment.order_status not in {"DANG_CHUAN_BI", "DANG_GIAO"}):
         if action != "sync":
@@ -411,9 +434,9 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action
     # shop, order and status before issuing any non-idempotent request.
     status, updated = _carrier_state(config, shipment)
     if action == "sync":
-        return _record_carrier_state(db, shipment, status, updated)
+        return _record_carrier_state(db, config, shipment, status, updated)
     if status != shipment.carrier_status:
-        _record_carrier_state(db, shipment, status, updated)
+        _record_carrier_state(db, config, shipment, status, updated)
         raise HTTPException(409, "GHN đã đổi trạng thái. Chưa gửi yêu cầu. Hãy kiểm tra lại vận đơn.")
     if action == "cancel":
         accepted = _request_order_cancel(db, config, shipment, *cancellation)
@@ -424,7 +447,7 @@ def sync(db, config, *, order_code=None, shipment_id=None, tracking=None, action
         status, updated = _carrier_state(config, shipment)
     except HTTPException:
         return {"accepted": accepted, "updated": False, "pending_sync": True}
-    result = _record_carrier_state(db, shipment, status, updated)
+    result = _record_carrier_state(db, config, shipment, status, updated)
     if action == "cancel":
         if status == "cancel" and result["updated"]:
             accepted = True

@@ -197,7 +197,7 @@ class TrackingTests(unittest.TestCase):
                                      action="cancel", cancellation=("admin", "Hết hàng"))
         self.assertEqual(caught.exception.status_code, 409)
         switch.assert_not_called()
-        record.assert_called_once_with(self.db, current, "picked", "2026-12-15T10:00:00Z")
+        record.assert_called_once_with(self.db, self.config, current, "picked", "2026-12-15T10:00:00Z")
 
     def test_cancel_preflight_shares_locks_and_reservation_locks_order_before_shipment(self):
         cursor = Mock()
@@ -206,7 +206,7 @@ class TrackingTests(unittest.TestCase):
         ghn_orders.current_shipment(cursor, self.config, "DHCI", 1)
         self.assertNotIn("UPDLOCK", cursor.execute.call_args.args[0])
         cursor.reset_mock()
-        ghn_orders.current_shipment(cursor, self.config, "DHCI", 1, for_cancel=True)
+        ghn_orders.current_shipment(cursor, self.config, "DHCI", 1, for_update=True)
         order, shipment = cursor.execute.call_args_list
         self.assertIn("DON_HANG_ONLINE WITH (UPDLOCK", order.args[0])
         self.assertNotIn("VAN_DON", order.args[0])

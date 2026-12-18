@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   ChevronRight,
+  FlaskConical,
   LoaderCircle,
   PackageCheck,
   Printer,
@@ -58,6 +59,8 @@ type OnlineShipment = {
   ghn_status?: string;
   ghn_synced_at?: string | null;
   ghn_actions?: string[];
+  manual?: boolean;
+  manual_steps?: string[];
   id: number;
   carrier_name: string;
   tracking_code: string | null;
@@ -278,6 +281,58 @@ function CancelOrderForm({ detail, saving, onBack, onConfirm }: {
   );
 }
 
+function ManualShipmentAction({ shipment, header, saving, run }: {
+  shipment: OnlineShipment;
+  header: OnlineOrderDetail["header"];
+  saving: boolean;
+  run: (action: () => Promise<string>) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const steps = shipment.manual_steps ?? [];
+  if (!steps.length) return null;
+  const status = steps.includes(selected) ? selected : steps[0];
+  if (!open) return (
+    <button type="button" className="secondary-button" disabled={saving}
+      onClick={() => setOpen(true)}><FlaskConical size={15} /> Chuyển trạng thái</button>
+  );
+
+  async function confirmStep() {
+    const path = "/api/v1/online-orders/" + encodeURIComponent(header.order_code) + "/ghn/" + shipment.id;
+    await apiRequest(path + "/staging-status", {
+      method: "PATCH", body: JSON.stringify({ previous_status: shipment.status, status }),
+    });
+    return "Đã chuyển vận đơn sang “" + shipmentStatusNames[status] + "” trên BookHub staging.";
+  }
+
+  return (
+    <form className="online-manual-shipment" onSubmit={event => {
+      event.preventDefault();
+      void run(confirmStep);
+    }}>
+      <b>Chuyển trạng thái trên staging</b>
+      <p>{shipment.manual ? "Chỉ cập nhật trong BookHub." :
+        "BookHub sẽ dừng đồng bộ GHN cho vận đơn này đến hết quy trình. Trạng thái bên GHN vẫn giữ nguyên."}</p>
+      <div className="online-shipment-actions">
+        <select autoFocus aria-label="Trạng thái vận đơn tiếp theo" value={status} disabled={saving}
+          onChange={event => setSelected(event.target.value)}>
+          {steps.map(step => <option key={step} value={step}>{shipmentStatusNames[step]}</option>)}
+        </select>
+        <button type="button" className="secondary-button" disabled={saving}
+          onClick={() => { setSelected(""); setOpen(false); }}>Quay lại</button>
+        <button type="submit" className="primary-button" disabled={saving}>Xác nhận chuyển</button>
+      </div>
+      <p aria-live="polite">
+        {status === "GIAO_THANH_CONG" ? "Đơn sẽ chuyển sang Đã giao." +
+          (header.payment_status === "COD_CHO_THU" ? " Bạn vẫn cần xác nhận thu COD riêng." : "")
+          : status === "DA_HOAN_VE" ? "Đơn sẽ chờ kiểm nhận hàng hoàn. Tồn kho chưa thay đổi."
+          : status === "GIAO_THAT_BAI" ? "Bước tiếp theo là xác nhận hàng đã hoàn về."
+          : header.status === "DANG_CHUAN_BI" ? "Đơn sẽ chuyển sang Đang giao." : "Đơn vẫn ở trạng thái Đang giao."}
+      </p>
+    </form>
+  );
+}
+
 export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: OrderFilter }) {
   const [items, setItems] = useState<OnlineOrder[]>([]);
   const [total, setTotal] = useState(0);
@@ -409,7 +464,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     }
   }
 
-  async function runReturnAction(action: () => Promise<string>) {
+  async function runOrderAction(action: () => Promise<string>) {
     if (saving || !detail) return false;
     const code = detail.header.order_code;
     setSaving(true);
@@ -426,7 +481,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         await loadOrders();
         await openOrder(code);
       }
-      setError(error instanceof Error ? error.message : "Không xử lý được phiếu trả hàng.");
+      setError(error instanceof Error ? error.message : "Không thể cập nhật đơn hàng.");
       return false;
     } finally { setSaving(false); }
   }
@@ -918,7 +973,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
 
               {detail.returns && <StaffReturns key={detail.header.order_code} code={detail.header.order_code}
                 info={detail.returns} products={detail.items} canManage={!!canManage && detail.permissions.can_manage}
-                saving={saving} run={runReturnAction} />}
+                saving={saving} run={runOrderAction} />}
 
               {detail.header.status === "DA_GIAO" && (
                 <div className="online-shipment-empty">
@@ -999,7 +1054,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                         </small>
                       </div>
                       <span className={"online-shipment-status shipment-" + shipment.status.toLowerCase()}>
-                        {shipment.ghn_status && carrierLabels[shipment.ghn_status] || shipmentStatusNames[shipment.status] || shipment.status}
+                        {!shipment.manual && shipment.ghn_status && carrierLabels[shipment.ghn_status] || shipmentStatusNames[shipment.status] || shipment.status}
                       </span>
                     </div>
 
@@ -1017,7 +1072,9 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                         <span>Phí vận chuyển: {formatMoney(shipment.shipping_fee)}</span>
                         {detail.permissions.can_manage &&
                           <CarrierFeeDifference shipment={shipment} agreed={detail.header.shipping_fee} />}
-                        {shipment.ghn_status && <span>{lastSync(shipment.ghn_synced_at)}</span>}
+                        {shipment.manual
+                          ? <strong className="online-manual-label">Staging · Thủ công · Đã dừng đồng bộ GHN</strong>
+                          : shipment.ghn_status && <span>{lastSync(shipment.ghn_synced_at)}</span>}
                         {shipment.delivered_at && (
                           <span>Giao lúc: {formatDateTime(shipment.delivered_at)}</span>
                         )}
@@ -1027,15 +1084,20 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                       detail.shipments[0].id === shipment.id && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
                       !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status) && (
                        <div className="online-shipment-actions">
-                         {shipment.status === "CHO_LAY_HANG" && !detail.header.cancellation_pending && (
+                         {!shipment.manual && shipment.status === "CHO_LAY_HANG" && !detail.header.cancellation_pending && (
                            <button className="primary-button" disabled={saving}
                              onClick={() => void printLabel(shipment.id)}><Printer size={15} /> In nhãn A5</button>
                          )}
-                         <button className="secondary-button" disabled={saving}
-                           onClick={() => void handleGhn("sync", shipment.id)}>Đồng bộ GHN</button>
-                         {detail.permissions.can_manage && shipment.ghn_actions?.includes("return") && (
+                         {!shipment.manual && <button className="secondary-button" disabled={saving}
+                           onClick={() => void handleGhn("sync", shipment.id)}>Đồng bộ GHN</button>}
+                         {!shipment.manual && detail.permissions.can_manage && shipment.ghn_actions?.includes("return") && (
                            <button className="secondary-button" disabled={saving}
                              onClick={() => void handleGhn("return", shipment.id)}>Yêu cầu GHN trả hàng</button>
+                         )}
+                         {canManage && detail.permissions.can_manage && detail.ghn.environment === "staging" &&
+                           !detail.header.cancellation_pending && (
+                             <ManualShipmentAction key={shipment.status} header={detail.header}
+                               shipment={shipment} saving={saving} run={runOrderAction} />
                          )}
                        </div>
                     )}

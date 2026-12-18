@@ -2188,7 +2188,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from backend.routes.online_orders import router as online_orders_router
         from backend.routes.overview import router as overview_router
 
-        if username not in {"ci_warehouse", "ci_manager", "ci_manager_b"}:
+        if username not in {"ci_warehouse", "ci_manager", "ci_manager_b", "admin"}:
             raise ValueError("Unexpected SQL test user.")
 
         staff_app = FastAPI()

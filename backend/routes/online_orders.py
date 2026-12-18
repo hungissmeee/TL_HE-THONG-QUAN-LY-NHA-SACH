@@ -74,12 +74,21 @@ class OrderCancellation(BaseModel):
         return value
 
 
+ShipmentStep = Literal[
+    "DA_LAY_HANG", "DANG_LUU_KHO", "DANG_GIAO",
+    "GIAO_THANH_CONG", "GIAO_THAT_BAI", "DA_HOAN_VE",
+]
+
+
+class ManualShipmentWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    previous_status: str = Field(min_length=1, max_length=30)
+    status: ShipmentStep
+
+
 class ShipmentStatusWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal[
-        "DA_LAY_HANG", "DANG_LUU_KHO", "DANG_GIAO",
-        "GIAO_THANH_CONG", "GIAO_THAT_BAI", "DA_HOAN_VE",
-    ]
+    status: ShipmentStep
     description: str | None = Field(default=None, max_length=500)
     location: str | None = Field(default=None, max_length=255)
 
@@ -100,6 +109,22 @@ SHIPMENT_TRANSITIONS = {
     "GIAO_THANH_CONG": set(),
     "DA_HOAN_VE": set(),
 }
+
+
+MANUAL_LABELS = {
+    "DA_LAY_HANG": "Đã lấy hàng", "DANG_LUU_KHO": "Đang lưu kho", "DANG_GIAO": "Đang giao",
+    "GIAO_THANH_CONG": "Giao thành công", "GIAO_THAT_BAI": "Giao thất bại", "DA_HOAN_VE": "Đã hoàn về",
+}
+
+
+def _manual_steps(status, carrier_status, order_status, payment_status, cancel_requested):
+    if (order_status not in {"DANG_CHUAN_BI", "DANG_GIAO"}
+            or payment_status not in {"COD_CHO_THU", "THANH_CONG"}
+            or carrier_status in {"exception", "lost", "damage", "scrap", "cancel", "returned", "delivered"}):
+        return []
+    if status == "CHO_LAY_HANG":
+        return ["DA_LAY_HANG"] if not cancel_requested and ghn.can_cancel(carrier_status) else []
+    return [step for step in MANUAL_LABELS if step in SHIPMENT_TRANSITIONS.get(status, ())]
 
 
 def _identity(context: AuthenticatedContext) -> tuple[str, str, bool]:
@@ -350,12 +375,20 @@ def get_online_order(
             } for x in cursor.fetchall()]
             carrier = ghn_states.get(shipment_id)
             carrier_status = carrier.TRANGTHAI_GHN if carrier else None
-            can_request = (selection and selection["ready"] and not shipments
+            manual = bool(carrier and selection["environment"] == "staging" and any(
+                event["location"] == ghn_orders.MANUAL_LOCATION for event in tracking_history
+            ))
+            can_request = (carrier and selection["ready"] and not shipments
                            and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and can_manage)
+            steps = []
+            if can_request and selection["environment"] == "staging":
+                steps = _manual_steps(shipment_row[5], carrier_status, row.TRANGTHAI,
+                                      row.TRANGTHAI_THANH_TOAN, bool(row.LY_DO))
             shipments.append({
                 "id": shipment_id, "ghn_status": carrier_status,
+                "manual": manual, "manual_steps": steps,
                 "ghn_synced_at": as_utc(carrier.DONG_BO_LAN_CUOI) if carrier else None,
-                "ghn_actions": ghn.allowed_actions(carrier_status) if can_request else [],
+                "ghn_actions": ghn.allowed_actions(carrier_status) if can_request and not manual else [],
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
                 "tracking_url": shipment_row[3],
@@ -899,6 +932,32 @@ def create_ghn_shipment(order_code: str, previous_shipment_id: int = Query(ge=0)
 def recover_ghn_shipment(order_code: str, context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
     return ghn_orders.recover_shipment(context.db.get_connection(), order_code)
+
+
+@router.patch("/{order_code}/ghn/{shipment_id}/staging-status")
+def change_staging_status(order_code: str, shipment_id: int, payload: ManualShipmentWrite,
+                          context: AuthenticatedContext = Depends(get_authenticated_context)):
+    username, _, _ = _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ Admin và Quản lý được chuyển trạng thái thủ công.")
+    config = ghn.require_config()
+    if config.environment != "staging":
+        raise HTTPException(403, "Chỉ được chuyển trạng thái thủ công trên staging.")
+
+    with ghn_orders.transaction(context.db.get_connection()) as cursor:
+        shipment = ghn_orders.current_shipment(cursor, config, order_code, shipment_id, for_update=True)
+        payment, cancellation = ghn_orders.payment_and_cancellation(cursor, order_code)
+        steps = _manual_steps(shipment.status, shipment.carrier_status, shipment.order_status,
+                              payment, bool(cancellation))
+        if payload.previous_status != shipment.status or payload.status not in steps:
+            raise HTTPException(409, "Không thể chuyển sang bước này. Hãy kiểm tra lại trạng thái vận đơn.")
+
+        note = "Chuyển thủ công · " + MANUAL_LABELS[payload.status]
+        _record_shipment_change(cursor, order_code, shipment_id, payload.status, None, ghn_orders.MANUAL_LOCATION)
+        target = {"GIAO_THANH_CONG": "DA_GIAO", "DA_HOAN_VE": "YEU_CAU_HOAN_TRA"}.get(payload.status, "DANG_GIAO")
+        # Keep the actor in staff history even when only the shipment advances.
+        _record_order_change(cursor, order_code, username, shipment.order_status, target, note)
+    return {"updated": True, "status": payload.status, "order_status": target}
 
 
 @router.post("/{order_code}/ghn/{shipment_id}/label")

@@ -195,6 +195,16 @@ Nếu sau khi đồng bộ vẫn chưa có kết quả, Quản lý mở chi ti�
 
 Chỉ khi GHN **xác nhận không nhận hoặc đã từ chối yêu cầu** và không còn lệnh đang gửi, Quản lý mới chuyển mã hỗ trợ cho người phụ trách CSDL. Trong một giao dịch, khóa đơn, đối chiếu đúng vận đơn hiện hành còn chờ lấy hàng và thời điểm của yêu cầu gốc trong `YEU_CAU_HUY_DON` trước khi dùng `dbo.sp_BoYeuCauHuyDon` cho riêng đơn đó. Dừng nếu thông tin thay đổi. Sau đó tải lại chi tiết để Quản lý quyết định bước tiếp theo. Thời gian chờ và trạng thái `ready_to_pick` không đủ để kết luận GHN từ chối.
 
+## Chuyển trạng thái thủ công trên staging
+
+Để thử luồng giao hàng khi GHN staging chưa phát sinh sự kiện, đăng nhập Admin bằng tài khoản **admin** hoặc vai trò **Quản lý**. Mở **Đơn hàng online**, chọn đơn rồi tìm mục **Vận đơn và theo dõi giao hàng**.
+
+1. Chọn **Chuyển trạng thái** trên vận đơn GHN mới nhất. Nút chỉ hiện khi ứng dụng và CSDL cùng dùng staging, đúng cửa hàng và vận đơn còn bước hợp lệ. Đơn đang chờ GHN xác nhận hủy phải chờ xử lý xong.
+2. Chọn bước tiếp theo và bấm **Xác nhận chuyển**. Từ lần đầu xác nhận, BookHub dừng đồng bộ GHN cho riêng vận đơn này, kể cả khi khởi động lại. Để thử webhook hoặc đồng bộ GHN, dùng một đơn khác.
+3. Thử **Đã lấy hàng** → **Đang giao** → **Giao thành công**. Đơn chuyển sang **Đã giao**. Việc xác nhận thu COD vẫn thực hiện riêng. Nếu chọn **Giao thất bại** → **Đã hoàn về**, đơn chuyển sang **Chờ kiểm nhận hàng hoàn** và chưa cộng tồn kho.
+
+BookHub lưu người thao tác trong lịch sử xử lý nội bộ. Mỗi bước ghi vào lịch sử vận đơn với điểm cập nhật `BookHub · thủ công (staging)`. Giữ nguyên dấu này để tác vụ nền và webhook nhận biết vận đơn thủ công. Trạng thái và thời điểm đồng bộ cuối cùng từ GHN được giữ nguyên. Tính năng dùng cấu trúc CSDL hiện có. Khi triển khai, cập nhật cả Admin, backend và tiến trình đồng bộ GHN.
+
 ## Đồng bộ trạng thái vận đơn
 
 - Server tra tối đa 30 vận đơn đang mở của đúng kho và môi trường mỗi đợt, lần lượt theo mã nội bộ. Mặc định nghỉ 60 giây giữa các đợt, có thể đặt `BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS` từ 15 giây. Khi chạy Uvicorn trực tiếp sẽ không có tiến trình này. Trang chi tiết đang mở đọc lại BookHub mỗi 30 giây. GHN staging có thể giữ nguyên trạng thái nếu chưa có sự kiện.

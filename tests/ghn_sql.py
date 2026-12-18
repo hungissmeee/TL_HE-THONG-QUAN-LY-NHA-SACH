@@ -10,7 +10,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from backend import check_ghn as diagnostics, ghn, ghn_tracking
+from backend import check_ghn as diagnostics, ghn, ghn_orders, ghn_tracking
 from backend.online_order_expiry import complete_delivered_online_orders
 from tests.test_ghn import FakeGhn, ghn_settings
 
@@ -231,6 +231,73 @@ def _race_customer_and_worker(case, shop, manager, code, customer_code):
     case.assertEqual(final["header"]["payment_status"], "COD_DA_THU")
     _queue(case, manager, "cod", code, expected=0)
     case.assertEqual([p["status"] for p in final["payments"]], ["THANH_CONG"])
+
+
+def _manual_delivery(case, app, shop, warehouse, manager, code, shipment):
+    base = "/api/v1/online-orders/" + code
+    prefix = base + "/ghn/" + str(shipment["shipment_id"])
+    path = prefix + "/staging-status"
+    pickup = {"previous_status": "CHO_LAY_HANG", "status": "DA_LAY_HANG"}
+    stock = "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'"
+    before = case.database.cursor().execute(stock).fetchone()[0]
+    case.assertEqual(warehouse.get(base).json()["shipments"][0]["manual_steps"], [])
+    case.assertEqual(warehouse.patch(path, json=pickup).status_code, 403)
+    with patch.dict(os.environ, BOOKSTORE_GHN_ENV="production"):
+        case.assertEqual(manager.get(base).json()["shipments"][0]["manual_steps"], [])
+        case.assertEqual(manager.patch(path, json=pickup).status_code, 403)
+    with patch.dict(os.environ, BOOKSTORE_GHN_SHOP_ID="54321"):
+        case.assertEqual(manager.get(base).json()["shipments"][0]["manual_steps"], [])
+        case.assertEqual(manager.patch(path, json=pickup).status_code, 404)
+    case.assertEqual(manager.patch(path, json=dict(pickup, status="GIAO_THANH_CONG")).status_code, 409)
+    case.assertEqual(manager.get(base).json()["shipments"][0]["manual_steps"], ["DA_LAY_HANG"])
+    config = ghn.require_config()
+    with closing(app.state.online_db_factory()) as conn, ghn_orders.transaction(conn) as cursor:
+        in_flight = ghn_orders.current_shipment(cursor, config, tracking=shipment["tracking_code"])
+        case.assertFalse(in_flight.manual)
+
+    with (patch("backend.ghn.httpx.request") as carrier,
+          TestClient(case._staff_app("admin", "Quản trị hệ thống")) as admin):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            requests = [pool.submit(client.patch, path, json=pickup) for client in (admin, manager)]
+            case.assertCountEqual([r.result().status_code for r in requests], [200, 409])
+        current = manager.get(base).json()
+        case.assertTrue(current["shipments"][0]["manual"])
+        case.assertEqual(current["header"]["status"], "DANG_GIAO")
+        case.assertFalse(current["permissions"]["can_cancel"])
+        case.assertEqual(manager.post(prefix + "/sync").status_code, 409)
+        case.assertEqual(manager.post(prefix + "/return").status_code, 409)
+        with closing(app.state.online_db_factory()) as conn:
+            pending = ghn_tracking.pending_shipments(conn, config, 0, 100)
+            case.assertNotIn(shipment["tracking_code"], [r[1] for r in pending])
+            case.assertFalse(ghn_orders.sync(conn, config, tracking=shipment["tracking_code"])["updated"])
+            # The provider read started before the switch and finished afterwards.
+            case.assertFalse(ghn_orders._record_carrier_state(
+                conn, config, in_flight, "delivered", "2026-12-18T12:00:00Z")["updated"])
+
+        for client, previous, status, target in (
+            (manager, "DA_LAY_HANG", "DANG_LUU_KHO", "DANG_GIAO"),
+            (admin, "DANG_LUU_KHO", "DANG_GIAO", "DANG_GIAO"),
+            (manager, "DANG_GIAO", "GIAO_THANH_CONG", "DA_GIAO"),
+        ):
+            response = client.patch(path, json={"previous_status": previous, "status": status})
+            case.assertEqual(response.status_code, 200, response.text)
+            case.assertEqual(response.json()["order_status"], target)
+        case.assertEqual(admin.patch(path, json=pickup).status_code, 409)
+        carrier.assert_not_called()
+    current = manager.get(base).json()
+    final = current["shipments"][0]
+    case.assertEqual(final["manual_steps"], [])
+    case.assertEqual(final["ghn_status"], "ready_to_pick")
+    case.assertIsNone(final["ghn_synced_at"])
+    case.assertIsNotNone(final["delivered_at"])
+    case.assertEqual(len(final["history"]), 5)
+    case.assertEqual(current["history"][1]["updated_by"], "admin")
+    case.assertEqual(current["header"]["payment_status"], "COD_CHO_THU")
+    case.assertEqual(case.database.cursor().execute(stock).fetchone()[0], before)
+    public = shop.get("/api/v1/storefront/orders/" + code)
+    case.assertEqual(public.json()["tracking"]["status"], "GIAO_THANH_CONG")
+    case.assertEqual(public.json()["tracking"]["ghn_status"], "ready_to_pick")
+    case.assertNotIn("ci_manager", public.text)
 
 
 def check_ghn(case, app):
@@ -473,6 +540,9 @@ def check_ghn(case, app):
             case.assertEqual(manager.post(sync).json(), {"updated": False, "ghn_status": "ready_to_pick"})
         pending = manager.get(base).json()
         case.assertTrue(pending["header"]["cancellation_pending"])
+        case.assertEqual(pending["shipments"][0]["manual_steps"], [])
+        case.assertEqual(manager.patch(base + f"/ghn/{first}/staging-status", json={
+            "previous_status": "CHO_LAY_HANG", "status": "DA_LAY_HANG"}).status_code, 409)
         case.assertEqual(pending["header"]["cancellation_reason"], reason)
         case.assertIsNotNone(pending["header"]["cancellation_requested_at"])
         case.assertIsNone(pending["header"]["cancellation_refused_at"])
@@ -732,6 +802,7 @@ def check_ghn(case, app):
             case.assertEqual(shipment["to_address"], "16 Lê Lợi, Phường Thuận Hóa, Huế")
             case.assertEqual(shipment["to_address"], hue.fees[-1]["to_address_v2"])
             case.assertEqual(shipment["cod_amount"], 176000)
+            _manual_delivery(case, app, shop, warehouse, manager, code, response.json()["shipment"])
 
             # The second quote must use the same two-level address as the eventual carrier request.
             headers["Idempotency-Key"] = "ci-hue-preview"
@@ -825,3 +896,30 @@ def check_ghn(case, app):
                 case.assertEqual(current["header"]["payment_status"], "COD_CHO_THU")
                 case.assertEqual(current["shipments"][0]["ghn_actions"], [])
                 case.assertEqual(len(hue.shipments), 2)
+
+            # A failed staging delivery goes through inspection, without automatic restock.
+            hue.reject_preview = False
+            headers["Idempotency-Key"] = "ci-hue-return"
+            cart = shop.post(items, json=item, headers=headers).json()
+            destination = dict(destination, ward_id=321, address_detail="16 Lê Lợi", cart_revision=cart["revision"])
+            offer = shop.post(quote_path, json=destination, headers=headers)
+            order = dict(destination, **buyer, expected_total=176000, ghn_quote=offer.json()["quote"])
+            placed = shop.post(store + "/orders", json=order, headers=headers)
+            case.assertEqual(placed.status_code, 201, placed.text)
+            base = "/api/v1/online-orders/" + placed.json()["order_code"]
+            for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
+                response = warehouse.patch(base + "/status", json={"status": status})
+                case.assertEqual(response.status_code, 200, response.text)
+            path = base + "/ghn/" + str(response.json()["shipment"]["shipment_id"]) + "/staging-status"
+            stock = "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'"
+            before = db.cursor().execute(stock).fetchone()[0]
+            previous = "CHO_LAY_HANG"
+            for status in ("DA_LAY_HANG", "DANG_GIAO", "GIAO_THAT_BAI", "DA_HOAN_VE"):
+                response = manager.patch(path, json={"previous_status": previous, "status": status})
+                case.assertEqual(response.status_code, 200, response.text)
+                previous = status
+            returned = manager.get(base).json()
+            case.assertEqual(returned["header"]["status"], "YEU_CAU_HOAN_TRA")
+            case.assertTrue(returned["permissions"]["can_cancel"])
+            case.assertEqual(returned["shipments"][0]["manual_steps"], [])
+            case.assertEqual(db.cursor().execute(stock).fetchone()[0], before)
