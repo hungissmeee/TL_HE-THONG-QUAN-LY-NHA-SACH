@@ -13,6 +13,29 @@ from backend.routes.overview import router as overview_router
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
+    def test_order_filter_uses_vietnam_midnight_for_both_page_and_count(self):
+        ctx = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
+        cursor = ctx.db.get_connection.return_value.cursor.return_value
+        cursor.fetchall.return_value = [
+            ("DH01", datetime(2026, 12, 31, 17, 15), "Nguyen", "0912345678", 10000, "CHO_XAC_NHAN",
+             "COD_CHO_THU", "COD", 1, 1, None, None, None, None, None)
+        ]
+        cursor.fetchone.return_value = (1,)
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: ctx
+        with TestClient(app) as client:
+            response = client.get("/api/v1/online-orders?start_date=2027-01-01&end_date=2027-01-01")
+        self.assertEqual(response.status_code, 200)
+        created = response.json()["items"][0]["created_at"]
+        self.assertEqual(created.replace("+00:00", "Z"), "2026-12-31T17:15:00Z")
+        lower, upper = datetime(2026, 12, 31, 17), datetime(2027, 1, 1, 17)
+        self.assertEqual(cursor.execute.call_count, 2)
+        for call in cursor.execute.call_args_list:
+            self.assertEqual(call.args[7:11], (lower, lower, upper, upper))
+            self.assertIn("D.NGAYDAT >= ?", call.args[0])
+            self.assertIn("D.NGAYDAT < ?", call.args[0])
+
     def test_order_queues_require_management_and_a_supported_filter(self):
         context = Mock(principal={"user": {"username": "warehouse", "role": "Nhân viên kho"},
                                   "permissions": ["online_orders"]})

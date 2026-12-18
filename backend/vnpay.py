@@ -9,9 +9,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode, urlsplit
 
+from backend.online_time import VIETNAM_TIMEZONE
 
 VN_PAY_SANDBOX_URL = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html"
-VIETNAM_TIMEZONE = timezone(timedelta(hours=7), name="Asia/Ho_Chi_Minh")
 
 
 class VnpayConfigurationError(RuntimeError):

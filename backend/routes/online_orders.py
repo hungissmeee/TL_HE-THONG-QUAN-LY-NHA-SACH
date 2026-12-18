@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, timezone
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from backend.online_time import as_utc, order_date_bounds
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.storefront import get_online_db
@@ -121,15 +122,10 @@ def _can_manage_all(context: AuthenticatedContext) -> bool:
     return is_admin or role.casefold() == "quản lý"
 
 
-def _utc(value):
-    # DATETIME2 fields use SYSUTCDATETIME but the driver returns naive datetimes.
-    return value.replace(tzinfo=timezone.utc) if value is not None else None
-
-
 def _order_summary(row) -> dict:
     return {
         "order_code": row[0],
-        "created_at": row[1],
+        "created_at": as_utc(row[1]),
         "receiver_name": row[2],
         "receiver_phone": row[3],
         "total": row[4],
@@ -141,8 +137,8 @@ def _order_summary(row) -> dict:
         "carrier_name": row[10],
         "tracking_code": row[11],
         "shipment_status": row[12],
-        "waiting_since": _utc(row[13]),
-        "ghn_synced_at": _utc(row[14]),
+        "waiting_since": as_utc(row[13]),
+        "ghn_synced_at": as_utc(row[14]),
     }
 
 
@@ -171,7 +167,8 @@ def list_online_orders(
     source = "FROM dbo.DON_HANG_ONLINE D"
     times, ordering = "NULL, NULL", "D.NGAYDAT DESC, D.MADH DESC"
     keyword = keyword.strip()
-    params = [status, status, keyword, keyword, keyword, keyword, start_date, start_date, end_date, end_date]
+    lower, upper = order_date_bounds(start_date, end_date)
+    params = [status, status, keyword, keyword, keyword, keyword, lower, lower, upper, upper]
     if queue:
         source += " JOIN dbo.vw_ViecCanXuLyDonOnline Q ON Q.MADH = D.MADH AND Q.LOAI = ?"
         params.insert(0, queue)
@@ -182,7 +179,7 @@ def list_online_orders(
                OR D.TEN_NGUOI_NHAN LIKE N'%' + ? + N'%'
                OR D.SDT_NGUOI_NHAN LIKE N'%' + ? + N'%')
           AND (? IS NULL OR D.NGAYDAT >= ?)
-          AND (? IS NULL OR D.NGAYDAT < DATEADD(day, 1, ?))
+          AND (? IS NULL OR D.NGAYDAT < ?)
     """
     if from_overview:
         filters += " AND " + OVERVIEW_ORDERS
@@ -308,7 +305,7 @@ def get_online_order(
         """, order_code)
         payments = [{
             "id": x[0], "method": x[1], "gateway": None if x[1] in ("COD", "BANK_TRANSFER") else x[1],
-            "gateway_transaction": x[2], "amount": x[3], "status": x[4], "created_at": x[5], "updated_at": x[6],
+            "gateway_transaction": x[2], "amount": x[3], "status": x[4], "created_at": as_utc(x[5]), "updated_at": as_utc(x[6]),
         } for x in cursor.fetchall()]
         cursor.execute("""
             SELECT TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT,
@@ -318,7 +315,7 @@ def get_online_order(
         """, order_code)
         history = [{
             "from_status": x[0], "to_status": x[1], "source": x[2],
-            "updated_by": x[3], "note": x[4], "updated_at": x[5],
+            "updated_by": x[3], "note": x[4], "updated_at": as_utc(x[5]),
         } for x in cursor.fetchall()]
 
         cursor.execute("""
@@ -349,7 +346,7 @@ def get_online_order(
             """, shipment_id)
             tracking_history = [{
                 "status": x[0], "description": x[1],
-                "location": x[2], "updated_at": x[3],
+                "location": x[2], "updated_at": as_utc(x[3]),
             } for x in cursor.fetchall()]
             carrier = ghn_states.get(shipment_id)
             carrier_status = carrier.TRANGTHAI_GHN if carrier else None
@@ -357,15 +354,15 @@ def get_online_order(
                            and row.TRANGTHAI in ("DANG_CHUAN_BI", "DANG_GIAO") and can_manage)
             shipments.append({
                 "id": shipment_id, "ghn_status": carrier_status,
-                "ghn_synced_at": _utc(carrier.DONG_BO_LAN_CUOI) if carrier else None,
+                "ghn_synced_at": as_utc(carrier.DONG_BO_LAN_CUOI) if carrier else None,
                 "ghn_actions": ghn.allowed_actions(carrier_status) if can_request else [],
                 "carrier_name": shipment_row[1],
                 "tracking_code": shipment_row[2],
                 "tracking_url": shipment_row[3],
                 "shipping_fee": shipment_row[4],
                 "status": shipment_row[5],
-                "created_at": shipment_row[6],
-                "delivered_at": shipment_row[7],
+                "created_at": as_utc(shipment_row[6]),
+                "delivered_at": as_utc(shipment_row[7]),
                 "history": tracking_history,
             })
         latest = shipments[0] if shipments else None
@@ -374,7 +371,7 @@ def get_online_order(
         pending = bool(row.LY_DO and before_pickup)
         refused_at = None
         if can_manage and before_pickup and not pending:
-            refused_at = _utc(ghn_states[latest["id"]].TU_CHOI_HUY_LAN_CUOI)
+            refused_at = as_utc(ghn_states[latest["id"]].TU_CHOI_HUY_LAN_CUOI)
         can_cancel = bool(can_manage and (
             (not latest and row.TRANGTHAI in ("CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI")
              and not (selection and selection["dispatched"]))
@@ -383,7 +380,7 @@ def get_online_order(
         ))
         return {
             "header": {
-                "order_code": row.MADH, "customer_code": row.MAKH, "created_at": row.NGAYDAT,
+                "order_code": row.MADH, "customer_code": row.MAKH, "created_at": as_utc(row.NGAYDAT),
                 "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
                 "receiver_name": row.TEN_NGUOI_NHAN, "receiver_phone": row.SDT_NGUOI_NHAN,
                 "receiver_email": row.EMAIL_NGUOI_NHAN,
@@ -392,12 +389,12 @@ def get_online_order(
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
                 "cancellation_reason": row.LY_DO if (pending and can_manage) or row.TRANGTHAI == "DA_HUY" else None,
                 "cancellation_pending": pending,
-                "cancellation_requested_at": _utc(row.CANCEL_REQUESTED_AT) if pending else None,
+                "cancellation_requested_at": as_utc(row.CANCEL_REQUESTED_AT) if pending else None,
                 "cancellation_refused_at": refused_at,
                 "awaiting_restock": bool(row.TRANGTHAI == "DA_HUY" and latest and
                                          latest["status"] == "DA_HOAN_VE" and row.NGAY_NHAP_LAI is None),
                 "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
-                "employee_code": row.MANV_XULY, "updated_at": row.NGAYCAPNHAT,
+                "employee_code": row.MANV_XULY, "updated_at": as_utc(row.NGAYCAPNHAT),
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,

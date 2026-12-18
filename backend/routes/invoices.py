@@ -19,13 +19,16 @@ router = APIRouter(prefix="/api/v1/invoices", tags=["invoices"])
 class InvoiceItemWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_code: str = Field(min_length=1, max_length=20)
-    quantity: int = Field(gt=0, le=999999)
+    quantity: int = Field(strict=True, gt=0, le=999999)
+    expected_price: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
+    expected_vat: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
 
 
 class InvoiceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[InvoiceItemWrite] = Field(min_length=1, max_length=500)
     promotion_code: Optional[str] = Field(default=None, max_length=20)
+    expected_discount_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
 
 
@@ -149,6 +152,12 @@ def create_invoice(
             product = available.get(code)
             if product is None:
                 raise HTTPException(status_code=409, detail=f"Sản phẩm {code} không còn kinh doanh hoặc đã hết hàng.")
+            # Compare the cashier's preview but only use current database values for the sale.
+            if ((line.expected_price is not None and line.expected_price != Decimal(str(product["price"])))
+                    or (line.expected_vat is not None and line.expected_vat != Decimal(str(product["vat"])))):
+                raise HTTPException(status_code=409, detail=(
+                    f"Giá bán hoặc VAT của sản phẩm {code} đã thay đổi. Hãy mở lại biểu mẫu để kiểm tra."
+                ))
             cart[code] = {
                 "quantity": line.quantity,
                 "price": product["price"],
@@ -166,6 +175,9 @@ def create_invoice(
             if promotion is None:
                 raise HTTPException(status_code=409, detail="Khuyến mãi không còn hiệu lực. Hãy tải lại biểu mẫu.")
             discount_rate = Decimal(str(promotion[2]))
+
+        if payload.expected_discount_rate is not None and payload.expected_discount_rate != discount_rate:
+            raise HTTPException(status_code=409, detail="Mức giảm giá đã thay đổi. Hãy mở lại biểu mẫu để kiểm tra.")
 
         invoice_code = service.create_invoice({
             "employee": employee_data["employee"],

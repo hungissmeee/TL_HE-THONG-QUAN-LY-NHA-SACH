@@ -1,11 +1,11 @@
 """Số liệu vận hành tại trang Tổng quan của nhân viên."""
 
 import logging
-from datetime import timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from backend.online_time import as_utc
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
@@ -56,7 +56,7 @@ def order_overview(
         """, offset, limit)
         result["work"] = {
             "group": selected, "confirm": confirm, "ongoing": ongoing,
-            "items": [{"order_code": code, "created_at": created.replace(tzinfo=timezone.utc),
+            "items": [{"order_code": code, "created_at": as_utc(created),
                        "status": status} for code, created, status in cursor.fetchall()],
         }
         return result

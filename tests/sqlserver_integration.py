@@ -8,6 +8,7 @@ import secrets
 import time
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -548,19 +549,34 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Issue the next documents in the disposable CI database using the actual procedures.
         c = admin.cursor()
         self.addCleanup(c.close)
-        self.assertEqual(c.execute("""
-            EXEC dbo.sp_TaoPhieuNhap @MANCC='NCC001', @LOAIPHIEUNHAP=N'Nhập hàng', @MANV='admin',
-                @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"price":10000,"vat":0}]';
-        """).fetchone()[0], "PN000026")
-        self.assertEqual(c.execute("""
-            DECLARE @items nvarchar(max) = (SELECT MASP AS product_code, 1 AS quantity,
-                GIABAN AS price, VAT AS vat FROM dbo.SAN_PHAM WHERE MASP='SP001' FOR JSON PATH);
-            EXEC dbo.sp_TaoHoaDon @MANV='admin', @TIENKHACHDUA=1000000, @ChiTietJson=@items;
-        """).fetchone()[0], "HD000601")
-        self.assertEqual(c.execute("""
-            EXEC dbo.sp_TaoPhieuDoiTra @MAHD='HD000601', @LY_DO=N'Hoàn sách', @MANV='admin',
-                @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"condition":1,"action":0}]';
-        """).fetchone()[0], "PDT000031")
+
+        def issue_documents(receipt, invoice, voucher):
+            self.assertEqual(c.execute("""
+                EXEC dbo.sp_TaoPhieuNhap @MANCC='NCC001', @LOAIPHIEUNHAP=N'Nhập hàng', @MANV='admin',
+                    @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"price":10000,"vat":0}]';
+            """).fetchone()[0], receipt)
+            self.assertEqual(c.execute("""
+                DECLARE @items nvarchar(max) = (SELECT MASP AS product_code, 1 AS quantity,
+                    GIABAN AS price, VAT AS vat FROM dbo.SAN_PHAM WHERE MASP='SP001' FOR JSON PATH);
+                EXEC dbo.sp_TaoHoaDon @MANV='admin', @TIENKHACHDUA=1000000, @ChiTietJson=@items;
+            """).fetchone()[0], invoice)
+            self.assertEqual(c.execute("""
+                EXEC dbo.sp_TaoPhieuDoiTra @MAHD=?, @LY_DO=N'Hoàn sách', @MANV='admin',
+                    @ChiTietJson=N'[{"product_code":"SP001","quantity":1,"condition":1,"action":0}]';
+            """, invoice).fetchone()[0], voucher)
+
+        issue_documents("PN000026", "HD000601", "PDT000031")
+        # Six digits are minimum padding, not a limit. Do not wrap to 000000.
+        cursor.execute("""
+            INSERT dbo.PHIEU_NHAP(MAPN, NGAYNHAP, LOAIPHIEUNHAP, MANCC)
+                VALUES ('PN999999', SYSDATETIME(), N'Nhập hàng', 'NCC001');
+            INSERT dbo.HOA_DON(MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI)
+                VALUES ('HD999999', SYSDATETIME(), 0, 1);
+            INSERT dbo.PHIEU_DOI_TRA(MAPDT, NGAY_DOI_TRA, LY_DO, TONG_TIEN_HOAN, MAHD, MANV)
+                VALUES ('PDT999999', SYSDATETIME(), N'Kiểm tra mã', 0, 'HD999999', 'admin');
+        """)
+        issue_documents("PN1000000", "HD1000000", "PDT1000000")
+        issue_documents("PN1000001", "HD1000001", "PDT1000001")
 
     def test_install_rejects_existing_database_and_incomplete_schema(self):
         # Use fresh connections because SSMS-style scripts set NOEXEC on failure.
@@ -1238,6 +1254,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail_response.status_code, 200, detail_response.text)
             self.assertEqual(detail_response.json()["order_code"], order_code)
 
+            self.assertTrue(detail_response.json()["created_at"].endswith(("Z", "+00:00")))
+            self.assertTrue(detail_response.json()["status_history"][0]["created_at"].endswith(("Z", "+00:00")))
+
             # Exercise the public HTTP endpoint against the shared SQL-backed
             # rate limiter. The sixth lookup for one order/phone pair must be
             # rejected before the order-detail query and advertise Retry-After.
@@ -1378,7 +1397,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(hold)
             self.assertEqual(int(hold[0]), 2)
             self.assertEqual(hold[1], "DANG_GIU")
-            self.assertGreater(hold[2], __import__("datetime").datetime.utcnow())
+            self.assertGreater(hold[2], datetime.now(timezone.utc).replace(tzinfo=None))
 
             order_count = cursor.execute("""
                 SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE
@@ -2784,7 +2803,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNotNone(second_hold)
             self.assertEqual(int(second_hold[0]), 2)
             self.assertEqual(second_hold[1], "DANG_GIU")
-            self.assertGreater(second_hold[2], __import__("datetime").datetime.utcnow())
+            self.assertGreater(second_hold[2], datetime.now(timezone.utc).replace(tzinfo=None))
 
             physical_stock = int(cursor.execute(
                 "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-EXP';"
@@ -2955,6 +2974,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             detail = warehouse.get(f"/api/v1/online-orders/{order_code}")
             self.assertEqual(detail.status_code, 200, detail.text)
             self.assertEqual(detail.json()["header"]["status"], "CHO_XAC_NHAN")
+            created = datetime.fromisoformat(detail.json()["header"]["created_at"].replace("Z", "+00:00"))
+            self.assertEqual(created.utcoffset(), timedelta(0))
+            local_date = created.astimezone(timezone(timedelta(hours=7))).date()
+            for day, expected in ((local_date, 1), (local_date - timedelta(days=1), 0)):
+                filtered = warehouse.get("/api/v1/online-orders", params={
+                    "keyword": order_code, "start_date": day.isoformat(), "end_date": day.isoformat(),
+                })
+                self.assertEqual(filtered.status_code, 200, filtered.text)
+                self.assertEqual(filtered.json()["total"], expected)
+                self.assertEqual(len(filtered.json()["items"]), expected)
 
             for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI"):
                 response = warehouse.patch(

@@ -788,17 +788,17 @@ BEGIN
         IF @CodeLockResult < 0
             THROW 51115, N'Không thể cấp mã hóa đơn do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
-        SELECT @MAHD = 'HD' + RIGHT(
-            '000000' + CONVERT(VARCHAR(18), COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18))), 0
-            ) + 1), 6
-        )
+        DECLARE @NextNumber BIGINT;
+        SELECT @NextNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18))), 0) + 1
         FROM dbo.HOA_DON
         WHERE UPPER(LEFT(MAHD, 2)) = 'HD'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAHD, 3, 18)) IS NOT NULL;
+          AND SUBSTRING(MAHD, 3, 18) NOT LIKE '%[^0-9]%';
 
-        IF LEN(@MAHD) > 20
+        IF @NextNumber > 999999999999999999
             THROW 51114, N'Đã vượt giới hạn độ dài mã hóa đơn.', 1;
+        SET @MAHD = 'HD' + CASE WHEN @NextNumber < 1000000
+            THEN RIGHT('000000' + CONVERT(VARCHAR(18), @NextNumber), 6)
+            ELSE CONVERT(VARCHAR(18), @NextNumber) END;
 
         IF EXISTS (
             SELECT 1
@@ -1012,17 +1012,17 @@ BEGIN
         IF @CodeLockResult < 0
             THROW 51413, N'Không thể cấp mã phiếu nhập do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
-        SELECT @MAPN = 'PN' + RIGHT(
-            '000000' + CONVERT(VARCHAR(18), COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18))), 0
-            ) + 1), 6
-        )
+        DECLARE @NextNumber BIGINT;
+        SELECT @NextNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18))), 0) + 1
         FROM dbo.PHIEU_NHAP
         WHERE UPPER(LEFT(MAPN, 2)) = 'PN'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPN, 3, 18)) IS NOT NULL;
+          AND SUBSTRING(MAPN, 3, 18) NOT LIKE '%[^0-9]%';
 
-        IF LEN(@MAPN) > 20
+        IF @NextNumber > 999999999999999999
             THROW 51414, N'Đã vượt giới hạn độ dài mã phiếu nhập.', 1;
+        SET @MAPN = 'PN' + CASE WHEN @NextNumber < 1000000
+            THEN RIGHT('000000' + CONVERT(VARCHAR(18), @NextNumber), 6)
+            ELSE CONVERT(VARCHAR(18), @NextNumber) END;
 
         IF NOT EXISTS (
             SELECT 1 FROM dbo.NHA_CUNG_CAP WITH (UPDLOCK, HOLDLOCK)
@@ -1575,17 +1575,17 @@ BEGIN
         IF @CodeLockResult < 0
             THROW 51816, N'Không thể cấp mã phiếu đổi trả do đang có giao dịch khác. Vui lòng thử lại.', 1;
 
-        SELECT @MAPDT = 'PDT' + RIGHT(
-            '000000' + CONVERT(VARCHAR(18), COALESCE(
-                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18))), 0
-            ) + 1), 6
-        )
+        DECLARE @NextNumber BIGINT;
+        SELECT @NextNumber = COALESCE(MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 17))), 0) + 1
         FROM dbo.PHIEU_DOI_TRA
         WHERE UPPER(LEFT(MAPDT, 3)) = 'PDT'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAPDT, 4, 18)) IS NOT NULL;
+          AND SUBSTRING(MAPDT, 4, 17) NOT LIKE '%[^0-9]%';
 
-        IF LEN(@MAPDT) > 20
+        IF @NextNumber > 99999999999999999
             THROW 51817, N'Đã vượt giới hạn độ dài mã phiếu đổi trả.', 1;
+        SET @MAPDT = 'PDT' + CASE WHEN @NextNumber < 1000000
+            THEN RIGHT('000000' + CONVERT(VARCHAR(18), @NextNumber), 6)
+            ELSE CONVERT(VARCHAR(18), @NextNumber) END;
 
         SELECT
             @NgayHoaDon = HD.NGAYLAP,

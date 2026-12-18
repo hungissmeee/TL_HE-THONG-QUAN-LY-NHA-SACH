@@ -358,6 +358,26 @@ class BusinessRouteContractTests(unittest.TestCase):
         self.assertEqual(created["discount_rate"], Decimal("10"))
         self.assertFalse(is_admin)
 
+    def test_invoice_rejects_changed_price_vat_or_discount_before_writing(self):
+        service = FakeInvoiceService()
+        with patch.object(invoices, "_service", return_value=service):
+            for price, vat, rate in (("95", "8", "10"), ("100", "5", "10"), ("100", "8", "15")):
+                payload = InvoiceCreate(
+                    cash="250", promotion_code="KM01", expected_discount_rate=rate,
+                    items=[{"product_code": "SP001", "quantity": 2, "expected_price": price, "expected_vat": vat}],
+                )
+                with self.subTest(price=price, vat=vat, rate=rate), self.assertRaises(HTTPException) as raised:
+                    invoices.create_invoice(payload, self.invoice_context())
+                self.assertEqual(raised.exception.status_code, 409)
+                self.assertIsNone(service.created)
+
+    def test_import_and_invoice_quantities_require_json_integers(self):
+        for invalid in (True, 1.5, "1"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                invoices.InvoiceItemWrite(product_code="SP001", quantity=invalid)
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                imports.ImportItemWrite(product_code="SP001", quantity=invalid, price="100")
+
     def test_invoice_create_rejects_employee_without_active_shift(self):
         service = FakeInvoiceService()
         service.get_employee_and_active_shift = lambda username, is_admin=False: (_ for _ in ()).throw(PermissionError("Chưa có ca"))

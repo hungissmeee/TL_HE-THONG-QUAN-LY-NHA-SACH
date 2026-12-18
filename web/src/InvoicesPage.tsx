@@ -21,30 +21,37 @@ function money(v:unknown){return new Intl.NumberFormat("vi-VN",{style:"currency"
 function dateText(v:string){const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString("vi-VN")}
 function iso(d:Date){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function parseCash(raw:string){
- let value=raw.trim().replace(/\s/g,"");
- if(!value)return NaN;
- if(value.includes(".")&&value.includes(",")){
-  if(value.lastIndexOf(",")>value.lastIndexOf("."))value=value.replace(/\./g,"").replace(",",".");
-  else value=value.replace(/,/g,"");
- }else if(value.includes(",")){
-  const parts=value.split(",");
-  value=parts.length>2||parts[parts.length-1].length===3?value.replace(/,/g,""):value.replace(",",".");
- }else if(value.includes(".")){
-  const parts=value.split(".");
-  if(parts.length>2||parts[parts.length-1].length===3)value=value.replace(/\./g,"");
- }
- return Number(value);
+ const value=raw.trim();
+ // Accept both 10.000,50 and 10,000.50. Never discard arbitrary separators.
+ let normalized:string;
+ if(/^\d+(?:[.,]\d{1,2})?$/.test(value))normalized=value.replace(",",".");
+ else if(/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(value))normalized=value.replace(/\./g,"").replace(",",".");
+ else if(/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(value))normalized=value.replace(/,/g,"");
+ else if(/^\d{1,3}(?:\s\d{3})+(?:[.,]\d{1,2})?$/.test(value))normalized=value.replace(/\s/g,"").replace(",",".");
+ else return NaN;
+ const amount=Number(normalized);
+ return amount<1e13?amount:NaN;
 }
-function roundMoney(value:number){return Math.round((value+Number.EPSILON)*100)/100}
+function lineCents(price:unknown,quantity:number){
+ return Math.round(num(price)*100)*quantity;
+}
+function invoiceTotals(lines:number[],rate:number){
+ const subtotalCents=lines.reduce((sum,amount)=>sum+amount,0);
+ // Both price and percentage have two decimal places. Match SQL ROUND and
+ // Decimal.ROUND_HALF_UP even when the exact discount ends in half a cent.
+ const basisPoints=Math.round(rate*100);
+ const discountCents=Number((BigInt(subtotalCents)*BigInt(basisPoints)+5000n)/10000n);
+ return {subtotal:subtotalCents/100,discount:discountCents/100,total:(subtotalCents-discountCents)/100};
+}
 function receiptMoney(value:unknown){return new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(num(value))}
 function allocateLineDiscounts(grossCents:number[],discount:number):number[]{
  const totalCents=grossCents.reduce((sum,value)=>sum+value,0);
  const targetCents=Math.max(0,Math.min(Math.round(discount*100),totalCents));
  if(!totalCents||!targetCents)return grossCents.map(()=>0);
  const shares=grossCents.map((gross,index)=>{
-  const exact=targetCents*gross/totalCents;
-  const cents=Math.floor(exact);
-  return {index,cents,remainder:exact-cents};
+  const weighted=BigInt(targetCents)*BigInt(gross);
+  const cents=Number(weighted/BigInt(totalCents));
+  return {index,cents,remainder:Number(weighted%BigInt(totalCents))};
  });
  let remaining=targetCents-shares.reduce((sum,item)=>sum+item.cents,0);
  const order=[...shares].sort((a,b)=>b.remainder-a.remainder||a.index-b.index);
@@ -60,8 +67,8 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  const [cart,setCart]=useState<Record<string,{product:Product;quantity:number}>>({});
  useEffect(()=>{let live=true;apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)}).catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
  const matches=useMemo(()=>{const q=search.trim().toLocaleLowerCase("vi");return q?(look?.products||[]).filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||"",p.publisher||"",p.authors||"",p.genres||"",p.brand||"",p.brand_origin||""].some(x=>x.toLocaleLowerCase("vi").includes(q))).sort((a,b)=>a.masp.localeCompare(b.masp,"vi",{numeric:true,sensitivity:"base"})):[]},[search,look]);
- const subtotal=Object.values(cart).reduce((s,x)=>s+num(x.product.price)*num(x.quantity),0);
- const rate=num(look?.promotions.find(p=>p.code===promotion)?.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount);
+ const rate=num(look?.promotions.find(p=>p.code===promotion)?.discount_rate);
+ const {subtotal,discount,total}=invoiceTotals(Object.values(cart).map(x=>lineCents(x.product.price,x.quantity)),rate);
  const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
  function add(p:Product){const n=num(cart[p.masp]?.quantity)+1;if(n>Math.min(p.stock,999999)){setError("Không đủ tồn kho: "+p.tensp);return}setError("");setCart(old=>({...old,[p.masp]:{product:p,quantity:n}}));setSearch("")}
  function addFromSearch(){
@@ -93,7 +100,29 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
   }
   return true;
  }
- async function submit(e:FormEvent){e.preventDefault();setError("");if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}if(!validateCart())return;if(!cash.trim()||!Number.isFinite(cashNum)||cashNum<total){setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");return}setSaving(true);try{const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify({items:Object.entries(cart).map(([product_code,x])=>({product_code,quantity:Number(x.quantity)})),promotion_code:promotion||null,cash:cashNum.toFixed(2)})});saved(r.mahd)}catch(e){setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.")}finally{setSaving(false)}}
+ async function submit(e:FormEvent){
+  e.preventDefault();
+  if(saving)return;
+  setError("");
+  if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
+  if(!validateCart())return;
+  if(!Number.isFinite(cashNum)||cashNum<total){
+   setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");
+   return;
+  }
+  setSaving(true);
+  try{
+   const items=Object.entries(cart).map(([product_code,{product,quantity}])=>({
+    product_code,quantity,expected_price:product.price,expected_vat:product.vat,
+   }));
+   const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{
+    method:"POST",body:JSON.stringify({items,promotion_code:promotion||null,expected_discount_rate:rate,cash:cashNum.toFixed(2)}),
+   });
+   saved(r.mahd);
+  }catch(e){
+   setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.");
+  }finally{setSaving(false)}
+ }
  return <section className="pos-page-shell invoice-pos-page" aria-label="Lập hóa đơn"><div className="pos-page-header"><div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div><button type="button" className="secondary-button" onClick={close} disabled={saving}><ArrowLeft size={16}/> Quay lại</button></div><div className="pos-page-content">
  
  {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}>
@@ -110,7 +139,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
    {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td><div className="catalog-cart-product"><img src={productImage(x.product)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{x.product.tensp}{productAttributes(x.product)&&<small>{productAttributes(x.product)}</small>}</span></div></td><td data-label="Đơn giá (đã gồm VAT)">{money(x.product.price)}</td><td data-label="VAT">{num(x.product.vat)}%</td>
     <td data-label="Số lượng"><QuantityInput label={"Số lượng "+code} value={x.quantity}
       max={Math.min(999999,x.product.stock)} disabled={saving} onChange={n=>qty(code,n)}/></td>
-    <td data-label="Thành tiền">{money(num(x.product.price)*x.quantity)}</td>
+    <td data-label="Thành tiền">{money(lineCents(x.product.price,x.quantity)/100)}</td>
     <td className="line-remove"><button type="button" className="small-icon-button" onClick={()=>removeCartLine(code)} aria-label={"Bỏ "+code} title="Bỏ"><X size={15}/></button></td></tr>)}
    {!Object.keys(cart).length&&<tr><td colSpan={7} className="empty-cell">Chưa có sản phẩm trong giỏ hàng.</td></tr>}</tbody></table></div></div>
   </section>
@@ -145,8 +174,10 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  const [data,setData]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState(false),[previewOpen,setPreviewOpen]=useState(false);
  const load=useCallback(async()=>{setLoading(true);try{setData(await apiRequest<Detail>("/api/v1/invoices/"+encodeURIComponent(code)))}catch(e){setError(e instanceof Error?e.message:"Không thể tải chi tiết.")}finally{setLoading(false)}},[code]);
  useEffect(()=>{void load()},[load]);
- const grossLineCents=data?.items.map(item=>Math.round(num(item.price)*item.quantity*100))||[];
- const subtotal=grossLineCents.reduce((sum,value)=>sum+value,0)/100,rate=num(data?.header.discount_rate),discount=roundMoney(subtotal*rate/100),total=roundMoney(subtotal-discount),change=num(data?.header.cash)-total;
+ const grossLineCents=data?.items.map(item=>lineCents(item.price,item.quantity))||[];
+ const rate=num(data?.header.discount_rate);
+ const {subtotal,discount,total}=invoiceTotals(grossLineCents,rate);
+ const change=num(data?.header.cash)-total;
  const lineDiscountCents=allocateLineDiscounts(grossLineCents,discount);
  async function cancel(){setBusy(true);setError("");try{await apiRequest("/api/v1/invoices/"+encodeURIComponent(code)+"/cancel",{method:"POST"});cancelled()}catch(e){setError(e instanceof Error?e.message:"Không thể hủy hóa đơn.")}finally{setBusy(false)}}
  return <>

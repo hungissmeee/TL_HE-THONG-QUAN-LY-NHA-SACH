@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 
 type CatalogKey = "authors" | "genres" | "publishers" | "brands" | "book_categories";
@@ -115,12 +116,21 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
   const [sortKey,setSortKey]=usePersistentState<keyof CatalogItem>("bookhub.pageState.catalogs."+catalogType+".sortKey","code");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.catalogs."+catalogType+".sortDirection","asc");
   const sortedItems=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
   function toggleSort(key:keyof CatalogItem){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
+  const beginRequest=useLatestRequest();
   const load=useCallback(async(term:string)=>{
+    const signal=beginRequest();
     setLoading(true);setError("");
-    try{const result=await apiRequest<CatalogResponse>("/api/v1/catalogs/"+catalogType+"?keyword="+encodeURIComponent(term));setItems(result.items);setPermissions(result.permissions);}
-    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải danh mục.");}
-    finally{setLoading(false);}
-  },[catalogType]);
+    try{
+      const result=await apiRequest<CatalogResponse>("/api/v1/catalogs/"+catalogType+"?keyword="+encodeURIComponent(term),{signal});
+      if(signal.aborted)return;
+      setItems(result.items);
+      setPermissions(result.permissions);
+    }catch(reason){
+      if(!signal.aborted)setError(reason instanceof Error?reason.message:"Không thể tải danh mục.");
+    }finally{
+      if(!signal.aborted)setLoading(false);
+    }
+  },[catalogType,beginRequest]);
   useEffect(()=>{void load(query);},[load]);
   function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
   async function openAdd(){setError("");try{const result=await apiRequest<{code:string}>("/api/v1/catalogs/"+catalogType+"/next-code");setCodePreview(result.code);}catch(reason){setCodePreview("");setError(reason instanceof Error?reason.message:"Không thể tạo mã danh mục dự kiến.");}setAdding(true);}
@@ -147,7 +157,7 @@ export function CatalogPage({catalogType}:{catalogType:CatalogKey}) {
       {permissions.can_add&&<button className="primary-button action-button" onClick={()=>void openAdd()}><Plus size={16}/>Thêm {labels[catalogType].toLowerCase()}</button>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
-    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
+    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, tên hoặc thông tin liên quan..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="table-card">{loading?<Loading/>:<div className="table-scroll"><table className="data-table catalog-list-table"><thead><tr><th><SortHeader label={codeLabels[catalogType]} active={sortKey==="code"} direction={sortDirection} onClick={()=>toggleSort("code")}/></th><th><SortHeader label={nameLabels[catalogType]} active={sortKey==="name"} direction={sortDirection} onClick={()=>toggleSort("name")}/></th>{extraLabels[catalogType]&&<th><SortHeader label={extraLabels[catalogType]} active={sortKey==="extra"} direction={sortDirection} onClick={()=>toggleSort("extra")}/></th>}</tr></thead><tbody>
@@ -557,12 +567,24 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
   const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
   const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
+  const beginRequest=useLatestRequest();
   const load=useCallback(async(term:string)=>{
+    const signal=beginRequest();
     setLoading(true);setError("");
-    try{const [list,rights]=await Promise.all([apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(term)),apiRequest<ProductPermissions>("/api/v1/products/permissions")]);setItems(list.items);setPermissions(rights);}
-    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm.");}
-    finally{setLoading(false);}
-  },[]);
+    try{
+      const [list,rights]=await Promise.all([
+        apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(term),{signal}),
+        apiRequest<ProductPermissions>("/api/v1/products/permissions",{signal}),
+      ]);
+      if(signal.aborted)return;
+      setItems(list.items);
+      setPermissions(rights);
+    }catch(reason){
+      if(!signal.aborted)setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm.");
+    }finally{
+      if(!signal.aborted)setLoading(false);
+    }
+  },[beginRequest]);
   useEffect(() => {
     if (initialCode) {
       setKeyword(initialCode);
@@ -596,7 +618,7 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       {permissions.can_add&&<button className="primary-button action-button" onClick={()=>{setEditing(null);setFormOpen(true);}}><Plus size={16}/>Thêm sản phẩm</button>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
-    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên…" aria-label="Tìm sản phẩm" title="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu"/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
+    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên…" aria-label="Tìm sản phẩm" title="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu"/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="product-mobile-sort">

@@ -21,19 +21,19 @@ const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:
 const legacyAddress={address_id:3,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
   province_id:null,commune:"Phường Hải Châu",ward_id:null,requires_update:true,
   address_detail:"99 Nguyễn Văn Linh",is_default:true,note:"Địa chỉ trước khi sắp xếp"};
-const order={order_code:"DH000001",created_at:"2026-12-14T08:00:00",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
+const order={order_code:"DH000001",created_at:"2026-12-14T15:00:00Z",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
   subtotal:150000,discount:0,shipping_fee:30000,total:180000,
   receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",ward:"Phường Hải Châu",
     address:"12 Nguyễn Văn Linh",province_id:1000017,ward_id:1000101},
   note:null,payment_method:"COD",items:[{product_code:product.product_code,name:product.name,unit_price:150000,vat:0,quantity:1,line_total:150000}],
-  status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T08:00:00"}],
+  status_history:[{previous_status:null,status:"CHO_XAC_NHAN",source:"HE_THONG",updated_by:"STOREFRONT",note:"Đã tiếp nhận",created_at:"2026-12-14T15:00:00Z"}],
   tracking:{
     carrier:"Đội giao hàng Lạc Việt",tracking_code:"LV-000001",
     tracking_url:null,status:"DANG_GIAO",
     delivered_at:null,
     history:[
-      {status:"DA_LAY_HANG",description:"Đơn vị vận chuyển đã lấy hàng",location:"Đà Nẵng",created_at:"2026-12-14T09:00:00"},
-      {status:"DANG_GIAO",description:"Đơn hàng đang trên đường giao",location:"Hải Châu",created_at:"2026-12-14T10:00:00"},
+      {status:"DA_LAY_HANG",description:"Đơn vị vận chuyển đã lấy hàng",location:"Đà Nẵng",created_at:"2026-12-14T16:00:00Z"},
+      {status:"DANG_GIAO",description:"Đơn hàng đang trên đường giao",location:"Hải Châu",created_at:"2026-12-14T17:00:00Z"},
     ],
   }};
 
@@ -292,7 +292,7 @@ async function mockApi(
     setTrackingState:(status:string,description:string)=>{
       currentTrackingStatus=status;
       currentTrackingHistory=[...currentTrackingHistory,{
-        status,description,location:"Hải Châu",created_at:"2026-12-14T11:00:00",
+        status,description,location:"Hải Châu",created_at:"2026-12-14T18:00:00Z",
       }];
     },
     setOrderList:(items:unknown[])=>{orderList.splice(0,orderList.length,...items as Array<Record<string,unknown>>);},
@@ -373,6 +373,7 @@ test("non-book products use generic attributes instead of book metadata",async({
   await expect(page.getByRole("heading",{name:"Bộ bút màu Lạc Việt"})).toBeVisible();
   await expect(page.getByText("Thương hiệu: Lạc Việt")).toBeVisible();
   await expect(page.getByText("Đơn vị tính")).toBeVisible();
+  await expect(page.getByText("01/01/2026",{exact:true})).toBeVisible();
   await expect(page.getByText("ISBN")).toHaveCount(0);
   await expect(page.getByText("Nhà xuất bản")).toHaveCount(0);
 });
@@ -562,9 +563,9 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
   const timeline=page.locator(".delivery-timeline-event");
   await expect(timeline).toHaveCount(3);
-  await expect(timeline.nth(0)).toContainText("10:00 14-12-2026");
-  await expect(timeline.nth(1)).toContainText("09:00 14-12-2026");
-  await expect(timeline.nth(2)).toContainText("08:00 14-12-2026");
+  await expect(timeline.nth(0)).toContainText("00:00 15-12-2026");
+  await expect(timeline.nth(1)).toContainText("23:00 14-12-2026");
+  await expect(timeline.nth(2)).toContainText("22:00 14-12-2026");
   await expect(page.getByText("12 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng",{exact:true})).toBeVisible();
 });
 
@@ -586,7 +587,7 @@ test("order detail and guest lookup display only the public cancellation reason"
   const reason="Sách bị hỏng khi đóng gói. Nhà sách xin lỗi bạn.";
   const item={...order,status:"DA_HUY",payment_method:"VNPAY",payment_status:"CHO_HOAN_TIEN",cancellation_reason:reason,
     tracking:{...order.tracking,carrier:"GHN",status:"DA_HOAN_VE",ghn_status:"cancel",history:[
-      {status:"DA_HOAN_VE",description:"GHN xác nhận hủy",location:null,created_at:"2026-12-14T10:00:00"},
+      {status:"DA_HOAN_VE",description:"GHN xác nhận hủy",location:null,created_at:"2026-12-14T17:00:00Z"},
     ]}};
   await page.route("**/storefront/orders/DH000001",route=>route.fulfill({json:item}));
   await page.route("**/storefront/orders/lookup",route=>route.fulfill({json:{item}}));
@@ -664,7 +665,7 @@ test("customer can complete an order after the internal delivery is confirmed",a
 test("customer order history shows carrier, tracking code and shipment status on desktop and mobile",async({page})=>{
   const apiState=await mockApi(page);
   apiState.setOrderList([{
-    order_code:"DH000001",created_at:"2026-12-14T08:00:00",
+    order_code:"DH000001",created_at:"2026-12-14T15:00:00Z",
     status:"DANG_GIAO",payment_status:"COD_CHO_THU",total:180000,
     line_count:1,payment_method:"COD",
     carrier:"Đội giao hàng Lạc Việt",tracking_code:"LV-000001",
@@ -704,7 +705,7 @@ test("customer order history filters by status and order code and paginates",asy
   const apiState=await mockApi(page);
   apiState.setOrderList(Array.from({length:22},(_,index)=>({
     order_code:"DH"+String(index+1).padStart(6,"0"),
-    created_at:"2026-12-14T08:00:00",
+    created_at:"2026-12-14T15:00:00Z",
     status:index%2===0?"DANG_GIAO":"DA_GIAO",
     payment_status:"COD_CHO_THU",
     total:180000,
@@ -751,7 +752,7 @@ test("customer order history filters by status and order code and paginates",asy
 test("customer can cancel their own unprepared COD order",async({page})=>{
   const apiState=await mockApi(page);
   apiState.setOrderList([{
-    order_code:"DH000001",created_at:"2026-12-14T08:00:00",
+    order_code:"DH000001",created_at:"2026-12-14T15:00:00Z",
     status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",total:180000,
     line_count:1,payment_method:"COD",carrier:null,tracking_code:null,
     tracking_url:null,shipment_status:null,
@@ -783,7 +784,7 @@ test("customer cannot cancel a paid VNPay order",async({page})=>{
   const apiState=await mockApi(page);
   apiState.setOrderState("CHO_XAC_NHAN","THANH_CONG");
   apiState.setOrderList([{
-    order_code:"DH000001",created_at:"2026-12-14T08:00:00",
+    order_code:"DH000001",created_at:"2026-12-14T15:00:00Z",
     status:"CHO_XAC_NHAN",payment_status:"THANH_CONG",total:180000,
     line_count:1,payment_method:"VNPAY",carrier:null,tracking_code:null,
     tracking_url:null,shipment_status:null,
@@ -1244,4 +1245,115 @@ test("global chat works before purchase, with order decisions kept separate", as
   await expect(panel.getByRole("log")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /trả hàng|gửi duyệt/i })).toHaveCount(0);
   await expect(launch).toBeVisible();
+});
+
+test("changing categories cancels an older page of results and failed searches can be retried", async ({page}) => {
+  await mockApi(page);
+  let release!:()=>void;
+  const slowPage=new Promise<void>(resolve=>{release=resolve;});
+  let interrupted=false;
+  page.on("requestfailed",req=>{if(req.url().includes("offset=24"))interrupted=true;});
+  await page.route("**/api/v1/storefront/products?*",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.get("product_type")==="other")return route.fallback();
+    if(params.get("offset")==="24"){
+      await slowPage;
+      return route.fulfill({json:{items:[product]}});
+    }
+    return route.fulfill({json:{items:Array.from({length:24},(_,n)=>({...product,product_code:"SP"+n}))}});
+  });
+  await page.goto("/");
+  const more=page.waitForRequest(req=>req.url().includes("offset=24"));
+  await page.getByRole("button",{name:"Xem thêm sản phẩm"}).click();
+  await more;
+  await page.getByRole("button",{name:/Sản phẩm khác/}).click();
+  await expect(page.getByRole("link",{name:otherProduct.name})).toBeVisible();
+  release();
+  await expect.poll(()=>interrupted).toBe(true);
+  await expect(page.locator(".book-grid a")).toHaveCount(1);
+
+  await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({
+    status:503,json:{detail:"Máy chủ đang bận."},
+  }),{times:1});
+  await page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"}).fill("bút");
+  await expect(page.locator("#store-products").getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Chưa tìm thấy sản phẩm phù hợp")).toHaveCount(0);
+  await page.getByRole("button",{name:"Thử lại"}).click();
+  await expect(page.getByRole("link",{name:otherProduct.name})).toBeVisible();
+});
+
+test("cart load failures are distinct from an empty cart and can be retried", async ({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({
+    status:503,json:{detail:"Không thể tải giỏ hàng."},
+  }),{times:1});
+  await page.goto("/cart");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Giỏ hàng đang trống")).toHaveCount(0);
+  await page.getByRole("button",{name:"Thử lại"}).click();
+  await expect(page.locator(".cart-line-title")).toHaveText(product.name);
+});
+
+test("checkout waits for the quantity entered immediately before clicking", async ({page})=>{
+  await mockApi(page);
+  let quantity=1;
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart(quantity)}));
+  await page.route("**/api/v1/storefront/cart/items/*",async route=>{
+    await pending;
+    quantity=route.request().postDataJSON().quantity;
+    await route.fulfill({json:fullCart(quantity)});
+  });
+  await page.goto("/cart");
+  const input=page.getByRole("spinbutton",{name:"Số lượng "+product.name});
+  await input.fill("4");
+  await page.getByRole("link",{name:"Tiến hành thanh toán"}).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  release();
+  await expect(page).toHaveURL(/\/checkout$/);
+  expect(quantity).toBe(4);
+  await expect(page.locator(".checkout-layout")).toContainText("600.000");
+  for(const width of [320,481,600,740,768]){
+    await page.setViewportSize({width,height:825});
+    const wrap=page.locator(".checkout-product-table-wrap");
+    expect(await wrap.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
+test("a failed quantity update keeps the customer on the cart with the original amount", async ({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  await page.route("**/api/v1/storefront/cart/items/*",route=>route.fulfill({
+    status:409,json:{detail:"Số lượng vượt quá tồn khả dụng."},
+  }));
+  await page.goto("/cart");
+  const input=page.getByRole("spinbutton",{name:"Số lượng "+product.name});
+  await input.fill("6");
+  await page.getByRole("link",{name:"Tiến hành thanh toán"}).click();
+  await expect(page.locator(".cart-summary").getByRole("alert")).toContainText("vượt quá tồn");
+  await expect(input).toHaveValue("1");
+  await expect(page.locator(".cart-total")).toContainText("150.000");
+  await expect(page).toHaveURL(/\/cart$/);
+});
+
+test("a slow account lookup cannot flash guest checkout or overwrite the recipient", async ({page})=>{
+  await mockApi(page);
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  await page.route("**/api/v1/storefront/auth/me",async route=>{
+    await pending;
+    await route.fulfill({json:{authenticated:true,customer:{
+      customer_code:"KH01",full_name:"Nguyễn An",phone:"0912345678",email:"an@example.test",
+    }}});
+  });
+  await page.goto("/checkout");
+  await expect(page.getByText("Đang tải thông tin tài khoản...")).toBeVisible();
+  await expect(page.locator(".checkout-guest-note")).toHaveCount(0);
+  await expect(page.getByText("Giỏ hàng chưa có sản phẩm")).toHaveCount(0);
+  release();
+  await expect(page.getByLabel("Họ và tên người nhận")).toHaveValue("Nguyễn An");
+  await expect(page.locator(".checkout-guest-note")).toHaveCount(0);
 });

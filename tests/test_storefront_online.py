@@ -5,13 +5,14 @@ import secrets
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from backend.routes import storefront
 from backend.routes.storefront import (
     CustomerRegister,
     CustomerPasswordChange,
@@ -46,6 +47,39 @@ from backend.vnpay import (
 
 
 TEST_SIGNING_KEY = secrets.token_hex(32)
+
+
+class StorefrontCartTests(unittest.TestCase):
+    def test_cart_validates_product_code_and_quantity_before_writing(self):
+        for code, quantity in (("  ", 1), ("SP01", True), ("SP01", 0), ("SP01", 51)):
+            with self.subTest(code=code, quantity=quantity), self.assertRaises(ValueError):
+                storefront.CartItemWrite(product_code=code, quantity=quantity)
+
+    def test_failed_cart_read_rolls_back_the_entire_edit(self):
+        item = storefront.CartItemWrite(product_code="SP01", quantity=2)
+        for route, args in (
+            (storefront.get_cart, ()),
+            (storefront.add_cart_item, (item,)),
+            (storefront.update_cart_item, ("SP01", item)),
+            (storefront.remove_cart_item, ("SP01",)),
+        ):
+            connection = Mock()
+            cursor = connection.cursor.return_value
+            cursor.fetchone.return_value = None
+            cursor.rowcount = 1
+            with (
+                self.subTest(route=route.__name__),
+                patch.object(storefront, "_ensure_cart", return_value=7),
+                patch.object(storefront.storefront_catalog, "available_stock", return_value=8),
+                patch.object(storefront.storefront_catalog, "cart_payload", side_effect=RuntimeError("read failed")) as read,
+                patch.object(storefront.logger, "exception"),
+            ):
+                with self.assertRaises((RuntimeError, HTTPException)):
+                    route(*args, session={}, connection=connection)
+                read.assert_called_once_with(cursor, 7)
+                connection.commit.assert_not_called()
+                connection.rollback.assert_called_once_with()
+                cursor.close.assert_called_once_with()
 
 
 class StorefrontSecurityTests(unittest.TestCase):

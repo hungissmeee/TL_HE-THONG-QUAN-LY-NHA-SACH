@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from backend.online_time import as_utc
 from backend.ghn_orders import transaction
 
 
@@ -18,10 +19,6 @@ def window_days() -> int:
     except ValueError:
         return 0
     return days if 1 <= days <= 365 else 0
-
-
-def _utc(value):
-    return value.replace(tzinfo=timezone.utc) if value else None
 
 
 class _Input(BaseModel):
@@ -94,8 +91,8 @@ def return_info(cursor, code, status, shipment, items, *, staff):
     remaining = {item["product_code"]: item["quantity"] for item in items}
     for row in cursor.fetchall():
         if row.MAYC not in requests:
-            entry = {"id": row.MAYC, "created_at": _utc(row.NGAY_YEU_CAU), "reason": row.LY_DO,
-                     "status": row.TRANGTHAI, "reviewed_at": _utc(row.NGAY_DUYET),
+            entry = {"id": row.MAYC, "created_at": as_utc(row.NGAY_YEU_CAU), "reason": row.LY_DO,
+                     "status": row.TRANGTHAI, "reviewed_at": as_utc(row.NGAY_DUYET),
                      "response": row.PHAN_HOI, "items": []}
             if staff:
                 entry.update(created_by=row.MANV_LAP, reviewed_by=row.MANV_DUYET, channel=row.KENH)
@@ -106,7 +103,7 @@ def return_info(cursor, code, status, shipment, items, *, staff):
 
     days = window_days()
     now = datetime.now(timezone.utc)
-    delivered = _utc(shipment["delivered_at"]) if shipment else None
+    delivered = as_utc(shipment["delivered_at"]) if shipment else None
     deadline = None
     blocked = None
     if not days:

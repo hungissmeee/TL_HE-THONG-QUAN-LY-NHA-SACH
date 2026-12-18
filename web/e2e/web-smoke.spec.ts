@@ -938,8 +938,8 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await expect(preview).toHaveCount(0);
   await expect(page.locator(".sidebar")).toBeVisible();
   expect(submitted).toMatchObject({
-    items: [{ product_code: "SP000001", quantity: 1 }],
-    promotion_code: null,
+    items: [{ product_code: "SP000001", quantity: 1, expected_price: 10000, expected_vat: 0 }],
+    promotion_code: null, expected_discount_rate: 0,
     cash: "10000.00",
   });
 
@@ -1130,6 +1130,13 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
 
   await page.goto("/");
   await page.getByRole("button", { name: "Khuyến mãi" }).click();
+  const search = page.getByRole("textbox", { name: "Tìm khuyến mãi" });
+  await expect(search).toBeVisible();
+  for (const width of [851, 1051, 375, 1280]) {
+    await page.setViewportSize({width, height: 844});
+    expect(await search.evaluate(el => el.clientWidth)).toBeGreaterThan(180);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
   await page.getByRole("button", { name: "Thêm khuyến mãi" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Thêm chương trình khuyến mãi" });
@@ -1203,7 +1210,7 @@ test("a manager records a verified VNPay refund only once on a cancelled order",
   const code = "DH-REFUND";
   const base = "/api/v1/online-orders";
   const header = {
-    order_code: code, created_at: "2026-12-14T09:15:00", status: "DA_HUY",
+    order_code: code, created_at: "2026-12-14T17:15:00Z", status: "DA_HUY",
     payment_status: "CHO_HOAN_TIEN", receiver_name: "Khách thử nghiệm",
     subtotal: 150000, discount: 0, shipping_fee: 30000, total: 180000,
   };
@@ -1223,6 +1230,7 @@ test("a manager records a verified VNPay refund only once on a cancelled order",
 
   await page.goto("/");
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await expect(page.getByRole("button", { name: /DH-REFUND/ })).toContainText("00:15");
   await page.getByRole("button", { name: /DH-REFUND/ }).click();
   const dialog = page.getByRole("dialog");
   const confirm = dialog.getByRole("button", { name: "Xác nhận đã hoàn tiền" });
@@ -2028,4 +2036,73 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await expect(dialog.locator(".return-state")).toHaveText("Chờ nhận hàng trả");
   await expect(dialog.getByRole("button", { name: "Duyệt phiếu", exact: true })).toHaveCount(0);
   expect(await dialog.locator(".order-support").last().evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("catalog pages keep separate searches when moving between authors and genres", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/catalogs/**", route => {
+    const url = new URL(route.request().url());
+    const author = url.pathname.endsWith("/authors");
+    const name = author ? "Nguyễn Nhật Ánh" : "Thiếu nhi";
+    const matches = name.includes(url.searchParams.get("keyword") || "");
+    return route.fulfill({ json: {
+      items: matches ? [{ code: author ? "TG01" : "TL01", name, extra: null }] : [],
+      permissions: { can_add: false, can_edit: false, can_delete: false },
+    } });
+  });
+  await page.goto("/");
+  const navigate = async (name: string) => {
+    const menu = page.getByRole("searchbox", { name: "Tìm chức năng" });
+    await menu.fill(name);
+    await menu.press("Enter");
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  };
+  const keyword = page.getByPlaceholder("Tìm theo mã, tên hoặc thông tin liên quan...");
+  await navigate("Tác giả");
+  await keyword.fill("Nhật");
+  await keyword.press("Enter");
+  await expect(page.getByText("Nguyễn Nhật Ánh")).toBeVisible();
+  await navigate("Thể loại");
+  await expect(keyword).toHaveValue("");
+  await expect(page.getByText("Thiếu nhi")).toBeVisible();
+  await keyword.fill("Thiếu");
+  await navigate("Tác giả");
+  await expect(keyword).toHaveValue("Nhật");
+  await expect(page.getByText("Nguyễn Nhật Ánh")).toBeVisible();
+});
+
+
+test("cash register rounds half cents like SQL Server and rejects malformed cash amounts", async ({page}) => {
+  await mockManagerSession(page);
+  let saved: unknown = null;
+  await page.route("**/api/v1/invoices**", route => {
+    if (route.request().url().endsWith("/lookups")) return route.fulfill({json:{
+      employee:{manv:"QL001",tennv:"Quản lý"}, active_shift:null, can_create:true,
+      products:[{masp:"SP01",tensp:"Sách thử",price:"13663.00",stock:5,vat:"8.00",dvt:"Cuốn"}],
+      promotions:[{code:"KM01",name:"Ưu đãi",discount_rate:"7.50"}],
+    }});
+    if (route.request().method()==="POST"){
+      saved=route.request().postDataJSON();
+      return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
+    }
+    return route.fulfill({json:{items:[],permissions:{can_create:true,can_cancel:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Hóa đơn",exact:true}).click();
+  await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
+  const pos=page.locator(".invoice-pos-page");
+  await pos.getByLabel("Tìm sản phẩm").fill("SP01");
+  await pos.getByLabel("Tìm sản phẩm").press("Enter");
+  await pos.getByLabel("Khuyến mãi").selectOption("KM01");
+  await expect(pos.locator(".invoice-grand-total")).toContainText("12.638,27");
+  for(const amount of ["1e6","12.3.456","12.638,27"]){
+    await pos.getByLabel("Tiền khách đưa").fill(amount);
+    await pos.getByRole("button",{name:"Lưu hóa đơn"}).click();
+    if(amount!=="12.638,27"){
+      await expect(pos.getByText("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.")).toBeVisible();
+      expect(saved).toBeNull();
+    }
+  }
+  await expect(pos.getByText("Giá bán đã thay đổi.")).toBeVisible();
+  expect(saved).toMatchObject({cash:"12638.27",expected_discount_rate:7.5,promotion_code:"KM01"});
 });

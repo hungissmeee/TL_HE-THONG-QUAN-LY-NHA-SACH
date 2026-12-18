@@ -28,13 +28,16 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertIn("DATABASE={TestShop};UID={shop};PWD={a}}b;c};", connection_string)
         self.assertEqual(connect.call_args.kwargs, {"timeout": 8, "autocommit": False})
 
-    def test_api_returns_actionable_configuration_message(self):
+    def test_configuration_guidance_is_logged_for_staff_only(self):
         app = create_app()
         app.state.online_db_factory = lambda: (_ for _ in ()).throw(RuntimeError("missing config"))
-        response = TestClient(app).get("/api/v1/storefront/products")
+        with self.assertLogs("bookstore.web.storefront", level="WARNING") as logs:
+            response = TestClient(app).get("/api/v1/storefront/products")
         self.assertEqual(response.status_code, 503)
-        self.assertIn("bookhub_online_api", response.json()["detail"])
-        self.assertIn("rl_OnlineStoreApi", response.json()["detail"])
+        self.assertIn("thử lại", response.json()["detail"])
+        for internal in ("bookhub_online_api", "rl_OnlineStoreApi", "BOOKSTORE_ONLINE_SQL_USER"):
+            self.assertNotIn(internal, response.text)
+            self.assertIn(internal, " ".join(logs.output))
 
     def test_invalid_customer_password_returns_422_not_database_503(self):
         app = create_app()

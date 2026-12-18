@@ -446,7 +446,7 @@ button,input,select,textarea{font-family:inherit}
 .checkout-product-table td strong{color:#b84e42;font-size:14px;font-weight:700}
 .checkout-product-info{min-width:240px;display:flex;align-items:center;gap:13px}
 .checkout-product-info>img,.checkout-product-placeholder{width:52px;height:62px;flex:none;display:grid;place-items:center;object-fit:contain;border:1px solid #f0eeeb;border-radius:3px;background:#faf9f7;color:#9d766d}
-.checkout-product-info>span:last-child{min-width:0;display:flex;flex-direction:column;gap:5px}
+.checkout-product-info>span:last-child{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:5px}
 .checkout-product-info b{color:#35433a;font-size:14px;font-weight:600;line-height:1.45}
 .checkout-product-info small{color:#929a94;font-size:12px}
 .checkout-product-table td[data-label]::before{display:none}
@@ -492,9 +492,7 @@ button,input,select,textarea{font-family:inherit}
   .checkout-total-final{justify-content:space-between}
   .checkout-total-panel>small,.checkout-total-panel>.shop-inline-error,.checkout-footer-actions{grid-column:auto}
 }
-@media(max-width:480px){
-  .checkout-page .checkout-address-fields{grid-template-columns:1fr}
-  .checkout-page .checkout-section-heading h2{font-size:16px}
+@media(max-width:740px){
   .checkout-product-table,.checkout-product-table tbody,.checkout-product-table tr,.checkout-product-table td{display:block;width:100%}
   .checkout-product-table thead{display:none}
   .checkout-product-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:12px 0;border-bottom:1px solid #efeeeb}
@@ -505,6 +503,14 @@ button,input,select,textarea{font-family:inherit}
   .checkout-product-info{min-width:0}
   .checkout-product-info>img,.checkout-product-placeholder{width:46px;height:56px}
   .checkout-product-info b{font-size:13px}
+  .checkout-product-table td[data-label]{overflow-wrap:anywhere}
+}
+@media(min-width:481px) and (max-width:740px){
+  .checkout-product-table tbody tr{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:480px){
+  .checkout-page .checkout-address-fields{grid-template-columns:1fr}
+  .checkout-page .checkout-section-heading h2{font-size:16px}
   .checkout-footer-actions{align-items:stretch;flex-direction:column-reverse}
   .checkout-footer-actions .shop-button{width:100%}
 }

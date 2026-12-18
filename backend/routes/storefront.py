@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from backend.online_time import as_utc
 from backend.online_security import (
     hash_password,
     hash_session_key,
@@ -128,9 +129,9 @@ class CustomerPasswordReset(BaseModel):
 
 
 class CartItemWrite(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     product_code: str = Field(min_length=1, max_length=20)
-    quantity: int = Field(gt=0, le=50)
+    quantity: int = Field(strict=True, gt=0, le=50)
 
 
 class DeliveryLocation(BaseModel):
@@ -300,22 +301,17 @@ def get_online_db(request: Request):
         # Exceptions raised by endpoint code after yield (e.g. RequestValidationError)
         # must be allowed to reach FastAPI unchanged.
         connection = factory()
-    except RuntimeError as exc:
-        logger.warning("Online database configuration is incomplete")
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Phân hệ bán hàng online chưa được cấu hình kết nối cơ sở dữ liệu. "
-                "Hãy tạo SQL Login bookhub_online_api, thêm vào role rl_OnlineStoreApi "
-                "theo hướng dẫn docs/ONLINE_DATABASE_SETUP.md, điền BOOKSTORE_ONLINE_SQL_USER/PASSWORD "
-                "vào file .env rồi khởi động lại backend."
-            ),
-        ) from exc
     except Exception as exc:
-        logger.exception("Không thể kết nối cơ sở dữ liệu storefront")
+        if isinstance(exc, RuntimeError):
+            logger.warning(
+                "Kiểm tra tài khoản bookhub_online_api, role rl_OnlineStoreApi và cấu hình "
+                "BOOKSTORE_ONLINE_SQL_USER/PASSWORD theo docs/ONLINE_DATABASE_SETUP.md."
+            )
+        else:
+            logger.exception("Không thể kết nối cơ sở dữ liệu storefront")
         raise HTTPException(
             status_code=503,
-            detail="Không thể kết nối cơ sở dữ liệu bán hàng online.",
+            detail="Cửa hàng tạm thời chưa sẵn sàng. Vui lòng thử lại sau.",
         ) from exc
 
     try:
@@ -1300,10 +1296,14 @@ def get_store_product(product_key: str, connection=Depends(get_online_db)):
         cursor.close()
 
 
-def _cart_response(cursor, cart_id: int) -> dict:
-    # The Shop replaces its entire cart after every edit, including shipping availability.
+def _commit_cart(connection, cursor, cart_id: int, *, changed: bool) -> dict:
+    if changed:
+        cursor.execute("UPDATE dbo.GIO_HANG SET NGAYCAPNHAT = SYSUTCDATETIME() WHERE MAGH = ?;", cart_id)
+    # Read the new totals while holding the cart lock. A failed read must roll
+    # back the edit too, otherwise retrying an add would increase the quantity twice.
     cart = storefront_catalog.cart_payload(cursor, cart_id)
     cart["ghn_available"] = bool(ghn.configured() and ghn_orders.installed(cursor) and ghn_orders.location_storage_ready(cursor))
+    connection.commit()
     return cart
 
 
@@ -1315,8 +1315,7 @@ def get_cart(
     cursor = connection.cursor()
     try:
         cart_id = _ensure_cart(cursor, session)
-        connection.commit()
-        return _cart_response(cursor, cart_id)
+        return _commit_cart(connection, cursor, cart_id, changed=False)
     except Exception:
         connection.rollback()
         raise
@@ -1344,7 +1343,7 @@ def add_cart_item(
         current = cursor.fetchone()
         new_quantity = payload.quantity + (int(current[0]) if current else 0)
         if new_quantity > 50:
-            raise HTTPException(status_code=422, detail="Mỗi sản phẩm chỉ được đặt tối đa 50 cuốn/lượt.")
+            raise HTTPException(status_code=422, detail="Mỗi sản phẩm chỉ được đặt tối đa 50 đơn vị trong giỏ hàng.")
         if new_quantity > stock:
             raise HTTPException(status_code=409, detail="Số lượng yêu cầu vượt quá tồn kho hiện tại.")
         if current:
@@ -1358,9 +1357,7 @@ def add_cart_item(
                 INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
                 VALUES (?, ?, ?);
             """, cart_id, code, payload.quantity)
-        cursor.execute("UPDATE dbo.GIO_HANG SET NGAYCAPNHAT = SYSUTCDATETIME() WHERE MAGH = ?;", cart_id)
-        connection.commit()
-        return _cart_response(cursor, cart_id)
+        return _commit_cart(connection, cursor, cart_id, changed=True)
     except HTTPException:
         connection.rollback()
         raise
@@ -1396,9 +1393,8 @@ def update_cart_item(
         """, payload.quantity, cart_id, product_code)
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Sản phẩm không có trong giỏ hàng.")
-        connection.commit()
-        return _cart_response(cursor, cart_id)
-    except HTTPException:
+        return _commit_cart(connection, cursor, cart_id, changed=True)
+    except Exception:
         connection.rollback()
         raise
     finally:
@@ -1418,8 +1414,7 @@ def remove_cart_item(
             "DELETE FROM dbo.CHI_TIET_GIO_HANG WHERE MAGH = ? AND MASP = ?;",
             cart_id, product_code,
         )
-        connection.commit()
-        return _cart_response(cursor, cart_id)
+        return _commit_cart(connection, cursor, cart_id, changed=cursor.rowcount > 0)
     except Exception:
         connection.rollback()
         raise
@@ -1783,7 +1778,7 @@ def list_customer_orders(
         return {
             "items": [{
                 "order_code": row[0],
-                "created_at": row[1],
+                "created_at": as_utc(row[1]),
                 "status": row[2],
                 "payment_status": row[3],
                 "total": row[4],
@@ -1895,7 +1890,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
     """, order_code)
     status_history = [{
         "previous_status": x[0], "status": x[1], "source": x[2],
-        "updated_by": None, "note": x[4], "created_at": x[3],
+        "updated_by": None, "note": x[4], "created_at": as_utc(x[3]),
     } for x in cursor.fetchall()]
 
     cursor.execute("""
@@ -1917,19 +1912,19 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         """, int(delivery[0]))
         tracking_history = [{
             "status": x[0], "description": x[1],
-            "location": x[2], "created_at": x[3],
+            "location": x[2], "created_at": as_utc(x[3]),
         } for x in cursor.fetchall()]
         tracking = {
             "carrier": delivery[1],
             "tracking_code": delivery[2],
             "tracking_url": _safe_tracking_url(delivery[3]),
             "status": delivery[4],
-            "delivered_at": delivery[5], "ghn_status": delivery[6],
+            "delivered_at": as_utc(delivery[5]), "ghn_status": delivery[6],
             "history": tracking_history,
         }
 
     return {
-        "order_code": row.MADH, "created_at": row.NGAYDAT,
+        "order_code": row.MADH, "created_at": as_utc(row.NGAYDAT),
         "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
         "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
         "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,

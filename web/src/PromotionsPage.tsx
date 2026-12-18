@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 
 type Promotion = {
@@ -187,18 +188,22 @@ export function PromotionsPage() {
     [items, sortKey, direction],
   );
 
+  const beginRequest = useLatestRequest();
   const load = useCallback(async (term: string, includeInactive: boolean) => {
+    const signal = beginRequest();
     setLoading(true); setError("");
     try {
       const result = await apiRequest<PromotionResponse>(
         "/api/v1/promotions?keyword=" + encodeURIComponent(term) + "&show_inactive=" + String(includeInactive),
+        { signal },
       );
+      if (signal.aborted) return;
       setItems(result.items);
       setCanManage(result.permissions.can_manage);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Không thể tải danh sách khuyến mãi.");
-    } finally { setLoading(false); }
-  }, []);
+      if (!signal.aborted) setError(reason instanceof Error ? reason.message : "Không thể tải danh sách khuyến mãi.");
+    } finally { if (!signal.aborted) setLoading(false); }
+  }, [beginRequest]);
 
   useEffect(() => { void load(keyword.trim(), showInactive); }, [load]);
 
@@ -252,23 +257,24 @@ export function PromotionsPage() {
 
   return <section className="business-page">
     <div className="business-toolbar">
-      <form className="search-bar" onSubmit={search}>
-        <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm theo mã hoặc tên khuyến mãi..."/></div>
-        <button className="secondary-button" type="submit">Tìm kiếm</button>
-        <button type="button" className="text-button" onClick={() => {setKeyword("");void load("",showInactive);}}>Xóa tìm kiếm</button>
-        <label className="muted promotion-inactive"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã ngừng áp dụng</label>
-      </form>
+      <label className="muted promotion-inactive"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã ngừng áp dụng</label>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(keyword.trim(), showInactive)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
         {canManage && <button className="primary-button" onClick={() => void addPromotion()}><Plus size={16}/>Thêm khuyến mãi</button>}
       </div>
     </div>
 
+    <form className="search-bar" onSubmit={search}>
+      <div className="search-input-wrap"><Search size={16}/><input aria-label="Tìm khuyến mãi" maxLength={200} value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm theo mã hoặc tên khuyến mãi..."/></div>
+      <button className="secondary-button" type="submit">Tìm kiếm</button>
+      <button type="button" className="text-button" onClick={() => {setKeyword("");void load("",showInactive);}}>Xóa tìm kiếm</button>
+    </form>
+
     {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
 
     <div className="table-card">
-      <div className="table-footer"><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div>
+      <div className="table-footer promotion-count"><strong>Danh sách khuyến mãi</strong><span>{items.length} chương trình</span></div>
       <div className="table-scroll">
         <table className="data-table promotion-list-table">
           <thead><tr>

@@ -214,7 +214,7 @@ function CarrierFeeDifference({ shipment, agreed }: { shipment: OnlineShipment; 
 }
 
 function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("vi-VN");
+  return new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 }
 
 function waitLabel(since: string, now: number) {

@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/v1/imports", tags=["imports"])
 class ImportItemWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_code: str = Field(min_length=1, max_length=20)
-    quantity: int = Field(gt=0, le=999999)
+    quantity: int = Field(strict=True, gt=0, le=999999)
     price: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     vat: Decimal = Field(default=Decimal("0"), ge=0, le=100, max_digits=5, decimal_places=2)
 

@@ -5525,6 +5525,12 @@ button,input,select,textarea{font-family:inherit}
 }
 
 @media screen {
+  .table-footer.promotion-count {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
   .business-toolbar .promotion-inactive {
     display: flex;
     align-items: center;
