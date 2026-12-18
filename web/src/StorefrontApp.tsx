@@ -451,18 +451,23 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
   const open=draft!==null;
   const showGenre=draft?.productType!=="other";
   const count=[filters.productType,filters.genre].filter(Boolean).length;
+  const total=productTypes.reduce((sum,item)=>sum+item.product_count,0);
 
   useEffect(()=>{panel.current?.scrollIntoView({block:"nearest"});},[open,showGenre]);
   useEffect(()=>{
     if(!open)return;
-    function dismissOutside(event:Event){
+    // Closing on focus or pointer down moves the product link before its click.
+    function dismissOutside(event:MouseEvent){
       if(event.target instanceof Node&&!root.current?.contains(event.target))setDraft(null);
     }
-    document.addEventListener("pointerdown",dismissOutside);
-    document.addEventListener("focusin",dismissOutside);
+    function dismissOnEscape(event:KeyboardEvent){
+      if(event.key==="Escape"){event.preventDefault();close();}
+    }
+    document.addEventListener("click",dismissOutside);
+    document.addEventListener("keydown",dismissOnEscape);
     return()=>{
-      document.removeEventListener("pointerdown",dismissOutside);
-      document.removeEventListener("focusin",dismissOutside);
+      document.removeEventListener("click",dismissOutside);
+      document.removeEventListener("keydown",dismissOnEscape);
     };
   },[open]);
 
@@ -471,9 +476,7 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
     trigger.current?.focus({preventScroll:true});
   }
 
-  return <div className="catalog-filter" ref={root} onKeyDown={e=>{
-    if(open&&e.key==="Escape"){e.preventDefault();close();}
-  }}>
+  return <div className="catalog-filter" ref={root}>
     <button type="button" className="catalog-filter-toggle" ref={trigger} aria-expanded={open}
       aria-controls={open?"catalog-filter-panel":undefined} onClick={()=>setDraft(open?null:filters)}>
       <SlidersHorizontal size={16}/>Bộ lọc
@@ -482,21 +485,26 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
     </button>
     {draft&&<form ref={panel} id="catalog-filter-panel" className="catalog-filter-panel" aria-label="Lọc sản phẩm"
       onSubmit={event=>{event.preventDefault();onApply(draft);close();}}>
-      <label>Loại sản phẩm
-        <select value={draft.productType} onChange={event=>{
-          const productType=event.target.value as CatalogFilters["productType"];
-          setDraft({productType,genre:productType==="other"?"":draft.genre});
-        }}>
-          <option value="">Tất cả sản phẩm</option>
-          {productTypes.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
-        </select>
-      </label>
-      {showGenre&&<label>Thể loại sách
-        <select value={draft.genre} onChange={event=>setDraft({...draft,genre:event.target.value})}>
-          <option value="">Tất cả thể loại</option>
-          {genres.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
-        </select>
-      </label>}
+      <div className="catalog-types" role="group" aria-label="Loại sản phẩm">
+        <button type="button" aria-pressed={!draft.productType} onClick={()=>setDraft({productType:"",genre:""})}>
+          <ShoppingBag size={17}/><span>Tất cả sản phẩm</span><small>{total}</small>
+        </button>
+        {productTypes.map(item=><button key={item.code} type="button" aria-pressed={draft.productType===item.code}
+          onClick={()=>setDraft({productType:item.code,genre:item.code==="other"?"":draft.genre})}>
+          {item.code==="book"?<BookOpen size={17}/>:<Package size={17}/>}
+          <span>{item.name}</span><small>{item.product_count}</small>
+        </button>)}
+      </div>
+      {showGenre&&<div className="catalog-genres" role="group" aria-label="Thể loại sách">
+        <b>Thể loại sách</b>
+        <div className="catalog-genre-list">
+          <button type="button" aria-pressed={!draft.genre} onClick={()=>setDraft({...draft,genre:""})}>Tất cả thể loại</button>
+          {genres.map(item=><button key={item.code} type="button" aria-pressed={draft.genre===item.code}
+            onClick={()=>setDraft({...draft,genre:item.code})}>
+            {item.name}<small>{item.product_count}</small>
+          </button>)}
+        </div>
+      </div>}
       <div className="catalog-filter-actions">
         <button type="button" className="shop-text-button" onClick={()=>{onApply({productType:"",genre:""});close();}}>Xóa bộ lọc</button>
         <button className="shop-button shop-button-primary" type="submit">Áp dụng</button>
@@ -1466,15 +1474,13 @@ function StorefrontApp(){
             {page==="search"
               ?<h1>{keyword?<>Kết quả tìm kiếm cho <span>“{keyword}”</span></>:"Tất cả sản phẩm"}</h1>
               :<h2>{genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>}
-            <div className="catalog-controls">
-              <CatalogFilterMenu filters={filters} productTypes={productTypes} genres={genres} onApply={setFilters}/>
-              <label className="shop-sort"><span>Sắp xếp</span>
-                <select aria-label="Sắp xếp" value={sort} onChange={e=>setSort(e.target.value)}>
-                  <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
-                  <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
-                </select>
-              </label>
-            </div>
+            <CatalogFilterMenu filters={filters} productTypes={productTypes} genres={genres} onApply={setFilters}/>
+            <label className="shop-sort"><span>Sắp xếp</span>
+              <select aria-label="Sắp xếp" value={sort} onChange={e=>setSort(e.target.value)}>
+                <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
+                <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
+              </select>
+            </label>
           </div>
           {loading&&products.length===0?<div className="shop-loading">Đang tải sản phẩm...</div>:
             products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item}/>)}</div>:

@@ -1454,22 +1454,34 @@ test("home keeps type and genre in a single menu and only applies confirmed filt
   await expect(page.locator(".shop-category-section,.shop-type-grid,.shop-genre-list")).toHaveCount(0);
   const toggle=page.getByRole("button",{name:/^Bộ lọc/});
   const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
-  const type=panel.getByLabel("Loại sản phẩm");
-  const genre=panel.getByLabel("Thể loại sách");
+  const types=panel.getByRole("group",{name:"Loại sản phẩm"});
+  const genres=panel.getByRole("group",{name:"Thể loại sách"});
+  const books=types.getByRole("button",{name:/^Sách/});
+  const technology=genres.getByRole("button",{name:/^Công nghệ/});
   await expect(toggle).toHaveAttribute("aria-expanded","false");
   await expect(panel).toBeHidden();
   await toggle.click();
-  await type.selectOption("book");
-  await genre.selectOption("TL01");
+  await expect(types.getByRole("button")).toHaveCount(3);
+  await expect(types.getByRole("button",{name:/Tất cả sản phẩm/})).toContainText("2");
+  await expect(technology).toContainText("1");
+  await expect(panel.locator("select")).toHaveCount(0);
+  await expect.poll(async()=>panel.evaluate(el=>{
+    const bounds=el.getBoundingClientRect();
+    const grid=document.querySelector(".book-grid")!.getBoundingClientRect();
+    const toggle=document.querySelector(".catalog-filter-toggle")!.getBoundingClientRect();
+    return bounds.top>=toggle.bottom&&bounds.bottom<=grid.top&&Math.abs(bounds.width-grid.width)<1;
+  })).toBe(true);
+  await books.click();
+  await technology.click();
   expect(queries).toHaveLength(1);
-  await genre.press("Escape");
+  await technology.press("Escape");
   await expect(panel).toBeHidden();
   await expect(toggle).toBeFocused();
   await toggle.press("Enter");
-  await expect(type).toHaveValue("");
-  await expect(genre).toHaveValue("");
-  await type.selectOption("book");
-  await genre.selectOption("TL01");
+  await expect(types.getByRole("button",{name:/Tất cả sản phẩm/})).toHaveAttribute("aria-pressed","true");
+  await expect(genres.getByRole("button",{name:"Tất cả thể loại"})).toHaveAttribute("aria-pressed","true");
+  await books.click();
+  await technology.click();
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   await expect(panel).toBeHidden();
   await expect(toggle).toContainText("2");
@@ -1478,9 +1490,9 @@ test("home keeps type and genre in a single menu and only applies confirmed filt
   expect(queries.at(-1)?.get("product_type")).toBe("book");
   expect(queries.at(-1)?.get("genre")).toBe("TL01");
   await toggle.click();
-  await expect(genre).toHaveValue("TL01");
-  await type.selectOption("other");
-  await expect(genre).toBeHidden();
+  await expect(technology).toHaveAttribute("aria-pressed","true");
+  await types.getByRole("button",{name:/Sản phẩm khác/}).click();
+  await expect(genres).toBeHidden();
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   await expect(page.getByRole("link",{name:otherProduct.name})).toBeVisible();
   expect(queries.at(-1)?.has("genre")).toBe(false);
@@ -1502,24 +1514,47 @@ test("mobile search filters fit in one row with sort and keep the submitted keyw
   await expect(panel).toBeHidden();
   expect((await toggle.boundingBox())?.y).toBe((await sort.boundingBox())?.y);
   await toggle.click();
-  await expect(panel.getByLabel("Loại sản phẩm")).toHaveValue("book");
-  await expect(panel.getByLabel("Thể loại sách")).toHaveValue("TL01");
+  await expect(panel.getByRole("button",{name:/^Sách/})).toHaveAttribute("aria-pressed","true");
+  await expect(panel.getByRole("button",{name:/^Công nghệ/})).toHaveAttribute("aria-pressed","true");
   await expect(panel).toBeInViewport({ratio:1});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await panel.getByLabel("Loại sản phẩm").selectOption("other");
+  await panel.getByRole("button",{name:/Sản phẩm khác/}).click();
   await page.getByRole("heading",{name:/Kết quả tìm kiếm/}).click();
   await expect(panel).toBeHidden();
   await page.getByRole("searchbox").fill("chưa gửi");
   await sort.selectOption("price_desc");
   await toggle.click();
-  await expect(panel.getByLabel("Thể loại sách")).toHaveValue("TL01");
+  await expect(panel.getByRole("button",{name:/^Công nghệ/})).toHaveAttribute("aria-pressed","true");
   const request=page.waitForRequest(req=>req.url().includes("/products?")&&req.url().includes("product_type=other"));
-  await panel.getByLabel("Loại sản phẩm").selectOption("other");
+  await panel.getByRole("button",{name:/Sản phẩm khác/}).click();
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   const params=new URL((await request).url()).searchParams;
   expect(params.get("keyword")).toBe("sach");
   expect(params.get("sort")).toBe("price_desc");
   expect(params.has("genre")).toBe(false);
+});
+
+test("a long genre list scrolls on mobile without covering products or blocking product links",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/genres",route=>route.fulfill({json:{
+    items:Array.from({length:36},(_,i)=>({code:"TL"+i,name:"Thể loại "+i,product_count:i+1})),
+    product_types:[{code:"book",name:"Sách",product_count:470},{code:"other",name:"Sản phẩm khác",product_count:30}],
+  }}));
+  await page.setViewportSize({width:320,height:740});
+  await page.goto("/?type=book");
+  const toggle=page.getByRole("button",{name:/^Bộ lọc/});
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  await toggle.click();
+  const last=panel.getByRole("button",{name:/^Thể loại 35/});
+  await expect(last).not.toBeInViewport();
+  await last.click();
+  await expect(last).toHaveAttribute("aria-pressed","true");
+  await expect(panel).toBeInViewport({ratio:1});
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  await expect(page.getByRole("heading",{name:"Thể loại 35"})).toBeVisible();
+  await toggle.click();
+  await page.getByRole("link",{name:product.name}).click();
+  await expect(page).toHaveURL(product.url);
 });
 
 test("changing categories cancels an older page of results and failed searches can be retried", async ({page}) => {
@@ -1542,7 +1577,7 @@ test("changing categories cancels an older page of results and failed searches c
   await page.getByRole("button",{name:"Xem thêm sản phẩm"}).click();
   await more;
   await page.getByRole("button",{name:"Bộ lọc"}).click();
-  await page.getByLabel("Loại sản phẩm").selectOption("other");
+  await page.getByRole("button",{name:/Sản phẩm khác/}).click();
   await page.getByRole("button",{name:"Áp dụng"}).click();
   await expect(page.getByRole("link",{name:otherProduct.name})).toBeVisible();
   release();
