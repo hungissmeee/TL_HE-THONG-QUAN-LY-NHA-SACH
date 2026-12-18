@@ -10,7 +10,7 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
   ClipboardList, Gift, Home, LogOut, MapPin, Package, Pencil, PenLine,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
-  Store, Truck, UserRound, X,
+  SlidersHorizontal, Store, Truck, UserRound, X,
 } from "lucide-react";
 
 type Product = {
@@ -74,6 +74,7 @@ function orderItemAttributes(item:OrderDetail["items"][number]):string {
 type Customer = {customer_code:string;full_name:string;email:string;phone:string|null};
 type Genre = {code:string;name:string;product_count:number};
 type ProductTypeOption = {code:"book"|"other";name:string;product_count:number};
+type CatalogFilters = {productType:ProductTypeOption["code"]|"";genre:string};
 type Address = {
   address_id:number;full_name:string;phone:string;province:string;commune:string;
   province_id:number|null;ward_id:number|null;requires_update:boolean;
@@ -440,6 +441,70 @@ function Header({
     </nav>
   </header>;
 }
+function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
+  filters:CatalogFilters;productTypes:ProductTypeOption[];genres:Genre[];onApply:(next:CatalogFilters)=>void;
+}){
+  const [draft,setDraft]=useState<CatalogFilters|null>(null);
+  const root=useRef<HTMLDivElement>(null);
+  const panel=useRef<HTMLFormElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const open=draft!==null;
+  const showGenre=draft?.productType!=="other";
+  const count=[filters.productType,filters.genre].filter(Boolean).length;
+
+  useEffect(()=>{panel.current?.scrollIntoView({block:"nearest"});},[open,showGenre]);
+  useEffect(()=>{
+    if(!open)return;
+    function dismissOutside(event:Event){
+      if(event.target instanceof Node&&!root.current?.contains(event.target))setDraft(null);
+    }
+    document.addEventListener("pointerdown",dismissOutside);
+    document.addEventListener("focusin",dismissOutside);
+    return()=>{
+      document.removeEventListener("pointerdown",dismissOutside);
+      document.removeEventListener("focusin",dismissOutside);
+    };
+  },[open]);
+
+  function close(){
+    setDraft(null);
+    trigger.current?.focus({preventScroll:true});
+  }
+
+  return <div className="catalog-filter" ref={root} onKeyDown={e=>{
+    if(open&&e.key==="Escape"){e.preventDefault();close();}
+  }}>
+    <button type="button" className="catalog-filter-toggle" ref={trigger} aria-expanded={open}
+      aria-controls={open?"catalog-filter-panel":undefined} onClick={()=>setDraft(open?null:filters)}>
+      <SlidersHorizontal size={16}/>Bộ lọc
+      {count>0&&<span>{count}</span>}
+      <ChevronDown size={15}/>
+    </button>
+    {draft&&<form ref={panel} id="catalog-filter-panel" className="catalog-filter-panel" aria-label="Lọc sản phẩm"
+      onSubmit={event=>{event.preventDefault();onApply(draft);close();}}>
+      <label>Loại sản phẩm
+        <select value={draft.productType} onChange={event=>{
+          const productType=event.target.value as CatalogFilters["productType"];
+          setDraft({productType,genre:productType==="other"?"":draft.genre});
+        }}>
+          <option value="">Tất cả sản phẩm</option>
+          {productTypes.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
+        </select>
+      </label>
+      {showGenre&&<label>Thể loại sách
+        <select value={draft.genre} onChange={event=>setDraft({...draft,genre:event.target.value})}>
+          <option value="">Tất cả thể loại</option>
+          {genres.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
+        </select>
+      </label>}
+      <div className="catalog-filter-actions">
+        <button type="button" className="shop-text-button" onClick={()=>{onApply({productType:"",genre:""});close();}}>Xóa bộ lọc</button>
+        <button className="shop-button shop-button-primary" type="submit">Áp dụng</button>
+      </div>
+    </form>}
+  </div>;
+}
+
 function ProductCard({product}:{product:Product}){
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
@@ -714,11 +779,14 @@ function StorefrontApp(){
   const [order,setOrder]=useState<OrderDetail|null>(null);
   const [refreshingOrder,setRefreshingOrder]=useState(false);
   const [sort,setSort]=useState("newest");
-  const [productType,setProductType]=useState<""|"book"|"other">(
-    queryParams.get("type")==="book"||queryParams.get("type")==="other"
-      ?queryParams.get("type") as "book"|"other":""
-  );
-  const [genre,setGenre]=useState(queryParams.get("genre")||"");
+  const [filters,setFilters]=useState<CatalogFilters>(()=>{
+    const type=queryParams.get("type");
+    return {
+      productType:type==="book"||type==="other"?type:"",
+      genre:type==="other"?"":queryParams.get("genre")||"",
+    };
+  });
+  const {productType,genre}=filters;
   const [detailQuantity,setDetailQuantity]=useState(1);
   const [activeImage,setActiveImage]=useState(0);
   const [hasMore,setHasMore]=useState(false);
@@ -1393,48 +1461,19 @@ function StorefrontApp(){
           <div><ShieldCheck size={22}/><span><b>Mua sắm an tâm</b><small>Thông tin đơn hàng minh bạch</small></span></div>
         </section>
         </>}
-        {page==="home"&&<section className="shop-category-section" id="genres">
-          <div className="shop-section-heading"><div><span className="shop-kicker">KHÁM PHÁ DANH MỤC</span><h2>Bạn đang tìm gì?</h2></div></div>
-          <div className="shop-type-grid">
-            <button aria-pressed={!productType} className={!productType?"active":""} onClick={()=>{setProductType("");setGenre("");}}>
-              <span className="shop-type-icon"><ShoppingBag size={22}/></span>
-              <span><b>Tất cả sản phẩm</b><small>Khám phá toàn bộ cửa hàng</small></span>
-              <strong>{productTypes.reduce((total,item)=>total+item.product_count,0)}</strong>
-            </button>
-            {productTypes.map(item=><button key={item.code} aria-pressed={productType===item.code} className={productType===item.code?"active":""}
-              onClick={()=>{setProductType(item.code);setGenre("");}}>
-              <span className="shop-type-icon">{item.code==="book"?<BookOpen size={22}/>:<Package size={22}/>}</span>
-              <span><b>{item.name}</b><small>{item.code==="book"?"Sách theo nhiều thể loại":"Các sản phẩm khác đang kinh doanh"}</small></span>
-              <strong>{item.product_count}</strong>
-            </button>)}
-          </div>
-          {productType!=="other"&&<div className="shop-genre-block">
-            <div className="shop-genre-heading"><b>Thể loại sách</b><span>Chọn nhanh chủ đề bạn yêu thích</span></div>
-            <div className="shop-genre-list"><button aria-pressed={!genre} className={!genre?"active":""} onClick={()=>setGenre("")}>Tất cả thể loại</button>
-              {genres.map(item=><button key={item.code} aria-pressed={genre===item.code} className={genre===item.code?"active":""} onClick={()=>setGenre(item.code)}>{item.name}<small>{item.product_count}</small></button>)}</div>
-          </div>}
-        </section>}
         <section className="shop-products-section" id="store-products">
-          <div className="shop-section-heading shop-products-heading">
-            {page==="search"?<h1>{keyword?<>Kết quả tìm kiếm cho <span>“{keyword}”</span></>:"Tất cả sản phẩm"}</h1>:
-            <div><span className="shop-kicker">GIAN HÀNG LẠC VIỆT</span>
-              <h2>{genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>
-              <p>Chọn một sản phẩm để xem thông tin chi tiết.</p></div>}
+          <div className="shop-products-heading">
+            {page==="search"
+              ?<h1>{keyword?<>Kết quả tìm kiếm cho <span>“{keyword}”</span></>:"Tất cả sản phẩm"}</h1>
+              :<h2>{genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>}
             <div className="catalog-controls">
-            {page==="search"&&<>
-              <select aria-label="Loại sản phẩm" value={productType} onChange={e=>{setProductType(e.target.value as ProductTypeOption["code"]|"");setGenre("");}}>
-                <option value="">Tất cả sản phẩm</option>
-                {productTypes.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
-              </select>
-              {productType!=="other"&&<select aria-label="Thể loại sách" value={genre} onChange={e=>setGenre(e.target.value)}>
-                <option value="">Tất cả thể loại</option>
-                {genres.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
-              </select>}
-            </>}
-            <label className="shop-sort">Sắp xếp<select value={sort} onChange={e=>setSort(e.target.value)}>
-              <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
-              <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
-            </select></label>
+              <CatalogFilterMenu filters={filters} productTypes={productTypes} genres={genres} onApply={setFilters}/>
+              <label className="shop-sort"><span>Sắp xếp</span>
+                <select aria-label="Sắp xếp" value={sort} onChange={e=>setSort(e.target.value)}>
+                  <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
+                  <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
+                </select>
+              </label>
             </div>
           </div>
           {loading&&products.length===0?<div className="shop-loading">Đang tải sản phẩm...</div>:

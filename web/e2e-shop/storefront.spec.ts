@@ -1442,6 +1442,86 @@ test("the shop only searches on submit and uses a separate results page",async({
   await expect(page.locator("h1")).toContainText("Văn học");
 });
 
+test("home keeps type and genre in a single menu and only applies confirmed filters",async({page})=>{
+  await mockApi(page);
+  const queries:URLSearchParams[]=[];
+  page.on("request",req=>{
+    const url=new URL(req.url());
+    if(url.pathname==="/api/v1/storefront/products")queries.push(url.searchParams);
+  });
+  await page.goto("/");
+  await expect(page.getByRole("link",{name:product.name})).toBeVisible();
+  await expect(page.locator(".shop-category-section,.shop-type-grid,.shop-genre-list")).toHaveCount(0);
+  const toggle=page.getByRole("button",{name:/^Bộ lọc/});
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  const type=panel.getByLabel("Loại sản phẩm");
+  const genre=panel.getByLabel("Thể loại sách");
+  await expect(toggle).toHaveAttribute("aria-expanded","false");
+  await expect(panel).toBeHidden();
+  await toggle.click();
+  await type.selectOption("book");
+  await genre.selectOption("TL01");
+  expect(queries).toHaveLength(1);
+  await genre.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await toggle.press("Enter");
+  await expect(type).toHaveValue("");
+  await expect(genre).toHaveValue("");
+  await type.selectOption("book");
+  await genre.selectOption("TL01");
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  await expect(panel).toBeHidden();
+  await expect(toggle).toContainText("2");
+  await expect(page.getByRole("heading",{name:"Công nghệ"})).toBeVisible();
+  await expect.poll(()=>queries.length).toBe(2);
+  expect(queries.at(-1)?.get("product_type")).toBe("book");
+  expect(queries.at(-1)?.get("genre")).toBe("TL01");
+  await toggle.click();
+  await expect(genre).toHaveValue("TL01");
+  await type.selectOption("other");
+  await expect(genre).toBeHidden();
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  await expect(page.getByRole("link",{name:otherProduct.name})).toBeVisible();
+  expect(queries.at(-1)?.has("genre")).toBe(false);
+  await toggle.click();
+  await panel.getByRole("button",{name:"Xóa bộ lọc"}).click();
+  await expect(page.getByRole("link",{name:product.name})).toBeVisible();
+  await expect(toggle).toHaveText("Bộ lọc");
+  expect(queries.at(-1)?.has("product_type")).toBe(false);
+});
+
+test("mobile search filters fit in one row with sort and keep the submitted keyword",async({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:320,height:700});
+  await page.goto("/search?q=sach&type=book&genre=TL01");
+  await expect(page.getByRole("link",{name:product.name})).toBeVisible();
+  const toggle=page.getByRole("button",{name:/^Bộ lọc/});
+  const sort=page.getByLabel("Sắp xếp");
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  await expect(panel).toBeHidden();
+  expect((await toggle.boundingBox())?.y).toBe((await sort.boundingBox())?.y);
+  await toggle.click();
+  await expect(panel.getByLabel("Loại sản phẩm")).toHaveValue("book");
+  await expect(panel.getByLabel("Thể loại sách")).toHaveValue("TL01");
+  await expect(panel).toBeInViewport({ratio:1});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await panel.getByLabel("Loại sản phẩm").selectOption("other");
+  await page.getByRole("heading",{name:/Kết quả tìm kiếm/}).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("searchbox").fill("chưa gửi");
+  await sort.selectOption("price_desc");
+  await toggle.click();
+  await expect(panel.getByLabel("Thể loại sách")).toHaveValue("TL01");
+  const request=page.waitForRequest(req=>req.url().includes("/products?")&&req.url().includes("product_type=other"));
+  await panel.getByLabel("Loại sản phẩm").selectOption("other");
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  const params=new URL((await request).url()).searchParams;
+  expect(params.get("keyword")).toBe("sach");
+  expect(params.get("sort")).toBe("price_desc");
+  expect(params.has("genre")).toBe(false);
+});
+
 test("changing categories cancels an older page of results and failed searches can be retried", async ({page}) => {
   await mockApi(page);
   let release!:()=>void;
@@ -1461,7 +1541,9 @@ test("changing categories cancels an older page of results and failed searches c
   const more=page.waitForRequest(req=>req.url().includes("offset=24"));
   await page.getByRole("button",{name:"Xem thêm sản phẩm"}).click();
   await more;
-  await page.getByRole("button",{name:/Sản phẩm khác/}).click();
+  await page.getByRole("button",{name:"Bộ lọc"}).click();
+  await page.getByLabel("Loại sản phẩm").selectOption("other");
+  await page.getByRole("button",{name:"Áp dụng"}).click();
   await expect(page.getByRole("link",{name:otherProduct.name})).toBeVisible();
   release();
   await expect.poll(()=>interrupted).toBe(true);
