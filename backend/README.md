@@ -189,6 +189,7 @@ Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quả
 | Hộp thư | Khách chỉ thấy hội thoại của mình | `GET /api/v1/chat/conversations` với `keyword`, `pending`, `offset` và `limit` |
 
 - Hộp thư tìm theo tên hoặc mã khách. Dùng `pending=true` để chỉ lấy hội thoại có tin cuối do khách gửi. Kết quả `total` đếm hội thoại khớp bộ lọc, còn `pending` luôn đếm tất cả khách đang chờ trả lời.
+- Trong Admin, mỗi tin nhân viên gửi có `employee_code` và `employee_name`. Hộp thư cũng trả hai trường này khi tin cuối do nhân viên gửi. Mã được ghi theo tài khoản SQL lúc gửi, tên lấy từ hồ sơ hiện tại. API Shop không trả hai trường này. Khi cập nhật cơ sở dữ liệu BookHub hiện có, chạy lại [database/sql_objects.sql](../database/sql_objects.sql) trước khi cập nhật API và giao diện Admin.
 - Shop lấy mã khách từ phiên đăng nhập. Khi gửi, giao diện kèm `X-Chat-Customer` để phát hiện tài khoản thay đổi ở tab khác. Nhân viên chỉ trả lời sau khi khách đã nhắn.
 - Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Mỗi khách gửi tối đa 20 tin/phút. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
 - Dùng **một tiến trình API** như cấu hình mặc định `BOOKSTORE_API_WORKERS=1`. Danh sách kết nối SSE nằm trong tiến trình. Cần bổ sung kênh phát sự kiện dùng chung trước khi chạy nhiều worker hoặc nhiều máy chủ API.

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Inbox, MessagesSquare, RefreshCw, Search, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Inbox, MessagesSquare, RefreshCw, Reply, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
-import { Conversation, staffBase, useChatEvents } from "./SupportChat";
+import { Conversation, staffBase, staffLabel, type StaffSender, useChatEvents } from "./SupportChat";
 import "./customer-messages.css";
 
-type Contact = { customer_code: string; name: string; preview: string; pending: boolean; sent_at: string };
+type Contact = StaffSender & { customer_code: string; name: string; preview: string; pending: boolean; sent_at: string };
 type InboxPage = { items: Contact[]; pending: number; total: number };
 const pageSize = 30;
 const narrow = "(max-width: 760px)";
@@ -120,9 +120,13 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
                   <span className="inbox-row"><strong>{contact.name}</strong>
                     <time dateTime={contact.sent_at}>{day === today ? clock.format(sent) : day}</time>
                   </span>
-                  <span className="inbox-preview">{contact.pending ? "" : "Nhân viên · "}{contact.preview}</span>
+                  <span className="inbox-preview">{contact.preview}</span>
                   <span className="inbox-row"><small>{contact.customer_code}</small>
-                    {contact.pending && <b>Chờ trả lời</b>}
+                    {contact.pending ? <b>Chờ trả lời</b> :
+                      <span className="inbox-author" title={staffLabel(contact)}>
+                        <Reply size={13} aria-label="Đã trả lời"/>
+                        <small>{contact.employee_name?.trim() || contact.employee_code || "Nhân viên"}</small>
+                      </span>}
                   </span>
                 </span>
               </button>;

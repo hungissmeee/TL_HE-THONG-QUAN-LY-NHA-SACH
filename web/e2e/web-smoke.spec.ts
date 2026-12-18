@@ -2074,7 +2074,11 @@ test("staff reply from the dedicated inbox and review returns separately in orde
     shipping_fee: 21800, total: 471800 };
   const items = [{ product_code: "SP01", product_name: "Sách văn học", quantity: 3, unit_price: 150000, line_total: 450000 }];
   const requests: Array<Record<string, unknown>> = [];
-  const messages = [{ id: 1, text: "Hai cuốn sách bị rách bìa.", sender: "customer", sent_at: stamp }];
+  const messages = [
+    { id: 1, text: "Bạn cần hỗ trợ gì ạ?", sender: "staff", sent_at: stamp,
+      employee_code: "NV015", employee_name: "Lê Phương Anh" },
+    { id: 2, text: "Hai cuốn sách bị rách bìa.", sender: "customer", sent_at: stamp },
+  ];
   let lastQueue = "";
   await page.route(url => url.pathname === base, route => {
     lastQueue = new URL(route.request().url()).searchParams.get("queue") || "";
@@ -2091,14 +2095,16 @@ test("staff reply from the dedicated inbox and review returns separately in orde
     const last = messages[messages.length - 1];
     const pending = last.sender === "customer";
     const items = !pending && route.request().url().includes("pending=true") ? [] : [
-      { customer_code: "KH01", name: header.receiver_name, preview: last.text, pending, sent_at: stamp },
+      { customer_code: "KH01", name: header.receiver_name, preview: last.text, pending, sent_at: stamp,
+        employee_code: last.employee_code, employee_name: last.employee_name },
     ];
     return route.fulfill({ json: { items, total: items.length, pending: Number(pending) } });
   });
   await page.route(url => url.pathname === inbox + "/KH01/messages", route => {
     if (route.request().method() === "POST") {
-      messages.push({ id: 2, text: route.request().postDataJSON().text, sender: "staff", sent_at: stamp });
-      return route.fulfill({ json: { id: 2 } });
+      messages.push({ id: 3, text: route.request().postDataJSON().text, sender: "staff", sent_at: stamp,
+        employee_code: manager.user.employee_code, employee_name: manager.user.employee_name });
+      return route.fulfill({ json: { id: 3 } });
     }
     const after = Number(new URL(route.request().url()).searchParams.get("after"));
     return route.fulfill({ json: { customer_code: "KH01", items: messages.filter(m => m.id > after), more: false } });
@@ -2122,11 +2128,22 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await chat.getByRole("button", { name: "Chờ trả lời 1" }).click();
   await chat.getByRole("button", { name: /Nguyễn An/ }).click();
-  await expect(chat.getByRole("log")).toContainText(messages[0].text);
+  const log = chat.getByRole("log");
+  await expect(log).toContainText(messages[1].text);
+  await expect(log.locator(".chat-author")).toHaveText(["Lê Phương Anh · NV015"]);
+  await expect(chat.locator(".inbox-author")).toHaveCount(0);
   await chat.getByRole("textbox", { name: "Tin nhắn" }).fill("Mình sẽ lập phiếu để quản lý xem xét.");
   await chat.getByRole("button", { name: "Gửi", exact: true }).click();
   await expect(chat.getByRole("log")).toContainText("Mình sẽ lập phiếu");
+  await expect(log.locator(".chat-author")).toHaveText(["Lê Phương Anh · NV015", "Quản lý thử nghiệm · QL001"]);
   await expect(chat).toContainText("Đã trả lời tất cả khách hàng.");
+  await chat.getByRole("button", { name: "Tất cả", exact: true }).click();
+  await expect(chat.locator(".inbox-author")).toHaveText("Quản lý thử nghiệm");
+  await expect(log.locator(".chat-author")).toHaveCount(2);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(log.getByText("Quản lý thử nghiệm · QL001")).toBeVisible();
+  expect(await log.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   const queue = page.getByLabel("Việc cần xử lý");
   await expect(queue.locator('option[value="chat"]')).toHaveCount(0);

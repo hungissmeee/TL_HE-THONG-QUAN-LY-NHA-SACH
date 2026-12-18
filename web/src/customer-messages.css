@@ -119,6 +119,9 @@
 .inbox-row time, .inbox-row small { font-size: 11px; color: var(--muted); }
 .inbox-preview { font-size: 13px; color: var(--text-secondary); margin: 5px 0 7px; }
 .inbox-row b { color: var(--lv-red); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.inbox-row > small { flex: none; }
+.inbox-author { display: flex; align-items: center; min-width: 0; gap: 4px; color: var(--muted); }
+.inbox-author svg { flex: none; }
 .inbox-pages { padding: 9px 14px; border-top: 1px solid var(--border); gap: 4px; color: var(--muted); font-size: 12px; }
 .inbox-pages span { margin-right: auto; }
 .inbox-pages button, .inbox-recipient button { width: 30px; height: 30px; border-radius: 7px; }
@@ -144,6 +147,7 @@
 .inbox-thread .chat-log { flex: 1; height: auto; padding: 20px 24px; gap: 13px; font-size: 14px; }
 .inbox-thread .chat-log > button { color: var(--lv-red); font-weight: 600; }
 .inbox-thread .chat-bubble { max-width: min(78%, 580px); padding: 11px 15px; line-height: 1.55; }
+.inbox-thread .chat-author { display: block; margin-bottom: 4px; color: white; font-size: 12px; font-weight: 650; }
 .inbox-thread .chat-compose { padding: 15px 20px 6px; gap: 12px; }
 .inbox-thread .chat-compose textarea { font-size: 14px; }
 .inbox-thread .chat-compose button {

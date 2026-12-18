@@ -54,6 +54,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
                    HAS_PERMS_BY_NAME('dbo.sp_DuyetTraHangOnline', 'OBJECT', 'EXECUTE'),
                    HAS_PERMS_BY_NAME('dbo.YEU_CAU_TRA_HANG_ONLINE', 'OBJECT', 'UPDATE'),
                    HAS_PERMS_BY_NAME('dbo.vw_HopThuHoTro', 'OBJECT', 'SELECT'),
+                   HAS_PERMS_BY_NAME('dbo.vw_TinNhanHoTroNoiBo', 'OBJECT', 'SELECT'),
                    HAS_PERMS_BY_NAME('dbo.TIN_NHAN_HO_TRO', 'OBJECT', 'INSERT')
         """).fetchone()
         case.assertFalse(any(perms))
@@ -68,24 +69,42 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         conversations = staff.get(inbox, params={"pending": True}).json()
         case.assertEqual(conversations["pending"], 1)
         case.assertEqual(conversations["items"][0]["customer_code"], customer_code)
+        case.assertNotIn("employee_code", conversations["items"][0])
     case.assertEqual(shop.get(owner + "/messages").status_code, 404)
     case.assertEqual(warehouse.get(base + "/messages").status_code, 404)
     case.assertEqual(shop.get(chat, params={"before": 5, "after": 1}).status_code, 422)
     case.assertEqual(warehouse.get(thread).json()["items"][0]["sender"], "customer")
     case.assertEqual(manager.get(base).json()["returns"]["requests"], [])
     answer = {"text": "Nhà sách đã tiếp nhận thông tin.", "client_id": "b" * 32}
+    case.assertEqual(warehouse.post(thread, json=dict(answer, employee_code="ci_manager")).status_code, 422)
     replied = warehouse.post(thread, json=answer)
     case.assertEqual(replied.status_code, 200, replied.text)
     case.assertEqual(warehouse.get(inbox + "?pending=true").json()["items"], [])
-    case.assertEqual(manager.get(inbox).json()["items"][0]["preview"], answer["text"])
+    preview = manager.get(inbox).json()["items"][0]
+    case.assertEqual(preview["preview"], answer["text"])
+    case.assertEqual((preview["employee_code"], preview["employee_name"]), ("ci_warehouse", "CI Warehouse"))
     conversation = shop.get(chat)
     case.assertNotIn("ci_warehouse", conversation.text)
-    case.assertEqual(set(conversation.json()["items"][0]), {"id", "text", "sender", "sent_at"})
+    for item in conversation.json()["items"]:
+        case.assertEqual(set(item), {"id", "text", "sender", "sent_at"})
     case.assertEqual([r["sender"] for r in conversation.json()["items"]], ["customer", "staff"])
     newer = shop.get(chat, params={"after": sent.json()["id"]}).json()
     case.assertEqual([r["text"] for r in newer["items"]], [answer["text"]])
     older = shop.get(chat, params={"before": replied.json()["id"]}).json()
     case.assertEqual([r["text"] for r in older["items"]], [message["text"]])
+
+    # A second employee in the same thread must not overwrite the first author's identity.
+    follow_up = manager.post(thread, json={"text": "Mình sẽ kiểm tra thêm.", "client_id": "c" * 32})
+    case.assertEqual(follow_up.status_code, 200, follow_up.text)
+    history = warehouse.get(thread).json()["items"]
+    case.assertNotIn("employee_code", history[0])
+    case.assertEqual([(r["employee_code"], r["employee_name"]) for r in history[1:]],
+                     [("ci_warehouse", "CI Warehouse"), ("ci_manager", "CI Manager")])
+    case.assertEqual(warehouse.get(inbox).json()["items"][0]["employee_code"], "ci_manager")
+    case.assertEqual(manager.get(thread, params={"before": follow_up.json()["id"]}).json()["items"], history[:2])
+    case.assertEqual(warehouse.get(thread, params={"after": replied.json()["id"]}).json()["items"], history[2:])
+    public = shop.get(chat, params={"staff": True, "after": replied.json()["id"]}).json()["items"]
+    case.assertEqual(set(public[0]), {"id", "text", "sender", "sent_at"})
 
     with TestClient(shop.app) as other:
         token = case._current_storefront_csrf(other)

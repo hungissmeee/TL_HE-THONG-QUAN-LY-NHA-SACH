@@ -102,25 +102,33 @@ def inbox(pending: bool = False, keyword: str = Query("", max_length=150),
         """, *params)
         total, waiting = cursor.fetchone()
         cursor.execute(f"""
-            SELECT MAKH, HOTEN, TRICH_DOAN, NGAY_GUI, CHO_TRA_LOI
+            SELECT MAKH, HOTEN, TRICH_DOAN, NGAY_GUI, CHO_TRA_LOI, MANV, TENNV
             FROM dbo.vw_HopThuHoTro WHERE {matches}
             ORDER BY MATIN DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
         """, *params, offset, limit)
         rows = cursor.fetchall()
     return {"total": total, "pending": waiting, "items": [
         {"customer_code": r.MAKH, "name": r.HOTEN, "preview": r.TRICH_DOAN,
-         "sent_at": as_utc(r.NGAY_GUI), "pending": bool(r.CHO_TRA_LOI)} for r in rows
+         "sent_at": as_utc(r.NGAY_GUI), "pending": bool(r.CHO_TRA_LOI), **_employee(r)} for r in rows
     ]}
 
 
-def _messages(db, customer, before, after):
+def _employee(row):
+    if row.MANV is None:
+        return {}
+    return {"employee_code": row.MANV, "employee_name": row.TENNV}
+
+
+def _messages(db, customer, before, after, *, staff=False):
     if before and after:
         raise HTTPException(422, "Chỉ chọn một mốc tin nhắn.")
     direction = "ASC" if after else "DESC"
+    # The storefront SQL user can only read the anonymous view.
+    source = ("MANV, TENNV FROM dbo.vw_TinNhanHoTroNoiBo" if staff
+              else "NHAN_VIEN FROM dbo.vw_TinNhanHoTro")
     with transaction(db) as cursor:
         cursor.execute(f"""
-            SELECT TOP (41) MATIN, NOI_DUNG, NGAY_GUI, NHAN_VIEN
-            FROM dbo.vw_TinNhanHoTro
+            SELECT TOP (41) MATIN, NOI_DUNG, NGAY_GUI, {source}
             WHERE MAKH = ? AND MATIN > ? AND (? = 0 OR MATIN < ?)
             ORDER BY MATIN {direction};
         """, customer, after, before, before)
@@ -128,10 +136,15 @@ def _messages(db, customer, before, after):
     batch = rows[:40]
     if not after:
         batch.reverse()
-    return {"customer_code": customer, "more": len(rows) > 40, "items": [
-        {"id": r.MATIN, "text": r.NOI_DUNG, "sent_at": as_utc(r.NGAY_GUI),
-         "sender": "staff" if r.NHAN_VIEN else "customer"} for r in batch
-    ]}
+    items = []
+    for row in batch:
+        from_staff = row.MANV is not None if staff else row.NHAN_VIEN
+        item = {"id": row.MATIN, "text": row.NOI_DUNG, "sent_at": as_utc(row.NGAY_GUI),
+                "sender": "staff" if from_staff else "customer"}
+        if staff:
+            item.update(_employee(row))
+        items.append(item)
+    return {"customer_code": customer, "more": len(rows) > 40, "items": items}
 
 
 def _send(request, db, customer, payload):
@@ -170,7 +183,7 @@ def customer_send(request: Request, payload: Message, session: dict = Depends(re
 def staff_messages(customer: Customer, before: Cursor = 0, after: Cursor = 0,
                    context: AuthenticatedContext = Depends(get_authenticated_context)):
     require_page(context, "chat")
-    return _messages(context.db.get_connection(), customer, before, after)
+    return _messages(context.db.get_connection(), customer, before, after, staff=True)
 
 
 @router.post("/chat/conversations/{customer}/messages")

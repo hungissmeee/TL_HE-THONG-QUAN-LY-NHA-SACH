@@ -46,14 +46,23 @@ GO
 GRANT SELECT ON dbo.vw_TinNhanHoTro TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;
 GO
 
+-- Chỉ hộp thư nội bộ được đối chiếu người gửi từng tin với hồ sơ nhân viên.
+CREATE OR ALTER VIEW dbo.vw_TinNhanHoTroNoiBo AS
+SELECT T.MAKH, T.MATIN, T.NOI_DUNG, T.NGAY_GUI, T.MANV, N.TENNV
+FROM dbo.TIN_NHAN_HO_TRO T
+LEFT JOIN dbo.NHAN_VIEN N ON N.MANV = T.MANV;
+GO
+GRANT SELECT ON dbo.vw_TinNhanHoTroNoiBo TO rl_QuanLy, rl_NhanVienKho;
+GO
+
 -- Chỉ nhân viên được xem danh sách khách đã nhắn tin.
 CREATE OR ALTER VIEW dbo.vw_HopThuHoTro AS
 SELECT K.MAKH, K.HOTEN, T.MATIN, T.NGAY_GUI, LEFT(T.NOI_DUNG, 120) AS TRICH_DOAN,
-       CASE WHEN T.MANV IS NULL THEN 1 ELSE 0 END AS CHO_TRA_LOI
+       CASE WHEN T.MANV IS NULL THEN 1 ELSE 0 END AS CHO_TRA_LOI, T.MANV, T.TENNV
 FROM dbo.KHACH_HANG K
 CROSS APPLY (
-    SELECT TOP (1) MATIN, NGAY_GUI, NOI_DUNG, MANV
-    FROM dbo.TIN_NHAN_HO_TRO WHERE MAKH = K.MAKH ORDER BY MATIN DESC
+    SELECT TOP (1) MATIN, NGAY_GUI, NOI_DUNG, MANV, TENNV
+    FROM dbo.vw_TinNhanHoTroNoiBo WHERE MAKH = K.MAKH ORDER BY MATIN DESC
 ) T;
 GO
 GRANT SELECT ON dbo.vw_HopThuHoTro TO rl_QuanLy, rl_NhanVienKho;
