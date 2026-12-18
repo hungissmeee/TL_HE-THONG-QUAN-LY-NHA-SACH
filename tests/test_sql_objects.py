@@ -271,6 +271,8 @@ class SqlServerObjectTests(unittest.TestCase):
         names = (
             "sp_BaoCaoBanHangNgay", "sp_BaoCaoDoanhSoTheoKy",
             "sp_BaoCaoDongTien", "sp_BaoCaoDoanhThuTheoCa",
+            "sp_BaoCaoBanTheoKenh", "sp_BaoCaoDonDaGiao", "sp_BaoCaoHangBanChay",
+            "sp_BaoCaoDonHuyOnline", "sp_BaoCaoTraHangOnline",
             "sp_BaoCaoDoanhSoNhanVien", "sp_BaoCaoDoanhSoSanPham",
             "sp_BaoCaoKhuyenMai", "sp_BaoCaoChiTietDoiTra",
             "sp_BaoCaoChiTietNhap", "sp_BaoCaoNhapTheoSanPham",

@@ -102,7 +102,7 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 
 | Thứ tự đề xuất | Hạng mục | Cách nghiệm thu |
 | --- | --- | --- |
-| P2.1 | Báo cáo online và tại quầy, hàng bán chạy, hủy, hoàn và hiệu quả voucher | Đối chiếu từng kênh với chứng từ cùng kỳ theo giờ Việt Nam. Tách doanh thu, phí vận chuyển và tiền thu hộ. Đo tỷ lệ chuyển đổi sau khi thống nhất cách đếm lượt và đơn. |
+| P2.1 | Đã có [báo cáo hai kênh](REPORTS.md), hàng bán chạy, chi tiết đơn đã giao, hủy và yêu cầu trả | Đối chiếu chứng từ theo giờ Việt Nam. Đã tách doanh số, phí vận chuyển và tiền thu hộ. Bổ sung hiệu quả voucher sau P1.5 và tỷ lệ chuyển đổi khi thống nhất cách đếm lượt và đơn. |
 | P2.2 | Đối soát cước sau khi GHN cân lại, sau đó hỗ trợ nhiều kiện | Tra được chênh lệch từng vận đơn. Hai kiện giao khác thời điểm không gây xuất kho hoặc tính COD hai lần. |
 | P2.3 | Truy vấn, phân trang lịch sử, bộ nhớ đệm danh mục và kiểm thử tải | Ghi số liệu trước và sau trên cùng dữ liệu và tải. Kiểm tra lại giá, tồn tại thời điểm đặt hàng. |
 | P2.4 | Tìm kiếm nâng cao, yêu thích, đánh giá sách và gợi ý | Thử với tên có dấu, không dấu và tên bộ truyện. Yêu thích tách theo tài khoản. Chỉ người mua đủ điều kiện được đánh giá. |

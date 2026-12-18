@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from backend.app import AuthenticatedContext, get_authenticated_context
+from backend.online_time import VIETNAM_TIMEZONE
 from backend.routes.common import require_page
 from core.bao_cao.repository import BaoCaoRepository
 from core.bao_cao.service import BaoCaoService
@@ -22,26 +23,28 @@ router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 REPORTS = {
     "daily_sales": {
         "title": "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
-        "method": "daily_sales_report",
-        "headers": ["Mã chứng từ", "Thời gian", "SL sản phẩm", "Doanh thu", "Giảm giá", "Thực thu", "Tiền hoàn", "Doanh thu sau hoàn", "Nhân viên", "Ca", "Trạng thái", "Loại chứng từ"],
+        "method": "daily_sales_report", "today_only": True,
+        "note": "Tại quầy · Hóa đơn hủy chỉ dùng để tra cứu. Tiền hoàn tính theo ngày lập phiếu đổi trả, kể cả khi hóa đơn gốc thuộc kỳ trước.",
+        "headers": ["Mã chứng từ", "Thời gian", "SL bán", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Sau hoàn", "Nhân viên", "Ca", "Trạng thái", "Loại chứng từ"],
         "money_cols": [3, 4, 5, 6, 7], "number_cols": [2], "date_cols": [1],
         "sum_cols": [2, 3, 4, 5, 6, 7], "search": True,
     },
     "sales_time": {
         "title": "BÁO CÁO BÁN HÀNG THEO THỜI GIAN",
         "method": "sales_by_period_report",
+        "note": "Hóa đơn hợp lệ tại quầy theo ngày bán. Phiếu hoàn tính theo ngày xử lý, kể cả hóa đơn gốc thuộc kỳ trước.",
         "headers": ["Thời gian", "SL đơn bán", "Tổng tiền hàng", "Giảm giá HĐ", "Doanh số", "Tiền hoàn", "Doanh số sau hoàn theo kỳ"],
         "money_cols": [2, 3, 4, 5, 6], "number_cols": [1], "date_cols": [0],
         "sum_cols": [1, 2, 3, 4, 5, 6], "period": True,
         "group_headers": [
-            (1, 2, "BÁN HÀNG"),
-            (3, 5, "GIÁ VỐN & HOÀN TRẢ"),
-            (6, 6, "KẾT QUẢ"),
+            (1, 4, "BÁN HÀNG"),
+            (5, 6, "HOÀN TRẢ & KẾT QUẢ"),
         ],
     },
     "sales_employee": {
         "title": "BÁO CÁO BÁN HÀNG THEO NHÂN VIÊN",
         "method": "sales_by_employee_report",
+        "note": "Tiền hoàn tính theo ngày lập phiếu và quy về nhân viên bán hàng trên hóa đơn gốc.",
         "headers": ["Mã NV", "Tên nhân viên", "SL hóa đơn", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn"],
         "money_cols": [3, 4, 5, 6], "number_cols": [2],
         "sum_cols": [2, 3, 4, 5, 6], "search": True,
@@ -49,20 +52,70 @@ REPORTS = {
     "sales_product": {
         "title": "BÁO CÁO BÁN HÀNG THEO SẢN PHẨM",
         "method": "sales_by_product_report",
-        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng bán", "Doanh số bán", "Doanh thu thuần", "Mã vạch", "ISBN", "SL hóa đơn", "SL hoàn tiền", "SL đổi hàng", "Tồn hiện tại"],
+        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng bán", "Tiền hàng", "Sau giảm giá", "Mã vạch", "ISBN", "SL hóa đơn", "SL hoàn tiền", "SL đổi hàng", "Tồn hiện tại"],
         "money_cols": [4, 5], "number_cols": [3, 8, 9, 10, 11],
-        "sum_cols": [3, 4, 5, 8, 9, 10], "search": True,
+        "sum_cols": [3, 4, 5, 9, 10], "search": True,
+        "note": "Doanh số sau giảm chưa trừ hoàn trả. Một hóa đơn có thể chứa nhiều mặt hàng nên không cộng số hóa đơn giữa các dòng.",
     },
     "promotion": {
         "title": "BÁO CÁO HIỆU QUẢ KHUYẾN MÃI",
         "method": "promotion_report",
+        "note": "Hóa đơn tại quầy trong kỳ. Tiền hoàn lũy kế chỉ tính đến hết ngày cuối kỳ. Dòng không áp dụng dùng để so sánh.",
         "headers": ["Mã khuyến mãi", "Tên chương trình", "Tỷ lệ giảm", "SL hóa đơn", "Tiền hàng", "Tiền giảm", "Doanh số", "Tiền hoàn lũy kế", "Còn lại sau hoàn"],
         "money_cols": [4, 5, 6, 7, 8], "number_cols": [3], "percent_cols": [2],
         "sum_cols": [3, 4, 5, 6, 7, 8], "search": True,
     },
+    "cash_flow": {
+        "title": "THU CHI THEO CHỨNG TỪ",
+        "method": "cash_flow_report",
+        "headers": ["Ngày", "Thu bán tại quầy", "Chi nhập hàng", "Hoàn tại quầy", "Tổng chi", "Thu trừ chi"],
+        "money_cols": [1, 2, 3, 4, 5], "sum_cols": [1, 2, 3, 4, 5],
+        "period": True, "date_cols": [0],
+        "note": "Theo ngày hóa đơn, phiếu nhập và phiếu trả. Chưa bao gồm giao dịch Shop và các khoản thu chi ngoài chứng từ.",
+    },
+    "channel_sales": {
+        "title": "DOANH SỐ THEO KÊNH",
+        "method": "channel_sales_report",
+        "headers": ["Ngày", "Kênh", "Số đơn", "Tiền hàng", "Giảm giá", "Doanh số", "Hoàn tiền", "Sau hoàn", "Phí giao hàng", "COD chờ đối soát", "COD đã đối soát"],
+        "date_cols": [0], "period": True, "number_cols": [2],
+        "money_cols": list(range(3, 11)), "sum_cols": list(range(2, 11)),
+        "group_headers": [(2, 7, "BÁN HÀNG"), (8, 10, "VẬN CHUYỂN & THU HỘ")],
+        "note": "Quầy theo ngày bán và ngày hoàn. Shop theo ngày giao thành công. Phí giao và COD tách riêng, không cộng vào doanh số. COD theo trạng thái đối soát hiện tại.",
+    },
+    "online_sales": {
+        "title": "CHI TIẾT ĐƠN SHOP ĐÃ GIAO",
+        "method": "online_sales_report",
+        "headers": ["Mã đơn", "Giao thành công", "SL bán", "Tiền hàng", "Giảm giá", "Doanh số", "Phí giao hàng", "COD chờ đối soát", "COD đã đối soát", "Mã KM"],
+        "search": True, "date_cols": [1], "number_cols": [2],
+        "money_cols": list(range(3, 9)), "sum_cols": list(range(2, 9)),
+        "note": "Tìm theo mã đơn hoặc mã khuyến mãi. Mỗi đơn tính một lần theo ngày giao tại Việt Nam. COD gồm cả phí giao.",
+    },
+    "best_sellers": {
+        "title": "SẢN PHẨM BÁN CHẠY HAI KÊNH",
+        "method": "best_sellers_report",
+        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "SL tại quầy", "SL Shop", "Tổng SL bán", "Tiền hàng tại quầy", "Tiền hàng Shop", "Tổng tiền hàng"],
+        "search": True, "number_cols": [3, 4, 5], "money_cols": [6, 7, 8],
+        "sum_cols": list(range(3, 9)),
+        "note": "Xếp theo số lượng bán trên hóa đơn hợp lệ và đơn Shop đã giao. Tiền hàng trước giảm giá, chưa trừ trả hàng và không gồm phí giao.",
+    },
+    "online_cancellations": {
+        "title": "ĐƠN SHOP ĐÃ HỦY VÀ HOÀN TIỀN",
+        "method": "online_cancellations_report",
+        "headers": ["Mã đơn", "Ngày hủy", "Trị giá đơn", "Hàng hoàn", "Ngày nhập lại", "Chờ hoàn tiền", "Đã hoàn tiền"],
+        "search": True, "date_cols": [1, 4], "money_cols": [2, 5, 6], "sum_cols": [2, 5, 6],
+        "note": "Theo ngày hủy. Trị giá gồm phí giao. Tình trạng nhập lại và hoàn tiền được cập nhật đến hiện tại. Đơn hủy không tính vào doanh số.",
+    },
+    "online_returns": {
+        "title": "YÊU CẦU TRẢ HÀNG SHOP",
+        "method": "online_returns_report",
+        "headers": ["Mã phiếu", "Mã đơn", "Ngày yêu cầu", "Kênh tiếp nhận", "Số mặt hàng", "SL yêu cầu", "Trạng thái", "Ngày xét duyệt"],
+        "search": True, "date_cols": [2, 7], "number_cols": [4, 5], "sum_cols": [4, 5],
+        "note": "Theo ngày lập phiếu. Số lượng yêu cầu gồm cả phiếu bị từ chối. Duyệt yêu cầu chưa làm thay đổi tồn kho hay doanh số.",
+    },
     "revenue": {
         "title": "BÁO CÁO DOANH THU",
         "method": "revenue_report",
+        "note": "Lợi nhuận tại quầy bằng doanh số sau giảm trừ tiền hoàn, giá vốn đã điều chỉnh và giá trị hàng hỏng. Chưa trừ chi phí vận hành.",
         "headers": ["Ngày", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận"],
         "money_cols": [2, 3, 4, 5, 6], "number_cols": [1], "date_cols": [0],
         "sum_cols": [1, 2, 3, 4, 5, 6], "period": True,
@@ -75,6 +128,7 @@ REPORTS = {
     "revenue_by_shift": {
         "title": "BÁO CÁO DOANH THU THEO CA",
         "method": "revenue_by_shift_report",
+        "note": "Theo ngày phát sinh tại quầy. Phiếu đổi trả theo ca của người xử lý tại thời điểm lập phiếu. Nếu thiếu phân công, phiếu thuộc nhóm Chưa xác định.",
         "headers": ["Ngày", "Ca", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận"],
         "money_cols": [3, 4, 5, 6, 7], "number_cols": [2], "date_cols": [0],
         "sum_cols": [2, 3, 4, 5, 6, 7],
@@ -88,7 +142,8 @@ REPORTS = {
     "stock_movement": {
         "title": "BÁO CÁO NHẬP – XUẤT – TỒN KHO",
         "method": "stock_movement_report",
-        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng", "Giá trị*", "Số lượng", "Giá trị", "Số lượng", "Giá trị*", "Số lượng", "Giá trị*"],
+        "note": "Các giá trị đánh dấu * được ước tính theo giá nhập hiện tại.",
+        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Số lượng", "Giá trị*", "Số lượng", "Giá trị", "Số lượng", "Giá trị", "Số lượng", "Giá trị*"],
         "number_cols": [3, 5, 7, 9], "money_cols": [4, 6, 8, 10],
         "sum_cols": list(range(3, 11)), "search": True,
         "group_headers": [
@@ -102,6 +157,7 @@ REPORTS = {
     "stock_card": {
         "title": "BÁO CÁO XUẤT NHẬP TỒN CHI TIẾT (THẺ KHO)",
         "method": "stock_card_report",
+        "note": "Giá trị tồn ước tính theo giá nhập hiện tại. Các dòng được sắp theo thứ tự phát sinh của từng mặt hàng.",
         "headers": ["Mã hàng", "Tên hàng", "Ngày chứng từ", "Số chứng từ", "Loại chứng từ", "Diễn giải", "ĐVT", "Đơn giá", "Số lượng", "Giá trị", "Số lượng", "Giá trị", "Số lượng", "Giá trị*"],
         "number_cols": [8, 10, 12], "money_cols": [7, 9, 11, 13],
         "date_cols": [2], "sum_cols": [8, 9, 10, 11], "search": True,
@@ -116,9 +172,10 @@ REPORTS = {
     "current_inventory": {
         "title": "BÁO CÁO TỒN KHO HIỆN TẠI",
         "method": "current_inventory_report",
-        "headers": ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Số lượng tồn", "Giá trị tồn*", "Giá nhập hiện tại", "Giá bán", "Mã vạch", "Tình trạng"],
-        "money_cols": [5, 6, 7], "number_cols": [0, 4],
-        "sum_cols": [4, 5], "search": True, "stock_filter": True, "no_date": True,
+        "note": "Khả dụng bằng tồn thực tế trừ lượng đang giữ cho đơn Shop còn hiệu lực. Bộ lọc tình trạng áp dụng cho lượng khả dụng. Giá trị tồn tính theo giá nhập hiện tại.",
+        "headers": ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Tồn thực tế", "Giá trị tồn", "Giá nhập hiện tại", "Giá bán", "Mã vạch", "Đang giữ", "Khả dụng", "Tình trạng"],
+        "money_cols": [5, 6, 7], "number_cols": [0, 4, 9, 10],
+        "sum_cols": [4, 5, 9, 10], "search": True, "stock_filter": True, "no_date": True,
     },
     "import_detail": {
         "title": "BÁO CÁO CHI TIẾT NHẬP HÀNG",
@@ -149,25 +206,43 @@ REPORTS = {
         "date_cols": [1], "sum_cols": [5, 6, 7, 8, 9, 10], "search": True,
     },
     "shift": {
-        "title": "BÁO CÁO CA LÀM VIỆC",
-        "method": "shift_report",
+        "title": "BÁO CÁO CUỐI CA", "today_only": True,
+        "note": "Ca đã chốt tính theo ngày kết thúc. Cột Ngày làm ghi ngày mở ca, kể cả ca qua đêm.",
+        "method": "closed_shift_report",
         "headers": ["Mã ca", "Ngày làm", "Ca", "Giờ bắt đầu", "Giờ kết thúc", "Lượt nhân viên đăng ký", "Số hóa đơn", "Số lượng bán", "Doanh số", "Số phiếu đổi trả", "Tiền hoàn", "Tiền đầu ca", "Tiền cuối ca", "Trạng thái"],
         "number_cols": [5, 6, 7, 9], "money_cols": [8, 10, 11, 12],
         "date_cols": [1], "sum_cols": [5, 6, 7, 8, 9, 10],
     },
 }
 
+REPORTS["sales_detail"] = {
+    **REPORTS["daily_sales"], "today_only": False, "title": "CHI TIẾT BÁN HÀNG VÀ ĐỔI TRẢ TẠI QUẦY",
+}
+REPORTS["shift_history"] = {
+    **REPORTS["shift"], "method": "shift_report", "today_only": False, "title": "LỊCH SỬ CA LÀM VIỆC",
+    "note": "Gồm cả ca chưa chốt. Ca qua đêm được tính theo ngày mở ca.",
+}
+
 REPORT_GROUPS = [
     {"title": "BÁO CÁO BÁN HÀNG", "items": [
         {"key": "daily_sales", "title": "Báo cáo cuối ngày"},
+        {"key": "sales_detail", "title": "Chi tiết theo chứng từ"},
         {"key": "sales_time", "title": "Bán hàng theo thời gian"},
         {"key": "sales_employee", "title": "Bán hàng theo nhân viên"},
         {"key": "sales_product", "title": "Bán hàng theo sản phẩm"},
         {"key": "promotion", "title": "Hiệu quả khuyến mãi"},
     ]},
+    {"title": "SHOP VÀ TẠI QUẦY", "items": [
+        {"key": "channel_sales", "title": "Doanh số theo kênh"},
+        {"key": "best_sellers", "title": "Sản phẩm bán chạy"},
+        {"key": "online_sales", "title": "Chi tiết đơn Shop đã giao"},
+        {"key": "online_cancellations", "title": "Đơn hủy và hoàn tiền"},
+        {"key": "online_returns", "title": "Yêu cầu trả hàng Shop"},
+    ]},
     {"title": "BÁO CÁO DOANH THU", "items": [
         {"key": "revenue", "title": "Doanh thu theo thời gian"},
         {"key": "revenue_by_shift", "title": "Doanh thu theo ca"},
+        {"key": "cash_flow", "title": "Thu chi theo chứng từ"},
     ]},
     {"title": "BÁO CÁO HÀNG HÓA / KHO", "items": [
         {"key": "stock_movement", "title": "Báo cáo nhập xuất tồn"},
@@ -184,6 +259,7 @@ REPORT_GROUPS = [
     ]},
     {"title": "BÁO CÁO CA LÀM VIỆC", "items": [
         {"key": "shift", "title": "Báo cáo cuối ca"},
+        {"key": "shift_history", "title": "Lịch sử ca làm việc"},
     ]},
 ]
 
@@ -223,7 +299,6 @@ def _run_report(
     threshold: int,
     status: str,
 ):
-    require_page(context, "report_center")
     definition = _get_report(report_key)
     service = _service(context)
     method = definition["method"]
@@ -234,7 +309,7 @@ def _run_report(
         if start_date is None or end_date is None:
             raise HTTPException(status_code=422, detail="Vui lòng chọn ngày bắt đầu và ngày kết thúc.")
         start, end = start_date.isoformat(), end_date.isoformat()
-        if report_key == "daily_sales":
+        if method == "daily_sales_report":
             return service.daily_sales_report(start, end, None, keyword)
         if definition.get("period"):
             return getattr(service, method)(start, end, period)
@@ -254,8 +329,21 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
     headers = list(definition["headers"])
     if definition.get("period"):
         headers[0] = PERIOD_LABELS[period]
+    rows = rows or []
+    if any(len(row) != len(headers) for row in rows):
+        raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy cập nhật database/sql_objects.sql.")
+    included = rows
+    if definition["method"] == "daily_sales_report":
+        included = [row for row in rows if str(row[10]).strip().casefold() == "hợp lệ"]
+    totals = {
+        column: _json_value(sum((Decimal(str(row[column] or 0)) for row in included), Decimal(0)))
+        for column in definition.get("sum_cols", [])
+    }
     return {
         "key": report_key,
+        "totals": totals,
+        "note": definition.get("note", ""),
+        "today_only": bool(definition.get("today_only")),
         "title": definition["title"],
         "headers": headers,
         "rows": [[_json_value(value) for value in row] for row in (rows or [])],
@@ -281,23 +369,41 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
     output = BytesIO()
     workbook = xlsxwriter.Workbook(output, {"in_memory": True})
     worksheet = workbook.add_worksheet("Bao cao")
-    title_format = workbook.add_format({"bold": True, "font_size": 14})
+    title_format = workbook.add_format({"bold": True, "font_size": 14, "font_color": "#164363"})
+    caption_format = workbook.add_format({"font_color": "#34495E", "text_wrap": True, "valign": "vcenter"})
+    group_format = workbook.add_format({"bold": True, "bg_color": "#164363", "font_color": "white", "align": "center"})
     header_format = workbook.add_format({"bold": True, "bg_color": "#D9E2F3", "border": 1, "text_wrap": True})
     money_format = workbook.add_format({"num_format": "#,##0;[Red]-#,##0"})
-    number_format = workbook.add_format({"num_format": "#,##0.##"})
+    number_format = workbook.add_format({"num_format": "#,##0"})
     percent_format = workbook.add_format({"num_format": '0.00"%"'})
-    date_format = workbook.add_format({"num_format": "dd/mm/yyyy"})
+    period = payload.get("period_value") if payload.get("period") else "day"
+    date_format = workbook.add_format({"num_format": {"month": "mm/yyyy", "year": "yyyy"}.get(period, "dd/mm/yyyy")})
     datetime_format = workbook.add_format({"num_format": "dd/mm/yyyy hh:mm"})
     total_format = workbook.add_format({"bold": True, "top": 1, "num_format": "#,##0;[Red]-#,##0"})
 
-    worksheet.merge_range(0, 0, 0, max(0, len(payload["headers"]) - 1), payload["title"], title_format)
+    last = len(payload["headers"]) - 1
+    worksheet.merge_range(0, 0, 0, last, payload["title"], title_format)
+    worksheet.set_row(0, 24)
+    worksheet.merge_range(1, 0, 1, last, payload.get("caption", ""), caption_format)
+    worksheet.set_row(1, 32)
+    groups = payload.get("group_headers", [])
+    header_row = 3 if groups else 2
+    for group in groups:
+        start, end = group["start"], group["end"]
+        if start == end:
+            worksheet.write_string(2, start, group["label"], group_format)
+        else:
+            worksheet.merge_range(2, start, 2, end, group["label"], group_format)
+    worksheet.set_row(header_row, 30)
     for col, header in enumerate(payload["headers"]):
-        worksheet.write(2, col, header, header_format)
-        width = 18 if col in payload["money_cols"] else min(max(len(str(header)) + 3, 13), 32)
+        worksheet.write_string(header_row, col, header, header_format)
+        width = 21 if col in payload["money_cols"] or col in payload["date_cols"] else min(max(len(header) + 4, 15), 32)
+        if header.startswith(("Mã đơn", "Tên ", "Loại chứng từ", "Mã chứng từ")):
+            width = max(width, 30)
         worksheet.set_column(col, col, width)
 
     rows = payload["rows"]
-    for row_index, row in enumerate(rows, start=3):
+    for row_index, row in enumerate(rows, start=header_row + 1):
         for col, value in enumerate(row):
             fmt = None
             if col in payload["money_cols"]:
@@ -328,17 +434,20 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
                 # from product names, suppliers, or other user-managed text.
                 worksheet.write_string(row_index, col, str(value), fmt)
 
-    total_row = len(rows) + 3
+    total_row = len(rows) + header_row + 1
     if payload["sum_cols"]:
-        total_rows = rows
-        if report_key == "daily_sales":
-            total_rows = [row for row in rows if len(row) > 10 and str(row[10] or "").strip().casefold() == "hợp lệ"]
-        worksheet.write(total_row, 0, "TỔNG CỘNG", total_format)
+        worksheet.write_string(total_row, 0, "TỔNG CỘNG", total_format)
         for col in payload["sum_cols"]:
-            total = sum((Decimal(str(row[col] or 0)) for row in total_rows if len(row) > col), Decimal("0"))
-            worksheet.write_number(total_row, col, float(total), total_format)
-    worksheet.freeze_panes(3, 0)
-    worksheet.autofilter(2, 0, max(2, len(rows) + 2), max(0, len(payload["headers"]) - 1))
+            worksheet.write_number(total_row, col, payload["totals"][col], total_format)
+    if payload.get("note"):
+        worksheet.merge_range(total_row + 2, 0, total_row + 2, last, payload["note"], caption_format)
+        worksheet.set_row(total_row + 2, 36)
+    worksheet.freeze_panes(header_row + 1, 1)
+    if report_key != "stock_card":
+        worksheet.autofilter(header_row, 0, len(rows) + header_row, last)
+    worksheet.set_landscape()
+    worksheet.fit_to_pages(1, 0)
+    worksheet.repeat_rows(0, header_row)
     workbook.close()
     output.seek(0)
     return output
@@ -354,9 +463,35 @@ def _report_parameters(
     threshold: int,
     status: str,
 ):
-    rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status)
+    require_page(context, "report_center")
     definition = _get_report(report_key)
-    return _payload(report_key, definition, rows, period)
+    if definition.get("today_only"):
+        today = datetime.now(VIETNAM_TIMEZONE).date()
+        if period != "day" or (start_date, end_date) not in ((None, None), (today, today)):
+            raise HTTPException(status_code=422, detail="Báo cáo chỉ áp dụng cho hôm nay theo giờ Việt Nam. Hãy tải lại báo cáo.")
+        start_date = end_date = today
+    elif definition.get("no_date"):
+        start_date = end_date = None
+    elif start_date and end_date and (start_date < date(1753, 1, 1) or end_date == date.max):
+        raise HTTPException(status_code=422, detail="Ngày báo cáo nằm ngoài phạm vi hỗ trợ.")
+
+    rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status)
+    payload = _payload(report_key, definition, rows, period)
+    payload["start_date"] = start_date.isoformat() if start_date else None
+    payload["end_date"] = end_date.isoformat() if end_date else None
+    if start_date and end_date:
+        caption = start_date.strftime("%d/%m/%Y")
+        if end_date != start_date:
+            caption += " – " + end_date.strftime("%d/%m/%Y")
+    else:
+        caption = datetime.now(VIETNAM_TIMEZONE).strftime("Tồn kho lúc %H:%M ngày %d/%m/%Y")
+    if definition.get("stock_filter"):
+        label = {"all": "Tất cả", "low": "Sắp hết", "out": "Hết hàng"}[status]
+        caption += f" · {label} · Ngưỡng sắp hết {threshold}"
+    if definition.get("search") and keyword.strip():
+        caption += f" · Từ khóa “{keyword.strip()}”"
+    payload["caption"] = caption + " · Giờ Việt Nam"
+    return payload
 
 
 @router.get("")
@@ -371,6 +506,7 @@ def list_reports(context: AuthenticatedContext = Depends(get_authenticated_conte
                 **item,
                 "search": bool(definition.get("search")),
                 "period": bool(definition.get("period")),
+                "today_only": bool(definition.get("today_only")),
                 "no_date": bool(definition.get("no_date")),
                 "stock_filter": bool(definition.get("stock_filter")),
             })

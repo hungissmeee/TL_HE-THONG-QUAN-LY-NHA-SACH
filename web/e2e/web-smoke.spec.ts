@@ -22,7 +22,7 @@ const reportGroups = {
     {
       title: "BÁO CÁO BÁN HÀNG",
       items: [
-        { key: "daily_sales", title: "Báo cáo cuối ngày", search: true },
+        { key: "daily_sales", title: "Báo cáo cuối ngày", search: true, today_only: true },
         { key: "sales_time", title: "Bán hàng theo thời gian", period: true },
       ],
     },
@@ -38,6 +38,9 @@ const reportGroups = {
 
 const dailySales = {
   key: "daily_sales",
+  start_date: "2026-12-01", end_date: "2026-12-01",
+  caption: "01/12/2026 · Giờ Việt Nam",
+  totals: { 2: 2, 3: 200, 4: 0, 5: 200, 6: 0, 7: 200 },
   title: "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
   headers: [
     "Mã chứng từ", "Thời gian", "SL sản phẩm", "Doanh thu", "Giảm giá",
@@ -176,16 +179,20 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await page.goto("/");
   await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
-  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("this_month");
+  await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
+  await expect(page.locator(".report-filters input[type=date]")).toHaveCount(0);
+  await expect(page.getByLabel("Tổng hợp")).toHaveCount(0);
   await expect(page.getByLabel("Từ khóa")).toBeVisible();
-  await page.getByLabel("Lọc nhanh").selectOption("yesterday");
-  await expect(page.getByLabel("Đến ngày")).not.toHaveValue("");
+  await expect(page.locator(".report-heading")).toContainText("Hôm nay · 01/12/2026");
+  await expect(page.locator(".report-table tfoot td").nth(3)).toHaveText("200 đ");
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
   await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
+  const request = page.waitForRequest(url => url.url().includes("/daily_sales/export.xlsx"));
   await page.getByRole("button", { name: "Xuất Excel" }).click();
+  expect(new URL((await request).url()).search).toBe("?start_date=2026-12-01&end_date=2026-12-01");
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("bookstore_daily_sales.xlsx");
 
@@ -201,7 +208,13 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
   await expect(page.getByLabel("Tình trạng kho")).toBeVisible();
   await reportType.selectOption("stock_movement");
+  await expect(page.getByLabel("Lọc nhanh")).toHaveValue("this_month");
   await expect(page.getByText("Thông tin hàng hóa")).toBeVisible();
+  await page.getByLabel("Lọc nhanh").selectOption("yesterday");
+  await expect(page.getByLabel("Đến ngày")).not.toHaveValue("");
+  await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeDisabled();
+  await page.getByRole("button", { name: "Xem báo cáo" }).click();
+  await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeEnabled();
   await expect(page.getByText("Tồn đầu kỳ")).toBeVisible();
   await expect(page.getByText("Nhập trong kỳ")).toBeVisible();
   const stockTable = page.locator(".report-table-stock-movement");
@@ -2215,4 +2228,97 @@ test("cash register rounds half cents like SQL Server and rejects malformed cash
   }
   await expect(pos.getByText("Giá bán đã thay đổi.")).toBeVisible();
   expect(saved).toMatchObject({cash:"12638.27",expected_discount_rate:7.5,promotion_code:"KM01"});
+});
+
+test("report filters follow the template, Vietnam date and latest request", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.clock.setFixedTime(new Date("2026-12-31T17:05:00Z"));
+  await page.addInitScript(() => {
+    localStorage.setItem("bookhub.pageState.reports.period", JSON.stringify("year"));
+    localStorage.setItem("bookhub.pageState.reports.datePreset", JSON.stringify("this_month"));
+    localStorage.setItem("bookhub.pageState.reports.startDate", JSON.stringify("2021-01-01"));
+    localStorage.setItem("bookhub.pageState.reports.endDate", JSON.stringify("2021-01-05"));
+  });
+  const items = [
+    ...reportGroups.groups[0].items,
+    {key: "shift", title: "Báo cáo cuối ca", today_only: true},
+    {key: "stock_card", title: "Thẻ kho", search: true},
+  ];
+  const requests: URL[] = [];
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/v1/reports", route => route.fulfill({json:{groups:[{title:"Mẫu", items}]}}));
+  await page.route("**/api/v1/reports/**", async route => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    const key = url.pathname.split("/").pop();
+    if (key === "sales_time") await waiting;
+    const data = key === "stock_card" ? {
+      ...dailySales, key, title: "THẺ KHO", headers: Array.from({length:14}, (_, i) => "Cột " + i),
+      rows: [["SP1", "Sách", null, "", "", "Số dư đầu kỳ", "Cuốn", 10000, 0, 0, 0, 0, 7, 70000]],
+      money_cols:[13], number_cols:[12], date_cols:[], sum_cols:[],
+    } : {...dailySales, key, title:key === "shift" ? "CUỐI CA" : "BÁN HÀNG"};
+    await route.fulfill({json:data});
+  });
+  await page.goto("/");
+  await page.getByRole("button", {name:"BÁO CÁO", exact:true}).click();
+  await page.getByRole("button", {name:"Trung tâm báo cáo"}).click();
+  await expect(page.getByText("HD000001")).toBeVisible();
+  expect(requests[0].search).toBe("");
+  await page.getByLabel("Từ khóa").fill("HD");
+  await page.getByLabel("Từ khóa").press("Enter");
+  await expect.poll(() => requests.at(-1)?.search).toBe("?keyword=HD");
+  const type = page.getByLabel("Loại báo cáo");
+  await type.selectOption("sales_time");
+  await expect.poll(() => requests.at(-1)?.search).toBe("?start_date=2027-01-01&end_date=2027-01-01&period=year");
+  await type.selectOption("shift");
+  await expect(page.locator(".report-heading h2")).toHaveText("CUỐI CA");
+  expect(requests.at(-1)?.search).toBe("");
+  await expect(page.locator(".report-filters input")).toHaveCount(0);
+  await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
+  release();
+  await type.selectOption("stock_card");
+  await expect(page.getByLabel("Từ khóa")).toHaveValue("");
+  const opening = page.locator(".stock-card-opening-row");
+  await expect(opening).toContainText("Số dư đầu kỳ");
+  await expect(opening.locator("td").nth(1)).toHaveText("7");
+  await expect(opening.locator("td").last()).toHaveText("70.000 đ");
+});
+
+test("paging and sorting keep full report totals and applied filters for export", async ({page}) => {
+  await mockManagerSession(page);
+  const inventory = {
+    ...dailySales, key:"current_inventory", title:"TỒN KHO", no_date:true, date_cols:[],
+    headers:["STT","Mã hàng","Tên hàng","ĐVT","Tồn thực tế","Giá trị tồn","Giá nhập","Giá bán","Mã vạch","Đang giữ","Khả dụng","Tình trạng"],
+    rows:Array.from({length:101}, (_, i)=>[i+1,"SP"+(i+1),"Sách "+(i+1),"Cuốn",2,300,150,200,"",1,1,"Sắp hết"]),
+    sum_cols:[4,5,9,10], money_cols:[5,6,7], number_cols:[0,4,9,10], totals:{4:202,5:30300,9:101,10:101},
+  };
+  await page.route("**/api/v1/reports", route=>route.fulfill({json:{groups:[reportGroups.groups[1]]}}));
+  await page.route(url=>url.pathname==="/api/v1/reports/current_inventory", route=>route.fulfill({json:inventory}));
+  await page.route("**/api/v1/reports/current_inventory/export.xlsx?*", route=>route.fulfill({
+    contentType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    body:Buffer.from("e2e-xlsx-file"),
+  }));
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  const rows=page.locator(".report-table tbody tr");
+  const footer=page.locator(".report-table tfoot");
+  await expect(rows).toHaveCount(100);
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("SP101");
+  await expect(footer).toContainText("30.300 đ");
+  await page.getByRole("button",{name:/Mã hàng/}).click();
+  await expect(rows).toHaveCount(100);
+  await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await page.getByLabel("Từ khóa").fill("Sách");
+  await page.getByLabel("Tình trạng kho").selectOption("low");
+  const download=page.getByRole("button",{name:"Xuất Excel"});
+  await expect(download).toBeDisabled();
+  await page.getByRole("button",{name:"Xem báo cáo"}).click();
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  const request=page.waitForRequest(req=>req.url().includes("export.xlsx"));
+  await download.click();
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Sách",threshold:"5",status:"low"});
 });

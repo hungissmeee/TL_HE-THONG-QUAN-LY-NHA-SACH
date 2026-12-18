@@ -39,7 +39,7 @@ Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích 
 - **Đổi trả:** tra cứu, xem, lập phiếu, xem trước tiền hoàn và xử lý tồn kho.
 - **Nhân viên:** Admin tìm kiếm, xem, tạo hồ sơ cùng SQL Login, cập nhật vai trò và khóa/mở tài khoản.
 - **Ca làm việc:** xem/đăng ký ca, quản lý lịch, lịch sử, danh sách nhân viên và chốt tiền cuối ca theo quyền.
-- **Trung tâm báo cáo:** 15 mẫu báo cáo bán hàng, doanh thu, kho, nhập hàng, đổi trả và ca làm việc; lọc ngày/từ khóa/kỳ, sắp xếp bảng, tổng cộng và xuất Excel.
+- [**Trung tâm báo cáo**](../docs/REPORTS.md) có 23 mẫu, gồm bán tại quầy và Shop, thu chi, kho, nhập hàng, đổi trả và ca làm việc. Hỗ trợ lọc, sắp xếp, phân trang và xuất Excel.
 - **Tài khoản:** đổi mật khẩu SQL Login từ giao diện, giữ phiên hiện tại sau khi SQL Server xác nhận thành công.
 - **Xác thực:** SQL Login riêng từng nhân viên, cookie session HttpOnly, CSRF token, kiểm tra lại SQL identity/role ở mỗi request và thu hồi session khi đăng xuất hoặc identity bị vô hiệu hóa.
 

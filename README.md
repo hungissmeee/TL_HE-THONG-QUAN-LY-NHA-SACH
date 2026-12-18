@@ -25,7 +25,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
 - Tạo ca làm việc theo ngày, tùy chỉnh giờ bắt đầu/kết thúc, hỗ trợ ca qua đêm; đăng ký và chốt tiền cuối ca.
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
-- Xem 15 mẫu báo cáo bán hàng, doanh thu, kho, nhập hàng, đổi trả và ca làm việc; xuất Excel.
+- Xem [23 mẫu báo cáo và xuất Excel](docs/REPORTS.md) cho bán tại quầy, Shop, thu chi, kho, nhập hàng, đổi trả và ca làm việc.
 
 ### Shop – cửa hàng trực tuyến
 

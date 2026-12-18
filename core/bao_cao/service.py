@@ -117,3 +117,29 @@ class BaoCaoService:
     def shift_report(self, start_date, end_date):
         start, end = self.validate_dates(start_date, end_date)
         return self.repository.shift_report(start, end)
+
+    def closed_shift_report(self, start_date, end_date):
+        start, end = self.validate_dates(start_date, end_date)
+        return self.repository.closed_shift_report(start, end)
+
+    def channel_sales_report(self, start_date, end_date, period="day"):
+        start, end = self.validate_dates(start_date, end_date)
+        if period not in {"day", "month", "year"}:
+            raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
+        return self.repository.channel_sales_report(start, end, period)
+
+    def online_sales_report(self, start_date, end_date, keyword=""):
+        start, end = self.validate_dates(start_date, end_date)
+        return self.repository.online_sales_report(start, end, self._keyword(keyword))
+
+    def best_sellers_report(self, start_date, end_date, keyword=""):
+        start, end = self.validate_dates(start_date, end_date)
+        return self.repository.best_sellers_report(start, end, self._keyword(keyword))
+
+    def online_cancellations_report(self, start_date, end_date, keyword=""):
+        start, end = self.validate_dates(start_date, end_date)
+        return self.repository.online_cancellations_report(start, end, self._keyword(keyword))
+
+    def online_returns_report(self, start_date, end_date, keyword=""):
+        start, end = self.validate_dates(start_date, end_date)
+        return self.repository.online_returns_report(start, end, self._keyword(keyword))

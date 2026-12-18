@@ -3406,6 +3406,40 @@ GO
    ========================================================= */
 
 
+-- Tách ngày phát sinh phiếu trả khỏi ngày bán. Không gán cho ca bán cũ.
+CREATE OR ALTER VIEW dbo.vw_PhieuTraTheoCa
+AS
+SELECT P.MAPDT, P.MAHD, P.MANV, P.NGAY_DOI_TRA, P.TONG_TIEN_HOAN, X.MACA
+FROM dbo.PHIEU_DOI_TRA P
+OUTER APPLY (
+    SELECT TOP (1) C.MACA
+    FROM dbo.LAMCA L
+    JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA
+    WHERE L.MANV = P.MANV AND P.NGAY_DOI_TRA >= C.StartAt AND P.NGAY_DOI_TRA < C.EndAt
+    ORDER BY C.StartAt DESC, C.MACA
+) X;
+GO
+
+-- Một dòng mỗi chứng từ, kể cả khi hóa đơn được trả nhiều lần.
+CREATE OR ALTER VIEW dbo.vw_ChungTuBanTaiQuay
+AS
+SELECT HD.MAHD AS MA_CT, HD.MAHD, HD.NGAYLAP AS NGAY, HD.MANV, HD.MACA, HD.TRANGTHAI,
+       COALESCE(T.SL, 0) AS SL, COALESCE(T.TIEN, 0) AS TIEN_HANG,
+       CAST(ROUND(COALESCE(T.TIEN, 0) * COALESCE(KM.TYLEGIAM, 0) / 100.0, 2) AS DECIMAL(28,2)) AS GIAM,
+       CAST(0 AS DECIMAL(28,2)) AS HOAN, 1 AS BAN
+FROM dbo.HOA_DON HD
+LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
+OUTER APPLY (
+    SELECT SUM(CONVERT(BIGINT, CT.SOLUONG)) AS SL,
+           CAST(SUM(CT.SOLUONG * CT.DONGIA) AS DECIMAL(28,2)) AS TIEN
+    FROM dbo.CHI_TIET_HOA_DON CT WHERE CT.MAHD = HD.MAHD
+) T
+UNION ALL
+SELECT P.MAPDT, P.MAHD, P.NGAY_DOI_TRA, P.MANV, P.MACA, 1,
+       0, 0, 0, P.TONG_TIEN_HOAN, 0
+FROM dbo.vw_PhieuTraTheoCa P;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanHangNgay
     @TuNgay DATE,
     @DenNgay DATE,
@@ -3417,52 +3451,25 @@ BEGIN
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54001, N'Khoảng ngày báo cáo bán hàng không hợp lệ.', 1;
 
-    ;WITH InvoiceLines AS (
-        SELECT HD.MAHD, HD.NGAYLAP, HD.MANV, HD.MACA,
-            HD.TRANGTHAI,
-            COALESCE(NV.TENNV, HD.MANV, N'') AS TENNV,
-            C.SOCA,
-            COALESCE(SUM(CT.SOLUONG), 0) AS SO_LUONG,
-            COALESCE(SUM(COALESCE(CT.DONGIA, 0)
-                * COALESCE(CT.SOLUONG, 0)), 0) AS TIEN_HANG,
-            COALESCE(KM.TYLEGIAM, 0) AS TYLEGIAM
-        FROM dbo.HOA_DON HD
-        LEFT JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-        LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
-        LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
-        LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-        WHERE HD.NGAYLAP >= @TuNgay
-          AND HD.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
-          AND (@MANV IS NULL OR HD.MANV = @MANV)
-        GROUP BY HD.MAHD, HD.NGAYLAP, HD.MANV, HD.MACA,
-                 HD.TRANGTHAI, NV.TENNV, C.SOCA, KM.TYLEGIAM
-    ),
-    ReturnHeaders AS (
-        SELECT MAHD, SUM(COALESCE(TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
-        FROM dbo.PHIEU_DOI_TRA
-        GROUP BY MAHD
-    )
-    SELECT I.MAHD, I.NGAYLAP, I.SO_LUONG, I.TIEN_HANG,
-        ROUND(I.TIEN_HANG * I.TYLEGIAM / 100.0, 2) AS TIEN_GIAM,
-        CASE WHEN I.TRANGTHAI = 1
-            THEN I.TIEN_HANG - ROUND(I.TIEN_HANG * I.TYLEGIAM / 100.0, 2)
-            ELSE 0 END AS THUC_THU,
-        COALESCE(RH.TIEN_HOAN, 0),
-        CASE WHEN I.TRANGTHAI = 1
-            THEN I.TIEN_HANG - ROUND(I.TIEN_HANG * I.TYLEGIAM / 100.0, 2)
-                 - COALESCE(RH.TIEN_HOAN, 0) ELSE 0 END AS DOANH_THU_SAU_HOAN,
-        I.TENNV,
-        CASE WHEN I.SOCA IS NULL THEN N'—' ELSE CONCAT(N'Ca ', I.SOCA) END,
-        CASE WHEN I.TRANGTHAI = 1 THEN N'Hợp lệ' ELSE N'Đã hủy' END,
-        N'Bán hàng'
-    FROM InvoiceLines I
-    LEFT JOIN ReturnHeaders RH ON RH.MAHD = I.MAHD
-    WHERE @TuKhoa IS NULL OR @TuKhoa = N''
-       OR I.MAHD LIKE N'%' + @TuKhoa + N'%'
-       OR I.TENNV LIKE N'%' + @TuKhoa + N'%'
-       OR I.MANV LIKE N'%' + @TuKhoa + N'%'
-       OR CONVERT(NVARCHAR(20), I.MACA) LIKE N'%' + @TuKhoa + N'%'
-    ORDER BY I.NGAYLAP DESC, I.MAHD DESC;
+    SELECT T.MA_CT, T.NGAY, T.SL, T.TIEN_HANG, T.GIAM,
+        CASE WHEN T.TRANGTHAI = 1 THEN T.TIEN_HANG - T.GIAM ELSE 0 END, T.HOAN,
+        CASE WHEN T.TRANGTHAI = 1 THEN T.TIEN_HANG - T.GIAM - T.HOAN ELSE 0 END,
+        COALESCE(NV.TENNV, T.MANV, N''),
+        CASE WHEN C.SOCA IS NULL THEN N'—' ELSE CONCAT(N'Ca ', C.SOCA) END,
+        CASE WHEN T.TRANGTHAI = 1 THEN N'Hợp lệ' ELSE N'Đã hủy' END,
+        CASE WHEN T.BAN = 1 THEN N'Bán hàng' ELSE CONCAT(N'Đổi trả · ', T.MAHD) END
+    FROM dbo.vw_ChungTuBanTaiQuay T
+    LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = T.MANV
+    LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = T.MACA
+    WHERE T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
+      AND (@MANV IS NULL OR T.MANV = @MANV)
+      AND (@TuKhoa IS NULL OR @TuKhoa = N''
+           OR T.MA_CT LIKE N'%' + @TuKhoa + N'%'
+           OR T.MAHD LIKE N'%' + @TuKhoa + N'%'
+           OR NV.TENNV LIKE N'%' + @TuKhoa + N'%'
+           OR T.MANV LIKE N'%' + @TuKhoa + N'%'
+           OR CONVERT(NVARCHAR(20), T.MACA) LIKE N'%' + @TuKhoa + N'%')
+    ORDER BY T.NGAY DESC, T.MA_CT DESC;
 END;
 GO
 
@@ -3478,59 +3485,15 @@ BEGIN
     IF @NhomTheo NOT IN ('day', 'month', 'year')
         THROW 54003, N'Kiểu nhóm thời gian phải là day, month hoặc year.', 1;
 
-    ;WITH InvoiceTotals AS (
-        SELECT HD.MAHD, HD.NGAYLAP, HD.TRANGTHAI,
-            CASE @NhomTheo
-                WHEN 'month' THEN DATEFROMPARTS(YEAR(HD.NGAYLAP), MONTH(HD.NGAYLAP), 1)
-                WHEN 'year' THEN DATEFROMPARTS(YEAR(HD.NGAYLAP), 1, 1)
-                ELSE CAST(HD.NGAYLAP AS DATE)
-            END AS KY,
-            COALESCE(KM.TYLEGIAM, 0) AS TYLEGIAM,
-            COALESCE(SUM(COALESCE(CT.DONGIA, 0)
-                * COALESCE(CT.SOLUONG, 0)), 0) AS TIEN_HANG
-        FROM dbo.HOA_DON HD
-        LEFT JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-        LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-        WHERE HD.NGAYLAP >= @TuNgay
-          AND HD.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
-        GROUP BY HD.MAHD, HD.NGAYLAP, HD.TRANGTHAI, KM.TYLEGIAM
-    ),
-    Sales AS (
-        SELECT KY,
-            COUNT(CASE WHEN TRANGTHAI = 1 THEN 1 END) AS SO_HOA_DON,
-            SUM(CASE WHEN TRANGTHAI = 1 THEN TIEN_HANG ELSE 0 END) AS TIEN_HANG,
-            SUM(CASE WHEN TRANGTHAI = 1
-                THEN ROUND(TIEN_HANG * TYLEGIAM / 100.0, 2) ELSE 0 END) AS TIEN_GIAM,
-            SUM(CASE WHEN TRANGTHAI = 1
-                THEN TIEN_HANG - ROUND(TIEN_HANG * TYLEGIAM / 100.0, 2)
-                ELSE 0 END) AS DOAN_SO
-        FROM InvoiceTotals
-        GROUP BY KY
-    ),
-    ReturnHeaders AS (
-        SELECT
-            CASE @NhomTheo
-                WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), MONTH(NGAY_DOI_TRA), 1)
-                WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), 1, 1)
-                ELSE CAST(NGAY_DOI_TRA AS DATE)
-            END AS KY,
-            SUM(COALESCE(TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
-        FROM dbo.PHIEU_DOI_TRA
-        WHERE NGAY_DOI_TRA >= @TuNgay
-          AND NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
-        GROUP BY CASE @NhomTheo
-            WHEN 'month' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), MONTH(NGAY_DOI_TRA), 1)
-            WHEN 'year' THEN DATEFROMPARTS(YEAR(NGAY_DOI_TRA), 1, 1)
-            ELSE CAST(NGAY_DOI_TRA AS DATE)
-        END
-    )
-    SELECT COALESCE(S.KY, H.KY), COALESCE(S.SO_HOA_DON, 0),
-        COALESCE(S.TIEN_HANG, 0), COALESCE(S.TIEN_GIAM, 0),
-        COALESCE(S.DOAN_SO, 0), COALESCE(H.TIEN_HOAN, 0),
-        COALESCE(S.DOAN_SO, 0) - COALESCE(H.TIEN_HOAN, 0)
-    FROM Sales S
-    FULL OUTER JOIN ReturnHeaders H ON H.KY = S.KY
-    ORDER BY 1;
+    SELECT K.KY, SUM(T.BAN), SUM(T.TIEN_HANG), SUM(T.GIAM),
+        SUM(T.TIEN_HANG - T.GIAM), SUM(T.HOAN), SUM(T.TIEN_HANG - T.GIAM - T.HOAN)
+    FROM dbo.vw_ChungTuBanTaiQuay T
+    CROSS APPLY (VALUES (CASE @NhomTheo
+        WHEN 'month' THEN DATEFROMPARTS(YEAR(T.NGAY), MONTH(T.NGAY), 1)
+        WHEN 'year' THEN DATEFROMPARTS(YEAR(T.NGAY), 1, 1)
+        ELSE CAST(T.NGAY AS DATE) END)) K(KY)
+    WHERE T.TRANGTHAI = 1 AND T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
+    GROUP BY K.KY ORDER BY K.KY;
 END;
 GO
 
@@ -3659,7 +3622,7 @@ BEGIN
     ),
     ReturnDetails AS (
         SELECT CAST(PDT.NGAY_DOI_TRA AS DATE) AS NGAY,
-            HD.MACA, C.SOCA,
+            PDT.MACA, C.SOCA,
             SUM(CASE WHEN ISNULL(CTDT.TINHTRANGHANG, 1) = 0
                 THEN COALESCE(CTDT.SOLUONG, 0) * COALESCE(CTHD.GIAVON, 0)
                 ELSE 0 END) AS GT_HANG_HONG,
@@ -3675,26 +3638,24 @@ BEGIN
                        THEN COALESCE(CTDT.SOLUONG, 0) * COALESCE(CTHD.GIAVON, 0)
                        ELSE 0 END
             ) AS DIEU_CHINH_GIA_VON
-        FROM dbo.PHIEU_DOI_TRA PDT
-        INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
-        LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
+        FROM dbo.vw_PhieuTraTheoCa PDT
+        LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = PDT.MACA
         INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
         INNER JOIN dbo.CHI_TIET_HOA_DON CTHD
-            ON CTHD.MAHD = HD.MAHD AND CTHD.MASP = CTDT.MASP
+            ON CTHD.MAHD = PDT.MAHD AND CTHD.MASP = CTDT.MASP
         WHERE PDT.NGAY_DOI_TRA >= @TuNgay
           AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
-        GROUP BY CAST(PDT.NGAY_DOI_TRA AS DATE), HD.MACA, C.SOCA
+        GROUP BY CAST(PDT.NGAY_DOI_TRA AS DATE), PDT.MACA, C.SOCA
     ),
     Refunds AS (
         SELECT CAST(PDT.NGAY_DOI_TRA AS DATE) AS NGAY,
-            HD.MACA, C.SOCA,
+            PDT.MACA, C.SOCA,
             SUM(COALESCE(PDT.TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
-        FROM dbo.PHIEU_DOI_TRA PDT
-        INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
-        LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
+        FROM dbo.vw_PhieuTraTheoCa PDT
+        LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = PDT.MACA
         WHERE PDT.NGAY_DOI_TRA >= @TuNgay
           AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
-        GROUP BY CAST(PDT.NGAY_DOI_TRA AS DATE), HD.MACA, C.SOCA
+        GROUP BY CAST(PDT.NGAY_DOI_TRA AS DATE), PDT.MACA, C.SOCA
     ),
     Periods AS (
         SELECT NGAY, MACA, SOCA FROM Sales
@@ -3893,7 +3854,9 @@ BEGIN
     ),
     Returns AS (
         SELECT MAHD, SUM(COALESCE(TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
-        FROM dbo.PHIEU_DOI_TRA GROUP BY MAHD
+        FROM dbo.PHIEU_DOI_TRA
+        WHERE NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
+        GROUP BY MAHD
     ),
     Sales AS (
         SELECT I.MAKM, I.TENKM, I.TYLEGIAM, COUNT(*) AS SO_HD,
@@ -4071,15 +4034,17 @@ BEGIN
         SP.GIA_TRI_TON,
         SP.GIANHAP, SP.GIABAN,
         COALESCE(SP.BARCODE, N''),
-        CASE WHEN @Nguong = 5 THEN SP.TINH_TRANG
-             WHEN SP.SLTON = 0 THEN N'Hết hàng'
-             WHEN SP.SLTON <= @Nguong THEN N'Sắp hết' ELSE N'Còn hàng' END
+        COALESCE(H.GIU, 0), K.KHA_DUNG,
+        CASE WHEN K.KHA_DUNG <= 0 THEN N'Hết hàng'
+             WHEN K.KHA_DUNG <= @Nguong THEN N'Sắp hết' ELSE N'Còn hàng' END
     FROM dbo.vw_TinhHinhTonKho SP
+    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
+    CROSS APPLY (VALUES (SP.SLTON - COALESCE(H.GIU, 0))) K(KHA_DUNG)
     WHERE SP.IS_DELETED = 0
       AND (
           @TrangThai = 'all'
-          OR (@TrangThai = 'low' AND SP.SLTON > 0 AND SP.SLTON <= @Nguong)
-          OR (@TrangThai = 'out' AND SP.SLTON = 0)
+          OR (@TrangThai = 'low' AND K.KHA_DUNG > 0 AND K.KHA_DUNG <= @Nguong)
+          OR (@TrangThai = 'out' AND K.KHA_DUNG <= 0)
       )
       AND (@TuKhoa IS NULL OR @TuKhoa = N''
            OR SP.MASP LIKE N'%' + @TuKhoa + N'%'
@@ -4157,23 +4122,17 @@ GROUP BY CT.MASP, HD.NGAYLAP, HD.MAHD
 UNION ALL
 
 SELECT CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT,
-    N'Phiếu đổi trả', N'Đối trừ hàng trả / xuất hàng đổi',
-    CAST(0 AS BIGINT), CAST(0 AS DECIMAL(18, 2)),
-    SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
-             THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-      - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
-                 THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END),
-    (
-        SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 1
-                 THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-        - SUM(CASE WHEN CTDT.HINH_THUC_XU_LY = 0 AND CTDT.TINHTRANGHANG = 1
-                   THEN COALESCE(CTDT.SOLUONG, 0) ELSE 0 END)
-    ) * COALESCE(CTHD.GIAVON, 0)
+    N'Phiếu đổi trả',
+    CASE WHEN CTDT.HINH_THUC_XU_LY = 1 THEN N'Xuất hàng đổi'
+         WHEN CTDT.TINHTRANGHANG = 1 THEN N'Nhập lại hàng trả' ELSE N'Hàng hỏng không nhập lại' END,
+    CASE WHEN CTDT.TINHTRANGHANG = 1 THEN CTDT.SOLUONG ELSE 0 END,
+    CASE WHEN CTDT.TINHTRANGHANG = 1 THEN CTDT.SOLUONG * CTHD.GIAVON ELSE 0 END,
+    CASE WHEN CTDT.HINH_THUC_XU_LY = 1 THEN CTDT.SOLUONG ELSE 0 END,
+    CASE WHEN CTDT.HINH_THUC_XU_LY = 1 THEN CTDT.SOLUONG * CTHD.GIAVON ELSE 0 END
 FROM dbo.PHIEU_DOI_TRA PDT
 INNER JOIN dbo.CHI_TIET_DOI_TRA CTDT ON CTDT.MAPDT = PDT.MAPDT
 INNER JOIN dbo.CHI_TIET_HOA_DON CTHD
     ON CTHD.MAHD = PDT.MAHD AND CTHD.MASP = CTDT.MASP
-GROUP BY CTDT.MASP, PDT.NGAY_DOI_TRA, PDT.MAPDT, CTHD.GIAVON
 
 UNION ALL
 SELECT G.MASP, DATEADD(hour, 7, G.NGAYCAPNHAT), G.MADH,
@@ -4209,7 +4168,7 @@ BEGIN
     ),
     MovementSummary AS (
         SELECT M.MASP,
-            SUM(CASE WHEN M.NGAY < B.START_DATE THEN M.SL_NHAP - M.SL_XUAT ELSE 0 END) AS TON_DAU,
+            SUM(CASE WHEN M.NGAY >= B.START_DATE THEN M.SL_NHAP - M.SL_XUAT ELSE 0 END) AS BIEN_DONG,
             SUM(CASE WHEN M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE THEN M.SL_NHAP ELSE 0 END) AS SL_NHAP,
             SUM(CASE WHEN M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE THEN M.GT_NHAP ELSE 0 END) AS GT_NHAP,
             SUM(CASE WHEN M.NGAY >= B.START_DATE AND M.NGAY < B.END_EXCLUSIVE THEN M.SL_XUAT ELSE 0 END) AS SL_XUAT,
@@ -4219,15 +4178,17 @@ BEGIN
         GROUP BY M.MASP
     )
     SELECT SP.MASP, COALESCE(SP.TENSP, N''), COALESCE(SP.DVT, N''),
-        COALESCE(M.TON_DAU, 0),
-        COALESCE(M.TON_DAU, 0) * COALESCE(SP.GIANHAP, 0),
+        O.TON_DAU,
+        O.TON_DAU * COALESCE(SP.GIANHAP, 0),
         COALESCE(M.SL_NHAP, 0), COALESCE(M.GT_NHAP, 0),
         COALESCE(M.SL_XUAT, 0), COALESCE(M.GT_XUAT, 0),
-        COALESCE(M.TON_DAU, 0) + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0),
-        (COALESCE(M.TON_DAU, 0) + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0))
+        O.TON_DAU + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0),
+        (O.TON_DAU + COALESCE(M.SL_NHAP, 0) - COALESCE(M.SL_XUAT, 0))
             * COALESCE(SP.GIANHAP, 0)
     FROM dbo.SAN_PHAM SP
     LEFT JOIN MovementSummary M ON M.MASP = SP.MASP
+    -- Lùi từ số dư hiện tại để giữ cả tồn khởi tạo không có phiếu nhập.
+    CROSS APPLY (VALUES (SP.SLTON - COALESCE(M.BIEN_DONG, 0))) O(TON_DAU)
     WHERE (COALESCE(SP.IS_DELETED, 0) = 0 OR M.MASP IS NOT NULL)
       AND (@TuKhoa IS NULL OR @TuKhoa = N''
            OR SP.MASP LIKE N'%' + @TuKhoa + N'%'
@@ -4253,12 +4214,12 @@ BEGIN
     ),
     Opening AS (
         SELECT SP.MASP,
-            COALESCE(SUM(CASE WHEN M.NGAY < B.START_DATE
+            SP.SLTON - COALESCE(SUM(CASE WHEN M.NGAY >= B.START_DATE
                 THEN M.SL_NHAP - M.SL_XUAT ELSE 0 END), 0) AS TON_DAU
         FROM dbo.SAN_PHAM SP
         CROSS JOIN Bounds B
         LEFT JOIN dbo.vw_BienDongKho M ON M.MASP = SP.MASP
-        GROUP BY SP.MASP
+        GROUP BY SP.MASP, SP.SLTON
     ),
     PeriodMovements AS (
         SELECT M.*
@@ -4298,12 +4259,7 @@ BEGIN
             COALESCE(SP.IS_DELETED, 0) = 0
             OR EXISTS (SELECT 1 FROM dbo.vw_BienDongKho M WHERE M.MASP = SP.MASP)
         )
-          AND EXISTS (
-              SELECT 1
-              FROM PeriodMovements PM
-              WHERE PM.MASP = SP.MASP
-                AND NULLIF(LTRIM(RTRIM(CONVERT(NVARCHAR(100), PM.CHUNG_TU))), N'') IS NOT NULL
-          )
+          AND (O.TON_DAU <> 0 OR EXISTS (SELECT 1 FROM PeriodMovements PM WHERE PM.MASP = SP.MASP))
 
         UNION ALL
 
@@ -4337,60 +4293,206 @@ GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoCaLamViec
     @TuNgay DATE,
-    @DenNgay DATE
+    @DenNgay DATE,
+    @CuoiCa BIT = 0
 AS
 BEGIN
     SET NOCOUNT ON;
     IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
         THROW 54018, N'Khoảng ngày báo cáo ca làm việc không hợp lệ.', 1;
 
-    ;WITH InvoiceTotals AS (
-        SELECT HD.MAHD, HD.MACA,
-            COALESCE(SUM(CT.SOLUONG), 0) AS SL_BAN,
-            COALESCE(SUM(COALESCE(CT.DONGIA, 0) * COALESCE(CT.SOLUONG, 0)), 0) AS TIEN_HANG,
-            COALESCE(KM.TYLEGIAM, 0) AS TYLEGIAM
-        FROM dbo.HOA_DON HD
-        LEFT JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
-        LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
-        WHERE HD.TRANGTHAI = 1
-          AND HD.NGAYLAP >= @TuNgay
-          AND HD.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
-        GROUP BY HD.MAHD, HD.MACA, KM.TYLEGIAM
+    ;WITH Shifts AS (
+        SELECT MACA, NGAYLAM, SOCA, TGMO, TGDONG, TMDAUCA, TMCUOICA
+        FROM dbo.vw_ThongTinCaLamViec
+        WHERE (@CuoiCa = 0 AND NGAYLAM BETWEEN @TuNgay AND @DenNgay)
+           OR (@CuoiCa = 1 AND TMCUOICA IS NOT NULL AND EndAt >= @TuNgay
+               AND EndAt < DATEADD(DAY, 1, @DenNgay))
     ),
-    Sales AS (
-        SELECT MACA, COUNT(*) AS SO_HD, SUM(SL_BAN) AS SL_BAN,
-            SUM(TIEN_HANG - ROUND(TIEN_HANG * TYLEGIAM / 100.0, 2)) AS DOAN_SO
-        FROM InvoiceTotals GROUP BY MACA
+    Totals AS (
+        SELECT T.MACA, SUM(T.BAN) AS SO_HD, SUM(T.SL) AS SL_BAN,
+               SUM(T.TIEN_HANG - T.GIAM) AS DOANH_SO,
+               SUM(1 - T.BAN) AS SO_PHIEU_TRA, SUM(T.HOAN) AS TIEN_HOAN
+        FROM dbo.vw_ChungTuBanTaiQuay T
+        JOIN Shifts C ON C.MACA = T.MACA
+        WHERE T.TRANGTHAI = 1
+        GROUP BY T.MACA
     ),
     Employees AS (
         SELECT MACA, COUNT(*) AS LUOT_NHAN_VIEN
         FROM dbo.LAMCA GROUP BY MACA
-    ),
-    Returns AS (
-        SELECT HD.MACA, COUNT(DISTINCT PDT.MAPDT) AS SO_PHIEU_TRA,
-            SUM(COALESCE(PDT.TONG_TIEN_HOAN, 0)) AS TIEN_HOAN
-        FROM dbo.PHIEU_DOI_TRA PDT
-        INNER JOIN dbo.HOA_DON HD ON HD.MAHD = PDT.MAHD
-        WHERE PDT.NGAY_DOI_TRA >= @TuNgay
-          AND PDT.NGAY_DOI_TRA < DATEADD(DAY, 1, @DenNgay)
-        GROUP BY HD.MACA
     )
     SELECT C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
         COALESCE(E.LUOT_NHAN_VIEN, 0), COALESCE(S.SO_HD, 0),
-        COALESCE(S.SL_BAN, 0), COALESCE(S.DOAN_SO, 0),
-        COALESCE(R.SO_PHIEU_TRA, 0), COALESCE(R.TIEN_HOAN, 0),
+        COALESCE(S.SL_BAN, 0), COALESCE(S.DOANH_SO, 0),
+        COALESCE(S.SO_PHIEU_TRA, 0), COALESCE(S.TIEN_HOAN, 0),
         COALESCE(C.TMDAUCA, 0), C.TMCUOICA,
         CASE WHEN C.TMCUOICA IS NULL THEN N'Chưa chốt' ELSE N'Đã chốt' END
-    FROM dbo.CA_LAM_VIEC C
-    LEFT JOIN Sales S ON S.MACA = C.MACA
+    FROM Shifts C
+    LEFT JOIN Totals S ON S.MACA = C.MACA
     LEFT JOIN Employees E ON E.MACA = C.MACA
-    LEFT JOIN Returns R ON R.MACA = C.MACA
-    WHERE C.NGAYLAM >= @TuNgay
-      AND C.NGAYLAM < DATEADD(DAY, 1, @DenNgay)
     ORDER BY C.NGAYLAM DESC, C.SOCA, C.MACA;
 END;
 GO
 
+-- Mốc giao của vận đơn gần nhất, lưu UTC. Không nhân bản đơn khi có nhiều vận đơn/giao dịch.
+CREATE OR ALTER VIEW dbo.vw_DonGiaoBaoCao
+AS
+SELECT D.MADH, D.MAKM, V.NGAY_GIAO_THANH_CONG AS GIAO_UTC, D.PHI_VAN_CHUYEN,
+       D.TRANGTHAI_THANH_TOAN
+FROM dbo.DON_HANG_ONLINE D
+CROSS APPLY (
+    SELECT TOP (1) TRANGTHAI, NGAY_GIAO_THANH_CONG
+    FROM dbo.VAN_DON WHERE MADH = D.MADH ORDER BY NGAYTAO DESC, MAVD DESC
+) V
+WHERE D.TRANGTHAI IN ('DA_GIAO', 'DA_HOAN_TAT')
+  AND V.TRANGTHAI = 'GIAO_THANH_CONG' AND V.NGAY_GIAO_THANH_CONG IS NOT NULL;
+GO
+
+CREATE OR ALTER FUNCTION dbo.fn_DonGiaoTrongKy(@TuNgay DATE, @DenNgay DATE)
+RETURNS TABLE
+AS RETURN (
+    SELECT D.MADH, D.MAKM, DATEADD(HOUR, 7, D.GIAO_UTC) AS NGAY_GIAO,
+           T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
+           CASE WHEN D.TRANGTHAI_THANH_TOAN = 'COD_CHO_THU' THEN T.TONG_THANH_TOAN ELSE 0 END AS COD_CHO,
+           CASE WHEN D.TRANGTHAI_THANH_TOAN = 'COD_DA_THU' THEN T.TONG_THANH_TOAN ELSE 0 END AS COD_THU
+    FROM dbo.vw_DonGiaoBaoCao D
+    JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+    WHERE D.GIAO_UTC >= DATEADD(HOUR, -7, CAST(@TuNgay AS DATETIME2))
+      AND D.GIAO_UTC < DATEADD(HOUR, 17, CAST(@DenNgay AS DATETIME2))
+);
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanTheoKenh
+    @TuNgay DATE, @DenNgay DATE, @NhomTheo VARCHAR(10) = 'day'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day', 'month', 'year')
+        THROW 54021, N'Kỳ báo cáo theo kênh không hợp lệ.', 1;
+
+    ;WITH Sales AS (
+        SELECT T.NGAY, N'Tại quầy' AS KENH, T.BAN, T.TIEN_HANG, T.GIAM, T.HOAN,
+               0 AS PHI, 0 AS COD_CHO, 0 AS COD_THU
+        FROM dbo.vw_ChungTuBanTaiQuay T
+        WHERE T.TRANGTHAI = 1 AND T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY, 1, @DenNgay)
+        UNION ALL
+        SELECT NGAY_GIAO, N'Shop', 1, TIEN_HANG, TIEN_GIAM, 0, PHI_VAN_CHUYEN, COD_CHO, COD_THU
+        FROM dbo.fn_DonGiaoTrongKy(@TuNgay, @DenNgay)
+    )
+    SELECT K.KY, S.KENH, SUM(S.BAN), SUM(S.TIEN_HANG), SUM(S.GIAM), SUM(S.TIEN_HANG - S.GIAM),
+           SUM(S.HOAN), SUM(S.TIEN_HANG - S.GIAM - S.HOAN), SUM(S.PHI), SUM(S.COD_CHO), SUM(S.COD_THU)
+    FROM Sales S
+    CROSS APPLY (VALUES (CASE @NhomTheo
+        WHEN 'month' THEN DATEFROMPARTS(YEAR(S.NGAY), MONTH(S.NGAY), 1)
+        WHEN 'year' THEN DATEFROMPARTS(YEAR(S.NGAY), 1, 1)
+        ELSE CAST(S.NGAY AS DATE) END)) K(KY)
+    GROUP BY K.KY, S.KENH ORDER BY K.KY, S.KENH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoDonDaGiao
+    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 54022, N'Kỳ báo cáo đơn đã giao không hợp lệ.', 1;
+
+    SELECT D.MADH, D.NGAY_GIAO, L.SL, D.TIEN_HANG, D.TIEN_GIAM, D.TIEN_HANG - D.TIEN_GIAM,
+           D.PHI_VAN_CHUYEN, D.COD_CHO, D.COD_THU, D.MAKM
+    FROM dbo.fn_DonGiaoTrongKy(@TuNgay, @DenNgay) D
+    CROSS APPLY (
+        SELECT SUM(CONVERT(BIGINT, CT.SOLUONG)) AS SL
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE CT WHERE CT.MADH = D.MADH
+    ) L
+    WHERE @TuKhoa IS NULL OR D.MADH LIKE N'%' + @TuKhoa + N'%' OR D.MAKM LIKE N'%' + @TuKhoa + N'%'
+    ORDER BY D.NGAY_GIAO DESC, D.MADH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoHangBanChay
+    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 54023, N'Kỳ báo cáo hàng bán chạy không hợp lệ.', 1;
+
+    ;WITH Lines AS (
+        SELECT CT.MASP, CONVERT(BIGINT, CT.SOLUONG) AS QUAY, 0 AS SHOP,
+               CT.SOLUONG * CT.DONGIA AS TIEN_QUAY, 0 AS TIEN_SHOP
+        FROM dbo.HOA_DON H
+        JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = H.MAHD
+        WHERE H.TRANGTHAI = 1 AND H.NGAYLAP >= @TuNgay AND H.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
+        UNION ALL
+        SELECT CT.MASP, 0, CONVERT(BIGINT, CT.SOLUONG), 0, CT.SOLUONG * CT.DONGIA
+        FROM dbo.vw_DonGiaoBaoCao D
+        JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH = D.MADH
+        WHERE D.GIAO_UTC >= DATEADD(HOUR, -7, CAST(@TuNgay AS DATETIME2))
+          AND D.GIAO_UTC < DATEADD(HOUR, 17, CAST(@DenNgay AS DATETIME2))
+    )
+    SELECT S.MASP, S.TENSP, S.DVT, SUM(L.QUAY), SUM(L.SHOP), SUM(L.QUAY + L.SHOP),
+           SUM(L.TIEN_QUAY), SUM(L.TIEN_SHOP), SUM(L.TIEN_QUAY + L.TIEN_SHOP)
+    FROM Lines L JOIN dbo.SAN_PHAM S ON S.MASP = L.MASP
+    WHERE @TuKhoa IS NULL OR S.MASP LIKE N'%' + @TuKhoa + N'%' OR S.TENSP LIKE N'%' + @TuKhoa + N'%'
+       OR S.BARCODE LIKE N'%' + @TuKhoa + N'%'
+    GROUP BY S.MASP, S.TENSP, S.DVT
+    ORDER BY SUM(L.QUAY + L.SHOP) DESC, SUM(L.TIEN_QUAY + L.TIEN_SHOP) DESC, S.MASP;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoDonHuyOnline
+    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 54024, N'Kỳ báo cáo đơn hủy không hợp lệ.', 1;
+
+    SELECT D.MADH, DATEADD(HOUR, 7, H.HUY_UTC), T.TONG_THANH_TOAN,
+        CASE WHEN D.NGAY_NHAP_LAI IS NOT NULL THEN N'Đã nhập lại'
+             WHEN EXISTS (SELECT 1 FROM dbo.VAN_DON V WHERE V.MADH = D.MADH AND V.TRANGTHAI = 'DA_HOAN_VE')
+             THEN N'Chờ kiểm nhận' ELSE N'—' END,
+        DATEADD(HOUR, 7, D.NGAY_NHAP_LAI),
+        CASE WHEN D.TRANGTHAI_THANH_TOAN = 'CHO_HOAN_TIEN' THEN T.TONG_THANH_TOAN ELSE 0 END,
+        CASE WHEN D.TRANGTHAI_THANH_TOAN = 'DA_HOAN_TIEN' THEN T.TONG_THANH_TOAN ELSE 0 END
+    FROM dbo.DON_HANG_ONLINE D
+    JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
+    CROSS APPLY (
+        SELECT MIN(NGAYCAPNHAT) AS HUY_UTC FROM dbo.LICH_SU_DON_HANG
+        WHERE MADH = D.MADH AND TRANGTHAI_MOI = 'DA_HUY'
+    ) H
+    WHERE D.TRANGTHAI = 'DA_HUY'
+      AND H.HUY_UTC >= DATEADD(HOUR, -7, CAST(@TuNgay AS DATETIME2))
+      AND H.HUY_UTC < DATEADD(HOUR, 17, CAST(@DenNgay AS DATETIME2))
+      AND (@TuKhoa IS NULL OR D.MADH LIKE N'%' + @TuKhoa + N'%')
+    ORDER BY H.HUY_UTC DESC, D.MADH;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoTraHangOnline
+    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 54025, N'Kỳ báo cáo trả hàng không hợp lệ.', 1;
+
+    SELECT Y.MAYC, Y.MADH, DATEADD(HOUR, 7, Y.NGAY_YEU_CAU),
+           CASE Y.KENH WHEN 'CHAT' THEN N'Chat' WHEN 'DIEN_THOAI' THEN N'Điện thoại' ELSE N'Trực tiếp' END,
+           COUNT(*), SUM(CONVERT(BIGINT, CT.SOLUONG)),
+           CASE Y.TRANGTHAI WHEN 'CHO_DUYET' THEN N'Chờ duyệt' WHEN 'TU_CHOI' THEN N'Từ chối' ELSE N'Chờ nhận hàng' END,
+           DATEADD(HOUR, 7, Y.NGAY_DUYET)
+    FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
+    JOIN dbo.CHI_TIET_TRA_HANG_ONLINE CT ON CT.MAYC = Y.MAYC
+    WHERE Y.NGAY_YEU_CAU >= DATEADD(HOUR, -7, CAST(@TuNgay AS DATETIME2))
+      AND Y.NGAY_YEU_CAU < DATEADD(HOUR, 17, CAST(@DenNgay AS DATETIME2))
+      AND (@TuKhoa IS NULL OR Y.MADH LIKE N'%' + @TuKhoa + N'%'
+           OR CONVERT(NVARCHAR(20), Y.MAYC) = @TuKhoa)
+    GROUP BY Y.MAYC, Y.MADH, Y.NGAY_YEU_CAU, Y.KENH, Y.TRANGTHAI, Y.NGAY_DUYET
+    ORDER BY Y.NGAY_YEU_CAU DESC, Y.MAYC DESC;
+END;
+GO
 
 /* =========================================================
    4. PERMISSIONS - VIEW / PROCEDURE
@@ -4451,6 +4553,16 @@ GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_NhanVienKho;
 GRANT EXECUTE ON dbo.sp_SuaChiTietPhieuNhap TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_ThongKeDoanhThu TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_BaoCaoBanTheoKenh TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_BaoCaoBanTheoKenh TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_BaoCaoDonDaGiao TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_BaoCaoDonDaGiao TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_BaoCaoHangBanChay TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_BaoCaoHangBanChay TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_BaoCaoDonHuyOnline TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_BaoCaoDonHuyOnline TO rl_KeToan;
+GRANT EXECUTE ON dbo.sp_BaoCaoTraHangOnline TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_BaoCaoTraHangOnline TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_BaoCaoBanHangNgay TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_BaoCaoBanHangNgay TO rl_KeToan;
 GRANT EXECUTE ON dbo.sp_BaoCaoDoanhSoTheoKy TO rl_QuanLy;

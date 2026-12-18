@@ -1,7 +1,7 @@
 """HTTP tests for the reports API using mocked SQL identity and report services."""
 
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 from unittest.mock import Mock, patch
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import create_app
 from backend.settings import Settings
+from backend.online_time import VIETNAM_TIMEZONE
 from backend.session_store import SessionStore
 from backend.routes.reports import REPORTS, _build_workbook, _payload
 from core.bao_cao.service import BaoCaoService
@@ -38,7 +39,7 @@ class FakeReportService:
         ]
 
     def current_inventory_report(self, threshold, status, keyword):
-        return [(1, "SP001", "Sách thử", "Cuốn", 3, Decimal("150.00"), Decimal("50"), Decimal("70"), "123", "Bình thường")]
+        return [(1, "SP001", "Sách thử", "Cuốn", 3, Decimal("150.00"), Decimal("50"), Decimal("70"), "123", 1, 2, "Sắp hết")]
 
 
 class ReportsApiTests(unittest.TestCase):
@@ -87,6 +88,9 @@ class ReportsApiTests(unittest.TestCase):
         sales_time = next(item for group in groups for item in group["items"] if item["key"] == "sales_time")
         inventory = next(item for group in groups for item in group["items"] if item["key"] == "current_inventory")
         self.assertTrue(daily_sales["search"])
+        self.assertTrue(daily_sales["today_only"])
+        self.assertCountEqual(report_keys, REPORTS.keys())
+        self.assertFalse(sales_time["today_only"])
         self.assertTrue(sales_time["period"])
         self.assertTrue(inventory["no_date"])
         self.assertTrue(inventory["stock_filter"])
@@ -117,7 +121,7 @@ class ReportsApiTests(unittest.TestCase):
         ), patch("backend.routes.reports.BaoCaoService", return_value=FakeReportService()):
             response = self.client.get(
                 "/api/v1/reports/daily_sales",
-                params={"start_date": "2026-12-01", "end_date": "2026-12-01", "keyword": "HD"},
+                params={"keyword": "HD"},
             )
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
@@ -126,15 +130,61 @@ class ReportsApiTests(unittest.TestCase):
         self.assertEqual(len(body["rows"]), 2)
         self.assertEqual(body["rows"][0][3], 200.0)
         self.assertEqual(body["rows"][1][10], "Đã hủy")
+        self.assertEqual(body["totals"]["3"], 200)
+        self.assertEqual(body["totals"]["2"], 2)
+
+    def test_closing_reports_only_accept_vietnam_today_for_table_and_workbook(self):
+        today = datetime.now(VIETNAM_TIMEZONE).date()
+        yesterday = today - timedelta(days=1)
+        service = Mock()
+        service.daily_sales_report.return_value = []
+        service.closed_shift_report.return_value = [
+            (1, today, 1, "08:00", "12:00", 1, 2, 3, 400, 0, 0, 0, 0, "Đã chốt"),
+        ]
+        with patch("backend.routes.reports.BaoCaoService", return_value=service):
+            for key in ("daily_sales", "shift"):
+                path = "/api/v1/reports/" + key
+                body = self._get_as(self.manager, path).json()
+                self.assertEqual(body["start_date"], today.isoformat())
+                self.assertEqual(body["end_date"], today.isoformat())
+                if key == "shift":
+                    self.assertEqual([row[0] for row in body["rows"]], [1])
+                for suffix in ("", "/export.xlsx"):
+                    for query in ("period=year", f"start_date={yesterday}&end_date={yesterday}",
+                                  f"start_date={today}", f"start_date={yesterday}&end_date={today}"):
+                        res = self._get_as(self.manager, path + suffix + "?" + query)
+                        self.assertEqual(res.status_code, 422, res.text)
+            service.daily_sales_report.assert_called_once_with(today.isoformat(), today.isoformat(), None, "")
+            service.closed_shift_report.assert_called_once_with(today.isoformat(), today.isoformat())
+            history = self._get_as(self.manager, f"/api/v1/reports/sales_detail?start_date={yesterday}&end_date={today}")
+            self.assertEqual(history.status_code, 200)
+            service.daily_sales_report.assert_called_with(yesterday.isoformat(), today.isoformat(), None, "")
+
+    def test_every_report_and_download_require_report_center(self):
+        for key in REPORTS:
+            for suffix in ("", "/export.xlsx"):
+                response = self._get_as(self.cashier, "/api/v1/reports/" + key + suffix)
+                self.assertEqual(response.status_code, 403)
+
+    def test_grouped_excel_uses_period_format_and_same_totals(self):
+        data = _payload("channel_sales", REPORTS["channel_sales"], [
+            (date(2026, 12, 1), "Shop", 1, 100, 10, 90, 0, 90, 15, 105, 0),
+            (date(2026, 12, 1), "Tại quầy", 0, 0, 0, 0, 20, -20, 0, 0, 0),
+        ], "month")
+        self.assertEqual(data["totals"][7], 70)
+        with ZipFile(_build_workbook("channel_sales", data)) as archive:
+            self.assertIn("mm/yyyy", archive.read("xl/styles.xml").decode())
+            self.assertIn("VẬN CHUYỂN", archive.read("xl/sharedStrings.xml").decode())
+            self.assertRegex(archive.read("xl/worksheets/sheet1.xml").decode(), r'<c r="H7"[^>]*><v>70</v>')
 
     def test_report_rejects_missing_or_reversed_date_range(self):
         self._authenticate(self.manager)
         with patch("backend.app.connect_as_sql_login", return_value=self.db), patch(
             "backend.app.read_sql_principal", return_value=self.manager
         ), patch("backend.routes.reports.BaoCaoService", return_value=FakeReportService()):
-            missing = self.client.get("/api/v1/reports/daily_sales")
+            missing = self.client.get("/api/v1/reports/sales_detail")
             reversed_dates = self.client.get(
-                "/api/v1/reports/daily_sales",
+                "/api/v1/reports/sales_detail",
                 params={"start_date": "2026-12-02", "end_date": "2026-12-01"},
             )
         self.assertEqual(missing.status_code, 422)
@@ -183,13 +233,15 @@ class ReportsApiTests(unittest.TestCase):
         ), patch("backend.routes.reports.BaoCaoService", return_value=FakeReportService()):
             response = self.client.get(
                 "/api/v1/reports/daily_sales/export.xlsx",
-                params={"start_date": "2026-12-01", "end_date": "2026-12-01"},
+                params={"keyword": "HD"},
             )
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("spreadsheetml.sheet", response.headers.get("content-type", ""))
         self.assertTrue(response.content.startswith(b"PK"))
         with ZipFile(BytesIO(response.content)) as archive:
             self.assertIn("xl/worksheets/sheet1.xml", archive.namelist())
+            self.assertIn("Giờ Việt Nam", archive.read("xl/sharedStrings.xml").decode())
+            self.assertRegex(archive.read("xl/worksheets/sheet1.xml").decode(), r'<c r="D6"[^>]*><v>200</v>')
 
 
 if __name__ == "__main__":

@@ -340,6 +340,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     "DON_HANG_ONLINE": 300, "GIAO_DICH_THANH_TOAN": 300, "VAN_DON": 240,
                 }.items():
                     self.assertEqual(count(table), expected, table)
+                if with_admin:
+                    self.check_report_reconciliation(db, stock)
                 name, encoded = cursor.execute("""
                     SELECT HOTEN,MATKHAU_HASH FROM dbo.KHACH_HANG WHERE EMAIL='kh001@bookhub.test';
                 """).fetchone()
@@ -754,6 +756,124 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             ).fetchone()[0])
         finally:
             cursor.close()
+
+    def check_report_reconciliation(self, db, stock):
+        """Reconcile the entire demo before later tests move document dates."""
+        from datetime import date
+        from types import SimpleNamespace
+        from zipfile import ZipFile
+
+        import backend.app  # Load the API before its route modules.
+        from backend.routes.reports import REPORTS, _build_workbook, _report_parameters
+
+        context = SimpleNamespace(db=db, principal={"permissions": ["report_center"]})
+        totals = {}
+        for key, definition in REPORTS.items():
+            with self.subTest(report=key):
+                start, end = (None, None) if definition.get("today_only") else (date(1753, 1, 1), date(9999, 12, 30))
+                payload = _report_parameters(key, context, start, end, "day", "", 5, "all")
+                totals[key] = payload["totals"]
+                with ZipFile(_build_workbook(key, payload)) as workbook:
+                    self.assertIsNone(workbook.testzip())
+                if key == "stock_movement":
+                    closing = {row[0]: row[9] for row in payload["rows"]}
+                    for row in payload["rows"]:
+                        self.assertEqual(row[3] + row[5] - row[7], row[9])
+                if key == "current_inventory":
+                    physical = {row[1]: row[4] for row in payload["rows"]}
+                    for row in payload["rows"]:
+                        self.assertEqual(row[4] - row[9], row[10])
+        self.assertEqual(physical, closing)
+        self.assertEqual(totals["stock_movement"][9], stock)
+        self.assertEqual(totals["stock_card"][8], totals["stock_movement"][5])
+        self.assertEqual(totals["stock_card"][10], totals["stock_movement"][7])
+        self.assertEqual(totals["sales_time"][6], totals["sales_detail"][7])
+        self.assertEqual(totals["channel_sales"][7], totals["sales_time"][6] + totals["online_sales"][5])
+        self.assertEqual(totals["best_sellers"][5], totals["sales_product"][3] + totals["online_sales"][2])
+        self.assertEqual(totals["revenue"][6], totals["revenue_by_shift"][7])
+        self.assertEqual(totals["cash_flow"][2], totals["import_detail"][9])
+
+    def test_report_documents_and_channel_totals_reconcile_in_vietnam_time(self):
+        from core.bao_cao.repository import BaoCaoRepository
+
+        db = connect("CSDLQLNHASACH", autocommit=False)
+        self.addCleanup(db.close)
+        self.addCleanup(db.rollback)
+        cursor = db.cursor()
+        self.addCleanup(cursor.close)
+        cursor.execute("""
+            SET NOCOUNT ON;
+            CREATE USER ci_reports WITHOUT LOGIN;
+            ALTER ROLE rl_KeToan ADD MEMBER ci_reports;
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+            VALUES ('RP1',N'Sách',N'Cuốn',100,60,10,0);
+            INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA,TMCUOICA)
+            VALUES (3,'22:00','06:00','20261201',0,0);
+            DECLARE @Ca INT = SCOPE_IDENTITY();
+            INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
+            VALUES (1,'07:00','12:00','20261202',0);
+            INSERT dbo.LAMCA (MANV,MACA) VALUES ('admin',@Ca);
+            INSERT dbo.HOA_DON (MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV,MACA)
+            VALUES ('RP-SALE','20261201 22:30',200,1,'admin',@Ca),
+                   ('RP-NIGHT','20261202 01:00',100,1,'admin',@Ca),
+                   ('RP-CANCEL','20261202 02:00',0,0,'admin',@Ca);
+            INSERT dbo.CHI_TIET_HOA_DON (MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+            VALUES ('RP-SALE','RP1',100,2,0,60), ('RP-NIGHT','RP1',100,1,0,60);
+            INSERT dbo.PHIEU_DOI_TRA (MAPDT,NGAY_DOI_TRA,LY_DO,TONG_TIEN_HOAN,MAHD,MANV)
+            VALUES ('RP-REFUND','20261202 02:00',N'Trả',100,'RP-SALE','admin');
+            INSERT dbo.CHI_TIET_DOI_TRA (MASP,MAPDT,SOLUONG,TINHTRANGHANG,HINH_THUC_XU_LY)
+            VALUES ('RP1','RP-REFUND',1,1,0);
+            UPDATE dbo.SAN_PHAM SET SLTON=SLTON+1 WHERE MASP='RP1';
+
+            EXEC dbo.sp_LuuDiaGioi 'staging',3,4,N'Tỉnh',N'Phường';
+            INSERT dbo.DON_HANG_ONLINE
+                (MADH,TRANGTHAI,TRANGTHAI_THANH_TOAN,PHI_VAN_CHUYEN,SESSION_KEY,
+                 TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+            SELECT X.ID,X.TT,X.PAY,15,REPLICATE('a',64),N'Test','0',4,N'Test'
+            FROM (VALUES ('RP-A','DA_GIAO','COD_CHO_THU'), ('RP-B','DA_HOAN_TAT','COD_DA_THU'),
+                         ('RP-C','DA_HUY','DA_HOAN_TIEN'), ('RP-D','DA_XAC_NHAN','COD_CHO_THU')) X(ID,TT,PAY);
+            INSERT dbo.CHI_TIET_DON_HANG_ONLINE (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM)
+            SELECT MADH,'RP1',N'Sách',100,0,2,10 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'RP-%';
+            INSERT dbo.GIU_HANG_DON_HANG (MADH,MASP) VALUES ('RP-D','RP1');
+            INSERT dbo.VAN_DON (MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
+            VALUES ('RP-A','Test','GIAO_THAT_BAI','20261128',NULL),
+                   ('RP-A','Test','GIAO_THANH_CONG','20261129','2026-12-01T17:00:00'),
+                   ('RP-B','Test','GIAO_THANH_CONG','20261129','2026-12-02T17:00:00'),
+                   ('RP-C','Test','DA_HOAN_VE','20261129',NULL);
+            INSERT dbo.LICH_SU_DON_HANG (MADH,TRANGTHAI_MOI,NGUON_CAP_NHAT,NGAYCAPNHAT)
+            VALUES ('RP-C','DA_HUY','HE_THONG','2026-12-01T17:00:00');
+            INSERT dbo.YEU_CAU_TRA_HANG_ONLINE (MADH,MANV_LAP,KENH,LY_DO,KHOA_GUI,DAU_VAN_TAY,NGAY_YEU_CAU)
+            VALUES ('RP-A','admin','CHAT',N'Lỗi','test','test','2026-12-02T16:59:59');
+            INSERT dbo.CHI_TIET_TRA_HANG_ONLINE (MAYC,MASP,SOLUONG) VALUES (SCOPE_IDENTITY(),'RP1',1);
+            EXECUTE AS USER = 'ci_reports';
+        """)
+        repo = BaoCaoRepository(db)
+        first, day = "2026-12-01", "2026-12-02"
+        self.assertEqual(repo.daily_sales_report(first, first)[0][6:8], (0, 200))
+        refunds = repo.daily_sales_report(day, day, keyword="RP-SALE")
+        self.assertEqual(len(refunds), 1)
+        self.assertEqual(refunds[0][0], "RP-REFUND")
+        self.assertEqual(refunds[0][6:8], (100, -100))
+        self.assertEqual(repo.shift_report(first, first)[0][6:11], (2, 3, 300, 1, 100))
+        self.assertEqual(repo.closed_shift_report(first, first), [])
+        self.assertEqual([row[2] for row in repo.closed_shift_report(day, day)], [3])
+        self.assertEqual(repo.cash_flow_report(day, day)[0][1:], (100, 0, 100, 100, 0))
+        channels = {row[1]: row[2:] for row in repo.channel_sales_report(day, day)}
+        self.assertEqual(channels["Tại quầy"][:6], repo.sales_by_period_report(day, day)[0][1:])
+        self.assertEqual(channels["Shop"], (1, 200, 10, 190, 0, 190, 15, 205, 0))
+        self.assertEqual(repo.online_sales_report(day, day)[0][0], "RP-A")
+        self.assertEqual(repo.online_sales_report("2026-12-03", "2026-12-03")[0][7:9], (0, 205))
+        self.assertEqual(repo.best_sellers_report(day, day, "RP1")[0][3:], (1, 2, 3, 100, 200, 300))
+        self.assertEqual(repo.online_cancellations_report(day, day)[0][2:], (205, "Chờ kiểm nhận", None, 0, 205))
+        self.assertEqual(repo.online_returns_report(day, day)[0][4:7], (1, 1, "Chờ duyệt"))
+        self.assertEqual(repo.current_inventory_report(6, "low", "RP1")[0][9:], (2, 6, "Sắp hết"))
+        self.assertEqual(repo.current_inventory_report(5, "low", "RP1"), [])
+        movement = repo.stock_movement_report(day, day, "RP1")[0]
+        self.assertEqual(movement[3::2], (8, 1, 1, 8))
+        card = repo.stock_card_report(day, day, "RP1")
+        self.assertEqual([row[12] for row in card], [8, 7, 8])
+        self.assertEqual(card[0][13], 480)
+        cursor.execute("REVERT;")
 
     def test_sale_return_and_reversal_use_current_prices_and_restore_stock_once(self):
         import json

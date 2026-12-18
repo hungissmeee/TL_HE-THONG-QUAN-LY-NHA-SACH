@@ -132,3 +132,38 @@ class BaoCaoRepository:
             (start_date, end_date),
         )
 
+    def closed_shift_report(self, start_date, end_date):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoCaLamViec ?, ?, @CuoiCa = 1",
+            (start_date, end_date),
+        )
+
+    def channel_sales_report(self, start_date, end_date, period="day"):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoBanTheoKenh ?, ?, ?",
+            (start_date, end_date, period),
+        )
+
+    def online_sales_report(self, start_date, end_date, keyword=""):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoDonDaGiao ?, ?, ?",
+            (start_date, end_date, keyword or None),
+        )
+
+    def best_sellers_report(self, start_date, end_date, keyword=""):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoHangBanChay ?, ?, ?",
+            (start_date, end_date, keyword or None),
+        )
+
+    def online_cancellations_report(self, start_date, end_date, keyword=""):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoDonHuyOnline ?, ?, ?",
+            (start_date, end_date, keyword or None),
+        )
+
+    def online_returns_report(self, start_date, end_date, keyword=""):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoTraHangOnline ?, ?, ?",
+            (start_date, end_date, keyword or None),
+        )
