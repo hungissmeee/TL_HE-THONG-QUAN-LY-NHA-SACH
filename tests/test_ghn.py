@@ -469,6 +469,25 @@ class GhnTests(unittest.TestCase):
                 ghn.calculate_fee(self.config, {}, {}, 150000, "COD")
             send.assert_called_once()
 
+    def test_catalog_strips_only_outer_whitespace_before_quoting(self):
+        replies = [
+            [{"_id": 17, "name": " Đà Nẵng ", "status": 1}],
+            [{"_id": 10101, "name": "Phường Hải Châu  ", "parent_id": 17, "status": 1}],
+        ]
+        with patch("backend.ghn.request", side_effect=replies):
+            location = ghn.selected_location(self.config, 17, 10101)
+        self.assertEqual((location.province, location.ward), ("Đà Nẵng", "Phường Hải Châu"))
+        self.assertEqual(location.route("10 Nguyễn Văn Linh")["to_address_v2"],
+                         "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng")
+
+    def test_catalog_rejects_empty_or_unstorable_names(self):
+        for name in ("   ", "A" * 99 + "\U00020000", "\ud800"):
+            with self.subTest(name=name), patch("backend.ghn.request", return_value=[
+                {"_id": 17, "name": name, "status": 1}
+            ]):
+                with self.assertRaises(ghn.InvalidResponse):
+                    ghn.regions(self.config)
+
     def test_never_guess_ambiguous_or_inactive_wards(self):
         rows = [{"name": "Phường A", "_id": 1}, {"name": "Phường A", "_id": 2}]
         with self.assertRaises(HTTPException):

@@ -468,30 +468,40 @@ GO
 GRANT SELECT ON dbo.vw_DiaChiKhachHang TO rl_OnlineStoreApi;
 GO
 
--- Khóa tỉnh trước phường, kể cả khi hai giao dịch cùng bổ sung một mã mới.
--- Từ chối thay đổi tên hoặc tỉnh của mã đã ghi để giữ địa chỉ trên đơn cũ.
+-- Giữ khóa đọc chung trên mã đã có đến cuối giao dịch lưu địa chỉ hoặc đặt đơn.
+-- Chỉ khi thiếu mã mới khóa khoảng và đọc lại, luôn theo thứ tự tỉnh rồi phường.
 CREATE OR ALTER PROCEDURE dbo.sp_LuuDiaGioi
-    @GhnEnv VARCHAR(20), @MATT INT, @MAPX INT, @TENTT NVARCHAR(100), @TENPX NVARCHAR(120)
+    @GhnEnv VARCHAR(20), @MATT INT, @MAPX INT, @TENTT NVARCHAR(4000), @TENPX NVARCHAR(4000)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    IF NULLIF(@GhnEnv, '') IS NULL OR @GhnEnv <> ISNULL(dbo.fn_MoiTruongGHN(), '')
+    DECLARE @Env VARCHAR(10) = dbo.fn_MoiTruongGHN();
+    IF NULLIF(@GhnEnv, '') IS NULL OR @Env IS NULL OR DATALENGTH(@GhnEnv) <> DATALENGTH(@Env)
+       OR @GhnEnv COLLATE Latin1_General_100_BIN2 <> @Env
         THROW 54107, N'Môi trường GHN không khớp với CSDL.', 1;
-    IF @MATT IS NULL OR @MAPX IS NULL OR NULLIF(LTRIM(@TENTT), N'') IS NULL
-        OR NULLIF(LTRIM(@TENPX), N'') IS NULL
-        THROW 54106, N'Thiếu mã hoặc tên địa giới.', 1;
+    -- Nhận chuỗi rộng hơn cột để phát hiện cả dấu cách vượt quá độ dài lưu trữ.
+    IF @MATT IS NULL OR @MAPX IS NULL OR @TENTT IS NULL OR @TENPX IS NULL
+       OR DATALENGTH(@TENTT) NOT BETWEEN 2 AND 200 OR DATALENGTH(@TENPX) NOT BETWEEN 2 AND 240
+       OR DATALENGTH(@TENTT) <> DATALENGTH(TRIM(@TENTT))
+       OR DATALENGTH(@TENPX) <> DATALENGTH(TRIM(@TENPX))
+        THROW 54106, N'Thiếu mã hoặc tên địa giới không hợp lệ.', 1;
 
     BEGIN TRANSACTION;
     DECLARE @Tinh NVARCHAR(100), @Phuong NVARCHAR(120), @TinhCuaPhuong INT;
-    SELECT @Tinh = TENTT FROM dbo.TINH_THANH WITH (UPDLOCK, HOLDLOCK) WHERE MATT = @MATT;
+    SELECT @Tinh = TENTT FROM dbo.TINH_THANH WITH (REPEATABLEREAD) WHERE MATT = @MATT;
+    IF @Tinh IS NULL
+        SELECT @Tinh = TENTT FROM dbo.TINH_THANH WITH (UPDLOCK, HOLDLOCK) WHERE MATT = @MATT;
     IF @Tinh IS NULL
         INSERT dbo.TINH_THANH (MATT, TENTT) VALUES (@MATT, @TENTT);
     ELSE IF @Tinh COLLATE Latin1_General_100_BIN2 <> @TENTT
         THROW 54106, N'Mã tỉnh/thành đã có tên khác trong danh mục.', 1;
 
     SELECT @Phuong = TENPX, @TinhCuaPhuong = MATT
-    FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK) WHERE MAPX = @MAPX;
+    FROM dbo.PHUONG_XA WITH (REPEATABLEREAD) WHERE MAPX = @MAPX;
+    IF @Phuong IS NULL
+        SELECT @Phuong = TENPX, @TinhCuaPhuong = MATT
+        FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK) WHERE MAPX = @MAPX;
     IF @Phuong IS NULL
         INSERT dbo.PHUONG_XA (MAPX, TENPX, MATT) VALUES (@MAPX, @TENPX, @MATT);
     ELSE IF @TinhCuaPhuong <> @MATT OR @Phuong COLLATE Latin1_General_100_BIN2 <> @TENPX

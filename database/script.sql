@@ -12,9 +12,11 @@ DECLARE @GhnEnv VARCHAR(20) = 'staging';
 
 -- SSMS có thể tiếp tục các batch sau GO khi có lỗi. Chặn cả phần còn lại
 -- của script nếu không thể cài mới. Khôi phục NOEXEC ở cuối file.
-IF @GhnEnv IS NULL OR @GhnEnv COLLATE Latin1_General_100_BIN2 NOT IN ('staging', 'production')
+-- SQL Server bỏ qua dấu cách cuối khi so sánh, kể cả với BIN2.
+IF @GhnEnv IS NULL OR DATALENGTH(@GhnEnv) <> DATALENGTH(RTRIM(@GhnEnv))
+   OR @GhnEnv COLLATE Latin1_General_100_BIN2 NOT IN ('staging', 'production')
 BEGIN
-    RAISERROR(N'Chọn staging hoặc production cho @GhnEnv.', 16, 1);
+    RAISERROR(N'Chọn staging hoặc production cho @GhnEnv, không thêm khoảng trắng.', 16, 1);
     SET NOEXEC ON;
     RETURN;
 END;
@@ -436,13 +438,13 @@ GO
 -- Mã gốc _id của GHN. Mỗi phường/xã chỉ thuộc một tỉnh/thành.
 CREATE TABLE dbo.TINH_THANH (
     MATT INT NOT NULL CHECK (MATT > 0),
-    TENTT NVARCHAR(100) NOT NULL CHECK (LEN(TENTT) > 0),
+    TENTT NVARCHAR(100) NOT NULL CHECK (LEN(TENTT) > 0 AND DATALENGTH(TENTT) = DATALENGTH(TRIM(TENTT))),
     CONSTRAINT PK_TINH_THANH PRIMARY KEY (MATT)
 );
 GO
 CREATE TABLE dbo.PHUONG_XA (
     MAPX INT NOT NULL CHECK (MAPX > 0),
-    TENPX NVARCHAR(120) NOT NULL CHECK (LEN(TENPX) > 0),
+    TENPX NVARCHAR(120) NOT NULL CHECK (LEN(TENPX) > 0 AND DATALENGTH(TENPX) = DATALENGTH(TRIM(TENPX))),
     MATT INT NOT NULL,
     CONSTRAINT PK_PHUONG_XA PRIMARY KEY (MAPX),
     CONSTRAINT FK_PHUONG_XA_TINH FOREIGN KEY (MATT) REFERENCES dbo.TINH_THANH(MATT)

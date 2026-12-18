@@ -329,8 +329,14 @@ def _catalog(config: Config, province: int | None, hour: int):
         if row.get("status") != 1 or (province and row.get("parent_id") != province):
             continue
         key, name = row.get("_id"), row.get("name")
+        # Use the same unpadded name for quotes, the address book and SQL.
+        name = name.strip() if isinstance(name, str) else ""
+        try:
+            name_bytes = len(name.encode("utf-16-le"))
+        except UnicodeEncodeError:
+            raise InvalidResponse("Tên địa giới GHN không hợp lệ.") from None
         if (type(key) is not int or not 0 < key <= 2147483647 or key in seen
-                or not isinstance(name, str) or not name.strip() or len(name) > (120 if province else 100)):
+                or not name or name_bytes > (240 if province else 200)):
             raise InvalidResponse("Danh mục địa chỉ GHN trả về mã hoặc tên không hợp lệ.")
         seen.add(key)
         rows.append({"_id": key, "name": name})

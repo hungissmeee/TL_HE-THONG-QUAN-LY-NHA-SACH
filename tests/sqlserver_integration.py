@@ -577,6 +577,95 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Chưa cài đủ cấu trúc BookHub"):
             execute_file(incomplete, "database/sql_objects.sql", {"CSDLQLNHASACH": "CSDLQLNHASACH_CI_EMPTY"})
 
+    def test_install_rejects_padded_ghn_environment_before_creating_database(self):
+        name = "CSDLQLNHASACH_CI_BAD_ENV"
+        for env in ("staging ", "production "):
+            with self.subTest(environment=env):
+                db = connect()
+                self.addCleanup(db.close)
+                with self.assertRaisesRegex(RuntimeError, "@GhnEnv"):
+                    execute_file(db, "database/script.sql", {
+                        "CSDLQLNHASACH": name,
+                        "@GhnEnv VARCHAR(20) = 'staging'": f"@GhnEnv VARCHAR(20) = '{env}'",
+                    })
+                self.assertIsNone(self.master.cursor().execute("SELECT DB_ID(?)", name).fetchval())
+
+    def test_ghn_rejects_padded_names_on_first_write_and_reuse(self):
+        c = self.database.cursor()
+        save = "EXEC dbo.sp_LuuDiaGioi ?, 9001, 9002, ?, ?;"
+        for existing in (False, True):
+            if existing:
+                c.execute(save, "staging", "Tỉnh A", "Xã B")
+            for env, province, ward, error in (
+                ("staging ", "Tỉnh A", "Xã B", "54107"),
+                ("staging", "Tỉnh A ", "Xã B", "54106"),
+                ("staging", "Tỉnh A", "Xã B ", "54106"),
+                ("staging", "A" * 100 + " ", "Xã B", "54106"),
+                ("staging", "Tỉnh A", "B" * 120 + " ", "54106"),
+            ):
+                with self.subTest(existing=existing, env=env, province=province, ward=ward):
+                    with self.assertRaisesRegex(pyodbc.Error, error):
+                        c.execute(save, env, province, ward)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM dbo.TINH_THANH WHERE MATT=9001").fetchval(),
+                             int(existing))
+        with self.assertRaisesRegex(pyodbc.Error, "547"):
+            c.execute("INSERT dbo.TINH_THANH (MATT,TENTT) VALUES (9003,N'Tỉnh C ');")
+        with self.assertRaisesRegex(pyodbc.Error, "547"):
+            c.execute("INSERT dbo.PHUONG_XA (MAPX,TENPX,MATT) VALUES (9004,N'Xã D ',9001);")
+
+    def test_ghn_known_locations_do_not_block_checkout_during_address_save(self):
+        from backend.reservations import lock_stock
+
+        save = "EXEC dbo.sp_LuuDiaGioi 'staging', 9100, ?, N'Tỉnh A', ?;"
+        wards = [(9101, "Xã B"), (9102, "Xã C")]
+        for ward in wards:
+            self.database.cursor().execute(save, *ward)
+
+        def shop():
+            db = connect("CSDLQLNHASACH", user="bookhub_online_api",
+                         password=self.service_password, autocommit=False)
+            self.addCleanup(db.close)
+            self.addCleanup(db.rollback)
+            return db.cursor()
+
+        # Leave the address transaction open while checkout holds the stock lock.
+        address, checkout = shop(), shop()
+        address.execute("SELECT MAPX FROM dbo.vw_DiaGioiDonHang WHERE MAPX=9101").fetchone()
+        address.execute(save, *wards[0])
+        self.assertGreater(address.execute("SELECT @@TRANCOUNT").fetchval(), 0)
+        checkout.execute("SET LOCK_TIMEOUT 1500;")
+        self.assertTrue(lock_stock(checkout))
+        for ward in reversed(wards):
+            checkout.execute(save, *ward)
+
+    def test_ghn_concurrent_first_write_preserves_one_mapping(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from threading import Barrier
+
+        ready = Barrier(4, timeout=15)
+
+        def save(name):
+            with closing(connect("CSDLQLNHASACH", user="bookhub_online_api",
+                                 password=self.service_password)) as db:
+                c = db.cursor()
+                c.execute("SET LOCK_TIMEOUT 5000;")
+                ready.wait()
+                try:
+                    c.execute("EXEC dbo.sp_LuuDiaGioi 'staging',9200,9201,N'Tỉnh A',?;", name)
+                    return name
+                except pyodbc.Error as exc:
+                    self.assertIn("(54106)", str(exc))
+                    return None
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(save, ["Xã B", "Xã C"] * 2))
+        rows = self.database.cursor().execute(
+            "SELECT TENPX FROM dbo.vw_DiaGioiDonHang WHERE MATT=9200 AND MAPX=9201"
+        ).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
+
     def test_schema_audit_matches_fresh_database(self):
         script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")
         cursor = self.database.cursor()
