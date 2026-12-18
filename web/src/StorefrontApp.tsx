@@ -161,7 +161,7 @@ const labels:Record<string,string>={
   DA_HOAN_TAT:"Hoàn tất",CHUA_THANH_TOAN:"Chưa thanh toán",CHO_THANH_TOAN:"Chờ thanh toán",
   THANH_CONG:"Đã thanh toán",THAT_BAI:"Thanh toán thất bại",HET_HAN:"Đã hết hạn",CHO_HOAN_TIEN:"Chờ hoàn tiền",
   DA_HOAN_TIEN:"Đã hoàn tiền",COD_CHO_THU:"Thu tiền khi nhận hàng",COD_DA_THU:"Đã thu tiền",
-  CHO_LAY_HANG:"Chờ lấy hàng",DA_LAY_HANG:"Đã lấy hàng",DANG_LUU_KHO:"Đang ở kho",
+  CHO_LAY_HANG:"Chờ lấy hàng",DA_LAY_HANG:"Đã lấy hàng thành công",DANG_LUU_KHO:"Đang lưu kho",
   GIAO_THANH_CONG:"Giao thành công",GIAO_THAT_BAI:"Giao chưa thành công",DA_HOAN_VE:"Đã hoàn về",
 };
 const statusLabel=(v:string)=>labels[v]||v.replace(/_/g," ");
@@ -170,6 +170,12 @@ const paymentLabel=(order:OrderSummary|OrderDetail)=>
     ?"Không thu COD":statusLabel(order.payment_status);
 const shipmentLabel=(status:string,ghnStatus?:string|null)=>
   status==="DA_HOAN_VE"&&ghnStatus==="cancel"?"Đã hủy vận đơn":statusLabel(status);
+// The order enters DANG_GIAO at pickup, before the parcel is out for delivery.
+const inTransitSteps=new Set(["DA_LAY_HANG","DANG_LUU_KHO","DANG_GIAO","GIAO_THAT_BAI"]);
+function customerOrderStatus(order:OrderSummary|OrderDetail){
+  const step="tracking" in order?order.tracking?.status:order.shipment_status;
+  return order.status==="DANG_GIAO"&&step&&inTransitSteps.has(step)?step:order.status;
+}
 const timelineDateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
   const d=new Date(v);
@@ -463,6 +469,17 @@ function ProductCard({product}:{product:Product}){
   </a>;
 }
 
+function ShipmentSummary({order}:{order:OrderSummary}){
+  if(!order.carrier)return <small className="order-muted">Chưa có vận đơn</small>;
+  return <>
+    <b>{order.carrier}</b>
+    <small>{order.tracking_code?"Mã vận đơn: "+order.tracking_code:"Chưa có mã vận đơn"}</small>
+    {order.shipment_status&&order.shipment_status!==customerOrderStatus(order)&&
+      <span className="status-pill">{shipmentLabel(order.shipment_status,order.ghn_status)}</span>}
+    {order.tracking_url&&<a href={order.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
+  </>;
+}
+
 function OrderView({
   order,onRefresh,refreshing=false,
 }:{
@@ -472,9 +489,9 @@ function OrderView({
     key:string;kind:"order"|"shipment";status:string;
     description:string|null;location:string|null;created_at:string;
   };
-  const hasDeliverySuccess=Boolean(
-    order.tracking?.history.some(item=>item.status==="GIAO_THANH_CONG")
-  );
+  const shipmentHistory=order.tracking?.history||[];
+  const hasTransitStep=shipmentHistory.some(item=>inTransitSteps.has(item.status));
+  const hasDeliverySuccess=shipmentHistory.some(item=>item.status==="GIAO_THANH_CONG");
   const timelineStatusLabel=(event:DeliveryTimelineEvent)=>{
     if(event.kind==="shipment"&&event.status==="GIAO_THANH_CONG")return "Đã giao";
     if(event.kind==="shipment"&&event.status==="DANG_GIAO")return "Đang vận chuyển";
@@ -482,7 +499,8 @@ function OrderView({
   };
   const timelineEvents:DeliveryTimelineEvent[]=[
     ...order.status_history
-      .filter(item=>!(item.status==="DA_GIAO"&&hasDeliverySuccess))
+      .filter(item=>!(item.status==="DANG_GIAO"&&hasTransitStep)
+        &&!(item.status==="DA_GIAO"&&hasDeliverySuccess))
       .map((item,i)=>({
         key:"order-"+item.status+"-"+item.created_at+"-"+i,
         kind:"order" as const,
@@ -491,7 +509,7 @@ function OrderView({
         location:null,
         created_at:item.created_at,
       })),
-    ...(order.tracking?.history||[]).map((item,i)=>({
+    ...shipmentHistory.map((item,i)=>({
       key:"shipment-"+item.status+"-"+item.created_at+"-"+i,
       kind:"shipment" as const,
       status:item.status,
@@ -504,7 +522,7 @@ function OrderView({
   return <div className="order-detail-page">
     <div className="order-detail-heading">
       <div><span className="shop-kicker">THÔNG TIN ĐƠN HÀNG</span><h1>Đơn hàng {order.order_code}</h1><p>Đặt ngày {dateTime(order.created_at)}</p></div>
-      <span className="status-pill status-large">{statusLabel(order.status)}</span>
+      <span className="status-pill status-large">{statusLabel(customerOrderStatus(order))}</span>
     </div>
     {order.status==="DA_HUY"&&order.cancellation_reason&&
       <section className="order-panel order-cancel-reason">
@@ -1760,27 +1778,16 @@ function StorefrontApp(){
               <tbody>{orders.map(item=><tr key={item.order_code}>
                 <td><b>{item.order_code}</b></td>
                 <td>{dateTime(item.created_at)}</td>
-                <td><span className="status-pill">{statusLabel(item.status)}</span></td>
+                <td><span className="status-pill">{statusLabel(customerOrderStatus(item))}</span></td>
                 <td>{paymentLabel(item)}</td>
-                <td>{item.carrier?<div className="orders-shipment-summary">
-                  <b>{item.carrier}</b>
-                  <small>{item.tracking_code?"Mã vận đơn: "+item.tracking_code:"Chưa có mã vận đơn"}</small>
-                  {item.shipment_status&&<span className="status-pill">{shipmentLabel(item.shipment_status,item.ghn_status)}</span>}
-                  {item.tracking_url&&<a href={item.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
-                </div>:<span className="order-muted">Chưa có vận đơn</span>}</td>
+                <td><div className="orders-shipment-summary"><ShipmentSummary order={item}/></div></td>
                 <td><b>{money(item.total)}</b></td>
                 <td><a className="shop-text-button" href={"/orders/"+item.order_code}>Chi tiết <ChevronRight size={14}/></a></td>
               </tr>)}</tbody></table>
               <div className="orders-cards">{orders.map(item=><article className="order-mobile-card" key={item.order_code}>
-                <div><b>{item.order_code}</b><span className="status-pill">{statusLabel(item.status)}</span></div>
+                <div><b>{item.order_code}</b><span className="status-pill">{statusLabel(customerOrderStatus(item))}</span></div>
                 <small>{dateTime(item.created_at)}</small>
-                <div className="order-mobile-shipment">
-                  {item.carrier?<><b>{item.carrier}</b>
-                    <small>{item.tracking_code?"Mã vận đơn: "+item.tracking_code:"Chưa có mã vận đơn"}</small>
-                    {item.shipment_status&&<span className="status-pill">{shipmentLabel(item.shipment_status,item.ghn_status)}</span>}
-                    {item.tracking_url&&<a href={item.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
-                  </>:<small className="order-muted">Chưa có vận đơn</small>}
-                </div>
+                <div className="order-mobile-shipment"><ShipmentSummary order={item}/></div>
                 <strong>{money(item.total)}</strong>
                 <a className="shop-button shop-button-outline" href={"/orders/"+item.order_code}>Xem chi tiết</a>
               </article>)}</div>

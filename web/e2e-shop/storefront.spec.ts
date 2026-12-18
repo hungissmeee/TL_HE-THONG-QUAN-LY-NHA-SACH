@@ -570,6 +570,92 @@ test("guest can look up an order and view its shipment timeline",async({page})=>
 });
 
 
+test("customer order history shows pickup once and keeps each shipment step after refresh",async({page})=>{
+  const state=await mockApi(page);
+  const pickup="Đã lấy hàng thành công";
+  const prepared={previous_status:"DA_XAC_NHAN",status:"DANG_CHUAN_BI",source:"NHAN_VIEN",
+    updated_by:null,note:null,created_at:"2026-12-18T06:46:59Z"};
+  const inTransit={...prepared,previous_status:"DANG_CHUAN_BI",status:"DANG_GIAO",created_at:"2026-12-18T06:48:58.030Z"};
+  const picked={status:"DA_LAY_HANG",description:null,location:"BookHub · thủ công (staging)",created_at:"2026-12-18T06:48:58Z"};
+  const tracking={...order.tracking,carrier:"GHN",ghn_status:"ready_to_pick",status:picked.status,history:[picked]};
+  const item={...order,order_code:"DH0123456789ABCDEF0123",status:"DANG_GIAO",status_history:[prepared,inTransit],tracking};
+  state.setOrderList([{order_code:item.order_code,created_at:item.created_at,status:item.status,total:item.total,
+    payment_status:item.payment_status,payment_method:item.payment_method,line_count:1,
+    carrier:tracking.carrier,tracking_code:tracking.tracking_code,tracking_url:null,
+    shipment_status:tracking.status,ghn_status:tracking.ghn_status}]);
+  await page.route("**/storefront/orders/"+item.order_code,route=>route.fulfill({json:item}));
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.locator(".account-shortcuts a").nth(1).click();
+  const row=page.locator(".orders-table tbody tr");
+  await expect(row.locator(".status-pill")).toHaveText([pickup]);
+  await page.setViewportSize({width:768,height:844});
+  await expect(row.getByRole("link",{name:"Chi tiết"})).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:390,height:844});
+  const card=page.locator(".order-mobile-card");
+  await expect(card.locator(".status-pill")).toHaveText([pickup]);
+  await card.getByRole("link",{name:"Xem chi tiết"}).click();
+  const heading=page.locator(".order-detail-heading .status-pill");
+  const steps=page.locator(".delivery-event-content b");
+  await expect(steps).toHaveText([pickup,"Đang chuẩn bị"]);
+  await expect(heading).toHaveText(pickup);
+
+  tracking.status="DANG_LUU_KHO";
+  tracking.history.push({...picked,status:tracking.status,created_at:"2026-12-18T06:49:22Z"});
+  await page.getByRole("button",{name:"Làm mới hành trình"}).click();
+  await expect(steps).toHaveText(["Đang lưu kho",pickup,"Đang chuẩn bị"]);
+  await expect(heading).toHaveText("Đang lưu kho");
+
+  tracking.status="DANG_GIAO";
+  tracking.history.push({...picked,status:tracking.status,created_at:"2026-12-18T06:49:29Z"});
+  await page.getByRole("button",{name:"Làm mới hành trình"}).click();
+  await expect(steps).toHaveText(["Đang vận chuyển","Đang lưu kho",pickup,"Đang chuẩn bị"]);
+  await expect(heading).toHaveText("Đang giao");
+});
+
+test("guest lookup shows pickup once when GHN updates the order and shipment together",async({page})=>{
+  await mockApi(page);
+  const created_at="2026-12-18T06:48:58Z";
+  const description="GHN · Đã lấy hàng";
+  const item={...order,status:"DANG_GIAO",status_history:[...order.status_history,
+    {previous_status:"DANG_CHUAN_BI",status:"DANG_GIAO",source:"HE_THONG",updated_by:null,note:description,created_at}],
+    tracking:{...order.tracking,carrier:"GHN",ghn_status:"picked",status:"DA_LAY_HANG",history:[
+      {status:"DA_LAY_HANG",description,location:"Đà Nẵng",created_at},
+    ]}};
+  await page.route("**/storefront/orders/lookup",route=>route.fulfill({json:{item}}));
+  await page.goto("/orders/lookup");
+  await page.getByLabel("Mã đơn hàng").fill(order.order_code);
+  await page.getByLabel("Số điện thoại nhận hàng").fill(order.receiver.phone);
+  await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
+  await expect(page.locator(".delivery-event-content b")).toHaveText(["Đã lấy hàng thành công","Chờ xác nhận"]);
+  await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Đã lấy hàng thành công");
+  await expect(page.getByText(description,{exact:true})).toHaveCount(1);
+  await expect(page.locator(".delivery-event-content small")).toHaveText("Đà Nẵng");
+});
+
+test("order history keeps the order milestone without tracking and shows delivery only once",async({page})=>{
+  await mockApi(page);
+  const sent={previous_status:"DANG_CHUAN_BI",status:"DANG_GIAO",source:"NHAN_VIEN",
+    updated_by:null,note:null,created_at:"2026-12-14T16:00:00Z"};
+  const item={...order,status:sent.status,status_history:[sent],tracking:null};
+  await page.route("**/storefront/orders/DH000001",route=>route.fulfill({json:item}));
+  await page.goto("/orders/DH000001");
+  const steps=page.locator(".delivery-event-content b");
+  await expect(steps).toHaveText(["Đang giao"]);
+  await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Đang giao");
+
+  const delivered={...sent,previous_status:sent.status,status:"DA_GIAO",created_at:"2026-12-14T18:00:00Z"};
+  const shipment={status:"GIAO_THANH_CONG",description:null,location:null,created_at:delivered.created_at};
+  const updated={...item,status:delivered.status,status_history:[sent,delivered],
+    tracking:{...order.tracking,status:shipment.status,history:[...order.tracking.history,shipment]}};
+  await page.route("**/storefront/orders/DH000001",route=>route.fulfill({json:updated}));
+  await page.getByRole("button",{name:"Làm mới hành trình"}).click();
+  await expect(steps).toHaveText(["Đã giao","Đang vận chuyển","Đã lấy hàng thành công"]);
+  await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Đã giao");
+});
+
 test("pending cancellation stays private until the order is cancelled", async ({ page }) => {
   await mockApi(page);
   const reason = "Chưa được công bố cho khách.";

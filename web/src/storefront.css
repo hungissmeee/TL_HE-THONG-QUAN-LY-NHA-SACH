@@ -37,6 +37,13 @@
 .order-mobile-shipment{display:flex;flex-direction:column;align-items:flex-start;gap:5px;border-top:1px solid #edf0ec;border-bottom:1px solid #edf0ec;padding:9px 0}
 .tracking-current-state{width:max-content}
 .order-mobile-card .status-pill{width:max-content}
+.orders-table td{white-space:normal}
+.orders-table td:first-child,.order-mobile-card>div>b{overflow-wrap:anywhere}
+.orders-table .shop-text-button{white-space:nowrap}
+@media(max-width:1050px){
+  .orders-table th,.orders-table td{padding-inline:7px}
+  .orders-shipment-summary{min-width:105px}
+}
 
 .shop-button-danger{border:1px solid #e5c8c1;background:#fff7f5;color:#a84e3f}
 .shop-button-danger:hover:not(:disabled){border-color:#d9aaa0;background:#fff0ec;color:#8f382e}
