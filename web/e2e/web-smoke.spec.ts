@@ -263,9 +263,8 @@ test("password dialog validates confirmation and submits current SQL password ch
   });
 });
 
-test("mobile sidebar collapses into a drawer and main content uses full width", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
+test("mobile sidebar collapses into a drawer and main content uses full width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   await page.route(url => new URL(url).pathname === "/api/v1/reports", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify(reportGroups),
@@ -364,7 +363,6 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
       }
     }
   }
-  await context.close();
 });
 
 test("import list opens detail with a single row click", async ({ page }) => {
