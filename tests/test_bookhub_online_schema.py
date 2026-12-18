@@ -70,7 +70,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_required_online_tables_are_created(self):
         expected = {
-            "PHIEN_BAN_TINH", "PHIEN_BAN_PHUONG",
             "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG", "TINH_THANH", "PHUONG_XA",
             "GHN_DON_HANG", "GHN_VAN_DON",
             "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
@@ -110,20 +109,22 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
         province, ward = table("TINH_THANH"), table("PHUONG_XA")
         address, order = table("DIA_CHI_KHACH_HANG"), table("DON_HANG_ONLINE")
-        self.assertIn("PRIMARY KEY (MOI_TRUONG, PROVINCE_ID)", province)
-        self.assertIn("PRIMARY KEY (MOI_TRUONG, WARD_ID)", ward)
-        self.assertIn("REFERENCES dbo.TINH_THANH(MOI_TRUONG, PROVINCE_ID)", ward)
-        self.assertIn("REFERENCES dbo.PHUONG_XA(MOI_TRUONG, WARD_ID)", address)
+        self.assertIn("PRIMARY KEY (MATT)", province)
+        self.assertIn("PRIMARY KEY (MAPX)", ward)
+        self.assertIn("TENTT NVARCHAR(100) NOT NULL", province)
+        self.assertIn("TENPX NVARCHAR(120) NOT NULL", ward)
+        self.assertIn("REFERENCES dbo.TINH_THANH(MATT)", ward)
         self.assertNotIn("IDENTITY", province + ward)
-        self.assertNotIn("PROVINCE_ID", address)
-        self.assertNotRegex(address, r"(TINH_THANH|PHUONG_XA) NVARCHAR")
-        self.assertNotIn("GHN_", address + order + province + ward)
-        for column in ("MOI_TRUONG", "PROVINCE_ID", "WARD_ID", "TINH_THANH", "PHUONG_XA"):
-            self.assertNotIn(column, order)
-        self.assertIn("PB_PHUONG_ID INT NOT NULL REFERENCES dbo.PHIEN_BAN_PHUONG", order)
-        self.assertIn("UNIQUE (MOI_TRUONG, PROVINCE_ID, TEN_TINH)", table("PHIEN_BAN_TINH"))
-        self.assertIn("UNIQUE (PB_TINH_ID, WARD_ID, TEN_PHUONG)", table("PHIEN_BAN_PHUONG"))
-        self.assertIn("REFERENCES dbo.PHIEN_BAN_TINH(PB_TINH_ID)", table("PHIEN_BAN_PHUONG"))
+        for relation in (address, order):
+            self.assertIn("MAPX INT NOT NULL", relation)
+            self.assertIn("REFERENCES dbo.PHUONG_XA(MAPX)", relation)
+            self.assertNotRegex(relation, r"\b(MATT|TENTT|TENPX)\b")
+        self.assertNotIn("MADC", order)
+        for removed in ("PHIEN_BAN_TINH", "PHIEN_BAN_PHUONG", "PB_PHUONG_ID", "PB_TINH_ID",
+                        "MOI_TRUONG", "PROVINCE_ID", "WARD_ID", "sp_ChotDiaGioi"):
+            self.assertNotIn(removed, self.script + self.objects)
+        self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_LuuDiaGioi", self.objects)
+        self.assertNotRegex(self.objects, r"UPDATE dbo\.(TINH_THANH|PHUONG_XA)\b")
         for redundant in ("QUAN_HUYEN", "MA_TINH", "MA_XA", "MA_BUU_CHINH", "TIEN_HANG", "TIEN_GIAM"):
             self.assertNotIn(redundant, address + order)
         self.assertIn("DIACHI_CHI_TIET NVARCHAR(255) NOT NULL", self.script)
@@ -131,7 +132,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertNotIn("@CommuneCatalog", self.script)
         self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_DongBoGHN", self.objects)
         shipment = self.script.split("CREATE TABLE dbo.GHN_DON_HANG", 1)[1].split(");", 1)[0]
-        for field in ("TEN_TINH", "TEN_XA", "PROVINCE_ID", "WARD_ID"):
+        for field in ("TENTT", "TENPX", "MATT", "MAPX"):
             self.assertNotIn(field, shipment)
 
     def test_historical_order_totals_are_derived_from_detail_lines(self):

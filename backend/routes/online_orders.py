@@ -246,14 +246,14 @@ def get_online_order(
         cursor.execute(f"""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
-                   DG.PROVINCE_ID, DG.WARD_ID, DG.TINH_THANH, DG.PHUONG_XA,
+                   DG.MATT, DG.MAPX, DG.TENTT, DG.TENPX,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO,
                    {request_time} AS CANCEL_REQUESTED_AT
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH
-            JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+            JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             WHERE D.MADH = ?;
         """, order_code)
@@ -384,8 +384,8 @@ def get_online_order(
                 "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
                 "receiver_name": row.TEN_NGUOI_NHAN, "receiver_phone": row.SDT_NGUOI_NHAN,
                 "receiver_email": row.EMAIL_NGUOI_NHAN,
-                "province_id": row.PROVINCE_ID, "ward_id": row.WARD_ID,
-                "province": row.TINH_THANH, "ward": row.PHUONG_XA, "address": row.DIA_CHI_GIAO_HANG,
+                "province_id": row.MATT, "ward_id": row.MAPX,
+                "province": row.TENTT, "ward": row.TENPX, "address": row.DIA_CHI_GIAO_HANG,
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
                 "cancellation_reason": row.LY_DO if (pending and can_manage) or row.TRANGTHAI == "DA_HUY" else None,
                 "cancellation_pending": pending,

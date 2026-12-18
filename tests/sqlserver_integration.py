@@ -334,7 +334,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(cursor.execute("SELECT SUM(SLTON) FROM dbo.SAN_PHAM").fetchone()[0], stock)
                 for table, expected in {
                     "SAN_PHAM": 500, "KHACH_HANG": 150, "DIA_CHI_KHACH_HANG": 150,
-                    "TINH_THANH": 1, "PHUONG_XA": 1, "PHIEN_BAN_TINH": 1, "PHIEN_BAN_PHUONG": 1,
+                    "TINH_THANH": 1, "PHUONG_XA": 1,
                     "GIO_HANG": 75, "PHIEU_NHAP": 25, "HOA_DON": 600,
                     "PHIEU_DOI_TRA": 30 if with_admin else 0, "LAMCA": 120 if with_admin else 0,
                     "DON_HANG_ONLINE": 300, "GIAO_DICH_THANH_TOAN": 300, "VAN_DON": 240,
@@ -354,43 +354,29 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     self.assertRegex(code, r"^DH[0-9A-F]{12}4[0-9A-F]{3}[89AB][0-9A-F]{3}$")
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
-                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.PB_PHUONG_ID=d.PB_PHUONG_ID
+                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.MAPX=d.MAPX
                     JOIN dbo.vw_DiaChiKhachHang a ON a.MAKH=d.MAKH AND a.MACDINH=1
-                    WHERE a.MOI_TRUONG='staging' AND a.MOI_TRUONG=dg.MOI_TRUONG AND a.PROVINCE_ID=dg.PROVINCE_ID
-                      AND a.WARD_ID=dg.WARD_ID AND a.TINH_THANH=dg.TINH_THANH
-                      AND a.PHUONG_XA=dg.PHUONG_XA AND a.DIACHI_CHI_TIET=d.DIA_CHI_GIAO_HANG
+                    WHERE dbo.fn_MoiTruongGHN()='staging' AND a.MATT=dg.MATT
+                      AND a.MAPX=dg.MAPX AND a.TENTT=dg.TENTT
+                      AND a.TENPX=dg.TENPX AND a.DIACHI_CHI_TIET=d.DIA_CHI_GIAO_HANG
                 """).fetchone()[0], 300)
-                cursor.execute("EXEC dbo.sp_LuuDiaGioi 'staging', 1000001, 1003646, N'New city', N'New ward';")
-                self.assertEqual(cursor.execute("""
-                    SELECT COUNT(*) FROM dbo.vw_DiaChiKhachHang
-                    WHERE TINH_THANH=N'New city' AND PHUONG_XA=N'New ward';
-                """).fetchone()[0], 150)
-                self.assertEqual(cursor.execute("""
-                    SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
-                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.PB_PHUONG_ID=d.PB_PHUONG_ID
-                    WHERE TINH_THANH=N'Hồ Chí Minh' AND PHUONG_XA=N'Phường Vũng Tàu';
-                """).fetchone()[0], 300)
-                # Reusing an exact name pair must be idempotent, including when a name returns.
-                cursor.execute("""
-                    DECLARE @id INT;
-                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'Hồ Chí Minh',N'Phường Vũng Tàu',@id OUTPUT;
-                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'Hồ Chí Minh',N'New ward',@id OUTPUT;
-                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'New city',N'New ward',@id OUTPUT;
-                    EXEC dbo.sp_ChotDiaGioi 'production',1000001,1003646,N'New city',N'New ward',@id OUTPUT;
-                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'New city',N'New ward',@id OUTPUT;
-                """)
-                self.assertEqual(count("PHIEN_BAN_TINH"), 3)
-                self.assertEqual(count("PHIEN_BAN_PHUONG"), 4)
-                cursor.execute("""
-                    DECLARE @id INT;
-                    EXEC dbo.sp_ChotDiaGioi 'staging',1000001,1003646,N'New city',N'NEW WARD',@id OUTPUT;
-                """)
-                self.assertEqual(count("PHIEN_BAN_PHUONG"), 5)
+                # The same mapping is reusable, but conflicts must leave both codes unchanged.
+                cursor.execute("EXEC dbo.sp_LuuDiaGioi 'staging',1000001,1003646,N'Hồ Chí Minh',N'Phường Vũng Tàu';")
+                for args, error in (
+                    ("'production',1000001,1003646,N'Hồ Chí Minh',N'Phường Vũng Tàu'", "54107"),
+                    ("'staging',1000001,1003646,N'New city',N'Phường Vũng Tàu'", "54106"),
+                    ("'staging',1000001,1003646,N'Hồ Chí Minh',N'New ward'", "54106"),
+                    ("'staging',1000002,1003646,N'Other city',N'Phường Vũng Tàu'", "54106"),
+                ):
+                    with self.assertRaisesRegex(pyodbc.Error, error):
+                        cursor.execute("EXEC dbo.sp_LuuDiaGioi " + args)
+                self.assertEqual(count("TINH_THANH"), 1)
+                self.assertEqual(count("PHUONG_XA"), 1)
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE d
-                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.PB_PHUONG_ID=d.PB_PHUONG_ID
-                    WHERE TINH_THANH=N'Hồ Chí Minh' AND PHUONG_XA=N'Phường Vũng Tàu';
-                """).fetchone()[0], 300)
+                    JOIN dbo.vw_DiaGioiDonHang dg ON dg.MAPX=d.MAPX
+                    WHERE dg.TENTT=N'Hồ Chí Minh' AND dg.TENPX=N'Phường Vũng Tàu';
+                """).fetchval(), 300)
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.SAN_PHAM WHERE MO_TA_NGAN IS NOT NULL;
                 """).fetchone()[0], 0)
@@ -597,7 +583,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 48)
+            self.assertEqual(len(tables), 46)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])
@@ -617,12 +603,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         def create_order_fixture():
             cursor.execute("""
                 INSERT dbo.KHACH_HANG (MAKH,HOTEN) VALUES ('KH1',N'An');
-                DECLARE @id INT;
-                EXEC dbo.sp_ChotDiaGioi 'staging',1,2,N'Tỉnh',N'Phường',@id OUTPUT;
+                EXEC dbo.sp_LuuDiaGioi 'staging',1,2,N'Tỉnh',N'Phường';
                 INSERT dbo.DON_HANG_ONLINE
-                    (MADH,MAKH,SESSION_KEY,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,PB_PHUONG_ID,DIA_CHI_GIAO_HANG)
-                VALUES ('D1','KH1',NULL,N'An','0900000001',@id,N'A'),
-                       ('D2',NULL,REPLICATE('a',64),N'An','0900000001',@id,N'B');
+                    (MADH,MAKH,SESSION_KEY,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                VALUES ('D1','KH1',NULL,N'An','0900000001',2,N'A'),
+                       ('D2',NULL,REPLICATE('a',64),N'An','0900000001',2,N'B');
                 INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT) VALUES ('A',N'A',N'Cái',1,0), ('B',N'B',N'Cái',2,0);
                 INSERT dbo.CHI_TIET_DON_HANG_ONLINE (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
                     VALUES ('D1','A',N'A',1,0,3), ('D2','B',N'B',2,0,1);
@@ -659,8 +644,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 }
 
             self.assertNotIn("SOLUONG_GIU", columns["GIU_HANG_DON_HANG"])
-            self.assertIn("PB_PHUONG_ID", columns["DON_HANG_ONLINE"])
-            for field in ("MOI_TRUONG", "PROVINCE_ID", "WARD_ID", "TINH_THANH", "PHUONG_XA"):
+            self.assertIn("MAPX", columns["DON_HANG_ONLINE"])
+            for field in ("MOI_TRUONG", "MATT", "TENTT", "TENPX", "MADC"):
                 self.assertNotIn(field, columns["DON_HANG_ONLINE"])
             self.assertNotIn("MADMS", columns["SACH"])
             self.assertNotIn("TONGTRIGIA", columns["PHIEU_NHAP"])
@@ -831,19 +816,18 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG)
         VALUES (@CartId, 'CI-PROD', 1);
 
-        DECLARE @PB INT;
-        EXEC dbo.sp_ChotDiaGioi 'staging',17,10101,N'Đà Nẵng',N'Phường Hải Châu',@PB OUTPUT;
+        EXEC dbo.sp_LuuDiaGioi 'staging',17,10101,N'Đà Nẵng',N'Phường Hải Châu';
         INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
             MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
             TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-            PB_PHUONG_ID, DIA_CHI_GIAO_HANG,
+            MAPX, DIA_CHI_GIAO_HANG,
             GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
             IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
         )
         VALUES (
             'CI-ORDER', 'CI-GUEST', 'CHO_XAC_NHAN', 'COD_CHO_THU',
             N'Guest Buyer', '0900000000', 'guest@example.test',
-            @PB, N'123 Test Street',
+            10101, N'123 Test Street',
             NULL, 30000, DATEADD(hour,1,SYSUTCDATETIME()),
             REPLICATE('C',64), NULL, REPLICATE('B',64), SYSUTCDATETIME()
         );
@@ -885,37 +869,33 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         """).fetchone()[0]
         self.assertEqual(calculated_line_total, Decimal("100000.00"))
 
-        # Never accept a missing ward or resolve a staging address through production.
-        self.execute_as("ci_store_api", """
-        EXEC dbo.sp_LuuDiaGioi 'production', 17, 10101, N'Other province', N'Other ward';
-        """)
+        # Reject an unknown ward in both places. An address book edit must leave the order intact.
         with self.assertRaises(pyodbc.IntegrityError):
             self.database.cursor().execute("""
                 INSERT dbo.DIA_CHI_KHACH_HANG
-                    (MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MOI_TRUONG, WARD_ID, DIACHI_CHI_TIET)
-                VALUES ('CI-GUEST', N'Guest', '0900000000', 'staging', 10101, N'123');
+                    (MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MAPX, DIACHI_CHI_TIET)
+                VALUES ('CI-GUEST', N'Guest', '0900000000', 999999, N'123');
             """)
+        with self.assertRaises(pyodbc.IntegrityError):
+            self.database.cursor().execute("UPDATE dbo.DON_HANG_ONLINE SET MAPX=999999 WHERE MADH='CI-ORDER';")
         self.execute_as("ci_store_api", """
-        EXEC dbo.sp_LuuDiaGioi 'staging', 17, 10101, N'Old province', N'Old ward';
-        INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MOI_TRUONG, WARD_ID, DIACHI_CHI_TIET, MACDINH, GHICHU
-        )
-        VALUES ('CI-GUEST', N'Guest Buyer', '0900000000', 'staging', 10101, N'123 Test Street', 1, NULL);
-        EXEC dbo.sp_LuuDiaGioi 'staging', 17, 10101, N'New province', N'New ward';
-        EXEC dbo.sp_LuuDiaGioi 'staging', 17, 10101, N'Old province', N'Old ward', 0;
-        IF NOT EXISTS (SELECT 1 FROM dbo.vw_DiaChiKhachHang WHERE MAKH='CI-GUEST'
-                       AND TINH_THANH=N'New province' AND PHUONG_XA=N'New ward')
-            THROW 54211, N'Address did not reflect refreshed catalog.', 1;
-        IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE D
-                       JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID=D.PB_PHUONG_ID
-                       WHERE MADH='CI-ORDER' AND TINH_THANH=N'Đà Nẵng' AND PHUONG_XA=N'Phường Hải Châu')
-            THROW 54212, N'Catalog refresh changed a historical order.', 1;
         EXEC dbo.sp_LuuDiaGioi 'staging', 17, 10101, N'Đà Nẵng', N'Phường Hải Châu';
-        UPDATE dbo.DIA_CHI_KHACH_HANG
-        SET DIACHI_CHI_TIET=N'456 Updated Street'
+        INSERT INTO dbo.DIA_CHI_KHACH_HANG (
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MAPX, DIACHI_CHI_TIET, MACDINH, GHICHU
+        )
+        VALUES ('CI-GUEST', N'Guest Buyer', '0900000000', 10101, N'123 Test Street', 1, NULL);
+        EXEC dbo.sp_LuuDiaGioi 'staging', 18, 20202, N'Other city', N'Other ward';
+        UPDATE dbo.DIA_CHI_KHACH_HANG SET MAPX=20202, DIACHI_CHI_TIET=N'456 Updated Street'
         WHERE MAKH='CI-GUEST';
-        SELECT MADC, TENNGUOINHAN FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH='CI-GUEST';
+        IF NOT EXISTS (SELECT 1 FROM dbo.vw_DiaChiKhachHang WHERE MAKH='CI-GUEST'
+                       AND TENTT=N'Other city' AND TENPX=N'Other ward')
+            THROW 54211, N'Address lookup did not follow MAPX.', 1;
         DELETE FROM dbo.DIA_CHI_KHACH_HANG WHERE MAKH='CI-GUEST';
+        IF NOT EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE D
+                       JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX=D.MAPX
+                       WHERE D.MADH='CI-ORDER' AND D.MAPX=10101 AND D.DIA_CHI_GIAO_HANG=N'123 Test Street'
+                         AND DG.TENTT=N'Đà Nẵng' AND DG.TENPX=N'Phường Hải Châu')
+            THROW 54212, N'Address change affected a historical order.', 1;
         SELECT MAVD FROM dbo.VAN_DON;
         SELECT MALICH_VD FROM dbo.LICH_SU_VAN_DON;
         """)
@@ -988,7 +968,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         # Direct base-table INSERT must be denied; the updatable allow-list views above are the permitted path.
         denied_base_inserts = (
             "INSERT INTO dbo.KHACH_HANG (MAKH, HOTEN) VALUES ('CI-DIRECT', N'Direct');",
-            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, PB_PHUONG_ID, DIA_CHI_GIAO_HANG, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', (SELECT TOP (1) PB_PHUONG_ID FROM dbo.vw_DiaGioiDonHang), N'C', 0);",
+            "INSERT INTO dbo.DON_HANG_ONLINE (MADH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, MAPX, DIA_CHI_GIAO_HANG, PHI_VAN_CHUYEN) VALUES ('CI-DIRECT', 'CHO_XAC_NHAN', 'COD_CHO_THU', N'Direct', '0900000000', (SELECT TOP (1) MAPX FROM dbo.vw_DiaGioiDonHang), N'C', 0);",
         )
         for index, statement in enumerate(denied_base_inserts, start=1):
             connection = connect("CSDLQLNHASACH")
@@ -1007,10 +987,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             ("SELECT GIANHAP FROM dbo.SAN_PHAM;", "API wholesale-price denial"),
             ("UPDATE dbo.DON_HANG_ONLINE SET NGAY_NHAP_LAI=SYSUTCDATETIME() WHERE MADH='CI-ORDER';",
              "API restock denial"),
-            ("UPDATE dbo.PHIEN_BAN_PHUONG SET TEN_PHUONG=N'Invalid';", "API ward history write denial"),
-            ("UPDATE dbo.PHIEN_BAN_TINH SET TEN_TINH=N'Invalid';", "API province history write denial"),
+            ("UPDATE dbo.DON_HANG_ONLINE SET MAPX=20202;", "API order ward write denial"),
+            ("UPDATE dbo.TINH_THANH SET TENTT=N'Invalid';", "API province write denial"),
             ("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=2;", "API ordered quantity write denial"),
-            ("UPDATE dbo.PHUONG_XA SET TEN_PHUONG=N'Invalid';", "API direct catalog write denial"),
+            ("UPDATE dbo.PHUONG_XA SET TENPX=N'Invalid';", "API direct catalog write denial"),
             ("UPDATE dbo.SAN_PHAM SET SLTON=SLTON-1 WHERE MASP='CI-PROD';", "API stock-update denial"),
         ):
             connection = connect("CSDLQLNHASACH")
@@ -1838,7 +1818,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             saved = cursor.execute("""
                 SELECT A.MAKH, A.TENNGUOINHAN, A.DIACHI_CHI_TIET, A.MACDINH,
-                       A.PROVINCE_ID, A.WARD_ID, A.TINH_THANH, A.PHUONG_XA, A.MOI_TRUONG
+                       A.MATT, A.MAPX, A.TENTT, A.TENPX, dbo.fn_MoiTruongGHN()
                 FROM dbo.vw_DiaChiKhachHang A
                 INNER JOIN dbo.DON_HANG_ONLINE D ON D.MAKH = A.MAKH
                 WHERE D.MADH = ? AND A.MAKH = ?;
@@ -1850,9 +1830,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertTrue(bool(saved[3]))
             self.assertEqual(tuple(saved[4:]), (17, 10101, "Đà Nẵng", "Phường Hải Châu", "staging"))
             order_snapshot = cursor.execute("""
-                SELECT PROVINCE_ID, WARD_ID, TINH_THANH, PHUONG_XA
+                SELECT DG.MATT, DG.MAPX, DG.TENTT, DG.TENPX
                 FROM dbo.DON_HANG_ONLINE D
-                JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID=D.PB_PHUONG_ID
+                JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX=D.MAPX
                 WHERE MADH = ?;
             """, order_code).fetchone()
             self.assertEqual(tuple(order_snapshot), tuple(saved[4:8]))

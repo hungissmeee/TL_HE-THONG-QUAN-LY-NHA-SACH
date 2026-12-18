@@ -15,9 +15,11 @@ Backend chỉ trả `_id` và `name` của địa chỉ đang hoạt động, ki
 
 Shop gửi cặp số nguyên `province_id`, `ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Huế và các tỉnh/thành khác đều dùng quy trình này.
 
-Cập nhật cả Shop và backend cùng phiên bản. BookHub dùng trực tiếp `_id` của GHN làm `PROVINCE_ID` và `WARD_ID`, không cấp mã địa giới riêng. Khi khách tạo hoặc sửa địa chỉ, hệ thống cập nhật tên trong danh mục chung theo môi trường. Khi lưu địa chỉ từ báo giá đã ký, hệ thống chỉ thêm mã chưa có để tránh ghi đè tên mới.
+Mỗi CSDL dùng một môi trường GHN. Khi cài mới, chọn `@GhnEnv` trong `database/script.sql` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Để `staging` khi dùng bộ mẫu. Dùng CSDL riêng cho `production`. Lệnh `python -m backend.check_ghn` kiểm tra cấu hình này. Các thao tác tạo và đồng bộ vận đơn còn kiểm tra mã cửa hàng.
 
-Sổ địa chỉ tham chiếu phường để tra tên và tỉnh. Shop yêu cầu chọn lại khi cặp mã không còn hợp lệ hoặc môi trường thay đổi. Khi đặt hàng, `sp_ChotDiaGioi` chốt hai mã và tên của báo giá. Các đơn trùng địa giới và tên trong cùng môi trường dùng chung phiên bản. `PB_PHUONG_ID` chỉ liên kết lịch sử trong SQL. Khi gọi GHN, ứng dụng lấy ID gốc từ `vw_DiaGioiDonHang`. Hệ thống kiểm tra môi trường của đơn trước khi tạo hoặc đồng bộ vận đơn.
+BookHub dùng trực tiếp `_id` của GHN làm `TINH_THANH.MATT` và `PHUONG_XA.MAPX`. Khi lưu địa chỉ hoặc đặt hàng, kể cả đơn vãng lai, `sp_LuuDiaGioi` bổ sung mã mới từ dữ liệu đã xác thực. Nếu GHN đổi tên hoặc chuyển phường sang tỉnh khác nhưng giữ nguyên mã, Shop dừng thao tác để nhà sách đối chiếu. Cập nhật trực tiếp tên hoặc quan hệ trong danh mục sẽ ảnh hưởng mọi đơn dùng mã đó.
+
+Sổ địa chỉ và đơn hàng mỗi bên giữ `MAPX`, thông tin người nhận và địa chỉ chi tiết riêng. Đơn cũ vẫn tra được địa giới qua `vw_DiaGioiDonHang` khi khách sửa hoặc xóa địa chỉ. Với Huế, `GHN_DON_HANG.CACH_GHI_TINH` chỉ ghi kiểu tiền tố mà GHN chấp nhận lúc báo phí. Khi phát hành vận đơn, hệ thống ghép tiền tố với tên chuẩn từ danh mục.
 
 ### Đọc toàn bộ danh mục Huế
 

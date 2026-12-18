@@ -10,6 +10,13 @@ IF DB_NAME() <> N'CSDLQLNHASACH'
    OR DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
    OR OBJECT_ID(N'dbo.BOOKHUB_RATE_LIMIT', N'U') IS NULL
    OR NOT EXISTS (
+       SELECT 1 FROM sys.foreign_keys
+       WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
+         AND referenced_object_id = OBJECT_ID(N'dbo.PHUONG_XA')
+         AND is_disabled = 0 AND is_not_trusted = 0
+   )
+   OR NOT EXISTS (SELECT 1 FROM sys.extended_properties WHERE class = 0 AND name = N'BookHub.GHN_ENV')
+   OR NOT EXISTS (
        SELECT 1 FROM sys.check_constraints
        WHERE parent_object_id = OBJECT_ID(N'dbo.DON_HANG_ONLINE')
          AND name = N'CK_DH_ONLINE_CHU_SO_HUU' AND is_disabled = 0 AND is_not_trusted = 0
@@ -432,95 +439,67 @@ GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_QuanLy;
 GRANT SELECT ON dbo.vw_TongTienDonHangOnline TO rl_NhanVienKho;
 GO
 
--- Chỉ đưa địa giới đã được xác thực vào sổ địa chỉ. Đơn đã chốt dùng bản lưu riêng.
+-- Một cấu hình cho cả CSDL. Chặn nhầm môi trường cả khi hai bên có cùng mã.
+CREATE OR ALTER FUNCTION dbo.fn_MoiTruongGHN()
+RETURNS VARCHAR(10)
+AS
+BEGIN
+    RETURN (SELECT CONVERT(VARCHAR(10), value) FROM sys.extended_properties
+            WHERE class = 0 AND name = N'BookHub.GHN_ENV');
+END;
+GO
+GRANT EXECUTE ON dbo.fn_MoiTruongGHN TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
+GO
+
+-- Đơn giữ MAPX và địa chỉ chi tiết riêng, độc lập với sổ của khách.
+CREATE OR ALTER VIEW dbo.vw_DiaGioiDonHang
+AS
+SELECT P.MAPX, P.TENPX, T.MATT, T.TENTT
+FROM dbo.PHUONG_XA P
+JOIN dbo.TINH_THANH T ON T.MATT = P.MATT;
+GO
 CREATE OR ALTER VIEW dbo.vw_DiaChiKhachHang
 AS
 SELECT A.MADC, A.MAKH, A.TENNGUOINHAN, A.SDT_NGUOINHAN, A.DIACHI_CHI_TIET,
-       A.MACDINH, A.GHICHU, A.MOI_TRUONG, P.PROVINCE_ID, A.WARD_ID,
-       T.TEN_TINH AS TINH_THANH, P.TEN_PHUONG AS PHUONG_XA
+       A.MACDINH, A.GHICHU, G.MATT, A.MAPX, G.TENTT, G.TENPX
 FROM dbo.DIA_CHI_KHACH_HANG A
-JOIN dbo.PHUONG_XA P ON P.MOI_TRUONG = A.MOI_TRUONG AND P.WARD_ID = A.WARD_ID
-JOIN dbo.TINH_THANH T ON T.MOI_TRUONG = P.MOI_TRUONG AND T.PROVINCE_ID = P.PROVINCE_ID;
+JOIN dbo.vw_DiaGioiDonHang G ON G.MAPX = A.MAPX;
 GO
 GRANT SELECT ON dbo.vw_DiaChiKhachHang TO rl_OnlineStoreApi;
 GO
 
--- Ghi tỉnh trước phường và khóa cả khoảng khóa còn trống khi hai khách cùng lưu lần đầu.
--- Báo giá đã ký chỉ bổ sung mã mới, tránh ghi đè tên vừa cập nhật từ danh mục.
+-- Khóa tỉnh trước phường, kể cả khi hai giao dịch cùng bổ sung một mã mới.
+-- Từ chối thay đổi tên hoặc tỉnh của mã đã ghi để giữ địa chỉ trên đơn cũ.
 CREATE OR ALTER PROCEDURE dbo.sp_LuuDiaGioi
-    @MoiTruong VARCHAR(10), @ProvinceId INT, @WardId INT,
-    @TenTinh NVARCHAR(100), @TenPhuong NVARCHAR(120), @CapNhat BIT = 1
+    @GhnEnv VARCHAR(20), @MATT INT, @MAPX INT, @TENTT NVARCHAR(100), @TENPX NVARCHAR(120)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
-    BEGIN TRANSACTION;
-    IF NOT EXISTS (SELECT 1 FROM dbo.TINH_THANH WITH (UPDLOCK, HOLDLOCK)
-                   WHERE MOI_TRUONG = @MoiTruong AND PROVINCE_ID = @ProvinceId)
-        INSERT dbo.TINH_THANH (MOI_TRUONG, PROVINCE_ID, TEN_TINH)
-        VALUES (@MoiTruong, @ProvinceId, @TenTinh);
-    ELSE IF @CapNhat = 1
-        UPDATE dbo.TINH_THANH SET TEN_TINH = @TenTinh
-        WHERE MOI_TRUONG = @MoiTruong AND PROVINCE_ID = @ProvinceId;
+    IF NULLIF(@GhnEnv, '') IS NULL OR @GhnEnv <> ISNULL(dbo.fn_MoiTruongGHN(), '')
+        THROW 54107, N'Môi trường GHN không khớp với CSDL.', 1;
+    IF @MATT IS NULL OR @MAPX IS NULL OR NULLIF(LTRIM(@TENTT), N'') IS NULL
+        OR NULLIF(LTRIM(@TENPX), N'') IS NULL
+        THROW 54106, N'Thiếu mã hoặc tên địa giới.', 1;
 
-    DECLARE @TinhHienTai INT;
-    SELECT @TinhHienTai = PROVINCE_ID FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK)
-    WHERE MOI_TRUONG = @MoiTruong AND WARD_ID = @WardId;
-    IF @TinhHienTai IS NULL
-        INSERT dbo.PHUONG_XA (MOI_TRUONG, WARD_ID, PROVINCE_ID, TEN_PHUONG)
-        VALUES (@MoiTruong, @WardId, @ProvinceId, @TenPhuong);
-    ELSE IF @CapNhat = 1
-        UPDATE dbo.PHUONG_XA SET TEN_PHUONG = @TenPhuong, PROVINCE_ID = @ProvinceId
-        WHERE MOI_TRUONG = @MoiTruong AND WARD_ID = @WardId;
-    ELSE IF @TinhHienTai <> @ProvinceId
-        THROW 54106, N'Phường/xã đã đổi tỉnh. Hãy chọn lại địa chỉ.', 1;
+    BEGIN TRANSACTION;
+    DECLARE @Tinh NVARCHAR(100), @Phuong NVARCHAR(120), @TinhCuaPhuong INT;
+    SELECT @Tinh = TENTT FROM dbo.TINH_THANH WITH (UPDLOCK, HOLDLOCK) WHERE MATT = @MATT;
+    IF @Tinh IS NULL
+        INSERT dbo.TINH_THANH (MATT, TENTT) VALUES (@MATT, @TENTT);
+    ELSE IF @Tinh COLLATE Latin1_General_100_BIN2 <> @TENTT
+        THROW 54106, N'Mã tỉnh/thành đã có tên khác trong danh mục.', 1;
+
+    SELECT @Phuong = TENPX, @TinhCuaPhuong = MATT
+    FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK) WHERE MAPX = @MAPX;
+    IF @Phuong IS NULL
+        INSERT dbo.PHUONG_XA (MAPX, TENPX, MATT) VALUES (@MAPX, @TENPX, @MATT);
+    ELSE IF @TinhCuaPhuong <> @MATT OR @Phuong COLLATE Latin1_General_100_BIN2 <> @TENPX
+        THROW 54106, N'Mã phường/xã đã có tên hoặc tỉnh/thành khác trong danh mục.', 1;
     COMMIT TRANSACTION;
 END;
 GO
 GRANT EXECUTE ON dbo.sp_LuuDiaGioi TO rl_OnlineStoreApi;
-GO
-
--- Danh mục hiện tại có thể đổi tên sau lúc lấy phí. Chốt đúng tên trên báo giá,
--- kể cả khi khách mua không đăng nhập hoặc không lưu vào sổ địa chỉ.
-CREATE OR ALTER PROCEDURE dbo.sp_ChotDiaGioi
-    @MoiTruong VARCHAR(10), @ProvinceId INT, @WardId INT,
-    @TenTinh NVARCHAR(100), @TenPhuong NVARCHAR(120), @PhienBan INT OUTPUT
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET XACT_ABORT ON;
-    DECLARE @Tinh INT;
-    SET @PhienBan = NULL;
-    BEGIN TRANSACTION;
-    SELECT @Tinh = PB_TINH_ID FROM dbo.PHIEN_BAN_TINH WITH (UPDLOCK, HOLDLOCK)
-    WHERE MOI_TRUONG = @MoiTruong AND PROVINCE_ID = @ProvinceId AND TEN_TINH = @TenTinh;
-    IF @Tinh IS NULL
-    BEGIN
-        INSERT dbo.PHIEN_BAN_TINH (MOI_TRUONG, PROVINCE_ID, TEN_TINH)
-        VALUES (@MoiTruong, @ProvinceId, @TenTinh);
-        SET @Tinh = CONVERT(INT, SCOPE_IDENTITY());
-    END;
-    SELECT @PhienBan = PB_PHUONG_ID FROM dbo.PHIEN_BAN_PHUONG WITH (UPDLOCK, HOLDLOCK)
-    WHERE PB_TINH_ID = @Tinh AND WARD_ID = @WardId AND TEN_PHUONG = @TenPhuong;
-    IF @PhienBan IS NULL
-    BEGIN
-        INSERT dbo.PHIEN_BAN_PHUONG (PB_TINH_ID, WARD_ID, TEN_PHUONG)
-        VALUES (@Tinh, @WardId, @TenPhuong);
-        SET @PhienBan = CONVERT(INT, SCOPE_IDENTITY());
-    END;
-    COMMIT TRANSACTION;
-END;
-GO
-GRANT EXECUTE ON dbo.sp_ChotDiaGioi TO rl_OnlineStoreApi;
-GO
-CREATE OR ALTER VIEW dbo.vw_DiaGioiDonHang
-AS
-SELECT P.PB_PHUONG_ID, T.MOI_TRUONG, T.PROVINCE_ID, P.WARD_ID,
-       -- Dùng cùng quy tắc so sánh với sổ địa chỉ. Khóa phiên bản vẫn phân biệt dấu và hoa thường.
-       T.TEN_TINH COLLATE DATABASE_DEFAULT AS TINH_THANH,
-       P.TEN_PHUONG COLLATE DATABASE_DEFAULT AS PHUONG_XA
-FROM dbo.PHIEN_BAN_PHUONG P
-JOIN dbo.PHIEN_BAN_TINH T ON T.PB_TINH_ID = P.PB_TINH_ID;
 GO
 GRANT SELECT ON dbo.vw_DiaGioiDonHang TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
 GO
@@ -536,7 +515,7 @@ AS
     SELECT
         MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
         TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
-        PB_PHUONG_ID, DIA_CHI_GIAO_HANG,
+        MAPX, DIA_CHI_GIAO_HANG,
         GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
         IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
     FROM dbo.DON_HANG_ONLINE;

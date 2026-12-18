@@ -128,12 +128,13 @@ class HueTests(unittest.TestCase):
 
     def test_book_and_quote_share_a_canonical_ghn_location_without_national_codes(self):
         cursor = Mock()
-        cursor.fetchone.return_value = (4, 4, 4, 4)
+        cursor.fetchone.return_value = ("staging",)
         payload = AddressWrite(full_name="BookHub CI", phone="0900000000", address_detail="16 Lê Lợi",
                                province_id=1234, ward_id=321)
         with patch.object(ghn, "_match", side_effect=AssertionError("No name lookup")):
-            env, location, street = _address_to_save(cursor, payload)
-        self.assertEqual(env, "staging")
+            location, street = _address_to_save(cursor, payload)
+        cursor.execute.assert_called_with("EXEC dbo.sp_LuuDiaGioi ?, ?, ?, ?, ?;", "staging",
+                                          1234, 321, "Huế", "Phường Thuận Hóa")
         self.assertEqual(street, "16 Lê Lợi")
         self.assertEqual(location, ghn.Location(1234, 321, "Huế", "Phường Thuận Hóa"))
         cursor.fetchall.assert_not_called()
@@ -142,11 +143,11 @@ class HueTests(unittest.TestCase):
 
     def test_only_store_the_street_that_was_quoted(self):
         cursor = Mock()
-        cursor.fetchone.return_value = (4, 4, 4, 4)
+        cursor.fetchone.return_value = ("staging",)
         address = AddressWrite(full_name="BookHub CI", phone="0900000000",
                                province_id=1234, ward_id=321,
                                address_detail="16 Lê Lợi, căn 5, Phường Thuận Hóa, TP. Huế")
-        _, location, street = _address_to_save(cursor, address)
+        location, street = _address_to_save(cursor, address)
         self.assertEqual(street, "16 Lê Lợi, căn 5")
         self.assertEqual(location.route(address.address_detail), location.route(street))
         repeated = address.address_detail + ", Phường Thuận Hóa, Huế"

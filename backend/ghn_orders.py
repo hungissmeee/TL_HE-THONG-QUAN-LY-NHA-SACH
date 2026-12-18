@@ -34,21 +34,27 @@ def installed(cursor):
     return all(x is not None for x in cursor.fetchone())
 
 
-def location_storage_ready(cursor):
+def location_storage_ready(cursor, environment=None):
     cursor.execute("""
-        SELECT COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'WARD_ID'),
+        SELECT COL_LENGTH(N'dbo.DIA_CHI_KHACH_HANG', N'MAPX'),
                OBJECT_ID(N'dbo.vw_DiaChiKhachHang', N'V'),
                OBJECT_ID(N'dbo.sp_LuuDiaGioi', N'P'),
                OBJECT_ID(N'dbo.vw_DiaGioiDonHang', N'V'),
-               OBJECT_ID(N'dbo.sp_ChotDiaGioi', N'P'),
-               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'PB_PHUONG_ID');
+               OBJECT_ID(N'dbo.fn_MoiTruongGHN', N'FN'),
+               COL_LENGTH(N'dbo.GHN_DON_HANG', N'CACH_GHI_TINH'),
+               COL_LENGTH(N'dbo.DON_HANG_ONLINE', N'MAPX');
     """)
-    return all(x is not None for x in cursor.fetchone())
+    if not all(x is not None for x in cursor.fetchone()):
+        return False
+    if environment is None:
+        return True
+    cursor.execute("SELECT dbo.fn_MoiTruongGHN();")
+    return cursor.fetchone()[0] == environment
 
 
-def require_location_storage(cursor):
-    if not location_storage_ready(cursor):
-        raise HTTPException(503, "Nhà sách cần cập nhật dữ liệu địa chỉ GHN. Giỏ hàng vẫn được giữ.")
+def require_location_storage(cursor, environment=None):
+    if not location_storage_ready(cursor, environment):
+        raise HTTPException(503, "Cần kiểm tra danh mục và môi trường GHN của nhà sách. Giỏ hàng vẫn được giữ.")
 
 
 def selection(cursor, order_code):
@@ -56,11 +62,10 @@ def selection(cursor, order_code):
     if not installed(cursor):
         return None
     cursor.execute("""
-        SELECT DG.MOI_TRUONG, H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID,
+        SELECT dbo.fn_MoiTruongGHN(), H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.SHOP_ID,
                CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG G
                    WHERE G.MADH = H.MADH AND G.TRANGTHAI = 'DA_XUAT') THEN 1 ELSE 0 END
-        FROM dbo.GHN_DON_HANG H JOIN dbo.DON_HANG_ONLINE D ON D.MADH = H.MADH
-        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+        FROM dbo.GHN_DON_HANG H
         WHERE H.MADH = ?;
     """, order_code)
     row = cursor.fetchone()
@@ -79,13 +84,15 @@ def require_legacy_shipment(cursor, order_code):
         raise HTTPException(409, "Đơn GHN chỉ được tạo và cập nhật qua dịch vụ GHN.")
 
 
-def save_selection(cursor, order_code, config, parcel):
+def save_selection(cursor, order_code, config, parcel, *, spelling="original"):
+    # The "number" variant already stored the accepted street including its house-number prefix.
+    city_style = "city" if spelling == "number" else spelling
     cursor.execute("""
         INSERT INTO dbo.GHN_DON_HANG
-            (MADH, SHOP_ID, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI)
-        VALUES (?, ?, ?, ?, ?, ?, ?);
+            (MADH, SHOP_ID, KHOI_LUONG, DAI, RONG, CAO, GIA_KHAI, CACH_GHI_TINH)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?);
     """, order_code, config.shop_id, parcel["weight"], parcel["length"],
-        parcel["width"], parcel["height"], parcel["insurance_value"])
+        parcel["width"], parcel["height"], parcel["insurance_value"], city_style)
 
 
 @contextmanager
@@ -110,11 +117,11 @@ def _legacy_order(cursor, code, environment):
     if not installed(cursor):
         raise HTTPException(503, "Chưa cài đặt phần dữ liệu GHN.")
     cursor.execute("""
-        SELECT DG.PROVINCE_ID, DG.WARD_ID, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
+        SELECT DG.MATT, DG.MAPX, D.DIA_CHI_GIAO_HANG, D.TRANGTHAI_THANH_TOAN,
                T.TIEN_HANG - T.TIEN_GIAM, T.TONG_THANH_TOAN,
-               DG.TINH_THANH, DG.PHUONG_XA, DG.MOI_TRUONG
+               DG.TENTT, DG.TENPX, dbo.fn_MoiTruongGHN()
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
-        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+        JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
         JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
         WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
           AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG', 'COD_CHO_THU')
@@ -158,13 +165,15 @@ def prepare_legacy(db, code):
 def _dispatch_snapshot(cursor, config, order_code, previous_id, *, preview=False, recover=False):
     cursor.execute("""
         SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN, DG.TINH_THANH, DG.PHUONG_XA,
+               D.DIA_CHI_GIAO_HANG, T.TONG_THANH_TOAN,
+               CASE H.CACH_GHI_TINH WHEN 'city' THEN N'Thành phố ' WHEN 'tp' THEN N'TP. ' ELSE N'' END
+                   + DG.TENTT, DG.TENPX,
                H.KHOI_LUONG, H.DAI, H.RONG, H.CAO, H.GIA_KHAI
         FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
-        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+        JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
         INNER JOIN dbo.GHN_DON_HANG H ON H.MADH = D.MADH
         INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
-        WHERE D.MADH = ? AND H.SHOP_ID = ? AND DG.MOI_TRUONG = ?;
+        WHERE D.MADH = ? AND H.SHOP_ID = ? AND dbo.fn_MoiTruongGHN() = ?;
     """, order_code, config.shop_id, config.environment)
     row = cursor.fetchone()
     allowed = {"DANG_CHUAN_BI", "DANG_GIAO"}
@@ -288,10 +297,9 @@ def current_shipment(cursor, config, order_code=None, shipment_id=None, tracking
         SELECT V.MADH, V.MAVD, V.MA_VAN_DON, G.MA_YEU_CAU, V.TRANGTHAI, D.TRANGTHAI, G.TRANGTHAI_GHN
         FROM dbo.DON_HANG_ONLINE D WITH ({hints})
         JOIN dbo.GHN_DON_HANG H ON D.MADH = H.MADH
-        JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
         JOIN dbo.VAN_DON V WITH ({hints}) ON V.MADH = D.MADH
         JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
-        WHERE H.SHOP_ID = ? AND DG.MOI_TRUONG = ? AND {condition}
+        WHERE H.SHOP_ID = ? AND dbo.fn_MoiTruongGHN() = ? AND {condition}
           AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON N WHERE N.MADH = V.MADH AND N.MAVD > V.MAVD);
     """, config.shop_id, config.environment, *params)
     row = cursor.fetchone()

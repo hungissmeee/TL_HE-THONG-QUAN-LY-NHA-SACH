@@ -61,7 +61,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 1. Mở `database/script.sql` bằng SSMS.
 2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.
-3. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
+3. Chọn `@GhnEnv` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` cho dữ liệu mẫu. Chạy toàn bộ `database/script.sql` trên SQL Server chưa có database `CSDLQLNHASACH`.
 4. Chọn database `CSDLQLNHASACH`, chạy toàn bộ `database/sql_objects.sql`.
 5. [Cấu hình GHN](docs/GHN_SETUP.md) và chạy `python -m backend.check_ghn`. Hai file SQL trên đã bao gồm phần GHN.
 6. Kiểm tra `bookhub_online_api` chỉ thuộc `rl_OnlineStoreApi`, không thuộc `db_owner` hoặc role nhân viên.

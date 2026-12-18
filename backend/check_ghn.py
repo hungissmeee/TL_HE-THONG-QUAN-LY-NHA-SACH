@@ -84,12 +84,16 @@ def sql_error(exc: pyodbc.Error) -> str:
 
 
 def problems() -> list[str]:
-    _, invalid = ghn.read_config()
+    config, invalid = ghn.read_config()
     errors = [f"{name} bị thiếu hoặc sai định dạng. Kiểm tra .env ở thư mục gốc." for name in invalid]
     try:
         with closing(connect_online_database()) as db, closing(db.cursor()) as cursor:
             check_database(cursor)
             missing = missing_access(cursor)
+            if not missing and config:
+                cursor.execute("SELECT dbo.fn_MoiTruongGHN();")
+                if cursor.fetchone()[0] != config.environment:
+                    errors.append("BOOKSTORE_GHN_ENV không khớp môi trường đã chọn khi cài CSDL.")
             if missing:
                 errors.append("Shop thiếu đối tượng hoặc quyền " + ", ".join(missing)
                               + ". Đối chiếu database/script.sql và database/sql_objects.sql. Không cài đè dữ liệu cũ.")

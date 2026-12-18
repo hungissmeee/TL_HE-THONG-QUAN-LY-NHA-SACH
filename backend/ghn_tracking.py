@@ -20,8 +20,7 @@ def pending_shipments(db, config, after, limit):
             JOIN dbo.GHN_VAN_DON G ON G.MAVD = V.MAVD
             JOIN dbo.GHN_DON_HANG H ON H.MADH = V.MADH
             JOIN dbo.DON_HANG_ONLINE D ON D.MADH = V.MADH
-            JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
-            WHERE V.MAVD > ? AND H.SHOP_ID = ? AND DG.MOI_TRUONG = ?
+            WHERE V.MAVD > ? AND H.SHOP_ID = ? AND dbo.fn_MoiTruongGHN() = ?
               AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
               AND V.TRANGTHAI NOT IN ('GIAO_THANH_CONG', 'DA_HOAN_VE')
               AND G.TRANGTHAI_GHN NOT IN ('exception', 'lost', 'damage', 'scrap')

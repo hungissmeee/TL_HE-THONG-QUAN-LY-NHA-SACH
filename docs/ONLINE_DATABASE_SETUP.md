@@ -6,7 +6,7 @@ Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Serv
 
 | Bước | Tệp | Thao tác |
 | --- | --- | --- |
-| 1 | [database/script.sql](../database/script.sql) | Trong cửa sổ SSMS, thay `NULL` tại `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh khác nhau dạng `N'…'` cho các login cần tạo. Chạy toàn bộ tệp. |
+| 1 | [database/script.sql](../database/script.sql) | Trong cửa sổ SSMS, thay `NULL` tại `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh khác nhau dạng `N'…'` cho các login cần tạo. Chọn `@GhnEnv` trùng `BOOKSTORE_GHN_ENV` trong `.env`. Giữ `staging` khi nạp dữ liệu mẫu. Chạy toàn bộ tệp. |
 | 2 | [database/sql_objects.sql](../database/sql_objects.sql) | Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp để cài view, hàm, thủ tục, trigger và quyền. |
 | 3 | `01_BookHub_DanhMuc_CaiMoi.sql` | Tùy chọn. Nạp 500 sản phẩm có số đo, tồn kho ban đầu bằng 0. |
 | 4 | `02_BookHub_ThuNghiem_CaiMoi.sql` | Chỉ trên máy thử nghiệm, chạy ngay sau bước 3 để tạo khách, tồn kho và giao dịch mô phỏng. |
@@ -15,7 +15,7 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 ## Kiểm tra sau khi cài
 
-1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 48 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
+1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 46 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
 2. [Cấu hình ứng dụng](../README.md#6-cấu-hình-môi-trường) trong `.env`. Dùng `bookhub_online_api` thuộc `rl_OnlineStoreApi` cho Shop. Tài khoản `admin` thuộc `db_owner`. Không cấp quyền này cho Shop.
 3. [Cấu hình GHN](GHN_SETUP.md), chạy `python -m backend.check_ghn`, rồi chạy `.\start.ps1`. Trên máy thử nghiệm, dùng GHN staging, VNPay sandbox và tắt gửi thư thật. Kiểm tra một giỏ có hàng, địa chỉ hai cấp và báo giá trước khi đặt.
 
@@ -29,9 +29,9 @@ Giữ `BOOKSTORE_API_WORKERS=1` để Shop và Admin dùng chung tiến trình p
 
 ## Quy ước dữ liệu
 
-- BookHub dùng trực tiếp ID của danh mục hai cấp. Khóa của `TINH_THANH` là `(MOI_TRUONG, PROVINCE_ID)`. Khóa của `PHUONG_XA` là `(MOI_TRUONG, WARD_ID)`. Mỗi phường tham chiếu một tỉnh trong cùng môi trường.
-- Sổ địa chỉ lưu `MOI_TRUONG` và `WARD_ID`. Đọc `vw_DiaChiKhachHang` để lấy đủ hai mã và hai tên. Thủ tục `sp_LuuDiaGioi` cập nhật địa giới khi khách lưu địa chỉ đã xác thực. Không cần nạp trước danh sách toàn quốc.
-- Đơn hàng lưu `PB_PHUONG_ID` và địa chỉ chi tiết. Đọc `vw_DiaGioiDonHang` theo khóa này để lấy đúng môi trường, hai ID và hai tên lúc đặt. Sửa sổ địa chỉ hay đổi tên địa giới vẫn giữ nguyên đơn cũ. Đơn thử nghiệm không dùng được với kho production.
+- Một CSDL chỉ dùng một môi trường GHN, lưu một lần trong thuộc tính `BookHub.GHN_ENV`. Đọc bằng `SELECT dbo.fn_MoiTruongGHN()`. Dùng CSDL riêng cho thử nghiệm và vận hành.
+- Hai bảng `TINH_THANH(MATT, TENTT)` và `PHUONG_XA(MAPX, TENPX, MATT)` dùng ID gốc của GHN. Mỗi lần lưu địa chỉ hoặc đặt hàng, `sp_LuuDiaGioi` thêm mã còn thiếu. Thủ tục từ chối tên hoặc tỉnh cha khác với danh mục, kể cả khi đặt đơn vãng lai. Nạp trước toàn bộ địa giới là tùy chọn.
+- Sổ địa chỉ và đơn hàng cùng tham chiếu `PHUONG_XA.MAPX`. Đơn giữ riêng người nhận, số điện thoại và địa chỉ chi tiết. Dùng `vw_DiaChiKhachHang` cho sổ địa chỉ và nối `vw_DiaGioiDonHang` theo `MAPX` cho đơn. Khi truy vấn cả thanh toán, ghi rõ `DG.MATT` cho mã tỉnh và `GD.MATT` cho mã giao dịch.
 - Thời hạn `HAN_GIU` và thời điểm kiểm nhận `NGAY_NHAP_LAI` thuộc `DON_HANG_ONLINE`. Mỗi dòng đã xuất phải có thời điểm và giá vốn khi xuất. Báo cáo và nhập lại hàng hoàn dùng giá vốn này dù giá nhập hiện tại thay đổi. Số lượng lấy từ dòng đơn tương ứng.
 - Giao dịch phân biệt mã đối tác theo `(PHUONG_THUC, MA_GIAO_DICH_NCC)` khi có mã. Với các phương thức hiện tại, tên cổng được suy ra từ phương thức. Phiên nhân viên chỉ lưu tên đăng nhập ở cột `USERNAME`.
 - Sách có thể thuộc nhiều danh mục qua `THUOC_DMS`. Đường dẫn sản phẩm được tạo từ tên và mã sản phẩm.
@@ -46,7 +46,7 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 
 ### Kết quả trên bản cài mới
 
-Bản cài trên SQL Server 2022 có 48 bảng, 48 khóa chính và 58 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 8 chỉ mục duy nhất trên toàn bảng và 12 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
+Bản cài trên SQL Server 2022 có 46 bảng, 46 khóa chính và 57 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 6 chỉ mục duy nhất trên toàn bảng và 12 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
 
 | Quan hệ | Quy tắc áp dụng |
 | --- | --- |
@@ -66,8 +66,8 @@ Các dòng giữ hàng cùng đơn có thể khác trạng thái. Giá, VAT, gi�
 | `TIN_NHAN_HO_TRO` | Mỗi tin thuộc một tài khoản. Người gửi là khách khi `MANV` trống. Mỗi tin phải có khóa gửi. |
 | `YEU_CAU_TRA_HANG_ONLINE`, `CHI_TIET_TRA_HANG_ONLINE` | Mã phiếu và cặp (đơn, khóa gửi) là hai khóa ứng viên trên đầu phiếu. Ba trigger chặn ghi dòng ngoài đơn, đổi đơn gốc của phiếu và xóa hoặc đổi mã dòng đặt hàng đã có phiếu. |
 | `YEU_CAU_HUY_DON` | Mỗi đơn có tối đa một yêu cầu hủy của nhà sách, với lý do có thể công bố riêng cho khách. Lịch sử xử lý nội bộ có nhiều sự kiện trên một đơn. |
-| `TINH_THANH`, `PHUONG_XA`, `DIA_CHI_KHACH_HANG` | Trong mỗi môi trường, mã phường xác định tỉnh và tên phường hiện tại. Sổ địa chỉ không lặp tỉnh. Cùng khách, địa giới, tên, điện thoại và địa chỉ chi tiết chỉ lưu một lần. |
-| `PHIEN_BAN_TINH`, `PHIEN_BAN_PHUONG`, `DON_HANG_ONLINE` | Mỗi bộ (môi trường, mã tỉnh, tên tỉnh) và (phiên bản tỉnh, mã phường, tên phường) là một khóa ứng viên. `sp_ChotDiaGioi` dùng lại bản khớp hoặc tạo bản mới trong giao dịch. Khóa ngoại bắt buộc trên đơn và phường bảo đảm mỗi đơn nối lại đúng một cặp tên. Ứng dụng chỉ đọc các bản đã chốt. |
+| `TINH_THANH`, `PHUONG_XA` | `MATT → TENTT` và `MAPX → TENPX, MATT`. Cả hai mã đều là khóa chính trong bảng tương ứng. |
+| `DIA_CHI_KHACH_HANG`, `DON_HANG_ONLINE` | Mỗi dòng giữ một `MAPX`. Tỉnh và tên địa giới được tra qua khóa ngoại. Xóa địa chỉ trong sổ không làm mất địa chỉ giao hàng của đơn. Nếu quản trị viên sửa danh mục trực tiếp, tên hiển thị trên đơn cũ cũng thay đổi. |
 | `CHI_TIET_DON_HANG_ONLINE`, `GIU_HANG_DON_HANG` | Mỗi cặp (đơn, sản phẩm) có một số lượng. BookHub giữ đủ dòng và xuất đủ đơn. Khóa ngoại ghép ngăn giữ sản phẩm ngoài đơn. Nếu sau này giao một phần, cần ghi từng lần phân bổ và kiểm tra tổng. |
 | `SAN_PHAM`, `SACH`, `SAN_PHAM_KHAC`, `ANH_SAN_PHAM` | Mã sản phẩm xác định thuộc tính chung. Hai bảng con loại trừ nhau. Từng ảnh có khóa riêng. Dữ liệu mẫu để trống mô tả ngắn, Shop ghép từ danh mục khi đọc và ưu tiên nội dung biên tập. |
 | `TAC_GIA`, `THE_LOAI`, `DANH_MUC_SACH`, `THUOC_TG`, `THUOC_TL`, `THUOC_DMS`, `NHA_XUAT_BAN`, `THUONG_HIEU` | Dùng ba bảng liên kết riêng cho các quan hệ nhiều-nhiều. Giữ mã nhà xuất bản trên sách và mã thương hiệu trên sản phẩm khác. Tên trùng nhau chưa đủ để gộp hai tác giả. |
@@ -80,12 +80,12 @@ Các dòng giữ hàng cùng đơn có thể khác trạng thái. Giá, VAT, gi�
 
 ### Kiểm tra sau khi nạp dữ liệu thử
 
-Sau file 02, truy vấn đầu trả về 300 đơn tài khoản và một phiên bản phường. Truy vấn sau không được có dòng nào. Kết quả đầu thay đổi khi có thêm đơn ở địa chỉ khác.
+Sau file 02, truy vấn đầu trả về 300 đơn tài khoản và một mã phường. Truy vấn sau không được có dòng nào. Kết quả đầu thay đổi khi có thêm đơn ở địa chỉ khác.
 
 ```sql
-SELECT COUNT(*) AS SoDon, COUNT(DISTINCT D.PB_PHUONG_ID) AS SoPhienBanPhuong
+SELECT COUNT(*) AS SoDon, COUNT(DISTINCT D.MAPX) AS SoPhuongXa
 FROM dbo.DON_HANG_ONLINE D
-JOIN dbo.vw_DiaGioiDonHang DG ON DG.PB_PHUONG_ID = D.PB_PHUONG_ID
+JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
 WHERE D.MAKH IS NOT NULL AND D.SESSION_KEY IS NULL;
 
 SELECT G.MADH, G.MASP
