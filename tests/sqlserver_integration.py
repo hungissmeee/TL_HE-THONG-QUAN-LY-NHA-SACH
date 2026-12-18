@@ -1856,9 +1856,17 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(customer_order["tracking_code"], "GHN-CUSTOMER-TRACK-001")
             self.assertEqual(customer_order["shipment_status"], "DANG_GIAO")
             self.assertIsNone(customer_order["tracking_url"])
+            self.assertEqual(customer_order["line_count"], 1)
+            self.assertNotIn("receiver", customer_order)
+            self.assertEqual(client.post(endpoint + "/" + order_code + "/reorder", headers=headers).status_code, 404)
 
             customer_detail = client.get(f"/api/v1/storefront/orders/{order_code}")
             self.assertEqual(customer_detail.status_code, 200, customer_detail.text)
+            line = customer_order["items"][0]
+            self.assertEqual(line["product_code"], "CI-PROD")
+            self.assertEqual(line, {key: customer_detail.json()["items"][0][key] for key in (
+                "product_code", "name", "quantity", "line_total", "image_url", "publisher", "publication_year", "brand"
+            )})
             tracking = customer_detail.json()["tracking"]
             self.assertEqual(tracking["carrier"], "GHN")
             self.assertEqual(tracking["tracking_code"], "GHN-CUSTOMER-TRACK-001")

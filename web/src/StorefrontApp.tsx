@@ -10,7 +10,7 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
   ClipboardList, Gift, Home, LogOut, MapPin, Package, Pencil, PenLine,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
-  Truck, UserRound, X,
+  Store, Truck, UserRound, X,
 } from "lucide-react";
 
 type Product = {
@@ -95,6 +95,8 @@ type OrderSummary = {
   total:number|string;line_count:number;payment_method:string|null;
   carrier:string|null;tracking_code:string|null;tracking_url:string|null;
   shipment_status:string|null;ghn_status?:string|null;
+  items:Pick<OrderDetail["items"][number],"product_code"|"name"|"quantity"|"line_total"|
+    "image_url"|"publisher"|"publication_year"|"brand">[];
 };
 type PaymentStatus = {
   transaction_ref:number;
@@ -406,9 +408,9 @@ function LocationFields({regions,onSelect}:{
   </>;
 }
 function Header({
-  customer,count,search,setSearch,onSearch,productType,
+  customer,count,keyword,onSearch,productType,
 }:{
-  customer:Customer|null;count:number;productType:string;search:string;setSearch:(v:string)=>void;onSearch:(e:FormEvent<HTMLFormElement>)=>void;
+  customer:Customer|null;count:number;productType:string;keyword:string;onSearch:(e:FormEvent<HTMLFormElement>)=>void;
 }){
   return <header className="shop-header">
     <div className="shop-topline">
@@ -421,8 +423,8 @@ function Header({
         <BookstoreBrand/>
       </a>
       <form className="shop-search" onSubmit={onSearch}>
-        <input type="search" aria-label="Tìm kiếm sản phẩm" maxLength={150} value={search}
-          onChange={e=>setSearch(e.target.value)} placeholder="Tìm sách, văn phòng phẩm…"/>
+        <input type="search" name="q" aria-label="Tìm kiếm sản phẩm" maxLength={150}
+          defaultValue={keyword} placeholder="Tìm sách, văn phòng phẩm…"/>
         <button type="submit" aria-label="Tìm kiếm"><Search size={18}/></button>
       </form>
       <div className="shop-header-actions">
@@ -434,8 +436,7 @@ function Header({
     <nav className="shop-nav">
       <a className={window.location.pathname==="/"&&!productType?"shop-nav-featured":""} href="/"><Home size={15}/> Trang chủ</a>
       <a className={productType==="book"?"shop-nav-featured":""} href="/?type=book">Sách</a><a className={productType==="other"?"shop-nav-featured":""} href="/?type=other">Sản phẩm khác</a>
-      <a href="/#store-products">Hàng mới về</a><a href="/orders/lookup">Theo dõi đơn hàng</a>
-      <a href="/account">Tài khoản của tôi</a><span className="shop-nav-trust"><ShieldCheck size={15}/> Thanh toán an toàn</span>
+      <span className="shop-nav-trust"><ShieldCheck size={15}/> Thanh toán an toàn</span>
     </nav>
   </header>;
 }
@@ -469,15 +470,68 @@ function ProductCard({product}:{product:Product}){
   </a>;
 }
 
-function ShipmentSummary({order}:{order:OrderSummary}){
-  if(!order.carrier)return <small className="order-muted">Chưa có vận đơn</small>;
-  return <>
-    <b>{order.carrier}</b>
-    <small>{order.tracking_code?"Mã vận đơn: "+order.tracking_code:"Chưa có mã vận đơn"}</small>
-    {order.shipment_status&&order.shipment_status!==customerOrderStatus(order)&&
-      <span className="status-pill">{shipmentLabel(order.shipment_status,order.ghn_status)}</span>}
-    {order.tracking_url&&<a href={order.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
-  </>;
+function OrderCard({order,onContact}:{order:OrderSummary;onContact:()=>void}){
+  const [adding,setAdding]=useState(false);
+  const [error,setError]=useState("");
+  const status=customerOrderStatus(order);
+  const delivered=order.status==="DA_GIAO"||order.status==="DA_HOAN_TAT";
+  const detailUrl="/orders/"+encodeURIComponent(order.order_code);
+  async function buyAgain(){
+    setAdding(true);
+    setError("");
+    try{
+      await api(detailUrl+"/reorder",{method:"POST"});
+      notifyCartChanged();
+      go("/cart");
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể thêm đơn hàng vào giỏ.");
+      setAdding(false);
+    }
+  }
+
+  return <article className="purchase-card" aria-label={"Đơn hàng "+order.order_code}>
+    <header className="purchase-header">
+      <div className="purchase-shop">
+        <Store size={17}/><b>Nhà sách Lạc Việt</b><a href="/">Xem shop</a>
+      </div>
+      <div className="purchase-state">
+        {order.shipment_status&&order.shipment_status!==status&&
+          <span><Truck size={17}/>{shipmentLabel(order.shipment_status,order.ghn_status)}</span>}
+        <strong>{statusLabel(status)}</strong>
+      </div>
+    </header>
+    <a className="purchase-lines" href={detailUrl} aria-label={"Sản phẩm trong đơn "+order.order_code}>
+      {order.items?.length?order.items.map(item=>{
+        const info=[item.publisher,item.publication_year,item.brand].filter(Boolean).join(" · ");
+        return <div className="purchase-line" key={item.product_code}>
+          <img src={productImageUrl(item.product_code,item.image_url)} onError={handleProductImageError} loading="lazy" alt=""/>
+          <div>
+            <b>{item.name}</b>
+            <small>{info||"Mã sản phẩm: "+item.product_code}</small>
+            <span>×{item.quantity}</span>
+          </div>
+          <strong>{money(item.line_total)}</strong>
+        </div>;
+      }):<span className="purchase-count">{order.line_count} sản phẩm</span>}
+    </a>
+    <footer className="purchase-footer">
+      <div className="purchase-meta">
+        <span>Mã đơn <b>{order.order_code}</b></span>
+        <span>{dateTime(order.created_at)} · {paymentLabel(order)}</span>
+        {order.carrier&&<span className="purchase-shipping">{order.carrier}{order.tracking_code&&" · "+order.tracking_code}
+          {order.tracking_url&&<a href={order.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
+        </span>}
+      </div>
+      <div className="purchase-total">Thành tiền <strong>{money(order.total)}</strong></div>
+      <div className="purchase-actions">
+        <a className="shop-button shop-button-primary" href={detailUrl}>Xem chi tiết</a>
+        <button type="button" className="shop-button shop-button-outline" onClick={onContact}>Liên hệ nhà sách</button>
+        {delivered&&<button type="button" className="shop-button shop-button-outline" disabled={adding}
+          onClick={()=>void buyAgain()}>{adding?"Đang thêm…":"Mua lại"}</button>}
+      </div>
+      {error&&<p className="purchase-error" role="alert">{error}</p>}
+    </footer>
+  </article>;
 }
 
 function OrderView({
@@ -619,13 +673,16 @@ function storefrontPath(){
 }
 function StorefrontApp(){
   const pathname=storefrontPath()??"";
-  const page=pathname==="/"?"home":pathname==="/cart"?"cart":pathname==="/checkout"?"checkout":
+  const queryParams=new URLSearchParams(window.location.search);
+  const keyword=(queryParams.get("q")||"").trim().slice(0,150);
+  const page=pathname==="/search"||(pathname==="/"&&keyword)?"search":
+    pathname==="/"?"home":pathname==="/cart"?"cart":pathname==="/checkout"?"checkout":
     pathname==="/account"?"account":pathname==="/account/addresses"?"addresses":
     pathname==="/orders"?"orders":pathname==="/orders/lookup"?"lookup":pathname==="/payment-result"?"payment":
     pathname.startsWith("/products/")?"product":pathname.startsWith("/orders/")?"order":"not-found";
   const productKey=page==="product"?pathname.slice("/products/".length):"";
   const orderKey=page==="order"?pathname.slice("/orders/".length):"";
-  const queryParams=new URLSearchParams(window.location.search);
+  const isCatalog=page==="home"||page==="search";
   const [ready,setReady]=useState(false);
   const [sessionFailure,setSessionFailure]=useState("");
   const [accountPending,setAccountPending]=useState(true);
@@ -648,6 +705,7 @@ function StorefrontApp(){
   const deliveryIds={province_id:regions.provinceId,ward_id:regions.wardId};
   const [selectedAddressRequiresUpdate,setSelectedAddressRequiresUpdate]=useState(false);
   const [addressToConfirm,setAddressToConfirm]=useState<Address|null>(null);
+  const [chatOpen,setChatOpen]=useState(false);
   const [orders,setOrders]=useState<OrderSummary[]>([]);
   const [ordersTotal,setOrdersTotal]=useState(0);
   const [ordersPage,setOrdersPage]=useState(0);
@@ -655,7 +713,6 @@ function StorefrontApp(){
   const [ordersKeyword,setOrdersKeyword]=useState("");
   const [order,setOrder]=useState<OrderDetail|null>(null);
   const [refreshingOrder,setRefreshingOrder]=useState(false);
-  const [search,setSearch]=useState((queryParams.get("q")||"").slice(0,150));
   const [sort,setSort]=useState("newest");
   const [productType,setProductType]=useState<""|"book"|"other">(
     queryParams.get("type")==="book"||queryParams.get("type")==="other"
@@ -665,7 +722,7 @@ function StorefrontApp(){
   const [detailQuantity,setDetailQuantity]=useState(1);
   const [activeImage,setActiveImage]=useState(0);
   const [hasMore,setHasMore]=useState(false);
-  const [loading,setLoading]=useState(["home","product","order","orders","addresses"].includes(page));
+  const [loading,setLoading]=useState(isCatalog||["product","order","orders","addresses"].includes(page));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -736,11 +793,12 @@ function StorefrontApp(){
   async function loadCart(){const result=await api<Cart>("/cart");setCart(result);return result;}
   async function loadAddresses(){const result=await api<{items:Address[]}>("/addresses");setAddresses(result.items);return result.items;}
   async function loadAccount(){const result=await api<{authenticated:boolean;customer:Customer|null}>("/auth/me");setCustomer(result.customer);return result.customer;}
-  async function loadProducts(append=false,signal=beginCatalogRequest()){
+  async function loadProducts(append=false){
+    const signal=beginCatalogRequest();
     setLoading(true);
     setCatalogError("");
     const offset=append?products.length:0;
-    const params=new URLSearchParams({keyword:search.trim(),sort,limit:String(PAGE_SIZE),offset:String(offset)});
+    const params=new URLSearchParams({keyword,sort,limit:String(PAGE_SIZE),offset:String(offset)});
     if(productType)params.set("product_type",productType);
     if(genre&&productType!=="other")params.set("genre",genre);
     try{
@@ -795,7 +853,7 @@ function StorefrontApp(){
         setError(old=>old||(reason instanceof Error?reason.message:"Không tải được giỏ hàng."));
       });
 
-      if(page==="home"){
+      if(isCatalog){
         void api<{items:Genre[];product_types?:ProductTypeOption[]}>("/genres").then(result=>{
           if(!active)return;
           setGenres(result.items);
@@ -836,15 +894,11 @@ function StorefrontApp(){
     return()=>{active=false;};
   },[]);
   useEffect(()=>{
-    if(!ready||page!=="home")return;
-    const signal=beginCatalogRequest();
+    if(!ready||!isCatalog)return;
     setProducts([]);
     setHasMore(false);
-    setCatalogError("");
-    setLoading(true);
-    const timer=window.setTimeout(()=>void loadProducts(false,signal),search.trim()?180:0);
-    return()=>window.clearTimeout(timer);
-  },[ready,page,search,sort,genre,productType,beginCatalogRequest]);
+    void loadProducts();
+  },[ready,isCatalog,keyword,sort,genre,productType,beginCatalogRequest]);
   useEffect(()=>{
     if(!ready)return;
     let active=true;
@@ -1272,14 +1326,15 @@ function StorefrontApp(){
   }
   function submitSearch(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
-    const params=new URLSearchParams();
-    if(search.trim())params.set("q",search.trim());
+    const q=String(new FormData(event.currentTarget).get("q")||"").trim();
+    if(!q)return;
+    const params=new URLSearchParams({q});
     if(productType)params.set("type",productType);
     if(genre&&productType!=="other")params.set("genre",genre);
-    go("/"+(params.size?"?"+params.toString():"")+"#store-products");
+    go("/search?"+params.toString());
   }
 
-  const title=page==="home"?"Khám phá sản phẩm":page==="product"?(detail?.name||"Chi tiết sản phẩm"):
+  const title=page==="home"?"Khám phá sản phẩm":page==="search"?"Kết quả tìm kiếm":page==="product"?(detail?.name||"Chi tiết sản phẩm"):
     page==="cart"?"Giỏ hàng":page==="checkout"?"Thanh toán":page==="account"?"Tài khoản":
     page==="addresses"?"Sổ địa chỉ":page==="orders"?"Đơn hàng của tôi":
     page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":page==="payment"?"Kết quả thanh toán":"Không tìm thấy trang";
@@ -1300,9 +1355,9 @@ function StorefrontApp(){
     ?<div className="shop-empty shop-empty-card"><b>Chưa tải được giỏ hàng</b>{retryPage}</div>
     :<div className="shop-loading" role="status">Đang tải giỏ hàng...</div>;
 
-  return <div className="shop-shell">
-    <Header productType={page==="home"?productType:""} customer={customer} count={count} search={search} setSearch={setSearch} onSearch={submitSearch}/>
-    <SupportChat api={api} customer={customer?.customer_code}/>
+  return <div className={page==="orders"?"shop-shell purchase-page":"shop-shell"}>
+    <Header productType={page==="home"?productType:""} customer={customer} count={count} keyword={keyword} onSearch={submitSearch}/>
+    <SupportChat api={api} customer={customer?.customer_code} open={chatOpen} setOpen={setChatOpen}/>
     {error&&<div className="shop-global-message shop-error" role="alert"><span>{error}</span><button aria-label="Đóng thông báo" onClick={()=>setError("")}><X size={16}/></button></div>}
     {notice&&<div className="shop-global-message shop-success" role="status"><span>{notice}</span><button aria-label="Đóng thông báo" onClick={()=>setNotice("")}><X size={16}/></button></div>}
     <main className="shop-main">
@@ -1311,8 +1366,8 @@ function StorefrontApp(){
       {sessionFailure?<div className="shop-empty shop-empty-card" role="alert"><b>{sessionFailure}</b>{retryPage}</div>:
        needsAccount&&accountPending?<div className="shop-loading" role="status">Đang tải thông tin tài khoản...</div>:
        needsAccount&&accountFailed?<div className="shop-empty shop-empty-card"><b>Chưa kiểm tra được tài khoản</b>{retryPage}</div>:<>
-      {page==="home"&&<div className="shop-home">
-        {!queryParams.get("q")&&!queryParams.get("type")&&<>
+      {isCatalog&&<div className={page==="home"?"shop-home":"shop-results"}>
+        {page==="home"&&!queryParams.get("type")&&<>
         <section className="shop-hero">
           <div className="shop-hero-content">
             <span className="shop-kicker">NHÀ SÁCH LẠC VIỆT · KHÔNG GIAN MUA SẮM</span>
@@ -1338,7 +1393,7 @@ function StorefrontApp(){
           <div><ShieldCheck size={22}/><span><b>Mua sắm an tâm</b><small>Thông tin đơn hàng minh bạch</small></span></div>
         </section>
         </>}
-        <section className="shop-category-section" id="genres">
+        {page==="home"&&<section className="shop-category-section" id="genres">
           <div className="shop-section-heading"><div><span className="shop-kicker">KHÁM PHÁ DANH MỤC</span><h2>Bạn đang tìm gì?</h2></div></div>
           <div className="shop-type-grid">
             <button aria-pressed={!productType} className={!productType?"active":""} onClick={()=>{setProductType("");setGenre("");}}>
@@ -1358,20 +1413,33 @@ function StorefrontApp(){
             <div className="shop-genre-list"><button aria-pressed={!genre} className={!genre?"active":""} onClick={()=>setGenre("")}>Tất cả thể loại</button>
               {genres.map(item=><button key={item.code} aria-pressed={genre===item.code} className={genre===item.code?"active":""} onClick={()=>setGenre(item.code)}>{item.name}<small>{item.product_count}</small></button>)}</div>
           </div>}
-        </section>
+        </section>}
         <section className="shop-products-section" id="store-products">
           <div className="shop-section-heading shop-products-heading">
-            <div><span className="shop-kicker">{search?"KẾT QUẢ TÌM KIẾM":"GIAN HÀNG LẠC VIỆT"}</span>
-              <h2>{search?"Sản phẩm phù hợp":genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>
-              <p>{search?"Từ khóa: "+search:"Chọn một sản phẩm để xem thông tin chi tiết."}</p></div>
+            {page==="search"?<h1>{keyword?<>Kết quả tìm kiếm cho <span>“{keyword}”</span></>:"Tất cả sản phẩm"}</h1>:
+            <div><span className="shop-kicker">GIAN HÀNG LẠC VIỆT</span>
+              <h2>{genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>
+              <p>Chọn một sản phẩm để xem thông tin chi tiết.</p></div>}
+            <div className="catalog-controls">
+            {page==="search"&&<>
+              <select aria-label="Loại sản phẩm" value={productType} onChange={e=>{setProductType(e.target.value as ProductTypeOption["code"]|"");setGenre("");}}>
+                <option value="">Tất cả sản phẩm</option>
+                {productTypes.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
+              </select>
+              {productType!=="other"&&<select aria-label="Thể loại sách" value={genre} onChange={e=>setGenre(e.target.value)}>
+                <option value="">Tất cả thể loại</option>
+                {genres.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}
+              </select>}
+            </>}
             <label className="shop-sort">Sắp xếp<select value={sort} onChange={e=>setSort(e.target.value)}>
               <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
               <option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
             </select></label>
+            </div>
           </div>
           {loading&&products.length===0?<div className="shop-loading">Đang tải sản phẩm...</div>:
             products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item}/>)}</div>:
-              catalogError?null:<div className="shop-empty"><Package size={35}/><b>Chưa tìm thấy sản phẩm phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sản phẩm.</span><button className="shop-button shop-button-outline" onClick={()=>{setSearch("");setProductType("");setGenre("");}}>Xem tất cả sản phẩm</button></div>}
+              catalogError?null:<div className="shop-empty"><Package size={35}/><b>Chưa tìm thấy sản phẩm phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sản phẩm.</span><a className="shop-button shop-button-outline" href="/#store-products">Xem tất cả sản phẩm</a></div>}
           {catalogError?<div className="shop-empty" role="alert"><b>{catalogError}</b>
             <button className="shop-button shop-button-outline" onClick={()=>void loadProducts(products.length>0)}>Thử lại</button>
           </div>:hasMore&&<div className="shop-load-more"><button className="shop-button shop-button-outline" disabled={loading} onClick={()=>void loadProducts(true)}>{loading?"Đang tải...":"Xem thêm sản phẩm"} <ChevronDown size={17}/></button></div>}
@@ -1758,14 +1826,14 @@ function StorefrontApp(){
       </section>}
 
       {page==="orders"&&<section className="shop-page">
-        <div className="shop-page-heading"><span className="shop-kicker">LỊCH SỬ MUA HÀNG</span><h1>Đơn hàng của tôi</h1><p>Theo dõi trạng thái đơn, thanh toán và vận chuyển.</p></div>
+        <h1>Đơn hàng của tôi</h1>
         {!customer?<div className="shop-empty shop-empty-card"><UserRound size={34}/><b>Đăng nhập để xem đơn hàng</b><a className="shop-button shop-button-primary" href="/account">Đăng nhập</a></div>:<>
           <div className="orders-toolbar">
             <label className="orders-search">
               <Search size={16}/>
               <input aria-label="Tìm mã đơn hàng" maxLength={24} value={ordersKeyword}
                 onChange={event=>{setOrdersKeyword(event.target.value);setOrdersPage(0);}}
-                placeholder="Tìm theo mã đơn hàng"/>
+                placeholder="Tìm mã đơn"/>
             </label>
             <select aria-label="Lọc trạng thái đơn hàng" value={ordersStatus}
               onChange={event=>{setOrdersStatus(event.target.value);setOrdersPage(0);}}>
@@ -1774,23 +1842,8 @@ function StorefrontApp(){
             </select>
           </div>
           {loading?<div className="shop-loading">Đang tải đơn hàng...</div>:orders.length?
-            <div className="orders-table-wrap"><table className="orders-table"><thead><tr><th>Mã đơn</th><th>Ngày đặt</th><th>Trạng thái</th><th>Thanh toán</th><th>Vận chuyển</th><th>Tổng tiền</th><th></th></tr></thead>
-              <tbody>{orders.map(item=><tr key={item.order_code}>
-                <td><b>{item.order_code}</b></td>
-                <td>{dateTime(item.created_at)}</td>
-                <td><span className="status-pill">{statusLabel(customerOrderStatus(item))}</span></td>
-                <td>{paymentLabel(item)}</td>
-                <td><div className="orders-shipment-summary"><ShipmentSummary order={item}/></div></td>
-                <td><b>{money(item.total)}</b></td>
-                <td><a className="shop-text-button" href={"/orders/"+item.order_code}>Chi tiết <ChevronRight size={14}/></a></td>
-              </tr>)}</tbody></table>
-              <div className="orders-cards">{orders.map(item=><article className="order-mobile-card" key={item.order_code}>
-                <div><b>{item.order_code}</b><span className="status-pill">{statusLabel(customerOrderStatus(item))}</span></div>
-                <small>{dateTime(item.created_at)}</small>
-                <div className="order-mobile-shipment"><ShipmentSummary order={item}/></div>
-                <strong>{money(item.total)}</strong>
-                <a className="shop-button shop-button-outline" href={"/orders/"+item.order_code}>Xem chi tiết</a>
-              </article>)}</div>
+            <div className="purchase-list">
+              {orders.map(item=><OrderCard key={item.order_code} order={item} onContact={()=>setChatOpen(true)}/>)}
               <div className="orders-pagination">
                 <span>
                   Trang {ordersPage+1} / {Math.max(1,Math.ceil(ordersTotal/ORDER_PAGE_SIZE))}

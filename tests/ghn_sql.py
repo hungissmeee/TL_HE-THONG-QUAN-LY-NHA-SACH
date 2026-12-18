@@ -680,6 +680,16 @@ def check_ghn(case, app):
         case.assertEqual(final["header"]["payment_status"], "COD_CHO_THU")
         case.assertEqual(len(final["shipments"][0]["history"]), 3)
         case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
+        # A repeat purchase only updates the cart, subject to the current stock.
+        reorder = store + "/orders/" + placed.json()["order_code"] + "/reorder"
+        case.assertEqual(shop.post(reorder).status_code, 403)
+        repeated = shop.post(reorder, headers=headers)
+        case.assertEqual(repeated.status_code, 200, repeated.text)
+        case.assertEqual(repeated.json()["item_count"], 3)
+        case.assertEqual(shop.post(reorder, headers=headers).status_code, 409)
+        case.assertEqual(shop.get(store + "/cart").json()["revision"], repeated.json()["revision"])
+        case.assertEqual(shop.delete(product, headers=headers).json()["item_count"], 0)
+        case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
         from tests.order_support_sql import check_order_support
         with patch.dict(os.environ, {"BOOKSTORE_RETURN_WINDOW_DAYS": "7"}):
             check_order_support(case, shop, manager, warehouse, placed.json()["order_code"], customer_code)

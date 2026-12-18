@@ -1734,15 +1734,25 @@ def list_customer_orders(
     keyword = keyword.strip()
     cursor = connection.cursor()
     try:
+        # Page the customer's orders first, so a multi-product order is never
+        # split between pages and the list needs no per-order detail requests.
         cursor.execute("""
-            SELECT
-                D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
-                T.TONG_THANH_TOAN AS TONG_THANH_TOAN, COUNT(CT.MASP) AS LINE_COUNT,
-                P.PHUONG_THUC, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
-                V.URL_TRA_CUU, V.TRANGTHAI, V.TRANGTHAI_GHN
-            FROM dbo.DON_HANG_ONLINE D
-            LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT
-                ON CT.MADH = D.MADH
+            WITH OrderPage AS (
+                SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN
+                FROM dbo.DON_HANG_ONLINE D
+                WHERE D.MAKH = ?
+                  AND (? IS NULL OR D.TRANGTHAI = ?)
+                  AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
+                ORDER BY D.NGAYDAT DESC, D.MADH DESC
+                OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            )
+            SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                   T.TONG_THANH_TOAN, P.PHUONG_THUC, V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON,
+                   V.URL_TRA_CUU, V.TRANGTHAI AS TRANGTHAI_VAN_DON, V.TRANGTHAI_GHN,
+                   CT.MASP, CT.TENSP_TAI_THOI_DIEM_DAT, CT.SOLUONG,
+                   CAST(CT.DONGIA * CT.SOLUONG - CT.TIEN_GIAM AS DECIMAL(15,2)) AS THANH_TIEN,
+                   A.URL_ANH, NXB.TENNXB, S.NAMXB, TH.TENTH
+            FROM OrderPage D
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC
@@ -1758,16 +1768,38 @@ def list_customer_orders(
                 WHERE VD.MADH = D.MADH
                 ORDER BY VD.NGAYTAO DESC, VD.MAVD DESC
             ) V
-            WHERE D.MAKH = ?
-              AND (? IS NULL OR D.TRANGTHAI = ?)
-              AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
-            GROUP BY D.MADH, D.NGAYDAT, D.TRANGTHAI,
-                     D.TRANGTHAI_THANH_TOAN, T.TONG_THANH_TOAN, P.PHUONG_THUC,
-                     V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.URL_TRA_CUU, V.TRANGTHAI, V.TRANGTHAI_GHN
-            ORDER BY D.NGAYDAT DESC, D.MADH DESC
-            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
+            LEFT JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH = D.MADH
+            LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
+            LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
+            LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = CT.MASP
+            LEFT JOIN dbo.THUONG_HIEU TH ON TH.MATH = SPK.MATH
+            OUTER APPLY (
+                SELECT TOP (1) URL_ANH FROM dbo.ANH_SAN_PHAM
+                WHERE MASP = CT.MASP
+                ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
+            ) A
+            ORDER BY D.NGAYDAT DESC, D.MADH DESC, CT.MASP;
         """, customer_code, status, status, keyword, keyword, offset, limit)
-        rows = cursor.fetchall()
+        orders = []
+        for row in cursor:
+            if not orders or orders[-1]["order_code"] != row.MADH:
+                orders.append({
+                    "order_code": row.MADH, "created_at": as_utc(row.NGAYDAT),
+                    "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
+                    "total": row.TONG_THANH_TOAN, "payment_method": row.PHUONG_THUC,
+                    "carrier": row.DON_VI_VAN_CHUYEN, "tracking_code": row.MA_VAN_DON,
+                    "tracking_url": _safe_tracking_url(row.URL_TRA_CUU),
+                    "shipment_status": row.TRANGTHAI_VAN_DON, "ghn_status": row.TRANGTHAI_GHN,
+                    "line_count": 0, "items": [],
+                })
+            if row.MASP is not None:
+                orders[-1]["items"].append({
+                    "product_code": row.MASP, "name": row.TENSP_TAI_THOI_DIEM_DAT,
+                    "quantity": row.SOLUONG, "line_total": row.THANH_TIEN,
+                    "image_url": row.URL_ANH, "publisher": row.TENNXB,
+                    "publication_year": row.NAMXB, "brand": row.TENTH,
+                })
+                orders[-1]["line_count"] += 1
 
         cursor.execute("""
             SELECT COUNT_BIG(*)
@@ -1779,23 +1811,66 @@ def list_customer_orders(
         total = int(cursor.fetchone()[0])
 
         return {
-            "items": [{
-                "order_code": row[0],
-                "created_at": as_utc(row[1]),
-                "status": row[2],
-                "payment_status": row[3],
-                "total": row[4],
-                "line_count": int(row[5] or 0),
-                "payment_method": row[6],
-                "carrier": row[7],
-                "tracking_code": row[8],
-                "tracking_url": _safe_tracking_url(row[9]),
-                "shipment_status": row[10], "ghn_status": row[11],
-            } for row in rows],
+            "items": orders,
             "total": total,
             "limit": limit,
             "offset": offset,
         }
+    finally:
+        cursor.close()
+
+
+@router.post("/orders/{order_code}/reorder")
+def reorder_to_cart(
+    order_code: str,
+    session: dict = Depends(require_store_mutation),
+    connection=Depends(get_online_db),
+):
+    """Add a delivered order to the active cart at current prices. Never place an order."""
+    customer_code = _require_customer_code(session)
+    cursor = connection.cursor()
+    try:
+        cart_id = _ensure_cart(cursor, session)
+        cursor.execute("""
+            SELECT CT.MASP, CT.SOLUONG, G.SOLUONG
+            FROM dbo.DON_HANG_ONLINE D
+            INNER JOIN dbo.CHI_TIET_DON_HANG_ONLINE CT ON CT.MADH = D.MADH
+            LEFT JOIN dbo.CHI_TIET_GIO_HANG G ON G.MAGH = ? AND G.MASP = CT.MASP
+            WHERE D.MADH = ? AND D.MAKH = ? AND D.TRANGTHAI IN ('DA_GIAO', 'DA_HOAN_TAT')
+            ORDER BY CT.MASP;
+        """, cart_id, order_code, customer_code)
+        lines = cursor.fetchall()
+        if not lines:
+            raise HTTPException(404, "Không tìm thấy đơn hàng có thể mua lại.")
+        products = storefront_catalog.checkout_products(cursor, [row[0] for row in lines])
+        inserts, updates = [], []
+        for code, quantity, current in lines:
+            total = quantity + (current or 0)
+            if code not in products:
+                raise HTTPException(409, f"Sản phẩm {code} đã ngừng bán. Giỏ hàng chưa thay đổi.")
+            if total > 50 or total > products[code][4]:
+                raise HTTPException(409, f"Sản phẩm {code} vượt số lượng có thể mua. Giỏ hàng chưa thay đổi.")
+            if current is None:
+                inserts.append((cart_id, code, quantity))
+            else:
+                updates.append((total, cart_id, code))
+        if inserts:
+            cursor.executemany("""
+                INSERT INTO dbo.CHI_TIET_GIO_HANG (MAGH, MASP, SOLUONG) VALUES (?, ?, ?);
+            """, inserts)
+        if updates:
+            cursor.executemany("""
+                UPDATE dbo.CHI_TIET_GIO_HANG SET SOLUONG = ?, NGAYCAPNHAT = SYSUTCDATETIME()
+                WHERE MAGH = ? AND MASP = ?;
+            """, updates)
+        return _commit_cart(connection, cursor, cart_id, changed=True)
+    except HTTPException:
+        connection.rollback()
+        raise
+    except Exception as exc:
+        connection.rollback()
+        logger.exception("Không thể mua lại đơn hàng")
+        raise HTTPException(400, "Không thể thêm đơn hàng vào giỏ.") from exc
     finally:
         cursor.close()
 

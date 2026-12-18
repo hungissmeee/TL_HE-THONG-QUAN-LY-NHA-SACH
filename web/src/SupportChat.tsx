@@ -50,8 +50,9 @@ export function useChatEvents(url: string) {
   return { connected, revision, sync: () => setRevision(n => n + 1) };
 }
 
-export function SupportChat({ api, customer }: { api: Api; customer?: string }) {
-  const [open, setOpen] = useState(false);
+export function SupportChat({ api, customer, open, setOpen }: {
+  api: Api; customer?: string; open: boolean; setOpen: (value: boolean) => void;
+}) {
   const [unread, setUnread] = useState(false);
   useEffect(() => setUnread(false), [customer]);
   const launcher = useRef<HTMLButtonElement>(null);

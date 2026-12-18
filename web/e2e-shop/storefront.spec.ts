@@ -582,20 +582,19 @@ test("customer order history shows pickup once and keeps each shipment step afte
   state.setOrderList([{order_code:item.order_code,created_at:item.created_at,status:item.status,total:item.total,
     payment_status:item.payment_status,payment_method:item.payment_method,line_count:1,
     carrier:tracking.carrier,tracking_code:tracking.tracking_code,tracking_url:null,
-    shipment_status:tracking.status,ghn_status:tracking.ghn_status}]);
+    shipment_status:tracking.status,ghn_status:tracking.ghn_status,items:order.items}]);
   await page.route("**/storefront/orders/"+item.order_code,route=>route.fulfill({json:item}));
   await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await page.locator(".account-shortcuts a").nth(1).click();
-  const row=page.locator(".orders-table tbody tr");
-  await expect(row.locator(".status-pill")).toHaveText([pickup]);
+  const card=page.locator(".purchase-card");
+  await expect(card.locator(".purchase-state strong")).toHaveText([pickup]);
   await page.setViewportSize({width:768,height:844});
-  await expect(row.getByRole("link",{name:"Chi tiết"})).toBeInViewport({ratio:1});
+  await expect(card.getByRole("link",{name:"Xem chi tiết"})).toBeInViewport({ratio:1});
   await page.setViewportSize({width:390,height:844});
-  const card=page.locator(".order-mobile-card");
-  await expect(card.locator(".status-pill")).toHaveText([pickup]);
+  await expect(card.locator(".purchase-state strong")).toHaveText([pickup]);
   await card.getByRole("link",{name:"Xem chi tiết"}).click();
   const heading=page.locator(".order-detail-heading .status-pill");
   const steps=page.locator(".delivery-event-content b");
@@ -755,7 +754,7 @@ test("customer order history shows carrier, tracking code and shipment status on
     status:"DANG_GIAO",payment_status:"COD_CHO_THU",total:180000,
     line_count:1,payment_method:"COD",
     carrier:"Đội giao hàng Lạc Việt",tracking_code:"LV-000001",
-    tracking_url:null,shipment_status:"DANG_GIAO",
+    tracking_url:null,shipment_status:"DANG_GIAO",items:order.items,
   }]);
 
   await page.goto("/account");
@@ -766,25 +765,67 @@ test("customer order history shows carrier, tracking code and shipment status on
 
   await page.locator(".account-shortcuts a").nth(1).click();
   await expect(page).toHaveURL(/orders$/);
-  const desktopRow=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
-  await expect(desktopRow).toBeVisible();
-  await expect(desktopRow).toContainText("Đội giao hàng Lạc Việt");
-  await expect(desktopRow).toContainText("LV-000001");
-  await expect(desktopRow).toContainText("Đang giao");
+  const card=page.locator(".purchase-card").filter({hasText:"DH000001"});
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Đội giao hàng Lạc Việt");
+  await expect(card).toContainText("LV-000001");
+  await expect(card).toContainText("Đang giao");
+  await expect(card.getByRole("button",{name:"Mua lại"})).toHaveCount(0);
 
   await page.setViewportSize({width:390,height:844});
-  const mobileCard=page.locator(".order-mobile-card").filter({hasText:"DH000001"});
-  await expect(mobileCard).toBeVisible();
-  await expect(mobileCard).toContainText("Đội giao hàng Lạc Việt");
-  await expect(mobileCard).toContainText("LV-000001");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Đội giao hàng Lạc Việt");
+  await expect(card).toContainText("LV-000001");
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth))
     .toBeLessThanOrEqual(390);
 
-  await mobileCard.getByRole("link",{name:"Xem chi tiết"}).click();
+  await card.getByRole("link",{name:"Xem chi tiết"}).click();
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   await expect(page.getByRole("heading",{name:"Địa chỉ nhận hàng"})).toBeVisible();
   await expect(page.getByText("Đơn vị vận chuyển đã lấy hàng")).toBeVisible();
   await expect(page.getByText("Đơn hàng đang trên đường giao")).toBeVisible();
+});
+
+test("completed orders show product lines, chat and a stock-checked repeat purchase",async({page})=>{
+  const state=await mockApi(page);
+  const book={...order.items[0],image_url:"/assets/products/SP001.webp",publisher:"NXB Trẻ",publication_year:2026};
+  const pens={product_code:otherProduct.product_code,name:otherProduct.name,quantity:2,line_total:30000,brand:"Lạc Việt"};
+  const completed={...order,status:"DA_HOAN_TAT",payment_status:"COD_DA_THU",carrier:"GHN",
+    tracking_code:"GHN-123",tracking_url:"https://donhang.ghn.vn/",shipment_status:"GIAO_THANH_CONG",
+    line_count:2,items:[book,pens],total:201800};
+  state.setOrderList([completed,{...completed,order_code:"DH000002",items:[book],line_count:1,total:171800}]);
+  await page.route("**/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
+    customer:{customer_code:"KH000001",full_name:"An"}}}));
+  await page.route("**/storefront/chat/messages*",route=>route.fulfill({json:{customer_code:"KH000001",items:[],more:false}}));
+  let attempts=0;
+  await page.route("**/storefront/orders/DH000001/reorder",route=>{
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-csrf-token"]).toBe("e2e-csrf");
+    attempts++;
+    if(attempts===1)return route.fulfill({status:409,json:{detail:"Không đủ hàng."}});
+    return route.fulfill({json:fullCart()});
+  });
+  await page.goto("/orders");
+  const card=page.getByRole("article",{name:"Đơn hàng DH000001"});
+  await expect(page.locator(".purchase-card")).toHaveCount(2);
+  await expect(card.locator(".purchase-line b")).toHaveText([product.name,otherProduct.name]);
+  await expect(card.locator(".purchase-line img").first()).toHaveAttribute("src",book.image_url);
+  await expect(card.locator(".purchase-line").last()).toContainText("×2");
+  await expect(card.locator(".purchase-line").last()).toContainText("30.000");
+  await expect(card.locator(".purchase-total")).toContainText("201.800");
+  await expect(card.locator(".purchase-state")).toContainText("Hoàn tất");
+  await expect(card.getByRole("link",{name:"Tra cứu vận đơn"})).toHaveAttribute("href",completed.tracking_url);
+  await card.getByRole("button",{name:"Liên hệ nhà sách"}).click();
+  await expect(page.getByRole("dialog",{name:"Liên hệ nhân viên"})).toBeVisible();
+  await page.getByRole("button",{name:"Thu gọn trò chuyện"}).click();
+  await page.setViewportSize({width:360,height:800});
+  await expect(card.getByRole("link",{name:"Xem chi tiết"})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await card.getByRole("button",{name:"Mua lại"}).click();
+  await expect(card.getByRole("alert")).toHaveText("Không đủ hàng.");
+  await card.getByRole("button",{name:"Mua lại"}).click();
+  await expect(page).toHaveURL(/\/cart$/);
+  expect(attempts).toBe(2);
 });
 
 test("customer order history filters by status and order code and paginates",async({page})=>{
@@ -810,23 +851,23 @@ test("customer order history filters by status and order code and paginates",asy
   await page.locator(".account-shortcuts a").nth(1).click();
   await expect(page).toHaveURL(/orders$/);
 
-  await expect(page.locator(".orders-table tbody tr")).toHaveCount(20);
+  await expect(page.locator(".purchase-card")).toHaveCount(20);
   await expect(page.locator(".orders-pagination")).toContainText("Trang 1 / 2");
   await expect(page.locator(".orders-pagination")).toContainText("22 đơn hàng");
   await page.locator(".orders-pagination").getByRole("button",{name:"Tiếp"}).click();
-  await expect(page.locator(".orders-table tbody tr")).toHaveCount(2);
+  await expect(page.locator(".purchase-card")).toHaveCount(2);
   await expect(page.locator(".orders-pagination")).toContainText("Trang 2 / 2");
   await page.locator(".orders-pagination").getByRole("button",{name:"Trước"}).click();
-  await expect(page.locator(".orders-table tbody tr")).toHaveCount(20);
+  await expect(page.locator(".purchase-card")).toHaveCount(20);
 
   await page.getByLabel("Lọc trạng thái đơn hàng").selectOption("DANG_GIAO");
-  await expect(page.locator(".orders-table tbody tr")).toHaveCount(11);
-  await expect(page.locator(".orders-table tbody tr").first()).toContainText("Đang giao");
+  await expect(page.locator(".purchase-card")).toHaveCount(11);
+  await expect(page.locator(".purchase-card").first()).toContainText("Đang giao");
   await expect(page.locator(".orders-pagination")).toContainText("Trang 1 / 1");
 
   await page.getByLabel("Tìm mã đơn hàng").fill("DH000001");
-  await expect(page.locator(".orders-table tbody tr")).toHaveCount(1);
-  await expect(page.locator(".orders-table tbody tr").first()).toContainText("DH000001");
+  await expect(page.locator(".purchase-card")).toHaveCount(1);
+  await expect(page.locator(".purchase-card").first()).toContainText("DH000001");
   await expect(page.locator(".orders-pagination")).toContainText("1 đơn hàng");
 
   await page.getByLabel("Tìm mã đơn hàng").fill("DH-NOT-FOUND");
@@ -851,9 +892,9 @@ test("customer can cancel their own unprepared COD order",async({page})=>{
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await page.locator(".account-shortcuts a").nth(1).click();
   await expect(page).toHaveURL(/orders$/);
-  const row=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
+  const row=page.locator(".purchase-card").filter({hasText:"DH000001"});
   await expect(row).toBeVisible();
-  await row.getByRole("link",{name:"Chi tiết"}).click();
+  await row.getByRole("link",{name:"Xem chi tiết"}).click();
 
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toBeVisible();
@@ -881,8 +922,8 @@ test("customer cannot cancel a paid VNPay order",async({page})=>{
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
   await page.locator(".account-shortcuts a").nth(1).click();
-  const row=page.locator(".orders-table tbody tr").filter({hasText:"DH000001"});
-  await row.getByRole("link",{name:"Chi tiết"}).click();
+  const row=page.locator(".purchase-card").filter({hasText:"DH000001"});
+  await row.getByRole("link",{name:"Xem chi tiết"}).click();
 
   await expect(page.getByRole("heading",{name:"Đơn hàng DH000001"})).toBeVisible();
   await expect(page.getByRole("button",{name:"Hủy đơn hàng"})).toHaveCount(0);
@@ -1353,6 +1394,54 @@ test("global chat works before purchase, with order decisions kept separate", as
   await expect(launch).toBeVisible();
 });
 
+test("the shop only searches on submit and uses a separate results page",async({page})=>{
+  await mockApi(page);
+  const requests:URLSearchParams[]=[];
+  await page.route("**/api/v1/storefront/products?*",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    requests.push(params);
+    if(params.get("keyword")==="không tìm thấy")return route.fulfill({json:{items:[]}});
+    return route.fallback();
+  });
+  await page.goto("/");
+  await expect(page.locator(".shop-nav a")).toHaveText(["Trang chủ","Sách","Sản phẩm khác"]);
+  await expect(page.locator(".shop-header-actions a")).toHaveCount(3);
+  await expect(page.getByRole("link",{name:product.name})).toBeVisible();
+  const field=page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"});
+  await field.fill("    ");
+  await field.press("Enter");
+  await expect(page).toHaveURL(/\/$/);
+  const query="Sách & bút + giấy";
+  await field.fill("  "+query+"  ");
+  await page.waitForTimeout(350); // Longer than the former live-search delay.
+  expect(requests.map(p=>p.get("keyword"))).toEqual([""]);
+  await expect(page.getByRole("heading",{name:"Sản phẩm nổi bật"})).toBeVisible();
+  await field.press("Enter");
+  await expect(page).toHaveURL(url=>url.pathname==="/search"&&url.searchParams.get("q")===query);
+  await expect(page.locator("h1")).toContainText(query);
+  await expect(field).toHaveValue(query);
+  await expect(page.locator(".shop-hero, .shop-category-section")).toHaveCount(0);
+  await expect(page.getByRole("link",{name:product.name})).toBeVisible();
+  await page.setViewportSize({width:360,height:800});
+  await field.fill("không tìm thấy");
+  await page.getByLabel("Sắp xếp").selectOption("price_asc");
+  await expect.poll(()=>requests.at(-1)?.get("sort")).toBe("price_asc");
+  expect(requests.at(-1)?.get("keyword")).toBe(query);
+  await expect(page.locator("h1")).toContainText(query);
+  await expect(page.getByRole("link",{name:product.name})).toBeVisible();
+  await page.getByRole("button",{name:"Tìm kiếm",exact:true}).click();
+  await expect(page.getByText("Chưa tìm thấy sản phẩm phù hợp")).toBeVisible();
+  await expect(page.getByRole("link",{name:"Xem tất cả sản phẩm"})).toHaveAttribute("href","/#store-products");
+  await page.goBack();
+  await expect(page.locator("h1")).toContainText(query);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.goto("/cart");
+  await field.fill("Văn học");
+  await field.press("Enter");
+  await expect(page).toHaveURL(url=>url.pathname==="/search"&&url.searchParams.get("q")==="Văn học");
+  await expect(page.locator("h1")).toContainText("Văn học");
+});
+
 test("changing categories cancels an older page of results and failed searches can be retried", async ({page}) => {
   await mockApi(page);
   let release!:()=>void;
@@ -1382,6 +1471,8 @@ test("changing categories cancels an older page of results and failed searches c
     status:503,json:{detail:"Máy chủ đang bận."},
   }),{times:1});
   await page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"}).fill("bút");
+  await page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"}).press("Enter");
+  await expect(page).toHaveURL(/\/search\?.*type=other/);
   await expect(page.locator("#store-products").getByRole("alert")).toBeVisible();
   await expect(page.getByText("Chưa tìm thấy sản phẩm phù hợp")).toHaveCount(0);
   await page.getByRole("button",{name:"Thử lại"}).click();
