@@ -1100,7 +1100,13 @@ function StorefrontApp(){
       notifyCartChanged();
       return result;
     }catch(reason){
-      setEditError(reason instanceof Error?reason.message:"Không thể cập nhật giỏ hàng.");
+      const message=reason instanceof Error?reason.message:"Không thể cập nhật giỏ hàng.";
+      if((reason as {status?:number})?.status===409){
+        // Read the server's remaining stock without automatically changing the customer's order.
+        try{await loadCart();}
+        catch{setEditError(message+" Chưa tải được tồn mới. Vui lòng tải lại trang.");return null;}
+      }
+      setEditError(message);
       return null;
     }
     finally{setBusy(false);}
@@ -1546,6 +1552,11 @@ function StorefrontApp(){
                 <small>Mã sản phẩm: {item.product_code}</small>
                 {cartItemAttributes(item)&&<small className="cart-product-metadata">{cartItemAttributes(item)}</small>}
                 <small>{item.available_quantity>0?"Còn "+item.available_quantity+" sản phẩm":"Tạm hết hàng"}</small>
+                {item.available_quantity>0&&item.quantity>item.available_quantity&&
+                  <button type="button" className="shop-text-button" disabled={busy}
+                    onClick={()=>{cartEdit.current=changeQuantity(item.product_code,item.available_quantity);}}>
+                    Giảm còn {item.available_quantity} sản phẩm
+                  </button>}
               </div>
             </div>
             <strong className="cart-line-price">{money(item.unit_price)}</strong>

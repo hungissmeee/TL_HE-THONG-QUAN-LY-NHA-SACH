@@ -1446,7 +1446,10 @@ test("typing in the sticky search bar keeps the current scroll position",async({
     await page.evaluate(()=>window.scrollTo({top:900,behavior:"instant"}));
     const input=page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"});
     await input.click();
-    await input.pressSequentially("sach",{delay:100});
+    for(const key of "sach"){
+      await input.pressSequentially(key,{delay:100});
+      expect(await page.evaluate(()=>window.scrollY)).toBe(900);
+    }
     await input.press("Backspace");
     await expect(input).toHaveValue("sac");
     expect(await page.evaluate(()=>window.scrollY)).toBe(900);
@@ -1731,4 +1734,36 @@ test("a slow account lookup cannot flash guest checkout or overwrite the recipie
   release();
   await expect(page.getByLabel("Họ và tên người nhận")).toHaveValue("Nguyễn An");
   await expect(page.locator(".checkout-guest-note")).toHaveCount(0);
+});
+
+test("a stock conflict refreshes the basket and waits for approval before reducing a line",async({page})=>{
+  await mockApi(page);
+  let stock=8,quantity=4;
+  const edits:number[]=[];
+  const basket=()=>{
+    const cart=fullCart(quantity);
+    cart.items[0].available_quantity=stock;
+    return cart;
+  };
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:basket()}));
+  await page.route("**/api/v1/storefront/cart/items/*",route=>{
+    const next=route.request().postDataJSON().quantity;
+    edits.push(next);
+    stock=2;
+    if(next>stock)return route.fulfill({status:409,json:{detail:"Số lượng vượt quá tồn khả dụng."}});
+    quantity=next;
+    return route.fulfill({json:basket()});
+  });
+  await page.goto("/cart");
+  await page.getByRole("button",{name:"Tăng số lượng "+product.name}).click();
+  const reduce=page.getByRole("button",{name:"Giảm còn 2 sản phẩm"});
+  await expect(reduce).toBeEnabled();
+  expect(edits).toEqual([5]);
+  await expect(page.locator(".cart-total")).toContainText("600.000");
+  await expect(page.locator(".cart-summary a")).toHaveAttribute("aria-disabled","true");
+  await reduce.click();
+  await expect(page.locator(".cart-total")).toContainText("300.000");
+  await expect(page.getByRole("link",{name:"Tiến hành thanh toán"})).toBeEnabled();
+  await expect(page.locator(".cart-summary").getByRole("alert")).toHaveCount(0);
+  expect(edits).toEqual([5,2]);
 });
