@@ -596,7 +596,7 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       {permissions.can_add&&<button className="primary-button action-button" onClick={()=>{setEditing(null);setFormOpen(true);}}><Plus size={16}/>Thêm sản phẩm</button>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
-    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu..."/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
+    <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên…" aria-label="Tìm sản phẩm" title="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu"/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="product-mobile-sort">

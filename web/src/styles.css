@@ -5667,6 +5667,14 @@ button,input,select,textarea{font-family:inherit}
     border-top: 1px solid var(--lv-divider) !important;
   }
 }
+@container lines (max-width: 315px) {
+  .pos-cart-card .data-table tr td:has(> select) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .pos-cart-card .data-table tr td > select { flex: none; width: 100%; max-width: none; }
+}
 @media screen and (max-width: 850px) {
   .pos-page-shell .pos-panel-heading { flex-wrap: wrap; gap: 6px; }
   .pos-page-shell .pos-panel-heading > div { flex: 1 1 220px; }
@@ -5687,6 +5695,9 @@ button,input,select,textarea{font-family:inherit}
   }
 }
 @media screen and (max-width: 480px) {
+  .business-page .business-toolbar .toolbar-actions > button:only-child { flex-basis: 100%; }
+  .business-page .business-toolbar .toolbar-actions > button { padding-inline: 8px; }
+  .business-page .business-toolbar .toolbar-actions > .primary-button { flex-basis: 150px; }
   .pos-page-shell .pos-page-header {
     grid-template-columns: minmax(0,1fr) auto;
     align-items: center;

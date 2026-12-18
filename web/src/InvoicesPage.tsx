@@ -100,7 +100,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  <section className="pos-main">
   <div className="pos-panel pos-product-panel">
    <div className="pos-panel-heading"><div><h3>Chọn sản phẩm</h3><p>Tìm theo mã, tên, mã vạch hoặc ISBN rồi thêm vào giỏ hàng</p></div><span className="pos-count">{Object.keys(cart).length} sản phẩm</span></div>
-   <label className="pos-search-field"><span>Tìm sản phẩm</span><div className="pos-search-control"><Search size={17}/><input aria-label="Tìm sản phẩm" autoFocus value={search} onChange={e=>{setSearch(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Nhập mã, tên, mã vạch hoặc ISBN..."/></div></label>
+   <label className="pos-search-field"><span>Tìm sản phẩm</span><div className="pos-search-control"><Search size={17}/><input aria-label="Tìm sản phẩm" autoFocus value={search} onChange={e=>{setSearch(e.target.value);setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();addFromSearch();}}} placeholder="Mã, tên, mã vạch, ISBN"/></div></label>
    <p className="pos-helper">Chọn một gợi ý hoặc nhập chính xác mã sản phẩm, mã vạch, ISBN rồi nhấn Enter.</p>
    {matches.length>0&&<div className="invoice-product-results pos-product-results">{matches.map(p=><button type="button" key={p.masp} onClick={()=>add(p)}><span className="catalog-result-row"><img src={productImage(p)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span><strong>{p.masp} · {p.tensp}</strong><small>{p.dvt||"—"} · Tồn {p.stock} · {money(p.price)} · VAT {num(p.vat)}%</small>{productAttributes(p)&&<small>{productAttributes(p)}</small>}</span></span></button>)}</div>}
   </div>

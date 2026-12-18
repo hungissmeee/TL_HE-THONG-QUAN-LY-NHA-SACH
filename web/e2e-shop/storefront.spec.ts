@@ -350,7 +350,7 @@ test("quantity entry respects stock and cart edits commit once without deleting 
   await expect(input).toHaveValue("8");
   await expect(page.getByRole("button",{name:"Tăng số lượng "+product.name})).toBeDisabled();
   expect(edits).toEqual([7,5,4,8]);
-  for(const width of [320,390,768,1024,1366]){
+  for(const width of [320,390,768,1024,1051,1366]){
     await page.setViewportSize({width,height:844});
     const fits=await page.locator(".cart-line").evaluate(line=>{
       const bounds=line.getBoundingClientRect();

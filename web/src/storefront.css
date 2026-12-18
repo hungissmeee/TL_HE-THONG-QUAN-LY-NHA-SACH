@@ -225,6 +225,10 @@ body{background:#fff;color:var(--shop-ink)}
 .shop-footer-col>b,.shop-footer-brand b{color:#423537}
 .shop-footer-bottom{background:#a61c28;color:#fff}
 .status-pill{color:#a51c28;background:#fff0f1}
+@media(max-width:1170px){
+  .cart-page .cart-layout{grid-template-columns:minmax(0,1fr)}
+  .cart-summary{position:static;justify-self:end;width:min(100%,430px)}
+}
 @media(max-width:1050px){
   .shop-header-main{grid-template-columns:minmax(150px,1fr) minmax(220px,1.2fr) auto;gap:15px}
   .shop-header-actions{gap:2px}
@@ -233,8 +237,6 @@ body{background:#fff;color:var(--shop-ink)}
   .shop-nav-trust{display:none}
   .shop-hero-product-stack{gap:8px;width:88%;transform:scale(.85)}
   .shop-hero h1{font-size:clamp(28px,3.8vw,39px)}
-  .cart-page .cart-layout{grid-template-columns:minmax(0,1fr)}
-  .cart-summary{position:static}
   .product-purchase-row{gap:10px}
   .product-add-button{min-width:0;flex:1;padding:0 10px}
 
