@@ -44,6 +44,46 @@ class BookHubSeedTests(unittest.TestCase):
             demo = output / "02_BookHub_ThuNghiem_CaiMoi.sql"
             self.assertEqual(demo.read_text(encoding="utf-8-sig"), "-- sample")
 
+    def test_ghn_only_exports_district_and_text_code_without_changing_customer_files(self):
+        from backend import ghn
+        from fastapi import HTTPException
+
+        config = ghn.Config("staging", "private-token", 456)
+        responses = [
+            [{"_id": 202, "name": "Hồ Chí Minh"}],
+            [{"_id": 1444, "name": "Quận 3"}],
+            HTTPException(429), [{"_id": "00123", "name": "Phường O'Neil"}],
+        ]
+        with TemporaryDirectory() as directory, patch("scripts.bookhub_seed.time.sleep"), (
+            patch.object(ghn, "require_config", return_value=config)
+        ):
+            output = Path(directory)
+            demo = output / "02_BookHub_ThuNghiem_CaiMoi.sql"
+            demo.write_text("unchanged", encoding="utf-8")
+            with patch.object(ghn, "regions", side_effect=responses) as read, (
+                patch("sys.argv", ["bookhub_seed", directory, "--ghn-only"])
+            ):
+                bookhub_seed.main()
+            self.assertEqual([call.args[1:] for call in read.call_args_list], [(), (202,), (202, 1444), (202, 1444)])
+            target = output / "00_BookHub_DiaGioi_GHN.sql"
+            sql = target.read_text(encoding="utf-8-sig")
+            self.assertIn("1444, N'Quận 3', N'00123', N'Phường O''Neil'", sql)
+            self.assertNotIn(config.token, sql)
+            self.assertEqual(demo.read_text(encoding="utf-8"), "unchanged")
+            self.assertEqual(len(list(output.iterdir())), 2)
+            with patch.object(ghn, "regions", side_effect=HTTPException(403)), self.assertRaises(HTTPException):
+                bookhub_seed.export_locations(output)
+            self.assertEqual(target.read_text(encoding="utf-8-sig"), sql)
+
+    def test_location_export_batches_at_sql_server_row_limit(self):
+        rows = [(1, "Tỉnh", 2, "Huyện", str(i + 1), "Phường") for i in range(1001)]
+        sql = bookhub_seed.locations_sql("staging", rows)
+        self.assertEqual(sql.count("INSERT @areas VALUES"), 2)
+        self.assertIn("N'1001', N'Phường'", sql)
+        self.assertIn("EXEC dbo.sp_LuuDiaGioi", sql)
+        with self.assertRaises(ValueError):
+            bookhub_seed.locations_sql("staging", [])
+
     def test_bundled_catalog_has_measurements_for_each_sale_unit(self):
         rows = bookhub_seed.read_catalog()
         for row in rows:

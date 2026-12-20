@@ -26,7 +26,7 @@ class StagingDispatch(unittest.TestCase):
         self.db = self.connect.return_value
         self.db.cursor.return_value.fetchone.side_effect = [
             ("DHCI", "DANG_GIAO", "COD_CHO_THU", "Private recipient", "0900000000",
-             "Private street", Decimal(171800), "City", "Ward", 450, 28, 22, 4, 150000), None]
+             "Private street", Decimal(171800), "City", "Ward", 450, 28, 22, 4, 150000, "District"), None]
         self.shop = dict(_id=56789, client_id=101, name="B", address="Private pickup", phone="Private phone",
                          ward_code="005", district_id=9, status=1)
         self.source = dict(self.shop, _id=self.config.shop_id, district_id=123, name="Đà Nẵng")
@@ -47,7 +47,7 @@ class StagingDispatch(unittest.TestCase):
         self.assertEqual(post.kwargs["headers"]["ShopId"], str(self.shop["_id"]))
         self.assertEqual(post.kwargs["json"]["client_order_code"], "BH-DHCI-0")
         self.assertEqual(post.kwargs["json"]["cod_amount"], 171800)
-        self.assertEqual(post.kwargs["json"]["to_address"], "Private street, Ward, City")
+        self.assertEqual(post.kwargs["json"]["to_address"], "Private street, Ward, District, City")
         self.assertEqual(self.config, ghn.require_config())
         self.db.commit.assert_not_called()
         self.db.close.assert_called_once()
@@ -83,7 +83,7 @@ class StagingDispatch(unittest.TestCase):
         self.assertTrue(all(call.args[0] == "GET" for call in self.send.call_args_list))
 
     def test_rejected_warehouse_has_actionable_error_without_leaking_or_replaying(self):
-        receiver = ghn.shipment_receiver("Private recipient", "0900000000", "Private street", "Ward", "City")
+        receiver = ghn.shipment_receiver("Private recipient", "0900000000", "Private street", "Ward", "District", "City")
         for call in (ghn.preview_shipment, ghn.create):
             for reason, status in (("Lỗi hệ thống - không lấy được thông tin kho", 503), ("khác", 502)):
                 self.send.reset_mock()

@@ -70,7 +70,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
     def test_required_online_tables_are_created(self):
         expected = {
-            "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG", "TINH_THANH", "PHUONG_XA",
+            "ANH_SAN_PHAM", "KHACH_HANG", "DIA_CHI_KHACH_HANG", "TINH_THANH", "QUAN_HUYEN", "PHUONG_XA",
             "GHN_DON_HANG", "GHN_VAN_DON",
             "GIO_HANG", "CHI_TIET_GIO_HANG", "DON_HANG_ONLINE",
             "CHI_TIET_DON_HANG_ONLINE", "LICH_SU_DON_HANG",
@@ -111,10 +111,17 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         address, order = table("DIA_CHI_KHACH_HANG"), table("DON_HANG_ONLINE")
         self.assertIn("PRIMARY KEY (MATT)", province)
         self.assertIn("PRIMARY KEY (MAPX)", ward)
+        self.assertIn("PRIMARY KEY (MAQH)", table("QUAN_HUYEN"))
+        self.assertIn("REFERENCES dbo.QUAN_HUYEN(MAQH)", ward)
+        self.assertIn("MA_GHN VARCHAR(32)", ward)
         self.assertIn("TENTT NVARCHAR(100) NOT NULL", province)
         self.assertIn("TENPX NVARCHAR(120) NOT NULL", ward)
-        self.assertIn("REFERENCES dbo.TINH_THANH(MATT)", ward)
-        self.assertNotIn("IDENTITY", province + ward)
+        self.assertIn("REFERENCES dbo.TINH_THANH(MATT)", table("QUAN_HUYEN"))
+        self.assertNotIn("MATT", ward)
+        self.assertIn("MAPX INT IDENTITY(1,1)", ward)
+        self.assertIn("MAQH INT NOT NULL", ward)
+        self.assertIn("UNIQUE (MAQH, MA_GHN)", ward)
+        self.assertNotIn("CACH_GHI_TINH", self.script)
         for relation in (address, order):
             self.assertIn("MAPX INT NOT NULL", relation)
             self.assertIn("REFERENCES dbo.PHUONG_XA(MAPX)", relation)

@@ -32,7 +32,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 
 - Duyệt, tìm kiếm và xem thông tin sách/sản phẩm.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
-- Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. GHN là đơn vị vận chuyển duy nhất. Cần có báo giá hợp lệ trước khi đặt hàng.
+- Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. GHN là đơn vị vận chuyển duy nhất. Sổ địa chỉ và trang thanh toán dùng tỉnh/thành → quận/huyện → phường/xã. Cần có báo giá hợp lệ trước khi đặt hàng.
 - Tra cứu đơn hàng, xem trạng thái và thông tin vận chuyển.
 - Khách đã đăng nhập có thể xác nhận hoàn tất đơn đã giao; worker tự hoàn tất đơn sau 24 giờ kể từ khi ghi nhận giao hàng thành công.
 
@@ -60,7 +60,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 ## 5. Cài đặt database
 
-**Nâng cấp BookHub Online đang chạy** — Sao lưu và tạm dừng ứng dụng. Chạy [scripts/upgrade_shop_vouchers.sql](scripts/upgrade_shop_vouchers.sql) rồi [database/sql_objects.sql](database/sql_objects.sql) trên `CSDLQLNHASACH`. Cập nhật API, Admin và Shop cùng phiên bản. [Kiểm tra chuyển mã cũ và liên kết chứng từ](docs/ONLINE_DATABASE_SETUP.md) trước khi mở lại.
+**Cài mới** — Chạy hai tệp trong `database` theo [hướng dẫn SQL Server](docs/ONLINE_DATABASE_SETUP.md). Địa chỉ giao hàng bắt buộc có đủ ba cấp. Nếu muốn nạp trước địa giới, xem [cách xuất danh mục GHN](database/seeds/README.md).
 
 **Cài mới**
 

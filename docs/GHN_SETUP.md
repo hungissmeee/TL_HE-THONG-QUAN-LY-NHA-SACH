@@ -1,61 +1,38 @@
 # Kết nối Giao Hàng Nhanh với BookHub
 
-BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Trang thanh toán tự lấy phí khi có đủ tỉnh/thành, phường/xã và địa chỉ chi tiết. Khách có thể kiểm tra phí và tổng thanh toán trước khi đặt đơn. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
+BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Trang thanh toán tự lấy phí khi có đủ tỉnh/thành, quận/huyện, phường/xã và địa chỉ chi tiết. Khách có thể kiểm tra phí và tổng thanh toán trước khi đặt đơn. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
 
-## Danh mục địa chỉ giao hàng hai cấp
+## Danh mục địa chỉ giao hàng ba cấp
 
-Trang thanh toán và sổ địa chỉ lấy danh mục qua backend. Token và Shop ID chỉ dùng trên máy chủ. Shop tải danh sách phường/xã sau khi khách chọn một tỉnh/thành.
+Sổ địa chỉ và trang thanh toán dùng chung danh mục GHN. Token và Shop ID chỉ dùng trên máy chủ.
 
-| Yêu cầu từ Shop | API GHN v3 |
-| --- | --- |
-| `GET /api/v1/storefront/shipping/ghn/provinces` | [Lấy Tỉnh/Thành (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-province-new) |
-| `GET /api/v1/storefront/shipping/ghn/wards?province_id=…` | [Lấy Phường/Xã (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) |
+| Yêu cầu từ Shop | Danh mục GHN | Trường gửi lại BookHub |
+| --- | --- | --- |
+| `GET /api/v1/storefront/shipping/ghn/provinces` | [Tỉnh/thành](https://developer.ghn.vn/vi/docs/master-data/get-province) | `province_id` là số nguyên |
+| `GET /api/v1/storefront/shipping/ghn/districts?province_id=…` | [Quận/huyện](https://developer.ghn.vn/vi/docs/master-data/get-district) | `district_id` là số nguyên |
+| `GET /api/v1/storefront/shipping/ghn/wards?province_id=…&district_id=…` | [Phường/xã](https://developer.ghn.vn/vi/docs/master-data/get-ward) | `ward_code` là chuỗi, giữ số 0 ở đầu |
 
-Backend chỉ trả `_id` và `name` của địa chỉ đang hoạt động, kiểm tra `parent_id` và lưu danh mục tối đa một giờ theo cấu hình GHN. Nếu không tải được danh sách, chọn **Tải lại địa chỉ GHN**. Khi đổi tỉnh, Shop xóa phường/xã và báo giá trước đó.
+Mỗi mục có `_id` và `name`. Backend lưu tạm danh mục theo cấu hình GHN tối đa một giờ, lọc quận/huyện và phường/xã hỗ trợ giao hàng. Khi lưu địa chỉ hay lấy phí, backend kiểm tra quan hệ giữa ba mã và lấy tên từ danh mục. Nếu tải lỗi, chọn **Tải lại địa chỉ GHN**. Đổi tỉnh sẽ xóa quận và phường. Đổi quận sẽ xóa phường. Shop yêu cầu báo giá mới khi địa chỉ thay đổi.
 
-Shop gửi cặp số nguyên `province_id`, `ward_id` khi lấy phí, đặt đơn và lưu địa chỉ. Backend dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2` khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee). Tên tỉnh và phường do GHN trả về được giữ cùng báo giá để tạo vận đơn. Huế và các tỉnh/thành khác đều dùng quy trình này.
+### Lưu địa giới
 
-Mỗi CSDL dùng một môi trường GHN. Khi cài mới, chọn `@GhnEnv` trong `database/script.sql` trùng với `BOOKSTORE_GHN_ENV` trong `.env`. Nhập chính xác `staging` hoặc `production` bằng chữ thường, không thêm khoảng trắng. Bộ cài dừng trước khi tạo CSDL nếu giá trị sai. Để `staging` khi dùng bộ mẫu. Dùng CSDL riêng cho `production`. Lệnh `python -m backend.check_ghn` kiểm tra cấu hình này. Các thao tác tạo và đồng bộ vận đơn còn kiểm tra mã cửa hàng.
+Khi cài mới, chạy [database/script.sql](../database/script.sql) rồi [database/sql_objects.sql](../database/sql_objects.sql). Chọn `@GhnEnv` khớp với `BOOKSTORE_GHN_ENV`. Dùng CSDL riêng cho `staging` và `production`. Có thể [xuất file 00 để nạp trước](../database/seeds/README.md) hoặc để Shop tự lưu khi khách lưu địa chỉ hay đặt đơn.
 
-BookHub dùng trực tiếp `_id` của GHN làm `TINH_THANH.MATT` và `PHUONG_XA.MAPX`. Backend loại bỏ khoảng trắng ở hai đầu tên tỉnh và phường trước khi báo phí và lưu địa chỉ. Khi nạp trực tiếp bằng SQL, hãy loại bỏ khoảng trắng ở đầu và cuối tên để tránh lỗi khi nhập.
+`TINH_THANH.MATT` và `QUAN_HUYEN.MAQH` là mã của GHN. `PHUONG_XA.MAPX` là khóa tự tăng mà đơn hàng và sổ địa chỉ tham chiếu. `PHUONG_XA.MA_GHN` lưu nguyên chuỗi `WardCode` theo quận/huyện. Thủ tục `sp_LuuDiaGioi` thêm địa giới còn thiếu và từ chối ghi đè khi tên khác hoặc quận thuộc tỉnh khác.
 
-Khi lưu địa chỉ hoặc đặt hàng, kể cả đơn vãng lai, `sp_LuuDiaGioi` cho phép nhiều giao dịch cùng đọc mã đã có. Với mã còn thiếu, thủ tục khóa và kiểm tra lại trước khi thêm. Nếu GHN đổi tên hoặc chuyển phường sang tỉnh khác nhưng giữ nguyên mã, Shop dừng thao tác để nhà sách đối chiếu. Cập nhật trực tiếp tên hoặc quan hệ trong danh mục sẽ ảnh hưởng mọi đơn dùng mã đó.
+### Tính phí và tạo vận đơn
 
-Sổ địa chỉ và đơn hàng mỗi bên giữ `MAPX`, thông tin người nhận và địa chỉ chi tiết riêng. Đơn cũ vẫn tra được địa giới qua `vw_DiaGioiDonHang` khi khách sửa hoặc xóa địa chỉ. Với Huế, `GHN_DON_HANG.CACH_GHI_TINH` chỉ ghi kiểu tiền tố mà GHN chấp nhận lúc báo phí. Khi phát hành vận đơn, hệ thống ghép tiền tố với tên chuẩn từ danh mục.
+Shop [tra dịch vụ](https://developer.ghn.vn/vi/docs/master-data/get-service) bằng `shop_id`, `from_district` của kho và `to_district` của khách. Shop hỗ trợ một kiện dưới 20 kg với `service_type_id=2`. Nếu danh sách hợp lệ thiếu dịch vụ này, Shop dừng báo giá. Khi thiếu mã quận của kho hoặc không đọc được danh sách, Shop có thể thử tính phí trực tiếp. Chỉ báo giá hợp lệ từ GHN mới mở nút đặt hàng.
 
-### Đọc toàn bộ danh mục Huế
+Khi [tính phí](https://developer.ghn.vn/vi/docs/order/calculate-fee), BookHub gửi `to_district_id`, `to_ward_code` và `is_new_to_address=false`. Báo giá gắn với cả ba mã, địa chỉ chi tiết, phiên, giỏ hàng và phương thức thanh toán. Khi [xem trước](https://developer.ghn.vn/vi/docs/order/preview) hoặc [tạo vận đơn](https://developer.ghn.vn/vi/docs/order/create), BookHub gửi `to_province_name`, `to_district_name`, `to_ward_name` và `to_address` đầy đủ, dùng địa chỉ ba cấp cho nơi lấy, giao và hoàn hàng.
 
-Chạy `python -m backend.check_ghn --hue-wards` trên máy có cấu hình GHN. Lệnh lấy ID của Huế từ danh mục tỉnh/thành rồi đọc hết các trang của [Lấy Phường/Xã (Mới)](https://developer.ghn.vn/vi/docs/master-data/get-ward-new). Mỗi dòng JSON gồm `_id`, `name`, `parent_id`, `type`, `status`, `extension_names`. Dòng cuối đếm các mục đang hoạt động có đúng mã tỉnh cha. Lệnh chỉ đọc danh mục, không cần kết nối SQL và không gọi API tính phí.
-
-### Chọn dịch vụ trước khi tính phí
-
-Shop gọi [Lấy dịch vụ](https://developer.ghn.vn/vi/docs/master-data/get-service) bằng POST. Header `ShopId` và trường số nguyên `shop_id` trong JSON đều dùng mã cửa hàng đã cấu hình vì đây cũng là cửa hàng có bảng giá mà Shop dùng. `from_district` lấy từ kho của cửa hàng trên GHN. Các số trong ví dụ cURL là dữ liệu mẫu. Điểm giao dùng `is_new_to_address=true`, `to_ward_id_v2` và `to_address_v2`.
-
-Shop chỉ hỗ trợ một kiện dưới 20 kg. Khi GHN liệt kê dịch vụ, Shop chọn `service_type_id=2` và chặn báo giá nếu chỉ có hàng nặng hoặc danh sách rỗng. Với phường ở Huế, khi chưa có dịch vụ phù hợp, GHN trả `data: null` hoặc báo lỗi phường, Shop thử thêm địa chỉ kết thúc bằng “TP. Huế”. Nếu GHN nhận dạng cách viết này, Shop ưu tiên dùng nó để tính phí. Khi không đọc được danh sách hoặc GHN chưa xác định được phường, Shop vẫn tra cước trực tiếp với loại hàng nhẹ. Chỉ báo giá hợp lệ từ GHN mới mở nút đặt hàng.
-
-### Khi GHN từ chối phường/xã
-
-Shop luôn thử địa chỉ gốc trước. Riêng phường ở Huế, khi GHN trả HTTP 400 với mã lỗi phường/xã, Shop thử thêm tối đa ba cách viết tương đương trong cùng thời hạn. Các cách viết chỉ thay tiền tố thành phố và thêm hoặc bỏ chữ “Số” trước số nhà. Mã phường, tên phường, số nhà, tên đường và thông tin kiện hàng giữ nguyên. Shop dừng ngay khi có báo giá hợp lệ. Lỗi xác thực, quá tải hay thiếu dịch vụ không kích hoạt đổi cách viết.
-
-Nếu GHN vẫn từ chối phường/xã, Shop trả HTTP 422 và cho khách kiểm tra lại địa chỉ. Khách có thể bấm **Cho phép xem trước với GHN**. Chỉ khi khách bấm nút, Shop mới gửi thêm tên và số điện thoại người nhận cho [API xem trước](https://developer.ghn.vn/vi/docs/order/preview). GHN nhận cùng địa chỉ hai cấp, thông tin kiện và tiền thu hộ như khi tạo vận đơn. Thao tác này không tạo vận đơn.
-
-Các lần xem trước cũng dùng quy tắc trên. Đơn hàng lưu cách viết được GHN chấp nhận để gửi lại khi tạo vận đơn. Sổ địa chỉ vẫn lưu địa chỉ gốc với tên chuẩn GHN. Shop chỉ nhận báo giá xem trước khi GHN trả về `order_code` rỗng và `total_fee` hợp lệ. Nếu đổi tên hoặc số điện thoại sau khi xem trước, Shop tự tính lại phí theo địa chỉ. Muốn gửi thông tin người nhận mới cho API xem trước, khách cần đồng ý lại. Nếu cả hai cách đều thất bại, Shop giữ nguyên giỏ hàng, không đổi phường hoặc lấy cước của địa chỉ khác.
+Nếu GHN từ chối phường/xã khi tính phí, khách kiểm tra lại địa chỉ và có thể chọn **Cho phép xem trước với GHN**. Chỉ khi khách đồng ý, Shop mới gửi thêm tên và số điện thoại người nhận để lấy phí xem trước. Shop yêu cầu `order_code` rỗng và `total_fee` hợp lệ. Thay đổi người nhận sau khi xem trước sẽ yêu cầu tính lại phí. Nếu không lấy được phí, Shop giữ giỏ hàng.
 
 ### Kiểm tra các tuyến Huế trên staging
 
-Chạy `python -m backend.check_ghn --hue` để thử tính phí đến 16 Lê Lợi, Phường Thuận Hóa. Để so sánh Thuận Hóa, Thuận An, Phong Điền, Vỹ Dạ, Thủy Xuân và An Cựu, chạy từ thư mục gốc của dự án trên máy có cấu hình staging.
-
-```powershell
-python -m backend.check_ghn --hue-routes
-```
-
-Lệnh lấy mã phường đang hoạt động từ danh mục GHN và thử cùng một kiện COD tại sáu [địa chỉ công khai của thành phố Huế](https://hue.gov.vn/Portals/0/Uploads/00.00.H57/Nam2025/Thang6/00.00.H57_237_TB_UBND_2025_PL6.pdf). Nếu lỗi phường/xã, lệnh thử thêm API xem trước với người nhận mẫu. Lệnh không dùng dữ liệu khách hàng, không cần SQL và không tạo đơn. Kết quả chỉ áp dụng cho từng địa chỉ mẫu tại thời điểm thử.
-
-Mỗi dòng ghi `ward_id`, `services`, `fee` và, nếu có, `preview`. Cột `services` cho biết kết quả tra dịch vụ với địa chỉ gốc. Nếu cần thử thêm, cột `services_tp` ghi kết quả với “TP. Huế”. `OK` cho biết có dịch vụ hàng nhẹ, `NOT_LISTED` là không thấy dịch vụ này, `NO_PICKUP_DISTRICT` là thiếu mã quận/huyện của kho, còn `WARD_IS_INVALID` cho biết GHN không xác định được quận/huyện từ địa chỉ mới.
-
-Nếu GHN trả HTTP 200, `EMPTY_BODY` là nội dung phản hồi rỗng, `MISSING_DATA` là thiếu trường `data`, còn `NULL_DATA` là `data: null`. `INVALID_DATA_TYPE`, `INVALID_ROW` và `INVALID_SERVICE_TYPE` cho biết cấu trúc dữ liệu sai. Danh sách dịch vụ không đọc được vẫn cho phép thử tính phí riêng. Khi gặp lỗi tài khoản hoặc giới hạn yêu cầu, lệnh dừng để tránh gửi thêm.
-
-Giá trị phí dạng số là cước tính bằng đồng. Khi thành công, `format` cho biết cách viết được chấp nhận. `original` dùng tên gốc, `city` dùng “Thành phố Huế”, `tp` dùng “TP. Huế”, còn `number` dùng “Thành phố Huế” và thay đổi tiền tố “Số” trước số nhà. Nếu cả hai API trả mã lỗi, giữ lại dòng đó cùng thời điểm và môi trường để đối chiếu với GHN. Không chia sẻ Token, tệp `.env` hoặc thông tin người nhận.
+- `python -m backend.check_ghn --hue-wards` liệt kê phường/xã cùng quận/huyện, `district_id` và `ward_code`.
+- `python -m backend.check_ghn --hue` thử phí COD đến 20 Lâm Hoằng, Phường Vỹ Dạ.
+- `python -m backend.check_ghn --hue-routes` kiểm tra sáu tuyến mẫu, ghi kết quả tra dịch vụ và phí. Khi GHN từ chối phường/xã, lệnh thử xem trước với thông tin mẫu. Các lệnh này không tạo vận đơn.
 
 ## Cài đặt trên môi trường thử nghiệm
 
@@ -83,7 +60,7 @@ python -m backend.setup_ghn_shop
 ```
 
 1. Nếu có kho đủ thông tin, nhập đúng Shop ID trong danh sách để thử phí với kho đó. Chọn `MOI` khi cần điểm lấy hàng khác. Nếu chưa có kho đủ thông tin, lệnh chuyển thẳng đến bước chọn địa chỉ.
-2. Chọn số thứ tự tỉnh/thành, quận/huyện và phường/xã trong danh mục GHN có hỗ trợ lấy hàng. [API đăng ký kho](https://developer.ghn.dev/vi/docs/shop/create-shop) dùng danh mục ba cấp. Địa chỉ giao của khách vẫn dùng hai cấp.
+2. Chọn số thứ tự tỉnh/thành, quận/huyện và phường/xã trong danh mục GHN có hỗ trợ lấy hàng. [API đăng ký kho](https://developer.ghn.dev/vi/docs/shop/create-shop) dùng danh mục ba cấp. Địa chỉ giao của khách cũng dùng danh mục này.
 3. Nhập số nhà và đường. Nhấn Enter ở phần tên và số điện thoại để dùng lại thông tin của cửa hàng hiện tại, hoặc nhập thông tin liên hệ của kho. Kiểm tra địa chỉ rồi gõ `TAO` để gửi yêu cầu tạo thêm một kho trong tài khoản thử nghiệm. Lệnh giữ nguyên kho cũ, không tạo vận đơn và từ chối chạy trên production.
 4. Giữ lại dòng `BOOKSTORE_GHN_SHOP_ID=...` trên máy. Lệnh tự thử tính phí COD với mã vừa chọn hoặc đăng ký. Nếu nhận được phí mẫu và không còn đơn đang giao ở kho cũ, thay dòng tương ứng trong `.env` bằng dòng đã in. Chạy `python -m backend.check_ghn --api` để kiểm tra lại cấu hình và khởi động lại backend.
 
@@ -101,7 +78,7 @@ Trên máy chạy backend, mở PowerShell ở thư mục gốc dự án. Dùng 
 
 ## Khi GHN từ chối yêu cầu
 
-Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mục gốc. Lệnh kiểm tra cả SQL và API GHN ở đúng môi trường cấu hình. Lệnh dùng [Get Shop](https://developer.ghn.vn/en/docs/shop/get-shop) để đối chiếu cửa hàng và báo trường hồ sơ còn thiếu. Khi có mã quận của kho, lệnh tra thêm [dịch vụ theo tuyến](https://developer.ghn.vn/vi/docs/master-data/get-service). Bước tính phí COD dùng một sản phẩm theo kích thước trong cấu hình và [địa chỉ mẫu của GHN](https://developer.ghn.vn/en/docs/order/calculate-fee). Lệnh không lấy dữ liệu khách hàng, không tạo kho hay vận đơn và không đổi môi trường.
+Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mục gốc. Lệnh kiểm tra cả SQL và API GHN ở đúng môi trường cấu hình. Lệnh dùng [Get Shop](https://developer.ghn.vn/en/docs/shop/get-shop) để đối chiếu cửa hàng và báo trường hồ sơ còn thiếu. Khi có mã quận của kho, lệnh tra thêm [dịch vụ theo tuyến](https://developer.ghn.vn/vi/docs/master-data/get-service). Bước tính phí COD dùng một sản phẩm theo kích thước trong cấu hình và [mã phường mẫu của GHN](https://developer.ghn.vn/vi/docs/master-data/get-ward). Lệnh không lấy dữ liệu khách hàng, không tạo kho hay vận đơn và không đổi môi trường.
 
 | Kết quả | Cách xử lý |
 |---|---|
@@ -112,8 +89,8 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | HTTP 400 với `SERVER_ERR_COMMON` hoặc `SERVER_ERROR_COMMON` khi **kiểm tra dịch vụ theo tuyến** trên staging | Nếu thấy `thử tính phí trực tiếp`, Shop đang hỏi GHN giá dịch vụ hàng nhẹ cho cùng địa chỉ. Kiểm tra kết quả của `/shipping/ghn/quote`. Nếu vẫn lỗi, xem dòng `[GHN] Shop` ở bước **tính phí**. |
 | `SERVER_ERR_COMMON` kèm thông báo không lấy được thông tin kho | Thử **Xem trước vận đơn GHN** trong Admin. Kiểm tra kho lấy hàng, kho nhận hoàn và Shop ID trên GHN. Tính phí thành công chưa đảm bảo tạo được vận đơn. |
 | `ROUTE_NOT_FOUND_SERVICE` hoặc `SERVICE_NOT_FOUND_CONFIG_FEE` | Kiểm tra khu vực lấy và giao hàng, dịch vụ hàng nhẹ và bảng giá của cửa hàng với GHN. |
-| `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
-| `SEND_WARD_IS_INVALID` khi tính phí | BookHub tra đúng kho theo Shop ID và thử lại một lần với mã quận và phường lấy hàng do GHN trả về. Nếu vẫn bị từ chối, đối chiếu địa chỉ kho, kiểm tra số nhà, đường hoặc thôn/ấp của điểm giao và thử xem trước với địa chỉ hai cấp đã chọn. |
+| `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành và địa chỉ kho mặc định trên GHN. |
+| `SEND_WARD_IS_INVALID` khi tính phí | BookHub tra đúng kho theo Shop ID và thử lại một lần với mã quận và phường lấy hàng do GHN trả về. Nếu vẫn bị từ chối, đối chiếu địa chỉ kho, kiểm tra số nhà, đường hoặc thôn/ấp của điểm giao và thử xem trước với địa chỉ ba cấp đã chọn. |
 | `USER_ERR_COMMON` khi tính phí | Kiểm tra kho lấy hàng, kích thước, khối lượng và giá trị hàng. So sánh kết quả phí mẫu với giỏ đang gặp lỗi. |
 | `ReadTimeout` hoặc `ConnectTimeout` khi tính phí | Xem thời gian và kết quả cuối của lệnh. Nếu vẫn lỗi 504, thử lấy phí lại sau. Khi cửa hàng và địa chỉ đã được xác nhận, không cần cài lại SQL. |
 | `ConnectError`, `ProxyError`, `ReadError` hoặc `RemoteProtocolError` | Kiểm tra kết nối HTTPS từ máy chạy backend đến GHN và cấu hình proxy. Nếu lỗi kéo dài, ghi lại thời điểm, môi trường và loại lỗi để đối chiếu với GHN. |
@@ -133,7 +110,7 @@ Trong **Đơn hàng online**, mở đơn đã xác nhận, đang chuẩn bị ho
 python -m backend.ghn_staging MA_DON --city "Đà Nẵng"
 ```
 
-Danh sách dùng mã quận/huyện của kho đã đăng ký trên GHN, giới hạn ở các kho đang hoạt động cùng chủ tài khoản, có thông tin liên hệ và hỗ trợ lấy hàng. Chỉ chọn kho được phép xử lý đơn thử nghiệm. Nhấn Enter để hủy. Sau khi chọn, BookHub giữ nguyên địa chỉ giao hai cấp và COD, chỉ thay Shop ID trong yêu cầu xem trước. Không gửi ảnh chụp danh sách kho, thông tin khách hoặc Token khi báo lỗi.
+Danh sách dùng mã quận/huyện của kho đã đăng ký trên GHN, giới hạn ở các kho đang hoạt động cùng chủ tài khoản, có thông tin liên hệ và hỗ trợ lấy hàng. Chỉ chọn kho được phép xử lý đơn thử nghiệm. Nhấn Enter để hủy. Sau khi chọn, BookHub giữ nguyên địa chỉ giao ba cấp và COD, chỉ thay Shop ID trong yêu cầu xem trước. Không gửi ảnh chụp danh sách kho, thông tin khách hoặc Token khi báo lỗi.
 
 ## Có phí mẫu nhưng web báo 502
 
@@ -141,9 +118,9 @@ Lệnh `python -m backend.check_ghn --api` mở một tiến trình mới. Backe
 
 1. Lấy lại phí với giỏ hàng hiện tại. Nếu GHN từ chối, xem dòng `[GHN] Shop` ngay trên cửa sổ backend. Dòng này ghi bước gọi, HTTP của GHN và mã lỗi. Mã 502 trong nhật ký truy cập là trạng thái BookHub trả về trình duyệt.
 2. Nếu dòng này báo `khác .env`, kiểm tra các biến được nêu tên trong môi trường chạy backend. Biến đã đặt ở tiến trình được ưu tiên hơn giá trị trong tệp. Backend không tự đổi cửa hàng khi đang chạy.
-3. Nếu cấu hình khớp, có thể thử tính phí tự động với COD và địa chỉ mẫu `15 Thùy Vân, Phường Vũng Tàu, Hồ Chí Minh`. Giữ nguyên giỏ hàng, không đặt đơn. Nếu chỉ địa chỉ mẫu lấy được phí, kiểm tra tuyến và cách ghi địa chỉ giao thật. Khôi phục địa chỉ giao thật trước khi đặt hàng.
+3. Nếu cấu hình khớp, có thể thử tính phí tự động với COD và địa chỉ mẫu `12 Nguyễn Thị Minh Khai, Phường Võ Thị Sáu, Quận 3, Hồ Chí Minh`. Giữ nguyên giỏ hàng, không đặt đơn. Nếu chỉ địa chỉ mẫu lấy được phí, kiểm tra tuyến và cách ghi địa chỉ giao thật. Khôi phục địa chỉ giao thật trước khi đặt hàng.
 
-Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn/ấp hoặc tòa nhà. BookHub ghép tên phường/xã và tỉnh/thành đã chọn khi báo giá và tạo vận đơn. Ví dụ, với `16 Lê Lợi, Phường Thuận Hóa, Thành phố Huế`, nếu hai cấp đã chọn trùng khớp, BookHub lưu `16 Lê Lợi` vào phần chi tiết. Sổ địa chỉ, đơn hàng và vận đơn chỉ hiển thị mỗi cấp một lần. Khi GHN không xác định được tuyến, BookHub giữ nguyên điểm giao và không thay bằng phí của tuyến khác.
+Trong ô địa chỉ chi tiết, chỉ cần nhập số nhà, đường, thôn/ấp hoặc tòa nhà. BookHub ghép phường/xã, quận/huyện và tỉnh/thành khi xem trước và tạo vận đơn. Sổ địa chỉ, đơn hàng và vận đơn chỉ hiển thị mỗi cấp một lần. Khi GHN không xác định được tuyến, BookHub giữ nguyên điểm giao và không thay bằng phí của tuyến khác.
 
 ## Kiểm tra từ giỏ hàng đến giao hàng
 
@@ -248,7 +225,7 @@ Chạy `python -m unittest tests.test_ghn tests.test_ghn_tracking tests.test_ghn
 
 ## Tài liệu API GHN
 
-- [Tỉnh/thành](https://developer.ghn.vn/en/docs/master-data/get-province-new) và [phường/xã hai cấp](https://developer.ghn.vn/en/docs/master-data/get-ward-new)
+- [Tỉnh/thành](https://developer.ghn.vn/vi/docs/master-data/get-province), [quận/huyện](https://developer.ghn.vn/vi/docs/master-data/get-district) và [phường/xã](https://developer.ghn.vn/vi/docs/master-data/get-ward)
 - [Tính phí](https://developer.ghn.vn/en/docs/order/calculate-fee) và [tạo đơn](https://developer.ghn.vn/en/docs/order/create)
 - [Thông tin vận đơn](https://developer.ghn.vn/en/docs/order/info), [hủy đơn](https://developer.ghn.vn/en/docs/order/cancel) và [bảng trạng thái](https://developer.ghn.vn/en/docs/master-data/order-status)
 - [In nhãn vận đơn](https://developer.ghn.dev/vi/docs/order/print)

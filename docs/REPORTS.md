@@ -65,8 +65,8 @@ Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem the
 - Tồn đầu kỳ được suy ngược từ tồn thực tế và biến động đã ghi nhận từ đầu kỳ đến hiện tại. Hàng trả nguyên vẹn ghi nhập, hàng xuất đổi ghi xuất. Giá trị tồn có dấu * dùng giá nhập hiện tại. Thiếu chứng từ hoặc sửa tồn trực tiếp có thể ảnh hưởng số dư lịch sử.
 - Bảng hiển thị tối đa 100 dòng mỗi trang. Dòng tổng và Excel áp dụng cho toàn bộ kết quả. Xuất Excel truy vấn lại cùng bộ lọc, nên giao dịch mới phát sinh sau khi xem có thể làm thay đổi số liệu. Bấm **Làm mới** khi cần đối chiếu.
 
-## Cập nhật bản đang chạy
+## Kiểm tra báo cáo
 
-Với BookHub Online đang chạy, sao lưu rồi chạy [scripts/upgrade_shop_vouchers.sql](../scripts/upgrade_shop_vouchers.sql) trước [database/sql_objects.sql](../database/sql_objects.sql) trên `CSDLQLNHASACH`. Sau đó cập nhật API, Admin và Shop cùng phiên bản. Tệp `database/script.sql` dành cho cài mới.
+Cài đặt theo [hướng dẫn SQL Server](ONLINE_DATABASE_SETUP.md) và dùng API, Admin và Shop cùng phiên bản.
 
 Kiểm tra sau cập nhật bằng cách mở **Báo cáo cuối ngày**, **Doanh số theo kênh** và **Tồn kho hiện tại**. So sánh tổng trên màn hình và Excel với cùng kỳ, cùng từ khóa. Nếu có ca qua đêm, đối chiếu theo ngày kết thúc khi xem cuối ca và ngày bắt đầu khi tra lịch sử.

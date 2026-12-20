@@ -1,7 +1,6 @@
 """Read-only check of the local configuration and SQL access used by Shop checkout."""
 
 import argparse
-import json
 import re
 import time
 from contextlib import closing
@@ -67,7 +66,7 @@ def missing_access(cursor) -> list[str]:
                    "ràng buộc chủ đơn hàng CK_DH_ONLINE_CHU_SO_HUU")
     missing = [name for name, granted in zip(permissions, cursor.fetchone()) if granted != 1]
     if not ghn_orders.location_storage_ready(cursor):
-        missing.append("mã tỉnh và phường/xã GHN v3")
+        missing.append("danh mục GHN ba cấp (kiểm tra database/script.sql và database/sql_objects.sql)")
     return missing
 
 
@@ -197,9 +196,10 @@ def check_api(config: ghn.Config) -> bool:
         print(f"[GHN] {exc.detail}")
         print("[GHN] Chưa xác minh được cửa hàng qua danh sách. Sẽ thử trực tiếp luồng lấy phí.")
     print("[GHN] Đang tra địa chỉ mẫu GHN.")
-    # Public example from GHN Calculate Fee. Never read a real customer's address.
-    _, _, route = ghn.destination(config, "Hồ Chí Minh", "Phường Vũng Tàu", "15 Thùy Vân")
-    print("[GHN] Đã tra được tỉnh và phường.")
+    # Three-level example from GHN's ward API. Only accept an active ward in this district.
+    location = ghn.selected_location(config, 202, 1444, "90795")
+    route = location.route()
+    print(f"[GHN] {location.ward}, {location.district}, {location.province}.")
     package = ghn.parcel(1, Decimal(150000))
     if district:
         check_services(config, district, route, package["service_type_id"])
@@ -213,46 +213,48 @@ def check_api(config: ghn.Config) -> bool:
     return shop is not None
 
 
+def hue_locations(config):
+    """Group diagnostic addresses by the district returned by GHN, without guessing IDs."""
+    province = ghn._match(ghn.regions(config), "Huế", "Thừa Thiên Huế", "Thừa Thiên - Huế", province=True)
+    city = province["_id"]
+    for district in ghn.regions(config, city):
+        for ward in ghn.regions(config, city, district["_id"]):
+            yield ghn.Location(city, district["_id"], ward["_id"], province["name"], district["name"], ward["name"])
+
+
+def hue_location(rows, name):
+    spellings = {"Vỹ Dạ": ("Vĩ Dạ",), "Thủy Xuân": ("Thuỷ Xuân",)}
+    names = {ghn._region_name("Phường " + item) for item in (name, *spellings.get(name, ()))}
+    matching = [item for item in rows if ghn._region_name(item.ward) in names]
+    if len(matching) != 1:
+        raise SetupError(f"Không xác định được duy nhất Phường {name}. Kiểm tra --hue-wards.")
+    return matching[0]
+
+
 def check_hue(config: ghn.Config) -> None:
-    """Probe only the two-level public address used in the staging investigation."""
     if config.environment != "staging":
         raise SetupError("Chỉ thử tuyến Huế mẫu trên staging.")
-    location = ghn.named_location(config, "Huế", "Phường Thuận Hóa")
-    print(f"[GHN] Địa chỉ hai cấp từ GHN v3 đã khớp {location.ward}, {location.province}. Đang tính phí.")
-    fee, result = ghn.price_destination(config, location, "16 Lê Lợi", ghn.parcel(1, Decimal(150000)), 150000, "COD")
-    print(f"[GHN] Phí COD mẫu đến Huế là {fee} đồng. Không tạo vận đơn. format={result.spelling}")
+    location = hue_location(hue_locations(config), "Vỹ Dạ")
+    print(f"[GHN] {location.ward}, {location.district}, {location.province}. Đang tính phí.")
+    fee = ghn.price_destination(config, location, "20 Lâm Hoằng", ghn.parcel(1, Decimal(150000)), 150000, "COD")
+    print(f"[GHN] Phí COD mẫu đến Huế là {fee} đồng. Không tạo vận đơn.")
 
 
 def list_hue_wards(config: ghn.Config) -> None:
-    province, rows = ghn.inspect_wards(config, "Huế")
-    active = 0
-    print(f"[GHN] {config.environment} | {province['name']} | province_id={province['_id']}")
-    for row in rows:
-        eligible = row.get("status") == 1 and row.get("parent_id") == province["_id"]
-        active += int(eligible)
-        fields = {key: row.get(key) for key in ("_id", "name", "parent_id", "type", "status", "extension_names")}
-        print(json.dumps(fields, ensure_ascii=False))
-    print(f"[GHN] Tổng {len(rows)} | Đang hoạt động và thuộc Huế {active} | Còn lại {len(rows) - active}")
+    for location in hue_locations(config):
+        print(f"[GHN] {location.province} | {location.district} | district_id={location.district_id} "
+              f"| {location.ward} | ward_code={location.ward_code}")
 
 
-# Public service addresses from the Huế city notice 237/TB-UBND (28 June 2025).
-# These are staging fixtures only, never substitutes for a buyer's street or ward.
+# Public samples for diagnostics, never substituted for a buyer's address.
 HUE_ROUTES = (
-    ("Thuận Hóa", "02 Lê Hồng Phong"),
-    ("Thuận An", "164 Kinh Dương Vương"),
-    ("Phong Điền", "31 Đường Phò Trạch"),
+    ("Phú Hội", "Lê Lợi"),
+    ("Kim Long", "Kim Long"),
+    ("Phú Nhuận", "Hùng Vương"),
     ("Vỹ Dạ", "20 Lâm Hoằng"),
     ("Thủy Xuân", "38 Lê Ngô Cát"),
     ("An Cựu", "67A Hoàng Quốc Việt"),
 )
-
-
-# Diagnostics only. Require one unique ID and always send the spelling from GHN.
-HUE_SPELLINGS = {
-    "Thủy Xuân": ("Phường Thuỷ Xuân",),
-    "Thuận Hóa": ("Phường Thuận Hoá",),
-    "Vỹ Dạ": ("Phường Vĩ Dạ",),
-}
 
 
 def _account_unavailable(exc: ghn.RejectedRequest) -> bool:
@@ -270,21 +272,22 @@ def check_hue_routes(config: ghn.Config) -> bool:
     district = None if "district_id" in missing_pickup_fields(shop) else int(shop["district_id"])
     print("[GHN] Huế | staging | COD mẫu | Không tạo vận đơn.")
     ok = True
+    rows = list(hue_locations(config))
     for name, street in HUE_ROUTES:
         label = "Phường " + name
         stage = "catalog"
         try:
-            location = ghn.named_location(config, "Huế", label, ward_spellings=HUE_SPELLINGS.get(name, ()))
-            label = f"{location.ward} | ward_id={location.ward_id}"
+            location = hue_location(rows, name)
+            label = f"{location.ward} | {location.district} | ward_code={location.ward_code}"
             stage = "services"
             budget = ghn.FeeBudget()
-            choice = ghn.choose_service(config, district, location, street, package["service_type_id"], budget=budget)
-            label += "".join(f" | {key}={value}" for key, value in choice.checks.items())
+            availability = ghn.service_availability(config, district, location, package["service_type_id"], budget=budget)
+            label += f" | services={availability}"
             stage = "fee"
             try:
-                fee, result = ghn.price_destination(config, location, street, package, 150000, "COD",
-                                                    choice=choice, budget=budget)
-                print(f"[GHN] {label} | fee={fee} | format={result.spelling}")
+                fee = ghn.price_destination(config, location, street, package, 150000, "COD",
+                                            availability=availability, budget=budget)
+                print(f"[GHN] {label} | fee={fee}")
                 continue
             except ghn.RejectedRequest as exc:
                 if not ghn.ward_rejected(exc):
@@ -292,9 +295,12 @@ def check_hue_routes(config: ghn.Config) -> bool:
                 label += f" | fee={exc.ghn_code}"
             stage = "preview"
             # Same public test contact as GHN's staging preview documentation.
-            fee, result = ghn.price_destination(config, location, street, package, 150000, "COD",
-                                                contact=("BookHub Test", "0987654321"))
-            print(f"[GHN] {label} | preview={fee} | format={result.spelling}")
+            fee = ghn.price_destination(config, location, street, package, 150000, "COD",
+                                        contact=("BookHub Test", "0987654321"))
+            print(f"[GHN] {label} | preview={fee}")
+        except SetupError as exc:
+            ok = False
+            print(f"[GHN] {label} | {exc}")
         except ghn.RejectedRequest as exc:
             ok = False
             print(f"[GHN] {label} | {stage}={exc.ghn_code or exc.http_status}")
@@ -318,8 +324,8 @@ def main(argv=None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--shops", action="store_true", help="Tra mã cửa hàng đang hoạt động bằng Token, không cần SQL hoặc Shop ID.")
     mode.add_argument("--api", action="store_true", help="Kiểm tra cửa hàng và lấy phí mẫu qua API GHN.")
-    mode.add_argument("--hue", action="store_true", help="Thử phí mẫu hai cấp ở phường Thuận Hóa trên staging.")
-    mode.add_argument("--hue-wards", action="store_true", help="Liệt kê toàn bộ phường/xã Huế từ GHN v3, không tính phí.")
+    mode.add_argument("--hue", action="store_true", help="Thử phí mẫu ba cấp ở phường Vỹ Dạ trên staging.")
+    mode.add_argument("--hue-wards", action="store_true", help="Liệt kê toàn bộ phường/xã Huế theo quận/huyện, không tính phí.")
     mode.add_argument("--hue-routes", action="store_true", help="So sánh sáu tuyến Huế trên staging, không tạo đơn.")
     args = parser.parse_args(argv)
     try:

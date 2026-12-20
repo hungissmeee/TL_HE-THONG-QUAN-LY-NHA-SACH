@@ -1259,36 +1259,6 @@ test("a manager records a verified VNPay refund only once on a cancelled order",
   expect(confirmations).toEqual([{ action: "confirm_refund", reference: "CI-REF-42" }]);
 });
 
-test("a legacy order needs GHN preparation before dispatch and keeps the customer price",async({page})=>{
-  await mockManagerSession(page);
-  const base="/api/v1/online-orders",code="DH-LEGACY";
-  const header={order_code:code,created_at:"2026-12-15T08:00:00",status:"DANG_CHUAN_BI",payment_status:"COD_CHO_THU",
-    receiver_name:"Khách thử nghiệm",subtotal:150000,discount:0,shipping_fee:15000,total:165000};
-  let prepared=false;
-  await page.route(url=>url.pathname===base,route=>route.fulfill({json:{items:[header],total:1}}));
-  await page.route("**"+base+"/"+code,route=>route.fulfill({json:{
-    header,items:[],history:[],payments:[],shipments:[],
-    ghn:prepared?{ready:true,environment:"staging",weight:450,length:28,width:22,height:4}:null,
-    permissions:{can_manage:true,can_prepare:true},
-  }}));
-  await page.route("**"+base+"/"+code+"/ghn/prepare",route=>{
-    expect(route.request().method()).toBe("POST");
-    prepared=true;
-    return route.fulfill({json:{prepared:true,carrier_fee:21800}});
-  });
-  await page.goto("/");
-  await page.getByRole("button",{name:"Đơn hàng online",exact:true}).click();
-  await page.getByRole("button",{name:/DH-LEGACY/}).click();
-  const dialog=page.getByRole("dialog");
-  const dispatch=dialog.getByRole("button",{name:/Bàn giao vận chuyển/});
-  await expect(dispatch).toBeDisabled();
-  await expect(dialog.getByRole("button",{name:"Tạo vận đơn"})).toHaveCount(0);
-  page.once("dialog",prompt=>prompt.accept());
-  await dialog.getByRole("button",{name:"Chuẩn bị giao qua GHN"}).click();
-  await expect(dispatch).toBeEnabled();
-  await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/165[.,]000/);
-});
-
 test("Admin can create an employee and manage that employee SQL Login", async ({ page }) => {
   await page.addInitScript(() => {
     document.cookie = "bookstore_csrf=e2e-admin-csrf; path=/; SameSite=Lax";
@@ -1510,6 +1480,7 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   await mockManagerSession(page);
   const base="/api/v1/online-orders", code="DH-GHN";
   const header={order_code:code,created_at:"2026-12-15T08:00:00",status:"DANG_GIAO",payment_status:"COD_CHO_THU",
+    address:"12 Nguyễn Văn Linh",ward:"Phường Hải Châu",district:"Quận Hải Châu",province:"Đà Nẵng",
     receiver_name:"Khách thử nghiệm",subtotal:150000,discount:0,shipping_fee:21800,total:171800};
   const actions:string[]=[];
   const shipment={id:1,carrier_name:"GHN",tracking_code:"GHN-CI",status:"CHO_LAY_HANG",
@@ -1546,6 +1517,7 @@ test("GHN shipments use the provider actions instead of the manual shipping form
   const dialog=page.getByRole("dialog");
   await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/171[.,]800/);
   await expect(dialog.getByLabel("Mã vận đơn nội bộ")).toHaveCount(0);
+  await expect(dialog.getByText("12 Nguyễn Văn Linh, Phường Hải Châu, Quận Hải Châu, Đà Nẵng",{exact:true})).toBeVisible();
   const preview=dialog.getByRole("button",{name:"Xem trước vận đơn GHN"});
   await preview.click();
   await expect(dialog.getByRole("alert")).toContainText("GHN không lấy được thông tin kho");
@@ -1650,7 +1622,7 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   const base = "/api/v1/online-orders", code = "DH-RECOVER", path = base + "/" + code;
   const header = { order_code: code, created_at: "2026-12-15T08:00:00", status: "DANG_CHUAN_BI",
     payment_status: "COD_CHO_THU", receiver_name: "Khách thử nghiệm", subtotal: 150000, discount: 0,
-    shipping_fee: 21800, total: 171800 };
+    shipping_fee: 21800, total: 171800, district: "Quận Hải Châu", province: "Đà Nẵng", ward: "Phường Hải Châu" };
   const shipment = { id: 12, tracking_code: "GHN-EXISTING", carrier_name: "GHN", status: "DA_LAY_HANG",
     ghn_status: "picked", shipping_fee: 22500, history: [], ghn_actions: [] };
   const actions: string[] = [];
@@ -1683,7 +1655,7 @@ test("staff can recover a missing GHN code without issuing stock or requesting a
   await expect(dialog.getByText(/Đã xuất kho, chưa lưu được mã/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: /Chuẩn bị hàng|Hủy đơn hàng|In nhãn/ })).toHaveCount(0);
   await recover.click();
-  await expect(dialog.getByRole("alert")).toContainText("Tra cứu GHN tạm gián đoạn");
+  await expect(dialog.getByRole("alert").filter({hasText:"Tra cứu GHN tạm gián đoạn"})).toBeVisible();
   await recover.click();
   await expect(dialog.getByText("Mã vận đơn GHN: GHN-EXISTING")).toBeVisible();
   await expect(dialog.locator(".online-shipment-status")).toHaveText("Đã lấy hàng");

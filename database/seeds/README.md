@@ -1,5 +1,17 @@
 # Dữ liệu BookHub
 
+## Xuất danh mục địa giới GHN ba cấp (tùy chọn)
+
+Shop tải danh mục trực tiếp từ GHN và lưu từng địa chỉ đã chọn. Để nạp sẵn các địa chỉ GHN hỗ trợ giao hàng, cấu hình `BOOKSTORE_GHN_ENV`, `BOOKSTORE_GHN_TOKEN` và `BOOKSTORE_GHN_SHOP_ID` trong `.env`. Từ thư mục gốc, chạy lệnh sau.
+
+```sh
+python -m scripts.bookhub_seed ../bookhub-data --ghn-only
+```
+
+Lệnh chỉ đọc danh mục tỉnh/thành, quận/huyện và phường/xã. Mã phường là chuỗi, kể cả số 0 đầu. Quá trình này có thể mất vài phút. File `00_BookHub_DiaGioi_GHN.sql` chỉ được thay thế sau khi tải xong. Nếu GHN báo lỗi, kiểm tra cấu hình và chạy lại. File 01 và 02 được giữ nguyên.
+
+Chạy file 00 trong SSMS sau khi cài `database/script.sql` và `database/sql_objects.sql`, trên CSDL cùng môi trường GHN. Có thể nạp lại. Nếu mã đã tồn tại với tên hoặc tỉnh khác, toàn bộ lần nạp bị hủy để tránh làm sai địa chỉ đơn hàng.
+
 ## Tạo bộ dữ liệu mới
 
 Nếu đã có hai tệp SQL, chuyển đến [nhập bằng SSMS](#nhập-bằng-sql-server-management-studio). Để tạo bộ khác, chạy từ thư mục gốc dự án với Python 3.11 trở lên và các thư viện của backend.
@@ -16,7 +28,7 @@ File 01 lấy đủ bốn số đo cho 500 sản phẩm từ `catalog.csv`. Nế
 
 1. Chọn đúng CSDL đã cài `database/script.sql` và `database/sql_objects.sql`. Không chạy lại trình cài mới trên CSDL đang sử dụng. Sao lưu trước khi nạp.
 2. Mở `01_BookHub_DanhMuc_CaiMoi.sql` và chạy toàn bộ. File dùng CSDL đang chọn. Mã nội bộ từ SP001 đến SP500. Giá nhập, thuế và tồn khởi tạo bằng 0. Sản phẩm được bật hiển thị online. Shop ghép mô tả ngắn từ thông tin danh mục hiện tại khi chưa có mô tả biên tập. Kiểm tra giá, thuế và quyền dùng ảnh trước khi bán.
-3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem_CaiMoi.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu đi kèm dùng một cặp mã từ [ví dụ GHN staging](https://developer.ghn.vn/vi/docs/master-data/get-ward-new) cho Hồ Chí Minh và Phường Vũng Tàu. File 02 dùng chung một tỉnh và một phường cho 150 địa chỉ. Mỗi khách có hai đơn. Cả 300 đơn chỉ lưu `MAKH` làm chủ, dùng chung `MAPX = 1003646` và giữ riêng địa chỉ chi tiết. Qua `PHUONG_XA` lấy được `MATT = 1000001`. File 02 chỉ nạp được khi CSDL dùng `staging`. Hạn giữ hàng và ngày nhập lại thuộc đơn. Số lượng giữ lấy từ chi tiết đơn. Mã vận đơn và giao dịch của nhà cung cấp mang dấu DEMO- để nhận biết dữ liệu mô phỏng.
+3. Chỉ trong CSDL thử nghiệm, chạy `02_BookHub_ThuNghiem_CaiMoi.sql` ngay sau file 01. Tắt kết nối dịch vụ thật. Có 150 email từ `kh001@bookhub.test` đến `kh150@bookhub.test`. Tất cả tên khách, địa chỉ cụ thể, chi phí, nhà cung cấp và nghiệp vụ đều mô phỏng. Bộ mẫu dùng [mã GHN ba cấp](https://developer.ghn.vn/vi/docs/master-data/get-ward) của Hồ Chí Minh (`202`), Quận 3 (`1444`), Phường Võ Thị Sáu (`90795`). File 02 dùng chung địa giới cho 150 địa chỉ. Mỗi khách có hai đơn. Cả 300 đơn lưu `MAKH` làm chủ, dùng chung `MAPX` do thủ tục cấp và giữ riêng địa chỉ chi tiết. File 02 chỉ nạp được khi CSDL dùng `staging`. Hạn giữ hàng và ngày nhập lại thuộc đơn. Số lượng giữ lấy từ chi tiết đơn. Mã vận đơn và giao dịch của nhà cung cấp mang dấu DEMO- để nhận biết dữ liệu mô phỏng.
 
 Hai file dùng giao dịch riêng. Khi đã nạp đủ, chạy lại đúng hai file sẽ bỏ qua. Mỗi lần xuất mới tạo bộ mã khách và đơn khác nhau. Chỉ dùng file 02 trên bản cài mới sau file 01, trước khi thêm nhà cung cấp, khuyến mãi hoặc chứng từ. Khi phát hiện trùng một phần, hãy kiểm tra thông báo và dữ liệu hiện có. File 02 dừng nếu các sản phẩm đã có biến động hoặc thay đổi giá. Mật khẩu tài khoản cũ không được đặt lại. Nếu không có hồ sơ admin, bỏ qua phân công ca và phiếu đổi trả cần mã nhân viên. Không sửa bảng nhân viên.
 

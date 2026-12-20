@@ -7,6 +7,7 @@ GO
 
 -- Dừng các batch tiếp theo trong SSMS nếu chưa có đủ cấu trúc và quyền cơ sở.
 IF DB_NAME() <> N'CSDLQLNHASACH'
+   OR OBJECT_ID(N'dbo.QUAN_HUYEN', N'U') IS NULL
    OR DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
    OR OBJECT_ID(N'dbo.BOOKHUB_RATE_LIMIT', N'U') IS NULL
    OR NOT EXISTS (
@@ -46,7 +47,7 @@ IF OBJECT_ID('dbo.CHI_TIET_VOUCHER', 'U') IS NULL
     OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.DON_HANG_ONLINE') AND name='GIAM_VAN_CHUYEN')
     OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.CHUONG_TRINH_KM') AND name='MAKM' AND max_length=32)
 BEGIN
-    RAISERROR(N'Vui lòng chạy scripts/upgrade_shop_vouchers.sql trước khi cập nhật.', 16, 1);
+    RAISERROR(N'Thiếu cấu trúc voucher. Kiểm tra kết quả database/script.sql.', 16, 1);
     SET NOEXEC ON;
     RETURN;
 END;
@@ -613,14 +614,15 @@ GO
 -- Đơn giữ MAPX và địa chỉ chi tiết riêng, độc lập với sổ của khách.
 CREATE OR ALTER VIEW dbo.vw_DiaGioiDonHang
 AS
-SELECT P.MAPX, P.TENPX, T.MATT, T.TENTT
+SELECT P.MAPX, P.TENPX, T.MATT, T.TENTT, P.MAQH, Q.TENQH, P.MA_GHN
 FROM dbo.PHUONG_XA P
-JOIN dbo.TINH_THANH T ON T.MATT = P.MATT;
+JOIN dbo.QUAN_HUYEN Q ON Q.MAQH = P.MAQH
+JOIN dbo.TINH_THANH T ON T.MATT = Q.MATT;
 GO
 CREATE OR ALTER VIEW dbo.vw_DiaChiKhachHang
 AS
 SELECT A.MADC, A.MAKH, A.TENNGUOINHAN, A.SDT_NGUOINHAN, A.DIACHI_CHI_TIET,
-       A.MACDINH, A.GHICHU, G.MATT, A.MAPX, G.TENTT, G.TENPX
+       A.MACDINH, A.GHICHU, G.MATT, A.MAPX, G.TENTT, G.TENPX, G.MAQH, G.TENQH, G.MA_GHN
 FROM dbo.DIA_CHI_KHACH_HANG A
 JOIN dbo.vw_DiaGioiDonHang G ON G.MAPX = A.MAPX;
 GO
@@ -628,9 +630,10 @@ GRANT SELECT ON dbo.vw_DiaChiKhachHang TO rl_OnlineStoreApi;
 GO
 
 -- Giữ khóa đọc chung trên mã đã có đến cuối giao dịch lưu địa chỉ hoặc đặt đơn.
--- Chỉ khi thiếu mã mới khóa khoảng và đọc lại, luôn theo thứ tự tỉnh rồi phường.
+-- Chỉ khi thiếu mã mới khóa khoảng và đọc lại, luôn theo thứ tự tỉnh, quận rồi phường.
 CREATE OR ALTER PROCEDURE dbo.sp_LuuDiaGioi
-    @GhnEnv VARCHAR(20), @MATT INT, @MAPX INT, @TENTT NVARCHAR(4000), @TENPX NVARCHAR(4000)
+    @GhnEnv VARCHAR(20), @MATT INT, @MaGhn VARCHAR(4000), @TENTT NVARCHAR(4000), @TENPX NVARCHAR(4000),
+    @MAQH INT, @TENQH NVARCHAR(4000), @MAPX INT = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -640,14 +643,17 @@ BEGIN
        OR @GhnEnv COLLATE Latin1_General_100_BIN2 <> @Env
         THROW 54107, N'Môi trường GHN không khớp với CSDL.', 1;
     -- Nhận chuỗi rộng hơn cột để phát hiện cả dấu cách vượt quá độ dài lưu trữ.
-    IF @MATT IS NULL OR @MAPX IS NULL OR @TENTT IS NULL OR @TENPX IS NULL
+    IF @MATT IS NULL OR @MAQH IS NULL OR @MaGhn IS NULL OR @TENTT IS NULL OR @TENPX IS NULL OR @TENQH IS NULL
+       OR DATALENGTH(@MaGhn) NOT BETWEEN 1 AND 32 OR @MaGhn COLLATE Latin1_General_100_BIN2 LIKE '%[^A-Za-z0-9_-]%'
+       OR @MaGhn NOT LIKE '%[^0]%' OR DATALENGTH(@MaGhn) <> LEN(@MaGhn)
+       OR DATALENGTH(@TENQH) NOT BETWEEN 2 AND 240 OR DATALENGTH(@TENQH) <> DATALENGTH(TRIM(@TENQH))
        OR DATALENGTH(@TENTT) NOT BETWEEN 2 AND 200 OR DATALENGTH(@TENPX) NOT BETWEEN 2 AND 240
        OR DATALENGTH(@TENTT) <> DATALENGTH(TRIM(@TENTT))
        OR DATALENGTH(@TENPX) <> DATALENGTH(TRIM(@TENPX))
         THROW 54106, N'Thiếu mã hoặc tên địa giới không hợp lệ.', 1;
 
     BEGIN TRANSACTION;
-    DECLARE @Tinh NVARCHAR(100), @Phuong NVARCHAR(120), @TinhCuaPhuong INT;
+    DECLARE @Tinh NVARCHAR(100), @Phuong NVARCHAR(120), @Quan NVARCHAR(120), @TinhCuaQuan INT;
     SELECT @Tinh = TENTT FROM dbo.TINH_THANH WITH (REPEATABLEREAD) WHERE MATT = @MATT;
     IF @Tinh IS NULL
         SELECT @Tinh = TENTT FROM dbo.TINH_THANH WITH (UPDLOCK, HOLDLOCK) WHERE MATT = @MATT;
@@ -656,15 +662,28 @@ BEGIN
     ELSE IF @Tinh COLLATE Latin1_General_100_BIN2 <> @TENTT
         THROW 54106, N'Mã tỉnh/thành đã có tên khác trong danh mục.', 1;
 
-    SELECT @Phuong = TENPX, @TinhCuaPhuong = MATT
-    FROM dbo.PHUONG_XA WITH (REPEATABLEREAD) WHERE MAPX = @MAPX;
-    IF @Phuong IS NULL
-        SELECT @Phuong = TENPX, @TinhCuaPhuong = MATT
-        FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK) WHERE MAPX = @MAPX;
-    IF @Phuong IS NULL
-        INSERT dbo.PHUONG_XA (MAPX, TENPX, MATT) VALUES (@MAPX, @TENPX, @MATT);
-    ELSE IF @TinhCuaPhuong <> @MATT OR @Phuong COLLATE Latin1_General_100_BIN2 <> @TENPX
-        THROW 54106, N'Mã phường/xã đã có tên hoặc tỉnh/thành khác trong danh mục.', 1;
+    SELECT @Quan = TENQH, @TinhCuaQuan = MATT FROM dbo.QUAN_HUYEN WITH (REPEATABLEREAD) WHERE MAQH = @MAQH;
+    IF @Quan IS NULL
+        SELECT @Quan = TENQH, @TinhCuaQuan = MATT FROM dbo.QUAN_HUYEN WITH (UPDLOCK, HOLDLOCK) WHERE MAQH = @MAQH;
+    IF @Quan IS NULL
+        INSERT dbo.QUAN_HUYEN (MAQH, TENQH, MATT) VALUES (@MAQH, @TENQH, @MATT);
+    ELSE IF @TinhCuaQuan <> @MATT OR @Quan COLLATE Latin1_General_100_BIN2 <> @TENQH
+        THROW 54106, N'Quận/huyện đã có tên hoặc tỉnh/thành khác trong danh mục.', 1;
+
+    SET @MAPX = NULL;
+    DECLARE @Code VARCHAR(32) = @MaGhn, @StoredCode VARCHAR(32);
+    SELECT @MAPX = MAPX, @Phuong = TENPX, @StoredCode = MA_GHN FROM dbo.PHUONG_XA WITH (REPEATABLEREAD)
+        WHERE MAQH = @MAQH AND MA_GHN = @Code;
+    IF @MAPX IS NULL
+        SELECT @MAPX = MAPX, @Phuong = TENPX, @StoredCode = MA_GHN FROM dbo.PHUONG_XA WITH (UPDLOCK, HOLDLOCK)
+            WHERE MAQH = @MAQH AND MA_GHN = @Code;
+    IF @MAPX IS NULL
+    BEGIN
+        INSERT dbo.PHUONG_XA (TENPX, MAQH, MA_GHN) VALUES (@TENPX, @MAQH, @Code);
+        SET @MAPX = CONVERT(INT, SCOPE_IDENTITY());
+    END
+    ELSE IF @StoredCode COLLATE Latin1_General_100_BIN2 <> @Code OR @Phuong COLLATE Latin1_General_100_BIN2 <> @TENPX
+        THROW 54106, N'Mã hoặc tên phường/xã khác danh mục đã lưu trong quận/huyện.', 1;
     COMMIT TRANSACTION;
 END;
 GO
