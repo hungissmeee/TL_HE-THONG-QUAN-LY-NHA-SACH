@@ -4,7 +4,7 @@ import os
 import secrets
 import unittest
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import pyodbc
@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from backend import check_ghn, ghn
+from backend.routes import storefront
 from backend.routes.storefront import OrderCreate, ShippingQuoteRequest, router
 
 
@@ -295,6 +296,76 @@ class GhnTests(unittest.TestCase):
             self.assertEqual(error.exception.ghn_code, "OTHER_GHN_CODE" if reason == "OTHER_GHN_CODE" else None)
             self.assertNotIn("OTHER_GHN_CODE", error.exception.detail)
             self.assertNotIn("private", error.exception.detail)
+
+    def test_staging_service_error_allows_a_quote_only_with_a_valid_ghn_fee(self):
+        app = FastAPI()
+        app.include_router(router)
+        app.state.online_db_factory = Mock()
+        app.dependency_overrides[storefront.get_online_db] = lambda: Mock()
+        app.dependency_overrides[storefront.require_store_mutation] = lambda: {"session_id": "guest"}
+        cart = dict(self.cart, items=[dict(product_code="BOOK", quantity=1, unit_price=150000)])
+        location = ghn.Location(17, 10101, "Đà Nẵng", "Phường Hải Châu")
+        error = httpx.Response(400, json={"code": 400, "code_message": "SERVER_ERR_COMMON",
+                                         "message": "private " + self.config.token})
+        ok = httpx.Response(200, json={"code": 200, "data": {"total": 21800}})
+        invalid = httpx.Response(200, json={"code": 200, "data": {}})
+        with (TestClient(app) as client,
+              patch.object(storefront.SqlRateLimiter, "consume_buckets", return_value=False),
+              patch.object(storefront.ghn_orders, "installed", return_value=True),
+              patch.object(storefront.ghn_orders, "require_location_storage"),
+              patch.object(storefront.ghn_orders, "measured_items", return_value=[]),
+              patch.object(storefront, "_ensure_cart", return_value=1),
+              patch.object(storefront.storefront_catalog, "cart_payload", return_value=cart),
+              patch.object(ghn, "selected_location", return_value=location),
+              patch.object(ghn, "_pickup_codes", return_value={"from_district_id": 1452})):
+            for replies, status in (([ok, ok], 200), ([error], 502), ([invalid], 502)):
+                with (self.subTest(replies=replies),
+                      self.assertLogs("bookstore.ghn", level="WARNING") as logs,
+                      patch("backend.ghn.httpx.request", side_effect=[error, *replies]) as send):
+                    result = client.post("/api/v1/storefront/shipping/ghn/quote", json=self.payload.model_dump())
+                    self.assertEqual(result.status_code, status, result.text)
+                    self.assertIn("SERVER_ERR_COMMON", logs.output[0])
+                    self.assertIn("thử tính phí trực tiếp", logs.output[0])
+                    for value in ("private", self.config.token, self.payload.address_detail):
+                        self.assertNotIn(value, " ".join(logs.output))
+                    lookup, *fees = send.call_args_list
+                    self.assertTrue(lookup.args[1].endswith(ghn.SERVICES_PATH))
+                    self.assertEqual(len(fees), len(replies))
+                    for call in fees:
+                        self.assertTrue(call.args[1].endswith(ghn.FEE_PATH))
+                        body = call.kwargs["json"]
+                        self.assertEqual(body["service_type_id"], 2)
+                        self.assertEqual(body["to_address_v2"], lookup.kwargs["json"]["to_address_v2"])
+                        self.assertEqual(body["to_ward_id_v2"], self.payload.ward_id)
+                    if status == 200:
+                        offer = result.json()
+                        self.assertEqual([c.kwargs["json"]["cod_value"] for c in fees], [150000, 171800])
+                        self.assertEqual((offer["shipping_fee"], offer["total"]), (21800, 171800))
+                        session = storefront.hash_session_key("guest")
+                        self.assertEqual(ghn.verify_quote(self.config, self.checkout(offer), session)[0], 21800)
+                    else:
+                        self.assertNotIn("quote", result.json())
+                        self.assertNotIn("preview_ticket", result.text)
+                    self.assertNotIn("private", result.text)
+
+    def test_service_lookup_rejections_still_stop_before_fees(self):
+        location = ghn.Location(17, 10101, "Đà Nẵng", "Phường Hải Châu")
+        for env, status, code, reason in (
+            ("production", 400, 400, "SERVER_ERR_COMMON"),
+            ("staging", 500, 500, "SERVER_ERR_COMMON"),
+            ("staging", 400, 429, "SERVER_ERR_COMMON"),
+            ("staging", 400, 403, "SERVER_ERR_COMMON"),
+            ("staging", 400, 400, "CLIENT_NOT_OWNER_OF_SHOP"),
+            ("staging", 400, 400, "ROUTE_NOT_FOUND_SERVICE"),
+            ("staging", 400, 400, "USER_ERR_COMMON"),
+        ):
+            config = ghn.Config(env, self.config.token, self.config.shop_id)
+            response = httpx.Response(status, json={"code": code, "code_message": reason})
+            with (self.subTest(env=env, status=status, code=code, reason=reason),
+                  patch("backend.ghn.httpx.request", return_value=response) as send):
+                with self.assertRaises(ghn.RejectedRequest):
+                    ghn.choose_service(config, 1452, location, self.payload.address_detail, 2)
+                send.assert_called_once()
 
     def test_web_quote_reports_provider_code_and_stale_settings_only_to_the_backend(self):
         saved = dict(self.env, BOOKSTORE_GHN_SHOP_ID="56789", BOOKSTORE_GHN_TOKEN="other-private-token")

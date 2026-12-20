@@ -387,6 +387,19 @@ class HueTests(unittest.TestCase):
         self.assertFalse(self.provider.fees)
         self.assertFalse(self.provider.previews)
 
+    def test_staging_lookup_failure_does_not_override_a_previous_service_list(self):
+        location = ghn.Location(1234, 323, "Huế", "Phường Kim Long")
+        street = "20 Kim Long"
+        error = ghn.RejectedRequest(ghn.SERVICES_PATH, 400, {"code_message": "SERVER_ERROR_COMMON"})
+        with patch.object(ghn, "service_types", side_effect=[set(), error]):
+            choice = ghn.choose_service(self.config, 11, location, street, 2)
+        self.assertEqual(choice.checks, {"services": "NOT_LISTED", "services_tp": "SERVER_ERROR_COMMON"})
+        with self.assertRaises(HTTPException) as failure:
+            ghn.price_destination(self.config, location, street, {"service_type_id": 2}, 150000, "COD", choice=choice)
+        self.assertEqual(failure.exception.status_code, 422)
+        self.assertFalse(self.provider.fees)
+        self.assertFalse(self.provider.previews)
+
     def test_invalid_service_responses_do_not_hide_any_of_the_six_ward_quotes(self):
         self.provider.extra_wards = [(326, "Phường Vỹ Dạ"), (327, "Phường Thủy Xuân"), (328, "Phường An Cựu"),
                                      (329, "Phường Thuận An"), (330, "Phường Phong Điền")]

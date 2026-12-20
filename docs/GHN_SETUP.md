@@ -109,6 +109,7 @@ Trên máy chạy Shop, chạy `python -m backend.check_ghn --api` ở thư mụ
 | Danh sách cửa hàng trống | Kiểm tra tài khoản đã [tạo cửa hàng lấy hàng](https://developer.ghn.vn/en/docs/shop/create-shop) đúng môi trường chưa. Lệnh vẫn thử lấy phí theo đúng cách Shop đang dùng. Nếu có phí nhưng danh sách trống, lệnh trả mã 1 vì chưa xác nhận được cửa hàng. |
 | Không thấy cửa hàng hoặc `CLIENT_NOT_OWNER_OF_SHOP` | Kiểm tra `BOOKSTORE_GHN_SHOP_ID` là mã cửa hàng đang hoạt động (`_id`), tránh nhầm với mã khách hàng (`client_id`). Đối chiếu quyền của tài khoản lấy Token. |
 | `SHOP_INFO_ERROR` | Kiểm tra hồ sơ kho ở trên. Nếu đủ thông tin mà vẫn lỗi, nhờ GHN kiểm tra điểm lấy hàng và quyền tính phí của cửa hàng trong đúng môi trường. |
+| HTTP 400 với `SERVER_ERR_COMMON` hoặc `SERVER_ERROR_COMMON` khi **kiểm tra dịch vụ theo tuyến** trên staging | Nếu thấy `thử tính phí trực tiếp`, Shop đang hỏi GHN giá dịch vụ hàng nhẹ cho cùng địa chỉ. Kiểm tra kết quả của `/shipping/ghn/quote`. Nếu vẫn lỗi, xem dòng `[GHN] Shop` ở bước **tính phí**. |
 | `SERVER_ERR_COMMON` kèm thông báo không lấy được thông tin kho | Thử **Xem trước vận đơn GHN** trong Admin. Kiểm tra kho lấy hàng, kho nhận hoàn và Shop ID trên GHN. Tính phí thành công chưa đảm bảo tạo được vận đơn. |
 | `ROUTE_NOT_FOUND_SERVICE` hoặc `SERVICE_NOT_FOUND_CONFIG_FEE` | Kiểm tra khu vực lấy và giao hàng, dịch vụ hàng nhẹ và bảng giá của cửa hàng với GHN. |
 | `WARD_IS_INVALID` | Kiểm tra số nhà, tên đường, phường/xã, tỉnh/thành và địa chỉ kho mặc định trên GHN. |

@@ -34,6 +34,7 @@ CLIENT_DETAIL_PATH = "/v2/shipping-order/detail-by-client-code"
 ORDER_FEE_PATH = "/v2/shipping-order/soc"
 PRINT_PATH = "/v2/a5/gen-token"
 SERVICES_PATH = "/v2/shipping-order/available-services"
+COMMON_SERVER_ERRORS = ("SERVER_ERR_COMMON", "SERVER_ERROR_COMMON")
 logger = logging.getLogger("bookstore.ghn")
 OPERATIONS = {
     SHOP_LIST: "kiểm tra cửa hàng",
@@ -125,14 +126,18 @@ class RejectedRequest(HTTPException):
         error_code = result.get("code")
         self.client_rejection = (
             error_code in (400, 401, 403, 404, 409, 422) and status in (200, error_code)
-            and self.ghn_code not in ("SERVER_ERR_COMMON", "SERVER_ERROR_COMMON")
+            and self.ghn_code not in COMMON_SERVER_ERRORS
         )
         # Staging uses SERVER_ERR_COMMON for several unrelated failures. Never
         # retain free-form carrier messages, which may contain contact details.
+        self.service_lookup_unavailable = (
+            path == SERVICES_PATH and status == 400 and error_code in (None, 400)
+            and self.ghn_code in COMMON_SERVER_ERRORS
+        )
         message = result.get("message")
         self.warehouse_error = (
             path in (CREATE_PATH, PREVIEW_PATH) and status == 400
-            and self.ghn_code in ("SERVER_ERR_COMMON", "SERVER_ERROR_COMMON")
+            and self.ghn_code in COMMON_SERVER_ERRORS
             and isinstance(message, str)
             and "không lấy được thông tin kho" in unicodedata.normalize("NFC", message).casefold()
         )
@@ -179,7 +184,7 @@ def _rejection(path, status, result) -> tuple[int, str]:
         return 422, f"GHN không có tuyến phù hợp khi {action}. Hãy kiểm tra địa chỉ giao hàng."
     if code == "SERVICE_NOT_FOUND_CONFIG_FEE":
         return 503, f"GHN chưa có bảng giá cho tuyến này khi {action}. Vui lòng liên hệ nhà sách."
-    if status >= 500 or code in ("SERVER_ERROR_COMMON", "SERVER_ERR_COMMON"):
+    if status >= 500 or code in COMMON_SERVER_ERRORS:
         return 502, f"Máy chủ GHN gặp lỗi khi {action}. Vui lòng thử lại sau."
     if code == "USER_ERR_COMMON":
         return 502, f"GHN báo dữ liệu không hợp lệ khi {action} (USER_ERR_COMMON)."
@@ -619,7 +624,7 @@ class ServiceChoice:
 
 
 def choose_service(config, district, location, street, service, *, budget=None):
-    """Prefer a confirmed service. A null response provides no price or service decision."""
+    """Distinguish an unavailable lookup from a list that excludes the requested service."""
     if not district:
         return ServiceChoice(None, "original", {"services": "NO_PICKUP_DISTRICT"})
     checks = {}
@@ -635,6 +640,13 @@ def choose_service(config, district, location, street, service, *, budget=None):
             if exc.reason != "NULL_DATA":
                 break
         except RejectedRequest as exc:
+            if config.environment == "staging" and exc.service_lookup_unavailable:
+                # A failed lookup says nothing about the route. Keep any earlier NOT_LISTED.
+                checks[key] = exc.ghn_code
+                if "NOT_LISTED" not in checks.values():
+                    logger.warning("[GHN] staging | %s | HTTP %s | code_message = %s | thử tính phí trực tiếp",
+                                   exc.operation, exc.http_status, exc.ghn_code)
+                break
             if not ward_rejected(exc, SERVICES_PATH):
                 raise
             checks[key] = exc.ghn_code
@@ -656,7 +668,7 @@ def price_destination(config, location, street, package, subtotal, payment_metho
             package = {**package, "service_type_id": choice.service_type_id}
         elif "NOT_LISTED" in choice.checks.values():
             raise HTTPException(422, "GHN chưa có dịch vụ hàng nhẹ cho địa chỉ này. Giỏ hàng vẫn được giữ.")
-        # If GHN returned null for one spelling, only an actual fee can validate the route.
+        # When discovery is inconclusive, only an actual fee can validate the route.
         if choice.spelling != "original":
             candidates = iter(sorted(candidates, key=lambda item: item.spelling != choice.spelling))
     candidate = next(candidates)
