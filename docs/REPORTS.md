@@ -24,8 +24,29 @@ Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày 
 | Chi tiết đơn Shop đã giao | Một dòng mỗi đơn. COD gồm cả phí giao. Hai cột COD phản ánh tình trạng đối soát hiện tại của đơn giao trong kỳ. Không cộng COD lần nữa vào doanh số. |
 | Đơn hủy và hoàn tiền | Chọn theo mốc hủy trong lịch sử đơn. Hiển thị tình trạng nhập lại và số tiền chờ hoàn hoặc đã hoàn toàn đơn đến thời điểm xem. Đơn hủy chưa giao không phát sinh doanh số. |
 | Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Yêu cầu chưa phải biên bản nhận hàng hay chứng từ hoàn tiền. |
+| Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một mã. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
 
 Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao 15.000 đ. Doanh số là 190.000 đ. Nếu khách thanh toán COD, số cần đối soát là 205.000 đ. Chuyển từ chờ đối soát sang đã đối soát giữ nguyên doanh số.
+
+Mẫu **Hiệu quả voucher Shop** cũng liệt kê các mã có thời gian áp dụng giao với kỳ đã chọn dù chưa có đơn. Tỷ lệ giao bằng số đơn đã giao chia cho số đơn đặt. Tỷ lệ giảm thực tế bằng tổng tiền giảm chia cho tổng tiền hàng trước giảm của các đơn đã giao. Chênh lệch là giá trị bình quân sau giảm trừ bình quân đơn Shop đã giao, đặt cùng kỳ và không dùng mã. Thiếu nhóm đối chiếu thì ô này để trống. Chênh lệch có thể do khách mua các nhóm hàng khác nhau. Xem [cách tạo mã và quy tắc tính tiền](VOUCHERS.md).
+
+## Đề xuất nhập hàng
+
+Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 30 ngày trọn vẹn đến hết hôm qua, dự trữ 14 ngày và dự phòng 2 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
+
+1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop trong kỳ.
+2. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu lượng bán ròng âm, chỉ lấy dự phòng.
+3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho Shop. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
+
+Ví dụ, bán ròng 30 cuốn trong 30 ngày thì mục tiêu là 16 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 10 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
+
+## Lợi nhuận thực tế theo kênh
+
+Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem theo ngày, tháng hoặc năm. **Lợi nhuận gộp hàng hóa** bằng tiền hàng trừ giảm giá, hoàn tiền, giá vốn sau điều chỉnh và tổn thất hàng hỏng. Biên gộp tính trên doanh thu sau hoàn khi doanh thu dương. Số liệu chưa tách VAT và chưa trừ vận chuyển, lương, tiền thuê hay các chi phí vận hành khác.
+
+- Tại quầy, dùng giá vốn trên dòng hóa đơn. Ghi nhận hoàn tiền và điều chỉnh giá vốn theo ngày lập phiếu. Hàng hỏng được tính tổn thất một lần.
+- Shop ghi nhận khi giao thành công, dùng giá vốn lúc xuất kho. Yêu cầu trả hàng chưa phải chứng từ hoàn. Phí giao, tiền thu hộ và các đơn hủy trước giao không làm tăng doanh số.
+- Khi thiếu giá vốn xuất kho, báo cáo hiển thị số dòng thiếu và để trống các giá trị chưa xác định, kể cả tổng giá vốn và lợi nhuận trong Excel.
 
 ## Đọc và xuất số liệu
 
@@ -37,6 +58,6 @@ Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao
 
 ## Cập nhật bản đang chạy
 
-Với cơ sở dữ liệu đã có đủ bảng của nhánh BookHub Online, chạy lại [database/sql_objects.sql](../database/sql_objects.sql) trên đúng CSDL trước khi cập nhật API và bản dựng web. Bản này thay đổi view, hàm, thủ tục báo cáo và quyền thực thi. Giữ nguyên bảng và dữ liệu hiện có. Tệp `database/script.sql` dành cho cài mới.
+Với BookHub Online đang chạy, sao lưu rồi chạy [scripts/upgrade_shop_vouchers.sql](../scripts/upgrade_shop_vouchers.sql) trước [database/sql_objects.sql](../database/sql_objects.sql) trên `CSDLQLNHASACH`. Sau đó cập nhật API, Admin và Shop cùng phiên bản. Tệp `database/script.sql` dành cho cài mới.
 
 Kiểm tra sau cập nhật bằng cách mở **Báo cáo cuối ngày**, **Doanh số theo kênh** và **Tồn kho hiện tại**. So sánh tổng trên màn hình và Excel với cùng kỳ, cùng từ khóa. Nếu có ca qua đêm, đối chiếu theo ngày kết thúc khi xem cuối ca và ngày bắt đầu khi tra lịch sử.

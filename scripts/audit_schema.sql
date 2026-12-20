@@ -10,7 +10,7 @@ SET NOCOUNT ON;
 -- 1. Bảng thiếu, bảng ngoài bản cài, khóa chính và chỉ mục duy nhất có/không có bộ lọc.
 WITH DuKien AS (
     SELECT TEN FROM (VALUES
-        ('CA_LAM_VIEC'), ('CHUONG_TRINH_KM'), ('NHA_CUNG_CAP'), ('NHA_XUAT_BAN'), ('NHAN_VIEN'),
+        ('CA_LAM_VIEC'), ('CHUONG_TRINH_KM'), ('CHI_TIET_VOUCHER'), ('NHA_CUNG_CAP'), ('NHA_XUAT_BAN'), ('NHAN_VIEN'),
         ('SAN_PHAM'), ('TAC_GIA'), ('THE_LOAI'), ('THUONG_HIEU'), ('DANH_MUC_SACH'), ('SACH'),
         ('SAN_PHAM_KHAC'), ('THUOC_TG'), ('THUOC_TL'), ('THUOC_DMS'), ('LAMCA'), ('HOA_DON'),
         ('CHI_TIET_HOA_DON'), ('PHIEU_NHAP'), ('CHI_TIET_PHIEU_NHAP'), ('PHIEU_DOI_TRA'),

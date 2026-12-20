@@ -1,0 +1,31 @@
+.business-modal:has(.voucher-products) { width: min(880px, 96vw); }
+.voucher-products {
+  grid-column: 1 / -1; display: grid; gap: 10px; min-width: 0;
+  padding: 12px; border: 1px solid var(--border); border-radius: 10px;
+}
+.voucher-products small, .voucher-code { color: var(--muted); font-size: 12px; display: block; font-weight: 400; }
+.voucher-toolbar, .voucher-discount { display: flex; gap: 6px; align-items: center; }
+.voucher-toolbar { flex-wrap: wrap; justify-content: space-between; }
+.voucher-filters, .voucher-row { display: grid; gap: 8px; align-items: center; }
+.voucher-filters { grid-template-columns: 1fr 1.25fr 1.4fr; }
+.voucher-products :is(input, select) { min-width: 0; width: 100%; }
+.voucher-products .voucher-discount input { width: 95px; }
+.voucher-products .voucher-discount select { width: 84px; }
+.voucher-results { max-height: 265px; overflow: auto; overscroll-behavior: contain; }
+.voucher-row { grid-template-columns: minmax(0,1fr) auto 115px; padding: 9px 6px; border-top: 1px solid var(--border); font-size: 13px; }
+.voucher-row[data-checked=true] { background: var(--lv-red-soft); }
+.voucher-row[data-checked=false] label { grid-column: 1 / -1; }
+.voucher-products .voucher-row label { display: flex; align-items: center; gap: 9px; cursor: pointer; margin: 0; overflow-wrap: anywhere; }
+.voucher-products .voucher-row input[type=checkbox] { flex: none; width: 16px; height: 16px; min-height: 16px; accent-color: var(--lv-red); }
+.voucher-row strong { text-align: right; overflow-wrap: anywhere; }
+.voucher-products .voucher-warning { color: var(--lv-red-dark); font-weight: 650; }
+.voucher-detail { max-height: 240px; overflow-y: auto; font-size: 13px; }
+.voucher-detail div { padding: 8px; border-bottom: 1px solid var(--border); }
+@media(max-width: 680px) {
+  .voucher-filters { grid-template-columns: 1fr; }
+  .voucher-row { grid-template-columns: minmax(0,1fr) auto; }
+  .voucher-row label, .voucher-discount { grid-column: 1 / -1; }
+  .voucher-row strong { text-align: left; }
+  .voucher-toolbar { justify-content: flex-start; }
+  .voucher-products { padding: 8px; }
+}

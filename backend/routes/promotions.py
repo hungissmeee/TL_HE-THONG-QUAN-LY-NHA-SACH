@@ -1,6 +1,7 @@
 """API quản lý chương trình khuyến mãi."""
 
 import logging
+from typing import Literal
 from datetime import datetime
 from decimal import Decimal
 
@@ -16,12 +17,28 @@ logger = logging.getLogger("bookstore.web.promotions")
 router = APIRouter(prefix="/api/v1/promotions", tags=["promotions"])
 
 
+class VoucherItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    product_code: str = Field(min_length=1, max_length=20)
+    kind: Literal["percent", "amount"]
+    value: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+
+
+class VoucherSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[VoucherItem] = Field(min_length=1, max_length=10000)
+
+
 class PromotionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=100)
     discount_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
     start_at: datetime
     end_at: datetime
+    scope: Literal["pos", "both", "shop", "items"] = "pos"
+    minimum_subtotal: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
+    voucher_code: str | None = Field(default=None, max_length=32)
+    items: list[VoucherItem] = Field(default_factory=list, max_length=10000)
 
 
 class PromotionRename(BaseModel):
@@ -55,6 +72,10 @@ def _promotion(row) -> dict:
     is_deleted = bool(row[5])
     return {
         "makm": str(row[0]),
+        "voucher_code": row[7] if len(row) > 7 else None,
+        "used": bool(row[10]) if len(row) > 10 else False,
+        "scope": row[8] if len(row) > 8 else "pos",
+        "minimum_subtotal": row[9] if len(row) > 9 else 0,
         "tenkm": str(row[1]),
         "tylegiam": row[2],
         "ngaybd": row[3],
@@ -104,6 +125,52 @@ def list_promotions(
         raise service_error(exc) from exc
 
 
+@router.get("/voucher/products")
+def voucher_products(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_promotion_manager(context)
+    return {"items": KhuyenMaiRepository(context.db).voucher_products()}
+
+
+def _check_editable(row):
+    if row[5]:
+        raise HTTPException(409, "Khuyến mãi đã ngừng áp dụng.")
+    if len(row) > 10 and row[10]:
+        raise HTTPException(409, "Đã có chứng từ. Chỉ được đổi tên và điều chỉnh mặt hàng chưa dùng mã.")
+
+
+def _edit_error(exc):
+    # A sale may commit between the detail request and the write.
+    if "52610" in str(exc) or "52611" in str(exc):
+        return HTTPException(409, "Đã có chứng từ mới. Mở lại khuyến mãi để xem các điều kiện và mặt hàng bị khóa.")
+    return service_error(exc)
+
+
+@router.put("/{promotion_code}")
+def edit_promotion(promotion_code: str, payload: PromotionCreate,
+                   context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_promotion_manager(context)
+    try:
+        service = _service(context)
+        _check_editable(service.get_promotion(promotion_code))
+        code = service.update_promotion(promotion_code, payload.model_dump(), can_manage=True)
+        return {"updated": True, "makm": code}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _edit_error(exc) from exc
+
+
+@router.patch("/{promotion_code}/items")
+def update_voucher_items(promotion_code: str, payload: VoucherSelection,
+                         context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_promotion_manager(context)
+    try:
+        _service(context).update_voucher_items(promotion_code, payload.model_dump()["items"])
+        return {"updated": True}
+    except Exception as exc:
+        raise _edit_error(exc) from exc
+
+
 @router.get("/{promotion_code}")
 def get_promotion(
     promotion_code: str,
@@ -112,8 +179,11 @@ def get_promotion(
     require_page(context, "promotions")
     try:
         row = _service(context).get_promotion(promotion_code)
+        item = _promotion(row)
+        if item["scope"] == "items" and _can_manage(context):
+            item["items"] = KhuyenMaiRepository(context.db).voucher_items(promotion_code)
         return {
-            "item": _promotion(row),
+            "item": item,
             "permissions": {"can_manage": _can_manage(context)},
         }
     except Exception as exc:
@@ -168,12 +238,11 @@ def update_promotion_status(
     try:
         service = _service(context)
         current = service.get_promotion(promotion_code)
-        if bool(current[5]):
-            raise HTTPException(status_code=409, detail="Khuyến mãi đã ngừng áp dụng.")
+        _check_editable(current)
         code = service.soft_delete_promotion(promotion_code, can_manage=True)
         return {"updated": True, "makm": code, "is_deleted": True}
     except HTTPException:
         raise
     except Exception as exc:
         logger.exception("Không thể ngừng khuyến mãi %s", promotion_code)
-        raise service_error(exc) from exc
+        raise _edit_error(exc) from exc

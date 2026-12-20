@@ -480,10 +480,12 @@ def parcel(quantity: int, subtotal: Decimal, *, measured=()) -> dict:
                 service_type_id=2, insurance_value=int(subtotal))
 
 
-def _sign(config, info, payload, session_hash, receiver=None):
+def _sign(config, info, payload, session_hash, receiver=None, discounts=None):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
                payload.province_id, payload.ward_id, payload.address_detail.strip(),
                payload.payment_method, info]
+    if getattr(payload, "voucher_code", None):
+        binding.extend([payload.voucher_code, sorted((discounts or {}).items())])
     if receiver is not None:
         binding.extend([receiver.receiver_name.strip(), receiver.receiver_phone.strip()])
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
@@ -729,7 +731,7 @@ def _check_preview_ticket(config, payload, session_hash, location):
         raise HTTPException(409, "Yêu cầu xem trước đã hết hạn hoặc địa chỉ đã đổi. Vui lòng lấy phí lại.")
 
 
-def quote(config, payload, cart, session_hash, *, measured=()):
+def quote(config, payload, cart, session_hash, *, measured=(), discounts=None):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"], measured=measured)
@@ -769,17 +771,17 @@ def quote(config, payload, cart, session_hash, *, measured=()):
         raise
     # A quote is scoped to the checkout inputs, not the elapsed reading time.
     info = [fee, asdict(location), package, "preview" if preview else "fee"]
-    token = json.dumps([info, _sign(config, info, payload, session_hash, preview)], ensure_ascii=False)
+    token = json.dumps([info, _sign(config, info, payload, session_hash, preview, discounts)], ensure_ascii=False)
     return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "weight": package["weight"]}
 
 
-def verify_quote(config, payload, session_hash):
+def verify_quote(config, payload, session_hash, *, discounts=None):
     try:
         info, signature = json.loads(payload.ghn_quote)
         if not isinstance(info, list) or len(info) != 4 or info[3] not in ("preview", "fee"):
             raise ValueError
         fee, saved, package, source = info
-        expected = _sign(config, info, payload, session_hash, payload if source == "preview" else None)
+        expected = _sign(config, info, payload, session_hash, payload if source == "preview" else None, discounts)
         if not hmac.compare_digest(signature, expected):
             raise ValueError
         location = Location(**saved)

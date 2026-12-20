@@ -785,3 +785,17 @@ button,input,select,textarea{font-family:inherit}
   .purchase-actions{gap:6px;flex-wrap:wrap}
   .purchase-actions .shop-button{padding:0 8px;flex:1 0 auto;font-size:12px}
 }
+
+.checkout-voucher { display: grid; gap: 10px; min-width: 0; }
+.checkout-voucher > label { font-weight: 700; }
+.checkout-voucher > div { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.checkout-voucher input {
+  flex: 1 1 170px; min-width: 0; border: 1px solid var(--lv-divider);
+  font: inherit; padding: 10px 12px; border-radius: 8px; color: inherit;
+}
+.checkout-voucher input:focus { outline: 2px solid var(--lv-red); }
+.checkout-voucher small { color: var(--lv-secondary); line-height: 1.5; }
+.checkout-voucher small, .checkout-total-breakdown .voucher-saving span { overflow-wrap: anywhere; }
+.checkout-voucher button:disabled { opacity: .55; cursor: default; }
+.checkout-product-table .voucher-saving { display: block; font-size: 12px; }
+.checkout-product-table .voucher-saving, .checkout-total-breakdown .voucher-saving { color: #176639; }

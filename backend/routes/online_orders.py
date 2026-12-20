@@ -275,7 +275,7 @@ def get_online_order(
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO,
-                   {request_time} AS CANCEL_REQUESTED_AT
+                   {request_time} AS CANCEL_REQUESTED_AT, T.MA_VOUCHER
             FROM dbo.DON_HANG_ONLINE D
             LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH
             JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
@@ -420,6 +420,7 @@ def get_online_order(
                 "province_id": row.MATT, "ward_id": row.MAPX,
                 "province": row.TENTT, "ward": row.TENPX, "address": row.DIA_CHI_GIAO_HANG,
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
+                "voucher_code": row.MA_VOUCHER,
                 "cancellation_reason": row.LY_DO if (pending and can_manage) or row.TRANGTHAI == "DA_HUY" else None,
                 "cancellation_pending": pending,
                 "cancellation_requested_at": as_utc(row.CANCEL_REQUESTED_AT) if pending else None,

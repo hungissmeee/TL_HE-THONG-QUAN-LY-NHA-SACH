@@ -35,11 +35,11 @@ Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích 
 - **Nhà cung cấp:** tìm kiếm, lọc trạng thái, xem, thêm, chỉnh sửa, ngừng hoạt động và kích hoạt lại.
 - **Phiếu nhập:** lọc, xem chi tiết, lập phiếu nhiều sản phẩm, sửa thông tin/chi tiết và hủy theo điều kiện nghiệp vụ.
 - **Hóa đơn:** lọc, xem và in chi tiết, lập hóa đơn, hủy theo quyền/điều kiện đổi trả.
-- **Khuyến mãi:** tìm kiếm, xem, tạo, đổi tên và ngừng áp dụng. Tỷ lệ giảm và thời hạn cố định sau khi tạo.
 - **Đổi trả:** tra cứu, xem, lập phiếu, xem trước tiền hoàn và xử lý tồn kho.
 - **Nhân viên:** Admin tìm kiếm, xem, tạo hồ sơ cùng SQL Login, cập nhật vai trò và khóa/mở tài khoản.
 - **Ca làm việc:** xem/đăng ký ca, quản lý lịch, lịch sử, danh sách nhân viên và chốt tiền cuối ca theo quyền.
-- [**Trung tâm báo cáo**](../docs/REPORTS.md) có 23 mẫu, gồm bán tại quầy và Shop, thu chi, kho, nhập hàng, đổi trả và ca làm việc. Hỗ trợ lọc, sắp xếp, phân trang và xuất Excel.
+- [**Khuyến mãi**](../docs/VOUCHERS.md) hỗ trợ giảm toàn đơn tại quầy và trên Shop. Chỉ Shop có thêm voucher theo mặt hàng. Mỗi đơn dùng tối đa một mã.
+- [**Trung tâm báo cáo**](../docs/REPORTS.md) có 26 mẫu, gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop. Hỗ trợ lọc, sắp xếp, phân trang và xuất Excel.
 - **Tài khoản:** đổi mật khẩu SQL Login từ giao diện, giữ phiên hiện tại sau khi SQL Server xác nhận thành công.
 - **Xác thực:** SQL Login riêng từng nhân viên, cookie session HttpOnly, CSRF token, kiểm tra lại SQL identity/role ở mỗi request và thu hồi session khi đăng xuất hoặc identity bị vô hiệu hóa.
 

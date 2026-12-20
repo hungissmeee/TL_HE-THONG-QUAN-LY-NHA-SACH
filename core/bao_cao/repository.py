@@ -167,3 +167,15 @@ class BaoCaoRepository:
             "EXEC dbo.sp_BaoCaoTraHangOnline ?, ?, ?",
             (start_date, end_date, keyword or None),
         )
+
+    def restock_report(self, through, history, coverage, reserve, keyword=""):
+        return self._fetch_all(
+            "EXEC dbo.sp_DeXuatNhapHang ?, ?, ?, ?, ?",
+            (through, history, coverage, reserve, keyword or None),
+        )
+
+    def actual_profit_report(self, start_date, end_date, period="day"):
+        return self._fetch_all("EXEC dbo.sp_BaoCaoLoiNhuanThucTe ?, ?, ?", (start_date, end_date, period))
+
+    def voucher_report(self, start_date, end_date, keyword=""):
+        return self._fetch_all("EXEC dbo.sp_BaoCaoHieuQuaVoucher ?, ?, ?", (start_date, end_date, keyword or None))

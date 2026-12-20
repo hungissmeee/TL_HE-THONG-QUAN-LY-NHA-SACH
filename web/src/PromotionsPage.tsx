@@ -4,7 +4,19 @@ import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 
+import { VoucherProducts, type VoucherLine } from "./VoucherProducts";
+
+const scopes = {
+  pos: "Tại quầy · Toàn hóa đơn", shop: "Shop · Toàn đơn",
+  items: "Shop · Theo mặt hàng", both: "Cả hai kênh · Toàn đơn",
+};
+type Scope = keyof typeof scopes;
 type Promotion = {
+  scope?: Scope;
+  minimum_subtotal?: number;
+  used?: boolean;
+  voucher_code?: string;
+  items?: VoucherLine[];
   makm: string;
   tenkm: string;
   tylegiam: number | string;
@@ -55,34 +67,48 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   </div>;
 }
 
-function PromotionForm({ code, onClose, onSaved }: { code: string; onClose: () => void; onSaved: () => void }) {
+function PromotionForm({ code, editing, onClose, onSaved }: { code: string; editing?: Promotion; onClose: () => void; onSaved: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [name, setName] = useState("");
-  const [rate, setRate] = useState("0");
-  const now = new Date();
-  const defaultStart = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const defaultEndDate = new Date(now.getTime() + 30 * 86400000);
-  const defaultEnd = new Date(defaultEndDate.getTime() - defaultEndDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const [startAt, setStartAt] = useState(defaultStart);
-  const [endAt, setEndAt] = useState(defaultEnd);
+  const [name, setName] = useState(editing?.tenkm || "");
+  const [minimum, setMinimum] = useState(String(editing?.minimum_subtotal || ""));
+  const [scope, setScope] = useState<Scope>(editing?.scope || "pos");
+  const [voucher, setVoucher] = useState(editing?.voucher_code || "");
+  const [lines, setLines] = useState<VoucherLine[]>(editing?.items || []);
+  const [rate, setRate] = useState(String(editing?.tylegiam || 0));
+  const [startAt, setStartAt] = useState(() => editing?.ngaybd.slice(0,19) || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16));
+  const [endAt, setEndAt] = useState(() => editing?.ngaykt.slice(0,19) || new Date(Date.parse(startAt + "Z") + 30 * 86400000).toISOString().slice(0, 16));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const items = lines.map(({product_code, kind, value}) => ({product_code, kind, value}));
+    if (scope === "items" && !items.length) { setError("Chọn ít nhất một mặt hàng."); return; }
+    if (editing?.used) {
+      setSaving(true); setError("");
+      try {
+        await apiRequest("/api/v1/promotions/" + encodeURIComponent(code) + "/items", {
+          method: "PATCH", body: JSON.stringify({ items }),
+        });
+        onSaved();
+      } catch (e) { setError(e instanceof Error ? e.message : "Không thể cập nhật voucher."); }
+      finally { setSaving(false); }
+      return;
+    }
     const cleanName = name.trim();
-    const numericRate = Number(rate);
+    const numericRate = scope === "items" ? 0 : Number(rate);
     if (!cleanName) { setError("Vui lòng nhập tên chương trình."); return; }
-    if (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(rate)) {
+    if (scope !== "items" && (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(rate))) {
       setError("Tỷ lệ giảm phải từ 0 đến 100%, tối đa 2 chữ số thập phân."); return;
     }
-    if (!startAt || !endAt || new Date(endAt) <= new Date(startAt)) {
+    if (!startAt || !endAt || Date.parse(endAt + "Z") <= Date.parse(startAt + "Z")) {
       setError("Thời gian kết thúc phải sau thời gian bắt đầu."); return;
     }
     setSaving(true); setError("");
     try {
-      await apiRequest("/api/v1/promotions", {
-        method: "POST",
-        body: JSON.stringify({ name: cleanName, discount_rate: numericRate.toFixed(2), start_at: startAt, end_at: endAt }),
+      await apiRequest(editing ? "/api/v1/promotions/" + encodeURIComponent(code) : "/api/v1/promotions", {
+        method: editing ? "PUT" : "POST",
+        body: JSON.stringify({ name: cleanName, discount_rate: numericRate.toFixed(2), start_at: startAt, end_at: endAt,
+          scope, minimum_subtotal: Number(minimum), voucher_code: scope === "pos" ? null : voucher.trim(), items: scope === "items" ? items : [] }),
       });
       onSaved();
     } catch (reason) {
@@ -90,18 +116,35 @@ function PromotionForm({ code, onClose, onSaved }: { code: string; onClose: () =
     } finally { setSaving(false); }
   }
 
-  return <Modal title="Thêm chương trình khuyến mãi" onClose={onClose}>
+  return <Modal title={editing ? "Điều chỉnh khuyến mãi " + code : "Thêm chương trình khuyến mãi"} onClose={onClose}>
     <form className="business-form" onSubmit={submit}>
+      {!editing?.used && <>
+      <label>Phạm vi áp dụng<select value={scope} onChange={e => { setScope(e.target.value as Scope); setError(""); }}>
+        {Object.entries(scopes).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
       <label>Mã khuyến mãi<input value={code || "Tự động khi lưu"} readOnly/></label>
       <label>Tên chương trình *<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus/></label>
-      <label>Tỷ lệ giảm (%) *<input type="number" min="0" max="100" step="0.01" value={rate} onChange={event => setRate(event.target.value)} required/></label>
-      <label>Thời gian bắt đầu *<input type="datetime-local" value={startAt} onChange={event => setStartAt(event.target.value)} required/></label>
-      <label>Thời gian kết thúc *<input type="datetime-local" value={endAt} onChange={event => setEndAt(event.target.value)} required/></label>
-      <p className="supplier-filter">Tỷ lệ giảm và thời hạn được cố định sau khi tạo. Sau này chỉ có thể đổi tên hoặc ngừng áp dụng chương trình.</p>
+      {scope !== "pos" && <label>Mã voucher Shop *
+        <input required value={voucher} placeholder="Ví dụ SACH20" maxLength={32} pattern="[A-Z0-9_\-]{3,32}"
+          title="3–32 ký tự gồm chữ không dấu, số, gạch ngang hoặc gạch dưới"
+          onChange={e => setVoucher(e.target.value.trim().toUpperCase())}/></label>}
+      {scope !== "items" && <label>Tỷ lệ giảm (%) *<input type="number" min={scope === "pos" ? 0 : 0.01} max={scope === "pos" ? 100 : 99.99} step="0.01" value={rate} onChange={event => setRate(event.target.value)} required/></label>}
+      <label>Giá trị đơn tối thiểu (đ)
+        <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={minimum}
+          placeholder="Để trống nếu không giới hạn" onChange={e => setMinimum(e.target.value)}/>
+        <small>{Number(minimum) > 0 ? "Áp dụng từ " + Number(minimum).toLocaleString("vi-VN") + " đ tiền hàng trước giảm, chưa tính phí giao." : "Để trống hoặc nhập 0 để áp dụng cho mọi giá trị đơn."}</small>
+      </label>
+      <label>Thời gian bắt đầu (giờ Việt Nam) *<input type="datetime-local" step="1" value={startAt} onChange={event => setStartAt(event.target.value)} required/></label>
+      <label>Thời gian kết thúc (giờ Việt Nam) *<input type="datetime-local" step="1" value={endAt} onChange={event => setEndAt(event.target.value)} required/></label>
+      </>}
+      {scope === "items" && <VoucherProducts lines={lines} onChange={setLines}/>}
+      <p className="supplier-filter">{scope === "items" ? "Chỉ áp dụng trên Shop. Điều chỉnh có hiệu lực cho lần đặt tiếp theo, giữ nguyên các đơn đã đặt." :
+        scope === "pos" ? "Giảm trên toàn hóa đơn tại quầy. Sau khi phát sinh hóa đơn, chỉ được đổi tên." :
+        "Shop chỉ cho nhập một mã mỗi đơn. Giảm trên tiền hàng, không giảm phí vận chuyển."}</p>
       {error && <div className="business-error" role="alert"><AlertCircle size={15}/>{error}</div>}
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
-        <button className="primary-button" disabled={saving}>{saving ? "Đang lưu..." : "Tạo khuyến mãi"}</button>
+        <button className="primary-button" disabled={saving}>{saving ? "Đang lưu..." : editing ? "Lưu điều chỉnh" : "Tạo khuyến mãi"}</button>
       </div>
     </form>
   </Modal>;
@@ -127,7 +170,7 @@ function RenamePromotion({ promotion, onClose, onSaved }: { promotion: Promotion
   return <Modal title={"Đổi tên " + promotion.makm} onClose={onClose}>
     <form className="business-form" onSubmit={submit}>
       <label>Tên chương trình *<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus/></label>
-      <label>Tỷ lệ giảm<input value={formatRate(promotion.tylegiam)} readOnly/></label>
+      <label>Mức giảm<input value={promotion.scope === "items" ? "Theo từng mặt hàng" : formatRate(promotion.tylegiam)} readOnly/></label>
       <label>Thời gian áp dụng<input value={formatDateTime(promotion.ngaybd) + " – " + formatDateTime(promotion.ngaykt)} readOnly/></label>
       <p className="muted">Chỉ đổi tên. Tỷ lệ giảm và thời hạn áp dụng không thay đổi.</p>
       {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
@@ -139,13 +182,16 @@ function RenamePromotion({ promotion, onClose, onSaved }: { promotion: Promotion
   </Modal>;
 }
 
-function PromotionDetail({ promotion, canManage, error, onClose, onRename, onDeactivate }: {
-  promotion: Promotion; canManage: boolean; error: string; onClose: () => void; onRename: () => void; onDeactivate: () => void;
+function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdit, onDeactivate }: {
+  promotion: Promotion; canManage: boolean; error: string; onClose: () => void; onRename: () => void; onEdit: () => void; onDeactivate: () => void;
 }) {
   const fields: Array<[string, string]> = [
     ["Mã khuyến mãi", promotion.makm],
     ["Tên chương trình", promotion.tenkm],
-    ["Tỷ lệ giảm", formatRate(promotion.tylegiam)],
+    ["Phạm vi", scopes[promotion.scope || "pos"]],
+    ["Mã Shop", promotion.voucher_code || "—"],
+    ["Đơn tối thiểu", promotion.minimum_subtotal ? promotion.minimum_subtotal.toLocaleString("vi-VN") + " đ" : "Không giới hạn"],
+    ["Mức giảm", promotion.scope === "items" ? "Theo từng mặt hàng" : formatRate(promotion.tylegiam)],
     ["Bắt đầu", formatDateTime(promotion.ngaybd)],
     ["Kết thúc", formatDateTime(promotion.ngaykt)],
     ["Trạng thái", promotion.trangthai],
@@ -156,10 +202,16 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onDea
       <div className="detail-grid">
         {fields.map(([label, value]) => <div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
       </div>
+      {promotion.used && <p className="muted">Đã có chứng từ. Chỉ có thể đổi tên{promotion.scope === "items" ? " và điều chỉnh các mặt hàng chưa được giảm bằng mã này" : ""}.</p>}
+      {promotion.items && <div className="voucher-detail">
+        {promotion.items.map(l => <div key={l.product_code}>{l.product_code} · {l.name} <strong>−{Number(l.value).toLocaleString("vi-VN")}{l.kind === "percent" ? "%" : " đ/món"}</strong>{l.locked && " · Đã dùng mã"}</div>)}
+      </div>}
       <div className="modal-actions">
+        {canManage && !promotion.is_deleted && (!promotion.used || promotion.scope === "items") &&
+          <button className="primary-button" onClick={onEdit}>{promotion.used ? "Điều chỉnh mặt hàng" : "Sửa khuyến mãi"}</button>}
         {canManage && !promotion.is_deleted && <>
           <button className="secondary-button" onClick={onRename}><Pencil size={15}/>Đổi tên</button>
-          <button className="danger-button" onClick={onDeactivate}><Ban size={15}/>Ngừng áp dụng</button>
+          {!promotion.used && <button className="danger-button" onClick={onDeactivate}><Ban size={15}/>Ngừng áp dụng</button>}
         </>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
       </div>
@@ -168,6 +220,7 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onDea
 }
 
 export function PromotionsPage() {
+  const [editing, setEditing] = useState<Promotion>();
   const [items, setItems] = useState<Promotion[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [keyword, setKeyword] = usePersistentState("bookhub.pageState.promotions.keyword", "");
@@ -289,18 +342,21 @@ export function PromotionsPage() {
             {loading ? <tr><td colSpan={6} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
               : sorted.length === 0 ? <tr><td colSpan={6} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
               : sorted.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
-                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}</td><td>{formatRate(item.tylegiam)}</td>
+                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}<small className="voucher-code">{scopes[item.scope || "pos"]}{item.voucher_code && " · " + item.voucher_code}</small>
+                  {!!item.minimum_subtotal && <small className="voucher-code">Đơn từ {item.minimum_subtotal.toLocaleString("vi-VN")} đ</small>}</td><td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
                 <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
               </tr>)}
           </tbody>
         </table>
       </div>
-      <p className="muted promotion-policy-note">Tỷ lệ giảm và thời hạn được cố định sau khi tạo. Có thể đổi tên hoặc ngừng áp dụng; dữ liệu hóa đơn cũ không bị thay đổi.</p>
+      <p className="muted promotion-policy-note">Mỗi đơn chỉ dùng một mã. Khi có chứng từ đầu tiên, hệ thống khóa các điều kiện chung. Bạn vẫn có thể đổi tên và điều chỉnh mặt hàng chưa được giảm bằng mã này.</p>
     </div>
 
+    {editing && <PromotionForm code={editing.makm} editing={editing} onClose={() => setEditing(undefined)}
+      onSaved={() => { setEditing(undefined); setNotice("Đã cập nhật chương trình khuyến mãi."); void load(keyword.trim(), showInactive); }}/>}
     {creating && <PromotionForm code={codePreview} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); setNotice("Đã tạo chương trình khuyến mãi."); void load(keyword.trim(), showInactive); }}/>}
     {renaming && <RenamePromotion promotion={renaming} onClose={() => setRenaming(null)} onSaved={() => { setRenaming(null); setViewing(null); setNotice("Đã đổi tên chương trình khuyến mãi."); void load(keyword.trim(), showInactive); }}/>}
-    {viewing && <PromotionDetail promotion={viewing} canManage={canManage && !busy} error={error} onClose={() => setViewing(null)} onRename={() => { setRenaming(viewing); setViewing(null); }} onDeactivate={() => void deactivate(viewing)}/>}
+    {viewing && <PromotionDetail promotion={viewing} canManage={canManage && !busy} error={error} onClose={() => setViewing(null)} onRename={() => { setRenaming(viewing); setViewing(null); }} onEdit={() => { setEditing(viewing); setViewing(null); }} onDeactivate={() => void deactivate(viewing)}/>}
   </section>;
 }

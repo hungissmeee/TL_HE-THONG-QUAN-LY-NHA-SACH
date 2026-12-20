@@ -25,7 +25,8 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
 - Tạo ca làm việc theo ngày, tùy chỉnh giờ bắt đầu/kết thúc, hỗ trợ ca qua đêm; đăng ký và chốt tiền cuối ca.
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
-- Xem [23 mẫu báo cáo và xuất Excel](docs/REPORTS.md) cho bán tại quầy, Shop, thu chi, kho, nhập hàng, đổi trả và ca làm việc.
+- Tạo [voucher Shop và khuyến mãi tại quầy](docs/VOUCHERS.md). Mỗi đơn được dùng tối đa một mã.
+- Xem [26 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
 
 ### Shop – cửa hàng trực tuyến
 
@@ -58,6 +59,10 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 - Tài khoản SQL Server có quyền DBA/sysadmin để cài đặt schema và đối tượng SQL.
 
 ## 5. Cài đặt database
+
+**Nâng cấp BookHub Online đang chạy** — Sao lưu trước khi cập nhật. Chạy [scripts/upgrade_shop_vouchers.sql](scripts/upgrade_shop_vouchers.sql) rồi [database/sql_objects.sql](database/sql_objects.sql) trên `CSDLQLNHASACH`. Cập nhật API, Admin và Shop cùng phiên bản. Khuyến mãi cũ tiếp tục áp dụng tại quầy.
+
+**Cài mới**
 
 1. Mở `database/script.sql` bằng SSMS.
 2. Trong cửa sổ SSMS, thay `NULL` ở `@AdminPassword` và `@ServicePassword` bằng hai mật khẩu mạnh, khác nhau theo cú pháp chuỗi `N'…'`. Chỉ điền cho login cần tạo mới. Không lưu mật khẩu vào Git.

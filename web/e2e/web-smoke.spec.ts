@@ -2219,7 +2219,8 @@ test("cash register rounds half cents like SQL Server and rejects malformed cash
     if (route.request().url().endsWith("/lookups")) return route.fulfill({json:{
       employee:{manv:"QL001",tennv:"Quản lý"}, active_shift:null, can_create:true,
       products:[{masp:"SP01",tensp:"Sách thử",price:"13663.00",stock:5,vat:"8.00",dvt:"Cuốn"}],
-      promotions:[{code:"KM01",name:"Ưu đãi",discount_rate:"7.50"}],
+      promotions:[{code:"KM01",name:"Ưu đãi",discount_rate:"7.50", minimum_subtotal:13663},
+        {code:"KM02",name:"Mua nhiều",discount_rate:10,minimum_subtotal:27326}],
     }});
     if (route.request().method()==="POST"){
       saved=route.request().postDataJSON();
@@ -2233,6 +2234,13 @@ test("cash register rounds half cents like SQL Server and rejects malformed cash
   const pos=page.locator(".invoice-pos-page");
   await pos.getByLabel("Tìm sản phẩm").fill("SP01");
   await pos.getByLabel("Tìm sản phẩm").press("Enter");
+  await expect(pos.locator('option[value="KM02"]')).toBeDisabled();
+  await pos.getByLabel("Số lượng SP01", {exact:true}).fill("2");
+  await pos.getByLabel("Khuyến mãi").selectOption("KM02");
+  await pos.getByLabel("Số lượng SP01", {exact:true}).fill("1");
+  await pos.getByLabel("Tiền khách đưa").focus();
+  await expect(pos.getByRole("alert")).toContainText("Cần thêm 13.663");
+  await expect(pos.getByRole("button",{name:"Lưu hóa đơn"})).toBeDisabled();
   await pos.getByLabel("Khuyến mãi").selectOption("KM01");
   await expect(pos.locator(".invoice-grand-total")).toContainText("12.638,27");
   for(const amount of ["1e6","12.3.456","12.638,27"]){
@@ -2338,4 +2346,110 @@ test("paging and sorting keep full report totals and applied filters for export"
   const request=page.waitForRequest(req=>req.url().includes("export.xlsx"));
   await download.click();
   expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Sách",threshold:"5",status:"low"});
+});
+
+test("online item vouchers combine groups and individual overrides without changing POS rates", async ({page}) => {
+  await mockManagerSession(page);
+  let saved: Record<string,unknown> | undefined;
+  await page.route("**/api/v1/promotions**", route => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      saved = request.postDataJSON();
+      return route.fulfill({status: 201, json:{created:true,makm:"KM0042"}});
+    }
+    if (request.url().endsWith("/next-code")) return route.fulfill({json:{code:"KM0042"}});
+    if (request.url().endsWith("/voucher/products")) return route.fulfill({json:{items:[
+      {code:"SP1",name:"Dế Mèn",categories:["Thiếu nhi"],genres:["Truyện"],authors:["Tô Hoài"],price:60000,cost:35000},
+      {code:"SP2",name:"Doraemon",categories:["Thiếu nhi"],genres:["Truyện tranh"],price:20000,cost:17000},
+      {code:"SP3",name:"Bút",brand:"Thiên Long",price:10000,cost:7000},
+    ]}});
+    return route.fulfill({json:{items:[],permissions:{can_manage:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
+  await page.getByRole("button",{name:"Thêm khuyến mãi"}).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByLabel("Phạm vi áp dụng")).toHaveValue("pos");
+  await modal.getByLabel("Phạm vi áp dụng").selectOption("items");
+  await modal.getByLabel("Mã voucher Shop").fill("SACH10");
+  await modal.getByLabel("Giá trị đơn tối thiểu").fill("300000");
+  await expect(modal).toContainText("Áp dụng từ 300.000 đ");
+  await modal.getByLabel("Tên chương trình").fill("Tháng đọc sách");
+  await modal.getByLabel("Danh mục",{exact:true}).selectOption("Thiếu nhi");
+  await modal.getByText("Áp dụng cho 2 kết quả").click();
+  await modal.getByLabel("Kiểu giảm SP2").selectOption("amount");
+  await modal.getByLabel("Mức giảm SP2").fill("5000");
+  await expect(modal).toContainText("1 mặt hàng có giá sau giảm thấp hơn giá nhập");
+  await modal.getByLabel("Lọc theo").selectOption("genres");
+  await modal.getByLabel("Thể loại",{exact:true}).selectOption("Truyện");
+  await expect(modal.getByText("Doraemon")).toHaveCount(0);
+  await page.setViewportSize({width:390,height:844});
+  expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await modal.getByRole("button",{name:"Tạo khuyến mãi"}).click();
+  await expect(page.getByText("Đã tạo chương trình khuyến mãi.")).toBeVisible();
+  expect(saved).toMatchObject({scope:"items",voucher_code:"SACH10",minimum_subtotal:300000,discount_rate:"0.00",items:[
+    {product_code:"SP1",kind:"percent",value:"10"},{product_code:"SP2",kind:"amount",value:"5000"},
+  ]});
+});
+
+test("an unused promotion can change scope and minimum before any receipt", async ({page}) => {
+  await mockManagerSession(page);
+  const item = {makm:"KM111",tenkm:"Đọc sách",scope:"pos",used:false,minimum_subtotal:0,tylegiam:10,
+    ngaybd:"2026-01-01T00:00:00",ngaykt:"2027-01-01T00:00:00",is_deleted:false,trangthai:"Đang áp dụng"};
+  let saved: unknown=null;
+  await page.route("**/api/v1/promotions**", route => {
+    if(route.request().method()==="PUT"){
+      saved=route.request().postDataJSON();
+      return route.fulfill({json:{updated:true}});
+    }
+    return route.fulfill({json:{items:[item],item,permissions:{can_manage:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
+  await page.getByRole("button",{name:"KM111",exact:true}).click();
+  const modal=page.getByRole("dialog");
+  await modal.getByRole("button",{name:"Sửa khuyến mãi"}).click();
+  await modal.getByLabel("Phạm vi áp dụng").selectOption("both");
+  await modal.getByLabel("Mã voucher Shop").fill("don-300");
+  await modal.getByLabel("Giá trị đơn tối thiểu").fill("300000");
+  await modal.getByRole("button",{name:"Lưu điều chỉnh"}).click();
+  await expect.poll(()=>saved).toMatchObject({name:"Đọc sách",scope:"both",voucher_code:"DON-300",
+    minimum_subtotal:300000,discount_rate:"10.00",items:[]});
+});
+
+test("a used voucher locks only discounted books during group edits", async ({page}) => {
+  await mockManagerSession(page);
+  const used = {makm:"KM123",tenkm:"Ưu đãi",scope:"items",voucher_code:"SACH",used:true,minimum_subtotal:200000,
+    tylegiam:0,ngaybd:"2026-01-01T00:00:00",ngaykt:"2027-01-01T00:00:00",is_deleted:false,trangthai:"Đang áp dụng",
+    items:[{product_code:"A",kind:"percent",value:15,locked:true},{product_code:"B",kind:"percent",value:20,locked:false}]};
+  let saved: unknown = null;
+  await page.route("**/api/v1/promotions**", route => {
+    const request=route.request();
+    if(request.method()==="PATCH"){
+      saved=request.postDataJSON();
+      return route.fulfill({json:{updated:true}});
+    }
+    if(request.url().endsWith("/KM123"))return route.fulfill({json:{item:used}});
+    if(request.url().endsWith("/voucher/products"))return route.fulfill({json:{items:["A","B","C"].map(code=>
+      ({code,name:"Cuốn "+code,categories:["Sách"],price:60000,cost:30000}))}});
+    return route.fulfill({json:{items:[used],permissions:{can_manage:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
+  await page.getByRole("button",{name:"KM123",exact:true}).click();
+  const modal=page.getByRole("dialog");
+  await expect(modal.getByText("Đổi tên",{exact:true})).toBeVisible();
+  await expect(modal.getByText("Ngừng áp dụng",{exact:true})).toHaveCount(0);
+  await modal.getByText("Điều chỉnh mặt hàng",{exact:true}).click();
+  await expect(modal.getByLabel("Giá trị đơn tối thiểu")).toHaveCount(0);
+  await expect(modal.getByRole("checkbox",{name:/Cuốn A/})).toBeDisabled();
+  await modal.getByLabel("Danh mục",{exact:true}).selectOption("Sách");
+  await modal.getByText("Bỏ chọn kết quả").click();
+  await expect(modal.getByText("Đã chọn 1 mặt hàng")).toBeVisible();
+  await modal.getByText("Áp dụng cho 2 kết quả").click();
+  await modal.getByRole("checkbox",{name:/Cuốn B/}).uncheck();
+  await modal.getByRole("button",{name:"Lưu điều chỉnh"}).click();
+  await expect.poll(()=>saved).toEqual({items:[
+    {product_code:"A",kind:"percent",value:15},{product_code:"C",kind:"percent",value:"10"},
+  ]});
 });

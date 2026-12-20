@@ -92,10 +92,10 @@ class HoaDonRepository:
                    AND ISNULL(IS_ROLEMEMBER(N'rl_ThuNgan'), 0) <> 1
                     THROW 51129, N'Không có quyền xem khuyến mãi áp dụng cho hóa đơn.', 1;
 
-                SELECT MAKM, TENKM, TYLEGIAM
+                SELECT MAKM, TENKM, TYLEGIAM, DON_TOI_THIEU
                 FROM dbo.CHUONG_TRINH_KM
-                WHERE NGAYBD <= SYSDATETIME()
-                  AND NGAYKT >= SYSDATETIME()
+                WHERE PHAM_VI IN ('pos','both')
+                  AND DATEADD(HOUR,7,SYSUTCDATETIME()) BETWEEN NGAYBD AND NGAYKT
                   AND IS_DELETED = 0
                 ORDER BY TENKM;
             """)

@@ -5,7 +5,7 @@ import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
 type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null};
-type Promotion={code:string;name:string;discount_rate:number|string};
+type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
 type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
 type Invoice={mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
 type Detail={header:{mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
@@ -67,8 +67,12 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  const [cart,setCart]=useState<Record<string,{product:Product;quantity:number}>>({});
  useEffect(()=>{let live=true;apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)}).catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
  const matches=useMemo(()=>{const q=search.trim().toLocaleLowerCase("vi");return q?(look?.products||[]).filter(p=>[p.masp,p.tensp,p.barcode||"",p.isbn||"",p.publisher||"",p.authors||"",p.genres||"",p.brand||"",p.brand_origin||""].some(x=>x.toLocaleLowerCase("vi").includes(q))).sort((a,b)=>a.masp.localeCompare(b.masp,"vi",{numeric:true,sensitivity:"base"})):[]},[search,look]);
- const rate=num(look?.promotions.find(p=>p.code===promotion)?.discount_rate);
- const {subtotal,discount,total}=invoiceTotals(Object.values(cart).map(x=>lineCents(x.product.price,x.quantity)),rate);
+ const selectedPromotion=look?.promotions.find(p=>p.code===promotion);
+ const grossLines=Object.values(cart).map(x=>lineCents(x.product.price,x.quantity));
+ const grossCents=grossLines.reduce((sum,line)=>sum+line,0);
+ const missing=Math.max(0,(selectedPromotion?.minimum_subtotal||0)*100-grossCents)/100;
+ const rate=missing?0:num(selectedPromotion?.discount_rate);
+ const {subtotal,discount,total}=invoiceTotals(grossLines,rate);
  const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
  function add(p:Product){const n=num(cart[p.masp]?.quantity)+1;if(n>Math.min(p.stock,999999)){setError("Không đủ tồn kho: "+p.tensp);return}setError("");setCart(old=>({...old,[p.masp]:{product:p,quantity:n}}));setSearch("")}
  function addFromSearch(){
@@ -105,7 +109,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
   if(saving)return;
   setError("");
   if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
-  if(!validateCart())return;
+  if(!validateCart()||missing>0)return;
   if(!Number.isFinite(cashNum)||cashNum<total){
    setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");
    return;
@@ -150,7 +154,9 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
    <div className="pos-fields">
     <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
     <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
-    <label>Khuyến mãi<select value={promotion} onChange={e=>setPromotion(e.target.value)}><option value="">Không áp dụng</option>{look.promotions.map(p=><option key={p.code} value={p.code}>{p.name} ({num(p.discount_rate)}%)</option>)}</select></label>
+    <label>Khuyến mãi<select value={promotion} onChange={e=>setPromotion(e.target.value)}><option value="">Không áp dụng</option>{look.promotions.map(p=><option key={p.code} value={p.code}
+      disabled={(p.minimum_subtotal||0)*100>grossCents}>{p.name} ({num(p.discount_rate)}%){p.minimum_subtotal?" · Từ "+money(p.minimum_subtotal):""}</option>)}</select></label>
+    {missing>0&&<small role="alert" className="business-error">Cần thêm {money(missing)} tiền hàng để dùng khuyến mãi. Chọn “Không áp dụng” để tiếp tục với đơn hiện tại.</small>}
    </div>
   </section>
   <section className="pos-panel pos-checkout-panel">
@@ -163,7 +169,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
    <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" value={cash} onChange={e=>setCash(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
    <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div>
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
-   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
+   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||missing>0||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
   </section>
  </aside>
  </form>}

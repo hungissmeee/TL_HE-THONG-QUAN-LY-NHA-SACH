@@ -166,6 +166,35 @@ class ReportsApiTests(unittest.TestCase):
                 response = self._get_as(self.cashier, "/api/v1/reports/" + key + suffix)
                 self.assertEqual(response.status_code, 403)
 
+    def test_restock_uses_complete_days_and_validates_both_exports_and_table(self):
+        yesterday = datetime.now(VIETNAM_TIMEZONE).date() - timedelta(days=1)
+        service = Mock()
+        service.restock_report.return_value = []
+        with patch("backend.routes.reports.BaoCaoService", return_value=service):
+            for suffix in ("", "/export.xlsx"):
+                path = "/api/v1/reports/restock" + suffix
+                self.assertEqual(self._get_as(self.manager, path).status_code, 200)
+                service.restock_report.assert_called_with(yesterday, 30, 14, 2, "")
+                response = self._get_as(self.manager, path + "?history=7&coverage=21&reserve=0&keyword=BK")
+                self.assertEqual(response.status_code, 200)
+                service.restock_report.assert_called_with(yesterday, 7, 21, 0, "BK")
+                for query in ("history=0", "coverage=366", "reserve=-1"):
+                    self.assertEqual(self._get_as(self.manager, path + "?" + query).status_code, 422)
+
+    def test_partial_costs_do_not_create_false_profit_in_table_or_excel(self):
+        data = _payload("actual_profit", REPORTS["actual_profit"], [
+            (date(2026, 5, 1), "Shop", 150, 20, 0, 130, None, 0, None, None, 1),
+            (date(2026, 5, 1), "Tại quầy", 100, 0, 0, 100, 60, 0, 40, 40, 0),
+        ], "day")
+        self.assertEqual(data["totals"][5], 230)
+        self.assertIsNone(data["totals"][6])
+        self.assertIsNone(data["totals"][8])
+        with ZipFile(_build_workbook("actual_profit", data)) as archive:
+            xml = archive.read("xl/worksheets/sheet1.xml").decode()
+            self.assertRegex(xml, r'<c r="F6"[^>]*><v>230</v>')
+            for cell in ("G6", "I6"):
+                self.assertRegex(xml, rf'<c r="{cell}"[^>]*/>')
+
     def test_grouped_excel_uses_period_format_and_same_totals(self):
         data = _payload("channel_sales", REPORTS["channel_sales"], [
             (date(2026, 12, 1), "Shop", 1, 100, 10, 90, 0, 90, 15, 105, 0),

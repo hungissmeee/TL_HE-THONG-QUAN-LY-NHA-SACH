@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
 
@@ -21,6 +21,30 @@ logger = logging.getLogger("bookstore.web.reports")
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
 REPORTS = {
+    "restock": {
+        "title": "ĐỀ XUẤT NHẬP HÀNG", "method": "restock_report", "no_date": True, "search": True,
+        "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Đề xuất nhập", "Chi phí dự kiến", "Tồn thực tế", "Đang giữ",
+                    "Khả dụng", "SL bán ròng", "Tồn mục tiêu", "Giá nhập hiện tại", "Lý do"],
+        "money_cols": [4, 10], "number_cols": [3, 5, 6, 7, 8, 9], "sum_cols": list(range(3, 10)),
+        "note": "Lấy lượng bán bình quân hai kênh sau hoàn tại quầy × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
+    },
+    "actual_profit": {
+        "title": "LỢI NHUẬN THỰC TẾ THEO KÊNH", "method": "actual_profit_report", "period": True,
+        "headers": ["Ngày", "Kênh", "Tiền hàng", "Giảm giá", "Hoàn tiền", "Doanh thu sau hoàn", "Giá vốn",
+                    "Hàng hỏng", "Lợi nhuận gộp", "Biên gộp", "Dòng thiếu giá vốn"],
+        "date_cols": [0], "money_cols": list(range(2, 9)), "number_cols": [10], "percent_cols": [9],
+        "sum_cols": [*range(2, 9), 10],
+        "note": "Lãi gộp hàng hóa theo giá vốn đã ghi khi bán hoặc xuất kho, trừ giảm giá, hoàn và tổn thất hàng hỏng. Shop ghi nhận khi giao thành công. Chưa trừ chi phí vận hành, vận chuyển hay tách VAT.",
+    },
+    "voucher": {
+        "title": "HIỆU QUẢ VOUCHER SHOP", "method": "voucher_report", "search": True,
+        "headers": ["Mã voucher", "Chương trình", "Phạm vi", "Lượt đặt", "Đã giao", "Đã hủy", "Tỷ lệ giao",
+                    "Tiền hàng", "Tiền giảm", "Doanh số sau giảm", "Bình quân mỗi đơn", "Chênh lệch với đơn không mã", "Giảm thực tế"],
+        "money_cols": list(range(7, 12)), "number_cols": [3, 4, 5], "percent_cols": [6, 12],
+        "sum_cols": [3, 4, 5, 7, 8, 9],
+        "group_headers": [(3, 6, "ĐƠN ĐẶT TRONG KỲ"), (7, 12, "KẾT QUẢ ĐƠN ĐÃ GIAO")],
+        "note": "Theo ngày đặt và trạng thái hiện tại. Giá trị chỉ tính đơn đã giao, không gồm phí vận chuyển. So sánh bình quân tiền hàng sau giảm với đơn Shop không dùng mã cùng kỳ. Để trống khi thiếu dữ liệu đối chiếu.",
+    },
     "daily_sales": {
         "title": "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
         "method": "daily_sales_report", "today_only": True,
@@ -235,6 +259,7 @@ REPORT_GROUPS = [
     {"title": "SHOP VÀ TẠI QUẦY", "items": [
         {"key": "channel_sales", "title": "Doanh số theo kênh"},
         {"key": "best_sellers", "title": "Sản phẩm bán chạy"},
+        {"key": "voucher", "title": "Hiệu quả voucher Shop"},
         {"key": "online_sales", "title": "Chi tiết đơn Shop đã giao"},
         {"key": "online_cancellations", "title": "Đơn hủy và hoàn tiền"},
         {"key": "online_returns", "title": "Yêu cầu trả hàng Shop"},
@@ -242,6 +267,7 @@ REPORT_GROUPS = [
     {"title": "BÁO CÁO DOANH THU", "items": [
         {"key": "revenue", "title": "Doanh thu theo thời gian"},
         {"key": "revenue_by_shift", "title": "Doanh thu theo ca"},
+        {"key": "actual_profit", "title": "Lợi nhuận thực tế theo kênh"},
         {"key": "cash_flow", "title": "Thu chi theo chứng từ"},
     ]},
     {"title": "BÁO CÁO HÀNG HÓA / KHO", "items": [
@@ -250,6 +276,7 @@ REPORT_GROUPS = [
         {"key": "current_inventory", "title": "Tồn kho hiện tại"},
     ]},
     {"title": "BÁO CÁO NHẬP HÀNG", "items": [
+        {"key": "restock", "title": "Đề xuất nhập hàng"},
         {"key": "import_detail", "title": "Chi tiết nhập hàng"},
         {"key": "import_product", "title": "Tổng hợp mua hàng theo mặt hàng"},
         {"key": "import_supplier", "title": "Nhập hàng theo nhà cung cấp"},
@@ -298,12 +325,15 @@ def _run_report(
     keyword: str,
     threshold: int,
     status: str,
+    plan: tuple[date, int, int, int],
 ):
     definition = _get_report(report_key)
     service = _service(context)
     method = definition["method"]
 
     try:
+        if report_key == "restock":
+            return service.restock_report(*plan, keyword)
         if definition.get("no_date"):
             return service.current_inventory_report(threshold, status, keyword)
         if start_date is None or end_date is None:
@@ -339,10 +369,14 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
         column: _json_value(sum((Decimal(str(row[column] or 0)) for row in included), Decimal(0)))
         for column in definition.get("sum_cols", [])
     }
+    note = definition.get("note", "")
+    if report_key == "actual_profit" and totals[10]:
+        totals[6] = totals[8] = None
+        note = f"Thiếu giá vốn cho {totals[10]} dòng Shop. Để trống giá vốn và lợi nhuận chưa đủ dữ liệu. " + note
     return {
         "key": report_key,
         "totals": totals,
-        "note": definition.get("note", ""),
+        "note": note,
         "today_only": bool(definition.get("today_only")),
         "title": definition["title"],
         "headers": headers,
@@ -438,7 +472,7 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
     if payload["sum_cols"]:
         worksheet.write_string(total_row, 0, "TỔNG CỘNG", total_format)
         for col in payload["sum_cols"]:
-            worksheet.write_number(total_row, col, payload["totals"][col], total_format)
+            worksheet.write(total_row, col, payload["totals"][col], total_format)
     if payload.get("note"):
         worksheet.merge_range(total_row + 2, 0, total_row + 2, last, payload["note"], caption_format)
         worksheet.set_row(total_row + 2, 36)
@@ -462,6 +496,7 @@ def _report_parameters(
     keyword: str,
     threshold: int,
     status: str,
+    history=30, coverage=14, reserve=2,
 ):
     require_page(context, "report_center")
     definition = _get_report(report_key)
@@ -475,7 +510,9 @@ def _report_parameters(
     elif start_date and end_date and (start_date < date(1753, 1, 1) or end_date == date.max):
         raise HTTPException(status_code=422, detail="Ngày báo cáo nằm ngoài phạm vi hỗ trợ.")
 
-    rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status)
+    through = datetime.now(VIETNAM_TIMEZONE).date() - timedelta(days=1)
+    rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status,
+                       (through, history, coverage, reserve))
     payload = _payload(report_key, definition, rows, period)
     payload["start_date"] = start_date.isoformat() if start_date else None
     payload["end_date"] = end_date.isoformat() if end_date else None
@@ -485,6 +522,9 @@ def _report_parameters(
             caption += " – " + end_date.strftime("%d/%m/%Y")
     else:
         caption = datetime.now(VIETNAM_TIMEZONE).strftime("Tồn kho lúc %H:%M ngày %d/%m/%Y")
+    if report_key == "restock":
+        caption += (f" · {history} ngày bán đến {through:%d/%m/%Y}"
+                    f" · Dự trữ {coverage} ngày · Dự phòng {reserve} mỗi mặt hàng")
     if definition.get("stock_filter"):
         label = {"all": "Tất cả", "low": "Sắp hết", "out": "Hết hàng"}[status]
         caption += f" · {label} · Ngưỡng sắp hết {threshold}"
@@ -523,9 +563,12 @@ def export_report(
     keyword: str = Query(default="", max_length=100),
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
+    history: int = Query(default=30, ge=1, le=365),
+    coverage: int = Query(default=14, ge=1, le=365),
+    reserve: int = Query(default=2, ge=0, le=100000),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    payload = _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status)
+    payload = _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve)
     stream = _build_workbook(report_key, payload)
     filename = f"bookstore_{report_key}.xlsx"
     return StreamingResponse(
@@ -544,6 +587,9 @@ def get_report(
     keyword: str = Query(default="", max_length=100),
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
+    history: int = Query(default=30, ge=1, le=365),
+    coverage: int = Query(default=14, ge=1, le=365),
+    reserve: int = Query(default=2, ge=0, le=100000),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status)
+    return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve)

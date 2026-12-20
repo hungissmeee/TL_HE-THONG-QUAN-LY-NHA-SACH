@@ -143,3 +143,18 @@ class BaoCaoService:
     def online_returns_report(self, start_date, end_date, keyword=""):
         start, end = self.validate_dates(start_date, end_date)
         return self.repository.online_returns_report(start, end, self._keyword(keyword))
+
+    def restock_report(self, through, history, coverage, reserve, keyword=""):
+        if not (1 <= history <= 365 and 1 <= coverage <= 365 and 0 <= reserve <= 100000):
+            raise ValueError("Số ngày hoặc mức dự phòng không hợp lệ.")
+        return self.repository.restock_report(through, history, coverage, reserve, self._keyword(keyword))
+
+    def actual_profit_report(self, start_date, end_date, period="day"):
+        start, end = self.validate_dates(start_date, end_date)
+        if period not in {"day", "month", "year"}:
+            raise ValueError("Kiểu tổng hợp thời gian không hợp lệ.")
+        return self.repository.actual_profit_report(start, end, period)
+
+    def voucher_report(self, start_date, end_date, keyword=""):
+        start, end = self.validate_dates(start_date, end_date)
+        return self.repository.voucher_report(start, end, self._keyword(keyword))

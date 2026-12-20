@@ -94,6 +94,7 @@ type OnlineOrderDetail = {
     cancellation_refused_at?: string | null;
     awaiting_restock?: boolean;
     subtotal: number | string;
+    voucher_code?: string | null;
     discount: number | string;
     shipping_fee: number | string;
     total: number | string;
@@ -103,6 +104,7 @@ type OnlineOrderDetail = {
     product_name: string;
     unit_price: number | string;
     quantity: number;
+    discount?: number | string;
     line_total: number | string;
     image_url?: string | null;
     isbn?: string | null;
@@ -1002,6 +1004,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                     <span>
                       <b>{item.product_name}</b>
                       <small>{item.product_code} · Số lượng {item.quantity}</small>
+                      {Number(item.discount) > 0 && <small>Đã giảm {formatMoney(item.discount!)}</small>}
                       {orderItemAttributes(item)&&<small>{orderItemAttributes(item)}</small>}
                     </span>
                   </div>
@@ -1156,7 +1159,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
               <div className="online-orders-totals">
                 <span>Tiền hàng</span>
                 <b>{formatMoney(detail.header.subtotal)}</b>
-                <span>Giảm giá</span>
+                <span style={{overflowWrap: "anywhere"}}>{detail.header.voucher_code ? "Voucher " + detail.header.voucher_code : "Giảm giá"}</span>
                 <b>{formatMoney(detail.header.discount)}</b>
                 <span>Phí vận chuyển</span>
                 <b>{formatMoney(detail.header.shipping_fee)}</b>

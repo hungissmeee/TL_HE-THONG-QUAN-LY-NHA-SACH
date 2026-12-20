@@ -76,8 +76,8 @@ def invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_co
         username, _, is_admin = _identity(context)
         employee_data = service.get_employee_and_active_shift(username, is_admin)
         promotions = [
-            {"code": code, "name": name, "discount_rate": rate}
-            for code, name, rate in service.list_active_promotions()
+            {"code": code, "name": name, "discount_rate": rate, "minimum_subtotal": minimum}
+            for code, name, rate, minimum in service.list_active_promotions()
         ]
         products = service.list_available_products()
         return {
@@ -174,6 +174,10 @@ def create_invoice(
             )
             if promotion is None:
                 raise HTTPException(status_code=409, detail="Khuyến mãi không còn hiệu lực. Hãy tải lại biểu mẫu.")
+            subtotal = sum(Decimal(str(line["price"])) * line["quantity"] for line in cart.values())
+            if subtotal < promotion[3]:
+                minimum = f"{promotion[3]:,}".replace(",", ".")
+                raise HTTPException(409, f"Khuyến mãi áp dụng cho hóa đơn từ {minimum} đ trước giảm.")
             discount_rate = Decimal(str(promotion[2]))
 
         if payload.expected_discount_rate is not None and payload.expected_discount_rate != discount_rate:

@@ -2,7 +2,14 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
-## Thứ tự chạy trong SSMS
+## Nâng cấp BookHub Online đang chạy
+
+1. Sao lưu CSDL, tạm dừng ứng dụng và mở SSMS bằng tài khoản quản trị.
+2. Chạy [scripts/upgrade_shop_vouchers.sql](../scripts/upgrade_shop_vouchers.sql) trên `CSDLQLNHASACH`. Tệp bổ sung phạm vi, mã Shop, giá trị đơn tối thiểu và chi tiết voucher. Các chương trình cũ giữ phạm vi tại quầy và ngưỡng 0 đ. Có thể chạy lại.
+3. Chạy [database/sql_objects.sql](../database/sql_objects.sql) rồi cập nhật API, Admin và Shop cùng phiên bản. Dùng cửa sổ SSMS mới nếu lần chạy trước bị dừng do thiếu lược đồ.
+4. Kiểm tra tài khoản quản lý mở được khuyến mãi cũ, báo cáo và danh sách mặt hàng. Quầy chỉ nhận giảm toàn hóa đơn. Đối chiếu [ví dụ thanh toán](VOUCHERS.md) trên môi trường thử.
+
+## Thứ tự cài mới trong SSMS
 
 | Bước | Tệp | Thao tác |
 | --- | --- | --- |
@@ -15,7 +22,7 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 ## Kiểm tra sau khi cài
 
-1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 46 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
+1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 47 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
 2. [Cấu hình ứng dụng](../README.md#6-cấu-hình-môi-trường) trong `.env`. Dùng `bookhub_online_api` thuộc `rl_OnlineStoreApi` cho Shop. Tài khoản `admin` thuộc `db_owner`. Không cấp quyền này cho Shop.
 3. [Cấu hình GHN](GHN_SETUP.md), chạy `python -m backend.check_ghn`, rồi chạy `.\start.ps1`. Trên máy thử nghiệm, dùng GHN staging, VNPay sandbox và tắt gửi thư thật. Kiểm tra một giỏ có hàng, địa chỉ hai cấp và báo giá trước khi đặt.
 
@@ -46,7 +53,7 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 
 ### Kết quả trên bản cài mới
 
-Bản cài trên SQL Server 2022 có 46 bảng, 46 khóa chính và 57 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 6 chỉ mục duy nhất trên toàn bảng và 12 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
+Bản cài trên SQL Server 2022 có 47 bảng, 47 khóa chính và 59 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 6 chỉ mục duy nhất trên toàn bảng và 13 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
 
 | Quan hệ | Quy tắc áp dụng |
 | --- | --- |
@@ -73,6 +80,7 @@ Các dòng giữ hàng cùng đơn có thể khác trạng thái. Giá, VAT, gi�
 | `TAC_GIA`, `THE_LOAI`, `DANH_MUC_SACH`, `THUOC_TG`, `THUOC_TL`, `THUOC_DMS`, `NHA_XUAT_BAN`, `THUONG_HIEU` | Dùng ba bảng liên kết riêng cho các quan hệ nhiều-nhiều. Giữ mã nhà xuất bản trên sách và mã thương hiệu trên sản phẩm khác. Tên trùng nhau chưa đủ để gộp hai tác giả. |
 | `NHAN_VIEN`, `CA_LAM_VIEC`, `LAMCA`, `HOA_DON` | Ngày làm và số ca xác định một ca. Giờ mở, đóng có thể khác theo ngày. `vw_ThongTinCaLamViec` tính cả ca qua đêm. Khi hóa đơn có cả nhân viên và ca thì cặp này phải tồn tại trong phân công. |
 | `NHA_CUNG_CAP`, `PHIEU_NHAP`, `CHI_TIET_PHIEU_NHAP` | Số hóa đơn nhà cung cấp chỉ duy nhất theo nhà cung cấp trên phiếu còn hiệu lực có số. Xem, sửa chi tiết và hủy phiếu cùng dùng `fn_BienDongSauNhap` để kiểm tra cả biến động online. |
+| `CHI_TIET_VOUCHER` | Cặp (chương trình, sản phẩm) xác định một kiểu và mức giảm. Các nhóm chỉ dùng khi chọn sản phẩm. Mỗi đơn có tối đa một `MAKM` và lưu tiền giảm thật trên từng dòng. |
 | `CHUONG_TRINH_KM`, `CHI_TIET_HOA_DON`, `PHIEU_DOI_TRA`, `CHI_TIET_DOI_TRA` | Mã sản phẩm hiện tại không quyết định giá bán, thuế và giá vốn lịch sử. Một hóa đơn có thể được trả nhiều lần. Kiểm tra sản phẩm thuộc hóa đơn, tổng số đã xử lý và điều kiện đổi hàng lỗi. Giữ số tiền đã hoàn của từng phiếu. |
 | `KHACH_HANG`, `GIO_HANG`, `CHI_TIET_GIO_HANG` | Giỏ có đúng một chủ là khách đăng nhập hoặc phiên khách vãng lai. Một sản phẩm chỉ có một dòng trên giỏ. Thông tin nhận hàng của từng đơn có thể khác hồ sơ người mua. |
 | `GIAO_DICH_THANH_TOAN`, `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán hoặc cập nhật trạng thái. Giữ lịch sử vận đơn cũ, chỉ cấp một vận đơn cho đơn mới. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |

@@ -15,7 +15,7 @@ type ReportData = {
   end_date?: string;
   caption?: string;
   note?: string;
-  totals: Record<number, number>;
+  totals: Record<number, number | null>;
   money_cols: number[];
   number_cols: number[];
   date_cols: number[];
@@ -74,7 +74,7 @@ function formatReportMoney(value: number): string {
 }
 
 function displayValue(value: unknown, column: number, report: ReportData): string {
-  if (value === null || value === undefined || value === "") return "";
+  if (value === null || value === undefined || value === "") return ["actual_profit","voucher"].includes(report.key) ? "—" : "";
   if (report.period && column === 0) return formatReportDate(value, report.period_value);
   if (report.money_cols.includes(column)) {
     const number = Number(value);
@@ -94,7 +94,7 @@ function displayValue(value: unknown, column: number, report: ReportData): strin
 }
 
 function buildQuery(item: ReportItem | undefined, filters: {
-  startDate: string; endDate: string; period: string; keyword: string; threshold: number; status: string;
+  startDate: string; endDate: string; period: string; keyword: string; threshold: number; status: string; history: number; coverage: number; reserve: number;
 }): string {
   const params = new URLSearchParams();
   if (!item?.no_date && !item?.today_only) {
@@ -103,6 +103,11 @@ function buildQuery(item: ReportItem | undefined, filters: {
   }
   if (item?.period) params.set("period", filters.period);
   if (item?.search && filters.keyword.trim()) params.set("keyword", filters.keyword.trim());
+  if (item?.key === "restock") {
+    params.set("history", String(filters.history));
+    params.set("coverage", String(filters.coverage));
+    params.set("reserve", String(filters.reserve));
+  }
   if (item?.stock_filter) {
     params.set("threshold", String(filters.threshold));
     params.set("status", filters.status);
@@ -111,6 +116,7 @@ function buildQuery(item: ReportItem | undefined, filters: {
 }
 
 const highlights: Record<string, number[]> = {
+  restock: [3, 4, 7, 8], actual_profit: [5, 6, 7, 8], voucher: [3, 4, 8, 9],
   daily_sales: [2, 5, 6, 7], sales_detail: [2, 5, 6, 7],
   channel_sales: [2, 7, 8, 9], online_sales: [2, 5, 6, 7],
   current_inventory: [4, 9, 10, 5], sales_time: [1, 4, 5, 6],
@@ -142,6 +148,9 @@ export function ReportsPage() {
   const [datePreset, setDatePreset] = usePersistentState("bookhub.pageState.reports.datePreset", "this_month");
   const [period, setPeriod] = usePersistentState("bookhub.pageState.reports.period", "day");
   const [keyword, setKeyword] = useState("");
+  const [history, setHistory] = useState(30);
+  const [coverage, setCoverage] = useState(14);
+  const [reserve, setReserve] = useState(2);
   const [threshold, setThreshold] = usePersistentState("bookhub.pageState.reports.threshold", 5);
   const [stockStatus, setStockStatus] = usePersistentState("bookhub.pageState.reports.stockStatus", "all");
   const [loadingGroups, setLoadingGroups] = useState(true);
@@ -156,7 +165,7 @@ export function ReportsPage() {
   const fixedDate = activeItem?.today_only;
   const hasRange = !!activeItem && !fixedDate && !activeItem.no_date;
   const [startDate, endDate] = datePreset === "custom" ? [customStart, customEnd] : dateRange(datePreset, today);
-  const query = buildQuery(activeItem, { startDate, endDate, period, keyword, threshold, status: stockStatus });
+  const query = buildQuery(activeItem, { startDate, endDate, period, keyword, threshold, status: stockStatus, history, coverage, reserve });
   const report = result?.data.key === reportKey ? result.data : null;
   const dirty = !!report && result?.query !== query;
 
@@ -380,6 +389,17 @@ export function ReportsPage() {
           <option value="day">Theo ngày</option><option value="month">Theo tháng</option><option value="year">Theo năm</option>
         </select>
       </label>}
+      {reportKey === "restock" && <>
+        <label>Số ngày tính sức bán
+          <select value={history} onChange={e => setHistory(Number(e.target.value))}>
+            {[7,14,30,60,90,180,365].map(n => <option value={n} key={n}>{n} ngày</option>)}
+          </select>
+        </label>
+        <label>Số ngày cần dự trữ<input type="number" min={1} max={365} required value={coverage || ""}
+          onChange={e => setCoverage(Number(e.target.value))}/></label>
+        <label>Dự phòng mỗi mặt hàng<input type="number" min={0} max={100000} required value={reserve}
+          onChange={e => setReserve(Number(e.target.value))}/></label>
+      </>}
       {activeItem?.stock_filter && <>
         <label>Tình trạng kho
           <select value={stockStatus} onChange={event => setStockStatus(event.target.value)}>
@@ -417,8 +437,12 @@ export function ReportsPage() {
     </div>
 
     {report && <ReportSummary report={report}/>}
+    {report?.key === "actual_profit" && Number(report.totals[10]) > 0 &&
+      <div className="report-pending" role="status">Có {report.totals[10]} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !report.rows.length ? <div className="table-card report-empty" role="status">
-      {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : "Không có dữ liệu phù hợp."}
+      {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : report.key === "restock" ?
+        "Không có mặt hàng cần nhập theo mức dự trữ này." : report.key === "voucher" ?
+        "Không có voucher phù hợp. Tạo mã Shop trong mục Khuyến mãi hoặc thay đổi bộ lọc." : "Không có dữ liệu phù hợp."}
     </div> : <div className="table-card report-table-card">
       <div ref={tableScroll} key={reportKey} className="table-scroll report-table-scroll">
         <table className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>

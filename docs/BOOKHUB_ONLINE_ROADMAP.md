@@ -9,7 +9,7 @@
 | [P0](#p0) | Khôi phục được dữ liệu và vận hành ổn định trên máy chủ thật | Nghiệm thu song song, trước khi mở bán |
 | [P1.2](#p12) | Đối chiếu số đo mẫu với kiện thật và cước GHN | Đã có mã nguồn, cần cân đo tại kho |
 | [P1.3](#p13) | Tiếp nhận yêu cầu trả hàng, kiểm hàng, ghi nhận hoàn tiền và xử lý đổi hàng | Đã có P1.3A, tiếp tục P1.3B |
-| [P1.4–P1.6](#p14-đến-p16) | Quản trị tài khoản khách, voucher và thông báo đơn hàng | Dự kiến sau P1.3 |
+| [P1.4–P1.6](#p14-đến-p16) | Quản trị tài khoản khách, voucher và thông báo đơn hàng | Đã có voucher, còn quản trị tài khoản và thông báo |
 | [P2](#p2) | Báo cáo hai kênh, vận chuyển, hiệu năng và trải nghiệm Shop | Xếp thứ tự theo số liệu vận hành |
 
 ## P1.2
@@ -95,14 +95,14 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 | Mốc đề xuất | Phạm vi | Dấu hiệu hoàn thành |
 | --- | --- | --- |
 | P1.4 · Quản trị khách hàng | Tìm khách, xem lịch sử đơn theo quyền, khóa và mở tài khoản có lý do | Khi khóa, hệ thống thu hồi các phiên đang dùng. Mở khóa cho phép đăng nhập lại và giữ nguyên đơn cũ. |
-| P1.5 · Voucher online | Kiểm tra hiệu lực, sản phẩm, giá trị tối thiểu và lượt dùng. Lưu giảm giá từng dòng để tính hoàn tiền | Hai khách cùng dùng lượt cuối chỉ một người được giảm. Đặt lại, hủy và hết hạn không làm trừ hoặc trả lượt hai lần. |
+| P1.5 · Voucher online | Đã có [một mã cho mỗi đơn](VOUCHERS.md), ngưỡng tiền hàng, giảm toàn đơn hoặc theo mặt hàng. Chốt điều kiện khi có chứng từ. | Đã kiểm tra đổi mã, mã ngừng, đặt lại, chỉnh nhóm có món đã dùng. Đề xuất tiếp theo là trần tiền giảm và hạn mức sử dụng. |
 | P1.6 · Thông báo đơn hàng | Ưu tiên email khi đặt, thanh toán, giao, hủy và hoàn tiền. Xem xét SMS sau khi có chi phí và sự đồng ý | Gửi lại sau lỗi tạm thời. Cùng một sự kiện không phát thông báo trùng. Lỗi gửi thư không làm mất đơn. |
 
 ## P2
 
 | Thứ tự đề xuất | Hạng mục | Cách nghiệm thu |
 | --- | --- | --- |
-| P2.1 | Đã có [báo cáo hai kênh](REPORTS.md), hàng bán chạy, chi tiết đơn đã giao, hủy và yêu cầu trả | Đối chiếu chứng từ theo giờ Việt Nam. Đã tách doanh số, phí vận chuyển và tiền thu hộ. Bổ sung hiệu quả voucher sau P1.5 và tỷ lệ chuyển đổi khi thống nhất cách đếm lượt và đơn. |
+| P2.1 | Đã có [báo cáo hai kênh](REPORTS.md), đề xuất nhập hàng, lợi nhuận gộp và hiệu quả voucher | Đối chiếu theo giờ Việt Nam, phân biệt ngày đặt và ngày giao. Xem thêm [đề xuất cho khuyến mãi](VOUCHERS.md#đánh-giá-và-hướng-điều-chỉnh). |
 | P2.2 | Đối soát cước sau khi GHN cân lại, sau đó hỗ trợ nhiều kiện | Tra được chênh lệch từng vận đơn. Hai kiện giao khác thời điểm không gây xuất kho hoặc tính COD hai lần. |
 | P2.3 | Truy vấn, phân trang lịch sử, bộ nhớ đệm danh mục và kiểm thử tải | Ghi số liệu trước và sau trên cùng dữ liệu và tải. Kiểm tra lại giá, tồn tại thời điểm đặt hàng. |
 | P2.4 | Tìm kiếm nâng cao, yêu thích, đánh giá sách và gợi ý | Thử với tên có dấu, không dấu và tên bộ truyện. Yêu thích tách theo tài khoản. Chỉ người mua đủ điều kiện được đánh giá. |

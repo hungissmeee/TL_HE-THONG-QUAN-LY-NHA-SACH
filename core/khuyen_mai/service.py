@@ -1,5 +1,6 @@
 """Service nghiệp vụ chương trình khuyến mãi."""
 
+import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -41,11 +42,19 @@ class KhuyenMaiService:
                 raise ValueError(f"{field_name} không hợp lệ.")
         if result.tzinfo is not None:
             raise ValueError(
-                f"{field_name} phải dùng giờ địa phương của SQL Server, không kèm timezone."
+                f"{field_name} phải dùng giờ Việt Nam, không kèm timezone."
             )
         return result.replace(microsecond=0)
 
     def create_promotion(self, data, can_manage=False):
+        return self.repository.create_promotion(self._promotion_data(data, can_manage))
+
+    def update_promotion(self, code, data, can_manage=False):
+        if not code or not code.strip() or len(code) > 20:
+            raise ValueError("Mã khuyến mãi không hợp lệ.")
+        return self.repository.create_promotion(self._promotion_data(data, can_manage), edit_code=code)
+
+    def _promotion_data(self, data, can_manage):
         if not can_manage:
             raise PermissionError("Chỉ Admin/Quản lý được thêm khuyến mãi.")
         data = dict(data or {})
@@ -65,12 +74,35 @@ class KhuyenMaiService:
         end_at = self._parse_datetime(data.get("end_at"), "Thời gian kết thúc")
         if end_at <= start_at:
             raise ValueError("Thời gian kết thúc phải sau thời gian bắt đầu.")
-        return self.repository.create_promotion({
+        scope = data.get("scope", "pos")
+        minimum = data.get("minimum_subtotal", 0)
+        if type(minimum) is not int or not 0 <= minimum <= 9_999_999_999_999:
+            raise ValueError("Giá trị đơn tối thiểu phải là số đồng nguyên không âm.")
+        voucher = (data.get("voucher_code") or "").strip().upper() or None
+        items = data.get("items") or []
+        if scope not in {"pos", "shop", "both", "items"}:
+            raise ValueError("Phạm vi không hợp lệ.")
+        if scope == "pos":
+            if voucher:
+                raise ValueError("Khuyến mãi tại quầy không dùng mã Shop.")
+        elif not voucher or not re.fullmatch(r"[A-Z0-9_-]{3,32}", voucher):
+            raise ValueError("Mã Shop cần 3–32 ký tự gồm chữ không dấu, số, gạch ngang hoặc gạch dưới.")
+        elif scope == "items":
+            self.validate_items(items)
+            if rate != 0:
+                raise ValueError("Voucher mặt hàng không cộng thêm giảm toàn đơn.")
+        elif not 0 < rate < 100:
+            raise ValueError("Mức giảm toàn đơn trên Shop phải lớn hơn 0% và nhỏ hơn 100%.")
+        if scope != "items" and items:
+            raise ValueError("Chỉ voucher mặt hàng được chọn sản phẩm.")
+        return {
+            "scope": scope, "voucher_code": voucher, "items": items,
+            "minimum_subtotal": minimum,
             "name": name,
             "discount_rate": rate,
             "start_at": start_at,
             "end_at": end_at,
-        })
+        }
 
     def rename_promotion(self, promotion_code, name, can_manage=False):
         if not can_manage:
@@ -92,3 +124,26 @@ class KhuyenMaiService:
         if not code:
             raise ValueError("Mã khuyến mãi không hợp lệ.")
         return self.repository.soft_delete_promotion(code)
+
+    @staticmethod
+    def validate_items(items):
+        if not items or len(items) > 10000:
+            raise ValueError("Chọn từ 1 đến 10.000 mặt hàng.")
+        codes = set()
+        for item in items:
+            code = item["product_code"].strip().casefold()
+            if not code or code in codes:
+                raise ValueError("Có mã mặt hàng trống hoặc trùng.")
+            codes.add(code)
+            value = Decimal(str(item["value"]))
+            kind = item["kind"]
+            if kind not in {"percent", "amount"} or not value.is_finite() or value <= 0:
+                raise ValueError("Mức giảm từng món phải lớn hơn 0.")
+            if kind == "percent" and value >= 100:
+                raise ValueError("Mức giảm từng món phải nhỏ hơn 100%.")
+            if kind == "amount" and value != int(value):
+                raise ValueError("Số tiền giảm phải là số đồng nguyên.")
+
+    def update_voucher_items(self, code, items):
+        self.validate_items(items)
+        self.repository.update_voucher_items(code, items)

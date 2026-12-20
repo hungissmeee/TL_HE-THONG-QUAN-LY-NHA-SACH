@@ -1767,3 +1767,48 @@ test("a stock conflict refreshes the basket and waits for approval before reduci
   await expect(page.locator(".cart-summary").getByRole("alert")).toHaveCount(0);
   expect(edits).toEqual([5,2]);
 });
+
+test("checkout applies one voucher at a time and requotes both removal and replacement",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{...fullCart(),ghn_available:true}}));
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
+    const voucher_code=route.request().postDataJSON().voucher_code;
+    if(voucher_code==="DON300")return route.fulfill({status:409,json:{detail:"Voucher áp dụng cho đơn từ 300.000 đ. Mua thêm 150.000 đ tiền hàng để dùng mã."}});
+    const discount=voucher_code==="SACH20"?30000:voucher_code==="TET10"?15000:0;
+    return route.fulfill({json:{quote:"offer",weight:300,shipping_fee:21800,total:171800-discount,
+      voucher_code,discount,line_discounts:{[product.product_code]:discount}}});
+  });
+  let placed: Record<string,unknown>|undefined;
+  await page.route("**/api/v1/storefront/orders",route=>{
+    placed=route.request().postDataJSON();
+    return route.fulfill({status:400,json:{detail:"Đã kiểm tra mã"}});
+  });
+  await page.goto("/checkout");
+  await fillRecipient(page);
+  const total=page.locator(".checkout-total-final");
+  const input=page.getByLabel("Mã voucher",{exact:true});
+  const submit=page.getByRole("button",{name:"Đặt hàng",exact:true});
+  await expect(total).toContainText(/171[.,]800/);
+  await input.fill("DON300");
+  await input.press("Enter");
+  await expect(page.locator(".checkout-voucher")).toContainText("Mua thêm 150.000 đ");
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button",{name:"Bỏ mã"}).click();
+  await expect(total).toContainText(/171[.,]800/);
+  await input.fill("sach20");
+  await expect(submit).toBeDisabled();
+  await page.getByRole("button",{name:"Áp dụng",exact:true}).click();
+  await expect(total).toContainText(/141[.,]800/);
+  await expect(page.locator(".checkout-product-table")).toContainText(/Giảm 30[.,]000/);
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"Bỏ mã"}).click();
+  await expect(total).toContainText(/171[.,]800/);
+  await input.fill("SACH20");
+  await input.press("Enter");
+  await expect(total).toContainText(/141[.,]800/);
+  await input.fill("TET10");
+  await page.getByRole("button",{name:"Thay mã"}).click();
+  await expect(total).toContainText(/156[.,]800/);
+  await submit.click();
+  await expect.poll(()=>placed).toMatchObject({voucher_code:"TET10",expected_total:156800});
+});

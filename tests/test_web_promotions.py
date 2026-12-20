@@ -112,6 +112,30 @@ class PromotionRouteTests(unittest.TestCase):
             promotions.create_promotion(payload, make_context("Kế toán"))
         self.assertEqual(raised.exception.status_code, 403)
 
+    def test_used_program_allows_name_only_on_header(self):
+        service = FakePromotionService()
+        service.row += ("MUA300", "both", 300000, True)
+        code = service.row[0]
+        payload = promotions.PromotionCreate(
+            name="Tên khác", discount_rate=5, start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1),
+        )
+        with patch.object(promotions, "_service", return_value=service):
+            self.assertTrue(promotions.get_promotion(code, make_context())["item"]["used"])
+            with self.assertRaises(HTTPException) as blocked:
+                promotions.edit_promotion(code, payload, make_context())
+            self.assertEqual(blocked.exception.status_code, 409)
+            with self.assertRaises(HTTPException) as blocked:
+                promotions.update_promotion_status(code, promotions.PromotionStatusWrite(inactive=True), make_context())
+            self.assertEqual(blocked.exception.status_code, 409)
+            promotions.rename_promotion(code, promotions.PromotionRename(name="Tên mới"), make_context())
+            self.assertEqual(service.renamed, (code, "Tên mới", True))
+
+    def test_minimum_must_be_nonnegative_whole_dong(self):
+        for invalid in (-1, 10.5, True, 10**13):
+            with self.assertRaises(ValidationError):
+                promotions.PromotionCreate(name="Sách", discount_rate=10, minimum_subtotal=invalid,
+                                           start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1))
+
     def test_get_maps_inactive_promotion_status(self):
         row = (
             "KM000001", "Khuyến mãi cũ", Decimal("10.00"),

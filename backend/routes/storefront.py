@@ -19,6 +19,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.online_time import as_utc
+from backend.shop_vouchers import apply_voucher
 from backend.online_security import (
     hash_password,
     hash_session_key,
@@ -152,7 +153,16 @@ class GhnPreview(BaseModel):
     receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
 
 
-class ShippingQuoteRequest(DeliveryLocation):
+class PurchaseLocation(DeliveryLocation):
+    voucher_code: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{3,32}$")
+
+    @field_validator("voucher_code")
+    @classmethod
+    def normalize_voucher(cls, value):
+        return value.upper() if value else None
+
+
+class ShippingQuoteRequest(PurchaseLocation):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     address_detail: str = Field(min_length=1, max_length=255)
     payment_method: Literal["COD", "VNPAY"]
@@ -160,7 +170,7 @@ class ShippingQuoteRequest(DeliveryLocation):
     preview: GhnPreview | None = Field(default=None, exclude=True, repr=False)
 
 
-class OrderCreate(DeliveryLocation):
+class OrderCreate(PurchaseLocation):
     model_config = ConfigDict(extra="forbid")
     receiver_name: str = Field(min_length=2, max_length=150)
     receiver_phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
@@ -1447,7 +1457,14 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
         measured = ghn_orders.measured_items(cursor, {
             item["product_code"]: item["quantity"] for item in cart["items"]
         })
-    return ghn.quote(config, payload, cart, session_hash, measured=measured)
+        discount = apply_voucher(cursor, payload.voucher_code, {
+            item["product_code"]: (Decimal(str(item["unit_price"])), item["quantity"]) for item in cart["items"]
+        })
+    cart["subtotal"] -= discount.total
+    result = ghn.quote(config, payload, cart, session_hash, measured=measured, discounts=discount.lines)
+    if discount.promotion:
+        result.update(voucher_code=payload.voucher_code, discount=discount.total, line_discounts=discount.lines)
+    return result
 
 
 def _webhook_config(request: Request):
@@ -1506,6 +1523,8 @@ def create_store_order(
     scoped_idempotency = hashlib.sha256(f"{scope}:{idempotency_key}".encode()).hexdigest()
     # Renewing a quote at the same price does not create a new purchase.
     fingerprint_fields = payload.model_dump(mode="json", exclude={"ghn_quote"})
+    if not payload.voucher_code:
+        fingerprint_fields.pop("voucher_code", None)  # Keep pre-upgrade checkout retries compatible.
     fingerprint_fields["expected_total"] = format(payload.expected_total, ".2f")
     request_fingerprint = hashlib.sha256(
         json.dumps(fingerprint_fields, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -1610,12 +1629,15 @@ def create_store_order(
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "GHN chưa sẵn sàng. Giỏ hàng của bạn vẫn được giữ.")
         ghn_orders.require_location_storage(cursor, config.environment)
-        shipping_fee, location, package = ghn.verify_quote(config, payload, session_hash)
+        discount = apply_voucher(cursor, payload.voucher_code, {
+            code: (price, qty) for code, _, price, _, qty in order_lines
+        })
+        shipping_fee, location, package = ghn.verify_quote(config, payload, session_hash, discounts=discount.lines)
         measured = ghn_orders.measured_items(cursor, quantities, lock=True)
-        if package != ghn.parcel(sum(quantities.values()), subtotal, measured=measured):
+        if package != ghn.parcel(sum(quantities.values()), subtotal - discount.total, measured=measured):
             raise HTTPException(409, "Thông số đóng gói đã thay đổi. Vui lòng kiểm tra lại phí giao hàng.")
         street, _ = location.order_parts(payload.address_detail)
-        total = subtotal + shipping_fee
+        total = subtotal - discount.total + shipping_fee
         if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()
@@ -1627,18 +1649,18 @@ def create_store_order(
         _store_region(cursor, config.environment, location)
         cursor.execute("""
             INSERT INTO dbo.VW_ONLINE_DON_HANG_TAO (
-                MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN,
+                MADH, MAKH, MAKM, TRANGTHAI, TRANGTHAI_THANH_TOAN,
                 TEN_NGUOI_NHAN, SDT_NGUOI_NHAN, EMAIL_NGUOI_NHAN,
                 MAPX, DIA_CHI_GIAO_HANG,
                 GHICHU, PHI_VAN_CHUYEN, HAN_GIU,
                 IDEMPOTENCY_KEY, SESSION_KEY, REQUEST_FINGERPRINT, NGAYCAPNHAT
             )
-            VALUES (?, ?, 'CHO_XAC_NHAN', ?,
+            VALUES (?, ?, ?, 'CHO_XAC_NHAN', ?,
                     ?, ?, ?,
                     ?, ?,
                     ?, ?, ?,
                     ?, ?, ?, SYSUTCDATETIME());
-        """, order_code, customer_code, payment_status,
+        """, order_code, customer_code, discount.promotion, payment_status,
             payload.receiver_name.strip(), payload.receiver_phone.strip(),
             str(payload.receiver_email).strip().casefold() if payload.receiver_email else None,
             location.ward_id, street,
@@ -1651,8 +1673,8 @@ def create_store_order(
             cursor.execute("""
                 INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
                     (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM)
-                VALUES (?, ?, ?, ?, ?, ?, 0);
-            """, order_code, code, name, price, vat, qty)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+            """, order_code, code, name, price, vat, qty, discount.lines.get(code, 0))
             cursor.execute("""
                 INSERT INTO dbo.GIU_HANG_DON_HANG
                     (MADH, MASP, TRANGTHAI)
@@ -1697,7 +1719,7 @@ def create_store_order(
 
         result = {
             "created": True, "order_code": order_code,
-            "subtotal": subtotal, "shipping_fee": shipping_fee,
+            "subtotal": subtotal, "discount": discount.total, "shipping_fee": shipping_fee,
             "total": total, "payment_method": payment_method,
             "payment_status": payment_status, "idempotent_replay": False,
         }
@@ -1905,7 +1927,7 @@ _STORE_ORDER_HEADER = """
            D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, DG.TENTT,
            DG.TENPX, D.DIA_CHI_GIAO_HANG,
            D.GHICHU, P.PHUONG_THUC,
-           DG.MATT, DG.MAPX, H.LY_DO, D.MAKH
+           DG.MATT, DG.MAPX, H.LY_DO, D.MAKH, T.MA_VOUCHER
     FROM dbo.DON_HANG_ONLINE D
     LEFT JOIN dbo.vw_LyDoHuyDon H ON H.MADH = D.MADH
     JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
@@ -1935,7 +1957,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
              INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
              WHERE TTL.MASP = CT.MASP) AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, A.URL_ANH
+            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, A.URL_ANH, CT.TIEN_GIAM
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
         LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
         LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -1956,7 +1978,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "isbn": x[6], "publication_year": x[7], "publisher": x[8],
         "authors": x[9], "genre_names": x[10], "brand": x[11],
         "brand_origin": x[12], "manufactured_at": x[13],
-        "short_description": x[14], "description": x[15], "image_url": x[16],
+        "short_description": x[14], "description": x[15], "image_url": x[16], "discount": x[17],
     } for x in cursor.fetchall()]
 
     # Both guest lookup and account history use this public timeline. Keep
@@ -2006,7 +2028,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
     return {
         "order_code": row.MADH, "created_at": as_utc(row.NGAYDAT),
         "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
-        "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
+        "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM, "voucher_code": row.MA_VOUCHER,
         "shipping_fee": row.PHI_VAN_CHUYEN, "total": row.TONG_THANH_TOAN,
         "receiver": {
             "name": row.TEN_NGUOI_NHAN, "phone": row.SDT_NGUOI_NHAN,

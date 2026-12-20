@@ -54,9 +54,12 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/promotions/permissions` | Quyền quản lý khuyến mãi |
 | GET | `/api/v1/promotions/next-code` | Mã khuyến mãi dự kiến (Quản lý/Admin) |
 | GET | `/api/v1/promotions/{promotion_code}` | Chi tiết khuyến mãi |
-| POST | `/api/v1/promotions` | Tạo khuyến mãi; tỷ lệ giảm và thời hạn cố định sau khi tạo |
+| POST | `/api/v1/promotions` | Tạo khuyến mãi |
+| PUT | `/api/v1/promotions/{promotion_code}` | Sửa toàn bộ khi chưa có chứng từ |
+| GET | `/api/v1/promotions/voucher/products` | Danh sách hàng đang bán online và nhóm để chọn |
+| PATCH | `/api/v1/promotions/{promotion_code}/items` | Gửi danh sách đầy đủ, giữ nguyên dòng đã dùng |
 | PATCH | `/api/v1/promotions/{promotion_code}/name` | Đổi tên, không thay đổi tỷ lệ giảm/thời hạn |
-| PATCH | `/api/v1/promotions/{promotion_code}/status` | Ngừng áp dụng khuyến mãi; không sửa lịch sử hóa đơn |
+| PATCH | `/api/v1/promotions/{promotion_code}/status` | Ngừng áp dụng khi chưa có chứng từ |
 | GET | `/api/v1/returns` | Tìm phiếu đổi trả theo ngày và từ khóa (Quản lý/Admin/Kế toán) |
 | GET | `/api/v1/returns/eligible-invoices` | Hóa đơn còn hiệu lực phát sinh trong ngày (Quản lý/Admin) |
 | GET | `/api/v1/returns/invoice/{invoice_code}/items` | Dòng hàng, số lượng đã xử lý và số lượng còn lại |
@@ -95,7 +98,29 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |
 | GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |
 
-Các khóa báo cáo: `daily_sales`, `sales_time`, `sales_employee`, `sales_product`, `promotion`, `revenue`, `revenue_by_shift`, `stock_movement`, `stock_card`, `current_inventory`, `import_detail`, `import_product`, `import_supplier`, `return_detail`, `shift`.
+Xem [26 mẫu báo cáo và quy tắc tính](../docs/REPORTS.md). Mẫu `actual_profit` nhận `period=day|month|year`. Mẫu `voucher` lọc theo ngày đặt và `keyword`. Mẫu `restock` nhận `history` và `coverage` từ 1 đến 365 ngày, `reserve` từ 0 đến 100.000 đơn vị. Mặc định lần lượt là 30, 14 và 2. API xem và xuất Excel nhận cùng bộ lọc.
+
+### Khuyến mãi
+
+Tạo và sửa dùng cùng dữ liệu. `scope` nhận `pos` (mặc định tại quầy), `both` (toàn đơn ở hai kênh), `shop` (toàn đơn Shop) hoặc `items` (mặt hàng trên Shop). `minimum_subtotal` là số đồng nguyên không âm trước giảm, loại phí giao. Bỏ qua hoặc đặt 0 để không giới hạn. Dùng giờ Việt Nam cho thời gian hiệu lực.
+
+```json
+{
+  "name": "Tháng đọc sách",
+  "scope": "items",
+  "voucher_code": "SACH10",
+  "minimum_subtotal": 300000,
+  "discount_rate": 0,
+  "start_at": "2027-01-01T00:00:00",
+  "end_at": "2027-01-31T23:59:59",
+  "items": [
+    {"product_code": "SP001", "kind": "percent", "value": 10},
+    {"product_code": "SP002", "kind": "amount", "value": 5000}
+  ]
+}
+```
+
+Khi `used=true`, chỉ đổi tên và điều chỉnh danh sách các món chưa dùng. Dòng có `locked=true` phải giữ nguyên trong `items`. Server kiểm tra lại lúc ghi. Shop gửi cùng một `voucher_code` tùy chọn khi gọi `POST /api/v1/storefront/shipping/ghn/quote` và `POST /api/v1/storefront/orders`. Đổi mã phải lấy báo giá mới. Số tiền do máy chủ tính từ giỏ và đối chiếu với `expected_total`.
 
 Tài liệu OpenAPI: `/api/docs`.
 
@@ -190,7 +215,7 @@ Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quả
 | Hộp thư | Khách chỉ thấy hội thoại của mình | `GET /api/v1/chat/conversations` với `keyword`, `pending`, `offset` và `limit` |
 
 - Hộp thư tìm theo tên hoặc mã khách. Dùng `pending=true` để chỉ lấy hội thoại có tin cuối do khách gửi. Kết quả `total` đếm hội thoại khớp bộ lọc, còn `pending` luôn đếm tất cả khách đang chờ trả lời.
-- Trong Admin, mỗi tin nhân viên gửi có `employee_code` và `employee_name`. Hộp thư cũng trả hai trường này khi tin cuối do nhân viên gửi. Mã được ghi theo tài khoản SQL lúc gửi, tên lấy từ hồ sơ hiện tại. API Shop không trả hai trường này. Khi cập nhật cơ sở dữ liệu BookHub hiện có, chạy lại [database/sql_objects.sql](../database/sql_objects.sql) trước khi cập nhật API và giao diện Admin.
+- Trong Admin, mỗi tin nhân viên gửi có `employee_code` và `employee_name`. Hộp thư cũng trả hai trường này khi tin cuối do nhân viên gửi. Mã được ghi theo tài khoản SQL lúc gửi, tên lấy từ hồ sơ hiện tại. API Shop không trả hai trường này. Khi cập nhật cơ sở dữ liệu BookHub hiện có, làm theo [thứ tự nâng cấp](../docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-bookhub-online-đang-chạy).
 - Shop lấy mã khách từ phiên đăng nhập. Khi gửi, giao diện kèm `X-Chat-Customer` để phát hiện tài khoản thay đổi ở tab khác. Nhân viên chỉ trả lời sau khi khách đã nhắn.
 - Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Mỗi khách gửi tối đa 20 tin/phút. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
 - Dùng **một tiến trình API** như cấu hình mặc định `BOOKSTORE_API_WORKERS=1`. Danh sách kết nối SSE nằm trong tiến trình. Cần bổ sung kênh phát sự kiện dùng chung trước khi chạy nhiều worker hoặc nhiều máy chủ API.

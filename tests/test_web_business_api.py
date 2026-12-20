@@ -73,7 +73,7 @@ class FakeInvoiceService:
         }
 
     def list_active_promotions(self):
-        return [("KM01", "Khuyến mãi 10%", Decimal("10"))]
+        return [("KM01", "Khuyến mãi 10%", Decimal("10"), 200)]
 
     def list_available_products(self):
         return [
@@ -344,6 +344,16 @@ class BusinessRouteContractTests(unittest.TestCase):
         self.assertEqual(result["active_shift"]["maca"], 10)
         self.assertEqual(result["products"][0]["masp"], "SP001")
         self.assertEqual(result["promotions"][0]["discount_rate"], Decimal("10"))
+        self.assertEqual(result["promotions"][0]["minimum_subtotal"], 200)
+
+    def test_invoice_rejects_below_minimum_even_if_customer_pays_more(self):
+        service = FakeInvoiceService()
+        payload = InvoiceCreate(cash="250", promotion_code="KM01", items=[{"product_code": "SP001", "quantity": 1}])
+        with patch.object(invoices, "_service", return_value=service), self.assertRaises(HTTPException) as raised:
+            invoices.create_invoice(payload, self.invoice_context())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn("200 đ", raised.exception.detail)
+        self.assertIsNone(service.created)
 
     def test_invoice_create_uses_server_prices_vat_shift_and_promotion(self):
         service = FakeInvoiceService()

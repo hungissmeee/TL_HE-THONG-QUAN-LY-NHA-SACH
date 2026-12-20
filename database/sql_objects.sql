@@ -38,6 +38,18 @@ SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL
 SET NUMERIC_ROUNDABORT OFF;
 GO
 
+IF OBJECT_ID('dbo.CHI_TIET_VOUCHER', 'U') IS NULL
+    OR (SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID('dbo.CHUONG_TRINH_KM')
+        AND name IN ('DON_TOI_THIEU','MA_VOUCHER','PHAM_VI')) <> 3
+    OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.CHUONG_TRINH_KM')
+               AND name = 'UX_KM_MA_VOUCHER' AND is_unique = 1 AND is_disabled = 0)
+BEGIN
+    RAISERROR(N'Vui lòng chạy scripts/upgrade_shop_vouchers.sql trước khi cập nhật.', 16, 1);
+    SET NOEXEC ON;
+    RETURN;
+END;
+GO
+
 -- Shop không được đọc mã nhân viên hay tự khai người gửi.
 CREATE OR ALTER VIEW dbo.vw_TinNhanHoTro AS
 SELECT MAKH, MATIN, NOI_DUNG, NGAY_GUI, CASE WHEN MANV IS NULL THEN 0 ELSE 1 END AS NHAN_VIEN
@@ -422,11 +434,67 @@ SELECT
     ISNULL(KM.IS_DELETED, 0) AS IS_DELETED,
     CASE
         WHEN ISNULL(KM.IS_DELETED, 0) = 1 THEN N'Đã xóa'
-        WHEN KM.NGAYBD > SYSDATETIME() THEN N'Sắp diễn ra'
-        WHEN KM.NGAYKT < SYSDATETIME() THEN N'Đã kết thúc'
+        WHEN KM.NGAYBD > DATEADD(HOUR,7,SYSUTCDATETIME()) THEN N'Sắp diễn ra'
+        WHEN KM.NGAYKT < DATEADD(HOUR,7,SYSUTCDATETIME()) THEN N'Đã kết thúc'
         ELSE N'Đang áp dụng'
-    END AS TRANGTHAI
+    END AS TRANGTHAI, KM.MA_VOUCHER, KM.PHAM_VI, KM.DON_TOI_THIEU,
+    CONVERT(BIT, CASE WHEN EXISTS (SELECT 1 FROM dbo.HOA_DON H WHERE H.MAKM=KM.MAKM)
+                        OR EXISTS (SELECT 1 FROM dbo.DON_HANG_ONLINE D WHERE D.MAKM=KM.MAKM)
+                      THEN 1 ELSE 0 END) AS DA_SU_DUNG
 FROM dbo.CHUONG_TRINH_KM KM;
+GO
+
+-- Hóa đơn hoặc đơn Shop đã hủy vẫn là chứng từ lịch sử.
+CREATE OR ALTER VIEW dbo.vw_MatHangVoucher AS
+SELECT V.MAKM, V.MASP, V.LOAI, V.GIA_TRI, S.TENSP,
+       CONVERT(BIT, CASE WHEN EXISTS (
+           SELECT 1 FROM dbo.DON_HANG_ONLINE D
+           JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=D.MADH
+           WHERE D.MAKM=V.MAKM AND C.MASP=V.MASP AND C.TIEN_GIAM>0
+       ) THEN 1 ELSE 0 END) AS DA_SU_DUNG
+FROM dbo.CHI_TIET_VOUCHER V JOIN dbo.SAN_PHAM S ON S.MASP=V.MASP;
+GO
+GRANT SELECT ON dbo.vw_MatHangVoucher TO rl_QuanLy;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_KhoaDieuKienKhuyenMai ON dbo.CHUONG_TRINH_KM
+AFTER UPDATE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF (UPDATE(MAKM) OR UPDATE(TYLEGIAM) OR UPDATE(NGAYBD) OR UPDATE(NGAYKT) OR UPDATE(IS_DELETED)
+        OR UPDATE(MA_VOUCHER) OR UPDATE(PHAM_VI) OR UPDATE(DON_TOI_THIEU))
+       AND EXISTS (SELECT 1 FROM inserted I JOIN dbo.vw_DanhSachKhuyenMai K ON K.MAKM=I.MAKM WHERE K.DA_SU_DUNG=1)
+        THROW 52610, N'Đã có chứng từ. Chỉ được đổi tên và điều chỉnh mặt hàng chưa dùng mã.', 1;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_KhoaMatHangVoucher ON dbo.CHI_TIET_VOUCHER
+AFTER UPDATE, DELETE AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM deleted V JOIN dbo.DON_HANG_ONLINE D ON D.MAKM=V.MAKM
+        JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH=D.MADH AND C.MASP=V.MASP
+        WHERE C.TIEN_GIAM>0
+    )
+        THROW 52611, N'Mặt hàng đã được giảm bằng mã này. Hãy tải lại danh sách trước khi sửa.', 1;
+END;
+GO
+
+-- Shop chỉ được tra một mã do khách nhập. Giữ khóa đọc khi xác nhận đơn.
+CREATE OR ALTER PROCEDURE dbo.sp_TraVoucherShop @Ma VARCHAR(32), @Gio NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT K.MAKM, K.TYLEGIAM, K.PHAM_VI, C.MASP, C.LOAI, C.GIA_TRI, K.DON_TOI_THIEU
+    FROM dbo.CHUONG_TRINH_KM K WITH (REPEATABLEREAD)
+    LEFT JOIN dbo.CHI_TIET_VOUCHER C WITH (REPEATABLEREAD) ON C.MAKM=K.MAKM
+        AND C.MASP IN (SELECT value FROM OPENJSON(@Gio))
+    WHERE K.MA_VOUCHER=@Ma AND K.PHAM_VI<>'pos' AND K.IS_DELETED=0
+      AND DATEADD(HOUR,7,SYSUTCDATETIME()) BETWEEN K.NGAYBD AND K.NGAYKT;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_TraVoucherShop TO rl_OnlineStoreApi;
 GO
 
 CREATE OR ALTER VIEW dbo.vw_TongTienDonHangOnline
@@ -435,8 +503,10 @@ SELECT D.MADH,
     CAST(COALESCE(L.TIEN_HANG, 0) AS DECIMAL(15,2)) AS TIEN_HANG,
     CAST(COALESCE(L.TIEN_GIAM, 0) AS DECIMAL(15,2)) AS TIEN_GIAM,
     CAST(COALESCE(L.TIEN_HANG, 0) - COALESCE(L.TIEN_GIAM, 0)
-         + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN
+         + D.PHI_VAN_CHUYEN AS DECIMAL(15,2)) AS TONG_THANH_TOAN,
+    K.MA_VOUCHER
 FROM dbo.DON_HANG_ONLINE D
+LEFT JOIN dbo.CHUONG_TRINH_KM K ON K.MAKM = D.MAKM
 OUTER APPLY (
     SELECT SUM(CAST(CT.DONGIA * CT.SOLUONG AS DECIMAL(28,2))) AS TIEN_HANG,
            SUM(CAST(CT.TIEN_GIAM AS DECIMAL(28,2))) AS TIEN_GIAM
@@ -693,6 +763,7 @@ BEGIN
         DECLARE @Login SYSNAME = ORIGINAL_LOGIN();
         DECLARE @IsAdmin BIT = CASE WHEN LOWER(@Login) = N'admin' THEN 1 ELSE 0 END;
         DECLARE @TyLeGiam DECIMAL(5,2) = NULL;
+        DECLARE @DonToiThieu BIGINT = 0;
         DECLARE @TienHang DECIMAL(15,2);
         DECLARE @TienGiam DECIMAL(15,2);
         DECLARE @TongThanhToan DECIMAL(15,2);
@@ -812,12 +883,11 @@ BEGIN
 
         IF @MAKM IS NOT NULL
         BEGIN
-            SELECT @TyLeGiam = TYLEGIAM
+            SELECT @TyLeGiam = TYLEGIAM, @DonToiThieu = DON_TOI_THIEU
             FROM dbo.CHUONG_TRINH_KM WITH (UPDLOCK, HOLDLOCK)
-            WHERE MAKM = @MAKM
+            WHERE MAKM = @MAKM AND PHAM_VI IN ('pos','both')
               AND IS_DELETED = 0
-              AND NGAYBD <= SYSDATETIME()
-              AND NGAYKT >= SYSDATETIME();
+              AND DATEADD(HOUR,7,SYSUTCDATETIME()) BETWEEN NGAYBD AND NGAYKT;
 
             IF @TyLeGiam IS NULL
                 THROW 51112, N'Khuyến mãi không tồn tại, đã ngừng hoặc hết hạn.', 1;
@@ -827,6 +897,9 @@ BEGIN
 
         SELECT @TienHang = SUM(CAST(DONGIA * SOLUONG AS DECIMAL(28,2)))
         FROM @Items;
+
+        IF @TienHang < @DonToiThieu
+            THROW 51131, N'Tiền hàng chưa đạt giá trị tối thiểu của khuyến mãi.', 1;
 
         SET @TienGiam = ROUND(@TienHang * COALESCE(@TyLeGiam, 0) / 100.0, 2);
         SET @TongThanhToan = @TienHang - @TienGiam;
@@ -2266,11 +2339,58 @@ BEGIN
 END;
 GO
 
+-- Thay danh sách trong cùng giao dịch. Đơn đã đặt giữ tiền giảm từng dòng.
+CREATE OR ALTER PROCEDURE dbo.sp_LuuMatHangVoucher @MAKM VARCHAR(20), @MatHang NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF LOWER(ORIGINAL_LOGIN()) <> N'admin' AND
+          (ISNULL(IS_ROLEMEMBER(N'rl_QuanLy'),0) <> 1 OR NOT EXISTS (
+               SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV=ORIGINAL_LOGIN() AND VAITRO=N'Quản lý'))
+            THROW 52605, N'Không có quyền quản lý voucher.', 1;
+        IF NOT EXISTS (SELECT 1 FROM dbo.CHUONG_TRINH_KM WITH (XLOCK,HOLDLOCK)
+                       WHERE MAKM=@MAKM AND PHAM_VI='items' AND IS_DELETED=0)
+            THROW 52606, N'Voucher mặt hàng không tồn tại hoặc đã ngừng.', 1;
+        DECLARE @Lines TABLE (MASP VARCHAR(20) PRIMARY KEY, LOAI VARCHAR(10), GIA_TRI DECIMAL(15,2));
+        INSERT @Lines SELECT MASP, LOAI, GIA_TRI FROM OPENJSON(@MatHang)
+            WITH (MASP VARCHAR(20) '$.product_code', LOAI VARCHAR(10) '$.kind', GIA_TRI DECIMAL(15,2) '$.value');
+        IF NOT EXISTS (SELECT 1 FROM @Lines) OR EXISTS (
+            SELECT 1 FROM @Lines L LEFT JOIN dbo.SAN_PHAM S ON S.MASP=L.MASP
+            LEFT JOIN dbo.CHI_TIET_VOUCHER V ON V.MAKM=@MAKM AND V.MASP=L.MASP
+                AND V.LOAI=L.LOAI AND V.GIA_TRI=L.GIA_TRI
+            WHERE V.MASP IS NULL AND (S.MASP IS NULL OR S.IS_DELETED=1 OR S.HIEN_THI_ONLINE=0 OR S.GIABAN<=0
+               OR (L.LOAI='amount' AND L.GIA_TRI>=S.GIABAN)))
+            THROW 52607, N'Chọn mặt hàng đang bán online và mức giảm nhỏ hơn giá bán.', 1;
+        -- Không chạm vào dòng giữ nguyên, kể cả khi mặt hàng đó đã ngừng bán.
+        DELETE V FROM dbo.CHI_TIET_VOUCHER V WHERE V.MAKM=@MAKM
+            AND NOT EXISTS (SELECT 1 FROM @Lines L WHERE L.MASP=V.MASP AND L.LOAI=V.LOAI AND L.GIA_TRI=V.GIA_TRI);
+        INSERT dbo.CHI_TIET_VOUCHER (MAKM,MASP,LOAI,GIA_TRI)
+        SELECT @MAKM,L.MASP,L.LOAI,L.GIA_TRI FROM @Lines L
+        WHERE NOT EXISTS (SELECT 1 FROM dbo.CHI_TIET_VOUCHER V WHERE V.MAKM=@MAKM AND V.MASP=L.MASP);
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+GRANT EXECUTE ON dbo.sp_LuuMatHangVoucher TO rl_QuanLy;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.sp_TaoKhuyenMai
     @TENKM NVARCHAR(100),
     @TYLEGIAM DECIMAL(5,2),
     @NGAYBD DATETIME,
-    @NGAYKT DATETIME
+    @NGAYKT DATETIME,
+    @MA_VOUCHER VARCHAR(32) = NULL,
+    @PhamVi VARCHAR(8) = 'pos',
+    @MatHang NVARCHAR(MAX) = NULL,
+    @DonToiThieu BIGINT = 0,
+    @MaCanSua VARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -2294,23 +2414,45 @@ BEGIN
            OR @NGAYBD IS NULL OR @NGAYKT IS NULL OR @NGAYBD >= @NGAYKT
             THROW 52602, N'Thông tin chương trình khuyến mãi không hợp lệ.', 1;
 
-        DECLARE @NextKm BIGINT;
-        DECLARE @MAKM VARCHAR(20);
-        SELECT @NextKm = COALESCE(
-            MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
-        ) + 1
-        FROM dbo.CHUONG_TRINH_KM WITH (TABLOCKX, HOLDLOCK)
-        WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
-          AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
+        IF @MA_VOUCHER IS NOT NULL AND (LEN(@MA_VOUCHER) < 3
+            OR @MA_VOUCHER COLLATE Latin1_General_100_BIN2 LIKE '%[^A-Z0-9_-]%'
+            OR (@PhamVi <> 'items' AND (@TYLEGIAM <= 0 OR @TYLEGIAM >= 100)))
+            THROW 52603, N'Mã voucher hoặc tỷ lệ giảm không hợp lệ.', 1;
 
-        SET @MAKM = 'KM' + CASE
-            WHEN @NextKm < 1000000 THEN RIGHT('000000' + CONVERT(VARCHAR(18), @NextKm), 6)
-            ELSE CONVERT(VARCHAR(18), @NextKm)
+        DECLARE @MAKM VARCHAR(20) = @MaCanSua;
+        IF @MaCanSua IS NULL
+        BEGIN
+            DECLARE @NextKm BIGINT;
+            SELECT @NextKm = COALESCE(
+                MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
+            ) + 1
+            FROM dbo.CHUONG_TRINH_KM WITH (TABLOCKX, HOLDLOCK)
+            WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
+              AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
+
+            SET @MAKM = 'KM' + CASE
+                WHEN @NextKm < 1000000 THEN RIGHT('000000' + CONVERT(VARCHAR(18), @NextKm), 6)
+                ELSE CONVERT(VARCHAR(18), @NextKm)
+            END;
+
+            IF EXISTS (SELECT 1 FROM dbo.CHUONG_TRINH_KM WHERE MA_VOUCHER = @MA_VOUCHER)
+                THROW 52604, N'Mã voucher đã được sử dụng.', 1;
+            INSERT INTO dbo.CHUONG_TRINH_KM
+                (MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED, MA_VOUCHER, PHAM_VI, DON_TOI_THIEU)
+            VALUES (@MAKM, @TENKM, @TYLEGIAM, @NGAYBD, @NGAYKT, 0, @MA_VOUCHER, @PhamVi, @DonToiThieu);
+        END
+        ELSE
+        BEGIN
+            IF EXISTS (SELECT 1 FROM dbo.CHUONG_TRINH_KM WHERE MA_VOUCHER=@MA_VOUCHER AND MAKM<>@MAKM)
+                THROW 52604, N'Mã voucher đã được sử dụng.', 1;
+            UPDATE dbo.CHUONG_TRINH_KM
+               SET TENKM=@TENKM, TYLEGIAM=@TYLEGIAM, NGAYBD=@NGAYBD, NGAYKT=@NGAYKT,
+                   MA_VOUCHER=@MA_VOUCHER, PHAM_VI=@PhamVi, DON_TOI_THIEU=@DonToiThieu
+            WHERE MAKM=@MAKM AND IS_DELETED=0;
+            IF @@ROWCOUNT<>1 THROW 52609, N'Khuyến mãi không tồn tại hoặc đã ngừng.', 1;
+            IF @PhamVi<>'items' DELETE FROM dbo.CHI_TIET_VOUCHER WHERE MAKM=@MAKM;
         END;
-
-        INSERT INTO dbo.CHUONG_TRINH_KM
-            (MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED)
-        VALUES (@MAKM, @TENKM, @TYLEGIAM, @NGAYBD, @NGAYKT, 0);
+        IF @PhamVi='items' EXEC dbo.sp_LuuMatHangVoucher @MAKM, @MatHang;
 
         COMMIT TRANSACTION;
         SELECT @MAKM AS MAKM;
@@ -4369,6 +4511,143 @@ AS RETURN (
     WHERE D.GIAO_UTC >= DATEADD(HOUR, -7, CAST(@TuNgay AS DATETIME2))
       AND D.GIAO_UTC < DATEADD(HOUR, 17, CAST(@DenNgay AS DATETIME2))
 );
+GO
+
+-- Một dòng mỗi mặt hàng cần bổ sung. Dùng các ngày trọn vẹn trước hôm nay.
+CREATE OR ALTER PROCEDURE dbo.sp_DeXuatNhapHang
+    @NgayChot DATE, @SoNgay INT, @NgayDuTru INT, @DuPhong INT, @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @NgayChot IS NULL OR @SoNgay NOT BETWEEN 1 AND 365 OR @NgayDuTru NOT BETWEEN 1 AND 365
+       OR @DuPhong NOT BETWEEN 0 AND 100000
+        THROW 54026, N'Tham số dự trữ không hợp lệ.', 1;
+    DECLARE @TuNgay DATE = DATEADD(DAY, 1 - @SoNgay, @NgayChot);
+
+    ;WITH BienDong AS (
+        SELECT C.MASP, CONVERT(BIGINT,C.SOLUONG) AS SL
+        FROM dbo.HOA_DON H JOIN dbo.CHI_TIET_HOA_DON C ON H.MAHD = C.MAHD
+        WHERE H.TRANGTHAI = 1 AND H.NGAYLAP >= @TuNgay AND H.NGAYLAP < DATEADD(DAY,1,@NgayChot)
+        UNION ALL
+        SELECT C.MASP, -CONVERT(BIGINT,C.SOLUONG)
+        FROM dbo.PHIEU_DOI_TRA P JOIN dbo.CHI_TIET_DOI_TRA C ON P.MAPDT = C.MAPDT
+        WHERE C.HINH_THUC_XU_LY = 0 AND P.NGAY_DOI_TRA >= @TuNgay AND P.NGAY_DOI_TRA < DATEADD(DAY,1,@NgayChot)
+        UNION ALL
+        SELECT C.MASP, C.SOLUONG
+        FROM dbo.vw_DonGiaoBaoCao D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON C.MADH = D.MADH
+        WHERE D.GIAO_UTC >= DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
+          AND D.GIAO_UTC < DATEADD(HOUR,17,CAST(@NgayChot AS DATETIME2))
+    ), Ban AS (
+        SELECT MASP, SUM(SL) AS SL FROM BienDong GROUP BY MASP
+    )
+    SELECT S.MASP, S.TENSP, S.DVT, N.SL, CAST(N.SL * S.GIANHAP AS DECIMAL(28,2)),
+           S.SLTON, COALESCE(H.GIU,0), K.KHA_DUNG, COALESCE(B.SL,0), M.MUC_TIEU, S.GIANHAP,
+           CASE WHEN K.KHA_DUNG <= 0 THEN N'Hết khả dụng'
+                WHEN COALESCE(B.SL,0) <= 0 THEN N'Dưới mức dự phòng' ELSE N'Thiếu theo sức bán' END
+    FROM dbo.SAN_PHAM S
+    LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = S.MASP
+    LEFT JOIN Ban B ON B.MASP = S.MASP
+    CROSS APPLY (VALUES (S.SLTON - COALESCE(H.GIU,0))) K(KHA_DUNG)
+    CROSS APPLY (VALUES (@DuPhong + CASE WHEN B.SL > 0
+        THEN (B.SL * @NgayDuTru + @SoNgay - 1) / @SoNgay ELSE 0 END)) M(MUC_TIEU)
+    CROSS APPLY (VALUES (M.MUC_TIEU - K.KHA_DUNG)) N(SL)
+    WHERE S.IS_DELETED = 0 AND N.SL > 0 AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa,S.MASP)>0
+        OR CHARINDEX(@TuKhoa,S.TENSP)>0 OR CHARINDEX(@TuKhoa,S.BARCODE)>0)
+    ORDER BY CASE WHEN K.KHA_DUNG <= 0 THEN 0 ELSE 1 END, N.SL DESC, S.MASP;
+END;
+GO
+
+-- Ghi nhận tiền hoàn và điều chỉnh giá vốn đúng kỳ của phiếu. Tách tổn thất hàng hỏng.
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoLoiNhuanThucTe
+    @TuNgay DATE, @DenNgay DATE, @NhomTheo VARCHAR(10) = 'day'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay OR @NhomTheo NOT IN ('day','month','year')
+        THROW 54027, N'Kỳ báo cáo lợi nhuận không hợp lệ.', 1;
+    ;WITH ChungTu AS (
+        SELECT T.NGAY, N'Tại quầy' AS KENH, T.TIEN_HANG, T.GIAM, T.HOAN,
+               CASE WHEN T.BAN = 1 THEN V.GIA_VON ELSE R.DIEU_CHINH END AS VON,
+               COALESCE(R.HONG,0) AS HONG, 0 AS THIEU
+        FROM dbo.vw_ChungTuBanTaiQuay T
+        OUTER APPLY (
+            SELECT SUM(C.GIAVON * C.SOLUONG) AS GIA_VON
+            FROM dbo.CHI_TIET_HOA_DON C WHERE C.MAHD = T.MAHD AND T.BAN = 1
+        ) V
+        OUTER APPLY (
+            SELECT SUM(CASE WHEN R.HINH_THUC_XU_LY = 0 THEN -C.GIAVON * R.SOLUONG ELSE 0 END) AS DIEU_CHINH,
+                   SUM(CASE WHEN R.TINHTRANGHANG = 0 THEN C.GIAVON * R.SOLUONG ELSE 0 END) AS HONG
+            FROM dbo.CHI_TIET_DOI_TRA R JOIN dbo.CHI_TIET_HOA_DON C ON C.MAHD=T.MAHD AND C.MASP=R.MASP
+            WHERE T.BAN = 0 AND R.MAPDT = T.MA_CT
+        ) R
+        WHERE T.TRANGTHAI=1 AND T.NGAY >= @TuNgay AND T.NGAY < DATEADD(DAY,1,@DenNgay)
+        UNION ALL
+        SELECT D.NGAY_GIAO, N'Shop', D.TIEN_HANG, D.TIEN_GIAM, 0, X.VON, 0, X.THIEU
+        FROM dbo.fn_DonGiaoTrongKy(@TuNgay,@DenNgay) D
+        CROSS APPLY (
+            SELECT SUM(C.SOLUONG * G.GIAVON_XUAT) AS VON, COUNT(*) - COUNT(G.GIAVON_XUAT) AS THIEU
+            FROM dbo.CHI_TIET_DON_HANG_ONLINE C
+            LEFT JOIN dbo.GIU_HANG_DON_HANG G ON G.MADH=C.MADH AND G.MASP=C.MASP AND G.TRANGTHAI='DA_XUAT'
+            WHERE C.MADH=D.MADH
+        ) X
+    ), Tong AS (
+        SELECT K.KY, T.KENH, SUM(T.TIEN_HANG) AS GOC, SUM(T.GIAM) AS GIAM, SUM(T.HOAN) AS HOAN,
+               CAST(SUM(T.TIEN_HANG-T.GIAM-T.HOAN) AS DECIMAL(28,2)) AS THUAN,
+               CASE WHEN SUM(T.THIEU)=0 THEN CAST(SUM(COALESCE(T.VON,0)) AS DECIMAL(28,2)) END AS VON,
+               CAST(SUM(T.HONG) AS DECIMAL(28,2)) AS HONG, SUM(T.THIEU) AS THIEU
+        FROM ChungTu T
+        CROSS APPLY (VALUES (CASE @NhomTheo
+            WHEN 'month' THEN DATEFROMPARTS(YEAR(T.NGAY),MONTH(T.NGAY),1)
+            WHEN 'year' THEN DATEFROMPARTS(YEAR(T.NGAY),1,1)
+            ELSE CAST(T.NGAY AS DATE) END)) K(KY)
+        GROUP BY K.KY,T.KENH
+    )
+    SELECT KY, KENH, GOC, GIAM, HOAN, THUAN, VON, HONG, L.LAI,
+           CASE WHEN THUAN>0 THEN CAST(L.LAI*100.0/THUAN AS DECIMAL(28,2)) END, THIEU
+    FROM Tong CROSS APPLY (VALUES (THUAN - VON - HONG)) L(LAI)
+    ORDER BY KY, KENH;
+END;
+GO
+
+-- Theo dõi các đơn đặt trong kỳ đến trạng thái hiện tại. Mỗi đơn chỉ tính một lần.
+CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoHieuQuaVoucher
+    @TuNgay DATE, @DenNgay DATE, @TuKhoa NVARCHAR(100) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @TuNgay IS NULL OR @DenNgay IS NULL OR @TuNgay > @DenNgay
+        THROW 54028, N'Kỳ phân tích voucher không hợp lệ.', 1;
+    ;WITH Don AS (
+        SELECT D.MAKM, COUNT_BIG(*) AS DAT, COUNT_BIG(G.MADH) AS GIAO,
+               COUNT_BIG(CASE WHEN D.TRANGTHAI='DA_HUY' THEN 1 END) AS HUY,
+               SUM(CASE WHEN G.MADH IS NOT NULL THEN T.TIEN_HANG ELSE 0 END) AS GOC,
+               SUM(CASE WHEN G.MADH IS NOT NULL THEN T.TIEN_GIAM ELSE 0 END) AS GIAM,
+               SUM(CASE WHEN G.MADH IS NOT NULL THEN T.TIEN_HANG-T.TIEN_GIAM ELSE 0 END) AS THUAN
+        FROM dbo.DON_HANG_ONLINE D
+        JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH=D.MADH
+        LEFT JOIN dbo.vw_DonGiaoBaoCao G ON G.MADH=D.MADH
+        WHERE D.NGAYDAT >= DATEADD(HOUR,-7,CAST(@TuNgay AS DATETIME2))
+          AND D.NGAYDAT < DATEADD(HOUR,17,CAST(@DenNgay AS DATETIME2))
+        GROUP BY D.MAKM
+    ), SoSanh AS (
+        SELECT MAX(CASE WHEN MAKM IS NULL THEN THUAN / NULLIF(GIAO,0) END) AS TB FROM Don
+    )
+    SELECT K.MA_VOUCHER, K.TENKM, CASE WHEN K.PHAM_VI='items' THEN N'Mặt hàng' ELSE N'Toàn đơn' END, COALESCE(D.DAT,0), COALESCE(D.GIAO,0), COALESCE(D.HUY,0),
+           CAST(D.GIAO*100.0/NULLIF(D.DAT,0) AS DECIMAL(6,2)), COALESCE(D.GOC,0),
+           COALESCE(D.GIAM,0), COALESCE(D.THUAN,0), CAST(A.TB AS DECIMAL(28,2)),
+           CAST(A.TB-S.TB AS DECIMAL(28,2)), CAST(D.GIAM*100.0/NULLIF(D.GOC,0) AS DECIMAL(6,2))
+    FROM dbo.CHUONG_TRINH_KM K
+    LEFT JOIN Don D ON D.MAKM=K.MAKM
+    CROSS JOIN SoSanh S
+    CROSS APPLY (VALUES (D.THUAN / NULLIF(D.GIAO,0))) A(TB)
+    WHERE K.MA_VOUCHER IS NOT NULL AND (D.DAT>0 OR (K.NGAYBD<DATEADD(DAY,1,@DenNgay) AND K.NGAYKT>=@TuNgay))
+      AND (@TuKhoa IS NULL OR CHARINDEX(@TuKhoa,K.MA_VOUCHER)>0 OR CHARINDEX(@TuKhoa,K.TENKM)>0)
+    ORDER BY COALESCE(D.THUAN,0) DESC, K.MA_VOUCHER;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_BaoCaoLoiNhuanThucTe TO rl_QuanLy, rl_KeToan;
+GRANT EXECUTE ON dbo.sp_BaoCaoHieuQuaVoucher TO rl_QuanLy, rl_KeToan;
+GRANT EXECUTE ON dbo.sp_DeXuatNhapHang TO rl_QuanLy, rl_KeToan;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_BaoCaoBanTheoKenh
