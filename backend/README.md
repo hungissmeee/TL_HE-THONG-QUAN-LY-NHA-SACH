@@ -110,6 +110,9 @@ Tạo và sửa dùng cùng dữ liệu. `scope` nhận `pos` (mặc định t�
   "scope": "items",
   "voucher_code": "SACH10",
   "minimum_subtotal": 300000,
+  "max_discount": 60000,
+  "usage_limit": 100,
+  "budget": 3000000,
   "discount_rate": 0,
   "start_at": "2027-01-01T00:00:00",
   "end_at": "2027-01-31T23:59:59",
@@ -119,6 +122,8 @@ Tạo và sửa dùng cùng dữ liệu. `scope` nhận `pos` (mặc định t�
   ]
 }
 ```
+
+Với `shop` hoặc `items`, `max_discount` là trần tiền giảm mỗi đơn, `usage_limit` là tổng lượt dùng và `budget` là ngân sách toàn chương trình. Cả ba là số nguyên không âm, mặc định 0 (không giới hạn). Với `pos` và `both`, cả ba phải bằng 0. API quản lý trả `usage_count` và `discount_committed` tính trên đơn Shop chưa hủy, gồm cả đơn đang chờ. Báo giá trả `max_discount` và số tiền giảm, chưa giữ lượt. Khi đặt đơn, kiểm tra hạn mức trong giao dịch giữ kho sau bước nhận diện yêu cầu gửi lại. Hết lượt hoặc không đủ ngân sách trả HTTP 409.
 
 Khi `used=true`, chỉ đổi tên và điều chỉnh danh sách các món chưa dùng. Dòng có `locked=true` phải giữ nguyên trong `items`. Server kiểm tra lại lúc ghi. Shop gửi cùng một `voucher_code` tùy chọn khi gọi `POST /api/v1/storefront/shipping/ghn/quote` và `POST /api/v1/storefront/orders`. Đổi mã phải lấy báo giá mới. Số tiền do máy chủ tính từ giỏ và đối chiếu với `expected_total`.
 

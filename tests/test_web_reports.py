@@ -195,6 +195,23 @@ class ReportsApiTests(unittest.TestCase):
             for cell in ("G6", "I6"):
                 self.assertRegex(xml, rf'<c r="{cell}"[^>]*/>')
 
+    def test_voucher_report_keeps_losses_and_suppresses_incomplete_cost_totals_in_excel(self):
+        loss = ("BOOK", "Sách", "Mặt hàng", 2, 1, 1, 50, 100, 20, 80, 80, None, 20, 90, -10, -12.5, 0)
+        missing = ("SALE", "Tết", "Toàn đơn", 1, 1, 0, 100, 200, 20, 180, 180, None, 10, None, None, None, 1)
+        data = _payload("voucher", REPORTS["voucher"], [loss], "day")
+        self.assertEqual(data["totals"][14], -10)
+        data = _payload("voucher", REPORTS["voucher"], [loss, missing], "day")
+        self.assertEqual(data["totals"][9], 260)
+        self.assertIsNone(data["totals"][13])
+        self.assertIsNone(data["totals"][14])
+        self.assertIn("Thiếu giá vốn cho 1 dòng", data["note"])
+        with ZipFile(_build_workbook("voucher", data)) as archive:
+            xml = archive.read("xl/worksheets/sheet1.xml").decode()
+            self.assertRegex(xml, r'<c r="O5"[^>]*><v>-10</v>')
+            self.assertRegex(xml, r'<c r="J7"[^>]*><v>260</v>')
+            for cell in ("N6", "O6", "P6", "N7", "O7"):
+                self.assertRegex(xml, rf'<c r="{cell}"[^>]*/>')
+
     def test_grouped_excel_uses_period_format_and_same_totals(self):
         data = _payload("channel_sales", REPORTS["channel_sales"], [
             (date(2026, 12, 1), "Shop", 1, 100, 10, 90, 0, 90, 15, 105, 0),

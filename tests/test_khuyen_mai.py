@@ -47,6 +47,16 @@ class PromotionServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.created["discount_rate"], Decimal("15.50"))
         self.assertEqual(self.repository.created["start_at"], datetime(2026, 11, 28, 7, 0))
 
+    def test_discount_cap_requires_shop_only_scope(self):
+        for scope, voucher in (("pos", None), ("both", "CODE")):
+            for field in ("max_discount", "usage_limit", "budget"):
+                data = dict(self.valid_data(), scope=scope, voucher_code=voucher, **{field: 100})
+                with self.assertRaisesRegex(ValueError, "riêng cho Shop"):
+                    self.service.create_promotion(data, can_manage=True)
+        self.service.create_promotion(dict(self.valid_data(), scope="shop", voucher_code="SAVE", max_discount=60000),
+                                      can_manage=True)
+        self.assertEqual(self.repository.created["max_discount"], 60000)
+
     def test_create_promotion_requires_name(self):
         data = self.valid_data()
         data["name"] = " "

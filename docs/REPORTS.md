@@ -30,6 +30,13 @@ Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao
 
 Mẫu **Hiệu quả voucher Shop** cũng liệt kê các mã có thời gian áp dụng giao với kỳ đã chọn dù chưa có đơn. Tỷ lệ giao bằng số đơn đã giao chia cho số đơn đặt. Tỷ lệ giảm thực tế bằng tổng tiền giảm chia cho tổng tiền hàng trước giảm của các đơn đã giao. Chênh lệch là giá trị bình quân sau giảm trừ bình quân đơn Shop đã giao, đặt cùng kỳ và không dùng mã. Thiếu nhóm đối chiếu thì ô này để trống. Chênh lệch có thể do khách mua các nhóm hàng khác nhau. Xem [cách tạo mã và quy tắc tính tiền](VOUCHERS.md).
 
+### Đọc lãi gộp theo mã
+
+Mẫu **Hiệu quả voucher Shop** dùng giá vốn đã lưu khi xuất kho cho toàn bộ hàng hóa trong mỗi đơn đã giao, kể cả các món không được giảm. Lãi gộp bằng doanh số sau giảm trừ giá vốn. Biên gộp bằng lãi gộp chia cho doanh số sau giảm khi doanh số dương. Chưa tách VAT và chưa trừ vận chuyển hay chi phí vận hành. Ví dụ, tiền hàng 500.000 đ, tiền giảm sau khi áp trần là 60.000 đ và giá vốn 320.000 đ thì lãi gộp là 120.000 đ, biên gộp 27,27%.
+
+- Nếu thiếu giá vốn, bảng và Excel để trống giá vốn, lãi và biên gộp của mã đó cùng tổng giá vốn và tổng lãi. Các mã có đủ dữ liệu vẫn hiển thị, kể cả lỗ.
+- Đơn đặt tháng 5 và giao tháng 6 được tính vào tháng 5 trong mẫu này và tháng 6 trong mẫu **Lợi nhuận thực tế theo kênh**. Khoản lãi của cả đơn không đo được số lãi tăng thêm do riêng voucher mang lại.
+
 ## Đề xuất nhập hàng
 
 Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 30 ngày trọn vẹn đến hết hôm qua, dự trữ 14 ngày và dự phòng 2 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.

@@ -36,7 +36,7 @@ type CartItem = {
 class GhnPreviewOffered extends Error {
   constructor(message:string, readonly ticket:string){super(message);}
 }
-type GhnQuote = {voucher_code?:string;discount?:number;line_discounts?:Record<string,number>;quote:string;shipping_fee:number;total:number;weight:number};
+type GhnQuote = {voucher_code?:string;discount?:number;max_discount?:number;line_discounts?:Record<string,number>;quote:string;shipping_fee:number;total:number;weight:number};
 type FeeResult = {body:string;quote?:GhnQuote;offer?:GhnPreviewOffered;error?:string};
 type Cart = {ghn_available:boolean;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;item_count:number};
 
@@ -1718,7 +1718,9 @@ function StorefrontApp(){
               <small role="status">{changedVoucher ? (!validVoucher ?
                 "Nhập 3–32 chữ cái không dấu, số, dấu gạch ngang hoặc gạch dưới, hoặc bấm Bỏ mã." :
                 "Áp dụng mã để cập nhật số tiền trước khi đặt hàng.") :
-                voucher&&quote?.voucher_code ? "Đã áp dụng "+voucher+" · Tiết kiệm "+money(quote.discount||0) :
+                voucher&&quote?.voucher_code ? "Đã áp dụng "+voucher+" · Tiết kiệm "+money(quote.discount||0)+
+                  (quote.max_discount ? quote.discount===quote.max_discount ? " (đã đạt mức tối đa)" :
+                    " · Tối đa "+money(quote.max_discount)+"/đơn" : "") :
                 voucher&&feeError ? feeError : voucher&&!feeRequest ? "Nhập đủ địa chỉ để kiểm tra mã và phí giao hàng." :
                 "Mỗi đơn chỉ dùng một mã giảm toàn đơn hoặc giảm theo mặt hàng."}</small>
             </section>

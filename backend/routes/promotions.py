@@ -37,6 +37,9 @@ class PromotionCreate(BaseModel):
     end_at: datetime
     scope: Literal["pos", "both", "shop", "items"] = "pos"
     minimum_subtotal: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
+    max_discount: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
+    usage_limit: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
+    budget: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
     voucher_code: str | None = Field(default=None, max_length=32)
     items: list[VoucherItem] = Field(default_factory=list, max_length=10000)
 
@@ -70,18 +73,30 @@ def _require_promotion_manager(context: AuthenticatedContext) -> None:
 
 def _promotion(row) -> dict:
     is_deleted = bool(row[5])
+    status = "Ngừng áp dụng" if is_deleted else str(row[6] or "")
+    limit, budget, count, committed = row[12:16] if len(row) >= 16 else (0, 0, 0, 0)
+    if status == "Đang áp dụng":
+        if limit and count >= limit:
+            status = "Hết lượt"
+        elif budget and committed >= budget:
+            status = "Hết ngân sách"
     return {
         "makm": str(row[0]),
         "voucher_code": row[7] if len(row) > 7 else None,
         "used": bool(row[10]) if len(row) > 10 else False,
         "scope": row[8] if len(row) > 8 else "pos",
         "minimum_subtotal": row[9] if len(row) > 9 else 0,
+        "max_discount": row[11] if len(row) > 11 else 0,
+        "usage_limit": limit,
+        "budget": budget,
+        "usage_count": count,
+        "discount_committed": int(committed),
         "tenkm": str(row[1]),
         "tylegiam": row[2],
         "ngaybd": row[3],
         "ngaykt": row[4],
         "is_deleted": is_deleted,
-        "trangthai": "Ngừng áp dụng" if is_deleted else str(row[6] or ""),
+        "trangthai": status,
     }
 
 

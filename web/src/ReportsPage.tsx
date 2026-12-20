@@ -116,7 +116,7 @@ function buildQuery(item: ReportItem | undefined, filters: {
 }
 
 const highlights: Record<string, number[]> = {
-  restock: [3, 4, 7, 8], actual_profit: [5, 6, 7, 8], voucher: [3, 4, 8, 9],
+  restock: [3, 4, 7, 8], actual_profit: [5, 6, 7, 8], voucher: [4, 8, 9, 14],
   daily_sales: [2, 5, 6, 7], sales_detail: [2, 5, 6, 7],
   channel_sales: [2, 7, 8, 9], online_sales: [2, 5, 6, 7],
   current_inventory: [4, 9, 10, 5], sales_time: [1, 4, 5, 6],
@@ -167,6 +167,8 @@ export function ReportsPage() {
   const [startDate, endDate] = datePreset === "custom" ? [customStart, customEnd] : dateRange(datePreset, today);
   const query = buildQuery(activeItem, { startDate, endDate, period, keyword, threshold, status: stockStatus, history, coverage, reserve });
   const report = result?.data.key === reportKey ? result.data : null;
+  const missingCosts = report?.key === "actual_profit" ? Number(report.totals[10]) :
+    report?.key === "voucher" ? Number(report.totals[16]) : 0;
   const dirty = !!report && result?.query !== query;
 
   useEffect(() => {
@@ -437,15 +439,15 @@ export function ReportsPage() {
     </div>
 
     {report && <ReportSummary report={report}/>}
-    {report?.key === "actual_profit" && Number(report.totals[10]) > 0 &&
-      <div className="report-pending" role="status">Có {report.totals[10]} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
+    {report && missingCosts > 0 &&
+      <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !report.rows.length ? <div className="table-card report-empty" role="status">
       {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : report.key === "restock" ?
         "Không có mặt hàng cần nhập theo mức dự trữ này." : report.key === "voucher" ?
         "Không có voucher phù hợp. Tạo mã Shop trong mục Khuyến mãi hoặc thay đổi bộ lọc." : "Không có dữ liệu phù hợp."}
     </div> : <div className="table-card report-table-card">
       <div ref={tableScroll} key={reportKey} className="table-scroll report-table-scroll">
-        <table className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
+        <table data-report={report?.key} className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
           <thead>
             {groupHeaders.length > 0 && <tr className="report-group-row">{groupHeaderCells}</tr>}
             <tr className={groupHeaders.length ? "report-subgroup-row" : undefined}>

@@ -5851,3 +5851,17 @@ button,input,select,textarea{font-family:inherit}
   .report-page .report-apply { grid-column: 1 / -1; }
   .report-page .report-date input { padding-inline: 4px; }
 }
+
+/* Keep the voucher code visible while comparing profit across the wide report. */
+.report-table[data-report="voucher"] :is(.report-group-row th, td:not([colspan])):first-child {
+  position: sticky;
+  left: 0;
+  box-shadow: 1px 0 var(--control-border);
+}
+.report-table[data-report="voucher"] .report-group-row th:first-child { z-index: 4; }
+.report-table[data-report="voucher"] tbody td:first-child:not([colspan]) {
+  background: var(--surface);
+  white-space: normal;
+  max-width: clamp(115px, 24vw, 240px);
+  overflow-wrap: anywhere;
+}

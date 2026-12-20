@@ -29,3 +29,21 @@
   .voucher-toolbar { justify-content: flex-start; }
   .voucher-products { padding: 8px; }
 }
+.voucher-limits {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 9px;
+}
+.voucher-limits legend { font-weight: 650; padding: 0 6px; }
+.voucher-limits small { grid-column: 1 / -1; color: var(--muted); line-height: 1.4; }
+.voucher-limits input, .voucher-limits label { min-width: 0; }
+.voucher-overview > .muted { margin: 10px 0; }
+@media (min-width: 681px) {
+  .business-modal:has(.voucher-limits, .voucher-overview) { width: min(880px, 96vw); }
+  .business-form:has(.voucher-limits) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .business-form:has(.voucher-limits) > :is(fieldset, p, div),
+  .business-form:has(.voucher-limits) > label:nth-child(5):has(small) { grid-column: 1 / -1; }
+  .voucher-overview .detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .voucher-limits { grid-template-columns: minmax(0, 1fr); }
+}

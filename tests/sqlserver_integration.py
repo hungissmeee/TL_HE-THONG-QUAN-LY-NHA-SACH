@@ -883,7 +883,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(order[3:5], (10, 600))
         self.assertFalse(repo.restock_report(day, 2, 1, 0, "RP1"))
         performance = repo.voucher_report(day, day, "VOUCHER-RP")[0]
-        self.assertEqual(performance[3:], (3, 1, 1, Decimal("33.33"), 200, 10, 190, 190, 0, 5))
+        self.assertEqual(performance[3:13], (3, 1, 1, Decimal("33.33"), 200, 10, 190, 190, 0, 5))
+        self.assertEqual(performance[13:], (84, 106, Decimal("55.79"), 0))
         self.assertEqual(repo.online_sales_report("2026-12-03", "2026-12-03")[0][7:9], (0, 205))
         self.assertEqual(repo.best_sellers_report(day, day, "RP1")[0][3:], (1, 2, 3, 100, 200, 300))
         self.assertEqual(repo.online_cancellations_report(day, day)[0][2:], (205, "Chờ kiểm nhận", None, 0, 205))
@@ -896,6 +897,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual([row[12] for row in card], [8, 7, 8])
         self.assertEqual(card[0][13], 480)
         cursor.execute("REVERT;")
+
+        # A second delivery in the same order cohort has no recorded issue cost.
+        cursor.execute("UPDATE dbo.DON_HANG_ONLINE SET MAKM='V-RP' WHERE MADH='RP-B';")
+        incomplete = repo.voucher_report(day, day, "VOUCHER-RP")[0]
+        self.assertEqual(incomplete[4], 2)
+        self.assertEqual(incomplete[9], 380)
+        self.assertEqual(incomplete[13:], (None, None, None, 1))
 
     def test_sale_return_and_reversal_use_current_prices_and_restore_stock_once(self):
         import json
@@ -983,9 +991,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         code = service.create_promotion(campaign, can_manage=True)
         common = service.create_promotion(dict(data,scope="both",voucher_code="CART10",discount_rate=10,minimum_subtotal=200000),
                                           can_manage=True)
-        web = service.create_promotion(dict(data,scope="shop",voucher_code="CART15",discount_rate=15),
+        web = service.create_promotion(dict(data,scope="shop",voucher_code="CART15",discount_rate=15,
+                                             max_discount=14000,usage_limit=1,budget=14000),
                                        can_manage=True)
-        self.assertEqual(repo.get_promotion(code)[7:], ("BOOK20", "items", 212000, False))
+        self.assertEqual(repo.get_promotion(code)[7:], ("BOOK20", "items", 212000, False, 0, 0, 0, 0, 0))
+        self.assertEqual(repo.get_promotion(web)[11], 14000)
         self.assertEqual(repo.voucher_items(code)[0]["value"], 20)
         eligible = {r[0] for r in HoaDonRepository(admin).list_active_promotions()}
         self.assertIn(common, eligible)
@@ -1036,7 +1046,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 return response.json()
 
             self.assertEqual(quote("CART10")["total"], 212000 - 21200 + 21800)
-            self.assertEqual(quote("CART15")["discount"], 31800)
+            self.assertEqual(quote("CART15")["discount"], 14000)
             offer = quote("book20")
             self.assertEqual(offer["line_discounts"], {"VBOOK": 40000})
             order = dict(base, receiver_name="Test Buyer", receiver_phone="0912345678",
@@ -1044,6 +1054,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             post = lambda payload: client.post(store+"/orders",json=payload,headers=headers)
             self.assertEqual(post(dict(order,voucher_code=["BOOK20","CART10"])).status_code,422)
             self.assertEqual(post(dict(order,voucher_code="CART10")).status_code,409)
+            service.update_promotion(code, dict(campaign, max_discount=12000), can_manage=True)
+            self.assertEqual(post(order).status_code, 409)
+            limited = quote("BOOK20")
+            self.assertEqual(limited["max_discount"], 12000)
+            self.assertEqual(limited["line_discounts"], {"VBOOK": 12000})
+            self.assertEqual(limited["total"], 221800)
             service.update_promotion(code, dict(campaign, minimum_subtotal=212001), can_manage=True)
             blocked = post(order)
             self.assertEqual(blocked.status_code, 409)
@@ -1101,15 +1117,92 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             stopped = client.post(store+"/shipping/ghn/quote", json=dict(base, voucher_code="STOP"), headers=headers)
             self.assertEqual(stopped.status_code, 409)
             offer = quote("CART15")
-            self.assertEqual(offer["line_discounts"], {"VBOOK": 15000, "VPEN": 1800})
-            whole = post(dict(order, **base, voucher_code="CART15", expected_total=117000, ghn_quote=offer["quote"]))
+            self.assertEqual(offer["line_discounts"], {"VBOOK": 12500, "VPEN": 1500})
+            whole = post(dict(order, **base, voucher_code="CART15", expected_total=119800, ghn_quote=offer["quote"]))
             self.assertEqual(whole.status_code, 201, whole.text)
             stored = self.database.cursor().execute("""
                 SELECT D.MAKM, T.TIEN_HANG, T.TIEN_GIAM, T.TONG_THANH_TOAN
                 FROM dbo.DON_HANG_ONLINE D JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH=D.MADH
                 WHERE D.MADH=?
             """, whole.json()["order_code"]).fetchone()
-            self.assertEqual(tuple(stored), (web, 112000, 16800, 117000))
+            self.assertEqual(tuple(stored), (web, 112000, 14000, 119800))
+            with self.assertRaisesRegex(pyodbc.Error, "52610"):
+                admin.cursor().execute("UPDATE dbo.CHUONG_TRINH_KM SET GIAM_TOI_DA=0 WHERE MAKM=?", web)
+            admin.rollback()
+            service.rename_promotion(web, "Tên mới", can_manage=True)
+            self.assertEqual(repo.get_promotion(web)[11:], (14000, 1, 14000, 1, 14000))
+
+    def test_voucher_last_use_and_budget_are_serialized_and_released_on_cancellation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from backend import reservations
+        from backend.online_security import StoreSessionStore
+        from backend.routes.storefront import router
+        from tests.test_ghn import FakeGhn, ghn_settings
+
+        cursor = self.database.cursor()
+        cursor.execute("""
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT,HIEN_THI_ONLINE)
+            VALUES ('LIMITBOOK',N'Sách',N'Cuốn',100000,40000,10,0,1);
+            INSERT dbo.CHUONG_TRINH_KM
+                (MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI,MA_VOUCHER,GIOI_HAN_LUOT,NGAN_SACH)
+            VALUES ('VLIMIT',N'Lượt',10,'20200101','20991231','shop','LAST',1,0),
+                   ('VBUDGET',N'Ngân sách',10,'20200101','20991231','shop','FUND',0,15000);
+        """)
+        app = FastAPI()
+        factory = lambda: connect("CSDLQLNHASACH", user="bookhub_online_api",
+                                  password=self.service_password, autocommit=False)
+        app.state.store_sessions = StoreSessionStore(connection_factory=factory)
+        app.state.online_db_factory = factory
+        app.include_router(router)
+        store = "/api/v1/storefront"
+
+        def prepare(client, voucher):
+            headers = {"X-CSRF-Token": self._current_storefront_csrf(client), "Idempotency-Key": "last-" + voucher}
+            cart = client.post(store + "/cart/items", json={"product_code": "LIMITBOOK", "quantity": 1}, headers=headers)
+            base = dict(province_id=17, ward_id=10101, address_detail="10 Nguyễn Văn Linh", voucher_code=voucher,
+                        payment_method="COD", cart_revision=cart.json()["revision"])
+            offer = client.post(store + "/shipping/ghn/quote", json=base, headers=headers)
+            self.assertEqual(offer.status_code, 200, offer.text)
+            self.assertNotIn("budget", offer.json())
+            body = dict(base, receiver_name="Test Buyer", receiver_phone="0912345678",
+                        expected_total=111800, ghn_quote=offer.json()["quote"])
+            return lambda: client.post(store + "/orders", json=body, headers=headers)
+
+        def usage(voucher):
+            return tuple(cursor.execute("""
+                SELECT LUOT_DUNG, DA_GIAM, DA_SU_DUNG FROM dbo.vw_DanhSachKhuyenMai WHERE MA_VOUCHER=?
+            """, voucher).fetchone())
+
+        for voucher, message in (("LAST", "hết lượt"), ("FUND", "Ngân sách")):
+            with (self.subTest(voucher=voucher), patch.dict(os.environ, ghn_settings()),
+                  patch("backend.ghn.httpx.request", FakeGhn()), TestClient(app) as a, TestClient(app) as b):
+                requests = [prepare(a, voucher), prepare(b, voucher)]
+                self.assertEqual(usage(voucher), (0, 0, False))
+                barrier = Barrier(2, timeout=10)
+
+                def checkout(post):
+                    barrier.wait()
+                    return post()
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(checkout, requests))
+                self.assertEqual(sorted(r.status_code for r in results), [201, 409], [r.text for r in results])
+                winner = next(i for i, r in enumerate(results) if r.status_code == 201)
+                self.assertIn(message, results[1 - winner].json()["detail"])
+                order = results[winner].json()["order_code"]
+                self.assertEqual(requests[winner]().json()["order_code"], order)
+                self.assertEqual(usage(voucher), (1, 10000, True))
+                with self.assertRaisesRegex(pyodbc.Error, "52610"):
+                    cursor.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAN_SACH=30000 WHERE MA_VOUCHER=?", voucher)
+                reservations.expire_order(cursor, order, "CHO_XAC_NHAN")
+                self.assertEqual(usage(voucher), (0, 0, True))
+                retry = requests[1 - winner]()
+                self.assertEqual(retry.status_code, 201, retry.text)
+                self.assertEqual(usage(voucher), (1, 10000, True))
 
     def test_product_web_fields_survive_counter_only_edits(self):
         from core.san_pham.repository import SanPhamRepository

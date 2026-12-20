@@ -25,7 +25,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
 - Tạo ca làm việc theo ngày, tùy chỉnh giờ bắt đầu/kết thúc, hỗ trợ ca qua đêm; đăng ký và chốt tiền cuối ca.
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
-- Tạo [voucher Shop và khuyến mãi tại quầy](docs/VOUCHERS.md). Mỗi đơn được dùng tối đa một mã.
+- Tạo [voucher Shop và khuyến mãi tại quầy](docs/VOUCHERS.md). Mỗi đơn được dùng tối đa một mã. Mã riêng của Shop có thể giới hạn tiền giảm mỗi đơn, tổng lượt và ngân sách.
 - Xem [26 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
 
 ### Shop – cửa hàng trực tuyến
@@ -60,7 +60,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 ## 5. Cài đặt database
 
-**Nâng cấp BookHub Online đang chạy** — Sao lưu trước khi cập nhật. Chạy [scripts/upgrade_shop_vouchers.sql](scripts/upgrade_shop_vouchers.sql) rồi [database/sql_objects.sql](database/sql_objects.sql) trên `CSDLQLNHASACH`. Cập nhật API, Admin và Shop cùng phiên bản. Khuyến mãi cũ tiếp tục áp dụng tại quầy.
+**Nâng cấp BookHub Online đang chạy** — Sao lưu trước khi cập nhật. Chạy [scripts/upgrade_shop_vouchers.sql](scripts/upgrade_shop_vouchers.sql) rồi [database/sql_objects.sql](database/sql_objects.sql) trên `CSDLQLNHASACH`. Cập nhật API, Admin và Shop cùng phiên bản. Chạy lại cả khi đã có voucher. Mã hiện có giữ phạm vi và điều kiện, mặc định không giới hạn lượt hay ngân sách.
 
 **Cài mới**
 

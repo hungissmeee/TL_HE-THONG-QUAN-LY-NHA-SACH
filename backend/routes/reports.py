@@ -39,11 +39,13 @@ REPORTS = {
     "voucher": {
         "title": "HIỆU QUẢ VOUCHER SHOP", "method": "voucher_report", "search": True,
         "headers": ["Mã voucher", "Chương trình", "Phạm vi", "Lượt đặt", "Đã giao", "Đã hủy", "Tỷ lệ giao",
-                    "Tiền hàng", "Tiền giảm", "Doanh số sau giảm", "Bình quân mỗi đơn", "Chênh lệch với đơn không mã", "Giảm thực tế"],
-        "money_cols": list(range(7, 12)), "number_cols": [3, 4, 5], "percent_cols": [6, 12],
-        "sum_cols": [3, 4, 5, 7, 8, 9],
-        "group_headers": [(3, 6, "ĐƠN ĐẶT TRONG KỲ"), (7, 12, "KẾT QUẢ ĐƠN ĐÃ GIAO")],
-        "note": "Theo ngày đặt và trạng thái hiện tại. Giá trị chỉ tính đơn đã giao, không gồm phí vận chuyển. So sánh bình quân tiền hàng sau giảm với đơn Shop không dùng mã cùng kỳ. Để trống khi thiếu dữ liệu đối chiếu.",
+                    "Tiền hàng", "Tiền giảm", "Doanh số sau giảm", "Bình quân mỗi đơn", "Chênh lệch với đơn không mã",
+                    "Giảm thực tế", "Giá vốn", "Lợi nhuận gộp", "Biên gộp", "Dòng thiếu giá vốn"],
+        "money_cols": [*range(7, 12), 13, 14], "number_cols": [3, 4, 5, 16], "percent_cols": [6, 12, 15],
+        "sum_cols": [3, 4, 5, 7, 8, 9, 13, 14, 16],
+        "group_headers": [(3, 6, "ĐƠN ĐẶT TRONG KỲ"), (7, 12, "KẾT QUẢ ĐƠN ĐÃ GIAO"),
+                          (13, 16, "LÃI GỘP ĐƠN ĐÃ GIAO")],
+        "note": "Theo ngày đặt và trạng thái hiện tại. Lãi gộp bằng tiền hàng sau giảm của đơn đã giao trừ giá vốn lúc xuất kho. Chưa trừ phí vận hành, vận chuyển hay tách VAT. So sánh bình quân với đơn đã giao không dùng mã cùng kỳ.",
     },
     "daily_sales": {
         "title": "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
@@ -370,9 +372,11 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
         for column in definition.get("sum_cols", [])
     }
     note = definition.get("note", "")
-    if report_key == "actual_profit" and totals[10]:
-        totals[6] = totals[8] = None
-        note = f"Thiếu giá vốn cho {totals[10]} dòng Shop. Để trống giá vốn và lợi nhuận chưa đủ dữ liệu. " + note
+    if report_key in ("actual_profit", "voucher"):
+        cost, profit, missing = (6, 8, 10) if report_key == "actual_profit" else (13, 14, 16)
+        if totals[missing]:
+            totals[cost] = totals[profit] = None
+            note = f"Thiếu giá vốn cho {int(totals[missing])} dòng Shop. Để trống giá vốn và lợi nhuận chưa đủ dữ liệu. " + note
     return {
         "key": report_key,
         "totals": totals,

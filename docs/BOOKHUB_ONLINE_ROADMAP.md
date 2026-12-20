@@ -95,14 +95,14 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 | Mốc đề xuất | Phạm vi | Dấu hiệu hoàn thành |
 | --- | --- | --- |
 | P1.4 · Quản trị khách hàng | Tìm khách, xem lịch sử đơn theo quyền, khóa và mở tài khoản có lý do | Khi khóa, hệ thống thu hồi các phiên đang dùng. Mở khóa cho phép đăng nhập lại và giữ nguyên đơn cũ. |
-| P1.5 · Voucher online | Đã có [một mã cho mỗi đơn](VOUCHERS.md), ngưỡng tiền hàng, giảm toàn đơn hoặc theo mặt hàng. Chốt điều kiện khi có chứng từ. | Đã kiểm tra đổi mã, mã ngừng, đặt lại, chỉnh nhóm có món đã dùng. Đề xuất tiếp theo là trần tiền giảm và hạn mức sử dụng. |
+| P1.5 · Voucher online | Đã có [một mã cho mỗi đơn](VOUCHERS.md), ngưỡng tiền hàng, giảm toàn đơn hoặc theo mặt hàng. Chốt điều kiện khi có chứng từ. | Đã kiểm tra đổi mã, mã ngừng, đặt lại, chỉnh nhóm có món đã dùng. Đã kiểm tra trần giảm, ngân sách, hai khách tranh lượt cuối và trả lượt khi hủy. Tiếp theo là giới hạn theo tài khoản và kho mã công khai. |
 | P1.6 · Thông báo đơn hàng | Ưu tiên email khi đặt, thanh toán, giao, hủy và hoàn tiền. Xem xét SMS sau khi có chi phí và sự đồng ý | Gửi lại sau lỗi tạm thời. Cùng một sự kiện không phát thông báo trùng. Lỗi gửi thư không làm mất đơn. |
 
 ## P2
 
 | Thứ tự đề xuất | Hạng mục | Cách nghiệm thu |
 | --- | --- | --- |
-| P2.1 | Đã có [báo cáo hai kênh](REPORTS.md), đề xuất nhập hàng, lợi nhuận gộp và hiệu quả voucher | Đối chiếu theo giờ Việt Nam, phân biệt ngày đặt và ngày giao. Xem thêm [đề xuất cho khuyến mãi](VOUCHERS.md#đánh-giá-và-hướng-điều-chỉnh). |
+| P2.1 | Đã có [báo cáo hai kênh](REPORTS.md), đề xuất nhập hàng, lợi nhuận gộp theo kênh và theo voucher | Đối chiếu theo giờ Việt Nam, phân biệt ngày đặt và ngày giao. Xem thêm [đề xuất cho khuyến mãi](VOUCHERS.md#đánh-giá-và-hướng-điều-chỉnh). |
 | P2.2 | Đối soát cước sau khi GHN cân lại, sau đó hỗ trợ nhiều kiện | Tra được chênh lệch từng vận đơn. Hai kiện giao khác thời điểm không gây xuất kho hoặc tính COD hai lần. |
 | P2.3 | Truy vấn, phân trang lịch sử, bộ nhớ đệm danh mục và kiểm thử tải | Ghi số liệu trước và sau trên cùng dữ liệu và tải. Kiểm tra lại giá, tồn tại thời điểm đặt hàng. |
 | P2.4 | Tìm kiếm nâng cao, yêu thích, đánh giá sách và gợi ý | Thử với tên có dấu, không dấu và tên bộ truyện. Yêu thích tách theo tài khoản. Chỉ người mua đủ điều kiện được đánh giá. |

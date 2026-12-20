@@ -2370,10 +2370,16 @@ test("online item vouchers combine groups and individual overrides without chang
   await page.getByRole("button",{name:"Thêm khuyến mãi"}).click();
   const modal = page.getByRole("dialog");
   await expect(modal.getByLabel("Phạm vi áp dụng")).toHaveValue("pos");
+  await expect(modal.getByLabel("Giảm tối đa mỗi đơn")).toHaveCount(0);
   await modal.getByLabel("Phạm vi áp dụng").selectOption("items");
   await modal.getByLabel("Mã voucher Shop").fill("SACH10");
   await modal.getByLabel("Giá trị đơn tối thiểu").fill("300000");
   await expect(modal).toContainText("Áp dụng từ 300.000 đ");
+  await modal.getByLabel("Giảm tối đa mỗi đơn").fill("60000");
+  await modal.getByLabel("Tổng số lượt dùng").fill("100");
+  await modal.getByLabel("Ngân sách chương trình").fill("3000000");
+  await expect(modal).toContainText("Với ngân sách 3.000.000 đ");
+  await expect(modal).toContainText("Tổng tiền giảm không vượt quá 60.000 đ");
   await modal.getByLabel("Tên chương trình").fill("Tháng đọc sách");
   await modal.getByLabel("Danh mục",{exact:true}).selectOption("Thiếu nhi");
   await modal.getByText("Áp dụng cho 2 kết quả").click();
@@ -2387,7 +2393,7 @@ test("online item vouchers combine groups and individual overrides without chang
   expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await modal.getByRole("button",{name:"Tạo khuyến mãi"}).click();
   await expect(page.getByText("Đã tạo chương trình khuyến mãi.")).toBeVisible();
-  expect(saved).toMatchObject({scope:"items",voucher_code:"SACH10",minimum_subtotal:300000,discount_rate:"0.00",items:[
+  expect(saved).toMatchObject({scope:"items",voucher_code:"SACH10",minimum_subtotal:300000,max_discount:60000,usage_limit:100,budget:3000000,discount_rate:"0.00",items:[
     {product_code:"SP1",kind:"percent",value:"10"},{product_code:"SP2",kind:"amount",value:"5000"},
   ]});
 });
@@ -2409,17 +2415,22 @@ test("an unused promotion can change scope and minimum before any receipt", asyn
   await page.getByRole("button",{name:"KM111",exact:true}).click();
   const modal=page.getByRole("dialog");
   await modal.getByRole("button",{name:"Sửa khuyến mãi"}).click();
+  await modal.getByLabel("Phạm vi áp dụng").selectOption("shop");
+  await modal.getByLabel("Giảm tối đa mỗi đơn").fill("50000");
   await modal.getByLabel("Phạm vi áp dụng").selectOption("both");
+  await expect(modal.getByLabel("Giảm tối đa mỗi đơn")).toHaveCount(0);
+  await expect(modal).toContainText("sẽ bỏ các hạn mức");
   await modal.getByLabel("Mã voucher Shop").fill("don-300");
   await modal.getByLabel("Giá trị đơn tối thiểu").fill("300000");
   await modal.getByRole("button",{name:"Lưu điều chỉnh"}).click();
   await expect.poll(()=>saved).toMatchObject({name:"Đọc sách",scope:"both",voucher_code:"DON-300",
-    minimum_subtotal:300000,discount_rate:"10.00",items:[]});
+    minimum_subtotal:300000,max_discount:0,usage_limit:0,budget:0,discount_rate:"10.00",items:[]});
 });
 
 test("a used voucher locks only discounted books during group edits", async ({page}) => {
   await mockManagerSession(page);
-  const used = {makm:"KM123",tenkm:"Ưu đãi",scope:"items",voucher_code:"SACH",used:true,minimum_subtotal:200000,
+  const used = {makm:"KM123",tenkm:"Ưu đãi",scope:"items",voucher_code:"SACH",used:true,minimum_subtotal:200000,max_discount:60000,
+    usage_limit:1,usage_count:1,budget:150000,discount_committed:30000,
     tylegiam:0,ngaybd:"2026-01-01T00:00:00",ngaykt:"2027-01-01T00:00:00",is_deleted:false,trangthai:"Đang áp dụng",
     items:[{product_code:"A",kind:"percent",value:15,locked:true},{product_code:"B",kind:"percent",value:20,locked:false}]};
   let saved: unknown = null;
@@ -2440,7 +2451,11 @@ test("a used voucher locks only discounted books during group edits", async ({pa
   const modal=page.getByRole("dialog");
   await expect(modal.getByText("Đổi tên",{exact:true})).toBeVisible();
   await expect(modal.getByText("Ngừng áp dụng",{exact:true})).toHaveCount(0);
+  await expect(modal).toContainText("60.000 đ");
+  await expect(modal).toContainText("30.000 đ / 150.000 đ");
+  await expect(modal).toContainText("Đã hết lượt sử dụng.");
   await modal.getByText("Điều chỉnh mặt hàng",{exact:true}).click();
+  await expect(modal.getByLabel("Giảm tối đa mỗi đơn")).toHaveCount(0);
   await expect(modal.getByLabel("Giá trị đơn tối thiểu")).toHaveCount(0);
   await expect(modal.getByRole("checkbox",{name:/Cuốn A/})).toBeDisabled();
   await modal.getByLabel("Danh mục",{exact:true}).selectOption("Sách");
@@ -2452,4 +2467,32 @@ test("a used voucher locks only discounted books during group edits", async ({pa
   await expect.poll(()=>saved).toEqual({items:[
     {product_code:"A",kind:"percent",value:15},{product_code:"C",kind:"percent",value:"10"},
   ]});
+});
+
+test("voucher report shows gross losses and flags missing costs without a false total", async ({page}) => {
+  await mockManagerSession(page);
+  const item = {key:"voucher", title:"Hiệu quả voucher Shop", search:true};
+  const data = {
+    ...dailySales, ...item, date_cols:[], money_cols:[7,8,9,10,11,13,14], number_cols:[3,4,5,16], percent_cols:[6,12,15],
+    headers:["Mã voucher","Chương trình","Phạm vi","Lượt đặt","Đã giao","Đã hủy","Tỷ lệ giao","Tiền hàng","Tiền giảm",
+      "Doanh số sau giảm","Bình quân mỗi đơn","Chênh lệch","Giảm thực tế","Giá vốn","Lợi nhuận gộp","Biên gộp","Dòng thiếu giá vốn"],
+    group_headers:[{start:3,end:6,label:"ĐƠN ĐẶT"},{start:7,end:12,label:"ĐÃ GIAO"},{start:13,end:16,label:"LÃI GỘP ĐƠN ĐÃ GIAO"}],
+    rows:[["BOOK","Sách","Mặt hàng",1,1,0,100,100000,20000,80000,80000,null,20,90000,-10000,-12.5,0],
+          ["SALE","Tết","Toàn đơn",1,1,0,100,200000,20000,180000,180000,null,10,null,null,null,1]],
+    sum_cols:[3,4,5,7,8,9,13,14,16], totals:{3:2,4:2,5:0,7:300000,8:40000,9:260000,13:null,14:null,16:1},
+  };
+  await page.route("**/api/v1/reports", route=>route.fulfill({json:{groups:[{title:"Shop",items:[item]}]}}));
+  await page.route(url=>url.pathname==="/api/v1/reports/voucher", route=>route.fulfill({json:data}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  await expect(page.locator(".report-pending")).toContainText("1 dòng thiếu giá vốn");
+  await expect(page.locator(".report-summary dd").last()).toHaveText("—");
+  await expect(page.locator(".report-table tbody tr").first()).toContainText("-10.000 đ");
+  await expect(page.locator(".report-table tfoot td").nth(14)).toHaveText("—");
+  await expect(page.locator(".report-table tfoot td").nth(9)).toHaveText("260.000 đ");
+  const code = page.locator(".report-table tbody td").first();
+  const before = await code.evaluate(el => el.getBoundingClientRect().left);
+  await page.locator(".report-table-scroll").evaluate(el => el.scrollLeft = el.scrollWidth);
+  expect(Math.abs(await code.evaluate(el => el.getBoundingClientRect().left) - before)).toBeLessThan(2);
 });

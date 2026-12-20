@@ -136,6 +136,33 @@ class PromotionRouteTests(unittest.TestCase):
                 promotions.PromotionCreate(name="Sách", discount_rate=10, minimum_subtotal=invalid,
                                            start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1))
 
+    def test_max_discount_is_strict_and_returned_on_listing_and_detail(self):
+        for invalid in (-1, 10.5, True, 10**13):
+            with self.assertRaises(ValidationError):
+                promotions.PromotionCreate(name="Sách", discount_rate=10, max_discount=invalid,
+                                           start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1))
+        service = FakePromotionService()
+        service.row += ("SAVE", "shop", 300000, True, 60000, 100, 3000000, 2, Decimal("105000.00"))
+        with patch.object(promotions, "_service", return_value=service):
+            self.assertEqual(promotions.list_promotions("", False, make_context())["items"][0]["max_discount"], 60000)
+            item = promotions.get_promotion(service.row[0], make_context())["item"]
+            self.assertEqual((item["max_discount"], item["usage_limit"], item["budget"]), (60000, 100, 3000000))
+            self.assertEqual((item["usage_count"], item["discount_committed"]), (2, 105000))
+
+    def test_exhausted_codes_are_visible_to_managers_but_not_marked_active(self):
+        base = FakePromotionService().row + ("SUMMER", "shop", 0, True, 60000)
+        self.assertEqual(promotions._promotion(base + (1, 0, 1, 25000))["trangthai"], "Hết lượt")
+        self.assertEqual(promotions._promotion(base + (0, 25000, 1, 25000))["trangthai"], "Hết ngân sách")
+        self.assertEqual(promotions._promotion(base + (1, 25000, 0, 0))["trangthai"], "Đang áp dụng")
+
+    def test_limit_and_budget_reject_invalid_amounts(self):
+        for field, upper in (("usage_limit", 2**31), ("budget", 10**13)):
+            for value in (-1, 1.5, True, upper):
+                with self.assertRaises(ValidationError):
+                    promotions.PromotionCreate(name="Sách", discount_rate=10, scope="shop", voucher_code="SAVE",
+                                               start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1),
+                                               **{field: value})
+
     def test_get_maps_inactive_promotion_status(self):
         row = (
             "KM000001", "Khuyến mãi cũ", Decimal("10.00"),

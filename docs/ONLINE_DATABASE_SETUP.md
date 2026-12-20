@@ -5,7 +5,7 @@ Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Serv
 ## Nâng cấp BookHub Online đang chạy
 
 1. Sao lưu CSDL, tạm dừng ứng dụng và mở SSMS bằng tài khoản quản trị.
-2. Chạy [scripts/upgrade_shop_vouchers.sql](../scripts/upgrade_shop_vouchers.sql) trên `CSDLQLNHASACH`. Tệp bổ sung phạm vi, mã Shop, giá trị đơn tối thiểu và chi tiết voucher. Các chương trình cũ giữ phạm vi tại quầy và ngưỡng 0 đ. Có thể chạy lại.
+2. Chạy [scripts/upgrade_shop_vouchers.sql](../scripts/upgrade_shop_vouchers.sql) trên `CSDLQLNHASACH`. Chạy lại cả khi đã có voucher để thêm trần giảm mỗi đơn, giới hạn lượt và ngân sách. Hạn mức mới mặc định bằng 0 (không giới hạn). Mã, ngưỡng tiền và phạm vi hiện có được giữ nguyên.
 3. Chạy [database/sql_objects.sql](../database/sql_objects.sql) rồi cập nhật API, Admin và Shop cùng phiên bản. Dùng cửa sổ SSMS mới nếu lần chạy trước bị dừng do thiếu lược đồ.
 4. Kiểm tra tài khoản quản lý mở được khuyến mãi cũ, báo cáo và danh sách mặt hàng. Quầy chỉ nhận giảm toàn hóa đơn. Đối chiếu [ví dụ thanh toán](VOUCHERS.md) trên môi trường thử.
 

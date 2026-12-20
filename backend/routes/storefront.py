@@ -1463,7 +1463,8 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
     cart["subtotal"] -= discount.total
     result = ghn.quote(config, payload, cart, session_hash, measured=measured, discounts=discount.lines)
     if discount.promotion:
-        result.update(voucher_code=payload.voucher_code, discount=discount.total, line_discounts=discount.lines)
+        result.update(voucher_code=payload.voucher_code, discount=discount.total,
+                      line_discounts=discount.lines, max_discount=discount.max_discount)
     return result
 
 

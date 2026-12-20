@@ -78,6 +78,17 @@ class KhuyenMaiService:
         minimum = data.get("minimum_subtotal", 0)
         if type(minimum) is not int or not 0 <= minimum <= 9_999_999_999_999:
             raise ValueError("Giá trị đơn tối thiểu phải là số đồng nguyên không âm.")
+        maximum = data.get("max_discount", 0)
+        if type(maximum) is not int or not 0 <= maximum <= 9_999_999_999_999:
+            raise ValueError("Mức giảm tối đa phải là số đồng nguyên không âm.")
+        limit = data.get("usage_limit", 0)
+        if type(limit) is not int or not 0 <= limit <= 2_147_483_647:
+            raise ValueError("Số lượt dùng phải là số nguyên không âm.")
+        budget = data.get("budget", 0)
+        if type(budget) is not int or not 0 <= budget <= 9_999_999_999_999:
+            raise ValueError("Ngân sách phải là số đồng nguyên không âm.")
+        if (maximum or limit or budget) and scope not in {"shop", "items"}:
+            raise ValueError("Chỉ mã dành riêng cho Shop được đặt hạn mức.")
         voucher = (data.get("voucher_code") or "").strip().upper() or None
         items = data.get("items") or []
         if scope not in {"pos", "shop", "both", "items"}:
@@ -97,7 +108,8 @@ class KhuyenMaiService:
             raise ValueError("Chỉ voucher mặt hàng được chọn sản phẩm.")
         return {
             "scope": scope, "voucher_code": voucher, "items": items,
-            "minimum_subtotal": minimum,
+            "minimum_subtotal": minimum, "max_discount": maximum,
+            "usage_limit": limit, "budget": budget,
             "name": name,
             "discount_rate": rate,
             "start_at": start_at,

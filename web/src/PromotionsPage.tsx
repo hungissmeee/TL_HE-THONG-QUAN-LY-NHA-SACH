@@ -14,6 +14,11 @@ type Scope = keyof typeof scopes;
 type Promotion = {
   scope?: Scope;
   minimum_subtotal?: number;
+  max_discount?: number;
+  usage_limit?: number;
+  budget?: number;
+  usage_count?: number;
+  discount_committed?: number;
   used?: boolean;
   voucher_code?: string;
   items?: VoucherLine[];
@@ -72,7 +77,11 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
   const [error, setError] = useState("");
   const [name, setName] = useState(editing?.tenkm || "");
   const [minimum, setMinimum] = useState(String(editing?.minimum_subtotal || ""));
+  const [maximum, setMaximum] = useState(String(editing?.max_discount || ""));
+  const [limit, setLimit] = useState(String(editing?.usage_limit || ""));
+  const [budget, setBudget] = useState(String(editing?.budget || ""));
   const [scope, setScope] = useState<Scope>(editing?.scope || "pos");
+  const shopOnly = scope === "shop" || scope === "items";
   const [voucher, setVoucher] = useState(editing?.voucher_code || "");
   const [lines, setLines] = useState<VoucherLine[]>(editing?.items || []);
   const [rate, setRate] = useState(String(editing?.tylegiam || 0));
@@ -108,7 +117,9 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       await apiRequest(editing ? "/api/v1/promotions/" + encodeURIComponent(code) : "/api/v1/promotions", {
         method: editing ? "PUT" : "POST",
         body: JSON.stringify({ name: cleanName, discount_rate: numericRate.toFixed(2), start_at: startAt, end_at: endAt,
-          scope, minimum_subtotal: Number(minimum), voucher_code: scope === "pos" ? null : voucher.trim(), items: scope === "items" ? items : [] }),
+          scope, minimum_subtotal: Number(minimum), max_discount: shopOnly ? Number(maximum) : 0,
+          usage_limit: shopOnly ? Number(limit) : 0, budget: shopOnly ? Number(budget) : 0,
+          voucher_code: scope === "pos" ? null : voucher.trim(), items: scope === "items" ? items : [] }),
       });
       onSaved();
     } catch (reason) {
@@ -134,9 +145,30 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
           placeholder="Để trống nếu không giới hạn" onChange={e => setMinimum(e.target.value)}/>
         <small>{Number(minimum) > 0 ? "Áp dụng từ " + Number(minimum).toLocaleString("vi-VN") + " đ tiền hàng trước giảm, chưa tính phí giao." : "Để trống hoặc nhập 0 để áp dụng cho mọi giá trị đơn."}</small>
       </label>
+      {shopOnly ? <fieldset className="voucher-limits">
+        <legend>Hạn mức voucher Shop</legend>
+        <label>Giảm tối đa mỗi đơn (đ)
+          <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={maximum}
+            placeholder="Không giới hạn" onChange={e => setMaximum(e.target.value)}/>
+        </label>
+        <label>Tổng số lượt dùng
+          <input type="number" min={0} step={1} max={2147483647} inputMode="numeric" value={limit}
+            placeholder="Không giới hạn" onChange={e => setLimit(e.target.value)}/>
+        </label>
+        <label>Ngân sách chương trình (đ)
+          <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={budget}
+            placeholder="Không giới hạn" onChange={e => setBudget(e.target.value)}/>
+        </label>
+        <small>Để trống hoặc nhập 0 nếu không giới hạn. Đơn đã hủy được trả lại lượt và ngân sách.</small>
+        {Number(maximum) > 0 && <small>Tổng tiền giảm không vượt quá {Number(maximum).toLocaleString("vi-VN")} đ cho cả đơn.</small>}
+        {Number(budget) > 0 && <small>Với ngân sách {Number(budget).toLocaleString("vi-VN")} đ, Shop chỉ nhận mã khi còn đủ tiền giảm cho đơn.</small>}
+      </fieldset> : [maximum, limit, budget].some(value => Number(value) > 0) && <p className="supplier-filter" role="status">
+        Khi lưu với phạm vi này, chương trình sẽ bỏ các hạn mức riêng của Shop.
+      </p>}
       <label>Thời gian bắt đầu (giờ Việt Nam) *<input type="datetime-local" step="1" value={startAt} onChange={event => setStartAt(event.target.value)} required/></label>
       <label>Thời gian kết thúc (giờ Việt Nam) *<input type="datetime-local" step="1" value={endAt} onChange={event => setEndAt(event.target.value)} required/></label>
       </>}
+      {scope === "items" && Number(maximum) > 0 && <p className="supplier-filter">Giá từng món dưới đây tính trước khi áp dụng giới hạn {Number(maximum).toLocaleString("vi-VN")} đ cho cả đơn.</p>}
       {scope === "items" && <VoucherProducts lines={lines} onChange={setLines}/>}
       <p className="supplier-filter">{scope === "items" ? "Chỉ áp dụng trên Shop. Điều chỉnh có hiệu lực cho lần đặt tiếp theo, giữ nguyên các đơn đã đặt." :
         scope === "pos" ? "Giảm trên toàn hóa đơn tại quầy. Sau khi phát sinh hóa đơn, chỉ được đổi tên." :
@@ -196,12 +228,26 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdi
     ["Kết thúc", formatDateTime(promotion.ngaykt)],
     ["Trạng thái", promotion.trangthai],
   ];
+  if (promotion.scope === "items" || promotion.scope === "shop") {
+    const uses = (promotion.usage_count ?? 0).toLocaleString("vi-VN");
+    const committed = (promotion.discount_committed ?? 0).toLocaleString("vi-VN");
+    fields.push(
+      ["Giảm tối đa mỗi đơn", promotion.max_discount ? promotion.max_discount.toLocaleString("vi-VN") + " đ" : "Không giới hạn"],
+      ["Lượt đã dùng", uses + (promotion.usage_limit ? " / " + promotion.usage_limit.toLocaleString("vi-VN") : " · Không giới hạn")],
+      ["Ngân sách đã dùng", committed + " đ" + (promotion.budget ? " / " + promotion.budget.toLocaleString("vi-VN") + " đ" : " · Không giới hạn")],
+    );
+  }
   return <Modal title="Chi tiết chương trình khuyến mãi" onClose={onClose}>
-    <div className="detail-content">
+    <div className="detail-content voucher-overview">
       {error&&<div className="business-error" role="alert"><AlertCircle size={15}/>{error}</div>}
       <div className="detail-grid">
         {fields.map(([label, value]) => <div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
       </div>
+      {!!(promotion.usage_limit || promotion.budget) && <p className="muted">
+        Đã tính đơn chờ xử lý và đã loại các đơn hủy.
+        {!!promotion.usage_limit && (promotion.usage_count ?? 0) >= promotion.usage_limit && " Đã hết lượt sử dụng."}
+        {!!promotion.budget && (promotion.discount_committed ?? 0) >= promotion.budget && " Đã hết ngân sách."}
+      </p>}
       {promotion.used && <p className="muted">Đã có chứng từ. Chỉ có thể đổi tên{promotion.scope === "items" ? " và điều chỉnh các mặt hàng chưa được giảm bằng mã này" : ""}.</p>}
       {promotion.items && <div className="voucher-detail">
         {promotion.items.map(l => <div key={l.product_code}>{l.product_code} · {l.name} <strong>−{Number(l.value).toLocaleString("vi-VN")}{l.kind === "percent" ? "%" : " đ/món"}</strong>{l.locked && " · Đã dùng mã"}</div>)}
@@ -343,9 +389,11 @@ export function PromotionsPage() {
               : sorted.length === 0 ? <tr><td colSpan={6} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
               : sorted.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
                 <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}<small className="voucher-code">{scopes[item.scope || "pos"]}{item.voucher_code && " · " + item.voucher_code}</small>
-                  {!!item.minimum_subtotal && <small className="voucher-code">Đơn từ {item.minimum_subtotal.toLocaleString("vi-VN")} đ</small>}</td><td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}</td>
+                  {!!item.minimum_subtotal && <small className="voucher-code">Đơn từ {item.minimum_subtotal.toLocaleString("vi-VN")} đ</small>}</td>
+                <td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}
+                  {!!item.max_discount && <small className="voucher-code">Tối đa {item.max_discount.toLocaleString("vi-VN")} đ/đơn</small>}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
-                <td><span className={"supplier-status " + (item.is_deleted ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
+                <td><span className={"supplier-status " + (item.is_deleted || item.trangthai.startsWith("Hết ") ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
               </tr>)}
           </tbody>
         </table>

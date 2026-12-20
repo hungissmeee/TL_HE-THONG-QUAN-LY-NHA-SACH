@@ -15,7 +15,7 @@ class ShopVoucherTests(unittest.TestCase):
         cart = {code: (Decimal("10005"), 1) for code in ("C", "A", "B")}
         for scope in ("shop", "both"):
             cursor = Mock()
-            cursor.fetchall.return_value = [("KM1", Decimal("10"), scope, None, None, None, 0)]
+            cursor.fetchall.return_value = [("KM1", Decimal("10"), scope, None, None, None, 0, 0, None, None)]
             discount = apply_voucher(cursor, "GIO10", cart)
             self.assertEqual(discount.total, 3002)
             self.assertEqual(discount.lines, {"A": 1001, "B": 1000, "C": 1001})
@@ -25,8 +25,8 @@ class ShopVoucherTests(unittest.TestCase):
         cart = {"A": (Decimal("10001"), 3), "B": (Decimal("20000"), 2), "C": (Decimal("50000"), 1)}
         cursor = Mock()
         cursor.fetchall.return_value = [
-            ("KM1", 0, "items", "A", "percent", Decimal("50"), 0),
-            ("KM1", 0, "items", "B", "amount", Decimal("3000"), 0),
+            ("KM1", 0, "items", "A", "percent", Decimal("50"), 0, 0, None, None),
+            ("KM1", 0, "items", "B", "amount", Decimal("3000"), 0, 0, None, None),
         ]
         discount = apply_voucher(cursor, "SACH", cart)
         self.assertEqual(discount.lines, {"A": 15002, "B": 6000})
@@ -40,7 +40,7 @@ class ShopVoucherTests(unittest.TestCase):
         lines = {"A": (Decimal("20000"), 1)}
         self.assertEqual(apply_voucher(cursor, None, lines).total, 0)
         cursor.execute.assert_not_called()
-        for rules in ([], [("KM1", 0, "items", None, None, None, 0)], [("KM2", 5, "pos", None, None, None, 0)]):
+        for rules in ([], [("KM1", 0, "items", None, None, None, 0, 0, None, None)], [("KM2", 5, "pos", None, None, None, 0, 0, None, None)]):
             cursor.fetchall.return_value = rules
             with self.assertRaises(HTTPException) as exc:
                 apply_voucher(cursor, "SACH", lines)
@@ -49,13 +49,47 @@ class ShopVoucherTests(unittest.TestCase):
     def test_inclusive_minimum_applies_to_all_merchandise_before_discount(self):
         cursor = Mock()
         for scope in ("items", "shop", "both"):
-            cursor.fetchall.return_value = [("KM1", Decimal(10), scope, "A", "amount", Decimal(10000), 300000)]
+            cursor.fetchall.return_value = [("KM1", Decimal(10), scope, "A", "amount", Decimal(10000), 300000, 0, None, None)]
             cart = {"A": (Decimal(125000), 2)}
             with self.assertRaises(HTTPException) as exc:
                 apply_voucher(cursor, "SACH", cart)
             self.assertIn("Mua thêm 50.000 đ", exc.exception.detail)
             cart["B"] = Decimal(50000), 1
             self.assertEqual(apply_voucher(cursor, "SACH", cart).total, 20000 if scope == "items" else 30000)
+
+    def test_cap_is_once_per_basket_and_only_applies_to_eligible_lines(self):
+        cart = {"A": (Decimal(100000), 2), "B": (Decimal(40000), 1), "C": (Decimal(60000), 1)}
+        cursor = Mock()
+        rules = [
+            ("KM", 0, "items", "A", "percent", Decimal(20), 300000, 30001, None, None),
+            ("KM", 0, "items", "B", "amount", Decimal(10000), 300000, 30001, None, None),
+        ]
+        for order in (rules, rules[::-1]):
+            cursor.fetchall.return_value = order
+            discount = apply_voucher(cursor, "BOOK", cart)
+            self.assertEqual(discount.max_discount, 30001)
+            self.assertEqual(discount.total, 30001)
+            self.assertEqual(discount.lines, {"A": 24001, "B": 6000})
+
+    def test_whole_order_cap_handles_equal_remainders_and_preserves_smaller_discounts(self):
+        cursor = Mock()
+        cart = {code: (Decimal(100000), 1) for code in ("C", "B", "A")}
+        for cap, expected in [(1, {"A": 1}), (2, {"A": 1, "B": 1}),
+                              (45000, dict.fromkeys(cart, 15000)), (60000, dict.fromkeys(cart, 15000))]:
+            cursor.fetchall.return_value = [("KM", Decimal(15), "shop", None, None, None, 300000, cap, None, None)]
+            self.assertEqual(apply_voucher(cursor, "CART", cart).lines, expected)
+
+    def test_limits_use_the_capped_amount_and_never_reduce_the_promised_discount(self):
+        cursor = Mock()
+        cart = {"A": (Decimal(100000), 1)}
+        rule = ("KM", Decimal(15), "shop", None, None, None, 0, 10000)
+        cursor.fetchall.return_value = [(*rule, 1, 10000)]
+        self.assertEqual(apply_voucher(cursor, "SAVE", cart).total, 10000)
+        for units, budget in ((0, None), (1, 9999), (None, 0)):
+            cursor.fetchall.return_value = [(*rule, units, budget)]
+            with self.assertRaises(HTTPException) as error:
+                apply_voucher(cursor, "SAVE", cart)
+            self.assertEqual(error.exception.status_code, 409)
 
     def test_invalid_or_duplicate_item_rules_are_rejected(self):
         rule = {"product_code": "SP1", "kind": "percent", "value": 20}
