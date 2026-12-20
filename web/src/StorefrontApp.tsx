@@ -1585,7 +1585,6 @@ function StorefrontApp(){
               </div>}
               <strong className="product-detail-price">{money(detail.price)}</strong>
               <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · "+detail.stock_quantity+" sản phẩm":"Tạm hết hàng"}</span>
-              {inCart>0&&<a className="shop-text-button" href="/cart">Đã có {inCart} trong giỏ · Xem giỏ hàng <ChevronRight size={15}/></a>}
               {!cart&&cartFailed&&<div className="shop-inline-error">Chưa tải được giỏ hàng. {retryPage}</div>}
               {addLimit>0?<div className="product-purchase-row">
                 <div className="product-detail-quantity"><span>Số lượng</span>

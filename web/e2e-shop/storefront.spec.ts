@@ -333,6 +333,8 @@ test("quantity entry respects stock and cart edits commit once without deleting 
   await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
   await expect(quantity).toHaveAttribute("max","5");
   expect(state.getCart().item_count).toBe(3);
+  await expect(page.locator(".product-detail-info")).not.toContainText("Xem giỏ hàng");
+  await expect(page.locator(".shop-cart-link")).toHaveAccessibleName("Giỏ hàng (3)");
   await page.locator(".shop-cart-link").click();
   const input=page.getByRole("spinbutton",{name:"Số lượng "+product.name});
   await input.fill("");
@@ -385,6 +387,7 @@ test("product and cart quantities can exceed 50 up to the available stock",async
   const amount=page.getByRole("spinbutton",{name:"Số lượng sản phẩm"});
   await expect(page.locator(".product-detail-quantity>span")).toHaveText("Số lượng");
   await expect(amount).toHaveAttribute("max","105");
+  await expect(page.locator('.product-detail-info a[href="/cart"]')).toHaveCount(0);
   await amount.fill("75");
   await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
   await expect(amount).toHaveAttribute("max","30");
