@@ -1590,17 +1590,23 @@ function StorefrontApp(){
               {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
               {detailGroup&&<div className="product-options" role="group" aria-label="Phiên bản" aria-busy={loading}>
                 <span>Phiên bản</span>
-                <div className="product-variants">
-                  {detailGroup.items.map(item=><button type="button" key={item.product_code}
-                    aria-pressed={item.product_code===detail.product_code} disabled={busy||loading}
-                    title={item.name+" · "+money(item.price)} onClick={()=>void selectVariant(item)}>
-                    {item.is_book
-                      ? <Cover book={{code:item.product_code,name:item.name,image:item.image_url}}/>
-                      : <img src={productImageUrl(item.product_code,item.image_url)} alt="" loading="lazy"
-                          onError={handleProductImageError}/>}
-                    <span>{variantLabel(item.name,detailGroup.name)}{item.stock_quantity<=0&&<small>Hết hàng</small>}</span>
-                    {item.product_code===detail.product_code&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
-                  </button>)}
+                <div className={detailGroup.items.every(item=>item.is_book)?"product-variants product-volumes":"product-variants"}>
+                  {detailGroup.items.map(item=>{
+                    const label=variantLabel(item.name,detailGroup.name);
+                    const soldOut=item.stock_quantity<=0;
+                    const selected=item.product_code===detail.product_code;
+                    return <button type="button" key={item.product_code}
+                      aria-pressed={selected} disabled={busy||loading}
+                      aria-label={soldOut?label+" · Hết hàng":undefined}
+                      className={item.is_book&&soldOut?"volume-sold-out":undefined}
+                      title={item.name+" · "+money(item.price)+(soldOut?" · Hết hàng":"")}
+                      onClick={()=>void selectVariant(item)}>
+                      {!item.is_book&&<img src={productImageUrl(item.product_code,item.image_url)} alt="" loading="lazy"
+                        onError={handleProductImageError}/>}
+                      <span>{label}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
+                      {!item.is_book&&selected&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
+                    </button>;
+                  })}
                 </div>
               </div>}
               <strong className="product-detail-price">{money(detail.price)}</strong>

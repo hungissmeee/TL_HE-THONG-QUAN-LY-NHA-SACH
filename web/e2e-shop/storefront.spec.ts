@@ -2152,12 +2152,15 @@ test("a manual group shows one card and adds the chosen product at its own price
   const first=picker.getByRole("button",{name:/^Tập 1/});
   const second=picker.getByRole("button",{name:"Tập 2",exact:true});
   await expect(first).toHaveAttribute("aria-pressed","true");
-  await expect(second.locator("img")).toHaveAttribute("src","/assets/products/second.webp");
+  await expect(picker.locator("img, .poll-cover, svg")).toHaveCount(0);
+  await expect(first).toHaveAccessibleName("Tập 1 · Hết hàng");
+  await expect(first).toHaveText("Tập 1");
   await expect(page.getByText("Tạm hết hàng")).toBeVisible();
   await expect(page.locator(".product-description")).toHaveText(group.description);
   await expect(page.getByText(detail.description)).toHaveCount(0);
   await second.click();
   await expect(second).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".product-main-image img")).toHaveAttribute("src","/assets/products/second.webp");
   await expect(page).toHaveURL(new RegExp(group.items[1].url+"$"));
   await expect(page.locator(".product-detail-info h1")).toHaveText("YuruCamp - Tập 2");
   await expect(page.locator(".product-description")).toHaveText(group.description);
@@ -2175,6 +2178,7 @@ test("an empty group description never falls back to a member description", asyn
   await page.route("**/api/v1/storefront"+otherProduct.url,route=>route.fulfill({json:{item:{...otherDetail,group}}}));
   await page.goto(otherProduct.url);
   await expect(page.getByRole("group",{name:"Phiên bản"})).toBeVisible();
+  await expect(page.locator(".product-variants button img")).toHaveCount(1);
   await expect(page.locator(".product-description")).toHaveCount(0);
   await expect(page.getByText(otherDetail.description)).toHaveCount(0);
 });
@@ -2246,10 +2250,32 @@ test("variant buttons remove the normalized group and preserve the original suff
   }}));
   await page.goto(product.url);
   const picker=page.getByRole("group",{name:"Phiên bản"});
-  await expect(picker.locator("button > span:not(.poll-cover)")).toHaveText([
+  await expect(picker.getByRole("button")).toHaveText([
     "Tập 02","Ngoại truyện","Tập 3","Hành trình mới",name,
   ]);
   await expect(page.locator(".product-detail-info h1")).toHaveText(titles[0]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("volume options wrap into compact text-only rows on mobile", async ({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:360,height:780});
+  const items=Array.from({length:45},(_,i)=>({
+    ...detail,product_code:"SP"+i,name:"Bộ truyện - Tập "+String(i+1).padStart(2,"0")+" (2026)",
+    stock_quantity:i===5?0:3,is_book:true,
+  }));
+  const group={name:"Bộ truyện",description:null,items};
+  await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...items[0],group}}}));
+  await page.goto(product.url);
+  const picker=page.getByRole("group",{name:"Phiên bản"});
+  const buttons=picker.getByRole("button");
+  await expect(buttons).toHaveCount(45);
+  await expect(buttons.first()).toHaveText("Tập 01 (2026)");
+  await expect(buttons.nth(5)).toHaveAccessibleName("Tập 06 (2026) · Hết hàng");
+  await expect(picker.locator("img, svg, .poll-cover")).toHaveCount(0);
+  const tops=await buttons.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+  expect(tops[2]).toBe(tops[0]);
+  expect(tops[3]).toBeGreaterThan(tops[0]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
