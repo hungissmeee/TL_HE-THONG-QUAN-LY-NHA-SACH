@@ -86,7 +86,6 @@ type OnlineOrderDetail = {
     receiver_email: string | null;
     province: string;
     ward: string;
-    district: string;
     address: string;
     note: string | null;
     cancellation_reason?: string | null;
@@ -578,8 +577,9 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     }
   }
 
-  async function handleGhn(action: "preview" | "create" | "recover" | "sync" | "return", shipmentId?: number) {
+  async function handleGhn(action: "prepare" | "preview" | "create" | "recover" | "sync" | "return", shipmentId?: number) {
     if (!detail || saving) return;
+    if (action === "prepare" && !window.confirm("Gửi địa chỉ đơn cũ cho GHN để kiểm tra tuyến? Khách vẫn trả đúng tổng đã đặt. Bước này chưa tạo vận đơn.")) return;
     const command = action === "return";
     if (command) {
       const environment = detail.ghn?.environment === "production" ? "Đơn thật" : "Thử nghiệm";
@@ -588,7 +588,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
     if (action === "create" && detail.ghn?.environment === "production" &&
         !window.confirm("Xác nhận thông số kiện hàng và gửi yêu cầu lấy hàng thật cho GHN?")) return;
     const orderCode = detail.header.order_code;
-    const suffix = action === "recover" ? "/" + action : action === "create" || action === "preview"
+    const suffix = action === "prepare" || action === "recover" ? "/" + action : action === "create" || action === "preview"
       ? (action === "preview" ? "/preview" : "") + "?previous_shipment_id=" + (detail.shipments[0]?.id ?? 0)
       : "/" + shipmentId + "/" + action;
     setSaving(true);
@@ -604,7 +604,8 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         setNotice("GHN báo cước dự kiến " + formatMoney(result.carrier_fee) + " cho " + orderCode + ". Chưa tạo vận đơn. Tổng tiền khách trả giữ nguyên.");
         return;
       }
-      setNotice(action === "recover" ? "Đã khôi phục mã và trạng thái vận đơn từ GHN." :
+      setNotice(action === "prepare" ? "Đã kiểm tra tuyến GHN. Cước dự kiến " + formatMoney(result.carrier_fee ?? 0) :
+        action === "recover" ? "Đã khôi phục mã và trạng thái vận đơn từ GHN." :
         action === "create" ? "Đã tạo vận đơn GHN." :
         result.pending_sync ? "GHN đã nhận yêu cầu. Đang chờ đồng bộ, không cần gửi lại." :
         action === "return" ? "GHN đã nhận yêu cầu trả hàng. Chờ hàng về trước khi kiểm nhận." :
@@ -980,7 +981,6 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                     {[
                       detail.header.address,
                       detail.header.ward,
-                      detail.header.district,
                       detail.header.province,
                     ]
                       .filter(Boolean)
@@ -1016,6 +1016,17 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
               ))}
 
               <h3>Vận đơn và theo dõi giao hàng</h3>
+              {!detail.ghn && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
+                !detail.shipments.length && (
+                  <section className="online-shipment-card">
+                    <b>Đơn cũ chưa có thông tin GHN</b>
+                    <p>Quản lý cần kiểm tra tuyến trước khi gửi hàng. Tổng tiền khách đã đặt được giữ nguyên.</p>
+                    {detail.permissions.can_manage &&
+                      <button className="primary-button" disabled={saving} onClick={() => void handleGhn("prepare")}>
+                        Chuẩn bị giao qua GHN
+                      </button>}
+                  </section>
+              )}
               {detail.ghn && (
                 <section className="online-shipment-card">
                   <b>Giao Hàng Nhanh {detail.ghn.environment === "staging" ? "· Thử nghiệm" : "· Đơn thật"}</b>

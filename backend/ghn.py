@@ -1,4 +1,4 @@
-"""GHN three-level addresses, single-parcel quotes and shipment API."""
+"""GHN two-level addresses, single-parcel quotes and shipment API."""
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +9,7 @@ import os
 import re
 import time
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
 
@@ -42,6 +42,8 @@ OPERATIONS = {
     "/master-data/province": "tra tỉnh/thành ba cấp",
     "/master-data/district": "tra quận/huyện",
     "/master-data/ward": "tra phường/xã ba cấp",
+    "/v3/master-data/province/all": "tra tỉnh/thành",
+    "/v3/master-data/ward/all-by-province-id": "tra phường/xã",
     SERVICES_PATH: "kiểm tra dịch vụ theo tuyến",
     FEE_PATH: "tính phí",
     CREATE_PATH: "tạo vận đơn",
@@ -175,9 +177,9 @@ def _rejection(path, status, result) -> tuple[int, str]:
         return 422, f"GHN từ chối số điện thoại khi {action}. Kiểm tra số liên hệ của kho và người nhận."
     if code in ("SEND_WARD_IS_INVALID", "RECEIVE_WARD_IS_INVALID"):
         return 422, (f"GHN chưa xác định được phường/xã trên tuyến này khi {action}. "
-                     "Kiểm tra quận/huyện, phường/xã và địa chỉ chi tiết. Nếu đã đúng, vui lòng liên hệ nhà sách.")
+                     "Kiểm tra phường/xã và địa chỉ chi tiết. Nếu đã đúng, vui lòng liên hệ nhà sách.")
     if code == "WARD_IS_INVALID":
-        return 422, f"GHN chưa xác định được tuyến khi {action}. Kiểm tra số nhà, đường, phường/xã và quận/huyện (WARD_IS_INVALID)."
+        return 422, f"GHN chưa xác định được tuyến khi {action}. Kiểm tra số nhà, đường và phường/xã (WARD_IS_INVALID)."
     if code == "ROUTE_NOT_FOUND_SERVICE":
         return 422, f"GHN không có tuyến phù hợp khi {action}. Hãy kiểm tra địa chỉ giao hàng."
     if code == "SERVICE_NOT_FOUND_CONFIG_FEE":
@@ -310,87 +312,124 @@ def shops_for_account(config: Account, *, budget: FeeBudget | None = None):
         raise InvalidResponse("Chưa kiểm tra hết danh sách cửa hàng. Hãy đối chiếu Shop ID trên GHN.")
 
 
-@lru_cache(maxsize=256)
-def _catalog(config: Config, level: str, parent: int | None, hour: int):
-    """Read a single GHN three-level catalog, scoped to its parent and account."""
-    parent_key = {"province": None, "district": "ProvinceID", "ward": "DistrictID"}[level]
-    query = None if level == "province" else {
-        "province_id" if level == "district" else "district_id": parent
-    }
+def _catalog_rows(config: Config, province: int | None):
+    """Page through GHN v3 before filtering disabled records or checking parents."""
+    path = "/v3/master-data/" + ("ward/all-by-province-id" if province else "province/all")
+    for offset in range(0, 4000, 200):
+        params = {"offset": offset, "limit": 200}
+        if province:
+            params["province_id"] = province
+        page = request(config, path, query=params)
+        yield from page
+        if len(page) < 200:
+            return
+    raise InvalidResponse()
+
+
+@lru_cache(maxsize=80)
+def _catalog(config: Config, province: int | None, hour: int):
     rows = []
     seen = set()
-    data = request(config, "/master-data/" + level, query=query)
-    empty_reason = "NO_DELIVERY" if data else "EMPTY_CATALOG"
-    for row in data:
-        if (parent_key and row.get(parent_key, parent) != parent) or type(row.get("Status", 1)) is not int:
-            empty_reason = "INVALID_REGION"
+    for row in _catalog_rows(config, province):
+        if row.get("status") != 1 or (province and row.get("parent_id") != province):
             continue
-        if row.get("Status", 1) != 1:
-            continue
-        if parent_key and row.get("SupportType") not in (2, 3):
-            if row.get("SupportType") not in (0, 1):
-                empty_reason = "INVALID_REGION"
-            continue
-        key = row.get("WardCode" if level == "ward" else level.title() + "ID")
-        if level == "ward":
-            valid = isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", key) and key.strip("0")
-        else:
-            valid = type(key) is int and 0 < key <= 2147483647
-        name = row.get(level.title() + "Name")
+        key, name = row.get("_id"), row.get("name")
+        # Use the same unpadded name for quotes, the address book and SQL.
         name = name.strip() if isinstance(name, str) else ""
-        if (not valid or key in seen or not name or not name.isprintable()
-                or len(name.encode("utf-16-le")) > (200 if level == "province" else 240)):
-            raise InvalidResponse("Danh mục địa chỉ GHN trả về mã hoặc tên không hợp lệ.", reason="INVALID_REGION")
+        try:
+            name_bytes = len(name.encode("utf-16-le"))
+        except UnicodeEncodeError:
+            raise InvalidResponse("Tên địa giới GHN không hợp lệ.") from None
+        if (type(key) is not int or not 0 < key <= 2147483647 or key in seen
+                or not name or name_bytes > (240 if province else 200)):
+            raise InvalidResponse("Danh mục địa chỉ GHN trả về mã hoặc tên không hợp lệ.")
         seen.add(key)
         rows.append({"_id": key, "name": name})
     if not rows:
-        raise InvalidResponse("GHN chưa trả về địa chỉ hỗ trợ giao hàng. Vui lòng thử lại.", reason=empty_reason)
+        # Do not cache a transient empty response for the rest of the hour.
+        raise InvalidResponse("GHN chưa trả về địa chỉ đang hoạt động. Vui lòng thử lại.")
     return rows
 
 
-def _by_id(rows, key):
-    for row in rows:
-        if row["_id"] == key and type(row["_id"]) is type(key):
-            return row
-    raise HTTPException(422, "Tỉnh/thành, quận/huyện hoặc phường/xã không hợp lệ. Vui lòng chọn lại địa chỉ.")
+def inspect_wards(config: Config, province_name: str):
+    """Diagnostic only. Resolve the province from GHN, then read all its public rows."""
+    province = _match(regions(config), province_name, province=True)
+    rows = list(_catalog_rows(config, province["_id"]))
+    if not rows:
+        raise InvalidResponse("GHN không trả về phường/xã cho tỉnh đã chọn.")
+    return province, rows
 
 
-def regions(config: Config, province_id: int | None = None, district_id: int | None = None):
+def regions(config: Config, province_id: int | None = None) -> list[dict]:
+    """Only expose active GHN IDs and canonical names. Never query an arbitrary parent."""
     hour = int(time.time()) // 3600
-    provinces = _catalog(config, "province", None, hour)
-    if province_id is None and district_id is None:
-        return provinces
-    _by_id(provinces, province_id)
-    districts = _catalog(config, "district", province_id, hour)
-    if district_id is None:
-        return districts
-    _by_id(districts, district_id)
-    return _catalog(config, "ward", district_id, hour)
+    if province_id is not None:
+        _by_id(_catalog(config, None, hour), province_id)
+    return _catalog(config, province_id, hour)
+
+
+def _by_id(rows, key: int):
+    for row in rows:
+        if row["_id"] == key:
+            return row
+    raise HTTPException(422, "Mã tỉnh hoặc phường/xã GHN không còn hợp lệ. Vui lòng chọn lại địa chỉ.")
 
 
 @dataclass(frozen=True)
 class Location:
     province_id: int
-    district_id: int
-    ward_code: str
+    ward_id: int
     province: str
-    district: str
     ward: str
+    spelling: str = "original"
 
-    def route(self) -> dict:
-        return {"is_new_to_address": False, "to_district_id": self.district_id,
-                "to_ward_code": self.ward_code}
+    @classmethod
+    def from_regions(cls, province, ward):
+        return cls(province["_id"], ward["_id"], province["name"], ward["name"])
 
-    def street(self, address: str) -> str:
-        return street_detail(address, self.ward, self.district, self.province)
+    def order_parts(self, street: str) -> tuple[str, str]:
+        """Keep the accepted delivery text in the order, separate from the address book."""
+        detail = street_detail(street, self.ward, self.province)
+        if self.spelling == "original":
+            return detail, self.province
+        if self.spelling == "number":
+            detail = detail[3:] if detail.casefold().startswith("số ") else "Số " + detail
+        prefix = "TP. " if self.spelling == "tp" else "Thành phố "
+        return detail, prefix + self.province
+
+    def route(self, street: str) -> dict:
+        detail, city = self.order_parts(street)
+        return {"is_new_to_address": True, "to_ward_id_v2": self.ward_id,
+                "to_address_v2": delivery_address(detail, self.ward, city)}
+
+    def spellings(self, street: str):
+        yield self
+        # Never change the ward, guess a road type, strip an alley or substitute a nearby point.
+        if self.province != "Huế" or not self.ward.startswith("Phường "):
+            return
+        yield replace(self, spelling="city")
+        yield replace(self, spelling="tp")
+        detail = street_detail(street, self.ward, self.province)
+        if re.match(r"^(?:số )?[0-9]+[a-z]?(?:[/\-][0-9]+[a-z]?)*(?:, | )\S", detail, re.I):
+            numbered = replace(self, spelling="number")
+            if len(numbered.order_parts(detail)[0].encode("utf-16-le")) <= 510:
+                yield numbered
 
 
-def selected_location(config: Config, province_id: int, district_id: int, ward_code: str) -> Location:
+def selected_location(config: Config, province_id: int, ward_id: int) -> Location:
     hour = int(time.time()) // 3600
-    province = _by_id(_catalog(config, "province", None, hour), province_id)
-    district = _by_id(_catalog(config, "district", province_id, hour), district_id)
-    ward = _by_id(_catalog(config, "ward", district_id, hour), ward_code)
-    return Location(province_id, district_id, ward_code, province["name"], district["name"], ward["name"])
+    province = _by_id(_catalog(config, None, hour), province_id)
+    ward = _by_id(_catalog(config, province_id, hour), ward_id)
+    return Location.from_regions(province, ward)
+
+
+def named_location(config: Config, province_name: str, ward_name: str,
+                   *, ward_spellings: tuple[str, ...] = ()) -> Location:
+    """Resolve the public test destinations in the setup and diagnostic tools."""
+    hour = int(time.time()) // 3600
+    province = _match(_catalog(config, None, hour), province_name, province=True)
+    ward = _match(_catalog(config, province["_id"], hour), ward_name, *ward_spellings)
+    return Location.from_regions(province, ward)
 
 
 def _region_name(value: str, *, province=False) -> str:
@@ -404,7 +443,7 @@ def _match(rows, name: str, *spellings: str, province=False):
     matches = [row for row in rows if isinstance(row.get("name"), str)
                and _region_name(row["name"], province=province) in targets]
     if len(matches) != 1 or type(matches[0].get("_id")) is not int:
-        raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy kiểm tra lại tỉnh/thành, quận/huyện và phường/xã.")
+        raise HTTPException(422, "Không xác định được duy nhất một địa chỉ GHN. Hãy kiểm tra lại tỉnh và phường/xã.")
     return matches[0]
 
 
@@ -448,18 +487,18 @@ def parcel(quantity: int, subtotal: Decimal, *, measured=()) -> dict:
 
 def _sign(config, info, payload, session_hash, receiver=None, discounts=None):
     binding = [config.environment, config.shop_id, session_hash, payload.cart_revision,
-               payload.province_id, payload.district_id, payload.ward_code, payload.address_detail.strip(),
+               payload.province_id, payload.ward_id, payload.address_detail.strip(),
                payload.payment_method, info]
     if getattr(payload, "voucher_code", None):
         binding.extend([payload.voucher_code, sorted((discounts or {}).items())])
     if receiver is not None:
         binding.extend([receiver.receiver_name.strip(), receiver.receiver_phone.strip()])
     message = json.dumps(binding, separators=(",", ":"), ensure_ascii=False).encode()
-    key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/three-level/v1", "sha256")
+    key = hmac.digest(config.token.encode(), b"BookHub/GHN/quote/v2", "sha256")
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def street_detail(street: str, ward: str, district: str, province: str) -> str:
+def street_detail(street: str, ward: str, province: str) -> str:
     """Remove only matching administrative suffixes of a pasted full address."""
     street = unicodedata.normalize("NFC", street)
     parts = [" ".join(part.split()) for part in street.split(",") if part.strip()]
@@ -468,7 +507,7 @@ def street_detail(street: str, ward: str, district: str, province: str) -> str:
     while parts:
         if _region_name(parts[-1], province=True) == _region_name(province, province=True):
             parts.pop()
-        elif _region_name(parts[-1]) in (_region_name(ward), _region_name(district)):
+        elif _region_name(parts[-1]) == _region_name(ward):
             parts.pop()
         else:
             break
@@ -478,6 +517,15 @@ def street_detail(street: str, ward: str, district: str, province: str) -> str:
     if len(detail.encode("utf-16-le")) > 2 * 255:
         raise HTTPException(422, "Địa chỉ chi tiết quá dài. Vui lòng rút gọn số nhà, tên đường hoặc thôn/ấp.")
     return detail
+
+
+def delivery_address(street: str, ward: str, province: str) -> str:
+    return ", ".join((street_detail(street, ward, province), ward, province))
+
+
+def destination(config, province_name, ward_name, street):
+    location = named_location(config, province_name, ward_name)
+    return location.province, location.ward, location.route(street)
 
 
 def _pickup_codes(config: Config, budget: FeeBudget) -> dict:
@@ -534,10 +582,11 @@ def calculate_fee(config, route, package, subtotal: int, payment_method: str, *,
     return _price_with_cod(fetch, subtotal, payment_method, shipping_saving)
 
 
-def shipment_receiver(name, phone, street, ward, district, province):
-    detail = street_detail(street, ward, district, province)
-    return dict(to_name=name, to_phone=phone, to_province_name=province, to_ward_name=ward,
-                to_district_name=district, to_address=", ".join((detail, ward, district, province)))
+def shipment_receiver(name, phone, street, ward, province):
+    # GHN v3 names the city "Huế". Only the free-text delivery line uses its expanded spelling.
+    canonical = "Huế" if province in ("TP. Huế", "Thành phố Huế") else province
+    return dict(to_name=name, to_phone=phone, to_province_name=canonical, to_ward_name=ward,
+                to_address=delivery_address(street, ward, province))
 
 
 def _preview_price(data):
@@ -548,7 +597,7 @@ def _preview_price(data):
 
 
 def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=None, shipping_saving=None):
-    """GHN preview uses the same three-level names and body as dispatch. It never creates a shipment."""
+    """GHN preview uses the same two-level names and body as dispatch. It never creates a shipment."""
     budget = budget or FeeBudget()
 
     def fetch(cod):
@@ -560,42 +609,86 @@ def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=N
 
 def service_types(config: Config, district: int, route: dict, *, budget=None) -> set[int]:
     services = request(config, SERVICES_PATH, body={
-        "shop_id": config.shop_id, "from_district": district, "to_district": route["to_district_id"],
-        "is_new_from_address": False, "is_new_to_address": False,
+        "shop_id": config.shop_id, "from_district": district, **route,
     }, budget=budget)
     if any(type(item.get("service_type_id")) is not int for item in services):
         raise InvalidResponse(reason="INVALID_SERVICE_TYPE")
     return {item["service_type_id"] for item in services}
 
 
-def service_availability(config, district, location, service, *, budget=None) -> str:
-    """Do not confuse an unavailable lookup with a route that excludes light parcels."""
+@dataclass(frozen=True)
+class ServiceChoice:
+    service_type_id: int | None
+    spelling: str
+    checks: dict[str, str]
+
+
+def choose_service(config, district, location, street, service, *, budget=None):
+    """Distinguish an unavailable lookup from a list that excludes the requested service."""
     if not district:
-        return "NO_PICKUP_DISTRICT"
-    try:
-        types = service_types(config, district, location.route(), budget=budget)
-    except InvalidResponse as exc:
-        return exc.reason
-    except RejectedRequest as exc:
-        if config.environment == "staging" and exc.service_lookup_unavailable:
-            logger.warning("[GHN] staging | %s | HTTP %s | code_message = %s | thử tính phí trực tiếp",
-                           exc.operation, exc.http_status, exc.ghn_code)
-        elif not ward_rejected(exc, SERVICES_PATH):
-            raise
-        return exc.ghn_code
-    return "OK" if service in types else "NOT_LISTED"
+        return ServiceChoice(None, "original", {"services": "NO_PICKUP_DISTRICT"})
+    checks = {}
+    for candidate in location.spellings(street):
+        if candidate.spelling not in ("original", "tp"):
+            continue
+        key = "services" if candidate.spelling == "original" else "services_tp"
+        route = candidate.route(street)
+        try:
+            types = service_types(config, district, route, budget=budget)
+        except InvalidResponse as exc:
+            checks[key] = exc.reason
+            if exc.reason != "NULL_DATA":
+                break
+        except RejectedRequest as exc:
+            if config.environment == "staging" and exc.service_lookup_unavailable:
+                # A failed lookup says nothing about the route. Keep any earlier NOT_LISTED.
+                checks[key] = exc.ghn_code
+                if "NOT_LISTED" not in checks.values():
+                    logger.warning("[GHN] staging | %s | HTTP %s | code_message = %s | thử tính phí trực tiếp",
+                                   exc.operation, exc.http_status, exc.ghn_code)
+                break
+            if not ward_rejected(exc, SERVICES_PATH):
+                raise
+            checks[key] = exc.ghn_code
+        else:
+            if service in types:
+                checks[key] = "OK"
+                return ServiceChoice(service, candidate.spelling, checks)
+            checks[key] = "NOT_LISTED"
+    return ServiceChoice(None, "original", checks)
 
 
 def price_destination(config, location, street, package, subtotal, payment_method, *,
-                      contact=None, availability=None, budget=None, shipping_saving=None):
-    if availability == "NOT_LISTED":
-        raise HTTPException(422, "GHN chưa có dịch vụ hàng nhẹ cho địa chỉ này. Giỏ hàng vẫn được giữ.")
-    if contact is None:
-        return calculate_fee(config, location.route(), package, subtotal, payment_method,
-                             budget=budget, shipping_saving=shipping_saving)
-    receiver = shipment_receiver(*contact, street, location.ward, location.district, location.province)
-    return preview_fee(config, receiver, package, subtotal, payment_method,
-                       budget=budget, shipping_saving=shipping_saving)
+                      contact=None, choice=None, budget=None, shipping_saving=None):
+    """Only a rejected ward permits another spelling. All attempts share one time budget."""
+    budget = budget or FeeBudget()
+    candidates = location.spellings(street)
+    if choice:
+        if choice.service_type_id is not None:
+            package = {**package, "service_type_id": choice.service_type_id}
+        elif "NOT_LISTED" in choice.checks.values():
+            raise HTTPException(422, "GHN chưa có dịch vụ hàng nhẹ cho địa chỉ này. Giỏ hàng vẫn được giữ.")
+        # When discovery is inconclusive, only an actual fee can validate the route.
+        if choice.spelling != "original":
+            candidates = iter(sorted(candidates, key=lambda item: item.spelling != choice.spelling))
+    candidate = next(candidates)
+    while True:
+        try:
+            if contact is None:
+                fee = calculate_fee(config, candidate.route(street), package, subtotal, payment_method, budget=budget,
+                                    shipping_saving=shipping_saving)
+            else:
+                detail, city = candidate.order_parts(street)
+                receiver = shipment_receiver(*contact, detail, candidate.ward, city)
+                fee = preview_fee(config, receiver, package, subtotal, payment_method, budget=budget,
+                                    shipping_saving=shipping_saving)
+            return fee, candidate
+        except RejectedRequest as exc:
+            if not ward_rejected(exc, PREVIEW_PATH if contact is not None else FEE_PATH):
+                raise
+            candidate = next(candidates, None)
+            if candidate is None:
+                raise
 
 
 def _price_with_cod(fetch, subtotal, payment_method, shipping_saving=None):
@@ -662,22 +755,20 @@ def quote(config, payload, cart, session_hash, *, measured=(), discounts=None, s
     preview = payload.preview
     location = None
     try:
-        location = selected_location(config, payload.province_id, payload.district_id, payload.ward_code)
-        contact = availability = None
+        location = selected_location(config, payload.province_id, payload.ward_id)
+        contact = choice = None
         budget = FeeBudget()
         if preview:
             _check_preview_ticket(config, payload, session_hash, location)
             contact = (preview.receiver_name, preview.receiver_phone)
         else:
-            location.street(payload.address_detail)
+            street = street_detail(payload.address_detail, location.ward, location.province)
             budget.pickup = _pickup_codes(config, budget)
-            availability = service_availability(
-                config, budget.pickup.get("from_district_id"), location, package["service_type_id"], budget=budget,
-            )
-        fee = price_destination(
-            config, location, payload.address_detail, package, subtotal, payload.payment_method,
-            contact=contact, availability=availability, budget=budget, shipping_saving=shipping_saving,
-        )
+            choice = choose_service(config, budget.pickup.get("from_district_id"), location, street,
+                                    package["service_type_id"], budget=budget)
+        fee, location = price_destination(config, location, payload.address_detail, package, subtotal,
+                                          payload.payment_method, contact=contact, choice=choice, budget=budget,
+                                          shipping_saving=shipping_saving)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
         logger.warning("[GHN] Shop | %s | %s | HTTP %s | code_message = %s | %s",
@@ -718,8 +809,7 @@ def verify_quote(config, payload, session_hash, *, discounts=None):
 
 def shipment_body(receiver, package, cod):
     return {
-        **package, **receiver, "is_new_to_address": False,
-        "is_new_from_address": False, "is_new_return_address": False,
+        **package, **receiver, "is_new_to_address": True,
         "payment_type_id": 1, "cod_amount": cod, "required_note": "CHOXEMHANGKHONGTHU",
         "content": "Sách và văn phòng phẩm",
     }

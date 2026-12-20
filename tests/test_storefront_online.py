@@ -289,7 +289,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             receiver_phone="0912345678",
             receiver_email="an@example.test",
             province_id=17,
-            district_id=171, ward_code="010101",
+            ward_id=10101,
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
             save_address=True,
@@ -300,7 +300,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
             receiver_name="Nguyễn An",
             receiver_phone="0912345678",
             province_id=17,
-            district_id=171, ward_code="010101",
+            ward_id=10101,
             address_detail="12 Nguyễn Văn Linh",
             payment_method="COD",
         ).save_address)
@@ -308,7 +308,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
     def test_blank_optional_email_is_normalized_for_both_payment_methods(self):
         for method in ("COD", "VNPAY"):
             order = dict(receiver_name="Nguyễn An", receiver_phone="0912345678",
-                         province_id=17, district_id=171, ward_code="010101", address_detail="12 Nguyễn Văn Linh",
+                         province_id=17, ward_id=10101, address_detail="12 Nguyễn Văn Linh",
                          payment_method=method)
             for value in (None, "", "   "):
                 self.assertIsNone(OrderCreate(**QUOTE_FIELDS, **order, receiver_email=value).receiver_email)
@@ -322,7 +322,7 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
                 receiver_name="Nguyễn An",
                 receiver_phone="0912345678",
                 province_id=0,
-                district_id=171, ward_code="010101",
+                ward_id=10101,
                 address_detail="12 Nguyễn Văn Linh",
                 payment_method="COD",
             )
@@ -1308,7 +1308,7 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
             "receiver_name": "Nguyễn An",
             "receiver_phone": "0912345678",
             "province_id": 17,
-            "district_id": 171, "ward_code": "010101",
+            "ward_id": 10101,
             "address_detail": "12 Nguyễn Văn Linh",
             "payment_method": "COD",
         }
@@ -1332,7 +1332,7 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
             "full_name": "Nguyễn An",
             "phone": "0912345678",
             "province_id": 17,
-            "district_id": 171, "ward_code": "010101",
+            "ward_id": 10101,
             "address_detail": "12 Nguyễn Văn Linh",
         }
         for field in ("full_name", "address_detail"):

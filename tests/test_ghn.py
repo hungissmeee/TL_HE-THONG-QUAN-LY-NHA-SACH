@@ -1,4 +1,4 @@
-"""Contract tests for GHN quotes, three-level addresses and callbacks. No external requests."""
+"""Contract tests for GHN quotes, two-level addresses and callbacks. No external requests."""
 import io
 import os
 import secrets
@@ -44,26 +44,21 @@ class FakeGhn:
             ]}})
         assert headers["ShopId"] == "12345"
         self.calls.append((method, url, params, json))
-        if url.endswith("/master-data/province"):
-            data = [{"ProvinceName": "Đà Nẵng", "ProvinceID": 17}]
-        elif url.endswith("/master-data/district"):
-            assert params == {"province_id": 17}
-            data = [{"DistrictName": "Quận Hải Châu", "DistrictID": 171, "ProvinceID": 17, "SupportType": 3}]
-        elif url.endswith("/master-data/ward"):
-            assert params == {"district_id": 171}
-            data = [{"WardName": "Phường Hải Châu", "WardCode": "010101", "DistrictID": 171, "SupportType": 2}]
+        if url.endswith("/province/all"):
+            data = [{"name": "Đà Nẵng", "_id": 17, "status": 1}]
+        elif url.endswith("/ward/all-by-province-id"):
+            assert params["province_id"] == 17
+            data = [{"name": "Phường Hải Châu", "_id": 10101, "parent_id": 17, "status": 1}]
         elif url.endswith("/available-services"):
             assert method == "POST" and headers["Content-Type"] == "application/json"
             assert json["shop_id"] == 12345 and json["from_district"] == 1452
-            assert json["to_district"] == 171 and not json["is_new_to_address"]
             data = [{"service_type_id": 2, "service_id": 53320}]
         elif url.endswith("/fee"):
-            assert json["to_district_id"] == 171 and json["to_ward_code"] == "010101"
-            assert not json["is_new_to_address"] and "to_address_v2" not in json
+            assert json["to_ward_id_v2"] == 10101 and json["is_new_to_address"]
+            assert json["to_address_v2"].endswith("Phường Hải Châu, Đà Nẵng")
             data = {"total": 21800}
         elif url.endswith("/create"):
-            assert json["to_ward_name"] == "Phường Hải Châu" and not json["is_new_to_address"]
-            assert json["to_district_name"] == "Quận Hải Châu"
+            assert json["to_ward_name"] == "Phường Hải Châu" and json["is_new_to_address"]
             client = json["client_order_code"]
             code = self.orders.setdefault(client, self.prefix + str(len(self.orders) + 1))
             self.cod_amounts.setdefault(code, json["cod_amount"])
@@ -101,7 +96,7 @@ class GhnTests(unittest.TestCase):
         self.enterContext(patch("backend.ghn.httpx.request", self.provider))
         self.config = ghn.require_config()
         self.cart = {"revision": "a"*64, "items": [1], "subtotal": Decimal(150000), "item_count": 1}
-        self.payload = ShippingQuoteRequest(province_id=17, district_id=171, ward_code="010101",
+        self.payload = ShippingQuoteRequest(province_id=17, ward_id=10101,
             address_detail="10 Nguyễn Văn Linh", payment_method="COD", cart_revision=self.cart["revision"])
 
     def quote(self):
@@ -137,16 +132,16 @@ class GhnTests(unittest.TestCase):
     def test_cod_quote_includes_shipping_and_is_bound_to_cart_session_address_and_payment(self):
         offer = self.quote()
         self.assertEqual(offer["total"], 171800)
-        self.assertEqual([c[0] for c in self.provider.calls], ["GET","GET","GET","POST","POST","POST"])
-        self.assertTrue(self.provider.calls[3][1].endswith("/available-services"))
-        self.assertEqual(self.provider.calls[3][-1]["to_district"], self.provider.calls[4][-1]["to_district_id"])
+        self.assertEqual([c[0] for c in self.provider.calls], ["GET","GET","POST","POST","POST"])
+        self.assertTrue(self.provider.calls[2][1].endswith("/available-services"))
+        self.assertEqual(self.provider.calls[2][-1]["to_address_v2"], self.provider.calls[3][-1]["to_address_v2"])
         self.assertEqual(self.provider.calls[-1][-1]["cod_value"], offer["total"])
         order = self.checkout(offer)
         self.assertEqual(ghn.verify_quote(self.config, order, "session")[0], 21800)
         with self.assertRaises(HTTPException):
             ghn.verify_quote(self.config, order, "other-session")
         for field, value in (("address_detail", "Địa chỉ khác"), ("cart_revision", "b"*64),
-                             ("payment_method", "VNPAY"), ("ward_code", "10101"), ("district_id", 172),
+                             ("payment_method", "VNPAY"), ("ward_id", 10102),
                              ("ghn_quote", offer["quote"].replace("21800", "500"))):
             with self.subTest(field=field), self.assertRaises(HTTPException):
                 ghn.verify_quote(self.config, order.model_copy(update={field:value}), "session")
@@ -160,11 +155,11 @@ class GhnTests(unittest.TestCase):
         self.payload.payment_method = "VNPAY"
         self.quote()
         self.assertEqual(self.provider.calls[-1][-1]["cod_value"], 0)
-        ghn.create(self.config, "BH-CI", {"to_ward_name":"Phường Hải Châu", "to_district_name":"Quận Hải Châu"}, ghn.parcel(1, Decimal(150000)), 0)
+        ghn.create(self.config, "BH-CI", {"to_ward_name":"Phường Hải Châu"}, ghn.parcel(1, Decimal(150000)), 0)
         body = self.provider.calls[-1][-1]
         self.assertEqual(body["payment_type_id"], 1)
         self.assertEqual(body["cod_amount"], 0)
-        self.assertEqual(body["to_district_name"], "Quận Hải Châu")
+        self.assertNotIn("to_district_name", body)
         self.assertEqual(ghn.detail(self.config, "GHN1", "BH-CI")["status"], "ready_to_pick")
         self.assertEqual(self.provider.calls[-1][0], "GET")
         with self.assertRaises(HTTPException):
@@ -227,9 +222,8 @@ class GhnTests(unittest.TestCase):
         pages = [
             ok({"shops": [{"_id": 2, "client_id": 12345, "address": "private"}], "last_offset": 27}),
             ok({"shops": [{"_id": 12345, "status": 1, "district_id": 1452, "phone": "private"}]}),
-            ok([{"ProvinceName": "Hồ Chí Minh", "ProvinceID": 202}]),
-            ok([{"DistrictName": "Quận 3", "DistrictID": 1444, "SupportType": 3}]),
-            ok([{"WardName": "Phường Võ Thị Sáu", "WardCode": "90795", "SupportType": 2}]),
+            ok([{"name": "Hồ Chí Minh", "_id": 1000001, "status": 1}]),
+            ok([{"name": "Phường Vũng Tàu", "_id": 1003646, "parent_id": 1000001, "status": 1}]),
             ok([{"service_id": 53320, "service_type_id": 2}]),
             ok({"total": 20900}), ok({"total": 20900}),
         ]
@@ -241,19 +235,19 @@ class GhnTests(unittest.TestCase):
             self.assertEqual(check_ghn.main(["--api"]), 0)
         calls = send.call_args_list
         self.assertEqual([call.args[1].split("/")[-1] for call in calls],
-                         ["all", "all", "province", "district", "ward", "available-services", "fee", "fee"])
+                         ["all", "all", "all", "all-by-province-id", "available-services", "fee", "fee"])
         self.assertNotIn("ShopId", calls[0].kwargs["headers"])
         self.assertEqual(calls[1].kwargs["params"]["offset"], 27)
         self.assertEqual(calls[2].kwargs["headers"]["ShopId"], "12345")
-        service_request = calls[5].kwargs["json"]
+        service_request = calls[4].kwargs["json"]
         self.assertEqual(service_request["from_district"], 1452)
         self.assertEqual(service_request["shop_id"], 12345)
-        self.assertEqual(service_request["to_district"], calls[-1].kwargs["json"]["to_district_id"])
-        self.assertEqual(service_request["to_district"], 1444)
+        self.assertEqual(service_request["to_address_v2"], calls[-1].kwargs["json"]["to_address_v2"])
+        self.assertEqual(service_request["to_address_v2"], "15 Thùy Vân, Phường Vũng Tàu, Hồ Chí Minh")
         self.assertNotIn("from_district", calls[-1].kwargs["json"])
         self.assertEqual(calls[-1].kwargs["json"]["service_type_id"], 2)
         self.assertNotIn("service_id", calls[-1].kwargs["json"])
-        self.assertEqual(calls[-1].kwargs["json"]["to_ward_code"], "90795")
+        self.assertEqual(calls[-1].kwargs["json"]["to_ward_id_v2"], 1003646)
         self.assertEqual(calls[-1].kwargs["json"]["cod_value"], 170900)
         self.assertIn("20900", output.getvalue())
         for value in ("private", self.config.token, self.config.webhook_secret):
@@ -261,7 +255,7 @@ class GhnTests(unittest.TestCase):
 
     def test_service_probe_does_not_hide_a_successful_fee(self):
         with (patch.object(check_ghn, "check_shop", return_value={"district_id": 1452}),
-              patch("backend.ghn.selected_location", return_value=ghn.Location(202, 1444, "90795", "City", "Q", "Ward")),
+              patch("backend.ghn.destination", return_value=("City", "Ward", {})),
               patch("backend.ghn.request", return_value=[{"service_type_id": 5}]) as send,
               patch("backend.ghn.calculate_fee", return_value=20900),
               patch("sys.stdout", new_callable=io.StringIO) as output):
@@ -282,7 +276,7 @@ class GhnTests(unittest.TestCase):
         ]
         with (patch.object(check_ghn, "problems", return_value=[]),
               patch("backend.ghn.httpx.request", side_effect=replies) as send,
-              patch("backend.ghn.selected_location", return_value=ghn.Location(202, 1444, "90795", "City", "Q", "Ward")),
+              patch("backend.ghn.destination", return_value=("City", "Ward", {})),
               patch("sys.stdout", new_callable=io.StringIO) as output):
             self.assertEqual(check_ghn.main(["--api"]), 1)
         self.assertEqual(send.call_count, 3)
@@ -310,7 +304,7 @@ class GhnTests(unittest.TestCase):
         app.dependency_overrides[storefront.get_online_db] = lambda: Mock()
         app.dependency_overrides[storefront.require_store_mutation] = lambda: {"session_id": "guest"}
         cart = dict(self.cart, items=[dict(product_code="BOOK", quantity=1, unit_price=150000)])
-        location = ghn.Location(17, 171, "010101", "Đà Nẵng", "Quận Hải Châu", "Phường Hải Châu")
+        location = ghn.Location(17, 10101, "Đà Nẵng", "Phường Hải Châu")
         error = httpx.Response(400, json={"code": 400, "code_message": "SERVER_ERR_COMMON",
                                          "message": "private " + self.config.token})
         ok = httpx.Response(200, json={"code": 200, "data": {"total": 21800}})
@@ -341,8 +335,8 @@ class GhnTests(unittest.TestCase):
                         self.assertTrue(call.args[1].endswith(ghn.FEE_PATH))
                         body = call.kwargs["json"]
                         self.assertEqual(body["service_type_id"], 2)
-                        self.assertEqual(body["to_district_id"], lookup.kwargs["json"]["to_district"])
-                        self.assertEqual(body["to_ward_code"], self.payload.ward_code)
+                        self.assertEqual(body["to_address_v2"], lookup.kwargs["json"]["to_address_v2"])
+                        self.assertEqual(body["to_ward_id_v2"], self.payload.ward_id)
                     if status == 200:
                         offer = result.json()
                         self.assertEqual([c.kwargs["json"]["cod_value"] for c in fees], [150000, 171800])
@@ -355,7 +349,7 @@ class GhnTests(unittest.TestCase):
                     self.assertNotIn("private", result.text)
 
     def test_service_lookup_rejections_still_stop_before_fees(self):
-        location = ghn.Location(17, 171, "010101", "Đà Nẵng", "Quận Hải Châu", "Phường Hải Châu")
+        location = ghn.Location(17, 10101, "Đà Nẵng", "Phường Hải Châu")
         for env, status, code, reason in (
             ("production", 400, 400, "SERVER_ERR_COMMON"),
             ("staging", 500, 500, "SERVER_ERR_COMMON"),
@@ -370,14 +364,14 @@ class GhnTests(unittest.TestCase):
             with (self.subTest(env=env, status=status, code=code, reason=reason),
                   patch("backend.ghn.httpx.request", return_value=response) as send):
                 with self.assertRaises(ghn.RejectedRequest):
-                    ghn.service_availability(config, 1452, location, 2)
+                    ghn.choose_service(config, 1452, location, self.payload.address_detail, 2)
                 send.assert_called_once()
 
     def test_web_quote_reports_provider_code_and_stale_settings_only_to_the_backend(self):
         saved = dict(self.env, BOOKSTORE_GHN_SHOP_ID="56789", BOOKSTORE_GHN_TOKEN="other-private-token")
         response = httpx.Response(400, json={"code": 400, "code_message": "TEST_GHN_REJECTION",
                                             "message": self.payload.address_detail, "code_message_value": "private"})
-        with (patch("backend.ghn.selected_location", return_value=ghn.Location(17, 171, "010101", "City", "District", "Ward")),
+        with (patch("backend.ghn.selected_location", return_value=ghn.Location(17, 10101, "City", "Ward")),
               patch("backend.ghn._pickup_codes", return_value={"from_district_id": 1452}),
               patch("backend.ghn.service_types", return_value={2}),
               patch("backend.ghn.dotenv_values", return_value=saved),
@@ -404,7 +398,7 @@ class GhnTests(unittest.TestCase):
               self.assertLogs("bookstore.ghn", level="WARNING") as logs,
               self.assertRaises(ghn.RejectedRequest) as failure):
             self.quote()
-        self.assertIn("tra tỉnh/thành ba cấp | HTTP 403", logs.output[0])
+        self.assertIn("tra tỉnh/thành | HTTP 403", logs.output[0])
         self.assertIn("không đọc được .env", logs.output[0])
         self.assertNotIn("private", logs.output[0])
         self.assertEqual(failure.exception.status_code, 502)
@@ -447,7 +441,7 @@ class GhnTests(unittest.TestCase):
             ]
             with (self.subTest(data=data), patch.object(check_ghn, "problems", return_value=[]),
                   patch("backend.ghn.httpx.request", side_effect=replies) as send,
-                  patch("backend.ghn.selected_location", return_value=ghn.Location(202, 1444, "90795", "City", "Q", "Ward")),
+                  patch("backend.ghn.destination", return_value=("City", "Ward", {})),
                   patch("sys.stdout", new_callable=io.StringIO) as output):
                 self.assertEqual(check_ghn.main(["--api"]), 1)
             self.assertEqual(send.call_count, 2)
@@ -502,7 +496,7 @@ class GhnTests(unittest.TestCase):
             with (self.subTest(failure=failure), patch("backend.ghn.time.sleep"),
                   patch("backend.ghn.httpx.request", side_effect=[ok, failure("private"), ok]) as send,
                   self.assertLogs("bookstore.ghn", level="WARNING") as logs):
-                total = ghn.calculate_fee(self.config, {"to_ward_code": "010101"}, {}, 150000, "COD")
+                total = ghn.calculate_fee(self.config, {"to_address_v2": "private"}, {}, 150000, "COD")
             self.assertEqual(total, 21800)
             self.assertEqual([call.kwargs["json"]["cod_value"] for call in send.call_args_list],
                              [150000, 171800, 171800])
@@ -548,20 +542,19 @@ class GhnTests(unittest.TestCase):
 
     def test_catalog_strips_only_outer_whitespace_before_quoting(self):
         replies = [
-            [{"ProvinceID": 17, "ProvinceName": " Đà Nẵng "}],
-            [{"DistrictID": 171, "DistrictName": " Quận Hải Châu ", "SupportType": 3}],
-            [{"WardCode": "010101", "WardName": "Phường Hải Châu  ", "SupportType": 2}],
+            [{"_id": 17, "name": " Đà Nẵng ", "status": 1}],
+            [{"_id": 10101, "name": "Phường Hải Châu  ", "parent_id": 17, "status": 1}],
         ]
         with patch("backend.ghn.request", side_effect=replies):
-            location = ghn.selected_location(self.config, 17, 171, "010101")
-        self.assertEqual((location.province, location.district, location.ward),
-                         ("Đà Nẵng", "Quận Hải Châu", "Phường Hải Châu"))
-        self.assertEqual(location.route()["to_ward_code"], "010101")
+            location = ghn.selected_location(self.config, 17, 10101)
+        self.assertEqual((location.province, location.ward), ("Đà Nẵng", "Phường Hải Châu"))
+        self.assertEqual(location.route("10 Nguyễn Văn Linh")["to_address_v2"],
+                         "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng")
 
     def test_catalog_rejects_empty_or_unstorable_names(self):
         for name in ("   ", "A" * 99 + "\U00020000", "\ud800"):
             with self.subTest(name=name), patch("backend.ghn.request", return_value=[
-                {"ProvinceID": 17, "ProvinceName": name, "Status": 1}
+                {"_id": 17, "name": name, "status": 1}
             ]):
                 with self.assertRaises(ghn.InvalidResponse):
                     ghn.regions(self.config)
@@ -574,10 +567,10 @@ class GhnTests(unittest.TestCase):
             ghn._match(rows, "Xã A")
         with patch("backend.ghn.request", return_value=[dict(rows[0], status=2, parent_id=17)]):
             with self.assertRaises(ghn.InvalidResponse):
-                ghn._catalog(self.config, "ward", 171, 0)
+                ghn._catalog(self.config, 17, 0)
 
     def test_send_ward_retries_same_parcel_with_actual_pickup_for_all_cod_rounds(self):
-        route = {"is_new_to_address": False, "to_district_id": 171, "to_ward_code": "010101"}
+        route = {"is_new_to_address": True, "to_ward_id_v2": 10101, "to_address_v2": "private"}
         package = ghn.parcel(1, Decimal("150000"))
         def ok(data):
             return httpx.Response(200, json={"code": 200, "data": data})
@@ -618,19 +611,18 @@ class GhnTests(unittest.TestCase):
                 self.assertEqual(send.call_args.kwargs["json"]["cod_value"], 0)
 
     def test_full_street_address_uses_each_ghn_region_only_once(self):
-        expected = "10 Nguyễn Văn Linh, căn 3, Phường Hải Châu, Quận Hải Châu, Đà Nẵng"
+        expected = "10 Nguyễn Văn Linh, căn 3, Phường Hải Châu, Đà Nẵng"
         for ending in ("", ",  ", ", Phường Hải Châu", ", phường Hải Châu, TP. Đà Nẵng",
-                       ", Phường Hải Châu, Quận Hải Châu, Thành phố Đà Nẵng", ", Đà Nẵng"):
+                       ", Phường Hải Châu, Thành phố Đà Nẵng", ", Đà Nẵng"):
             with self.subTest(ending=ending):
                 self.payload.address_detail = "10 Nguyễn   Văn Linh, căn 3" + ending
                 offer = self.quote()
-                self.assertEqual(ghn.shipment_receiver("N", "P", self.payload.address_detail, "Phường Hải Châu",
-                                                       "Quận Hải Châu", "Đà Nẵng")["to_address"], expected)
+                self.assertEqual(self.provider.calls[-1][-1]["to_address_v2"], expected)
                 self.assertEqual(offer["total"], 171800)
 
     def test_only_remove_matching_region_components_and_require_street_detail(self):
-        self.assertEqual(ghn.street_detail("Thôn A, Xã Hải Châu", "Phường Hải Châu", "Quận Hải Châu", "Đà Nẵng"),
-                         "Thôn A, Xã Hải Châu")
+        self.assertEqual(ghn.delivery_address("Thôn A, Xã Hải Châu", "Phường Hải Châu", "Đà Nẵng"),
+                         "Thôn A, Xã Hải Châu, Phường Hải Châu, Đà Nẵng")
         for detail in (", ,", "Phường Hải Châu", "Phường Hải Châu, Đà Nẵng"):
             with self.subTest(detail=detail), self.assertRaises(HTTPException) as failure:
                 self.payload.address_detail = detail

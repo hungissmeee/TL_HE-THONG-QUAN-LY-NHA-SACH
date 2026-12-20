@@ -36,15 +36,15 @@ class StagingShopTests(unittest.TestCase):
     def test_setup_registers_once_and_verifies_fee_for_new_id(self):
         self.send.side_effect = [*self.catalog, ok({"shop_id": 4321}),
             ok({"shops": [self.current, self.complete]}),
-            ok([{"ProvinceName": "Hồ Chí Minh", "ProvinceID": 202}]),
-            ok([{"DistrictName": "Quận 3", "DistrictID": 1444, "SupportType": 3}]),
-            ok([{"WardName": "Phường Võ Thị Sáu", "WardCode": "90795", "SupportType": 2}]),
+            ok([{"name": "Hồ Chí Minh", "_id": 1, "status": 1}]),
+            ok([{"name": "Phường Vũng Tàu", "_id": 2, "parent_id": 1, "status": 1}]),
             ok([{"service_type_id": 2}]), ok({"total": 20000}), ok({"total": 20000})]
         with patch("builtins.input", side_effect=self.inputs):
             self.assertEqual(setup_ghn_shop.main(), 0)
         calls = self.send.call_args_list
         self.assertEqual([c.args[1].rsplit("/", 1)[1] for c in calls],
-                         ["all", "province", "district", "ward", "register", "all", "province", "district", "ward", "available-services", "fee", "fee"])
+                         ["all", "province", "district", "ward", "register", "all", "all",
+                          "all-by-province-id", "available-services", "fee", "fee"])
         self.assertEqual(calls[2].kwargs["params"], {"province_id": 202})
         self.assertEqual(calls[3].kwargs["params"], {"district_id": 1452})
         register = calls[4]
@@ -103,7 +103,7 @@ class StagingShopTests(unittest.TestCase):
             httpx.Response(400, json={"code": 400, "code_message": "SHOP_INFO_ERROR"}),
         ]
         with (patch.object(check_ghn, "problems", return_value=[]),
-              patch("backend.ghn.selected_location", return_value=ghn.Location(202, 1444, "90795", "City", "Q", "Ward"))):
+              patch("backend.ghn.destination", return_value=("City", "Ward", {}))):
             self.assertEqual(check_ghn.main(["--api"]), 1)
         self.assertIn("address, district_id, ward_code", self.output.getvalue())
         self.assertIn("python -m backend.setup_ghn_shop", self.output.getvalue())

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import time
 import uuid
 from getpass import getpass
 from pathlib import Path
@@ -109,100 +108,14 @@ def demo_sql(password: str) -> str:
     )
 
 
-def locations_sql(environment: str, rows: list[tuple], *, sample: bool = False) -> str:
-    if environment not in ("staging", "production") or not rows:
-        raise ValueError("Thiếu địa giới hoặc môi trường GHN không hợp lệ.")
-    # SQL Server limits each INSERT ... VALUES to 1,000 rows.
-    batches = ("    INSERT @areas VALUES\n" + sql_values(rows[i:i + 1000]) + ";"
-               for i in range(0, len(rows), 1000))
-    return render("locations.sql.in", ENV=environment, COUNT=str(len(rows)),
-                  SOURCE="Mẫu cho file 02" if sample else "Danh mục hỗ trợ giao hàng",
-                  LOCATIONS="\n".join(batches))
-
-
-def export_locations(output: Path) -> None:
-    """Download only public place names and codes, never include credentials in the SQL."""
-    from fastapi import HTTPException
-    from backend import ghn
-
-    config = ghn.require_config()
-    skipped = []
-    incomplete = []
-
-    def fetch(*parents):
-        level = ("province", "district", "ward")[len(parents)]
-        context = f"/master-data/{level}"
-        for key, value in zip(("province_id", "district_id"), parents):
-            context += f" | {key}={value}"
-        # A successful child lookup can have no deliverable areas on staging.
-        # Never handle an empty province list or a failed request as a missing branch.
-        delays = (0.25, 3, 15)
-        retry_null = True
-        for attempt, delay in enumerate(delays, 1):
-            time.sleep(delay)
-            try:
-                return ghn.regions(config, *parents)
-            except HTTPException as exc:
-                status = getattr(exc, "http_status", exc.status_code)
-                reason = getattr(exc, "reason", None) or getattr(exc, "ghn_code", None) or f"HTTP {status}"
-                label = f"{context} | {reason}"
-                if parents and isinstance(exc, ghn.InvalidResponse):
-                    if reason == "NULL_DATA" and retry_null and attempt < len(delays):
-                        retry_null = False
-                        continue
-                    if reason in ("NULL_DATA", "EMPTY_CATALOG", "NO_DELIVERY"):
-                        skipped.append(label)
-                        print(f"[GHN] Bỏ qua danh mục trống | {label}", flush=True)
-                        return []
-                    if attempt == len(delays):
-                        incomplete.append(label)
-                        print(f"[GHN] Thiếu dữ liệu | {label}", flush=True)
-                        return []
-                if status not in (429, 500, 502, 503, 504) or attempt == len(delays):
-                    raise HTTPException(exc.status_code, f"{label} | {exc.detail}") from exc
-
-    rows = []
-    provinces = fetch()
-    for index, province in enumerate(provinces, 1):
-        city = province["_id"]
-        print(f"[GHN] {config.environment} | {index}/{len(provinces)} | {province['name']}", flush=True)
-        for district in fetch(city):
-            for ward in fetch(city, district["_id"]):
-                rows.append((city, province["name"], district["_id"], district["name"], ward["_id"], ward["name"]))
-    if not rows:
-        raise HTTPException(502, "Không có phường/xã hợp lệ. Giữ nguyên file 00 hiện có.")
-    sql = locations_sql(config.environment, rows)
-    if skipped:
-        sql = "".join(f"-- Danh mục trống {item}\n" for item in skipped) + sql
-    # Keep the official export intact if a child response was malformed.
-    if incomplete:
-        sql = "-- BẢN THIẾU DỮ LIỆU\n" + "".join(f"-- Thiếu {item}\n" for item in incomplete) + sql
-    target = output / ("00_BookHub_DiaGioi_GHN.partial.sql" if incomplete else "00_BookHub_DiaGioi_GHN.sql")
-    pending = target.with_suffix(".sql.tmp")
-    pending.write_text(sql, encoding="utf-8-sig")
-    pending.replace(target)
-    print(f"[GHN] Đã ghi {len(rows)} phường/xã vào {target}. Danh mục trống đã bỏ qua: {len(skipped)}.")
-    if incomplete:
-        raise HTTPException(502, f"Còn {len(incomplete)} danh mục lỗi. Xem đầu file {target.name}. File 00 chính giữ nguyên.")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Thư mục xuất bên ngoài Git")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
-    mode.add_argument("--ghn-only", action="store_true", help="Chỉ xuất file 00 từ danh mục GHN ba cấp")
+    parser.add_argument("--demo", action="store_true", help="Tạo thêm file thử nghiệm")
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(ROOT):
         parser.error("Chọn thư mục ngoài dự án để tránh đưa tài khoản mẫu lên Git.")
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.ghn_only:
-        from fastapi import HTTPException
-        try:
-            export_locations(args.output)
-        except HTTPException as exc:
-            parser.exit(1, f"[GHN] Chưa cập nhật file 00. {exc.detail}\n")
-        return
     (args.output / "01_BookHub_DanhMuc_CaiMoi.sql").write_text(catalog_sql(), encoding="utf-8-sig")
     if args.demo:
         sql = demo_sql(getpass("Mật khẩu tài khoản thử nghiệm: "))

@@ -65,13 +65,13 @@
     IF @@ROWCOUNT <> 60 THROW 52113, N'Không đủ ngày trống để tạo ca mô phỏng.', 1;
     DECLARE @first datetime=(SELECT MIN(Ngay) FROM @days);
 
-    -- Mỗi khách có một địa chỉ mặc định ba cấp trên GHN staging.
+    -- Mỗi khách có một địa chỉ mặc định hai cấp trên GHN staging.
     INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,SDT,MATKHAU_HASH,EMAIL_DA_XAC_THUC,YEU_CAU_XAC_THUC_EMAIL,NGAYTAO)
     SELECT MAKH,Ten,Email,SDT,MatKhau,1,0,DATEADD(day,-10-n%45,@first) FROM @K;
-    -- Mẫu ba cấp theo https://developer.ghn.vn/vi/docs/master-data/get-ward
-    DECLARE @MAPX INT;
-    EXEC dbo.sp_LuuDiaGioi 'staging', 202, '90795', N'Hồ Chí Minh', N'Phường Võ Thị Sáu',
-        1444, N'Quận 3', @MAPX OUTPUT;
+    -- Cặp mã staging trong ví dụ GHN v3. Chỉ số nhà và thông tin khách là mô phỏng.
+    -- https://developer.ghn.vn/vi/docs/master-data/get-ward-new
+    DECLARE @MATT INT = 1000001, @MAPX INT = 1003646;
+    EXEC dbo.sp_LuuDiaGioi 'staging', @MATT, @MAPX, N'Hồ Chí Minh', N'Phường Vũng Tàu';
     INSERT dbo.DIA_CHI_KHACH_HANG (
         MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MAPX, DIACHI_CHI_TIET, MACDINH, NGAYTAO
     )

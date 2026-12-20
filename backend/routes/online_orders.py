@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.online_time import as_utc, order_date_bounds
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
+from backend.routes.storefront import get_online_db
 from backend import reservations, ghn, ghn_orders, order_support
 
 logger = logging.getLogger("bookstore.web.online_orders")
@@ -270,7 +271,7 @@ def get_online_order(
         cursor.execute(f"""
             SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
-                   DG.MATT, DG.MAQH, DG.TENQH, DG.MA_GHN, DG.TENTT, DG.TENPX,
+                   DG.MATT, DG.MAPX, DG.TENTT, DG.TENPX,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
                    T.TIEN_HANG, T.TIEN_GIAM, D.PHI_VAN_CHUYEN,
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO,
@@ -416,8 +417,7 @@ def get_online_order(
                 "status": row.TRANGTHAI, "payment_status": row.TRANGTHAI_THANH_TOAN,
                 "receiver_name": row.TEN_NGUOI_NHAN, "receiver_phone": row.SDT_NGUOI_NHAN,
                 "receiver_email": row.EMAIL_NGUOI_NHAN,
-                "province_id": row.MATT, "district_id": row.MAQH,
-                "district": row.TENQH, "ward_code": row.MA_GHN,
+                "province_id": row.MATT, "ward_id": row.MAPX,
                 "province": row.TENTT, "ward": row.TENPX, "address": row.DIA_CHI_GIAO_HANG,
                 "note": row.GHICHU, "subtotal": row.TIEN_HANG, "discount": row.TIEN_GIAM,
                 "voucher_code": row.MAKM,
@@ -694,6 +694,15 @@ def update_online_order_status(
     return result
 
 
+@router.post("/{order_code}/ghn/prepare")
+def prepare_legacy_ghn(order_code: str, context: AuthenticatedContext = Depends(get_authenticated_context),
+                       connection=Depends(get_online_db)):
+    _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ quản lý hoặc Admin được chuyển đơn cũ sang GHN.")
+    return ghn_orders.prepare_legacy(connection, order_code)
+
+
 def _record_shipment_change(cursor, order_code, shipment_id, status, description, location):
     cursor.execute("""
         UPDATE dbo.VAN_DON
@@ -725,7 +734,7 @@ def update_online_shipment_status(
     db = context.db.get_connection()
     cursor = db.cursor()
     try:
-        ghn_orders.require_manual_shipment(cursor, order_code)
+        ghn_orders.require_legacy_shipment(cursor, order_code)
         cursor.execute("""
             SELECT V.TRANGTHAI, D.TRANGTHAI
             FROM dbo.VAN_DON V WITH (UPDLOCK, HOLDLOCK)
