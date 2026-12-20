@@ -2,6 +2,7 @@ import { ShopHomeBanner } from "./ShopHomeBanner";
 import { Cover, ShopBookVote } from "./ShopBookVote";
 import { VoucherShelf, usePublicVouchers, type VoucherQuote } from "./VoucherShelf";
 import { QuantityInput } from "./QuantityInput";
+import { PasswordField } from "./PasswordField";
 import { useLatestRequest } from "./useLatestRequest";
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
 import { SupportChat } from "./SupportChat";
@@ -251,17 +252,21 @@ async function api<T>(path:string,init:RequestInit={}):Promise<T>{
 }
 function go(path:string){window.location.assign(path);}
 function Field({
-  label,value,onChange,required=false,type="text",wide=false,placeholder="",minLength,
+  label,value,onChange,required=false,type="text",wide=false,placeholder="",minLength,autoComplete,
 }:{
   label:string;value:string;onChange:(v:string)=>void;required?:boolean;
   type?:string;wide?:boolean;placeholder?:string;minLength?:number;
+  autoComplete?:"current-password"|"new-password";
 }){
+  const caption=<span>{label}{required&&<i> *</i>}</span>;
+  if(type==="password") return <PasswordField className="field" label={caption} value={value}
+    onChange={onChange} minLength={minLength} placeholder={placeholder} autoComplete={autoComplete ?? "new-password"}/>;
   return <label className={wide?"field field-wide":"field"}>
-    <span>{label}{required&&<i> *</i>}</span>
+    {caption}
     <input type={type} value={value} required={required} placeholder={placeholder}
       minLength={minLength}
       onChange={e=>onChange(e.target.value)}
-      maxLength={type==="email"?254:type==="password"?128:255}/>
+      maxLength={type==="email"?254:255}/>
   </label>;
 }
 // Other tabs send only a notification. Fetch the cart with our own session.
@@ -1888,7 +1893,8 @@ function StorefrontApp(){
             <Field label="Email" type="email" required value={auth.email}
               onChange={value=>setAuth(old=>({...old,email:value}))}/>
             {authMode!=="forgot"&&<>
-              <Field label="Mật khẩu" type="password" required
+              <Field key={authMode} label="Mật khẩu" type="password" required
+                autoComplete={authMode==="login"?"current-password":"new-password"}
                 minLength={authMode==="register"?8:undefined}
                 value={auth.password} onChange={value=>setAuth(old=>({...old,password:value}))}/>
               {authMode==="register"&&<small>Mật khẩu cần tối thiểu 8 ký tự.</small>}
@@ -1946,7 +1952,7 @@ function StorefrontApp(){
                 <span className="account-section-symbol"><ShieldCheck size={20}/></span>
               </div>
               <form className="shop-form account-password-form" onSubmit={changeCustomerPassword}>
-                <Field label="Mật khẩu hiện tại" type="password" required value={passwordForm.current_password}
+                <Field label="Mật khẩu hiện tại" type="password" autoComplete="current-password" required value={passwordForm.current_password}
                   onChange={value=>{setPasswordFeedback(null);setPasswordForm(old=>({...old,current_password:value}));}}/>
                 <Field label="Mật khẩu mới" type="password" required minLength={8} value={passwordForm.new_password}
                   onChange={value=>{setPasswordFeedback(null);setPasswordForm(old=>({...old,new_password:value}));}}/>

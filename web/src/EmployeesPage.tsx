@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Lock, LockOpen, Plus, RefreshCw, Search, ShieldCheck, Users, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { PasswordField } from "./PasswordField";
 import { usePersistentState } from "./usePersistentState";
 
 type Employee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
@@ -88,8 +89,8 @@ function CreateEmployee({ code, onClose, onSaved }: {
         </select>
       </label>
       <label>Số điện thoại<input value={phone} onChange={event => setPhone(event.target.value)} maxLength={15} inputMode="tel"/></label>
-      <label>Mật khẩu SQL Login *<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} maxLength={128} required/></label>
-      <label>Xác nhận mật khẩu *<input type="password" autoComplete="new-password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} maxLength={128} required/></label>
+      <PasswordField label="Mật khẩu SQL Login *" autoComplete="new-password" value={password} onChange={setPassword}/>
+      <PasswordField label="Xác nhận mật khẩu *" autoComplete="new-password" value={confirmPassword} onChange={setConfirmPassword}/>
       <p className="muted">SQL Server sẽ tạo Login, Database User và cấp đúng một vai trò ứng dụng. Thông tin mật khẩu không được lưu vào hồ sơ nhân viên.</p>
       <ErrorText message={error}/>
       <div className="modal-actions">

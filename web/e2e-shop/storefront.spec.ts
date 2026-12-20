@@ -558,6 +558,28 @@ test("customer can update their profile name and phone",async({page})=>{
   await expect(page.getByText("Đã cập nhật thông tin tài khoản.")).toBeVisible();
 });
 
+test("password visibility is local to the current sign-in or registration form",async({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:360,height:800});
+  await page.goto("/account");
+  const card=page.locator(".auth-card");
+  const password=card.getByLabel("Mật khẩu");
+  await card.getByLabel("Email").fill("an@example.test");
+  await password.fill("Example_123!");
+  await expect(password).toHaveAttribute("type","password");
+  await expect(password).toHaveAttribute("autocomplete","current-password");
+  await card.getByRole("button",{name:"Hiện mật khẩu"}).click();
+  await expect(password).toHaveAttribute("type","text");
+  await expect(password).toHaveValue("Example_123!");
+  await card.getByRole("button",{name:"Tạo tài khoản"}).click();
+  await expect(password).toHaveAttribute("type","password");
+  await expect(password).toHaveAttribute("autocomplete","new-password");
+  await card.getByRole("button",{name:"Hiện mật khẩu"}).click();
+  await card.getByRole("button",{name:"Ẩn mật khẩu"}).click();
+  await expect(password).toHaveAttribute("type","password");
+  expect(await card.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+});
+
 test("customer can change password and sees other sessions signed out",async({page})=>{
   await mockApi(page);await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
@@ -567,11 +589,17 @@ test("customer can change password and sees other sessions signed out",async({pa
   await page.getByLabel("Mật khẩu hiện tại").fill("BookHub_Test_123!");
   await page.locator(".account-password-form input[type=password]").nth(1).fill("Passw0rd");
   await page.getByLabel("Xác nhận mật khẩu mới").fill("Passw0rd");
+  const form=page.locator(".account-password-form");
+  await expect(form.getByRole("button",{name:"Hiện mật khẩu"})).toHaveCount(3);
+  await form.getByRole("button",{name:"Hiện mật khẩu"}).first().click();
+  await expect(page.getByLabel("Mật khẩu hiện tại")).toHaveAttribute("type","text");
+  await expect(form.locator('input[type="password"]')).toHaveCount(2);
   await page.getByRole("button",{name:"Đổi mật khẩu"}).click();
   await expect(page.locator(".account-password-feedback")).toHaveAttribute("role","status");
   await expect(page.locator(".account-password-feedback")).toContainText("Đổi mật khẩu thành công.");
   await expect(page.locator(".account-password-feedback")).toContainText("phiên đăng nhập hiện tại vẫn được giữ");
   await expect(page.getByLabel("Mật khẩu hiện tại")).toHaveValue("");
+  await expect(form.locator('input[type="password"]')).toHaveCount(3);
   await expect(page.locator(".account-password-form input[type=password]").nth(1)).toHaveValue("");
 });
 
@@ -1075,6 +1103,7 @@ test("customer can request and complete a password reset",async({page})=>{
   const resetCard=page.locator(".auth-action-card");
   await resetCard.locator('input[type="password"]').nth(0).fill("NewPass8");
   await resetCard.locator('input[type="password"]').nth(1).fill("NewPass8");
+  await expect(resetCard.getByRole("button",{name:"Hiện mật khẩu"})).toHaveCount(2);
   await resetCard.getByRole("button",{name:"Đặt lại mật khẩu"}).click();
   await expect(page.getByText(/Đã đặt lại mật khẩu/)).toBeVisible();
   await expect(page.getByLabel("Email")).toBeVisible();

@@ -5,6 +5,7 @@ import {
   Percent, RotateCcw, Tags, Trophy, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { BookstoreBrand } from "./BookstoreBrand";
+import { PasswordField } from "./PasswordField";
 import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
 import { api, type AuthResponse, type User } from "./api";
 import { CatalogPage, ProductsPage } from "./BusinessPages";
@@ -115,8 +116,8 @@ function LoginScreen({ onLogin }: { onLogin: (result: AuthResponse) => void }) {
       <p className="muted">Dùng tài khoản nhân viên được cấp.</p>
       <label htmlFor="username">Tài khoản</label>
       <input id="username" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Nhập tài khoản" required autoFocus />
-      <label htmlFor="password">Mật khẩu</label>
-      <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Nhập mật khẩu" required />
+      <PasswordField id="password" label="Mật khẩu" autoComplete="current-password" value={password}
+        onChange={setPassword} placeholder="Nhập mật khẩu"/>
       {error && <div className="form-error" role="alert"><AlertCircle size={16} />{error}</div>}
       <button className="primary-button login-button" type="submit" disabled={submitting || !username.trim() || !password}>{submitting ? "Đang xác thực..." : "Đăng nhập"}</button>
     </form>
@@ -270,9 +271,9 @@ function ChangePasswordModal({ onClose, onSuccess }: { onClose: () => void; onSu
     <section className="business-modal" role="dialog" aria-modal="true" aria-label="Đổi mật khẩu">
       <header className="modal-header"><h2>Đổi mật khẩu SQL Server</h2><button className="icon-button" onClick={onClose} aria-label="Đóng" disabled={saving}><X size={18}/></button></header>
       <form className="business-form" onSubmit={submit}>
-        <label>Mật khẩu hiện tại<input type="password" value={current} onChange={event => setCurrent(event.target.value)} autoComplete="current-password" maxLength={128} required autoFocus/></label>
-        <label>Mật khẩu mới<input type="password" value={next} onChange={event => setNext(event.target.value)} autoComplete="new-password" maxLength={128} required/></label>
-        <label>Xác nhận mật khẩu mới<input type="password" value={confirm} onChange={event => setConfirm(event.target.value)} autoComplete="new-password" maxLength={128} required/></label>
+        <PasswordField label="Mật khẩu hiện tại" value={current} onChange={setCurrent} autoComplete="current-password" autoFocus/>
+        <PasswordField label="Mật khẩu mới" value={next} onChange={setNext} autoComplete="new-password"/>
+        <PasswordField label="Xác nhận mật khẩu mới" value={confirm} onChange={setConfirm} autoComplete="new-password"/>
         <p className="muted">Mật khẩu được đổi trực tiếp trên SQL Server. Phiên đăng nhập hiện tại sẽ tiếp tục hoạt động nếu SQL Server xác nhận thành công.</p>
         {error && <div className="business-error" role="alert"><AlertCircle size={15}/><span>{error}</span></div>}
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Hủy</button><button type="submit" className="primary-button" disabled={saving || !current || !next || !confirm}>{saving ? "Đang đổi..." : "Đổi mật khẩu"}</button></div>

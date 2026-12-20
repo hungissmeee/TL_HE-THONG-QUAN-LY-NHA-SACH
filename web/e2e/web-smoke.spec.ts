@@ -116,6 +116,14 @@ test("staff sign-in uses the store branding and fits small screens", async ({ pa
   await expect(page.locator(".login-card .shop-brand-mark")).toHaveText("LV");
   await expect(page.getByRole("button", { name: "Đăng nhập" })).toBeDisabled();
   await expect(page.getByLabel("Tài khoản")).toBeVisible();
+  const password = page.getByLabel("Mật khẩu");
+  await password.fill("Example_123!");
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("button", {name:"Hiện mật khẩu"}).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await expect(password).toHaveValue("Example_123!");
+  await page.getByRole("button", {name:"Ẩn mật khẩu"}).press("Enter");
+  await expect(password).toHaveAttribute("type", "password");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
@@ -264,6 +272,10 @@ test("password dialog validates confirmation and submits current SQL password ch
   await dialog.getByLabel("Mật khẩu hiện tại").fill("old-password");
   await dialog.getByLabel("Mật khẩu mới", { exact: true }).fill("new-password");
   await dialog.getByLabel("Xác nhận mật khẩu mới").fill("different-password");
+  await dialog.getByRole("button", {name:"Hiện mật khẩu"}).nth(1).click();
+  await expect(dialog.getByLabel("Mật khẩu mới", {exact:true})).toHaveAttribute("type", "text");
+  await expect(dialog.locator('input[type="password"]')).toHaveCount(2);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Đổi mật khẩu" }).click();
   await expect(dialog.getByText("Mật khẩu mới xác nhận không khớp.")).toBeVisible();
   expect(submitted).toBeNull();
@@ -1383,6 +1395,7 @@ test("Admin can create an employee and manage that employee SQL Login", async ({
   await createDialog.getByLabel(/Số điện thoại/).fill("0900000002");
   await createDialog.getByLabel(/Mật khẩu SQL Login/).fill("Test_SQL_Login_123!");
   await createDialog.getByLabel(/Xác nhận mật khẩu/).fill("Test_SQL_Login_123!");
+  await expect(createDialog.getByRole("button", {name:"Hiện mật khẩu"})).toHaveCount(2);
   await createDialog.getByRole("button", { name: "Tạo nhân viên" }).click();
 
   await expect(page.getByText("Đã tạo nhân viên NV002 và SQL Login tương ứng.")).toBeVisible();
@@ -2014,7 +2027,8 @@ test("customer inbox keeps the recipient and drafts separate, supports search an
   const sent_at = "2026-12-16T09:00:00Z";
   const contacts = [
     { customer_code: "KH01", name: "Nguyễn An", preview: "Có sách mới không?", pending: true, sent_at },
-    { customer_code: "KH02", name: "Lê Chi", preview: "Đã gửi sách.", pending: false, sent_at },
+    { customer_code: "KH02", name: "Lê Chi", preview: "Đã gửi sách.", pending: false, sent_at,
+      employee_code: "NV001", employee_name: " nv001 " },
   ];
   await page.route(url => url.pathname === base, route => {
     const params = new URL(route.request().url()).searchParams;
@@ -2026,7 +2040,8 @@ test("customer inbox keeps the recipient and drafts separate, supports search an
   for (const c of contacts) {
     await page.route(url => url.pathname === base + "/" + c.customer_code + "/messages", route =>
       route.fulfill({ json: { customer_code: c.customer_code, more: false, items: [
-        { id: 1, text: c.preview, sender: c.pending ? "customer" : "staff", sent_at },
+        { id: 1, text: c.preview, sender: c.pending ? "customer" : "staff", sent_at,
+          employee_code: c.employee_code, employee_name: c.employee_code },
       ] } }));
   }
   await page.goto("/");
@@ -2035,8 +2050,11 @@ test("customer inbox keeps the recipient and drafts separate, supports search an
   const list = inbox.getByRole("region", { name: "Danh sách hội thoại" });
   const composer = inbox.getByRole("textbox", { name: "Tin nhắn" });
   await expect(inbox.getByRole("log")).toContainText(contacts[0].preview);
+  await expect(list.locator(".inbox-author")).toHaveAttribute("title", "NV001");
+  await expect(list.locator(".inbox-author")).toHaveText("NV001");
   await composer.fill("Bản nháp cho An");
   await list.getByRole("button", { name: /Lê Chi/ }).click();
+  await expect(inbox.locator(".chat-author")).toHaveText("NV001");
   await expect(composer).toHaveValue("");
   await composer.fill("Bản nháp cho Chi");
   await list.getByRole("button", { name: /Nguyễn An/ }).click();
@@ -2060,6 +2078,7 @@ test("customer inbox keeps the recipient and drafts separate, supports search an
   await list.getByRole("button", { name: /Lê Chi/ }).click();
   await expect(list).toBeHidden();
   await expect(inbox.getByRole("log")).toContainText("Đã gửi sách.");
+  await expect(inbox.locator(".chat-author")).toHaveText("NV001");
   expect(await inbox.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await inbox.getByRole("button", { name: "Quay lại hộp thư" }).click();
   await expect(list).toBeVisible();

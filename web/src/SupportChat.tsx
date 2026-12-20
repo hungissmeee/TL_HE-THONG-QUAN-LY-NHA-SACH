@@ -8,8 +8,11 @@ export type StaffSender = { employee_code?: string; employee_name?: string | nul
 type Message = StaffSender & { id: number; text: string; sender: "customer" | "staff"; sent_at: string };
 type History = { customer_code: string; items: Message[]; more: boolean };
 export const staffBase = "/api/v1/chat/conversations";
-export function staffLabel(sender: StaffSender) {
-  return [sender.employee_name?.trim(), sender.employee_code].filter(Boolean).join(" · ") || "Nhân viên";
+export function staffLabel(sender: StaffSender, compact = false) {
+  const name = sender.employee_name?.trim();
+  const code = sender.employee_code?.trim();
+  if (!name || name.toUpperCase() === code?.toUpperCase()) return code || "Nhân viên";
+  return code && !compact ? name + " · " + code : name;
 }
 const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
   hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", timeZone: "Asia/Ho_Chi_Minh",

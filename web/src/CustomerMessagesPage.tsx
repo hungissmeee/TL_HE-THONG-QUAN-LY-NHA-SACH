@@ -125,7 +125,7 @@ export function CustomerMessagesPage({ chat }: { chat: ReturnType<typeof useStaf
                     {contact.pending ? <b>Chờ trả lời</b> :
                       <span className="inbox-author" title={staffLabel(contact)}>
                         <Reply size={13} aria-label="Đã trả lời"/>
-                        <small>{contact.employee_name?.trim() || contact.employee_code || "Nhân viên"}</small>
+                        <small>{staffLabel(contact, true)}</small>
                       </span>}
                   </span>
                 </span>
