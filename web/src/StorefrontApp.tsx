@@ -897,7 +897,7 @@ function StorefrontApp(){
   const lineDiscounts=quote ? quote.line_discounts : !feeError ? selectedOffer?.line_discounts : undefined;
   const shelf=offersFailed?<section className="voucher-shelf"><small>Chưa tải được kho voucher. Bạn vẫn có thể nhập mã khi thanh toán.</small>
     <button type="button" onClick={reloadOffers}>Tải lại kho voucher</button></section>:<VoucherShelf offers={offers} selected={page==="cart"?selectedOffer?.code||"":voucher}
-    subtotal={Number(cart?.subtotal||0)} quote={quote} failed={!!feeError} onSelect={chooseVoucher} busy={busy} money={money}/>;
+    quote={quote} failed={!!feeError} onSelect={chooseVoucher} busy={busy} money={money}/>;
   const validContact=contact.receiver_name.length>=2&&contact.receiver_phone.length<=15&&/^\+?[0-9]{9,15}$/.test(contact.receiver_phone);
   const [selectedAddress,setSelectedAddress]=useState("");
   const [addressForm,setAddressForm]=useState<AddressForm>(emptyAddress);
@@ -1621,7 +1621,7 @@ function StorefrontApp(){
                   onClick={()=>addToCart(detail.product_code,quantityToAdd)}><ShoppingCart size={18}/> {busy?"Đang thêm...":"Thêm vào giỏ hàng"}</button>
               </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm hết số hàng còn lại vào giỏ.</p>}
               {detailGroup
-                ? detailGroup.description&&<section className="group-description"><h2>Mô tả nhóm</h2>
+                ? detailGroup.description&&<section className="group-description"><h2>Chi tiết sản phẩm</h2>
                     <p className="product-description">{detailGroup.description}</p></section>
                 : <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>}
               <dl className="product-meta">

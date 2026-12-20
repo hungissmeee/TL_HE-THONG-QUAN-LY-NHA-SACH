@@ -41,18 +41,6 @@ function estimate(offer:Offer,fee?:number){
   return offer.max_discount ? Math.min(saving,offer.max_discount) : saving;
 }
 
-function benefit(offer:Offer, money:Money) {
-  const rate=Number(offer.rate).toLocaleString("vi-VN");
-  const cap=offer.max_discount ? "tối đa "+money(offer.max_discount) : "";
-  if (offer.scope==="items") {
-    if (offer.saving) return "Giảm "+money(offer.saving);
-    return cap ? "Giảm "+cap : offer.require_bundle ? "Giảm khi mua đủ bộ" : "Giảm theo sản phẩm";
-  }
-  if (offer.scope==="shipping" && Number(offer.rate)===100)
-    return cap ? "Giảm "+cap : "Miễn phí vận chuyển";
-  return "Giảm "+rate+"%"+(cap?" · "+cap:"");
-}
-
 function expiry(value:string) {
   // SQL stores the promotion's wall-clock time in Vietnam, without an offset.
   const date = new Date(/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value+"+07:00");
@@ -65,11 +53,6 @@ function expiry(value:string) {
 
 function unavailable(offer:Offer) {
   return !offer.eligible || offer.saving===0;
-}
-
-function shippingTerms(offer:Offer,money:Money) {
-  const rate=Number(offer.rate).toLocaleString("vi-VN");
-  return "Giảm "+rate+"% phí vận chuyển"+(offer.max_discount?", tối đa "+money(offer.max_discount):"");
 }
 
 function VoucherMark({checked,disabled=false}:{checked:boolean;disabled?:boolean}) {
@@ -92,11 +75,9 @@ function VoucherTicket({offer,active,busy,money,toggle}:{
   const used = left!=null && offer.per_account_limit>0 ? offer.per_account_limit-left : 0;
   const Icon = shipping ? Truck : items ? BookOpen : TicketPercent;
   const scope = shipping ? "Vận chuyển" : items ? "Sản phẩm" : "Toàn đơn";
-  const title = benefit(offer,money);
   const conditions = [
-    shipping && "Giảm "+Number(offer.rate).toLocaleString("vi-VN")+"% phí vận chuyển theo báo giá GHN.",
-    items && "Áp dụng cho "+offer.item_count+" sản phẩm trong chương trình.",
-    !shipping && !items && "Áp dụng cho toàn bộ tiền hàng, chưa gồm phí vận chuyển.",
+    items ? "Áp dụng cho "+offer.item_count+" sản phẩm trong chương trình."
+      : "Giảm "+Number(offer.rate).toLocaleString("vi-VN")+"% "+(shipping?"phí vận chuyển.":"tiền hàng, chưa gồm phí vận chuyển."),
     !!offer.max_discount && "Giảm tối đa "+money(offer.max_discount)+" mỗi đơn.",
     !!offer.minimum_quantity && "Mua ít nhất "+offer.minimum_quantity+" sản phẩm đủ điều kiện.",
     offer.require_bundle && "Cần đủ bộ "+offer.item_count+" mặt hàng. Chỉ giảm cho bộ đầy đủ.",
@@ -111,14 +92,13 @@ function VoucherTicket({offer,active,busy,money,toggle}:{
         aria-describedby={"offer-"+offer.code+(reason?" reason-"+offer.code:"")} onClick={toggle}>
         <span className="voucher-stub"><Icon size={32} strokeWidth={1.7}/>{scope}</span>
         <span className="voucher-copy" id={"offer-"+offer.code}>
-          <strong>{title}</strong>
+          <strong>{offer.name}</strong>
           <span>{offer.minimum_subtotal ? "Đơn tối thiểu "+money(offer.minimum_subtotal) : "Không yêu cầu đơn tối thiểu"}</span>
           <b>{offer.code}</b>
           {used>0 && <span className="voucher-usage">
             <span><i style={{width:(100*used/offer.per_account_limit)+"%"}}/></span>
             Bạn đã dùng {used}/{offer.per_account_limit} lượt
           </span>}
-          {offer.eligible && !!offer.saving && <em>Tiết kiệm {money(offer.saving)}</em>}
           {offer.eligible && shipping && offer.saving===null && <em>Tính khi có phí giao hàng</em>}
         </span>
         <span className="voucher-toggle" aria-hidden="true">
@@ -135,7 +115,6 @@ function VoucherTicket({offer,active,busy,money,toggle}:{
     </div>
     {reason && <p className="voucher-reason" id={"reason-"+offer.code}>{reason}</p>}
     <div className="voucher-terms" id={"terms-"+offer.code} hidden={!expanded}>
-      <strong>{offer.name}</strong>
       <ul>{conditions.map(line=><li key={String(line)}>{line}</li>)}</ul>
       {!!offer.products.length && <p>{offer.products.join(", ")}{offer.item_count>offer.products.length?"…":""}</p>}
     </div>
@@ -144,10 +123,9 @@ function VoucherTicket({offer,active,busy,money,toggle}:{
 
 type PickerProps = {
   offers:Offer[]; selected:string; onSelect:(code:string)=>void; busy:boolean; money:Money;
-  subtotal:number; fee?:number;
 };
 
-function VoucherPicker({offers,selected,onSelect,busy,money,subtotal,fee,close}:PickerProps & {close:()=>void}) {
+function VoucherPicker({offers,selected,onSelect,busy,money,close}:PickerProps & {close:()=>void}) {
   const [draft,setDraft] = useState(selected);
   const [help,setHelp] = useState(false);
   const list=useRef<HTMLDivElement>(null);
@@ -156,11 +134,6 @@ function VoucherPicker({offers,selected,onSelect,busy,money,subtotal,fee,close}:
   },[]);
   const chosen = offers.find(o=>o.code===draft);
   const blocked = chosen && unavailable(chosen);
-  const shipping = chosen?.scope==="shipping";
-  const original = shipping ? fee : subtotal;
-  const benefitText = chosen?.saving
-    ? "Dự kiến giảm "+money(chosen.saving)+(shipping?" phí vận chuyển":" tiền hàng")
-    : shipping ? shippingTerms(chosen,money)+". Tính khi có phí giao hàng." : "Mã sẽ được kiểm tra khi thanh toán.";
   return <ModalDialog label="Chọn voucher" className="voucher-picker" onDismiss={close}>
     <header>
       <button type="button" aria-label="Quay lại" onClick={close}><ArrowLeft/></button>
@@ -178,9 +151,8 @@ function VoucherPicker({offers,selected,onSelect,busy,money,subtotal,fee,close}:
         {blocked ? <CircleAlert size={24} aria-hidden="true"/> : draft ? <VoucherMark checked/> : <TicketPercent size={24} aria-hidden="true"/>}
         <div role="status">
           {draft ? <><b>Đã chọn 1 voucher · {draft}</b>
-            <span>{blocked ? "Mã này chưa đủ điều kiện." : benefitText}</span>
-            {!blocked && !!chosen?.saving && original!==undefined &&
-              <span className="voucher-preview-price"><del>{money(original)}</del> → <strong>{money(original-chosen.saving)}</strong></span>}
+            <span>{chosen ? chosen.name : "Mã sẽ được kiểm tra khi thanh toán."}</span>
+            {blocked && <span>Mã này chưa đủ điều kiện.</span>}
           </>
             : <><b>Chưa chọn voucher</b>{selected && <span>Sẽ bỏ mã {selected} khi xác nhận.</span>}</>}
         </div>
@@ -194,7 +166,7 @@ function VoucherPicker({offers,selected,onSelect,busy,money,subtotal,fee,close}:
   </ModalDialog>;
 }
 
-export function VoucherShelf({offers,subtotal,quote,selected,onSelect,busy,money,failed}:Omit<PickerProps,"fee"> & {
+export function VoucherShelf({offers,quote,selected,onSelect,busy,money,failed}:PickerProps & {
   quote:VoucherQuote|null; failed:boolean;
 }) {
   const [open,setOpen] = useState(false);
@@ -206,22 +178,19 @@ export function VoucherShelf({offers,subtotal,quote,selected,onSelect,busy,money
     ? confirmedSaving : estimate(offer,fee)}));
   const chosen=priced.find(o=>o.code===selected);
   const blocked=!!selected && (failed || (chosen && unavailable(chosen)));
-  const saving=confirmedSaving ?? chosen?.saving;
-  const shipping=applied ? !!applied.shipping_discount : chosen?.scope==="shipping";
   return <section className="voucher-shelf" aria-label="Kho voucher">
     <button type="button" className="voucher-launch" data-selected={!!selected && !blocked}
       aria-haspopup="dialog" disabled={busy} onClick={()=>setOpen(true)}>
       {blocked ? <CircleAlert size={24} aria-hidden="true"/> : selected ? <VoucherMark checked/> : <TicketPercent size={24} aria-hidden="true"/>}
       <span>
         <b>{selected ? "Đã chọn "+selected : "Chưa chọn voucher"}</b>
-        {blocked ? <span>{failed ? "Chưa thể xác nhận mức giảm." : "Mã này chưa đủ điều kiện."}</span>
-          : saving ? <strong>{applied?"Giảm ":"Dự kiến giảm "}{money(saving)} {shipping?"phí vận chuyển":"tiền hàng"}</strong>
-          : chosen?.scope==="shipping" && <span>{shippingTerms(chosen,money)}. Tính khi có phí giao hàng.</span>}
+        {chosen && <strong>{chosen.name}</strong>}
+        {blocked && <span>{failed ? "Chưa thể xác nhận mức giảm." : "Mã này chưa đủ điều kiện."}</span>}
         <span className="voucher-action">{selected?"Đổi voucher":"Chọn voucher"} ({offers.length}) <ChevronRight size={16}/></span>
       </span>
     </button>
     {chosen && <button className="voucher-remove" type="button" disabled={busy} onClick={()=>onSelect("")}>Bỏ mã {chosen.code}</button>}
-    {open && <VoucherPicker offers={priced} selected={selected} onSelect={onSelect} busy={busy} subtotal={subtotal} fee={fee}
+    {open && <VoucherPicker offers={priced} selected={selected} onSelect={onSelect} busy={busy}
       money={money} close={()=>setOpen(false)}/>}
   </section>;
 }

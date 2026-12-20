@@ -126,9 +126,7 @@ html:has(.voucher-picker[open]) { overflow:hidden }
 .voucher-selection div { flex:1; min-width:0; font-size:14px; color:var(--subtle); overflow-wrap:anywhere }
 .voucher-selection b { display:block; color:var(--lv-ink); font-size:15px }
 .voucher-selection[data-selected=true] b { color:var(--voucher-green) }
-.voucher-preview-price { display:block; margin-top:2px }
-.voucher-preview-price strong { color:var(--voucher-green); font-size:15px }
-.voucher-preview-price del { color:var(--subtle) }
+.voucher-selection div span { display:block }
 .voucher-selection button { flex:none; font-size:14px; font-weight:600; color:#b23622; padding:10px 0 }
 .voucher-picker .voucher-accept {
   width:100%; padding:12px; min-height:46px; border-radius:7px;

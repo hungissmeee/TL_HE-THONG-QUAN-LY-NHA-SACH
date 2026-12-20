@@ -61,10 +61,10 @@ Bật **Chỉ giảm khi mua đủ bộ** và chọn ít nhất hai mã sản ph
 - Tích **Công khai trong kho voucher Shop** khi tạo hoặc sửa mã chưa dùng. Mặc định các mã riêng và mã cũ được giữ kín. Khách biết mã riêng vẫn có thể nhập trực tiếp ở bước thanh toán.
 - Trong giỏ hàng hoặc ở bước thanh toán, bấm **Chọn voucher**. Biểu tượng xe tải chỉ ưu đãi vận chuyển. Sau khi xác nhận, giỏ hàng và trang thanh toán chỉ hiển thị thông tin của mã đã chọn.
 - Bấm **Điều kiện** để xem phạm vi, hạn dùng và các mặt hàng áp dụng. Mã chưa đủ điều kiện có biểu tượng khóa và lý do bên dưới. Khi có giới hạn theo tài khoản, khách đã đăng nhập thấy số lượt cá nhân còn lại và số lượt đã dùng.
-- Khi bấm chọn, thẻ có dấu tích, viền xanh và nhãn **Đã chọn**. Phía dưới danh sách hiển thị khoản được giảm và số tiền trước, sau khi giảm. Nếu chưa có báo giá GHN, mã vận chuyển hiển thị tỷ lệ và mức giảm tối đa nếu có.
+- Mỗi thẻ hiển thị đầy đủ tên chương trình và mã voucher. Khi bấm chọn, thẻ có dấu tích, viền xanh và nhãn **Đã chọn**. Tên và mã cũng hiện dưới danh sách và trên nút **Đổi voucher** sau khi xác nhận.
 - Bấm **Đồng ý** để xác nhận. Bấm **Đổi voucher** để chọn mã khác. Trong màn hình chọn, bấm lại mã hoặc **Bỏ mã** rồi **Đồng ý** để gỡ. Nút quay lại hoặc phím Escape giữ nguyên lựa chọn trước khi mở.
 - Mỗi sản phẩm được giảm có thành tiền gốc gạch ngang, thành tiền mới và số tiền giảm. Mã vận chuyển hiển thị phí gốc và phí sau giảm ở mục **Phương thức vận chuyển**. Khi có báo giá, thanh cuối trang hiển thị **Tổng thanh toán** và số tiền **Tiết kiệm** cạnh nút đặt hàng.
-- Khi có báo giá GHN, Shop so sánh thêm mức giảm phí giao dự kiến. Đổi mã, địa chỉ hoặc giỏ sẽ lấy báo giá mới. Khách kiểm tra tổng cuối trước khi đặt.
+- Đổi mã, địa chỉ hoặc giỏ sẽ lấy báo giá mới. Khách kiểm tra tổng cuối trước khi đặt.
 - Để miễn phí giao, chọn **Shop · Phí vận chuyển**, nhập 100% và để trống trần giảm. Muốn hỗ trợ tối đa 20.000 đ, đặt trần 20.000 đ. Nếu GHN tính 21.800 đ thì khách trả 1.800 đ tiền giao. Số tiền COD hoặc VNPay chỉ gồm tiền hàng và phí khách thực trả.
 
 ## Quyền sửa sau khi tạo

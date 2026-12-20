@@ -5,7 +5,7 @@
 Vào **Admin → Quản lý kho → Nhóm sản phẩm** bằng tài khoản có quyền sửa sản phẩm, gồm quản lý, quản trị viên và nhân viên kho.
 
 1. Chọn **Tạo nhóm mới**, nhập tên chung, ví dụ **YuruCamp**.
-2. Nhập **Mô tả nhóm** nếu cần. Nội dung dùng chung cho mọi phiên bản. Để trống thì trang chi tiết ẩn mục mô tả.
+2. Nhập **Mô tả nhóm** nếu cần. Shop hiển thị nội dung này trong mục **Chi tiết sản phẩm** của mọi phiên bản. Để trống thì Shop ẩn mục này.
 3. Tìm theo tên hoặc mã. Bấm từng sản phẩm hoặc dùng **Thêm cả … kết quả** sau khi tìm. Mỗi mã chỉ được thuộc một nhóm. Nếu cần chuyển nhóm, bỏ mã khỏi nhóm cũ và lưu trước.
 4. Dùng mũi tên để sắp thứ tự hoặc chọn **Xếp theo tên A–Z** để xếp số tự nhiên, ví dụ 1, 2, 3, 10, 11, 20. Bấm ngôi sao cạnh sản phẩm muốn chọn làm đại diện. Sản phẩm giữ nguyên vị trí. Khi đổi thứ tự, dấu sao vẫn đi theo sản phẩm đã chọn.
 5. Bấm **Tạo nhóm**. Mỗi lần mở **Tạo nhóm mới**, biểu mẫu đều trống.

@@ -1835,7 +1835,7 @@ test("checkout applies one voucher at a time and requotes both removal and repla
   await expect.poll(()=>placed).toMatchObject({voucher_code:"TET10",expected_total:156800});
 });
 
-test("cart and checkout only highlight the selected voucher and its savings",async({page})=>{
+test("cart and checkout show voucher names in the picker and savings in the totals",async({page})=>{
   await mockApi(page);
   const cart=fullCart();
   const common={end_at:"2035-09-30T23:59:00",scope:"shop",eligible:true,reason:null,products:[],
@@ -1866,23 +1866,25 @@ test("cart and checkout only highlight the selected voucher and its savings",asy
   await expect(launch).not.toContainText(/Gợi ý|Tiết kiệm|SACH10|SHIP/);
   const picker = page.getByRole("dialog",{name:"Chọn voucher"});
   await shelf.getByRole("button",{name:/Chọn voucher/}).click();
-  await expect(picker).not.toContainText(/Gợi ý|Tiết kiệm nhất/);
+  await expect(picker).not.toContainText(/Gợi ý|Tiết kiệm|15[.,]000/);
   const shop=picker.locator(".voucher-choice").filter({hasText:"SACH10"});
   const ship=picker.locator(".voucher-choice").filter({hasText:"SHIP"});
+  await expect(shop.locator("strong")).toHaveText("Tháng đọc sách");
+  await expect(ship.locator("strong")).toHaveText("Miễn phí giao");
   await expect(shop).toHaveAttribute("aria-pressed","false");
   await expect(shop.locator(".voucher-toggle")).toHaveText("Chọn");
   await expect(picker.getByRole("button",{name:"Chọn mã VIP"})).toBeDisabled();
   await expect(picker).toContainText("Đăng nhập để dùng mã.");
-  await picker.getByRole("button",{name:"Điều kiện VIP"}).click();
   await expect(picker.getByText("Thành viên")).toBeVisible();
+  await picker.getByRole("button",{name:"Điều kiện VIP"}).click();
+  await expect(picker.getByText(/Giảm 25% tiền hàng/)).toBeVisible();
   await picker.getByRole("button",{name:"Chọn mã SACH10"}).click();
   await expect(shop).toHaveAttribute("aria-pressed","true");
   await expect(shop.locator(".voucher-toggle")).toHaveText("Đã chọn");
   await expect(ship.locator(".voucher-toggle")).toHaveText("Chọn");
   await expect(picker.getByRole("status")).toContainText("Đã chọn 1 voucher · SACH10");
-  await expect(picker.getByRole("status")).toContainText(/15[.,]000.*tiền hàng/);
-  await expect(picker.locator(".voucher-preview-price del")).toContainText(/150[.,]000/);
-  await expect(picker.locator(".voucher-preview-price strong")).toContainText(/135[.,]000/);
+  await expect(picker.getByRole("status")).toContainText("Tháng đọc sách");
+  await expect(picker.getByRole("status")).not.toContainText(/15[.,]000|135[.,]000/);
   await expect(page.locator(".cart-total")).toContainText(/150[.,]000/);
   await picker.getByRole("button",{name:"Quay lại"}).click();
   await expect(picker).toBeHidden();
@@ -1892,7 +1894,8 @@ test("cart and checkout only highlight the selected voucher and its savings",asy
   await picker.getByRole("button",{name:"Chọn mã SACH10"}).click();
   await picker.getByRole("button",{name:"Đồng ý"}).click();
   await expect(launch).toContainText("Đã chọn SACH10");
-  await expect(launch).toContainText(/Dự kiến giảm 15[.,]000/);
+  await expect(launch).toContainText("Tháng đọc sách");
+  await expect(launch).not.toContainText(/15[.,]000/);
   await expect(page.locator(".cart-line-total .line-discount")).toContainText(/Dự kiến giảm 15[.,]000/);
   await expect(page.locator(".cart-line-total strong")).toContainText(/135[.,]000/);
   await expect(page.locator(".cart-total")).toContainText(/135[.,]000/);
@@ -1902,7 +1905,7 @@ test("cart and checkout only highlight the selected voucher and its savings",asy
   await fillRecipient(page);
   await expect(page.locator(".checkout-total-final")).toContainText(/156[.,]800/);
   await expect(page.locator(".checkout-total-final")).toContainText(/Tiết kiệm 15[.,]000/);
-  await expect(launch).toContainText(/Giảm 15[.,]000.*tiền hàng/);
+  await expect(launch).toContainText("Tháng đọc sách");
   await expect(launch).toContainText("Đã chọn SACH10");
   await expect(launch).not.toContainText(/Gợi ý|Tiết kiệm nhất|SHIP|21[.,]800/);
   await shelf.getByRole("button",{name:/Đổi voucher/}).click();
@@ -1910,11 +1913,13 @@ test("cart and checkout only highlight the selected voucher and its savings",asy
   await expect(shop.locator(".voucher-toggle")).toHaveText("Chọn");
   await expect(ship.locator(".voucher-toggle")).toHaveText("Đã chọn");
   await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(1);
-  await expect(picker.getByRole("status")).toContainText(/21[.,]800.*phí vận chuyển/);
+  await expect(picker.getByRole("status")).toContainText("Miễn phí giao");
+  await expect(picker).not.toContainText(/21[.,]800|15[.,]000/);
   await expect(page.getByLabel("Mã voucher",{exact:true})).toHaveValue("SACH10");
   await picker.getByRole("button",{name:"Đồng ý"}).click();
   await expect(launch).toContainText("Đã chọn SHIP");
-  await expect(launch).not.toContainText("SACH10");
+  await expect(launch).toContainText("Miễn phí giao");
+  await expect(launch).not.toContainText(/SACH10|21[.,]800/);
   await expect(page.locator(".checkout-total-final")).toContainText(/150[.,]000/);
   await expect(page.locator(".checkout-total-final")).toContainText(/Tiết kiệm 21[.,]800/);
   await expect(page.locator(".checkout-product-table del")).toHaveCount(0);
@@ -1966,12 +1971,13 @@ test("capped freight shows gross, net and savings at checkout and clears them on
 test("voucher picker keeps terms readable and confirms removal on narrow screens",async({page})=>{
   await mockApi(page);
   const cart=fullCart();
+  const name="Ưu đãi 20% dành cho bạn đọc yêu thích tiểu thuyết và truyện tranh Việt Nam";
   const common={end_at:"2035-09-30T23:59:00",scope:"shop",eligible:true,reason:null,products:[],
     minimum_quantity:0,minimum_subtotal:100000,max_discount:0,per_account_limit:0};
   await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:cart}));
   await page.route("**/api/v1/storefront/vouchers",route=>route.fulfill({json:{revision:cart.revision,items:[
     ...Array.from({length:5},(_,i)=>({...common,code:"DOC"+i,rate:25,saving:37500,name:"Ưu đãi đọc sách"})),
-    {...common,code:"SACH20",name:"Tháng đọc sách",saving:30000,rate:20,per_account_limit:12,account_uses_left:10},
+    {...common,code:"SACH20",name,scope:"items",item_count:1,saving:30000,rate:0,per_account_limit:12,account_uses_left:10},
     {...common,code:"BOSACH",name:"Trọn bộ sách",scope:"items",rate:0,saving:0,eligible:false,
       item_count:2,require_bundle:true,products:["Tập 1","Tập 2"],reason:"Giỏ còn thiếu 1 loại."},
     ...Array.from({length:5},(_,i)=>({...common,scope:"shipping",code:"SHIP"+i,rate:100,max_discount:70000,
@@ -1987,12 +1993,17 @@ test("voucher picker keeps terms readable and confirms removal on narrow screens
   await expect(picker.getByText("Tập 1, Tập 2")).toBeVisible();
   await expect(picker).not.toContainText("Giảm 0%");
   await expect(picker).toContainText("HSD 30.09.2035");
-  await picker.getByRole("button",{name:"Chọn mã SACH20"}).click();
+  const choice=picker.getByRole("button",{name:"Chọn mã SACH20"});
+  await expect(choice.locator("strong")).toHaveText(name);
+  await expect(choice).not.toContainText(/30[.,]000/);
+  await choice.click();
+  await expect(picker.getByRole("status")).toContainText(name);
   await picker.getByRole("button",{name:"Điều kiện SHIP4"}).click();
   await expect(picker.getByRole("button",{name:"Đồng ý"})).toBeInViewport();
   expect(await picker.locator(".voucher-list").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
   await picker.getByRole("button",{name:"Đồng ý"}).click();
   await expect(page.locator(".cart-total")).toContainText(/120[.,]000/);
+  await expect(page.getByRole("button",{name:/Đổi voucher/})).toContainText(name);
   await page.getByRole("button",{name:/Đổi voucher/}).click();
   await expect(picker.getByRole("button",{name:"Bỏ mã SACH20"})).toBeInViewport({ratio:0.95});
   await picker.getByRole("button",{name:"Bỏ mã SACH20"}).click();
@@ -2156,6 +2167,7 @@ test("a manual group shows one card and adds the chosen product at its own price
   await expect(first).toHaveAccessibleName("Tập 1 · Hết hàng");
   await expect(first).toHaveText("Tập 1");
   await expect(page.getByText("Tạm hết hàng")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Chi tiết sản phẩm",level:2,exact:true})).toBeVisible();
   await expect(page.locator(".product-description")).toHaveText(group.description);
   await expect(page.getByText(detail.description)).toHaveCount(0);
   await second.click();
