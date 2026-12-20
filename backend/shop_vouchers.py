@@ -133,10 +133,10 @@ def public_vouchers(cursor, lines, customer):
         _, rate, scope = row[:3]
         reason = None
         try:
-            saving = _evaluate(rules, lines, customer).total
+            discount = _evaluate(rules, lines, customer)
         except HTTPException as error:
             reason = error.detail
-            saving = 0
+            discount = Discount(None, {})
         offers.append({
             "code": row[0], "name": row[15], "end_at": row[16], "scope": scope,
             "rate": rate, "minimum_subtotal": row[6], "max_discount": row[7],
@@ -145,6 +145,7 @@ def public_vouchers(cursor, lines, customer):
             "minimum_quantity": row[12], "require_bundle": bool(row[13]),
             "item_count": row[14], "products": [p["name"] for p in json.loads(row[17] or "[]")],
             "eligible": reason is None, "reason": reason,
-            "saving": None if scope == "shipping" else saving,
+            "saving": None if scope == "shipping" else discount.total,
+            "line_discounts": discount.lines,
         })
     return sorted(offers, key=lambda o: (not o["eligible"], -(o["saving"] or 0), o["code"]))

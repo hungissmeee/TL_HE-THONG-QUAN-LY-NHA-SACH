@@ -59,9 +59,11 @@ Bật **Chỉ giảm khi mua đủ bộ** và chọn ít nhất hai mã sản ph
 ## Kho voucher và phí vận chuyển
 
 - Tích **Công khai trong kho voucher Shop** khi tạo hoặc sửa mã chưa dùng. Mặc định các mã riêng và mã cũ được giữ kín. Khách biết mã riêng vẫn có thể nhập trực tiếp ở bước thanh toán.
-- Trong giỏ hàng hoặc ở bước thanh toán, bấm **Chọn voucher**. Thẻ màu xanh là ưu đãi vận chuyển. Thẻ màu cam giảm tiền hàng. **Tiết kiệm nhất** gợi ý mã công khai đủ điều kiện có mức giảm cao nhất sau khi áp trần.
-- Bấm **Điều kiện** trên từng thẻ để xem phạm vi, hạn dùng và các mặt hàng áp dụng. Mã chưa đủ điều kiện được làm mờ, kèm lý do bên dưới. Khi có giới hạn theo tài khoản, khách đã đăng nhập thấy số lượt cá nhân còn lại và số lượt đã dùng.
-- Chọn một mã rồi bấm **Đồng ý**. Bấm **Đổi voucher** để chọn mã khác. Trong màn hình chọn, bấm lại mã hoặc **Bỏ mã** rồi **Đồng ý** để gỡ. Nút quay lại hoặc phím Escape giữ nguyên lựa chọn trước khi mở.
+- Trong giỏ hàng hoặc ở bước thanh toán, bấm **Chọn voucher**. Biểu tượng xe tải chỉ ưu đãi vận chuyển. Sau khi xác nhận, giỏ hàng và trang thanh toán chỉ hiển thị thông tin của mã đã chọn.
+- Bấm **Điều kiện** để xem phạm vi, hạn dùng và các mặt hàng áp dụng. Mã chưa đủ điều kiện có biểu tượng khóa và lý do bên dưới. Khi có giới hạn theo tài khoản, khách đã đăng nhập thấy số lượt cá nhân còn lại và số lượt đã dùng.
+- Khi bấm chọn, thẻ có dấu tích, viền xanh và nhãn **Đã chọn**. Phía dưới danh sách hiển thị khoản được giảm và số tiền trước, sau khi giảm. Nếu chưa có báo giá GHN, mã vận chuyển hiển thị tỷ lệ và mức giảm tối đa nếu có.
+- Bấm **Đồng ý** để xác nhận. Bấm **Đổi voucher** để chọn mã khác. Trong màn hình chọn, bấm lại mã hoặc **Bỏ mã** rồi **Đồng ý** để gỡ. Nút quay lại hoặc phím Escape giữ nguyên lựa chọn trước khi mở.
+- Mỗi sản phẩm được giảm có thành tiền gốc gạch ngang, thành tiền mới và số tiền giảm. Mã vận chuyển hiển thị phí gốc và phí sau giảm ở mục **Phương thức vận chuyển**. Khi có báo giá, thanh cuối trang hiển thị **Tổng thanh toán** và số tiền **Tiết kiệm** cạnh nút đặt hàng.
 - Khi có báo giá GHN, Shop so sánh thêm mức giảm phí giao dự kiến. Đổi mã, địa chỉ hoặc giỏ sẽ lấy báo giá mới. Khách kiểm tra tổng cuối trước khi đặt.
 - Để miễn phí giao, chọn **Shop · Phí vận chuyển**, nhập 100% và để trống trần giảm. Muốn hỗ trợ tối đa 20.000 đ, đặt trần 20.000 đ. Nếu GHN tính 21.800 đ thì khách trả 1.800 đ tiền giao. Số tiền COD hoặc VNPay chỉ gồm tiền hàng và phí khách thực trả.
 
@@ -100,6 +102,6 @@ Các ví dụ sau lấy từ trang công khai của nhà sách. Điều kiện t
 | Mô hình tham khảo | BookHub hiện có | Hướng phát triển |
 | --- | --- | --- |
 | [Phương Nam có danh mục sách Saigonbook và Zenbook giảm 10%](https://nhasachphuongnam.com/collections/11-11-31-12-danh-muc-saigonbook-zenbook-giam-10) với giá cũ và giá sau giảm | Quản lý đã chọn được nhóm, đặt mức chung và chỉnh từng cuốn. Khách nhập mã tại thanh toán. | Tạo trang sách đủ điều kiện. Hiển thị giá dự kiến kèm mã và ngưỡng để khách hiểu khi nào được giảm. |
-| [FAHASA có kho mã giảm giá](https://www.fahasa.com/ma-giam-gia-hot) | Shop gợi ý mã công khai theo tiền tiết kiệm. Khách vẫn nhập được mã riêng. | Đo tỷ lệ chọn mã gợi ý và tỷ lệ hoàn tất thanh toán. |
+| [FAHASA có kho mã giảm giá](https://www.fahasa.com/ma-giam-gia-hot) | Khách có thể chọn mã công khai hoặc nhập mã riêng. | Đo tỷ lệ sử dụng voucher và tỷ lệ hoàn tất thanh toán. |
 | [Phương Nam nêu mức hỗ trợ vận chuyển tối đa 29.000 đ cho đơn từ 400.000 đ](https://nhasachphuongnam.com/pages/phuong-thuc-van-chuyen) và [loại trừ phiếu quà tặng](https://nhasachphuongnam.com/pages/chinh-sach-ban-hang) | Có thể tạo mã giảm 100% phí giao với ngưỡng 400.000 đ và trần 29.000 đ. | Xem xét danh sách mặt hàng loại trừ khỏi ngưỡng. |
 | [Nhã Nam bán bộ hai sách Pháp y Sue Black](https://nhanam.vn/combo-phap-y-sue-black-bao-cao-phap-y-loi-khai-cua-xuong) | Có thể yêu cầu đủ bộ và giảm theo từng cuốn. | Đo số bộ đã bán và số cuốn trong đơn đã giao. |

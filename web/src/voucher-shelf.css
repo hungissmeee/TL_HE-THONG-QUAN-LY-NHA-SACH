@@ -1,3 +1,7 @@
+.voucher-shelf,.voucher-picker {
+  --voucher-green:#08725f;
+  --voucher-mint:#edf9f4;
+}
 .voucher-shelf {
   display:grid; gap:6px; min-width:0; margin-block:10px; color:var(--lv-secondary);
   font-size:14px; line-height:1.45; overflow-wrap:anywhere;
@@ -9,14 +13,21 @@
   display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:12px;
   border:1px dashed #e2bab9; border-radius:8px; background:#fff8f6;
 }
-.voucher-launch:hover { border-color:var(--lv-red) }
-.voucher-launch>span { flex:1; min-width:0; display:grid; gap:3px }
+.voucher-shelf .voucher-launch:hover { border-color:var(--lv-red) }
+.voucher-shelf .voucher-launch[data-selected=true] {
+  border:1px solid var(--voucher-green); color:var(--voucher-green); background:var(--voucher-mint);
+}
+.voucher-launch>svg,.voucher-launch>.voucher-check { flex:none; align-self:flex-start }
+.voucher-launch>span:last-child { flex:1; min-width:0; display:grid; gap:3px }
+.voucher-launch b { font-size:15px; color:var(--lv-ink) }
+.voucher-launch[data-selected=true] b { color:var(--voucher-green) }
 .voucher-launch span span { font-size:13px; color:var(--lv-secondary) }
-.voucher-launch strong { font-size:13px; font-weight:600; color:#137665 }
+.voucher-launch strong { font-size:13px; font-weight:600 }
+.voucher-launch .voucher-action { display:flex; align-items:center; color:inherit; font-weight:700; gap:3px }
+.voucher-launch:hover .voucher-action { text-decoration:underline }
 .voucher-shelf .voucher-remove { font-size:13px; justify-self:end; padding:4px }
 html:has(.voucher-picker[open]) { overflow:hidden }
 .voucher-picker {
-  --teal:#088574;
   --accent:#d44129;
   --subtle:#675e5a;
   --stub:116px;
@@ -47,10 +58,12 @@ html:has(.voucher-picker[open]) { overflow:hidden }
   box-shadow:0 2px 5px #4127210a; overflow-wrap:anywhere;
 }
 .voucher-ticket.freight { --tone:#098d80 }
-.voucher-ticket[data-active=true] { border-color:var(--tone); box-shadow:0 0 0 .5px var(--tone) }
+.voucher-ticket[data-active=true][data-disabled=false] {
+  background:var(--voucher-mint); border-color:var(--voucher-green); box-shadow:0 0 0 1.5px var(--voucher-green);
+}
 .voucher-face { position:relative }
 .voucher-ticket .voucher-choice {
-  display:grid; grid-template-columns:var(--stub) minmax(0,1fr) 46px; min-height:140px;
+  display:grid; grid-template-columns:var(--stub) minmax(0,1fr) 78px; min-height:140px;
   align-items:center; width:100%; color:inherit; text-align:left; border-radius:6px;
 }
 .voucher-stub {
@@ -66,17 +79,23 @@ html:has(.voucher-picker[open]) { overflow:hidden }
   font-size:12px; font-weight:550; border-radius:3px; letter-spacing:.025em;
 }
 .voucher-copy em { color:#087666; font-size:13px; font-weight:550; font-style:normal }
-.voucher-check {
-  display:grid; place-items:center; width:22px; height:22px; border-radius:50%;
-  border:1.5px solid #afa9a6; justify-self:center; color:white;
+.voucher-toggle {
+  display:grid; justify-items:center; gap:6px; font-size:13px; font-weight:650; color:var(--subtle);
 }
-.voucher-ticket[data-active=true] .voucher-check { background:var(--tone); border-color:var(--tone) }
-.voucher-ticket .voucher-choice:hover:not(:disabled) .voucher-check { border-color:var(--tone) }
+.voucher-check {
+  display:grid; flex:none; place-items:center; width:26px; height:26px; border-radius:50%;
+  border:2px solid #877e7a; color:white; background:white;
+}
+.voucher-check[data-checked=true] {
+  background:var(--voucher-green); border-color:var(--voucher-green); box-shadow:0 0 0 4px #08725f1a;
+}
+.voucher-ticket[data-active=true] .voucher-toggle { color:var(--voucher-green) }
+.voucher-choice[aria-pressed=false]:hover:not(:disabled) .voucher-check { border-color:var(--accent) }
 .voucher-ticket .voucher-choice:disabled { opacity:1 }
 .voucher-ticket[data-disabled=true] .voucher-stub { opacity:.45 }
 .voucher-ticket[data-disabled=true] .voucher-copy,
 .voucher-ticket[data-disabled=true] .voucher-copy strong { color:#807d7a }
-.voucher-ticket[data-disabled=true] .voucher-check { background:#eee; border-color:#c9c4c1 }
+.voucher-ticket[data-disabled=true] .voucher-toggle { color:#8a827f }
 .voucher-quantity {
   position:absolute; top:5px; right:-5px; padding:1px 6px; background:#ffe9e4; color:#b4321c;
   border-radius:8px 3px 0 8px; font-size:12px; pointer-events:none; font-weight:600;
@@ -103,10 +122,14 @@ html:has(.voucher-picker[open]) { overflow:hidden }
   flex:none; border-top:1px solid var(--lv-divider); box-shadow:0 -3px 9px #321f1708;
   padding:12px 16px max(15px,env(safe-area-inset-bottom));
 }
-.voucher-selection { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px }
-.voucher-selection div { font-size:14px; color:var(--subtle); overflow-wrap:anywhere }
-.voucher-selection strong { display:block; color:var(--teal); margin-top:2px; font-weight:650 }
-.voucher-selection button { flex:none; font-size:14px; padding:8px 0 }
+.voucher-selection { display:flex; align-items:center; min-height:46px; margin-bottom:10px; gap:12px }
+.voucher-selection div { flex:1; min-width:0; font-size:14px; color:var(--subtle); overflow-wrap:anywhere }
+.voucher-selection b { display:block; color:var(--lv-ink); font-size:15px }
+.voucher-selection[data-selected=true] b { color:var(--voucher-green) }
+.voucher-preview-price { display:block; margin-top:2px }
+.voucher-preview-price strong { color:var(--voucher-green); font-size:15px }
+.voucher-preview-price del { color:var(--subtle) }
+.voucher-selection button { flex:none; font-size:14px; font-weight:600; color:#b23622; padding:10px 0 }
 .voucher-picker .voucher-accept {
   width:100%; padding:12px; min-height:46px; border-radius:7px;
   font-size:17px; font-weight:550; color:white; background:var(--accent);
@@ -121,11 +144,12 @@ html:has(.voucher-picker[open]) { overflow:hidden }
   .voucher-picker h2 { font-size:19px }
   .voucher-list { flex:1; padding:12px 11px; gap:12px }
   .voucher-stub { font-size:12px; gap:6px }
-  .voucher-ticket .voucher-choice { grid-template-columns:var(--stub) minmax(0,1fr) 38px; min-height:124px }
+  .voucher-ticket .voucher-choice { grid-template-columns:var(--stub) minmax(0,1fr) 62px; min-height:124px }
   .voucher-copy { font-size:13px; padding-top:12px }
   .voucher-copy strong { font-size:16px }
   .voucher-copy em,.voucher-copy b,.voucher-meta { font-size:12px }
-  .voucher-check { width:20px; height:20px }
+  .voucher-toggle { font-size:12px }
+  .voucher-selection { gap:10px }
   .voucher-ticket .voucher-reason,.voucher-terms { padding:11px; font-size:13px }
   .voucher-picker>footer { padding:10px 12px max(12px,env(safe-area-inset-bottom)) }
 }

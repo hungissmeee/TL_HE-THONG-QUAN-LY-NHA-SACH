@@ -25,7 +25,25 @@ class ShopVoucherTests(unittest.TestCase):
                 self.assertEqual(offer["account_uses_left"], expected)
                 self.assertEqual(offer["eligible"], bool(customer) and expected != 0)
                 self.assertIsNone(offer["saving"])
+                self.assertEqual(offer["line_discounts"], {})
                 self.assertNotIn("remaining_budget", offer)
+
+    def test_public_preview_matches_capped_checkout_lines_and_excludes_ineligible_items(self):
+        cursor = Mock()
+        cart = {"A": (Decimal(100000), 2), "B": (Decimal(40000), 1), "C": (Decimal(60000), 1)}
+        cursor.fetchall.return_value = [
+            ("BOOK", 0, "items", code, kind, Decimal(value), 300000, 30001, None, None,
+             0, 0, 0, False, 2, "Tháng đọc sách", "2030-01-01T12:00:00", None)
+            for code, kind, value in [("A", "percent", 20), ("B", "amount", 10000)]
+        ]
+        offer, = public_vouchers(cursor, cart, None)
+        self.assertEqual(offer["line_discounts"], {"A": 24001, "B": 6000})
+        self.assertEqual(offer["line_discounts"], apply_voucher(cursor, "BOOK", cart).lines)
+        self.assertEqual(offer["saving"], sum(offer["line_discounts"].values()))
+        del cart["C"]
+        rejected, = public_vouchers(cursor, cart, None)
+        self.assertFalse(rejected["eligible"])
+        self.assertEqual(rejected["line_discounts"], {})
 
     def test_whole_order_rounding_is_stable_and_matches_the_total(self):
         cart = {code: (Decimal("10005"), 1) for code in ("C", "A", "B")}
