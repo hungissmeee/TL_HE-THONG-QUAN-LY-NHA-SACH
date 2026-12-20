@@ -25,6 +25,23 @@ type Product = {
   category_name?:string|null; group_size?:number; max_price?:number|string;
 };
 type Variant = Pick<Product,"name"|"product_code"|"url"|"price"|"stock_quantity"|"image_url"> & {is_book:boolean};
+
+function variantLabel(name:string, group:string){
+  // Compare whole words, but slice the original so accents and volume numbers survive.
+  const words=(text:string)=>Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+/gu), match=>({
+    key:match[0].normalize("NFKD").toLowerCase().replace(/\p{M}/gu,"").replace(/đ/g,"d"),
+    start:match.index, end:match.index+match[0].length,
+  }));
+  const title=words(name), series=words(group);
+  if(!series.length)return name;
+  const start=title.findIndex((_,i)=>series.every((word,j)=>title[i+j]?.key===word.key));
+  if(start<0||title.length===series.length)return name;
+  const end=start+series.length;
+  const before=start ? name.slice(0,title[start].start).replace(/[\s\p{Pd}\p{Ps}\p{Pi}:|·•/,._]+$/u,"") : "";
+  const after=end<title.length ? name.slice(title[end-1].end).replace(/^[\s\p{Pd}\p{Pe}\p{Pf}:|·•/,._!?]+/u,"") : "";
+  return [before,after].filter(Boolean).join(" ")||name;
+}
+
 type ProductDetail = Omit<Product,"authors"> & {
   group?:{name:string;description:string|null;items:Variant[]}|null;
   description:string|null; isbn:string|null; publication_year:number|null;
@@ -1492,6 +1509,7 @@ function StorefrontApp(){
   const addLimit=Math.max(0,(detail?.stock_quantity??0)-inCart);
   const quantityToAdd=Math.min(detailQuantity,addLimit);
   const detailIsBook=detail?.product_type==="Sách";
+  const detailGroup=detail?.group;
   const detailImages=detail?.images||[];
   const selectedProductImage=detailImages[activeImage]||detailImages[0];
   const detailImageUrl=detail
@@ -1564,21 +1582,21 @@ function StorefrontApp(){
                 </button>)}</div>}
             </div>
             <div className="product-detail-info">
-              <div className="product-detail-type">{detail.group?.name||detail.product_type||"Chưa phân loại"}</div>
+              <div className="product-detail-type">{detailGroup?.name||detail.product_type||"Chưa phân loại"}</div>
               <h1 aria-live="polite">{detail.name}</h1>
               {detailIsBook&&<p className="product-authors">{detail.authors.join(", ")||detail.publisher||"Thông tin tác giả đang cập nhật"}</p>}
               {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
-              {detail.group&&<div className="product-options" role="group" aria-label="Phiên bản" aria-busy={loading}>
+              {detailGroup&&<div className="product-options" role="group" aria-label="Phiên bản" aria-busy={loading}>
                 <span>Phiên bản</span>
                 <div className="product-variants">
-                  {detail.group.items.map(item=><button type="button" key={item.product_code}
+                  {detailGroup.items.map(item=><button type="button" key={item.product_code}
                     aria-pressed={item.product_code===detail.product_code} disabled={busy||loading}
                     title={item.name+" · "+money(item.price)} onClick={()=>void selectVariant(item)}>
                     {item.is_book
                       ? <Cover book={{code:item.product_code,name:item.name,image:item.image_url}}/>
                       : <img src={productImageUrl(item.product_code,item.image_url)} alt="" loading="lazy"
                           onError={handleProductImageError}/>}
-                    <span>{item.name}{item.stock_quantity<=0&&<small>Hết hàng</small>}</span>
+                    <span>{variantLabel(item.name,detailGroup.name)}{item.stock_quantity<=0&&<small>Hết hàng</small>}</span>
                     {item.product_code===detail.product_code&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
                   </button>)}
                 </div>
@@ -1594,9 +1612,9 @@ function StorefrontApp(){
                 <button type="button" className="shop-button shop-button-primary product-add-button" disabled={busy||loading||!cart}
                   onClick={()=>addToCart(detail.product_code,quantityToAdd)}><ShoppingCart size={18}/> {busy?"Đang thêm...":"Thêm vào giỏ hàng"}</button>
               </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm hết số hàng còn lại vào giỏ.</p>}
-              {detail.group
-                ? detail.group.description&&<section className="group-description"><h2>Mô tả nhóm</h2>
-                    <p className="product-description">{detail.group.description}</p></section>
+              {detailGroup
+                ? detailGroup.description&&<section className="group-description"><h2>Mô tả nhóm</h2>
+                    <p className="product-description">{detailGroup.description}</p></section>
                 : <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>}
               <dl className="product-meta">
                 {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}

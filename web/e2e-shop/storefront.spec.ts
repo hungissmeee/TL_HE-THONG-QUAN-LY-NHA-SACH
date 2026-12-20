@@ -2149,8 +2149,8 @@ test("a manual group shows one card and adds the chosen product at its own price
   await card.click();
   const picker = page.getByRole("group",{name:"Phiên bản"});
   await expect(picker.getByRole("button")).toHaveCount(2);
-  const first=picker.getByRole("button",{name:/YuruCamp - Tập 1/});
-  const second=picker.getByRole("button",{name:"YuruCamp - Tập 2"});
+  const first=picker.getByRole("button",{name:/^Tập 1/});
+  const second=picker.getByRole("button",{name:"Tập 2",exact:true});
   await expect(first).toHaveAttribute("aria-pressed","true");
   await expect(second.locator("img")).toHaveAttribute("src","/assets/products/second.webp");
   await expect(page.getByText("Tạm hết hàng")).toBeVisible();
@@ -2225,4 +2225,41 @@ test("book vote banner rotates only while open and links to a matching Vietnames
   await page.clock.fastForward(21000);
   await expect(page.locator(".banner-controls, .vote-slide")).toHaveCount(0);
   await expect(page.getByRole("heading",{name:/Tri thức mỗi ngày/})).toBeVisible();
+});
+
+test("variant buttons remove the normalized group and preserve the original suffix on mobile", async ({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:360,height:780});
+  const name="Hành trình của Đào và những người bạn qua các vùng đất lạ";
+  const titles=[
+    "HANH TRINH CUA DAO   va nhung nguoi ban qua cac vung dat la — Tập 02",
+    name.normalize("NFD")+" : Ngoại truyện",
+    "Tập 3 | "+name,
+    "Hành trình mới",
+    name,
+  ];
+  const group={name,description:null,items:titles.map((title,index)=>({
+    ...product,name:title,product_code:"SP"+index,is_book:true,
+  }))};
+  await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{
+    item:{...group.items[0],...detail,name:titles[0],group},
+  }}));
+  await page.goto(product.url);
+  const picker=page.getByRole("group",{name:"Phiên bản"});
+  await expect(picker.locator("button > span:not(.poll-cover)")).toHaveText([
+    "Tập 02","Ngoại truyện","Tập 3","Hành trình mới",name,
+  ]);
+  await expect(page.locator(".product-detail-info h1")).toHaveText(titles[0]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("volume buttons drop punctuation belonging to the series", async ({ page }) => {
+  await mockApi(page);
+  for (const name of ["Haikyu!!", "One Piece (bản bìa rời)", "Cecilia & Lawrence"]) {
+    const item = { ...detail, name: name + " - Tập 1", is_book: true };
+    const group = { name, description: null, items: [item] };
+    await page.route("**/api/v1/storefront" + product.url, route => route.fulfill({ json: { item: { ...item, group } } }));
+    await page.goto(product.url);
+    await expect(page.getByRole("group", { name: "Phiên bản" }).getByRole("button")).toHaveAccessibleName("Tập 1");
+  }
 });
