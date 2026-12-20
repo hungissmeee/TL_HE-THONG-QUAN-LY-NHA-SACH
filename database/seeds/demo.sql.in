@@ -98,8 +98,8 @@
     JOIN @PN pn ON pn.Ma=d.MAPN;
 
     -- Ca và hóa đơn dùng giờ Việt Nam. Chỉ gắn với admin nếu đã có hồ sơ.
-    DECLARE @KM TABLE (n int PRIMARY KEY, Ma varchar(20) UNIQUE);
-    INSERT @KM SELECT n, 'KM'+RIGHT('000000'+CONVERT(varchar(6),n),6) FROM @P WHERE n<=3;
+    DECLARE @KM TABLE (n int PRIMARY KEY, Ma varchar(32) UNIQUE);
+    INSERT @KM VALUES (1,'QUAY5'), (2,'QUAY10'), (3,'QUAY15');
     INSERT dbo.CHUONG_TRINH_KM(MAKM,TYLEGIAM,TENKM,NGAYBD,NGAYKT)
     SELECT Ma,n*5,CONCAT(N'[Mẫu] Giảm ',n*5,N'%'),@first,DATEADD(second,-1,CAST(@today AS datetime))
     FROM @KM;

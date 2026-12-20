@@ -47,3 +47,9 @@
 @media (max-width: 680px) {
   .voucher-limits { grid-template-columns: minmax(0, 1fr); }
 }
+.business-form label.voucher-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.business-form .voucher-option input[type=checkbox] { width: 16px; height: 16px; min-height: 16px; accent-color: var(--lv-red); }
+.promotion-history { margin: 14px 0; border-block: 1px solid var(--border); padding: 12px 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.promotion-history summary { font-weight: 650; cursor: pointer; }
+.promotion-history svg { vertical-align: middle; margin-inline: 4px; }
+.promotion-history article { border-left: 3px solid var(--lv-red-soft); margin-block: 13px; padding-left: 10px; }

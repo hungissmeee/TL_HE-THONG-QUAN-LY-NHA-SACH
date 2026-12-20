@@ -505,7 +505,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
     def check_seed_codes(self, cursor, database, with_admin):
         from core.catalog_config import CATALOGS
         from core.danh_muc.repository import CatalogRepository
-        from core.khuyen_mai.repository import KhuyenMaiRepository
         from core.nha_cung_cap.repository import NhaCungCapRepository
         from core.san_pham.repository import SanPhamRepository
 
@@ -517,7 +516,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         self.assertEqual(sequence("SAN_PHAM", "MASP", "SP", 3), "SP501")
         self.assertEqual(sequence("NHA_CUNG_CAP", "MANCC", "NCC", 3), "NCC006")
-        self.assertEqual(sequence("CHUONG_TRINH_KM", "MAKM", "KM", 6), "KM000004")
         self.assertEqual(sequence("PHIEU_NHAP", "MAPN", "PN", 6), "PN000026")
         self.assertEqual(sequence("HOA_DON", "MAHD", "HD", 6), "HD000601")
         self.assertEqual(sequence("PHIEU_DOI_TRA", "MAPDT", "PDT", 6),
@@ -526,7 +524,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.addCleanup(admin.close)
         self.assertEqual(SanPhamRepository(admin).preview_next_product_code(), "SP501")
         self.assertEqual(NhaCungCapRepository(admin).preview_next_code(), "NCC006")
-        self.assertEqual(KhuyenMaiRepository(admin).preview_next_code(), "KM000004")
+        self.assertEqual({r[0] for r in admin.cursor().execute("SELECT MAKM FROM dbo.CHUONG_TRINH_KM")},
+                         {"QUAY5", "QUAY10", "QUAY15"})
         for key, info in CATALOGS.items():
             first = 999 if key == "genres" and not with_admin else 1
             expected = sequence(info["table"], info["id_column"], info["code_prefix"], 3, first)
@@ -674,7 +673,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 47)
+            self.assertEqual(len(tables), 48)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])
@@ -851,10 +850,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             INSERT dbo.CHI_TIET_TRA_HANG_ONLINE (MAYC,MASP,SOLUONG) VALUES (SCOPE_IDENTITY(),'RP1',1);
             INSERT dbo.GIU_HANG_DON_HANG(MADH,MASP,GIAVON_XUAT,TRANGTHAI,NGAYCAPNHAT)
             VALUES ('RP-A','RP1',42,'DA_XUAT','20261130');
-            INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI,MA_VOUCHER)
-            VALUES ('V-RP',N'Voucher báo cáo',5,'20261101','20261231','shop','VOUCHER-RP');
+            INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
+            VALUES ('VOUCHER-RP',N'Voucher báo cáo',5,'20261101','20261231','shop');
             UPDATE dbo.DON_HANG_ONLINE SET NGAYDAT='2026-12-01T17:00:00',
-               MAKM=CASE WHEN MADH='RP-B' THEN NULL ELSE 'V-RP' END WHERE MADH LIKE 'RP-%';
+               MAKM=CASE WHEN MADH='RP-B' THEN NULL ELSE 'VOUCHER-RP' END WHERE MADH LIKE 'RP-%';
             EXECUTE AS USER = 'ci_reports';
         """)
         repo = BaoCaoRepository(db)
@@ -884,7 +883,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertFalse(repo.restock_report(day, 2, 1, 0, "RP1"))
         performance = repo.voucher_report(day, day, "VOUCHER-RP")[0]
         self.assertEqual(performance[3:13], (3, 1, 1, Decimal("33.33"), 200, 10, 190, 190, 0, 5))
-        self.assertEqual(performance[13:], (84, 106, Decimal("55.79"), 0))
+        self.assertEqual(performance[13:], (84, 106, Decimal("55.79"), 0, 0))
         self.assertEqual(repo.online_sales_report("2026-12-03", "2026-12-03")[0][7:9], (0, 205))
         self.assertEqual(repo.best_sellers_report(day, day, "RP1")[0][3:], (1, 2, 3, 100, 200, 300))
         self.assertEqual(repo.online_cancellations_report(day, day)[0][2:], (205, "Chờ kiểm nhận", None, 0, 205))
@@ -899,11 +898,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         cursor.execute("REVERT;")
 
         # A second delivery in the same order cohort has no recorded issue cost.
-        cursor.execute("UPDATE dbo.DON_HANG_ONLINE SET MAKM='V-RP' WHERE MADH='RP-B';")
+        cursor.execute("UPDATE dbo.DON_HANG_ONLINE SET MAKM='VOUCHER-RP' WHERE MADH='RP-B';")
         incomplete = repo.voucher_report(day, day, "VOUCHER-RP")[0]
         self.assertEqual(incomplete[4], 2)
         self.assertEqual(incomplete[9], 380)
-        self.assertEqual(incomplete[13:], (None, None, None, 1))
+        self.assertEqual(incomplete[13:], (None, None, None, 1, 0))
 
     def test_sale_return_and_reversal_use_current_prices_and_restore_stock_once(self):
         import json
@@ -994,8 +993,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         web = service.create_promotion(dict(data,scope="shop",voucher_code="CART15",discount_rate=15,
                                              max_discount=14000,usage_limit=1,budget=14000),
                                        can_manage=True)
-        self.assertEqual(repo.get_promotion(code)[7:], ("BOOK20", "items", 212000, False, 0, 0, 0, 0, 0))
-        self.assertEqual(repo.get_promotion(web)[11], 14000)
+        self.assertEqual(code, "BOOK20")
+        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False))
+        self.assertEqual(repo.get_promotion(web)[10], 14000)
         self.assertEqual(repo.voucher_items(code)[0]["value"], 20)
         eligible = {r[0] for r in HoaDonRepository(admin).list_active_promotions()}
         self.assertIn(common, eligible)
@@ -1020,7 +1020,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(pyodbc.Error, "52610"):
             service.soft_delete_promotion(common,can_manage=True)
         service.rename_promotion(common, "Giảm toàn đơn", can_manage=True)
-        self.assertTrue(repo.get_promotion(common)[10])
+        self.assertTrue(repo.get_promotion(common)[9])
         admin.commit()
 
         app = FastAPI()
@@ -1072,7 +1072,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             placed = post(order)
             self.assertEqual(placed.status_code,201,placed.text)
             order_id = placed.json()["order_code"]
-            self.assertTrue(repo.get_promotion(code)[10])
+            self.assertTrue(repo.get_promotion(code)[9])
             self.assertTrue(repo.voucher_items(code)[0]["locked"])
             admin.commit()
             pen = dict(rule, product_code="VPEN")
@@ -1090,6 +1090,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 service.update_voucher_items(code, [rule, pen])
             service.update_voucher_items(code, [original])
             self.assertEqual(len(repo.voucher_items(code)), 1)
+            events = repo.history(code)["items"]
+            self.assertEqual(events[0]["action"], "remove_item")
+            self.assertEqual(events[0]["product_code"], "VPEN")
+            self.assertIn("edit_item", {e["action"] for e in events})
             admin.commit()
             self.assertEqual(post(order).json()["order_code"],order_id)
             lookup = client.post(store + "/orders/lookup", headers=headers, json={
@@ -1130,7 +1134,127 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 admin.cursor().execute("UPDATE dbo.CHUONG_TRINH_KM SET GIAM_TOI_DA=0 WHERE MAKM=?", web)
             admin.rollback()
             service.rename_promotion(web, "Tên mới", can_manage=True)
-            self.assertEqual(repo.get_promotion(web)[11:], (14000, 1, 14000, 1, 14000))
+            self.assertEqual(repo.get_promotion(web)[10:15], (14000, 1, 14000, 1, 14000))
+
+    def test_voucher_catalog_account_limits_bundle_free_shipping_and_audit(self):
+        from unittest.mock import patch
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from backend import reservations
+        from backend.app import install_chat
+        from backend.online_security import StoreSessionStore
+        from backend.routes.storefront import router
+        from backend.shop_vouchers import apply_voucher
+        from core.khuyen_mai.repository import KhuyenMaiRepository
+        from core.khuyen_mai.service import KhuyenMaiService
+        from tests.test_ghn import FakeGhn, ghn_settings
+
+        cursor = self.database.cursor()
+        cursor.execute("""
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT,HIEN_THI_ONLINE)
+            VALUES ('VOL1',N'Tập 1',N'Cuốn',100000,40000,10,0,1),('VOL2',N'Tập 2',N'Cuốn',50000,20000,10,0,1);
+        """)
+        admin = connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False)
+        self.addCleanup(admin.close)
+        repo = KhuyenMaiRepository(admin)
+        service = KhuyenMaiService(repo)
+        base = dict(name="Tủ sách", start_at=datetime(2020, 1, 1), end_at=datetime(2099, 1, 1), is_public=True)
+        rules = [dict(product_code="VOL1",kind="percent",value=10),dict(product_code="VOL2",kind="amount",value=2000)]
+        bundle = dict(base, voucher_code="SET01", scope="items", discount_rate=0, require_bundle=True,
+                      minimum_quantity=2, items=rules)
+        code = service.create_promotion(bundle, can_manage=True)
+        service.update_promotion(code, dict(bundle, voucher_code="SET02", name="Hai tập"), can_manage=True)
+        self.assertEqual(len(repo.voucher_items("SET02")), 2)
+        history = repo.history("SET02")["items"]
+        self.assertEqual([h["action"] for h in history], ["edit","add_item","add_item","create"])
+        self.assertEqual(history[0]["actor"], "admin")
+        self.assertIn(dict(field="MAKM", before="SET01", after="SET02"), history[0]["changes"])
+        self.assertEqual(len(repo.history("SET02", history[0]["id"])["items"]), 3)
+        self.assertIsNone(repo.get_promotion("SET01"))
+        pickup = dict(base, scope="pos", voucher_code="POS-"+"A"*28, discount_rate=10, is_public=False)
+        self.assertEqual(service.create_promotion(pickup, can_manage=True), pickup["voucher_code"])
+        with self.assertRaisesRegex(pyodbc.Error, "52604"):
+            service.create_promotion(dict(pickup, voucher_code="set02"), can_manage=True)
+        shipping = dict(base, scope="shipping", discount_rate=100, voucher_code="SHIP", per_account_limit=1)
+        service.create_promotion(shipping, can_manage=True)
+        service.create_promotion(dict(shipping, voucher_code="HALF", discount_rate=50, max_discount=7000,
+                                      is_public=False, per_account_limit=0), can_manage=True)
+        service.create_promotion(dict(base, scope="shop", discount_rate=2, voucher_code="TWO"), can_manage=True)
+
+        app = FastAPI()
+        factory = lambda: connect("CSDLQLNHASACH", user="bookhub_online_api",
+                                  password=self.service_password, autocommit=False)
+        app.state.store_sessions = StoreSessionStore(connection_factory=factory)
+        app.state.online_db_factory = factory
+        app.include_router(router)
+        install_chat(app)
+        store = "/api/v1/storefront"
+        with (patch.dict(os.environ, ghn_settings()), patch("backend.ghn.httpx.request", FakeGhn()),
+              TestClient(app) as client):
+            headers = {"X-CSRF-Token": self._current_storefront_csrf(client), "Idempotency-Key": "free-shipping-1"}
+
+            def add(sku, qty):
+                response = client.post(store+"/cart/items", json=dict(product_code=sku, quantity=qty), headers=headers)
+                self.assertEqual(response.status_code, 200, response.text)
+                return response.json()["revision"]
+
+            def shelf():
+                result = client.get(store+"/vouchers")
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertNotIn("budget", result.text)
+                return {o["code"]: o for o in result.json()["items"]}
+
+            revision = add("VOL1", 2)
+            public = shelf()
+            self.assertEqual(set(public), {"SET02","SHIP","TWO"})
+            self.assertIn("Đăng nhập", public["SHIP"]["reason"])
+            self.assertIn("thiếu", public["SET02"]["reason"])
+            self.assertEqual(public["SET02"]["products"], ["Tập 1","Tập 2"])
+            address = dict(province_id=17, ward_id=10101, address_detail="10 Nguyễn Văn Linh", payment_method="COD")
+            def quote(code):
+                return client.post(store+"/shipping/ghn/quote",json=dict(address,cart_revision=revision,
+                                   voucher_code=code),headers=headers)
+            self.assertEqual(quote("SHIP").status_code, 409)
+            self.assertEqual(quote("SET02").status_code, 409)
+            self.assertEqual(quote("HALF").json()["shipping_discount"], 7000)
+            revision = add("VOL2", 1)
+            public = shelf()
+            self.assertEqual(list(public)[0], "SET02")
+            self.assertEqual(public["SET02"]["saving"], 12000)
+            self.assertEqual(quote("SET02").json()["line_discounts"], {"VOL1":10000,"VOL2":2000})
+            registration = dict(full_name="Voucher Buyer", email="voucher-buyer@example.test",
+                                phone="0912345678", password=temporary_password())
+            self._register_and_verify_customer(client, registration, headers["X-CSRF-Token"])
+            headers["X-CSRF-Token"] = self._current_storefront_csrf(client)
+            revision = client.get(store+"/cart").json()["revision"]
+            self.assertTrue(shelf()["SHIP"]["eligible"])
+            offer = quote("SHIP")
+            self.assertEqual(offer.status_code, 200, offer.text)
+            fees = offer.json()
+            self.assertEqual((fees["discount"],fees["shipping_fee"],fees["shipping_discount"],fees["total"]),
+                             (0,0,21800,250000))
+            order = dict(address, voucher_code="SHIP", cart_revision=revision, receiver_name="Voucher Buyer",
+                         receiver_phone="0912345678", expected_total=fees["total"], ghn_quote=fees["quote"])
+            post = lambda body: client.post(store+"/orders",json=body,headers=headers)
+            self.assertEqual(post(dict(order, voucher_codes=["SHIP","SET02"])).status_code, 422)
+            self.assertEqual(post(dict(order, voucher_code="SET02")).status_code, 409)
+            placed = post(order)
+            self.assertEqual(placed.status_code, 201, placed.text)
+            order_id = placed.json()["order_code"]
+            self.assertEqual(post(order).json()["order_code"], order_id)
+            receipt = client.get(store+"/orders/"+order_id)
+            self.assertEqual(receipt.status_code, 200, receipt.text)
+            item = receipt.json()
+            self.assertEqual((item["voucher_code"],item["shipping_discount"],item["shipping_fee"]), ("SHIP",21800,0))
+            self.assertEqual(repo.get_promotion("SHIP")[13:15], (1,21800))
+            admin.commit()
+            revision = add("VOL1", 1)
+            self.assertIn("hết lượt", shelf()["SHIP"]["reason"])
+            self.assertEqual(quote("SHIP").status_code, 409)
+            self.assertEqual(apply_voucher(cursor,"SHIP",{"VOL1":(Decimal(100000),1)},"OTHER").shipping_saving(21800),21800)
+            reservations.expire_order(cursor, order_id, "CHO_XAC_NHAN")
+            self.assertTrue(shelf()["SHIP"]["eligible"])
+            self.assertEqual(quote("SHIP").status_code, 200)
 
     def test_voucher_last_use_and_budget_are_serialized_and_released_on_cancellation(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -1148,9 +1272,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT,HIEN_THI_ONLINE)
             VALUES ('LIMITBOOK',N'Sách',N'Cuốn',100000,40000,10,0,1);
             INSERT dbo.CHUONG_TRINH_KM
-                (MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI,MA_VOUCHER,GIOI_HAN_LUOT,NGAN_SACH)
-            VALUES ('VLIMIT',N'Lượt',10,'20200101','20991231','shop','LAST',1,0),
-                   ('VBUDGET',N'Ngân sách',10,'20200101','20991231','shop','FUND',0,15000);
+                (MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI,GIOI_HAN_LUOT,NGAN_SACH)
+            VALUES ('LAST',N'Lượt',10,'20200101','20991231','shop',1,0),
+                   ('FUND',N'Ngân sách',10,'20200101','20991231','shop',0,1);
         """)
         app = FastAPI()
         factory = lambda: connect("CSDLQLNHASACH", user="bookhub_online_api",
@@ -1174,7 +1298,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         def usage(voucher):
             return tuple(cursor.execute("""
-                SELECT LUOT_DUNG, DA_GIAM, DA_SU_DUNG FROM dbo.vw_DanhSachKhuyenMai WHERE MA_VOUCHER=?
+                SELECT LUOT_DUNG, DA_GIAM, DA_SU_DUNG FROM dbo.vw_DanhSachKhuyenMai WHERE MAKM=?
             """, voucher).fetchone())
 
         for voucher, message in (("LAST", "hết lượt"), ("FUND", "Ngân sách")):
@@ -1197,7 +1321,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(requests[winner]().json()["order_code"], order)
                 self.assertEqual(usage(voucher), (1, 10000, True))
                 with self.assertRaisesRegex(pyodbc.Error, "52610"):
-                    cursor.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAN_SACH=30000 WHERE MA_VOUCHER=?", voucher)
+                    cursor.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAN_SACH=30000 WHERE MAKM=?", voucher)
                 reservations.expire_order(cursor, order, "CHO_XAC_NHAN")
                 self.assertEqual(usage(voucher), (0, 0, True))
                 retry = requests[1 - winner]()

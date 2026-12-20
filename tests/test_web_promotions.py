@@ -42,9 +42,6 @@ class FakePromotionService:
     def get_promotion(self, code):
         return self.row if code == self.row[0] else None
 
-    def preview_next_code(self):
-        return "KM000002"
-
     def create_promotion(self, data, can_manage=False):
         self.created = (data, can_manage)
         return "KM000002"
@@ -80,18 +77,15 @@ class PromotionRouteTests(unittest.TestCase):
             promotions.list_promotions("", False, make_context("Kế toán", ["home"]))
         self.assertEqual(raised.exception.status_code, 403)
 
-    def test_next_code_is_manager_only(self):
-        service = FakePromotionService()
-        with patch.object(promotions, "_service", return_value=service):
-            result = promotions.next_promotion_code(make_context())
-        self.assertEqual(result, {"code": "KM000002"})
-        with self.assertRaises(HTTPException) as raised:
-            promotions.next_promotion_code(make_context("Kế toán"))
-        self.assertEqual(raised.exception.status_code, 403)
+    def test_history_is_manager_only(self):
+        with self.assertRaises(HTTPException) as denied:
+            promotions.promotion_history("TEST", None, make_context("Kế toán"))
+        self.assertEqual(denied.exception.status_code, 403)
 
     def test_create_uses_fixed_rate_and_date_payload(self):
         service = FakePromotionService()
         payload = promotions.PromotionCreate(
+            voucher_code="KM000002",
             name="  Khuyến mãi mới  ",
             discount_rate=Decimal("20.25"),
             start_at=datetime(2026, 12, 2, 8, 0),
@@ -105,6 +99,7 @@ class PromotionRouteTests(unittest.TestCase):
 
     def test_create_rejects_non_manager(self):
         payload = promotions.PromotionCreate(
+            voucher_code="KM000002",
             name="Khuyến mãi mới", discount_rate=10,
             start_at=datetime(2026, 12, 2), end_at=datetime(2026, 12, 3),
         )
@@ -114,9 +109,10 @@ class PromotionRouteTests(unittest.TestCase):
 
     def test_used_program_allows_name_only_on_header(self):
         service = FakePromotionService()
-        service.row += ("MUA300", "both", 300000, True)
+        service.row += ("both", 300000, True)
         code = service.row[0]
         payload = promotions.PromotionCreate(
+            voucher_code="KM000002",
             name="Tên khác", discount_rate=5, start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1),
         )
         with patch.object(promotions, "_service", return_value=service):
@@ -133,16 +129,16 @@ class PromotionRouteTests(unittest.TestCase):
     def test_minimum_must_be_nonnegative_whole_dong(self):
         for invalid in (-1, 10.5, True, 10**13):
             with self.assertRaises(ValidationError):
-                promotions.PromotionCreate(name="Sách", discount_rate=10, minimum_subtotal=invalid,
+                promotions.PromotionCreate(name="Sách", voucher_code="SAVE", discount_rate=10, minimum_subtotal=invalid,
                                            start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1))
 
     def test_max_discount_is_strict_and_returned_on_listing_and_detail(self):
         for invalid in (-1, 10.5, True, 10**13):
             with self.assertRaises(ValidationError):
-                promotions.PromotionCreate(name="Sách", discount_rate=10, max_discount=invalid,
+                promotions.PromotionCreate(name="Sách", voucher_code="SAVE", discount_rate=10, max_discount=invalid,
                                            start_at=datetime(2026, 1, 1), end_at=datetime(2026, 2, 1))
         service = FakePromotionService()
-        service.row += ("SAVE", "shop", 300000, True, 60000, 100, 3000000, 2, Decimal("105000.00"))
+        service.row += ("shop", 300000, True, 60000, 100, 3000000, 2, Decimal("105000.00"))
         with patch.object(promotions, "_service", return_value=service):
             self.assertEqual(promotions.list_promotions("", False, make_context())["items"][0]["max_discount"], 60000)
             item = promotions.get_promotion(service.row[0], make_context())["item"]
@@ -150,13 +146,16 @@ class PromotionRouteTests(unittest.TestCase):
             self.assertEqual((item["usage_count"], item["discount_committed"]), (2, 105000))
 
     def test_exhausted_codes_are_visible_to_managers_but_not_marked_active(self):
-        base = FakePromotionService().row + ("SUMMER", "shop", 0, True, 60000)
+        base = FakePromotionService().row + ("shop", 0, True, 60000)
         self.assertEqual(promotions._promotion(base + (1, 0, 1, 25000))["trangthai"], "Hết lượt")
         self.assertEqual(promotions._promotion(base + (0, 25000, 1, 25000))["trangthai"], "Hết ngân sách")
         self.assertEqual(promotions._promotion(base + (1, 25000, 0, 0))["trangthai"], "Đang áp dụng")
+        last = promotions._promotion(base + (0, 1, 1, 25000))
+        self.assertEqual((last["trangthai"], last["remaining_budget"], last["overspend"]), ("Hết ngân sách", 0, 24999))
 
     def test_limit_and_budget_reject_invalid_amounts(self):
-        for field, upper in (("usage_limit", 2**31), ("budget", 10**13)):
+        for field, upper in (("usage_limit", 2**31), ("budget", 10**13),
+                             ("per_account_limit", 2**31), ("minimum_quantity", 2**31)):
             for value in (-1, 1.5, True, upper):
                 with self.assertRaises(ValidationError):
                     promotions.PromotionCreate(name="Sách", discount_rate=10, scope="shop", voucher_code="SAVE",

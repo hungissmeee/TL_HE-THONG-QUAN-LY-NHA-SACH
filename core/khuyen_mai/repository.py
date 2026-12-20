@@ -48,12 +48,13 @@ class KhuyenMaiRepository:
                 DECLARE @Keyword NVARCHAR(200) = ?;
                 DECLARE @ShowDeleted BIT = ?;
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
-                SELECT MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED, TRANGTHAI, MA_VOUCHER, PHAM_VI, DON_TOI_THIEU, DA_SU_DUNG, GIAM_TOI_DA,
-                    GIOI_HAN_LUOT, NGAN_SACH, LUOT_DUNG, DA_GIAM
+                SELECT MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED, TRANGTHAI, PHAM_VI, DON_TOI_THIEU, DA_SU_DUNG, GIAM_TOI_DA,
+                    GIOI_HAN_LUOT, NGAN_SACH, LUOT_DUNG, DA_GIAM,
+                    GIOI_HAN_TAI_KHOAN, CONG_KHAI, SL_TOI_THIEU, DU_BO
                 FROM dbo.vw_DanhSachKhuyenMai
                 WHERE (@ShowDeleted = 1 OR IS_DELETED = 0)
                   AND (@Keyword IS NULL OR MAKM LIKE N'%' + @Keyword + N'%'
-                       OR CHARINDEX(@Keyword,MA_VOUCHER) > 0 OR TENKM LIKE N'%' + @Keyword + N'%')
+                       OR TENKM LIKE N'%' + @Keyword + N'%')
                 ORDER BY CASE WHEN IS_DELETED = 0 THEN 0 ELSE 1 END,
                          NGAYBD DESC, MAKM DESC;
             """, str(keyword or "").strip() or None, int(bool(show_deleted)))
@@ -68,43 +69,14 @@ class KhuyenMaiRepository:
             cursor.execute("""
                 SELECT
                     MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
-                    IS_DELETED, TRANGTHAI, MA_VOUCHER, PHAM_VI, DON_TOI_THIEU, DA_SU_DUNG, GIAM_TOI_DA,
-                    GIOI_HAN_LUOT, NGAN_SACH, LUOT_DUNG, DA_GIAM
+                    IS_DELETED, TRANGTHAI, PHAM_VI, DON_TOI_THIEU, DA_SU_DUNG, GIAM_TOI_DA,
+                    GIOI_HAN_LUOT, NGAN_SACH, LUOT_DUNG, DA_GIAM,
+                    GIOI_HAN_TAI_KHOAN, CONG_KHAI, SL_TOI_THIEU, DU_BO
                 FROM dbo.vw_DanhSachKhuyenMai
                 WHERE MAKM = ?;
             """, str(promotion_code))
             row = cursor.fetchone()
             return tuple(row) if row else None
-        finally:
-            cursor.close()
-
-    def preview_next_code(self):
-        conn = self._connection()
-        cursor = conn.cursor()
-        try:
-            self._require_manager(cursor)
-            cursor.execute("""
-                DECLARE @LastNumber BIGINT;
-                SELECT @LastNumber = COALESCE(
-                    MAX(TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18))), 0
-                )
-                FROM dbo.CHUONG_TRINH_KM
-                WHERE UPPER(LEFT(MAKM, 2)) = 'KM'
-                  AND TRY_CONVERT(BIGINT, SUBSTRING(MAKM, 3, 18)) IS NOT NULL;
-
-                DECLARE @Number VARCHAR(18) = CONVERT(VARCHAR(18), @LastNumber + 1);
-                SELECT 'KM' + CASE WHEN LEN(@Number) < 6
-                    THEN REPLICATE('0', 6 - LEN(@Number)) + @Number
-                    ELSE @Number END;
-            """)
-            row = cursor.fetchone()
-            if row is None or not row[0]:
-                raise RuntimeError("SQL Server không trả về mã khuyến mãi dự kiến.")
-            conn.commit()
-            return str(row[0])
-        except Exception:
-            conn.rollback()
-            raise
         finally:
             cursor.close()
 
@@ -122,11 +94,13 @@ class KhuyenMaiRepository:
                     @TENKM = @Name,
                     @TYLEGIAM = @Rate,
                     @NGAYBD = @StartAt,
-                    @NGAYKT = @EndAt, @MA_VOUCHER = ?, @PhamVi = ?, @MatHang = ?, @DonToiThieu = ?,
-                    @MaCanSua = ?, @GiamToiDa = ?, @GioiHanLuot = ?, @NganSach = ?;
+                    @NGAYKT = @EndAt, @MAKM = ?, @PhamVi = ?, @MatHang = ?, @DonToiThieu = ?,
+                    @MaCanSua = ?, @GiamToiDa = ?, @GioiHanLuot = ?, @NganSach = ?,
+                    @GioiHanTaiKhoan = ?, @CongKhai = ?, @SlToiThieu = ?, @DuBo = ?;
             """, data["name"], data["discount_rate"], data["start_at"], data["end_at"],
                 data["voucher_code"], data["scope"], json.dumps(data["items"], default=str), data["minimum_subtotal"],
-                edit_code, data["max_discount"], data["usage_limit"], data["budget"])
+                edit_code, data["max_discount"], data["usage_limit"], data["budget"],
+                data["per_account_limit"], data["is_public"], data["minimum_quantity"], data["require_bundle"])
             row = cursor.fetchone()
             if row is None or not row[0]:
                 raise RuntimeError("Stored Procedure không trả về mã khuyến mãi.")
@@ -224,5 +198,29 @@ class KhuyenMaiRepository:
         except Exception:
             conn.rollback()
             raise
+        finally:
+            cursor.close()
+
+    def history(self, code, before=None):
+        cursor = self._connection().cursor()
+        try:
+            self._require_manager(cursor)
+            cursor.execute("""
+                DECLARE @Before BIGINT = ?;
+                SELECT TOP (51) ID, TAI_KHOAN, DATEADD(HOUR,7,THOI_GIAN), THAO_TAC, TRUOC, SAU
+                FROM dbo.NHAT_KY_KHUYEN_MAI
+                WHERE MAKM=? AND (@Before IS NULL OR ID<@Before)
+                ORDER BY ID DESC;
+            """, before, code)
+            rows = cursor.fetchall()
+            entries = []
+            for row in rows[:50]:
+                old, new = (json.loads(value) if value else {} for value in row[4:6])
+                changes = [{"field": key, "before": old.get(key), "after": new.get(key)}
+                           for key in dict.fromkeys([*old, *new])
+                           if key != "MASP" and (key != "MAKM" or old) and old.get(key) != new.get(key)]
+                entries.append({"id": row[0], "actor": row[1], "time": row[2], "action": row[3],
+                                "product_code": new.get("MASP") or old.get("MASP"), "changes": changes})
+            return {"items": entries, "next_before": rows[49][0] if len(rows) > 50 else None}
         finally:
             cursor.close()

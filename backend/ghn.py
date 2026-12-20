@@ -566,7 +566,7 @@ def fee_for_cod(config, route, package, cod: int, budget: FeeBudget) -> tuple[in
     return price, route
 
 
-def calculate_fee(config, route, package, subtotal: int, payment_method: str, *, budget=None) -> int:
+def calculate_fee(config, route, package, subtotal: int, payment_method: str, *, budget=None, shipping_saving=None) -> int:
     budget = budget or FeeBudget()
 
     def fetch(cod):
@@ -574,7 +574,7 @@ def calculate_fee(config, route, package, subtotal: int, payment_method: str, *,
         price, route = fee_for_cod(config, route, package, cod, budget)
         return price
 
-    return _price_with_cod(fetch, subtotal, payment_method)
+    return _price_with_cod(fetch, subtotal, payment_method, shipping_saving)
 
 
 def shipment_receiver(name, phone, street, ward, province):
@@ -591,7 +591,7 @@ def _preview_price(data):
     return price
 
 
-def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=None):
+def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=None, shipping_saving=None):
     """GHN preview uses the same two-level names and body as dispatch. It never creates a shipment."""
     budget = budget or FeeBudget()
 
@@ -599,7 +599,7 @@ def preview_fee(config, receiver, package, subtotal, payment_method, *, budget=N
         body = shipment_body(receiver, package, cod)
         return _preview_price(request(config, PREVIEW_PATH, body=body, budget=budget))
 
-    return _price_with_cod(fetch, subtotal, payment_method)
+    return _price_with_cod(fetch, subtotal, payment_method, shipping_saving)
 
 
 def service_types(config: Config, district: int, route: dict, *, budget=None) -> set[int]:
@@ -647,7 +647,7 @@ def choose_service(config, district, location, street, service, *, budget=None):
 
 
 def price_destination(config, location, street, package, subtotal, payment_method, *,
-                      contact=None, choice=None, budget=None):
+                      contact=None, choice=None, budget=None, shipping_saving=None):
     """Only a rejected ward permits another spelling. All attempts share one time budget."""
     budget = budget or FeeBudget()
     candidates = location.spellings(street)
@@ -663,11 +663,13 @@ def price_destination(config, location, street, package, subtotal, payment_metho
     while True:
         try:
             if contact is None:
-                fee = calculate_fee(config, candidate.route(street), package, subtotal, payment_method, budget=budget)
+                fee = calculate_fee(config, candidate.route(street), package, subtotal, payment_method, budget=budget,
+                                    shipping_saving=shipping_saving)
             else:
                 detail, city = candidate.order_parts(street)
                 receiver = shipment_receiver(*contact, detail, candidate.ward, city)
-                fee = preview_fee(config, receiver, package, subtotal, payment_method, budget=budget)
+                fee = preview_fee(config, receiver, package, subtotal, payment_method, budget=budget,
+                                    shipping_saving=shipping_saving)
             return fee, candidate
         except RejectedRequest as exc:
             if not ward_rejected(exc, PREVIEW_PATH if contact is not None else FEE_PATH):
@@ -677,15 +679,17 @@ def price_destination(config, location, street, package, subtotal, payment_metho
                 raise
 
 
-def _price_with_cod(fetch, subtotal, payment_method):
+def _price_with_cod(fetch, subtotal, payment_method, shipping_saving=None):
     fee = 0
     # COD includes shipping. Require a quote for the amount actually collected.
     for _ in range(3):
-        cod = subtotal + fee if payment_method == "COD" else 0
+        customer_fee = fee - (shipping_saving(fee) if shipping_saving else 0)
+        cod = subtotal + customer_fee if payment_method == "COD" else 0
         price = fetch(cod)
-        if price > 50_000_000 - subtotal:
+        net_price = price - (shipping_saving(price) if shipping_saving else 0)
+        if net_price > 50_000_000 - subtotal:
             raise InvalidResponse()
-        if not cod or price == fee:
+        if not cod or net_price == customer_fee:
             return price
         fee = price
     raise HTTPException(503, "Phí thu hộ GHN thay đổi. Vui lòng lấy lại phí.")
@@ -731,7 +735,7 @@ def _check_preview_ticket(config, payload, session_hash, location):
         raise HTTPException(409, "Yêu cầu xem trước đã hết hạn hoặc địa chỉ đã đổi. Vui lòng lấy phí lại.")
 
 
-def quote(config, payload, cart, session_hash, *, measured=(), discounts=None):
+def quote(config, payload, cart, session_hash, *, measured=(), discounts=None, shipping_saving=None):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"], measured=measured)
@@ -751,7 +755,8 @@ def quote(config, payload, cart, session_hash, *, measured=(), discounts=None):
             choice = choose_service(config, budget.pickup.get("from_district_id"), location, street,
                                     package["service_type_id"], budget=budget)
         fee, location = price_destination(config, location, payload.address_detail, package, subtotal,
-                                          payload.payment_method, contact=contact, choice=choice, budget=budget)
+                                          payload.payment_method, contact=contact, choice=choice, budget=budget,
+                                          shipping_saving=shipping_saving)
     except RejectedRequest as exc:
         # The web access log only shows BookHub's status, which may differ from GHN's.
         logger.warning("[GHN] Shop | %s | %s | HTTP %s | code_message = %s | %s",

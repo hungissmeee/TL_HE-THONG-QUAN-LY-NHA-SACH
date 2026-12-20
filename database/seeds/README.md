@@ -26,7 +26,7 @@ Hai file dùng giao dịch riêng. Khi đã nạp đủ, chạy lại đúng hai
 | --- | --- | --- |
 | Sản phẩm | SP001 – SP500 | SP501 |
 | Nhà cung cấp | NCC001 – NCC005 | NCC006 |
-| Khuyến mãi | KM000001 – KM000003 | KM000004 |
+| Khuyến mãi | QUAY5, QUAY10, QUAY15 | Nhập tay, dùng một mã duy nhất cho chương trình |
 | Phiếu nhập | PN000001 – PN000025 | PN000026 |
 | Hóa đơn | HD000001 – HD000600 | HD000601 |
 | Phiếu đổi trả khi có hồ sơ admin | PDT000001 – PDT000030 | PDT000031 |

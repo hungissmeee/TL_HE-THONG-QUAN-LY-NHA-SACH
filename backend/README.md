@@ -52,7 +52,8 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | POST | `/api/v1/invoices/{invoice_code}/cancel` | Hủy hóa đơn và hoàn tồn kho nếu không có phiếu đổi trả |
 | GET | `/api/v1/promotions` | Tìm kiếm khuyến mãi, lọc cả chương trình đã ngừng áp dụng |
 | GET | `/api/v1/promotions/permissions` | Quyền quản lý khuyến mãi |
-| GET | `/api/v1/promotions/next-code` | Mã khuyến mãi dự kiến (Quản lý/Admin) |
+| GET | `/api/v1/promotions/{promotion_code}/history` | Nhật ký cho Admin và Quản lý, 50 sự kiện mỗi trang, lấy trang trước bằng `?before={next_before}` |
+| GET | `/api/v1/storefront/vouchers` | Trả `revision` và danh sách mã công khai kèm mức giảm hoặc lý do chưa đủ điều kiện |
 | GET | `/api/v1/promotions/{promotion_code}` | Chi tiết khuyến mãi |
 | POST | `/api/v1/promotions` | Tạo khuyến mãi |
 | PUT | `/api/v1/promotions/{promotion_code}` | Sửa toàn bộ khi chưa có chứng từ |
@@ -102,7 +103,7 @@ Xem [26 mẫu báo cáo và quy tắc tính](../docs/REPORTS.md). Mẫu `actual_
 
 ### Khuyến mãi
 
-Tạo và sửa dùng cùng dữ liệu. `scope` nhận `pos` (mặc định tại quầy), `both` (toàn đơn ở hai kênh), `shop` (toàn đơn Shop) hoặc `items` (mặt hàng trên Shop). `minimum_subtotal` là số đồng nguyên không âm trước giảm, loại phí giao. Bỏ qua hoặc đặt 0 để không giới hạn. Dùng giờ Việt Nam cho thời gian hiệu lực.
+Khi tạo và sửa, nhập `voucher_code` cho mọi phạm vi. Đây là giá trị khóa chính duy nhất `MAKM`, trả về dưới tên `makm` ở API quản trị. Mã gồm 3–32 chữ cái Latin không dấu, chữ số, gạch ngang hoặc gạch dưới, tự chuyển sang chữ hoa. `scope` nhận `pos`, `both`, `shop`, `items` hoặc `shipping`. Ngưỡng `minimum_subtotal` tính trên tiền hàng trước giảm, chưa tính phí giao. Thời gian hiệu lực dùng giờ Việt Nam.
 
 ```json
 {
@@ -113,6 +114,10 @@ Tạo và sửa dùng cùng dữ liệu. `scope` nhận `pos` (mặc định t�
   "max_discount": 60000,
   "usage_limit": 100,
   "budget": 3000000,
+  "per_account_limit": 1,
+  "minimum_quantity": 2,
+  "require_bundle": true,
+  "is_public": true,
   "discount_rate": 0,
   "start_at": "2027-01-01T00:00:00",
   "end_at": "2027-01-31T23:59:59",
@@ -123,7 +128,11 @@ Tạo và sửa dùng cùng dữ liệu. `scope` nhận `pos` (mặc định t�
 }
 ```
 
-Với `shop` hoặc `items`, `max_discount` là trần tiền giảm mỗi đơn, `usage_limit` là tổng lượt dùng và `budget` là ngân sách toàn chương trình. Cả ba là số nguyên không âm, mặc định 0 (không giới hạn). Với `pos` và `both`, cả ba phải bằng 0. API quản lý trả `usage_count` và `discount_committed` tính trên đơn Shop chưa hủy, gồm cả đơn đang chờ. Báo giá trả `max_discount` và số tiền giảm, chưa giữ lượt. Khi đặt đơn, kiểm tra hạn mức trong giao dịch giữ kho sau bước nhận diện yêu cầu gửi lại. Hết lượt hoặc không đủ ngân sách trả HTTP 409.
+Với `shop`, `items` và `shipping`, các số nguyên không âm `max_discount`, `usage_limit`, `budget`, `per_account_limit` và `minimum_quantity` mặc định 0 (không giới hạn). Với `pos` và `both`, cả năm phải bằng 0. Mã giới hạn theo tài khoản yêu cầu đăng nhập. Chỉ `items` được đặt `require_bundle=true` và phải chọn ít nhất hai mã sản phẩm. Chỉ các mã có kênh Shop được bật `is_public`.
+
+API quản lý trả `usage_count`, `discount_committed`, `remaining_budget` và `overspend` dựa trên đơn chưa hủy. Báo giá chưa giữ lượt. Giao dịch đặt hàng kiểm tra sau khi nhận diện yêu cầu gửi lại. Ngân sách còn dương cho phép giảm đủ theo trần. Hết lượt hoặc đã hết ngân sách trả HTTP 409. Xem [ví dụ](../docs/VOUCHERS.md).
+
+Với `shipping`, tỷ lệ từ 0,01% đến 100%. Mức giảm dự kiến trong kho là `null` trước báo giá GHN. `shipping_discount` là tiền giảm phí giao, `shipping_fee` là phần còn phải trả, `discount` chỉ giảm tiền hàng. Tổng khách trả bằng `subtotal - discount + shipping_fee`.
 
 Khi `used=true`, chỉ đổi tên và điều chỉnh danh sách các món chưa dùng. Dòng có `locked=true` phải giữ nguyên trong `items`. Server kiểm tra lại lúc ghi. Shop gửi cùng một `voucher_code` tùy chọn khi gọi `POST /api/v1/storefront/shipping/ghn/quote` và `POST /api/v1/storefront/orders`. Đổi mã phải lấy báo giá mới. Số tiền do máy chủ tính từ giỏ và đối chiếu với `expected_total`.
 

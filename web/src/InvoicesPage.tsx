@@ -70,6 +70,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  const selectedPromotion=look?.promotions.find(p=>p.code===promotion);
  const grossLines=Object.values(cart).map(x=>lineCents(x.product.price,x.quantity));
  const grossCents=grossLines.reduce((sum,line)=>sum+line,0);
+ const invalidPromotion=!!promotion&&!selectedPromotion;
  const missing=Math.max(0,(selectedPromotion?.minimum_subtotal||0)*100-grossCents)/100;
  const rate=missing?0:num(selectedPromotion?.discount_rate);
  const {subtotal,discount,total}=invoiceTotals(grossLines,rate);
@@ -109,7 +110,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
   if(saving)return;
   setError("");
   if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
-  if(!validateCart()||missing>0)return;
+  if(!validateCart()||invalidPromotion||missing>0)return;
   if(!Number.isFinite(cashNum)||cashNum<total){
    setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");
    return;
@@ -154,9 +155,13 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
    <div className="pos-fields">
     <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
     <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
-    <label>Khuyến mãi<select value={promotion} onChange={e=>setPromotion(e.target.value)}><option value="">Không áp dụng</option>{look.promotions.map(p=><option key={p.code} value={p.code}
-      disabled={(p.minimum_subtotal||0)*100>grossCents}>{p.name} ({num(p.discount_rate)}%){p.minimum_subtotal?" · Từ "+money(p.minimum_subtotal):""}</option>)}</select></label>
-    {missing>0&&<small role="alert" className="business-error">Cần thêm {money(missing)} tiền hàng để dùng khuyến mãi. Chọn “Không áp dụng” để tiếp tục với đơn hiện tại.</small>}
+    <label>Khuyến mãi<input list="pos-promotions" placeholder="Nhập hoặc chọn mã" maxLength={32}
+      value={promotion} onChange={e=>setPromotion(e.target.value.trim().toUpperCase())} autoComplete="off"/></label>
+    <datalist id="pos-promotions">{look.promotions.map(p=><option key={p.code} value={p.code}
+      disabled={(p.minimum_subtotal||0)*100>grossCents}>{p.name} ({num(p.discount_rate)}%){p.minimum_subtotal?" · Từ "+money(p.minimum_subtotal):""}</option>)}</datalist>
+    {invalidPromotion&&<small role="alert" className="business-error">Mã chưa hợp lệ tại quầy. Hãy kiểm tra hoặc xóa mã.</small>}
+    {selectedPromotion&&<small>{selectedPromotion.name} · Giảm {num(selectedPromotion.discount_rate)}%</small>}
+    {missing>0&&<small role="alert" className="business-error">Cần thêm {money(missing)} tiền hàng để dùng khuyến mãi. Xóa mã để tiếp tục với đơn hiện tại.</small>}
    </div>
   </section>
   <section className="pos-panel pos-checkout-panel">
@@ -169,7 +174,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
    <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" value={cash} onChange={e=>setCash(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
    <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div>
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
-   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||missing>0||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
+   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||invalidPromotion||missing>0||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
   </section>
  </aside>
  </form>}
@@ -190,7 +195,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  <div className="modal-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
- <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{data.header.tenkm||data.header.makm} ({rate}%)</strong></div>}</div>
+ <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
  <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td><div className="catalog-cart-product"><img src={x.image_url||("/assets/products/"+encodeURIComponent(x.masp)+".webp")} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{x.tensp}{detailAttributes(x)&&<small>{detailAttributes(x)}</small>}</span></div></td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>
  <div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Tổng thanh toán</span><strong>{money(total)}</strong></div><div><span>Tiền khách đưa</span><strong>{money(data.header.cash)}</strong></div><div><span>Tiền thừa</span><strong>{money(num(data.header.cash)-total)}</strong></div></div>
  </div>}
@@ -218,7 +223,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
     <span><b>Ngày lập:</b> {dateText(data.header.ngaylap)}</span>
    </div>
    <p><b>Nhân viên:</b> {data.header.tennv||"Admin"}{data.header.manv?" ("+data.header.manv+")":""}</p>
-   {data.header.makm&&<p><b>Khuyến mãi:</b> {data.header.tenkm||data.header.makm} ({receiptMoney(rate)}%)</p>}
+   {data.header.makm&&<p><b>Khuyến mãi:</b> {[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({receiptMoney(rate)}%)</p>}
    <p className="receipt-vat-note">Đơn giá đã bao gồm VAT.</p>
   </div>
   <table className="receipt-items">
