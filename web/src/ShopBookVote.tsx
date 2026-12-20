@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Check, CircleCheck, Clock3, GitBranch, Heart, Sparkles, Trophy } from "lucide-react";
 import { atLocalTime, branches, roundName, useBookVote, type Candidate, type Game, type Match, type RequestApi } from "./bookVote";
+import { VoteHistory, RoundTime } from "./VoteHistory";
 import "./shop-book-vote.css";
 
 export function Cover({book,alt=""}: {book: Pick<Candidate,"code"|"name"|"image">; alt?:string}) {
@@ -221,7 +222,7 @@ function Board({game, loggedIn, busy, send}: {
       <div>
         <span className="poll-kicker">Lạc Việt · {total} tựa sách</span>
         <h1>{game.title}</h1>
-        <p>{game.finished ? "Đã kết thúc bình chọn" : roundName(current.length, game.current) + " · Chọn một cuốn bạn thích ở mỗi cặp."}</p>
+        <p>{game.finished ? "Đã kết thúc bình chọn lúc " + atLocalTime(game.finished) : roundName(current.length, game.current) + " · Chọn một cuốn bạn thích ở mỗi cặp."}</p>
       </div>
       {game.deadline && <Clock deadline={game.deadline} now={game.now}/>}
     </header>
@@ -244,6 +245,7 @@ function Board({game, loggedIn, busy, send}: {
         <progress value={done} max={pairs.length}/>
       </div> : <a className="poll-login" href="/account?next=binh-chon">Đăng nhập để bình chọn →</a>)}
     </div>
+    <RoundTime game={game} index={round-1}/>
     <Bracket game={game} champion={champion} select={(number,slot) => { setRound(number); setTarget(slot); }}/>
     <div className="poll-tree">
       {branches(matches).map((group,i) => <section key={i}>
@@ -261,6 +263,7 @@ function Board({game, loggedIn, busy, send}: {
 export function ShopBookVote({api, loggedIn}: {api: RequestApi; loggedIn: boolean}) {
   const {game, busy, error, send, retry} = useBookVote(api, "/book-vote");
   return <section className="book-poll">
+    <VoteHistory api={api} path="/book-vote"/>
     {error && <p className="poll-error" role="alert">{error} <button onClick={retry}>Tải lại</button></p>}
     {game === undefined && !error && <p role="status">Đang tải các cặp sách…</p>}
     {game === null && <div className="poll-empty"><Trophy size={40}/><h1>Bình chọn sách</h1>

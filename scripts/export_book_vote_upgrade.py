@@ -5,11 +5,12 @@ import sys
 DATABASE = Path(__file__).resolve().parents[1] / "database"
 
 
-def section(name):
+def section(name, marker="BOOK_VOTE"):
     sql = (DATABASE / name).read_text(encoding="utf-8-sig")
-    if sql.count("-- BEGIN BOOK_VOTE") != 1 or sql.count("-- END BOOK_VOTE") != 1:
+    start, end = f"-- BEGIN {marker}", f"-- END {marker}"
+    if sql.count(start) != 1 or sql.count(end) != 1:
         raise ValueError(f"Không tìm được phần bình chọn trong {name}.")
-    return sql.split("-- BEGIN BOOK_VOTE")[1].split("-- END BOOK_VOTE")[0].strip()
+    return sql.split(start)[1].split(end)[0].strip()
 
 
 def upgrade_sql():
@@ -32,12 +33,19 @@ GO
 SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
 SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT ON;
+BEGIN TRANSACTION;
 IF OBJECT_ID('dbo.BINH_CHON_SACH','U') IS NULL
 BEGIN
-    BEGIN TRANSACTION;
 {tables[:-3]}
-    COMMIT;
 END;
+IF OBJECT_ID('dbo.VONG_BINH_CHON','U') IS NULL
+BEGIN
+{section("script.sql", "VOTE_ROUNDS")}
+    -- Chỉ biết chính xác ngày mở vòng đầu của các cuộc bình chọn cũ.
+    INSERT dbo.VONG_BINH_CHON (MA_CUOC,VONG,BAT_DAU)
+        SELECT MA_CUOC,1,NGAY_TAO FROM dbo.BINH_CHON_SACH;
+END;
+COMMIT;
 GO
 {section("sql_objects.sql")}
 

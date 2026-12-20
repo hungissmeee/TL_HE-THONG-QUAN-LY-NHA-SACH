@@ -1,0 +1,50 @@
+.bv-scores { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:16px; margin:14px 0 }
+.bv-scores>div:only-child { grid-column:1/-1 }
+.bv-scores article>div { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px }
+.bv-scores article { border:1px solid var(--lv-divider); border-radius:10px; padding:14px; margin-bottom:10px }
+.bv-scores article b { white-space:nowrap }
+.bv-winning { color:#13645a; font-weight:700 }
+.vote-archive-tools { display:flex; justify-content:flex-end; margin-bottom:12px }
+.vote-archive-tools button,.vote-archive button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:38px;
+  padding:7px 13px; border-radius:8px; border:1px solid #dfd6d5; background:white;
+  font:600 14px/1.4 var(--lv-font); color:var(--lv-red); cursor:pointer;
+}
+.vote-archive-tools button:hover,.vote-archive button:hover:not(:disabled),.vote-archive button[aria-pressed=true] {
+  border-color:#d49492; background:#fff3ef; color:var(--lv-red);
+}
+.vote-archive svg { flex:none }
+.vote-archive button:disabled { opacity:.5; cursor:not-allowed }
+html:has(.vote-archive[open]) { overflow:hidden }
+.vote-archive {
+  padding:0; margin:auto; width:min(740px,94vw); max-width:none; border:0; border-radius:16px;
+  color:var(--lv-ink); background:white; font:400 15px/1.5 var(--lv-font); overflow-wrap:anywhere;
+  max-height:90dvh; box-shadow:0 20px 60px #30161d30;
+}
+.vote-archive[open] { display:flex; flex-direction:column }
+.vote-archive::backdrop { background:#30161d70 }
+.vote-archive header,.vote-archive footer { display:flex; align-items:center; gap:10px; justify-content:space-between }
+.vote-archive header { padding:12px 20px; border-bottom:1px solid #e9dfdc }
+.vote-archive h2 { margin:0 auto 0 0; font-size:19px }
+.vote-archive h3 { margin:0 0 6px; font-size:18px }
+.vote-archive header button { padding:8px; border:0 }
+.vote-archive-body { overflow:auto; overscroll-behavior:contain; padding:18px 22px }
+.vote-archive p,.vote-round-time { color:#705e62; font-size:14px; margin:0 0 14px }
+.vote-round-time { display:flex; flex-wrap:wrap; gap:4px 18px }
+.vote-archive .vote-archive-entry {
+  width:100%; text-align:left; justify-content:space-between; padding:14px;
+  margin:0 0 10px; color:var(--lv-ink);
+}
+.vote-archive-entry strong { font-size:16px }
+.vote-archive-entry small,.vote-archive .bv-scores small { font-weight:500; font-size:13px; color:#79686a }
+.vote-archive-entry small { margin-left:10px; white-space:nowrap }
+.vote-archive-entry span span { display:block; margin-top:4px; font-size:13px; font-weight:400; color:#65595b }
+.vote-archive-rounds { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px }
+.vote-champion { display:flex; align-items:center; gap:8px; padding:12px; margin:14px 0 18px;
+  border-radius:9px; background:#fff7e8; color:#845409; font-weight:650 }
+@media(max-width:650px) {
+  .bv-scores { grid-template-columns:minmax(0,1fr); gap:6px }
+  .vote-archive header,.vote-archive-body { padding:12px }
+  .vote-archive-entry small { display:block; margin:3px 0 }
+  .vote-archive h2 { font-size:17px }
+}

@@ -3,13 +3,13 @@
 ## Tạo cuộc bình chọn
 
 1. Đăng nhập Admin bằng tài khoản quản lý hoặc `admin`. Chọn **Bán hàng → Bình chọn sách**.
-2. Đặt tên và chọn số chẵn từ hai cuốn trở lên. Có thể tìm theo tên, tác giả hoặc mã. Danh sách chỉ lấy sách đang hiển thị trên Shop, chưa bị xóa và có giá bán dương.
+2. Đặt tên và chọn **2, 4, 8, 16, 32…** cuốn khác nhau. Mỗi lần tăng gấp đôi số sách sẽ thêm một vòng. Có thể tìm theo tên, tác giả hoặc mã. Danh sách chỉ lấy sách đang hiển thị trên Shop, chưa bị xóa và có giá bán dương.
 3. Dùng mũi tên để đổi thứ tự hoặc chọn **Xáo trộn**. Xem trước các cặp ở hai nhánh. Khi có tám cuốn, bốn cuốn đầu thuộc nhánh A và bốn cuốn sau thuộc nhánh B. Hai cuốn đứng cạnh nhau trong mỗi nhánh gặp nhau ở tứ kết. Hai sách thắng ở mỗi nhánh gặp nhau tại bán kết. Mỗi nhánh đưa một sách vào chung kết.
 4. Mặc định, hệ thống chốt vòng sau 24 giờ tính từ lúc mở. Bỏ chọn **Tự động chốt sau 24 giờ mỗi vòng** nếu muốn quản lý tự chuyển tất cả các vòng.
 5. Chọn **Mở bình chọn trên Shop** để khóa danh sách và mở đồng thời mọi cặp của vòng đầu. Mỗi thời điểm chỉ có một cuộc bình chọn đang diễn ra.
 6. Xem số phiếu và dùng **Chuyển vòng tiếp theo** để chốt sớm hoặc chuyển vòng thủ công. Sau khi xác nhận, cả hai nhánh cùng chuyển vòng. Vòng cuối có nút **Chốt chung kết**. Vòng đã chốt không mở lại được.
 
-Với hai sách, cuộc bình chọn bắt đầu ngay ở chung kết. Với sáu sách, mỗi nhánh có một cặp và cuốn cuối nhánh được miễn vòng đầu. Quy tắc này áp dụng cho mọi số chẵn cần miễn đấu. Nếu hai sách bằng phiếu, kể cả 0–0, SQL Server bốc thăm một lần khi chốt và lưu kết quả.
+Mọi sách đều có đối thủ ngay từ vòng đầu. Với hai sách, cuộc bình chọn bắt đầu ngay ở chung kết. Với sáu sách, nút mở bình chọn bị khóa và Admin gợi ý chọn thêm hai cuốn để đủ tám hoặc bỏ hai cuốn để còn bốn. Nếu hai sách bằng phiếu, kể cả 0–0, SQL Server bốc thăm một lần khi chốt và lưu kết quả.
 
 ## Nhóm sản phẩm
 
@@ -28,7 +28,13 @@ Mở **Bình chọn** tại `/binh-chon`. Khách vãng lai xem được sơ đ�
 - Khi chốt vòng, nét đậm đi từ sách thắng đến vị trí tiếp theo. Đỏ là nhánh A, xanh là nhánh B. Cuốn thắng chung kết nằm giữa sơ đồ. Có thể xem lại từng vòng.
 - Trên màn hình nhỏ, cuộn sơ đồ hoặc bấm **Nhánh A**, **Chung kết**, **Nhánh B**. Nút **Thu gọn** giúp xem danh sách cặp nhanh hơn.
 
-Shop và Admin hiển thị cuộc bình chọn mới nhất. Khi cuộc mới bắt đầu, kết quả cũ vẫn được lưu trong cơ sở dữ liệu.
+## Xem lại các vòng và kết quả
+
+Trong **Bán hàng → Bình chọn sách** của Admin hoặc **Bình chọn** của Shop, bấm **Lịch sử bình chọn**. Danh sách hiển thị các cuộc đã kết thúc, mới nhất trước, cùng ngày giờ bắt đầu và kết thúc theo giờ Việt Nam. Mỗi trang có tối đa 10 cuộc.
+
+Chọn một cuộc để xem quán quân, sau đó chọn vòng để xem giờ mở, giờ chốt, các cặp đấu, số phiếu và sách thắng. Khách đăng nhập còn thấy lựa chọn của mình. Lịch sử chỉ cho phép xem. Với cuộc đang diễn ra, xem các vòng đã chốt ngay trên trang chính.
+
+Các cuộc tạo trước khi nâng cấp giữ nguyên cặp đấu, kể cả sách được miễn vòng đầu, phiếu và kết quả. Ngày tạo cuộc là ngày bắt đầu vòng đầu tiên. Những vòng cũ thiếu thời điểm bắt đầu sẽ hiển thị **Chưa có dữ liệu**. Hệ thống ghi thời điểm thực tế cho các vòng mở sau khi nâng cấp.
 
 ## Cài đặt
 
@@ -36,19 +42,20 @@ Shop và Admin hiển thị cuộc bình chọn mới nhất. Khi cuộc mới b
 
 **Nâng cấp BookHub đang sử dụng** trên nhánh `feature/bookhub-online`
 
-1. Sao lưu cơ sở dữ liệu trước khi nâng cấp. Dùng tệp `BookHub_BinhChon_NangCap.sql` đi kèm bản tải hoặc tạo từ thư mục gốc dự án bằng lệnh sau.
+1. Dừng ứng dụng và sao lưu cơ sở dữ liệu trước khi nâng cấp. Kể cả khi đã có tính năng bình chọn, hãy chạy bản nâng cấp mới để lưu thời gian từng vòng. Dùng tệp `BookHub_BinhChon_NangCap.sql` đi kèm bản tải hoặc tạo từ thư mục gốc dự án đã cập nhật bằng lệnh sau.
 
    ```powershell
    python -m scripts.export_book_vote_upgrade BookHub_BinhChon_NangCap.sql
    ```
 
-2. Chạy [nâng cấp nhóm sản phẩm](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) nếu cơ sở dữ liệu chưa có nhóm. Mở SSMS bằng tài khoản quản trị, chọn đúng `CSDLQLNHASACH`, rồi chạy toàn bộ tệp nâng cấp trong một cửa sổ mới. Tệp thêm ba bảng nếu chưa có, cập nhật view, thủ tục và quyền. Tránh chạy bộ cài mới trên cơ sở dữ liệu đang dùng.
+2. Chạy [nâng cấp nhóm sản phẩm](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) nếu cơ sở dữ liệu chưa có nhóm. Mở SSMS bằng tài khoản quản trị, chọn đúng `CSDLQLNHASACH`, rồi chạy toàn bộ tệp nâng cấp trong một cửa sổ mới. Tệp bổ sung các bảng còn thiếu, cập nhật view, thủ tục và quyền. Tránh chạy bộ cài mới trên cơ sở dữ liệu đang dùng.
 3. Build lại Admin và Shop, khởi động lại backend theo [README](../README.md). Có thể dùng `.\start.ps1` trong PowerShell tại thư mục gốc sau khi thiết lập môi trường.
-4. Kiểm tra bằng hai phiên trình duyệt. Trong Admin, tạo cuộc bình chọn sáu cuốn. Trong Shop, bỏ phiếu cả hai nhánh. Chốt vòng ở Admin, kiểm tra bốn sách vào bán kết và nét đậm trên sơ đồ. Xem lại vòng trước để kiểm tra các phiếu đã lưu.
+4. Trên máy thử nghiệm, chọn sáu cuốn để kiểm tra nút mở bị khóa, sau đó chọn thêm hai cuốn để mở bình chọn. Trong Shop, bỏ phiếu ở cả hai nhánh. Chốt vòng ở Admin, kiểm tra bốn sách vào bán kết và nét đậm trên sơ đồ. Chốt các vòng còn lại rồi mở **Lịch sử bình chọn** để kiểm tra thời gian và kết quả.
 
 ## Vận hành và dữ liệu
 
 - Backend chạy bằng `python -m backend` kiểm tra hạn mỗi 30 giây. Khi tải dữ liệu, API cũng kiểm tra hạn theo giờ UTC của SQL Server. Giao diện hiển thị giờ Việt Nam và tự cập nhật sau tối đa khoảng 20 giây khi đang mở trang. Sau thời gian ngừng máy, vòng quá hạn được chốt một lần và vòng mới có đủ 24 giờ.
 - API quản lý dùng `/api/v1/book-vote`, `/books` và `/next` bên dưới đường dẫn đó. API khách hàng dùng `/api/v1/storefront/book-vote`. Lệnh bỏ phiếu xác định khách từ phiên Shop và yêu cầu mã CSRF.
-- `BINH_CHON_SACH` lưu cuộc bình chọn, vòng và hạn. `CAP_BINH_CHON` lưu các cặp và sách thắng. Khóa chính của `PHIEU_BINH_CHON` chỉ cho phép một phiếu theo cuộc, vòng, cặp và khách hàng.
+- Hai API có thêm `GET /history` để liệt kê các cuộc đã kết thúc và `GET /history/{game_id}` để xem kết quả. Dùng `?before=` với mã cuối trang để lấy trang tiếp theo.
+- `BINH_CHON_SACH` lưu ngày tạo, vòng hiện tại, hạn và thời điểm chốt chung kết. `VONG_BINH_CHON` lưu thời điểm bắt đầu của từng vòng theo UTC. Thời điểm chốt một vòng cũng là thời điểm mở vòng kế tiếp. `CAP_BINH_CHON` lưu các cặp và sách thắng. Khóa chính của `PHIEU_BINH_CHON` chỉ cho phép một phiếu theo cuộc, vòng, cặp và khách hàng.
 - Khi chốt vòng, giao dịch khóa cuộc bình chọn và kiểm tra lại vòng hiện tại. Nếu hai quản lý thao tác đồng thời, hoặc quản lý chốt đúng lúc đến hạn, hệ thống chỉ chuyển một vòng.

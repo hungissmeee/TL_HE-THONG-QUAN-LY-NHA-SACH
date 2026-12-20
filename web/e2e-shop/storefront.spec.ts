@@ -2084,6 +2084,45 @@ test("book vote opens both branches and restores the customer's ballots on mobil
   expect(await page.locator(".book-poll").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
 });
 
+test("vote history shows local dates and past round scores without changing the live poll",async({page})=>{
+  await page.setViewportSize({width:360,height:740});
+  await mockApi(page);
+  const books = ["Dế Mèn phiêu lưu ký","Đất rừng phương Nam","Tuổi thơ dữ dội","Tôi thấy hoa vàng trên cỏ xanh"]
+    .map((name,i)=>({code:"S"+i,name,votes:i+2,chosen:false,image:null,url:null}));
+  const first = [0,2].map(i=>({slot:1+i/2,books:books.slice(i,i+2),winner:books[i+1].code}));
+  const final = {slot:1,books:[books[1],books[3]],winner:"S3"};
+  const live={id:12,title:"Bình chọn tháng này",current:1,rounds:[[{...final,winner:null}]],
+    now:"2026-09-01T00:00:00Z",round_starts:["2026-09-01T00:00:00Z"],finished:null,deadline:null};
+  const old={id:11,title:"Sách hay mùa hè",started:"2026-07-31T18:00:00Z",finished:"2026-08-02T18:30:00Z",round_count:2};
+  await page.route("**/api/v1/storefront/book-vote",route=>route.fulfill({json:{game:live}}));
+  await page.route("**/api/v1/storefront/book-vote/history",route=>route.fulfill({json:{items:[old],more:true}}));
+  await page.route("**/api/v1/storefront/book-vote/history?before=11",route=>route.fulfill({
+    json:{items:[{...old,id:10,title:"Sách hay mùa xuân"}],more:false}}));
+  await page.route("**/api/v1/storefront/book-vote/history/11",route=>route.fulfill({json:{game:{
+    ...old,current:2,rounds:[first,[final]],round_starts:[old.started,null]}}}));
+  await page.goto("/binh-chon");
+  await page.getByRole("button",{name:"Lịch sử bình chọn"}).click();
+  const dialog=page.getByRole("dialog",{name:"Lịch sử bình chọn"});
+  await dialog.getByRole("button",{name:"Sau",exact:true}).click();
+  await expect(dialog).toContainText("Sách hay mùa xuân");
+  await dialog.getByRole("button",{name:"Trước",exact:true}).click();
+  await dialog.getByRole("button",{name:/Sách hay mùa hè/}).click();
+  await expect(dialog).toContainText("Quán quân · Tôi thấy hoa vàng trên cỏ xanh");
+  await expect(dialog).toContainText("Chưa có dữ liệu");
+  await expect(dialog).toContainText(/01:30.*03\/08\/2026/);
+  await dialog.getByRole("button",{name:"Bán kết"}).click();
+  await expect(dialog).toContainText(/01:00.*01\/08\/2026/);
+  await expect(dialog.locator(".bv-scores article")).toHaveCount(2);
+  await expect(dialog.locator(".bv-winning")).toHaveText([/Đất rừng phương Nam.*3 phiếu/,/Tôi thấy hoa vàng trên cỏ xanh.*5 phiếu/]);
+  await expect(dialog.getByRole("button",{name:/Bình chọn cho/})).toHaveCount(0);
+  expect(await dialog.locator(".vote-archive-body").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  await dialog.getByRole("button",{name:"Quay lại danh sách"}).click();
+  await expect(dialog.getByRole("button",{name:/Sách hay mùa hè/})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading",{name:live.title})).toBeVisible();
+});
+
 test("book bracket separates covers and traces only confirmed winners, including byes", async ({page}) => {
   await mockApi(page);
   const candidate = (i: number, votes=0) => ({

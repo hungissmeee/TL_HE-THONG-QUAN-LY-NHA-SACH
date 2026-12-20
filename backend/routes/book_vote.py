@@ -2,11 +2,11 @@
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.product_groups import VOTE_GROUPS
-from backend.book_vote import read_game
+from backend.book_vote import game_history, read_game
 from backend.ghn_orders import transaction
 from backend.routes.common import require_page
 from backend.routes.storefront import (
@@ -20,6 +20,8 @@ def _private(response: Response):
 
 Code = Annotated[str, Field(min_length=1, max_length=20)]
 Number = Annotated[int, Field(gt=0, le=2147483647)]
+GameId = Annotated[int, Path(gt=0, le=2147483647)]
+Before = Annotated[int | None, Query(gt=0, le=2147483647)]
 
 
 class Input(BaseModel):
@@ -41,8 +43,10 @@ class NewGame(Input):
     @field_validator("books")
     @classmethod
     def valid_books(cls, books):
-        if len(books) % 2 or len(set(code.casefold() for code in books)) != len(books):
-            raise ValueError("Vui lòng chọn số chẵn tựa sách khác nhau.")
+        if len(books).bit_count() != 1:
+            raise ValueError("phải có 2, 4, 8, 16, 32… cuốn để mỗi sách đều có đối thủ ngay từ vòng đầu.")
+        if len(set(code.casefold() for code in books)) != len(books):
+            raise ValueError("không được có tựa sách trùng nhau.")
         return books
 
 
@@ -113,6 +117,13 @@ def next_round(payload: Round, db):
     return _write(db, "EXEC dbo.sp_ChuyenVongBinhChon ?,?", payload.game_id, payload.round)
 
 
+def finished_game(db, game_id, customer=None):
+    game = read_game(db, customer, game_id=game_id)
+    if not game:
+        raise HTTPException(404, "Không tìm thấy cuộc bình chọn đã kết thúc.")
+    return {"game": game}
+
+
 def vote(payload: Ballot, session: dict, db):
     customer = _require_customer_code(session)
     return _write(db, "EXEC dbo.sp_BinhChonSach ?,?,?,?,?", payload.game_id, payload.round,
@@ -135,6 +146,14 @@ def create_router(authenticate):
     def dashboard(db=Depends(manager_db)):
         return {"game": read_game(db)}
 
+    @router.get("/book-vote/history")
+    def history(before: Before = None, db=Depends(manager_db)):
+        return game_history(db, before)
+
+    @router.get("/book-vote/history/{game_id}")
+    def result(game_id: GameId, db=Depends(manager_db)):
+        return finished_game(db, game_id)
+
     @router.post("/book-vote", status_code=201)
     def open_game(payload: NewGame, db=Depends(manager_db)):
         return start(payload, db)
@@ -146,6 +165,14 @@ def create_router(authenticate):
     @router.get("/storefront/book-vote")
     def storefront(session: dict = Depends(get_store_session), db=Depends(get_online_db)):
         return {"game": read_game(db, session.get("customer_code"))}
+
+    @router.get("/storefront/book-vote/history", dependencies=[Depends(get_store_session)])
+    def shop_history(before: Before = None, db=Depends(get_online_db)):
+        return game_history(db, before)
+
+    @router.get("/storefront/book-vote/history/{game_id}")
+    def shop_result(game_id: GameId, session: dict = Depends(get_store_session), db=Depends(get_online_db)):
+        return finished_game(db, game_id, session.get("customer_code"))
 
     @router.post("/storefront/book-vote")
     def cast_ballot(payload: Ballot, session: dict = Depends(require_store_mutation), db=Depends(get_online_db)):

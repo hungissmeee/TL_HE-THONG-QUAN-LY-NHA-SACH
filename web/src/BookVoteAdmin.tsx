@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, Check, Plus, Search, Shuffle, Trophy, X } from "lucide-react";
 import { apiRequest } from "./api";
-import { atLocalTime, branches, roundName, useBookVote, type Book, type Game, type Match } from "./bookVote";
+import { atLocalTime, branches, roundName, useBookVote, type Book, type Game } from "./bookVote";
+import { Scores, VoteHistory, RoundTime } from "./VoteHistory";
 import "./book-vote-admin.css";
 
 const path = "/api/v1/book-vote";
@@ -59,21 +60,13 @@ function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void
   </section>;
 }
 
-// SQL ghép các cặp liền nhau trước, sau đó miễn đấu đủ số vị trí còn lại ở mỗi nhánh.
-function preview(books: Book[]) {
-  if (books.length === 2) return [books];
-  const slots = 2 ** (Math.ceil(Math.log2(books.length)) - 1);
-  const pairs = (books.length - slots) / 2;
-  return branches(books).flatMap(group => Array.from({length: slots/2}, (_, index) =>
-    index < pairs ? group.slice(index*2, index*2 + 2) : [group[index+pairs]]));
-}
-
 function NewGame({send,busy}: Actions) {
   const [title, setTitle] = useState("Cuốn sách được yêu thích nhất");
   const [books, setBooks] = useState<Book[]>([]);
   const [automatic, setAutomatic] = useState(true);
-  const valid = books.length >= 2 && books.length % 2 === 0;
-  const slots = valid ? preview(books) : [];
+  const target = 2 ** Math.ceil(Math.log2(Math.max(2, books.length)));
+  const valid = books.length === target;
+  const slots = valid ? Array.from({length: books.length / 2}, (_, i) => books.slice(2*i, 2*i+2)) : [];
   function toggle(book: Book) {
     setBooks(list => list.some(b => b.code === book.code) ? list.filter(b => b.code !== book.code) : [...list,book]);
   }
@@ -109,11 +102,14 @@ function NewGame({send,busy}: Actions) {
           <button aria-label={"Bỏ " + book.name} onClick={() => toggle(book)}><X size={15}/></button>
         </div>)}
       </div>
-      {!valid ? <p role="status">Chọn số chẵn từ 2 cuốn để xem trước các cặp.</p> :
+      {!valid ? <p role="status">
+          Chọn 2, 4, 8, 16, 32… cuốn để mỗi sách đều có đối thủ ngay từ vòng đầu.
+          {books.length > 2 && <strong> Chọn thêm {target - books.length} cuốn để đủ {target} hoặc bỏ {books.length - target/2} cuốn để còn {target/2}.</strong>}
+        </p> :
         <div className="bv-preview">
           {branches(slots).map((group,i) => <div key={i}>
             <b>{slots.length===1 ? "Chung kết" : i ? "Nhánh B" : "Nhánh A"}</b>
-            {group.map(([a,b]) => <p key={a.code}>{a.name} {b ? <><em>gặp</em> {b.name}</> : <em>· Miễn vòng đầu</em>}</p>)}
+            {group.map(([a,b]) => <p key={a.code}>{a.name} <em>gặp</em> {b.name}</p>)}
           </div>)}
         </div>}
       <label className="bv-auto"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)}/>
@@ -125,22 +121,6 @@ function NewGame({send,busy}: Actions) {
       </button>
     </section>
   </fieldset>;
-}
-
-function Scores({matches}: {matches: Match[]}) {
-  return <div className="bv-scores">
-    {branches(matches).map((group,i) => <div key={i}>
-      <h3>{matches.length === 1 ? "Chung kết" : i ? "Nhánh B" : "Nhánh A"}</h3>
-      {group.map(match => <article key={match.slot}>
-        <small>Cặp {match.slot} {match.books.length===1 ? " · Miễn vòng đầu" :
-          match.books[0].votes===match.books[1].votes && (match.winner ? " · Đã bốc thăm" : " · Đang hòa")}</small>
-        {match.books.map(b => <div key={b.code} className={b.code===match.winner?"bv-winning":""}>
-          <span>{b.code === match.winner && <Trophy size={14}/>} {b.name}</span>
-          {match.books.length>1 && <b>{b.votes} phiếu</b>}
-        </div>)}
-      </article>)}
-    </div>)}
-  </div>;
 }
 
 function Manage({game,send,busy}: Actions & {game: Game}) {
@@ -169,9 +149,11 @@ function Manage({game,send,busy}: Actions & {game: Game}) {
         setConfirm(false);
       }}>Xác nhận chốt vòng</button>
     </div>}
+    <RoundTime game={game} index={game.current-1}/>
     <Scores matches={matches}/>
     {game.rounds.slice(0,-1).map((r,i) => <details key={i}>
       <summary>Kết quả {roundName(r.length,i+1).toLowerCase()}</summary>
+      <RoundTime game={game} index={i}/>
       <Scores matches={r}/>
     </details>)}
   </section>;
@@ -182,6 +164,7 @@ export function BookVoteAdmin() {
   const [creating, setCreating] = useState(false);
   useEffect(() => { if (game && !game.finished) setCreating(false); }, [game]);
   return <div className="bv-admin">
+    <VoteHistory api={apiRequest} path={path}/>
     {error && <p role="alert">{error} <button onClick={retry}>Tải lại</button></p>}
     {game === undefined && !error && <p>Đang tải cuộc bình chọn…</p>}
     {game && <Manage key={game.id+"-"+game.current} game={game} busy={busy} send={send}/>}

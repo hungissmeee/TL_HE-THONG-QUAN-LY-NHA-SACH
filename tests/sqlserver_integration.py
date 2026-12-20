@@ -832,13 +832,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             db.rollback()
 
     def test_book_vote_bracket_and_roles(self):
+        import json
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing
         from threading import Barrier
 
         from fastapi import HTTPException
-        from backend.book_vote import advance_due, read_game
+        from backend.book_vote import advance_due, game_history, read_game
         from backend.routes.book_vote import Ballot, NewGame, Round, eligible_books, next_round, start, vote
+        from scripts.export_book_vote_upgrade import upgrade_sql
 
         def service():
             return connect("CSDLQLNHASACH", user="bookhub_online_api",
@@ -882,15 +884,24 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             start(NewGame(title="Cùng bộ", books=["BC0","BC-T2"]), staff)
         with self.assertRaises(HTTPException):
             start(NewGame(title="Sai loại", books=["BC0","BCX"]), staff)
-        payload = NewGame(title="Sách tháng này", books=codes[:6])
+        for size in (3, 6, 10):
+            result = db.execute("EXEC dbo.sp_MoBinhChonSach N'Lệch nhánh', ?, 0",
+                                json.dumps(codes[:size])).fetchval()
+            self.assertEqual(result, "invalid")
+        self.assertIsNone(read_game(shop))
+        payload = NewGame(title="Sách tháng này", books=codes[:8])
         start(payload, staff)
         with self.assertRaises(HTTPException):
             start(payload, staff)
         g = read_game(shop)
+        self.assertEqual(game_history(shop), {"items": [], "more": False})
+        self.assertIsNone(read_game(staff, game_id=g["id"]))
+        self.assertEqual(g["round_starts"], [g["deadline"] - timedelta(days=1)])
         first = g["rounds"][0]
         self.assertEqual(first[0]["books"][0]["name"], "Sách BC0")
         self.assertEqual([[b["code"] for b in m["books"]] for m in first],
-                         [["BC0","BC1"],["BC2"],["BC3","BC4"],["BC5"]])
+                         [["BC0","BC1"],["BC2","BC3"],["BC4","BC5"],["BC6","BC7"]])
+        self.assertTrue(all(m["winner"] is None for m in first))
         self.assertAlmostEqual((g["deadline"]-g["now"]).total_seconds(), 86400, delta=60)
         key = dict(game_id=g["id"], round=1)
         session = {"customer_code": "BC1"}
@@ -900,8 +911,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         choose(1,"BC1")
         choose(1,"BC1")
-        choose(3,"BC3")
-        for slot, code in [(1,"BC0"), (2,"BC2"), (3,"BC0")]:
+        choose(2,"BC2")
+        choose(3,"BC4")
+        choose(4,"BC7")
+        for slot, code in [(1,"BC0"), (2,"BC3"), (3,"BC0")]:
             with self.assertRaises(HTTPException):
                 choose(slot, code)
         self.assertEqual(read_game(shop,"BC1")["rounds"][0][0]["books"][1]["votes"], 1)
@@ -925,8 +938,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertCountEqual(pool.map(advance, range(2)), [200,409])
         g = read_game(shop)
+        self.assertEqual(len(g["round_starts"]), 2)
+        self.assertEqual(g["round_starts"][1], g["deadline"] - timedelta(days=1))
         self.assertEqual([[b["code"] for b in m["books"]] for m in g["rounds"][1]],
-                         [["BC1","BC2"],["BC3","BC5"]])
+                         [["BC1","BC2"],["BC4","BC7"]])
         with self.assertRaises(HTTPException):
             choose(1,"BC1")
         db.execute("UPDATE dbo.BINH_CHON_SACH SET HAN_VONG=DATEADD(SECOND,-1,SYSUTCDATETIME())")
@@ -938,19 +953,37 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(g["current"], 3)
         final = g["rounds"][2][0]["books"]
         self.assertIn(final[0]["code"], ["BC1","BC2"])
-        self.assertIn(final[1]["code"], ["BC3","BC5"])
+        self.assertIn(final[1]["code"], ["BC4","BC7"])
         next_round(Round(game_id=g["id"],round=3), staff)
-        self.assertIsNotNone(read_game(shop)["finished"])
-        for size in (2,4,8,10):
+        finished = read_game(shop)
+        self.assertIsNotNone(finished["finished"])
+        self.assertEqual(len(finished["round_starts"]), 3)
+        times = finished["round_starts"] + [finished["finished"]]
+        self.assertEqual(times, sorted(times))
+        execute_batches(db, upgrade_sql(), "Nâng cấp lại khi đã có kết quả bình chọn")
+        for size in (2,4,8):
             start(NewGame(title="Thủ công", books=codes[:size], automatic=False), staff)
             g = read_game(shop)
             self.assertIsNone(g["deadline"])
             self.assertEqual(sum(len(m["books"]) for m in g["rounds"][0]), size)
             while not g["finished"]:
+                self.assertTrue(all(len(m["books"]) == 2 and m["winner"] is None for m in g["rounds"][-1]))
                 next_round(Round(game_id=g["id"],round=g["current"]), staff)
                 g = read_game(shop)
             self.assertEqual(g["current"], (size-1).bit_length())
+            self.assertTrue(all(g["round_starts"]))
             self.assertIn(g["rounds"][-1][0]["winner"], codes[:size])
+
+        history = game_history(staff)["items"]
+        self.assertEqual(len(history), 4)
+        self.assertEqual(history[-1], {"id": finished["id"], "title": finished["title"],
+                                      "started": times[0], "finished": times[-1], "round_count": 3})
+        self.assertEqual(game_history(shop, before=history[1]["id"])["items"], history[2:])
+        old = read_game(shop, "BC1", game_id=finished["id"])
+        self.assertEqual(old["round_starts"], finished["round_starts"])
+        self.assertTrue(old["rounds"][0][0]["books"][1]["chosen"])
+        self.assertEqual(read_game(staff, game_id=old["id"])["rounds"], finished["rounds"])
+        self.assertEqual(read_game(shop, game_id=old["id"])["rounds"], finished["rounds"])
 
 
     def test_schema_audit_matches_fresh_database(self):
@@ -959,7 +992,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 53)
+            self.assertEqual(len(tables), 54)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])

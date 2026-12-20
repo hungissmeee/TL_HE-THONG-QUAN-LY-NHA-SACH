@@ -2508,14 +2508,19 @@ test("voucher report shows gross losses and flags missing costs without a false 
   expect(Math.abs(await code.evaluate(el => el.getBoundingClientRect().left) - before)).toBeLessThan(2);
 });
 
-test("book vote management allows six books, previews byes and confirms the next round without voting",async({page})=>{
+test("book vote management requires a full bracket and keeps past results separate",async({page})=>{
   await mockManagerSession(page);
   await page.route("**/api/v1/auth/me",route=>route.fulfill({json:{...manager,permissions:["home","book_vote"]}}));
-  const books = Array.from({length:6},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i,group_size:i===0?12:null}));
-  const first = [[0,1],[2],[3,4],[5]].map((ids,i)=>({
-    slot:i+1,books:ids.map(n=>books[n]),winner:ids.length===1?books[ids[0]].code:null,
+  const books = Array.from({length:8},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i,group_size:i===0?12:null}));
+  const first = [[0,1],[2,3],[4,5],[6,7]].map((ids,i)=>({
+    slot:i+1,books:ids.map(n=>books[n]),winner:null as string|null,
   }));
-  const game={id:8,current:1,rounds:[first],title:"Sách mùa hè",finished:null,deadline:null,now:"2026-07-02T10:00:00Z"};
+  const game={id:8,current:1,rounds:[first],title:"Sách mùa hè",finished:null,deadline:null,now:"2026-07-02T10:00:00Z",
+    round_starts:["2026-07-01T10:00:00Z"]};
+  const past={id:7,title:"Sách tháng trước",started:"2026-06-01T18:00:00Z",finished:"2026-06-02T18:00:00Z",round_count:1};
+  await page.route("**/api/v1/book-vote/history",route=>route.fulfill({json:{items:[past],more:false}}));
+  await page.route("**/api/v1/book-vote/history/7",route=>route.fulfill({json:{game:{...past,current:1,
+    round_starts:[past.started],rounds:[[{slot:1,books:books.slice(0,2),winner:"BC1"}]]}}}));
   let opened=false;
   await page.route("**/api/v1/book-vote/books?*",route=>route.fulfill({json:{items:books,more:false}}));
   await page.route("**/api/v1/book-vote",async route=>{
@@ -2527,7 +2532,9 @@ test("book vote management allows six books, previews byes and confirms the next
   await page.route("**/api/v1/book-vote/next",async route=>{
     expect(route.request().postDataJSON()).toEqual({game_id:8,round:1});
     game.current=2;
-    game.rounds.push([{slot:1,books:[books[1],books[2]],winner:null},{slot:2,books:[books[4],books[5]],winner:null}]);
+    game.round_starts.push(game.now);
+    first.forEach(match=>match.winner=match.books[1].code);
+    game.rounds.push([{slot:1,books:[books[1],books[3]],winner:null},{slot:2,books:[books[5],books[7]],winner:null}]);
     return route.fulfill({json:{ok:true}});
   });
   await page.goto("/");
@@ -2535,17 +2542,33 @@ test("book vote management allows six books, previews byes and confirms the next
   await page.getByLabel("Tên hiển thị trên Shop").fill(game.title);
   await expect(page.locator(".bv-catalog button").first()).toContainText("Nhóm 12 sách · BC0");
   const submit=page.getByRole("button",{name:"Mở bình chọn trên Shop"});
-  for(let i=0;i<6;i++){
+  await expect(submit).toBeDisabled();
+  for(let i=0;i<8;i++){
     await page.locator(".bv-catalog button").nth(i).click();
-    if(i%2===0) await expect(submit).toBeDisabled();
+    if ([2,4,8].includes(i+1)) await expect(submit).toBeEnabled();
+    else await expect(submit).toBeDisabled();
+    if(i===5){
+      await expect(page.locator(".bv-builder")).toContainText("Chọn thêm 2 cuốn để đủ 8 hoặc bỏ 2 cuốn để còn 4");
+      await expect(page.locator(".bv-preview")).toHaveCount(0);
+    }
   }
-  await expect(page.getByText(/Miễn vòng đầu/)).toHaveCount(2);
+  await expect(page.locator(".bv-preview p")).toHaveText(["Sách 0 gặp Sách 1","Sách 2 gặp Sách 3","Sách 4 gặp Sách 5","Sách 6 gặp Sách 7"]);
+  await page.getByRole("button",{name:"Lịch sử bình chọn"}).click();
+  const history=page.getByRole("dialog",{name:"Lịch sử bình chọn"});
+  await history.getByRole("button",{name:/Sách tháng trước/}).click();
+  await expect(history).toContainText("Quán quân · Sách 1");
+  await expect(history).toContainText("03/06/2026");
+  await expect(history.getByRole("button",{name:/Chốt|Chuyển vòng/})).toHaveCount(0);
+  await history.getByRole("button",{name:"Đóng lịch sử"}).click();
   await submit.click();
   await expect(page.getByRole("heading",{name:game.title})).toBeVisible();
   await expect(page.getByRole("button",{name:/Bình chọn cho/})).toHaveCount(0);
   await page.getByRole("button",{name:"Chuyển vòng tiếp theo"}).click();
   await page.getByRole("button",{name:"Xác nhận chốt vòng"}).click();
   await expect(page.getByText(/Bán kết ·/)).toBeVisible();
+  await page.getByText("Kết quả tứ kết").click();
+  await expect(page.locator(".bv-admin details")).toContainText("01/07/2026");
+  await expect(page.locator(".bv-admin details")).toContainText("02/07/2026");
 });
 
 test("product groups keep a starred representative independent of member order across saves", async ({page})=>{

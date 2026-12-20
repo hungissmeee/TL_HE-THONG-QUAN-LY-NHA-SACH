@@ -31,17 +31,30 @@ def run_vote_worker(stop):
         stop.wait(30)
 
 
-def read_game(db, customer=None):
-    # Cũng xử lý vòng đến hạn sau khi khởi động lại hoặc khi chạy trực tiếp bằng Uvicorn.
-    advance_due(db)
+def game_history(db, before=None):
     with transaction(db) as cursor:
-        cursor.execute("EXEC dbo.sp_XemBinhChonSach ?", customer)
+        cursor.execute("EXEC dbo.sp_LichSuBinhChonSach ?", before)
+        rows = cursor.fetchall()
+    return {"more": len(rows) > 10, "items": [
+        {"id": game_id, "title": title, "started": as_utc(started),
+         "finished": as_utc(finished), "round_count": rounds}
+        for game_id, title, started, finished, rounds in rows[:10]
+    ]}
+
+
+def read_game(db, customer=None, *, game_id=None):
+    # Chỉ kiểm tra hạn khi xem cuộc mới nhất. Xem lịch sử không làm chuyển vòng.
+    if game_id is None:
+        advance_due(db)
+    with transaction(db) as cursor:
+        cursor.execute("EXEC dbo.sp_XemBinhChonSach ?, ?", customer, game_id)
         header = cursor.fetchone()
         if not header:
             return None
         game_id, title, current, deadline, finished, now = header
         cursor.nextset()
         rounds = {}
+        starts = {}
         rows = cursor.fetchall()
         codes = {row[3] for row in rows}
         titles = {}
@@ -54,8 +67,9 @@ def read_game(db, customer=None):
                 GROUP BY B.DAI_DIEN HAVING COUNT(*) = 1 AND MAX(B.MASP) = B.DAI_DIEN;
             """, json.dumps(sorted(codes), ensure_ascii=False))
             titles = dict(cursor.fetchall())
-        for number, slot, winner, code, name, author, image, active, count, chosen in rows:
+        for number, slot, winner, code, name, author, image, active, count, chosen, started in rows:
             name = titles.get(code, name)
+            starts[number] = started
             matches = rounds.setdefault(number, {})
             match = matches.setdefault(slot, {"slot": slot, "winner": winner, "books": []})
             match["books"].append({
@@ -66,5 +80,6 @@ def read_game(db, customer=None):
     return {
         "id": game_id, "title": title, "current": current, "deadline": as_utc(deadline),
         "finished": as_utc(finished), "now": as_utc(now),
+        "round_starts": [as_utc(starts[number]) for number in rounds],
         "rounds": [list(matches.values()) for matches in rounds.values()],
     }

@@ -67,6 +67,8 @@ Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành v
 
 **Đã có dữ liệu** — [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 
+Chạy [nâng cấp bình chọn sách](docs/BOOK_VOTE.md#cài-đặt) để bổ sung bảng `VONG_BINH_CHON` và các thủ tục xem lịch sử, kể cả khi đã có tính năng bình chọn.
+
 **Cài mới**
 
 1. Mở `database/script.sql` bằng SSMS.

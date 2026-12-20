@@ -5,6 +5,7 @@ export type Candidate = Book & {image: string | null; url: string | null; votes:
 export type Match = {slot: number; books: Candidate[]; winner: string | null};
 export type Game = {
   id: number; title: string; current: number; rounds: Match[][];
+  round_starts: (string | null)[];
   now: string; deadline: string | null; finished: string | null;
 };
 export type RequestApi = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -23,7 +24,7 @@ export function branches<T>(items: T[]) {
 
 export function atLocalTime(value: string) {
   return new Date(value).toLocaleString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric",
   });
 }
 

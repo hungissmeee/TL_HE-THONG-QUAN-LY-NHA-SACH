@@ -119,6 +119,7 @@ _VALIDATION_FIELD_LABELS = {
     "reason": "Lý do",
     "condition": "Tình trạng sản phẩm",
     "action": "Hình thức xử lý",
+    "books": "Danh sách bình chọn",
     "alt": "Mô tả ảnh",
     "image_url": "Đường dẫn ảnh",
 }

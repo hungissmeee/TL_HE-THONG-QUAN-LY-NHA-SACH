@@ -1,6 +1,7 @@
 """HTTP boundaries for staff management and customer voting."""
 
 import unittest
+from datetime import datetime
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
@@ -53,23 +54,51 @@ class BookVoteTests(unittest.TestCase):
         for code in ("SP102", "SP103"):
             self.assertEqual(post(SHOP, json={**BALLOT, "book":code}, headers=headers).status_code, 409)
 
-    def test_managers_only_and_even_distinct_books(self):
+    def test_history_is_paged_read_only_and_uses_the_shop_session(self):
+        self.login("KH1")
+        cursor = self.db.cursor.return_value
+        start, end = datetime(2026, 4, 2, 17), datetime(2026, 4, 4, 17)
+        cursor.fetchall.return_value = [(i, "Mùa hè", start, end, 2) for i in range(15, 4, -1)]
+        response = self.client.get(SHOP + "/history?before=16")
+        cursor.execute.assert_called_once_with("EXEC dbo.sp_LichSuBinhChonSach ?", 16)
+        self.assertIn("no-store", response.headers["cache-control"])
+        self.assertTrue(response.json()["more"])
+        self.assertEqual([g["id"] for g in response.json()["items"]], list(range(15, 5, -1)))
+        self.assertEqual(self.client.get(SHOP + "/history?before=0").status_code, 422)
+        cursor.fetchone.return_value = None
+        self.assertEqual(self.client.get(SHOP + "/history/17").status_code, 404)
+        cursor.execute.assert_called_with("EXEC dbo.sp_XemBinhChonSach ?, ?", "KH1", 17)
+        self.assertEqual(self.client.post(SHOP + "/history/17", json=BALLOT).status_code, 405)
+        self.assertEqual(self.client.get(STAFF + "/history").status_code, 401)
+
+    def test_managers_only_and_full_brackets_of_distinct_books(self):
         for role in ["Thu ngân", "Nhân viên kho", "Kế toán", "Quản lý", "Quản trị hệ thống"]:
             user = "admin" if role=="Quản trị hệ thống" else "NV1"
             staff = Mock(principal={"permissions": permissions_for(user,role)})
             self.app.dependency_overrides[get_authenticated_context] = lambda: staff
             data = {"title":"Sách hay", "books":["A","B"]}
             if role in ("Quản lý", "Quản trị hệ thống"):
-                for books in [[], ["A"], ["A","B","C"], ["a"," A "]]:
-                    self.assertEqual(self.client.post(STAFF,json={**data,"books":books}).status_code, 422)
                 cursor = staff.db.get_connection.return_value.cursor.return_value
+                for size in (0, 1, 3, 6, 10, 12, 14, 18):
+                    with self.subTest(size=size):
+                        books = [f"BC{i}" for i in range(size)]
+                        response = self.client.post(STAFF, json={**data, "books": books})
+                        self.assertEqual(response.status_code, 422)
+                        if size >= 2:
+                            self.assertIn("2, 4, 8, 16", response.json()["detail"])
+                self.assertEqual(self.client.post(STAFF,json={**data,"books":["a"," A "]}).status_code, 422)
+                cursor.execute.assert_not_called()
                 cursor.fetchone.return_value = ("ok",)
-                self.assertEqual(self.client.post(STAFF,json=data).status_code, 201)
+                for size in (2, 4, 8, 16, 32, 64):
+                    books = [f"BC{i}" for i in range(size)]
+                    self.assertEqual(self.client.post(STAFF, json={**data, "books": books}).status_code, 201)
                 self.assertIs(cursor.execute.call_args.args[-1], True)
                 self.assertEqual(self.client.post(SHOP,json=BALLOT).status_code, 401)
             else:
                 self.assertEqual(self.client.get(STAFF).status_code, 403)
                 self.assertEqual(self.client.get(STAFF+"/books").status_code, 403)
+                self.assertEqual(self.client.get(STAFF+"/history").status_code, 403)
+                self.assertEqual(self.client.get(STAFF+"/history/1").status_code, 403)
                 self.assertEqual(self.client.post(STAFF,json=data).status_code, 403)
                 self.assertEqual(self.client.post(STAFF+"/next",json={"game_id":9,"round":1}).status_code,403)
                 staff.db.get_connection.assert_not_called()
