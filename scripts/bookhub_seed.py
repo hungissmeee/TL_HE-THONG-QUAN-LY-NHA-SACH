@@ -126,17 +126,40 @@ def export_locations(output: Path) -> None:
     from backend import ghn
 
     config = ghn.require_config()
+    skipped = []
+    incomplete = []
 
     def fetch(*parents):
-        # Read-only requests may be throttled during a nationwide export.
-        for delay in (0.25, 3, 15):
+        level = ("province", "district", "ward")[len(parents)]
+        context = f"/master-data/{level}"
+        for key, value in zip(("province_id", "district_id"), parents):
+            context += f" | {key}={value}"
+        # A successful child lookup can have no deliverable areas on staging.
+        # Never handle an empty province list or a failed request as a missing branch.
+        delays = (0.25, 3, 15)
+        retry_null = True
+        for attempt, delay in enumerate(delays, 1):
             time.sleep(delay)
             try:
                 return ghn.regions(config, *parents)
             except HTTPException as exc:
                 status = getattr(exc, "http_status", exc.status_code)
-                if status not in (429, 500, 502, 503, 504) or delay == 15:
-                    raise
+                reason = getattr(exc, "reason", None) or getattr(exc, "ghn_code", None) or f"HTTP {status}"
+                label = f"{context} | {reason}"
+                if parents and isinstance(exc, ghn.InvalidResponse):
+                    if reason == "NULL_DATA" and retry_null and attempt < len(delays):
+                        retry_null = False
+                        continue
+                    if reason in ("NULL_DATA", "EMPTY_CATALOG", "NO_DELIVERY"):
+                        skipped.append(label)
+                        print(f"[GHN] Bỏ qua danh mục trống | {label}", flush=True)
+                        return []
+                    if attempt == len(delays):
+                        incomplete.append(label)
+                        print(f"[GHN] Thiếu dữ liệu | {label}", flush=True)
+                        return []
+                if status not in (429, 500, 502, 503, 504) or attempt == len(delays):
+                    raise HTTPException(exc.status_code, f"{label} | {exc.detail}") from exc
 
     rows = []
     provinces = fetch()
@@ -146,12 +169,21 @@ def export_locations(output: Path) -> None:
         for district in fetch(city):
             for ward in fetch(city, district["_id"]):
                 rows.append((city, province["name"], district["_id"], district["name"], ward["_id"], ward["name"]))
+    if not rows:
+        raise HTTPException(502, "Không có phường/xã hợp lệ. Giữ nguyên file 00 hiện có.")
     sql = locations_sql(config.environment, rows)
-    target = output / "00_BookHub_DiaGioi_GHN.sql"
+    if skipped:
+        sql = "".join(f"-- Danh mục trống {item}\n" for item in skipped) + sql
+    # Keep the official export intact if a child response was malformed.
+    if incomplete:
+        sql = "-- BẢN THIẾU DỮ LIỆU\n" + "".join(f"-- Thiếu {item}\n" for item in incomplete) + sql
+    target = output / ("00_BookHub_DiaGioi_GHN.partial.sql" if incomplete else "00_BookHub_DiaGioi_GHN.sql")
     pending = target.with_suffix(".sql.tmp")
     pending.write_text(sql, encoding="utf-8-sig")
     pending.replace(target)
-    print(f"[GHN] Đã ghi {len(rows)} phường/xã vào {target}.")
+    print(f"[GHN] Đã ghi {len(rows)} phường/xã vào {target}. Danh mục trống đã bỏ qua: {len(skipped)}.")
+    if incomplete:
+        raise HTTPException(502, f"Còn {len(incomplete)} danh mục lỗi. Xem đầu file {target.name}. File 00 chính giữ nguyên.")
 
 
 def main():
@@ -169,7 +201,7 @@ def main():
         try:
             export_locations(args.output)
         except HTTPException as exc:
-            parser.error(f"Chưa xuất file 00. {exc.detail}")
+            parser.exit(1, f"[GHN] Chưa cập nhật file 00. {exc.detail}\n")
         return
     (args.output / "01_BookHub_DanhMuc_CaiMoi.sql").write_text(catalog_sql(), encoding="utf-8-sig")
     if args.demo:

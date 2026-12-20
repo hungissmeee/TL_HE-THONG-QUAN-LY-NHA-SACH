@@ -5,10 +5,14 @@
 Shop tải danh mục trực tiếp từ GHN và lưu từng địa chỉ đã chọn. Để nạp sẵn các địa chỉ GHN hỗ trợ giao hàng, cấu hình `BOOKSTORE_GHN_ENV`, `BOOKSTORE_GHN_TOKEN` và `BOOKSTORE_GHN_SHOP_ID` trong `.env`. Từ thư mục gốc, chạy lệnh sau.
 
 ```sh
-python -m scripts.bookhub_seed ../bookhub-data --ghn-only
+python -m scripts.bookhub_seed ../BookHub-SQL --ghn-only
 ```
 
-Lệnh chỉ đọc danh mục tỉnh/thành, quận/huyện và phường/xã. Mã phường là chuỗi, kể cả số 0 đầu. Quá trình này có thể mất vài phút. File `00_BookHub_DiaGioi_GHN.sql` chỉ được thay thế sau khi tải xong. Nếu GHN báo lỗi, kiểm tra cấu hình và chạy lại. File 01 và 02 được giữ nguyên.
+Lệnh chỉ đọc danh mục GHN. Quá trình có thể mất vài phút. Mã phường giữ nguyên số 0 ở đầu. File 01 và 02 được giữ nguyên.
+
+- Khi GHN trả danh sách quận/huyện hoặc phường/xã rỗng, hoặc không có nơi hỗ trợ giao hàng, lệnh ghi mã địa phương vào nhật ký và đầu file SQL rồi tiếp tục. Với `NULL_DATA`, lệnh thử lại trước khi bỏ qua.
+- Nếu phản hồi cấp dưới vẫn sai cấu trúc sau các lần thử, lệnh lưu những địa chỉ hợp lệ vào `00_BookHub_DiaGioi_GHN.partial.sql`. Xem các mã còn thiếu ở đầu file và chạy lại. File chính vẫn giữ nguyên.
+- Nếu không lấy được danh sách tỉnh/thành, không có phường/xã hợp lệ, lỗi xác thực hoặc mất kết nối kéo dài, lệnh dừng. Chỉ khi có dữ liệu hợp lệ và không còn lỗi mới thay file `00_BookHub_DiaGioi_GHN.sql`.
 
 Chạy file 00 trong SSMS sau khi cài `database/script.sql` và `database/sql_objects.sql`, trên CSDL cùng môi trường GHN. Có thể nạp lại. Nếu mã đã tồn tại với tên hoặc tỉnh khác, toàn bộ lần nạp bị hủy để tránh làm sai địa chỉ đơn hàng.
 

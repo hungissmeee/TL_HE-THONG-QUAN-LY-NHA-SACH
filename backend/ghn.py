@@ -319,10 +319,17 @@ def _catalog(config: Config, level: str, parent: int | None, hour: int):
     }
     rows = []
     seen = set()
-    for row in request(config, "/master-data/" + level, query=query):
-        if row.get("Status", 1) != 1 or (parent_key and row.get(parent_key, parent) != parent):
+    data = request(config, "/master-data/" + level, query=query)
+    empty_reason = "NO_DELIVERY" if data else "EMPTY_CATALOG"
+    for row in data:
+        if (parent_key and row.get(parent_key, parent) != parent) or type(row.get("Status", 1)) is not int:
+            empty_reason = "INVALID_REGION"
+            continue
+        if row.get("Status", 1) != 1:
             continue
         if parent_key and row.get("SupportType") not in (2, 3):
+            if row.get("SupportType") not in (0, 1):
+                empty_reason = "INVALID_REGION"
             continue
         key = row.get("WardCode" if level == "ward" else level.title() + "ID")
         if level == "ward":
@@ -333,11 +340,11 @@ def _catalog(config: Config, level: str, parent: int | None, hour: int):
         name = name.strip() if isinstance(name, str) else ""
         if (not valid or key in seen or not name or not name.isprintable()
                 or len(name.encode("utf-16-le")) > (200 if level == "province" else 240)):
-            raise InvalidResponse("Danh mục địa chỉ GHN trả về mã hoặc tên không hợp lệ.")
+            raise InvalidResponse("Danh mục địa chỉ GHN trả về mã hoặc tên không hợp lệ.", reason="INVALID_REGION")
         seen.add(key)
         rows.append({"_id": key, "name": name})
     if not rows:
-        raise InvalidResponse("GHN chưa trả về địa chỉ hỗ trợ giao hàng. Vui lòng thử lại.")
+        raise InvalidResponse("GHN chưa trả về địa chỉ hỗ trợ giao hàng. Vui lòng thử lại.", reason=empty_reason)
     return rows
 
 
