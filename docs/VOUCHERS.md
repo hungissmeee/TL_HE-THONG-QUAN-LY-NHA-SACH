@@ -1,6 +1,6 @@
 # Khuyến mãi tại quầy và voucher Shop
 
-Mỗi hóa đơn tại quầy hoặc đơn Shop dùng tối đa **một** chương trình. Tại quầy, nhân viên chọn chương trình giảm theo phần trăm trên toàn hóa đơn như trước. Trên Shop, khách nhập một mã ở bước thanh toán. **Thay mã** sẽ tính lại đơn với mã mới. **Bỏ mã** đưa tiền hàng về giá gốc. Phí vận chuyển được tính riêng.
+Mỗi hóa đơn tại quầy hoặc đơn Shop dùng tối đa **một mã**, kể cả mã miễn phí giao hàng. Tại quầy, gõ hoặc chọn mã trong ô **Khuyến mãi** khi lập hóa đơn. Trên Shop, khách chọn mã trong giỏ hoặc nhập tại bước thanh toán. **Thay mã** tính lại đơn với mã mới. **Bỏ mã** trả tiền hàng và phí giao về mức trước ưu đãi.
 
 ## Chọn phạm vi
 
@@ -10,30 +10,33 @@ Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi** bằng t
 | --- | --- | --- |
 | Tại quầy · Toàn hóa đơn | Giảm % toàn hóa đơn | Không áp dụng |
 | Shop · Toàn đơn | Không áp dụng | Giảm % toàn bộ tiền hàng |
-| Shop · Theo mặt hàng | Không áp dụng | Giảm % hoặc số đồng cố định cho mỗi đơn vị của sản phẩm đã chọn |
+| Shop · Theo mặt hàng | Không áp dụng | Giảm % hoặc số đồng cố định cho từng đơn vị đủ điều kiện |
+| Shop · Phí vận chuyển | Không áp dụng | Giảm từ 0,01% đến 100% phí GHN, có thể giới hạn số tiền |
 | Cả hai kênh · Toàn đơn | Giảm % toàn hóa đơn | Cùng tỷ lệ giảm trên toàn bộ tiền hàng |
 
-Mã Shop có 3–32 ký tự gồm chữ cái Latin không dấu, số, dấu gạch ngang hoặc gạch dưới. Ví dụ `SACH15`. Mã này khác mã quản lý chương trình do hệ thống sinh. Giờ hiệu lực là giờ Việt Nam. Khi nâng cấp, các mã đã tạo giữ nguyên phạm vi, điều kiện và tiền giảm. Chương trình từ phiên bản chỉ bán tại quầy vẫn áp dụng tại quầy.
+Nhập **Mã khuyến mãi** cho mọi phạm vi. Mã có 3–32 ký tự gồm chữ cái Latin không dấu, số, dấu gạch ngang hoặc gạch dưới. Hệ thống đổi chữ thường thành chữ hoa và kiểm tra trùng trên tất cả chương trình, kể cả mã đã ngừng. Mỗi chương trình có duy nhất mã này. Ví dụ, tạo một chương trình **Cả hai kênh** với mã `SACH15` để dùng cùng mã ở quầy và Shop. Thời gian hiệu lực tính theo giờ Việt Nam.
 
 ## Đặt giá trị đơn tối thiểu
 
-Nhập **Giá trị đơn tối thiểu (đ)** khi tạo hoặc sửa chương trình chưa dùng. Để trống hoặc nhập 0 nếu không giới hạn. Điều kiện áp dụng cho cả bốn phạm vi. Hệ thống xét tổng tiền hàng trước giảm, đã gồm VAT và chưa tính phí giao. Với voucher mặt hàng, toàn bộ giỏ được tính để xét ngưỡng, chỉ những món đã chọn được giảm.
+Nhập **Giá trị đơn tối thiểu (đ)** khi tạo hoặc sửa chương trình chưa dùng. Để trống hoặc nhập 0 nếu không giới hạn. Với mọi phạm vi, hệ thống xét tổng tiền hàng trước giảm, đã gồm VAT và chưa tính phí giao. Với voucher mặt hàng, toàn bộ giỏ được tính để xét ngưỡng, chỉ những món đã chọn được giảm.
 
 Ví dụ, mã giảm 10% cho sách với ngưỡng 300.000 đ. Giỏ chỉ có 250.000 đ sách thì Shop báo mua thêm 50.000 đ. Nếu khách thêm bút giá 50.000 đ, đơn vừa đủ ngưỡng. Khách được giảm 25.000 đ và trả 275.000 đ tiền hàng cộng phí giao.
 
 ## Kiểm soát chi phí của mã Shop
 
-Chọn **Shop · Toàn đơn** hoặc **Shop · Theo mặt hàng**. Trong **Hạn mức voucher Shop**, có thể đặt riêng ba giới hạn. Để trống hoặc nhập 0 cho giới hạn không cần dùng. Mã tại quầy và mã chung hai kênh vẫn giảm theo tỷ lệ trên toàn đơn.
+Các hạn mức sau áp dụng cho ba phạm vi riêng của Shop. Để trống hoặc nhập 0 cho giới hạn không cần dùng. Mã tại quầy và mã chung hai kênh giảm theo tỷ lệ trên toàn đơn.
 
 | Trường | Ví dụ | Quy tắc |
 | --- | ---: | --- |
 | Giảm tối đa mỗi đơn | 60.000 đ | Với mã giảm 15%, đơn 500.000 đ chỉ giảm 60.000 đ. Phí giao tính riêng. |
 | Tổng số lượt dùng | 100 | Một đơn dùng một lượt, bất kể số lượng sách. Hạn mức áp dụng cho toàn bộ khách hàng của chương trình. |
-| Ngân sách chương trình | 3.000.000 đ | Trừ đúng số tiền giảm sau khi áp trần. Nếu còn 40.000 đ trong khi đơn cần giảm 60.000 đ, Shop báo khách chọn mã khác hoặc bỏ mã. Đơn cần giảm 40.000 đ vẫn dùng được nếu còn lượt. |
+| Ngân sách chương trình | 3.000.000 đ | Nếu còn 40.000 đ và đơn đủ điều kiện giảm 60.000 đ thì khách vẫn được giảm đủ 60.000 đ. Quản lý thấy đã chi 3.020.000 đ, còn 0 đ và vượt 20.000 đ. Đơn tiếp theo bị chặn. |
+| Lượt mỗi tài khoản | 1 | Khách phải đăng nhập. Mỗi tài khoản chỉ dùng được một lần cho mã này. |
+| Số lượng tối thiểu | 3 | Đếm các sản phẩm đủ điều kiện. Với giảm toàn đơn hoặc phí giao, đếm mọi sản phẩm trong giỏ. |
 
 Khi tổng giảm vượt trần, Shop phân bổ trần theo tỷ lệ tiền giảm ban đầu của các dòng đủ điều kiện. Ví dụ, hai dòng được giảm 40.000 đ và 10.000 đ, trần 30.000 đ thì thực giảm 24.000 đ và 6.000 đ. Hệ thống chia đến đồng nguyên rồi ưu tiên phần dư lớn hơn. Nếu bằng nhau, ưu tiên mã sản phẩm theo thứ tự tăng dần. Chỉ mặt hàng có tiền giảm thực tế dương bị khóa.
 
-**Khi nào tính lượt?** Báo giá chưa giữ lượt. Shop kiểm tra lại khi đặt và chỉ ghi nhận nếu đơn được lưu thành công. Gửi lại cùng yêu cầu đặt hàng không tạo thêm lượt. Có thể xem lượt và ngân sách đã dùng trong chi tiết khuyến mãi. Hai số này tính cả đơn đang chờ xử lý. Chỉ khi trạng thái chuyển sang **Đã hủy** thì lượt và ngân sách của đơn được giải phóng. Chứng từ đó vẫn khóa điều kiện và mặt hàng đã giảm.
+**Khi nào tính lượt?** Báo giá chưa giữ lượt. Khi nhiều đơn tranh phần ngân sách cuối, hệ thống kiểm tra lần lượt trong giao dịch đặt hàng. Chỉ một đơn có thể tiêu hết hoặc vượt phần còn lại. Gửi lại cùng yêu cầu đặt hàng không tạo thêm lượt. Đơn đang chờ đã tính vào hạn mức. Đơn chuyển sang **Đã hủy** trả lại lượt chung, lượt tài khoản và số tiền đã giảm. Shop tính lại số dư từ các đơn chưa hủy, chỉ mở lại khi còn tiền và còn lượt. Chứng từ đã hủy vẫn khóa điều kiện và các mặt hàng đã giảm.
 
 **Đối chiếu kết quả.** Hạn mức tính suốt chương trình. Báo cáo [Hiệu quả voucher Shop](REPORTS.md) tính lãi theo các đơn đặt trong kỳ đã giao thành công. Vì vậy, ngân sách đã dùng có thể lớn hơn tổng tiền giảm hiển thị trong báo cáo.
 
@@ -45,18 +48,33 @@ Khi tổng giảm vượt trần, Shop phân bổ trần theo tỷ lệ tiền g
 4. Lọc tiếp nhóm khác rồi áp dụng. Sản phẩm thuộc nhiều nhóm chỉ có một mức giảm, lần chỉnh cuối cùng được giữ. Bấm **Xem đã chọn** để rà lại giá sau giảm, điều chỉnh từng dòng và kiểm tra cảnh báo giá dưới giá nhập.
 5. Bấm **Tạo khuyến mãi**. Danh sách được chốt theo sản phẩm tại lúc lưu. Khi có đầu sách mới, mở chi tiết chương trình để thêm. Thao tác này giữ nguyên các đơn đã đặt.
 
-Giảm phần trăm trên Shop phải lớn hơn 0 và nhỏ hơn 100. Mức giảm cố định phải là số đồng nguyên dương và nhỏ hơn giá bán một đơn vị. Mức giảm theo dòng được làm tròn đến đồng. Với giảm toàn đơn, tổng tiền phân bổ cho các dòng luôn bằng mức giảm tính trên cả giỏ.
+Giảm phần trăm trên tiền hàng tại Shop phải lớn hơn 0 và nhỏ hơn 100. Mức giảm cố định phải là số đồng nguyên dương và nhỏ hơn giá bán một đơn vị. Mức giảm theo dòng được làm tròn đến đồng. Với giảm toàn đơn, tổng tiền phân bổ cho các dòng luôn bằng mức giảm tính trên cả giỏ.
+
+## Mua theo số lượng và mua đủ bộ
+
+Với **Shop · Theo mặt hàng**, số lượng tối thiểu chỉ tính những món được chọn. Chẳng hạn, mua ba cuốn trong danh sách được giảm 10% thì hai cuốn kèm một cây bút ngoài danh sách chưa đủ điều kiện.
+
+Bật **Chỉ giảm khi mua đủ bộ** và chọn ít nhất hai mã sản phẩm. Một bộ gồm một cuốn của mỗi tập đã chọn. Giỏ có ba cuốn tập 1 và hai cuốn tập 2 thì có hai bộ đủ. Chỉ bốn cuốn thuộc hai bộ được giảm. Cuốn tập 1 dư giữ nguyên giá. Đặt số lượng tối thiểu bằng 4 để yêu cầu ít nhất hai bộ như vậy.
+
+## Kho voucher và phí vận chuyển
+
+- Tích **Công khai trong kho voucher Shop** khi tạo hoặc sửa mã chưa dùng. Mặc định các mã riêng và mã cũ được giữ kín. Khách biết mã riêng vẫn có thể nhập trực tiếp ở bước thanh toán.
+- Trong giỏ, **Tiết kiệm nhất** gợi ý mã công khai đủ điều kiện có mức giảm cao nhất sau khi áp trần. Khách có thể mở các mã khác và xem lý do chưa đủ điều kiện. Shop chỉ áp mã khi khách chọn.
+- Khi có báo giá GHN, Shop so sánh thêm mức giảm phí giao dự kiến. Đổi mã, địa chỉ hoặc giỏ sẽ lấy báo giá mới. Khách kiểm tra tổng cuối trước khi đặt.
+- Để miễn phí giao, chọn **Shop · Phí vận chuyển**, nhập 100% và để trống trần giảm. Muốn hỗ trợ tối đa 20.000 đ, đặt trần 20.000 đ. Nếu GHN tính 21.800 đ thì khách trả 1.800 đ tiền giao. Số tiền COD hoặc VNPay chỉ gồm tiền hàng và phí khách thực trả.
 
 ## Quyền sửa sau khi tạo
 
 | Tình trạng | Thao tác của Quản lý và Admin |
 | --- | --- |
-| Chưa có hóa đơn hoặc đơn Shop dùng chương trình | **Sửa khuyến mãi** cho phép đổi tên, mã Shop, phạm vi, ngày giờ, ngưỡng, tỷ lệ, hạn mức và mặt hàng. Có thể ngừng chương trình. |
-| Đã dùng mã giảm toàn đơn | Chỉ **Đổi tên**. Áp dụng chung cho hai kênh nếu mã dùng chung. |
+| Chưa có hóa đơn hoặc đơn Shop dùng chương trình | **Sửa khuyến mãi** cho phép đổi tên, mã, phạm vi, ngày giờ, ngưỡng, tỷ lệ, hạn mức, trạng thái công khai và mặt hàng. Có thể ngừng chương trình. |
+| Đã dùng mã giảm toàn đơn hoặc phí vận chuyển | Chỉ **Đổi tên**. Áp dụng chung cho hai kênh nếu mã dùng chung. |
 | Đã dùng mã theo mặt hàng | Đổi tên và **Điều chỉnh mặt hàng**. Những sản phẩm đã được giảm bằng mã này giữ nguyên mức giảm và không thể bỏ. Vẫn có thể thêm, chỉnh hoặc bỏ các sản phẩm khác. |
 | Đã ngừng | Chỉ xem lại. |
 
 Một đơn Shop được tính từ lúc đặt thành công. Hóa đơn hoặc đơn Shop đã hủy vẫn là chứng từ lịch sử. Khi lọc theo danh mục, thể loại hoặc nhóm khác, thao tác hàng loạt bỏ qua từng món đã khóa. Một cuốn sách thuộc nhiều nhóm vẫn có chung trạng thái khóa. Sản phẩm có trong đơn mà không được giảm bằng mã đó vẫn có thể thêm vào chương trình. Nếu khách dùng mã khi quản lý đang mở biểu mẫu, hệ thống kiểm tra lại lúc lưu và từ chối thay đổi xung đột.
+
+Trong **Chi tiết chương trình khuyến mãi → Nhật ký chỉnh sửa**, Admin hoặc Quản lý xem được tài khoản thao tác, giờ Việt Nam, mã mặt hàng nếu có và giá trị trước, sau khi thay đổi. Nhật ký bắt đầu từ khi cài bản cập nhật. Đổi mã của chương trình chưa dùng vẫn giữ nhật ký.
 
 ## Ví dụ đối chiếu
 
@@ -67,24 +85,19 @@ Giỏ có hai cuốn sách giá 100.000 đ/cuốn và một cây bút 12.000 đ.
 | Không dùng mã | 0 đ | 233.800 đ |
 | Mã giảm 20% riêng sách | 40.000 đ | 193.800 đ |
 | Thay bằng mã giảm 10% toàn đơn | 21.200 đ | 212.600 đ |
+| Thay bằng mã miễn phí giao | 21.800 đ | 212.000 đ |
 
 Khi đổi giỏ, địa chỉ hoặc mã, Shop lấy lại báo giá. Nếu mã đã dừng hoặc mức giảm thay đổi trước khi đặt, khách cần kiểm tra lại tổng tiền. Chi tiết đơn lưu số tiền giảm từng dòng. Xem kết quả tại **Trung tâm báo cáo → Shop và tại quầy → Hiệu quả voucher Shop**. Quầy vẫn có mẫu **Hiệu quả khuyến mãi** riêng.
 
 ## Đánh giá và hướng điều chỉnh
 
-**BookHub phù hợp với nhà sách bán tại quầy và online, đặc biệt khi mỗi đơn chỉ được dùng một mã.** Quản lý có thể chọn cả thể loại rồi chỉnh riêng từng cuốn, đặt ngưỡng giỏ hàng, kiểm soát ngân sách mã Shop và đối chiếu lãi gộp. Với chiến dịch quảng bá rộng, khách vẫn phải biết mã trước khi thanh toán và một khách có thể dùng nhiều lượt qua nhiều đơn. Nên giải quyết hai điểm này trước khi mở rộng sang khuyến mãi theo bộ.
+Khi theo dõi hiệu quả, so sánh số lượt dùng và lãi gộp trên mỗi đơn đã giao. Tách phần hỗ trợ phí giao khi đánh giá tổng chi phí. Chênh lệch với nhóm không dùng mã có thể đến từ cơ cấu sản phẩm trong giỏ.
 
 Các ví dụ sau lấy từ trang công khai của nhà sách. Điều kiện từng đợt có thể thay đổi. Bảng chỉ so sánh những gì khách hàng có thể quan sát được.
 
 | Mô hình tham khảo | BookHub hiện có | Hướng phát triển |
 | --- | --- | --- |
 | [Phương Nam có danh mục sách Saigonbook và Zenbook giảm 10%](https://nhasachphuongnam.com/collections/11-11-31-12-danh-muc-saigonbook-zenbook-giam-10) với giá cũ và giá sau giảm | Quản lý đã chọn được nhóm, đặt mức chung và chỉnh từng cuốn. Khách nhập mã tại thanh toán. | Tạo trang sách đủ điều kiện. Hiển thị giá dự kiến kèm mã và ngưỡng để khách hiểu khi nào được giảm. |
-| [FAHASA có kho mã giảm giá](https://www.fahasa.com/ma-giam-gia-hot) | Shop cho nhập, thay hoặc bỏ một mã. | Cho phép công khai một số mã. Trong giỏ, xếp các mã đủ điều kiện theo tiền tiết kiệm, cho khách chọn **một** mã và giữ kín các mã riêng. |
-| [Phương Nam nêu mức hỗ trợ vận chuyển tối đa 29.000 đ cho đơn từ 400.000 đ](https://nhasachphuongnam.com/pages/phuong-thuc-van-chuyen) và [loại trừ phiếu quà tặng](https://nhasachphuongnam.com/pages/chinh-sach-ban-hang) | Có ngưỡng tiền hàng và trần giảm tiền hàng cho mã riêng của Shop. Phí giao luôn tính riêng. Có thể bỏ sản phẩm khỏi danh sách của mã theo món. | Thêm danh sách loại trừ cho mã toàn đơn và tùy chọn mã hỗ trợ giao hàng. Nếu triển khai mã phí giao, vẫn giữ giới hạn một mã cho mỗi đơn Shop. |
-| [Nhã Nam bán bộ hai sách Pháp y Sue Black](https://nhanam.vn/combo-phap-y-sue-black-bao-cao-phap-y-loi-khai-cua-xuong) | Chọn hai sách trong cùng mã sẽ giảm từng cuốn độc lập. | Thêm điều kiện mua đủ bộ hoặc đủ số lượng trên Shop. Quy định cách chia tiền giảm cho từng cuốn khi trả một phần. |
-
-### Thứ tự đề xuất
-
-1. **Giới hạn lượt theo tài khoản và ghi nhật ký thay đổi.** Ưu tiên mã dành cho thành viên nếu mỗi người chỉ được dùng một lần. Xác định cách xử lý khách vãng lai trước khi phát hành. Ghi người sửa, thời điểm và các mặt hàng thay đổi để đối chiếu khi có tranh chấp.
-2. **Giúp khách tìm mã.** Chỉ hiện trong giỏ các mã quản lý chủ động công khai. Xếp theo số tiền tiết kiệm sau khi áp trần, cho biết cần mua thêm bao nhiêu và để khách chọn một mã. Đo tỷ lệ sử dụng và lãi gộp trên mỗi đơn đã giao. Chênh lệch với nhóm không mã có thể do cơ cấu hàng mua khác nhau.
-3. **Thử ưu đãi riêng cho ngành sách.** Thử một bộ truyện hoặc nhóm sách theo tác giả, sau đó xem xét ưu đãi phí giao. Đo lãi gộp và số cuốn trên mỗi đơn đã giao. Giữ quầy ở phạm vi toàn hóa đơn và mỗi đơn dùng tối đa một mã.
+| [FAHASA có kho mã giảm giá](https://www.fahasa.com/ma-giam-gia-hot) | Shop gợi ý mã công khai theo tiền tiết kiệm. Khách vẫn nhập được mã riêng. | Đo tỷ lệ chọn mã gợi ý và tỷ lệ hoàn tất thanh toán. |
+| [Phương Nam nêu mức hỗ trợ vận chuyển tối đa 29.000 đ cho đơn từ 400.000 đ](https://nhasachphuongnam.com/pages/phuong-thuc-van-chuyen) và [loại trừ phiếu quà tặng](https://nhasachphuongnam.com/pages/chinh-sach-ban-hang) | Có thể tạo mã giảm 100% phí giao với ngưỡng 400.000 đ và trần 29.000 đ. | Xem xét danh sách mặt hàng loại trừ khỏi ngưỡng. |
+| [Nhã Nam bán bộ hai sách Pháp y Sue Black](https://nhanam.vn/combo-phap-y-sue-black-bao-cao-phap-y-loi-khai-cua-xuong) | Có thể yêu cầu đủ bộ và giảm theo từng cuốn. | Đo số bộ đã bán và số cuốn trong đơn đã giao. |

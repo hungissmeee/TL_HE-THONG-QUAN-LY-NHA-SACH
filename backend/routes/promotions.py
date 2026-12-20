@@ -35,12 +35,16 @@ class PromotionCreate(BaseModel):
     discount_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
     start_at: datetime
     end_at: datetime
-    scope: Literal["pos", "both", "shop", "items"] = "pos"
+    scope: Literal["pos", "both", "shop", "items", "shipping"] = "pos"
     minimum_subtotal: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
     max_discount: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
     usage_limit: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
     budget: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
-    voucher_code: str | None = Field(default=None, max_length=32)
+    per_account_limit: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
+    minimum_quantity: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
+    is_public: bool = Field(default=False, strict=True)
+    require_bundle: bool = Field(default=False, strict=True)
+    voucher_code: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,32}$")
     items: list[VoucherItem] = Field(default_factory=list, max_length=10000)
 
 
@@ -74,7 +78,7 @@ def _require_promotion_manager(context: AuthenticatedContext) -> None:
 def _promotion(row) -> dict:
     is_deleted = bool(row[5])
     status = "Ngừng áp dụng" if is_deleted else str(row[6] or "")
-    limit, budget, count, committed = row[12:16] if len(row) >= 16 else (0, 0, 0, 0)
+    limit, budget, count, committed = row[11:15] if len(row) >= 15 else (0, 0, 0, 0)
     if status == "Đang áp dụng":
         if limit and count >= limit:
             status = "Hết lượt"
@@ -82,15 +86,20 @@ def _promotion(row) -> dict:
             status = "Hết ngân sách"
     return {
         "makm": str(row[0]),
-        "voucher_code": row[7] if len(row) > 7 else None,
-        "used": bool(row[10]) if len(row) > 10 else False,
-        "scope": row[8] if len(row) > 8 else "pos",
-        "minimum_subtotal": row[9] if len(row) > 9 else 0,
-        "max_discount": row[11] if len(row) > 11 else 0,
+        "used": bool(row[9]) if len(row) > 9 else False,
+        "scope": row[7] if len(row) > 7 else "pos",
+        "minimum_subtotal": row[8] if len(row) > 8 else 0,
+        "max_discount": row[10] if len(row) > 10 else 0,
         "usage_limit": limit,
         "budget": budget,
         "usage_count": count,
         "discount_committed": int(committed),
+        "per_account_limit": row[15] if len(row) > 15 else 0,
+        "is_public": bool(row[16]) if len(row) > 16 else False,
+        "minimum_quantity": row[17] if len(row) > 17 else 0,
+        "require_bundle": bool(row[18]) if len(row) > 18 else False,
+        "remaining_budget": max(0, budget - int(committed)) if budget else None,
+        "overspend": max(0, int(committed) - budget) if budget else 0,
         "tenkm": str(row[1]),
         "tylegiam": row[2],
         "ngaybd": row[3],
@@ -106,18 +115,6 @@ def promotion_permissions(
 ):
     require_page(context, "promotions")
     return {"can_manage": _can_manage(context)}
-
-
-@router.get("/next-code")
-def next_promotion_code(
-    context: AuthenticatedContext = Depends(get_authenticated_context),
-):
-    _require_promotion_manager(context)
-    try:
-        return {"code": _service(context).preview_next_code()}
-    except Exception as exc:
-        logger.exception("Không thể sinh mã khuyến mãi dự kiến")
-        raise service_error(exc) from exc
 
 
 @router.get("")
@@ -149,12 +146,16 @@ def voucher_products(context: AuthenticatedContext = Depends(get_authenticated_c
 def _check_editable(row):
     if row[5]:
         raise HTTPException(409, "Khuyến mãi đã ngừng áp dụng.")
-    if len(row) > 10 and row[10]:
+    if len(row) > 9 and row[9]:
         raise HTTPException(409, "Đã có chứng từ. Chỉ được đổi tên và điều chỉnh mặt hàng chưa dùng mã.")
 
 
 def _edit_error(exc):
     # A sale may commit between the detail request and the write.
+    if "52604" in str(exc):
+        return HTTPException(409, "Mã khuyến mãi đã được sử dụng. Hãy chọn mã khác.")
+    if "52612" in str(exc):
+        return HTTPException(422, "Bộ sách phải có ít nhất hai mặt hàng.")
     if "52610" in str(exc) or "52611" in str(exc):
         return HTTPException(409, "Đã có chứng từ mới. Mở lại khuyến mãi để xem các điều kiện và mặt hàng bị khóa.")
     return service_error(exc)
@@ -184,6 +185,13 @@ def update_voucher_items(promotion_code: str, payload: VoucherSelection,
         return {"updated": True}
     except Exception as exc:
         raise _edit_error(exc) from exc
+
+
+@router.get("/{promotion_code}/history")
+def promotion_history(promotion_code: str, before: int | None = Query(default=None, gt=0, le=2**63-1),
+                      context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_promotion_manager(context)
+    return KhuyenMaiRepository(context.db).history(promotion_code, before)
 
 
 @router.get("/{promotion_code}")
@@ -217,7 +225,7 @@ def create_promotion(
         return {"created": True, "makm": code}
     except Exception as exc:
         logger.exception("Không thể tạo khuyến mãi")
-        raise service_error(exc) from exc
+        raise _edit_error(exc) from exc
 
 
 @router.patch("/{promotion_code}/name")

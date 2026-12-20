@@ -1,3 +1,4 @@
+import { VoucherShelf, usePublicVouchers } from "./VoucherShelf";
 import { QuantityInput } from "./QuantityInput";
 import { useLatestRequest } from "./useLatestRequest";
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
@@ -36,7 +37,7 @@ type CartItem = {
 class GhnPreviewOffered extends Error {
   constructor(message:string, readonly ticket:string){super(message);}
 }
-type GhnQuote = {voucher_code?:string;discount?:number;max_discount?:number;line_discounts?:Record<string,number>;quote:string;shipping_fee:number;total:number;weight:number};
+type GhnQuote = {shipping_discount?:number;voucher_code?:string;discount?:number;max_discount?:number;line_discounts?:Record<string,number>;quote:string;shipping_fee:number;total:number;weight:number};
 type FeeResult = {body:string;quote?:GhnQuote;offer?:GhnPreviewOffered;error?:string};
 type Cart = {ghn_available:boolean;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;item_count:number};
 
@@ -44,8 +45,9 @@ function CheckoutTotal({cart,quote,quoting}:{cart:Cart;quote:GhnQuote|null;quoti
   return <>
     <div className="checkout-total-breakdown">
       <div><span>Tổng tiền hàng ({cart.item_count} sản phẩm)</span><b>{money(cart.subtotal)}</b></div>
-      {quote?.voucher_code&&<div className="voucher-saving"><span>Voucher {quote.voucher_code}</span><b>−{money(quote.discount||0)}</b></div>}
-      <div><span>Phí vận chuyển</span><b>{quote?money(quote.shipping_fee):quoting?"Đang tính…":"Chưa có báo giá"}</b></div>
+      {quote?.voucher_code&&!quote.shipping_discount&&<div className="voucher-saving"><span>Voucher {quote.voucher_code}</span><b>−{money(quote.discount||0)}</b></div>}
+      <div><span>Phí vận chuyển</span><b>{quote?money(quote.shipping_fee+(quote.shipping_discount||0)):quoting?"Đang tính…":"Chưa có báo giá"}</b></div>
+      {!!quote?.shipping_discount&&<div className="voucher-saving"><span>Giảm phí giao · {quote.voucher_code}</span><b>−{money(quote.shipping_discount)}</b></div>}
     </div>
     <div className="checkout-total-final"><span>Tổng thanh toán</span><strong>{quote?money(quote.total):"—"}</strong></div>
   </>;
@@ -109,7 +111,7 @@ type PaymentStatus = {
 type OrderDetail = {
   returns?:Returns|null;
   order_code:string;created_at:string;status:string;payment_status:string;
-  subtotal:number|string;discount:number|string;shipping_fee:number|string;total:number|string;
+  subtotal:number|string;discount:number|string;shipping_discount?:number|string;shipping_fee:number|string;total:number|string;
   voucher_code?:string|null;
   receiver:{
     name:string;phone:string;province:string;ward:string;address:string;
@@ -310,6 +312,8 @@ function useGhnFee(request:string, contact:string, subtotal:number, setCart:(car
         if(!quote.quote||!Number.isSafeInteger(quote.shipping_fee)||quote.shipping_fee<0||
            quote.voucher_code!==JSON.parse(body).voucher_code||
            !Number.isSafeInteger(quote.discount??0)||(quote.discount??0)<0||
+           !Number.isSafeInteger(quote.shipping_discount??0)||(quote.shipping_discount??0)<0||
+           (!!quote.shipping_discount&&!!quote.discount)||
            quote.total!==subtotal-(quote.discount??0)+quote.shipping_fee){
           throw new Error("Phí GHN chưa khớp với giỏ hàng. Vui lòng thử lại.");
         }
@@ -735,8 +739,9 @@ function OrderView({
           <div><span>Phương thức</span><b>{order.payment_method||"Chưa cập nhật"}</b></div>
           <div><span>Trạng thái</span><b>{paymentLabel(order)}</b></div>
           <div><span>Tạm tính</span><b>{money(order.subtotal)}</b></div>
-          <div><span style={{overflowWrap:"anywhere"}}>{order.voucher_code?"Voucher "+order.voucher_code:"Giảm giá"}</span><b>{money(order.discount)}</b></div>
-          <div><span>Vận chuyển</span><b>{money(order.shipping_fee)}</b></div>
+          {!Number(order.shipping_discount)&&<div><span style={{overflowWrap:"anywhere"}}>{order.voucher_code?"Voucher "+order.voucher_code:"Giảm giá"}</span><b>{money(order.discount)}</b></div>}
+          <div><span>Vận chuyển</span><b>{money(Number(order.shipping_fee)+Number(order.shipping_discount||0))}</b></div>
+          {!!Number(order.shipping_discount)&&<div><span>Giảm phí giao · {order.voucher_code}</span><b>−{money(order.shipping_discount)}</b></div>}
           <div className="order-detail-total"><span>Tổng thanh toán</span><strong>{money(order.total)}</strong></div>
         </section>
       </aside>
@@ -826,6 +831,21 @@ function StorefrontApp(){
   const street=checkout.address_detail.trim();
   const [voucherDraft,setVoucherDraft]=useState("");
   const [voucher,setVoucher]=useState("");
+  const {offers,failed:offersFailed,reload:reloadOffers}=usePublicVouchers(api,(page==="cart"||page==="checkout")&&cart?.items.length?cart.revision:undefined,customer?.customer_code);
+  const selectedOffer=offers.find(o=>o.eligible&&o.code===voucher);
+  function chooseVoucher(code:string){setVoucher(code);setVoucherDraft(code);}
+  // Only pass an explicitly selected public code to this tab's next checkout.
+  const transferKey="bookhub.cart.voucher";
+  const restoredVoucher=useRef(false);
+  useEffect(()=>{
+    if(page!=="checkout"||!cart?.revision||restoredVoucher.current)return;
+    restoredVoucher.current=true;
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(transferKey)||"null");
+      sessionStorage.removeItem(transferKey);
+      if(saved?.revision===cart.revision&&typeof saved.code==="string"&&/^[A-Z0-9_-]{3,32}$/.test(saved.code))chooseVoucher(saved.code);
+    }catch{/* Storage is optional. */}
+  },[page,cart?.revision]);
   const draftCode=voucherDraft.trim().toUpperCase();
   const changedVoucher=draftCode!==voucher;
   const validVoucher=/^[A-Z0-9_-]{3,32}$/.test(draftCode);
@@ -837,6 +857,10 @@ function StorefrontApp(){
   const {quote,quoting,feeError,preview,retry,allowPreview}=useGhnFee(
     feeRequest,JSON.stringify(contact),Number(cart?.subtotal||0),setCart,
   );
+  const saving=(quote?.discount||0)+(quote?.shipping_discount||0);
+  const shelf=offersFailed?<section className="voucher-shelf"><small>Chưa tải được kho voucher. Bạn vẫn có thể nhập mã khi thanh toán.</small>
+    <button type="button" onClick={reloadOffers}>Tải lại kho voucher</button></section>:<VoucherShelf offers={offers} selected={page==="cart"?selectedOffer?.code||"":voucher}
+    fee={quote?quote.shipping_fee+(quote.shipping_discount||0):undefined} onSelect={chooseVoucher} busy={busy} money={money}/>;
   const validContact=contact.receiver_name.length>=2&&contact.receiver_phone.length<=15&&/^\+?[0-9]{9,15}$/.test(contact.receiver_phone);
   const [selectedAddress,setSelectedAddress]=useState("");
   const [addressForm,setAddressForm]=useState<AddressForm>(emptyAddress);
@@ -1126,6 +1150,10 @@ function StorefrontApp(){
   async function proceedToCheckout(event:React.MouseEvent<HTMLAnchorElement>){
     // Clicking the link first blurs an edited quantity, which starts its PATCH.
     const pending=cartEdit.current;
+    try{
+      sessionStorage.removeItem(transferKey);
+      if(selectedOffer&&cart)sessionStorage.setItem(transferKey,JSON.stringify({revision:cart.revision,code:selectedOffer.code}));
+    }catch{/* Checkout also supports direct entry. */}
     if(!pending)return;
     event.preventDefault();
     const updated=await pending;
@@ -1580,7 +1608,9 @@ function StorefrontApp(){
           </article>)}<a className="shop-text-button" href="/#store-products"><ArrowLeft size={15}/> Tiếp tục mua sắm</a></div>
           <aside className="cart-summary"><h2>Thông tin đơn hàng</h2><div><span>Tạm tính</span><b>{money(subtotal)}</b></div>
             <div><span>Vận chuyển</span><span>GHN tính phí khi thanh toán</span></div>
-            <div className="cart-total"><span>Tổng tiền hàng</span><strong>{money(subtotal)}</strong></div>
+            {shelf}
+            {!!selectedOffer?.saving&&<div><span>Giảm dự kiến</span><b>−{money(selectedOffer.saving)}</b></div>}
+            <div className="cart-total"><span>Tổng tiền hàng</span><strong>{money(subtotal-(selectedOffer?.saving||0))}</strong></div>
             {editError&&<p className="shop-inline-error" role="alert">{editError} Vui lòng kiểm tra lại số lượng trước khi thanh toán.</p>}
             {unavailable&&<p className="shop-inline-error">Vui lòng giảm số lượng hoặc xóa sản phẩm hết hàng.</p>}
             <a className={"shop-button shop-button-primary shop-button-block "+(unavailable?"disabled-link":"")} aria-disabled={unavailable} aria-busy={busy} href={unavailable?undefined:"/checkout"} onClick={proceedToCheckout}>Tiến hành thanh toán <ArrowRight size={17}/></a>
@@ -1712,17 +1742,18 @@ function StorefrontApp(){
                   onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(validVoucher&&changedVoucher)setVoucher(draftCode);}}}/>
                 <button type="button" className="shop-button shop-button-secondary" disabled={busy||!validVoucher||!changedVoucher}
                   onClick={()=>setVoucher(draftCode)}>{voucher&&changedVoucher?"Thay mã":"Áp dụng"}</button>
-                {(voucher||voucherDraft)&&<button type="button" disabled={busy} className="shop-text-button"
+                {(voucher||voucherDraft)&&(!selectedOffer||changedVoucher)&&<button type="button" disabled={busy} className="shop-text-button"
                   onClick={()=>{setVoucher("");setVoucherDraft("");}}>Bỏ mã</button>}
               </div>
               <small role="status">{changedVoucher ? (!validVoucher ?
                 "Nhập 3–32 chữ cái không dấu, số, dấu gạch ngang hoặc gạch dưới, hoặc bấm Bỏ mã." :
                 "Áp dụng mã để cập nhật số tiền trước khi đặt hàng.") :
-                voucher&&quote?.voucher_code ? "Đã áp dụng "+voucher+" · Tiết kiệm "+money(quote.discount||0)+
-                  (quote.max_discount ? quote.discount===quote.max_discount ? " (đã đạt mức tối đa)" :
+                voucher&&quote?.voucher_code ? "Đã áp dụng "+voucher+" · Tiết kiệm "+money(saving)+
+                  (quote.max_discount ? saving===quote.max_discount ? " (đã đạt mức tối đa)" :
                     " · Tối đa "+money(quote.max_discount)+"/đơn" : "") :
                 voucher&&feeError ? feeError : voucher&&!feeRequest ? "Nhập đủ địa chỉ để kiểm tra mã và phí giao hàng." :
-                "Mỗi đơn chỉ dùng một mã giảm toàn đơn hoặc giảm theo mặt hàng."}</small>
+                "Mỗi đơn chỉ dùng một mã, kể cả mã giảm phí giao hàng."}</small>
+              {shelf}
             </section>
             <section className="checkout-summary checkout-total-panel">
               <CheckoutTotal cart={cart} quote={quote} quoting={quoting}/>

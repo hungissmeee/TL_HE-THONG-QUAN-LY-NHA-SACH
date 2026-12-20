@@ -1,4 +1,4 @@
-"""Apply one Shop voucher to the merchandise, before quoting freight."""
+"""Evaluate one Shop voucher against the server basket and any signed shipping fee."""
 
 import json
 from dataclasses import dataclass
@@ -13,6 +13,18 @@ class Discount:
     promotion: str | None
     lines: dict[str, int]
     max_discount: int = 0
+    shipping_rate: Decimal = Decimal(0)
+
+    def shipping_saving(self, fee):
+        amount = _dong(Decimal(fee) * self.shipping_rate / 100)
+        return min(amount, self.max_discount) if self.max_discount else amount
+
+    @property
+    def quote_binding(self):
+        # Include the freight rule, even when no merchandise lines are discounted.
+        if self.shipping_rate:
+            return {"shipping": [int(self.shipping_rate * 100), self.max_discount]}
+        return self.lines
 
     @property
     def total(self):
@@ -39,23 +51,44 @@ def _cap_discounts(discounts: dict[str, int], maximum: int) -> dict[str, int]:
     return shares
 
 
-def apply_voucher(cursor, voucher, lines):
+def apply_voucher(cursor, voucher, lines, customer=None):
     """lines maps SKU to (original unit price, quantity) read from SQL."""
     if not voucher:
         return Discount(None, {})
-    cursor.execute("EXEC dbo.sp_TraVoucherShop ?, ?", voucher, json.dumps(list(lines)))
+    cursor.execute("EXEC dbo.sp_TraVoucherShop ?, ?, ?", voucher, json.dumps(list(lines)), customer)
     rules = cursor.fetchall()
     if not rules:
         raise HTTPException(409, "Voucher không hợp lệ, chưa bắt đầu hoặc đã hết hạn.")
+    return _evaluate(rules, lines, customer)
+
+
+def _evaluate(rules, lines, customer):
     promotion, rate, scope = rules[0][:3]
     minimum, maximum, remaining_uses, remaining_budget = rules[0][6:10]
     if remaining_uses is not None and remaining_uses <= 0:
         raise HTTPException(409, "Voucher đã hết lượt sử dụng. Hãy chọn mã khác hoặc bỏ mã.")
+    # One last order may exceed a positive balance. Only cancellation restores capacity.
+    if remaining_budget is not None and remaining_budget <= 0:
+        raise HTTPException(409, "Ngân sách voucher đã hết. Hãy chọn mã khác hoặc bỏ mã.")
+    account_limit, used, required, bundle, size = rules[0][10:15]
+    if account_limit and not customer:
+        raise HTTPException(409, "Đăng nhập để sử dụng voucher giới hạn theo tài khoản.")
+    if account_limit and used >= account_limit:
+        raise HTTPException(409, "Tài khoản đã hết lượt sử dụng voucher này.")
     subtotal = sum(price * qty for price, qty in lines.values())
     if subtotal < minimum:
         threshold = f"{minimum:,}".replace(",", ".")
         missing = f"{ceil(minimum - subtotal):,}".replace(",", ".")
         raise HTTPException(409, f"Voucher áp dụng cho đơn từ {threshold} đ. Mua thêm {missing} đ tiền hàng để dùng mã.")
+    eligible = [r[3] for r in rules if r[3] in lines] if scope == "items" else list(lines)
+    if bundle and (size < 2 or len(eligible) != size):
+        raise HTTPException(409, f"Cần đủ bộ {size} mặt hàng. Giỏ còn thiếu {size - len(eligible)} loại.")
+    sets = min(lines[sku][1] for sku in eligible) if bundle else 0
+    count = sets * size if bundle else sum(lines[sku][1] for sku in eligible)
+    if count < required:
+        raise HTTPException(409, f"Cần mua thêm {required - count} sản phẩm đủ điều kiện để đạt {required} sản phẩm.")
+    if scope == "shipping":
+        return Discount(promotion, {}, maximum, Decimal(rate))
     discounts = {}
     if scope == "items":
         for rule in rules:
@@ -63,6 +96,8 @@ def apply_voucher(cursor, voucher, lines):
             if code not in lines:
                 continue
             price, qty = lines[code]
+            if bundle:
+                qty = sets
             amount = value * qty if kind == "amount" else price * qty * value / 100
             if amount >= price * qty:
                 raise HTTPException(409, "Giá mặt hàng đã thay đổi. Hãy kiểm tra lại voucher.")
@@ -83,6 +118,31 @@ def apply_voucher(cursor, voucher, lines):
         raise HTTPException(409, "Voucher không áp dụng cho mặt hàng trong giỏ hoặc mức giảm chưa đủ 1 đ.")
     if result.total >= subtotal or any(amount > lines[code][0] * lines[code][1] for code, amount in result.lines.items()):
         raise HTTPException(409, "Mức giảm không phù hợp với giá trị giỏ hàng.")
-    if remaining_budget is not None and result.total > remaining_budget:
-        raise HTTPException(409, "Ngân sách voucher không đủ cho đơn này. Hãy chọn mã khác hoặc bỏ mã.")
     return result
+
+
+def public_vouchers(cursor, lines, customer):
+    """One query for public codes. Quotes and checkout always recheck eligibility."""
+    cursor.execute("EXEC dbo.sp_TraVoucherShop NULL, ?, ?", json.dumps(list(lines)), customer)
+    grouped = {}
+    for row in cursor.fetchall():
+        grouped.setdefault(row[0], []).append(row)
+    offers = []
+    for rules in grouped.values():
+        row = rules[0]
+        _, rate, scope = row[:3]
+        reason = None
+        try:
+            saving = _evaluate(rules, lines, customer).total
+        except HTTPException as error:
+            reason = error.detail
+            saving = 0
+        offers.append({
+            "code": row[0], "name": row[15], "end_at": row[16], "scope": scope,
+            "rate": rate, "minimum_subtotal": row[6], "max_discount": row[7],
+            "per_account_limit": row[10], "minimum_quantity": row[12], "require_bundle": bool(row[13]),
+            "item_count": row[14], "products": [p["name"] for p in json.loads(row[17] or "[]")],
+            "eligible": reason is None, "reason": reason,
+            "saving": None if scope == "shipping" else saving,
+        })
+    return sorted(offers, key=lambda o: (not o["eligible"], -(o["saving"] or 0), o["code"]))

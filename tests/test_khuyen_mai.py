@@ -16,7 +16,7 @@ class FakePromotionRepository(KhuyenMaiRepository):
 
     def create_promotion(self, data):
         self.created = data
-        return "KM000123"
+        return data["voucher_code"]
 
     def rename_promotion(self, promotion_code, name):
         self.renamed = (promotion_code, name)
@@ -34,6 +34,7 @@ class PromotionServiceTests(unittest.TestCase):
 
     def valid_data(self):
         return {
+            "voucher_code": "quay-20",
             "name": "  Khuyến mãi cuối tuần  ",
             "discount_rate": "15.5",
             "start_at": datetime(2026, 11, 28, 7, 0),
@@ -42,10 +43,21 @@ class PromotionServiceTests(unittest.TestCase):
 
     def test_create_promotion_normalizes_fields(self):
         code = self.service.create_promotion(self.valid_data(), can_manage=True)
-        self.assertEqual(code, "KM000123")
+        self.assertEqual(code, "QUAY-20")
+        self.assertEqual(self.repository.created["voucher_code"], "QUAY-20")
         self.assertEqual(self.repository.created["name"], "Khuyến mãi cuối tuần")
         self.assertEqual(self.repository.created["discount_rate"], Decimal("15.50"))
         self.assertEqual(self.repository.created["start_at"], datetime(2026, 11, 28, 7, 0))
+
+    def test_one_manual_code_is_required_at_the_counter_and_online(self):
+        for scope in ("pos", "shop", "both", "shipping"):
+            for value in (None, "", "AB", "SACH 50", "A"*33):
+                with self.subTest(scope=scope, value=value), self.assertRaises(ValueError):
+                    self.service.create_promotion(dict(self.valid_data(), scope=scope, voucher_code=value), can_manage=True)
+        for invalid in (dict(scope="pos", is_public=True), dict(scope="both", per_account_limit=1),
+                        dict(scope="shop", require_bundle=True), dict(scope="items", items=[], require_bundle=True)):
+            with self.assertRaises(ValueError):
+                self.service.create_promotion(dict(self.valid_data(), **invalid), can_manage=True)
 
     def test_discount_cap_requires_shop_only_scope(self):
         for scope, voucher in (("pos", None), ("both", "CODE")):
@@ -189,17 +201,5 @@ class PromotionRepositoryProcedureTests(unittest.TestCase):
         self.assertEqual(repository.get_promotion("KM001"), row)
         self.assertIn("FROM dbo.vw_DanhSachKhuyenMai", cursor.calls[-1][0])
         self.assertEqual(cursor.calls[-1][1], ("KM001",))
-    def test_preview_code_runs_manager_check_and_code_procedure(self):
-        repository, cursor, connection = self.repository(
-            one_results=[(1,), ("KM000123",)]
-        )
-        self.assertEqual(repository.preview_next_code(), "KM000123")
-        self.assertEqual(cursor.calls[0], ("EXEC dbo.sp_KiemTraQuyenQuanLy", ()))
-        self.assertIn("FROM dbo.CHUONG_TRINH_KM", cursor.calls[1][0])
-        self.assertEqual(cursor.calls[1][1], ())
-        self.assertTrue(connection.committed)
-        self.assertFalse(connection.rolled_back)
-
-
 if __name__ == "__main__":
     unittest.main()

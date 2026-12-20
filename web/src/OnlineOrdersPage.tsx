@@ -96,6 +96,7 @@ type OnlineOrderDetail = {
     subtotal: number | string;
     voucher_code?: string | null;
     discount: number | string;
+    shipping_discount?: number | string;
     shipping_fee: number | string;
     total: number | string;
   };
@@ -225,10 +226,12 @@ function formatMoney(value: unknown): string {
   }).format(Number(value || 0));
 }
 
-function CarrierFeeDifference({ shipment, agreed }: { shipment: OnlineShipment; agreed: number | string }) {
-  const difference = Number(shipment.shipping_fee) - Number(agreed);
+function CarrierFeeDifference({ shipment, agreed, saving }: {
+  shipment: OnlineShipment; agreed: number | string; saving?: number | string;
+}) {
+  const difference = Number(shipment.shipping_fee) - Number(agreed) - Number(saving || 0);
   if (!shipment.ghn_status || !difference) return null;
-  return <span>Cước GHN {difference > 0 ? "cao" : "thấp"} hơn phí khách trả {formatMoney(Math.abs(difference))}</span>;
+  return <span>Cước GHN {difference > 0 ? "cao" : "thấp"} hơn {Number(saving) ? "phí báo trước giảm" : "phí khách trả"} {formatMoney(Math.abs(difference))}</span>;
 }
 
 function formatDateTime(value: string): string {
@@ -1087,7 +1090,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                       <div className="online-shipment-meta">
                         <span>Phí vận chuyển: {formatMoney(shipment.shipping_fee)}</span>
                         {detail.permissions.can_manage &&
-                          <CarrierFeeDifference shipment={shipment} agreed={detail.header.shipping_fee} />}
+                          <CarrierFeeDifference shipment={shipment} agreed={detail.header.shipping_fee} saving={detail.header.shipping_discount} />}
                         {shipment.manual
                           ? <strong className="online-manual-label">Staging · Thủ công · Đã dừng đồng bộ GHN</strong>
                           : shipment.ghn_status && <span>{lastSync(shipment.ghn_synced_at)}</span>}
@@ -1159,10 +1162,14 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
               <div className="online-orders-totals">
                 <span>Tiền hàng</span>
                 <b>{formatMoney(detail.header.subtotal)}</b>
-                <span style={{overflowWrap: "anywhere"}}>{detail.header.voucher_code ? "Voucher " + detail.header.voucher_code : "Giảm giá"}</span>
-                <b>{formatMoney(detail.header.discount)}</b>
+                {!Number(detail.header.shipping_discount)&&<><span style={{overflowWrap: "anywhere"}}>{detail.header.voucher_code ? "Voucher " + detail.header.voucher_code : "Giảm giá"}</span>
+                <b>{formatMoney(detail.header.discount)}</b></>}
                 <span>Phí vận chuyển</span>
-                <b>{formatMoney(detail.header.shipping_fee)}</b>
+                <b>{formatMoney(Number(detail.header.shipping_fee)+Number(detail.header.shipping_discount||0))}</b>
+                {!!Number(detail.header.shipping_discount)&&<>
+                  <span>Giảm phí giao · {detail.header.voucher_code}</span>
+                  <b>−{formatMoney(detail.header.shipping_discount!)}</b>
+                </>}
                 <span>Tổng thanh toán</span>
                 <strong>{formatMoney(detail.header.total)}</strong>
               </div>

@@ -30,6 +30,8 @@ Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao
 
 Mẫu **Hiệu quả voucher Shop** cũng liệt kê các mã có thời gian áp dụng giao với kỳ đã chọn dù chưa có đơn. Tỷ lệ giao bằng số đơn đã giao chia cho số đơn đặt. Tỷ lệ giảm thực tế bằng tổng tiền giảm chia cho tổng tiền hàng trước giảm của các đơn đã giao. Chênh lệch là giá trị bình quân sau giảm trừ bình quân đơn Shop đã giao, đặt cùng kỳ và không dùng mã. Thiếu nhóm đối chiếu thì ô này để trống. Chênh lệch có thể do khách mua các nhóm hàng khác nhau. Xem [cách tạo mã và quy tắc tính tiền](VOUCHERS.md).
 
+Cột **Giảm phí giao** ghi riêng phần nhà sách hỗ trợ cho đơn đã giao. **Tiền giảm** và **Giảm thực tế** chỉ tính ưu đãi trên tiền hàng. Lãi gộp hàng hóa chưa trừ khoản hỗ trợ phí giao. Khi đối chiếu ngân sách, cộng cả hai khoản giảm và kiểm tra thêm các đơn chưa giao, chưa hủy.
+
 ### Đọc lãi gộp theo mã
 
 Mẫu **Hiệu quả voucher Shop** dùng giá vốn đã lưu khi xuất kho cho toàn bộ hàng hóa trong mỗi đơn đã giao, kể cả các món không được giảm. Lãi gộp bằng doanh số sau giảm trừ giá vốn. Biên gộp bằng lãi gộp chia cho doanh số sau giảm khi doanh số dương. Chưa tách VAT và chưa trừ vận chuyển hay chi phí vận hành. Ví dụ, tiền hàng 500.000 đ, tiền giảm sau khi áp trần là 60.000 đ và giá vốn 320.000 đ thì lãi gộp là 120.000 đ, biên gộp 27,27%.

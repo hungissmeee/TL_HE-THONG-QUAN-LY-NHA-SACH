@@ -28,9 +28,6 @@ class KhuyenMaiService:
             raise LookupError("Không tìm thấy chương trình khuyến mãi.")
         return promotion
 
-    def preview_next_code(self):
-        return self.repository.preview_next_code()
-
     @staticmethod
     def _parse_datetime(value, field_name):
         if isinstance(value, datetime):
@@ -50,7 +47,7 @@ class KhuyenMaiService:
         return self.repository.create_promotion(self._promotion_data(data, can_manage))
 
     def update_promotion(self, code, data, can_manage=False):
-        if not code or not code.strip() or len(code) > 20:
+        if not code or not code.strip() or len(code) > 32:
             raise ValueError("Mã khuyến mãi không hợp lệ.")
         return self.repository.create_promotion(self._promotion_data(data, can_manage), edit_code=code)
 
@@ -87,28 +84,42 @@ class KhuyenMaiService:
         budget = data.get("budget", 0)
         if type(budget) is not int or not 0 <= budget <= 9_999_999_999_999:
             raise ValueError("Ngân sách phải là số đồng nguyên không âm.")
-        if (maximum or limit or budget) and scope not in {"shop", "items"}:
+        account = data.get("per_account_limit", 0)
+        quantity = data.get("minimum_quantity", 0)
+        public = data.get("is_public", False)
+        bundle = data.get("require_bundle", False)
+        if any(type(n) is not int or not 0 <= n <= 2_147_483_647 for n in (account, quantity)):
+            raise ValueError("Số lượng và lượt mỗi tài khoản phải là số nguyên không âm.")
+        if type(public) is not bool or type(bundle) is not bool:
+            raise ValueError("Tùy chọn công khai và mua đủ bộ không hợp lệ.")
+        if public and scope == "pos":
+            raise ValueError("Không thể công khai mã tại quầy lên Shop.")
+        if bundle and (scope != "items" or len(data.get("items") or []) < 2):
+            raise ValueError("Chọn ít nhất hai mặt hàng khác nhau để tạo bộ.")
+        if (maximum or limit or budget or account or quantity) and scope not in {"shop", "items", "shipping"}:
             raise ValueError("Chỉ mã dành riêng cho Shop được đặt hạn mức.")
         voucher = (data.get("voucher_code") or "").strip().upper() or None
         items = data.get("items") or []
-        if scope not in {"pos", "shop", "both", "items"}:
+        if scope not in {"pos", "shop", "both", "items", "shipping"}:
             raise ValueError("Phạm vi không hợp lệ.")
-        if scope == "pos":
-            if voucher:
-                raise ValueError("Khuyến mãi tại quầy không dùng mã Shop.")
-        elif not voucher or not re.fullmatch(r"[A-Z0-9_-]{3,32}", voucher):
-            raise ValueError("Mã Shop cần 3–32 ký tự gồm chữ không dấu, số, gạch ngang hoặc gạch dưới.")
+        if not voucher or not re.fullmatch(r"[A-Z0-9_-]{3,32}", voucher):
+            raise ValueError("Mã khuyến mãi cần 3–32 ký tự gồm chữ không dấu, số, gạch ngang hoặc gạch dưới.")
         elif scope == "items":
             self.validate_items(items)
             if rate != 0:
                 raise ValueError("Voucher mặt hàng không cộng thêm giảm toàn đơn.")
-        elif not 0 < rate < 100:
+        elif scope == "shipping":
+            if not 0 < rate <= 100:
+                raise ValueError("Tỷ lệ giảm phí giao phải lớn hơn 0% và không vượt 100%.")
+        elif scope != "pos" and not 0 < rate < 100:
             raise ValueError("Mức giảm toàn đơn trên Shop phải lớn hơn 0% và nhỏ hơn 100%.")
         if scope != "items" and items:
             raise ValueError("Chỉ voucher mặt hàng được chọn sản phẩm.")
         return {
             "scope": scope, "voucher_code": voucher, "items": items,
             "minimum_subtotal": minimum, "max_discount": maximum,
+            "per_account_limit": account, "minimum_quantity": quantity,
+            "is_public": public, "require_bundle": bundle,
             "usage_limit": limit, "budget": budget,
             "name": name,
             "discount_rate": rate,
@@ -157,5 +168,7 @@ class KhuyenMaiService:
                 raise ValueError("Số tiền giảm phải là số đồng nguyên.")
 
     def update_voucher_items(self, code, items):
+        if not code.strip() or len(code) > 32:
+            raise ValueError("Mã khuyến mãi không hợp lệ.")
         self.validate_items(items)
         self.repository.update_voucher_items(code, items)

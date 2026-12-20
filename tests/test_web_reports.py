@@ -196,8 +196,11 @@ class ReportsApiTests(unittest.TestCase):
                 self.assertRegex(xml, rf'<c r="{cell}"[^>]*/>')
 
     def test_voucher_report_keeps_losses_and_suppresses_incomplete_cost_totals_in_excel(self):
-        loss = ("BOOK", "Sách", "Mặt hàng", 2, 1, 1, 50, 100, 20, 80, 80, None, 20, 90, -10, -12.5, 0)
-        missing = ("SALE", "Tết", "Toàn đơn", 1, 1, 0, 100, 200, 20, 180, 180, None, 10, None, None, None, 1)
+        loss = ("BOOK", "Sách", "Mặt hàng", 2, 1, 1, 50, 100, 20, 80, 80, None, 20, 90, -10, -12.5, 0, 0)
+        missing = ("SALE", "Tết", "Toàn đơn", 1, 1, 0, 100, 200, 20, 180, 180, None, 10, None, None, None, 1, 0)
+        freight = ("SHIP", "Giao hàng", "Phí giao", 1, 1, 0, 100, 100, 0, 100, 100, None, 0, 90, 10, 10, 0, 25)
+        totals = _payload("voucher", REPORTS["voucher"], [loss, freight], "day")["totals"]
+        self.assertEqual((totals[8], totals[9], totals[14], totals[17]), (20, 180, 0, 25))
         data = _payload("voucher", REPORTS["voucher"], [loss], "day")
         self.assertEqual(data["totals"][14], -10)
         data = _payload("voucher", REPORTS["voucher"], [loss, missing], "day")

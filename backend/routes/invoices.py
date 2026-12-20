@@ -27,7 +27,7 @@ class InvoiceItemWrite(BaseModel):
 class InvoiceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[InvoiceItemWrite] = Field(min_length=1, max_length=500)
-    promotion_code: Optional[str] = Field(default=None, max_length=20)
+    promotion_code: Optional[str] = Field(default=None, max_length=32)
     expected_discount_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
 

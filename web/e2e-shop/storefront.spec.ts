@@ -10,7 +10,7 @@ const otherProduct={...product,product_code:"SP000002",name:"Bộ bút màu Lạ
   manufactured_at:"2026-01-01"};
 const otherDetail={...otherProduct,description:"Bộ bút màu dùng cho học tập và sáng tạo.",isbn:null,
   publication_year:null,authors:[],genres:[],images:[]};
-const emptyCart=()=>({cart_id:1,items:[],subtotal:0,item_count:0});
+const emptyCart=()=>({cart_id:1,revision:"",items:[],subtotal:0,item_count:0});
 const fullCart=(quantity=1)=>({cart_id:1,revision:"a".repeat(64),items:[{product_code:product.product_code,name:product.name,url:product.url,
   unit_price:product.price,quantity,image_url:null,available_quantity:8,line_total:product.price*quantity}],
   subtotal:product.price*quantity,ghn_available:true,shipping_fee:null,total:null,item_count:quantity});
@@ -101,6 +101,7 @@ async function mockApi(
     }
     if(path.endsWith("/products/sach-kiem-thu-lac-viet-sp000001")&&method==="GET")return respond({item:detail});
     if(path.endsWith("/products/bo-but-mau-lac-viet-sp000002")&&method==="GET")return respond({item:otherDetail});
+    if(path.endsWith("/vouchers")&&method==="GET")return respond({revision:cart.revision,items:[]});
     if(path.endsWith("/cart")&&method==="GET")return respond(cart);
     if(path.endsWith("/auth/me")&&method==="GET")return respond({authenticated:Boolean(customer),customer});
     if(path.endsWith("/auth/profile")&&method==="PUT"){
@@ -1813,4 +1814,50 @@ test("checkout applies one voucher at a time and requotes both removal and repla
   await expect(page.locator(".checkout-voucher")).toContainText(/Tối đa 60[.,]000/);
   await submit.click();
   await expect.poll(()=>placed).toMatchObject({voucher_code:"TET10",expected_total:156800});
+});
+
+test("cart recommends a single code and compares shipping savings after the GHN quote",async({page})=>{
+  await mockApi(page);
+  const cart=fullCart();
+  const common={end_at:"2035-09-30T23:59:00",scope:"shop",eligible:true,reason:null,products:[],
+    minimum_quantity:0,minimum_subtotal:0,max_discount:0,per_account_limit:0};
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:cart}));
+  await page.route("**/api/v1/storefront/vouchers",route=>route.fulfill({json:{revision:cart.revision,items:[
+    {...common,code:"SACH10",name:"Tháng đọc sách",saving:15000,rate:10},
+    {...common,scope:"shipping",code:"SHIP",name:"Miễn phí giao",saving:null,rate:100},
+    {...common,code:"VIP",name:"Thành viên",saving:0,eligible:false,reason:"Đăng nhập để dùng mã."},
+  ]}}));
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
+    const voucher_code=route.request().postDataJSON().voucher_code;
+    const discount=voucher_code==="SACH10"?15000:0;
+    const shipping_discount=voucher_code==="SHIP"?21800:0;
+    return route.fulfill({json:{quote:"offer",weight:300,shipping_fee:21800-shipping_discount,
+      total:171800-shipping_discount-discount,voucher_code,discount,shipping_discount}});
+  });
+  let placed:Record<string,unknown>|undefined;
+  await page.route("**/api/v1/storefront/orders",route=>{
+    placed=route.request().postDataJSON();
+    return route.fulfill({status:400,json:{detail:"Đã kiểm tra đơn"}});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/cart");
+  const shelf=page.getByRole("region",{name:"Kho voucher"});
+  await expect(shelf).toContainText(/Tiết kiệm nhất · 15[.,]000/);
+  await shelf.getByText(/Xem tất cả/).click();
+  await expect(shelf.getByRole("button",{name:"Chọn mã VIP"})).toBeDisabled();
+  await shelf.getByRole("button",{name:"Chọn mã SACH10"}).click();
+  await expect(page.locator(".cart-total")).toContainText(/135[.,]000/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("link",{name:"Tiến hành thanh toán"}).click();
+  await expect(page.getByLabel("Mã voucher",{exact:true})).toHaveValue("SACH10");
+  await fillRecipient(page);
+  await expect(page.locator(".checkout-total-final")).toContainText(/156[.,]800/);
+  await expect(shelf).toContainText(/Tiết kiệm nhất · 21[.,]800/);
+  await shelf.getByRole("button",{name:"Chọn mã SHIP"}).click();
+  await expect(page.locator(".checkout-total-final")).toContainText(/150[.,]000/);
+  await expect(page.locator(".checkout-total-breakdown")).toContainText("Giảm phí giao · SHIP");
+  await expect(page.locator(".checkout-total-breakdown")).not.toContainText("SACH10");
+  await page.getByRole("button",{name:"Đặt hàng",exact:true}).click();
+  await expect.poll(()=>placed).toMatchObject({voucher_code:"SHIP",expected_total:150000});
+  expect(JSON.stringify(placed)).not.toContain("SACH10");
 });

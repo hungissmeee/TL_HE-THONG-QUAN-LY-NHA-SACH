@@ -278,7 +278,7 @@ class HoaDonRepository:
                 DECLARE @EmployeeCode VARCHAR(20) = ?;
                 DECLARE @ShiftCode INT = ?;
                 DECLARE @Cash DECIMAL(15,2) = ?;
-                DECLARE @PromotionCode VARCHAR(20) = ?;
+                DECLARE @PromotionCode VARCHAR(32) = ?;
                 DECLARE @Details NVARCHAR(MAX) = ?;
 
                 EXEC dbo.sp_TaoHoaDon
