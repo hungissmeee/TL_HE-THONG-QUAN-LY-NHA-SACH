@@ -11,6 +11,7 @@ from backend.online_time import as_utc
 from backend.product_urls import build_product_url
 
 logger = logging.getLogger("bookstore.book_vote")
+_CLOSURES = {"DONG": "closed", "HUY": "cancelled"}
 
 
 def advance_due(db):
@@ -31,27 +32,27 @@ def run_vote_worker(stop):
         stop.wait(30)
 
 
-def game_history(db, before=None):
+def game_history(db, before=None, *, manager=False):
     with transaction(db) as cursor:
-        cursor.execute("EXEC dbo.sp_LichSuBinhChonSach ?", before)
+        cursor.execute("EXEC dbo.sp_LichSuBinhChonSach ?, ?", before, manager)
         rows = cursor.fetchall()
     return {"more": len(rows) > 10, "items": [
         {"id": game_id, "title": title, "started": as_utc(started),
-         "finished": as_utc(finished), "round_count": rounds}
-        for game_id, title, started, finished, rounds in rows[:10]
+         "finished": as_utc(finished), "round_count": rounds, "closure": _CLOSURES.get(closure)}
+        for game_id, title, started, finished, rounds, closure in rows[:10]
     ]}
 
 
-def read_game(db, customer=None, *, game_id=None):
+def read_game(db, customer=None, *, game_id=None, manager=False):
     # Chỉ kiểm tra hạn khi xem cuộc mới nhất. Xem lịch sử không làm chuyển vòng.
     if game_id is None:
         advance_due(db)
     with transaction(db) as cursor:
-        cursor.execute("EXEC dbo.sp_XemBinhChonSach ?, ?", customer, game_id)
+        cursor.execute("EXEC dbo.sp_XemBinhChonSach ?, ?, ?", customer, game_id, manager)
         header = cursor.fetchone()
         if not header:
             return None
-        game_id, title, current, deadline, finished, now = header
+        game_id, title, current, deadline, finished, now, closure = header
         cursor.nextset()
         rounds = {}
         starts = {}
@@ -79,7 +80,7 @@ def read_game(db, customer=None, *, game_id=None):
             })
     return {
         "id": game_id, "title": title, "current": current, "deadline": as_utc(deadline),
-        "finished": as_utc(finished), "now": as_utc(now),
+        "finished": as_utc(finished), "now": as_utc(now), "closure": _CLOSURES.get(closure),
         "round_starts": [as_utc(starts[number]) for number in rounds],
         "rounds": [list(matches.values()) for matches in rounds.values()],
     }

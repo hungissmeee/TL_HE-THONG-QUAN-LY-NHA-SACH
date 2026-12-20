@@ -2571,6 +2571,84 @@ test("book vote management requires a full bracket and keeps past results separa
   await expect(page.locator(".bv-admin details")).toContainText("02/07/2026");
 });
 
+test("book vote only offers ending after a winner and keeps cancelled and hidden results in Admin",async({page})=>{
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me",route=>route.fulfill({json:{...manager,permissions:["home","book_vote"]}}));
+  const books = ["Mắt biếc","Kính vạn hoa"].map((name,i)=>({code:"S"+i,name,votes:10-i}));
+  const started="2026-08-01T01:00:00Z", ended="2026-08-02T01:00:00Z";
+  const makeGame=(id:number,title:string,finished:string|null,closure:string|null=null)=>({
+    id,title,started,finished,closure,current:1,round_count:1,round_starts:[started],deadline:null,now:ended,
+    rounds:[[{slot:1,books,winner:finished && closure!=="cancelled" ? "S0" : null}]],
+  });
+  let game: ReturnType<typeof makeGame>|null=makeGame(7,"Vòng đọc sách",null);
+  const history=[makeGame(6,"Cuộc thi cũ",ended)];
+  const path="**/api/v1/book-vote";
+  await page.route(path,route=>route.fulfill({json:{game}}));
+  await page.route(path+"/books?*",route=>route.fulfill({json:{items:books,more:false}}));
+  await page.route(path+"/history",route=>route.fulfill({json:{items:history,more:false}}));
+  await page.route(path+"/history/*",route=>route.fulfill({json:{
+    game:history.find(g=>route.request().url().endsWith("/"+g.id))}}));
+  await page.route(path+"/cancel",route=>{
+    expect(route.request().postDataJSON()).toEqual({game_id:7,round:1});
+    history.unshift(makeGame(7,"Vòng đọc sách",ended,"cancelled"));
+    game=null;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.route(path+"/next",route=>{
+    expect(route.request().postDataJSON()).toEqual({game_id:8,round:1});
+    game=makeGame(8,"Sách tháng tám",ended);
+    history.unshift(game);
+    return route.fulfill({json:{ok:true}});
+  });
+  const closed:number[]=[];
+  await page.route(path+"/close",route=>{
+    const {game_id,round}=route.request().postDataJSON();
+    expect(round).toBe(1);
+    history.find(g=>g.id===game_id)!.closure="closed";
+    closed.push(game_id);
+    if(game?.id===game_id) game=null;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto("/");
+  const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
+  await click("Bình chọn sách");
+  const finish=page.getByRole("button",{name:"Kết thúc bình chọn"});
+  await click("Hủy bình chọn");
+  await click("Quay lại");
+  await expect(finish).toHaveCount(0);
+  await click("Hủy bình chọn");
+  await click("Xác nhận hủy");
+  await expect(page.getByLabel("Tên hiển thị trên Shop")).toBeVisible();
+  game=makeGame(8,"Sách tháng tám",null);
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await click("Chốt chung kết");
+  await click("Xác nhận chốt vòng");
+  await expect(page.locator(".bv-admin h3.bv-winning")).toContainText("Mắt biếc");
+  await expect(page.getByRole("button",{name:"Hủy bình chọn"})).toHaveCount(0);
+  await finish.click();
+  await expect(page.getByRole("dialog")).toContainText("ẩn khỏi Shop");
+  await click("Quay lại");
+  expect(closed).toEqual([]);
+  await finish.click();
+  await click("Xác nhận kết thúc");
+  await expect(page.getByLabel("Tên hiển thị trên Shop")).toBeVisible();
+  await click("Lịch sử bình chọn");
+  const dialog=page.getByRole("dialog",{name:"Lịch sử bình chọn"});
+  await dialog.getByRole("button",{name:/Vòng đọc sách.*Đã hủy/}).click();
+  await expect(dialog).toContainText("10 phiếu");
+  await expect(dialog).not.toContainText("Quán quân");
+  await click("Quay lại danh sách");
+  await dialog.getByRole("button",{name:/Sách tháng tám.*Đã ẩn khỏi Shop/}).click();
+  await expect(dialog).toContainText("Quán quân · Mắt biếc");
+  await expect(finish).toHaveCount(0);
+  await click("Quay lại danh sách");
+  await dialog.getByRole("button",{name:/Cuộc thi cũ/}).click();
+  await finish.click();
+  await click("Xác nhận kết thúc");
+  await expect(dialog).toBeHidden();
+  expect(closed).toEqual([8,6]);
+});
+
 test("product groups keep a starred representative independent of member order across saves", async ({page})=>{
   await mockManagerSession(page);
   await mockProductNavigation(page);

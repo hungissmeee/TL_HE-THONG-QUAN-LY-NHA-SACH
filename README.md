@@ -28,7 +28,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
 - Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn dùng tối đa một mã. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức, chi vượt ngân sách và nhật ký chỉnh sửa.
 - Xem [26 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
-- Tạo và điều hành [bình chọn sách](docs/BOOK_VOTE.md) trong **Bán hàng → Bình chọn sách**. Quản lý chia nhánh, theo dõi số phiếu và chuyển vòng.
+- Tạo và điều hành [bình chọn sách](docs/BOOK_VOTE.md) trong **Bán hàng → Bình chọn sách**. Quản lý có thể chuyển vòng, hủy cuộc thi đang mở hoặc ẩn kết quả khỏi Shop sau khi có quán quân.
 
 ### Shop – cửa hàng trực tuyến
 
@@ -67,7 +67,7 @@ Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành v
 
 **Đã có dữ liệu** — [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 
-Chạy [nâng cấp bình chọn sách](docs/BOOK_VOTE.md#cài-đặt) để bổ sung bảng `VONG_BINH_CHON` và các thủ tục xem lịch sử, kể cả khi đã có tính năng bình chọn.
+Chạy [nâng cấp bình chọn sách](docs/BOOK_VOTE.md#cài-đặt) để bổ sung `VONG_BINH_CHON`, `CACH_DONG` và các thủ tục mới, kể cả khi đã có lịch sử bình chọn.
 
 **Cài mới**
 

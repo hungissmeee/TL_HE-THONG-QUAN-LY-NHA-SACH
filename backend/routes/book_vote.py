@@ -117,8 +117,12 @@ def next_round(payload: Round, db):
     return _write(db, "EXEC dbo.sp_ChuyenVongBinhChon ?,?", payload.game_id, payload.round)
 
 
-def finished_game(db, game_id, customer=None):
-    game = read_game(db, customer, game_id=game_id)
+def close_game(payload: Round, db, *, cancel: bool):
+    return _write(db, "EXEC dbo.sp_DongBinhChonSach ?,?,?", payload.game_id, payload.round, cancel)
+
+
+def finished_game(db, game_id, customer=None, *, manager=False):
+    game = read_game(db, customer, game_id=game_id, manager=manager)
     if not game:
         raise HTTPException(404, "Không tìm thấy cuộc bình chọn đã kết thúc.")
     return {"game": game}
@@ -148,11 +152,11 @@ def create_router(authenticate):
 
     @router.get("/book-vote/history")
     def history(before: Before = None, db=Depends(manager_db)):
-        return game_history(db, before)
+        return game_history(db, before, manager=True)
 
     @router.get("/book-vote/history/{game_id}")
     def result(game_id: GameId, db=Depends(manager_db)):
-        return finished_game(db, game_id)
+        return finished_game(db, game_id, manager=True)
 
     @router.post("/book-vote", status_code=201)
     def open_game(payload: NewGame, db=Depends(manager_db)):
@@ -161,6 +165,14 @@ def create_router(authenticate):
     @router.post("/book-vote/next")
     def advance(payload: Round, db=Depends(manager_db)):
         return next_round(payload, db)
+
+    @router.post("/book-vote/cancel")
+    def cancel_poll(payload: Round, db=Depends(manager_db)):
+        return close_game(payload, db, cancel=True)
+
+    @router.post("/book-vote/close")
+    def close_poll(payload: Round, db=Depends(manager_db)):
+        return close_game(payload, db, cancel=False)
 
     @router.get("/storefront/book-vote")
     def storefront(session: dict = Depends(get_store_session), db=Depends(get_online_db)):

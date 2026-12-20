@@ -2040,6 +2040,34 @@ test("Vietnamese winner and fallback cover use the poll heading font",async({pag
   expect(await cover.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBeTruthy();
 });
 
+test("book vote removes a hidden winner from both the Shop board and an open history dialog",async({page})=>{
+  await mockApi(page);
+  const path="**/api/v1/storefront/book-vote";
+  const books=["Mắt biếc","Kính vạn hoa"].map((name,i)=>({code:"S"+i,name,image:null,votes:10-i,chosen:false,url:null}));
+  const game={id:8,title:"Cuộc thi tháng tám",current:1,round_count:1,started:"2026-08-01T01:00:00Z",
+    rounds:[[{slot:1,books,winner:"S0"}]],deadline:null,finished:"2026-08-02T01:00:00Z",now:"2026-08-02T02:00:00Z"};
+  let hidden=false;
+  await page.route(path,route=>route.fulfill({json:{game:hidden ? null : game}}));
+  await page.route(path+"/history",route=>route.fulfill({json:{items:hidden ? [] : [game],more:false}}));
+  await page.route(path+"/history/8",route=>route.fulfill(hidden
+    ? {status:404,json:{detail:"Không tìm thấy cuộc bình chọn đã kết thúc."}} : {json:{game}}));
+  await page.goto("/binh-chon");
+  await expect(page.locator(".poll-champion h2")).toHaveText("Mắt biếc");
+  await page.getByRole("button",{name:"Lịch sử bình chọn"}).click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByRole("button",{name:/Cuộc thi tháng tám/}).click();
+  await expect(dialog).toContainText("Quán quân · Mắt biếc");
+  await expect(page.getByRole("button",{name:/Kết thúc bình chọn|Hủy bình chọn/})).toHaveCount(0);
+  hidden=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(page.getByText(/Mắt biếc/)).toHaveCount(0);
+  await dialog.getByRole("button",{name:"Quay lại danh sách"}).click();
+  await expect(dialog).toContainText("Chưa có cuộc bình chọn nào kết thúc");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".poll-empty")).toBeVisible();
+});
+
 test("book vote opens both branches and restores the customer's ballots on mobile", async ({page}) => {
   await page.setViewportSize({width:375,height:812});
   await mockApi(page);

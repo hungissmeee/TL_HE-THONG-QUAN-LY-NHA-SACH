@@ -267,7 +267,7 @@ export function ShopBookVote({api, loggedIn}: {api: RequestApi; loggedIn: boolea
     {error && <p className="poll-error" role="alert">{error} <button onClick={retry}>Tải lại</button></p>}
     {game === undefined && !error && <p role="status">Đang tải các cặp sách…</p>}
     {game === null && <div className="poll-empty"><Trophy size={40}/><h1>Bình chọn sách</h1>
-      <p>Chưa có cuộc bình chọn. Cùng khám phá sách trong khi chờ vòng mới nhé!</p>
+      <p>Hiện không có cuộc bình chọn nào đang mở. Cùng khám phá sách trong khi chờ vòng mới nhé!</p>
       <a href="/?type=book">Khám phá sách →</a></div>}
     {game && <Board key={game.id + "-" + game.current} game={game} loggedIn={loggedIn} busy={busy} send={send}/>}
   </section>;

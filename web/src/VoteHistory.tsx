@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, History, Trophy, X } from "lucide-react";
 import { atLocalTime, branches, roundName, type Game, type Match, type RequestApi } from "./bookVote";
 import { ModalDialog } from "./ModalDialog";
 import "./vote-history.css";
 
-export function Scores({matches}: {matches: Match[]}) {
+export function Scores({matches,cancelled=false}: {matches: Match[]; cancelled?: boolean}) {
   return <div className="bv-scores">
     {branches(matches).map((group,i) => <div key={i}>
       <h3>{matches.length === 1 ? "Chung kết" : i ? "Nhánh B" : "Nhánh A"}</h3>
       {group.map(match => <article key={match.slot}>
         <small>Cặp {match.slot} {match.books.length===1 ? " · Miễn vòng đầu" :
-          match.books[0].votes===match.books[1].votes && (match.winner ? " · Đã bốc thăm" : " · Đang hòa")}</small>
+          !cancelled && match.books[0].votes===match.books[1].votes && (match.winner ? " · Đã bốc thăm" : " · Đang hòa")}</small>
         {match.books.map(b => <div key={b.code} className={b.code===match.winner?"bv-winning":""}>
           <span>{b.code === match.winner && <Trophy size={14}/>} {b.name}{b.chosen && <small> · Bạn đã chọn</small>}</span>
           {match.books.length>1 && <b>{b.votes} phiếu</b>}
@@ -25,21 +25,25 @@ export function RoundTime({game,index}: {game: Game; index: number}) {
   const end = index+1 === game.current ? game.finished : game.round_starts?.[index+1];
   return <p className="vote-round-time">
     <span>Bắt đầu vòng · {start ? atLocalTime(start) : "Chưa có dữ liệu"}</span>
-    {end && <span>Chốt vòng · {atLocalTime(end)}</span>}
+    {end && <span>{index+1===game.current && game.closure==="cancelled" ? "Dừng vòng" : "Chốt vòng"} · {atLocalTime(end)}</span>}
     <span>Giờ Việt Nam</span>
   </p>;
 }
 
-type Summary = {id: number; title: string; started: string; finished: string; round_count: number};
+type Summary = {id: number; title: string; started: string; finished: string; round_count: number; closure: Game["closure"]};
 type HistoryPage = {items: Summary[]; more: boolean};
+type HistoryProps = {api: RequestApi; path: string; renderAction?: (game: Game, close: ()=>void)=>ReactNode};
+const status = {closed: "Đã ẩn khỏi Shop", cancelled: "Đã hủy"};
 
-function Result({game}: {game: Game}) {
+function Result({game,children}: {game: Game; children: ReactNode}) {
   const [index,setIndex] = useState(game.current-1);
   const final = game.rounds[game.current-1][0];
-  const winner = final.books.find(b => b.code === final.winner);
+  const cancelled = game.closure==="cancelled";
+  const winner = !cancelled && final.books.find(b => b.code === final.winner);
   return <>
     <h3>{game.title}</h3>
-    {game.finished && <p>Kết thúc bình chọn · {atLocalTime(game.finished)} (giờ Việt Nam)</p>}
+    {game.finished && <p>{cancelled ? "Đã hủy" : "Kết thúc bình chọn"} · {atLocalTime(game.finished)} (giờ Việt Nam)
+      {game.closure==="closed" && " · Đã ẩn khỏi Shop"}</p>}
     {winner && <div className="vote-champion"><Trophy size={18}/> Quán quân · {winner.name}</div>}
     <div role="group" aria-label="Xem kết quả từng vòng" className="vote-archive-rounds">
       {game.rounds.map((matches,i) => <button key={i} aria-pressed={index===i} onClick={()=>setIndex(i)}>
@@ -47,11 +51,12 @@ function Result({game}: {game: Game}) {
       </button>)}
     </div>
     <RoundTime game={game} index={index}/>
-    <Scores matches={game.rounds[index]}/>
+    <Scores matches={game.rounds[index]} cancelled={cancelled && index===game.current-1}/>
+    {winner && !game.closure && children}
   </>;
 }
 
-function HistoryDialog({api,path,close}: {api: RequestApi; path: string; close: ()=>void}) {
+function HistoryDialog({api,path,close,renderAction}: HistoryProps & {close: ()=>void}) {
   const [cursors,setCursors] = useState<number[]>([]);
   const [selected,setSelected] = useState<number>();
   const [data,setData] = useState<HistoryPage | {game: Game}>();
@@ -59,17 +64,42 @@ function HistoryDialog({api,path,close}: {api: RequestApi; path: string; close: 
   const [retry,setRetry] = useState(0);
   const before = cursors[cursors.length-1];
   const url = path + "/history" + (selected ? "/" + selected : before ? "?before=" + before : "");
+  const publicHistory = !renderAction;
   useEffect(() => {
     const controller = new AbortController();
     setData(undefined);
     setError("");
-    api<HistoryPage | {game: Game}>(url,{signal:controller.signal}).then(result => {
-      if (!controller.signal.aborted) setData(result);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setError(reason.message);
-    });
-    return () => controller.abort();
-  },[api,url,retry]);
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await api<HistoryPage | {game: Game}>(url,{signal:controller.signal});
+        if (!controller.signal.aborted) {
+          setData(result);
+          setError("");
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setData(undefined);
+          setError((reason as Error).message);
+        }
+      } finally {
+        loading = false;
+      }
+    }
+    void load();
+    if (!publicHistory) return () => controller.abort();
+    // Admin có thể ẩn kết quả khi khách đang mở lịch sử.
+    const sync = () => { if (!document.hidden) void load(); };
+    const interval = window.setInterval(sync,20000);
+    window.addEventListener("focus",sync);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus",sync);
+    };
+  },[api,url,retry,publicHistory]);
 
   return <ModalDialog label="Lịch sử bình chọn" className="vote-archive" onDismiss={close}>
     <header>
@@ -80,14 +110,14 @@ function HistoryDialog({api,path,close}: {api: RequestApi; path: string; close: 
     <div className="vote-archive-body" key={url}>
       {error && <p role="alert">{error} <button onClick={()=>setRetry(n=>n+1)}>Tải lại</button></p>}
       {!data && !error && <p role="status">Đang tải kết quả…</p>}
-      {data && ("game" in data ? <Result game={data.game}/> : <>
+      {data && ("game" in data ? <Result game={data.game}>{renderAction?.(data.game,close)}</Result> : <>
         {!data.items.length ? <p>Chưa có cuộc bình chọn nào kết thúc.</p> :
           <p>Chọn một cuộc bình chọn để xem từng vòng. Thời gian theo giờ Việt Nam.</p>}
         {data.items.map(item => <button key={item.id} className="vote-archive-entry" onClick={()=>setSelected(item.id)}>
           <span>
             <strong>{item.title}</strong>
-            <small>#{item.id} · {item.round_count} vòng</small>
-            <span>Bắt đầu {atLocalTime(item.started)} · Kết thúc {atLocalTime(item.finished)}</span>
+            <small>#{item.id} · {item.round_count} vòng{item.closure && " · " + status[item.closure]}</small>
+            <span>Bắt đầu {atLocalTime(item.started)} · {item.closure==="cancelled" ? "Hủy" : "Kết thúc"} {atLocalTime(item.finished)}</span>
           </span>
           <ChevronRight size={18}/>
         </button>)}
@@ -101,10 +131,10 @@ function HistoryDialog({api,path,close}: {api: RequestApi; path: string; close: 
   </ModalDialog>;
 }
 
-export function VoteHistory({api,path}: {api: RequestApi; path: string}) {
+export function VoteHistory(props: HistoryProps) {
   const [open,setOpen] = useState(false);
   return <div className="vote-archive-tools">
     <button aria-haspopup="dialog" onClick={()=>setOpen(true)}><History size={17}/> Lịch sử bình chọn</button>
-    {open && <HistoryDialog api={api} path={path} close={()=>setOpen(false)}/>}
+    {open && <HistoryDialog {...props} close={()=>setOpen(false)}/>}
   </div>;
 }

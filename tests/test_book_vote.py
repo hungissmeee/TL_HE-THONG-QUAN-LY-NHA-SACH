@@ -58,18 +58,37 @@ class BookVoteTests(unittest.TestCase):
         self.login("KH1")
         cursor = self.db.cursor.return_value
         start, end = datetime(2026, 4, 2, 17), datetime(2026, 4, 4, 17)
-        cursor.fetchall.return_value = [(i, "Mùa hè", start, end, 2) for i in range(15, 4, -1)]
-        response = self.client.get(SHOP + "/history?before=16")
-        cursor.execute.assert_called_once_with("EXEC dbo.sp_LichSuBinhChonSach ?", 16)
+        cursor.fetchall.return_value = [(i, "Mùa hè", start, end, 2, None) for i in range(15, 4, -1)]
+        response = self.client.get(SHOP + "/history?before=16&manager=true")
+        cursor.execute.assert_called_once_with("EXEC dbo.sp_LichSuBinhChonSach ?, ?", 16, False)
         self.assertIn("no-store", response.headers["cache-control"])
         self.assertTrue(response.json()["more"])
         self.assertEqual([g["id"] for g in response.json()["items"]], list(range(15, 5, -1)))
         self.assertEqual(self.client.get(SHOP + "/history?before=0").status_code, 422)
         cursor.fetchone.return_value = None
-        self.assertEqual(self.client.get(SHOP + "/history/17").status_code, 404)
-        cursor.execute.assert_called_with("EXEC dbo.sp_XemBinhChonSach ?, ?", "KH1", 17)
+        self.assertEqual(self.client.get(SHOP + "/history/17?manager=true").status_code, 404)
+        cursor.execute.assert_called_with("EXEC dbo.sp_XemBinhChonSach ?, ?, ?", "KH1", 17, False)
         self.assertEqual(self.client.post(SHOP + "/history/17", json=BALLOT).status_code, 405)
         self.assertEqual(self.client.get(STAFF + "/history").status_code, 401)
+
+    def test_manager_closure_actions_and_private_history(self):
+        staff = Mock(principal={"permissions": permissions_for("admin", "Quản trị hệ thống")})
+        self.app.dependency_overrides[get_authenticated_context] = lambda: staff
+        cursor = staff.db.get_connection.return_value.cursor.return_value
+        payload = {"game_id": 9, "round": 2}
+        for action, cancel in (("cancel", True), ("close", False)):
+            cursor.fetchone.return_value = ("ok",)
+            self.assertEqual(self.client.post(STAFF + "/" + action, json=payload).status_code, 200)
+            cursor.execute.assert_called_with("EXEC dbo.sp_DongBinhChonSach ?,?,?", 9, 2, cancel)
+            cursor.fetchone.return_value = ("stale",)
+            self.assertEqual(self.client.post(STAFF + "/" + action, json=payload).status_code, 409)
+            self.assertEqual(self.client.post(SHOP + "/" + action, json=payload).status_code, 404)
+        cursor.fetchall.return_value = [(9, "Mùa hè", datetime(2026, 4, 1), datetime(2026, 4, 2), 2, "DONG")]
+        self.assertEqual(self.client.get(STAFF + "/history").json()["items"][0]["closure"], "closed")
+        cursor.execute.assert_called_with("EXEC dbo.sp_LichSuBinhChonSach ?, ?", None, True)
+        cursor.fetchone.return_value = None
+        self.assertEqual(self.client.get(STAFF + "/history/9").status_code, 404)
+        cursor.execute.assert_called_with("EXEC dbo.sp_XemBinhChonSach ?, ?, ?", None, 9, True)
 
     def test_managers_only_and_full_brackets_of_distinct_books(self):
         for role in ["Thu ngân", "Nhân viên kho", "Kế toán", "Quản lý", "Quản trị hệ thống"]:
@@ -100,5 +119,6 @@ class BookVoteTests(unittest.TestCase):
                 self.assertEqual(self.client.get(STAFF+"/history").status_code, 403)
                 self.assertEqual(self.client.get(STAFF+"/history/1").status_code, 403)
                 self.assertEqual(self.client.post(STAFF,json=data).status_code, 403)
-                self.assertEqual(self.client.post(STAFF+"/next",json={"game_id":9,"round":1}).status_code,403)
+                for action in ("next", "close", "cancel"):
+                    self.assertEqual(self.client.post(STAFF+"/"+action,json={"game_id":9,"round":1}).status_code,403)
                 staff.db.get_connection.assert_not_called()

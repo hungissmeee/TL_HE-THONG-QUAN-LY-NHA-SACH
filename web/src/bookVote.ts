@@ -7,6 +7,7 @@ export type Game = {
   id: number; title: string; current: number; rounds: Match[][];
   round_starts: (string | null)[];
   now: string; deadline: string | null; finished: string | null;
+  closure: "closed" | "cancelled" | null;
 };
 export type RequestApi = <T>(path: string, init?: RequestInit) => Promise<T>;
 

@@ -839,7 +839,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         from fastapi import HTTPException
         from backend.book_vote import advance_due, game_history, read_game
-        from backend.routes.book_vote import Ballot, NewGame, Round, eligible_books, next_round, start, vote
+        from backend.routes.book_vote import Ballot, NewGame, Round, close_game, eligible_books, next_round, start, vote
         from scripts.export_book_vote_upgrade import upgrade_sql
 
         def service():
@@ -977,7 +977,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         history = game_history(staff)["items"]
         self.assertEqual(len(history), 4)
         self.assertEqual(history[-1], {"id": finished["id"], "title": finished["title"],
-                                      "started": times[0], "finished": times[-1], "round_count": 3})
+                                      "started": times[0], "finished": times[-1], "round_count": 3, "closure": None})
         self.assertEqual(game_history(shop, before=history[1]["id"])["items"], history[2:])
         old = read_game(shop, "BC1", game_id=finished["id"])
         self.assertEqual(old["round_starts"], finished["round_starts"])
@@ -985,6 +985,52 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(read_game(staff, game_id=old["id"])["rounds"], finished["rounds"])
         self.assertEqual(read_game(shop, game_id=old["id"])["rounds"], finished["rounds"])
 
+        # Chốt chung kết vẫn công khai. Đóng chỉ ẩn kết quả và không hiện lại cuộc trước.
+        latest = Round(game_id=g["id"], round=g["current"])
+        with self.assertRaises(pyodbc.Error):
+            close_game(latest, shop, cancel=False)
+        with self.assertRaises(HTTPException):
+            close_game(latest, staff, cancel=True)
+        close_game(latest, staff, cancel=False)
+        with self.assertRaises(HTTPException):
+            close_game(latest, staff, cancel=False)
+        self.assertIsNone(read_game(staff))
+        self.assertIsNone(read_game(shop))
+        for manager_flag in (False, True):
+            self.assertEqual(game_history(shop, manager=manager_flag)["items"], history[1:])
+            self.assertIsNone(read_game(shop, game_id=g["id"], manager=manager_flag))
+        archived = read_game(staff, game_id=g["id"], manager=True)
+        self.assertEqual(archived["closure"], "closed")
+        self.assertEqual(archived["finished"], g["finished"])
+        self.assertEqual(archived["rounds"], g["rounds"])
+
+        start(payload, staff)
+        current = read_game(shop)
+        pending = Round(game_id=current["id"], round=1)
+        ballot = Ballot(**pending.model_dump(), slot=1, book="BC1")
+        vote(ballot, session, shop)
+        with self.assertRaises(HTTPException):
+            close_game(pending, staff, cancel=False)
+        with self.assertRaises(HTTPException):
+            close_game(Round(game_id=current["id"], round=2), staff, cancel=True)
+        close_game(pending, staff, cancel=True)
+        self.assertIsNone(read_game(shop))
+        self.assertEqual(advance_due(shop), "idle")
+        with self.assertRaises(HTTPException):
+            next_round(pending, staff)
+        with self.assertRaises(HTTPException):
+            vote(ballot, session, shop)
+        self.assertIsNone(read_game(shop, game_id=current["id"]))
+        self.assertEqual(game_history(shop)["items"], history[1:])
+        self.assertEqual([row["closure"] for row in game_history(staff, manager=True)["items"][:2]],
+                         ["cancelled", "closed"])
+        cancelled = read_game(staff, game_id=current["id"], manager=True)
+        self.assertEqual(cancelled["closure"], "cancelled")
+        self.assertIsNone(cancelled["deadline"])
+        self.assertTrue(all(m["winner"] is None for m in cancelled["rounds"][0]))
+        self.assertEqual(cancelled["rounds"][0][0]["books"][1]["votes"], 1)
+        start(payload, staff)
+        self.assertNotEqual(read_game(shop)["id"], pending.game_id)
 
     def test_schema_audit_matches_fresh_database(self):
         script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")

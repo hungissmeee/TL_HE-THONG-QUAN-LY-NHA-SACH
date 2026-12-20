@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Check, Plus, Search, Shuffle, Trophy, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Ban, Check, EyeOff, Plus, Search, Shuffle, Trophy, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { ModalDialog } from "./ModalDialog";
 import { atLocalTime, branches, roundName, useBookVote, type Book, type Game } from "./bookVote";
 import { Scores, VoteHistory, RoundTime } from "./VoteHistory";
 import "./book-vote-admin.css";
@@ -123,6 +124,37 @@ function NewGame({send,busy}: Actions) {
   </fieldset>;
 }
 
+function EndVote({game,send,busy,onDone}: Actions & {game: Game; onDone?: ()=>void}) {
+  const [confirm,setConfirm] = useState(false);
+  const finished = !!game.finished;
+  const label = finished ? "Kết thúc bình chọn" : "Hủy bình chọn";
+  const dismiss = () => { if (!busy) setConfirm(false); };
+  return <>
+    <button className={finished ? "bv-primary" : "bv-cancel"} disabled={busy} aria-haspopup="dialog"
+      onClick={()=>setConfirm(true)}>
+      {finished ? <EyeOff size={16}/> : <Ban size={16}/>} {label}
+    </button>
+    {confirm && <ModalDialog label={label} className="vote-archive bv-end" onDismiss={dismiss}>
+      <header><h2>{label}?</h2></header>
+      <div className="vote-archive-body">
+        <h3>{game.title}</h3>
+        <p>{finished
+          ? "Kết quả sẽ ẩn khỏi Shop. Chỉ Admin có thể xem lại quán quân, số phiếu và thời gian từng vòng trong lịch sử."
+          : "Cuộc thi sẽ dừng ngay và ẩn khỏi Shop. Lịch sử Admin vẫn giữ các phiếu đã nhận. Sẽ không có quán quân."}</p>
+        <p>Không thể hoàn tác thao tác này.</p>
+        <footer>
+          <button disabled={busy} onClick={dismiss}>Quay lại</button>
+          <button className="bv-primary" disabled={busy} onClick={async ()=>{
+            await send({game_id:game.id,round:game.current},finished ? "/close" : "/cancel");
+            setConfirm(false);
+            onDone?.();
+          }}>{finished ? "Xác nhận kết thúc" : "Xác nhận hủy"}</button>
+        </footer>
+      </div>
+    </ModalDialog>}
+  </>;
+}
+
 function Manage({game,send,busy}: Actions & {game: Game}) {
   const [confirm, setConfirm] = useState(false);
   const matches = game.rounds[game.current-1];
@@ -133,12 +165,15 @@ function Manage({game,send,busy}: Actions & {game: Game}) {
     <div className="bv-row">
       <div>
         <h2>{game.title}</h2>
-        <p>{roundName(matches.length,game.current)} · {total} phiếu · {game.finished ? "Đã kết thúc" :
+        <p>{roundName(matches.length,game.current)} · {total} phiếu · {game.finished ? "Đã chốt · Đang hiển thị trên Shop" :
           game.deadline ? "Tự chốt lúc " + atLocalTime(game.deadline) + " (giờ Việt Nam)" : "Chốt thủ công"}</p>
       </div>
-      {!game.finished && !confirm && <button className="bv-primary" disabled={busy} onClick={() => setConfirm(true)}>
-        {matches.length===1 ? "Chốt chung kết" : "Chuyển vòng tiếp theo"} <ArrowRight size={16}/>
-      </button>}
+      {!confirm && <div className="bv-actions">
+        {(!game.finished || winner) && <EndVote game={game} send={send} busy={busy}/>}
+        {!game.finished && <button className="bv-primary" disabled={busy} onClick={() => setConfirm(true)}>
+          {matches.length===1 ? "Chốt chung kết" : "Chuyển vòng tiếp theo"} <ArrowRight size={16}/>
+        </button>}
+      </div>}
     </div>
     {winner && <h3 className="bv-winning"><Trophy size={17}/> Quán quân · {winner.name}</h3>}
     {confirm && !game.finished && <div className="bv-confirm">
@@ -164,10 +199,11 @@ export function BookVoteAdmin() {
   const [creating, setCreating] = useState(false);
   useEffect(() => { if (game && !game.finished) setCreating(false); }, [game]);
   return <div className="bv-admin">
-    <VoteHistory api={apiRequest} path={path}/>
+    <VoteHistory api={apiRequest} path={path} renderAction={(past,close)=>
+      <EndVote game={past} busy={busy} send={send} onDone={close}/>}/>
     {error && <p role="alert">{error} <button onClick={retry}>Tải lại</button></p>}
     {game === undefined && !error && <p>Đang tải cuộc bình chọn…</p>}
-    {game && <Manage key={game.id+"-"+game.current} game={game} busy={busy} send={send}/>}
+    {game && <Manage key={game.id+"-"+game.current+"-"+game.finished} game={game} busy={busy} send={send}/>}
     {game?.finished && <button onClick={() => setCreating(!creating)} disabled={busy}>
       {creating ? "Đóng biểu mẫu" : "Tạo cuộc bình chọn mới"}
     </button>}

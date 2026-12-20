@@ -22,8 +22,12 @@
 .bv-admin button:hover:not(:disabled),.bv-admin button[aria-pressed=true] { background:var(--lv-red-soft); color:var(--lv-red) }
 .bv-admin button:disabled { opacity:.46; cursor:not-allowed }
 .bv-admin svg { flex:none }
-.bv-admin button.bv-primary { border-color:var(--lv-red); background:var(--lv-red); color:#fff; min-height:42px; padding-inline:17px }
-.bv-admin button.bv-primary:hover:not(:disabled) { background:var(--lv-red-dark); color:white }
+.bv-actions { display:flex; flex-wrap:wrap; gap:8px }
+.bv-admin button.bv-cancel { color:var(--lv-red); min-height:42px }
+.vote-archive.bv-end { width:min(445px,94vw) }
+.bv-end footer { flex-wrap:wrap }
+.bv-admin button.bv-primary,.bv-end button.bv-primary { border-color:var(--lv-red); background:var(--lv-red); color:#fff; min-height:42px; padding-inline:17px }
+.bv-admin button.bv-primary:hover:not(:disabled),.bv-end button.bv-primary:hover:not(:disabled) { background:var(--lv-red-dark); color:white }
 .bv-builder,.bv-preview {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:16px;
 }
