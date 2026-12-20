@@ -16,6 +16,19 @@ Lệnh chỉ đọc danh mục GHN. Quá trình có thể mất vài phút. Mã 
 
 Chạy file 00 trong SSMS sau khi cài `database/script.sql` và `database/sql_objects.sql`, trên CSDL cùng môi trường GHN. Có thể nạp lại. Nếu mã đã tồn tại với tên hoặc tỉnh khác, toàn bộ lần nạp bị hủy để tránh làm sai địa chỉ đơn hàng.
 
+### Kiểm tra lại 5 huyện còn thiếu trong file 00
+
+Từ thư mục gốc của dự án, dùng cùng cấu hình GHN đã xuất file 00. Lệnh sau tra Bát Xát (Lào Cai), Mường Chà và Tủa Chùa (Điện Biên), Văn Giang (Hưng Yên) và Vân Canh (Bình Định).
+
+```sh
+python -m scripts.ghn_recheck ../BookHub-SQL
+```
+
+- Thêm `--dry-run` để xem trước. Có thể truyền đường dẫn trực tiếp đến file 00 thay cho thư mục.
+- Script tra mã huyện theo tên trong đúng tỉnh. Chỉ khi tìm thấy duy nhất một huyện phù hợp, script mới lấy danh sách phường/xã. Cả hai cấp đều phải hoạt động và hỗ trợ giao hàng (`SupportType` bằng 2 hoặc 3). Dữ liệu trống được thử lại. Nếu vẫn trống, script tiếp tục với các huyện khác.
+- Khi có dòng mới, script tạo bản sao `.bak` có dấu thời gian bên cạnh file 00 rồi thay file bằng bản đã kiểm tra. Chạy lại không thêm trùng. Lỗi xác thực, lỗi kết nối kéo dài, sai môi trường hoặc xung đột mã sẽ dừng cập nhật.
+- Lệnh chỉ cập nhật file SQL. Nếu đã nạp file 00 trước đó, chạy lại file 00 đã cập nhật trong SSMS để bổ sung vào CSDL.
+
 ## Tạo bộ dữ liệu mới
 
 Nếu đã có hai tệp SQL, chuyển đến [nhập bằng SSMS](#nhập-bằng-sql-server-management-studio). Để tạo bộ khác, chạy từ thư mục gốc dự án với Python 3.11 trở lên và các thư viện của backend.
