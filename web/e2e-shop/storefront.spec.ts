@@ -2163,6 +2163,14 @@ test("vote history shows local dates and past round scores without changing the 
   await dialog.getByRole("button",{name:"Sau",exact:true}).click();
   await expect(dialog).toContainText("Sách hay mùa xuân");
   await dialog.getByRole("button",{name:"Trước",exact:true}).click();
+  const title=dialog.locator(".vote-archive-entry strong");
+  const normal=await dialog.locator("p").evaluate(el=>{
+    const {fontFamily,fontSize}=getComputedStyle(el);
+    return {fontFamily,fontSize};
+  });
+  await expect(title).toHaveCSS("font-family",normal.fontFamily);
+  await expect(title).toHaveCSS("font-size",normal.fontSize);
+  await expect(title).toHaveCSS("font-weight","700");
   await dialog.getByRole("button",{name:/Sách hay mùa hè/}).click();
   await expect(dialog).toContainText("Quán quân · Tôi thấy hoa vàng trên cỏ xanh");
   await expect(dialog).toContainText("Chưa có dữ liệu");

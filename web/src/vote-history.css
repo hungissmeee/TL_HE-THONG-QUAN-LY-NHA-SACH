@@ -35,7 +35,7 @@ html:has(.vote-archive[open]) { overflow:hidden }
   width:100%; text-align:left; justify-content:space-between; padding:14px;
   margin:0 0 10px; color:var(--lv-ink);
 }
-.vote-archive-entry strong { font-size:16px }
+.vote-archive-entry strong { font:inherit; font-weight:700 }
 .vote-archive-entry small,.vote-archive .bv-scores small { font-weight:500; font-size:13px; color:#79686a }
 .vote-archive-entry small { margin-left:10px; white-space:nowrap }
 .vote-archive-entry span span { display:block; margin-top:4px; font-size:13px; font-weight:400; color:#65595b }
