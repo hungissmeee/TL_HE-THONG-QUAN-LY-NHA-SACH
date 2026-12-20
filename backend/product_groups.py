@@ -3,7 +3,7 @@
 import json
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 import pyodbc
 
 from backend.ghn_orders import transaction
@@ -15,7 +15,9 @@ def _members(*, books_only=False):
     return f"""
         ProductGroups AS (
             SELECT P.MASP, N.MANHOM, N.TENNHOM, M.THUTU,
-                   FIRST_VALUE(P.MASP) OVER (PARTITION BY N.MANHOM ORDER BY M.THUTU) AS DAI_DIEN,
+                   FIRST_VALUE(P.MASP) OVER (
+                       PARTITION BY N.MANHOM ORDER BY M.LA_DAI_DIEN DESC, M.THUTU
+                   ) AS DAI_DIEN,
                    COUNT(*) OVER (PARTITION BY N.MANHOM) AS SO_SP
             FROM dbo.NHOM_SAN_PHAM N
             JOIN dbo.THANH_VIEN_NHOM M ON M.MANHOM = N.MANHOM
@@ -35,6 +37,7 @@ class GroupWrite(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     description: str = Field(default="", max_length=4000)
     products: list[str] = Field(min_length=1)
+    representative_code: str | None = Field(default=None, min_length=1, max_length=20)
     revision: int = Field(default=0, ge=0, le=2147483647)
 
     @field_validator("name")
@@ -59,6 +62,12 @@ class GroupWrite(BaseModel):
             raise ValueError("Kiểm tra các mã sản phẩm trong nhóm.")
         return codes
 
+    @model_validator(mode="after")
+    def validate_representative(self):
+        if self.representative_code is not None and self.representative_code not in self.products:
+            raise ValueError("Sản phẩm đại diện phải thuộc nhóm.")
+        return self
+
 
 def catalog(db):
     with transaction(db) as cursor:
@@ -68,14 +77,14 @@ def catalog(db):
         """)
         groups = [{"id": r[0], "name": r[1], "revision": r[2], "description": r[3] or ""} for r in cursor.fetchall()]
         cursor.execute("""
-            SELECT P.MASP, P.TENSP, M.MANHOM, P.HIEN_THI_ONLINE, P.GIABAN, P.IS_DELETED
+            SELECT P.MASP, P.TENSP, M.MANHOM, P.HIEN_THI_ONLINE, P.GIABAN, P.IS_DELETED, M.LA_DAI_DIEN
             FROM dbo.SAN_PHAM P LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=P.MASP
             WHERE P.IS_DELETED=0 OR M.MANHOM IS NOT NULL
             ORDER BY M.MANHOM, M.THUTU, P.MASP
         """)
         products = [{"code": code, "name": name, "group": group, "deleted": bool(deleted),
-                     "visible": bool(online and price > 0 and not deleted)}
-                    for code, name, group, online, price, deleted in cursor.fetchall()]
+                     "representative": bool(representative), "visible": bool(online and price > 0 and not deleted)}
+                    for code, name, group, online, price, deleted, representative in cursor.fetchall()]
     return {"groups": groups, "products": products}
 
 
@@ -97,12 +106,12 @@ def save(db, data: GroupWrite, group_id: int | None = None):
                 cursor.execute("DELETE FROM dbo.THANH_VIEN_NHOM WHERE MANHOM=?", group_id)
             # Khóa chính MASP ngăn hai phiên cùng đưa một sản phẩm vào hai nhóm.
             cursor.execute("""
-                INSERT dbo.THANH_VIEN_NHOM(MANHOM, MASP, THUTU)
-                SELECT ?, P.MASP, CONVERT(int, J.[key])
+                INSERT dbo.THANH_VIEN_NHOM(MANHOM, MASP, THUTU, LA_DAI_DIEN)
+                SELECT ?, P.MASP, CONVERT(int, J.[key]), CASE WHEN P.MASP = ? THEN 1 ELSE 0 END
                 FROM OPENJSON(?) J
                 JOIN dbo.SAN_PHAM P WITH (HOLDLOCK) ON P.MASP = J.value
                 WHERE P.IS_DELETED = 0
-            """, group_id, json.dumps(data.products, ensure_ascii=False))
+            """, group_id, data.representative_code, json.dumps(data.products, ensure_ascii=False))
             if cursor.rowcount != len(data.products):
                 raise HTTPException(409, "Có sản phẩm không còn trong danh mục. Hãy tải lại danh sách.")
     except pyodbc.IntegrityError as exc:

@@ -5,7 +5,7 @@ import { ModalDialog } from "./ModalDialog";
 import "./product-groups.css";
 
 type Group = {id:number; name:string; description:string; revision:number};
-type Item = {code:string; name:string; group:number|null; visible:boolean; deleted:boolean};
+type Item = {code:string; name:string; group:number|null; visible:boolean; deleted:boolean; representative:boolean};
 type Catalog = {groups:Group[]; products:Item[]};
 type GroupRow = Group & {members:Item[]; cover?:Item; search:string};
 type Panel = {mode:"create"} | {mode:"detail"|"edit"; group:GroupRow};
@@ -25,7 +25,8 @@ function groupRows(catalog:Catalog) {
   return catalog.groups.map(group=>{
     const members = byGroup.get(group.id) ?? [];
     const search = normalized([group.name, ...members.map(p=>p.code+" "+p.name)].join("\n"));
-    return {...group, members, cover:members.find(p=>p.visible), search};
+    const cover = members.find(p=>p.representative && p.visible) ?? members.find(p=>p.visible);
+    return {...group, members, cover, search};
   });
 }
 
@@ -161,18 +162,22 @@ function GroupPanel({panel,catalog,onChange,onSaved}:{
 
 function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
   catalog:Catalog; editing?:GroupRow; saving:boolean; onCancel:()=>void;
-  onSubmit:(data:{name:string;description:string;products:string[]})=>void;
+  onSubmit:(data:{name:string;description:string;products:string[];representative_code:string|null})=>void;
 }) {
   const [name,setName] = useState(editing?.name??"");
   const [description,setDescription] = useState(editing?.description??"");
   const [term,setTerm] = useState("");
   const [items,setItems] = useState<Item[]>(editing?.members??[]);
+  const [cover,setCover] = useState<Item|undefined>(editing?.cover);
   const keyword = normalized(term.trim());
   const selected = new Set(items.map(p=>p.code));
   const available = useMemo(()=>catalog.products.filter(p=>!p.deleted && (!p.group || p.group===editing?.id)
     && normalized(p.code+" "+p.name).includes(keyword)).sort(byName),[catalog,editing,keyword]);
   const matches = keyword ? available.filter(p=>!selected.has(p.code)) : [];
-  const cover = items.find(item=>item.visible);
+  function updateMembers(next:Item[]) {
+    setItems(next);
+    if (!cover || !next.includes(cover)) setCover(next.find(p=>p.visible));
+  }
   function move(from:number,to:number){
     const copy = items.slice();
     copy.splice(to,0,...copy.splice(from,1));
@@ -180,7 +185,7 @@ function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
   }
   return <form className="business-form product-groups" onSubmit={e=>{
     e.preventDefault();
-    onSubmit({name:name.trim(),description:description.trim(),products:items.map(p=>p.code)});
+    onSubmit({name:name.trim(),description:description.trim(),products:items.map(p=>p.code),representative_code:cover?.code??null});
   }}>
     <label>Tên nhóm trên Shop
       <input required maxLength={150} value={name} disabled={saving} onChange={e=>setName(e.target.value)} placeholder="Nhập tên chung cho các sản phẩm"/>
@@ -195,13 +200,13 @@ function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
         <div className="group-heading">
           <label htmlFor="group-search">Tìm sản phẩm</label>
           {matches.length>1&&<button className="group-add-matches" type="button" disabled={saving}
-            onClick={()=>setItems([...items,...matches])}>Thêm cả {matches.length} kết quả</button>}
+            onClick={()=>updateMembers([...items,...matches])}>Thêm cả {matches.length} kết quả</button>}
         </div>
         <input id="group-search" type="search" value={term} placeholder="Mã hoặc tên sản phẩm"
           onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}} onChange={e=>setTerm(e.target.value)}/>
         <div className="group-products">
           {available.map(p=><button className="group-choice" type="button" key={p.code} disabled={saving}
-            aria-pressed={selected.has(p.code)} onClick={()=>setItems(selected.has(p.code)?items.filter(i=>i!==p):[...items,p])}>
+            aria-pressed={selected.has(p.code)} onClick={()=>updateMembers(selected.has(p.code)?items.filter(i=>i!==p):[...items,p])}>
             {selected.has(p.code)?<Check size={16}/>:<Plus size={16}/>}
             <span>{p.name}<small>{p.code}{!p.visible&&" · Ẩn trên Shop"}</small></span>
           </button>)}
@@ -215,16 +220,16 @@ function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
         </div>
         <p className="group-help">{items.length>0 && !cover
           ? "Nhóm sẽ ẩn cho đến khi có sản phẩm hiển thị trên Shop."
-          : "Chọn ngôi sao để đặt ảnh đại diện. Dùng mũi tên để đổi thứ tự."}</p>
+          : "Bấm ngôi sao để chọn đại diện. Dùng mũi tên để đổi thứ tự."}</p>
         <div className="group-products" aria-label="Thứ tự trong nhóm">
           {!items.length&&<p>Chọn sản phẩm để thêm vào nhóm.</p>}
-          {items.map((p,i)=><div key={p.code} className={p===cover?"group-choice group-cover":"group-choice"}>
-            <span>{p.name}<small>{p.code}{p===cover?" · Đại diện":!p.visible?" · Ẩn trên Shop":""}</small></span>
-            <button type="button" className="icon-button" title="Đặt làm đại diện" aria-label={"Đặt làm đại diện "+p.name}
-              disabled={saving||!p.visible||p===cover} onClick={()=>move(i,0)}><Star size={16} fill={p===cover?"currentColor":"none"}/></button>
+          {items.map((p,i)=><div key={p.code} className="group-choice">
+            <span>{p.name}<small>{p.code}{!p.visible&&" · Ẩn trên Shop"}</small></span>
+            <button type="button" className="icon-button" title={p===cover?"Đang làm đại diện":"Đặt làm đại diện"} aria-label={"Đặt làm đại diện "+p.name}
+              aria-pressed={p===cover} disabled={saving||!p.visible||p===cover} onClick={()=>setCover(p)}><Star size={16} fill={p===cover?"currentColor":"none"}/></button>
             <button type="button" className="icon-button" disabled={saving||!i} title="Đưa lên" aria-label={"Đưa lên "+p.name} onClick={()=>move(i,i-1)}><ArrowUp size={15}/></button>
             <button type="button" className="icon-button" disabled={saving||i===items.length-1} title="Đưa xuống" aria-label={"Đưa xuống "+p.name} onClick={()=>move(i,i+1)}><ArrowDown size={15}/></button>
-            <button type="button" className="icon-button" disabled={saving} title="Bỏ" aria-label={"Bỏ "+p.name} onClick={()=>setItems(items.filter(x=>x!==p))}><X size={16}/></button>
+            <button type="button" className="icon-button" disabled={saving} title="Bỏ" aria-label={"Bỏ "+p.name} onClick={()=>updateMembers(items.filter(x=>x!==p))}><X size={16}/></button>
           </div>)}
         </div>
       </section>

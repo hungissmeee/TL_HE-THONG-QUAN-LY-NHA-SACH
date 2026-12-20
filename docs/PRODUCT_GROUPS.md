@@ -7,7 +7,7 @@ Vào **Admin → Quản lý kho → Nhóm sản phẩm** bằng tài khoản có
 1. Chọn **Tạo nhóm mới**, nhập tên chung, ví dụ **YuruCamp**.
 2. Nhập **Mô tả nhóm** nếu cần. Nội dung dùng chung cho mọi phiên bản. Để trống thì trang chi tiết ẩn mục mô tả.
 3. Tìm theo tên hoặc mã. Bấm từng sản phẩm hoặc dùng **Thêm cả … kết quả** sau khi tìm. Mỗi mã chỉ được thuộc một nhóm. Nếu cần chuyển nhóm, bỏ mã khỏi nhóm cũ và lưu trước.
-4. Dùng mũi tên để sắp thứ tự hoặc chọn **Xếp theo tên A–Z** để xếp số tự nhiên, ví dụ 1, 2, 3, 10, 11, 20. Sản phẩm đang hiển thị đầu tiên làm đại diện. Bấm ngôi sao để đưa sản phẩm mong muốn lên đầu.
+4. Dùng mũi tên để sắp thứ tự hoặc chọn **Xếp theo tên A–Z** để xếp số tự nhiên, ví dụ 1, 2, 3, 10, 11, 20. Bấm ngôi sao cạnh sản phẩm muốn chọn làm đại diện. Sản phẩm giữ nguyên vị trí. Khi đổi thứ tự, dấu sao vẫn đi theo sản phẩm đã chọn.
 5. Bấm **Tạo nhóm**. Mỗi lần mở **Tạo nhóm mới**, biểu mẫu đều trống.
 
 ## Tìm và sửa nhóm
@@ -23,12 +23,14 @@ Trong phần chi tiết, **Giải tán nhóm** yêu cầu xác nhận và chỉ 
 - Tên có chữ “Tập” vẫn hiển thị riêng cho đến khi quản trị viên tạo nhóm. Ví dụ có 13 quyển, chỉ chọn tập 1 đến 12 thì Shop hiển thị một thẻ **YuruCamp** và một thẻ **YuruCamp - Tập 13**.
 - Tìm theo tên nhóm, tên hoặc mã sản phẩm con đều có thể tìm thấy nhóm. Shop gộp và sắp xếp trước khi chia trang. **Tên A–Z** so sánh theo giá trị của từng cụm số. Bộ lọc mới nhất và giá vẫn ưu tiên ngày và giá.
 - Trên trang chi tiết, mỗi nút **Phiên bản** có ảnh thu nhỏ và tên đầy đủ. Đổi phiên bản cập nhật đường dẫn, ảnh, tên, giá và tồn khả dụng. Giỏ hàng nhận đúng mã sản phẩm đã chọn. Mô tả riêng của từng sản phẩm được giữ trong Admin và chỉ hiện lại trên Shop khi sản phẩm ra khỏi nhóm.
-- Shop chỉ lấy sản phẩm chưa xóa, đang bật hiển thị và có giá bán dương. Nếu đại diện bị ẩn, Shop dùng thành viên đủ điều kiện tiếp theo. Nếu cả nhóm đều ẩn, Shop ẩn nhóm. Sản phẩm hết kho vẫn xem được và không thể mua vượt tồn.
+- Shop chỉ lấy sản phẩm chưa xóa, đang bật hiển thị và có giá bán dương. Nếu chưa chọn đại diện hoặc đại diện bị ẩn, Shop dùng thành viên đủ điều kiện đầu tiên theo thứ tự trong nhóm. Nếu cả nhóm đều ẩn, Shop ẩn nhóm. Sản phẩm hết kho vẫn xem được và không thể mua vượt tồn.
 - Các mã vẫn tách riêng trong quản lý kho, bán tại quầy và voucher. Một nhóm sách có một đại diện trong danh sách mở [bình chọn](BOOK_VOTE.md).
 
 ## Nâng cấp cơ sở dữ liệu đang dùng
 
 Với bản cài mới, làm theo [hướng dẫn cài đặt](ONLINE_DATABASE_SETUP.md). Hai tệp cài mới đã bao gồm nhóm và sắp xếp tự nhiên.
+
+Nếu đã có nhóm sản phẩm nhưng bảng `THANH_VIEN_NHOM` chưa có cột `LA_DAI_DIEN`, hãy chạy lại bản nâng cấp mới bên dưới trước khi cập nhật backend. Tệp giữ nguyên thành viên và thứ tự hiện có. Nhóm cũ vẫn dùng sản phẩm hiển thị đầu tiên đến khi lưu lựa chọn mới.
 
 Với BookHub đã có bình chọn, sao lưu dữ liệu và chọn đúng **CSDLQLNHASACH** trong SSMS. Chạy toàn bộ tệp **BookHub-NangCap-NhomSanPham.sql** bằng tài khoản quản trị trước khi chạy mã mới. Tệp có trong gói tải. Để tự tạo tệp từ mã nguồn, chạy lệnh sau ở thư mục gốc.
 

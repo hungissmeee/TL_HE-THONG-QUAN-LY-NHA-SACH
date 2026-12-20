@@ -65,7 +65,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng.
+**Đã có dữ liệu** — [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 
 **Cài mới**
 

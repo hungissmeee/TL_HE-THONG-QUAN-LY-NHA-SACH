@@ -33,7 +33,7 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/products/next-code` | Mã sản phẩm dự kiến |
 | GET | `/api/v1/products/lookups` | Dữ liệu tra cứu biểu mẫu |
 | GET | `/api/v1/products/groups/catalog` | Nhóm và sản phẩm theo thứ tự để tìm kiếm và xem chi tiết |
-| POST | `/api/v1/products/groups` | Tạo nhóm mới |
+| POST | `/api/v1/products/groups` | Tạo nhóm mới. `products` giữ thứ tự và `representative_code` chọn riêng một mã trong nhóm |
 | PUT/DELETE | `/api/v1/products/groups/{group_id}` | Chỉnh sửa hoặc giải tán nhóm theo phiên bản `revision` |
 | GET | `/api/v1/products/{product_code}` | Chi tiết sản phẩm |
 | GET | `/api/v1/products/{product_code}/edit` | Dữ liệu phục vụ chỉnh sửa |

@@ -1,4 +1,5 @@
 """Permissions and validation of manual product groups."""
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -53,6 +54,34 @@ class ProductGroupTests(unittest.TestCase):
         for path in ["/1", "/1?revision=0", "/2147483648?revision=1"]:
             self.assertEqual(self.client.delete(GROUPS + path).status_code, 422)
         self.db.commit.assert_not_called()
+
+    def test_representative_must_be_a_member(self):
+        self.authenticate(True)
+        for path, method in [("", "POST"), ("/1", "PUT")]:
+            response = self.client.request(method, GROUPS + path, json={
+                "name": "Bút", "products": ["A", "B"], "representative_code": "C", "revision": 1,
+            })
+            self.assertEqual(response.status_code, 422)
+        self.db.commit.assert_not_called()
+
+    def test_representative_and_order_round_trip_separately(self):
+        self.authenticate(True)
+
+        def execute(sql, *params):
+            self.cursor.rowcount = 2 if "INSERT dbo.THANH_VIEN_NHOM" in sql else 1
+
+        self.cursor.execute.side_effect = execute
+        payload = {"name": "Bút", "products": ["A", "B"], "representative_code": "B", "revision": 1}
+        response = self.client.put(GROUPS + "/7", json=payload)
+        self.assertEqual(response.status_code, 200)
+        _, group_id, representative, products = self.cursor.execute.call_args.args
+        self.assertEqual((group_id, representative, json.loads(products)), (7, "B", ["A", "B"]))
+        self.cursor.fetchall.side_effect = [
+            [(7, "Bút", 2, None)],
+            [("A", "Đỏ", 7, True, 1000, False, False), ("B", "Xanh", 7, True, 1000, False, True)],
+        ]
+        items = self.client.get(GROUPS + "/catalog").json()["products"]
+        self.assertEqual([(p["code"], p["representative"]) for p in items], [("A", False), ("B", True)])
 
     def test_revision_conflict_aborts_before_replacing_members(self):
         self.authenticate(True)

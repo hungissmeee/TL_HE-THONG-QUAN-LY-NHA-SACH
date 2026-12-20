@@ -719,7 +719,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail["group"]["items"][0]["image_url"], "/assets/products/VOL01.webp")
             self.assertIsNone(get_product(c, "VOL03"))
             self.assertEqual((detail["price"], detail["stock_quantity"]), (45000, 2))
-            c.execute("REVERT; UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP='VOL01';")
+            c.execute("REVERT; UPDATE dbo.THANH_VIEN_NHOM SET LA_DAI_DIEN=1 WHERE MASP='VOL02';")
+            self.assertEqual(page("VOL10")[0]["product_code"], "VOL02")
+            variants = get_product(c, "VOL02")["group"]["items"]
+            self.assertEqual([v["product_code"] for v in variants], ["VOL01", "VOL10", "VOL02"])
+            c.execute("UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP='VOL02';")
+            self.assertEqual(page("VOL10")[0]["product_code"], "VOL01")
+            c.execute("UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=1 WHERE MASP='VOL02';")
+            self.assertEqual(page("VOL10")[0]["product_code"], "VOL02")
+            c.execute("UPDATE dbo.THANH_VIEN_NHOM SET LA_DAI_DIEN=0 WHERE MASP='VOL02';")
+            c.execute("UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP='VOL01';")
             self.assertEqual(page("VOL10")[0]["product_code"], "VOL10")
             c.execute("UPDATE dbo.NHOM_SAN_PHAM SET MO_TA=NULL WHERE TENNHOM=N'Tủ sách mẫu';")
             self.assertIsNone(get_product(c, "VOL02")["group"]["description"])
@@ -780,9 +789,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 return list_products(c, keyword="Bút", genre=None, product_type="other",
                                      sort="price_asc", limit=10, offset=0)["items"]
 
-        group = save(staff, GroupWrite(name="Màu mực", description="Mô tả", products=["NHB", "NHA"]))["id"]
+        group = save(staff, GroupWrite(name="Màu mực", description="Mô tả", products=["NHA", "NHB"],
+                                      representative_code="NHB"))["id"]
         execute_batches(db, upgrade_sql(), "Nâng cấp lại khi đã có nhóm")
-        record, = [r for r in catalog(staff)["groups"] if r["id"] == group]
+        result = catalog(staff)
+        members = [(p["code"], p["representative"]) for p in result["products"] if p["group"] == group]
+        self.assertEqual(members, [("NHA", False), ("NHB", True)])
+        record, = [r for r in result["groups"] if r["id"] == group]
         self.assertEqual(record, {"id": group, "name": "Màu mực", "description": "Mô tả", "revision": 1})
         pen, = listing()
         self.assertEqual((pen["product_code"], pen["name"], pen["group_size"]), ("NHB", "Màu mực", 2))
@@ -858,7 +871,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertIsNone(read_game(shop))
         from backend.product_groups import GroupWrite, save
         self.assertEqual(len(eligible_books("BC", 0, staff)["items"]), 11)
-        save(staff, GroupWrite(name="Sách BC0", products=["BC0", "BC-T2"]))
+        save(staff, GroupWrite(name="Sách BC0", products=["BC-T2", "BC0"], representative_code="BC0"))
         self.assertEqual(len(eligible_books("BC", 0, staff)["items"]), 10)
         series, = eligible_books("BC-T2", 0, staff)["items"]
         self.assertEqual((series["code"], series["name"], series["group_size"]), ("BC0", "Sách BC0", 2))

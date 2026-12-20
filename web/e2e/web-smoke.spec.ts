@@ -2546,12 +2546,12 @@ test("book vote management allows six books, previews byes and confirms the next
   await expect(page.getByText(/Bán kết ·/)).toBeVisible();
 });
 
-test("product groups support manual cover, changes and dissolution without deleting items", async ({page})=>{
+test("product groups keep a starred representative independent of member order across saves", async ({page})=>{
   await mockManagerSession(page);
   await mockProductNavigation(page);
   const path = "/api/v1/products/groups";
   const products = ["Bút đỏ","Bút xanh","Bút tím","Bút đen"].map((name,i)=>({
-    code:"SP00"+(i+1),name,visible:i!==2,deleted:false,group:i===3?5:null as number|null,
+    code:"SP00"+(i+1),name,visible:i!==2,deleted:false,representative:false,group:i===3?5:null as number|null,
   }));
   const groups = [{id:5,name:"Nhóm khác",description:"",revision:1}];
   const writes:string[] = [];
@@ -2565,16 +2565,18 @@ test("product groups support manual cover, changes and dissolution without delet
     }else{
       const data=request.postDataJSON();
       if (method==="POST"){
-        expect(data).toEqual({name:"Bút màu",description:"Mô tả chung",products:["SP002","SP001","SP003"],revision:0});
+        expect(data).toEqual({name:"Bút màu",description:"Mô tả chung",products:["SP001","SP003","SP002"],representative_code:"SP002",revision:0});
         groups.push({id:6,name:data.name,description:data.description,revision:1});
-        [products[0],products[1]]=[products[1],products[0]];
-        products.slice(0,3).forEach(p=>p.group=6);
       }else{
         expect(method).toBe("PUT");
-        expect(data).toEqual({name:"Bút viết",description:"Mô tả mới",products:["SP002","SP003"],revision:1});
+        expect(data).toEqual({name:"Bút viết",description:"Mô tả mới",products:["SP003","SP002"],representative_code:"SP002",revision:1});
         groups[1]={id:6,name:data.name,description:data.description,revision:2};
-        products[1].group=null;
       }
+      for(const p of products){
+        if(p.group!==5) p.group=data.products.includes(p.code)?6:null;
+        p.representative=p.code===data.representative_code;
+      }
+      products.sort((a,b)=>data.products.indexOf(a.code)-data.products.indexOf(b.code));
     }
     writes.push(method);
     return route.fulfill({json:{id:6}});
@@ -2598,8 +2600,21 @@ test("product groups support manual cover, changes and dissolution without delet
   await search.clear();
   await search.fill("but");
   await dialog.getByRole("button",{name:"Thêm cả 2 kết quả"}).click();
-  await dialog.getByRole("button",{name:"Đặt làm đại diện Bút xanh"}).click();
-  await expect(dialog.getByText("SP002 · Đại diện")).toBeVisible();
+  const order=dialog.locator('[aria-label="Thứ tự trong nhóm"] .group-choice > span');
+  const blue=dialog.getByRole("button",{name:"Đặt làm đại diện Bút xanh"});
+  const red=dialog.getByRole("button",{name:"Đặt làm đại diện Bút đỏ"});
+  const original=await order.allTextContents();
+  await expect(red).toHaveAttribute("aria-pressed","true");
+  await blue.click();
+  await expect(blue).toHaveAttribute("aria-pressed","true");
+  await expect(red).toHaveAttribute("aria-pressed","false");
+  expect(await order.allTextContents()).toEqual(original);
+  await dialog.getByRole("button",{name:"Đưa lên Bút xanh"}).click();
+  await expect(order.nth(1)).toContainText("Bút xanh");
+  await expect(blue).toHaveAttribute("aria-pressed","true");
+  await dialog.getByRole("button",{name:"Xếp theo tên A–Z"}).click();
+  await expect(order).toHaveText([/Bút đỏ/,/Bút tím/,/Bút xanh/]);
+  await expect(blue).toHaveAttribute("aria-pressed","true");
   await dialog.getByRole("button",{name:"Tạo nhóm"}).click();
   await expect(dialog).toBeHidden();
   const filter=page.getByRole("searchbox",{name:"Tìm nhóm sản phẩm"});
@@ -2616,13 +2631,18 @@ test("product groups support manual cover, changes and dissolution without delet
   await expect(dialog).toHaveAccessibleName("Chi tiết nhóm sản phẩm");
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   await expect(dialog.getByText("Mô tả chung")).toBeVisible();
-  await expect(dialog.getByRole("listitem").first()).toContainText("Bút xanh");
+  await expect(dialog.getByRole("listitem")).toHaveText([/Bút đỏ/,/Bút tím/,/Bút xanh.*Đại diện/]);
   await dialog.getByRole("button",{name:"Chỉnh sửa nhóm"}).click();
+  await expect(blue).toHaveAttribute("aria-pressed","true");
+  await dialog.getByRole("button",{name:"Bỏ Bút xanh"}).click();
+  await expect(red).toHaveAttribute("aria-pressed","true");
   await dialog.getByLabel("Mô tả nhóm").fill("Không lưu");
   await dialog.getByRole("button",{name:"Hủy"}).click();
   await expect(dialog.getByText("Mô tả chung")).toBeVisible();
   await dialog.getByRole("button",{name:"Chỉnh sửa nhóm"}).click();
   await expect(dialog.getByLabel("Mô tả nhóm")).toHaveValue("Mô tả chung");
+  await expect(blue).toHaveAttribute("aria-pressed","true");
+  await expect(order).toHaveText([/Bút đỏ/,/Bút tím/,/Bút xanh/]);
   await dialog.getByLabel("Mô tả nhóm").fill("Mô tả mới");
   await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút viết");
   await dialog.getByRole("button",{name:"Bỏ Bút đỏ"}).click();
@@ -2632,7 +2652,7 @@ test("product groups support manual cover, changes and dissolution without delet
   await page.setViewportSize({width:375,height:812});
   await page.getByRole("row",{name:/Bút viết/}).getByRole("button",{name:"Xem chi tiết"}).click();
   await expect(dialog.getByText("Mô tả mới")).toBeVisible();
-  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  await expect(dialog.getByRole("listitem")).toHaveText([/Bút tím/,/Bút xanh.*Đại diện/]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   page.once("dialog",alert=>alert.accept());
   await dialog.getByRole("button",{name:"Giải tán nhóm"}).click();
