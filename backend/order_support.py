@@ -14,6 +14,10 @@ from backend.online_time import as_utc
 from backend.ghn_orders import MESSAGES, transaction
 
 
+RETURN_STATUSES = {"CHO_DUYET_TRA", "CHO_GUI_TRA", "DANG_TRA_HANG", "CHO_KIEM_NHAN",
+                   "CHO_DOI_SOAT_COD", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"}
+
+
 def window_days() -> int:
     try:
         days = int(os.getenv("BOOKSTORE_RETURN_WINDOW_DAYS", "7"))
@@ -126,7 +130,7 @@ INTERNAL_PICKUP_MESSAGES = {
 
 
 def return_info(cursor, code, status, shipment, items, *, staff):
-    if status not in ("DA_GIAO", "DA_HOAN_TAT"):
+    if status not in ("DA_GIAO", "DA_HOAN_TAT") and status not in RETURN_STATUSES:
         return None
     # The storefront SQL role cannot read staff identities or intake channel.
     extra = (", Y.MANV_LAP, Y.MANV_DUYET, Y.KENH, R.MANV_TAO, R.PHI_VAN_CHUYEN,"
@@ -134,7 +138,7 @@ def return_info(cursor, code, status, shipment, items, *, staff):
     cursor.execute(f"""
         SELECT Y.MAYC, Y.NGAY_YEU_CAU, Y.LY_DO, Y.TRANGTHAI, Y.NGAY_DUYET, Y.PHAN_HOI,
                T.MASP, T.SOLUONG, R.MA_VAN_DON, R.TRANGTHAI_GHN, R.DONG_BO_LAN_CUOI,
-               R.MA_YEU_CAU, S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
+               R.MA_YEU_CAU, R.NGAY_GUI, S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
         FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
         JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T ON T.MAYC = Y.MAYC
         LEFT JOIN dbo.GHN_TRA_HANG R ON R.MAYC=Y.MAYC
@@ -154,6 +158,8 @@ def return_info(cursor, code, status, shipment, items, *, staff):
                         else bool(shipment and shipment["tracking_code"] == "NB-" + code))
             if internal:
                 entry["internal_shipping"] = True
+            if row.MA_YEU_CAU:
+                entry["pickup_requested_at"] = as_utc(row.NGAY_GUI)
             if row.MA_VAN_DON:
                 messages = INTERNAL_PICKUP_MESSAGES if internal else PICKUP_MESSAGES
                 entry["pickup"] = {
@@ -189,8 +195,8 @@ def return_info(cursor, code, status, shipment, items, *, staff):
         deadline = delivered + timedelta(days=days)
         if now > deadline:
             blocked = "Đã hết hạn tiếp nhận yêu cầu trả hàng."
-        elif not any(remaining.values()):
-            blocked = "Tất cả sản phẩm đã có yêu cầu đang chờ duyệt hoặc đã được duyệt."
+        elif any(r["status"] != "TU_CHOI" for r in requests.values()):
+            blocked = "Đơn hàng đã có yêu cầu trả hàng."
     return {"window_days": days, "deadline": deadline, "blocked": blocked,
             "remaining": remaining, "requests": list(requests.values())}
 
@@ -212,7 +218,7 @@ def create_return(db, code: str, payload: ReturnRequest, key: str):
                 "undelivered": "Đơn chưa có vận đơn giao thành công hợp lệ.",
                 "expired": "Đơn đã hết hạn hoặc tạm ngừng tiếp nhận trả hàng.",
                 "no_contact": "Chưa có tin nhắn của chủ đơn kể từ khi đặt hàng.",
-                "quantity": "Sản phẩm không thuộc đơn hoặc số lượng vượt quá số còn được trả.",
+                "quantity": "Chỉ nhận trả toàn bộ đơn, mỗi đơn chỉ có một yêu cầu đang xử lý.",
             }[result])
         return {"id": request_id, "idempotent_replay": result == "replay"}
 

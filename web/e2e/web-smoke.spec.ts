@@ -2086,7 +2086,7 @@ test("customer inbox keeps the recipient and drafts separate, supports search an
   await expect(list).toBeVisible();
 });
 
-test("staff reply from the dedicated inbox and review returns separately in order details", async ({ page }) => {
+test("staff reply from the dedicated inbox and process a full return through the order statuses", async ({ page }) => {
   await mockManagerSession(page);
   const base = "/api/v1/online-orders", code = "DH-CHAT", path = base + "/" + code;
   const stamp = "2026-12-16T09:00:00Z";
@@ -2094,21 +2094,22 @@ test("staff reply from the dedicated inbox and review returns separately in orde
     payment_status: "COD_CHO_THU", receiver_name: "Nguyễn An", subtotal: 450000, discount: 0,
     shipping_fee: 21800, total: 471800 };
   const items = [{ product_code: "SP01", product_name: "Sách văn học", quantity: 3, unit_price: 150000, line_total: 450000 }];
+  const settlement: Record<string, unknown> = {};
   const requests: Array<Record<string, unknown>> = [];
   const messages = [
     { id: 1, text: "Bạn cần hỗ trợ gì ạ?", sender: "staff", sent_at: stamp,
       employee_code: "NV015", employee_name: "Lê Phương Anh" },
     { id: 2, text: "Hai cuốn sách bị rách bìa.", sender: "customer", sent_at: stamp },
   ];
-  let lastQueue = "";
+  let lastStatus = "";
   await page.route(url => url.pathname === base, route => {
-    lastQueue = new URL(route.request().url()).searchParams.get("queue") || "";
+    lastStatus = new URL(route.request().url()).searchParams.get("status") || "";
     return route.fulfill({ json: { items: [{ ...header, waiting_since: stamp }], total: 1 } });
   });
   await page.route("**" + path, route => route.fulfill({ json: {
     header, items, history: [], payments: [], shipments: [],
     returns: { window_days: 7, deadline: "2026-12-22T09:00:00Z", blocked: null,
-      remaining: { SP01: requests.length ? 1 : 3 }, requests },
+      remaining: { SP01: requests.length ? 0 : 3 }, requests, ...settlement },
     permissions: { can_manage: true, can_prepare: true, can_cancel: false },
   } }));
   const inbox = "/api/v1/chat/conversations";
@@ -2133,7 +2134,8 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await page.route("**" + path + "/returns", route => {
     const body = route.request().postDataJSON();
     expect(route.request().headers()["idempotency-key"]).toMatch(/^[0-9a-f]{32}$/);
-    expect(body).toEqual({ items: [{ product_code: "SP01", quantity: 2 }], reason: "Rách bìa", channel: "CHAT" });
+    expect(body).toEqual({ items: [{ product_code: "SP01", quantity: 3 }], reason: "Rách bìa", channel: "CHAT" });
+    header.status = "CHO_DUYET_TRA";
     requests.push({ ...body, id: 7, status: "CHO_DUYET", created_by: "NV01", created_at: stamp });
     return route.fulfill({ json: { id: 7 } });
   });
@@ -2142,25 +2144,46 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await page.route("**" + pickup + "/preview", route => route.fulfill({ json: {
     from_name: "Nguyễn An", from_phone: "0900000000", from_address: "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng",
     to_name: "Kho nhà sách", to_phone: "0900000001", to_address: "7 Thành Thái, Phường 10, Quận 10, TP. Hồ Chí Minh",
-    environment: "staging", carrier_fee: 21000, expires: 12345, signature: "preview-7", insurance_value: 300000,
+    environment: "staging", carrier_fee: 21000, expires: 12345, signature: "preview-7", insurance_value: 450000,
     weight: 562, length: 22, width: 16, height: 5,
   } }));
   await page.route("**" + pickup, route => {
     expect(route.request().postDataJSON()).toEqual({ carrier_fee: 21000, expires: 12345, signature: "preview-7", confirm_ghn: true });
+    header.status = "DANG_TRA_HANG";
     created++;
     requests[0].pickup = { tracking_code: "BHR-7", ghn_status: "ready_to_pick", description: "Chờ GHN đến lấy hàng",
       shipping_fee: 21500, synced_at: stamp, created_by: "QL01" };
     return route.fulfill({ json: requests[0].pickup });
   });
   await page.route("**" + pickup + "/sync", route => {
+    header.status = "CHO_KIEM_NHAN";
     Object.assign(requests[0].pickup as object, { ghn_status: "delivered", description: "Đã giao về nhà sách, chờ kiểm nhận" });
     return route.fulfill({ json: { updated: true } });
   });
   await page.route("**" + path + "/returns/7/review", route => {
     const decision = route.request().postDataJSON();
-    expect(decision).toEqual({ status: "CHO_NHAN_HANG", response: "Vui lòng đóng gói hai cuốn sách trước khi gửi." });
+    expect(decision).toEqual({ status: "CHO_NHAN_HANG", response: "Vui lòng đóng gói ba cuốn sách trước khi gửi." });
+    header.status = "CHO_GUI_TRA";
     Object.assign(requests[0], decision, { reviewed_by: "QL01", reviewed_at: stamp });
     return route.fulfill({ json: { id: 7 } });
+  });
+  await page.route("**" + path + "/returns/inspect", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ items: [{ product_code: "SP01", quantity: 3, damaged: 1 }], confirmed: true, note: null });
+    header.status = "CHO_DOI_SOAT_COD";
+    settlement.inspection = { at: stamp, items: [{product_code: "SP01", damaged: 1, restocked: 2}] };
+    return route.fulfill({json: {updated: true, restocked: 2}});
+  });
+  await page.route("**" + path + "/cod-collected", route => {
+    header.status = header.payment_status = "CHO_HOAN_TIEN";
+    return route.fulfill({json: {updated: true}});
+  });
+  await page.route("**" + path + "/returns/refund", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({ method: "CHUYEN_KHOAN", amount: 471800, reference: "BANK-4718", confirmed: true });
+    header.status = header.payment_status = "DA_HOAN_TIEN";
+    settlement.refund = {...body, at: stamp};
+    return route.fulfill({json: {updated: true}});
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Tin nhắn khách hàng" }).click();
@@ -2192,17 +2215,15 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await expect(dialog.getByRole("log")).toHaveCount(0);
   await dialog.getByText("Lập phiếu trả hàng").click();
   await dialog.getByLabel("Kênh khách đã liên hệ").selectOption("CHAT");
-  await dialog.getByRole("checkbox", { name: /Sách văn học/ }).check();
-  await checkQuantityControls(dialog, "Số lượng trả Sách văn học", 1);
-  await dialog.getByLabel("Lý do khách muốn trả").fill("Rách bìa");
-  await dialog.getByRole("spinbutton", { name: "Số lượng trả Sách văn học" }).fill("4");
+  await expect(dialog.locator(".return-form")).toContainText("Sách văn học × 3");
+  await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
   await expect(dialog.getByText("Gửi duyệt")).toBeDisabled();
-  await dialog.getByRole("spinbutton", { name: "Số lượng trả Sách văn học" }).fill("2");
+  await dialog.getByLabel("Lý do khách muốn trả").fill("Rách bìa");
   await dialog.getByText("Gửi duyệt").click();
-  await expect(dialog.getByText("Chờ duyệt", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Chờ duyệt trả hàng", { exact: true })).toBeVisible();
   await dialog.getByLabel("Đóng chi tiết đơn hàng").click();
-  await queue.selectOption("returns");
-  await expect.poll(() => lastQueue).toBe("returns");
+  await page.getByLabel("Trạng thái đơn hàng").selectOption("CHO_DUYET_TRA");
+  await expect.poll(() => lastStatus).toBe("CHO_DUYET_TRA");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: /DH-CHAT/ }).click();
   await dialog.getByRole("button", { name: "Từ chối", exact: true }).click();
@@ -2211,9 +2232,9 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await expect(dialog.getByRole("button", { name: "Xác nhận từ chối" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Quay lại" }).click();
   await dialog.getByRole("button", { name: "Duyệt phiếu", exact: true }).click();
-  await dialog.getByLabel(/Hướng dẫn gửi trả/).fill("Vui lòng đóng gói hai cuốn sách trước khi gửi.");
+  await dialog.getByLabel(/Hướng dẫn gửi trả/).fill("Vui lòng đóng gói ba cuốn sách trước khi gửi.");
   await dialog.getByText("Xác nhận duyệt").click();
-  await expect(dialog.locator(".return-state")).toHaveText("Chờ nhận hàng trả");
+  await expect(dialog.getByText("Chờ gửi trả hàng", {exact: true})).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Duyệt phiếu", exact: true })).toHaveCount(0);
   const create = dialog.getByRole("button", { name: "Tạo vận đơn ngược", exact: true });
   await dialog.getByRole("button", { name: "Khách tự gửi" }).click();
@@ -2234,17 +2255,44 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await expect(create).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Khách tự gửi" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Đồng bộ vận đơn ngược" }).click();
-  await expect(dialog.locator(".return-state")).toHaveText("Chờ kiểm nhận");
+  await expect(dialog.getByText("Chờ kiểm nhận hàng trả", {exact: true})).toBeVisible();
+  await dialog.getByText("Kiểm nhận và nhập kho").click();
+  const panel = dialog.locator(".settlement");
+  await expect(panel).toContainText("471.800 ₫");
+  await checkQuantityControls(panel, "Số lượng hỏng Sách văn học", 0);
+  const damaged = panel.getByRole("spinbutton");
+  await damaged.fill("4");
+  await expect(panel).toContainText("Số lượng hỏng vượt số đã giao");
+  await damaged.fill("1");
+  await expect(panel).toContainText("Nhập lại kho 2 · Hỏng 1");
+  await expect(panel.getByText("Xác nhận kiểm nhận")).toBeDisabled();
+  await panel.getByRole("checkbox").check();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await panel.getByText("Xác nhận kiểm nhận").click();
+  await expect(dialog.getByText("Chờ đối soát COD để hoàn tiền")).toBeVisible();
+  await expect(dialog.getByText("Ghi nhận hoàn tiền")).toHaveCount(0);
+  await dialog.getByRole("button", {name: "Xác nhận đã thu COD"}).click();
+  await dialog.getByText("Ghi nhận hoàn tiền").click();
+  await expect(panel).toContainText("bên ngoài BookHub");
+  await panel.getByLabel("Phương thức hoàn").selectOption("CHUYEN_KHOAN");
+  await panel.getByLabel("Mã chứng từ hoàn tiền").fill("BANK-4718");
+  await expect(panel.getByText("Xác nhận hoàn tiền")).toBeDisabled();
+  await panel.getByRole("checkbox").check();
+  await panel.getByText("Xác nhận hoàn tiền").click();
+  await expect(dialog.locator(".return-history")).toContainText("Đã hoàn 471.800 ₫ · Chuyển khoản");
+  await expect(dialog.locator(".return-history")).toContainText("BANK-4718");
+  await expect(panel).toHaveCount(0);
   expect(created).toBe(1);
 });
 
-test("internal returns simulate pickup, customer shipping and counter handoff independently", async ({ page }) => {
+test("legacy internal parcels must all arrive before a single simulated refund", async ({ page }) => {
   await mockManagerSession(page);
   const base = "/api/v1/online-orders", code = "DH-INTERNAL", path = base + "/" + code;
   const stamp = "2026-12-16T09:00:00Z";
-  const header = { order_code: code, created_at: stamp, status: "DA_HOAN_TAT", payment_status: "COD_DA_THU",
+  const header = { order_code: code, created_at: stamp, status: "CHO_GUI_TRA", payment_status: "COD_DA_THU",
     receiver_name: "Nguyễn An", subtotal: 450000, discount: 0, shipping_fee: 24000, total: 474000 };
   const items = [{ product_code: "SP01", product_name: "Sách văn học", quantity: 3, unit_price: 150000, line_total: 450000 }];
+  const settlement: Record<string, unknown> = {};
   const requests: Array<Record<string, unknown>> = [7, 8, 9].map(id => ({
     id, status: "CHO_NHAN_HANG", internal_shipping: true, created_at: stamp, created_by: "NV01",
     reviewed_at: stamp, reviewed_by: "QL01", channel: "DIEN_THOAI", reason: "Sách bị rách bìa",
@@ -2253,7 +2301,7 @@ test("internal returns simulate pickup, customer shipping and counter handoff in
   await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
   await page.route("**" + path, route => route.fulfill({json: {
     header, items, history: [], payments: [], shipments: [], internal_shipping: true,
-    returns: {window_days: 7, deadline: null, blocked: "Tất cả sản phẩm đã có phiếu.", remaining: { SP01: 0 }, requests },
+    returns: {window_days: 7, deadline: null, blocked: "Tất cả sản phẩm đã có phiếu.", remaining: { SP01: 0 }, requests, ...settlement },
     permissions: { can_manage: true, can_prepare: true, can_cancel: false },
   }}));
   const first = path + "/returns/7", tracking_code = "NB-TRA-DH-INTERNAL-7";
@@ -2285,10 +2333,24 @@ test("internal returns simulate pickup, customer shipping and counter handoff in
   for (const [i, method] of [[1, "NHAN_KIEN"], [2, "TAI_QUAY"]] as const) {
     await page.route("**" + path + "/returns/" + requests[i].id + "/receipt", route => {
       expect(route.request().postDataJSON()).toEqual({method});
+      if (i === 2) header.status = "CHO_KIEM_NHAN";
       requests[i].handoff = {...(requests[i].handoff as object), received_at: stamp, received_by: "NV01"};
       return route.fulfill({json: {received: true}});
     });
   }
+  await page.route("**" + path + "/returns/inspect", route => {
+    expect(route.request().postDataJSON().items).toEqual([{product_code: "SP01", quantity: 3, damaged: 3}]);
+    header.payment_status = header.status = "CHO_HOAN_TIEN";
+    settlement.inspection = {at: stamp, items: [{product_code: "SP01", damaged: 3, restocked: 0}]};
+    return route.fulfill({json: {updated: true}});
+  });
+  await page.route("**" + path + "/returns/refund", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({amount: 474000, method: "NOI_BO", reference: "NB-HOAN-DH-INTERNAL", confirmed: true});
+    header.payment_status = header.status = "DA_HOAN_TIEN";
+    settlement.refund = {...body, at: stamp};
+    return route.fulfill({json: {updated: true}});
+  });
   await page.goto("/");
   await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
   await page.getByRole("button", { name: /DH-INTERNAL/ }).click();
@@ -2310,18 +2372,30 @@ test("internal returns simulate pickup, customer shipping and counter handoff in
   await button("Đã lấy hàng từ khách").click();
   await button("Bắt đầu giao về kho").click();
   await button("Đã nhận tại kho").click();
-  await expect(panels.first().locator(".return-state")).toHaveText("Chờ kiểm nhận");
+  await expect(panels.first()).toContainText("delivered");
   expect(steps).toEqual(["picked", "delivering", "delivered"]);
   await button("Khách tự gửi", 1).click();
   await expect(panels.nth(1).getByLabel("Mã vận đơn gửi trả")).toHaveValue("NB-GUI-8");
   await button("Xác nhận đã gửi", 1).click();
   await button("Nhận kiện khách gửi", 1).click();
   await button("Xác nhận đã nhận", 1).click();
-  await expect(panels.nth(1).locator(".return-state")).toHaveText("Chờ kiểm nhận");
+  await expect(panels.nth(1)).toContainText("Nhà sách đã nhận lúc");
+  await expect(page.locator(".settlement")).toHaveCount(0);
   await button("Nhận tại quầy", 2).click();
   await button("Xác nhận đã nhận", 2).click();
-  await expect(panels.nth(2).locator(".return-state")).toHaveText("Chờ kiểm nhận");
+  await expect(panels.nth(2)).toContainText("Nhà sách đã nhận lúc");
   await expect(panels.getByRole("button")).toHaveCount(0);
+  const panel = page.locator(".settlement");
+  await panel.getByText("Kiểm nhận và nhập kho").click();
+  await panel.getByRole("spinbutton").fill("3");
+  await expect(panel).toContainText("Nhập lại kho 0 · Hỏng 3");
+  await panel.getByRole("checkbox").check();
+  await panel.getByText("Xác nhận kiểm nhận").click();
+  await panel.getByText("Mô phỏng hoàn tiền").click();
+  await expect(panel).toContainText("Không chuyển tiền thật");
+  await panel.getByRole("checkbox").check();
+  await panel.getByText("Xác nhận hoàn tiền").click();
+  await expect(page.locator(".return-history")).toContainText("Đã hoàn 474.000 ₫ · Mô phỏng nội bộ");
 });
 
 test("catalog pages keep separate searches when moving between authors and genres", async ({ page }) => {

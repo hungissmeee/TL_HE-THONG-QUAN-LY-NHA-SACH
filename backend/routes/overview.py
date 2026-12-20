@@ -27,11 +27,12 @@ def order_overview(
     cursor = context.db.get_connection().cursor()
     try:
         cursor.execute(f"""
-            SELECT D.TRANGTHAI, COUNT_BIG(*),
+            SELECT COALESCE(Z.TRANGTHAI, D.TRANGTHAI), COUNT_BIG(*),
                    COUNT_BIG(CASE WHEN D.TRANGTHAI_THANH_TOAN='CHO_THANH_TOAN' THEN 1 END)
             FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
             WHERE {OVERVIEW_ORDERS}
-            GROUP BY D.TRANGTHAI;
+            GROUP BY COALESCE(Z.TRANGTHAI, D.TRANGTHAI);
         """)
         rows = cursor.fetchall()
         counts = {status: count for status, count, _ in rows}
@@ -48,8 +49,9 @@ def order_overview(
         condition = ("D.TRANGTHAI = 'CHO_XAC_NHAN' AND D.TRANGTHAI_THANH_TOAN IN ('COD_CHO_THU', 'THANH_CONG')"
                      if selected == "confirm" else "D.TRANGTHAI <> 'CHO_XAC_NHAN'")
         cursor.execute(f"""
-            SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI
+            SELECT D.MADH, D.NGAYDAT, COALESCE(Z.TRANGTHAI, D.TRANGTHAI)
             FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
             WHERE {OVERVIEW_ORDERS} AND {condition}
             ORDER BY D.NGAYDAT DESC, D.MADH DESC
             OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;

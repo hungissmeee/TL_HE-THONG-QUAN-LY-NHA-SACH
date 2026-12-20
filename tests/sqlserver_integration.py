@@ -1038,7 +1038,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 56)
+            self.assertEqual(len(tables), 59)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])

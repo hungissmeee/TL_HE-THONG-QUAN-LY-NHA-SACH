@@ -31,7 +31,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     thread = inbox + "/" + customer_code + "/messages"
     csrf = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
     message = {"text": "Hai cuốn sách bị rách bìa.", "client_id": "a" * 32}
-    line = {"product_code": "CI-GHN", "quantity": 2}
+    line = {"product_code": "CI-GHN", "quantity": 3}
     form = {"channel": "CHAT", "reason": "Rách bìa", "items": [line]}
 
     def create(key, client=warehouse, **changes):
@@ -145,6 +145,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     case.assertEqual(create("bad", items=[dict(line, product_code="CI-PEN")]).status_code, 409)
     case.assertEqual(create("bad", reason="  ").status_code, 422)
     case.assertEqual(create("bad", reason="📚" * 251).status_code, 422)
+    case.assertEqual(create("partial", items=[dict(line, quantity=2)]).status_code, 409)
     responses = _race(lambda: create("one"), lambda: create("two", manager))
     case.assertEqual(sorted(r.status_code for r in responses), [200, 409], [r.text for r in responses])
     key = "one" if responses[0].is_success else "two"
@@ -154,7 +155,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     case.assertEqual(warehouse.get("/api/v1/online-orders?queue=returns").status_code, 403)
     _queue(case, manager, "returns", code)
     detail = shop.get(owner).json()["returns"]
-    case.assertEqual(detail["remaining"], {"CI-GHN": 1})
+    case.assertEqual(detail["remaining"], {"CI-GHN": 0})
     case.assertEqual(detail["window_days"], 7)
     case.assertNotIn("created_by", detail["requests"][0])
     lookup = shop.post("/api/v1/storefront/orders/lookup",
@@ -162,7 +163,9 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     case.assertEqual(lookup.status_code, 200, lookup.text)
     case.assertNotIn("returns", lookup.json()["item"])
     case.assertNotIn("chat_enabled", lookup.json()["item"])
-    _race_customer_and_worker(case, shop, manager, code, customer_code)
+    case.assertEqual(manager.get(base).json()["header"]["status"], "CHO_DUYET_TRA")
+    case.assertEqual(shop.post(owner + "/complete", headers=csrf).status_code, 409)
+    case.assertEqual(create("another").status_code, 409)
 
     path = base + f"/returns/{first}/review"
     reject = {"status": "TU_CHOI", "response": "Cần kiểm tra thêm hình ảnh bìa."}
@@ -171,6 +174,7 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     case.assertEqual(manager.post(path, json={"status": "TU_CHOI"}).status_code, 422)
     case.assertEqual(manager.post(path, json=reject).status_code, 200)
     case.assertEqual(manager.post(path, json=approve).status_code, 409)
+    _race_customer_and_worker(case, shop, manager, code, customer_code)
     rejected = shop.get(owner).json()["returns"]
     case.assertEqual(rejected["remaining"], {"CI-GHN": 3})
     case.assertEqual(rejected["requests"][0]["response"], reject["response"])
@@ -182,9 +186,17 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute, -10075, SYSUTCDATETIME())
         WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
     """, code)
-    second = create("new", items=[dict(line, quantity=1)], channel="DIEN_THOAI").json()["id"]
-    self_sent = create("self", items=[dict(line, quantity=1)], channel="DIEN_THOAI").json()["id"]
-    third = create("last", items=[dict(line, quantity=1)], channel="TRUC_TIEP").json()["id"]
+    # Old installations could already have separate requests for the same order.
+    # Keep migration coverage for all three channels without allowing new partial requests.
+    def legacy(key):
+        request_id = db.cursor().execute("""
+            INSERT dbo.YEU_CAU_TRA_HANG_ONLINE(MADH,MANV_LAP,KENH,LY_DO,KHOA_GUI,DAU_VAN_TAY)
+            OUTPUT inserted.MAYC VALUES (?, 'ci_warehouse', 'DIEN_THOAI', N'Bìa', ?, REPLICATE('a',64))
+        """, code, key).fetchval()
+        db.cursor().execute("INSERT dbo.CHI_TIET_TRA_HANG_ONLINE VALUES (?, 'CI-GHN', 1)", request_id)
+        return request_id
+
+    second, self_sent, third = [legacy(key) for key in ("new", "self", "last")]
     _queue(case, manager, "returns", code)
     db.cursor().execute("""
         UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute,-10081,SYSUTCDATETIME())
@@ -218,16 +230,17 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         case.assertEqual(manager.post(path, json={"method": "TAI_QUAY"}).status_code, 409)
     _queue(case, manager, "pickup", code, expected=0)
     after = manager.get(base).json()
-    case.assertEqual(after["header"], current["header"])
+    case.assertEqual(after["header"], dict(current["header"], status="CHO_KIEM_NHAN"))
     case.assertEqual(after["shipments"], current["shipments"])
     case.assertEqual(after["payments"], current["payments"])
     case.assertNotIn("ci_manager", shop.get(owner).text)
     case.assertEqual((current["header"]["status"], current["header"]["payment_status"]),
-                     ("DA_HOAN_TAT", "COD_DA_THU"))
+                     ("CHO_GUI_TRA", "COD_DA_THU"))
     case.assertEqual(db.cursor().execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-GHN'").fetchone()[0], 3)
     case.assertEqual(tuple(db.cursor().execute("""
         SELECT COUNT(*), SUM(SL_XUAT), SUM(SL_NHAP) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = ?;
     """, code).fetchone()), (1, 3, 0))
+    _check_paid_returns(case, shop, manager, warehouse, customer_code)
 
 
 def _check_pickup(case, shop, manager, warehouse, base, owner, request_id, csrf):
@@ -344,3 +357,105 @@ def _check_self_shipment(case, shop, manager, warehouse, base, owner, request_id
     case.assertEqual(record["tracking_code"], "VN-123")
     case.assertTrue(record["received_at"])
     case.assertNotIn("received_by", record)
+
+
+def _check_paid_returns(case, shop, manager, warehouse, customer_code):
+    """Discounted two-line orders, full refunds, customer visibility and reconciliation."""
+    from backend.online_order_expiry import complete_delivered_online_orders
+    from tests.ghn_sql import _work
+
+    db = case.database
+    orders = "/api/v1/online-orders"
+    purchases = "/api/v1/storefront/orders"
+    items = [dict(product_code="CI-GHN", quantity=2), dict(product_code="CI-PEN", quantity=1)]
+    def shop_totals(procedure, columns):
+        sql = f"""
+            DECLARE @day DATE=DATEADD(hour,7,SYSUTCDATETIME());
+            EXEC dbo.{procedure} @day, @day;
+        """
+        rows = db.cursor().execute(sql).fetchall()
+        return [sum(row[c] or 0 for row in rows if row[1] == "Shop") for c in columns]
+
+    for method in ("VNPAY", "COD"):
+        code = f"CI-RETURN-{method}"
+        db.cursor().execute("""
+            DECLARE @code varchar(24)=?, @method varchar(30)=?;
+            INSERT dbo.DON_HANG_ONLINE
+                (MADH, MAKH, TRANGTHAI, TRANGTHAI_THANH_TOAN, TEN_NGUOI_NHAN, SDT_NGUOI_NHAN,
+                 MAPX, DIA_CHI_GIAO_HANG, PHI_VAN_CHUYEN, GIAM_VAN_CHUYEN)
+            VALUES (@code, ?, 'DA_GIAO', IIF(@method='COD','COD_DA_THU','THANH_CONG'),
+                    N'An', '0900000000', 10101, N'Thử nghiệm', 15000, 5000);
+            INSERT dbo.CHI_TIET_DON_HANG_ONLINE (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM)
+            VALUES (@code,'CI-GHN',N'Sách',150000,0,2,10000),(@code,'CI-PEN',N'Bút',12000,0,1,12000);
+            INSERT dbo.GIU_HANG_DON_HANG (MADH,MASP,GIAVON_XUAT,TRANGTHAI,NGAYCAPNHAT)
+            VALUES (@code,'CI-GHN',90000,'DA_XUAT',SYSUTCDATETIME()),(@code,'CI-PEN',5000,'DA_XUAT',SYSUTCDATETIME());
+            INSERT dbo.GIAO_DICH_THANH_TOAN (MADH,PHUONG_THUC,SOTIEN,TRANGTHAI,NGAYCAPNHAT)
+            VALUES (@code,@method,305000,'THANH_CONG',SYSUTCDATETIME());
+            INSERT dbo.VAN_DON (MADH,DON_VI_VAN_CHUYEN,MA_VAN_DON,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+            VALUES (@code,N'Vận chuyển',@code,'GIAO_THANH_CONG',DATEADD(day,-2,SYSUTCDATETIME()));
+        """, code, method, customer_code)
+        base = orders + "/" + code + "/returns"
+        request = dict(items=items, channel="TRUC_TIEP", reason="Trả toàn bộ")
+        key = {"Idempotency-Key": code}
+        case.assertEqual(warehouse.post(base, json=dict(request, items=items[:1]), headers=key).status_code, 409)
+        response = warehouse.post(base, json=request, headers=key)
+        case.assertEqual(response.status_code, 200, response.text)
+        path = base + "/" + str(response.json()["id"])
+        case.assertEqual(_work(case, manager)[code], "CHO_DUYET_TRA")
+        complete_delivered_online_orders(shop.app.state.online_db_factory)
+        case.assertEqual(db.cursor().execute(
+            "SELECT TRANGTHAI FROM dbo.DON_HANG_ONLINE WHERE MADH=?", code).fetchval(), "DA_GIAO")
+        case.assertEqual(manager.post(path + "/review", json={"status": "CHO_NHAN_HANG"}).status_code, 200)
+        damaged = [dict(item, damaged=item["quantity"]) for item in items]
+        form = dict(items=damaged, confirmed=True, note="Ghi chú kiểm kho riêng")
+        case.assertEqual(warehouse.post(base + "/inspect", json=form).status_code, 409)
+        case.assertEqual(warehouse.post(path + "/receipt", json={"method": "TAI_QUAY"}).status_code, 200)
+        for client, endpoint in ((manager, orders), (shop, purchases)):
+            result = client.get(endpoint, params={"keyword": code, "status": "CHO_KIEM_NHAN"})
+            case.assertEqual(result.json()["total"], 1, result.text)
+            case.assertEqual(result.json()["items"][0]["status"], "CHO_KIEM_NHAN")
+            case.assertEqual(client.get(endpoint, params={"keyword": code, "status": "DA_GIAO"}).json()["total"], 0)
+        case.assertEqual(warehouse.post(base + "/inspect", json=dict(form, confirmed=False)).status_code, 422)
+        case.assertEqual(warehouse.post(base + "/inspect", json=dict(form, items=damaged[:1])).status_code, 409)
+        previous_profit = shop_totals("sp_BaoCaoLoiNhuanThucTe", [4, 6, 7])
+        previous_sales = shop_totals("sp_BaoCaoBanTheoKenh", [6, 7, 8])
+        result = warehouse.post(base + "/inspect", json=form)
+        case.assertEqual(result.json(), {"updated": True, "restocked": 0}, result.text)
+        case.assertEqual(db.cursor().execute("""
+            SELECT COUNT(*) FROM dbo.vw_BienDongKho WHERE CHUNG_TU=? AND SL_NHAP>0
+        """, code).fetchval(), 0)
+        refund = dict(amount=305000, method="VNPAY", reference="CI-REF-1", confirmed=True)
+        url = base + "/refund"
+        case.assertEqual(manager.post(url, json=dict(refund, confirmed=False)).status_code, 409)
+        case.assertEqual(manager.post(url, json=dict(refund, amount=310000)).status_code, 409)
+        case.assertEqual(manager.post(url, json=dict(refund, method="NOI_BO")).status_code, 409)
+        if method == "VNPAY":
+            payment_id = db.cursor().execute("SELECT MATT FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH=?", code).fetchval()
+            payment = f"/api/v1/storefront/payments/{payment_id}"
+            case.assertEqual(shop.get(payment).json()["payment_status"], "CHO_HOAN_TIEN")
+        else:
+            case.assertEqual(manager.post(url, json=dict(refund, reference="UNUSED")).status_code, 409)
+            refund["method"] = "TIEN_MAT"
+            case.assertEqual(manager.post(url, json=refund).status_code, 409)  # reference used by the other order
+            refund["reference"] = "CI-REF-2"
+        with TestClient(case._staff_app("ci_manager_b", "Quản lý")) as other:
+            results = _race(lambda: manager.post(url, json=refund), lambda: other.post(url, json=refund))
+        case.assertCountEqual([r.status_code for r in results], [200, 409], [r.text for r in results])
+        if method == "VNPAY":
+            case.assertEqual(shop.get(payment).json()["status"], "refunded")
+        sales = shop_totals("sp_BaoCaoBanTheoKenh", [6, 7, 8])
+        profit = shop_totals("sp_BaoCaoLoiNhuanThucTe", [4, 6, 7])
+        case.assertEqual([a-b for a, b in zip(sales, previous_sales)], [290000, -290000, -15000])
+        case.assertEqual([a-b for a, b in zip(profit, previous_profit)], [290000, -185000, 185000])
+        detail = shop.get(purchases + "/" + code)
+        case.assertEqual(detail.json()["status"], "DA_HOAN_TIEN")
+        case.assertEqual(detail.json()["returns"]["refund"]["amount"], 305000)
+        case.assertEqual([e["status"] for e in detail.json()["status_history"]],
+                         ["CHO_DUYET_TRA", "CHO_GUI_TRA", "CHO_KIEM_NHAN", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"])
+        case.assertNotIn("Ghi chú kiểm kho riêng", detail.text)
+        case.assertNotIn("ci_manager", detail.text)
+        case.assertNotIn("items", detail.json()["returns"]["inspection"])
+        case.assertNotIn(refund["reference"], detail.text)
+        case.assertNotIn(refund["reference"], warehouse.get(orders + "/" + code).text)
+        case.assertIn(refund["reference"], manager.get(orders + "/" + code).text)
+        case.assertNotIn(code, _work(case, manager))

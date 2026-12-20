@@ -13,12 +13,13 @@ from backend.online_time import as_utc, order_date_bounds
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.storefront import get_online_db
-from backend import reservations, ghn, ghn_orders, ghn_returns, internal_shipping, order_support
+from backend import reservations, ghn, ghn_orders, ghn_returns, internal_shipping, order_support, return_settlement
 
 logger = logging.getLogger("bookstore.web.online_orders")
 router = APIRouter(prefix="/api/v1/online-orders", tags=["online-orders"])
 
 ORDER_STATUSES = {
+    *order_support.RETURN_STATUSES,
     "CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI",
     "DANG_GIAO", "DA_GIAO", "DA_HUY", "YEU_CAU_HOAN_TRA", "DA_HOAN_TAT",
 }
@@ -26,8 +27,10 @@ ORDER_STATUSES = {
 # use only the latest tracking code, including for older, non-GHN orders.
 OVERVIEW_ORDERS = """
     NULLIF(D.MADH, '') IS NOT NULL
+    AND COALESCE(Z.TRANGTHAI, '') <> 'DA_HOAN_TIEN'
     AND (
-        (D.TRANGTHAI = 'CHO_XAC_NHAN'
+        Z.TRANGTHAI IS NOT NULL
+        OR (D.TRANGTHAI = 'CHO_XAC_NHAN'
          AND D.TRANGTHAI_THANH_TOAN IN ('COD_CHO_THU', 'THANH_CONG', 'CHO_THANH_TOAN')
          AND (D.HAN_GIU IS NULL OR D.HAN_GIU > SYSUTCDATETIME()))
         OR D.TRANGTHAI = 'DA_XAC_NHAN'
@@ -240,7 +243,7 @@ def list_online_orders(
         raise HTTPException(status_code=422, detail="Ngày bắt đầu không được lớn hơn ngày kết thúc.")
     # Both the count and the page use exactly the same filters. Only managers
     # query the work view, which contains the private cancellation timestamp.
-    source = "FROM dbo.DON_HANG_ONLINE D"
+    source = "FROM dbo.DON_HANG_ONLINE D LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH"
     times, ordering = "NULL, NULL", "D.NGAYDAT DESC, D.MADH DESC"
     keyword = keyword.strip()
     lower, upper = order_date_bounds(start_date, end_date)
@@ -250,7 +253,7 @@ def list_online_orders(
         params.insert(0, queue)
         times, ordering = "Q.CHO_TU, Q.DONG_BO_LAN_CUOI", "Q.CHO_TU, D.MADH"
     filters = """
-        WHERE (? IS NULL OR D.TRANGTHAI = ?)
+        WHERE (? IS NULL OR COALESCE(Z.TRANGTHAI, D.TRANGTHAI) = ?)
           AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%'
                OR D.TEN_NGUOI_NHAN LIKE N'%' + ? + N'%'
                OR D.SDT_NGUOI_NHAN LIKE N'%' + ? + N'%')
@@ -264,7 +267,7 @@ def list_online_orders(
         cursor.execute(f"""
             SELECT
                 D.MADH, D.NGAYDAT, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN,
-                T.TONG_THANH_TOAN, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+                T.TONG_THANH_TOAN, COALESCE(Z.TRANGTHAI, D.TRANGTHAI), COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN),
                 P.PHUONG_THUC, CT.LINES, CT.ITEMS,
                 V.DON_VI_VAN_CHUYEN, V.MA_VAN_DON, V.TRANGTHAI, {times}
             {source}
@@ -320,7 +323,8 @@ def get_online_order(
         can_manage = _can_manage_all(context)
         request_time = "Y.NGAY_YEU_CAU" if can_manage else "NULL"
         cursor.execute(f"""
-            SELECT D.MADH, D.MAKH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN,
+            SELECT D.MADH, D.MAKH, D.NGAYDAT, COALESCE(Z.TRANGTHAI, D.TRANGTHAI) AS TRANGTHAI,
+                   COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN) AS TRANGTHAI_THANH_TOAN,
                    D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.EMAIL_NGUOI_NHAN,
                    DG.MATT, DG.MAPX, DG.TENTT, DG.TENPX,
                    D.DIA_CHI_GIAO_HANG, D.GHICHU,
@@ -328,6 +332,7 @@ def get_online_order(
                    T.TONG_THANH_TOAN, D.MANV_XULY, D.NGAYCAPNHAT, D.NGAY_NHAP_LAI, Y.LY_DO,
                    {request_time} AS CANCEL_REQUESTED_AT, T.MAKM, T.GIAM_VAN_CHUYEN
             FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
             LEFT JOIN dbo.YEU_CAU_HUY_DON Y ON Y.MADH = D.MADH
             JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
@@ -462,6 +467,8 @@ def get_online_order(
             or (before_pickup and not pending and selection["ready"])
             or (row.TRANGTHAI == "YEU_CAU_HOAN_TRA" and latest and latest["status"] == "DA_HOAN_VE")
         ))
+        info = order_support.return_info(cursor, row.MADH, row.TRANGTHAI, latest, items, staff=True)
+        return_settlement.add_to_order(cursor, row.MADH, info, history, staff=True, manager=can_manage)
         return {
             "header": {
                 "order_code": row.MADH, "customer_code": row.MAKH, "created_at": as_utc(row.NGAYDAT),
@@ -485,7 +492,7 @@ def get_online_order(
             "shipments": shipments, "ghn": selection,
             "internal_shipping": any(event["from_status"] is None and event["source"] == "HE_THONG"
                                      and event["updated_by"] == internal_shipping.CREATOR for event in history),
-            "returns": order_support.return_info(cursor, row.MADH, row.TRANGTHAI, latest, items, staff=True),
+            "returns": info,
             "permissions": {"can_manage": can_manage, "can_prepare": True, "can_cancel": can_cancel},
         }
     except HTTPException:
@@ -505,6 +512,26 @@ def create_order_return(
 ):
     _require_online_orders(context)
     return order_support.create_return(context.db.get_connection(), order_code, payload, idempotency_key)
+
+
+@router.post("/{order_code}/returns/inspect")
+def inspect_order_return(
+    order_code: str, payload: return_settlement.Inspection,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_online_orders(context)
+    return return_settlement.inspect(context.db.get_connection(), order_code, payload)
+
+
+@router.post("/{order_code}/returns/refund")
+def refund_order_return(
+    order_code: str, payload: return_settlement.Refund,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ Quản lý hoặc Admin được xác nhận hoàn tiền.")
+    return return_settlement.confirm_refund(context.db.get_connection(), order_code, payload)
 
 
 @router.post("/{order_code}/returns/{request_id}/review")

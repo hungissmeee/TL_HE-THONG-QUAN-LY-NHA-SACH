@@ -1,3 +1,4 @@
+import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
 import { ShopHomeBanner } from "./ShopHomeBanner";
 import { Cover, ShopBookVote } from "./ShopBookVote";
 import { VoucherShelf, usePublicVouchers, type VoucherQuote } from "./VoucherShelf";
@@ -178,6 +179,7 @@ const orderStatusOptions=[
   ["DA_HUY","Đã hủy"],
   ["YEU_CAU_HOAN_TRA","Chờ kiểm nhận hàng hoàn"],
   ["DA_HOAN_TAT","Hoàn tất"],
+  ...Object.entries(returnStatuses),
 ] as const;
 const emptyAddress:AddressForm={
   full_name:"",phone:"",
@@ -191,6 +193,7 @@ const dateTime=(v:string|null|undefined)=>{
   return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",dateStyle:"medium",timeStyle:"short"}).format(d);
 };
 const labels:Record<string,string>={
+  ...returnEvents, ...returnStatuses,
   CHO_XAC_NHAN:"Chờ xác nhận",DA_XAC_NHAN:"Đã xác nhận",DANG_CHUAN_BI:"Đang chuẩn bị",
   DANG_GIAO:"Đang giao",DA_GIAO:"Đã giao",DA_HUY:"Đã hủy",YEU_CAU_HOAN_TRA:"Chờ kiểm nhận hàng hoàn",
   DA_HOAN_TAT:"Hoàn tất",CHUA_THANH_TOAN:"Chưa thanh toán",CHO_THANH_TOAN:"Chờ thanh toán",
@@ -592,7 +595,7 @@ function OrderCard({order,onContact}:{order:OrderSummary;onContact:()=>void}){
   const [adding,setAdding]=useState(false);
   const [error,setError]=useState("");
   const status=customerOrderStatus(order);
-  const delivered=order.status==="DA_GIAO"||order.status==="DA_HOAN_TAT";
+  const delivered=order.status==="DA_GIAO"||order.status==="DA_HOAN_TAT"||isReturning(order.status);
   const detailUrl="/orders/"+encodeURIComponent(order.order_code);
   async function buyAgain(){
     setAdding(true);
@@ -613,7 +616,7 @@ function OrderCard({order,onContact}:{order:OrderSummary;onContact:()=>void}){
         <Store size={17}/><b>Nhà sách Lạc Việt</b><a href="/">Xem shop</a>
       </div>
       <div className="purchase-state">
-        {order.shipment_status&&order.shipment_status!==status&&
+        {!isReturning(status)&&order.shipment_status&&order.shipment_status!==status&&
           <span><Truck size={17}/>{shipmentLabel(order.shipment_status,order.ghn_status)}</span>}
         <strong>{statusLabel(status)}</strong>
       </div>
@@ -739,7 +742,7 @@ function OrderView({
               {timelineEvents.length?<ol className="delivery-timeline">
                 {timelineEvents.map((event,i)=><li className="delivery-timeline-event" key={event.key}>
                   <span className={"delivery-event-dot "+(i===0?"is-latest ":"")+(event.kind==="shipment"?"is-shipment":"is-order")}>
-                    {event.status==="GIAO_THANH_CONG"||event.status==="DA_HOAN_TAT"
+                    {event.status==="GIAO_THANH_CONG"||event.status==="DA_HOAN_TAT"||event.status==="DA_HOAN_TIEN"
                       ?<Check size={12}/>
                       :event.kind==="shipment"?<Truck size={12}/>:<Package size={12}/>}
                   </span>
@@ -755,8 +758,6 @@ function OrderView({
               {order.status==="DA_GIAO"&&<p className="delivery-completion-note">Bạn có thể chủ động bấm Hoàn tất đơn sau khi đã nhận đủ hàng. Nếu chưa thao tác, hệ thống sẽ tự động hoàn tất sau 24 giờ kể từ thời điểm giao thành công.</p>}
             </div>
           </div>
-      </section>
-      <div className="order-detail-main">
         {order.returns && <section className="order-support">
           <ReturnHistory info={order.returns} products={order.items} delivery={record =>
             onRefresh && canSelfShip(record) && (selfShipment === record.id
@@ -773,6 +774,8 @@ function OrderView({
                 </div>)
           }/>
         </section>}
+      </section>
+      <div className="order-detail-main">
         {!order.returns && ["DA_GIAO","DA_HOAN_TAT"].includes(order.status) &&
           <section className="order-support">Để được hỗ trợ trả hàng, vui lòng liên hệ nhân viên và cung cấp mã đơn {order.order_code}.</section>}
         <section className="order-panel"><h2>Sản phẩm đã đặt</h2>
@@ -1117,7 +1120,7 @@ function StorefrontApp(){
   useEffect(()=>{
     if(page!=="order"||!orderKey||!order||busy||refreshingOrder||loading||
         (!["CHO_XAC_NHAN","DA_XAC_NHAN","DANG_CHUAN_BI","DANG_GIAO","YEU_CAU_HOAN_TRA"].includes(order.status)
-          && !order.returns?.requests.some(r=>r.status==="CHO_NHAN_HANG"&&!r.handoff?.received_at&&r.pickup?.ghn_status!=="delivered")))return;
+          && !(isReturning(order.status)&&order.status!=="DA_HOAN_TIEN")))return;
     const controller=new AbortController();
     const timer=window.setInterval(async()=>{
       if(document.hidden)return;
@@ -2103,7 +2106,7 @@ function StorefrontApp(){
             "Đang xác nhận thanh toán"}</b>
           <span>
             {paymentResult?.payment_status==="CHO_HOAN_TIEN"
-              ? "VNPay đã ghi nhận thanh toán nhưng đơn đã hủy. Cửa hàng sẽ đối soát và hoàn tiền. Bạn không cần thanh toán lại."
+              ? "Nhà sách đang đối soát khoản đã thanh toán qua VNPay để hoàn tiền cho bạn. Bạn không cần thanh toán lại."
               : paymentResult?.status==="success"
               ? "VNPay đã được máy chủ xác nhận. Đơn hàng "+paymentResult.order_code+" đã ghi nhận thanh toán."
               : paymentResult?.status==="failed"

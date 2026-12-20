@@ -19,11 +19,11 @@ Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày 
 
 | Mẫu | Cách đối chiếu |
 | --- | --- |
-| Doanh số theo kênh | Quầy theo ngày bán và ngày lập phiếu hoàn. Shop theo ngày giao thành công trên vận đơn mới nhất của đơn đã giao hoặc hoàn tất. Tính tiền hàng sau giảm. Phí khách trả và COD được trình bày riêng. |
+| Doanh số theo kênh | Quầy theo ngày bán và ngày lập phiếu hoàn. Shop theo ngày giao thành công trên vận đơn mới nhất của đơn đã giao hoặc hoàn tất. Khi đã hoàn tiền sau giao, trừ tiền hàng sau giảm và giảm riêng phần phí giao khách đã trả vào ngày hoàn. COD phản ánh khoản thu ban đầu. |
 | Sản phẩm bán chạy | Xếp theo lượng bán gộp của cả hai kênh, trước trả hàng. Tiền hàng trước giảm và chưa tính phí giao. |
 | Chi tiết đơn Shop đã giao | Một dòng mỗi đơn. COD gồm cả phí giao. Hai cột COD phản ánh tình trạng đối soát hiện tại của đơn giao trong kỳ. Không cộng COD lần nữa vào doanh số. |
 | Đơn hủy và hoàn tiền | Chọn theo mốc hủy trong lịch sử đơn. Hiển thị tình trạng nhập lại và số tiền chờ hoàn hoặc đã hoàn toàn đơn đến thời điểm xem. Đơn hủy chưa giao không phát sinh doanh số. |
-| Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Yêu cầu chưa phải biên bản nhận hàng hay chứng từ hoàn tiền. |
+| Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Trạng thái theo tiến độ hiện tại của đơn hoặc quyết định từ chối từng phiếu. |
 | Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một mã. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
 
 Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao 15.000 đ. Doanh số là 190.000 đ. Nếu khách thanh toán COD, số cần đối soát là 205.000 đ. Chuyển từ chờ đối soát sang đã đối soát giữ nguyên doanh số.
@@ -43,7 +43,7 @@ Mẫu **Hiệu quả voucher Shop** dùng giá vốn đã lưu khi xuất kho ch
 
 Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định tính sức bán trong 30 ngày trọn vẹn đến hết hôm qua, dự trữ 14 ngày và dự phòng 2 đơn vị mỗi mặt hàng. Cả ba tham số đều chỉnh được.
 
-1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop trong kỳ.
+1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop rồi trừ số đã kiểm nhận trả trong kỳ, kể cả hàng hỏng.
 2. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu lượng bán ròng âm, chỉ lấy dự phòng.
 3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho Shop. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
 
@@ -54,7 +54,7 @@ Ví dụ, bán ròng 30 cuốn trong 30 ngày thì mục tiêu là 16 cuốn. Kh
 Chọn **Báo cáo doanh thu → Lợi nhuận thực tế theo kênh**. Xem theo ngày, tháng hoặc năm. **Lợi nhuận gộp hàng hóa** bằng tiền hàng trừ giảm giá, hoàn tiền, giá vốn sau điều chỉnh và tổn thất hàng hỏng. Biên gộp tính trên doanh thu sau hoàn khi doanh thu dương. Số liệu chưa tách VAT và chưa trừ vận chuyển, lương, tiền thuê hay các chi phí vận hành khác.
 
 - Tại quầy, dùng giá vốn trên dòng hóa đơn. Ghi nhận hoàn tiền và điều chỉnh giá vốn theo ngày lập phiếu. Hàng hỏng được tính tổn thất một lần.
-- Shop ghi nhận khi giao thành công, dùng giá vốn lúc xuất kho. Yêu cầu trả hàng chưa phải chứng từ hoàn. Phí giao, tiền thu hộ và các đơn hủy trước giao không làm tăng doanh số.
+- Shop ghi nhận khi giao thành công, dùng giá vốn lúc xuất kho. Khi kiểm nhận hàng trả, đảo giá vốn đã xuất và ghi tổn thất phần hỏng. Trừ tiền hàng sau giảm trong kỳ ghi nhận hoàn tiền. Phí giao, tiền thu hộ và các đơn hủy trước giao không làm tăng doanh số.
 - Khi thiếu giá vốn xuất kho, báo cáo hiển thị số dòng thiếu và để trống các giá trị chưa xác định, kể cả tổng giá vốn và lợi nhuận trong Excel.
 
 ## Đọc và xuất số liệu

@@ -122,6 +122,7 @@ def complete_delivered_online_orders(
                 D.MADH
             FROM dbo.DON_HANG_ONLINE AS D WITH (UPDLOCK, HOLDLOCK, ROWLOCK)
             WHERE D.TRANGTHAI = 'DA_GIAO'
+              AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH=D.MADH)
               AND EXISTS (
                   SELECT 1
                   FROM dbo.VAN_DON AS V WITH (UPDLOCK, HOLDLOCK)
@@ -142,6 +143,7 @@ def complete_delivered_online_orders(
                     NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = ?
                   AND TRANGTHAI = 'DA_GIAO'
+                  AND NOT EXISTS (SELECT 1 FROM dbo.vw_TrangThaiTraOnline Z WHERE Z.MADH=dbo.DON_HANG_ONLINE.MADH)
                   AND EXISTS (
                       SELECT 1
                       FROM dbo.VAN_DON AS V

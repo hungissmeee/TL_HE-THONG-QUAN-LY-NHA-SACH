@@ -5,9 +5,11 @@ import {
 } from "lucide-react";
 import { apiRequest } from "./api";
 import type { OrderFilter } from "./OnlineOrdersPage";
+import { returnStatuses } from "./returnStatus";
 import "./overview.css";
 
 const orderLabels = {
+  ...returnStatuses,
   CHO_XAC_NHAN: "Chờ xác nhận",
   DA_XAC_NHAN: "Cần chuẩn bị",
   DANG_CHUAN_BI: "Đang chuẩn bị",
@@ -122,7 +124,7 @@ function WorkPanel({ work, loading, page, select, openOrders }: Pick<Props, "ope
       )}
     </div>
     <p>{group === "confirm" ? "Đơn COD và đơn đã thanh toán, xếp từ mới đến cũ."
-      : "Đơn chưa giao xong hoặc đang chờ khách xác nhận đã nhận hàng."}</p>
+      : "Đơn đang giao, chờ xác nhận đã nhận hàng hoặc đang xử lý trả hàng."}</p>
     {loading ? <p role="status">Đang tải đơn hàng…</p> : !items.length ?
       <p role="status">{group === "confirm" ? "Không có đơn cần xác nhận." : "Không còn đơn đang xử lý."}</p> :
       <div className="overview-tasks">

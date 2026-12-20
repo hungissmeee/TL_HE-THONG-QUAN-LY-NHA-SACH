@@ -31,7 +31,8 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend import storefront_catalog, reservations, ghn, ghn_orders, ghn_returns, internal_shipping, order_support
+from backend import (storefront_catalog, reservations, ghn, ghn_orders, ghn_returns, internal_shipping,
+                     order_support, return_settlement)
 from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
@@ -1779,6 +1780,7 @@ def list_customer_orders(
 ):
     customer_code = _require_customer_code(session)
     allowed_statuses = {
+        *order_support.RETURN_STATUSES,
         "CHO_XAC_NHAN", "DA_XAC_NHAN", "DANG_CHUAN_BI",
         "DANG_GIAO", "DA_GIAO", "DA_HUY",
         "YEU_CAU_HOAN_TRA", "DA_HOAN_TAT",
@@ -1793,10 +1795,12 @@ def list_customer_orders(
         # split between pages and the list needs no per-order detail requests.
         cursor.execute("""
             WITH OrderPage AS (
-                SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN
+                SELECT D.MADH, D.NGAYDAT, COALESCE(Z.TRANGTHAI, D.TRANGTHAI) AS TRANGTHAI,
+                       COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN) AS TRANGTHAI_THANH_TOAN
                 FROM dbo.DON_HANG_ONLINE D
+                LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
                 WHERE D.MAKH = ?
-                  AND (? IS NULL OR D.TRANGTHAI = ?)
+                  AND (? IS NULL OR COALESCE(Z.TRANGTHAI, D.TRANGTHAI) = ?)
                   AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%')
                 ORDER BY D.NGAYDAT DESC, D.MADH DESC
                 OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
@@ -1858,10 +1862,11 @@ def list_customer_orders(
 
         cursor.execute("""
             SELECT COUNT_BIG(*)
-            FROM dbo.DON_HANG_ONLINE
-            WHERE MAKH = ?
-              AND (? IS NULL OR TRANGTHAI = ?)
-              AND (? = N'' OR MADH LIKE N'%' + ? + N'%');
+            FROM dbo.DON_HANG_ONLINE D
+            LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
+            WHERE D.MAKH = ?
+              AND (? IS NULL OR COALESCE(Z.TRANGTHAI, D.TRANGTHAI) = ?)
+              AND (? = N'' OR D.MADH LIKE N'%' + ? + N'%');
         """, customer_code, status, status, keyword, keyword)
         total = int(cursor.fetchone()[0])
 
@@ -1952,14 +1957,15 @@ def _safe_tracking_url(value) -> str | None:
 
 # Account and guest lookup use the same order snapshot, with separate access checks.
 _STORE_ORDER_HEADER = """
-    SELECT D.MADH, D.NGAYDAT, D.TRANGTHAI,
-           D.TRANGTHAI_THANH_TOAN, T.TIEN_HANG, T.TIEN_GIAM,
+    SELECT D.MADH, D.NGAYDAT, COALESCE(Z.TRANGTHAI, D.TRANGTHAI) AS TRANGTHAI,
+           COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN) AS TRANGTHAI_THANH_TOAN, T.TIEN_HANG, T.TIEN_GIAM,
            D.PHI_VAN_CHUYEN, T.TONG_THANH_TOAN,
            D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, DG.TENTT,
            DG.TENPX, D.DIA_CHI_GIAO_HANG,
            D.GHICHU, P.PHUONG_THUC,
            DG.MATT, DG.MAPX, H.LY_DO, D.MAKH, T.MAKM, T.GIAM_VAN_CHUYEN
     FROM dbo.DON_HANG_ONLINE D
+    LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
     LEFT JOIN dbo.vw_LyDoHuyDon H ON H.MADH = D.MADH
     JOIN dbo.vw_DiaGioiDonHang DG ON DG.MAPX = D.MAPX
     LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
@@ -2179,15 +2185,18 @@ def complete_customer_order(
         if not lock_order_completion(cursor, sweep=False):
             raise HTTPException(409, "Hệ thống đang hoàn tất đơn hàng. Vui lòng tải lại trạng thái đơn.")
         cursor.execute("""
-            SELECT TRANGTHAI
-            FROM dbo.DON_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
-            WHERE MADH = ? AND MAKH = ?;
+            SELECT COALESCE(Z.TRANGTHAI, D.TRANGTHAI)
+            FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
+            LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH
+            WHERE D.MADH = ? AND D.MAKH = ?;
         """, order_code, customer_code)
         order = cursor.fetchone()
         if order is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
 
         current_status = str(order[0])
+        if current_status in order_support.RETURN_STATUSES:
+            raise HTTPException(409, "Đơn có yêu cầu trả hàng, không thể xác nhận hoàn tất.")
         if current_status == "DA_HOAN_TAT":
             connection.commit()
             return {
@@ -2277,6 +2286,7 @@ def get_store_order(
         if session.get("customer_code") and row.MAKH == session["customer_code"]:
             result["returns"] = order_support.return_info(
                 cursor, row.MADH, row.TRANGTHAI, result["tracking"], result["items"], staff=False)
+            return_settlement.add_to_order(cursor, row.MADH, result["returns"], result["status_history"])
         return result
     finally:
         cursor.close()
@@ -2473,10 +2483,11 @@ def get_customer_payment_status(
     cursor = connection.cursor()
     try:
         cursor.execute(f"""
-            SELECT P.MATT, P.MADH, P.PHUONG_THUC, P.TRANGTHAI,
-                   D.TRANGTHAI_THANH_TOAN
+            SELECT P.MATT, P.MADH, P.PHUONG_THUC, COALESCE(Z.THANH_TOAN, P.TRANGTHAI),
+                   COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN)
             FROM dbo.GIAO_DICH_THANH_TOAN P
             INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = P.MADH
+            LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH AND P.TRANGTHAI='THANH_CONG'
             WHERE P.MATT = ? AND {_ORDER_OWNER};
         """, transaction_ref, *_order_owner(session))
         row = cursor.fetchone()

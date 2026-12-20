@@ -16,13 +16,13 @@ Chọn **Tắt giao nội bộ** để đơn mới trở lại GHN. Đơn đã �
 
 ### Mô phỏng trả hàng nội bộ
 
-Mở đơn có mã giao `NB-<mã đơn>` đã giao thành công, lập phiếu **Trả hàng sau giao** và duyệt phiếu. Mỗi phiếu chỉ chọn một cách trả. Để thử cả ba cách, dùng ba phiếu với số lượng hàng được trả còn đủ.
+Mở đơn có mã giao `NB-<mã đơn>` đã giao thành công, chọn **Lập phiếu trả hàng**, gửi duyệt và duyệt toàn bộ đơn. Để thử cả ba cách, dùng ba đơn khác nhau.
 
 * **Tạo vận đơn ngược** mở bản xem trước chuyến từ địa chỉ khách về kho. Cước mô phỏng bằng phí nội bộ của lượt giao đi trước giảm giá, nhà sách trả, COD 0 đ. Chọn **Xác nhận tạo vận đơn nội bộ** để cấp mã `NB-TRA-<mã đơn>-<mã phiếu>`. Nhân viên lần lượt bấm **Đã lấy hàng từ khách** → **Bắt đầu giao về kho** → **Đã nhận tại kho**. Trước khi lấy, có thể chọn **Hủy lấy hàng** để chuyển sang tự gửi hoặc nhận tại quầy.
 * **Khách tự gửi** điền sẵn đơn vị và mã mẫu `NB-GUI-<mã phiếu>`. Nhân viên hoặc chủ đơn trên Shop có thể sửa rồi xác nhận. Nhân viên bấm **Nhận kiện khách gửi** khi mô phỏng hàng về.
 * **Nhận tại quầy** chỉ cần xác nhận đã nhận hàng trực tiếp.
 
-Cả ba cách đều dừng ở **Chờ kiểm nhận**. BookHub không gọi GHN cho các lượt mô phỏng, không tự nhập kho hay hoàn tiền. Đơn nội bộ vẫn dùng phương thức này sau khi tắt công tắc. Đơn giao bằng GHN và yêu cầu đã gửi tới GHN từ trước vẫn theo GHN. Sau khi cập nhật, khởi động lại cả Admin, Shop và tiến trình đồng bộ bằng `start.ps1`. Nếu đã nâng cấp phần vận đơn ngược thì không cần chạy thêm SQL.
+Cả ba cách đều dẫn tới **Chờ kiểm nhận hàng trả**. Bấm **Kiểm nhận và nhập kho**, khai số hỏng và xác nhận đã nhận đủ. Nếu cần, chọn **Xác nhận đã thu COD**. Quản lý hoặc Admin chọn **Mô phỏng hoàn tiền**, kiểm tra mã mẫu rồi xác nhận. Thao tác cập nhật tồn và báo cáo trong CSDL thử nghiệm, không gọi GHN lấy hàng hay chuyển tiền thật. Đơn nội bộ vẫn dùng phương thức này sau khi tắt công tắc. Đơn giao bằng GHN và yêu cầu đã gửi tới GHN từ trước vẫn theo GHN. Với CSDL cũ, hãy [nâng cấp phần kiểm nhận và hoàn tiền](ONLINE_DATABASE_SETUP.md#trả-hàng) kể cả khi đã cài vận đơn ngược. Sau đó khởi động lại Admin, Shop và tiến trình đồng bộ bằng `start.ps1`.
 
 ## Danh mục địa chỉ giao hàng hai cấp
 
@@ -186,16 +186,13 @@ Trong **Đơn hàng online**, Quản lý và Admin chọn một nhóm ở ô **T
 | Nhóm | Thời gian chờ và cách xử lý |
 | --- | --- |
 | Giao thất bại, chờ xử lý | Đối chiếu các đơn GHN báo `delivery_fail` hoặc `waiting_to_return`. Xác minh khách có từ chối nhận hay còn chờ giao. |
-| Chờ duyệt trả hàng | Quản lý hoặc Admin xét phiếu đã lập cho đơn giao thành công. |
-| Đã duyệt, chờ gửi trả | Chọn cách gửi hoặc tra lại mã lấy hàng nếu đã yêu cầu GHN. |
-| Chờ nhận kiện khách tự gửi | Đối chiếu hãng vận chuyển và mã khách cung cấp. Xác nhận khi hàng thực sự về kho. |
 | Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
 | Đã xuất kho, thiếu mã vận đơn | Kiểm tra mã GHN trước khi bàn giao hoặc cấp mã. |
 | COD chưa đối soát | Đơn đã giao hoặc hoàn tất còn chờ thu COD. Đối chiếu chứng từ trước khi xác nhận. |
 | Chờ kiểm nhận và nhập lại | Tính từ khi vận đơn chuyển sang đã hoàn về, gồm cả hủy trước lấy hàng đã xuất kho. Sau khi chốt hủy và kiểm đếm thực tế, Quản lý hoặc Admin mở chi tiết đơn, chọn **Kiểm nhận và nhập lại kho** và nhập mã biên bản. Chỉ ghi nhận khi toàn bộ hàng có thể bán lại. |
 | Chờ hoàn tiền | Tính từ khi giao dịch chuyển sang chờ hoàn, kể cả IPN đến muộn. Chỉ xác nhận khi đã hoàn đủ tiền và có chứng từ. |
 
-Đơn có thể cùng lúc chờ kiểm nhận và chờ hoàn tiền. Đối soát một việc không làm mất việc còn lại. Nếu dữ liệu cũ thiếu lịch sử, hệ thống dùng mốc cập nhật đơn hoặc ngày đặt để xếp thứ tự.
+Lọc các bước trả hàng sau giao bằng **Trạng thái đơn hàng**. Nhóm kiểm nhận và nhóm hoàn tiền cũng hiển thị đơn trả sau giao khi đến bước tương ứng. Riêng đơn hủy có thể cùng lúc chờ kiểm nhận và chờ hoàn tiền. Đối soát một việc không làm mất việc còn lại. Nếu dữ liệu cũ thiếu lịch sử, hệ thống dùng mốc cập nhật đơn hoặc ngày đặt để xếp thứ tự.
 
 **Đồng bộ GHN gần nhất** là lúc BookHub lưu kết quả tra cứu hợp lệ, kể cả khi trạng thái giữ nguyên. Tra cứu lỗi, sai vận đơn hoặc trả về dữ liệu cũ hơn không làm mới mốc này. Khi GHN từ chối hủy rõ ràng và đơn còn chờ lấy hàng, chi tiết đơn hiển thị thời điểm từ chối cho Quản lý và Admin. Kiểm tra lại với GHN trước khi quyết định xử lý tiếp.
 
@@ -246,25 +243,57 @@ BookHub tra lại chi tiết trước khi gửi. Nếu GHN đã đổi trạng t
 
 ## Trả hàng online
 
-Vào **Admin → Bán hàng → Đơn hàng online**. Với CSDL đang dùng, chạy [bản nâng cấp trả hàng](ONLINE_DATABASE_SETUP.md#trả-hàng) trước khi cập nhật ứng dụng.
+Mở **Admin → Bán hàng → Đơn hàng online**. Dùng bộ lọc **Trạng thái đơn hàng** để tìm đơn đang trả. Khách đăng nhập xem tiến độ tại **Đơn hàng của tôi → Xem chi tiết**. Lịch sử giao ban đầu vẫn còn trên đơn.
+
+| Tình huống | Cách xử lý |
+|---|---|
+| Khách chưa nhận, bưu tá còn giữ kiện | Theo dõi hoàn về trên vận đơn giao đi. |
+| Khách đã nhận rồi muốn trả | Trả toàn bộ đơn. Nhà sách hoàn đủ tiền thực thu sau khi nhận đủ hàng, kể cả hàng hỏng. |
+| Khách muốn lấy sản phẩm khác | Xử lý trả và hoàn tiền. Khách đặt đơn mới hoặc chọn **Mua lại** rồi chỉnh giỏ hàng. BookHub chưa liên kết đơn thay thế hay tự tính chênh lệch. |
 
 ### Khách không nhận hàng
 
-Nếu khách từ chối, chọn **Giao thất bại, chờ xử lý**. Đối chiếu lý do với khách hoặc GHN. Một lần giao không thành công có thể do khách tạm vắng. Khi đã xác minh và thao tác khả dụng, Quản lý hoặc Admin chọn **Yêu cầu GHN trả hàng** trên vận đơn giao đi. GHN cũng có thể chủ động hoàn kiện. Nếu đã ở `return`, chỉ cần đồng bộ hành trình. Khi GHN xác nhận `returned`, kiểm tra kiện thực nhận rồi chốt hủy với lý do phù hợp, chẳng hạn **Khách không nhận hàng**. Kiểm nhận để nhập lại hàng và đối soát tiền là hai bước riêng.
+1. GHN báo `delivery_fail` hoặc `waiting_to_return`. BookHub cập nhật qua webhook hoặc tiến trình đồng bộ, mặc định mỗi 60 giây khi tiến trình đang chạy. Vào **Việc cần xử lý → Giao thất bại, chờ xử lý**. Xác minh với khách hoặc GHN, vì khách có thể chỉ tạm vắng.
+2. Nếu khách từ chối, Quản lý hoặc Admin chọn **Yêu cầu GHN trả hàng** trên vận đơn gốc khi GHN cho phép. Nếu GHN đã bắt đầu hoàn, chỉ cần theo dõi. Tránh tạo thêm chuyến lấy hàng.
+3. Khi vận đơn gốc báo `returned`, đơn hiện **Chờ kiểm nhận hàng hoàn**. Kiểm tra kiện thực nhận, chọn **Hủy đơn hàng**, ghi lý do, chẳng hạn *Khách không nhận hàng*. Đơn chuyển sang **Đã hủy**.
+4. Với hàng đã xuất, Quản lý hoặc Admin chọn **Kiểm nhận và nhập lại kho** một lần khi đủ toàn bộ hàng có thể bán lại, nhập mã biên bản. Nếu thiếu hoặc hỏng, giữ lại để đối chiếu với bên vận chuyển trước khi chốt nhập.
+5. COD chưa thu thì không có tiền phải hoàn. Nếu VNPay đã thu, hoàn tiền qua kênh thực tế, kiểm tra chứng từ rồi chọn **Xác nhận đã hoàn tiền**. Nhập kho và đối soát tiền của đơn hủy là hai thao tác độc lập.
 
 ### Khách đã nhận hàng
 
-Vận đơn ngược là một chuyến mới từ địa chỉ khách về kho nhà sách. Để thử cả ba cách trả trên đơn giao nội bộ, xem [Mô phỏng trả hàng nội bộ](#mô-phỏng-trả-hàng-nội-bộ).
+**Tiếp nhận.** Khách gửi mã đơn và lý do qua **Liên hệ nhân viên**, điện thoại hoặc trực tiếp. Tin nhắn không tự tạo phiếu. Nhân viên kho, Quản lý hoặc Admin xác minh chủ đơn, mở chi tiết đơn, chọn **Lập phiếu trả hàng**, nhập kênh và lý do rồi **Gửi duyệt**. Kênh Chat cần có tin của chủ đơn từ lúc đặt. Khách vãng lai có thể liên hệ qua điện thoại hoặc tại quầy.
 
-[API trả hàng](https://developer.ghn.vn/vi/docs/order/return) chỉ xử lý kiện còn ở GHN. [Trạng thái delivered](https://developer.ghn.vn/vi/docs/master-data/order-status) đã kết thúc vận đơn giao đi. Nhân viên lập phiếu trong **Trả hàng sau giao**, chọn đúng món và số lượng. Sau khi Quản lý hoặc Admin duyệt, thống nhất với khách một trong các cách sau.
+**Điều kiện.** Đơn ở **Đã giao** hoặc **Hoàn tất**, có vận đơn mới nhất giao thành công và còn hạn. Mặc định 7 ngày tính từ lúc giao thành công, cấu hình bằng `BOOKSTORE_RETURN_WINDOW_DAYS`. Tự hoàn tất sau 24 giờ không đặt lại hạn. Mỗi đơn chỉ có một yêu cầu đang xử lý, đủ tất cả sản phẩm và số lượng đã giao. Phiếu đã lập đúng hạn vẫn được xử lý sau khi hết hạn.
 
-* **Tạo vận đơn ngược** mở bản xem trước. Kiểm tra tên, điện thoại và địa chỉ khách trên đơn gốc, kho nhận theo Shop ID đang hoạt động, kiện hàng và cước dự kiến. Chỉ xác nhận khi khách đồng ý và địa chỉ còn đúng. GHN production sẽ nhận yêu cầu lấy hàng thật. Shop là bên nhận trả phí (`payment_type_id=2`), COD bằng 0. Mỗi phiếu có một mã đối tác `BHR-<mã đơn>-<mã phiếu>`. Cước thực tế lưu riêng. Chủ đơn xem mã và tiến trình trong Shop. Nhân viên có thể bấm **Đồng bộ vận đơn ngược**.
-* **Khách tự gửi**. Thống nhất địa chỉ trả hàng với khách qua kênh hỗ trợ. Sau khi giao kiện cho hãng, chủ đơn đăng nhập Shop, mở chi tiết đơn và chọn **Tôi đã tự gửi hàng** để nhập tên hãng và mã gửi. Nhân viên có thể nhập thay khách đã xác minh. Đây là thông tin do người gửi cung cấp. Chỉ khi nhận đúng kiện, nhân viên mới bấm **Nhận kiện khách gửi** và xác nhận.
-* **Nhận tại quầy** khi khách trực tiếp mang hàng về. Nhân viên xác nhận đã cầm kiện. Cả hai cách tự trả đều không đặt lấy hàng với GHN.
+**Xét duyệt.** Quản lý hoặc Admin lọc **Chờ duyệt trả hàng** và chọn **Duyệt phiếu** hoặc **Từ chối**. Nếu từ chối, phải ghi lý do cho khách. Đơn trở về trạng thái giao trước đó và có thể lập lại nếu còn hạn. Khi đang trả, khách và tác vụ 24 giờ đều không thể chốt hoàn tất đơn.
 
-Nếu mất phản hồi, mở lại đơn và chọn **Kiểm tra mã GHN** trên phiếu để tra cứu theo mã đối tác. Đừng chuyển sang tự gửi khi còn chờ xác minh. Chỉ sau khi đối chiếu với GHN và biết chưa cấp mã, có thể xem lại yêu cầu rồi gửi lại sau 60 giây với cùng thông tin. Khi GHN đã xác nhận hủy lấy hoặc trả kiện về khách, khách có thể tự gửi hoặc mang tới quầy.
+| Trạng thái đơn | Thao tác tiếp theo |
+|---|---|
+| Chờ duyệt trả hàng | Quản lý hoặc Admin xét yêu cầu cho toàn bộ đơn. |
+| Chờ gửi trả hàng | Thống nhất cách trả với khách. |
+| Đang trả hàng | Theo dõi chuyến lấy hàng hoặc kiện khách tự gửi. |
+| Chờ kiểm nhận hàng trả | Đối chiếu hàng thực nhận với toàn bộ đơn gốc. |
+| Chờ đối soát COD để hoàn tiền | Chỉ xuất hiện khi chưa xác nhận thu COD. Quản lý hoặc Admin kiểm tra tiền thu hộ rồi chọn **Xác nhận đã thu COD**. |
+| Chờ hoàn tiền | Quản lý hoặc Admin hoàn tiền thực tế, đối chiếu và lưu chứng từ. |
+| Đã hoàn tiền | Đơn kết thúc. Khách xem số tiền, phương thức và thời điểm hoàn. |
 
-Khi hàng về, phiếu hiển thị **Chờ kiểm nhận**. Vận đơn giao đi, số tiền đã thanh toán và tồn kho giữ nguyên. Việc kiểm tra từng món, nhập kho và hoàn tiền sau giao cần xử lý riêng.
+#### Ba cách nhận hàng
+
+- **Tạo vận đơn ngược** tạo chuyến mới từ địa chỉ khách trên đơn gốc về kho của Shop ID. [API trả hàng GHN](https://developer.ghn.vn/vi/docs/order/return) áp dụng cho kiện còn ở GHN. Khi đã [giao thành công](https://developer.ghn.vn/vi/docs/master-data/order-status), vận đơn giao đi đã kết thúc. Lần bấm đầu chỉ xem thông tin hai đầu, kiện hàng và cước dự kiến. Kiểm tra và xác nhận để đặt lấy hàng. Trên production, xác nhận sẽ đặt chuyến thật. Nhà sách chịu cước chiều về, COD bằng 0. Chủ đơn xem mã trên Shop. Nhân viên có thể chọn **Đồng bộ vận đơn ngược**. Khi chuyến về báo `delivered`, đơn chờ kiểm nhận.
+- **Khách tự gửi**. Thống nhất địa chỉ nhận với khách. Sau khi giao kiện cho hãng, chủ đơn chọn **Tôi đã tự gửi hàng** trên Shop, nhập tên hãng và mã gửi. Nhân viên cũng có thể nhập thay. Mã này do người gửi cung cấp. Khi nhận đúng kiện, nhân viên chọn **Nhận kiện khách gửi** và xác nhận.
+- **Nhận tại quầy**. Khi khách mang đủ hàng của đơn online tới nhà sách, nhân viên chọn **Nhận tại quầy → Xác nhận đã nhận** ngay trong đơn online. Hai cách tự trả đều không tạo chuyến GHN.
+
+Nếu mất phản hồi khi tạo chuyến, dùng **Kiểm tra mã GHN** để tra theo mã đối tác `BHR-<mã đơn>-<mã phiếu>`. Chỉ gửi lại cùng yêu cầu sau 60 giây nếu đã đối chiếu với GHN và biết chưa cấp mã. Khi còn chờ xác minh, không chuyển sang tự gửi. Nếu chuyến ngược bị hủy hoặc GHN trả lại kiện cho khách, có thể chuyển sang tự gửi hoặc mang tới quầy. Nếu thất lạc hoặc có sự cố, đối chiếu với GHN trước khi xử lý tiếp.
+
+#### Kiểm nhận, nhập kho và hoàn tiền
+
+1. **Nhận kiện** chỉ cập nhật tiến độ. Với đơn cũ có nhiều phiếu, phải xử lý xong các phiếu chờ duyệt và nhận đủ các kiện đã duyệt. Nếu thiếu hàng so với đơn gốc, giữ nguyên bước kiểm nhận và liên hệ khách để nhận bổ sung.
+2. **Kiểm nhận và nhập kho** dành cho Nhân viên kho, Quản lý hoặc Admin. Kiểm đủ đơn, nhập số hỏng từng dòng, xem số nhập lại, đánh dấu xác nhận rồi chọn **Xác nhận kiểm nhận**. Kho chỉ cộng phần bán được và cập nhật giá vốn, thẻ kho. Hàng hỏng tính vào tổn thất. Biên bản chỉ ghi một lần cho mỗi đơn.
+3. **Đối soát** đúng khoản đã thu. Tiền hoàn bằng tiền hàng sau giảm cộng phí giao ban đầu đã thu. Không trừ giá hàng hỏng hay cước vận đơn ngược. Với COD, chờ xác nhận đã thu. Với VNPay, cần giao dịch thành công khớp tổng thanh toán.
+4. **Ghi nhận hoàn tiền** dành cho Quản lý hoặc Admin. Chuyển tiền, trả tiền mặt hoặc hoàn qua VNPay cho giao dịch VNPay trước. Chọn phương thức, nhập mã chứng từ chưa dùng, đánh dấu đã hoàn đủ và bấm **Xác nhận hoàn tiền**. BookHub chỉ ghi nhận kết quả, không gọi ngân hàng hay VNPay để chuyển tiền. Nếu mất phản hồi, kiểm tra lại chi tiết đơn và chứng từ trước khi thao tác tiếp.
+5. **Đã hoàn tiền** kết thúc quy trình. Không thể nhập kho hoặc ghi nhận hoàn lần hai. Shop không hiển thị ghi chú kho, mã nhân viên hay mã chứng từ nội bộ.
+
+**Ví dụ.** Đơn 3 cuốn giá 150.000 đồng/cuốn, không có giảm giá, phí giao đã thu 24.000 đồng. Khách trả đủ 3 cuốn, trong đó 1 cuốn hỏng. Kho cộng 2 cuốn, khách nhận lại **474.000 đồng**. Nếu cả 3 cuốn đều hỏng, kho cộng 0 và số tiền hoàn vẫn là **474.000 đồng**.
 
 ## Thông số và giới hạn
 

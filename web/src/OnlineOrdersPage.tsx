@@ -12,15 +12,13 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
 import type { Returns } from "./OrderSupport";
 import { apiRequest, type User } from "./api";
 
 const StaffReturns = lazy(() => import("./StaffReturns"));
 
 const queueLabels = {
-  returns: "Chờ duyệt trả hàng",
-  pickup: "Đã duyệt, chờ gửi trả",
-  self_sent: "Chờ nhận kiện khách tự gửi",
   failed: "Giao thất bại, chờ xử lý",
   cancel: "Chờ GHN xác nhận hủy",
   missing: "Đã xuất kho, thiếu mã vận đơn",
@@ -151,6 +149,7 @@ const statusNames: Record<string, string> = {
   DA_HUY: "Đã hủy",
   YEU_CAU_HOAN_TRA: "Chờ kiểm nhận hàng hoàn",
   DA_HOAN_TAT: "Hoàn tất",
+  ...returnStatuses,
 };
 
 const paymentNames: Record<string, string> = {
@@ -206,7 +205,7 @@ function orderHistoryDisplay(entry: OnlineOrderDetail["history"][number]) {
       return { title: step === shipmentStatusNames.DA_LAY_HANG ? "Đã lấy hàng thành công" : step, note: channel };
     }
   }
-  return { title: statusNames[entry.to_status] || entry.to_status, note: entry.note };
+  return { title: statusNames[entry.to_status] || returnEvents[entry.to_status] || entry.to_status, note: entry.note };
 }
 
 const shipmentTransitions: Record<string, string[]> = {
@@ -502,8 +501,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
   useEffect(() => {
     if (!detail || saving) return;
     const activeDelivery = detail.ghn?.ready && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status);
-    if (!activeDelivery && !detail.returns?.requests.some(r => r.status === "CHO_NHAN_HANG"
-      && !r.handoff?.received_at && r.pickup?.ghn_status !== "delivered")) return;
+    if (!activeDelivery && !(isReturning(detail.header.status) && detail.header.status !== "DA_HOAN_TIEN")) return;
     const code = detail.header.order_code;
     const controller = new AbortController();
     const timer = window.setInterval(async () => {
@@ -949,7 +947,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                   <time className="order-wait" dateTime={order.waiting_since} title={formatDateTime(order.waiting_since)}>
                     {waitLabel(order.waiting_since, now)}
                   </time>
-                  {!["returns", "pickup", "self_sent"].includes(queue) && order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
+                  {!isReturning(order.status) && order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
                 </div>
               )}
               <ChevronRight size={18} />
@@ -1063,13 +1061,14 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                       .join(", ")}
                   </b>
                 </div>
+                {detail.returns && <Suspense fallback={<p>Đang tải phiếu trả hàng…</p>}>
+                  <StaffReturns key={detail.header.order_code} code={detail.header.order_code}
+                    status={detail.header.status} total={Number(detail.header.total)} internal={!!detail.internal_shipping}
+                    paymentMethod={detail.payments.find(p => p.status === "THANH_CONG")?.method || detail.payments[0]?.method}
+                    info={detail.returns} products={detail.items} canManage={!!canManage && detail.permissions.can_manage}
+                    saving={saving} run={runOrderAction} />
+                </Suspense>}
               </div>
-
-              {detail.returns && <Suspense fallback={<p>Đang tải phiếu trả hàng…</p>}>
-                <StaffReturns key={detail.header.order_code} code={detail.header.order_code}
-                  info={detail.returns} products={detail.items} canManage={!!canManage && detail.permissions.can_manage}
-                  saving={saving} run={runOrderAction} />
-              </Suspense>}
 
               {detail.header.status === "DA_GIAO" && (
                 <div className="online-shipment-empty">
@@ -1115,7 +1114,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                 <section className="online-shipment-card">
                   <b>Giao Hàng Nhanh {detail.ghn.environment === "staging" ? "· Thử nghiệm" : "· Đơn thật"}</b>
                   <p>Kiện đã chốt {detail.ghn.weight} g · {detail.ghn.length} × {detail.ghn.width} × {detail.ghn.height} cm
-                    · Thu hộ {formatMoney(["COD_CHO_THU", "COD_DA_THU"].includes(detail.header.payment_status) ? detail.header.total : 0)}</p>
+                    · Thu hộ {formatMoney(detail.payments[0]?.method === "COD" || ["COD_CHO_THU", "COD_DA_THU"].includes(detail.header.payment_status) ? detail.header.total : 0)}</p>
                   {!detail.ghn.ready && <p role="alert">Kiểm tra cấu hình GHN của cửa hàng trước khi xử lý đơn.</p>}
                   {detail.ghn.ready && detail.header.status === "DA_XAC_NHAN" && (
                     <small>Chọn Chuẩn bị hàng để xuất kho và nhận mã vận đơn tự động từ GHN.</small>
@@ -1282,7 +1281,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
 
               {detail.payments.length > 0 && (
                 <>
-                  <h3>Giao dịch thanh toán</h3>
+                  <h3>{isReturning(detail.header.status) ? "Giao dịch thanh toán ban đầu" : "Giao dịch thanh toán"}</h3>
                   {detail.payments.map((payment) => (
                     <div className="online-orders-item" key={payment.id}>
                       <div>
@@ -1339,7 +1338,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
 
               {canManage &&
                 detail.header.payment_status === "COD_CHO_THU" &&
-                ["DA_GIAO", "DA_HOAN_TAT"].includes(detail.header.status) && (
+                (["DA_GIAO", "DA_HOAN_TAT"].includes(detail.header.status) || isReturning(detail.header.status)) && (
                   <button
                     className="primary-button"
                     disabled={saving}

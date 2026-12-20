@@ -12,7 +12,6 @@
 .order-support small { display: block; color: var(--lv-muted); font-size: 12px; }
 .order-support p { margin: 4px 0; white-space: pre-wrap; }
 .order-support [role="alert"] { color: var(--lv-red-dark); }
-.order-support .return-history h3 { margin: 0 0 6px; color: var(--lv-ink); font-size: 16px; }
 .return-record, .return-form {
   margin-top: 12px;
   padding-top: 12px;
@@ -28,13 +27,10 @@
 }
 .return-state { border-radius: 16px; padding: 3px 9px; font-size: 12px; font-weight: 600; background: #fff3cf; color: #7a5209; }
 .return-state.TU_CHOI { background: var(--lv-red-soft); color: var(--lv-red-dark); }
-.return-state.CHO_NHAN_HANG { background: #e5f6ee; color: #146041; }
-.return-record ul { padding-left: 18px; margin: 6px 0; }
+.return-record ul, .return-form ul { padding-left: 18px; margin: 6px 0; }
 .order-support .return-form { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
 .order-support .return-form label { display: grid; gap: 6px; color: var(--lv-ink); font-size: 13px; }
 .order-support .return-line { margin: 0; }
-.order-support .return-line label { display: flex; flex: 1 1 180px; align-items: center; cursor: pointer; min-width: 0; }
-.order-support .return-line input[type=checkbox] { width: 16px; height: 16px; flex: none; margin: 0 4px 0 0; accent-color: var(--lv-red); }
 .order-support :is(select, textarea, input[type=text]) {
   display: block;
   width: 100%;
@@ -87,3 +83,29 @@
 .order-support .pickup-preview strong { color: var(--lv-red-dark); }
 .order-support .pickup-preview .return-actions { margin-top: 2px; }
 .order-support .return-form input[type=text] { box-sizing: border-box; }
+
+.online-orders-info .order-support, .order-delivery-panel .order-support {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--lv-divider);
+  border-radius: 0;
+  margin: 0;
+  padding: 12px 0 0;
+}
+.order-delivery-panel .order-support { margin-top: 14px; }
+.return-record:first-child { border: 0; margin-top: 0; padding-top: 0; }
+.settlement { margin-top: 12px; display: grid; gap: 8px; }
+.settlement .support-primary { justify-self: start; }
+.settlement-total, .damage-count, .order-support label.settlement-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.settlement-total { justify-content: space-between; }
+.settlement-total strong { color: var(--lv-red-dark); font-size: 16px; }
+.settlement .return-line { padding: 8px 0; border-bottom: 1px solid var(--lv-divider); }
+.settlement-check input { width: 16px; height: 16px; accent-color: var(--lv-red); margin: 0; }
+.order-support label.settlement-check { flex-wrap: nowrap; cursor: pointer; }
+.settlement-check input { flex-shrink: 0; }

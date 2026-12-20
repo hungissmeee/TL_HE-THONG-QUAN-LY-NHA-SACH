@@ -1,43 +1,70 @@
-"""Xuất nâng cấp vận đơn ngược từ cùng các batch SQL với bản cài mới."""
+"""Xuất bản nâng cấp trả hàng online từ các batch SQL dùng cho bản cài mới."""
 from pathlib import Path
+import re
 import sys
 
 
+DATABASE = Path(__file__).resolve().parents[1] / "database"
+
+
 def section(filename, name="RETURN_PICKUP"):
-    path = Path(__file__).resolve().parents[1] / "database" / filename
-    sql = path.read_text(encoding="utf-8-sig")
+    sql = (DATABASE / filename).read_text(encoding="utf-8-sig")
     start, end = f"-- BEGIN {name}", f"-- END {name}"
     if sql.count(start) != 1 or sql.count(end) != 1:
         raise ValueError(f"Kiểm tra phần {name} trong {filename}.")
     return sql.split(start)[1].split(end)[0].strip()
 
 
+def report_batches():
+    sql = (DATABASE / "sql_objects.sql").read_text(encoding="utf-8-sig")
+    for name in ("fn_BienDongSauNhap", "vw_BienDongKho", "sp_DeXuatNhapHang",
+                 "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoTraHangOnline"):
+        matches = re.findall(
+            rf"^CREATE OR ALTER (?:VIEW|FUNCTION|PROCEDURE) dbo\.{name}\b.*?^GO$",
+            sql, flags=re.MULTILINE | re.DOTALL)
+        if len(matches) != 1:
+            raise ValueError(f"Kiểm tra batch {name} trong sql_objects.sql.")
+        yield matches[0]
+
+
 def upgrade_sql():
+    reports = "\n".join(report_batches())
     return f"""-- Sao lưu, chọn CSDLQLNHASACH trong SSMS và chạy toàn bộ tệp ở cửa sổ mới.
 IF DB_NAME() <> N'CSDLQLNHASACH'
    OR OBJECT_ID('dbo.sp_DuyetTraHangOnline','P') IS NULL
    OR OBJECT_ID('dbo.GHN_VAN_DON','U') IS NULL
    OR OBJECT_ID('dbo.vw_ViecCanXuLyDonOnline','V') IS NULL
+   OR OBJECT_ID('dbo.fn_MoiTruongGHN','FN') IS NULL
+   OR OBJECT_ID('dbo.vw_TongTienDonHangOnline','V') IS NULL
    OR DATABASE_PRINCIPAL_ID(N'rl_OnlineStoreApi') IS NULL
    OR (SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo')
        AND name IN ('GHN_TRA_HANG','GUI_TRA_HANG_ONLINE')) NOT IN (0,2)
+   OR (SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('dbo')
+       AND name IN ('BIEN_BAN_TRA_ONLINE','CHI_TIET_KIEM_TRA_ONLINE','HOAN_TIEN_ONLINE')) NOT IN (0,3)
 BEGIN
-    RAISERROR(N'Cần chọn đúng CSDL BookHub đã có chức năng duyệt phiếu trả online.',16,1);
+    RAISERROR(N'Cần chọn đúng CSDL BookHub đã có chức năng duyệt phiếu trả online và kiểm tra các bảng trả hàng.',16,1);
     SET NOEXEC ON;
 END;
 GO
 SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
 SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT ON;
+BEGIN TRANSACTION;
 IF OBJECT_ID('dbo.GHN_TRA_HANG','U') IS NULL
 BEGIN
-    BEGIN TRANSACTION;
 {section("script.sql")}
-    COMMIT;
 END;
+IF OBJECT_ID('dbo.BIEN_BAN_TRA_ONLINE','U') IS NULL
+BEGIN
+{section("script.sql", "RETURN_SETTLEMENT")}
+END;
+COMMIT;
 GO
 {section("sql_objects.sql")}
+{section("sql_objects.sql", "FULL_ORDER_RETURN")}
+{section("sql_objects.sql", "RETURN_SETTLEMENT")}
 {section("sql_objects.sql", "PICKUP_QUEUE")}
+{reports}
 SET NOEXEC OFF;
 GO
 """

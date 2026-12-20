@@ -2482,3 +2482,43 @@ test("owner reports a self-shipped parcel only for an approved return without pi
   await report.click();
   await expect(panel.getByLabel("Mã vận đơn gửi trả")).toHaveValue("NB-GUI-42");
 });
+
+test("a refunded order shows one return status, the original shipment and the refund amount", async ({page}) => {
+  const state = await mockApi(page);
+  await page.setViewportSize({width: 360, height: 800});
+  const stamp = "2026-12-15T10:00:00Z";
+  const refunded = {
+    ...order, status: "DA_HOAN_TIEN", payment_status: "DA_HOAN_TIEN",
+    tracking: {...order.tracking, status: "GIAO_THANH_CONG", delivered_at: stamp},
+    status_history: [...order.status_history,
+      {status: "CHO_DUYET_TRA", created_at: stamp},
+      {status: "CHO_HOAN_TIEN", created_at: "2026-12-16T10:00:00Z"},
+      {status: "DA_HOAN_TIEN", created_at: "2026-12-16T11:00:00Z"}],
+    returns: {
+      window_days: 7, deadline: stamp, remaining: {SP000001: 0},
+      requests: [{id: 42, status: "CHO_NHAN_HANG", reason: "Bìa rách", created_at: stamp, reviewed_at: stamp,
+        handoff: {carrier: "Bưu điện", tracking_code: "VN-123", reported_at: stamp, received_at: stamp},
+        items: order.items}],
+      inspection: {at: "2026-12-16T10:00:00Z"},
+      refund: {at: "2026-12-16T11:00:00Z", amount: 180000, method: "CHUYEN_KHOAN"},
+    },
+  };
+  state.setOrderList([{...refunded, shipment_status: "GIAO_THANH_CONG", line_count: 1}, {...order, order_code: "DH000002"}]);
+  await page.route("**/storefront/orders/DH000001", route => route.fulfill({json: refunded}));
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.locator(".account-shortcuts a").nth(1).click();
+  await page.getByLabel("Lọc trạng thái đơn hàng").selectOption("DA_HOAN_TIEN");
+  await expect(page.locator(".purchase-card")).toHaveCount(1);
+  await expect(page.locator(".purchase-state")).toHaveText("Đã hoàn tiền");
+  await page.getByText("Xem chi tiết", {exact: true}).click();
+  await expect(page.locator(".order-detail-heading .status-pill")).toHaveText("Đã hoàn tiền");
+  await expect(page.locator(".delivery-timeline")).toContainText("Chờ duyệt trả hàng");
+  await expect(page.locator(".delivery-carrier-details")).toContainText("LV-000001");
+  await expect(page.locator(".return-history")).toContainText("VN-123");
+  await expect(page.locator(".return-history")).toContainText("Đã hoàn 180.000 ₫ · Chuyển khoản");
+  await expect(page.getByRole("button", {name: /Tôi đã tự gửi hàng|Hoàn tất đơn/})).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
