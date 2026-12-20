@@ -13,6 +13,32 @@ from backend.routes.overview import router as overview_router
 
 
 class OrderDeliveryRulesTests(unittest.TestCase):
+    def test_admin_can_diagnose_internal_shipping_without_enabling_it(self):
+        context = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: context
+        path = "/api/v1/online-orders/settings/internal-shipping"
+        cursor = context.db.get_connection.return_value.cursor.return_value
+        cursor.fetchone.return_value = ("production",)
+        with (TestClient(app) as client, patch.object(ghn, "read_config") as config,
+              patch.object(ghn_orders, "installed", return_value=True),
+              patch.object(ghn_orders, "location_storage_ready", return_value=True),
+              patch.object(reservations, "lock_stock") as lock):
+            for settings, hint in (
+                ((None, ["BOOKSTORE_GHN_SHOP_ID"]), "BOOKSTORE_GHN_SHOP_ID"),
+                ((Mock(environment="production"), []), "production"),
+                ((Mock(environment="staging"), []), "Cơ sở dữ liệu"),
+            ):
+                config.return_value = settings
+                result = client.get(path).json()
+                self.assertFalse(result["available"])
+                self.assertIn(hint, result["reason"])
+                update = client.put(path, json={"enabled": True, "fee": 30000})
+                self.assertEqual(update.status_code, 403)
+                self.assertEqual(update.json()["detail"], result["reason"])
+            lock.assert_not_called()
+
     def test_order_filter_uses_vietnam_midnight_for_both_page_and_count(self):
         ctx = Mock(principal={"user": {"username": "admin"}, "permissions": ["online_orders"]})
         cursor = ctx.db.get_connection.return_value.cursor.return_value

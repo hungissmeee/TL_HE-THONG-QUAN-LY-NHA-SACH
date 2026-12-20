@@ -4,7 +4,9 @@ Mặc định BookHub dùng GHN cho đơn online mới, bao gồm COD và VNPay.
 
 ## Thử giao hàng nội bộ
 
-Khi GHN staging gặp lỗi tính phí hoặc tạo vận đơn, đăng nhập bằng tài khoản `admin`, mở **Đơn hàng online**, nhập phí mỗi đơn (mặc định 30.000 đ) và chọn **Bật giao nội bộ**. Nút chỉ hiện khi ứng dụng và CSDL cùng dùng GHN `staging`. Cấu hình dùng chung cho các phiên Shop trên CSDL này và mặc định tắt.
+Khi GHN staging gặp lỗi tính phí hoặc tạo vận đơn, đăng nhập bằng tài khoản `admin`, mở **Đơn hàng online**, nhập phí mỗi đơn (mặc định 30.000 đ) và chọn **Bật giao nội bộ** ngay dưới tiêu đề trang. Cấu hình dùng chung cho các phiên Shop trên CSDL này và mặc định tắt.
+
+Nút chỉ hoạt động khi ứng dụng và CSDL cùng dùng GHN `staging`. Nếu nút bị khóa, xem lý do ngay cạnh nút. Sau khi sửa cấu hình, khởi động lại backend rồi bấm **Làm mới**. Nếu không thấy cả khung **Giao hàng nội bộ**, kiểm tra tài khoản `admin` và chạy lại `start.ps1` để cập nhật cả giao diện lẫn backend.
 
 Shop vẫn cần danh mục tỉnh/thành và phường/xã GHN. Phí cố định tính một lần cho cả đơn trước khi áp dụng voucher vận chuyển. BookHub bỏ qua các bước hỏi giá, xem trước và tạo vận đơn tại GHN.
 

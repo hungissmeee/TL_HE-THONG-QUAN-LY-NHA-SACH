@@ -178,18 +178,27 @@ def _require_shipping_admin(context):
         raise HTTPException(403, "Chỉ Admin được cấu hình vận chuyển nội bộ.")
 
 
-def _internal_shipping_available(cursor):
-    config = ghn.configured()
-    return bool(config and config.environment == "staging" and ghn_orders.installed(cursor)
-                and ghn_orders.location_storage_ready(cursor, "staging"))
+def _internal_shipping_problem(cursor) -> str | None:
+    config, invalid = ghn.read_config()
+    if not config:
+        return "Kiểm tra " + ", ".join(invalid) + " trong .env rồi khởi động lại backend."
+    if config.environment != "staging":
+        return "Chỉ có thể bật trên GHN staging. Ứng dụng đang dùng production."
+    if not ghn_orders.installed(cursor) or not ghn_orders.location_storage_ready(cursor):
+        return "Cơ sở dữ liệu chưa có đủ cấu trúc GHN và địa chỉ hai cấp."
+    cursor.execute("SELECT dbo.fn_MoiTruongGHN();")
+    if cursor.fetchone()[0] != "staging":
+        return "Cơ sở dữ liệu chưa dùng GHN staging. Hãy kết nối với cơ sở dữ liệu thử nghiệm."
+    return None
 
 
 @router.get("/settings/internal-shipping")
 def get_internal_shipping(context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_shipping_admin(context)
     with ghn_orders.transaction(context.db.get_connection()) as cursor:
-        if not _internal_shipping_available(cursor):
-            return {"available": False}
+        problem = _internal_shipping_problem(cursor)
+        if problem:
+            return {"available": False, "reason": problem}
         fee = internal_shipping.active_fee(cursor, "staging")
         return {"available": True, "enabled": fee is not None, "fee": fee or internal_shipping.DEFAULT_FEE}
 
@@ -199,8 +208,9 @@ def set_internal_shipping(payload: InternalShippingWrite,
                           context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_shipping_admin(context)
     with ghn_orders.transaction(context.db.get_connection()) as cursor:
-        if not _internal_shipping_available(cursor):
-            raise HTTPException(403, "Chỉ dùng giao nội bộ khi ứng dụng và dữ liệu đều ở môi trường GHN thử nghiệm.")
+        problem = _internal_shipping_problem(cursor)
+        if problem:
+            raise HTTPException(403, problem)
         # Serialize a switch with checkout so it cannot change between validation and commit.
         if not reservations.lock_stock(cursor):
             raise HTTPException(409, "Kho đang có giao dịch khác. Vui lòng thử lại.")

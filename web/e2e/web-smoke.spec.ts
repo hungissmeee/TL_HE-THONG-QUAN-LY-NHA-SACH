@@ -2672,6 +2672,29 @@ test("product groups keep a starred representative independent of member order a
   expect(writes).toEqual(["POST","PUT","DELETE"]);
 });
 
+test("admin sees why the internal shipping switch is locked and can refresh it", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    ...manager, user: { ...manager.user, username: "admin", role: "Quản trị hệ thống" },
+  } }));
+  const base = "/api/v1/online-orders";
+  await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [], total: 0 } }));
+  let ready = false;
+  await page.route("**" + base + "/settings/internal-shipping", route => route.fulfill({ json: ready
+    ? { available: true, enabled: false, fee: 30000 }
+    : { available: false, reason: "Kiểm tra BOOKSTORE_GHN_SHOP_ID trong .env." } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  const toggle = page.getByRole("button", { name: "Bật giao nội bộ" });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toBeDisabled();
+  await expect(page.locator(".internal-shipping")).toContainText("BOOKSTORE_GHN_SHOP_ID");
+  ready = true;
+  await page.locator(".online-orders-heading").getByRole("button", { name: "Làm mới" }).click();
+  await expect(toggle).toBeEnabled();
+  await expect(page.getByLabel("Phí mỗi đơn (đ)")).toHaveValue("30000");
+});
+
 test("admin switches internal shipping and can hand over an existing internal order after disabling it", async ({ page }) => {
   await mockManagerSession(page);
   await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {

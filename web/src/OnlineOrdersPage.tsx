@@ -352,7 +352,7 @@ function ManualShipmentAction({ shipment, header, saving, run }: {
   );
 }
 
-type InternalShipping = { available: boolean; enabled: boolean; fee: number };
+type InternalShipping = { available: true; enabled: boolean; fee: number } | { available: false; reason?: string };
 const shippingSettingsPath = "/api/v1/online-orders/settings/internal-shipping";
 
 function InternalShippingControl() {
@@ -362,14 +362,19 @@ function InternalShippingControl() {
 
   useEffect(() => {
     const controller = new AbortController();
-    apiRequest<InternalShipping>(shippingSettingsPath, { signal: controller.signal })
+    apiRequest<InternalShipping>(shippingSettingsPath, { signal: controller.signal, cache: "no-store" })
       .then(data => { if (!controller.signal.aborted) setSettings(data); })
-      .catch(() => { if (!controller.signal.aborted) setError("Không tải được cấu hình vận chuyển nội bộ."); });
+      .catch(reason => {
+        if (controller.signal.aborted) return;
+        setError(reason.status === 404
+          ? "Backend chưa có cấu hình giao nội bộ. Hãy cập nhật và khởi động lại backend."
+          : "Không tải được cấu hình vận chuyển nội bộ. Bấm Làm mới để thử lại.");
+      });
     return () => controller.abort();
   }, []);
 
   async function toggle() {
-    if (!settings || saving) return;
+    if (!settings?.available || saving) return;
     setSaving(true);
     setError("");
     try {
@@ -384,22 +389,25 @@ function InternalShippingControl() {
     }
   }
 
-  if (!settings?.available) return error ? <div role="alert">{error}</div> : null;
+  const active = settings?.available && settings.enabled;
   return (
     <form className="internal-shipping" onSubmit={event => { event.preventDefault(); void toggle(); }}>
       <FlaskConical size={19} aria-hidden="true" />
       <div role="status">
         <b>Giao hàng nội bộ · Thử nghiệm</b>
-        <small>{settings.enabled
+        {!error && !settings && <small>Đang tải cấu hình…</small>}
+        {settings && !settings.available && <small>{settings.reason ||
+          "Kiểm tra cấu hình GHN staging của ứng dụng và cơ sở dữ liệu, sau đó bấm Làm mới."}</small>}
+        {settings?.available && <small>{settings.enabled
           ? "Đang bật · Đơn mới áp dụng " + formatMoney(settings.fee) + "/đơn và không gửi sang GHN."
-          : "Đang tắt · Bật để thử đặt đơn với phí cố định thay cho GHN."}</small>
+          : "Đang tắt · Bật để thử đặt đơn với phí cố định thay cho GHN."}</small>}
       </div>
-      {!settings.enabled && <label>Phí mỗi đơn (đ)
+      {settings?.available && !settings.enabled && <label>Phí mỗi đơn (đ)
         <input type="number" min={1} max={5000000} required disabled={saving}
           value={settings.fee || ""} onChange={event => setSettings({ ...settings, fee: Number(event.target.value) })} />
       </label>}
-      <button className={settings.enabled ? "secondary-button" : "primary-button"} disabled={saving}>
-        {saving ? "Đang lưu…" : settings.enabled ? "Tắt giao nội bộ" : "Bật giao nội bộ"}
+      <button className={active ? "secondary-button" : "primary-button"} disabled={!settings?.available || saving}>
+        {saving ? "Đang lưu…" : active ? "Tắt giao nội bộ" : "Bật giao nội bộ"}
       </button>
       {error && <small role="alert">{error}</small>}
     </form>
@@ -407,6 +415,7 @@ function InternalShippingControl() {
 }
 
 export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: OrderFilter }) {
+  const [settingsRevision, setSettingsRevision] = useState(0);
   const [items, setItems] = useState<OnlineOrder[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState(initial?.status ?? "");
@@ -804,7 +813,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         </div>
         <button
           className="secondary-button"
-          onClick={() => void loadOrders()}
+          onClick={() => { setSettingsRevision(n => n + 1); void loadOrders(); }}
           disabled={loading}
         >
           <RefreshCw size={15} />
@@ -812,7 +821,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         </button>
       </div>
 
-      {user?.username?.toLowerCase() === "admin" && <InternalShippingControl />}
+      {user?.username?.trim().toLowerCase() === "admin" && <InternalShippingControl key={settingsRevision} />}
       {notice && (
         <div className="inline-notice" role="status">
           <Check size={15} />
