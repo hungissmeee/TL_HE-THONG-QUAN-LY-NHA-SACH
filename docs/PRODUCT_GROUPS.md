@@ -13,7 +13,7 @@ Vào **Admin → Quản lý kho → Nhóm sản phẩm** bằng tài khoản có
 ## Tìm và sửa nhóm
 
 1. Trong **Quản lý kho → Nhóm sản phẩm**, nhập tên nhóm, tên hoặc mã sản phẩm vào ô tìm kiếm. Có thể gõ không dấu, ví dụ `but mau` để tìm **Bút màu**.
-2. Nhấp đúp vào dòng kết quả hoặc bấm **Xem chi tiết**. Kiểm tra mô tả, thứ tự các sản phẩm và sản phẩm đại diện trên Shop.
+2. Bấm một lần vào dòng kết quả để xem mô tả, thứ tự các sản phẩm và sản phẩm đại diện trên Shop. Nếu dùng bàn phím, chuyển đến tên nhóm rồi nhấn Enter.
 3. Bấm **Chỉnh sửa nhóm**, cập nhật thông tin rồi bấm **Lưu thay đổi**. **Hủy** đưa bạn về màn hình chi tiết và bỏ các thay đổi vừa nhập.
 
 Trong phần chi tiết, **Giải tán nhóm** yêu cầu xác nhận và chỉ xóa nhóm cùng các liên kết. Sản phẩm, mô tả gốc, ảnh, tồn kho và đơn hàng được giữ lại.

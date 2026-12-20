@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Eye, Pencil, Plus, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, RefreshCw, Search, Star, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { ModalDialog } from "./ModalDialog";
 import "./product-groups.css";
@@ -59,7 +59,7 @@ export function ProductGroupsPage() {
   const loading = !catalog && !error;
   return <section className="business-page group-page">
     <div className="business-toolbar">
-      <p className="business-description">Nhấp đúp vào một nhóm hoặc chọn “Xem chi tiết” để xem các sản phẩm và chỉnh sửa nhóm.</p>
+      <p className="business-description">Bấm vào dòng của nhóm để xem thành viên và sản phẩm đại diện.</p>
       <div className="toolbar-actions">
         <button className="primary-button action-button" disabled={!catalog} onClick={()=>setPanel({mode:"create"})}>
           <Plus size={16}/>Tạo nhóm mới
@@ -80,18 +80,16 @@ export function ProductGroupsPage() {
     {loading&&<div role="status" className="business-loading">Đang tải nhóm sản phẩm…</div>}
     {catalog&&<div className="table-card">
       <table className="group-table" aria-label="Danh sách nhóm sản phẩm">
-        <thead><tr><th>Tên nhóm</th><th>Số sản phẩm</th><th>Đại diện trên Shop</th><th>Thao tác</th></tr></thead>
+        <thead><tr><th>Tên nhóm</th><th>Số sản phẩm</th><th>Đại diện trên Shop</th></tr></thead>
         <tbody>
-          {results.map(group=>{
-            const open = ()=>setPanel({mode:"detail",group});
-            return <tr key={group.id} onDoubleClick={open}>
-              <td><strong>{group.name}</strong></td>
+          {results.map(group=>(
+            <tr key={group.id} className="interactive-row" onClick={()=>setPanel({mode:"detail",group})}>
+              <td><button className="table-link" type="button" aria-haspopup="dialog">{group.name}</button></td>
               <td>{group.members.length}<span className="group-mobile"> sản phẩm</span></td>
               <td>{group.cover ? <><span className="group-mobile">Đại diện · </span>{group.cover.name}
                 <small>{group.cover.code}</small></> : <span className="muted">Ẩn trên Shop</span>}</td>
-              <td><button className="table-link" onClick={open}><Eye size={16}/>Xem chi tiết</button></td>
-            </tr>;
-          })}
+            </tr>
+          ))}
         </tbody>
       </table>
       {!results.length&&<p className="group-empty">{keyword ? "Không tìm thấy nhóm phù hợp." : "Chưa có nhóm sản phẩm. Chọn “Tạo nhóm mới” để bắt đầu."}</p>}

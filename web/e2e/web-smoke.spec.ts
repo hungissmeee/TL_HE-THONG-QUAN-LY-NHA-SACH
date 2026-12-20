@@ -2625,9 +2625,12 @@ test("product groups keep a starred representative independent of member order a
   await expect(row).toBeVisible();
   await expect(page.getByText("Nhóm khác")).toBeHidden();
   await filter.fill("BUT MAU");
-  await row.click();
-  await expect(dialog).toBeHidden();
-  await row.dblclick();
+  await expect(page.getByRole("columnheader",{name:"Thao tác"})).toHaveCount(0);
+  await expect(row.getByRole("button",{name:"Xem chi tiết"})).toHaveCount(0);
+  await row.getByRole("cell").nth(1).click();
+  await expect(dialog).toHaveAccessibleName("Chi tiết nhóm sản phẩm");
+  await page.keyboard.press("Escape");
+  await row.getByRole("button",{name:"Bút màu"}).press("Enter");
   await expect(dialog).toHaveAccessibleName("Chi tiết nhóm sản phẩm");
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
   await expect(dialog.getByText("Mô tả chung")).toBeVisible();
@@ -2650,7 +2653,7 @@ test("product groups keep a starred representative independent of member order a
   await expect(dialog).toBeHidden();
   await filter.fill("but tim");
   await page.setViewportSize({width:375,height:812});
-  await page.getByRole("row",{name:/Bút viết/}).getByRole("button",{name:"Xem chi tiết"}).click();
+  await page.getByRole("row",{name:/Bút viết/}).click();
   await expect(dialog.getByText("Mô tả mới")).toBeVisible();
   await expect(dialog.getByRole("listitem")).toHaveText([/Bút tím/,/Bút xanh.*Đại diện/]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
