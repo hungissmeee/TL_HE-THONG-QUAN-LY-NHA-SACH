@@ -211,6 +211,153 @@ GO
 GRANT EXECUTE ON dbo.sp_DuyetTraHangOnline TO rl_QuanLy;
 GO
 
+-- BEGIN RETURN_PICKUP
+GRANT SELECT ON dbo.GHN_TRA_HANG TO rl_QuanLy, rl_NhanVienKho;
+GRANT SELECT (MAYC, SHOP_ID, MA_YEU_CAU, MA_VAN_DON, TRANGTHAI_GHN, DONG_BO_LAN_CUOI)
+    ON dbo.GHN_TRA_HANG TO rl_OnlineStoreApi;
+GO
+
+GRANT SELECT ON dbo.GUI_TRA_HANG_ONLINE TO rl_QuanLy, rl_NhanVienKho;
+GRANT SELECT (MAYC, DON_VI_GUI, MA_GUI, NGAY_BAO, NGAY_NHAN) ON dbo.GUI_TRA_HANG_ONLINE TO rl_OnlineStoreApi;
+GO
+
+-- Cả hai nhánh đều khóa cùng phiếu trước khi chọn cách gửi.
+CREATE OR ALTER PROCEDURE dbo.sp_GhiNhanGuiTra
+    @MADH VARCHAR(24), @MaYC INT, @MaKH VARCHAR(20), @HinhThuc VARCHAR(16),
+    @DonVi NVARCHAR(100), @MaGui VARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @NhanVien VARCHAR(20), @KQ INT=0;
+    IF IS_ROLEMEMBER('rl_OnlineStoreApi')=1
+    BEGIN
+        IF @MaKH IS NULL OR @HinhThuc<>'TU_GUI' BEGIN SELECT 0; RETURN; END;
+    END
+    ELSE SET @NhanVien=USER_NAME();
+    BEGIN TRANSACTION;
+    IF EXISTS (SELECT 1 FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y WITH (UPDLOCK,HOLDLOCK)
+               JOIN dbo.DON_HANG_ONLINE D ON D.MADH=Y.MADH
+               WHERE Y.MAYC=@MaYC AND Y.MADH=@MADH AND Y.TRANGTHAI='CHO_NHAN_HANG'
+                 AND D.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT') AND (@MaKH IS NULL OR D.MAKH=@MaKH))
+    BEGIN
+        IF @HinhThuc='NHAN_KIEN' AND @NhanVien IS NOT NULL
+        BEGIN
+            UPDATE dbo.GUI_TRA_HANG_ONLINE SET MANV_NHAN=@NhanVien, NGAY_NHAN=SYSUTCDATETIME()
+             WHERE MAYC=@MaYC AND MA_GUI IS NOT NULL AND NGAY_NHAN IS NULL;
+            SET @KQ=@@ROWCOUNT;
+        END
+        ELSE IF NOT EXISTS (SELECT 1 FROM dbo.GHN_TRA_HANG WHERE MAYC=@MaYC
+                            AND (TRANGTHAI_GHN IS NULL OR TRANGTHAI_GHN NOT IN ('cancel','returned')))
+                AND NOT EXISTS (SELECT 1 FROM dbo.GUI_TRA_HANG_ONLINE WHERE MAYC=@MaYC)
+        BEGIN
+            IF @HinhThuc='TU_GUI' AND @MaGui IS NOT NULL AND @DonVi IS NOT NULL
+            BEGIN
+                INSERT dbo.GUI_TRA_HANG_ONLINE(MAYC,DON_VI_GUI,MA_GUI,MANV_BAO)
+                    VALUES (@MaYC,@DonVi,@MaGui,@NhanVien);
+                SET @KQ=1;
+            END
+            ELSE IF @HinhThuc='TAI_QUAY' AND @NhanVien IS NOT NULL
+            BEGIN
+                INSERT dbo.GUI_TRA_HANG_ONLINE(MAYC,MANV_BAO,MANV_NHAN,NGAY_NHAN)
+                    VALUES (@MaYC,@NhanVien,@NhanVien,SYSUTCDATETIME());
+                SET @KQ=1;
+            END;
+        END;
+    END;
+    COMMIT;
+    SELECT @KQ;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_GhiNhanGuiTra TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
+GO
+
+-- Giữ mã trước khi gọi GHN. Khi mất phản hồi, chỉ gửi lại cùng dữ liệu và mã đối tác.
+CREATE OR ALTER PROCEDURE dbo.sp_DatLayHangTra
+    @MADH VARCHAR(24), @MaYC INT, @Shop BIGINT, @MaGui VARCHAR(50), @DauVanTay CHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @Tao INT = 0;
+    BEGIN TRANSACTION;
+    IF EXISTS (SELECT 1 FROM dbo.YEU_CAU_TRA_HANG_ONLINE WITH (UPDLOCK, HOLDLOCK)
+               WHERE MAYC=@MaYC AND MADH=@MADH AND TRANGTHAI='CHO_NHAN_HANG')
+    BEGIN
+        IF EXISTS (SELECT 1 FROM dbo.GUI_TRA_HANG_ONLINE WHERE MAYC=@MaYC)
+            SET @Tao = 0;
+        ELSE IF NOT EXISTS (SELECT 1 FROM dbo.GHN_TRA_HANG WHERE MAYC=@MaYC)
+        BEGIN
+            INSERT dbo.GHN_TRA_HANG (MAYC, SHOP_ID, MA_YEU_CAU, MANV_TAO, DAU_VAN_TAY)
+                VALUES (@MaYC, @Shop, @MaGui, USER_NAME(), @DauVanTay);
+            SET @Tao = 1;
+        END
+        ELSE
+        BEGIN
+            UPDATE dbo.GHN_TRA_HANG SET NGAY_GUI=SYSUTCDATETIME(), DA_GUI_LAI=1
+             WHERE MAYC=@MaYC AND SHOP_ID=@Shop AND MA_YEU_CAU=@MaGui AND DAU_VAN_TAY=@DauVanTay
+               AND MA_VAN_DON IS NULL AND NGAY_GUI <= DATEADD(SECOND,-60,SYSUTCDATETIME());
+            IF @@ROWCOUNT=1 SET @Tao = 2;
+        END;
+    END;
+    COMMIT;
+    SELECT @Tao;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_DatLayHangTra TO rl_QuanLy, rl_NhanVienKho;
+GO
+
+-- Chỉ giải phóng khi lần gửi đầu tiên bị GHN từ chối rõ ràng.
+CREATE OR ALTER PROCEDURE dbo.sp_BoDatLayHangTra
+    @MaYC INT, @Shop BIGINT, @MaGui VARCHAR(50)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE FROM dbo.GHN_TRA_HANG WHERE MAYC=@MaYC AND SHOP_ID=@Shop AND MA_YEU_CAU=@MaGui
+        AND MANV_TAO=USER_NAME() AND MA_VAN_DON IS NULL AND DA_GUI_LAI=0;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_BoDatLayHangTra TO rl_QuanLy, rl_NhanVienKho;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.sp_LuuVanDonTra
+    @MaYC INT, @Shop BIGINT, @MaGui VARCHAR(50), @MaVanDon VARCHAR(100), @Phi BIGINT,
+    @TrangThai VARCHAR(40), @ThoiDiem DATETIMEOFFSET(7)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.GHN_TRA_HANG
+       SET MA_VAN_DON=@MaVanDon, PHI_VAN_CHUYEN=@Phi, TRANGTHAI_GHN=@TrangThai, CAP_NHAT_GHN=@ThoiDiem,
+           DONG_BO_LAN_CUOI=SYSUTCDATETIME()
+     WHERE MAYC=@MaYC AND SHOP_ID=@Shop AND MA_YEU_CAU=@MaGui AND MA_VAN_DON IS NULL
+       AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON WHERE MA_VAN_DON=@MaVanDon);
+    SELECT @@ROWCOUNT;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_LuuVanDonTra TO rl_QuanLy, rl_NhanVienKho;
+GO
+
+-- Tài khoản dịch vụ chỉ đồng bộ mã đã lưu, không thể tạo hoặc thay mã.
+CREATE OR ALTER PROCEDURE dbo.sp_DongBoVanDonTra
+    @MaYC INT, @Shop BIGINT, @MaVanDon VARCHAR(100), @TrangThai VARCHAR(40), @ThoiDiem DATETIMEOFFSET(7)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @Cu TABLE (TRANGTHAI VARCHAR(40));
+    UPDATE dbo.GHN_TRA_HANG
+       SET TRANGTHAI_GHN=@TrangThai, CAP_NHAT_GHN=@ThoiDiem, DONG_BO_LAN_CUOI=SYSUTCDATETIME()
+    OUTPUT DELETED.TRANGTHAI_GHN INTO @Cu
+     WHERE MAYC=@MaYC AND SHOP_ID=@Shop AND MA_VAN_DON=@MaVanDon
+       AND TRANGTHAI_GHN NOT IN ('delivered','returned','cancel','lost','damage','scrap')
+       AND (CAP_NHAT_GHN IS NULL OR @ThoiDiem>CAP_NHAT_GHN
+            OR (@ThoiDiem=CAP_NHAT_GHN AND TRANGTHAI_GHN=@TrangThai));
+    SELECT COUNT(*) FROM @Cu WHERE TRANGTHAI<>@TrangThai;
+END;
+GO
+GRANT EXECUTE ON dbo.sp_DongBoVanDonTra TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho;
+GO
+-- END RETURN_PICKUP
+
 GRANT SELECT, INSERT ON dbo.YEU_CAU_HUY_DON TO rl_QuanLy;
 REVOKE DELETE ON dbo.YEU_CAU_HUY_DON FROM rl_QuanLy;
 GRANT SELECT (MADH, LY_DO) ON dbo.YEU_CAU_HUY_DON TO rl_NhanVienKho;
@@ -229,12 +376,14 @@ GO
 
 -- Mỗi đơn chỉ xuất hiện một lần trong từng nhóm, có thể đồng thời chờ nhập kho và hoàn tiền.
 -- Dùng mốc của chính nghiệp vụ để việc xử lý nhóm này không đặt lại thời gian chờ của nhóm khác.
+-- BEGIN PICKUP_QUEUE
 CREATE OR ALTER VIEW dbo.vw_ViecCanXuLyDonOnline
 AS
 WITH Pending AS (
     SELECT D.MADH, D.TRANGTHAI, D.TRANGTHAI_THANH_TOAN, D.NGAY_NHAP_LAI,
            COALESCE(D.NGAYCAPNHAT, D.NGAYDAT) AS NGAYCAPNHAT, Y.NGAY_YEU_CAU,
            V.TRANGTHAI AS VAN_DON, V.MA_VAN_DON, G.TRANGTHAI_GHN, G.DONG_BO_LAN_CUOI,
+           CONVERT(DATETIME2(3),SWITCHOFFSET(G.CAP_NHAT_GHN,'+00:00')) AS CAP_NHAT_GHN,
            CASE WHEN EXISTS (SELECT 1 FROM dbo.GIU_HANG_DON_HANG H
                WHERE H.MADH=D.MADH AND H.TRANGTHAI='DA_XUAT') THEN 1 ELSE 0 END AS DA_XUAT,
            (SELECT MAX(L.NGAYCAPNHAT) FROM dbo.LICH_SU_VAN_DON L
@@ -254,6 +403,8 @@ WITH Pending AS (
 )
 SELECT P.MADH, A.LOAI, A.CHO_TU, P.DONG_BO_LAN_CUOI
 FROM Pending P CROSS APPLY (VALUES
+    ('failed', CASE WHEN P.TRANGTHAI='DANG_GIAO' AND P.TRANGTHAI_GHN IN ('delivery_fail','waiting_to_return')
+         THEN COALESCE(P.CAP_NHAT_GHN,P.NGAYCAPNHAT) END),
     ('cancel', CASE WHEN P.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO') AND P.VAN_DON='CHO_LAY_HANG'
          AND P.TRANGTHAI_GHN IN ('ready_to_pick','picking','money_collect_picking') THEN P.NGAY_YEU_CAU END),
     ('missing', CASE WHEN P.TRANGTHAI IN ('DANG_CHUAN_BI','DANG_GIAO')
@@ -268,10 +419,22 @@ FROM Pending P CROSS APPLY (VALUES
 ) A(LOAI, CHO_TU) WHERE A.CHO_TU IS NOT NULL
 UNION ALL
 SELECT MADH, 'returns', MIN(NGAY_YEU_CAU), NULL
-FROM dbo.YEU_CAU_TRA_HANG_ONLINE WHERE TRANGTHAI = 'CHO_DUYET' GROUP BY MADH;
+FROM dbo.YEU_CAU_TRA_HANG_ONLINE WHERE TRANGTHAI = 'CHO_DUYET' GROUP BY MADH
+UNION ALL
+SELECT Y.MADH, 'pickup', MIN(Y.NGAY_DUYET), NULL
+FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
+LEFT JOIN dbo.GHN_TRA_HANG R ON R.MAYC=Y.MAYC
+LEFT JOIN dbo.GUI_TRA_HANG_ONLINE T ON T.MAYC=Y.MAYC
+WHERE Y.TRANGTHAI='CHO_NHAN_HANG' AND T.MAYC IS NULL
+  AND (R.MA_VAN_DON IS NULL OR R.TRANGTHAI_GHN IN ('cancel','returned')) GROUP BY Y.MADH
+UNION ALL
+SELECT Y.MADH, 'self_sent', MIN(T.NGAY_BAO), NULL
+FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y JOIN dbo.GUI_TRA_HANG_ONLINE T ON T.MAYC=Y.MAYC
+WHERE T.NGAY_NHAN IS NULL GROUP BY Y.MADH;
 GO
 GRANT SELECT ON dbo.vw_ViecCanXuLyDonOnline TO rl_QuanLy;
 GO
+-- END PICKUP_QUEUE
 
 /* =========================================================
    1. READ MODELS - VIEWS

@@ -182,7 +182,8 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG = DATEADD(minute, -10075, SYSUTCDATETIME())
         WHERE MADH = ? AND TRANGTHAI = 'GIAO_THANH_CONG';
     """, code)
-    second = create("new", channel="DIEN_THOAI").json()["id"]
+    second = create("new", items=[dict(line, quantity=1)], channel="DIEN_THOAI").json()["id"]
+    self_sent = create("self", items=[dict(line, quantity=1)], channel="DIEN_THOAI").json()["id"]
     third = create("last", items=[dict(line, quantity=1)], channel="TRUC_TIEP").json()["id"]
     _queue(case, manager, "returns", code)
     db.cursor().execute("""
@@ -194,17 +195,32 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         results = _race(lambda: manager.post(path, json=approve), lambda: other.post(path, json=reject))
     case.assertEqual(sorted(r.status_code for r in results), [200, 409])
     _queue(case, manager, "returns", code)
+    case.assertEqual(manager.post(base + f"/returns/{third}/ghn/preview").status_code, 409)
+    case.assertEqual(manager.post(base + f"/returns/{self_sent}/review", json=approve).status_code, 200)
     case.assertEqual(manager.post(base + f"/returns/{third}/review", json=approve).status_code, 200)
     _queue(case, manager, "returns", code, expected=0)
     current = manager.get(base).json()
-    newest, middle, oldest = current["returns"]["requests"]
+    newest, _, middle, oldest = current["returns"]["requests"]
     case.assertEqual((newest["created_by"], newest["reviewed_by"]), ("ci_warehouse", "ci_manager"))
     case.assertEqual(middle["reviewed_by"], "ci_manager" if results[0].is_success else "ci_manager_b")
     case.assertEqual(oldest["status"], "TU_CHOI")
-    case.assertEqual(current["returns"]["remaining"]["CI-GHN"], 0 if results[0].is_success else 2)
+    case.assertEqual(current["returns"]["remaining"]["CI-GHN"], 0 if results[0].is_success else 1)
     case.assertIn("hết hạn", current["returns"]["blocked"])
     case.assertIn("hết hạn", create("expired").json()["detail"])
     case.assertTrue(create(key).json()["idempotent_replay"])
+    _queue(case, manager, "pickup", code)
+    case.assertEqual(manager.post(base + f"/returns/{first}/ghn/preview").status_code, 409)
+    _check_pickup(case, shop, manager, warehouse, base, owner, third, csrf)
+    _check_self_shipment(case, shop, manager, warehouse, base, owner, self_sent, csrf)
+    if results[0].is_success:
+        path = base + f"/returns/{second}/receipt"
+        case.assertEqual(warehouse.post(path, json={"method": "TAI_QUAY"}).status_code, 200)
+        case.assertEqual(manager.post(path, json={"method": "TAI_QUAY"}).status_code, 409)
+    _queue(case, manager, "pickup", code, expected=0)
+    after = manager.get(base).json()
+    case.assertEqual(after["header"], current["header"])
+    case.assertEqual(after["shipments"], current["shipments"])
+    case.assertEqual(after["payments"], current["payments"])
     case.assertNotIn("ci_manager", shop.get(owner).text)
     case.assertEqual((current["header"]["status"], current["header"]["payment_status"]),
                      ("DA_HOAN_TAT", "COD_DA_THU"))
@@ -212,3 +228,117 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
     case.assertEqual(tuple(db.cursor().execute("""
         SELECT COUNT(*), SUM(SL_XUAT), SUM(SL_NHAP) FROM dbo.vw_BienDongKho WHERE CHUNG_TU = ?;
     """, code).fetchone()), (1, 3, 0))
+
+
+def _check_pickup(case, shop, manager, warehouse, base, owner, request_id, csrf):
+    from backend import ghn, ghn_tracking
+    from threading import Event
+    from fastapi import HTTPException
+
+    path = base + f"/returns/{request_id}/ghn"
+    client = f"BHR-{base.split('/')[-1]}-{request_id}"
+    code = "REVERSE-CI-1"
+    shop_data = dict(_id=12345, status=1, district_id=1452, ward_code="21007", name="Kho sách",
+                     phone="0901234567", address="7 Thành Thái, Phường 10, Quận 10, TP. Hồ Chí Minh")
+    detail = dict(shop_id=12345, order_code=code, client_order_code=client, cod_amount=0,
+                  status="picked", updated_date="2026-12-18T10:00:00Z")
+    sent, previews = [], []
+
+    def carrier(config, operation, *, body=None, query=None, **kwargs):
+        if operation == ghn.SHOP_LIST:
+            return {"shops": [shop_data]}
+        if operation == ghn.PREVIEW_PATH:
+            previews.append(body)
+            return {"order_code": "", "total_fee": 21000}
+        if operation == ghn.CREATE_PATH:
+            sent.append(body)
+            raise HTTPException(502, "Mất kết nối")
+        if operation == ghn.CLIENT_DETAIL_PATH:
+            case.assertEqual(query, {"client_order_code": client})
+            return detail
+        case.assertEqual(query, {"order_code": code})
+        if operation == ghn.ORDER_FEE_PATH:
+            return {"order_code": code, "detail": {"total": 21500}}
+        case.assertEqual(operation, "/v2/shipping-order/detail")
+        return detail
+
+    with patch.object(ghn, "request", carrier):
+        with patch.dict(os.environ, BOOKSTORE_GHN_SHOP_ID="54321"):
+            case.assertEqual(manager.post(path + "/preview").status_code, 409)
+        quote = warehouse.post(path + "/preview")
+        case.assertEqual(quote.status_code, 200, quote.text)
+        body = previews[0]
+        case.assertEqual(body["client_order_code"], client)
+        case.assertEqual(body["from_phone"], "0900000000")
+        case.assertIn("Phường Hải Châu", body["from_address"])
+        case.assertTrue(body["is_new_from_address"])
+        case.assertEqual(body["to_address"], shop_data["address"])
+        case.assertEqual(body["to_ward_code"], "21007")
+        case.assertEqual(body["to_ward_name"], "Phường 10")
+        case.assertEqual(body["items"], [{"code": "CI-GHN", "quantity": 1, "name": "GHN test"}])
+        case.assertEqual((body["weight"], body["insurance_value"]), (530, 150000))
+        case.assertEqual((body["cod_amount"], body["payment_type_id"]), (0, 2))
+        confirmation = {k: quote.json()[k] for k in ("signature", "expires", "carrier_fee")}
+        confirmation["confirm_ghn"] = True
+        case.assertEqual(manager.post(path, json=dict(confirmation, carrier_fee=1)).status_code, 409)
+        case.assertEqual(manager.post(path, json=dict(confirmation, confirm_ghn=False)).status_code, 409)
+        case.assertEqual(manager.post(path, json=dict(confirmation, from_name="Fake")).status_code, 422)
+        case.assertFalse(sent)
+        rejection = ghn.RejectedRequest(ghn.CREATE_PATH, 400, {"code": 400, "code_message": "PHONE_INVALID"})
+        with patch.object(ghn, "create_body", side_effect=rejection):
+            case.assertEqual(manager.post(path, json=confirmation).status_code, 422)
+        case.assertNotIn("pickup_pending", manager.get(base).json()["returns"]["requests"][0])
+        results = _race(lambda: manager.post(path, json=confirmation), lambda: warehouse.post(path, json=confirmation))
+        case.assertEqual([r.status_code for r in results], [409, 409])
+        case.assertEqual(sent, [body])
+        case.assertTrue(manager.get(base).json()["returns"]["requests"][0]["pickup_pending"])
+        case.assertEqual(shop.post(owner + f"/returns/{request_id}/self-shipment", headers=csrf,
+                                   json={"carrier": "Bưu điện", "tracking_code": "ABC"}).status_code, 409)
+        detail["cod_amount"] = 1
+        case.assertEqual(manager.post(path + "/recover").status_code, 409)
+        detail["cod_amount"] = 0
+        recovered = warehouse.post(path + "/recover")
+        case.assertEqual(recovered.status_code, 200, recovered.text)
+        case.assertEqual(recovered.json()["shipping_fee"], 21500)
+        case.assertEqual(manager.post(path, json=confirmation).status_code, 409)
+        case.assertEqual(manager.post(path + "/recover").status_code, 409)
+        case.assertEqual(len(sent), 1)
+        detail.update(status="transporting", updated_date="2026-12-18T11:00:00Z")
+        with closing(shop.app.state.online_db_factory()) as conn:
+            ghn_tracking.refresh_batch(conn, ghn.require_config(), Event(), pickups=True)
+        public = shop.get(owner).json()["returns"]["requests"][0]["pickup"]
+        case.assertEqual((public["tracking_code"], public["ghn_status"]), (code, "transporting"))
+        case.assertNotIn("shipping_fee", public)
+        case.assertNotIn("created_by", public)
+        detail.update(status="picking", updated_date="2026-12-18T09:00:00Z")
+        case.assertFalse(manager.post(path + "/sync").json()["updated"])
+        detail.update(status="delivered", updated_date="2026-12-18T12:00:00Z")
+        result = shop.post("/api/v1/storefront/shipping/ghn/webhook",
+                           headers={"X-BookHub-GHN": os.environ["BOOKSTORE_GHN_WEBHOOK_SECRET"]},
+                           json={"OrderCode": code, "ShopID": 12345, "Status": "lost"})
+        case.assertTrue(result.json()["updated"])
+        detail.update(status="picked", updated_date="2026-12-18T13:00:00Z")
+        case.assertFalse(warehouse.post(path + "/sync").json()["updated"])
+        case.assertEqual(shop.get(owner).json()["returns"]["requests"][0]["pickup"]["ghn_status"], "delivered")
+
+
+def _check_self_shipment(case, shop, manager, warehouse, base, owner, request_id, csrf):
+    from tests.ghn_sql import _queue
+    path = f"/returns/{request_id}"
+    shipment = {"carrier": "Bưu điện", "tracking_code": "VN-123"}
+    url = owner + path + "/self-shipment"
+    case.assertEqual(shop.post(url, json=shipment).status_code, 403)
+    case.assertEqual(shop.post(url, json=dict(shipment, tracking_code=" "), headers=csrf).status_code, 422)
+    case.assertEqual(shop.post(url, json=shipment, headers=csrf).status_code, 200)
+    case.assertEqual(manager.post(base + path + "/ghn/preview").status_code, 409)
+    case.assertEqual(manager.post(base + path + "/self-shipment", json=shipment).status_code, 409)
+    _queue(case, manager, "self_sent", base.split("/")[-1])
+    receipt = base + path + "/receipt"
+    case.assertEqual(warehouse.post(receipt, json={"method": "TAI_QUAY"}).status_code, 409)
+    case.assertEqual(warehouse.post(receipt, json={"method": "NHAN_KIEN"}).status_code, 200)
+    case.assertEqual(manager.post(receipt, json={"method": "NHAN_KIEN"}).status_code, 409)
+    _queue(case, manager, "self_sent", base.split("/")[-1], expected=0)
+    record = shop.get(owner).json()["returns"]["requests"][1]["handoff"]
+    case.assertEqual(record["tracking_code"], "VN-123")
+    case.assertTrue(record["received_at"])
+    case.assertNotIn("received_by", record)

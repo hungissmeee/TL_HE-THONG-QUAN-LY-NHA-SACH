@@ -234,7 +234,7 @@ def recover_shipment(db, order_code):
         snapshot = _dispatch_snapshot(cursor, config, order_code, 0, recover=True)
     client_code, _, _, cod = snapshot
     data = ghn.detail_by_client_code(config, client_code, cod)
-    state = _parse_carrier_state(data)
+    state = parse_carrier_state(data)
     code = data["order_code"]
     fee = ghn.order_fee(config, code)
     return _save_shipment(db, config, order_code, 0, snapshot, code, fee, state=state)
@@ -343,10 +343,10 @@ def print_label(db, order_code, shipment_id):
 
 
 def _carrier_state(config, shipment):
-    return _parse_carrier_state(ghn.detail(config, shipment.code, shipment.client_code))
+    return parse_carrier_state(ghn.detail(config, shipment.code, shipment.client_code))
 
 
-def _parse_carrier_state(data):
+def parse_carrier_state(data):
     status, updated = data.get("status"), data.get("updated_date")
     if not isinstance(status, str) or status not in MESSAGES or not isinstance(updated, str):
         raise ghn.InvalidResponse()

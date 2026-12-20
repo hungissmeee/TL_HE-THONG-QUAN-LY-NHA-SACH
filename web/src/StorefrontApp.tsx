@@ -6,7 +6,7 @@ import { PasswordField } from "./PasswordField";
 import { useLatestRequest } from "./useLatestRequest";
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
 import { SupportChat } from "./SupportChat";
-import { ReturnHistory, type Returns } from "./OrderSupport";
+import { canSelfShip, ReturnHistory, SelfShipmentForm, type Returns } from "./OrderSupport";
 import { BookstoreBrand } from "./BookstoreBrand";
 import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
@@ -657,6 +657,7 @@ function OrderView({
 }:{
   order:OrderDetail;onRefresh?:()=>void;refreshing?:boolean;
 }){
+  const [selfShipment, setSelfShipment] = useState<number | null>(null);
   type DeliveryTimelineEvent={
     key:string;kind:"order"|"shipment";status:string;
     description:string|null;location:string|null;created_at:string;
@@ -757,7 +758,19 @@ function OrderView({
       </section>
       <div className="order-detail-main">
         {order.returns && <section className="order-support">
-          <ReturnHistory info={order.returns} products={order.items}/>
+          <ReturnHistory info={order.returns} products={order.items} delivery={record =>
+            onRefresh && canSelfShip(record) && (selfShipment === record.id
+              ? <SelfShipmentForm cancel={() => setSelfShipment(null)} submit={async data => {
+                  await api("/orders/" + encodeURIComponent(order.order_code) + "/returns/" + record.id + "/self-shipment",
+                    { method: "POST", body: JSON.stringify(data) });
+                  setSelfShipment(null);
+                  onRefresh();
+                }} />
+              : <div className="return-actions">
+                  <button type="button" className="support-outline" disabled={refreshing}
+                    onClick={() => setSelfShipment(record.id)}>Tôi đã tự gửi hàng</button>
+                </div>)
+          }/>
         </section>}
         {!order.returns && ["DA_GIAO","DA_HOAN_TAT"].includes(order.status) &&
           <section className="order-support">Để được hỗ trợ trả hàng, vui lòng liên hệ nhân viên và cung cấp mã đơn {order.order_code}.</section>}
@@ -1102,7 +1115,8 @@ function StorefrontApp(){
   },[ready,page,orderKey]);
   useEffect(()=>{
     if(page!=="order"||!orderKey||!order||busy||refreshingOrder||loading||
-        !["CHO_XAC_NHAN","DA_XAC_NHAN","DANG_CHUAN_BI","DANG_GIAO","YEU_CAU_HOAN_TRA"].includes(order.status))return;
+        (!["CHO_XAC_NHAN","DA_XAC_NHAN","DANG_CHUAN_BI","DANG_GIAO","YEU_CAU_HOAN_TRA"].includes(order.status)
+          && !order.returns?.requests.some(r=>r.status==="CHO_NHAN_HANG"&&!r.handoff?.received_at&&r.pickup?.ghn_status!=="delivered")))return;
     const controller=new AbortController();
     const timer=window.setInterval(async()=>{
       if(document.hidden)return;

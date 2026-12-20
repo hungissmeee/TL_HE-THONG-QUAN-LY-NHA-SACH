@@ -1,3 +1,4 @@
+import { ReturnPickup } from "./ReturnPickup";
 import { QuantityInput } from "./QuantityInput";
 import { useMemo, useState } from "react";
 import { apiRequest } from "./api";
@@ -13,7 +14,7 @@ type Props = {
   run: (action: () => Promise<string>) => Promise<boolean>;
 };
 
-export function StaffReturns({ code, info, products, canManage, saving, run }: Props) {
+export default function StaffReturns({ code, info, products, canManage, saving, run }: Props) {
   const [creating, setCreating] = useState(false);
   const [channel, setChannel] = useState("");
   const [reason, setReason] = useState("");
@@ -49,12 +50,13 @@ export function StaffReturns({ code, info, products, canManage, saving, run }: P
   async function review() {
     if (!decision || saving || (!decision.approve && !response.trim())) return;
     const { id, approve } = decision;
-    await run(async () => {
+    const done = await run(async () => {
       await apiRequest(base + "/" + id + "/review", { method: "POST", body: JSON.stringify({
         status: approve ? "CHO_NHAN_HANG" : "TU_CHOI", response: response.trim() || null,
       }) });
       return approve ? "Đã duyệt phiếu #" + id + ". Đang chờ nhận hàng trả." : "Đã từ chối phiếu #" + id + ".";
     });
+    if (done) setDecision(null);
   }
 
   function controls(id: number) {
@@ -82,7 +84,9 @@ export function StaffReturns({ code, info, products, canManage, saving, run }: P
   }
 
   return <section className="order-support">
-    <ReturnHistory info={info} products={products} staff review={canManage ? controls : undefined} />
+    <ReturnHistory info={info} products={products} staff review={canManage ? controls : undefined}
+      delivery={record => <ReturnPickup key={record.handoff?.reported_at || record.pickup?.tracking_code || String(record.pickup_pending)}
+        base={base} record={record} saving={saving || creating || !!decision} run={run} />} />
     {!info.blocked && (!creating ?
       <button type="button" className="support-outline" disabled={saving}
         onClick={() => { setDecision(null); setCreating(true); }}>Lập phiếu trả hàng</button>

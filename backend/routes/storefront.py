@@ -14,7 +14,7 @@ import json
 import secrets
 
 import pyodbc
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -31,7 +31,7 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend import storefront_catalog, reservations, ghn, ghn_orders, internal_shipping, order_support
+from backend import storefront_catalog, reservations, ghn, ghn_orders, ghn_returns, internal_shipping, order_support
 from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
@@ -1505,6 +1505,9 @@ class GhnCallback(BaseModel):
 def ghn_callback(payload: GhnCallback, config=Depends(_webhook_config), connection=Depends(get_online_db)):
     if payload.ShopID != config.shop_id:
         return {"updated": False}
+    pickup = ghn_returns.sync(connection, config, tracking=payload.OrderCode)
+    if pickup is not None:
+        return pickup
     return ghn_orders.sync(connection, config, tracking=payload.OrderCode)
 
 
@@ -2248,6 +2251,14 @@ def complete_customer_order(
         raise HTTPException(status_code=500, detail="Không thể hoàn tất đơn hàng. Vui lòng thử lại.") from exc
     finally:
         cursor.close()
+
+
+@router.post("/orders/{order_code}/returns/{request_id}/self-shipment")
+def submit_self_shipment(order_code: str, payload: order_support.SelfShipment,
+                         request_id: int = Path(ge=1, le=2147483647),
+                         session: dict = Depends(require_store_mutation), connection=Depends(get_online_db)):
+    return order_support.record_handoff(connection, order_code, request_id, payload,
+                                        customer=_require_customer_code(session))
 
 
 @router.get("/orders/{order_code}")

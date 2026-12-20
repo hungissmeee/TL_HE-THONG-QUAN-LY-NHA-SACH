@@ -13,7 +13,7 @@ from backend.online_time import as_utc, order_date_bounds
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.storefront import get_online_db
-from backend import reservations, ghn, ghn_orders, internal_shipping, order_support
+from backend import reservations, ghn, ghn_orders, ghn_returns, internal_shipping, order_support
 
 logger = logging.getLogger("bookstore.web.online_orders")
 router = APIRouter(prefix="/api/v1/online-orders", tags=["online-orders"])
@@ -221,7 +221,7 @@ def set_internal_shipping(payload: InternalShippingWrite,
 @router.get("")
 def list_online_orders(
     from_overview: bool = False,
-    queue: Literal["cancel", "restock", "refund", "cod", "missing", "returns"] | None = None,
+    queue: Literal["cancel", "restock", "refund", "cod", "missing", "returns", "pickup", "failed", "self_sent"] | None = None,
     status: str | None = Query(default=None, max_length=30),
     keyword: str = Query(default="", max_length=150),
     start_date: date | None = None,
@@ -516,6 +516,51 @@ def review_order_return(
     if not _can_manage_all(context):
         raise HTTPException(403, "Chỉ Quản lý hoặc Admin được xét duyệt trả hàng.")
     return order_support.review_return(context.db.get_connection(), order_code, request_id, payload)
+
+
+@router.post("/{order_code}/returns/{request_id}/self-shipment")
+def record_self_shipment(order_code: str, payload: order_support.SelfShipment,
+                         request_id: int = Path(ge=1, le=2147483647),
+                         context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return order_support.record_handoff(context.db.get_connection(), order_code, request_id, payload)
+
+
+@router.post("/{order_code}/returns/{request_id}/receipt")
+def receive_return(order_code: str, payload: order_support.Receipt,
+                   request_id: int = Path(ge=1, le=2147483647),
+                   context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return order_support.record_handoff(context.db.get_connection(), order_code, request_id, payload)
+
+
+@router.post("/{order_code}/returns/{request_id}/ghn/preview")
+def preview_return_shipment(order_code: str, request_id: int = Path(ge=1, le=2147483647),
+                            context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_returns.preview(context.db.get_connection(), order_code, request_id)
+
+
+@router.post("/{order_code}/returns/{request_id}/ghn", status_code=201)
+def create_return_shipment(order_code: str, payload: ghn_returns.PickupConfirmation,
+                           request_id: int = Path(ge=1, le=2147483647),
+                           context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_returns.create(context.db.get_connection(), order_code, request_id, payload)
+
+
+@router.post("/{order_code}/returns/{request_id}/ghn/recover")
+def recover_return_shipment(order_code: str, request_id: int = Path(ge=1, le=2147483647),
+                            context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_returns.recover(context.db.get_connection(), order_code, request_id)
+
+
+@router.post("/{order_code}/returns/{request_id}/ghn/sync")
+def sync_return_shipment(order_code: str, request_id: int = Path(ge=1, le=2147483647),
+                         context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_returns.sync(context.db.get_connection(), ghn.require_config(), order_code, request_id)
 
 
 @router.post("/{order_code}/cancel")

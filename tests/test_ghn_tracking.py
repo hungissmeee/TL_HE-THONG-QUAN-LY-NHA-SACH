@@ -150,14 +150,16 @@ class TrackingTests(unittest.TestCase):
 
     def test_worker_uses_one_connection_per_batch_and_honors_shutdown(self):
         stop = Mock()
-        stop.is_set.side_effect = [False, True]
+        stop.is_set.side_effect = [False, False, True]
         with (patch.dict(os.environ, BOOKSTORE_ONLINE_SQL_USER="test", BOOKSTORE_ONLINE_SQL_PASSWORD="test",
                          BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS="1"),
               patch.object(ghn_tracking, "connect_online_database", return_value=self.db),
               patch.object(ghn_tracking, "refresh_batch", return_value=0) as refresh):
             ghn_tracking.run_tracking_worker(stop)
         stop.wait.assert_called_once_with(15)
-        refresh.assert_called_once_with(self.db, self.config, stop, 0, failures={})
+        self.assertEqual(refresh.call_count, 2)
+        refresh.assert_any_call(self.db, self.config, stop, 0, failures={})
+        refresh.assert_any_call(self.db, self.config, stop, 0, failures={}, pickups=True)
         self.db.close.assert_called_once()
 
     def test_carrier_actions_require_an_exact_success_for_this_shipment(self):

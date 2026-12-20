@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from backend.online_time import as_utc
-from backend.ghn_orders import transaction
+from backend.ghn_orders import MESSAGES, transaction
 
 
 def window_days() -> int:
@@ -69,22 +69,69 @@ class Decision(_Input):
         return self
 
 
+class SelfShipment(_Input):
+    carrier: str = Field(min_length=1, max_length=100)
+    tracking_code: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
+
+    @field_validator("carrier")
+    @classmethod
+    def valid_carrier(cls, value):
+        if not value.isprintable() or len(value.encode("utf-16-le")) > 200:
+            raise ValueError("Tên đơn vị gửi không hợp lệ.")
+        return value
+
+
+class Receipt(_Input):
+    method: Literal["TAI_QUAY", "NHAN_KIEN"]
+
+
+def record_handoff(db, code, request_id, payload: SelfShipment | Receipt, *, customer=None):
+    _check_code(code)
+    shipment = isinstance(payload, SelfShipment)
+    with transaction(db) as cursor:
+        cursor.execute("EXEC dbo.sp_GhiNhanGuiTra ?, ?, ?, ?, ?, ?;",
+                       code, request_id, customer, "TU_GUI" if shipment else payload.method,
+                       payload.carrier if shipment else None, payload.tracking_code if shipment else None)
+        if not cursor.fetchone()[0]:
+            raise HTTPException(409, "Phiếu chưa được duyệt hoặc đã có cách gửi khác. Hãy tải lại chi tiết đơn.")
+    return {"id": request_id, "received": not shipment}
+
+
 def _check_code(code):
     # SQL Server truncates oversized procedure parameters.
     if not code.isascii() or len(code) > 24 or code.strip() != code:
         raise HTTPException(404, "Không tìm thấy đơn hàng.")
 
 
+PICKUP_MESSAGES = {
+    **MESSAGES,
+    "ready_to_pick": "Chờ GHN đến lấy hàng",
+    "picking": "GHN đang đến lấy hàng",
+    "picked": "GHN đã lấy hàng từ khách",
+    "delivering": "Đang giao về nhà sách",
+    "delivered": "Đã giao về nhà sách, chờ kiểm nhận",
+    "delivery_fail": "Chưa giao được về nhà sách",
+    "cancel": "Đã hủy lấy hàng",
+    "return": "GHN sẽ trả lại kiện cho khách",
+    "returning": "Đang trả lại kiện cho khách",
+    "returned": "Đã trả lại kiện cho khách",
+}
+
+
 def return_info(cursor, code, status, shipment, items, *, staff):
     if status not in ("DA_GIAO", "DA_HOAN_TAT"):
         return None
     # The storefront SQL role cannot read staff identities or intake channel.
-    extra = ", Y.MANV_LAP, Y.MANV_DUYET, Y.KENH" if staff else ""
+    extra = (", Y.MANV_LAP, Y.MANV_DUYET, Y.KENH, R.MANV_TAO, R.PHI_VAN_CHUYEN,"
+             " S.MANV_BAO, S.MANV_NHAN") if staff else ""
     cursor.execute(f"""
         SELECT Y.MAYC, Y.NGAY_YEU_CAU, Y.LY_DO, Y.TRANGTHAI, Y.NGAY_DUYET, Y.PHAN_HOI,
-               T.MASP, T.SOLUONG {extra}
+               T.MASP, T.SOLUONG, R.MA_VAN_DON, R.TRANGTHAI_GHN, R.DONG_BO_LAN_CUOI,
+               R.MAYC AS MA_LAY, S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
         FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
         JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T ON T.MAYC = Y.MAYC
+        LEFT JOIN dbo.GHN_TRA_HANG R ON R.MAYC=Y.MAYC
+        LEFT JOIN dbo.GUI_TRA_HANG_ONLINE S ON S.MAYC=Y.MAYC
         WHERE Y.MADH = ? ORDER BY Y.MAYC DESC, T.MASP;
     """, code)
     requests = {}
@@ -96,6 +143,21 @@ def return_info(cursor, code, status, shipment, items, *, staff):
                      "response": row.PHAN_HOI, "items": []}
             if staff:
                 entry.update(created_by=row.MANV_LAP, reviewed_by=row.MANV_DUYET, channel=row.KENH)
+            if row.MA_VAN_DON:
+                entry["pickup"] = {
+                    "tracking_code": row.MA_VAN_DON, "ghn_status": row.TRANGTHAI_GHN,
+                    "description": PICKUP_MESSAGES.get(row.TRANGTHAI_GHN, "Chờ cập nhật từ GHN"),
+                    "synced_at": as_utc(row.DONG_BO_LAN_CUOI),
+                }
+                if staff:
+                    entry["pickup"].update(shipping_fee=row.PHI_VAN_CHUYEN, created_by=row.MANV_TAO)
+            elif row.MA_LAY:
+                entry["pickup_pending"] = True
+            if row.NGAY_BAO:
+                entry["handoff"] = {"carrier": row.DON_VI_GUI, "tracking_code": row.MA_GUI,
+                                    "reported_at": as_utc(row.NGAY_BAO), "received_at": as_utc(row.NGAY_NHAN)}
+                if staff:
+                    entry["handoff"].update(reported_by=row.MANV_BAO, received_by=row.MANV_NHAN)
             requests[row.MAYC] = entry
         requests[row.MAYC]["items"].append({"product_code": row.MASP, "quantity": row.SOLUONG})
         if row.TRANGTHAI != "TU_CHOI":

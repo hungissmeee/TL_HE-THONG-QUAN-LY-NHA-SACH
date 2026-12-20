@@ -457,7 +457,7 @@ def _spec(name, default):
     raise HTTPException(503, "Cấu hình đóng gói GHN không hợp lệ.")
 
 
-def parcel(quantity: int, subtotal: Decimal, *, measured=()) -> dict:
+def parcel(quantity: int, subtotal: Decimal, *, measured=(), allow_zero=False) -> dict:
     """Stack flat items, using defaults only for missing units or measurements."""
     weight = _spec("PACKING_G", 100)
     height_mm = 20
@@ -479,7 +479,7 @@ def parcel(quantity: int, subtotal: Decimal, *, measured=()) -> dict:
     length, width, height = ((mm + 9) // 10 for mm in (length_mm, width_mm, height_mm))
     if quantity <= 0 or weight >= 20000 or max(length, width, height) > 200:
         raise HTTPException(422, "Kiện hàng vượt giới hạn GHN một kiện nhẹ. Hãy tách thành các đơn nhỏ hơn.")
-    if subtotal != int(subtotal) or not 0 < subtotal <= 5_000_000:
+    if subtotal != int(subtotal) or not (0 if allow_zero else 1) <= subtotal <= 5_000_000:
         raise HTTPException(422, "GHN cần giá trị hàng nguyên đồng và tối đa 5 triệu đồng. Vui lòng tách đơn.")
     return dict(weight=weight, length=length, width=width, height=height,
                 service_type_id=2, insurance_value=int(subtotal))
@@ -833,8 +833,7 @@ def shipment_body(receiver, package, cod):
     }
 
 
-def _staff_request(config, path, client_code, receiver, package, cod):
-    body = {**shipment_body(receiver, package, cod), "client_order_code": client_code}
+def _staff_request(config, path, body):
     try:
         return request(config, path, body=body)
     except RejectedRequest as exc:
@@ -846,11 +845,19 @@ def _staff_request(config, path, client_code, receiver, package, cod):
 
 def preview_shipment(config, client_code, receiver, package, cod):
     """Use the order's agreed COD, including shipping. Do not recalculate the buyer's total."""
-    return _preview_price(_staff_request(config, PREVIEW_PATH, client_code, receiver, package, cod))
+    return preview_body(config, {**shipment_body(receiver, package, cod), "client_order_code": client_code})
+
+
+def preview_body(config, body):
+    return _preview_price(_staff_request(config, PREVIEW_PATH, body))
 
 
 def create(config, client_code, receiver, package, cod):
-    data = _staff_request(config, CREATE_PATH, client_code, receiver, package, cod)
+    return create_body(config, {**shipment_body(receiver, package, cod), "client_order_code": client_code})
+
+
+def create_body(config, body):
+    data = _staff_request(config, CREATE_PATH, body)
     code, fee = data.get("order_code"), data.get("total_fee")
     if not isinstance(code, str) or not TRACKING.fullmatch(code) or type(fee) is not int or fee < 0:
         raise InvalidResponse()

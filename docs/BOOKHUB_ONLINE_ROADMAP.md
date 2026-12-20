@@ -47,7 +47,8 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 - [x] **Lập phiếu trả hàng**. Nhân viên xác minh người liên hệ, mở đúng đơn và chọn kênh Chat, Điện thoại hoặc Trực tiếp. Kênh Chat yêu cầu có tin của chủ đơn từ lúc đặt hàng. Nhân viên đối chiếu mã đơn và nội dung trước khi lập phiếu. Khách mua vãng lai được nhân viên tiếp nhận ngoài chat sau khi xác minh.
 - [x] **Điều kiện**. Khi lập phiếu, đơn phải ở `DA_GIAO` hoặc `DA_HOAN_TAT`. Vận đơn mới nhất phải có mã, đã giao thành công và còn trong hạn 7 ngày kể từ `NGAY_GIAO_THANH_CONG`. Tự hoàn tất sau 24 giờ không đặt lại thời hạn. Chỉ tính phần còn lại sau khi trừ số lượng đang chờ duyệt hoặc đã duyệt.
 - [x] **Admin → Đơn hàng online → Việc cần xử lý → Chờ duyệt trả hàng**. Quản lý hoặc Admin quyết định toàn bộ phiếu một lần. Duyệt chuyển sang *Chờ nhận hàng trả*. Từ chối phải ghi lý do và giải phóng số lượng để lập lại nếu còn hạn. Sau hạn vẫn xử lý được phiếu đã lập đúng hạn.
-- [x] **Lịch sử**. Chủ đơn xem kết quả và phản hồi trong chi tiết đơn. Nhân viên xem thêm người lập, kênh tiếp nhận và người duyệt. Giữ nguyên đơn gốc, vận đơn, tiền và tồn kho. Trước khi vận hành, chốt cách tiếp nhận hàng trả và hoàn tiền trong khi chờ P1.3B–C.
+- [x] **Lịch sử**. Chủ đơn xem kết quả và phản hồi trong chi tiết đơn. Nhân viên xem thêm người lập, kênh tiếp nhận và người duyệt. Giữ nguyên đơn gốc, vận đơn, tiền và tồn kho. Chốt chính sách kiểm nhận và hoàn tiền trong khi chờ P1.3B–C.
+- [x] **[Vận chuyển hàng trả](GHN_SETUP.md#trả-hàng-online)**. Dùng vận đơn giao đi nếu khách từ chối nhận. Với phiếu sau giao đã duyệt, tạo vận đơn ngược GHN, ghi nhận mã khách tự gửi hoặc nhận tại quầy. Khi hàng về chỉ ghi nhận để chờ kiểm tra.
 
 **Cần chốt trước các bước sau**
 

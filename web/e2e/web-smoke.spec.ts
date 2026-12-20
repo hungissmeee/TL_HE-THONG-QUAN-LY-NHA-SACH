@@ -1795,6 +1795,7 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   await expect(again).toHaveCount(0);
   await dialog.getByRole("button",{name:"Đồng bộ GHN"}).click();
   await expect(sendBack).toBeVisible();
+  await expect(dialog.getByText(/Nếu khách từ chối nhận/)).toBeVisible();
   await expect(again).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:/Hủy vận đơn GHN|Hủy đơn hàng/})).toHaveCount(0);
   await expect(dialog.locator(".online-shipment-status")).toHaveText("Chờ trả hàng");
@@ -1802,6 +1803,7 @@ test("GHN issues the label on preparation and only allows confirmed requests to 
   await sendBack.click();
   await expect(dialog.locator(".online-shipment-status")).toHaveText("Đã yêu cầu trả hàng");
   await expect(sendBack).toHaveCount(0);
+  await expect(dialog.getByText(/GHN đang hoàn kiện/)).toBeVisible();
   expect(prepares).toBe(1);
   expect(actions).toEqual(["sync","return"]);
 });
@@ -2135,9 +2137,28 @@ test("staff reply from the dedicated inbox and review returns separately in orde
     requests.push({ ...body, id: 7, status: "CHO_DUYET", created_by: "NV01", created_at: stamp });
     return route.fulfill({ json: { id: 7 } });
   });
+  let created = 0;
+  const pickup = path + "/returns/7/ghn";
+  await page.route("**" + pickup + "/preview", route => route.fulfill({ json: {
+    from_name: "Nguyễn An", from_phone: "0900000000", from_address: "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng",
+    to_name: "Kho nhà sách", to_phone: "0900000001", to_address: "7 Thành Thái, Phường 10, Quận 10, TP. Hồ Chí Minh",
+    environment: "staging", carrier_fee: 21000, expires: 12345, signature: "preview-7", insurance_value: 300000,
+    weight: 562, length: 22, width: 16, height: 5,
+  } }));
+  await page.route("**" + pickup, route => {
+    expect(route.request().postDataJSON()).toEqual({ carrier_fee: 21000, expires: 12345, signature: "preview-7", confirm_ghn: true });
+    created++;
+    requests[0].pickup = { tracking_code: "BHR-7", ghn_status: "ready_to_pick", description: "Chờ GHN đến lấy hàng",
+      shipping_fee: 21500, synced_at: stamp, created_by: "QL01" };
+    return route.fulfill({ json: requests[0].pickup });
+  });
+  await page.route("**" + pickup + "/sync", route => {
+    Object.assign(requests[0].pickup as object, { ghn_status: "delivered", description: "Đã giao về nhà sách, chờ kiểm nhận" });
+    return route.fulfill({ json: { updated: true } });
+  });
   await page.route("**" + path + "/returns/7/review", route => {
     const decision = route.request().postDataJSON();
-    expect(decision).toEqual({ status: "CHO_NHAN_HANG", response: "Mang sách đến quầy." });
+    expect(decision).toEqual({ status: "CHO_NHAN_HANG", response: "Vui lòng đóng gói hai cuốn sách trước khi gửi." });
     Object.assign(requests[0], decision, { reviewed_by: "QL01", reviewed_at: stamp });
     return route.fulfill({ json: { id: 7 } });
   });
@@ -2190,11 +2211,31 @@ test("staff reply from the dedicated inbox and review returns separately in orde
   await expect(dialog.getByRole("button", { name: "Xác nhận từ chối" })).toBeDisabled();
   await dialog.getByRole("button", { name: "Quay lại" }).click();
   await dialog.getByRole("button", { name: "Duyệt phiếu", exact: true }).click();
-  await dialog.getByLabel(/Hướng dẫn gửi trả/).fill("Mang sách đến quầy.");
+  await dialog.getByLabel(/Hướng dẫn gửi trả/).fill("Vui lòng đóng gói hai cuốn sách trước khi gửi.");
   await dialog.getByText("Xác nhận duyệt").click();
   await expect(dialog.locator(".return-state")).toHaveText("Chờ nhận hàng trả");
   await expect(dialog.getByRole("button", { name: "Duyệt phiếu", exact: true })).toHaveCount(0);
+  const create = dialog.getByRole("button", { name: "Tạo vận đơn ngược", exact: true });
+  await dialog.getByRole("button", { name: "Khách tự gửi" }).click();
+  await expect(dialog.getByText("Xác nhận đã gửi")).toBeDisabled();
+  await dialog.getByText("Quay lại", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Nhận tại quầy" }).click();
+  await expect(dialog.getByText("Xác nhận đã nhận")).toBeEnabled();
+  await dialog.getByText("Quay lại", { exact: true }).click();
+  await create.click();
+  await expect(dialog.locator(".pickup-preview")).toContainText("10 Nguyễn Văn Linh");
+  await expect(dialog.locator(".pickup-preview")).toContainText("7 Thành Thái");
+  await expect(dialog.locator(".pickup-preview")).toContainText("21.000 ₫");
+  await expect(dialog.locator(".pickup-preview")).toContainText("COD 0 ₫");
+  expect(created).toBe(0);
   expect(await dialog.locator(".order-support").last().evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Xác nhận tạo vận đơn ngược" }).click();
+  await expect(dialog.locator(".return-delivery")).toContainText("BHR-7");
+  await expect(create).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Khách tự gửi" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Đồng bộ vận đơn ngược" }).click();
+  await expect(dialog.locator(".return-state")).toHaveText("Chờ kiểm nhận");
+  expect(created).toBe(1);
 });
 
 test("catalog pages keep separate searches when moving between authors and genres", async ({ page }) => {

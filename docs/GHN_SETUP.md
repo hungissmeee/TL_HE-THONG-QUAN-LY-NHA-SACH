@@ -175,6 +175,10 @@ Trong **Đơn hàng online**, Quản lý và Admin chọn một nhóm ở ô **T
 
 | Nhóm | Thời gian chờ và cách xử lý |
 | --- | --- |
+| Giao thất bại, chờ xử lý | Đối chiếu các đơn GHN báo `delivery_fail` hoặc `waiting_to_return`. Xác minh khách có từ chối nhận hay còn chờ giao. |
+| Chờ duyệt trả hàng | Quản lý hoặc Admin xét phiếu đã lập cho đơn giao thành công. |
+| Đã duyệt, chờ gửi trả | Chọn cách gửi hoặc tra lại mã lấy hàng nếu đã yêu cầu GHN. |
+| Chờ nhận kiện khách tự gửi | Đối chiếu hãng vận chuyển và mã khách cung cấp. Xác nhận khi hàng thực sự về kho. |
 | Chờ GHN xác nhận hủy | Tính từ lúc BookHub ghi yêu cầu. Giữ hàng tại kho, đồng bộ và liên hệ GHN nếu kết quả vẫn chưa rõ. |
 | Đã xuất kho, thiếu mã vận đơn | Kiểm tra mã GHN trước khi bàn giao hoặc cấp mã. |
 | COD chưa đối soát | Đơn đã giao hoặc hoàn tất còn chờ thu COD. Đối chiếu chứng từ trước khi xác nhận. |
@@ -220,7 +224,7 @@ BookHub lưu người thao tác trong lịch sử xử lý nội bộ. Mỗi bư
 
 ## Đồng bộ trạng thái vận đơn
 
-- Server tra tối đa 30 vận đơn đang mở của đúng kho và môi trường mỗi đợt, lần lượt theo mã nội bộ. Mặc định nghỉ 60 giây giữa các đợt, có thể đặt `BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS` từ 15 giây. Khi chạy Uvicorn trực tiếp sẽ không có tiến trình này. Trang chi tiết đang mở đọc lại BookHub mỗi 30 giây. GHN staging có thể giữ nguyên trạng thái nếu chưa có sự kiện.
+- Server tra tối đa 30 vận đơn giao đi và 30 vận đơn ngược đang mở của đúng kho và môi trường mỗi đợt, lần lượt theo mã nội bộ. Mặc định nghỉ 60 giây giữa các đợt, có thể đặt `BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS` từ 15 giây. Khi chạy Uvicorn trực tiếp sẽ không có tiến trình này. Trang chi tiết đang mở đọc lại BookHub mỗi 30 giây. GHN staging có thể giữ nguyên trạng thái nếu chưa có sự kiện.
 - Quản lý hoặc Admin có thể yêu cầu GHN thực hiện các thao tác sau trên vận đơn hiện tại. Hãy kiểm tra môi trường và mã đơn trước khi xác nhận.
 
 | Thao tác | Trạng thái GHN cho phép trong BookHub |
@@ -229,6 +233,26 @@ BookHub lưu người thao tác trong lịch sử xử lý nội bộ. Mỗi bư
 | [Yêu cầu trả hàng](https://developer.ghn.vn/vi/docs/order/return) | `delivery_fail`, `storing`, `waiting_to_return` |
 
 BookHub tra lại chi tiết trước khi gửi. Nếu GHN đã đổi trạng thái, hãy kiểm tra lại đơn. Với HTTP 200, BookHub vẫn kiểm tra `result` của đúng mã vận đơn, sau đó đọc lại trạng thái từ GHN. Khi chưa nhận được kết quả đồng bộ, chọn **Đồng bộ GHN** trước khi gửi yêu cầu khác.
+
+## Trả hàng online
+
+Vào **Admin → Bán hàng → Đơn hàng online**. Với CSDL đang dùng, chạy [bản nâng cấp trả hàng](ONLINE_DATABASE_SETUP.md#trả-hàng) trước khi cập nhật ứng dụng.
+
+### Khách không nhận hàng
+
+Nếu khách từ chối, chọn **Giao thất bại, chờ xử lý**. Đối chiếu lý do với khách hoặc GHN. Một lần giao không thành công có thể do khách tạm vắng. Khi đã xác minh và thao tác khả dụng, Quản lý hoặc Admin chọn **Yêu cầu GHN trả hàng** trên vận đơn giao đi. GHN cũng có thể chủ động hoàn kiện. Nếu đã ở `return`, chỉ cần đồng bộ hành trình. Khi GHN xác nhận `returned`, kiểm tra kiện thực nhận rồi chốt hủy với lý do phù hợp, chẳng hạn **Khách không nhận hàng**. Kiểm nhận để nhập lại hàng và đối soát tiền là hai bước riêng.
+
+### Khách đã nhận hàng
+
+[API trả hàng](https://developer.ghn.vn/vi/docs/order/return) chỉ xử lý kiện còn ở GHN. [Trạng thái delivered](https://developer.ghn.vn/vi/docs/master-data/order-status) đã kết thúc vận đơn giao đi. Nhân viên lập phiếu trong **Trả hàng sau giao**, chọn đúng món và số lượng. Sau khi Quản lý hoặc Admin duyệt, thống nhất với khách một trong các cách sau.
+
+* **Tạo vận đơn ngược** mở bản xem trước. Kiểm tra tên, điện thoại và địa chỉ khách trên đơn gốc, kho nhận theo Shop ID đang hoạt động, kiện hàng và cước dự kiến. Chỉ xác nhận khi khách đồng ý và địa chỉ còn đúng. GHN production sẽ nhận yêu cầu lấy hàng thật. Shop là bên nhận trả phí (`payment_type_id=2`), COD bằng 0. Mỗi phiếu có một mã đối tác `BHR-<mã đơn>-<mã phiếu>`. Cước thực tế lưu riêng. Chủ đơn xem mã và tiến trình trong Shop. Nhân viên có thể bấm **Đồng bộ vận đơn ngược**.
+* **Khách tự gửi**. Thống nhất địa chỉ trả hàng với khách qua kênh hỗ trợ. Sau khi giao kiện cho hãng, chủ đơn đăng nhập Shop, mở chi tiết đơn và chọn **Tôi đã tự gửi hàng** để nhập tên hãng và mã gửi. Nhân viên có thể nhập thay khách đã xác minh. Đây là thông tin do người gửi cung cấp. Chỉ khi nhận đúng kiện, nhân viên mới bấm **Nhận kiện khách gửi** và xác nhận.
+* **Nhận tại quầy** khi khách trực tiếp mang hàng về. Nhân viên xác nhận đã cầm kiện. Cả hai cách tự trả đều không đặt lấy hàng với GHN.
+
+Nếu mất phản hồi, mở lại đơn và chọn **Kiểm tra mã GHN** trên phiếu để tra cứu theo mã đối tác. Đừng chuyển sang tự gửi khi còn chờ xác minh. Chỉ sau khi đối chiếu với GHN và biết chưa cấp mã, có thể xem lại yêu cầu rồi gửi lại sau 60 giây với cùng thông tin. Khi GHN đã xác nhận hủy lấy hoặc trả kiện về khách, khách có thể tự gửi hoặc mang tới quầy.
+
+Khi hàng về, phiếu hiển thị **Chờ kiểm nhận**. Vận đơn giao đi, số tiền đã thanh toán và tồn kho giữ nguyên. Việc kiểm tra từng món, nhập kho và hoàn tiền sau giao cần xử lý riêng.
 
 ## Thông số và giới hạn
 

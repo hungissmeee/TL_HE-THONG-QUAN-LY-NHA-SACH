@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import "./order-support.css";
 
 const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
@@ -9,7 +9,17 @@ const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
 const states = { CHO_DUYET: "Chờ duyệt", CHO_NHAN_HANG: "Chờ nhận hàng trả", TU_CHOI: "Đã từ chối" };
 export const channels = { CHAT: "Chat", DIEN_THOAI: "Điện thoại", TRUC_TIEP: "Trực tiếp" };
 export type ReturnItem = { product_code: string; quantity: number };
-type ReturnRecord = {
+export type SelfShipment = { carrier: string; tracking_code: string };
+export type ReturnRecord = {
+  pickup_pending?: boolean;
+  pickup?: {
+    tracking_code: string; ghn_status: string; description: string; synced_at: string | null;
+    shipping_fee?: number; created_by?: string;
+  };
+  handoff?: {
+    carrier: string | null; tracking_code: string | null; reported_at: string; received_at: string | null;
+    reported_by?: string; received_by?: string;
+  };
   id: number; reason: string; status: keyof typeof states; items: ReturnItem[];
   created_at: string; reviewed_at: string | null; response: string | null;
   created_by?: string; reviewed_by?: string; channel?: keyof typeof channels;
@@ -19,11 +29,85 @@ export type Returns = {
   requests: ReturnRecord[]; remaining: Record<string, number>;
 };
 
-export function ReturnHistory({ info, products, staff, review }: {
+export const returnFee = (value: number) => value.toLocaleString("vi-VN") + " ₫";
+
+export function canSelfShip(r: ReturnRecord) {
+  return !r.handoff && !r.pickup_pending && (!r.pickup || ["cancel", "returned"].includes(r.pickup.ghn_status));
+}
+
+export function SelfShipmentForm({ staff, disabled, submit, cancel }: {
+  staff?: boolean; disabled?: boolean; submit: (value: SelfShipment) => Promise<unknown>; cancel: () => void;
+}) {
+  const [carrier, setCarrier] = useState("");
+  const [tracking, setTracking] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const busy = sending || disabled;
+  const validTracking = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(tracking.trim());
+  const valid = !!carrier.trim() && validTracking;
+  async function save() {
+    if (!valid || busy) return;
+    setSending(true);
+    setError("");
+    try {
+      await submit({ carrier: carrier.trim(), tracking_code: tracking.trim() });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Chưa lưu được mã gửi trả.");
+    } finally { setSending(false); }
+  }
+  return <form className="return-form" onSubmit={e => { e.preventDefault(); void save(); }}>
+    <b>{staff ? "Khách đã tự gửi trả" : "Thông tin kiện bạn đã gửi"}</b>
+    <small>Chỉ nhập mã sau khi đã bàn giao hàng cho đơn vị vận chuyển. Nhà sách sẽ không đặt thêm lượt lấy hàng.</small>
+    <label>Đơn vị vận chuyển
+      <input type="text" required maxLength={100} disabled={busy} value={carrier}
+        onChange={e => setCarrier(e.target.value)} placeholder="Ví dụ, Viettel Post" />
+    </label>
+    <label>Mã vận đơn gửi trả
+      <input type="text" required maxLength={100} disabled={busy} value={tracking}
+        onChange={e => setTracking(e.target.value)} placeholder="Mã trên biên nhận" />
+    </label>
+    {!!tracking.trim() && !validTracking &&
+      <small role="alert">Mã phải bắt đầu bằng chữ hoặc số, chỉ gồm chữ, số và các dấu . _ / -</small>}
+    {error && <p role="alert">{error}</p>}
+    <div className="return-actions">
+      <button type="submit" className="support-primary" disabled={busy || !valid}>Xác nhận đã gửi</button>
+      <button type="button" className="support-outline" disabled={busy} onClick={cancel}>Quay lại</button>
+    </div>
+  </form>;
+}
+
+function ReturnDelivery({ record: r, staff }: { record: ReturnRecord; staff?: boolean }) {
+  const { pickup, handoff } = r;
+  return <div className="return-delivery">
+    {pickup && <>
+      <b>Vận đơn ngược GHN · {pickup.tracking_code}</b>
+      <p>{pickup.description}</p>
+      {staff && pickup.shipping_fee != null &&
+        <small>Cước nhà sách trả {returnFee(pickup.shipping_fee)} · COD 0 ₫ · {pickup.created_by}</small>}
+      {pickup.synced_at && <small>Cập nhật {stamp(pickup.synced_at)}</small>}
+      {!staff && ["ready_to_pick", "picking"].includes(pickup.ghn_status) &&
+        <p>Vui lòng đóng gói đúng các sản phẩm trên phiếu. GHN sẽ liên hệ để lấy hàng tại địa chỉ nhận đơn ban đầu.</p>}
+    </>}
+    {r.pickup_pending && <p>Nhà sách đang kiểm tra mã lấy hàng với GHN. Vui lòng chờ xác nhận trước khi gửi.</p>}
+    {handoff && <>
+      <b>{handoff.tracking_code ? "Khách tự gửi · " + handoff.carrier + " · " + handoff.tracking_code : "Trả trực tiếp tại quầy"}</b>
+      {handoff.tracking_code && <small>Báo gửi {stamp(handoff.reported_at)}{staff && " · " + (handoff.reported_by || "Khách hàng")}</small>}
+      {handoff.received_at
+        ? <p>Nhà sách đã nhận lúc {stamp(handoff.received_at)}{staff && " · " + handoff.received_by}. Đang chờ kiểm nhận.</p>
+        : <p>Nhà sách đang chờ nhận kiện hàng.</p>}
+    </>}
+    {!pickup && !handoff && !r.pickup_pending && <p>{staff
+      ? "Xác nhận cách trả hàng với khách trước khi đặt lấy hàng."
+      : "Hãy liên hệ nhân viên để thống nhất cách gửi và địa chỉ trả hàng."}</p>}
+  </div>;
+}
+
+export function ReturnHistory({ info, products, staff, review, delivery }: {
   info: Returns;
   products: { product_code: string; product_name?: string; name?: string }[];
   staff?: boolean;
   review?: (id: number) => ReactNode;
+  delivery?: (record: ReturnRecord) => ReactNode;
 }) {
   const names = new Map(products.map(p => [p.product_code, p.product_name || p.name]));
   return <section className="return-history">
@@ -32,13 +116,16 @@ export function ReturnHistory({ info, products, staff, review }: {
     {info.blocked ? <p>{info.blocked}</p> : !staff &&
       <p>Mở “Liên hệ nhân viên” và gửi mã đơn, tên sản phẩm, số lượng cùng lý do để nhân viên lập phiếu.</p>}
     {info.requests.map(r => <article key={r.id} className="return-record">
-      <header><b>Phiếu #{r.id}</b><span className={"return-state " + r.status}>{states[r.status]}</span></header>
+      <header><b>Phiếu #{r.id}</b><span className={"return-state " + r.status}>{r.handoff?.received_at || r.pickup?.ghn_status === "delivered" ? "Chờ kiểm nhận" : states[r.status]}</span></header>
       <small>Tiếp nhận {stamp(r.created_at)}{staff && r.channel && " · " + channels[r.channel] + " · " + r.created_by}</small>
       <ul>{r.items.map(i => <li key={i.product_code}>{names.get(i.product_code) || i.product_code} × {i.quantity}</li>)}</ul>
       <p><b>Lý do</b> · {r.reason}</p>
       {r.reviewed_at && <small>Xét duyệt {stamp(r.reviewed_at)}{staff && " · " + r.reviewed_by}</small>}
       {r.response && <p><b>{r.status === "TU_CHOI" ? "Lý do từ chối" : "Phản hồi"}</b> · {r.response}</p>}
-      {r.status === "CHO_NHAN_HANG" && <p>Phiếu đã được duyệt. Nhà sách đang chờ nhận hàng để kiểm tra.</p>}
+      {r.status === "CHO_NHAN_HANG" && <>
+        <ReturnDelivery record={r} staff={staff} />
+        {delivery?.(r)}
+      </>}
       {r.status === "CHO_DUYET" && review?.(r.id)}
     </article>)}
   </section>;

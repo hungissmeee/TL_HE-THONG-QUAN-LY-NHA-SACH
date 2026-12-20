@@ -17,7 +17,7 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 ## Kiểm tra sau khi cài
 
-1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 54 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
+1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 56 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
 2. [Cấu hình ứng dụng](../README.md#6-cấu-hình-môi-trường) trong `.env`. Dùng `bookhub_online_api` thuộc `rl_OnlineStoreApi` cho Shop. Tài khoản `admin` thuộc `db_owner`. Không cấp quyền này cho Shop.
 3. [Cấu hình GHN](GHN_SETUP.md), chạy `python -m backend.check_ghn`, rồi chạy `.\start.ps1`. Trên máy thử nghiệm, dùng GHN staging, VNPay sandbox và tắt gửi thư thật. Kiểm tra một giỏ có hàng, địa chỉ hai cấp và báo giá trước khi đặt.
 
@@ -26,6 +26,14 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 Giữ `BOOKSTORE_API_WORKERS=1` để Shop và Admin dùng chung tiến trình phát sự kiện SSE. Mở hai phiên trình duyệt. Trong Shop, đăng nhập và chọn **Liên hệ nhân viên** để gửi tin. Trong Admin, mở **Bán hàng → Tin nhắn khách hàng** và trả lời. Hai bên phải thấy tin mà không cần tải lại trang. Tài khoản chưa có đơn cũng có thể nhắn tin.
 
 ### Trả hàng
+
+Bản cài mới đã có hai bảng nhận hàng trả. Với CSDL đang có chức năng duyệt phiếu trả hàng online, sao lưu CSDL rồi chạy lệnh sau ở thư mục gốc dự án.
+
+```powershell
+python -m scripts.export_return_pickup_upgrade BookHub-VanDonNguoc.sql
+```
+
+Trong SSMS, chọn `CSDLQLNHASACH` và chạy toàn bộ tệp vừa xuất ở cửa sổ mới. Tệp bổ sung `GHN_TRA_HANG`, `GUI_TRA_HANG_ONLINE`, các thủ tục, quyền và bộ lọc xử lý. Giữ nguyên các phiếu cũ. Sau đó chạy lại `.\start.ps1` và kiểm tra [các cách trả hàng online](GHN_SETUP.md#trả-hàng-online).
 
 `BOOKSTORE_RETURN_WINDOW_DAYS=7` trong `.env` đặt hạn lập phiếu kể từ lúc giao thành công. Thiếu biến thì mặc định 7 ngày. Giá trị 0 hoặc ngoài khoảng 1–365 tạm dừng lập phiếu mới. Nhân viên vẫn có thể trả lời chat và xử lý phiếu đã lập. Mã nhân viên lấy từ người dùng SQL đang thao tác. Tài khoản dịch vụ không có quyền lập hoặc duyệt phiếu. Xem [quy trình P1.3A](BOOKHUB_ONLINE_ROADMAP.md#p13a--tiếp-nhận-và-duyệt-yêu-cầu).
 
@@ -48,12 +56,13 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 
 ### Kết quả trên bản cài mới
 
-Bản cài trên SQL Server 2022 có 54 bảng, 54 khóa chính và 67 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 8 chỉ mục duy nhất trên toàn bảng và 13 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
+Bản cài trên SQL Server 2022 có 56 bảng, 56 khóa chính và 72 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 9 chỉ mục duy nhất trên toàn bảng và 14 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
 
 | Quan hệ | Quy tắc áp dụng |
 | --- | --- |
 | `DON_HANG_ONLINE` | `CK_DH_ONLINE_CHU_SO_HUU` bắt buộc mỗi đơn có đúng một chủ. Đơn tài khoản lưu `MAKH`. Đơn vãng lai lưu `SESSION_KEY` là mã băm phiên. Khi đăng nhập, Shop gán mã khách và xóa mã phiên của đơn trong cùng một lệnh. Không có dòng lưu cả hai mã nên không còn phụ thuộc có điều kiện `SESSION_KEY → MAKH` giữa hai giá trị đã biết trên đơn. |
 | `TIN_NHAN_HO_TRO` | Tin nhắn có khóa chính `MATIN` và khóa duy nhất `(MAKH, KHOA_GUI)`. Mỗi hội thoại thuộc một tài khoản, độc lập với đơn hàng. |
+| `GHN_TRA_HANG`, `GUI_TRA_HANG_ONLINE` | Mỗi bảng dùng khóa chính `MAYC` của phiếu trả. Các thủ tục khóa cùng phiếu trước khi ghi để tránh vừa tạo vận đơn vừa nhận mã khách tự gửi. |
 | `CHI_TIET_TRA_HANG_ONLINE` | `MAYC` xác định đơn gốc trên phiếu. Mỗi dòng có khóa `(MAYC, MASP)` và chỉ lưu thêm số lượng. |
 | `SAN_PHAM` | Mã sản phẩm xác định bốn số đo của một đơn vị bán. Khối lượng và kích thước nằm trực tiếp trên sản phẩm. |
 

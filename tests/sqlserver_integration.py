@@ -1038,7 +1038,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 54)
+            self.assertEqual(len(tables), 56)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])
@@ -1084,6 +1084,29 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(pyodbc.Error, error):
                     cursor.execute(statement)
                 db.rollback()
+
+        create_order_fixture()
+        cursor.execute("""
+            UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_GIAO' WHERE MADH='D1';
+            UPDATE dbo.YEU_CAU_TRA_HANG_ONLINE SET TRANGTHAI='CHO_NHAN_HANG',
+                MANV_DUYET='admin', NGAY_DUYET=SYSUTCDATETIME() WHERE MADH='D1';
+        """)
+        request_id = cursor.execute("SELECT MAYC FROM dbo.YEU_CAU_TRA_HANG_ONLINE WHERE MADH='D1'").fetchval()
+        cursor.execute("EXECUTE AS USER='bookhub_online_api';")
+        for owner, method in (("KH2", "TU_GUI"), (None, "TU_GUI"), ("KH1", "TAI_QUAY"), ("KH1", "NHAN_KIEN")):
+            self.assertEqual(cursor.execute(
+                "EXEC dbo.sp_GhiNhanGuiTra 'D1', ?, ?, ?, N'Bưu điện','VN123';", request_id, owner, method
+            ).fetchval(), 0)
+        cursor.execute("REVERT; EXECUTE AS USER='admin';")
+        for expected in (1, 0):
+            self.assertEqual(cursor.execute(
+                "EXEC dbo.sp_GhiNhanGuiTra 'D1', ?, NULL, 'TAI_QUAY', NULL, NULL;", request_id
+            ).fetchval(), expected)
+        self.assertEqual(cursor.execute(
+            "EXEC dbo.sp_DatLayHangTra 'D1', ?, 12345, 'BHR-D1', 'hash';", request_id
+        ).fetchval(), 0)
+        cursor.execute("REVERT;")
+        db.rollback()
 
     def test_fresh_install_schema_has_no_redundant_header_attributes(self):
         cursor = self.database.cursor()

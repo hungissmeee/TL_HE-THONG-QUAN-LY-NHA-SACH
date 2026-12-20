@@ -2433,3 +2433,42 @@ test("internal shipping uses one signed flat fee for the two-level address",asyn
   expect(state.getCheckout()).toMatchObject({shipping_method:"INTERNAL",expected_total:174000,
     ghn_quote:"local-offer",province_id:1000017,ward_id:1000101});
 });
+
+test("owner reports a self-shipped parcel only for an approved return without pickup", async ({page}) => {
+  await mockApi(page);
+  await page.setViewportSize({width: 390, height: 844});
+  const path = "/storefront/orders/DH000001";
+  const stamp = "2026-12-15T11:00:00Z";
+  const request = { id: 42, reason: "Rách bìa", status: "CHO_NHAN_HANG", created_at: stamp, reviewed_at: stamp, items: order.items };
+  let handoff: unknown;
+  let pickup: unknown;
+  await page.route("**" + path, route => route.fulfill({json: {
+    ...order, status: "DA_HOAN_TAT", tracking: {...order.tracking, status: "GIAO_THANH_CONG", delivered_at: stamp},
+    returns: { window_days: 7, deadline: stamp, blocked: "Đã hết hạn tiếp nhận yêu cầu trả hàng.",
+      remaining: { SP000001: 0 }, requests: [{...request, handoff, pickup}] },
+  }}));
+  await page.route("**" + path + "/returns/42/self-shipment", route => {
+    const body = route.request().postDataJSON();
+    expect(body).toEqual({carrier: "Bưu điện", tracking_code: "VN-123"});
+    handoff = {...body, reported_at: stamp, received_at: null};
+    return route.fulfill({json: {id: 42}});
+  });
+  await page.goto("/orders/DH000001");
+  const panel = page.locator(".return-history");
+  const report = panel.getByRole("button", {name: "Tôi đã tự gửi hàng"});
+  await report.click();
+  await panel.getByLabel("Đơn vị vận chuyển").fill("Bưu điện");
+  await panel.getByLabel("Mã vận đơn gửi trả").fill(" ");
+  await expect(panel.getByText("Xác nhận đã gửi")).toBeDisabled();
+  await panel.getByLabel("Mã vận đơn gửi trả").fill("VN-123");
+  await panel.getByText("Xác nhận đã gửi").click();
+  await expect(panel).toContainText("Bưu điện · VN-123");
+  await expect(report).toHaveCount(0);
+  handoff = null;
+  pickup = {tracking_code: "RET-123", ghn_status: "picking", synced_at: stamp, description: "GHN đang đến lấy hàng"};
+  await page.reload();
+  await expect(panel).toContainText("RET-123");
+  await expect(panel).toContainText("GHN đang đến lấy hàng");
+  await expect(report).toHaveCount(0);
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

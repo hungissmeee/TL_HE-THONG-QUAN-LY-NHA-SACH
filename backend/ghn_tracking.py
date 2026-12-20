@@ -5,7 +5,7 @@ import logging
 import os
 from contextlib import closing
 
-from backend import ghn, ghn_orders
+from backend import ghn, ghn_orders, ghn_returns
 from backend.online_database import connect_online_database
 
 logger = logging.getLogger("bookstore.ghn_tracking")
@@ -31,6 +31,17 @@ def pending_shipments(db, config, after, limit):
         return cursor.fetchall()
 
 
+def pending_pickups(db, config, after, limit):
+    with ghn_orders.transaction(db) as cursor:
+        cursor.execute("""
+            SELECT TOP (?) MAYC, MA_VAN_DON FROM dbo.GHN_TRA_HANG
+            WHERE MAYC>? AND SHOP_ID=? AND dbo.fn_MoiTruongGHN()=? AND MA_VAN_DON IS NOT NULL
+              AND TRANGTHAI_GHN NOT IN ('delivered','returned','cancel','exception','lost','damage','scrap')
+            ORDER BY MAYC;
+        """, limit, after, config.shop_id, config.environment)
+        return cursor.fetchall()
+
+
 def _record_failure(failures, shipment_id):
     if failures is None:
         return
@@ -40,8 +51,9 @@ def _record_failure(failures, shipment_id):
         ghn.logger.error("[GHN] Đồng bộ lỗi %d lần liên tiếp | MAVD=%d", count, shipment_id)
 
 
-def refresh_batch(db, config, stop, after=0, limit=30, *, failures=None):
-    rows = pending_shipments(db, config, after, limit)
+def refresh_batch(db, config, stop, after=0, limit=30, *, failures=None, pickups=False):
+    pending, sync = (pending_pickups, ghn_returns.sync) if pickups else (pending_shipments, ghn_orders.sync)
+    rows = pending(db, config, after, limit)
     if failures:
         # Retire entries closed by a webhook between sweeps, including the final empty page.
         active = {row[0] for row in rows}
@@ -52,7 +64,7 @@ def refresh_batch(db, config, stop, after=0, limit=30, *, failures=None):
         if stop.is_set():
             return after
         try:
-            ghn_orders.sync(db, config, tracking=code)
+            sync(db, config, tracking=code)
         except ghn.RejectedRequest as exc:
             _record_failure(failures, shipment_id)
             ghn.logger.warning("[GHN] Đồng bộ định kỳ | HTTP %s | %s", exc.http_status, exc.ghn_code or "-")
@@ -77,14 +89,16 @@ def run_tracking_worker(stop):
         interval = max(15, int(os.getenv("BOOKSTORE_GHN_SYNC_INTERVAL_SECONDS", "60")))
     except ValueError:
         interval = 60
-    after = 0
-    failures = {}
+    after = pickup_after = 0
+    failures, pickup_failures = {}, {}
     read_errors = 0
     started = False
     while not stop.is_set():
         try:
             with closing(connect_online_database()) as db:
                 after = refresh_batch(db, config, stop, after, failures=failures)
+                if not stop.is_set():
+                    pickup_after = refresh_batch(db, config, stop, pickup_after, failures=pickup_failures, pickups=True)
                 read_errors = 0
                 if not started:
                     logger.info("GHN tracking first scan completed")

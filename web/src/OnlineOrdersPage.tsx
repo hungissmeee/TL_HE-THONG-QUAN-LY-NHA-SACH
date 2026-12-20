@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -13,11 +13,15 @@ import {
   X,
 } from "lucide-react";
 import type { Returns } from "./OrderSupport";
-import { StaffReturns } from "./StaffReturns";
 import { apiRequest, type User } from "./api";
+
+const StaffReturns = lazy(() => import("./StaffReturns"));
 
 const queueLabels = {
   returns: "Chờ duyệt trả hàng",
+  pickup: "Đã duyệt, chờ gửi trả",
+  self_sent: "Chờ nhận kiện khách tự gửi",
+  failed: "Giao thất bại, chờ xử lý",
   cancel: "Chờ GHN xác nhận hủy",
   missing: "Đã xuất kho, thiếu mã vận đơn",
   restock: "Chờ kiểm nhận và nhập lại",
@@ -286,6 +290,10 @@ function CancelOrderForm({ detail, saving, onBack, onConfirm }: {
         {shipments.length > 0 && <p>Hàng đã xuất cần kiểm đếm trước khi nhập lại kho.</p>}
       </div>
       <label htmlFor="order-cancel-reason">Lý do hủy đơn hàng</label>
+      {header.status === "YEU_CAU_HOAN_TRA" && <button className="secondary-button" type="button" disabled={saving}
+        onClick={() => setReason("Khách không nhận hàng. Đơn vị vận chuyển đã hoàn kiện về nhà sách.")}>
+        Khách không nhận hàng
+      </button>}
       <textarea id="order-cancel-reason" autoFocus required rows={4} maxLength={500} disabled={saving}
         value={reason} onChange={event => setReason(event.target.value)} aria-describedby="order-cancel-help"
         placeholder="Ví dụ, sách bị hỏng khi đóng gói và nhà sách chưa có bản thay thế." />
@@ -492,7 +500,10 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
   }, [loadOrders]);
 
   useEffect(() => {
-    if (!detail?.ghn?.ready || !["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) || saving) return;
+    if (!detail || saving) return;
+    const activeDelivery = detail.ghn?.ready && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status);
+    if (!activeDelivery && !detail.returns?.requests.some(r => r.status === "CHO_NHAN_HANG"
+      && !r.handoff?.received_at && r.pickup?.ghn_status !== "delivered")) return;
     const code = detail.header.order_code;
     const controller = new AbortController();
     const timer = window.setInterval(async () => {
@@ -938,7 +949,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                   <time className="order-wait" dateTime={order.waiting_since} title={formatDateTime(order.waiting_since)}>
                     {waitLabel(order.waiting_since, now)}
                   </time>
-                  {queue !== "returns" && order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
+                  {!["returns", "pickup", "self_sent"].includes(queue) && order.carrier_name === "GHN" && <small>{lastSync(order.ghn_synced_at)}</small>}
                 </div>
               )}
               <ChevronRight size={18} />
@@ -1054,9 +1065,11 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                 </div>
               </div>
 
-              {detail.returns && <StaffReturns key={detail.header.order_code} code={detail.header.order_code}
-                info={detail.returns} products={detail.items} canManage={!!canManage && detail.permissions.can_manage}
-                saving={saving} run={runOrderAction} />}
+              {detail.returns && <Suspense fallback={<p>Đang tải phiếu trả hàng…</p>}>
+                <StaffReturns key={detail.header.order_code} code={detail.header.order_code}
+                  info={detail.returns} products={detail.items} canManage={!!canManage && detail.permissions.can_manage}
+                  saving={saving} run={runOrderAction} />
+              </Suspense>}
 
               {detail.header.status === "DA_GIAO" && (
                 <div className="online-shipment-empty">
@@ -1170,6 +1183,13 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                         )}
                       </div>
 
+                    {!shipment.manual && ["delivery_fail", "waiting_to_return"].includes(shipment.ghn_status || "") &&
+                      <p>Nếu khách từ chối nhận, hãy xác minh với khách rồi yêu cầu GHN trả kiện về kho trên vận đơn này.
+                        Chỉ kiểm nhận khi GHN báo đã hoàn về.</p>}
+                    {!shipment.manual && ["return", "return_transporting", "return_sorting", "returning"].includes(shipment.ghn_status || "") &&
+                      <p>GHN đang hoàn kiện về nhà sách. Chờ hàng về kho để kiểm nhận.</p>}
+                    {shipment.status === "DA_HOAN_VE" && detail.header.status === "YEU_CAU_HOAN_TRA" &&
+                      <p>Kiện đã hoàn về. Quản lý cần kiểm tra hàng thực nhận, chốt hủy đơn với lý do phù hợp rồi nhập lại kho.</p>}
                     {detail.ghn?.ready && shipment.ghn_status && detail.permissions.can_prepare &&
                       detail.shipments[0].id === shipment.id && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
                       !["GIAO_THANH_CONG", "DA_HOAN_VE"].includes(shipment.status) && (

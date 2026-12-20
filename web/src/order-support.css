@@ -35,7 +35,7 @@
 .order-support .return-line { margin: 0; }
 .order-support .return-line label { display: flex; flex: 1 1 180px; align-items: center; cursor: pointer; min-width: 0; }
 .order-support .return-line input[type=checkbox] { width: 16px; height: 16px; flex: none; margin: 0 4px 0 0; accent-color: var(--lv-red); }
-.order-support :is(select, textarea) {
+.order-support :is(select, textarea, input[type=text]) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -74,3 +74,16 @@
 @media (max-width: 600px) {
   .order-support { padding: 12px; }
 }
+
+.order-support .return-delivery, .order-support .pickup-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7f7f6;
+  overflow-wrap: anywhere;
+}
+.order-support .pickup-preview { display: grid; gap: 8px; background: #fff9f4; border: 1px solid #eadacc; }
+.order-support .pickup-preview p { margin: 0; }
+.order-support .pickup-preview strong { color: var(--lv-red-dark); }
+.order-support .pickup-preview .return-actions { margin-top: 2px; }
+.order-support .return-form input[type=text] { box-sizing: border-box; }
