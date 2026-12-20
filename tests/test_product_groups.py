@@ -5,6 +5,7 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from backend.app import create_app, get_authenticated_context
+from backend.permissions import permissions_for
 
 GROUPS = "/api/v1/products/groups"
 
@@ -13,13 +14,20 @@ class ProductGroupTests(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
         self.client = self.enterContext(TestClient(self.app))
-        self.staff = Mock(principal={"permissions": ["products"]})
+        self.staff = Mock(principal={"permissions": ["products", "product_groups"]})
         self.db = self.staff.db.get_connection.return_value
         self.cursor = self.db.cursor.return_value
 
     def authenticate(self, can_edit):
         self.app.dependency_overrides[get_authenticated_context] = lambda: self.staff
         self.cursor.fetchone.return_value = (True, can_edit, True, True)
+
+    def test_group_page_is_limited_to_product_editors(self):
+        for role in ("Quản lý", "Nhân viên kho"):
+            self.assertIn("product_groups", permissions_for("NV01", role))
+        self.assertIn("product_groups", permissions_for("admin", "Quản trị hệ thống"))
+        for role in ("Thu ngân", "Kế toán"):
+            self.assertNotIn("product_groups", permissions_for("NV01", role))
 
     def test_edit_permission_required_for_every_endpoint(self):
         operations = [
@@ -31,8 +39,9 @@ class ProductGroupTests(unittest.TestCase):
         for method, path in operations:
             self.assertEqual(self.client.request(method, GROUPS + path).status_code, 403)
         self.authenticate(True)
-        self.staff.principal["permissions"] = []
-        self.assertEqual(self.client.get(GROUPS + "/catalog").status_code, 403)
+        self.staff.principal["permissions"] = ["products"]
+        for method, path in operations:
+            self.assertEqual(self.client.request(method, GROUPS + path).status_code, 403)
         self.db.commit.assert_not_called()
 
     def test_invalid_groups_and_unversioned_deletions_are_rejected(self):

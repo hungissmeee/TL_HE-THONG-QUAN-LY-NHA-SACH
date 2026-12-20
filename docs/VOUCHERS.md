@@ -59,7 +59,9 @@ Bật **Chỉ giảm khi mua đủ bộ** và chọn ít nhất hai mã sản ph
 ## Kho voucher và phí vận chuyển
 
 - Tích **Công khai trong kho voucher Shop** khi tạo hoặc sửa mã chưa dùng. Mặc định các mã riêng và mã cũ được giữ kín. Khách biết mã riêng vẫn có thể nhập trực tiếp ở bước thanh toán.
-- Trong giỏ, **Tiết kiệm nhất** gợi ý mã công khai đủ điều kiện có mức giảm cao nhất sau khi áp trần. Khách có thể mở các mã khác và xem lý do chưa đủ điều kiện. Shop chỉ áp mã khi khách chọn.
+- Trong giỏ hàng hoặc ở bước thanh toán, bấm **Chọn voucher**. Thẻ màu xanh là ưu đãi vận chuyển. Thẻ màu cam giảm tiền hàng. **Tiết kiệm nhất** gợi ý mã công khai đủ điều kiện có mức giảm cao nhất sau khi áp trần.
+- Bấm **Điều kiện** trên từng thẻ để xem phạm vi, hạn dùng và các mặt hàng áp dụng. Mã chưa đủ điều kiện được làm mờ, kèm lý do bên dưới. Khi có giới hạn theo tài khoản, khách đã đăng nhập thấy số lượt cá nhân còn lại và số lượt đã dùng.
+- Chọn một mã rồi bấm **Đồng ý**. Bấm **Đổi voucher** để chọn mã khác. Trong màn hình chọn, bấm lại mã hoặc **Bỏ mã** rồi **Đồng ý** để gỡ. Nút quay lại hoặc phím Escape giữ nguyên lựa chọn trước khi mở.
 - Khi có báo giá GHN, Shop so sánh thêm mức giảm phí giao dự kiến. Đổi mã, địa chỉ hoặc giỏ sẽ lấy báo giá mới. Khách kiểm tra tổng cuối trước khi đặt.
 - Để miễn phí giao, chọn **Shop · Phí vận chuyển**, nhập 100% và để trống trần giảm. Muốn hỗ trợ tối đa 20.000 đ, đặt trần 20.000 đ. Nếu GHN tính 21.800 đ thì khách trả 1.800 đ tiền giao. Số tiền COD hoặc VNPay chỉ gồm tiền hàng và phí khách thực trả.
 

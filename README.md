@@ -20,7 +20,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 ### Admin – quản trị nhà sách
 
 - Quản lý sản phẩm sách và sản phẩm khác; ảnh sản phẩm được lưu trong `web/public/assets/products/`.
-- Tạo [nhóm sản phẩm](docs/PRODUCT_GROUPS.md) trong **Sản phẩm → Nhóm sản phẩm**. Chọn ảnh đại diện, thứ tự phiên bản và mô tả chung trên Shop.
+- Tạo [nhóm sản phẩm](docs/PRODUCT_GROUPS.md) trong **Quản lý kho → Nhóm sản phẩm**. Chọn ảnh đại diện, thứ tự phiên bản và mô tả chung trên Shop.
 - Quản lý các nhóm danh mục: danh mục sách, tác giả, thể loại, nhà xuất bản và thương hiệu.
 - Quản lý nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả tại quầy.
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.

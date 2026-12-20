@@ -10,7 +10,7 @@ const manager = {
     phone: null,
   },
   permissions: [
-    "home", "products", "suppliers", "imports", "invoices", "returns",
+    "home", "products", "product_groups", "suppliers", "imports", "invoices", "returns",
     "promotions", "authors", "genres", "publishers", "brands",
     "shifts", "report_center", "online_orders", "chat",
   ],
@@ -640,7 +640,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Sản phẩm" }).click();
+  await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
   await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
   const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
   await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
@@ -2581,9 +2581,14 @@ test("product groups support manual cover, changes and dissolution without delet
   });
   await page.goto("/");
   await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
-  const open = page.getByRole("button",{name:"Nhóm sản phẩm",exact:true});
-  const dialog = page.getByRole("dialog",{name:"Nhóm sản phẩm"});
-  await open.click();
+  await page.getByRole("button",{name:"Nhóm sản phẩm",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Nhóm sản phẩm",exact:true})).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  const create = page.getByRole("button",{name:"Tạo nhóm mới"});
+  await create.click();
+  await expect(dialog).toHaveAccessibleName("Tạo nhóm mới");
+  await expect(dialog.getByRole("combobox")).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:/Chỉnh sửa|Lưu thay đổi|Giải tán/})).toHaveCount(0);
   await expect(dialog.getByText("Bút đen")).toHaveCount(0);
   await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút màu");
   await dialog.getByLabel("Mô tả nhóm").fill("Mô tả chung");
@@ -2597,18 +2602,47 @@ test("product groups support manual cover, changes and dissolution without delet
   await expect(dialog.getByText("SP002 · Đại diện")).toBeVisible();
   await dialog.getByRole("button",{name:"Tạo nhóm"}).click();
   await expect(dialog).toBeHidden();
-  await open.click();
-  await dialog.getByRole("combobox").selectOption("6");
+  const filter=page.getByRole("searchbox",{name:"Tìm nhóm sản phẩm"});
+  await filter.fill("khong ton tai");
+  await expect(page.getByText("Không tìm thấy nhóm phù hợp.")).toBeVisible();
+  await filter.fill("SP003");
+  const row=page.getByRole("row",{name:/Bút màu/});
+  await expect(row).toBeVisible();
+  await expect(page.getByText("Nhóm khác")).toBeHidden();
+  await filter.fill("BUT MAU");
+  await row.click();
+  await expect(dialog).toBeHidden();
+  await row.dblclick();
+  await expect(dialog).toHaveAccessibleName("Chi tiết nhóm sản phẩm");
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog.getByText("Mô tả chung")).toBeVisible();
+  await expect(dialog.getByRole("listitem").first()).toContainText("Bút xanh");
+  await dialog.getByRole("button",{name:"Chỉnh sửa nhóm"}).click();
+  await dialog.getByLabel("Mô tả nhóm").fill("Không lưu");
+  await dialog.getByRole("button",{name:"Hủy"}).click();
+  await expect(dialog.getByText("Mô tả chung")).toBeVisible();
+  await dialog.getByRole("button",{name:"Chỉnh sửa nhóm"}).click();
   await expect(dialog.getByLabel("Mô tả nhóm")).toHaveValue("Mô tả chung");
   await dialog.getByLabel("Mô tả nhóm").fill("Mô tả mới");
   await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút viết");
   await dialog.getByRole("button",{name:"Bỏ Bút đỏ"}).click();
   await dialog.getByRole("button",{name:"Lưu thay đổi"}).click();
   await expect(dialog).toBeHidden();
-  await open.click();
-  await dialog.getByRole("combobox").selectOption("6");
+  await filter.fill("but tim");
+  await page.setViewportSize({width:375,height:812});
+  await page.getByRole("row",{name:/Bút viết/}).getByRole("button",{name:"Xem chi tiết"}).click();
+  await expect(dialog.getByText("Mô tả mới")).toBeVisible();
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   page.once("dialog",alert=>alert.accept());
   await dialog.getByRole("button",{name:"Giải tán nhóm"}).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Không tìm thấy nhóm phù hợp.")).toBeVisible();
+  await create.click();
+  await expect(dialog.getByLabel("Tên nhóm trên Shop")).toHaveValue("");
+  await expect(dialog.getByLabel("Mô tả nhóm")).toHaveValue("");
+  await expect(dialog.getByRole("button",{name:"Tạo nhóm"})).toBeDisabled();
+  await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(writes).toEqual(["POST","PUT","DELETE"]);
 });

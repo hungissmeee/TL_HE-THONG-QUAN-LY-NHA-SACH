@@ -140,7 +140,9 @@ def public_vouchers(cursor, lines, customer):
         offers.append({
             "code": row[0], "name": row[15], "end_at": row[16], "scope": scope,
             "rate": rate, "minimum_subtotal": row[6], "max_discount": row[7],
-            "per_account_limit": row[10], "minimum_quantity": row[12], "require_bundle": bool(row[13]),
+            "per_account_limit": row[10],
+            "account_uses_left": max(0, row[10] - row[11]) if customer and row[10] else None,
+            "minimum_quantity": row[12], "require_bundle": bool(row[13]),
             "item_count": row[14], "products": [p["name"] for p in json.loads(row[17] or "[]")],
             "eligible": reason is None, "reason": reason,
             "saving": None if scope == "shipping" else saving,

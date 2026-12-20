@@ -1,14 +1,22 @@
 # Nhóm sản phẩm trên Shop
 
-## Tạo và chỉnh sửa
+## Tạo nhóm
 
-Vào **Admin → Quản lý kho → Sản phẩm → Nhóm sản phẩm** bằng tài khoản có quyền sửa sản phẩm, gồm quản lý, quản trị viên và nhân viên kho.
+Vào **Admin → Quản lý kho → Nhóm sản phẩm** bằng tài khoản có quyền sửa sản phẩm, gồm quản lý, quản trị viên và nhân viên kho.
 
 1. Chọn **Tạo nhóm mới**, nhập tên chung, ví dụ **YuruCamp**.
 2. Nhập **Mô tả nhóm** nếu cần. Nội dung dùng chung cho mọi phiên bản. Để trống thì trang chi tiết ẩn mục mô tả.
 3. Tìm theo tên hoặc mã. Bấm từng sản phẩm hoặc dùng **Thêm cả … kết quả** sau khi tìm. Mỗi mã chỉ được thuộc một nhóm. Nếu cần chuyển nhóm, bỏ mã khỏi nhóm cũ và lưu trước.
 4. Dùng mũi tên để sắp thứ tự hoặc chọn **Xếp theo tên A–Z** để xếp số tự nhiên, ví dụ 1, 2, 3, 10, 11, 20. Sản phẩm đang hiển thị đầu tiên làm đại diện. Bấm ngôi sao để đưa sản phẩm mong muốn lên đầu.
-5. Bấm **Tạo nhóm**. Để sửa, chọn nhóm trong danh sách, cập nhật và bấm **Lưu thay đổi**. Nút **Giải tán nhóm** chỉ xóa nhóm và liên kết. Mọi sản phẩm, mô tả gốc, ảnh, tồn kho và đơn hàng được giữ lại.
+5. Bấm **Tạo nhóm**. Mỗi lần mở **Tạo nhóm mới**, biểu mẫu đều trống.
+
+## Tìm và sửa nhóm
+
+1. Trong **Quản lý kho → Nhóm sản phẩm**, nhập tên nhóm, tên hoặc mã sản phẩm vào ô tìm kiếm. Có thể gõ không dấu, ví dụ `but mau` để tìm **Bút màu**.
+2. Nhấp đúp vào dòng kết quả hoặc bấm **Xem chi tiết**. Kiểm tra mô tả, thứ tự các sản phẩm và sản phẩm đại diện trên Shop.
+3. Bấm **Chỉnh sửa nhóm**, cập nhật thông tin rồi bấm **Lưu thay đổi**. **Hủy** đưa bạn về màn hình chi tiết và bỏ các thay đổi vừa nhập.
+
+Trong phần chi tiết, **Giải tán nhóm** yêu cầu xác nhận và chỉ xóa nhóm cùng các liên kết. Sản phẩm, mô tả gốc, ảnh, tồn kho và đơn hàng được giữ lại.
 
 ## Khách thấy gì
 

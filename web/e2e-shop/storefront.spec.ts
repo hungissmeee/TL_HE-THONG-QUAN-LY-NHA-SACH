@@ -1836,7 +1836,7 @@ test("cart recommends a single code and compares shipping savings after the GHN 
   await page.route("**/api/v1/storefront/vouchers",route=>route.fulfill({json:{revision:cart.revision,items:[
     {...common,code:"SACH10",name:"Tháng đọc sách",saving:15000,rate:10},
     {...common,scope:"shipping",code:"SHIP",name:"Miễn phí giao",saving:null,rate:100},
-    {...common,code:"VIP",name:"Thành viên",saving:0,eligible:false,reason:"Đăng nhập để dùng mã."},
+    {...common,code:"VIP",name:"Thành viên",rate:25,saving:0,eligible:false,reason:"Đăng nhập để dùng mã."},
   ]}}));
   await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>{
     const voucher_code=route.request().postDataJSON().voucher_code;
@@ -1854,9 +1854,21 @@ test("cart recommends a single code and compares shipping savings after the GHN 
   await page.goto("/cart");
   const shelf=page.getByRole("region",{name:"Kho voucher"});
   await expect(shelf).toContainText(/Tiết kiệm nhất · 15[.,]000/);
-  await shelf.getByText(/Xem tất cả/).click();
-  await expect(shelf.getByRole("button",{name:"Chọn mã VIP"})).toBeDisabled();
-  await shelf.getByRole("button",{name:"Chọn mã SACH10"}).click();
+  const picker = page.getByRole("dialog",{name:"Chọn voucher"});
+  await shelf.getByRole("button",{name:/Chọn voucher/}).click();
+  await expect(picker.getByRole("button",{name:"Chọn mã VIP"})).toBeDisabled();
+  await expect(picker).toContainText("Đăng nhập để dùng mã.");
+  await picker.getByRole("button",{name:"Điều kiện VIP"}).click();
+  await expect(picker.getByText("Thành viên")).toBeVisible();
+  await picker.getByRole("button",{name:"Chọn mã SACH10"}).click();
+  await expect(picker.getByRole("status")).toContainText("Đã chọn 1 voucher · SACH10");
+  await expect(page.locator(".cart-total")).toContainText(/150[.,]000/);
+  await picker.getByRole("button",{name:"Quay lại"}).click();
+  await expect(picker).toBeHidden();
+  await shelf.getByRole("button",{name:/Chọn voucher/}).click();
+  await expect(picker.getByRole("status")).toContainText("Chưa chọn voucher");
+  await picker.getByRole("button",{name:"Chọn mã SACH10"}).click();
+  await picker.getByRole("button",{name:"Đồng ý"}).click();
   await expect(page.locator(".cart-total")).toContainText(/135[.,]000/);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole("link",{name:"Tiến hành thanh toán"}).click();
@@ -1864,13 +1876,79 @@ test("cart recommends a single code and compares shipping savings after the GHN 
   await fillRecipient(page);
   await expect(page.locator(".checkout-total-final")).toContainText(/156[.,]800/);
   await expect(shelf).toContainText(/Tiết kiệm nhất · 21[.,]800/);
-  await shelf.getByRole("button",{name:"Chọn mã SHIP"}).click();
+  await shelf.getByRole("button",{name:/Đổi voucher/}).click();
+  await picker.getByRole("button",{name:"Chọn mã SHIP"}).click();
+  await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(1);
+  await expect(picker.getByRole("status")).toContainText(/21[.,]800.*phí vận chuyển/);
+  await expect(page.getByLabel("Mã voucher",{exact:true})).toHaveValue("SACH10");
+  await picker.getByRole("button",{name:"Đồng ý"}).click();
   await expect(page.locator(".checkout-total-final")).toContainText(/150[.,]000/);
   await expect(page.locator(".checkout-total-breakdown")).toContainText("Giảm phí giao · SHIP");
   await expect(page.locator(".checkout-total-breakdown")).not.toContainText("SACH10");
   await page.getByRole("button",{name:"Đặt hàng",exact:true}).click();
   await expect.poll(()=>placed).toMatchObject({voucher_code:"SHIP",expected_total:150000});
   expect(JSON.stringify(placed)).not.toContain("SACH10");
+});
+
+test("voucher picker keeps terms readable and confirms removal on narrow screens",async({page})=>{
+  await mockApi(page);
+  const cart=fullCart();
+  const common={end_at:"2035-09-30T23:59:00",scope:"shop",eligible:true,reason:null,products:[],
+    minimum_quantity:0,minimum_subtotal:100000,max_discount:0,per_account_limit:0};
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:cart}));
+  await page.route("**/api/v1/storefront/vouchers",route=>route.fulfill({json:{revision:cart.revision,items:[
+    {...common,code:"SACH20",name:"Tháng đọc sách",saving:30000,rate:20,per_account_limit:12,account_uses_left:10},
+    {...common,code:"BOSACH",name:"Trọn bộ sách",scope:"items",rate:0,saving:0,eligible:false,
+      item_count:2,require_bundle:true,products:["Tập 1","Tập 2"],reason:"Giỏ còn thiếu 1 loại."},
+    ...Array.from({length:5},(_,i)=>({...common,scope:"shipping",code:"SHIP"+i,rate:100,max_discount:70000,
+      name:"Miễn phí giao",saving:null,eligible:false,minimum_subtotal:200000,reason:"Mua thêm 50.000 đ tiền hàng để dùng mã."})),
+  ]}}));
+  await page.setViewportSize({width:320,height:640});
+  await page.goto("/cart");
+  const picker=page.getByRole("dialog",{name:"Chọn voucher"});
+  await page.getByRole("button",{name:/Chọn voucher/}).click();
+  await expect(picker.getByText("×10")).toBeVisible();
+  await expect(picker.getByText("Bạn đã dùng 2/12 lượt")).toBeVisible();
+  await picker.getByRole("button",{name:"Điều kiện BOSACH"}).click();
+  await expect(picker.getByText("Tập 1, Tập 2")).toBeVisible();
+  await expect(picker).not.toContainText("Giảm 0%");
+  await expect(picker).toContainText("HSD 30.09.2035");
+  await picker.getByRole("button",{name:"Chọn mã SACH20"}).click();
+  await picker.getByRole("button",{name:"Điều kiện SHIP4"}).click();
+  await expect(picker.getByRole("button",{name:"Đồng ý"})).toBeInViewport();
+  expect(await picker.locator(".voucher-list").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  await picker.getByRole("button",{name:"Đồng ý"}).click();
+  await expect(page.locator(".cart-total")).toContainText(/120[.,]000/);
+  await page.getByRole("button",{name:/Đổi voucher/}).click();
+  await picker.getByRole("button",{name:"Bỏ mã SACH20"}).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".cart-total")).toContainText(/120[.,]000/);
+  await page.getByRole("button",{name:/Đổi voucher/}).click();
+  await picker.getByRole("button",{name:"Bỏ mã",exact:true}).click();
+  await picker.getByRole("button",{name:"Đồng ý"}).click();
+  await expect(page.locator(".cart-total")).toContainText(/150[.,]000/);
+});
+
+test("Vietnamese winner and fallback cover use the poll heading font",async({page})=>{
+  await mockApi(page);
+  const name="Bản Thiết Kế Vĩ Đại";
+  const books=[name.normalize("NFD"),"Đất rừng phương Nam"].map((name,i)=>({
+    code:"BC"+i,name,author:"Leonard Mlodinow, Stephen Hawking",url:"/products/bc"+i,
+    image:"/assets/products/placeholder.svg",chosen:false,votes:1-i,
+  }));
+  const game={id:8,title:"Cuốn sách được yêu thích nhất",current:1,now:"2026-08-01T00:00:00Z",
+    rounds:[[{slot:1,books,winner:"BC0"}]],deadline:null,finished:"2026-08-01T00:00:00Z"};
+  await page.route("**/api/v1/storefront/book-vote",route=>route.fulfill({json:{game}}));
+  await page.goto("/binh-chon");
+  const heading=page.locator(".poll-hero h1");
+  const font=await heading.evaluate(el=>getComputedStyle(el).fontFamily);
+  for(const selector of [".poll-champion h2",".poll-champion .poll-fallback span"]){
+    await expect(page.locator(selector)).toHaveText(name);
+    await expect(page.locator(selector)).toHaveCSS("font-family",font);
+  }
+  await page.setViewportSize({width:375,height:812});
+  const cover=page.locator(".poll-champion .poll-fallback span");
+  expect(await cover.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBeTruthy();
 });
 
 test("book vote opens both branches and restores the customer's ballots on mobile", async ({page}) => {

@@ -201,7 +201,7 @@ GroupId = Annotated[int, PathParam(gt=0, le=2147483647)]
 
 
 def _group_db(context: AuthenticatedContext = Depends(get_authenticated_context)):
-    require_page(context, "products")
+    require_page(context, "product_groups")
     if not _service(context).get_permissions()["can_edit"]:
         raise HTTPException(403, "Bạn không có quyền quản lý nhóm sản phẩm.")
     return context.db.get_connection()

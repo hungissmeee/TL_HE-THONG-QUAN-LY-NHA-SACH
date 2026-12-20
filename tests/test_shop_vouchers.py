@@ -6,11 +6,27 @@ from unittest.mock import Mock
 
 from fastapi import HTTPException
 
-from backend.shop_vouchers import apply_voucher
+from backend.shop_vouchers import apply_voucher, public_vouchers
 from core.khuyen_mai.service import KhuyenMaiService
 
 
 class ShopVoucherTests(unittest.TestCase):
+    def test_public_voucher_shows_only_the_signed_in_accounts_allowance(self):
+        cursor = Mock()
+        cart = {"A": (Decimal("100000"), 1)}
+        for customer, limit, used, expected in [(None, 10, 0, None), ("KH1", 0, 0, None),
+                                                 ("KH1", 10, 3, 7), ("KH1", 10, 10, 0)]:
+            with self.subTest(customer=customer, limit=limit, used=used):
+                cursor.fetchall.return_value = [
+                    ("SHIP", 100, "shipping", None, None, None, 0, 70000, 50, 999000,
+                     limit, used, 0, False, 0, "Miễn phí giao", "2030-01-01T12:00:00", None)
+                ]
+                offer, = public_vouchers(cursor, cart, customer)
+                self.assertEqual(offer["account_uses_left"], expected)
+                self.assertEqual(offer["eligible"], bool(customer) and expected != 0)
+                self.assertIsNone(offer["saving"])
+                self.assertNotIn("remaining_budget", offer)
+
     def test_whole_order_rounding_is_stable_and_matches_the_total(self):
         cart = {code: (Decimal("10005"), 1) for code in ("C", "A", "B")}
         for scope in ("shop", "both"):

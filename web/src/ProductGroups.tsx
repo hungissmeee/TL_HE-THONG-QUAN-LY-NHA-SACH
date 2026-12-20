@@ -1,37 +1,176 @@
-import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Plus, Star, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Eye, Pencil, Plus, RefreshCw, Search, Star, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { ModalDialog } from "./ModalDialog";
 import "./product-groups.css";
 
 type Group = {id:number; name:string; description:string; revision:number};
 type Item = {code:string; name:string; group:number|null; visible:boolean; deleted:boolean};
 type Catalog = {groups:Group[]; products:Item[]};
+type GroupRow = Group & {members:Item[]; cover?:Item; search:string};
+type Panel = {mode:"create"} | {mode:"detail"|"edit"; group:GroupRow};
 const collator = new Intl.Collator("vi",{numeric:true,sensitivity:"base"});
 const byName = (a:Item,b:Item) => collator.compare(a.name,b.name)||collator.compare(a.code,b.code);
 const endpoint = "/api/v1/products/groups";
 const normalized = (s:string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/đ/g,"d");
 
-export function ProductGroups({onSaved}:{onSaved:(message:string)=>void}) {
+function groupRows(catalog:Catalog) {
+  const byGroup = new Map<number,Item[]>();
+  for (const item of catalog.products) {
+    if (item.group===null || item.deleted) continue;
+    const members = byGroup.get(item.group);
+    if (members) members.push(item);
+    else byGroup.set(item.group,[item]);
+  }
+  return catalog.groups.map(group=>{
+    const members = byGroup.get(group.id) ?? [];
+    const search = normalized([group.name, ...members.map(p=>p.code+" "+p.name)].join("\n"));
+    return {...group, members, cover:members.find(p=>p.visible), search};
+  });
+}
+
+export function ProductGroupsPage() {
   const [catalog,setCatalog] = useState<Catalog>();
-  const [editing,setEditing] = useState<Group>();
-  const [name,setName] = useState("");
-  const [description,setDescription] = useState("");
   const [term,setTerm] = useState("");
-  const [items,setItems] = useState<Item[]>([]);
+  const [panel,setPanel] = useState<Panel>();
   const [error,setError] = useState("");
-  const [saving,setSaving] = useState(false);
+  const [notice,setNotice] = useState("");
+  const [reloadKey,setReloadKey] = useState(0);
+  const rows = useMemo(()=>catalog ? groupRows(catalog) : [],[catalog]);
+  const keyword = normalized(term.trim());
+  const results = rows.filter(row=>row.search.includes(keyword));
+
   useEffect(() => {
     const controller = new AbortController();
     apiRequest<Catalog>(endpoint+"/catalog",{signal:controller.signal})
-      .then(setCatalog).catch(e=>{ if (!controller.signal.aborted) setError(e.message); });
+      .then(data=>{if (!controller.signal.aborted) setCatalog(data);})
+      .catch(e=>{if (!controller.signal.aborted) setError(e.message);});
     return ()=>controller.abort();
-  },[]);
-  if (!catalog) return <div className="detail-content" role="status">{error || "Đang tải nhóm sản phẩm…"}</div>;
+  },[reloadKey]);
 
+  function reload(message="") {
+    setPanel(undefined);
+    setCatalog(undefined);
+    setError("");
+    setNotice(message);
+    setReloadKey(n=>n+1);
+  }
+  const loading = !catalog && !error;
+  return <section className="business-page group-page">
+    <div className="business-toolbar">
+      <p className="business-description">Nhấp đúp vào một nhóm hoặc chọn “Xem chi tiết” để xem các sản phẩm và chỉnh sửa nhóm.</p>
+      <div className="toolbar-actions">
+        <button className="primary-button action-button" disabled={!catalog} onClick={()=>setPanel({mode:"create"})}>
+          <Plus size={16}/>Tạo nhóm mới
+        </button>
+        <button className="secondary-button action-button" disabled={loading} onClick={()=>reload()}><RefreshCw size={15}/>Làm mới</button>
+      </div>
+    </div>
+    <div className="search-bar" role="search">
+      <div className="search-input-wrap"><Search size={17}/>
+        <input type="search" aria-label="Tìm nhóm sản phẩm" placeholder="Tên nhóm, tên hoặc mã sản phẩm" value={term}
+          onChange={e=>setTerm(e.target.value)}/>
+      </div>
+    </div>
+    {notice&&<div className="inline-notice" role="status">{notice}
+      <button onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button>
+    </div>}
+    {error&&<div className="business-error" role="alert">{error}</div>}
+    {loading&&<div role="status" className="business-loading">Đang tải nhóm sản phẩm…</div>}
+    {catalog&&<div className="table-card">
+      <table className="group-table" aria-label="Danh sách nhóm sản phẩm">
+        <thead><tr><th>Tên nhóm</th><th>Số sản phẩm</th><th>Đại diện trên Shop</th><th>Thao tác</th></tr></thead>
+        <tbody>
+          {results.map(group=>{
+            const open = ()=>setPanel({mode:"detail",group});
+            return <tr key={group.id} onDoubleClick={open}>
+              <td><strong>{group.name}</strong></td>
+              <td>{group.members.length}<span className="group-mobile"> sản phẩm</span></td>
+              <td>{group.cover ? <><span className="group-mobile">Đại diện · </span>{group.cover.name}
+                <small>{group.cover.code}</small></> : <span className="muted">Ẩn trên Shop</span>}</td>
+              <td><button className="table-link" onClick={open}><Eye size={16}/>Xem chi tiết</button></td>
+            </tr>;
+          })}
+        </tbody>
+      </table>
+      {!results.length&&<p className="group-empty">{keyword ? "Không tìm thấy nhóm phù hợp." : "Chưa có nhóm sản phẩm. Chọn “Tạo nhóm mới” để bắt đầu."}</p>}
+      <footer className="table-footer" aria-live="polite">Hiển thị {results.length} / {rows.length} nhóm</footer>
+    </div>}
+    {catalog && panel && <GroupPanel key={panel.mode} panel={panel} catalog={catalog}
+      onChange={setPanel} onSaved={reload}/>}
+  </section>;
+}
+
+function GroupPanel({panel,catalog,onChange,onSaved}:{
+  panel:Panel; catalog:Catalog; onChange:(panel?:Panel)=>void; onSaved:(message:string)=>void;
+}) {
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
+  const title = panel.mode==="create" ? "Tạo nhóm mới" : panel.mode==="edit" ? "Chỉnh sửa nhóm" : "Chi tiết nhóm sản phẩm";
+  const close = ()=>{if (!saving) onChange();};
+
+  async function submit(request:()=>Promise<unknown>, message:string) {
+    if (saving) return;
+    setError("");
+    setSaving(true);
+    try {
+      await request();
+      onSaved(message);
+    } catch(e) {
+      setError((e as Error).message);
+      setSaving(false);
+    }
+  }
+  function dissolve(group:Group) {
+    if (window.confirm("Giải tán nhóm “"+group.name+"”? Các sản phẩm đang bán sẽ hiển thị riêng trên Shop.")) {
+      void submit(()=>apiRequest(endpoint+"/"+group.id+"?revision="+group.revision,{method:"DELETE"}),
+        "Đã giải tán nhóm và giữ nguyên sản phẩm.");
+    }
+  }
+  return <ModalDialog label={title} className={"business-modal group-modal"+(panel.mode==="detail"?"":" business-modal-wide")} onDismiss={close}>
+    <header className="modal-header">
+      <h2>{title}</h2><button className="icon-button" onClick={close} disabled={saving} aria-label="Đóng"><X size={19}/></button>
+    </header>
+    {error&&<div className="business-error" role="alert">{error}</div>}
+    {panel.mode==="detail" ? <>
+      <div className="detail-content group-detail">
+        <h3>{panel.group.name}</h3>
+        <p>{panel.group.description || "Chưa có mô tả nhóm."}</p>
+        <strong>Thành viên ({panel.group.members.length})</strong>
+        <ol className="group-members">
+          {panel.group.members.map(p=><li key={p.code}>
+            {p.name}<small>{p.code}</small>
+            {p===panel.group.cover ? <b><Star size={14} fill="currentColor"/>Đại diện</b> : !p.visible && <small>Ẩn trên Shop</small>}
+          </li>)}
+        </ol>
+        {!panel.group.members.length&&<p>Nhóm không còn sản phẩm trong danh mục.</p>}
+      </div>
+      <div className="modal-actions">
+        <button className="secondary-button" disabled={saving} onClick={()=>dissolve(panel.group)}>Giải tán nhóm</button>
+        <button className="primary-button action-button" disabled={saving} onClick={()=>onChange({mode:"edit",group:panel.group})}>
+          <Pencil size={15}/>Chỉnh sửa nhóm
+        </button>
+      </div>
+    </> : <GroupForm catalog={catalog} editing={panel.mode==="edit"?panel.group:undefined} saving={saving}
+      onCancel={()=>panel.mode==="edit"?onChange({mode:"detail",group:panel.group}):close()}
+      onSubmit={data=>panel.mode==="create"
+        ? submit(()=>apiRequest(endpoint,{method:"POST",body:JSON.stringify({...data,revision:0})}),"Đã tạo nhóm “"+data.name+"”.")
+        : submit(()=>apiRequest(endpoint+"/"+panel.group.id,{method:"PUT",body:JSON.stringify({...data,revision:panel.group.revision})}),"Đã lưu nhóm “"+data.name+"”.")}/>}
+  </ModalDialog>;
+}
+
+function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
+  catalog:Catalog; editing?:GroupRow; saving:boolean; onCancel:()=>void;
+  onSubmit:(data:{name:string;description:string;products:string[]})=>void;
+}) {
+  const [name,setName] = useState(editing?.name??"");
+  const [description,setDescription] = useState(editing?.description??"");
+  const [term,setTerm] = useState("");
+  const [items,setItems] = useState<Item[]>(editing?.members??[]);
   const keyword = normalized(term.trim());
   const selected = new Set(items.map(p=>p.code));
-  const available = catalog.products.filter(p=>!p.deleted && (!p.group || p.group===editing?.id)
-    && normalized(p.code+" "+p.name).includes(keyword)).sort(byName);
+  const available = useMemo(()=>catalog.products.filter(p=>!p.deleted && (!p.group || p.group===editing?.id)
+    && normalized(p.code+" "+p.name).includes(keyword)).sort(byName),[catalog,editing,keyword]);
   const matches = keyword ? available.filter(p=>!selected.has(p.code)) : [];
   const cover = items.find(item=>item.visible);
   function move(from:number,to:number){
@@ -39,40 +178,13 @@ export function ProductGroups({onSaved}:{onSaved:(message:string)=>void}) {
     copy.splice(to,0,...copy.splice(from,1));
     setItems(copy);
   }
-  async function save(remove=false) {
-    if (saving) return;
-    if (remove && !window.confirm("Giải tán nhóm “"+editing?.name+"”? Các sản phẩm đang bán sẽ hiển thị riêng trên Shop.")) return;
-    setError(""); setSaving(true);
-    try {
-      const path = editing ? endpoint+"/"+editing.id : endpoint;
-      if (remove && editing) {
-        await apiRequest(path+"?revision="+editing.revision,{method:"DELETE"});
-      } else {
-        await apiRequest(path,{method:editing?"PUT":"POST", body:JSON.stringify({
-          name:name.trim(),description:description.trim(),products:items.map(p=>p.code), revision:editing?.revision??0,
-        })});
-      }
-      onSaved(remove?"Đã giải tán nhóm và giữ nguyên sản phẩm.":"Đã lưu nhóm “"+name.trim()+"”.");
-    } catch(e) { setError((e as Error).message); }
-    finally { setSaving(false); }
-  }
-
-  return <form className="business-form product-groups" onSubmit={e=>{e.preventDefault();void save();}}>
-    <div className="form-grid">
-      <label>Nhóm sản phẩm
-        <select value={editing?.id??""} disabled={saving} onChange={e=>{
-          const next=catalog.groups.find(g=>g.id===Number(e.target.value));
-          setEditing(next);setName(next?.name??"");setDescription(next?.description??"");setTerm("");setError("");
-          setItems(next?catalog.products.filter(p=>p.group===next.id&&!p.deleted):[]);
-        }}>
-          <option value="">+ Tạo nhóm mới</option>
-          {catalog.groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
-        </select>
-      </label>
-      <label>Tên nhóm trên Shop
-        <input required maxLength={150} value={name} disabled={saving} onChange={e=>setName(e.target.value)} placeholder="Nhập tên chung cho các sản phẩm"/>
-      </label>
-    </div>
+  return <form className="business-form product-groups" onSubmit={e=>{
+    e.preventDefault();
+    onSubmit({name:name.trim(),description:description.trim(),products:items.map(p=>p.code)});
+  }}>
+    <label>Tên nhóm trên Shop
+      <input required maxLength={150} value={name} disabled={saving} onChange={e=>setName(e.target.value)} placeholder="Nhập tên chung cho các sản phẩm"/>
+    </label>
     <label>Mô tả nhóm
       <textarea rows={3} maxLength={4000} value={description} disabled={saving}
         placeholder="Dùng chung cho mọi phiên bản trên Shop. Để trống nếu muốn ẩn mô tả."
@@ -117,9 +229,8 @@ export function ProductGroups({onSaved}:{onSaved:(message:string)=>void}) {
         </div>
       </section>
     </div>
-    {error&&<div role="alert">{error}</div>}
     <div className="modal-actions">
-      {editing&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>void save(true)}>Giải tán nhóm</button>}
+      <button type="button" className="secondary-button" disabled={saving} onClick={onCancel}>Hủy</button>
       <button className="primary-button" disabled={saving||!items.length||!name.trim()}>{editing?"Lưu thay đổi":"Tạo nhóm"}</button>
     </div>
   </form>;

@@ -839,16 +839,4 @@ button,input,select,textarea{font-family:inherit}
 .checkout-voucher button:disabled { opacity: .55; cursor: default; }
 .checkout-product-table .voucher-saving { display: block; font-size: 12px; }
 .checkout-product-table .voucher-saving, .checkout-total-breakdown .voucher-saving { color: #176639; }
-.voucher-shelf { display: grid; gap: 10px; min-width: 0; margin-block: 10px; font-size: 14px; line-height: 1.45; }
-.voucher-shelf header, .voucher-shelf article > div { display: flex; align-items: center; gap: 7px; font-weight: 650; }
-.voucher-shelf header svg { color: #ad2735; flex-shrink: 0; }
-.voucher-shelf button { color: #aa1f30; background: transparent; padding: 4px 0; font: inherit; font-size: 13px; margin-left: auto; border: 0; cursor: pointer; }
-.voucher-shelf article { display: grid; gap: 3px; padding: 12px; border-radius: 8px; border: 1px solid #ebdfda; background: #fffbf8; overflow-wrap: anywhere; }
-.voucher-shelf article[data-active=true] { background: #fff5f5; border-color: #b21f2d; }
-.voucher-shelf article button { flex: none; padding: 6px 12px; background: white; border-radius: 5px; border: 1px solid currentColor; }
-.voucher-shelf button:disabled { opacity: .55; cursor: default; }
-.voucher-shelf article strong { font-size: 13px; color: #176639; }
-.voucher-shelf small, .cart-summary .voucher-shelf small { font-size: 12px; color: #685955; margin: 0; text-align: left; }
-.voucher-shelf small.voucher-reason, .cart-summary .voucher-shelf .voucher-reason { color: #a12435; }
-
 @media(max-width:380px){.shop-nav a svg{display:none}}

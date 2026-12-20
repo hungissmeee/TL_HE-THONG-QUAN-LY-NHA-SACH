@@ -13,7 +13,7 @@ Với hai sách, cuộc bình chọn bắt đầu ngay ở chung kết. Với s�
 
 ## Nhóm sản phẩm
 
-Quản lý tạo [nhóm sản phẩm](PRODUCT_GROUPS.md) trong **Sản phẩm → Nhóm sản phẩm**. Mỗi nhóm có một vị trí trong danh sách chọn sách dự thi. Hệ thống dùng sách đầu tiên đủ điều kiện trong nhóm. Tìm theo tên nhóm hoặc tên, mã của một cuốn đều có thể thấy nhóm. Sách chưa thuộc nhóm được chọn độc lập, kể cả khi tên có số tập.
+Quản lý tạo [nhóm sản phẩm](PRODUCT_GROUPS.md) trong **Quản lý kho → Nhóm sản phẩm**. Mỗi nhóm có một vị trí trong danh sách chọn sách dự thi. Hệ thống dùng sách đầu tiên đủ điều kiện trong nhóm. Tìm theo tên nhóm hoặc tên, mã của một cuốn đều có thể thấy nhóm. Sách chưa thuộc nhóm được chọn độc lập, kể cả khi tên có số tập.
 
 Danh sách xếp theo thứ tự số tự nhiên, ví dụ tập 2 đứng trước tập 10. Thay đổi nhóm không xóa các cặp đấu hay phiếu đã lưu.
 

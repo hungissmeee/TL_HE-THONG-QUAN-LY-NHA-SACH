@@ -8,7 +8,7 @@ export function Cover({book,alt=""}: {book: Pick<Candidate,"code"|"name"|"image"
   const tint = Array.from(book.code).reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
   if (missing || book.image?.endsWith("placeholder.svg")) {
     return <span className={"poll-cover poll-fallback tint-" + tint} aria-hidden="true">
-      <BookOpen size={20}/><span>{book.name}</span><i>✦</i>
+      <BookOpen size={20}/><span>{book.name.normalize("NFC")}</span><i>✦</i>
     </span>;
   }
   return <img className="poll-cover" alt={alt} loading="lazy"
@@ -228,7 +228,7 @@ function Board({game, loggedIn, busy, send}: {
     {champion && <section className="poll-champion">
       <Cover book={champion}/>
       <div><span><Trophy size={16}/> Sách được yêu thích nhất</span>
-        <h2>{champion.name}</h2>
+        <h2>{champion.name.normalize("NFC")}</h2>
         <p>{champion.author} {champion.author && "· "}{champion.votes} phiếu ở chung kết</p>
         {champion.url && <a href={champion.url}>Xem sách →</a>}
       </div>

@@ -32,6 +32,9 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/products/permissions` | Quyền thao tác sản phẩm |
 | GET | `/api/v1/products/next-code` | Mã sản phẩm dự kiến |
 | GET | `/api/v1/products/lookups` | Dữ liệu tra cứu biểu mẫu |
+| GET | `/api/v1/products/groups/catalog` | Nhóm và sản phẩm theo thứ tự để tìm kiếm và xem chi tiết |
+| POST | `/api/v1/products/groups` | Tạo nhóm mới |
+| PUT/DELETE | `/api/v1/products/groups/{group_id}` | Chỉnh sửa hoặc giải tán nhóm theo phiên bản `revision` |
 | GET | `/api/v1/products/{product_code}` | Chi tiết sản phẩm |
 | GET | `/api/v1/products/{product_code}/edit` | Dữ liệu phục vụ chỉnh sửa |
 | POST/PUT/DELETE | `/api/v1/products` và `/api/v1/products/{product_code}` | Thêm, sửa, xóa mềm sản phẩm |
@@ -53,7 +56,7 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/promotions` | Tìm kiếm khuyến mãi, lọc cả chương trình đã ngừng áp dụng |
 | GET | `/api/v1/promotions/permissions` | Quyền quản lý khuyến mãi |
 | GET | `/api/v1/promotions/{promotion_code}/history` | Nhật ký cho Admin và Quản lý, 50 sự kiện mỗi trang, lấy trang trước bằng `?before={next_before}` |
-| GET | `/api/v1/storefront/vouchers` | Trả `revision` và danh sách mã công khai kèm mức giảm hoặc lý do chưa đủ điều kiện |
+| GET | `/api/v1/storefront/vouchers` | Trả `revision` và danh sách mã công khai kèm mức giảm hoặc lý do chưa đủ điều kiện. `account_uses_left` là số lượt còn lại của tài khoản, bằng `null` nếu chưa đăng nhập hoặc không giới hạn theo tài khoản |
 | GET | `/api/v1/promotions/{promotion_code}` | Chi tiết khuyến mãi |
 | POST | `/api/v1/promotions` | Tạo khuyến mãi |
 | PUT | `/api/v1/promotions/{promotion_code}` | Sửa toàn bộ khi chưa có chứng từ |
