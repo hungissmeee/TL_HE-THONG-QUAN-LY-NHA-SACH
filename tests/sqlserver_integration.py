@@ -14,6 +14,9 @@ from pathlib import Path
 
 import pyodbc
 
+# Load the app before individual routers so dependency overrides use the same auth callable.
+from backend.app import AuthenticatedContext, get_authenticated_context, install_chat
+
 ROOT = Path(__file__).resolve().parents[1]
 SQL_SERVER = os.getenv("BOOKHUB_SQLSERVER_SERVER", "127.0.0.1,1433")
 SQL_PASSWORD = os.getenv("BOOKHUB_SQLSERVER_PASSWORD", "")
@@ -1248,7 +1251,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from unittest.mock import patch
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
-        from backend.app import install_chat
         from backend.online_security import StoreSessionStore
         from backend.routes.storefront import router
         from core.hoa_don.repository import HoaDonRepository
@@ -1423,7 +1425,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
         from backend import reservations
-        from backend.app import install_chat
         from backend.online_security import StoreSessionStore
         from backend.routes.storefront import router
         from backend.shop_vouchers import apply_voucher
@@ -1983,7 +1984,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from backend.online_security import StoreSessionStore, hash_session_key
         from backend.session_store import SessionStore
         from backend.settings import Settings
-        from backend.app import install_chat
         from backend.routes.storefront import router as storefront_router
 
         def connect_as_store_api():
@@ -3010,7 +3010,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from types import SimpleNamespace
         from fastapi import FastAPI
 
-        from backend.app import AuthenticatedContext, get_authenticated_context, install_chat
         from backend.routes.online_orders import router as online_orders_router
         from backend.routes.overview import router as overview_router
 
