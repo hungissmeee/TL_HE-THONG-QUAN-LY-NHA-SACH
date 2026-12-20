@@ -747,12 +747,25 @@ def _check_preview_ticket(config, payload, session_hash, location):
         raise HTTPException(409, "Yêu cầu xem trước đã hết hạn hoặc địa chỉ đã đổi. Vui lòng lấy phí lại.")
 
 
-def quote(config, payload, cart, session_hash, *, measured=(), discounts=None, shipping_saving=None):
+def quote(config, payload, cart, session_hash, *, measured=(), discounts=None, shipping_saving=None,
+          internal_fee=None):
     if not cart["items"] or cart["revision"] != payload.cart_revision:
         raise HTTPException(409, "Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi lấy phí.")
     package = parcel(cart["item_count"], cart["subtotal"], measured=measured)
     subtotal = int(cart["subtotal"])
     preview = payload.preview
+    def signed_quote(fee, location, source):
+        info = [fee, asdict(location), package, source]
+        token = json.dumps([info, _sign(config, info, payload, session_hash, preview, discounts)], ensure_ascii=False)
+        return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "weight": package["weight"]}
+
+    if internal_fee is not None:
+        if config.environment != "staging" or preview:
+            raise HTTPException(409, "Phương thức giao hàng đã thay đổi. Hãy lấy lại phí.")
+        location = selected_location(config, payload.province_id, payload.ward_id)
+        location.order_parts(payload.address_detail)
+        return {**signed_quote(internal_fee, location, "internal"), "shipping_method": "INTERNAL"}
+
     location = None
     try:
         location = selected_location(config, payload.province_id, payload.ward_id)
@@ -787,23 +800,28 @@ def quote(config, payload, cart, session_hash, *, measured=(), discounts=None, s
                           "Nếu đã đúng, vui lòng báo nhà sách. Giỏ hàng vẫn được giữ.")
         raise
     # A quote is scoped to the checkout inputs, not the elapsed reading time.
-    info = [fee, asdict(location), package, "preview" if preview else "fee"]
-    token = json.dumps([info, _sign(config, info, payload, session_hash, preview, discounts)], ensure_ascii=False)
-    return {"quote": token, "shipping_fee": fee, "total": subtotal + fee, "weight": package["weight"]}
+    return signed_quote(fee, location, "preview" if preview else "fee")
 
 
-def verify_quote(config, payload, session_hash, *, discounts=None):
+def verify_quote(config, payload, session_hash, *, discounts=None, internal_fee=None):
     try:
         info, signature = json.loads(payload.ghn_quote)
-        if not isinstance(info, list) or len(info) != 4 or info[3] not in ("preview", "fee"):
+        if not isinstance(info, list) or len(info) != 4 or info[3] not in ("preview", "fee", "internal"):
             raise ValueError
         fee, saved, package, source = info
         expected = _sign(config, info, payload, session_hash, payload if source == "preview" else None, discounts)
         if not hmac.compare_digest(signature, expected):
             raise ValueError
+        if (source == "internal") != (payload.shipping_method == "INTERNAL"):
+            raise HTTPException(422, "Phương thức vận chuyển không khớp với báo giá.")
+        if source == "internal":
+            if config.environment != "staging" or fee != internal_fee:
+                raise ValueError
+        elif internal_fee is not None:
+            raise ValueError
         location = Location(**saved)
     except (TypeError, ValueError, RecursionError):
-        raise HTTPException(409, "Thông tin tính phí GHN đã thay đổi. Hãy kiểm tra lại tổng tiền trước khi đặt.") from None
+        raise HTTPException(409, "Phí vận chuyển đã thay đổi. Hãy kiểm tra lại tổng tiền trước khi đặt.") from None
     return Decimal(fee), location, package
 
 

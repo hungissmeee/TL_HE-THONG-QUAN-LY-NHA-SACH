@@ -73,6 +73,7 @@ type OnlineShipment = {
 };
 
 type OnlineOrderDetail = {
+  internal_shipping?: boolean;
   returns?: Returns | null;
   ghn?: { ready: boolean; dispatched?: boolean; environment: string; weight: number; length: number; width: number; height: number } | null;
   header: {
@@ -347,6 +348,60 @@ function ManualShipmentAction({ shipment, header, saving, run }: {
           : status === "GIAO_THAT_BAI" ? "Bước tiếp theo là xác nhận hàng đã hoàn về."
           : header.status === "DANG_CHUAN_BI" ? "Đơn sẽ chuyển sang Đang giao." : "Đơn vẫn ở trạng thái Đang giao."}
       </p>
+    </form>
+  );
+}
+
+type InternalShipping = { available: boolean; enabled: boolean; fee: number };
+const shippingSettingsPath = "/api/v1/online-orders/settings/internal-shipping";
+
+function InternalShippingControl() {
+  const [settings, setSettings] = useState<InternalShipping | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<InternalShipping>(shippingSettingsPath, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setSettings(data); })
+      .catch(() => { if (!controller.signal.aborted) setError("Không tải được cấu hình vận chuyển nội bộ."); });
+    return () => controller.abort();
+  }, []);
+
+  async function toggle() {
+    if (!settings || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await apiRequest<InternalShipping>(shippingSettingsPath, {
+        method: "PUT", body: JSON.stringify({ enabled: !settings.enabled, fee: settings.fee }),
+      });
+      setSettings(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không lưu được cấu hình vận chuyển.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!settings?.available) return error ? <div role="alert">{error}</div> : null;
+  return (
+    <form className="internal-shipping" onSubmit={event => { event.preventDefault(); void toggle(); }}>
+      <FlaskConical size={19} aria-hidden="true" />
+      <div role="status">
+        <b>Giao hàng nội bộ · Thử nghiệm</b>
+        <small>{settings.enabled
+          ? "Đang bật · Đơn mới áp dụng " + formatMoney(settings.fee) + "/đơn và không gửi sang GHN."
+          : "Đang tắt · Bật để thử đặt đơn với phí cố định thay cho GHN."}</small>
+      </div>
+      {!settings.enabled && <label>Phí mỗi đơn (đ)
+        <input type="number" min={1} max={5000000} required disabled={saving}
+          value={settings.fee || ""} onChange={event => setSettings({ ...settings, fee: Number(event.target.value) })} />
+      </label>}
+      <button className={settings.enabled ? "secondary-button" : "primary-button"} disabled={saving}>
+        {saving ? "Đang lưu…" : settings.enabled ? "Tắt giao nội bộ" : "Bật giao nội bộ"}
+      </button>
+      {error && <small role="alert">{error}</small>}
     </form>
   );
 }
@@ -757,6 +812,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
         </button>
       </div>
 
+      {user?.username?.toLowerCase() === "admin" && <InternalShippingControl />}
       {notice && (
         <div className="inline-notice" role="status">
           <Check size={15} />
@@ -1016,7 +1072,13 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
               ))}
 
               <h3>Vận đơn và theo dõi giao hàng</h3>
-              {!detail.ghn && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
+              {detail.internal_shipping && !detail.shipments.length && (
+                <section className="online-shipment-card">
+                  <b>Giao hàng nội bộ · Thử nghiệm</b>
+                  <p>Khi bàn giao, hệ thống sẽ xuất kho và cấp mã vận đơn nội bộ.</p>
+                </section>
+              )}
+              {!detail.internal_shipping && !detail.ghn && ["DANG_CHUAN_BI", "DANG_GIAO"].includes(detail.header.status) &&
                 !detail.shipments.length && (
                   <section className="online-shipment-card">
                     <b>Đơn cũ chưa có thông tin GHN</b>
@@ -1089,7 +1151,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
 
                       <div className="online-shipment-meta">
                         <span>Phí vận chuyển: {formatMoney(shipment.shipping_fee)}</span>
-                        {detail.permissions.can_manage &&
+                        {detail.permissions.can_manage && !detail.internal_shipping &&
                           <CarrierFeeDifference shipment={shipment} agreed={detail.header.shipping_fee} saving={detail.header.shipping_discount} />}
                         {shipment.manual
                           ? <strong className="online-manual-label">Staging · Thủ công · Đã dừng đồng bộ GHN</strong>
@@ -1227,7 +1289,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                     key={nextStatus}
                     className="primary-button"
                     disabled={
-                      saving || (nextStatus === "DANG_GIAO" && !detail.ghn?.ready) ||
+                      saving || (nextStatus === "DANG_GIAO" && !detail.ghn?.ready && !detail.internal_shipping) ||
                       (nextStatus === "DANG_CHUAN_BI" && detail.ghn?.ready === false) ||
                       detail.header.payment_status === "CHO_THANH_TOAN"
                     }

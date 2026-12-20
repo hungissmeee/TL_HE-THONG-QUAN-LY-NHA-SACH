@@ -35,7 +35,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Duyệt, tìm kiếm và xem thông tin sách/sản phẩm.
 - Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
-- Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. GHN là đơn vị vận chuyển duy nhất. Cần có báo giá hợp lệ trước khi đặt hàng.
+- Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. Mặc định Shop lấy phí từ GHN. Trên staging, Admin có thể [bật giao nội bộ đồng giá](docs/GHN_SETUP.md#thử-giao-hàng-nội-bộ). Cần có báo giá hợp lệ trước khi đặt hàng.
 - Tra cứu đơn hàng, xem trạng thái và thông tin vận chuyển.
 - Khách đã đăng nhập có thể xác nhận hoàn tất đơn đã giao; worker tự hoàn tất đơn sau 24 giờ kể từ khi ghi nhận giao hàng thành công.
 

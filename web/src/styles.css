@@ -5865,3 +5865,23 @@ button,input,select,textarea{font-family:inherit}
   max-width: clamp(115px, 24vw, 240px);
   overflow-wrap: anywhere;
 }
+
+.internal-shipping {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 11px;
+  background: var(--surface); color: var(--text-primary);
+}
+.internal-shipping > svg { color: var(--primary); }
+.internal-shipping > div { flex: 1 1 245px; }
+.internal-shipping small { display: block; margin-top: 4px; color: var(--text-muted); line-height: 1.45; }
+.internal-shipping label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.internal-shipping input {
+  width: 108px; padding: 9px 10px; font: inherit; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--bg); color: var(--text-primary);
+}
+.internal-shipping [role=alert] { flex-basis: 100%; color: var(--danger); }
+@media (max-width: 560px) {
+  .internal-shipping > svg { display: none; }
+  .internal-shipping button, .internal-shipping label { width: 100%; justify-content: space-between; }
+  .internal-shipping button { justify-content: center; }
+}

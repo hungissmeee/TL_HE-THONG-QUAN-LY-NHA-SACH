@@ -2263,3 +2263,22 @@ test("volume buttons drop punctuation belonging to the series", async ({ page })
     await expect(page.getByRole("group", { name: "Phiên bản" }).getByRole("button")).toHaveAccessibleName("Tập 1");
   }
 });
+
+test("internal shipping uses one signed flat fee for the two-level address",async({page})=>{
+  const state=await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{
+    ...fullCart(),ghn_available:true,internal_shipping_fee:24000,
+  }}));
+  await page.route("**/api/v1/storefront/shipping/ghn/quote",route=>route.fulfill({json:{
+    quote:"local-offer",shipping_method:"INTERNAL",weight:450,shipping_fee:24000,total:174000,
+  }}));
+  await page.goto("/checkout");
+  await expect(page.getByRole("heading",{name:"Giao hàng nội bộ"})).toBeVisible();
+  await expect(page.getByText(/gửi địa chỉ giao hàng cho GHN/)).toHaveCount(0);
+  await fillRecipient(page);
+  await expect(page.locator(".checkout-total-final")).toContainText(/174[.,]000/);
+  await page.getByRole("button",{name:"Đặt hàng"}).click();
+  await expect(page.locator(".shop-inline-error")).toContainText("Temporary checkout failure");
+  expect(state.getCheckout()).toMatchObject({shipping_method:"INTERNAL",expected_total:174000,
+    ghn_quote:"local-offer",province_id:1000017,ward_id:1000101});
+});

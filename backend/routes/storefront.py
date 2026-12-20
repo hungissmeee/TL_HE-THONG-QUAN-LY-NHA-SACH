@@ -31,7 +31,7 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend import storefront_catalog, reservations, ghn, ghn_orders, order_support
+from backend import storefront_catalog, reservations, ghn, ghn_orders, internal_shipping, order_support
 from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
@@ -181,7 +181,7 @@ class OrderCreate(PurchaseLocation):
     save_address: bool = False
     expected_total: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
     cart_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
-    shipping_method: Literal["GHN"] = "GHN"
+    shipping_method: Literal["GHN", "INTERNAL"] = "GHN"
     ghn_quote: str = Field(min_length=1, max_length=2048)
 
     @field_validator("receiver_email", mode="before")
@@ -1315,6 +1315,10 @@ def _commit_cart(connection, cursor, cart_id: int, *, changed: bool) -> dict:
     config = ghn.configured()
     cart["ghn_available"] = bool(config and ghn_orders.installed(cursor)
                                  and ghn_orders.location_storage_ready(cursor, config.environment))
+    if cart["ghn_available"]:
+        fee = internal_shipping.active_fee(cursor, config.environment)
+        if fee is not None:
+            cart["internal_shipping_fee"] = fee
     connection.commit()
     return cart
 
@@ -1459,6 +1463,7 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "Chưa cài đặt dữ liệu vận chuyển GHN.")
         ghn_orders.require_location_storage(cursor, config.environment)
+        internal_fee = internal_shipping.active_fee(cursor, config.environment)
         cart = storefront_catalog.cart_payload(cursor, _ensure_cart(cursor, session))
         measured = ghn_orders.measured_items(cursor, {
             item["product_code"]: item["quantity"] for item in cart["items"]
@@ -1466,6 +1471,7 @@ def quote_ghn(payload: ShippingQuoteRequest, request: Request,
         discount = apply_voucher(cursor, payload.voucher_code, _voucher_lines(cart), session.get("customer_code"))
     cart["subtotal"] -= discount.total
     result = ghn.quote(config, payload, cart, session_hash, measured=measured, discounts=discount.quote_binding,
+                       internal_fee=internal_fee,
                        shipping_saving=discount.shipping_saving if discount.shipping_rate else None)
     if discount.shipping_rate:
         saving = discount.shipping_saving(result["shipping_fee"])
@@ -1645,7 +1651,9 @@ def create_store_order(
         discount = apply_voucher(cursor, payload.voucher_code, {
             code: (price, qty) for code, _, price, _, qty in order_lines
         }, customer_code)
-        gross_fee, location, package = ghn.verify_quote(config, payload, session_hash, discounts=discount.quote_binding)
+        internal_fee = internal_shipping.active_fee(cursor, config.environment)
+        gross_fee, location, package = ghn.verify_quote(config, payload, session_hash,
+                                                       discounts=discount.quote_binding, internal_fee=internal_fee)
         shipping_discount = discount.shipping_saving(gross_fee)
         if discount.shipping_rate and not shipping_discount:
             raise HTTPException(409, "Voucher chưa giảm được phí giao hàng. Hãy chọn mã khác hoặc bỏ mã.")
@@ -1658,7 +1666,7 @@ def create_store_order(
         if payload.expected_total != total:
             raise HTTPException(status_code=409, detail="Giá hoặc phí vận chuyển đã thay đổi. Vui lòng tải lại giỏ hàng.")
         order_code = "DH" + uuid.uuid4().hex[:20].upper()
-        # Use the signed GHN selection for every client. No carrier calls under stock locks.
+        # Both methods use the signed location. No carrier calls under stock locks.
         payment_status = "COD_CHO_THU" if payload.payment_method == "COD" else "CHO_THANH_TOAN"
         hold_minutes = 48 * 60 if payload.payment_method == "COD" else 15
         cursor.execute("SELECT DATEADD(minute, ?, CAST(SYSUTCDATETIME() AS DATETIME2(3)));", hold_minutes)
@@ -1684,7 +1692,8 @@ def create_store_order(
             payload.note.strip() if payload.note else None,
             shipping_fee, shipping_discount, hold_until, scoped_idempotency, guest_key, request_fingerprint)
 
-        ghn_orders.save_selection(cursor, order_code, config, package, spelling=location.spelling)
+        if internal_fee is None:
+            ghn_orders.save_selection(cursor, order_code, config, package, spelling=location.spelling)
 
         for code, name, price, vat, qty in order_lines:
             cursor.execute("""
@@ -1701,8 +1710,9 @@ def create_store_order(
         cursor.execute("""
             INSERT INTO dbo.LICH_SU_DON_HANG
                 (MADH, TRANGTHAI_CU, TRANGTHAI_MOI, NGUON_CAP_NHAT, NGUOI_CAP_NHAT, GHICHU)
-            VALUES (?, NULL, 'CHO_XAC_NHAN', 'HE_THONG', N'STOREFRONT', N'Khách hàng tạo đơn online.');
-        """, order_code)
+            VALUES (?, NULL, 'CHO_XAC_NHAN', 'HE_THONG', ?, ?);
+        """, order_code, internal_shipping.CREATOR if internal_fee is not None else "STOREFRONT",
+            "Khách hàng tạo đơn giao nội bộ." if internal_fee is not None else "Khách hàng tạo đơn online.")
 
         payment_method = payload.payment_method
         cursor.execute("""

@@ -67,6 +67,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function mockManagerSession(page: import("@playwright/test").Page) {
+  await page.route("**/api/v1/online-orders/settings/internal-shipping", route =>
+    route.fulfill({ json: { available: false } }));
   await page.route("**/api/v1/overview/orders", route =>
     route.fulfill({ json: { counts: {}, unpaid: 0, work: { group: "confirm", confirm: 0, ongoing: 0, items: [] } } }));
   await page.route("**/api/v1/overview/stock?*", route =>
@@ -2668,4 +2670,41 @@ test("product groups keep a starred representative independent of member order a
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   expect(writes).toEqual(["POST","PUT","DELETE"]);
+});
+
+test("admin switches internal shipping and can hand over an existing internal order after disabling it", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    ...manager, user: { ...manager.user, username: "admin" },
+  } }));
+  const base = "/api/v1/online-orders", code = "DH-INTERNAL";
+  const header = { order_code: code, created_at: "2026-12-18T06:45:14Z", status: "DANG_CHUAN_BI",
+    payment_status: "COD_CHO_THU", receiver_name: "Khách thử nghiệm", subtotal: 150000,
+    discount: 0, shipping_fee: 24000, total: 174000 };
+  let settings = { enabled: false, fee: 30000 };
+  await page.route("**" + base + "/settings/internal-shipping", route => {
+    if (route.request().method() === "PUT") {
+      expect(route.request().headers()["x-csrf-token"]).toBe("e2e-csrf-token");
+      settings = route.request().postDataJSON();
+    }
+    return route.fulfill({ json: { available: true, ...settings } });
+  });
+  await page.route(url => url.pathname === base, route => route.fulfill({ json: { items: [header], total: 1 } }));
+  await page.route("**" + base + "/" + code, route => route.fulfill({ json: {
+    header, items: [], history: [], payments: [], shipments: [], ghn: null, internal_shipping: true,
+    permissions: { can_manage: true, can_prepare: true, can_cancel: true },
+  } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Đơn hàng online", exact: true }).click();
+  await page.getByLabel("Phí mỗi đơn (đ)").fill("24000");
+  await page.getByRole("button", { name: "Bật giao nội bộ" }).click();
+  await expect(page.locator(".internal-shipping")).toContainText(/24[.,]000/);
+  expect(settings).toEqual({ enabled: true, fee: 24000 });
+  await page.getByRole("button", { name: "Tắt giao nội bộ" }).click();
+  await expect(page.getByRole("button", { name: "Bật giao nội bộ" })).toBeVisible();
+  expect(settings.enabled).toBe(false);
+  await page.getByRole("button", { name: /DH-INTERNAL/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Đơn cũ chưa có thông tin GHN")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Bàn giao vận chuyển" })).toBeEnabled();
 });

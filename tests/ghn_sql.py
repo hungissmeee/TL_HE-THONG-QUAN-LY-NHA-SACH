@@ -933,3 +933,74 @@ def check_ghn(case, app):
             case.assertTrue(returned["permissions"]["can_cancel"])
             case.assertEqual(returned["shipments"][0]["manual_steps"], [])
             case.assertEqual(db.cursor().execute(stock).fetchone()[0], before)
+
+
+def check_internal_shipping(case, app):
+    """Only the address catalog is available. Exercise the Shop and real staff SQL roles."""
+    store = "/api/v1/storefront"
+    orders = "/api/v1/online-orders"
+    settings = orders + "/settings/internal-shipping"
+    case.database.cursor().execute("""
+        INSERT INTO dbo.SAN_PHAM (MASP, TENSP, DVT, GIABAN, SLTON, VAT, HIEN_THI_ONLINE)
+        VALUES ('CI-FLAT', N'Giao nội bộ', N'Cuốn', 150000, 5, 0, 1);
+    """)
+    provider = FakeGhn()
+
+    def catalog_only(method, url, **kwargs):
+        case.assertTrue(url.endswith(("/province/all", "/ward/all-by-province-id")), url)
+        return provider(method, url, **kwargs)
+
+    with (patch.dict(os.environ, ghn_settings()), patch("backend.ghn.httpx.request", catalog_only),
+          TestClient(app) as shop, TestClient(case._staff_app("admin", "Admin")) as admin,
+          TestClient(case._staff_app("ci_warehouse", "Nhân viên kho")) as warehouse,
+          TestClient(case._staff_app("ci_manager", "Quản lý")) as manager):
+        manager.app.state.online_db_factory = app.state.online_db_factory
+        case.assertEqual(admin.get(settings).json(), {"available": True, "enabled": False, "fee": 30000})
+        on = {"enabled": True, "fee": 24000}
+        for client in (warehouse, manager):
+            case.assertEqual(client.put(settings, json=on).status_code, 403)
+        with patch.dict(os.environ, {"BOOKSTORE_GHN_ENV": "production"}):
+            case.assertFalse(admin.get(settings).json()["available"])
+            case.assertEqual(admin.put(settings, json=on).status_code, 403)
+        case.assertEqual(admin.put(settings, json=dict(on, fee=-1)).status_code, 422)
+        case.assertEqual(admin.put(settings, json=on).status_code, 200)
+        case.assertTrue(admin.get(settings).json()["enabled"])
+        headers = {"X-CSRF-Token": case._current_storefront_csrf(shop)}
+        cart = shop.post(store + "/cart/items", json={"product_code": "CI-FLAT", "quantity": 2},
+                         headers=headers).json()
+        case.assertEqual(cart["internal_shipping_fee"], on["fee"])
+        address = dict(province_id=17, ward_id=10101, address_detail="10 Nguyễn Văn Linh",
+                       payment_method="COD", cart_revision=cart["revision"])
+        quote = shop.post(store + "/shipping/ghn/quote", json=address, headers=headers).json()
+        case.assertEqual((quote["shipping_fee"], quote["total"]), (24000, 324000))
+        order = dict(address, receiver_name="BookHub CI", receiver_phone="0900000000",
+                     shipping_method=quote["shipping_method"], expected_total=324000, ghn_quote=quote["quote"])
+        headers["Idempotency-Key"] = "ci-flat"
+        case.assertEqual(admin.put(settings, json=dict(on, fee=31000)).status_code, 200)
+        case.assertEqual(shop.post(store + "/orders", json=order, headers=headers).status_code, 409)
+        case.assertEqual(admin.put(settings, json=on).status_code, 200)
+        placed = shop.post(store + "/orders", json=order, headers=headers)
+        case.assertEqual(placed.status_code, 201, placed.text)
+        code = placed.json()["order_code"]
+        case.assertEqual(admin.put(settings, json=dict(on, enabled=False)).status_code, 200)
+        case.assertNotIn("internal_shipping_fee", shop.get(store + "/cart").json())
+        case.assertTrue(shop.post(store + "/orders", json=order, headers=headers).json()["idempotent_replay"])
+        base = orders + "/" + code
+        for status in ("DA_XAC_NHAN", "DANG_CHUAN_BI", "DANG_GIAO"):
+            if status == "DANG_GIAO":
+                case.assertEqual(manager.post(base + "/ghn/prepare").status_code, 409)
+            response = warehouse.patch(base + "/status", json={"status": status})
+            case.assertEqual(response.status_code, 200, response.text)
+        case.assertEqual(warehouse.patch(base + "/status", json={"status": "DANG_GIAO"}).status_code, 409)
+        detail = warehouse.get(base).json()
+        case.assertIsNone(detail["ghn"])
+        case.assertTrue(detail["internal_shipping"])
+        shipment, = detail["shipments"]
+        case.assertEqual(shipment["tracking_code"], "NB-" + code)
+        case.assertEqual(case.database.cursor().execute(
+            "SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-FLAT'").fetchval(), 3)
+        for status in ("DANG_GIAO", "GIAO_THANH_CONG"):
+            response = warehouse.patch(base + f"/shipments/{shipment['id']}/status", json={"status": status})
+            case.assertEqual(response.status_code, 200, response.text)
+        case.assertEqual(manager.post(base + "/cod-collected").status_code, 200)
+        case.assertEqual(manager.get(base).json()["header"]["payment_status"], "COD_DA_THU")

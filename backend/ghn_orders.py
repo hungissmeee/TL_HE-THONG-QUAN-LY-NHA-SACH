@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from fastapi import HTTPException
 
-from backend import ghn
+from backend import ghn, internal_shipping
 from core.san_pham.packing import read_packing
 
 MESSAGES = {
@@ -126,8 +126,11 @@ def _legacy_order(cursor, code, environment):
         WHERE D.MADH = ? AND D.TRANGTHAI IN ('DANG_CHUAN_BI', 'DANG_GIAO')
           AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG', 'COD_CHO_THU')
           AND NOT EXISTS (SELECT 1 FROM dbo.GHN_DON_HANG G WHERE G.MADH = D.MADH)
+          AND NOT EXISTS (SELECT 1 FROM dbo.LICH_SU_DON_HANG L WHERE L.MADH = D.MADH
+                          AND L.TRANGTHAI_CU IS NULL AND L.NGUON_CAP_NHAT = 'HE_THONG'
+                          AND L.NGUOI_CAP_NHAT = ?)
           AND NOT EXISTS (SELECT 1 FROM dbo.VAN_DON V WHERE V.MADH = D.MADH);
-    """, code)
+    """, code, internal_shipping.CREATOR)
     row = cursor.fetchone()
     if not row:
         raise HTTPException(409, "Chỉ chuyển đơn cũ đang chuẩn bị hoặc chờ tạo vận đơn sang GHN.")

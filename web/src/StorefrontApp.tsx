@@ -58,9 +58,9 @@ type CartItem = {
 class GhnPreviewOffered extends Error {
   constructor(message:string, readonly ticket:string){super(message);}
 }
-type GhnQuote = VoucherQuote & {max_discount?:number;quote:string;total:number;weight:number};
-type FeeResult = {body:string;quote?:GhnQuote;offer?:GhnPreviewOffered;error?:string};
-type Cart = {ghn_available:boolean;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;item_count:number};
+type GhnQuote = VoucherQuote & {shipping_method?:"GHN"|"INTERNAL";max_discount?:number;quote:string;total:number;weight:number};
+type FeeResult = {key:string;quote?:GhnQuote;offer?:GhnPreviewOffered;error?:string};
+type Cart = {ghn_available:boolean;internal_shipping_fee?:number;cart_id:number;revision:string;items:CartItem[];subtotal:number|string;item_count:number};
 
 function LineTotal({item,discount,estimated}:{item:CartItem;discount?:number;estimated:boolean}) {
   if (!discount) return <strong>{money(item.line_total)}</strong>;
@@ -316,14 +316,15 @@ function useCheckoutCartRefresh(enabled:boolean,cartId:number|undefined,setCart:
 }
 
 // Only forward contact details for a route preview explicitly requested by the shopper.
-function useGhnFee(request:string, contact:string, subtotal:number, setCart:(cart:Cart)=>void){
+function useGhnFee(request:string, contact:string, subtotal:number, setCart:(cart:Cart)=>void, internalFee?:number){
   const [result,setResult]=useState<FeeResult|null>(null);
   const [consent,setConsent]=useState<{request:string;contact:string;ticket:string}|null>(null);
   const [attempt,setAttempt]=useState(0);
-  const ticket=consent?.request===request&&consent.contact===contact?consent.ticket:null;
+  const ticket=!internalFee&&consent?.request===request&&consent.contact===contact?consent.ticket:null;
   const body=ticket?JSON.stringify({...JSON.parse(request),preview:{...JSON.parse(contact),ticket}}):request;
   // Invalidate synchronously, including during the debounce window.
-  const current=result?.body===body?result:null;
+  const key=(internalFee??"GHN")+":"+body;
+  const current=result?.key===key?result:null;
   useEffect(()=>{
     if(!ticket)setConsent(null);
   },[ticket]);
@@ -342,13 +343,13 @@ function useGhnFee(request:string, contact:string, subtotal:number, setCart:(car
            !Number.isSafeInteger(quote.shipping_discount??0)||(quote.shipping_discount??0)<0||
            (!!quote.shipping_discount&&!!quote.discount)||
            quote.total!==subtotal-(quote.discount??0)+quote.shipping_fee){
-          throw new Error("Phí GHN chưa khớp với giỏ hàng. Vui lòng thử lại.");
+          throw new Error("Phí vận chuyển chưa khớp với giỏ hàng. Vui lòng thử lại.");
         }
-        setResult({body,quote});
+        setResult({key,quote});
       }catch(reason){
         if(signal.aborted)return;
         if(reason instanceof GhnPreviewOffered){
-          setResult({body,offer:reason});
+          setResult({key,offer:reason});
           return;
         }
         if((reason as {status?:number}).status===409){
@@ -356,15 +357,15 @@ function useGhnFee(request:string, contact:string, subtotal:number, setCart:(car
             const fresh=await api<Cart>("/cart",{signal});
             if(!signal.aborted)setCart(fresh);
           }catch{
-            if(!signal.aborted)setResult({body,error:"Không thể cập nhật giỏ hàng. Vui lòng tải lại trang."});
+            if(!signal.aborted)setResult({key,error:"Không thể cập nhật giỏ hàng. Vui lòng tải lại trang."});
             return;
           }
         }
-        if(!signal.aborted)setResult({body,error:reason instanceof Error?reason.message:"Không thể tính phí GHN."});
+        if(!signal.aborted)setResult({key,error:reason instanceof Error?reason.message:"Không thể tính phí vận chuyển."});
       }
     },ticket?0:550);
     return ()=>{window.clearTimeout(timer);controller.abort();};
-  },[body,attempt,subtotal,setCart]);
+  },[body,key,attempt,subtotal,setCart]);
 
   function retry(){
     setResult(null);
@@ -889,8 +890,9 @@ function StorefrontApp(){
     ?JSON.stringify({...deliveryIds,...voucherField,address_detail:street,payment_method:checkout.payment_method,cart_revision:cart.revision})
     :"";
   const {quote,quoting,feeError,preview,retry,allowPreview}=useGhnFee(
-    feeRequest,JSON.stringify(contact),Number(cart?.subtotal||0),setCart,
+    feeRequest,JSON.stringify(contact),Number(cart?.subtotal||0),setCart,cart?.internal_shipping_fee,
   );
+  const internalShipping=quote?quote.shipping_method==="INTERNAL":!preview&&!!cart?.internal_shipping_fee;
   const saving=(quote?.discount||0)+(quote?.shipping_discount||0);
   const lineDiscounts=quote ? quote.line_discounts : !feeError ? selectedOffer?.line_discounts : undefined;
   const shelf=offersFailed?<section className="voucher-shelf"><small>Chưa tải được kho voucher. Bạn vẫn có thể nhập mã khi thanh toán.</small>
@@ -1391,7 +1393,7 @@ function StorefrontApp(){
     try{
       const purchase={
         ...checkout,...deliveryIds,...voucherField,
-        shipping_method:"GHN",
+        shipping_method:quote.shipping_method??"GHN",
         receiver_email:checkout.receiver_email.trim()||null,
         expected_total:quote.total,
         cart_revision:cart?.revision,
@@ -1660,7 +1662,8 @@ function StorefrontApp(){
             <button className="cart-remove" aria-label={"Xóa "+item.name} disabled={busy} onClick={()=>{cartEdit.current=changeQuantity(item.product_code,0);}}><Trash2 size={17}/></button>
           </article>)}<a className="shop-text-button" href="/#store-products"><ArrowLeft size={15}/> Tiếp tục mua sắm</a></div>
           <aside className="cart-summary"><h2>Thông tin đơn hàng</h2><div><span>Tạm tính</span><b>{money(subtotal)}</b></div>
-            <div><span>Vận chuyển</span><span>GHN tính phí khi thanh toán</span></div>
+            <div><span>Vận chuyển</span><span>{cart.internal_shipping_fee
+              ? "Giao nội bộ · "+money(cart.internal_shipping_fee)+"/đơn" : "GHN tính phí khi thanh toán"}</span></div>
             {shelf}
             {!!selectedOffer?.saving&&<div className="voucher-saving"><span>Giảm tiền hàng dự kiến</span><b>−{money(selectedOffer.saving)}</b></div>}
             <div className="cart-total"><span>Tổng tiền hàng</span><strong>
@@ -1709,7 +1712,7 @@ function StorefrontApp(){
                   placeholder="Ví dụ: 12 Nguyễn Văn Linh, căn hộ 08.05"
                   value={checkout.address_detail} onChange={v=>setCheckout(old=>({...old,address_detail:v}))}/>
               </div>
-              <small>Shop tự gửi địa chỉ giao hàng cho GHN để tính phí.</small>
+              {!internalShipping&&<small>Shop tự gửi địa chỉ giao hàng cho GHN để tính phí.</small>}
               {customer&&<label className="checkout-save-address"><input type="checkbox" checked={checkout.save_address} onChange={e=>setCheckout(old=>({...old,save_address:e.target.checked}))}/> Lưu địa chỉ này vào sổ địa chỉ của tôi</label>}
               {!customer&&<p className="checkout-guest-note">Bạn đang đặt hàng với tư cách khách. <a href="/account">Đăng nhập</a> để lưu địa chỉ và xem lịch sử mua hàng.</p>}
             </section>
@@ -1739,11 +1742,12 @@ function StorefrontApp(){
               <div className="checkout-delivery-summary">
                 <strong>Phương thức vận chuyển</strong>
                 <div className={"checkout-delivery-title"+(quote?" quoted":"")}><Truck size={20}/><div>
-                  <h2>Giao Hàng Nhanh (GHN)</h2>
-                  <p>{quote?"Mã vận đơn sẽ hiện trong chi tiết đơn khi nhà sách chuẩn bị hàng.":"Phí được tính theo địa chỉ, kiện hàng và cách thanh toán."}</p>
+                  <h2>{internalShipping?"Giao hàng nội bộ":"Giao Hàng Nhanh (GHN)"}</h2>
+                  <p>{internalShipping?"Đơn thử nghiệm áp dụng một mức phí cho mọi địa chỉ.":
+                    quote?"Mã vận đơn sẽ hiện trong chi tiết đơn khi nhà sách chuẩn bị hàng.":"Phí được tính theo địa chỉ, kiện hàng và cách thanh toán."}</p>
                 </div>
                   {quote&&<span className="checkout-freight">
-                    <strong aria-label="Phí vận chuyển GHN">
+                    <strong aria-label={internalShipping?"Phí vận chuyển nội bộ":"Phí vận chuyển GHN"}>
                       {!!quote.shipping_discount&&<del>{money(quote.shipping_fee+quote.shipping_discount)}</del>}
                       {money(quote.shipping_fee)} <Check size={16}/>
                     </strong>

@@ -13,7 +13,7 @@ from backend.online_time import as_utc, order_date_bounds
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.storefront import get_online_db
-from backend import reservations, ghn, ghn_orders, order_support
+from backend import reservations, ghn, ghn_orders, internal_shipping, order_support
 
 logger = logging.getLogger("bookstore.web.online_orders")
 router = APIRouter(prefix="/api/v1/online-orders", tags=["online-orders"])
@@ -165,6 +165,47 @@ def _order_summary(row) -> dict:
         "waiting_since": as_utc(row[13]),
         "ghn_synced_at": as_utc(row[14]),
     }
+
+
+class InternalShippingWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+    fee: int = Field(strict=True, ge=1, le=internal_shipping.MAX_FEE)
+
+
+def _require_shipping_admin(context):
+    if not _require_online_orders(context)[2]:
+        raise HTTPException(403, "Chỉ Admin được cấu hình vận chuyển nội bộ.")
+
+
+def _internal_shipping_available(cursor):
+    config = ghn.configured()
+    return bool(config and config.environment == "staging" and ghn_orders.installed(cursor)
+                and ghn_orders.location_storage_ready(cursor, "staging"))
+
+
+@router.get("/settings/internal-shipping")
+def get_internal_shipping(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_shipping_admin(context)
+    with ghn_orders.transaction(context.db.get_connection()) as cursor:
+        if not _internal_shipping_available(cursor):
+            return {"available": False}
+        fee = internal_shipping.active_fee(cursor, "staging")
+        return {"available": True, "enabled": fee is not None, "fee": fee or internal_shipping.DEFAULT_FEE}
+
+
+@router.put("/settings/internal-shipping")
+def set_internal_shipping(payload: InternalShippingWrite,
+                          context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_shipping_admin(context)
+    with ghn_orders.transaction(context.db.get_connection()) as cursor:
+        if not _internal_shipping_available(cursor):
+            raise HTTPException(403, "Chỉ dùng giao nội bộ khi ứng dụng và dữ liệu đều ở môi trường GHN thử nghiệm.")
+        # Serialize a switch with checkout so it cannot change between validation and commit.
+        if not reservations.lock_stock(cursor):
+            raise HTTPException(409, "Kho đang có giao dịch khác. Vui lòng thử lại.")
+        internal_shipping.set_fee(cursor, payload.fee if payload.enabled else 0)
+        return {"available": True, "enabled": payload.enabled, "fee": payload.fee}
 
 
 @router.get("")
@@ -432,6 +473,8 @@ def get_online_order(
             },
             "items": items, "payments": payments, "history": history,
             "shipments": shipments, "ghn": selection,
+            "internal_shipping": any(event["from_status"] is None and event["source"] == "HE_THONG"
+                                     and event["updated_by"] == internal_shipping.CREATOR for event in history),
             "returns": order_support.return_info(cursor, row.MADH, row.TRANGTHAI, latest, items, staff=True),
             "permissions": {"can_manage": can_manage, "can_prepare": True, "can_cancel": can_cancel},
         }
@@ -674,9 +717,12 @@ def update_online_order_status(
                     detail="Thanh toán chưa hợp lệ hoặc chưa được xác nhận. Không thể xuất kho.",
                 )
 
-            _require_dispatch(shipping, payload.confirm_ghn)
+            if shipping:
+                _require_dispatch(shipping, payload.confirm_ghn)
+                issue = True
+            else:
+                internal_shipping.hand_over(cursor, order_code)
             _dispatch_order(cursor, order_code)
-            issue = True
         _record_order_change(cursor, order_code, username, current_status, payload.status, payload.note)
         db.commit()
     except HTTPException:

@@ -1,6 +1,16 @@
 # Kết nối Giao Hàng Nhanh với BookHub
 
-BookHub chỉ dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Trang thanh toán tự lấy phí khi có đủ tỉnh/thành, phường/xã và địa chỉ chi tiết. Khách có thể kiểm tra phí và tổng thanh toán trước khi đặt đơn. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
+Mặc định BookHub dùng GHN cho đơn online mới, bao gồm COD và VNPay. Giỏ hàng hiển thị tiền hàng. Trang thanh toán tự lấy phí khi có đủ tỉnh/thành, phường/xã và địa chỉ chi tiết. Khách có thể kiểm tra phí và tổng thanh toán trước khi đặt đơn. Nếu thiếu Token, Shop ID, phần SQL hoặc báo giá hợp lệ, Shop giữ giỏ hàng và tạm dừng đặt đơn. Bán tại quầy hoạt động độc lập.
+
+## Thử giao hàng nội bộ
+
+Khi GHN staging gặp lỗi tính phí hoặc tạo vận đơn, đăng nhập bằng tài khoản `admin`, mở **Đơn hàng online**, nhập phí mỗi đơn (mặc định 30.000 đ) và chọn **Bật giao nội bộ**. Nút chỉ hiện khi ứng dụng và CSDL cùng dùng GHN `staging`. Cấu hình dùng chung cho các phiên Shop trên CSDL này và mặc định tắt.
+
+Shop vẫn cần danh mục tỉnh/thành và phường/xã GHN. Phí cố định tính một lần cho cả đơn trước khi áp dụng voucher vận chuyển. BookHub bỏ qua các bước hỏi giá, xem trước và tạo vận đơn tại GHN.
+
+Sau khi xác nhận và chuẩn bị hàng, chọn **Bàn giao vận chuyển** để xuất kho và cấp mã `NB-<mã đơn>`. Nhân viên cập nhật hành trình trong chi tiết đơn. Sau khi giao thành công, Quản lý hoặc Admin có thể xác nhận thu COD.
+
+Chọn **Tắt giao nội bộ** để đơn mới trở lại GHN. Đơn đã đặt giữ nguyên phương thức và phí. Khi phí hoặc phương thức thay đổi, khách cần kiểm tra lại báo giá trước khi đặt.
 
 ## Danh mục địa chỉ giao hàng hai cấp
 

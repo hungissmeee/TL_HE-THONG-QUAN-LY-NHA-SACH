@@ -313,6 +313,7 @@ class GhnTests(unittest.TestCase):
               patch.object(storefront.SqlRateLimiter, "consume_buckets", return_value=False),
               patch.object(storefront.ghn_orders, "installed", return_value=True),
               patch.object(storefront.ghn_orders, "require_location_storage"),
+              patch.object(storefront.internal_shipping, "active_fee", return_value=None),
               patch.object(storefront.ghn_orders, "measured_items", return_value=[]),
               patch.object(storefront, "_ensure_cart", return_value=1),
               patch.object(storefront.storefront_catalog, "cart_payload", return_value=cart),
@@ -646,9 +647,28 @@ class GhnTests(unittest.TestCase):
 
     def test_invalid_method_pair_is_rejected(self):
         order = self.checkout(self.quote())
-        for update in ({"ghn_quote":None}, {"shipping_method":"INTERNAL"}, {"expected_total":None}):
+        for update in ({"ghn_quote":None}, {"shipping_method":"UNKNOWN"}, {"expected_total":None}):
             with self.assertRaises(ValueError):
                 OrderCreate(**{**order.model_dump(), **update})
+        with self.assertRaises(HTTPException) as exc:
+            ghn.verify_quote(self.config, order.model_copy(update={"shipping_method":"INTERNAL"}), "session")
+        self.assertEqual(exc.exception.status_code, 422)
+
+    def test_internal_quotes_are_bound_to_the_active_rate_and_method(self):
+        for payment in ("COD", "VNPAY"):
+            self.payload.payment_method = payment
+            regular = self.checkout(self.quote())
+            self.provider.calls.clear()
+            with patch.object(ghn, "request", side_effect=AssertionError("Only cached regions expected")):
+                offer = ghn.quote(self.config, self.payload, self.cart, "session", internal_fee=25000)
+            self.assertEqual(offer["total"], 175000)
+            order = self.checkout(offer).model_copy(update={"shipping_method":offer["shipping_method"]})
+            self.assertEqual(ghn.verify_quote(self.config, order, "session", internal_fee=25000)[0], 25000)
+            for checkout, rate in ((order, None), (order, 30000), (regular, 25000),
+                                   (order.model_copy(update={"shipping_method":"GHN"}), 25000),
+                                   (order.model_copy(update={"ward_id":99999}), 25000)):
+                with self.assertRaises(HTTPException):
+                    ghn.verify_quote(self.config, checkout, "session", internal_fee=rate)
 
     def test_provider_error_and_failed_cancellation_are_not_accepted(self):
         with patch("backend.ghn.request", return_value=[{"order_code":"ABC", "result":False}]):
