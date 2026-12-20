@@ -29,40 +29,43 @@ function VoteSlide({game, hidden}: {game: Game; hidden: boolean}) {
 }
 
 export function ShopHomeBanner({api, ready}: {api: RequestApi; ready: boolean}) {
-  const {game} = useBookVote(api, "/book-vote", ready);
+  const {game, error} = useBookVote(api, "/book-vote", ready);
   const active = game && !game.finished ? game : null;
   const activeId = active?.id;
-  const [second, setSecond] = useState(false);
+  const [introFor, setIntroFor] = useState<number>();
   const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [hovered, setHovered] = useState(false);
   const touch = useRef<React.Touch | null>(null);
-  const showingVote = Boolean(active && second);
+  const loading = game === undefined && !error;
+  const showingVote = activeId !== undefined && introFor !== activeId;
+  const hideIntro = loading || showingVote;
 
   useEffect(() => {
-    if (!activeId) { setSecond(false); return; }
-    if (paused || hovered) return;
-    const timer = window.setTimeout(() => setSecond(value => !value), 5500);
+    if (activeId === undefined || paused || hovered) return;
+    const timer = window.setTimeout(() => setIntroFor(showingVote ? activeId : undefined), 5500);
     return () => window.clearTimeout(timer);
-  }, [activeId, paused, hovered, second]);
+  }, [activeId, paused, hovered, showingVote]);
 
   return <div className={"home-banner" + (active ? " rotating" : "")} role="region" aria-label="Điểm tin nhà sách"
+    aria-busy={loading}
     onTouchStart={e => { touch.current = e.touches.length === 1 ? e.touches[0] : null; }}
     onTouchEnd={e => {
       const start = touch.current;
       if (!active || !start) return;
       const dx = e.changedTouches[0].clientX - start.clientX;
       const dy = e.changedTouches[0].clientY - start.clientY;
-      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) setSecond(dx < 0);
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) setIntroFor(dx < 0 ? active.id : undefined);
     }}>
-    <div className={"home-slides" + (showingVote ? " show-vote" : "")} onFocus={() => setPaused(true)}
+    <div className={"home-slides" + (active && !showingVote ? " show-intro" : "")} onFocus={() => setPaused(true)}
       onPointerEnter={e => setHovered(e.pointerType === "mouse")} onPointerLeave={() => setHovered(false)}>
-      <section className="shop-hero" aria-hidden={showingVote}>
+      {active && <VoteSlide game={active} hidden={!showingVote}/>}
+      <section className="shop-hero" aria-hidden={hideIntro}>
         <div className="shop-hero-content">
           <span className="shop-kicker">NHÀ SÁCH LẠC VIỆT · KHÔNG GIAN MUA SẮM</span>
           <h1>Tri thức mỗi ngày.<br/><em>Niềm vui trong từng lựa chọn.</em></h1>
           <p>Khám phá sách và nhiều sản phẩm thiết thực cho học tập, công việc và cuộc sống tại Nhà sách Lạc Việt.</p>
-          <div className="shop-hero-actions"><a tabIndex={showingVote ? -1 : 0} className="shop-button shop-button-primary" href="#store-products">Khám phá sản phẩm <ArrowRight size={17}/></a>
-            <a tabIndex={showingVote ? -1 : 0} className="shop-button shop-button-light" href="/orders/lookup">Tra cứu đơn hàng</a></div>
+          <div className="shop-hero-actions"><a tabIndex={hideIntro ? -1 : 0} className="shop-button shop-button-primary" href="#store-products">Khám phá sản phẩm <ArrowRight size={17}/></a>
+            <a tabIndex={hideIntro ? -1 : 0} className="shop-button shop-button-light" href="/orders/lookup">Tra cứu đơn hàng</a></div>
           <div className="shop-hero-note"><ShieldCheck size={16}/> Sản phẩm rõ thông tin · Đặt hàng thuận tiện · Theo dõi minh bạch</div>
         </div>
         <div className="shop-hero-visual" aria-hidden="true">
@@ -74,11 +77,10 @@ export function ShopHomeBanner({api, ready}: {api: RequestApi; ready: boolean}) 
           </div>
         </div>
       </section>
-      {active && <VoteSlide game={active} hidden={!showingVote}/>}
     </div>
     {active && <div className="banner-controls">
-      <button aria-label="Giới thiệu nhà sách" aria-pressed={!second} onClick={() => setSecond(false)}/>
-      <button aria-label="Cuộc bình chọn đang mở" aria-pressed={second} onClick={() => setSecond(true)}/>
+      <button aria-label="Cuộc bình chọn đang mở" aria-pressed={showingVote} onClick={() => setIntroFor(undefined)}/>
+      <button aria-label="Giới thiệu nhà sách" aria-pressed={!showingVote} onClick={() => setIntroFor(active.id)}/>
       <button aria-label={paused ? "Tiếp tục chuyển banner" : "Tạm dừng chuyển banner"} onClick={() => setPaused(!paused)}>
         {paused ? <Play size={14} fill="currentColor"/> : <Pause size={14} fill="currentColor"/>}
       </button>

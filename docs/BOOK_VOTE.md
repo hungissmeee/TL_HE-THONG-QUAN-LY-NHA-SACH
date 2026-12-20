@@ -19,7 +19,7 @@ Danh sách xếp theo thứ tự số tự nhiên, ví dụ tập 2 đứng trư
 
 ## Tham gia trên Shop
 
-Khi cuộc bình chọn đang mở, trang chủ luân phiên hiển thị banner nhà sách và banner bình chọn. Chọn **Tham gia ngay** để đến cuộc thi. Có thể vuốt ngang, chọn từng banner hoặc tạm dừng. Khi cuộc thi kết thúc, banner bình chọn tự ẩn và kết quả vẫn xem được ở **Bình chọn**.
+Khi có cuộc bình chọn đang mở, trang chủ hiển thị banner bình chọn đầu tiên, sau đó luân phiên với banner giới thiệu nhà sách. Chọn **Tham gia ngay** để đến cuộc thi. Có thể vuốt ngang, chọn từng banner hoặc tạm dừng. Khi cuộc thi kết thúc, banner bình chọn tự ẩn và kết quả vẫn xem được ở **Bình chọn**.
 
 Mở **Bình chọn** tại `/binh-chon`. Khách vãng lai xem được sơ đồ, số phiếu và kết quả. Đăng nhập tài khoản khách hàng để chọn một sách cho mỗi cặp ở vòng đang mở. Khách có thể bình chọn ở cả hai nhánh. Mỗi lựa chọn được lưu ngay và không thể đổi. Admin chỉ điều hành.
 

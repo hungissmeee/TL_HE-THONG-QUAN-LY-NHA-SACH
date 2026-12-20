@@ -2234,7 +2234,7 @@ test("an empty group description never falls back to a member description", asyn
   await expect(page.getByText(otherDetail.description)).toHaveCount(0);
 });
 
-test("book vote banner rotates only while open and links to a matching Vietnamese heading", async ({page}) => {
+test("an open book vote leads the home banners and links to a matching Vietnamese heading", async ({page}) => {
   await page.clock.install();
   await mockApi(page);
   const books = ["Sách A", "Sách B"].map((name,i) => ({name,code:"BC"+i,chosen:false,votes:0,image:null}));
@@ -2244,6 +2244,7 @@ test("book vote banner rotates only while open and links to a matching Vietnames
   await page.route("**/api/v1/storefront/book-vote", route => route.fulfill({json:{game:open?game:null}}));
   await page.goto("/");
   await expect(page.locator(".book-card")).toBeVisible();
+  await expect(page.getByRole("heading",{name:/Tri thức mỗi ngày/})).toBeVisible();
   await expect(page.locator(".banner-controls")).toHaveCount(0);
   const typography = (selector:string) => page.locator(selector).evaluate(el => {
     const css = getComputedStyle(el);
@@ -2253,29 +2254,37 @@ test("book vote banner rotates only while open and links to a matching Vietnames
   open = true;
   await page.clock.fastForward(20000);
   const indicator = page.getByRole("button",{name:"Cuộc bình chọn đang mở"});
-  await expect(indicator).toHaveAttribute("aria-pressed","false");
-  await page.clock.fastForward(6000);
+  await expect(page.locator(".banner-controls button").first()).toHaveAccessibleName("Cuộc bình chọn đang mở");
+  await expect(page.locator(".home-slides > section").first()).toContainText(game.title);
   await expect(indicator).toHaveAttribute("aria-pressed","true");
-  await expect(page.getByRole("heading",{name:game.title})).toBeVisible();
+  await expect(page.getByRole("heading",{name:game.title})).toBeInViewport();
   expect(await typography(".vote-slide h1")).toEqual(font);
+  await page.clock.fastForward(6000);
+  await expect(indicator).toHaveAttribute("aria-pressed","false");
+  await expect(page.getByRole("heading",{name:/Tri thức mỗi ngày/})).toBeInViewport();
   await page.getByRole("button",{name:"Tạm dừng chuyển banner"}).click();
   await page.mouse.move(0,0);
   await page.clock.fastForward(6000);
+  await expect(indicator).toHaveAttribute("aria-pressed","false");
+  await indicator.click();
   await expect(indicator).toHaveAttribute("aria-pressed","true");
-  await page.getByRole("button",{name:"Giới thiệu nhà sách"}).click();
   await page.setViewportSize({width:360,height:800});
-  await page.locator(".home-banner").evaluate(el => {
+  const swipe = (left:boolean) => page.locator(".home-banner").evaluate((el,left) => {
     const point = (clientX:number) => new Touch({identifier:1, target:el, clientX, clientY:100});
-    el.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[point(260)]}));
-    el.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[point(40)]}));
-  });
+    el.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[point(left?260:40)]}));
+    el.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[point(left?40:260)]}));
+  },left);
+  await swipe(true);
+  await expect(indicator).toHaveAttribute("aria-pressed","false");
+  await swipe(false);
   await expect(indicator).toHaveAttribute("aria-pressed","true");
   await page.getByRole("link",{name:"Tham gia ngay"}).click();
   await expect(page).toHaveURL(/\/binh-chon$/);
   await expect(page.locator(".poll-hero h1")).toHaveText(game.title);
   expect(await typography(".poll-hero h1")).toEqual(font);
   await page.goto("/");
-  await expect(indicator).toBeVisible();
+  await expect(indicator).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("link",{name:"Tham gia ngay"})).toBeInViewport();
   game.finished = game.now;
   await page.clock.fastForward(21000);
   await expect(page.locator(".banner-controls, .vote-slide")).toHaveCount(0);

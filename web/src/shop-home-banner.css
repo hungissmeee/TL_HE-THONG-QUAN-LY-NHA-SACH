@@ -1,6 +1,6 @@
 .home-banner { position:relative; overflow:hidden; border-radius:12px }
 .home-slides { display:grid; grid-auto-columns:100%; grid-auto-flow:column }
-.home-slides.show-vote { transform:translateX(-100%) }
+.home-slides.show-intro { transform:translateX(-100%) }
 .home-slides .shop-hero[aria-hidden=true] { visibility:hidden; pointer-events:none }
 @media(prefers-reduced-motion:no-preference) {
   .rotating .home-slides { transition:transform .55s ease-in-out }
