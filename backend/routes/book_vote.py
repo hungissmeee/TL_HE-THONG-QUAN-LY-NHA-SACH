@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from backend.book_series import BOOK_SERIES
 from backend.book_vote import read_game
 from backend.ghn_orders import transaction
 from backend.routes.common import require_page
@@ -75,22 +76,36 @@ def _write(db, sql, *args):
 def eligible_books(keyword: str, offset: int, db):
     term = keyword.strip()
     with transaction(db) as cursor:
-        cursor.execute("""
-            SELECT MASP,TENSP,TAC_GIA FROM dbo.vw_SachBinhChon
-            WHERE DANG_BAN=1 AND (?=N'' OR CHARINDEX(?,MASP)>0
-                OR CHARINDEX(?,TENSP COLLATE Vietnamese_CI_AI)>0
-                OR CHARINDEX(?,TAC_GIA COLLATE Vietnamese_CI_AI)>0)
-            ORDER BY TENSP,MASP OFFSET ? ROWS FETCH NEXT 21 ROWS ONLY;
+        cursor.execute(f"""
+            WITH {BOOK_SERIES}, Matches AS (
+                SELECT DISTINCT COALESCE(B.BIA, S.MASP) AS MA, B.TEN_BO, B.SO_TAP
+                FROM dbo.vw_SachBinhChon S
+                LEFT JOIN BookSeries B ON B.MASP = S.MASP
+                WHERE S.DANG_BAN=1 AND (?=N'' OR CHARINDEX(?,S.MASP)>0
+                    OR CHARINDEX(?,S.TENSP COLLATE Vietnamese_CI_AI)>0
+                    OR CHARINDEX(?,S.TAC_GIA COLLATE Vietnamese_CI_AI)>0)
+            )
+            SELECT S.MASP, COALESCE(M.TEN_BO, S.TENSP) AS TEN, S.TAC_GIA, M.SO_TAP
+            FROM Matches M JOIN dbo.vw_SachBinhChon S ON S.MASP = M.MA
+            ORDER BY TEN, S.MASP OFFSET ? ROWS FETCH NEXT 21 ROWS ONLY;
         """, term, term, term, term, offset)
         rows = cursor.fetchall()
     return {"more": len(rows) > 20, "items": [
-        {"code": code, "name": name, "author": author} for code, name, author in rows[:20]
+        {"code": code, "name": name, "author": author, "volume_count": count}
+        for code, name, author, count in rows[:20]
     ]}
 
 
 def start(payload: NewGame, db):
-    return _write(db, "EXEC dbo.sp_MoBinhChonSach ?,?,?", payload.title,
-                  json.dumps(payload.books, ensure_ascii=False), payload.automatic)
+    # Không cho gửi mã tập khác để đưa cùng bộ vào hai vị trí, kể cả khi danh mục vừa đổi.
+    return _write(db, f"""
+        DECLARE @books nvarchar(max) = ?, @invalid int;
+        WITH {BOOK_SERIES}
+        SELECT @invalid = COUNT(*) FROM OPENJSON(@books) J JOIN BookSeries B ON B.MASP = J.value
+        WHERE B.MASP <> B.BIA;
+        IF @invalid > 0 SELECT 'invalid';
+        ELSE EXEC dbo.sp_MoBinhChonSach ?, @books, ?;
+    """, json.dumps(payload.books, ensure_ascii=False), payload.title, payload.automatic)
 
 
 def next_round(payload: Round, db):

@@ -43,7 +43,9 @@ function Catalog({chosen, toggle}: {chosen: Book[]; toggle: (book: Book) => void
         {page.items.map(book => {
           const picked = chosen.some(b => b.code === book.code);
           return <button key={book.code} aria-pressed={picked} onClick={() => toggle(book)}>
-            <span><strong>{book.name}</strong><small>{book.code}{book.author && " · " + book.author}</small></span>
+            <span><strong>{book.name}</strong>
+              <small>{book.volume_count && `Bộ ${book.volume_count} tập · `}{book.code}{book.author && " · " + book.author}</small>
+            </span>
             {picked ? <Check size={18}/> : <Plus size={18}/>}
           </button>;
         })}

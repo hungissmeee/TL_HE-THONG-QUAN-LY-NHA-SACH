@@ -11,7 +11,17 @@
 
 Với hai sách, cuộc bình chọn bắt đầu ngay ở chung kết. Với sáu sách, mỗi nhánh có một cặp và cuốn cuối nhánh được miễn vòng đầu. Quy tắc này áp dụng cho mọi số chẵn cần miễn đấu. Nếu hai sách bằng phiếu, kể cả 0–0, SQL Server bốc thăm một lần khi chốt và lưu kết quả.
 
+## Sách nhiều tập
+
+Shop và danh sách chọn sách dự thi gộp các sách có cùng tên bộ, tác giả và nhà xuất bản nếu có từ hai tập đang hiển thị. Đặt số tập ở cuối tên, chẳng hạn **Cecilia & Lawrence - Tập 1** và **Cecilia & Lawrence - Tập 2**. Tìm theo mã của một tập cũng thấy cả bộ.
+
+- Tập 1 mặc định đại diện cho bộ, kể cả khi hết hàng. Nếu tập này chưa được đăng bán, Shop dùng tập có số nhỏ nhất đang hiển thị.
+- Mỗi bộ chiếm một vị trí trong cuộc bình chọn mới. Sơ đồ và phiếu đã lưu ở các cuộc cũ được giữ nguyên.
+- Trên Shop, mở bộ rồi dùng **Chọn tập** để xem ảnh, giá và số lượng còn của từng tập. Giỏ hàng và đơn hàng vẫn ghi đúng mã tập được chọn.
+
 ## Tham gia trên Shop
+
+Khi cuộc bình chọn đang mở, trang chủ luân phiên hiển thị banner nhà sách và banner bình chọn. Chọn **Tham gia ngay** để đến cuộc thi. Có thể vuốt ngang, chọn từng banner hoặc tạm dừng. Khi cuộc thi kết thúc, banner bình chọn tự ẩn và kết quả vẫn xem được ở **Bình chọn**.
 
 Mở **Bình chọn** tại `/binh-chon`. Khách vãng lai xem được sơ đồ, số phiếu và kết quả. Đăng nhập tài khoản khách hàng để chọn một sách cho mỗi cặp ở vòng đang mở. Khách có thể bình chọn ở cả hai nhánh. Mỗi lựa chọn được lưu ngay và không thể đổi. Admin chỉ điều hành.
 

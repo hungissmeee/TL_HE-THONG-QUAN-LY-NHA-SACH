@@ -22,7 +22,7 @@
 .poll-prize svg:first-child, .poll-prize svg:last-child { position:absolute; width:19px; top:-3px; right:0 }
 .poll-prize svg:last-child { top:auto; bottom:0; left:0; width:16px }
 .poll-kicker { font-size: 11px; color: #ffdc9f; letter-spacing: 1.6px; font-weight: 750; text-transform: uppercase }
-.poll-hero h1 { margin: 7px 0; font: 700 clamp(26px,3vw,38px)/1.15 Georgia,serif; text-wrap: balance }
+.poll-hero h1 { margin: 7px 0; font: 500 clamp(26px,3vw,38px)/1.18 var(--lv-font); letter-spacing: -.025em; text-wrap: balance }
 .poll-hero p { font-size: 14px; margin: 0; color: #fff2eb }
 .poll-clock { flex: none; display: grid; gap: 5px; margin-left:auto; padding: 8px 0 8px 28px; border-left: 1px solid #fff3 }
 .poll-clock span, .poll-champion>div>span, .poll-pair-label span, .poll-choice b, .poll-choice button {

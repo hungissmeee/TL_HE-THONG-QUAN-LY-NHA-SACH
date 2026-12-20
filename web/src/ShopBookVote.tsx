@@ -3,7 +3,7 @@ import { BookOpen, Check, CircleCheck, Clock3, GitBranch, Heart, Sparkles, Troph
 import { atLocalTime, branches, roundName, useBookVote, type Candidate, type Game, type Match, type RequestApi } from "./bookVote";
 import "./shop-book-vote.css";
 
-function Cover({book}: {book: Candidate}) {
+export function Cover({book}: {book: Candidate}) {
   const [missing, setMissing] = useState(false);
   const tint = Array.from(book.code).reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
   if (missing || book.image?.endsWith("placeholder.svg")) {

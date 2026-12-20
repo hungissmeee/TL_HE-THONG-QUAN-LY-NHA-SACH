@@ -2509,7 +2509,7 @@ test("voucher report shows gross losses and flags missing costs without a false 
 test("book vote management allows six books, previews byes and confirms the next round without voting",async({page})=>{
   await mockManagerSession(page);
   await page.route("**/api/v1/auth/me",route=>route.fulfill({json:{...manager,permissions:["home","book_vote"]}}));
-  const books = Array.from({length:6},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i}));
+  const books = Array.from({length:6},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i,volume_count:i===0?12:null}));
   const first = [[0,1],[2],[3,4],[5]].map((ids,i)=>({
     slot:i+1,books:ids.map(n=>books[n]),winner:ids.length===1?books[ids[0]].code:null,
   }));
@@ -2531,6 +2531,7 @@ test("book vote management allows six books, previews byes and confirms the next
   await page.goto("/");
   await page.getByRole("button",{name:"Bình chọn sách"}).click();
   await page.getByLabel("Tên hiển thị trên Shop").fill(game.title);
+  await expect(page.locator(".bv-catalog button").first()).toContainText("Bộ 12 tập · BC0");
   const submit=page.getByRole("button",{name:"Mở bình chọn trên Shop"});
   for(let i=0;i<6;i++){
     await page.locator(".bv-catalog button").nth(i).click();

@@ -1,8 +1,10 @@
 """Đọc bảng đấu và chuyển vòng theo đồng hồ của SQL Server."""
+import json
 import logging
 import os
 from contextlib import closing
 
+from backend.book_series import BOOK_SERIES
 from backend.ghn_orders import transaction
 from backend.online_database import connect_online_database
 from backend.online_time import as_utc
@@ -40,7 +42,20 @@ def read_game(db, customer=None):
         game_id, title, current, deadline, finished, now = header
         cursor.nextset()
         rounds = {}
-        for number, slot, winner, code, name, author, image, active, count, chosen in cursor.fetchall():
+        rows = cursor.fetchall()
+        codes = {row[3] for row in rows if "tập" in row[4].lower()}
+        titles = {}
+        if codes:
+            # Giữ tên từng tập cho bảng đấu cũ đã có nhiều tập của cùng bộ.
+            cursor.execute(f"""
+                WITH {BOOK_SERIES}
+                SELECT B.BIA, MAX(B.TEN_BO)
+                FROM BookSeries B JOIN OPENJSON(?) J ON J.value = B.MASP
+                GROUP BY B.BIA HAVING COUNT(*) = 1 AND MAX(B.MASP) = B.BIA;
+            """, json.dumps(sorted(codes), ensure_ascii=False))
+            titles = dict(cursor.fetchall())
+        for number, slot, winner, code, name, author, image, active, count, chosen in rows:
+            name = titles.get(code, name)
             matches = rounds.setdefault(number, {})
             match = matches.setdefault(slot, {"slot": slot, "winner": winner, "books": []})
             match["books"].append({

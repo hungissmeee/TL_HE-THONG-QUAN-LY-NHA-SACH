@@ -77,6 +77,7 @@ async function mockApi(
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
     const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
     if(path.endsWith("/chat/events"))return route.fulfill({status:204});
+    if(path.endsWith("/book-vote")&&method==="GET")return respond({game:null});
     if(path.endsWith("/session")&&method==="GET")return respond({ready:true,csrf_token:"e2e-csrf"});
     if(path.endsWith("/shipping/ghn/provinces")&&method==="GET")
       return respond({provinces:[{_id:1000017,name:"Đà Nẵng"},{_id:1000034,name:"Huế"}]});
@@ -1965,4 +1966,84 @@ test("book bracket separates covers and traces only confirmed winners, including
   await expect(tree.locator(".podium")).toContainText("Sách 6");
   await expect(tree.locator(".side-B .poll-win-line")).toHaveCount(4);
   await expect(tree.locator(".side-A .poll-win-line")).toHaveCount(3);
+});
+
+test("book series shows one cover and adds the selected volume at its own price", async ({page}) => {
+  await mockApi(page);
+  await page.setViewportSize({width:375,height:812});
+  const series = {...product, product_code:"SP001", name:"Cecilia & Lawrence", url:"/products/cecilia-sp001",
+    price:40000, max_price:50000, volume_count:2};
+  const volumes = [
+    {number:1, product_code:"SP001", url:series.url, price:40000, stock_quantity:0},
+    {number:10, product_code:"SP010", url:"/products/cecilia-sp010", price:50000, stock_quantity:3},
+  ];
+  await page.route("**/api/v1/storefront/products?*", route => route.fulfill({json:{items:[series]}}));
+  for (const volume of volumes) {
+    await page.route("**/api/v1/storefront"+volume.url, route => route.fulfill({
+      json:{item:{...detail, ...volume, name:series.name+" - Tập "+volume.number, volumes}},
+    }));
+  }
+  await page.goto("/?type=book");
+  const card = page.getByRole("link",{name:"Cecilia & Lawrence · Bộ 2 tập"});
+  await expect(card.locator("img")).toHaveAttribute("src","/assets/products/SP001.webp");
+  await expect(card).toContainText("Từ 40.000");
+  await card.click();
+  const select = page.getByRole("combobox",{name:/Chọn tập/});
+  await expect(select).toHaveValue(series.url);
+  await expect(page.getByText("Tạm hết hàng")).toBeVisible();
+  await select.selectOption(volumes[1].url);
+  await expect(select).toHaveValue(volumes[1].url);
+  await expect(page.locator(".product-detail-info h1")).toContainText("Tập 10");
+  await expect(page.locator(".product-detail-price")).toContainText("50.000");
+  const request = page.waitForRequest("**/api/v1/storefront/cart/items");
+  await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
+  expect((await request).postDataJSON()).toEqual({product_code:"SP010",quantity:1});
+});
+
+test("book vote banner rotates only while open and links to a matching Vietnamese heading", async ({page}) => {
+  await page.clock.install();
+  await mockApi(page);
+  const books = ["Sách A", "Sách B"].map((name,i) => ({name,code:"BC"+i,chosen:false,votes:0,image:null}));
+  const game = {id:3,title:"Cuốn sách được yêu thích nhất",current:1,rounds:[[{slot:1,books,winner:null}]],
+    deadline:null,now:"2026-08-01T00:00:00Z",finished:null as string|null};
+  let open = false;
+  await page.route("**/api/v1/storefront/book-vote", route => route.fulfill({json:{game:open?game:null}}));
+  await page.goto("/");
+  await expect(page.locator(".book-card")).toBeVisible();
+  await expect(page.locator(".banner-controls")).toHaveCount(0);
+  const typography = (selector:string) => page.locator(selector).evaluate(el => {
+    const css = getComputedStyle(el);
+    return [css.fontFamily,css.fontWeight];
+  });
+  const font = await typography(".shop-hero h1");
+  open = true;
+  await page.clock.fastForward(20000);
+  const indicator = page.getByRole("button",{name:"Cuộc bình chọn đang mở"});
+  await expect(indicator).toHaveAttribute("aria-pressed","false");
+  await page.clock.fastForward(6000);
+  await expect(indicator).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("heading",{name:game.title})).toBeVisible();
+  expect(await typography(".vote-slide h1")).toEqual(font);
+  await page.getByRole("button",{name:"Tạm dừng chuyển banner"}).click();
+  await page.mouse.move(0,0);
+  await page.clock.fastForward(6000);
+  await expect(indicator).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Giới thiệu nhà sách"}).click();
+  await page.setViewportSize({width:360,height:800});
+  await page.locator(".home-banner").evaluate(el => {
+    const point = (clientX:number) => new Touch({identifier:1, target:el, clientX, clientY:100});
+    el.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[point(260)]}));
+    el.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[point(40)]}));
+  });
+  await expect(indicator).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("link",{name:"Tham gia ngay"}).click();
+  await expect(page).toHaveURL(/\/binh-chon$/);
+  await expect(page.locator(".poll-hero h1")).toHaveText(game.title);
+  expect(await typography(".poll-hero h1")).toEqual(font);
+  await page.goto("/");
+  await expect(indicator).toBeVisible();
+  game.finished = game.now;
+  await page.clock.fastForward(21000);
+  await expect(page.locator(".banner-controls, .vote-slide")).toHaveCount(0);
+  await expect(page.getByRole("heading",{name:/Tri thức mỗi ngày/})).toBeVisible();
 });

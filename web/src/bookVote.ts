@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type Book = {code: string; name: string; author?: string | null};
+export type Book = {code: string; name: string; author?: string | null; volume_count?: number | null};
 export type Candidate = Book & {image: string | null; url: string | null; votes: number; chosen: boolean};
 export type Match = {slot: number; books: Candidate[]; winner: string | null};
 export type Game = {
@@ -27,7 +27,7 @@ export function atLocalTime(value: string) {
   });
 }
 
-export function useBookVote(api: RequestApi, path: string) {
+export function useBookVote(api: RequestApi, path: string, enabled = true) {
   const [game, setGame] = useState<Game | null>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -49,6 +49,7 @@ export function useBookVote(api: RequestApi, path: string) {
   }, [api, path]);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
     const sync = () => {
       if (!document.hidden && !saving.current && !pending.current) void refresh();
@@ -60,14 +61,14 @@ export function useBookVote(api: RequestApi, path: string) {
       window.removeEventListener("focus", sync);
       pending.current?.abort();
     };
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   useEffect(() => {
-    if (!game?.deadline) return;
+    if (!enabled || !game?.deadline) return;
     const remaining = Date.parse(game.deadline) - Date.parse(game.now);
     const timeout = window.setTimeout(() => { if (!saving.current) void refresh(); }, Math.max(1000, remaining + 300));
     return () => window.clearTimeout(timeout);
-  }, [game, refresh]);
+  }, [enabled, game, refresh]);
 
   async function send(body: object, suffix = "") {
     if (saving.current) return;

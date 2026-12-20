@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterable
 from decimal import Decimal
 
+from backend.book_series import BOOK_SERIES
 from backend.product_urls import build_product_url
 
 
@@ -157,11 +158,12 @@ def _counts(rows) -> list[dict]:
 
 
 def list_genres(cursor) -> dict:
-    cursor.execute("""
+    cursor.execute(f"""
+        WITH {BOOK_SERIES}
         SELECT
             TL.MATL,
             TL.TENTL,
-            COUNT(SP.MASP) AS PRODUCT_COUNT
+            COUNT(DISTINCT COALESCE(B.BIA, SP.MASP)) AS PRODUCT_COUNT
         FROM dbo.THE_LOAI TL
         LEFT JOIN dbo.THUOC_TL TTL
             ON TTL.MATL = TL.MATL
@@ -169,20 +171,23 @@ def list_genres(cursor) -> dict:
             ON SP.MASP = TTL.MASP
            AND SP.IS_DELETED = 0
            AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
+        LEFT JOIN BookSeries B ON B.MASP = SP.MASP
         WHERE ISNULL(TL.IS_DELETED, 0) = 0
         GROUP BY TL.MATL, TL.TENTL
         ORDER BY TL.TENTL, TL.MATL;
     """)
     genres = _counts(cursor.fetchall())
 
-    cursor.execute("""
+    cursor.execute(f"""
+        WITH {BOOK_SERIES}
         SELECT
             CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END AS PRODUCT_TYPE,
             CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END AS TYPE_NAME,
-            COUNT_BIG(SP.MASP) AS PRODUCT_COUNT
+            COUNT_BIG(DISTINCT COALESCE(B.BIA, SP.MASP)) AS PRODUCT_COUNT
         FROM dbo.SAN_PHAM SP
         LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
         LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
+        LEFT JOIN BookSeries B ON B.MASP = SP.MASP
         WHERE SP.IS_DELETED = 0
           AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
           AND (S.MASP IS NOT NULL OR SPK.MASP IS NOT NULL)
@@ -196,17 +201,49 @@ def list_genres(cursor) -> dict:
 
 def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) -> dict:
     order_by = {
-        "newest": "SP.NGAY_CAP_NHAT_WEB DESC, SP.MASP",
-        "price_asc": "SP.GIABAN ASC, SP.MASP",
-        "price_desc": "SP.GIABAN DESC, SP.MASP",
-        "name": "SP.TENSP ASC, SP.MASP",
+        "newest": "C.CAP_NHAT DESC, SP.MASP",
+        "price_asc": "C.GIA ASC, SP.MASP",
+        "price_desc": "C.GIA DESC, SP.MASP",
+        "name": "COALESCE(C.TEN_BO, SP.TENSP) ASC, SP.MASP",
     }[sort]
     search_term = keyword.strip()
+    # Một tập khớp từ khóa cũng trả về cả bộ. Giá và tồn khi mua vẫn theo mã từng tập.
     cursor.execute(f"""
+        WITH {BOOK_SERIES}, Inventory AS (
+            SELECT COALESCE(B.BIA, SP.MASP) AS BIA, B.TEN_BO, SP.GIABAN, SP.NGAY_CAP_NHAT_WEB,
+                   CASE WHEN {_AVAILABLE} > 0 THEN {_AVAILABLE} ELSE 0 END AS SL_KHA_DUNG,
+                   CASE WHEN (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
+                       OR SP.MASP LIKE N'%' + ? + N'%'
+                       OR S.ISBN LIKE N'%' + ? + N'%'
+                       OR EXISTS (
+                           SELECT 1 FROM dbo.THUOC_TG TTG
+                           JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
+                           WHERE TTG.MASP = SP.MASP AND TG.TENTG LIKE N'%' + ? + N'%'
+                       )
+                       OR TH.TENTH LIKE N'%' + ? + N'%'
+                       OR TH.XUATXU LIKE N'%' + ? + N'%')
+                  AND (? IS NULL
+                       OR (? = 'book' AND S.MASP IS NOT NULL)
+                       OR (? = 'other' AND SPK.MASP IS NOT NULL))
+                  AND (? IS NULL OR EXISTS (
+                      SELECT 1 FROM dbo.THUOC_TL TTL
+                      WHERE TTL.MASP = SP.MASP AND TTL.MATL = ?
+                  ))
+                   THEN 1 ELSE 0 END AS KHOP
+            FROM dbo.SAN_PHAM SP
+            {_PRODUCT_JOINS}
+            {_ACTIVE_HOLDS}
+            LEFT JOIN BookSeries B ON B.MASP = SP.MASP
+            WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
+        ), Cards AS (
+            SELECT BIA, MAX(TEN_BO) AS TEN_BO, COUNT(*) AS SO_TAP, MAX(NGAY_CAP_NHAT_WEB) AS CAP_NHAT,
+                   MIN(GIABAN) AS GIA, MAX(GIABAN) AS GIA_CAO_NHAT, SUM(CONVERT(bigint, SL_KHA_DUNG)) AS SL_KHA_DUNG
+            FROM Inventory GROUP BY BIA HAVING MAX(KHOP) = 1
+        )
         SELECT
-            SP.MASP, SP.TENSP, SP.MO_TA_NGAN,
-            SP.GIABAN, SP.VAT,
-            {_AVAILABLE} AS SL_KHA_DUNG,
+            SP.MASP, COALESCE(C.TEN_BO, SP.TENSP), SP.MO_TA_NGAN,
+            C.GIA, SP.VAT,
+            C.SL_KHA_DUNG,
             A.URL_ANH, NXB.TENNXB,
             {_AUTHOR_NAMES} AS TAC_GIA,
             SP.DVT,
@@ -217,31 +254,11 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
             S.ISBN,
             S.NAMXB,
             {_GENRE_NAMES} AS THE_LOAI,
-            DMS.TENDMS AS DANH_MUC_SACH
-        FROM dbo.SAN_PHAM SP
+            DMS.TENDMS AS DANH_MUC_SACH, C.SO_TAP, C.GIA_CAO_NHAT
+        FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = C.BIA
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
-        {_ACTIVE_HOLDS}
-        WHERE SP.IS_DELETED = 0
-          AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
-          AND (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
-               OR SP.MASP LIKE N'%' + ? + N'%'
-               OR S.ISBN LIKE N'%' + ? + N'%'
-               OR EXISTS (
-                   SELECT 1 FROM dbo.THUOC_TG TTG
-                   JOIN dbo.TAC_GIA TG ON TG.MATG = TTG.MATG
-                   WHERE TTG.MASP = SP.MASP AND TG.TENTG LIKE N'%' + ? + N'%'
-               )
-               OR TH.TENTH LIKE N'%' + ? + N'%'
-               OR TH.XUATXU LIKE N'%' + ? + N'%')
-          AND (? IS NULL
-               OR (? = 'book' AND S.MASP IS NOT NULL)
-               OR (? = 'other' AND SPK.MASP IS NOT NULL))
-          AND (? IS NULL OR EXISTS (
-              SELECT 1 FROM dbo.THUOC_TL TTL
-              WHERE TTL.MASP = SP.MASP AND TTL.MATL = ?
-          ))
         ORDER BY {order_by}
         OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
     """, *([search_term] * 7), product_type, product_type, product_type, genre, genre, offset, limit)
@@ -268,6 +285,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
         "publication_year": row[15] if len(row) > 15 else None,
         "genre_names": row[16] if len(row) > 16 else None,
         "category_name": row[17] if len(row) > 17 else None,
+        **({"volume_count": row[18], "max_price": row[19]} if len(row) > 18 and row[18] > 1 else {}),
     } for row in cursor.fetchall()]
     return {
         "items": items,
@@ -283,6 +301,23 @@ def _product_summary(description, *fields):
     if description and description.strip():
         return description
     return " · ".join(value for value in fields if value) or None
+
+
+def _volumes(cursor, product_code):
+    cursor.execute(f"""
+        WITH {BOOK_SERIES}
+        SELECT B.TAP, SP.MASP, SP.TENSP, SP.GIABAN, {_AVAILABLE} AS SL_KHA_DUNG
+        FROM BookSeries B
+        JOIN dbo.SAN_PHAM SP ON SP.MASP = B.MASP
+        {_ACTIVE_HOLDS}
+        WHERE B.BIA = (SELECT BIA FROM BookSeries WHERE MASP = ?)
+        ORDER BY B.TAP, SP.MASP;
+    """, product_code)
+    return [
+        {"number": number, "product_code": code, "url": build_product_url(code, name),
+         "price": price, "stock_quantity": max(0, int(stock))}
+        for number, code, name, price, stock in cursor.fetchall()
+    ]
 
 
 def get_product(cursor, product_code: str) -> dict | None:
@@ -337,4 +372,5 @@ def get_product(cursor, product_code: str) -> dict | None:
         "brand": row[12], "brand_origin": row[13],
         "product_type": row[14], "category_name": row[15] if len(row) > 15 else None,
         "authors": authors, "genres": genres, "images": images,
+        "volumes": _volumes(cursor, row[0]) if row[14] == "Sách" and "tập" in row[1].lower() else [],
     }

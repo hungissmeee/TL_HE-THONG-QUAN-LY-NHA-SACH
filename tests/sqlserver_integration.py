@@ -667,6 +667,43 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
+    def test_catalog_groups_volumes_before_search_and_paging(self):
+        from backend.storefront_catalog import get_product, list_products
+
+        # Tập 1 hết hàng, tập 3 bị ẩn, tựa trùng tên nhưng khác NXB phải tách riêng.
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.NHA_XUAT_BAN (MANXB,TENNXB) VALUES ('VOL-A',N'In A'),('VOL-B',N'In B');
+                INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE) VALUES
+                  ('VOL10',N'Bộ thử - Tập 10',N'Cuốn',30000,0,1,1),
+                  ('VOL02',N'Bộ thử – Tập 02',N'Cuốn',45000,0,2,1),
+                  ('VOL01',N'Bộ thử TẬP 1',N'Cuốn',40000,0,0,1),
+                  ('VOL03',N'Bộ thử - Tập 3',N'Cuốn',10000,0,1,0),
+                  ('VOL04',N'Bộ thử - Tập 4',N'Cuốn',50000,0,1,1);
+                INSERT dbo.SACH (MASP,MANXB) VALUES ('VOL10','VOL-A'),('VOL02','VOL-A'),
+                  ('VOL01','VOL-A'),('VOL03','VOL-A'),('VOL04','VOL-B');
+                INSERT dbo.ANH_SAN_PHAM (MASP,URL_ANH) VALUES ('VOL01',N'/assets/products/VOL01.webp');
+                EXECUTE AS USER=N'bookhub_online_api';
+            """)
+
+            def page(term, offset=0):
+                return list_products(c, keyword=term, genre=None, product_type="book",
+                                     sort="price_asc", limit=1, offset=offset)["items"]
+
+            first, = page("VOL10")
+            self.assertEqual((first["product_code"], first["name"], first["volume_count"]), ("VOL01", "Bộ thử", 3))
+            self.assertEqual(first["image_url"], "/assets/products/VOL01.webp")
+            self.assertEqual((first["price"], first["max_price"], first["stock_quantity"]), (30000, 45000, 3))
+            self.assertEqual(page("VOL", 1)[0]["product_code"], "VOL04")
+            self.assertEqual(page("VOL", 2), [])
+            detail = get_product(c, "VOL02")
+            self.assertEqual([v["number"] for v in detail["volumes"]], [1, 2, 10])
+            self.assertEqual((detail["price"], detail["stock_quantity"]), (45000, 2))
+            c.execute("REVERT; UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP='VOL01';")
+            self.assertEqual(page("VOL10")[0]["product_code"], "VOL02")
+            db.rollback()
+
     def test_book_vote_bracket_and_roles(self):
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing
@@ -699,10 +736,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             db.execute("INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,HIEN_THI_ONLINE) "
                        "VALUES (?,?,N'Cuốn',20000,0,1)", code, "Sách " + code)
             db.execute("INSERT dbo.SACH (MASP,MANXB) VALUES (?,'BC')", code)
+        db.execute("""
+            UPDATE dbo.SAN_PHAM SET TENSP=N'Sách BC0 - Tập 1' WHERE MASP='BC0';
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,HIEN_THI_ONLINE)
+                VALUES ('BC-T2',N'Sách BC0 - Tập 2',N'Cuốn',20000,0,1);
+            INSERT dbo.SACH (MASP,MANXB) VALUES ('BC-T2','BC');
+        """)
         shop = self.enterContext(closing(service()))
         staff = self.enterContext(closing(manager()))
         self.assertIsNone(read_game(shop))
         self.assertEqual(len(eligible_books("BC", 0, staff)["items"]), 10)
+        series, = eligible_books("BC-T2", 0, staff)["items"]
+        self.assertEqual((series["code"], series["name"], series["volume_count"]), ("BC0", "Sách BC0", 2))
+        with self.assertRaises(HTTPException):
+            start(NewGame(title="Cùng bộ", books=["BC0","BC-T2"]), staff)
         with self.assertRaises(HTTPException):
             start(NewGame(title="Sai loại", books=["BC0","BCX"]), staff)
         payload = NewGame(title="Sách tháng này", books=codes[:6])
@@ -711,6 +758,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             start(payload, staff)
         g = read_game(shop)
         first = g["rounds"][0]
+        self.assertEqual(first[0]["books"][0]["name"], "Sách BC0")
         self.assertEqual([[b["code"] for b in m["books"]] for m in first],
                          [["BC0","BC1"],["BC2"],["BC3","BC4"],["BC5"]])
         self.assertAlmostEqual((g["deadline"]-g["now"]).total_seconds(), 86400, delta=60)

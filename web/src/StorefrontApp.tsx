@@ -1,3 +1,4 @@
+import { ShopHomeBanner } from "./ShopHomeBanner";
 import { ShopBookVote } from "./ShopBookVote";
 import { VoucherShelf, usePublicVouchers } from "./VoucherShelf";
 import { QuantityInput } from "./QuantityInput";
@@ -10,7 +11,7 @@ import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
-  ClipboardList, Gift, Home, LogOut, MapPin, Package, Pencil, PenLine,
+  ClipboardList, Home, LogOut, MapPin, Package, Pencil,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
   SlidersHorizontal, Store, Trophy, Truck, UserRound, X,
 } from "lucide-react";
@@ -21,9 +22,10 @@ type Product = {
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
   isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
-  category_name?:string|null;
+  category_name?:string|null; volume_count?:number; max_price?:number|string;
 };
-type ProductDetail = Product & {
+type ProductDetail = Omit<Product,"authors"> & {
+  volumes?:{number:number;product_code:string;url:string;price:number|string;stock_quantity:number}[];
   description:string|null; isbn:string|null; publication_year:number|null;
   authors:string[]; genres:string[]; images:{url:string;alt:string|null;is_primary:boolean}[];
 };
@@ -524,15 +526,16 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
 function ProductCard({product}:{product:Product}){
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
-  const typeLabel=product.product_type||"Chưa phân loại";
+  const series=Boolean(product.volume_count);
+  const typeLabel=series ? "Bộ "+product.volume_count+" tập" : product.product_type||"Chưa phân loại";
   const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
   const supportingText=isBook
     ? [authorsText,product.publisher].filter(Boolean).join(" · ")
     : [product.brand,product.brand_origin,product.unit].filter(Boolean).join(" · ");
   const metadataText=isBook
-    ? [product.category_name,product.genre_names,product.publication_year?("Năm XB "+product.publication_year):null,product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
+    ? [product.category_name,product.genre_names,!series&&product.publication_year?("Năm XB "+product.publication_year):null,!series&&product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
-  return <a className="book-card product-card" href={key} aria-label={product.name}>
+  return <a className="book-card product-card" href={key} aria-label={series?product.name+" · "+typeLabel:product.name}>
     <div className="book-cover">
       <img src={productImageUrl(product.product_code,product.image_url)} alt=""
         loading="lazy" onError={handleProductImageError}/>
@@ -542,10 +545,12 @@ function ProductCard({product}:{product:Product}){
       <span className="book-title">{product.name}</span>
       <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
-      <strong className="book-price">{money(product.price)}</strong>
+      <strong className="book-price">
+        {series&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}{series&&" / tập"}
+      </strong>
       <div className="book-card-actions">
         <span className={product.stock_quantity>0?"in-stock":"out-stock"}>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
-        <span className="book-detail-link">Chi tiết <ChevronRight size={15}/></span>
+        <span className="book-detail-link">{series?"Chọn tập":"Chi tiết"} <ChevronRight size={15}/></span>
       </div>
     </div>
   </a>;
@@ -1491,24 +1496,7 @@ function StorefrontApp(){
       {page==="vote"&&<ShopBookVote api={api} loggedIn={Boolean(customer)}/>}
       {isCatalog&&<div className={page==="home"?"shop-home":"shop-results"}>
         {page==="home"&&!queryParams.get("type")&&<>
-        <section className="shop-hero">
-          <div className="shop-hero-content">
-            <span className="shop-kicker">NHÀ SÁCH LẠC VIỆT · KHÔNG GIAN MUA SẮM</span>
-            <h1>Tri thức mỗi ngày.<br/><em>Niềm vui trong từng lựa chọn.</em></h1>
-            <p>Khám phá sách và nhiều sản phẩm thiết thực cho học tập, công việc và cuộc sống tại Nhà sách Lạc Việt.</p>
-            <div className="shop-hero-actions"><a className="shop-button shop-button-primary" href="#store-products">Khám phá sản phẩm <ArrowRight size={17}/></a>
-              <a className="shop-button shop-button-light" href="/orders/lookup">Tra cứu đơn hàng</a></div>
-            <div className="shop-hero-note"><ShieldCheck size={16}/> Sản phẩm rõ thông tin · Đặt hàng thuận tiện · Theo dõi minh bạch</div>
-          </div>
-          <div className="shop-hero-visual" aria-hidden="true">
-            <div className="shop-hero-orbit orbit-one"/><div className="shop-hero-orbit orbit-two"/>
-            <div className="shop-hero-product-stack">
-              <div className="hero-object hero-book-object"><BookOpen size={54}/><b>LẠC VIỆT</b><small>TRI THỨC</small></div>
-              <div className="hero-object hero-stationery-object"><Pencil size={32}/><PenLine size={30}/></div>
-              <div className="hero-object hero-gift-object"><Gift size={36}/></div>
-            </div>
-          </div>
-        </section>
+        <ShopHomeBanner api={api} ready={ready}/>
         <section className="shop-benefits">
           <div><Truck size={22}/><span><b>Giao hàng tận nơi</b><small>Nhận hàng tiện lợi</small></span></div>
           <div><CreditCard size={22}/><span><b>Thanh toán linh hoạt</b><small>COD hoặc VNPay</small></span></div>
@@ -1556,6 +1544,14 @@ function StorefrontApp(){
               <h1>{detail.name}</h1>
               {detailIsBook&&<p className="product-authors">{detail.authors.join(", ")||detail.publisher||"Thông tin tác giả đang cập nhật"}</p>}
               {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
+              {detail.volumes&&detail.volumes.length>1&&<label className="product-volumes">
+                Chọn tập ({detail.volumes.length} tập)
+                <select value={detail.url} disabled={busy} onChange={e=>go(e.target.value)}>
+                  {detail.volumes.map(volume=><option key={volume.product_code} value={volume.url}>
+                    Tập {volume.number} · {money(volume.price)}{volume.stock_quantity<=0?" · Hết hàng":""}
+                  </option>)}
+                </select>
+              </label>}
               <strong className="product-detail-price">{money(detail.price)}</strong>
               <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · "+detail.stock_quantity+" sản phẩm":"Tạm hết hàng"}</span>
               {inCart>0&&<a className="shop-text-button" href="/cart">Đã có {inCart} trong giỏ · Xem giỏ hàng <ChevronRight size={15}/></a>}
