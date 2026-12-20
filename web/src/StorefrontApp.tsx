@@ -1,3 +1,4 @@
+import { ShopBookVote } from "./ShopBookVote";
 import { VoucherShelf, usePublicVouchers } from "./VoucherShelf";
 import { QuantityInput } from "./QuantityInput";
 import { useLatestRequest } from "./useLatestRequest";
@@ -11,7 +12,7 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
   ClipboardList, Gift, Home, LogOut, MapPin, Package, Pencil, PenLine,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
-  SlidersHorizontal, Store, Truck, UserRound, X,
+  SlidersHorizontal, Store, Trophy, Truck, UserRound, X,
 } from "lucide-react";
 
 type Product = {
@@ -445,6 +446,7 @@ function Header({
     <nav className="shop-nav">
       <a className={window.location.pathname==="/"&&!productType?"shop-nav-featured":""} href="/"><Home size={15}/> Trang chủ</a>
       <a className={productType==="book"?"shop-nav-featured":""} href="/?type=book">Sách</a><a className={productType==="other"?"shop-nav-featured":""} href="/?type=other">Sản phẩm khác</a>
+      <a className={window.location.pathname==="/binh-chon"?"shop-nav-featured":""} href="/binh-chon"><Trophy size={15}/> Bình chọn</a>
       <span className="shop-nav-trust"><ShieldCheck size={15}/> Thanh toán an toàn</span>
     </nav>
   </header>;
@@ -757,7 +759,7 @@ function StorefrontApp(){
   const queryParams=new URLSearchParams(window.location.search);
   const keyword=(queryParams.get("q")||"").trim().slice(0,150);
   const page=pathname==="/search"||(pathname==="/"&&keyword)?"search":
-    pathname==="/"?"home":pathname==="/cart"?"cart":pathname==="/checkout"?"checkout":
+    pathname==="/"?"home":pathname==="/binh-chon"?"vote":pathname==="/cart"?"cart":pathname==="/checkout"?"checkout":
     pathname==="/account"?"account":pathname==="/account/addresses"?"addresses":
     pathname==="/orders"?"orders":pathname==="/orders/lookup"?"lookup":pathname==="/payment-result"?"payment":
     pathname.startsWith("/products/")?"product":pathname.startsWith("/orders/")?"order":"not-found";
@@ -1211,6 +1213,7 @@ function StorefrontApp(){
       await loadCart();
       setAuth({full_name:"",email:"",phone:"",password:""});
       setAuthFeedback(null);
+      if(queryParams.get("next")==="binh-chon"){go("/binh-chon");return;}
       setNotice("Đăng nhập thành công. Giỏ hàng của tài khoản đã được tải.");
     }catch(reason){
       const authError=reason instanceof Error?reason.message:"Không thể xác thực tài khoản.";
@@ -1453,7 +1456,7 @@ function StorefrontApp(){
     go("/search?"+params.toString());
   }
 
-  const title=page==="home"?"Khám phá sản phẩm":page==="search"?"Kết quả tìm kiếm":page==="product"?(detail?.name||"Chi tiết sản phẩm"):
+  const title=page==="vote"?"Bình chọn sách":page==="home"?"Khám phá sản phẩm":page==="search"?"Kết quả tìm kiếm":page==="product"?(detail?.name||"Chi tiết sản phẩm"):
     page==="cart"?"Giỏ hàng":page==="checkout"?"Thanh toán":page==="account"?"Tài khoản":
     page==="addresses"?"Sổ địa chỉ":page==="orders"?"Đơn hàng của tôi":
     page==="lookup"?"Tra cứu đơn hàng":page==="order"?"Chi tiết đơn hàng":page==="payment"?"Kết quả thanh toán":"Không tìm thấy trang";
@@ -1469,7 +1472,7 @@ function StorefrontApp(){
     :"";
 
   const retryPage=<button type="button" className="shop-button shop-button-outline" onClick={()=>window.location.reload()}>Thử lại</button>;
-  const needsAccount=["account","addresses","orders","checkout"].includes(page);
+  const needsAccount=["account","addresses","orders","checkout","vote"].includes(page);
   const cartPlaceholder=cartFailed
     ?<div className="shop-empty shop-empty-card"><b>Chưa tải được giỏ hàng</b>{retryPage}</div>
     :<div className="shop-loading" role="status">Đang tải giỏ hàng...</div>;
@@ -1485,6 +1488,7 @@ function StorefrontApp(){
       {sessionFailure?<div className="shop-empty shop-empty-card" role="alert"><b>{sessionFailure}</b>{retryPage}</div>:
        needsAccount&&accountPending?<div className="shop-loading" role="status">Đang tải thông tin tài khoản...</div>:
        needsAccount&&accountFailed?<div className="shop-empty shop-empty-card"><b>Chưa kiểm tra được tài khoản</b>{retryPage}</div>:<>
+      {page==="vote"&&<ShopBookVote api={api} loggedIn={Boolean(customer)}/>}
       {isCatalog&&<div className={page==="home"?"shop-home":"shop-results"}>
         {page==="home"&&!queryParams.get("type")&&<>
         <section className="shop-hero">

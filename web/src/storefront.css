@@ -304,7 +304,8 @@ body{background:#fff;color:var(--shop-ink)}
   .shop-brand{justify-content:flex-start;gap:7px}
   .shop-brand b{font-size: 15px}
   html{--shop-header-offset:158px}
-  .shop-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 4%}
+  .shop-nav{display:grid;grid-template-columns:1fr .6fr 1.3fr 1.1fr;padding:0 2%;gap:0}
+  .shop-nav a{gap:3px}
   .shop-nav a{padding:0 2px;justify-content:center;font-size:12px}
   .shop-header .shop-search input,.shop-form input,.shop-form select,.shop-form textarea{font-size:16px}
   .shop-header .shop-search input::placeholder{font-size:13px}
@@ -810,3 +811,5 @@ button,input,select,textarea{font-family:inherit}
 .voucher-shelf article strong { font-size: 13px; color: #176639; }
 .voucher-shelf small, .cart-summary .voucher-shelf small { font-size: 12px; color: #685955; margin: 0; text-align: left; }
 .voucher-shelf small.voucher-reason, .cart-summary .voucher-shelf .voucher-reason { color: #a12435; }
+
+@media(max-width:380px){.shop-nav a svg{display:none}}

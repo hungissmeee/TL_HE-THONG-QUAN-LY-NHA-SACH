@@ -27,10 +27,12 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
 - Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn dùng tối đa một mã. Shop có kho mã gợi ý, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức, chi vượt ngân sách và nhật ký chỉnh sửa.
 - Xem [26 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
+- Tạo và điều hành [bình chọn sách](docs/BOOK_VOTE.md) trong **Bán hàng → Bình chọn sách**. Quản lý chia nhánh, theo dõi số phiếu và chuyển vòng.
 
 ### Shop – cửa hàng trực tuyến
 
 - Duyệt, tìm kiếm và xem thông tin sách/sản phẩm.
+- Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
 - Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. GHN là đơn vị vận chuyển duy nhất. Cần có báo giá hợp lệ trước khi đặt hàng.
 - Tra cứu đơn hàng, xem trạng thái và thông tin vận chuyển.

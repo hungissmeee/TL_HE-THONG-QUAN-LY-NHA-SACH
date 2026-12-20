@@ -10,6 +10,7 @@ import uvicorn
 from dotenv import load_dotenv
 from uvicorn.config import LOGGING_CONFIG
 
+from backend.book_vote import run_vote_worker
 from backend.ghn_tracking import run_tracking_worker
 from backend.online_order_expiry import run_online_order_expiry_worker
 from backend.operational_logging import configure_file_log
@@ -39,6 +40,10 @@ def main() -> None:
     tracking_worker = threading.Thread(
         target=run_tracking_worker, args=(stop_event,), name="bookhub-ghn-tracking", daemon=True,
     )
+    vote_worker = threading.Thread(
+        target=run_vote_worker, args=(stop_event,), name="bookhub-book-vote", daemon=True,
+    )
+    vote_worker.start()
     expiry_worker.start()
     tracking_worker.start()
 
@@ -70,6 +75,7 @@ def main() -> None:
         stop_event.set()
         expiry_worker.join(timeout=10)
         tracking_worker.join(timeout=10)
+        vote_worker.join(timeout=10)
 
 
 if __name__ == "__main__":

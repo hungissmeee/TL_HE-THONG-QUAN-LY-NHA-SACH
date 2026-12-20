@@ -1477,7 +1477,7 @@ test("the shop only searches on submit and uses a separate results page",async({
     return route.fallback();
   });
   await page.goto("/");
-  await expect(page.locator(".shop-nav a")).toHaveText(["Trang chủ","Sách","Sản phẩm khác"]);
+  await expect(page.locator(".shop-nav a")).toHaveText(["Trang chủ","Sách","Sản phẩm khác","Bình chọn"]);
   await expect(page.locator(".shop-header-actions a")).toHaveCount(3);
   await expect(page.getByRole("link",{name:product.name})).toBeVisible();
   const field=page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"});
@@ -1870,4 +1870,99 @@ test("cart recommends a single code and compares shipping savings after the GHN 
   await page.getByRole("button",{name:"Đặt hàng",exact:true}).click();
   await expect.poll(()=>placed).toMatchObject({voucher_code:"SHIP",expected_total:150000});
   expect(JSON.stringify(placed)).not.toContain("SACH10");
+});
+
+test("book vote opens both branches and restores the customer's ballots on mobile", async ({page}) => {
+  await page.setViewportSize({width:375,height:812});
+  await mockApi(page);
+  const books = ["Dế Mèn phiêu lưu ký","Đất rừng phương Nam","Tuổi thơ dữ dội","Tôi thấy hoa vàng trên cỏ xanh"]
+    .map((name,i) => ({code:"BC"+i,name,author:"Tác giả "+i,url:"/products/bc"+i,image:null,chosen:false,votes:0}));
+  const round = [0,2].map(i => ({slot:1+i/2,books:books.slice(i,i+2),winner:null}));
+  const game = {id:7,title:"Sách tháng này",current:1,rounds:[round],now:"2026-08-01T00:00:00Z",
+    deadline:"2026-08-02T00:00:00Z",finished:null};
+  const votes: unknown[] = [];
+  await page.route("**/api/v1/storefront/book-vote", async route => {
+    const request=route.request();
+    if(request.method()==="GET") return route.fulfill({json:{game}});
+    expect(request.headers()["x-csrf-token"]).toBe("e2e-csrf");
+    const body=request.postDataJSON();
+    votes.push(body);
+    const chosen=books.find(b=>b.code===body.book)!;
+    chosen.chosen=true;
+    chosen.votes++;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto("/");
+  await page.getByRole("link",{name:"Bình chọn"}).click();
+  await expect(page.getByRole("heading",{name:"Nhánh B"})).toBeVisible();
+  await expect(page.locator(".poll-bracket")).not.toContainText(/cặp/i);
+  await page.getByRole("button",{name:"Nhánh B",exact:true}).click();
+  await page.getByRole("button",{name:/Bán kết · Tuổi thơ/}).click();
+  await expect(page.locator("#poll-match-2")).toBeFocused();
+  await expect(page.getByRole("button",{name:/Bình chọn cho/})).toHaveCount(0);
+  await page.getByRole("link",{name:/Đăng nhập để bình chọn/}).click();
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await expect(page).toHaveURL(/\/binh-chon$/);
+  await page.getByRole("button",{name:/Bình chọn cho Dế Mèn/}).click();
+  await expect(page.getByText("Đã chọn 1/2 cặp")).toBeVisible();
+  await page.getByRole("button",{name:/Bình chọn cho Tuổi thơ/}).click();
+  await expect(page.getByText("Đã chọn đủ 2/2 cặp")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Bạn đã chọn")).toHaveCount(2);
+  await expect(page.getByRole("button",{name:/Bình chọn cho|Chuyển vòng/})).toHaveCount(0);
+  expect(votes).toEqual([{game_id:7,round:1,slot:1,book:"BC0"},{game_id:7,round:1,slot:2,book:"BC2"}]);
+  expect(await page.locator(".book-poll").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+});
+
+test("book bracket separates covers and traces only confirmed winners, including byes", async ({page}) => {
+  await mockApi(page);
+  const candidate = (i: number, votes=0) => ({
+    code:"S"+i, name:"Sách "+i, image:i===2 ? "/assets/products/SP001.webp" : null,
+    chosen:false, votes, url:null,
+  });
+  const first = [
+    {slot:1, books:[candidate(1,1),candidate(2,2)], winner:"S2"},
+    {slot:2, books:[candidate(3)], winner:"S3"},
+    {slot:3, books:[candidate(4,3),candidate(5,2)], winner:"S4"},
+    {slot:4, books:[candidate(6)], winner:"S6"},
+  ];
+  const second = [
+    {slot:1, books:[candidate(2,3),candidate(3,1)], winner:"S2"},
+    {slot:2, books:[candidate(4,0),candidate(6,2)], winner:"S6"},
+  ];
+  const final = {slot:1, books:[candidate(2,1),candidate(6,5)], winner:null as string|null};
+  const game = {id:8,title:"Cúp mùa hè",current:3,rounds:[first,second,[final]],
+    now:"2026-08-01T00:00:00Z",deadline:null,finished:null as string|null};
+  await page.route("**/api/v1/storefront/book-vote", route => route.fulfill({json:{game}}));
+  await page.goto("/binh-chon");
+  const tree = page.locator(".poll-map");
+  await expect(tree.locator(".poll-leaf")).toHaveCount(12);
+  const firstPair = tree.locator(".poll-node").first();
+  await expect(firstPair.locator(".poll-leaf")).toHaveCount(2);
+  await expect(tree).not.toContainText(/cặp/i);
+  await expect(tree.locator(".poll-column.side-A").first().locator(".poll-leaf")).toHaveCount(3);
+  await expect(tree.locator(".poll-column.side-B").last().locator(".poll-leaf")).toHaveCount(3);
+  expect(await tree.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  const [a,b,c] = await tree.locator(".poll-leaf").evaluateAll(cards =>
+    cards.slice(0,3).map(card => card.getBoundingClientRect().toJSON()));
+  expect(b.top).toBeGreaterThan(a.bottom);
+  expect(c.top-b.bottom).toBeGreaterThan(b.top-a.bottom);
+  await expect(firstPair.locator(".won")).toContainText("Sách 2");
+  await expect.poll(()=>firstPair.locator(".won img").evaluate((img: HTMLImageElement)=>img.naturalWidth)).toBeGreaterThan(0);
+  const lowerPath = await firstPair.locator(".poll-path path").nth(1).getAttribute("d");
+  await expect(firstPair.locator(".poll-win-line")).toHaveAttribute("d",lowerPath!);
+  await expect(tree.locator(".poll-win-line")).toHaveCount(6);
+  await expect(tree.locator(".podium")).toContainText("Đang tranh cúp");
+  await tree.getByRole("button",{name:/Tứ kết · Sách 4/}).click();
+  await expect(page.locator("#poll-match-3")).toBeFocused();
+  await expect(page.locator("#poll-match-3")).toContainText("Sách 4");
+  final.winner="S6";
+  game.finished=game.now;
+  await page.reload();
+  await expect(tree.locator(".poll-win-line")).toHaveCount(7);
+  await expect(tree.locator(".podium")).toContainText("Sách 6");
+  await expect(tree.locator(".side-B .poll-win-line")).toHaveCount(4);
+  await expect(tree.locator(".side-A .poll-win-line")).toHaveCount(3);
 });

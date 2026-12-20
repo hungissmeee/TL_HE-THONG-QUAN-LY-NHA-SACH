@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
   FileBarChart, FileInput, FileText, Home, LogOut, Menu, MessageCircle, Package, ShoppingBag,
-  Percent, RotateCcw, Tags, UserRound, Users, Warehouse, X, LockKeyhole,
+  Percent, RotateCcw, Tags, Trophy, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { BookstoreBrand } from "./BookstoreBrand";
 import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
@@ -17,9 +17,10 @@ import { EmployeesPage } from "./EmployeesPage";
 import { ShiftsPage } from "./ShiftsPage";
 import { ReportsPage } from "./ReportsPage";
 import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
+import { BookVoteAdmin } from "./BookVoteAdmin";
 import { OverviewPage } from "./OverviewPage";
 
-type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat";
+type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
 type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
@@ -31,6 +32,7 @@ const navGroups: NavGroup[] = [
     { key: "invoices", label: "Hóa đơn", icon: FileText },
     { key: "returns", label: "Đổi trả", icon: RotateCcw },
     { key: "promotions", label: "Khuyến mãi", icon: Percent },
+    { key: "book_vote", label: "Bình chọn sách", icon: Trophy },
   ] },
   { key: "inventory", title: "QUẢN LÝ KHO", expanded: true, items: [
     { key: "products", label: "Sản phẩm", icon: Package },
@@ -51,7 +53,7 @@ const navGroups: NavGroup[] = [
   ] },
 ];
 const pageTitles: Record<PageKey, string> = {
-  home:"Tổng quan", chat:"Tin nhắn khách hàng", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
+  home:"Tổng quan", book_vote:"Bình chọn sách", chat:"Tin nhắn khách hàng", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
   products:"Sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập",
   authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
   brands:"Thương hiệu", book_categories:"Danh mục sách", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
@@ -342,6 +344,8 @@ function ManagementApp() {
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         {active === "chat" && auth.permissions.includes("chat") ? (
           <CustomerMessagesPage chat={chat}/>
+        ) : active === "book_vote" && auth.permissions.includes("book_vote") ? (
+          <BookVoteAdmin/>
         ) : active === "home" ? (
           auth.permissions.includes("online_orders")
             ? <OverviewPage canSeeStock={auth.permissions.includes("products")}

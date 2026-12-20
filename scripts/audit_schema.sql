@@ -21,7 +21,8 @@ WITH DuKien AS (
         ('CHI_TIET_TRA_HANG_ONLINE'), ('TIN_NHAN_HO_TRO'), ('GIU_HANG_DON_HANG'),
         ('GIAO_DICH_THANH_TOAN'), ('VAN_DON'), ('LICH_SU_VAN_DON'), ('GHN_DON_HANG'),
         ('GHN_VAN_DON'), ('BOOKHUB_WEB_SESSION'), ('BOOKHUB_CUSTOMER_AUTH_TOKEN'),
-        ('BOOKHUB_STOREFRONT_SESSION'), ('BOOKHUB_RATE_LIMIT')
+        ('BOOKHUB_STOREFRONT_SESSION'), ('BOOKHUB_RATE_LIMIT'),
+        ('BINH_CHON_SACH'), ('CAP_BINH_CHON'), ('PHIEU_BINH_CHON')
     ) V(TEN)
 ), ThucTe AS (
     SELECT name, object_id FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') AND is_ms_shipped = 0

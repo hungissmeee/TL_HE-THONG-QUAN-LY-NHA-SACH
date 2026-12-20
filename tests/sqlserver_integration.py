@@ -667,13 +667,121 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
+    def test_book_vote_bracket_and_roles(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from threading import Barrier
+
+        from fastapi import HTTPException
+        from backend.book_vote import advance_due, read_game
+        from backend.routes.book_vote import Ballot, NewGame, Round, eligible_books, next_round, start, vote
+
+        def service():
+            return connect("CSDLQLNHASACH", user="bookhub_online_api",
+                           password=self.service_password, autocommit=False)
+
+        def manager():
+            db = connect("CSDLQLNHASACH", autocommit=False)
+            db.execute("EXECUTE AS USER=N'ci_vote_manager'")
+            return db
+
+        codes = [f"BC{i}" for i in range(10)]
+        db = self.database
+        db.execute("""
+            CREATE USER ci_vote_manager WITHOUT LOGIN;
+            ALTER ROLE rl_QuanLy ADD MEMBER ci_vote_manager;
+            INSERT dbo.NHA_XUAT_BAN (MANXB,TENNXB) VALUES ('BC',N'Bình chọn');
+            INSERT dbo.KHACH_HANG (MAKH,HOTEN) VALUES ('BC1',N'An'),('BC2',N'Bình');
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,HIEN_THI_ONLINE)
+                VALUES ('BCX',N'Bút',N'Cây',10000,0,1);
+        """)
+        for code in codes:
+            db.execute("INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,HIEN_THI_ONLINE) "
+                       "VALUES (?,?,N'Cuốn',20000,0,1)", code, "Sách " + code)
+            db.execute("INSERT dbo.SACH (MASP,MANXB) VALUES (?,'BC')", code)
+        shop = self.enterContext(closing(service()))
+        staff = self.enterContext(closing(manager()))
+        self.assertIsNone(read_game(shop))
+        self.assertEqual(len(eligible_books("BC", 0, staff)["items"]), 10)
+        with self.assertRaises(HTTPException):
+            start(NewGame(title="Sai loại", books=["BC0","BCX"]), staff)
+        payload = NewGame(title="Sách tháng này", books=codes[:6])
+        start(payload, staff)
+        with self.assertRaises(HTTPException):
+            start(payload, staff)
+        g = read_game(shop)
+        first = g["rounds"][0]
+        self.assertEqual([[b["code"] for b in m["books"]] for m in first],
+                         [["BC0","BC1"],["BC2"],["BC3","BC4"],["BC5"]])
+        self.assertAlmostEqual((g["deadline"]-g["now"]).total_seconds(), 86400, delta=60)
+        key = dict(game_id=g["id"], round=1)
+        session = {"customer_code": "BC1"}
+
+        def choose(slot, code):
+            vote(Ballot(**key, slot=slot, book=code), session, shop)
+
+        choose(1,"BC1")
+        choose(1,"BC1")
+        choose(3,"BC3")
+        for slot, code in [(1,"BC0"), (2,"BC2"), (3,"BC0")]:
+            with self.assertRaises(HTTPException):
+                choose(slot, code)
+        self.assertEqual(read_game(shop,"BC1")["rounds"][0][0]["books"][1]["votes"], 1)
+        self.assertTrue(read_game(shop,"BC1")["rounds"][0][0]["books"][1]["chosen"])
+        self.assertFalse(read_game(shop,"BC2")["rounds"][0][0]["books"][1]["chosen"])
+        self.assertEqual(advance_due(shop), "idle")
+        with self.assertRaises(pyodbc.Error):
+            next_round(Round(**key), shop)
+        with self.assertRaises(pyodbc.Error):
+            vote(Ballot(**key,slot=1,book="BC0"), session, staff)
+
+        ready = Barrier(2)
+        def advance(_):
+            with closing(manager()) as conn:
+                ready.wait(timeout=10)
+                try:
+                    next_round(Round(**key), conn)
+                    return 200
+                except HTTPException as exc:
+                    return exc.status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertCountEqual(pool.map(advance, range(2)), [200,409])
+        g = read_game(shop)
+        self.assertEqual([[b["code"] for b in m["books"]] for m in g["rounds"][1]],
+                         [["BC1","BC2"],["BC3","BC5"]])
+        with self.assertRaises(HTTPException):
+            choose(1,"BC1")
+        db.execute("UPDATE dbo.BINH_CHON_SACH SET HAN_VONG=DATEADD(SECOND,-1,SYSUTCDATETIME())")
+        with self.assertRaises(HTTPException):
+            vote(Ballot(game_id=g["id"],round=2,slot=1,book="BC1"), session, shop)
+        self.assertEqual(advance_due(shop), "ok")
+        self.assertEqual(advance_due(shop), "idle")
+        g = read_game(shop)
+        self.assertEqual(g["current"], 3)
+        final = g["rounds"][2][0]["books"]
+        self.assertIn(final[0]["code"], ["BC1","BC2"])
+        self.assertIn(final[1]["code"], ["BC3","BC5"])
+        next_round(Round(game_id=g["id"],round=3), staff)
+        self.assertIsNotNone(read_game(shop)["finished"])
+        for size in (2,4,8,10):
+            start(NewGame(title="Thủ công", books=codes[:size], automatic=False), staff)
+            g = read_game(shop)
+            self.assertIsNone(g["deadline"])
+            self.assertEqual(sum(len(m["books"]) for m in g["rounds"][0]), size)
+            while not g["finished"]:
+                next_round(Round(game_id=g["id"],round=g["current"]), staff)
+                g = read_game(shop)
+            self.assertEqual(g["current"], (size-1).bit_length())
+            self.assertIn(g["rounds"][-1][0]["winner"], codes[:size])
+
+
     def test_schema_audit_matches_fresh_database(self):
         script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")
         cursor = self.database.cursor()
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 48)
+            self.assertEqual(len(tables), 51)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])
@@ -762,7 +870,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from types import SimpleNamespace
         from zipfile import ZipFile
 
-        import backend.app  # Load the API before its route modules.
         from backend.routes.reports import REPORTS, _build_workbook, _report_parameters
 
         context = SimpleNamespace(db=db, principal={"permissions": ["report_center"]})

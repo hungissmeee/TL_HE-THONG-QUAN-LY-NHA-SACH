@@ -499,6 +499,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.reports import router as reports_router
     from backend.routes.storefront import router as storefront_router
     from backend.routes.online_orders import router as online_orders_router
+    from backend.routes.book_vote import create_router as create_book_vote_router
     app.include_router(products_router)
     app.include_router(overview_router)
     app.include_router(catalogs_router)
@@ -512,6 +513,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(reports_router)
     app.include_router(storefront_router)
     app.include_router(online_orders_router)
+    app.include_router(create_book_vote_router(get_authenticated_context))
     install_chat(app)
     return app
 

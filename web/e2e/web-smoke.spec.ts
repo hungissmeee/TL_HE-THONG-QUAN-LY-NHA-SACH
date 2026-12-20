@@ -2505,3 +2505,42 @@ test("voucher report shows gross losses and flags missing costs without a false 
   await page.locator(".report-table-scroll").evaluate(el => el.scrollLeft = el.scrollWidth);
   expect(Math.abs(await code.evaluate(el => el.getBoundingClientRect().left) - before)).toBeLessThan(2);
 });
+
+test("book vote management allows six books, previews byes and confirms the next round without voting",async({page})=>{
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me",route=>route.fulfill({json:{...manager,permissions:["home","book_vote"]}}));
+  const books = Array.from({length:6},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i}));
+  const first = [[0,1],[2],[3,4],[5]].map((ids,i)=>({
+    slot:i+1,books:ids.map(n=>books[n]),winner:ids.length===1?books[ids[0]].code:null,
+  }));
+  const game={id:8,current:1,rounds:[first],title:"Sách mùa hè",finished:null,deadline:null,now:"2026-07-02T10:00:00Z"};
+  let opened=false;
+  await page.route("**/api/v1/book-vote/books?*",route=>route.fulfill({json:{items:books,more:false}}));
+  await page.route("**/api/v1/book-vote",async route=>{
+    if(route.request().method()==="GET") return route.fulfill({json:{game:opened?game:null}});
+    expect(route.request().postDataJSON()).toEqual({title:game.title,automatic:true,books:books.map(b=>b.code)});
+    opened=true;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.route("**/api/v1/book-vote/next",async route=>{
+    expect(route.request().postDataJSON()).toEqual({game_id:8,round:1});
+    game.current=2;
+    game.rounds.push([{slot:1,books:[books[1],books[2]],winner:null},{slot:2,books:[books[4],books[5]],winner:null}]);
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Bình chọn sách"}).click();
+  await page.getByLabel("Tên hiển thị trên Shop").fill(game.title);
+  const submit=page.getByRole("button",{name:"Mở bình chọn trên Shop"});
+  for(let i=0;i<6;i++){
+    await page.locator(".bv-catalog button").nth(i).click();
+    if(i%2===0) await expect(submit).toBeDisabled();
+  }
+  await expect(page.getByText(/Miễn vòng đầu/)).toHaveCount(2);
+  await submit.click();
+  await expect(page.getByRole("heading",{name:game.title})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Bình chọn cho/})).toHaveCount(0);
+  await page.getByRole("button",{name:"Chuyển vòng tiếp theo"}).click();
+  await page.getByRole("button",{name:"Xác nhận chốt vòng"}).click();
+  await expect(page.getByText(/Bán kết ·/)).toBeVisible();
+});
