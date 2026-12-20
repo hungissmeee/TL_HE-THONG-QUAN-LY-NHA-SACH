@@ -81,11 +81,11 @@ type CatalogFilters = {productType:ProductTypeOption["code"]|"";genre:string};
 type Address = {
   address_id:number;full_name:string;phone:string;province:string;commune:string;
   province_id:number|null;ward_id:number|null;requires_update:boolean;
-  address_detail:string;is_default:boolean;note:string|null;
+  address_detail:string;is_default:boolean;
 };
 type AddressForm = {
   full_name:string;phone:string;
-  address_detail:string;note:string;is_default:boolean;
+  address_detail:string;is_default:boolean;
 };
 type GhnRegion = {_id:number;name:string};
 type GhnSelection = {province:number|null;ward:number|null};
@@ -153,7 +153,7 @@ const orderStatusOptions=[
 ] as const;
 const emptyAddress:AddressForm={
   full_name:"",phone:"",
-  address_detail:"",note:"",is_default:false,
+  address_detail:"",is_default:false,
 };
 const money=(v:number|string|null|undefined)=>new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:0}).format(Number(v||0));
 const productionDate=(v:string)=>v.slice(0,10).split("-").reverse().join("/");
@@ -1119,7 +1119,7 @@ function StorefrontApp(){
     if(page==="checkout")setLocation(savedLocation(address));
     setSelectedAddressRequiresUpdate(address.requires_update);
     setCheckout(old=>({...old,receiver_name:address.full_name,receiver_phone:address.phone,
-      address_detail:address.address_detail,note:address.note||""}));
+      address_detail:address.address_detail}));
   }
   async function addToCart(code:string,quantity:number){
     setBusy(true);setError("");setNotice("");
@@ -1910,7 +1910,7 @@ function StorefrontApp(){
                 <div className="saved-address-main"><div><b>{address.full_name}</b><span>{address.phone}</span>{address.is_default&&<em>Địa chỉ mặc định</em>}</div>
                   <p>{address.address_detail}, {address.commune}, {address.province}</p>
                    {address.requires_update&&<small className="address-legacy-warning">Địa chỉ cần được xác nhận lại theo danh mục GHN hiện tại.</small>}
-                   {address.note&&<small>{address.note}</small>}</div>
+                </div>
                 <div className="saved-address-actions">{!address.is_default&&<button onClick={()=>setDefault(address)}>Đặt mặc định</button>}
                   <button onClick={()=>{
                     setLocation(savedLocation(address));
@@ -1918,7 +1918,7 @@ function StorefrontApp(){
                     setAddressToConfirm(address.requires_update?address:null);
                     setAddressForm({
                       full_name:address.full_name,phone:address.phone,
-                      address_detail:address.address_detail,note:address.note||"",is_default:address.is_default,
+                      address_detail:address.address_detail,is_default:address.is_default,
                     });
                     setShowAddressForm(true);
                   }}><Pencil size={14}/> Sửa</button>
@@ -1935,7 +1935,7 @@ function StorefrontApp(){
                   <Field label="Số nhà, tên đường, thôn/ấp hoặc tòa nhà" required wide
                     placeholder="Ví dụ: 12 Nguyễn Văn Linh, căn hộ 08.05"
                     value={addressForm.address_detail} onChange={v=>setAddressForm(old=>({...old,address_detail:v}))}/>
-                  <Field label="Ghi chú" wide value={addressForm.note} onChange={v=>setAddressForm(old=>({...old,note:v}))}/></div>
+                </div>
                 <label className="checkout-save-address"><input type="checkbox" checked={addressForm.is_default} onChange={e=>setAddressForm(old=>({...old,is_default:e.target.checked}))}/> Đặt làm địa chỉ mặc định</label>
                 <div className="address-editor-actions"><button type="button" className="shop-button shop-button-outline" onClick={()=>{setShowAddressForm(false);setEditingAddress(null);setAddressToConfirm(null);}}>Hủy</button>
                   <button className="shop-button shop-button-primary" disabled={busy||!regions.wardId}>{busy?"Đang lưu...":"Lưu địa chỉ"} <Check size={16}/></button></div>

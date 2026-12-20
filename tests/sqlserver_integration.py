@@ -1486,9 +1486,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.execute_as("ci_store_api", """
         EXEC dbo.sp_LuuDiaGioi 'staging', 17, 10101, N'Đà Nẵng', N'Phường Hải Châu';
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MAPX, DIACHI_CHI_TIET, MACDINH, GHICHU
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, MAPX, DIACHI_CHI_TIET, MACDINH
         )
-        VALUES ('CI-GUEST', N'Guest Buyer', '0900000000', 10101, N'123 Test Street', 1, NULL);
+        VALUES ('CI-GUEST', N'Guest Buyer', '0900000000', 10101, N'123 Test Street', 1);
         EXEC dbo.sp_LuuDiaGioi 'staging', 18, 20202, N'Other city', N'Other ward';
         UPDATE dbo.DIA_CHI_KHACH_HANG SET MAPX=20202, DIACHI_CHI_TIET=N'456 Updated Street'
         WHERE MAKH='CI-GUEST';
@@ -2304,6 +2304,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             # Round-trip both the order snapshot and the separate GHN address book.
             address_path = "/api/v1/storefront/addresses"
             saved_address, = client.get(address_path).json()["items"]
+            self.assertNotIn("note", saved_address)
             self.assertEqual((saved_address["province_id"], saved_address["ward_id"]), (17, 10101))
             self.assertFalse(saved_address["requires_update"])
             self.assertEqual(saved_address["address_detail"], "88 Nguyễn Văn Linh")
@@ -2313,6 +2314,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             headers = {"X-CSRF-Token": csrf}
             added_address = client.post(address_path, json=address, headers=headers)
             self.assertEqual(added_address.status_code, 201, added_address.text)
+            self.assertNotIn("note", added_address.json()["item"])
             duplicate = client.post(address_path, json=address, headers=headers)
             self.assertEqual(duplicate.status_code, 409, duplicate.text)
             self.assertEqual(added_address.json()["item"]["address_detail"], "12 Nguyễn Văn Linh, căn 3")
@@ -2325,11 +2327,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(updated.status_code, 200, updated.text)
             self.assertEqual(updated.json()["item"]["address_detail"], "16 Nguyễn Văn Linh")
             self.assertEqual(updated.json()["item"]["ward_id"], 10101)
+            self.assertNotIn("note", updated.json()["item"])
             self.assertEqual(client.delete(item_path, headers=headers).status_code, 200)
             changed = client.put(address_path + "/" + str(saved_address["address_id"]),
                                  json=dict(address, is_default=True, address_detail="90 Nguyễn Văn Linh"), headers=headers)
             self.assertEqual(changed.status_code, 200, changed.text)
-            receiver = client.get("/api/v1/storefront/orders/" + order_code).json()["receiver"]
+            detail = client.get("/api/v1/storefront/orders/" + order_code).json()
+            self.assertEqual(detail["note"], order_payload["note"])
+            receiver = detail["receiver"]
             self.assertEqual((receiver["province_id"], receiver["ward_id"]), (17, 10101))
             self.assertEqual(receiver["address"], "88 Nguyễn Văn Linh")
             self.assertEqual((receiver["ward"], receiver["province"]), ("Phường Hải Châu", "Đà Nẵng"))

@@ -216,7 +216,6 @@ class AddressWrite(DeliveryLocation):
     full_name: str = Field(min_length=2, max_length=150)
     phone: str = Field(min_length=9, max_length=15, pattern=r"^\+?[0-9]{9,15}$")
     address_detail: str = Field(min_length=1, max_length=255)
-    note: str | None = Field(default=None, max_length=255)
     is_default: bool = False
 
     @field_validator("full_name")
@@ -239,12 +238,6 @@ class AddressWrite(DeliveryLocation):
         if not value:
             raise ValueError("Vui lòng nhập địa chỉ chi tiết.")
         return value
-
-    @field_validator("note")
-    @classmethod
-    def normalize_note(cls, value: str | None) -> str | None:
-        value = value.strip() if value else None
-        return value or None
 
 
 class OrderLookup(BaseModel):
@@ -297,17 +290,17 @@ def _save_customer_address_from_order(cursor, customer_code: str, payload: Order
     """, customer_code)
     is_default = bool(cursor.fetchone()[0])
     _insert_address(cursor, customer_code, payload.receiver_name, payload.receiver_phone, street,
-                    is_default, None, location)
+                    is_default, location)
 
 
-def _insert_address(cursor, customer_code, name, phone, street, is_default, note, location: ghn.Location):
+def _insert_address(cursor, customer_code, name, phone, street, is_default, location: ghn.Location):
     cursor.execute("""
         INSERT INTO dbo.DIA_CHI_KHACH_HANG (
-            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, DIACHI_CHI_TIET, MACDINH, GHICHU, MAPX
+            MAKH, TENNGUOINHAN, SDT_NGUOINHAN, DIACHI_CHI_TIET, MACDINH, MAPX
         )
         OUTPUT INSERTED.MADC
-        VALUES (?, ?, ?, ?, ?, ?, ?);
-    """, customer_code, name, phone, street, is_default, note, location.ward_id)
+        VALUES (?, ?, ?, ?, ?, ?);
+    """, customer_code, name, phone, street, is_default, location.ward_id)
     return int(cursor.fetchone()[0])
 
 
@@ -1048,13 +1041,14 @@ def _require_customer_code(session: dict) -> str:
 
 def _address_record(row, environment) -> dict:
     # Never select a staging ID on production or vice versa.
-    requires_update = row[8] != environment
+    address_id, full_name, phone, province, commune, street, is_default, saved_env, province_id, ward_id = row
+    requires_update = saved_env != environment
     return {
-        "address_id": int(row[0]), "full_name": row[1], "phone": row[2],
-        "province": row[3], "commune": row[4], "address_detail": row[5],
-        "is_default": bool(row[6]), "note": row[7],
-        "province_id": None if requires_update else row[9],
-        "ward_id": None if requires_update else row[10],
+        "address_id": int(address_id), "full_name": full_name, "phone": phone,
+        "province": province, "commune": commune, "address_detail": street,
+        "is_default": bool(is_default),
+        "province_id": None if requires_update else province_id,
+        "ward_id": None if requires_update else ward_id,
         "requires_update": requires_update,
     }
 
@@ -1088,7 +1082,7 @@ def list_customer_addresses(
         ghn_orders.require_location_storage(cursor)
         cursor.execute("""
             SELECT A.MADC, A.TENNGUOINHAN, A.SDT_NGUOINHAN, A.TENTT, A.TENPX,
-                   A.DIACHI_CHI_TIET, A.MACDINH, A.GHICHU, dbo.fn_MoiTruongGHN(), A.MATT, A.MAPX
+                   A.DIACHI_CHI_TIET, A.MACDINH, dbo.fn_MoiTruongGHN(), A.MATT, A.MAPX
             FROM dbo.vw_DiaChiKhachHang A
             WHERE A.MAKH = ?
             ORDER BY A.MACDINH DESC, A.MADC DESC;
@@ -1122,7 +1116,7 @@ def create_customer_address(
                 WHERE MAKH = ? AND MACDINH = 1;
             """, customer_code)
         address_id = _insert_address(cursor, customer_code, payload.full_name, payload.phone, street,
-                                     make_default, payload.note, location)
+                                     make_default, location)
         connection.commit()
         return _saved_address_item(payload, address_id, make_default, location, street)
     except HTTPException:
@@ -1165,11 +1159,10 @@ def update_customer_address(
         cursor.execute("""
             UPDATE dbo.DIA_CHI_KHACH_HANG
             SET TENNGUOINHAN = ?, SDT_NGUOINHAN = ?,
-                DIACHI_CHI_TIET = ?, MACDINH = ?, GHICHU = ?,
-                MAPX = ?
+                DIACHI_CHI_TIET = ?, MACDINH = ?, MAPX = ?
             WHERE MADC = ? AND MAKH = ?;
         """, payload.full_name, payload.phone, street,
-            payload.is_default, payload.note, location.ward_id, address_id, customer_code)
+            payload.is_default, location.ward_id, address_id, customer_code)
         connection.commit()
         return _saved_address_item(payload, address_id, payload.is_default, location, street)
     except HTTPException:

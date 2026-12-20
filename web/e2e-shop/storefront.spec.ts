@@ -17,10 +17,10 @@ const fullCart=(quantity=1)=>({cart_id:1,revision:"a".repeat(64),items:[{product
 const address={address_id:1,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
   province_id:1000017,commune:"Phường Hải Châu",ward_id:1000101,
   requires_update:false,
-  address_detail:"12 Nguyễn Văn Linh",is_default:true,note:""};
+  address_detail:"12 Nguyễn Văn Linh",is_default:true};
 const legacyAddress={address_id:3,full_name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",
   province_id:null,commune:"Phường Hải Châu",ward_id:null,requires_update:true,
-  address_detail:"99 Nguyễn Văn Linh",is_default:true,note:"Địa chỉ trước khi sắp xếp"};
+  address_detail:"99 Nguyễn Văn Linh",is_default:true};
 const order={order_code:"DH000001",created_at:"2026-12-14T15:00:00Z",status:"CHO_XAC_NHAN",payment_status:"COD_CHO_THU",
   subtotal:150000,discount:0,shipping_fee:30000,total:180000,
   receiver:{name:"Nguyễn An",phone:"0912345678",province:"Đà Nẵng",ward:"Phường Hải Châu",
@@ -38,6 +38,7 @@ const order={order_code:"DH000001",created_at:"2026-12-14T15:00:00Z",status:"CHO
   }};
 
 function savedCommune(body:Record<string,unknown>){
+  expect(body).not.toHaveProperty("note");
   expect(body).not.toHaveProperty("province_code");
   expect(body).not.toHaveProperty("commune_code");
   if(body.province_id!==1000017)return;
@@ -492,11 +493,19 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await page.goto("/account/addresses");
   await expect(page.getByText("12 Nguyễn Văn Linh")).toBeVisible();
   await page.getByRole("button",{name:/Thêm địa chỉ/}).click();
+  await expect(page.getByLabel("Ghi chú")).toHaveCount(0);
   await page.getByLabel("Tỉnh / Thành phố").selectOption({label:"Đà Nẵng"});
   await page.getByLabel("Phường / Xã / Đặc khu").selectOption({label:"Phường Thanh Khê"});
   await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").last().fill("88 Lê Lợi");
   await page.getByRole("button",{name:/Lưu địa chỉ/}).click();
   await expect(page.getByText("88 Lê Lợi")).toBeVisible();
+  await page.goto("/checkout");
+  const message=page.getByLabel("Lời nhắn cho nhà sách");
+  await expect(message).toHaveValue("");
+  await message.fill("Giao giờ hành chính");
+  await page.locator(".checkout-address").filter({hasText:"88 Lê Lợi"}).click();
+  await expect(page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà")).toHaveValue("88 Lê Lợi");
+  await expect(message).toHaveValue("Giao giờ hành chính");
 });
 
 test("an address from another GHN environment requires confirmation",async({page})=>{
@@ -518,6 +527,7 @@ test("an address from another GHN environment requires confirmation",async({page
   expect(addressReads).toEqual(["/account/addresses"]);
   await page.getByRole("button",{name:/Sửa/}).click();
   await expect(page.locator(".address-editor .address-legacy-warning")).toContainText("Phường Hải Châu");
+  await expect(page.getByLabel("Ghi chú")).toHaveCount(0);
   await page.getByLabel("Tỉnh / Thành phố").last().selectOption("1000017");
   await page.getByLabel("Phường / Xã / Đặc khu").last().selectOption("1000101");
   await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").last().fill("99 Nguyễn Văn Linh");

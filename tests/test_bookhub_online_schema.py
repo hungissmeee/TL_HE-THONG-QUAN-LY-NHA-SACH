@@ -109,6 +109,9 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
 
         province, ward = table("TINH_THANH"), table("PHUONG_XA")
         address, order = table("DIA_CHI_KHACH_HANG"), table("DON_HANG_ONLINE")
+        address_view = self.objects.split("CREATE OR ALTER VIEW dbo.vw_DiaChiKhachHang", 1)[1].split("\nGO", 1)[0]
+        self.assertNotIn("GHICHU", address + address_view)
+        self.assertIn("GHICHU NVARCHAR(500)", order)
         self.assertIn("PRIMARY KEY (MATT)", province)
         self.assertIn("PRIMARY KEY (MAPX)", ward)
         self.assertIn("TENTT NVARCHAR(100) NOT NULL", province)

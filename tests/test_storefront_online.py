@@ -1345,12 +1345,25 @@ class StorefrontInputNormalizationTests(unittest.TestCase):
             "full_name": "  Nguyễn An  ",
             "phone": " 0912345678 ",
             "address_detail": "  12 Nguyễn Văn Linh  ",
-            "note": "  Giao giờ hành chính  ",
         })
         self.assertEqual(payload.full_name, "Nguyễn An")
         self.assertEqual(payload.phone, "0912345678")
         self.assertEqual(payload.address_detail, "12 Nguyễn Văn Linh")
-        self.assertEqual(payload.note, "Giao giờ hành chính")
+        self.assertNotIn("note", payload.model_dump())
+        with self.assertRaises(ValueError):
+            AddressWrite(**base, note="Giao giờ hành chính")
+
+    def test_saved_address_exposes_only_ids_for_the_current_ghn_environment(self):
+        row = (5, "Nguyễn An", "0912345678", "Đà Nẵng", "Phường Hải Châu",
+               "12 Nguyễn Văn Linh", 1, "staging", 17, 10101)
+        current = storefront._address_record(row, "staging")
+        self.assertNotIn("note", current)
+        self.assertTrue(current["is_default"])
+        self.assertEqual((current["province_id"], current["ward_id"]), (17, 10101))
+        other = storefront._address_record(row, "production")
+        self.assertTrue(other["requires_update"])
+        self.assertIsNone(other["province_id"])
+        self.assertIsNone(other["ward_id"])
 
 
 if __name__ == "__main__":
