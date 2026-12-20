@@ -108,7 +108,8 @@ Cấu hình web dùng chung file `.env` ở thư mục gốc:
 3. Cài Node.js 20+ và dependencies trong `web` bằng `npm install`.
 4. Cài Caddy trên Windows và bảo đảm `caddy version` chạy được từ PowerShell.
 5. Trên máy Windows mới, mở PowerShell và chạy `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force` một lần để lưu chính sách cho tài khoản Windows hiện tại.
-6. Chạy `.\start.ps1` tại thư mục gốc. Chính sách đã lưu vẫn có hiệu lực ở các cửa sổ PowerShell mới và sau khi khởi động lại máy. Script build Admin/Shop, khởi chạy FastAPI, Admin static server và Caddy.
+6. Chạy `.\start.ps1` tại thư mục gốc. Chính sách đã lưu vẫn có hiệu lực ở các cửa sổ PowerShell mới và sau khi khởi động lại máy. Script build Admin/Shop, khởi chạy FastAPI và Admin static server.
+7. Nếu Caddy chưa chạy, chạy `caddy run` tại thư mục gốc và giữ cửa sổ này mở.
 
 Production: Caddy phục vụ Shop tại `https://hungissmeee.ddns.net/`, Admin tại `https://hungissmeee.ddns.net/admin/`, API tại `/api/*`. Admin static server chỉ bind `127.0.0.1:12345`, FastAPI bind `127.0.0.1:8000`; chỉ forward TCP 80/443 đến máy Caddy. Không mở 12345, 5173, 8000 hoặc SQL Server ra Internet.
 

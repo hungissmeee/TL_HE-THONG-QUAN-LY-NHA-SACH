@@ -6,7 +6,7 @@ Admin và Shop dùng React, TypeScript, Vite và lucide-react. Cả hai giao di�
 
 1. Cài Python 3.11+, Node.js 20+, SQL Server và Microsoft ODBC Driver 18.
 2. Thực hiện [cài mới database](../docs/ONLINE_DATABASE_SETUP.md) và [cấu hình ứng dụng](../README.md). Sử dụng cùng phiên bản cho SQL, backend và web. Giữ cấu hình riêng ngoài Git.
-3. Trên Windows, chạy `./start.ps1` tại thư mục gốc để khởi động hệ thống. Xem [hướng dẫn triển khai](../docs/WEB_PUBLIC_DEPLOYMENT.md) khi cần cấu hình HTTPS.
+3. Trên Windows, chạy `./start.ps1` tại thư mục gốc để build hai giao diện và mở Backend cùng Admin. Nếu Caddy chưa chạy, chạy `caddy run` trong cùng thư mục. Xem [hướng dẫn triển khai](../docs/WEB_PUBLIC_DEPLOYMENT.md) khi cần cấu hình HTTPS.
 4. Để phát triển giao diện riêng, chạy `npm install` trong thư mục `web`. Chạy `npm run dev:admin` cho Admin tại `127.0.0.1:12345` hoặc `npm run dev:shop` cho Shop. Dùng `npm run build:admin` và `npm run build:shop` để build riêng từng ứng dụng.
 
 ## Địa chỉ giao hàng Shop

@@ -49,9 +49,9 @@ class HttpsDeploymentConfigTests(unittest.TestCase):
         self.assertIn("https://hungissmeee.ddns.net/admin/", script)
         self.assertIn("Get-NetTCPConnection -State Listen", script)
         self.assertNotIn("npm run dev:admin", script)
-        self.assertIn("caddy.exe", script)
-        self.assertIn("validate --config", script)
-        self.assertIn(" run --config ", script)
+        self.assertIn("$RequiredPorts = @(8000, 12345)", script)
+        self.assertEqual(script.count("Start-Process"), 2)
+        self.assertNotIn("caddy", script.lower())
 
     def test_admin_static_server_binds_loopback_and_disables_directory_listing(self):
         server = (ROOT / "scripts" / "serve_admin.py").read_text(encoding="utf-8")

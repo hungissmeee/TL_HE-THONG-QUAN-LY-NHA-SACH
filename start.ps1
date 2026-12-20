@@ -41,7 +41,7 @@ if ($MissingDefaults.Count -gt 0) {
     Write-Host "Da bo sung bien moi vao .env va giu nguyen cau hinh da co."
 }
 
-# Keep local services on loopback. Caddy is the only public entry point.
+# Keep local services on loopback.
 $UpdatedLines = New-Object 'System.Collections.Generic.List[string]'
 foreach ($Line in ($CurrentEnv -split "\r?\n")) {
     if ($Line -match '^\s*BOOKSTORE_DOMAIN\s*=') {
@@ -147,20 +147,7 @@ if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_module
     }
 }
 
-$CaddyCommand = Get-Command "caddy.exe" -ErrorAction SilentlyContinue
-$CaddyPath = if ($CaddyCommand) {
-    $CaddyCommand.Source
-} elseif (Test-Path (Join-Path $ProjectRoot "caddy.exe")) {
-    Join-Path $ProjectRoot "caddy.exe"
-} else {
-    throw "Khong tim thay caddy.exe. Hay cai Caddy va them vao PATH, hoac dat caddy.exe tai thu muc goc repository."
-}
-$Caddyfile = Join-Path $ProjectRoot "Caddyfile"
-if (-not (Test-Path -LiteralPath $Caddyfile)) {
-    throw "Khong tim thay Caddyfile tai thu muc goc repository."
-}
-
-Write-Host "Dang build Admin va Shop cho Caddy..."
+Write-Host "Dang build Admin va Shop..."
 Push-Location $WebDirectory
 try {
     npm run build:admin
@@ -203,10 +190,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
-$EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
-$EscapedCaddy = $CaddyPath.Replace("'", "''")
-$EscapedCaddyfile = $Caddyfile.Replace("'", "''")
 $BackendCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Backend API'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
 $AdminServerScript = Join-Path (Join-Path $ProjectRoot 'scripts') 'serve_admin.py'
 if (-not (Test-Path -LiteralPath $AdminServerScript)) {
@@ -214,22 +198,9 @@ if (-not (Test-Path -LiteralPath $AdminServerScript)) {
 }
 $EscapedAdminServer = $AdminServerScript.Replace("'", "''")
 $AdminCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Admin'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
-$CaddyCommandLine = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Caddy HTTPS'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedCaddy' run --config '$EscapedCaddyfile' --adapter caddyfile"
-
-Write-Host "Kiem tra Caddyfile..."
-Push-Location $ProjectRoot
-try {
-    & $CaddyPath validate --config $Caddyfile --adapter caddyfile
-    if ($LASTEXITCODE -ne 0) {
-        throw "Caddyfile khong hop le."
-    }
-}
-finally {
-    Pop-Location
-}
 
 # Do not spawn duplicate BookHub processes when a previous start is still running.
-$RequiredPorts = @(80, 443, 8000, 12345)
+$RequiredPorts = @(8000, 12345)
 $PortConflicts = @()
 foreach ($Port in $RequiredPorts) {
     $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
@@ -243,18 +214,15 @@ if ($PortConflicts.Count -gt 0) {
     throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
 }
 
-Write-Host "Dang mo backend, Admin static server va Caddy trong ba cua so PowerShell rieng..."
+Write-Host "Dang mo backend va Admin static server trong hai cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
 )
-Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
-    "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $CaddyCommandLine
-)
 
-Write-Host "SHOP:  https://hungissmeee.ddns.net (Caddy HTTPS)"
-Write-Host "ADMIN: https://hungissmeee.ddns.net/admin/ (Caddy HTTPS; upstream 127.0.0.1:12345)"
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
-Write-Host "Giu cua so Caddy mo de HTTPS va Shop hoat dong; dung bang Ctrl+C."
+Write-Host "Admin upstream: 127.0.0.1:12345 (chi loopback)"
+Write-Host "SHOP:  https://hungissmeee.ddns.net (khi HTTPS hoat dong)"
+Write-Host "ADMIN: https://hungissmeee.ddns.net/admin/ (khi HTTPS hoat dong)"

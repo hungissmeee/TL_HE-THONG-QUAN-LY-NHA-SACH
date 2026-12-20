@@ -54,7 +54,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 - Python 3.11 trở lên.
 - Node.js 20 trở lên.
 - Microsoft SQL Server 2017 trở lên và Microsoft ODBC Driver 18 for SQL Server.
-- Caddy khi chạy cấu hình tích hợp qua `start.ps1`.
+- Caddy trong PATH để chạy HTTPS bằng `caddy run`.
 - Tài khoản SQL Server có quyền DBA/sysadmin để cài đặt schema và đối tượng SQL.
 
 ## 5. Cài đặt database
@@ -107,7 +107,13 @@ Cài Caddy và bảo đảm lệnh `caddy version` hoạt động, sau đó từ
 .\start.ps1
 ```
 
-Launcher build hai frontend, khởi chạy FastAPI, Admin static server và Caddy. Địa chỉ mặc định theo cấu hình triển khai:
+Sau khi script build xong Admin và Shop, mở FastAPI và Admin static server, chạy lệnh sau ngay tại thư mục gốc nếu Caddy chưa chạy.
+
+```powershell
+caddy run
+```
+
+Caddy tự đọc `Caddyfile`. Giữ cửa sổ này mở để phục vụ HTTPS. Bạn có thể khởi động lại Backend và Admin bằng `.\start.ps1` mà vẫn để Caddy chạy.
 
 | Thành phần | Đường dẫn |
 |---|---|

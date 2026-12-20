@@ -62,7 +62,7 @@ Backend chỉ bind loopback port 8000 và chỉ nhận forwarded headers từ Ca
 
 ## 4. Cập nhật và khởi động
 
-Đóng các cửa sổ Backend, Admin và Caddy cũ bằng Ctrl+C. Sau khi pull mã mới, mở PowerShell tại thư mục gốc.
+Dùng Ctrl+C để dừng Backend và Admin cũ. Có thể giữ Caddy chạy nếu `Caddyfile` không thay đổi. Sau khi pull mã mới, mở PowerShell tại thư mục gốc.
 
 Trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần cho tài khoản Windows hiện tại**:
 
@@ -84,9 +84,16 @@ Script sẽ:
 1. Cập nhật các biến còn thiếu trong `.env` và giữ nguyên bí mật.
 2. Build Admin (`npm run build:admin`) và Shop (`npm run build:shop`).
 3. Kiểm tra static build Admin đã tồn tại.
-4. Kiểm tra các port 80, 443, 8000, 12345 trước khi mở tiến trình; nếu đang bị chiếm thì dừng với thông báo PID để tránh tạo bản chạy trùng.
-5. Validate Caddyfile.
-6. Mở Backend, Admin static server và Caddy trong ba cửa sổ PowerShell.
+4. Kiểm tra hai cổng 8000 và 12345 trước khi mở tiến trình; nếu đang bị chiếm thì dừng với thông báo PID để tránh tạo bản chạy trùng.
+5. Mở Backend và Admin static server trong hai cửa sổ PowerShell.
+
+Nếu Caddy chưa chạy, tại thư mục gốc chứa `Caddyfile`, đợi script hoàn tất rồi chạy.
+
+```powershell
+caddy run
+```
+
+Caddy tự đọc `Caddyfile` và phục vụ Shop từ `./web/dist-shop`. Giữ cửa sổ này mở. Khi thay đổi `Caddyfile`, dừng Caddy bằng Ctrl+C rồi chạy lại `caddy run`.
 
 Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không chạy `npm run dev:admin` trong cấu hình public production.
 
@@ -148,7 +155,7 @@ Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/4
 
 ## 8. Logs, health và backup
 
-- `start.ps1` mở ba cửa sổ riêng. Xem yêu cầu API trong **BookHub - Backend API**. Hai cửa sổ **BookHub - Admin** và **BookHub - Caddy HTTPS** phục vụ giao diện quản trị và HTTPS.
+- `start.ps1` mở hai cửa sổ riêng. Xem yêu cầu API trong **BookHub - Backend API**. Xem log Admin trong **BookHub - Admin** và log HTTPS trong cửa sổ chạy `caddy run`.
 - Để kiểm tra, chạy `Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/live` trong PowerShell khác. Cửa sổ backend sẽ in một dòng có `request_id`, `method=GET`, `path=/api/v1/health/live`, `status=200` và `duration_ms`. Với đường dẫn động, log hiển thị mẫu như `/api/v1/online-orders/{order_code}`.
 - Backend log xoay vòng tại `logs/bookhub-api-<pid>.log`, không ghi body, cookie, token hay query string.
 - `/api/v1/health/live` kiểm tra tiến trình; `/api/v1/health/ready` kiểm tra SQL và kho session/rate-limit.
