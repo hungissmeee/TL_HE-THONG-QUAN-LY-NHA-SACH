@@ -94,7 +94,7 @@ class PhieuNhapRepository:
                     ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
                 ) A
                 WHERE V.IS_DELETED = 0
-                ORDER BY V.TENSP, V.MASP
+                ORDER BY dbo.fn_KhoaSapXepTuNhien(V.TENSP) COLLATE Vietnamese_CI_AS, V.MASP
             """)
             keys = (
                 "masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn",
@@ -186,7 +186,7 @@ class PhieuNhapRepository:
                     ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
                 ) A
                 WHERE CT.MAPN = ?
-                ORDER BY CT.TENSP, CT.MASP;
+                ORDER BY dbo.fn_KhoaSapXepTuNhien(CT.TENSP) COLLATE Vietnamese_CI_AS, CT.MASP;
             """, str(import_code))
             keys = (
                 "masp", "tensp", "dvt", "quantity", "price", "vat",

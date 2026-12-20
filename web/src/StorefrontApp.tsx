@@ -1,5 +1,5 @@
 import { ShopHomeBanner } from "./ShopHomeBanner";
-import { ShopBookVote } from "./ShopBookVote";
+import { Cover, ShopBookVote } from "./ShopBookVote";
 import { VoucherShelf, usePublicVouchers } from "./VoucherShelf";
 import { QuantityInput } from "./QuantityInput";
 import { useLatestRequest } from "./useLatestRequest";
@@ -22,10 +22,11 @@ type Product = {
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
   isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
-  category_name?:string|null; volume_count?:number; max_price?:number|string;
+  category_name?:string|null; group_size?:number; max_price?:number|string;
 };
+type Variant = Pick<Product,"name"|"product_code"|"url"|"price"|"stock_quantity"|"image_url"> & {is_book:boolean};
 type ProductDetail = Omit<Product,"authors"> & {
-  volumes?:{number:number;product_code:string;url:string;price:number|string;stock_quantity:number}[];
+  group?:{name:string;description:string|null;items:Variant[]}|null;
   description:string|null; isbn:string|null; publication_year:number|null;
   authors:string[]; genres:string[]; images:{url:string;alt:string|null;is_primary:boolean}[];
 };
@@ -526,19 +527,21 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
 function ProductCard({product}:{product:Product}){
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
-  const series=Boolean(product.volume_count);
-  const typeLabel=series ? "Bộ "+product.volume_count+" tập" : product.product_type||"Chưa phân loại";
+  const grouped=Boolean(product.group_size);
+  const typeLabel=grouped ? product.group_size+" lựa chọn" : product.product_type||"Chưa phân loại";
   const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
   const supportingText=isBook
     ? [authorsText,product.publisher].filter(Boolean).join(" · ")
     : [product.brand,product.brand_origin,product.unit].filter(Boolean).join(" · ");
   const metadataText=isBook
-    ? [product.category_name,product.genre_names,!series&&product.publication_year?("Năm XB "+product.publication_year):null,!series&&product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
+    ? [product.category_name,product.genre_names,!grouped&&product.publication_year?("Năm XB "+product.publication_year):null,!grouped&&product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
-  return <a className="book-card product-card" href={key} aria-label={series?product.name+" · "+typeLabel:product.name}>
+  return <a className="book-card product-card" href={key} aria-label={grouped?product.name+" · "+typeLabel:product.name}>
     <div className="book-cover">
-      <img src={productImageUrl(product.product_code,product.image_url)} alt=""
-        loading="lazy" onError={handleProductImageError}/>
+      {isBook
+        ? <Cover book={{code:product.product_code,name:product.name,image:product.image_url}}/>
+        : <img src={productImageUrl(product.product_code,product.image_url)} alt=""
+            loading="lazy" onError={handleProductImageError}/>}
       <span className="product-type-tag">{typeLabel}</span>
     </div>
     <div className="book-card-body">
@@ -546,11 +549,11 @@ function ProductCard({product}:{product:Product}){
       <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
       <strong className="book-price">
-        {series&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}{series&&" / tập"}
+        {grouped&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}
       </strong>
       <div className="book-card-actions">
         <span className={product.stock_quantity>0?"in-stock":"out-stock"}>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
-        <span className="book-detail-link">{series?"Chọn tập":"Chi tiết"} <ChevronRight size={15}/></span>
+        <span className="book-detail-link">{grouped?"Xem nhóm":"Chi tiết"} <ChevronRight size={15}/></span>
       </div>
     </div>
   </a>;
@@ -768,7 +771,8 @@ function StorefrontApp(){
     pathname==="/account"?"account":pathname==="/account/addresses"?"addresses":
     pathname==="/orders"?"orders":pathname==="/orders/lookup"?"lookup":pathname==="/payment-result"?"payment":
     pathname.startsWith("/products/")?"product":pathname.startsWith("/orders/")?"order":"not-found";
-  const productKey=page==="product"?pathname.slice("/products/".length):"";
+  // Sau lần tải đầu, nút phiên bản cập nhật nội dung và địa chỉ ngay trên trang.
+  const initialProductKey=useRef(page==="product"?pathname.slice("/products/".length):"").current;
   const orderKey=page==="order"?pathname.slice("/orders/".length):"";
   const isCatalog=page==="home"||page==="search";
   const [ready,setReady]=useState(false);
@@ -1018,15 +1022,15 @@ function StorefrontApp(){
   useEffect(()=>{
     if(!ready)return;
     let active=true;
-    if(page==="product"&&productKey){
+    if(page==="product"&&initialProductKey){
       setLoading(true);
-      api<{item:ProductDetail}>("/products/"+encodeURIComponent(productKey))
+      api<{item:ProductDetail}>("/products/"+encodeURIComponent(initialProductKey))
         .then(result=>{if(active){setDetail(result.item);setDetailQuantity(1);setActiveImage(0);}})
         .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tìm thấy sản phẩm.");})
         .finally(()=>{if(active)setLoading(false);});
     }
     return()=>{active=false;};
-  },[ready,page,productKey]);
+  },[ready,page,initialProductKey]);
   useEffect(()=>{
     if(!ready)return;
     let active=true;
@@ -1127,6 +1131,17 @@ function StorefrontApp(){
     setSelectedAddressRequiresUpdate(address.requires_update);
     setCheckout(old=>({...old,receiver_name:address.full_name,receiver_phone:address.phone,
       address_detail:address.address_detail}));
+  }
+  async function selectVariant(variant:Variant){
+    if(busy||loading||variant.product_code===detail?.product_code)return;
+    setLoading(true);setError("");setNotice("");
+    try{
+      const {item}=await api<{item:ProductDetail}>(variant.url);
+      window.history.replaceState(window.history.state,"",item.url);
+      setDetail(item);setDetailQuantity(1);setActiveImage(0);
+    }catch(reason){
+      setError(reason instanceof Error?reason.message:"Không thể tải phiên bản này.");
+    }finally{setLoading(false);}
   }
   async function addToCart(code:string,quantity:number){
     setBusy(true);setError("");setNotice("");
@@ -1531,8 +1546,10 @@ function StorefrontApp(){
           <div className="product-detail-layout">
             <div className="product-gallery">
               <div className="product-main-image">
-                <img src={detailImageUrl} alt={selectedProductImage?.alt||detail.name}
-                  onError={handleProductImageError}/>
+                {detailIsBook
+                  ? <Cover key={detail.product_code+detailImageUrl} alt={selectedProductImage?.alt||detail.name}
+                      book={{code:detail.product_code,name:detail.name,image:detailImageUrl}}/>
+                  : <img src={detailImageUrl} alt={selectedProductImage?.alt||detail.name} onError={handleProductImageError}/>}
               </div>
               {detail.images.length>1&&<div className="product-thumbnails">{detail.images.map((im,i)=>
                 <button type="button" className={activeImage===i?"active":""} key={im.url+i} onClick={()=>setActiveImage(i)}>
@@ -1540,18 +1557,25 @@ function StorefrontApp(){
                 </button>)}</div>}
             </div>
             <div className="product-detail-info">
-              <div className="product-detail-type">{detail.product_type||"Chưa phân loại"}</div>
-              <h1>{detail.name}</h1>
+              <div className="product-detail-type">{detail.group?.name||detail.product_type||"Chưa phân loại"}</div>
+              <h1 aria-live="polite">{detail.name}</h1>
               {detailIsBook&&<p className="product-authors">{detail.authors.join(", ")||detail.publisher||"Thông tin tác giả đang cập nhật"}</p>}
               {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
-              {detail.volumes&&detail.volumes.length>1&&<label className="product-volumes">
-                Chọn tập ({detail.volumes.length} tập)
-                <select value={detail.url} disabled={busy} onChange={e=>go(e.target.value)}>
-                  {detail.volumes.map(volume=><option key={volume.product_code} value={volume.url}>
-                    Tập {volume.number} · {money(volume.price)}{volume.stock_quantity<=0?" · Hết hàng":""}
-                  </option>)}
-                </select>
-              </label>}
+              {detail.group&&<div className="product-options" role="group" aria-label="Phiên bản" aria-busy={loading}>
+                <span>Phiên bản</span>
+                <div className="product-variants">
+                  {detail.group.items.map(item=><button type="button" key={item.product_code}
+                    aria-pressed={item.product_code===detail.product_code} disabled={busy||loading}
+                    title={item.name+" · "+money(item.price)} onClick={()=>void selectVariant(item)}>
+                    {item.is_book
+                      ? <Cover book={{code:item.product_code,name:item.name,image:item.image_url}}/>
+                      : <img src={productImageUrl(item.product_code,item.image_url)} alt="" loading="lazy"
+                          onError={handleProductImageError}/>}
+                    <span>{item.name}{item.stock_quantity<=0&&<small>Hết hàng</small>}</span>
+                    {item.product_code===detail.product_code&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
+                  </button>)}
+                </div>
+              </div>}
               <strong className="product-detail-price">{money(detail.price)}</strong>
               <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · "+detail.stock_quantity+" sản phẩm":"Tạm hết hàng"}</span>
               {inCart>0&&<a className="shop-text-button" href="/cart">Đã có {inCart} trong giỏ · Xem giỏ hàng <ChevronRight size={15}/></a>}
@@ -1559,12 +1583,15 @@ function StorefrontApp(){
               {addLimit>0?<div className="product-purchase-row">
                 <div className="product-detail-quantity"><span>Số lượng</span>
                   <QuantityInput label="Số lượng sản phẩm" value={quantityToAdd} max={addLimit}
-                    disabled={busy} onChange={setDetailQuantity}/>
+                    disabled={busy||loading} onChange={setDetailQuantity}/>
                 </div>
-                <button type="button" className="shop-button shop-button-primary product-add-button" disabled={busy||!cart}
+                <button type="button" className="shop-button shop-button-primary product-add-button" disabled={busy||loading||!cart}
                   onClick={()=>addToCart(detail.product_code,quantityToAdd)}><ShoppingCart size={18}/> {busy?"Đang thêm...":"Thêm vào giỏ hàng"}</button>
               </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm hết số hàng còn lại vào giỏ.</p>}
-              <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>
+              {detail.group
+                ? detail.group.description&&<section className="group-description"><h2>Mô tả nhóm</h2>
+                    <p className="product-description">{detail.group.description}</p></section>
+                : <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>}
               <dl className="product-meta">
                 {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}
                 {detailIsBook&&detail.isbn&&<div><dt>ISBN</dt><dd>{detail.isbn}</dd></div>}

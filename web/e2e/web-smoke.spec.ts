@@ -2509,7 +2509,7 @@ test("voucher report shows gross losses and flags missing costs without a false 
 test("book vote management allows six books, previews byes and confirms the next round without voting",async({page})=>{
   await mockManagerSession(page);
   await page.route("**/api/v1/auth/me",route=>route.fulfill({json:{...manager,permissions:["home","book_vote"]}}));
-  const books = Array.from({length:6},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i,volume_count:i===0?12:null}));
+  const books = Array.from({length:6},(_,i)=>({code:"BC"+i,name:"Sách "+i,votes:i,group_size:i===0?12:null}));
   const first = [[0,1],[2],[3,4],[5]].map((ids,i)=>({
     slot:i+1,books:ids.map(n=>books[n]),winner:ids.length===1?books[ids[0]].code:null,
   }));
@@ -2531,7 +2531,7 @@ test("book vote management allows six books, previews byes and confirms the next
   await page.goto("/");
   await page.getByRole("button",{name:"Bình chọn sách"}).click();
   await page.getByLabel("Tên hiển thị trên Shop").fill(game.title);
-  await expect(page.locator(".bv-catalog button").first()).toContainText("Bộ 12 tập · BC0");
+  await expect(page.locator(".bv-catalog button").first()).toContainText("Nhóm 12 sách · BC0");
   const submit=page.getByRole("button",{name:"Mở bình chọn trên Shop"});
   for(let i=0;i<6;i++){
     await page.locator(".bv-catalog button").nth(i).click();
@@ -2544,4 +2544,71 @@ test("book vote management allows six books, previews byes and confirms the next
   await page.getByRole("button",{name:"Chuyển vòng tiếp theo"}).click();
   await page.getByRole("button",{name:"Xác nhận chốt vòng"}).click();
   await expect(page.getByText(/Bán kết ·/)).toBeVisible();
+});
+
+test("product groups support manual cover, changes and dissolution without deleting items", async ({page})=>{
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  const path = "/api/v1/products/groups";
+  const products = ["Bút đỏ","Bút xanh","Bút tím","Bút đen"].map((name,i)=>({
+    code:"SP00"+(i+1),name,visible:i!==2,deleted:false,group:i===3?5:null as number|null,
+  }));
+  const groups = [{id:5,name:"Nhóm khác",description:"",revision:1}];
+  const writes:string[] = [];
+  await page.route("**"+path+"/catalog",route=>route.fulfill({json:{products,groups}}));
+  await page.route(url=>[path,path+"/6"].includes(url.pathname),async route=>{
+    const request=route.request();
+    const method=request.method();
+    if(method==="DELETE"){
+      expect(request.url()).toContain("/6?revision=2");
+      groups.pop();
+    }else{
+      const data=request.postDataJSON();
+      if (method==="POST"){
+        expect(data).toEqual({name:"Bút màu",description:"Mô tả chung",products:["SP002","SP001","SP003"],revision:0});
+        groups.push({id:6,name:data.name,description:data.description,revision:1});
+        [products[0],products[1]]=[products[1],products[0]];
+        products.slice(0,3).forEach(p=>p.group=6);
+      }else{
+        expect(method).toBe("PUT");
+        expect(data).toEqual({name:"Bút viết",description:"Mô tả mới",products:["SP002","SP003"],revision:1});
+        groups[1]={id:6,name:data.name,description:data.description,revision:2};
+        products[1].group=null;
+      }
+    }
+    writes.push(method);
+    return route.fulfill({json:{id:6}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  const open = page.getByRole("button",{name:"Nhóm sản phẩm",exact:true});
+  const dialog = page.getByRole("dialog",{name:"Nhóm sản phẩm"});
+  await open.click();
+  await expect(dialog.getByText("Bút đen")).toHaveCount(0);
+  await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút màu");
+  await dialog.getByLabel("Mô tả nhóm").fill("Mô tả chung");
+  const search=dialog.getByRole("searchbox");
+  await search.fill("but do");
+  await dialog.getByRole("button",{name:/Bút đỏ/}).click();
+  await search.clear();
+  await search.fill("but");
+  await dialog.getByRole("button",{name:"Thêm cả 2 kết quả"}).click();
+  await dialog.getByRole("button",{name:"Đặt làm đại diện Bút xanh"}).click();
+  await expect(dialog.getByText("SP002 · Đại diện")).toBeVisible();
+  await dialog.getByRole("button",{name:"Tạo nhóm"}).click();
+  await expect(dialog).toBeHidden();
+  await open.click();
+  await dialog.getByRole("combobox").selectOption("6");
+  await expect(dialog.getByLabel("Mô tả nhóm")).toHaveValue("Mô tả chung");
+  await dialog.getByLabel("Mô tả nhóm").fill("Mô tả mới");
+  await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút viết");
+  await dialog.getByRole("button",{name:"Bỏ Bút đỏ"}).click();
+  await dialog.getByRole("button",{name:"Lưu thay đổi"}).click();
+  await expect(dialog).toBeHidden();
+  await open.click();
+  await dialog.getByRole("combobox").selectOption("6");
+  page.once("dialog",alert=>alert.accept());
+  await dialog.getByRole("button",{name:"Giải tán nhóm"}).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toEqual(["POST","PUT","DELETE"]);
 });

@@ -303,7 +303,7 @@ class ReturnRepository:
             FROM dbo.SAN_PHAM SP
             INNER JOIN @Codes C ON C.MASP = SP.MASP
             WHERE ISNULL(SP.IS_DELETED, 0) = 1
-            ORDER BY SP.TENSP, SP.MASP;
+            ORDER BY dbo.fn_KhoaSapXepTuNhien(SP.TENSP) COLLATE Vietnamese_CI_AS, SP.MASP;
         """, (codes_json,))
         return [
             {

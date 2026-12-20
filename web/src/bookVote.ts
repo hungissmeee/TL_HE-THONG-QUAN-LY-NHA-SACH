@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type Book = {code: string; name: string; author?: string | null; volume_count?: number | null};
+export type Book = {code: string; name: string; author?: string | null; group_size?: number | null};
 export type Candidate = Book & {image: string | null; url: string | null; votes: number; chosen: boolean};
 export type Match = {slot: number; books: Candidate[]; winner: string | null};
 export type Game = {

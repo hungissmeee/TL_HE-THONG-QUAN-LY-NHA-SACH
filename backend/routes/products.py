@@ -6,12 +6,14 @@ import logging
 import re
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, UploadFile
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend import product_groups
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.product_urls import build_product_url
 from backend.routes.common import require_page, service_error
@@ -193,6 +195,36 @@ def product_permissions(context: AuthenticatedContext = Depends(get_authenticate
     except Exception as exc:
         logger.exception("Không thể đọc quyền sản phẩm")
         raise service_error(exc) from exc
+
+
+GroupId = Annotated[int, PathParam(gt=0, le=2147483647)]
+
+
+def _group_db(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    require_page(context, "products")
+    if not _service(context).get_permissions()["can_edit"]:
+        raise HTTPException(403, "Bạn không có quyền quản lý nhóm sản phẩm.")
+    return context.db.get_connection()
+
+
+@router.get("/groups/catalog")
+def list_groups(db=Depends(_group_db)):
+    return product_groups.catalog(db)
+
+
+@router.post("/groups", status_code=201)
+def create_group(payload: product_groups.GroupWrite, db=Depends(_group_db)):
+    return product_groups.save(db, payload)
+
+
+@router.put("/groups/{group_id}")
+def update_group(group_id: GroupId, payload: product_groups.GroupWrite, db=Depends(_group_db)):
+    return product_groups.save(db, payload, group_id)
+
+
+@router.delete("/groups/{group_id}")
+def delete_group(group_id: GroupId, revision: int = Query(gt=0, le=2147483647), db=Depends(_group_db)):
+    return product_groups.dissolve(db, group_id, revision)
 
 
 @router.get("/next-code")

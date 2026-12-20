@@ -92,11 +92,11 @@ def stock_overview(
             ), PageItems AS (
                 SELECT * FROM Stock
                 WHERE CASE WHEN AVAILABLE > 0 THEN 'low' ELSE 'out' END = ?
-                ORDER BY AVAILABLE, TENSP, MASP OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+                ORDER BY AVAILABLE, dbo.fn_KhoaSapXepTuNhien(TENSP) COLLATE Vietnamese_CI_AS, MASP OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
             )
             SELECT T.LOW_COUNT, T.OUT_COUNT, P.MASP, P.TENSP, P.DVT, P.SLTON, P.AVAILABLE
             FROM Totals T LEFT JOIN PageItems P ON 1=1
-            ORDER BY P.AVAILABLE, P.TENSP, P.MASP;
+            ORDER BY P.AVAILABLE, dbo.fn_KhoaSapXepTuNhien(P.TENSP) COLLATE Vietnamese_CI_AS, P.MASP;
         """, LOW_STOCK, group, offset, limit)
         rows = cursor.fetchall()
         return {

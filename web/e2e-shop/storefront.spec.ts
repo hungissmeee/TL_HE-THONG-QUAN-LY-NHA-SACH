@@ -1968,36 +1968,59 @@ test("book bracket separates covers and traces only confirmed winners, including
   await expect(tree.locator(".side-A .poll-win-line")).toHaveCount(3);
 });
 
-test("book series shows one cover and adds the selected volume at its own price", async ({page}) => {
+test("a manual group shows one card and adds the chosen product at its own price", async ({page}) => {
   await mockApi(page);
   await page.setViewportSize({width:375,height:812});
-  const series = {...product, product_code:"SP001", name:"Cecilia & Lawrence", url:"/products/cecilia-sp001",
-    price:40000, max_price:50000, volume_count:2};
-  const volumes = [
-    {number:1, product_code:"SP001", url:series.url, price:40000, stock_quantity:0},
-    {number:10, product_code:"SP010", url:"/products/cecilia-sp010", price:50000, stock_quantity:3},
-  ];
-  await page.route("**/api/v1/storefront/products?*", route => route.fulfill({json:{items:[series]}}));
-  for (const volume of volumes) {
-    await page.route("**/api/v1/storefront"+volume.url, route => route.fulfill({
-      json:{item:{...detail, ...volume, name:series.name+" - Tập "+volume.number, volumes}},
-    }));
+  const cardData = {...product, product_code:"SP001", name:"YuruCamp", url:"/products/tu-sach-sp001",
+    price:40000, max_price:50000, group_size:2};
+  const group = {name:cardData.name, description:"Cùng nhau khám phá những buổi cắm trại.", items:[
+    {name:"YuruCamp - Tập 1", is_book:true, image_url:null, product_code:"SP001", url:"/products/cecilia-sp001", price:40000, stock_quantity:0},
+    {name:"YuruCamp - Tập 2", is_book:true, image_url:"/assets/products/second.webp", product_code:"SP010", url:"/products/hoa-co-sp010", price:50000, stock_quantity:3},
+  ]};
+  await page.route("**/api/v1/storefront/products?*", route => route.fulfill({json:{items:[cardData]}}));
+  for (const item of group.items) {
+    const respond = (route:import("@playwright/test").Route) => route.fulfill({json:{item:{...detail,...item,group}}});
+    await page.route("**/api/v1/storefront"+item.url, respond);
+    if (item.product_code===cardData.product_code) await page.route("**/api/v1/storefront"+cardData.url, respond);
   }
+  await page.route("**/assets/products/*.webp", route=>route.fulfill({
+    contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"><rect width="30" height="40" fill="maroon"/></svg>',
+  }));
   await page.goto("/?type=book");
-  const card = page.getByRole("link",{name:"Cecilia & Lawrence · Bộ 2 tập"});
+  const card = page.getByRole("link",{name:"YuruCamp · 2 lựa chọn"});
   await expect(card.locator("img")).toHaveAttribute("src","/assets/products/SP001.webp");
   await expect(card).toContainText("Từ 40.000");
   await card.click();
-  const select = page.getByRole("combobox",{name:/Chọn tập/});
-  await expect(select).toHaveValue(series.url);
+  const picker = page.getByRole("group",{name:"Phiên bản"});
+  await expect(picker.getByRole("button")).toHaveCount(2);
+  const first=picker.getByRole("button",{name:/YuruCamp - Tập 1/});
+  const second=picker.getByRole("button",{name:"YuruCamp - Tập 2"});
+  await expect(first).toHaveAttribute("aria-pressed","true");
+  await expect(second.locator("img")).toHaveAttribute("src","/assets/products/second.webp");
   await expect(page.getByText("Tạm hết hàng")).toBeVisible();
-  await select.selectOption(volumes[1].url);
-  await expect(select).toHaveValue(volumes[1].url);
-  await expect(page.locator(".product-detail-info h1")).toContainText("Tập 10");
+  await expect(page.locator(".product-description")).toHaveText(group.description);
+  await expect(page.getByText(detail.description)).toHaveCount(0);
+  await second.click();
+  await expect(second).toHaveAttribute("aria-pressed","true");
+  await expect(page).toHaveURL(new RegExp(group.items[1].url+"$"));
+  await expect(page.locator(".product-detail-info h1")).toHaveText("YuruCamp - Tập 2");
+  await expect(page.locator(".product-description")).toHaveText(group.description);
+  await expect(page.getByText(detail.description)).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.locator(".product-detail-price")).toContainText("50.000");
   const request = page.waitForRequest("**/api/v1/storefront/cart/items");
   await page.getByRole("button",{name:"Thêm vào giỏ hàng"}).click();
   expect((await request).postDataJSON()).toEqual({product_code:"SP010",quantity:1});
+});
+
+test("an empty group description never falls back to a member description", async ({page})=>{
+  await mockApi(page);
+  const group={name:"Bút gel",description:null,items:[{...otherProduct,is_book:false}]};
+  await page.route("**/api/v1/storefront"+otherProduct.url,route=>route.fulfill({json:{item:{...otherDetail,group}}}));
+  await page.goto(otherProduct.url);
+  await expect(page.getByRole("group",{name:"Phiên bản"})).toBeVisible();
+  await expect(page.locator(".product-description")).toHaveCount(0);
+  await expect(page.getByText(otherDetail.description)).toHaveCount(0);
 });
 
 test("book vote banner rotates only while open and links to a matching Vietnamese heading", async ({page}) => {

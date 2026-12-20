@@ -167,7 +167,7 @@ class KhuyenMaiRepository:
                      WHERE T.MASP=V.MASP FOR JSON PATH)
                 FROM dbo.vw_ThongTinSanPham V
                 WHERE V.IS_DELETED=0 AND V.HIEN_THI_ONLINE=1 AND V.GIABAN>0
-                ORDER BY V.TENSP,V.MASP;
+                ORDER BY dbo.fn_KhoaSapXepTuNhien(V.TENSP) COLLATE Vietnamese_CI_AS,V.MASP;
             """)
             return [{
                 "code": r[0], "name": r[1], "price": r[2], "cost": r[3], "barcode": r[4], "isbn": r[5],

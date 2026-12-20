@@ -1,0 +1,22 @@
+.product-groups label textarea { font-weight:400 }
+.product-groups section { min-width:0; font-size:14px; color:var(--text) }
+.product-groups p { color:var(--text-secondary); font-size:13px; margin:8px 0 }
+.group-heading { min-height:22px; display:flex; gap:6px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:6px }
+.group-add-matches { padding:0; border:0; background:none; color:var(--primary); font-weight:600; font-size:13px }
+.group-add-matches:hover { text-decoration:underline }
+.product-groups .group-help { min-height:39px; margin:0; display:flex; align-items:center }
+.group-cover { box-shadow:inset 3px 0 var(--primary) }
+.group-choice.group-cover small, .group-cover button:disabled:first-of-type { color:var(--primary); opacity:1 }
+.group-products { border:1px solid var(--border); border-radius:8px; margin-top:10px; overflow:auto; max-height:min(42vh,400px) }
+.group-products>p { padding:10px }
+.group-choice {
+  width:100%; display:flex; align-items:center; gap:6px; padding:10px 8px;
+  background:var(--surface); text-align:left; border:0; color:inherit; border-bottom:1px solid var(--border)
+}
+.group-choice>span { flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.4 }
+.group-choice small { display:block; color:var(--muted); margin-top:3px }
+.group-choice[aria-pressed=true],button.group-choice:hover { background:var(--surface-raised); color:var(--primary) }
+.group-choice .icon-button { width:27px; height:32px; padding:2px }
+.group-choice button:disabled { opacity:.45 }
+.product-groups [role=alert] { color:#bd2525 }
+@media(max-width:760px){.group-products { max-height:26vh }.product-groups .form-grid {grid-template-columns:minmax(0,1fr)}}

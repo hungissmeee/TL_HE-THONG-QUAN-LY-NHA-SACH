@@ -5,7 +5,7 @@ import json
 from collections.abc import Iterable
 from decimal import Decimal
 
-from backend.book_series import BOOK_SERIES
+from backend.product_groups import SHOP_GROUPS
 from backend.product_urls import build_product_url
 
 
@@ -101,15 +101,18 @@ def cart_payload(cursor, cart_id: int) -> dict:
             {_AUTHOR_NAMES} AS AUTHORS,
             {_GENRE_NAMES} AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, DMS.TENDMS
+            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_NGAN END,
+            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_CHI_TIET ELSE N.MO_TA END, DMS.TENDMS
         FROM dbo.CHI_TIET_GIO_HANG CT
         INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+        LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
+        LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
         {_ACTIVE_HOLDS}
         WHERE CT.MAGH = ?
-        ORDER BY SP.TENSP;
+        ORDER BY dbo.fn_KhoaSapXepTuNhien(SP.TENSP) COLLATE Vietnamese_CI_AS, SP.MASP;
     """, cart_id)
     items = []
     total = Decimal("0")
@@ -159,11 +162,11 @@ def _counts(rows) -> list[dict]:
 
 def list_genres(cursor) -> dict:
     cursor.execute(f"""
-        WITH {BOOK_SERIES}
+        WITH {SHOP_GROUPS}
         SELECT
             TL.MATL,
             TL.TENTL,
-            COUNT(DISTINCT COALESCE(B.BIA, SP.MASP)) AS PRODUCT_COUNT
+            COUNT(DISTINCT COALESCE(B.DAI_DIEN, SP.MASP)) AS PRODUCT_COUNT
         FROM dbo.THE_LOAI TL
         LEFT JOIN dbo.THUOC_TL TTL
             ON TTL.MATL = TL.MATL
@@ -171,7 +174,7 @@ def list_genres(cursor) -> dict:
             ON SP.MASP = TTL.MASP
            AND SP.IS_DELETED = 0
            AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
-        LEFT JOIN BookSeries B ON B.MASP = SP.MASP
+        LEFT JOIN ProductGroups B ON B.MASP = SP.MASP
         WHERE ISNULL(TL.IS_DELETED, 0) = 0
         GROUP BY TL.MATL, TL.TENTL
         ORDER BY TL.TENTL, TL.MATL;
@@ -179,15 +182,15 @@ def list_genres(cursor) -> dict:
     genres = _counts(cursor.fetchall())
 
     cursor.execute(f"""
-        WITH {BOOK_SERIES}
+        WITH {SHOP_GROUPS}
         SELECT
             CASE WHEN S.MASP IS NOT NULL THEN 'book' ELSE 'other' END AS PRODUCT_TYPE,
             CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END AS TYPE_NAME,
-            COUNT_BIG(DISTINCT COALESCE(B.BIA, SP.MASP)) AS PRODUCT_COUNT
+            COUNT_BIG(DISTINCT COALESCE(B.DAI_DIEN, SP.MASP)) AS PRODUCT_COUNT
         FROM dbo.SAN_PHAM SP
         LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
         LEFT JOIN dbo.SAN_PHAM_KHAC SPK ON SPK.MASP = SP.MASP
-        LEFT JOIN BookSeries B ON B.MASP = SP.MASP
+        LEFT JOIN ProductGroups B ON B.MASP = SP.MASP
         WHERE SP.IS_DELETED = 0
           AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
           AND (S.MASP IS NOT NULL OR SPK.MASP IS NOT NULL)
@@ -200,19 +203,21 @@ def list_genres(cursor) -> dict:
 
 
 def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) -> dict:
+    # Sắp xếp toàn danh mục trước OFFSET. MASP phân định các tên có cùng khóa số.
+    name_order = "dbo.fn_KhoaSapXepTuNhien(COALESCE(C.TENNHOM, SP.TENSP)) COLLATE Vietnamese_CI_AS, SP.MASP"
     order_by = {
-        "newest": "C.CAP_NHAT DESC, SP.MASP",
-        "price_asc": "C.GIA ASC, SP.MASP",
-        "price_desc": "C.GIA DESC, SP.MASP",
-        "name": "COALESCE(C.TEN_BO, SP.TENSP) ASC, SP.MASP",
+        "newest": "C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP",
+        "price_asc": f"C.GIA ASC, {name_order}",
+        "price_desc": f"C.GIA DESC, {name_order}",
+        "name": name_order,
     }[sort]
     search_term = keyword.strip()
-    # Một tập khớp từ khóa cũng trả về cả bộ. Giá và tồn khi mua vẫn theo mã từng tập.
+    # Tìm theo nhóm hoặc thành viên. Khi mua, giá và tồn vẫn theo đúng mã sản phẩm.
     cursor.execute(f"""
-        WITH {BOOK_SERIES}, Inventory AS (
-            SELECT COALESCE(B.BIA, SP.MASP) AS BIA, B.TEN_BO, SP.GIABAN, SP.NGAY_CAP_NHAT_WEB,
+        WITH {SHOP_GROUPS}, Inventory AS (
+            SELECT COALESCE(B.DAI_DIEN, SP.MASP) AS DAI_DIEN, B.TENNHOM, B.SO_SP, SP.GIABAN, SP.NGAY_CAP_NHAT_WEB,
                    CASE WHEN {_AVAILABLE} > 0 THEN {_AVAILABLE} ELSE 0 END AS SL_KHA_DUNG,
-                   CASE WHEN (? = N'' OR SP.TENSP LIKE N'%' + ? + N'%'
+                   CASE WHEN (? = N'' OR CONCAT(SP.TENSP, N' ', B.TENNHOM) LIKE N'%' + ? + N'%'
                        OR SP.MASP LIKE N'%' + ? + N'%'
                        OR S.ISBN LIKE N'%' + ? + N'%'
                        OR EXISTS (
@@ -233,15 +238,15 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
             FROM dbo.SAN_PHAM SP
             {_PRODUCT_JOINS}
             {_ACTIVE_HOLDS}
-            LEFT JOIN BookSeries B ON B.MASP = SP.MASP
+            LEFT JOIN ProductGroups B ON B.MASP = SP.MASP
             WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
         ), Cards AS (
-            SELECT BIA, MAX(TEN_BO) AS TEN_BO, COUNT(*) AS SO_TAP, MAX(NGAY_CAP_NHAT_WEB) AS CAP_NHAT,
+            SELECT DAI_DIEN, MAX(TENNHOM) AS TENNHOM, MAX(SO_SP) AS SO_SP, MAX(NGAY_CAP_NHAT_WEB) AS CAP_NHAT,
                    MIN(GIABAN) AS GIA, MAX(GIABAN) AS GIA_CAO_NHAT, SUM(CONVERT(bigint, SL_KHA_DUNG)) AS SL_KHA_DUNG
-            FROM Inventory GROUP BY BIA HAVING MAX(KHOP) = 1
+            FROM Inventory GROUP BY DAI_DIEN HAVING MAX(KHOP) = 1
         )
         SELECT
-            SP.MASP, COALESCE(C.TEN_BO, SP.TENSP), SP.MO_TA_NGAN,
+            SP.MASP, COALESCE(C.TENNHOM, SP.TENSP), CASE WHEN C.SO_SP IS NULL THEN SP.MO_TA_NGAN END,
             C.GIA, SP.VAT,
             C.SL_KHA_DUNG,
             A.URL_ANH, NXB.TENNXB,
@@ -254,8 +259,8 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
             S.ISBN,
             S.NAMXB,
             {_GENRE_NAMES} AS THE_LOAI,
-            DMS.TENDMS AS DANH_MUC_SACH, C.SO_TAP, C.GIA_CAO_NHAT
-        FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = C.BIA
+            DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT
+        FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = C.DAI_DIEN
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
@@ -285,7 +290,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
         "publication_year": row[15] if len(row) > 15 else None,
         "genre_names": row[16] if len(row) > 16 else None,
         "category_name": row[17] if len(row) > 17 else None,
-        **({"volume_count": row[18], "max_price": row[19]} if len(row) > 18 and row[18] > 1 else {}),
+        **({"group_size": row[18], "max_price": row[19]} if len(row) > 19 and row[18] is not None else {}),
     } for row in cursor.fetchall()]
     return {
         "items": items,
@@ -303,34 +308,43 @@ def _product_summary(description, *fields):
     return " · ".join(value for value in fields if value) or None
 
 
-def _volumes(cursor, product_code):
+def _group(cursor, product_code, description):
     cursor.execute(f"""
-        WITH {BOOK_SERIES}
-        SELECT B.TAP, SP.MASP, SP.TENSP, SP.GIABAN, {_AVAILABLE} AS SL_KHA_DUNG
-        FROM BookSeries B
+        WITH {SHOP_GROUPS}
+        SELECT B.TENNHOM, SP.MASP, SP.TENSP, SP.GIABAN, {_AVAILABLE} AS SL_KHA_DUNG,
+               A.URL_ANH, S.MASP
+        FROM ProductGroups B
         JOIN dbo.SAN_PHAM SP ON SP.MASP = B.MASP
+        LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
         {_ACTIVE_HOLDS}
-        WHERE B.BIA = (SELECT BIA FROM BookSeries WHERE MASP = ?)
-        ORDER BY B.TAP, SP.MASP;
+        {_PRIMARY_IMAGE}
+        WHERE B.DAI_DIEN = (SELECT DAI_DIEN FROM ProductGroups WHERE MASP = ?)
+        ORDER BY B.THUTU;
     """, product_code)
-    return [
-        {"number": number, "product_code": code, "url": build_product_url(code, name),
-         "price": price, "stock_quantity": max(0, int(stock))}
-        for number, code, name, price, stock in cursor.fetchall()
-    ]
+    rows = cursor.fetchall()
+    if not rows:
+        return None
+    return {"name": rows[0][0], "description": description, "items": [
+        {"name": name, "product_code": code, "url": build_product_url(code, name),
+         "price": price, "stock_quantity": max(0, int(stock)), "image_url": image, "is_book": book is not None}
+        for _, code, name, price, stock, image, book in rows
+    ]}
 
 
 def get_product(cursor, product_code: str) -> dict | None:
     cursor.execute(f"""
         SELECT
-            SP.MASP, SP.TENSP, SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET,
+            SP.MASP, SP.TENSP, CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_NGAN END,
+            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_CHI_TIET ELSE N.MO_TA END,
             SP.DVT, SP.GIABAN, SP.VAT,
             {_AVAILABLE} AS SL_KHA_DUNG,
             S.ISBN, S.NAMXB, NXB.TENNXB,
             SPK.NGAYSX, TH.TENTH, TH.XUATXU,
             {_PRODUCT_TYPE} AS LOAI_SAN_PHAM,
-            DMS.TENDMS AS DANH_MUC_SACH
+            DMS.TENDMS AS DANH_MUC_SACH, M.MANHOM
         FROM dbo.SAN_PHAM SP
+        LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
+        LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_ACTIVE_HOLDS}
@@ -359,18 +373,19 @@ def get_product(cursor, product_code: str) -> dict | None:
         WHERE TTL.MASP = ? ORDER BY TL.TENTL;
     """, row[0])
     genres = [x[0] for x in cursor.fetchall()]
+    grouped = len(row) > 16 and row[16] is not None
     return {
         "product_code": row[0], "name": row[1],
         "url": build_product_url(row[0], row[1]),
-        "short_description": _product_summary(
+        "short_description": None if grouped else _product_summary(
             row[2], row[15] if len(row) > 15 else None, ", ".join(genres), ", ".join(authors), row[10] or row[12],
         ),
-        "description": row[3],
+        "description": None if grouped else row[3],
         "unit": row[4], "price": row[5], "vat": row[6],
         "stock_quantity": max(0, int(row[7])), "isbn": row[8], "publication_year": row[9],
         "publisher": row[10], "manufactured_at": row[11],
         "brand": row[12], "brand_origin": row[13],
         "product_type": row[14], "category_name": row[15] if len(row) > 15 else None,
         "authors": authors, "genres": genres, "images": images,
-        "volumes": _volumes(cursor, row[0]) if row[14] == "Sách" and "tập" in row[1].lower() else [],
+        "group": _group(cursor, row[0], row[3]) if grouped else None,
     }

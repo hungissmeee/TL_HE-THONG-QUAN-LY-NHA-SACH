@@ -129,7 +129,7 @@ class HoaDonRepository:
                     ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
                 ) A
                 WHERE V.IS_DELETED = 0 AND V.SL_KHA_DUNG > 0 AND V.GIABAN > 0
-                ORDER BY V.TENSP, V.MASP
+                ORDER BY dbo.fn_KhoaSapXepTuNhien(V.TENSP) COLLATE Vietnamese_CI_AS, V.MASP
             """)
             keys = (
                 "masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn",

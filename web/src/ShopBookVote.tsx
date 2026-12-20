@@ -3,7 +3,7 @@ import { BookOpen, Check, CircleCheck, Clock3, GitBranch, Heart, Sparkles, Troph
 import { atLocalTime, branches, roundName, useBookVote, type Candidate, type Game, type Match, type RequestApi } from "./bookVote";
 import "./shop-book-vote.css";
 
-export function Cover({book}: {book: Candidate}) {
+export function Cover({book,alt=""}: {book: Pick<Candidate,"code"|"name"|"image">; alt?:string}) {
   const [missing, setMissing] = useState(false);
   const tint = Array.from(book.code).reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
   if (missing || book.image?.endsWith("placeholder.svg")) {
@@ -11,7 +11,7 @@ export function Cover({book}: {book: Candidate}) {
       <BookOpen size={20}/><span>{book.name}</span><i>✦</i>
     </span>;
   }
-  return <img className="poll-cover" alt="" loading="lazy"
+  return <img className="poll-cover" alt={alt} loading="lazy"
     src={book.image || "/assets/products/" + encodeURIComponent(book.code) + ".webp"}
     onError={() => setMissing(true)}/>;
 }

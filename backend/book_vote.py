@@ -4,7 +4,7 @@ import logging
 import os
 from contextlib import closing
 
-from backend.book_series import BOOK_SERIES
+from backend.product_groups import VOTE_GROUPS
 from backend.ghn_orders import transaction
 from backend.online_database import connect_online_database
 from backend.online_time import as_utc
@@ -43,15 +43,15 @@ def read_game(db, customer=None):
         cursor.nextset()
         rounds = {}
         rows = cursor.fetchall()
-        codes = {row[3] for row in rows if "tập" in row[4].lower()}
+        codes = {row[3] for row in rows}
         titles = {}
         if codes:
-            # Giữ tên từng tập cho bảng đấu cũ đã có nhiều tập của cùng bộ.
+            # Giữ tên riêng nếu bảng đấu đã có nhiều sách của cùng một nhóm.
             cursor.execute(f"""
-                WITH {BOOK_SERIES}
-                SELECT B.BIA, MAX(B.TEN_BO)
-                FROM BookSeries B JOIN OPENJSON(?) J ON J.value = B.MASP
-                GROUP BY B.BIA HAVING COUNT(*) = 1 AND MAX(B.MASP) = B.BIA;
+                WITH {VOTE_GROUPS}
+                SELECT B.DAI_DIEN, MAX(B.TENNHOM)
+                FROM ProductGroups B JOIN OPENJSON(?) J ON J.value = B.MASP
+                GROUP BY B.DAI_DIEN HAVING COUNT(*) = 1 AND MAX(B.MASP) = B.DAI_DIEN;
             """, json.dumps(sorted(codes), ensure_ascii=False))
             titles = dict(cursor.fetchall())
         for number, slot, winner, code, name, author, image, active, count, chosen in rows:

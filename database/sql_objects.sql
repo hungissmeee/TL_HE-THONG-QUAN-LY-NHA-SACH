@@ -5623,6 +5623,36 @@ GO
 GRANT EXECUTE ON OBJECT::dbo.sp_DongBoGHN TO rl_OnlineStoreApi, rl_NhanVienKho, rl_QuanLy;
 GO
 
+-- BEGIN PRODUCT_SORT
+-- So sánh từng cụm chữ số theo số chữ số có nghĩa rồi theo giá trị.
+-- Ví dụ "Tập 2" và "Tập 02" cùng khóa, đứng trước "Tập 10".
+CREATE OR ALTER FUNCTION dbo.fn_KhoaSapXepTuNhien(@Ten NVARCHAR(150))
+RETURNS NVARCHAR(400)
+WITH SCHEMABINDING
+AS
+BEGIN
+    IF @Ten IS NULL RETURN NULL;
+    DECLARE @Khoa NVARCHAR(400) = N'', @So NVARCHAR(150), @Dau INT, @DoDai INT;
+    SET @Dau = PATINDEX(N'%[0-9]%', @Ten);
+    WHILE @Dau > 0
+    BEGIN
+        SET @Khoa += LEFT(@Ten, @Dau - 1);
+        SET @Ten = SUBSTRING(@Ten, @Dau, 150);
+        SET @DoDai = PATINDEX(N'%[^0-9]%', @Ten + N'#') - 1;
+        SET @So = LEFT(@Ten, @DoDai);
+        SET @So = SUBSTRING(@So, PATINDEX(N'%[^0]%', @So + N'#'), 150);
+        IF @So = N'' SET @So = N'0';
+        SET @Khoa += RIGHT(N'000' + CONVERT(NVARCHAR(3), LEN(@So)), 3) + @So;
+        SET @Ten = SUBSTRING(@Ten, @DoDai + 1, 150);
+        SET @Dau = PATINDEX(N'%[0-9]%', @Ten);
+    END;
+    RETURN @Khoa + @Ten;
+END;
+GO
+GRANT EXECUTE ON dbo.fn_KhoaSapXepTuNhien TO rl_OnlineStoreApi, rl_QuanLy, rl_NhanVienKho, rl_ThuNgan, rl_KeToan;
+-- END PRODUCT_SORT
+GO
+
 -- BEGIN BOOK_VOTE
 CREATE OR ALTER VIEW dbo.vw_SachBinhChon AS
 SELECT P.MASP, P.TENSP, A.URL_ANH,

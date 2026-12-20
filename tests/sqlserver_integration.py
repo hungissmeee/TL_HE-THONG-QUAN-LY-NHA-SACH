@@ -667,10 +667,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
-    def test_catalog_groups_volumes_before_search_and_paging(self):
+    def test_catalog_groups_only_selected_products_before_search_and_paging(self):
         from backend.storefront_catalog import get_product, list_products
 
-        # Tập 1 hết hàng, tập 3 bị ẩn, tựa trùng tên nhưng khác NXB phải tách riêng.
+        # Tên có số tập không tự tạo nhóm. Thứ tự chọn do nhân viên quyết định.
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             c = db.cursor()
             c.execute("""
@@ -691,17 +691,128 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 return list_products(c, keyword=term, genre=None, product_type="book",
                                      sort="price_asc", limit=1, offset=offset)["items"]
 
+            self.assertEqual([page("VOL", i)[0]["product_code"] for i in range(4)],
+                             ["VOL10", "VOL01", "VOL02", "VOL04"])
+            self.assertIsNone(get_product(c, "VOL01")["group"])
+            c.execute("""
+                REVERT;
+                UPDATE dbo.SAN_PHAM SET MO_TA_NGAN=N'Riêng', MO_TA_CHI_TIET=N'Riêng tập 2' WHERE MASP='VOL02';
+                INSERT dbo.NHOM_SAN_PHAM(TENNHOM, MO_TA) VALUES (N'Tủ sách mẫu',N'Mô tả chung');
+                DECLARE @id int = SCOPE_IDENTITY();
+                INSERT dbo.THANH_VIEN_NHOM (MANHOM, MASP, THUTU) VALUES
+                    (@id,'VOL01',0),(@id,'VOL10',1),(@id,'VOL03',2),(@id,'VOL02',3);
+                EXECUTE AS USER=N'bookhub_online_api';
+            """)
             first, = page("VOL10")
-            self.assertEqual((first["product_code"], first["name"], first["volume_count"]), ("VOL01", "Bộ thử", 3))
+            self.assertEqual((first["product_code"], first["name"], first["group_size"]), ("VOL01", "Tủ sách mẫu", 3))
+            self.assertEqual(page("Tủ sách mẫu"), [first])
             self.assertEqual(first["image_url"], "/assets/products/VOL01.webp")
             self.assertEqual((first["price"], first["max_price"], first["stock_quantity"]), (30000, 45000, 3))
             self.assertEqual(page("VOL", 1)[0]["product_code"], "VOL04")
             self.assertEqual(page("VOL", 2), [])
             detail = get_product(c, "VOL02")
-            self.assertEqual([v["number"] for v in detail["volumes"]], [1, 2, 10])
+            self.assertEqual([v["product_code"] for v in detail["group"]["items"]], ["VOL01", "VOL10", "VOL02"])
+            self.assertEqual(detail["group"]["name"], "Tủ sách mẫu")
+            self.assertEqual(detail["group"]["description"], "Mô tả chung")
+            self.assertIsNone(detail["description"])
+            self.assertIsNone(detail["short_description"])
+            self.assertEqual(detail["group"]["items"][0]["image_url"], "/assets/products/VOL01.webp")
+            self.assertIsNone(get_product(c, "VOL03"))
             self.assertEqual((detail["price"], detail["stock_quantity"]), (45000, 2))
             c.execute("REVERT; UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP='VOL01';")
-            self.assertEqual(page("VOL10")[0]["product_code"], "VOL02")
+            self.assertEqual(page("VOL10")[0]["product_code"], "VOL10")
+            c.execute("UPDATE dbo.NHOM_SAN_PHAM SET MO_TA=NULL WHERE TENNHOM=N'Tủ sách mẫu';")
+            self.assertIsNone(get_product(c, "VOL02")["group"]["description"])
+            c.execute("DELETE dbo.NHOM_SAN_PHAM WHERE TENNHOM=N'Tủ sách mẫu';")
+            self.assertEqual(get_product(c, "VOL02")["description"], "Riêng tập 2")
+            db.rollback()
+
+    def test_numeric_sort_precedes_pagination_in_shop_and_vote(self):
+        from backend.storefront_catalog import list_products
+        from backend.routes.book_vote import eligible_books
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("INSERT dbo.NHA_XUAT_BAN (MANXB,TENNXB) VALUES ('SORT',N'Kiểm tra số')")
+            names = ["YuruCamp - Tập " + n for n in ("1", "02", "3", "9", "10", "11", "12", "13", "20", "100")]
+            names += ["YuruCamp - Tập 101 - Bản 2", "YuruCamp - Tập 101 - Bản 10"]
+            for index, name in enumerate(reversed(names)):
+                code = f'SORT{index:03}'
+                c.execute("INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,HIEN_THI_ONLINE) "
+                          "VALUES (?,?,N'Cuốn',25000,0,1)", code, name)
+                c.execute("INSERT dbo.SACH (MASP,MANXB) VALUES (?,'SORT')", code)
+            c.execute("EXECUTE AS USER=N'bookhub_online_api'")
+            for sort in ("name", "price_asc", "price_desc"):
+                pages = [list_products(c, keyword="YuruCamp", genre=None, product_type="book",
+                                       sort=sort, limit=4, offset=pos) for pos in range(0, len(names), 4)]
+                self.assertEqual([item["name"] for page in pages for item in page["items"]], names)
+            c.execute("REVERT;")
+            # Giữ transaction của dữ liệu thử mở để rollback sau khi đọc danh sách bình chọn.
+            from unittest.mock import Mock
+            lookup = Mock()
+            lookup.cursor.return_value = db.cursor()
+            self.assertEqual([b["name"] for b in eligible_books("YuruCamp", 0, lookup)["items"]], names)
+            db.rollback()
+
+    def test_product_group_changes_are_atomic_and_leave_products_intact(self):
+        from contextlib import closing
+
+        from fastapi import HTTPException
+        from backend.product_groups import GroupWrite, catalog, dissolve, save
+        from backend.storefront_catalog import list_products
+        from scripts.export_product_groups_upgrade import upgrade_sql
+
+        db = self.database
+        db.execute("""
+            CREATE USER ci_group_staff WITHOUT LOGIN;
+            ALTER ROLE rl_NhanVienKho ADD MEMBER ci_group_staff;
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE) VALUES
+                ('NHA',N'Bút xanh',N'Cây',9000,0,1,1),('NHB',N'Bút đỏ',N'Cây',6000,0,2,1);
+            INSERT dbo.THUONG_HIEU (MATH,TENTH) VALUES ('NH',N'Nhà sách');
+            INSERT dbo.SAN_PHAM_KHAC (MASP, MATH) VALUES ('NHA','NH'),('NHB','NH');
+        """)
+        staff = self.enterContext(closing(connect("CSDLQLNHASACH", autocommit=False)))
+        staff.execute("EXECUTE AS USER=N'ci_group_staff'")
+        shop = self.enterContext(closing(connect("CSDLQLNHASACH", user="bookhub_online_api",
+                                                password=self.service_password, autocommit=False)))
+        def listing():
+            with closing(shop.cursor()) as c:
+                return list_products(c, keyword="Bút", genre=None, product_type="other",
+                                     sort="price_asc", limit=10, offset=0)["items"]
+
+        group = save(staff, GroupWrite(name="Màu mực", description="Mô tả", products=["NHB", "NHA"]))["id"]
+        execute_batches(db, upgrade_sql(), "Nâng cấp lại khi đã có nhóm")
+        record, = [r for r in catalog(staff)["groups"] if r["id"] == group]
+        self.assertEqual(record, {"id": group, "name": "Màu mực", "description": "Mô tả", "revision": 1})
+        pen, = listing()
+        self.assertEqual((pen["product_code"], pen["name"], pen["group_size"]), ("NHB", "Màu mực", 2))
+        for payload, target in [
+            (GroupWrite(name="Trùng", products=["NHB"]), None),
+            (GroupWrite(name="Thiếu", products=["NHA", "MISSING"], revision=1), group),
+        ]:
+            with self.assertRaises(HTTPException) as failure:
+                save(staff, payload, target)
+            self.assertEqual(failure.exception.status_code, 409)
+            self.assertEqual(listing(), [pen])
+        save(staff, GroupWrite(name="Mực mới", products=["NHA"], revision=1), group)
+        self.assertEqual([p["name"] for p in listing()], ["Bút đỏ", "Mực mới"])
+        with self.assertRaises(HTTPException):
+            dissolve(staff, group, 1)
+        dissolve(staff, group, 2)
+        self.assertEqual([p["name"] for p in listing()], ["Bút đỏ", "Bút xanh"])
+        with self.assertRaises(pyodbc.Error):
+            shop.execute("INSERT dbo.NHOM_SAN_PHAM(TENNHOM) VALUES (N'Từ Shop')")
+
+    def test_multiple_product_images_with_only_one_cover(self):
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            db.execute("""
+                INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT) VALUES ('IMG01',N'Ảnh',N'Cây',9000,0);
+                INSERT dbo.ANH_SAN_PHAM (MASP,URL_ANH,LA_ANH_DAI_DIEN)
+                    VALUES ('IMG01','/a',1),('IMG01','/b',0),('IMG01','/c',0);
+            """)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.ANH_SAN_PHAM WHERE MASP='IMG01'").fetchval(), 3)
+            with self.assertRaises(pyodbc.IntegrityError):
+                db.execute("INSERT dbo.ANH_SAN_PHAM(MASP,URL_ANH,LA_ANH_DAI_DIEN) VALUES ('IMG01','/d',1)")
             db.rollback()
 
     def test_book_vote_bracket_and_roles(self):
@@ -745,9 +856,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         shop = self.enterContext(closing(service()))
         staff = self.enterContext(closing(manager()))
         self.assertIsNone(read_game(shop))
+        from backend.product_groups import GroupWrite, save
+        self.assertEqual(len(eligible_books("BC", 0, staff)["items"]), 11)
+        save(staff, GroupWrite(name="Sách BC0", products=["BC0", "BC-T2"]))
         self.assertEqual(len(eligible_books("BC", 0, staff)["items"]), 10)
         series, = eligible_books("BC-T2", 0, staff)["items"]
-        self.assertEqual((series["code"], series["name"], series["volume_count"]), ("BC0", "Sách BC0", 2))
+        self.assertEqual((series["code"], series["name"], series["group_size"]), ("BC0", "Sách BC0", 2))
         with self.assertRaises(HTTPException):
             start(NewGame(title="Cùng bộ", books=["BC0","BC-T2"]), staff)
         with self.assertRaises(HTTPException):
@@ -829,7 +943,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 51)
+            self.assertEqual(len(tables), 53)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])

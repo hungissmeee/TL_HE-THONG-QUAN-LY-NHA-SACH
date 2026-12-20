@@ -11,13 +11,11 @@
 
 Với hai sách, cuộc bình chọn bắt đầu ngay ở chung kết. Với sáu sách, mỗi nhánh có một cặp và cuốn cuối nhánh được miễn vòng đầu. Quy tắc này áp dụng cho mọi số chẵn cần miễn đấu. Nếu hai sách bằng phiếu, kể cả 0–0, SQL Server bốc thăm một lần khi chốt và lưu kết quả.
 
-## Sách nhiều tập
+## Nhóm sản phẩm
 
-Shop và danh sách chọn sách dự thi gộp các sách có cùng tên bộ, tác giả và nhà xuất bản nếu có từ hai tập đang hiển thị. Đặt số tập ở cuối tên, chẳng hạn **Cecilia & Lawrence - Tập 1** và **Cecilia & Lawrence - Tập 2**. Tìm theo mã của một tập cũng thấy cả bộ.
+Quản lý tạo [nhóm sản phẩm](PRODUCT_GROUPS.md) trong **Sản phẩm → Nhóm sản phẩm**. Mỗi nhóm có một vị trí trong danh sách chọn sách dự thi. Hệ thống dùng sách đầu tiên đủ điều kiện trong nhóm. Tìm theo tên nhóm hoặc tên, mã của một cuốn đều có thể thấy nhóm. Sách chưa thuộc nhóm được chọn độc lập, kể cả khi tên có số tập.
 
-- Tập 1 mặc định đại diện cho bộ, kể cả khi hết hàng. Nếu tập này chưa được đăng bán, Shop dùng tập có số nhỏ nhất đang hiển thị.
-- Mỗi bộ chiếm một vị trí trong cuộc bình chọn mới. Sơ đồ và phiếu đã lưu ở các cuộc cũ được giữ nguyên.
-- Trên Shop, mở bộ rồi dùng **Chọn tập** để xem ảnh, giá và số lượng còn của từng tập. Giỏ hàng và đơn hàng vẫn ghi đúng mã tập được chọn.
+Danh sách xếp theo thứ tự số tự nhiên, ví dụ tập 2 đứng trước tập 10. Thay đổi nhóm không xóa các cặp đấu hay phiếu đã lưu.
 
 ## Tham gia trên Shop
 
@@ -44,7 +42,7 @@ Shop và Admin hiển thị cuộc bình chọn mới nhất. Khi cuộc mới b
    python -m scripts.export_book_vote_upgrade BookHub_BinhChon_NangCap.sql
    ```
 
-2. Mở SSMS bằng tài khoản quản trị, chọn đúng `CSDLQLNHASACH`, rồi chạy toàn bộ tệp nâng cấp trong một cửa sổ mới. Tệp thêm ba bảng nếu chưa có, cập nhật view, thủ tục và quyền. Tránh chạy bộ cài mới trên cơ sở dữ liệu đang dùng.
+2. Chạy [nâng cấp nhóm sản phẩm](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) nếu cơ sở dữ liệu chưa có nhóm. Mở SSMS bằng tài khoản quản trị, chọn đúng `CSDLQLNHASACH`, rồi chạy toàn bộ tệp nâng cấp trong một cửa sổ mới. Tệp thêm ba bảng nếu chưa có, cập nhật view, thủ tục và quyền. Tránh chạy bộ cài mới trên cơ sở dữ liệu đang dùng.
 3. Build lại Admin và Shop, khởi động lại backend theo [README](../README.md). Có thể dùng `.\start.ps1` trong PowerShell tại thư mục gốc sau khi thiết lập môi trường.
 4. Kiểm tra bằng hai phiên trình duyệt. Trong Admin, tạo cuộc bình chọn sáu cuốn. Trong Shop, bỏ phiếu cả hai nhánh. Chốt vòng ở Admin, kiểm tra bốn sách vào bán kết và nét đậm trên sơ đồ. Xem lại vòng trước để kiểm tra các phiếu đã lưu.
 

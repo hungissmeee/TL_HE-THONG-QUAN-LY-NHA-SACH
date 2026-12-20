@@ -1,5 +1,6 @@
+import { ProductGroups } from "./ProductGroups";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
-import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, Layers, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
@@ -560,6 +561,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
 }
 
 export function ProductsPage({ initialCode }: { initialCode?: string }) {
+  const [groupsOpen,setGroupsOpen]=useState(false);
   const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
   const [keyword,setKeyword]=usePersistentState("bookhub.pageState.products.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.products.query","");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
@@ -615,6 +617,7 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
   }
   return <section className="business-page">
     <div className="business-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
+      {permissions.can_edit&&<button className="secondary-button action-button" onClick={()=>setGroupsOpen(true)}><Layers size={16}/>Nhóm sản phẩm</button>}
       {permissions.can_add&&<button className="primary-button action-button" onClick={()=>{setEditing(null);setFormOpen(true);}}><Plus size={16}/>Thêm sản phẩm</button>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
@@ -654,6 +657,9 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       </tr>)}
       {!items.length&&<tr><td colSpan={12} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
+    {groupsOpen&&<Modal title="Nhóm sản phẩm" wide onClose={()=>setGroupsOpen(false)}>
+      <ProductGroups onSaved={message=>{setGroupsOpen(false);setNotice(message);}}/>
+    </Modal>}
     {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={message=>{setFormOpen(false);setEditing(null);setNotice(message);void load(query);}}/>}
     {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><ErrorMessage message={error} onClose={()=>setError("")}/><div className="detail-content">
       <div className="product-detail-gallery">
