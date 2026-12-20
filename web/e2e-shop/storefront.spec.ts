@@ -2471,4 +2471,14 @@ test("owner reports a self-shipped parcel only for an approved return without pi
   await expect(panel).toContainText("GHN đang đến lấy hàng");
   await expect(report).toHaveCount(0);
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  Object.assign(request, {internal_shipping: true});
+  pickup = {tracking_code: "NB-TRA-DH000001-42", ghn_status: "ready_to_pick", description: "Chờ lấy hàng tại địa chỉ của khách"};
+  await page.reload();
+  await expect(panel).toContainText("Vận đơn ngược nội bộ");
+  await expect(panel).not.toContainText("GHN");
+  await expect(report).toHaveCount(0);
+  pickup = null;
+  await page.reload();
+  await report.click();
+  await expect(panel.getByLabel("Mã vận đơn gửi trả")).toHaveValue("NB-GUI-42");
 });

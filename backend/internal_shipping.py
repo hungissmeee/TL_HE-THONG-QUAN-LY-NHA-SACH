@@ -9,6 +9,14 @@ MAX_FEE = 5_000_000
 # rate never decides how to fulfil an order that was already placed.
 CREATOR = "STOREFRONT_NOI_BO"
 
+# Reserved partner-code namespace. Carrier requests always use BHR- instead.
+RETURN_PREFIX = "NB-TRA-"
+RETURN_STEPS = {
+    "ready_to_pick": ("picked", "cancel"),
+    "picked": ("delivering",),
+    "delivering": ("delivered",),
+}
+
 
 def active_fee(cursor, environment):
     """Call after checking that the database and application environments match."""

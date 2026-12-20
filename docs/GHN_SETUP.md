@@ -14,6 +14,16 @@ Sau khi xác nhận và chuẩn bị hàng, chọn **Bàn giao vận chuyển** 
 
 Chọn **Tắt giao nội bộ** để đơn mới trở lại GHN. Đơn đã đặt giữ nguyên phương thức và phí. Khi phí hoặc phương thức thay đổi, khách cần kiểm tra lại báo giá trước khi đặt.
 
+### Mô phỏng trả hàng nội bộ
+
+Mở đơn có mã giao `NB-<mã đơn>` đã giao thành công, lập phiếu **Trả hàng sau giao** và duyệt phiếu. Mỗi phiếu chỉ chọn một cách trả. Để thử cả ba cách, dùng ba phiếu với số lượng hàng được trả còn đủ.
+
+* **Tạo vận đơn ngược** mở bản xem trước chuyến từ địa chỉ khách về kho. Cước mô phỏng bằng phí nội bộ của lượt giao đi trước giảm giá, nhà sách trả, COD 0 đ. Chọn **Xác nhận tạo vận đơn nội bộ** để cấp mã `NB-TRA-<mã đơn>-<mã phiếu>`. Nhân viên lần lượt bấm **Đã lấy hàng từ khách** → **Bắt đầu giao về kho** → **Đã nhận tại kho**. Trước khi lấy, có thể chọn **Hủy lấy hàng** để chuyển sang tự gửi hoặc nhận tại quầy.
+* **Khách tự gửi** điền sẵn đơn vị và mã mẫu `NB-GUI-<mã phiếu>`. Nhân viên hoặc chủ đơn trên Shop có thể sửa rồi xác nhận. Nhân viên bấm **Nhận kiện khách gửi** khi mô phỏng hàng về.
+* **Nhận tại quầy** chỉ cần xác nhận đã nhận hàng trực tiếp.
+
+Cả ba cách đều dừng ở **Chờ kiểm nhận**. BookHub không gọi GHN cho các lượt mô phỏng, không tự nhập kho hay hoàn tiền. Đơn nội bộ vẫn dùng phương thức này sau khi tắt công tắc. Đơn giao bằng GHN và yêu cầu đã gửi tới GHN từ trước vẫn theo GHN. Sau khi cập nhật, khởi động lại cả Admin, Shop và tiến trình đồng bộ bằng `start.ps1`. Nếu đã nâng cấp phần vận đơn ngược thì không cần chạy thêm SQL.
+
 ## Danh mục địa chỉ giao hàng hai cấp
 
 Trang thanh toán và sổ địa chỉ lấy danh mục qua backend. Token và Shop ID chỉ dùng trên máy chủ. Shop tải danh sách phường/xã sau khi khách chọn một tỉnh/thành.
@@ -243,6 +253,8 @@ Vào **Admin → Bán hàng → Đơn hàng online**. Với CSDL đang dùng, ch
 Nếu khách từ chối, chọn **Giao thất bại, chờ xử lý**. Đối chiếu lý do với khách hoặc GHN. Một lần giao không thành công có thể do khách tạm vắng. Khi đã xác minh và thao tác khả dụng, Quản lý hoặc Admin chọn **Yêu cầu GHN trả hàng** trên vận đơn giao đi. GHN cũng có thể chủ động hoàn kiện. Nếu đã ở `return`, chỉ cần đồng bộ hành trình. Khi GHN xác nhận `returned`, kiểm tra kiện thực nhận rồi chốt hủy với lý do phù hợp, chẳng hạn **Khách không nhận hàng**. Kiểm nhận để nhập lại hàng và đối soát tiền là hai bước riêng.
 
 ### Khách đã nhận hàng
+
+Vận đơn ngược là một chuyến mới từ địa chỉ khách về kho nhà sách. Để thử cả ba cách trả trên đơn giao nội bộ, xem [Mô phỏng trả hàng nội bộ](#mô-phỏng-trả-hàng-nội-bộ).
 
 [API trả hàng](https://developer.ghn.vn/vi/docs/order/return) chỉ xử lý kiện còn ở GHN. [Trạng thái delivered](https://developer.ghn.vn/vi/docs/master-data/order-status) đã kết thúc vận đơn giao đi. Nhân viên lập phiếu trong **Trả hàng sau giao**, chọn đúng món và số lượng. Sau khi Quản lý hoặc Admin duyệt, thống nhất với khách một trong các cách sau.
 

@@ -760,7 +760,8 @@ function OrderView({
         {order.returns && <section className="order-support">
           <ReturnHistory info={order.returns} products={order.items} delivery={record =>
             onRefresh && canSelfShip(record) && (selfShipment === record.id
-              ? <SelfShipmentForm cancel={() => setSelfShipment(null)} submit={async data => {
+              ? <SelfShipmentForm sampleId={record.internal_shipping ? record.id : undefined}
+                cancel={() => setSelfShipment(null)} submit={async data => {
                   await api("/orders/" + encodeURIComponent(order.order_code) + "/returns/" + record.id + "/self-shipment",
                     { method: "POST", body: JSON.stringify(data) });
                   setSelfShipment(null);

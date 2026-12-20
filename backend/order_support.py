@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from backend import internal_shipping
 from backend.online_time import as_utc
 from backend.ghn_orders import MESSAGES, transaction
 
@@ -117,6 +118,12 @@ PICKUP_MESSAGES = {
     "returned": "Đã trả lại kiện cho khách",
 }
 
+INTERNAL_PICKUP_MESSAGES = {
+    **PICKUP_MESSAGES,
+    "ready_to_pick": "Chờ lấy hàng tại địa chỉ của khách",
+    "picked": "Đã lấy hàng từ khách",
+}
+
 
 def return_info(cursor, code, status, shipment, items, *, staff):
     if status not in ("DA_GIAO", "DA_HOAN_TAT"):
@@ -127,7 +134,7 @@ def return_info(cursor, code, status, shipment, items, *, staff):
     cursor.execute(f"""
         SELECT Y.MAYC, Y.NGAY_YEU_CAU, Y.LY_DO, Y.TRANGTHAI, Y.NGAY_DUYET, Y.PHAN_HOI,
                T.MASP, T.SOLUONG, R.MA_VAN_DON, R.TRANGTHAI_GHN, R.DONG_BO_LAN_CUOI,
-               R.MAYC AS MA_LAY, S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
+               R.MA_YEU_CAU, S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
         FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
         JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T ON T.MAYC = Y.MAYC
         LEFT JOIN dbo.GHN_TRA_HANG R ON R.MAYC=Y.MAYC
@@ -143,15 +150,20 @@ def return_info(cursor, code, status, shipment, items, *, staff):
                      "response": row.PHAN_HOI, "items": []}
             if staff:
                 entry.update(created_by=row.MANV_LAP, reviewed_by=row.MANV_DUYET, channel=row.KENH)
+            internal = (row.MA_YEU_CAU.startswith(internal_shipping.RETURN_PREFIX) if row.MA_YEU_CAU
+                        else bool(shipment and shipment["tracking_code"] == "NB-" + code))
+            if internal:
+                entry["internal_shipping"] = True
             if row.MA_VAN_DON:
+                messages = INTERNAL_PICKUP_MESSAGES if internal else PICKUP_MESSAGES
                 entry["pickup"] = {
                     "tracking_code": row.MA_VAN_DON, "ghn_status": row.TRANGTHAI_GHN,
-                    "description": PICKUP_MESSAGES.get(row.TRANGTHAI_GHN, "Chờ cập nhật từ GHN"),
+                    "description": messages.get(row.TRANGTHAI_GHN, "Chờ cập nhật hành trình"),
                     "synced_at": as_utc(row.DONG_BO_LAN_CUOI),
                 }
                 if staff:
                     entry["pickup"].update(shipping_fee=row.PHI_VAN_CHUYEN, created_by=row.MANV_TAO)
-            elif row.MA_LAY:
+            elif row.MA_YEU_CAU:
                 entry["pickup_pending"] = True
             if row.NGAY_BAO:
                 entry["handoff"] = {"carrier": row.DON_VI_GUI, "tracking_code": row.MA_GUI,

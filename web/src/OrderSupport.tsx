@@ -11,6 +11,7 @@ export const channels = { CHAT: "Chat", DIEN_THOAI: "Điện thoại", TRUC_TIEP
 export type ReturnItem = { product_code: string; quantity: number };
 export type SelfShipment = { carrier: string; tracking_code: string };
 export type ReturnRecord = {
+  internal_shipping?: boolean;
   pickup_pending?: boolean;
   pickup?: {
     tracking_code: string; ghn_status: string; description: string; synced_at: string | null;
@@ -35,11 +36,12 @@ export function canSelfShip(r: ReturnRecord) {
   return !r.handoff && !r.pickup_pending && (!r.pickup || ["cancel", "returned"].includes(r.pickup.ghn_status));
 }
 
-export function SelfShipmentForm({ staff, disabled, submit, cancel }: {
+export function SelfShipmentForm({ staff, disabled, submit, cancel, sampleId }: {
+  sampleId?: number;
   staff?: boolean; disabled?: boolean; submit: (value: SelfShipment) => Promise<unknown>; cancel: () => void;
 }) {
-  const [carrier, setCarrier] = useState("");
-  const [tracking, setTracking] = useState("");
+  const [carrier, setCarrier] = useState(sampleId ? "BookHub nội bộ" : "");
+  const [tracking, setTracking] = useState(sampleId ? "NB-GUI-" + sampleId : "");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const busy = sending || disabled;
@@ -57,7 +59,8 @@ export function SelfShipmentForm({ staff, disabled, submit, cancel }: {
   }
   return <form className="return-form" onSubmit={e => { e.preventDefault(); void save(); }}>
     <b>{staff ? "Khách đã tự gửi trả" : "Thông tin kiện bạn đã gửi"}</b>
-    <small>Chỉ nhập mã sau khi đã bàn giao hàng cho đơn vị vận chuyển. Nhà sách sẽ không đặt thêm lượt lấy hàng.</small>
+    <small>{sampleId ? "Giao nội bộ · Bạn có thể sửa thông tin mẫu trước khi xác nhận gửi thử." :
+      "Chỉ nhập mã sau khi đã bàn giao hàng cho đơn vị vận chuyển. Nhà sách sẽ không đặt thêm lượt lấy hàng."}</small>
     <label>Đơn vị vận chuyển
       <input type="text" required maxLength={100} disabled={busy} value={carrier}
         onChange={e => setCarrier(e.target.value)} placeholder="Ví dụ, Viettel Post" />
@@ -78,14 +81,17 @@ export function SelfShipmentForm({ staff, disabled, submit, cancel }: {
 
 function ReturnDelivery({ record: r, staff }: { record: ReturnRecord; staff?: boolean }) {
   const { pickup, handoff } = r;
+  const waiting = !pickup && !handoff && !r.pickup_pending;
+  if (staff && waiting) return null;
   return <div className="return-delivery">
+    {r.internal_shipping && <small>Giao nội bộ · Mô phỏng, không có người đến lấy hàng thật</small>}
     {pickup && <>
-      <b>Vận đơn ngược GHN · {pickup.tracking_code}</b>
+      <b>Vận đơn ngược {r.internal_shipping ? "nội bộ" : "GHN"} · {pickup.tracking_code}</b>
       <p>{pickup.description}</p>
       {staff && pickup.shipping_fee != null &&
         <small>Cước nhà sách trả {returnFee(pickup.shipping_fee)} · COD 0 ₫ · {pickup.created_by}</small>}
       {pickup.synced_at && <small>Cập nhật {stamp(pickup.synced_at)}</small>}
-      {!staff && ["ready_to_pick", "picking"].includes(pickup.ghn_status) &&
+      {!staff && !r.internal_shipping && ["ready_to_pick", "picking"].includes(pickup.ghn_status) &&
         <p>Vui lòng đóng gói đúng các sản phẩm trên phiếu. GHN sẽ liên hệ để lấy hàng tại địa chỉ nhận đơn ban đầu.</p>}
     </>}
     {r.pickup_pending && <p>Nhà sách đang kiểm tra mã lấy hàng với GHN. Vui lòng chờ xác nhận trước khi gửi.</p>}
@@ -96,9 +102,7 @@ function ReturnDelivery({ record: r, staff }: { record: ReturnRecord; staff?: bo
         ? <p>Nhà sách đã nhận lúc {stamp(handoff.received_at)}{staff && " · " + handoff.received_by}. Đang chờ kiểm nhận.</p>
         : <p>Nhà sách đang chờ nhận kiện hàng.</p>}
     </>}
-    {!pickup && !handoff && !r.pickup_pending && <p>{staff
-      ? "Xác nhận cách trả hàng với khách trước khi đặt lấy hàng."
-      : "Hãy liên hệ nhân viên để thống nhất cách gửi và địa chỉ trả hàng."}</p>}
+    {waiting && <p>Hãy liên hệ nhân viên để thống nhất cách gửi và địa chỉ trả hàng.</p>}
   </div>;
 }
 

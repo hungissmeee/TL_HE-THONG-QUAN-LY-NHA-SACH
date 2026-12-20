@@ -549,6 +549,14 @@ def create_return_shipment(order_code: str, payload: ghn_returns.PickupConfirmat
     return ghn_returns.create(context.db.get_connection(), order_code, request_id, payload)
 
 
+@router.post("/{order_code}/returns/{request_id}/internal/status")
+def advance_internal_return(order_code: str, payload: ghn_returns.InternalStep,
+                            request_id: int = Path(ge=1, le=2147483647),
+                            context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    return ghn_returns.advance_internal(context.db.get_connection(), order_code, request_id, payload)
+
+
 @router.post("/{order_code}/returns/{request_id}/ghn/recover")
 def recover_return_shipment(order_code: str, request_id: int = Path(ge=1, le=2147483647),
                             context: AuthenticatedContext = Depends(get_authenticated_context)):

@@ -36,9 +36,10 @@ def pending_pickups(db, config, after, limit):
         cursor.execute("""
             SELECT TOP (?) MAYC, MA_VAN_DON FROM dbo.GHN_TRA_HANG
             WHERE MAYC>? AND SHOP_ID=? AND dbo.fn_MoiTruongGHN()=? AND MA_VAN_DON IS NOT NULL
+              AND MA_YEU_CAU LIKE ?
               AND TRANGTHAI_GHN NOT IN ('delivered','returned','cancel','exception','lost','damage','scrap')
             ORDER BY MAYC;
-        """, limit, after, config.shop_id, config.environment)
+        """, limit, after, config.shop_id, config.environment, ghn_returns.CARRIER_PREFIX + "%")
         return cursor.fetchall()
 
 

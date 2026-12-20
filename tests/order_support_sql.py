@@ -300,6 +300,8 @@ def _check_pickup(case, shop, manager, warehouse, base, owner, request_id, csrf)
         recovered = warehouse.post(path + "/recover")
         case.assertEqual(recovered.status_code, 200, recovered.text)
         case.assertEqual(recovered.json()["shipping_fee"], 21500)
+        case.assertEqual(manager.post(base + f"/returns/{request_id}/internal/status",
+                                      json={"status": "picked"}).status_code, 409)
         case.assertEqual(manager.post(path, json=confirmation).status_code, 409)
         case.assertEqual(manager.post(path + "/recover").status_code, 409)
         case.assertEqual(len(sent), 1)

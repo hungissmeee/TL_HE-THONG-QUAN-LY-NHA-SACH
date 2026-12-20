@@ -20,8 +20,10 @@ class ReturnPickupTests(unittest.TestCase):
         self.warehouse = dict(_id=12345, status=1, district_id=1452, ward_code="21007", name="Kho sách",
                               phone="0901234567", address="7 Thành Thái, Phường 10, Quận 10, TP. Hồ Chí Minh, Vietnam")
         customer = SimpleNamespace(MADH="DH01", MA_VAN_DON=None, TEN_NGUOI_NHAN="Lê An",
+                                   NOI_BO=0, MA_GIAO="GHN01", MA_YEU_CAU=None,
                                    SDT_NGUOI_NHAN="0900000001", DIA_CHI_GIAO_HANG="5 Lê Lợi",
                                    TENPX="Phường Thuận Hóa", TINH="Thành phố Huế")
+        self.customer = customer
         cursor = self.db.cursor.return_value
         cursor.fetchone.side_effect = [customer, (0,), customer, (0,), (1,), (1,)]
         cursor.fetchall.return_value = [("S", 2, Decimal(100000), Decimal(25000), 3, "Sách")]
@@ -66,6 +68,36 @@ class ReturnPickupTests(unittest.TestCase):
         self.assertEqual(body["insurance_value"], 183333)
         self.assertEqual(body["items"], [dict(code="S", quantity=2, name="Sách")])
         self.assertIn("sp_LuuVanDonTra", self.db.cursor.return_value.execute.call_args.args[0])
+
+    def test_local_pickup_uses_original_fee_and_no_carrier_even_when_disabled(self):
+        self.customer.NOI_BO = 1
+        self.customer.MA_GIAO = "NB-DH01"
+        self.customer.PHI_VAN_CHUYEN = Decimal("24000")
+        with patch.object(ghn, "request", side_effect=AssertionError("unexpected GHN request")):
+            offer = ghn_returns.preview(self.db, "DH01", 7)
+            self.assertTrue(offer["internal_shipping"])
+            self.assertEqual(offer["carrier_fee"], 24000)
+            ticket = ghn_returns.PickupConfirmation(
+                **{k: offer[k] for k in ("signature", "expires", "carrier_fee")}, confirm_internal=True)
+            result = ghn_returns.create(self.db, "DH01", 7, ticket)
+        self.assertEqual(result, dict(tracking_code="NB-TRA-DH01-7", shipping_fee=24000, ghn_status="ready_to_pick"))
+        self.assertEqual(self.db.commit.call_count, 3)  # two reads, one transaction for reserve + save
+
+    def test_internal_shipment_cannot_fall_through_to_production(self):
+        self.customer.NOI_BO = 1
+        self.customer.MA_GIAO = "NB-DH01"
+        with (patch.dict(os.environ, BOOKSTORE_GHN_ENV="production"),
+              patch.object(ghn, "request", side_effect=AssertionError("unexpected GHN request")),
+              self.assertRaises(HTTPException) as error):
+            self.preview()
+        self.assertEqual(error.exception.status_code, 409)
+
+    def test_prior_carrier_reservation_on_internal_order_keeps_its_original_partner_code(self):
+        self.customer.NOI_BO = 1
+        self.customer.MA_GIAO = "NB-DH01"
+        self.customer.MA_YEU_CAU = "BHR-DH01-7"
+        self.preview()
+        self.assertEqual(self.sent[0][1]["client_order_code"], "BHR-DH01-7")
 
     def test_warehouse_changed_after_preview_needs_new_confirmation(self):
         ticket = self.preview()
