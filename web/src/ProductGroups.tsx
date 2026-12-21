@@ -190,7 +190,7 @@ function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
     <label>Tên nhóm trên Shop
       <input required maxLength={150} value={name} disabled={saving} onChange={e=>setName(e.target.value)} placeholder="Nhập tên chung cho các sản phẩm"/>
     </label>
-    <DescriptionEditor label="Mô tả nhóm" rows={3} maxLength={4000} initial={editing?.description}
+    <DescriptionEditor label="Mô tả nhóm" rows={10} maxLength={4000} initial={editing?.description}
       disabled={saving} placeholder="Dùng chung cho mọi phiên bản trên Shop. Để trống nếu muốn ẩn mô tả."/>
     <div className="form-grid">
       <section>

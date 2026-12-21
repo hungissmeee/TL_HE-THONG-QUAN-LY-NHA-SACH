@@ -535,7 +535,7 @@ function ProductForm({username,draft,permissions,onClose,onSaved}:{
         <h3>Thông tin cửa hàng online</h3>
         <div className="form-grid">
           <label className="span-2">URL sản phẩm (tự động)<input value={previewUrl} readOnly placeholder="Nhập tên sản phẩm để xem URL tự sinh"/></label>
-          <DescriptionEditor label="Mô tả" rows={6} maxLength={51000} initial={restored?.description??product?.description} onFormat={recovery.changed}
+          <DescriptionEditor label="Mô tả" rows={12} maxLength={51000} initial={restored?.description??product?.description} onFormat={recovery.changed}
             disabled={saving} placeholder="Nội dung giới thiệu chi tiết trên trang sản phẩm"/>
           <label className="product-online-toggle"><input type="checkbox" name="show_online" defaultChecked={fields?fields.show_online==="on":product?.show_online??false}/> Hiển thị sản phẩm trên cửa hàng online</label>
         </div>
