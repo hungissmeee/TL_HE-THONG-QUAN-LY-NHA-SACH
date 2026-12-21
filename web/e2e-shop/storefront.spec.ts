@@ -2239,6 +2239,51 @@ test("book bracket separates covers and traces only confirmed winners, including
   await expect(tree.locator(".side-A .poll-win-line")).toHaveCount(3);
 });
 
+test("book bracket fits, zooms and pans from a cover without opening a match", async ({page}) => {
+  await page.setViewportSize({width:1360,height:900});
+  await mockApi(page);
+  const books = Array.from({length:16}, (_,i) => ({
+    code:"S"+i,name:"Sách "+i,image:"/assets/products/SP001.webp",chosen:false,votes:0,url:null,
+  }));
+  const first = Array.from({length:8}, (_,i) => ({slot:i+1,books:books.slice(i*2,i*2+2),winner:null}));
+  const game = {id:9,title:"Sách yêu thích",current:1,rounds:[first],
+    now:"2026-08-01T00:00:00Z",deadline:null,finished:null};
+  await page.route("**/api/v1/storefront/book-vote", route => route.fulfill({json:{game}}));
+  await page.goto("/binh-chon");
+  const map = page.getByRole("region",{name:"Đường vào chung kết"});
+  const fits = () => map.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight);
+  const zoom = page.getByRole("button",{name:"Kích thước gốc"});
+  await map.evaluate(el => el.scrollIntoView({block:"center"}));
+  await expect.poll(fits).toBe(true);
+  const initial = await zoom.innerText();
+  await map.hover();
+  await page.mouse.wheel(0,-120);
+  await expect(zoom).not.toHaveText(initial);
+  await page.getByRole("button",{name:"Phóng to sơ đồ"}).click();
+  await page.getByRole("button",{name:"Nhánh A",exact:true}).click();
+  await expect.poll(fits).toBe(false);
+
+  const cover = map.locator(".poll-leaf img").nth(2);
+  await cover.hover();
+  const box = (await cover.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width/2-60, box.y+box.height/2-75, {steps:6});
+  await page.mouse.up();
+  await expect.poll(() => map.evaluate(el => el.scrollLeft > 50 && el.scrollTop > 65)).toBe(true);
+  await expect(page.locator("#poll-match-2")).not.toBeFocused();
+  await page.getByRole("button",{name:"Vừa khung"}).click();
+  await expect(zoom).toHaveText(initial);
+  await expect.poll(fits).toBe(true);
+  await page.setViewportSize({width:375,height:812});
+  await expect.poll(fits).toBe(true);
+  await zoom.click();
+  await expect(zoom).toHaveText("100%");
+  await page.getByRole("button",{name:"Nhánh B",exact:true}).click();
+  await expect.poll(() => map.evaluate(el => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1)).toBe(true);
+  await map.locator(".poll-leaf img").nth(10).click();
+  await expect(page.locator("#poll-match-6")).toBeFocused();
+});
+
 test("a manual group shows one card and adds the chosen product at its own price", async ({page}) => {
   await mockApi(page);
   await page.setViewportSize({width:375,height:812});

@@ -33,7 +33,8 @@ Mở **Bình chọn** tại `/binh-chon`. Khách vãng lai xem được sơ đ�
 - Đọc sơ đồ từ hai mép vào giữa. Mỗi lá là một sách có ảnh sản phẩm, tên và số phiếu. Nếu chưa có ảnh, Shop dùng bìa minh họa theo tên sách.
 - Bấm vào lá để đến đúng cặp. Dùng nút **Bình chọn** bên dưới sách để gửi phiếu. Trái tim đánh dấu sách mình đã chọn.
 - Khi chốt vòng, nét đậm đi từ sách thắng đến vị trí tiếp theo. Đỏ là nhánh A, xanh là nhánh B. Cuốn thắng chung kết nằm giữa sơ đồ. Có thể xem lại từng vòng.
-- Trên màn hình nhỏ, cuộn sơ đồ hoặc bấm **Nhánh A**, **Chung kết**, **Nhánh B**. Nút **Thu gọn** giúp xem danh sách cặp nhanh hơn.
+- Lăn chuột trên sơ đồ hoặc dùng nút **−** và **+** để thu phóng. Bấm vào số phần trăm để về 100%, hoặc chọn **Vừa khung** để xem toàn bộ sơ đồ.
+- Khi sơ đồ lớn hơn khung, giữ chuột trái và kéo hoặc vuốt trên màn hình cảm ứng. Có thể kéo ngay trên bìa sách. Dùng **Nhánh A**, **Chung kết**, **Nhánh B** để đến nhanh từng vị trí. Nút **Thu gọn** giúp xem danh sách cặp nhanh hơn.
 
 ## Xem lại các vòng và kết quả
 

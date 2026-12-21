@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Check, CircleCheck, Clock3, GitBranch, Heart, Sparkles, Trophy } from "lucide-react";
 import { atLocalTime, branches, roundName, useBookVote, type Candidate, type Game, type Match, type RequestApi } from "./bookVote";
 import { VoteHistory, RoundTime } from "./VoteHistory";
+import { BracketViewport } from "./BracketViewport";
 import "./shop-book-vote.css";
 
 export function Cover({book,alt=""}: {book: Pick<Candidate,"code"|"name"|"image">; alt?:string}) {
@@ -147,17 +148,10 @@ function BranchColumn({game, r, side, height, select}: {
 
 function Bracket({game, select, champion}: {game: Game; select: SelectMatch; champion?: Candidate}) {
   const [open, setOpen] = useState(true);
-  const map = useRef<HTMLDivElement>(null);
   const first = game.rounds[0].length;
   const depth = Math.log2(first)+1;
   const columns = 2*depth+1;
   const height = Math.max(208, first*104);
-  const jump = (fraction: number) => {
-    const el = map.current;
-    if (!el) return;
-    el.scrollLeft = (el.scrollWidth-el.clientWidth)*fraction;
-    el.scrollTop = fraction === .5 ? (el.scrollHeight-el.clientHeight)/2 : 0;
-  };
 
   return <div className="poll-bracket">
     <div className="poll-map-header">
@@ -168,30 +162,22 @@ function Bracket({game, select, champion}: {game: Game; select: SelectMatch; cha
       <p>Bấm vào sách để bình chọn hoặc xem kết quả.
         <span><Heart size={13} fill="currentColor"/> Bạn chọn</span>
         <span><i/> Đường đi của sách thắng</span></p>
-      <div className={"poll-jumps" + (columns>7 ? " wide" : "")}>
-        <button onClick={() => jump(0)}>Nhánh A</button>
-        <button onClick={() => jump(.5)}>Chung kết</button>
-        <button onClick={() => jump(1)}>Nhánh B</button>
-      </div>
-      <div className="poll-map" role="region" tabIndex={0} aria-label="Đường vào chung kết" ref={map}>
-        <div className="poll-grid" style={{gridTemplateColumns:"repeat("+columns+", minmax(0,1fr))",
-          minWidth:columns*140+(columns-1)*24, maxWidth:columns*220}}>
-          {Array.from({length:columns}, (_,col) => {
-            if (col !== depth) return <BranchColumn key={col} game={game} select={select}
-              r={Math.min(col,columns-1-col)} side={col<depth ? "A" : "B"} height={height}/>;
-            return <div className="poll-column podium" key={col}>
-              <strong><Trophy size={15}/> Quán quân</strong>
-              <div className="poll-node" style={{height}}>
-                <button disabled={!game.rounds[depth-1]} onClick={() => select(depth,1)}
-                  aria-label={champion ? "Quán quân · " + champion.name : "Xem chung kết"}>
-                  {champion ? <><Cover book={champion}/><b>{champion.name}</b></>
-                    : <><Trophy size={32} strokeWidth={1.4}/>{game.rounds[depth-1] ? "Đang tranh cúp" : "Chờ chung kết"}</>}
-                </button>
-              </div>
-            </div>;
-          })}
-        </div>
-      </div>
+      <BracketViewport columns={columns}>
+        {Array.from({length:columns}, (_,col) => {
+          if (col !== depth) return <BranchColumn key={col} game={game} select={select}
+            r={Math.min(col,columns-1-col)} side={col<depth ? "A" : "B"} height={height}/>;
+          return <div className="poll-column podium" key={col}>
+            <strong><Trophy size={15}/> Quán quân</strong>
+            <div className="poll-node" style={{height}}>
+              <button disabled={!game.rounds[depth-1]} onClick={() => select(depth,1)}
+                aria-label={champion ? "Quán quân · " + champion.name : "Xem chung kết"}>
+                {champion ? <><Cover book={champion}/><b>{champion.name}</b></>
+                  : <><Trophy size={32} strokeWidth={1.4}/>{game.rounds[depth-1] ? "Đang tranh cúp" : "Chờ chung kết"}</>}
+              </button>
+            </div>
+          </div>;
+        })}
+      </BracketViewport>
     </>}
   </div>;
 }
