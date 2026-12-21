@@ -1,4 +1,4 @@
-import { InvoiceProducts, productImage, productImageFallback, productAttributes, type Product } from "./InvoiceProducts";
+import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
 import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { FileClock, Link2, MonitorSmartphone, ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
@@ -198,7 +198,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
    if(event.key==="Enter" && event.target instanceof HTMLInputElement)event.preventDefault();
   }}>
  <section className="pos-main">
-  <InvoiceProducts products={look.products} cart={cart} saving={locked} add={add}/>
+  <ProductPicker products={look.products} cart={cart} saving={locked} add={add}/>
   <section className="pos-panel pos-cart-panel">
    <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+num(x.quantity),0)} sản phẩm</span></div>
    <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>

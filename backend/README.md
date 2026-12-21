@@ -249,6 +249,15 @@ Máy chủ giữ tối đa 20 bản nháp mỗi tài khoản trong 24 giờ kể
 - `POST /api/v1/invoice-drafts/{id}/resume` kiểm tra quyền, tải lại danh mục và giá, kiểm tra tồn kho rồi chuyển bản nháp thành một phiên mới. Nếu không đủ hàng, máy chủ giữ lại bản nháp. Mỗi bản nháp chỉ mở được một lần, kể cả khi hai thiết bị cùng yêu cầu.
 - `POST /api/v1/invoice-drafts/{id}/discard` xóa bản nháp đã chọn. Thao tác này không ghi hóa đơn hoặc thay đổi tồn kho.
 
+## Quét mã từ điện thoại và khôi phục phiếu nhập
+
+Xem [thao tác quét mã](../web/README.md#quét-mã-khi-nhập-kho). Các phiên quét và bản nháp phiếu nhập nằm trong bộ nhớ của một tiến trình API, cùng giới hạn triển khai như hóa đơn. Dùng HTTPS khi mở camera trên điện thoại. Ảnh camera được giải mã tại thiết bị.
+
+- `/api/v1/scan-links/{scope}` tách phiên quét `imports` và `products`. Máy nhận mở phiên cho phiếu nhập hoặc một ô Mã vạch hay ISBN. Máy quét phải đăng nhập cùng tài khoản ở phiên khác, có quyền tương ứng và chọn đúng phiên nếu có nhiều máy đang chờ. Các thao tác ghi dùng CSRF. Kết nối SSE chuyển mã đến biểu mẫu đang mở. Máy nhận xác nhận từng lượt quét. Nếu không nhận được xác nhận, kiểm tra biểu mẫu trước khi quét lại.
+- `/api/v1/import-drafts` lưu tạm nội dung phiếu mới theo tài khoản có quyền lập phiếu. Phiên đang mở gắn với một lần đăng nhập. Các bản cập nhật có số phiên bản để tránh ghi đè khi phản hồi mạng đến sai thứ tự. Giỏ có hàng được chuyển thành nháp khi đóng hoặc sau 30 phút không chỉnh sửa. Nếu trình duyệt dừng đột ngột hoặc không gửi được toàn bộ phiếu khi thoát, chỉ dữ liệu đã đồng bộ có thể khôi phục.
+- **Mở lại** nạp lại danh mục và nhà cung cấp, giữ đơn giá nhập và VAT đã điền. Chỉ một máy nhận được quyền mở lại. Nháp hết hạn sau 24 giờ, tối đa 20 nháp mỗi tài khoản. Nếu không tạo được phiên nháp lúc mở phiếu, trình duyệt có thể lưu nháp cục bộ khi đóng phiếu. Nháp cục bộ mất khi đăng xuất hoặc hết phiên đăng nhập.
+- `POST /api/v1/import-drafts/{handle}/save` gọi lại nghiệp vụ lập phiếu hiện có. Gửi lại sau khi lưu thành công trong cùng phiên sẽ trả về mã phiếu đã tạo. Nếu mất kết nối khi lập phiếu, kiểm tra danh sách phiếu trước khi tạo lại. Sửa chứng từ đã ghi kho vẫn dùng các API sửa phiếu hiện có.
+
 ## Chat hỗ trợ toàn hệ thống
 
 Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin có quyền `chat` để vào **Bán hàng → Tin nhắn khách hàng**. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.

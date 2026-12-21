@@ -3,6 +3,8 @@ import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X }
 import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
+import { ProductCodeField } from "./ProductCodeField";
+import { JoinScanner } from "./ScanLink";
 
 type CatalogKey = "authors" | "genres" | "publishers" | "brands" | "book_categories";
 type CatalogItem = { code: string; name: string; extra: string | null };
@@ -86,8 +88,8 @@ function productImageUrl(product:Pick<Product,"masp"|"image_url">):string {
   return product.image_url?.trim()||"/assets/products/"+encodeURIComponent(product.masp)+".webp";
 }
 function handleProductImageError(event:SyntheticEvent<HTMLImageElement>):void {
-  event.currentTarget.onerror=null;
-  event.currentTarget.src="/assets/products/placeholder.svg";
+  const fallback=new URL("assets/products/placeholder.svg",document.baseURI).href;
+  if(event.currentTarget.src!==fallback)event.currentTarget.src=fallback;
 }
 type SortDirection = "asc" | "desc";
 function compareSortValues(left:unknown,right:unknown):number {
@@ -473,7 +475,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <label>Mã sản phẩm<input value={createdProductCode||product?.masp||nextCode} readOnly/></label>
         <label>Loại sản phẩm<select value={type} disabled={isEdit} onChange={e=>setType(e.target.value as "book"|"other")}><option value="book">Sách</option><option value="other">Sản phẩm khác</option></select></label>
         <label className="span-2">Tên sản phẩm<input name="tensp" value={productName} onChange={event=>setProductName(event.target.value)} maxLength={150} required/></label>
-        <label>Mã vạch<input name="barcode" defaultValue={product?.barcode||""} maxLength={50}/></label>
+        <ProductCodeField name="barcode" initial={product?.barcode} disabled={saving}/>
         <label>Đơn vị tính<input name="dvt" defaultValue={product?.dvt||""} maxLength={30} required/></label>
         <label>Giá nhập (tự động)<input value={product?money(product.gianhap):"Được tính từ phiếu nhập"} readOnly/></label>
         <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={product?.giaban??"0"} readOnly={!permissions.can_edit_sale_price} required/></label>
@@ -497,7 +499,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         </div>
       </section>
       {type==="book"?<div className="subform-section"><h3>Thông tin sách</h3><div className="form-grid">
-        <label>ISBN<input name="isbn" maxLength={20} defaultValue={product?.isbn||""}/></label>
+        <ProductCodeField name="isbn" initial={product?.isbn} disabled={saving}/>
         <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
         <div className="span-2"><LookupSelect label="Nhà xuất bản" items={lookups.publishers||[]} selected={publisher} onChange={setPublisher}/></div>
         <div className="span-2"><LookupChecks label="Danh mục sách (có thể chọn nhiều)" items={lookups.book_categories||[]} selected={bookCategories} onChange={setBookCategories}/></div>
@@ -616,6 +618,7 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
   return <section className="business-page">
     <div className="business-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
       {permissions.can_add&&<button className="primary-button action-button" onClick={()=>{setEditing(null);setFormOpen(true);}}><Plus size={16}/>Thêm sản phẩm</button>}
+      {(permissions.can_add||permissions.can_edit)&&<JoinScanner scope="products"/>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên…" aria-label="Tìm sản phẩm" title="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu"/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>

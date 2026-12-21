@@ -18,8 +18,9 @@ function cameraError(error: unknown) {
   return "Không thể đọc mã từ camera. Hãy thử lại hoặc dùng máy quét.";
 }
 
-export function InvoiceCamera({onRead, close, clearFeedback}: {
+export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, backLabel="Về tìm kiếm"}: {
   onRead: (code: string, upcA: boolean) => void; close: () => void; clearFeedback: () => void;
+  waiting?: boolean; backLabel?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");
@@ -193,11 +194,11 @@ export function InvoiceCamera({onRead, close, clearFeedback}: {
     </div>}
     {error && <div className="invoice-scan-feedback failed" role="alert"><CameraOff size={16}/>{error}</div>}
     <div className="invoice-camera-actions">
-      {error || scanned ? <button className="primary-button" type="button" onClick={retry}>
+      {error || scanned ? <button className="primary-button" type="button" disabled={waiting} onClick={retry}>
         <ScanBarcode size={16}/>{error ? "Thử lại" : "Quét tiếp"}
       </button> : <span>{tap ? "Chạm vào mã vạch để lấy nét." : manual ?
         "Kéo đến khi thấy rõ từng vạch." : "Đặt mã vạch nằm ngang, trọn trong khung."}</span>}
-      <button type="button" className="secondary-button" onClick={close}>{scanned || error ? "Về tìm kiếm" : "Đóng camera"}</button>
+      <button type="button" className="secondary-button" onClick={close}>{scanned || error ? backLabel : "Đóng camera"}</button>
     </div>
   </div>;
 }

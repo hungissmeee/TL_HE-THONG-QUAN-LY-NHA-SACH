@@ -28,6 +28,24 @@ Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức n�
 
 Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích thước** ngay dưới phần giá và VAT. Hai cột cuối trong danh sách hiển thị các số đo dùng để [ước tính cước GHN](../docs/GHN_SETUP.md#thông-số-và-giới-hạn).
 
+### Quét mã khi nhập kho
+
+Vào **Phiếu nhập → Lập phiếu nhập**. Chọn **Máy quét** (F2) để dùng đầu đọc USB hoặc Bluetooth gửi Enter hoặc Tab sau mã. Chọn **Camera** để quét trực tiếp. Có thể quét khi sửa phiếu nếu vẫn được phép thay đổi chi tiết hàng hóa.
+
+Để quét từ điện thoại, mở phiếu trên máy tính rồi đăng nhập cùng tài khoản nhân viên trên điện thoại. Chọn **Phiếu nhập → Ghép thiết bị**, chọn đúng số phiên nếu có nhiều phiếu, sau đó bấm **Camera**. Điện thoại gửi mã đến biểu mẫu và hiển thị kết quả. Máy mở phiếu phụ trách chỉnh đơn giá, VAT, nhà cung cấp và lập phiếu. Bấm **Quay lại** trên điện thoại để rời phiên và cho phép ghép lại.
+
+Mỗi lần quét thành công thêm một đơn vị, kể cả khi tồn kho bằng 0. Quét trùng sản phẩm sẽ giữ giá nhập và VAT đã chỉnh trên dòng đó. Nếu mã khớp nhiều sản phẩm, hãy dùng **Tìm kiếm** để chọn đúng mặt hàng. Kiểm tra giá nhập trước khi lưu, nhất là lần nhập đầu tiên của một sản phẩm.
+
+### Mở lại phiếu nhập đang lập
+
+Với phiếu mới đã có hàng, bấm **Đóng** hoặc **Quay lại** trên máy lập phiếu để giữ bản nháp. Khi đóng tab hoặc tải lại trang, trình duyệt cũng gửi bản nháp. Dùng cùng tài khoản, chọn **Phiếu nhập → Bản nháp → Mở lại**. Kiểm tra nhà cung cấp, loại phiếu, số hóa đơn và từng dòng hàng trước khi lập phiếu. Chỉ khi lập phiếu thành công hệ thống mới cập nhật kho.
+
+Máy chủ giữ tối đa 20 nháp phiếu nhập mỗi tài khoản trong 24 giờ hoặc đến khi API khởi động lại. Nháp có nhãn **Trên máy này** chỉ mở được trong trình duyệt đã tạo nháp, và bị xóa khi đăng xuất.
+
+### Quét vào ô Mã vạch và ISBN
+
+Trong **Sản phẩm → Thêm sản phẩm** hoặc **Chỉnh sửa**, bấm biểu tượng camera cạnh ô cần điền. Nếu dùng đầu đọc USB hoặc Bluetooth, đặt con trỏ vào ô rồi quét. Để dùng điện thoại làm đầu đọc, bấm biểu tượng điện thoại bên cạnh ô trên máy tính rồi chọn **Sản phẩm → Ghép thiết bị → Camera** trên điện thoại. Chỉ ô đã chọn nhận mã. Kiểm tra lại rồi lưu sản phẩm. Ô ISBN dành cho sách, hỗ trợ quét ISBN-10 và ISBN-13.
+
 ### Mở lại hóa đơn đang nhập
 
 Nếu lỡ bấm **Quay lại**, **Đóng**, tải lại trang hoặc đóng tab khi giỏ đã có hàng, vào **Hóa đơn → Bản nháp**, đối chiếu sản phẩm, số lượng và giờ cập nhật rồi chọn **Mở lại**. Nếu máy kia vẫn mở hóa đơn, chọn **Ghép thiết bị** để tiếp tục trên cùng giỏ.

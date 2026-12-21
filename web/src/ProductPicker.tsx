@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, CircleAlert, ScanBarcode, Search } from "lucide-react";
 import { InvoiceCamera } from "./InvoiceCamera";
+import { ScanReceiver, type ScanResult } from "./ScanLink";
 import "./invoice-scanner.css";
 
 export type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null};
@@ -34,9 +35,11 @@ function codeIndex(products: Product[]) {
   return index;
 }
 
-export function InvoiceProducts({products, cart, saving, add}: {
-  products: Product[]; cart: Record<string, {quantity: number}>; saving: boolean; add: (product: Product) => number | Promise<number | undefined>;
+export function ProductPicker({products, cart, saving, add, purpose="sale"}: {
+  products: Product[]; cart: Record<string, {quantity: number; price?: string}>; saving: boolean;
+  add: (product: Product) => number | Promise<number | undefined>; purpose?: "sale"|"import";
 }) {
+  const receiving = purpose==="import";
   const [mode, setMode] = useState<Mode>("search");
   const [query, setQuery] = useState("");
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -78,54 +81,69 @@ export function InvoiceProducts({products, cart, saving, add}: {
     return () => window.removeEventListener("keydown", shortcut);
   }, [saving, mode, choose]);
 
-  async function pick(product: Product) {
-    if (saving) return;
+  function report(result:Feedback) {
+    setFeedback(result);
+    return result;
+  }
+
+  async function pick(product: Product, remote=false):Promise<ScanResult> {
+    if (saving) return {error:true,text:"Chưa thể thêm sản phẩm lúc này."};
     const result = add(product);
-    setQuery("");
-    input.current?.focus();
+    if (!remote) {
+      setQuery("");
+      input.current?.focus();
+    }
     const quantity = typeof result === "number" ? result : await result;
     if (quantity === undefined) {
       setFeedback(null); // The sharing panel shows the server error.
-      return;
+      return {error:true,text:"Chưa thể thêm sản phẩm."};
     }
     if (!quantity) {
-      setFeedback({error:true, text:"Không đủ tồn kho cho " + product.tensp + " (còn " + product.stock + ").",
+      if (receiving) return report({error:true,text:cart[product.masp]
+        ? "Số lượng tối đa cho một sản phẩm là 999.999." : "Phiếu nhập có tối đa 500 mặt hàng."});
+      return report({error:true, text:"Không đủ tồn kho cho " + product.tensp + " (còn " + product.stock + ").",
         line:{code:product.masp, quantity:cart[product.masp]?.quantity}});
-    } else {
-      setFeedback(mode === "search" ? null : {error:false, line:{code:product.masp, quantity},
-        text:product.masp + " · " + product.tensp + " · Đã thêm 1 × " + money.format(Number(product.price)) +
-          " · Trong giỏ " + quantity});
     }
+    const price = Number(cart[product.masp]?.price ?? product.price);
+    const text = product.masp + " · " + product.tensp + (receiving
+      ? " · Trong phiếu " + quantity + (price>0 ? " · Giá nhập " + money.format(price) : " · Cần nhập đơn giá")
+      : " · Đã thêm 1 × " + money.format(price) + " · Trong giỏ " + quantity);
+    setFeedback(!remote && mode === "search" ? null : {error:false,line:{code:product.masp,quantity},text});
+    return {error:false,text};
   }
 
-  function resolve(raw: string, upcA = false) {
+  async function resolve(raw: string, upcA = false, remote = false):Promise<ScanResult> {
     const term = key(raw);
-    if (!term || saving) return;
+    if (!term || saving) return {error:true,text:"Chưa thể nhận mã lúc này."};
     let product = index.get(term);
     // Một nhãn UPC-A cũng có thể được lưu dưới dạng EAN-13 có số 0 ở đầu.
     if (upcA) {
       const ean = index.get("0" + term);
       if (ean !== undefined) product = product === undefined || product === ean ? ean : null;
     }
-    if (product) return pick(product);
+    if (product) return pick(product,remote);
     // Máy quét luôn yêu cầu mã khớp hoàn toàn, kể cả khi chỉ có một gợi ý.
-    if (mode === "search" && product === undefined && matches.length === 1 && key(matches[0].tensp).includes(term)
-      && !/^\d+$/.test(term)) return pick(matches[0]);
-    const ambiguous = product === null || (mode === "search" && matches.length > 1);
-    setFeedback({error:true, text:ambiguous
+    const searching = !remote && mode === "search";
+    if (searching && product === undefined && matches.length === 1 && !/^\d+$/.test(term)
+      && (receiving || key(matches[0].tensp).includes(term))) return pick(matches[0]);
+    const ambiguous = product === null || (searching && matches.length > 1);
+    if (!remote) {
+      if (mode === "reader") setQuery("");
+      input.current?.focus();
+      input.current?.select();
+    }
+    return report({error:true, text:ambiguous
       ? "Có nhiều sản phẩm phù hợp. Hãy chọn đúng sản phẩm trong danh sách tìm kiếm."
-      : "Không tìm thấy sản phẩm còn hàng cho mã “" + raw.trim() + "”."});
-    if (mode === "reader") setQuery("");
-    input.current?.focus();
-    input.current?.select();
+      : "Không tìm thấy sản phẩm" + (receiving ? "" : " còn hàng") + " cho mã “" + raw.trim() + "”."});
   }
 
   const reader = mode === "reader";
   return <section className="pos-panel pos-product-panel">
     <div className="pos-panel-heading">
       <h3>Chọn sản phẩm</h3>
-      <span className="pos-count">{Object.keys(cart).length} mặt hàng</span>
+      {!receiving && <span className="pos-count">{Object.keys(cart).length} mặt hàng</span>}
     </div>
+    {receiving && <ScanReceiver target="receipt" onRead={(code,upcA)=>resolve(code,upcA,true)}/>}
     <div className="invoice-input-modes" role="group" aria-label="Cách thêm sản phẩm">
       <button type="button" disabled={saving} aria-pressed={mode === "search"} onClick={() => choose("search")}>
         <Search size={16}/>Tìm kiếm
@@ -164,12 +182,12 @@ export function InvoiceProducts({products, cart, saving, add}: {
       role={feedback.error ? "alert" : "status"}>
       {feedback.error ? <CircleAlert size={16}/> : <CheckCircle2 size={16}/>}<span>{feedback.text}</span>
     </div>}
-    {matches.length > 0 && <div className="invoice-product-results pos-product-results">
+    {matches.length > 0 && <div className={(receiving?"import":"invoice")+"-product-results pos-product-results"}>
       {matches.map(p => <button type="button" key={p.masp} disabled={saving} onClick={() => pick(p)}>
         <span className="catalog-result-row">
           <img src={productImage(p)} alt="" loading="lazy" onError={productImageFallback}/>
           <span><strong>{p.masp} · {p.tensp}</strong>
-            <small>{p.dvt||"—"} · Tồn {p.stock} · {money.format(Number(p.price))} · VAT {Number(p.vat)}%</small>
+            <small>{p.dvt||"—"} · Tồn {p.stock} · {receiving?"Giá nhập ":""}{money.format(Number(p.price))} · VAT {Number(p.vat)}%</small>
             {productAttributes(p) && <small>{productAttributes(p)}</small>}
           </span>
         </span>

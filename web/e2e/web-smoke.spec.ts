@@ -491,6 +491,71 @@ async function checkQuantityControls(workspace: import("@playwright/test").Locat
   }
 }
 
+async function useIsbnCamera(page:import("@playwright/test").Page) {
+  await page.evaluate(bars=>{
+    navigator.mediaDevices.getUserMedia=async ()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=1280;
+      canvas.height=720;
+      const stream=canvas.captureStream(15),ctx=canvas.getContext("2d")!;
+      ctx.fillStyle="white";
+      ctx.fillRect(0,0,1280,720);
+      ctx.fillStyle="black";
+      [...bars].forEach((bit,i)=>{if(bit==="1")ctx.fillRect(450+4*i,265,4,190);});
+      Object.assign(window,{testStream:stream});
+      return stream;
+    };
+  },"10101110110001001010011101111010100111010111101010101110011100101010000110011010011101000100101");
+}
+
+test("purchase receipt scans out-of-stock products and recovers a local draft without changing prices", async ({page})=>{
+  const product={masp:"SP01",tensp:"Sách nhập",stock:0,price:100,vat:8,dvt:"Cuốn",
+    barcode:"0012345",isbn:"978-0-306-40615-7"};
+  const lookups={employee:{manv:"QL001",tennv:"Quản lý",vaitro:"Quản lý"},
+    suppliers:[{code:"NCC1",name:"Nhà sách"}],import_types:["Nhập mua","Nhập bổ sung"],
+    products:[product,{...product,masp:"SP02",isbn:null,barcode:"DUP"},{...product,masp:"SP03",isbn:null,barcode:"DUP"}]};
+  let submitted:unknown=null;
+  await mockManagerSession(page);
+  await page.route("**/api/v1/scan-links/**",route=>route.fulfill({status:503,json:{}}));
+  await page.route("**/api/v1/import-drafts",route=>route.request().method()==="POST"
+    ?route.fulfill({status:429,json:{}}):route.fulfill({json:{items:[]}}));
+  await page.route("**/api/v1/imports**",route=>{
+    if(route.request().url().endsWith("/lookups"))return route.fulfill({json:lookups});
+    if(route.request().method()==="POST")submitted=route.request().postDataJSON();
+    return route.fulfill({json:{items:[]}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
+  await page.getByRole("button",{name:"Lập phiếu nhập"}).click();
+  const pos=page.locator(".import-pos-page");
+  await expect(pos.getByLabel("Tìm sản phẩm")).toBeVisible();
+  await page.keyboard.press("F2");
+  const input=pos.getByLabel("Quét mã vạch");
+  await input.fill("DUP"); await input.press("Enter");
+  await expect(pos.getByRole("alert")).toContainText("nhiều sản phẩm");
+  await input.fill("0012345"); await input.press("Tab");
+  await expect(input).toBeFocused();
+  await pos.getByLabel("Đơn giá SP01").fill("5000");
+  await pos.getByLabel("VAT SP01").fill("5");
+  await useIsbnCamera(page);
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
+  await expect(pos.locator(".import-cart-table tbody tr")).toHaveCount(1);
+  await pos.getByLabel("Loại phiếu nhập").selectOption("Nhập bổ sung");
+  await pos.getByLabel("Số hóa đơn nhà cung cấp").fill("TEST-001");
+  expect(submitted).toBeNull();
+  await page.reload();
+  await page.getByRole("button",{name:"Bản nháp"}).click();
+  await page.getByRole("button",{name:"Mở lại"}).click();
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
+  await pos.getByRole("button",{name:"Lập phiếu nhập"}).click();
+  await expect(pos).toHaveCount(0);
+  expect(submitted).toMatchObject({supplier_code:"NCC1",supplier_invoice:"TEST-001",import_type:"Nhập bổ sung",
+    items:[{product_code:"SP01",quantity:2,price:"5000",vat:"5"}]});
+  await page.getByRole("button",{name:"Bản nháp"}).click();
+  await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
+});
+
 test("purchase receipt creation uses POS cart and supplier summary layout", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
@@ -658,6 +723,15 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
   const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
   await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
+  await useIsbnCamera(page);
+  const barcode=dialog.getByRole("textbox",{name:"Mã vạch",exact:true});
+  await barcode.fill("00001234");
+  await barcode.press("Enter");
+  await dialog.getByRole("button",{name:"Quét ISBN bằng camera"}).click();
+  await expect(dialog.getByRole("textbox",{name:"ISBN",exact:true})).toHaveValue("9780306406157");
+  await expect(barcode).toHaveValue("00001234");
+  expect(submitted).toBeNull();
+  expect(await page.evaluate(()=>(window as Window & {testStream?:MediaStream}).testStream?.active)).toBe(false);
   await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
   await expect(dialog.getByText("Đóng gói GHN")).toHaveCount(0);
   const weight = dialog.getByLabel("Khối lượng (g)");
@@ -669,8 +743,11 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await dialog.getByLabel("Chiều rộng (mm)").fill("150");
   await dialog.getByLabel("Độ dày (mm)").fill("12");
   await dialog.getByLabel("Loại sản phẩm").selectOption("other");
+  await expect(dialog.getByRole("button",{name:"Quét ISBN bằng camera"})).toHaveCount(0);
   await expect(dialog.getByLabel("Chiều cao (mm)")).toHaveValue("12");
   await dialog.getByLabel("Loại sản phẩm").selectOption("book");
+  await dialog.getByRole("button",{name:"Quét ISBN bằng camera"}).click();
+  await expect(dialog.getByRole("textbox",{name:"ISBN",exact:true})).toHaveValue("9780306406157");
   await dialog.getByLabel("Đơn vị tính").fill("Quyển");
   await dialog.getByLabel("Giá bán").fill("25000");
   const publisher = dialog.getByRole("combobox", { name: "Nhà xuất bản" });
@@ -709,6 +786,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await page.setViewportSize(desktop);
   expect(submitted).toMatchObject({
     tensp: "Sách kiểm thử",
+    barcode: "00001234", isbn: "9780306406157",
     packing: { weight_g: 243, length_mm: 210, width_mm: 150, height_mm: 12 },
     dvt: "Quyển",
     giaban: "25000",
@@ -730,6 +808,8 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(detailDialog.getByText("210 × 150 × 12")).toBeVisible();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
   const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
+  await editDialog.getByRole("button",{name:"Quét mã vạch bằng camera"}).click();
+  await expect(editDialog.getByRole("textbox",{name:"Mã vạch",exact:true})).toHaveValue("9780306406157");
   await expect(editDialog.getByLabel("Khối lượng (g)")).toHaveValue("243");
   await expect(editDialog.getByLabel("Chiều dài (mm)")).toHaveValue("210");
   await expect(editDialog.getByLabel("Chiều rộng (mm)")).toHaveValue("150");
@@ -743,6 +823,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   expect(savedImages).toHaveLength(1);
   expect(savedImages[0]).toMatchObject({ image_id: 2, is_primary: true });
   expect(edits[0]).not.toHaveProperty("packing");
+  expect(edits[0].barcode).toBe("9780306406157");
 
   await page.getByRole("button", { name: "Sách kiểm thử", exact: true }).click();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();

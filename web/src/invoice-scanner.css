@@ -252,3 +252,23 @@
 .invoice-recovery-row strong { display: block; overflow-wrap: anywhere }
 .invoice-recovery-row small { display: block; margin-top: 4px; color: var(--text-secondary); line-height: 1.5 }
 .invoice-recovery-row .primary-button { padding-inline: 12px; min-height: 36px }
+
+.scan-receiver { margin-bottom: 12px; padding: 8px 10px }
+.scan-receiver b { font-weight: 600 }
+.product-code-field { display: grid; gap: 6px; min-width: 0 }
+.product-code-field > div { display: flex; align-items: center; min-width: 0; gap: 6px }
+.product-code-field input { min-width: 0; flex: 1 }
+.product-code-field .icon-button { flex: none; width: 38px; height: 38px; color: var(--primary) }
+dialog.business-modal.scan-dialog {
+  position: fixed;
+  padding: 0;
+  margin: auto;
+  width: min(540px, calc(100% - 18px));
+  color: var(--text);
+}
+.scan-dialog::backdrop { background: #190e1185 }
+.scan-dialog-body { display: grid; gap: 13px; padding: 16px; overflow: auto; font-size: 14px }
+.scan-dialog-body p { margin: 0; line-height: 1.55; color: var(--text-secondary) }
+.scan-dialog-body .invoice-input-modes, .scan-dialog-body .scan-receiver { margin-bottom: 0 }
+.scan-dialog-body .invoice-scan-feedback { margin: 0 }
+.scan-dialog-body .scan-back { justify-self: end }
