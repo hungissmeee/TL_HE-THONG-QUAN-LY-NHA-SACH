@@ -1,3 +1,4 @@
+import { Description } from "./Description";
 import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
 import { ShopHomeBanner } from "./ShopHomeBanner";
 import { Cover, ShopBookVote } from "./ShopBookVote";
@@ -1645,8 +1646,10 @@ function StorefrontApp(){
               </div>:detail.stock_quantity>0&&<p className="product-stock">Bạn đã thêm hết số hàng còn lại vào giỏ.</p>}
               {detailGroup
                 ? detailGroup.description&&<section className="group-description"><h2>Chi tiết sản phẩm</h2>
-                    <p className="product-description">{detailGroup.description}</p></section>
-                : <p className="product-description">{detail.description||detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>}
+                    <Description className="product-description" text={detailGroup.description}/></section>
+                : detail.description
+                  ? <Description className="product-description" text={detail.description}/>
+                  : <p className="product-description">{detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>}
               <dl className="product-meta">
                 {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}
                 {detailIsBook&&detail.isbn&&<div><dt>ISBN</dt><dd>{detail.isbn}</dd></div>}

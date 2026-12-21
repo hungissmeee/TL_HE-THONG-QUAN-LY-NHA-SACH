@@ -28,6 +28,20 @@ Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức n�
 
 Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích thước** ngay dưới phần giá và VAT. Hai cột cuối trong danh sách hiển thị các số đo dùng để [ước tính cước GHN](../docs/GHN_SETUP.md#thông-số-và-giới-hạn).
 
+### Định dạng mô tả sản phẩm
+
+Trong **Sản phẩm → Mô tả chi tiết** hoặc **Nhóm sản phẩm → Mô tả nhóm**, chọn đoạn chữ rồi bấm nút định dạng. Bấm lại cùng nút để bỏ định dạng. Bấm biểu tượng con mắt để xem trước ngay khi soạn. Có thể dùng Ctrl+B, Ctrl+I, Ctrl+U hoặc phím Command trên máy Mac.
+
+| Kiểu chữ | Ký hiệu khi nhập |
+| --- | --- |
+| In đậm | `**Bản đặc biệt**` |
+| In nghiêng | `*Tô Hoài*` |
+| Đậm và nghiêng | `***Tái bản***` |
+| Gạch chân | `++Tặng kèm thẻ đánh dấu sách++` |
+| Gạch ngang | `~~Phiên bản cũ~~` |
+
+Dùng `- ` hoặc `1. ` ở đầu dòng để tạo danh sách. Muốn hiển thị dấu sao theo nghĩa đen, gõ `\*`. Các ký hiệu được tính vào giới hạn 50.000 ký tự cho sản phẩm và 4.000 ký tự cho nhóm. Shop dùng mô tả nhóm cho các phiên bản trong nhóm. Mô tả ngắn vẫn là văn bản thường.
+
 ### Quét mã khi nhập kho
 
 Trong **Thông tin phiếu nhập**, bấm **Chọn nhà cung cấp** rồi tìm theo mã hoặc tên, có thể gõ không dấu. Chọn đúng dòng theo mã hoặc dùng phím mũi tên và Enter. Ô tự khóa sau khi chọn. Để đổi nhà cung cấp, bấm ổ khóa bên phải rồi chọn lại. Phiếu mới chỉ lưu được khi đã chọn một nhà cung cấp trong danh sách.

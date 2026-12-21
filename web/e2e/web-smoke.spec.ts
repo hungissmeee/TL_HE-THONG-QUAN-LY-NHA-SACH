@@ -745,7 +745,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
     isbn: null, namxb: null, manxb: "NXB001",
     ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
-    description: null, show_online: false, authors: [], genres: [],
+    description: null as string | null, show_online: false, authors: [], genres: [],
     packing: null as Record<string, number | null> | null,
     selected_author_codes: [], selected_genre_codes: [], selected_book_category_codes: ["DMS001"], ten_nxb: "NXB Thử nghiệm",
   };
@@ -819,6 +819,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
       const item = request.postDataJSON();
       submitted = item;
       productRecord.packing = item.packing;
+      productRecord.description = item.description;
       created = true;
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ created: true, product_code: "SP000777" }) });
     }
@@ -866,6 +867,27 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await categoryField.getByRole("checkbox").check();
   await expect(categoryField.getByRole("checkbox")).toBeChecked();
 
+  const description = dialog.getByLabel("Mô tả chi tiết", {exact:true});
+  await description.fill("Bản đặc biệt");
+  await description.selectText();
+  await dialog.getByRole("button", {name:"In đậm", exact:true}).click();
+  await expect(description).toHaveValue("**Bản đặc biệt**");
+  await description.press("Control+i");
+  await expect(description).toHaveValue("***Bản đặc biệt***");
+  await dialog.getByRole("button", {name:"Xem trước", exact:true}).click();
+  const preview = dialog.getByRole("region", {name:"Xem trước mô tả"});
+  await expect(preview.locator("strong em")).toHaveText("Bản đặc biệt");
+  await description.press("Control+i");
+  await expect(description).toHaveValue("**Bản đặc biệt**");
+  await description.press("End");
+  await description.press("Enter");
+  await dialog.getByRole("button", {name:"Gạch chân", exact:true}).click();
+  await description.pressSequentially("ISBN");
+  await expect(preview.locator("u")).toHaveText("ISBN");
+  const source = "**Bản đặc biệt**\n++ISBN++";
+  await expect(description).toHaveValue(source);
+  expect(submitted).toBeNull();
+
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b3sAAAAASUVORK5CYII=", "base64");
   const imageInput = dialog.getByLabel("Chọn nhiều ảnh từ máy tính");
   await imageInput.setInputFiles([
@@ -893,7 +915,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await page.setViewportSize(desktop);
   expect(submitted).toMatchObject({
     tensp: "Sách kiểm thử",
-    barcode: "00001234", isbn: "9780306406157",
+    barcode: "00001234", isbn: "9780306406157", description: source,
     packing: { weight_g: 243, length_mm: 210, width_mm: 150, height_mm: 12 },
     dvt: "Quyển",
     giaban: "25000",
@@ -911,10 +933,13 @@ test("product creation completes lookup, validation and save flow", async ({ pag
 
   await page.getByRole("button", { name: "Sách kiểm thử", exact: true }).click();
   const detailDialog = page.getByRole("dialog", { name: "Chi tiết sản phẩm" });
+  await expect(detailDialog.locator(".formatted-description strong")).toHaveText("Bản đặc biệt");
+  await expect(detailDialog.locator(".formatted-description u")).toHaveText("ISBN");
   await expect(detailDialog.locator(".product-detail-gallery-item")).toHaveCount(2);
   await expect(detailDialog.getByText("210 × 150 × 12")).toBeVisible();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
   const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
+  await expect(editDialog.getByLabel("Mô tả chi tiết", {exact:true})).toHaveValue(source);
   await editDialog.getByRole("button",{name:"Quét mã vạch bằng camera"}).click();
   await expect(editDialog.getByRole("textbox",{name:"Mã vạch",exact:true})).toHaveValue("9780306406157");
   await expect(editDialog.getByLabel("Khối lượng (g)")).toHaveValue("243");
@@ -931,6 +956,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   expect(savedImages[0]).toMatchObject({ image_id: 2, is_primary: true });
   expect(edits[0]).not.toHaveProperty("packing");
   expect(edits[0].barcode).toBe("9780306406157");
+  expect(edits[0].description).toBe(source);
 
   await page.getByRole("button", { name: "Sách kiểm thử", exact: true }).click();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
@@ -3520,11 +3546,11 @@ test("product groups keep a starred representative independent of member order a
     }else{
       const data=request.postDataJSON();
       if (method==="POST"){
-        expect(data).toEqual({name:"Bút màu",description:"Mô tả chung",products:["SP001","SP003","SP002"],representative_code:"SP002",revision:0});
+        expect(data).toEqual({name:"Bút màu",description:"**Mô tả chung**",products:["SP001","SP003","SP002"],representative_code:"SP002",revision:0});
         groups.push({id:6,name:data.name,description:data.description,revision:1});
       }else{
         expect(method).toBe("PUT");
-        expect(data).toEqual({name:"Bút viết",description:"Mô tả mới",products:["SP003","SP002"],representative_code:"SP002",revision:1});
+        expect(data).toEqual({name:"Bút viết",description:"*Mô tả mới*",products:["SP003","SP002"],representative_code:"SP002",revision:1});
         groups[1]={id:6,name:data.name,description:data.description,revision:2};
       }
       for(const p of products){
@@ -3548,7 +3574,28 @@ test("product groups keep a starred representative independent of member order a
   await expect(dialog.getByRole("button",{name:/Chỉnh sửa|Lưu thay đổi|Giải tán/})).toHaveCount(0);
   await expect(dialog.getByText("Bút đen")).toHaveCount(0);
   await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút màu");
-  await dialog.getByLabel("Mô tả nhóm").fill("Mô tả chung");
+  const groupText = dialog.getByLabel("Mô tả nhóm", {exact:true});
+  await groupText.fill("X".repeat(4000));
+  await groupText.selectText();
+  await groupText.press("Control+b");
+  await expect(dialog.getByRole("alert")).toContainText("Không đủ chỗ");
+  await expect(groupText).toHaveValue("X".repeat(4000));
+  await groupText.fill("Bút đỏ\nBút xanh");
+  await groupText.selectText();
+  await dialog.getByRole("button",{name:"Danh sách dấu đầu dòng"}).click();
+  await expect(groupText).toHaveValue("- Bút đỏ\n- Bút xanh");
+  await dialog.getByRole("button",{name:"Danh sách đánh số"}).click();
+  await dialog.getByRole("button",{name:"Xem trước",exact:true}).click();
+  await expect(dialog.locator(".formatted-description ol li")).toHaveText(["Bút đỏ","Bút xanh"]);
+  await dialog.getByRole("button",{name:"In đậm",exact:true}).click();
+  await expect(groupText).toHaveValue("1. **Bút đỏ**\n2. **Bút xanh**");
+  await expect(dialog.locator(".formatted-description ol li strong")).toHaveText(["Bút đỏ","Bút xanh"]);
+  await groupText.press("Control+b");
+  await expect(groupText).toHaveValue("1. Bút đỏ\n2. Bút xanh");
+  await groupText.fill("Mô tả chung");
+  await groupText.selectText();
+  await groupText.press("Control+b");
+  await expect(dialog.locator(".formatted-description strong")).toHaveText("Mô tả chung");
   const search=dialog.getByRole("searchbox");
   await search.fill("but do");
   await dialog.getByRole("button",{name:/Bút đỏ/}).click();
@@ -3598,10 +3645,12 @@ test("product groups keep a starred representative independent of member order a
   await dialog.getByRole("button",{name:"Hủy"}).click();
   await expect(dialog.getByText("Mô tả chung")).toBeVisible();
   await dialog.getByRole("button",{name:"Chỉnh sửa nhóm"}).click();
-  await expect(dialog.getByLabel("Mô tả nhóm")).toHaveValue("Mô tả chung");
+  await expect(groupText).toHaveValue("**Mô tả chung**");
   await expect(blue).toHaveAttribute("aria-pressed","true");
   await expect(order).toHaveText([/Bút đỏ/,/Bút tím/,/Bút xanh/]);
-  await dialog.getByLabel("Mô tả nhóm").fill("Mô tả mới");
+  await groupText.fill("Mô tả mới");
+  await groupText.selectText();
+  await dialog.getByRole("button",{name:"In nghiêng",exact:true}).click();
   await dialog.getByLabel("Tên nhóm trên Shop").fill("Bút viết");
   await dialog.getByRole("button",{name:"Bỏ Bút đỏ"}).click();
   await dialog.getByRole("button",{name:"Lưu thay đổi"}).click();
@@ -3609,7 +3658,7 @@ test("product groups keep a starred representative independent of member order a
   await filter.fill("but tim");
   await page.setViewportSize({width:375,height:812});
   await page.getByRole("row",{name:/Bút viết/}).click();
-  await expect(dialog.getByText("Mô tả mới")).toBeVisible();
+  await expect(dialog.locator(".formatted-description em")).toHaveText("Mô tả mới");
   await expect(dialog.getByRole("listitem")).toHaveText([/Bút tím/,/Bút xanh.*Đại diện/]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   page.once("dialog",alert=>alert.accept());

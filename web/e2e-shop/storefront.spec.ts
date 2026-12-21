@@ -2286,12 +2286,34 @@ test("book bracket fits, zooms and pans from a cover without opening a match", a
   await expect(page.locator("#poll-match-6")).toBeFocused();
 });
 
+test("product descriptions format text and lists while keeping HTML and unfinished marks literal", async ({page}) => {
+  await mockApi(page);
+  const description = [
+    "**Sách *minh họa*** và ***quà tặng***",
+    "- ++Bìa cứng++",
+    "- ~~Hết quà~~",
+    "1. Tập một",
+    "2. Tập hai",
+    "20*15*3 cm · <img src=x> · **chưa đóng",
+  ].join("\n");
+  await page.route("**/api/v1/storefront" + product.url, route =>
+    route.fulfill({json:{item:{...detail, description}}}));
+  await page.goto(product.url);
+  const content = page.locator(".product-description");
+  await expect(content.locator("strong em")).toHaveText(["minh họa", "quà tặng"]);
+  await expect(content.locator("ul li u")).toHaveText("Bìa cứng");
+  await expect(content.locator("ul li s")).toHaveText("Hết quà");
+  await expect(content.locator("ol li")).toHaveText(["Tập một", "Tập hai"]);
+  await expect(content).toContainText("20*15*3 cm · <img src=x> · **chưa đóng");
+  await expect(content.locator("img")).toHaveCount(0);
+});
+
 test("a manual group shows one card and adds the chosen product at its own price", async ({page}) => {
   await mockApi(page);
   await page.setViewportSize({width:375,height:812});
   const cardData = {...product, product_code:"SP001", name:"YuruCamp", url:"/products/tu-sach-sp001",
     price:40000, max_price:50000, group_size:2};
-  const group = {name:cardData.name, description:"Cùng nhau khám phá những buổi cắm trại.", items:[
+  const group = {name:cardData.name, description:"Cùng nhau khám phá **những buổi cắm trại**.", items:[
     {name:"YuruCamp - Tập 1", is_book:true, image_url:null, product_code:"SP001", url:"/products/cecilia-sp001", price:40000, stock_quantity:0},
     {name:"YuruCamp - Tập 2", is_book:true, image_url:"/assets/products/second.webp", product_code:"SP010", url:"/products/hoa-co-sp010", price:50000, stock_quantity:3},
   ]};
@@ -2319,14 +2341,16 @@ test("a manual group shows one card and adds the chosen product at its own price
   await expect(first).toHaveText("Tập 1");
   await expect(page.getByText("Tạm hết hàng")).toBeVisible();
   await expect(page.getByRole("heading",{name:"Chi tiết sản phẩm",level:2,exact:true})).toBeVisible();
-  await expect(page.locator(".product-description")).toHaveText(group.description);
+  await expect(page.locator(".product-description")).toHaveText("Cùng nhau khám phá những buổi cắm trại.");
+  await expect(page.locator(".product-description strong")).toHaveText("những buổi cắm trại");
   await expect(page.getByText(detail.description)).toHaveCount(0);
   await second.click();
   await expect(second).toHaveAttribute("aria-pressed","true");
   await expect(page.locator(".product-main-image img")).toHaveAttribute("src","/assets/products/second.webp");
   await expect(page).toHaveURL(new RegExp(group.items[1].url+"$"));
   await expect(page.locator(".product-detail-info h1")).toHaveText("YuruCamp - Tập 2");
-  await expect(page.locator(".product-description")).toHaveText(group.description);
+  await expect(page.locator(".product-description")).toHaveText("Cùng nhau khám phá những buổi cắm trại.");
+  await expect(page.locator(".product-description strong")).toHaveText("những buổi cắm trại");
   await expect(page.getByText(detail.description)).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await expect(page.locator(".product-detail-price")).toContainText("50.000");

@@ -1,0 +1,14 @@
+.formatted-description {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  font-synthesis: weight style;
+  line-height: 1.65;
+}
+.formatted-description > div, .formatted-description li { white-space: pre-wrap }
+.formatted-description strong { font-weight: 700 }
+.formatted-description em { font-style: italic }
+.formatted-description u { text-underline-offset: .15em }
+.formatted-description :is(ul, ol) { padding-inline-start: 1.6em; margin: .4em 0 }
+.formatted-description > :first-child { margin-top: 0 }
+.formatted-description > :last-child { margin-bottom: 0 }

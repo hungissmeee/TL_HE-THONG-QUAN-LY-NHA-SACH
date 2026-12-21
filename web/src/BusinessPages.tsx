@@ -1,3 +1,5 @@
+import { Description } from "./Description";
+import { DescriptionEditor } from "./DescriptionEditor";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -510,7 +512,8 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         <div className="form-grid">
           <label className="span-2">URL sản phẩm (tự động)<input value={previewUrl} readOnly placeholder="Nhập tên sản phẩm để xem URL tự sinh"/></label>
           <label className="span-2">Mô tả ngắn<textarea name="short_description" rows={3} maxLength={500} defaultValue={product?.short_description||""} placeholder="Mô tả ngắn hiển thị trên danh sách sản phẩm"/></label>
-          <label className="span-2">Mô tả chi tiết<textarea name="description" rows={6} maxLength={50000} defaultValue={product?.description||""} placeholder="Nội dung giới thiệu chi tiết trên trang sản phẩm"/></label>
+          <DescriptionEditor label="Mô tả chi tiết" rows={6} maxLength={50000} initial={product?.description}
+            disabled={saving} placeholder="Nội dung giới thiệu chi tiết trên trang sản phẩm"/>
           <label className="product-online-toggle"><input type="checkbox" name="show_online" defaultChecked={product?.show_online??false}/> Hiển thị sản phẩm trên cửa hàng online</label>
         </div>
       </div>
@@ -668,7 +671,11 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       <div className="detail-grid">
       {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)],
         ["Khối lượng (g)", String(detail.packing?.weight_g ?? "Mặc định")],
-        ["Dài × rộng × cao (mm)", productSize(detail.packing)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([[ "URL cửa hàng",detail.url||"—"],["Mô tả ngắn",detail.short_description||"—"],["Mô tả chi tiết",detail.description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+        ["Dài × rộng × cao (mm)", productSize(detail.packing)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([[ "URL cửa hàng",detail.url||"—"],["Mô tả ngắn",detail.short_description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+      <div className="detail-field description-detail">
+        <span>Mô tả chi tiết</span>
+        <Description text={detail.description || "—"}/>
+      </div>
     </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" onClick={()=>void openEdit(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
     {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><ErrorMessage message={error} onClose={()=>setError("")}/><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}
   </section>;

@@ -1,3 +1,5 @@
+import { Description } from "./Description";
+import { DescriptionEditor } from "./DescriptionEditor";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, RefreshCw, Search, Star, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -134,7 +136,7 @@ function GroupPanel({panel,catalog,onChange,onSaved}:{
     {panel.mode==="detail" ? <>
       <div className="detail-content group-detail">
         <h3>{panel.group.name}</h3>
-        <p>{panel.group.description || "Chưa có mô tả nhóm."}</p>
+        <Description text={panel.group.description || "Chưa có mô tả nhóm."}/>
         <strong>Thành viên ({panel.group.members.length})</strong>
         <ol className="group-members">
           {panel.group.members.map(p=><li key={p.code}>
@@ -163,7 +165,6 @@ function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
   onSubmit:(data:{name:string;description:string;products:string[];representative_code:string|null})=>void;
 }) {
   const [name,setName] = useState(editing?.name??"");
-  const [description,setDescription] = useState(editing?.description??"");
   const [term,setTerm] = useState("");
   const [items,setItems] = useState<Item[]>(editing?.members??[]);
   const [cover,setCover] = useState<Item|undefined>(editing?.cover);
@@ -183,16 +184,14 @@ function GroupForm({catalog,editing,saving,onCancel,onSubmit}:{
   }
   return <form className="business-form product-groups" onSubmit={e=>{
     e.preventDefault();
-    onSubmit({name:name.trim(),description:description.trim(),products:items.map(p=>p.code),representative_code:cover?.code??null});
+    const description = String(new FormData(e.currentTarget).get("description") ?? "").trim();
+    onSubmit({name:name.trim(),description,products:items.map(p=>p.code),representative_code:cover?.code??null});
   }}>
     <label>Tên nhóm trên Shop
       <input required maxLength={150} value={name} disabled={saving} onChange={e=>setName(e.target.value)} placeholder="Nhập tên chung cho các sản phẩm"/>
     </label>
-    <label>Mô tả nhóm
-      <textarea rows={3} maxLength={4000} value={description} disabled={saving}
-        placeholder="Dùng chung cho mọi phiên bản trên Shop. Để trống nếu muốn ẩn mô tả."
-        onChange={e=>setDescription(e.target.value)}/>
-    </label>
+    <DescriptionEditor label="Mô tả nhóm" rows={3} maxLength={4000} initial={editing?.description}
+      disabled={saving} placeholder="Dùng chung cho mọi phiên bản trên Shop. Để trống nếu muốn ẩn mô tả."/>
     <div className="form-grid">
       <section>
         <div className="group-heading">
