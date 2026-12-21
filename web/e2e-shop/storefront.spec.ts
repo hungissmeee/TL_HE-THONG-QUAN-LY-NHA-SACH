@@ -2164,7 +2164,9 @@ test("vote history shows local dates and past round scores without changing the 
   await expect(dialog).toContainText("Sách hay mùa xuân");
   await dialog.getByRole("button",{name:"Trước",exact:true}).click();
   const title=dialog.locator(".vote-archive-entry strong");
-  const normal=await dialog.locator("p").evaluate(el=>{
+  // Wait for the requested page before comparing styles with its description.
+  await expect(title).toHaveText(old.title);
+  const normal=await dialog.locator(".vote-archive-body > p:not([role])").evaluate(el=>{
     const {fontFamily,fontSize}=getComputedStyle(el);
     return {fontFamily,fontSize};
   });
