@@ -20,6 +20,12 @@ hungissmeee.ddns.net {
 
     redir /admin /admin/ 308
 
+    # Only the Admin page can request camera access for checkout.
+    @adminPage path /admin/*
+    @outsideAdmin not path /admin/*
+    header @adminPage Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+    header @outsideAdmin Permissions-Policy "camera=(), microphone=(), geolocation=()"
+
     @api path /api/*
     handle @api {
         reverse_proxy 127.0.0.1:8000
@@ -40,7 +46,6 @@ hungissmeee.ddns.net {
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "camera=(), microphone=(), geolocation=()"
         Strict-Transport-Security "max-age=31536000"
     }
 }

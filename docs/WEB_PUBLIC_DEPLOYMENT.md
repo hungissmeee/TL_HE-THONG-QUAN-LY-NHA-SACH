@@ -102,6 +102,7 @@ Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không
 - `/api/*` được proxy tới FastAPI `127.0.0.1:8000`.
 - `/admin` redirect sang `/admin/`.
 - `/admin/*` được Caddy strip prefix `/admin` rồi proxy tới static server `127.0.0.1:12345`.
+- Riêng `/admin/*` được phép xin quyền camera để [quét mã vạch tại quầy](../web/README.md#quét-mã-vạch-tại-quầy). Khi cập nhật từ bản cũ, khởi động lại Caddy để áp dụng `Permissions-Policy` mới. Shop vẫn chặn camera. Máy quét USB dạng bàn phím hoạt động độc lập với quyền này.
 - Các đường dẫn còn lại do Caddy phục vụ từ `web/dist-shop` và fallback về `storefront.html`.
 - Admin build sử dụng Vite base path `/admin/`, vì vậy URL JS/CSS/assets tiếp tục đúng khi Caddy strip prefix.
 - Caddy tự quản lý certificate HTTPS cho hostname; Shop, Admin và API đều sử dụng cùng TLS origin. Cookie Secure, HttpOnly, SameSite và CSRF tiếp tục do backend quản lý.

@@ -1,0 +1,104 @@
+.invoice-input-modes {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+}
+.invoice-input-modes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.invoice-input-modes button:hover { color: var(--primary) }
+.invoice-input-modes button[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: 0 1px 3px #39241c0d;
+}
+.invoice-input-modes kbd {
+  padding: 0 4px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  font: 11px/17px var(--lv-font);
+  color: var(--muted);
+}
+.invoice-code-entry { display: flex; gap: 8px }
+.invoice-code-entry .pos-search-control { flex: 1 1 0; min-width: 0 }
+.invoice-scan-feedback {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #edf8f2;
+  color: #196442;
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.invoice-scan-feedback svg { flex: none }
+.invoice-scan-feedback.failed { color: var(--lv-red-dark); background: var(--lv-red-soft) }
+.invoice-viewfinder {
+  position: relative;
+  max-width: 520px;
+  aspect-ratio: 2.25;
+  margin: auto;
+  border-radius: 8px;
+  background: #211e1e;
+  overflow: hidden;
+}
+.invoice-viewfinder video { display: block; width: 100%; height: 100%; object-fit: cover }
+.invoice-viewfinder span { position: absolute; inset: 0; display: grid; place-items: center; color: white }
+.invoice-viewfinder div {
+  position: absolute;
+  inset: 27.5% 5%;
+  border: 2px solid #ffffffeb;
+  border-radius: 6px;
+  box-shadow: 0 0 0 100vmax #0006;
+}
+.invoice-viewfinder div::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #ff5252;
+}
+.invoice-camera-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.invoice-camera-actions button { flex: none; display: inline-flex; align-items: center; gap: 6px }
+@media (max-width: 600px) {
+  .invoice-input-modes { width: 100% }
+  .invoice-input-modes button { flex: 1; min-height: 40px; gap: 4px; padding: 4px 2px; font-size: 12px }
+  .invoice-input-modes kbd { display: none }
+  .invoice-viewfinder { aspect-ratio: 1.65 }
+  .invoice-camera-actions { flex-wrap: wrap }
+}
+@media (max-width: 380px) {
+  .invoice-input-modes button { flex-direction: column }
+}

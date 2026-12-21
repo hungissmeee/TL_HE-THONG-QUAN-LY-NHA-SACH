@@ -827,6 +827,141 @@ test("supplier creation and deactivate/reactivate flow updates the list", async 
 });
 
 
+async function openScannerInvoice(page: import("@playwright/test").Page) {
+  await mockManagerSession(page);
+  const saved: unknown[] = [];
+  const product = {masp:"SP01", tensp:"Sách thử nghiệm", dvt:"Cuốn", price:40000, vat:8, stock:3,
+    barcode:"0012345678905", isbn:"978-0-306-40615-7"};
+  await page.route("**/api/v1/invoices**", route => {
+    if (route.request().url().endsWith("/lookups")) return route.fulfill({json:{
+      employee:{manv:"QL001",tennv:"Quản lý"}, active_shift:null, can_create:true,
+      products:[product, {...product, masp:"SP02", barcode:"DUP", isbn:null},
+        {...product, masp:"SP03", barcode:"DUP", isbn:null}],
+      promotions:[{code:"KM10",name:"Ưu đãi tại quầy",discount_rate:10,minimum_subtotal:80000}],
+    }});
+    if (route.request().method() === "POST") {
+      saved.push(route.request().postDataJSON());
+      return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
+    }
+    return route.fulfill({json:{items:[],permissions:{can_create:true,can_cancel:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Hóa đơn",exact:true}).click();
+  await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
+  const pos = page.locator(".invoice-pos-page");
+  await expect(pos.getByLabel("Tìm sản phẩm")).toBeVisible();
+  return {pos, saved};
+}
+
+test("invoice reader scans exact codes repeatedly without submitting or exceeding stock", async ({page}) => {
+  const {pos, saved} = await openScannerInvoice(page);
+  await page.keyboard.press("F2");
+  const reader = pos.getByLabel("Quét mã vạch");
+  await expect(reader).toBeFocused();
+  await page.keyboard.type("0012345678905");
+  await page.keyboard.press("Enter");
+  const quantity = pos.getByRole("spinbutton",{name:"Số lượng SP01"});
+  await expect(quantity).toHaveValue("1");
+  await expect(reader).toHaveValue("");
+  await expect(reader).toBeFocused();
+  await reader.fill("0012345");
+  await reader.press("Enter");
+  await expect(pos.getByRole("alert")).toContainText("Không tìm thấy");
+  await reader.fill("DUP");
+  await reader.press("Enter");
+  await expect(pos.getByRole("alert")).toContainText("nhiều sản phẩm");
+  await expect(quantity).toHaveValue("1");
+  await reader.fill("9780306406157");
+  await reader.press("Tab");
+  await expect(reader).toBeFocused();
+  await expect(quantity).toHaveValue("2");
+  await pos.getByLabel("Khuyến mãi").fill("km10");
+  await pos.getByLabel("Tiền khách đưa").fill("120000");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("F2");
+  await page.keyboard.type("0012345678905");
+  await page.keyboard.press("Enter");
+  await reader.fill("0012345678905");
+  await reader.press("Enter");
+  await expect(pos.getByRole("alert")).toContainText("Không đủ tồn kho");
+  await expect(quantity).toHaveValue("3");
+  await expect(pos.locator(".invoice-cart-table tbody tr")).toHaveCount(1);
+  await expect(pos.locator(".invoice-grand-total")).toContainText("108.000");
+  await expect(pos.locator(".pos-change-row")).toContainText("12.000");
+  expect(saved).toEqual([]);
+  await pos.getByRole("button",{name:"Lưu hóa đơn"}).click();
+  await expect(pos.getByText("Giá bán đã thay đổi.")).toBeVisible();
+  expect(saved).toEqual([{cash:"120000.00",promotion_code:"KM10",expected_discount_rate:10,
+    items:[{product_code:"SP01",quantity:3,expected_price:40000,expected_vat:8}]}]);
+});
+
+test("invoice camera decodes a real EAN-13 frame once, stops the stream and handles denial", async ({page}) => {
+  const {pos,saved} = await openScannerInvoice(page);
+  await page.setViewportSize({width:375,height:812});
+  await page.evaluate(bars => {
+    let calls = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      if (++calls === 2) throw new DOMException("Denied","NotAllowedError");
+      // Feed a printed ISBN pattern through the real decoder instead of mocking its result.
+      const canvas = document.createElement("canvas");
+      canvas.width=640;
+      canvas.height=360;
+      const ctx=canvas.getContext("2d")!;
+      const stream=canvas.captureStream(15);
+      ctx.fillStyle="white";
+      ctx.fillRect(0,0,640,360);
+      ctx.fillStyle="black";
+      [...bars].forEach((bit,i) => { if(bit==="1") ctx.fillRect(82+5*i,80,5,200); });
+      Object.assign(window,{invoiceStream:stream});
+      return stream;
+    };
+  }, "10101110110001001010011101111010100111010111101010101110011100101010000110011010011101000100101");
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  await expect(pos.getByRole("spinbutton",{name:"Số lượng SP01"})).toHaveValue("1");
+  await expect(pos.getByRole("status")).toContainText("SP01");
+  expect(await page.evaluate(() => (window as Window & {invoiceStream?:MediaStream})
+    .invoiceStream?.getVideoTracks()[0].readyState)).toBe("ended");
+  await pos.getByRole("button",{name:"Quét tiếp"}).click();
+  await expect(pos.getByRole("alert")).toContainText("quyền dùng camera");
+  await pos.getByRole("button",{name:"Máy quét"}).click();
+  await expect(pos.getByLabel("Quét mã vạch")).toBeFocused();
+  expect(await pos.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  expect(saved).toEqual([]);
+});
+
+test("invoice camera releases live and late streams when the cashier leaves", async ({page}) => {
+  const {pos} = await openScannerInvoice(page);
+  await page.evaluate(() => {
+    const streams: MediaStream[] = [];
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      const stream = canvas.captureStream(10);
+      canvas.getContext("2d")!.fillRect(0,0,200,100);
+      streams.push(stream);
+      if (streams.length === 2) await new Promise<void>(resolve => {
+        window.addEventListener("grant-camera", () => resolve(), {once:true});
+      });
+      return stream;
+    };
+    Object.assign(window,{streams});
+  });
+  const states = () => page.evaluate(() => (window as Window & {streams?:MediaStream[]})
+    .streams?.map(stream => stream.getVideoTracks()[0].readyState));
+  const camera = pos.getByRole("button",{name:"Camera",exact:true});
+  expect(await states()).toEqual([]);
+  await camera.click();
+  await expect(pos.getByText("Đang mở camera…")).toBeHidden();
+  await expect.poll(states).toEqual(["live"]);
+  await pos.getByRole("button",{name:"Đóng camera"}).click();
+  await expect.poll(states).toEqual(["ended"]);
+  await camera.click();
+  await expect.poll(states).toEqual(["ended","live"]);
+  await pos.getByRole("button",{name:"Quay lại"}).click();
+  await expect(pos).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("grant-camera")));
+  await expect.poll(states).toEqual(["ended","ended"]);
+});
+
 test("invoice creation adds a product, validates cash and opens saved detail", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);

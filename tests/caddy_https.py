@@ -116,6 +116,8 @@ class CaddyHttpsTests(unittest.TestCase):
             page = client.get(path)
             self.assertEqual(page.status_code, 200)
             self.assertEqual(page.headers["strict-transport-security"], "max-age=31536000")
+            camera = "(self)" if path == "/admin/" else "()"
+            self.assertEqual(page.headers["permissions-policy"], f"camera={camera}, microphone=(), geolocation=()")
             self.assertEqual(page.content, client.get(fallback).content)
             script = re.search(r'src="([^"]+\.js)"', page.text).group(1)
             self.assertTrue(script.startswith(prefix))

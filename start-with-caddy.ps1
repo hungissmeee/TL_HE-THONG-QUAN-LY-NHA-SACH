@@ -133,7 +133,7 @@ if ([string]::IsNullOrWhiteSpace($OnlineUser) -or [string]::IsNullOrWhiteSpace($
 }
 
 $WebDirectory = Join-Path $ProjectRoot "web"
-if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_modules"))) {
+if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_modules/@zxing/library/package.json"))) {
     Write-Host "Dang cai dependencies frontend..."
     Push-Location $WebDirectory
     try {
