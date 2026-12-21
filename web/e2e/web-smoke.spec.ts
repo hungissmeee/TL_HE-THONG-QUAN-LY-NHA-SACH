@@ -929,6 +929,46 @@ test("invoice camera decodes a real EAN-13 frame once, stops the stream and hand
   expect(saved).toEqual([]);
 });
 
+test("invoice camera reads a centered barcode beside an ISBN and under uneven lighting", async ({page}) => {
+  const {pos, saved} = await openScannerInvoice(page);
+  await page.evaluate(() => {
+    // SP01's 0012345678905 and an unrelated ISBN (9786041273955).
+    const barcode = "10100011010011001001001101111010100011011000101010101000010001001001000111010011100101001110101";
+    const isbn = "10101110110001001000010100011010011101001100101010110110010001001000010111010010011101001110101";
+    let scan = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 960;
+      canvas.height = 540;
+      const stream = canvas.captureStream(15);
+      const ctx = canvas.getContext("2d")!;
+      function gradient(start: number, end: number) {
+        const fill = ctx.createLinearGradient(0, 0, canvas.width, 0);
+        fill.addColorStop(0, `rgb(${start} ${start} ${start})`);
+        fill.addColorStop(1, `rgb(${end} ${end} ${end})`);
+        return fill;
+      }
+      function draw(bits: string, x: number, size: number) {
+        [...bits].forEach((bit, i) => { if (bit === "1") ctx.fillRect(x + i*size, 190, size, 160); });
+      }
+      scan++;
+      ctx.fillStyle = scan === 3 ? gradient(80, 254) : "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = scan === 3 ? gradient(12, 186) : "black";
+      if (scan === 1) draw(isbn, 55, 3);
+      if (scan === 2) draw(isbn, -63, 4); // Only part of the ISBN is visible.
+      draw(barcode, 366, 3);
+      return stream;
+    };
+  });
+  const quantity = pos.getByRole("spinbutton", {name:"Số lượng SP01"});
+  for (let scan = 1; scan <= 3; scan++) {
+    await pos.getByRole("button", {name:scan === 1 ? "Camera" : "Quét tiếp", exact:true}).click();
+    await expect(quantity).toHaveValue(String(scan));
+  }
+  expect(saved).toEqual([]);
+});
+
 test("invoice camera releases live and late streams when the cashier leaves", async ({page}) => {
   const {pos} = await openScannerInvoice(page);
   await page.evaluate(() => {

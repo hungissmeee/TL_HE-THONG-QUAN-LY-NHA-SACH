@@ -49,10 +49,11 @@ export function InvoiceCamera({onRead, close, clearFeedback}: {
         const {createBarcodeReader} = await import("./readInvoiceBarcode");
         if (disposed) return;
         const read = createBarcodeReader();
-        stream = await navigator.mediaDevices.getUserMedia({
-          video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},
-          audio:false,
-        });
+        const videoConstraints = {
+          facingMode:{ideal:"environment"}, width:{ideal:1920}, height:{ideal:1080},
+          focusMode:{ideal:"continuous"},
+        };
+        stream = await navigator.mediaDevices.getUserMedia({video:videoConstraints, audio:false});
         if (disposed) {
           stream.getTracks().forEach(track => track.stop());
           return;
@@ -63,18 +64,22 @@ export function InvoiceCamera({onRead, close, clearFeedback}: {
         if (disposed) return;
         setReady(true);
         let previous = "";
+        let lastRead = 0;
         timer = window.setInterval(() => {
           if (document.hidden || disposed) return;
           try {
             const result = read(preview);
-            // Chờ hai lần đọc liên tiếp khớp nhau rồi dừng để tránh cộng trùng.
-            if (result && result.code === previous) {
+            if (!result) return;
+            // Vẫn xác nhận hai lần, cho phép một khung hình mờ khi camera lấy nét.
+            const now = performance.now();
+            if (result.code === previous && now - lastRead <= 500) {
               stop();
               setReady(false);
               setScanned(result.code);
               callbacks.current.onRead(result.code, result.upcA);
             }
-            previous = result?.code ?? "";
+            previous = result.code;
+            lastRead = now;
           } catch (cause) {
             fail(cameraError(cause));
           }
