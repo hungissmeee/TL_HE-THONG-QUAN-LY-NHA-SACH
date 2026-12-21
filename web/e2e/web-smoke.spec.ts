@@ -1570,6 +1570,20 @@ test("invoice scans still work when the browser blocks audio", async ({page})=>{
   await expect(pos.getByRole("alert")).toHaveCount(0);
 });
 
+test("invoice camera confirms a clear barcode within 100 ms once the preview is ready", async ({page})=>{
+  const {pos}=await openScannerInvoice(page);
+  await useIsbnCamera(page);
+  await page.clock.install({time:new Date("2026-01-01T12:00:00Z")});
+  await page.clock.pauseAt(new Date("2026-01-01T12:00:01Z"));
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  await expect(pos.locator("video")).toHaveCSS("transform","matrix(2, 0, 0, 2, 0, 0)");
+  const quantity=pos.getByLabel("Số lượng SP01",{exact:true});
+  await page.clock.runFor(40);
+  await expect(quantity).toHaveCount(0);
+  await page.clock.runFor(60);
+  await expect(quantity).toHaveValue("1");
+});
+
 test("invoice camera counts a held EAN-13 once, stops on close and handles denial", async ({page}) => {
   const {pos,saved} = await openScannerInvoice(page);
   const beeps=await listenForBeeps(page);
@@ -1686,6 +1700,12 @@ test("invoice camera rearms the same barcode after it leaves the frame, beside a
   const quantity = pos.getByRole("spinbutton", {name:"Số lượng SP01"});
   const frame=(n:number)=>page.evaluate(detail=>window.dispatchEvent(new CustomEvent("scan-frame",{detail})),n);
   await pos.getByRole("button", {name:"Camera",exact:true}).click();
+  await expect(quantity).toHaveValue("1");
+  // Briefly losing focus must not unlock the label already in the cart.
+  await frame(0);
+  await page.waitForTimeout(250);
+  await frame(1);
+  await page.waitForTimeout(250);
   await expect(quantity).toHaveValue("1");
   for (const scan of [2,3]) {
     await frame(0);

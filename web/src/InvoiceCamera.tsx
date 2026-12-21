@@ -8,8 +8,9 @@ type Camera = ReturnType<typeof cameraControls> & {
   fail: (reason: string) => void;
 };
 
-const scanInterval = 200;
-const clearFrames = 4;
+const scanIntervalMs = 40;
+const confirmationWindowMs = 100;
+const sameCodeClearMs = 700;
 
 function cameraError(error: unknown) {
   if (error instanceof DOMException) {
@@ -116,10 +117,11 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
         nativeZoom > lens.zoom + .01 ? "Camera không hỗ trợ thu nhỏ hơn." : "");
       let previous = "";
       let lastRead = 0;
-      let misses = 0;
+      let emptySince: number | undefined;
       timer = window.setInterval(async () => {
         if (document.hidden || cancelled || track.readyState !== "live" || track.muted ||
             scan.current.busy || callbacks.current.waiting || !video.current || video.current.readyState < 2) return;
+        const started = performance.now();
         let result;
         try {
           result = read(video.current, digitalZoom);
@@ -130,23 +132,23 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
         // Giữ mã vừa quét qua các lần lấy nét và đổi zoom. Chỉ cho quét lại
         // cùng mã sau một khoảng trống, hoặc sau khi đã nhận một mã khác.
         if (!result) {
-          if (scan.current.code && ++misses >= clearFrames) {
+          emptySince ??= started;
+          if (scan.current.code && started - emptySince >= sameCodeClearMs) {
             scan.current.code = "";
             setPhase("ready");
           }
           return;
         }
-        misses = 0;
+        emptySince = undefined;
         const code = result.upcA ? "0" + result.code : result.code;
         if (code === scan.current.code) {
           previous = "";
           return;
         }
-        // Vẫn xác nhận hai lần, cho phép một khung hình mờ khi camera lấy nét.
-        const now = performance.now();
-        if (code !== previous || now - lastRead > 500) {
+        // Xác nhận hai lần liên tiếp, không tính thời gian giải mã trên máy chậm.
+        if (code !== previous || started - lastRead > confirmationWindowMs) {
           previous = code;
-          lastRead = now;
+          lastRead = performance.now();
           return;
         }
         previous = "";
@@ -161,7 +163,7 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
           scan.current.busy = false;
           setPhase("held");
         }
-      }, scanInterval);
+      }, scanIntervalMs);
     }
     pending.current = pending.current.then(configure).catch(cause => {
       if (!cancelled) fail(cameraError(cause));
