@@ -30,6 +30,8 @@ Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích 
 
 ### Quét mã khi nhập kho
 
+Trong **Thông tin phiếu nhập**, bấm **Chọn nhà cung cấp** rồi tìm theo mã hoặc tên, có thể gõ không dấu. Chọn đúng dòng theo mã hoặc dùng phím mũi tên và Enter. Ô tự khóa sau khi chọn. Để đổi nhà cung cấp, bấm ổ khóa bên phải rồi chọn lại. Phiếu mới chỉ lưu được khi đã chọn một nhà cung cấp trong danh sách.
+
 Vào **Phiếu nhập → Lập phiếu nhập**. Chọn **Máy quét** (F2) để dùng đầu đọc USB hoặc Bluetooth gửi Enter hoặc Tab sau mã. Chọn **Camera** để quét trực tiếp. Có thể quét khi sửa phiếu nếu vẫn được phép thay đổi chi tiết hàng hóa.
 
 Để quét từ điện thoại, mở phiếu trên máy tính rồi đăng nhập cùng tài khoản nhân viên trên điện thoại. Chọn **Phiếu nhập → Ghép thiết bị**, chọn đúng số phiên nếu có nhiều phiếu, sau đó bấm **Camera**. Điện thoại gửi mã đến biểu mẫu và hiển thị kết quả. Máy mở phiếu phụ trách chỉnh đơn giá, VAT, nhà cung cấp và lập phiếu. Bấm **Quay lại** trên điện thoại để rời phiên và cho phép ghép lại.

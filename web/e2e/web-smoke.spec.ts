@@ -392,16 +392,17 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
   }
 });
 
-test("import list opens detail with a single row click", async ({ page }) => {
+test("import list opens detail with one click and keeps the original supplier locked until changed", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   const queries: string[] = [];
+  await page.route("**/api/v1/scan-links/**", route => route.fulfill({ status: 503, json: {} }));
   await page.route("**/api/v1/imports/lookups", route => route.fulfill({
     status: 200,
     contentType: "application/json",
     body: JSON.stringify({
       employee: { manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý" },
-      suppliers: [{ code: "NCC000001", name: "Nhà cung cấp thử nghiệm" }],
+      suppliers: [{ code: "NCC000002", name: "Đông Á" }],
       products: [],
       import_types: ["Nhập mua", "Nhập bổ sung", "Nhập khác"],
     }),
@@ -467,6 +468,28 @@ test("import list opens detail with a single row click", async ({ page }) => {
   await expect(page.getByRole("columnheader", { name: "Thao tác" })).toHaveCount(0);
   await page.getByRole("row", { name: /PN000001/ }).getByText("Nhập mua").click();
   await expect(page.getByText("Chi tiết phiếu nhập PN000001")).toBeVisible();
+
+  // A past supplier can be absent from the active catalog. Preserve it, but don't offer it for reselection.
+  let header: unknown;
+  await page.route("**/api/v1/imports/PN000001/header", route => {
+    header = route.request().postDataJSON();
+    return route.fulfill({ json: { updated: true } });
+  });
+  await page.getByRole("button", { name: "Chỉnh sửa" }).click();
+  const field = page.getByRole("combobox", { name: "Nhà cung cấp", exact: true });
+  const save = page.getByRole("button", { name: "Lưu thông tin chung" });
+  await expect(field).toHaveValue(/NCC000001/);
+  await expect(field).not.toBeEditable();
+  await page.getByRole("button", { name: "Mở khóa nhà cung cấp" }).click();
+  await expect(field).toBeFocused();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("listbox", { name: "Nhà cung cấp" }).getByRole("option")).toHaveCount(1);
+  await field.fill("dong a");
+  await field.press("Enter");
+  await expect(field).not.toBeEditable();
+  await save.click();
+  await expect(page.getByText(/Đã lưu thông tin chung/)).toBeVisible();
+  expect(header).toEqual({ supplier_code: "NCC000002", supplier_invoice: "HD-NCC-001" });
 });
 
 
@@ -541,6 +564,9 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
   await pos.getByRole("button",{name:"Camera",exact:true}).click();
   await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
   await expect(pos.locator(".import-cart-table tbody tr")).toHaveCount(1);
+  const supplier = pos.getByRole("combobox", { name: "Nhà cung cấp", exact: true });
+  await supplier.fill("ncc1");
+  await supplier.press("Enter");
   await pos.getByLabel("Loại phiếu nhập").selectOption("Nhập bổ sung");
   await pos.getByLabel("Số hóa đơn nhà cung cấp").fill("TEST-001");
   expect(submitted).toBeNull();
@@ -548,6 +574,8 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
   await page.getByRole("button",{name:"Bản nháp"}).click();
   await page.getByRole("button",{name:"Mở lại"}).click();
   await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
+  await expect(supplier).toHaveValue(/NCC1.*Nhà sách/);
+  await expect(supplier).not.toBeEditable();
   await pos.getByRole("button",{name:"Lập phiếu nhập"}).click();
   await expect(pos).toHaveCount(0);
   expect(submitted).toMatchObject({supplier_code:"NCC1",supplier_invoice:"TEST-001",import_type:"Nhập bổ sung",
@@ -556,9 +584,56 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
   await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
 });
 
+test("purchase receipt draft requires a fresh selection when a supplier disappears", async ({ page }) => {
+  await mockManagerSession(page);
+  const lookups = {
+    employee: { manv: "QL001", tennv: "Quản lý", vaitro: "Quản lý" },
+    suppliers: [{ code: "NCC1", name: "Đông Á" }, { code: "NCC2", name: "Kim Đồng" }],
+    import_types: ["Nhập mua"],
+    products: [{ masp: "SP01", tensp: "Sách", stock: 0, price: 5000, vat: 5, dvt: "Cuốn" }],
+  };
+  const contents = {
+    items: [{ product_code: "SP01", quantity: 1, price: "5000", vat: "5" }], product: "Sách",
+    supplier_code: "NCC0", supplier_search: "Đông Á (NCC0)", supplier_invoice: "HD1", import_type: "Nhập mua",
+  };
+  let saved: unknown;
+  await page.route("**/api/v1/scan-links/**", route => route.fulfill({ status: 503, json: {} }));
+  await page.route("**/api/v1/imports**", route =>
+    route.fulfill({ json: route.request().url().endsWith("/lookups") ? lookups : { items: [] } }));
+  await page.route("**/api/v1/import-drafts", route => route.fulfill({ json: {
+    items: [{ id: "old", product: "Sách", quantity: 1, updated_at: new Date().toISOString() }],
+  } }));
+  await page.route("**/api/v1/import-drafts/old/resume", route =>
+    route.fulfill({ json: { lookups, contents, handle: "new" } }));
+  await page.route("**/api/v1/import-drafts/new/change", route => route.fulfill({ json: {} }));
+  await page.route("**/api/v1/import-drafts/new/save", route => {
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { created: true, mapn: "PN1" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Phiếu nhập", exact: true }).click();
+  await page.getByRole("button", { name: "Bản nháp" }).click();
+  await page.getByRole("button", { name: "Mở lại" }).click();
+  const supplier = page.getByRole("combobox", { name: "Nhà cung cấp", exact: true });
+  const submit = page.getByRole("button", { name: "Lập phiếu nhập" });
+  await expect(supplier).toHaveValue("");
+  await expect(page.getByText(/NCC0 không còn trong danh sách/)).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await supplier.fill("dong a");
+  await supplier.press("Escape");
+  await supplier.press("ArrowUp");
+  await supplier.press("Enter");
+  await expect(supplier).toHaveValue(/NCC1.*Đông Á/);
+  await submit.click();
+  await expect(supplier).toHaveCount(0);
+  expect(saved).toMatchObject({ supplier_code: "NCC1", supplier_invoice: "HD1", items: contents.items });
+});
+
 test("purchase receipt creation uses POS cart and supplier summary layout", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
+  await page.route("**/api/v1/scan-links/**", route => route.fulfill({ status: 503, json: {} }));
+  await page.route("**/api/v1/import-drafts", route => route.fulfill({ status: 503, json: {} }));
   let submitted: Record<string, unknown> | null = null;
   const product = {
     masp: "SP000009", tensp: "Sách nhập thử", dvt: "Quyển",
@@ -570,7 +645,11 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
     if (url.pathname === "/api/v1/imports/lookups" && request.method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         employee: { manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý" },
-        suppliers: [{ code: "NCC000009", name: "Nhà cung cấp thử nghiệm" }],
+        suppliers: [
+          { code: "NCC000007", name: "Nhà sách Đông Đô" },
+          { code: "NCC000008", name: "Kim Đồng" },
+          { code: "NCC000009", name: "Kim Đồng" },
+        ],
         products: [product],
         import_types: ["Nhập mua", "Nhập bổ sung", "Nhập khác"],
       }) });
@@ -612,9 +691,37 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   await workspace.getByLabel("Tìm sản phẩm").fill("SP000009");
   await workspace.getByRole("button", { name: /SP000009.*Sách nhập thử/ }).click();
   await checkQuantityControls(workspace, "Số lượng SP000009", 1);
-  await workspace.getByRole("textbox", { name: "Nhà cung cấp", exact: true }).fill("Nhà cung cấp thử nghiệm");
-  await workspace.getByRole("button", { name: /NCC000009.*Nhà cung cấp thử nghiệm/ }).click();
-  await workspace.getByRole("button", { name: "Lập phiếu nhập" }).click();
+  const supplier = workspace.getByRole("combobox", { name: "Nhà cung cấp", exact: true });
+  const results = workspace.getByRole("listbox", { name: "Nhà cung cấp" });
+  const submit = workspace.getByRole("button", { name: "Lập phiếu nhập" });
+  await expect(workspace.getByRole("button", { name: "+ Thêm", exact: true })).toHaveCount(0);
+  await expect(supplier).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await supplier.click();
+  await expect(results.getByRole("option")).toHaveCount(3);
+  await supplier.fill("dong do");
+  await results.getByRole("option", { name: /NCC000007/ }).click();
+  await expect(supplier).not.toBeEditable();
+  await supplier.click();
+  await expect(results).toBeHidden();
+  await workspace.getByRole("button", { name: "Mở khóa nhà cung cấp" }).click();
+  await expect(supplier).toBeFocused();
+  await expect(supplier).toHaveValue("");
+  await supplier.fill("NCC999");
+  await expect(results).toContainText("Không tìm thấy");
+  await supplier.fill("Kim Đồng");
+  await supplier.press("Enter");
+  await expect(results.getByRole("option")).toHaveCount(2);
+  await supplier.press("Tab");
+  await expect(results).toBeHidden();
+  await expect(submit).toBeDisabled();
+  await supplier.click();
+  await supplier.press("ArrowDown");
+  await supplier.press("ArrowDown");
+  await supplier.press("Enter");
+  await expect(supplier).toHaveValue(/NCC000009.*Kim Đồng/);
+  await expect(supplier).not.toBeEditable();
+  await submit.click();
 
   await expect(workspace).toHaveCount(0);
   await expect(page.locator(".sidebar")).toBeVisible();

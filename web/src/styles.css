@@ -20,7 +20,7 @@
 .supplier-status-inactive{color:#89521a;background:rgba(196,139,42,.14)}
 
 .import-filter{align-items:end;flex-wrap:wrap}.import-filter>label{display:grid;gap:5px;color:var(--muted,var(--muted));font-size: 13px}.import-filter input[type=date]{min-height:38px;padding:7px 9px;border:1px solid var(--border,#344054);border-radius:8px;background:var(--surface,var(--surface));color:inherit}
-.import-editor{gap:14px}.import-supplier-field{display:grid;gap:7px;min-width:0}.import-supplier-entry{display:flex;align-items:end;gap:8px;min-width:0}.import-supplier-entry>label{display:grid;flex:1;gap:6px;min-width:0;color:var(--text-secondary);font-weight:600}.import-supplier-entry input{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid var(--control-border);border-radius:5px;color:var(--text);background:var(--surface)}.import-add-supplier{min-height:38px;flex:0 0 auto;padding:7px 9px;white-space:nowrap}.import-supplier-results{display:grid;max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;background:var(--surface)}.import-supplier-results button{padding:9px 11px;border:0;border-bottom:1px solid var(--border);color:var(--text);background:transparent;text-align:left}.import-supplier-results button:hover{background:var(--surface-raised)}.import-lines{display:grid;gap:10px}.import-lines h3{margin:4px 0;font-size:15px}.import-cart-table input{width:90px;min-width:72px;padding:7px;border:1px solid var(--border,#344054);border-radius:7px;background:var(--surface,var(--surface));color:inherit}.import-cart-table td:nth-child(2){min-width:170px}.import-product-results{display:grid;max-height:190px;overflow:auto;border:1px solid var(--border,#344054);border-radius:8px}.import-product-results button{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;padding:9px 11px;text-align:left;background:transparent;border:0;color:inherit}.import-product-results button:hover{background:rgba(128,150,180,.12)}.import-product-results button:disabled{opacity:.45}.import-product-results small{grid-column:2;color:var(--muted,var(--muted))}.import-total{text-align:right;padding:9px 0;font-size:15px}.business-modal-wide{width:min(1150px,calc(100vw - 28px));max-height:min(96dvh,920px)}
+.import-editor{gap:14px}.import-lines{display:grid;gap:10px}.import-lines h3{margin:4px 0;font-size:15px}.import-cart-table input{width:90px;min-width:72px;padding:7px;border:1px solid var(--border,#344054);border-radius:7px;background:var(--surface,var(--surface));color:inherit}.import-cart-table td:nth-child(2){min-width:170px}.import-product-results{display:grid;max-height:190px;overflow:auto;border:1px solid var(--border,#344054);border-radius:8px}.import-product-results button{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;padding:9px 11px;text-align:left;background:transparent;border:0;color:inherit}.import-product-results button:hover{background:rgba(128,150,180,.12)}.import-product-results button:disabled{opacity:.45}.import-product-results small{grid-column:2;color:var(--muted,var(--muted))}.import-total{text-align:right;padding:9px 0;font-size:15px}.business-modal-wide{width:min(1150px,calc(100vw - 28px));max-height:min(96dvh,920px)}
 @media(max-width:700px){.import-filter>label{flex:1 1 42%}.import-filter .search-input-wrap{flex:1 1 100%}.import-cart-table input{width:74px}.import-filter button{flex:1}}
 @media print{body *{visibility:hidden!important}.modal-backdrop,.modal-backdrop *{visibility:visible!important}.modal-backdrop{position:absolute;inset:0;background:#fff!important}.business-modal{box-shadow:none!important;border:0!important;max-height:none!important;overflow:visible!important}.modal-header button,.modal-actions button{display:none!important}}
 
@@ -786,22 +786,82 @@
 .pos-actions-stack > button {
   width: 100%;
 }
-.import-editor .import-supplier-field {
+.import-supplier-field {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: 13px;
+}
+.import-supplier-entry {
   position: relative;
-}
-.import-editor .import-supplier-entry {
-  align-items: end;
-}
-.import-editor .import-supplier-entry > label {
   min-width: 0;
 }
-.import-editor .import-add-supplier {
-  min-height: 39px;
-  padding: 7px 9px;
+.import-editor .import-supplier-entry > input[role="combobox"] {
+  padding-right: 50px;
+  text-overflow: ellipsis;
 }
-.import-editor .import-supplier-results {
+.import-supplier-entry > svg {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.import-supplier-unlock {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-left: 1px solid var(--control-border);
+  border-radius: 0 5px 5px 0;
+  background: var(--surface);
+  color: var(--primary);
+}
+.import-supplier-unlock:hover,
+.import-supplier-unlock:focus-visible {
+  background: var(--active);
+}
+.import-supplier-results {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
   z-index: 5;
-  max-height: 190px;
+  max-height: 210px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 6px 16px rgba(31, 45, 59, .12);
+}
+.import-supplier-results button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 8px;
+  border: 0;
+  border-radius: 4px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: transparent;
+}
+.import-supplier-results strong {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.import-supplier-results button:hover,
+.import-supplier-results button[aria-selected="true"] {
+  background: var(--active);
+}
+.import-supplier-results > span {
+  display: block;
+  padding: 10px;
+  color: var(--muted);
 }
 .import-editor .import-lines {
   gap: 12px;
@@ -2279,20 +2339,6 @@ textarea:focus-visible {
     overflow-wrap: anywhere;
   }
 
-  .import-supplier-entry {
-    align-items: stretch;
-  }
-
-  .import-supplier-entry > label {
-    min-width: 0;
-  }
-
-  .import-supplier-entry .import-add-supplier {
-    align-self: end;
-    max-width: 90px;
-    white-space: normal;
-  }
-
   .pos-page-header {
     display: flex;
     flex-direction: column;
@@ -2354,15 +2400,6 @@ textarea:focus-visible {
 
   .report-toolbar .toolbar-actions {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .import-supplier-entry {
-    flex-direction: column;
-  }
-
-  .import-supplier-entry .import-add-supplier {
-    align-self: stretch;
-    max-width: none;
   }
 }
 
@@ -2910,25 +2947,6 @@ textarea:focus-visible {
     grid-column: auto;
   }
 
-  .import-supplier-entry {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    gap: 8px;
-  }
-
-  .import-supplier-entry > label {
-    min-width: 0;
-  }
-
-  .import-supplier-entry .import-add-supplier {
-    min-width: 72px;
-    min-height: 42px;
-    max-width: none;
-    align-self: end;
-    white-space: normal;
-  }
-
   /* POS uses a vertical mobile workflow: product/cart first, summary/actions last. */
   .pos-page-shell {
     position: fixed !important;
@@ -3098,8 +3116,7 @@ textarea:focus-visible {
   .pos-product-results,
   .invoice-product-results,
   .import-product-results,
-  .return-invoice-results,
-  .import-supplier-results {
+  .return-invoice-results {
     width: 100%;
     min-width: 0;
     max-width: 100%;
@@ -3258,14 +3275,6 @@ textarea:focus-visible {
 
   .employee-role-form {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .import-supplier-entry {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .import-supplier-entry .import-add-supplier {
-    width: 100%;
   }
 
   .return-invoice-banner,
@@ -4892,8 +4901,7 @@ textarea:focus-visible {
   .pos-product-results,
   .invoice-product-results,
   .import-product-results,
-  .return-invoice-results,
-  .import-supplier-results {
+  .return-invoice-results {
     border: 1px solid var(--border) !important;
     border-radius: 6px !important;
     background: #ffffff !important;
@@ -4903,8 +4911,7 @@ textarea:focus-visible {
   .pos-product-results button,
   .invoice-product-results button,
   .import-product-results button,
-  .return-invoice-results button,
-  .import-supplier-results button {
+  .return-invoice-results button {
     border-bottom: 1px solid var(--border) !important;
     color: var(--text) !important;
     background: #ffffff !important;
@@ -4913,8 +4920,7 @@ textarea:focus-visible {
   .pos-product-results button:hover,
   .invoice-product-results button:hover,
   .import-product-results button:hover,
-  .return-invoice-results button:hover,
-  .import-supplier-results button:hover {
+  .return-invoice-results button:hover {
     background: var(--surface-raised) !important;
   }
 
