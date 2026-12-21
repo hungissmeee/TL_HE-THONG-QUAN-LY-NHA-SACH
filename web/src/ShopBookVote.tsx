@@ -6,16 +6,16 @@ import { BracketViewport } from "./BracketViewport";
 import "./shop-book-vote.css";
 
 export function Cover({book,alt=""}: {book: Pick<Candidate,"code"|"name"|"image">; alt?:string}) {
-  const [missing, setMissing] = useState(false);
+  const src = book.image || "/assets/products/" + encodeURIComponent(book.code) + ".webp";
+  const [missing, setMissing] = useState<string | null>(null);
   const tint = Array.from(book.code).reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
-  if (missing || book.image?.endsWith("placeholder.svg")) {
+  if (missing === src || src.endsWith("placeholder.svg")) {
     return <span className={"poll-cover poll-fallback tint-" + tint} aria-hidden="true">
       <BookOpen size={20}/><span>{book.name.normalize("NFC")}</span><i>✦</i>
     </span>;
   }
-  return <img className="poll-cover" alt={alt} loading="lazy"
-    src={book.image || "/assets/products/" + encodeURIComponent(book.code) + ".webp"}
-    onError={() => setMissing(true)}/>;
+  return <img className="poll-cover" alt={alt} loading="lazy" src={src}
+    onError={() => setMissing(src)} onLoad={() => setMissing(null)}/>;
 }
 
 function Clock({deadline, now}: {deadline: string; now: string}) {

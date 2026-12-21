@@ -1,8 +1,14 @@
+import os
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
-import backend.app  # noqa: F401 - Register routers before importing them directly.
-from fastapi import HTTPException
+import backend.app
+from fastapi import HTTPException, Response
+from fastapi.testclient import TestClient
 
+from backend.routes import products
 from backend.routes.products import (
     MAX_PRODUCT_IMAGES,
     ProductWrite,
@@ -33,6 +39,75 @@ class FakeImageCursor:
     def fetchone(self):
         return self.result
 
+
+class ProductImageRevisionTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(products, "PRODUCT_IMAGE_DIRECTORY", self.directory))
+        self.addCleanup(products._image_revision.cache_clear)
+
+    def test_revision_tracks_new_overwritten_and_deleted_images_without_listing_them(self):
+        path = self.directory / "SP502.webp"
+        empty = products._image_revision(self.directory, 0)
+        path.write_bytes(b"first")
+        first = products._image_revision(self.directory, 1)
+        self.assertNotEqual(first, empty)
+        path.write_bytes(b"other")
+        os.utime(path, (1234567890, 1234567890))
+        self.assertEqual(products._image_revision(self.directory, 1), first)
+        second = products._image_revision(self.directory, 2)
+        self.assertNotEqual(second, first)
+        with TestClient(backend.app.app) as client:
+            response = client.get("/api/v1/products/images/revision")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(response.json()["files"], second)
+            self.assertNotIn(path.name, response.text)
+        path.unlink()
+        self.assertEqual(products._image_revision(self.directory, 3), empty)
+
+    def test_uploaded_file_is_readable_and_published_without_restarting(self):
+        app = backend.app.create_app()
+        context = Mock(principal={"permissions": ["products"]})
+        app.dependency_overrides[backend.app.get_authenticated_context] = lambda: context
+        service = self.enterContext(patch.object(products, "_service")).return_value
+        service.get_permissions.return_value = {"can_edit": True}
+        service.get_product_detail.return_value = {"tensp": "Komi"}
+        db = context.db.get_connection.return_value
+        cursor = db.cursor.return_value
+        cursor.fetchone.side_effect = [(0, 0, 0), (101,)]
+        data = b"RIFF\x00\x00\x00\x00WEBPsample"
+        with TestClient(app) as client:
+            initial = client.get("/api/v1/products/images/revision").json()
+            result = client.post("/api/v1/products/SP502/images", files={
+                "file": ("SP502.webp", data, "image/webp"),
+            })
+            self.assertEqual(result.status_code, 201)
+            db.commit.assert_called_once()
+            self.assertTrue(result.json()["is_primary"])
+            url = result.json()["image_url"]
+            self.assertEqual(client.get(url).content, data)
+            self.assertNotEqual(client.get("/api/v1/products/images/revision").json()["catalog"],
+                                initial["catalog"])
+            cursor.fetchone.side_effect = [(url, True), None, (0,)]
+            self.assertEqual(client.delete("/api/v1/products/SP502/images/101").status_code, 200)
+            self.assertEqual(client.get(url).status_code, 404)
+
+    def test_primary_switch_signals_other_tabs_after_commit_only(self):
+        os.utime(self.directory, (1234567890, 1234567890))
+        before = products.product_image_revision(Response())
+        db = Mock()
+        self.enterContext(patch.object(products, "require_page"))
+        self.enterContext(patch.object(products, "_service"))
+        self.enterContext(patch.object(products.SanPhamRepository, "_connection", return_value=db))
+        db.commit.side_effect = RuntimeError("commit failed")
+        with self.assertLogs(products.logger, level="ERROR"), self.assertRaises(HTTPException):
+            products.make_product_image_primary("SP502", 1, Mock())
+        self.assertEqual(products.product_image_revision(Response()), before)
+        db.commit.side_effect = None
+        products.make_product_image_primary("SP502", 1, Mock())
+        after = products.product_image_revision(Response())
+        self.assertEqual(before["files"], after["files"])
+        self.assertNotEqual(before["catalog"], after["catalog"])
 
 
 class ProductImageValidationTests(unittest.TestCase):

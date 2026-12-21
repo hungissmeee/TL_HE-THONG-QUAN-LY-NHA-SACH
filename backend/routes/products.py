@@ -2,13 +2,17 @@
 
 from datetime import date
 from decimal import Decimal
+from functools import lru_cache
+import hashlib
 import logging
+import os
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, File, Form, Response, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -270,6 +274,49 @@ def product_lookups(
         raise service_error(exc) from exc
 
 
+@lru_cache(maxsize=2)
+def _image_revision(directory: Path, interval: int) -> str:
+    """Share a metadata scan across clients. Overwrites need not change the directory mtime."""
+    digest = hashlib.blake2s(digest_size=12)
+    try:
+        with os.scandir(directory) as entries:
+            for entry in sorted(entries, key=lambda item: item.name):
+                if not entry.name.lower().endswith((".webp", ".jpg", ".jpeg", ".png")):
+                    continue
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue  # Replaced while scanning.
+                digest.update(os.fsencode(entry.name))
+                digest.update(f":{info.st_mtime_ns}:{info.st_ctime_ns}:{info.st_size};".encode())
+    except FileNotFoundError:
+        pass
+    return digest.hexdigest()
+
+
+def _notify_image_change() -> None:
+    # Switching the cover can be a SQL-only edit. Signal it across API workers
+    # after commit, even if a scan already saw the newly uploaded file.
+    try:
+        os.utime(PRODUCT_IMAGE_DIRECTORY, None)
+    except OSError:
+        logger.warning("Không thể cập nhật thời gian thư mục ảnh sản phẩm.", exc_info=True)
+    _image_revision.cache_clear()
+
+
+@router.get("/images/revision", include_in_schema=False)
+def product_image_revision(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        catalog = PRODUCT_IMAGE_DIRECTORY.stat().st_mtime_ns
+    except FileNotFoundError:
+        catalog = 0
+    return {
+        "files": _image_revision(PRODUCT_IMAGE_DIRECTORY, int(time.monotonic() / 2)),
+        "catalog": str(catalog),
+    }
+
+
 @router.get("/images/{filename}", include_in_schema=False)
 def get_product_image(filename: str):
     """Phục vụ ảnh sản phẩm đã tải lên; tên file chỉ nhận UUID do hệ thống tạo."""
@@ -377,6 +424,7 @@ async def upload_product_image(
             is_primary if is_primary is not None else True,
         )
         connection.commit()
+        _notify_image_change()
         return {
             "uploaded": True,
             "product_code": product_code,
@@ -449,6 +497,7 @@ def set_primary_product_asset(
             payload.is_primary if payload.is_primary is not None else True,
         )
         connection.commit()
+        _notify_image_change()
         return {
             "created": True,
             "product_code": product_code,
@@ -502,6 +551,7 @@ def make_product_image_primary(
             WHERE MASP = ? AND MAANH = ?;
         """, product_code, image_id)
         connection.commit()
+        _notify_image_change()
         return {"updated": True, "image_id": image_id, "is_primary": True}
     except HTTPException:
         if connection is not None:
@@ -591,6 +641,7 @@ def delete_product_image(
                     orphaned_upload,
                     exc_info=True,
                 )
+        _notify_image_change()
         return {"deleted": True, "image_id": image_id, "image_url": image_url}
     except HTTPException:
         if connection is not None:

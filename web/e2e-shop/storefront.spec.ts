@@ -52,6 +52,7 @@ async function mockApi(
   page:import("@playwright/test").Page,
   options:{staleCart?:boolean;withoutTracking?:boolean;withLegacyAddress?:boolean;existingUnverifiedEmail?:boolean;invalidRegistration?:boolean;emailDeliveryFailed?:boolean}={},
 ){
+  await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
   await page.addInitScript(()=>{document.cookie="bookstore_store_csrf=e2e-csrf; path=/; SameSite=Lax";});
   let cart=emptyCart();
   let customer:{customer_code:string;full_name:string;email:string;phone:string|null}|null=null;
@@ -2324,6 +2325,70 @@ test("product descriptions format text and lists while keeping HTML and unfinish
   await expect(content.locator("ol li")).toHaveText(["Tập một", "Tập hai"]);
   await expect(content).toContainText("20*15*3 cm · <img src=x> · **chưa đóng");
   await expect(content.locator("img")).toHaveCount(0);
+});
+
+test("a missing cover returns, changes in place and disappears without reloading the catalog", async ({page})=>{
+  await page.clock.install();
+  await mockApi(page);
+  let width=0;
+  let primary:string|null=null;
+  let navigations=0;
+  page.on("framenavigated",frame=>{if(frame===page.mainFrame())navigations++;});
+  await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{
+    files:String(width),catalog:primary||"initial",
+  }}));
+  await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({json:{
+    items:[{...product,product_code:"SP502",image_url:primary}],
+  }}));
+  await page.route("**/assets/products/SP502.webp*",route=>width?route.fulfill({
+    contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="40"/>',
+  }):route.fulfill({status:404}));
+  await page.goto("/?type=book");
+  const cover=page.locator(".book-cover");
+  await expect(cover.locator(".poll-fallback")).toBeVisible();
+  for(const size of [20,30]){
+    width=size;
+    await page.clock.fastForward(10001);
+    await expect(cover.locator("img")).toHaveJSProperty("naturalWidth",size);
+  }
+  width=0;
+  await page.clock.fastForward(10001);
+  await expect(cover.locator(".poll-fallback")).toBeVisible();
+  primary="/assets/products/SP001.webp";
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(cover.locator("img")).toHaveAttribute("src",/SP001\.webp/);
+  await expect(page).toHaveURL(/type=book/);
+  expect(navigations).toBe(1);
+});
+
+test("a new primary image keeps the chosen volume and quantity", async ({page})=>{
+  await mockApi(page);
+  let changed=false;
+  const uploaded="/api/v1/products/images/"+"a".repeat(32)+".png";
+  const second={...product,name:"Komi - Tập 2",url:"/products/komi-sp503",product_code:"SP503",is_book:true};
+  const group={name:"Komi",items:[{...product,name:"Komi - Tập 1",is_book:true},second]};
+  await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{
+    files:"same",catalog:changed?"after":"before",
+  }}));
+  await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,group}}}));
+  await page.route("**/api/v1/storefront"+second.url,route=>route.fulfill({json:{item:{
+    ...detail,...second,authors:[],group,images:changed?[{url:uploaded,is_primary:true,alt:"Bìa mới"}]:[],
+  }}}));
+  await page.route("**"+uploaded,route=>route.fulfill({
+    contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="25" height="40"/>',
+  }));
+  await page.goto(product.url);
+  await page.getByRole("button",{name:"Tập 2",exact:true}).click();
+  await expect(page.locator(".product-detail-info h1")).toHaveText(second.name);
+  const quantity=page.getByRole("spinbutton",{name:"Số lượng sản phẩm"});
+  await quantity.fill("3");
+  await quantity.blur();
+  changed=true;
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator(".product-main-image img")).toHaveAttribute("src",uploaded);
+  await expect(quantity).toHaveValue("3");
+  await expect(page.getByRole("button",{name:"Tập 2",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page).toHaveURL(second.url);
 });
 
 test("a manual group shows one card and adds the chosen product at its own price", async ({page}) => {

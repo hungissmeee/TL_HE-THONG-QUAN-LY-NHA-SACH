@@ -6,6 +6,7 @@ import { VoucherShelf, usePublicVouchers, type VoucherQuote } from "./VoucherShe
 import { QuantityInput } from "./QuantityInput";
 import { PasswordField } from "./PasswordField";
 import { useLatestRequest } from "./useLatestRequest";
+import { imageSource, useProductImageRevision } from "./productImages";
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
 import { SupportChat } from "./SupportChat";
 import { canSelfShip, ReturnHistory, SelfShipmentForm, type Returns } from "./OrderSupport";
@@ -567,7 +568,8 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
   </div>;
 }
 
-function ProductCard({product}:{product:Product}){
+function ProductCard({product,version}:{product:Product;version:string}){
+  const image=imageSource(productImageUrl(product.product_code,product.image_url),version);
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
   const grouped=Boolean(product.group_size);
@@ -582,8 +584,8 @@ function ProductCard({product}:{product:Product}){
   return <a className="book-card product-card" href={key} aria-label={grouped?product.name+" · "+typeLabel:product.name}>
     <div className="book-cover">
       {isBook
-        ? <Cover book={{code:product.product_code,name:product.name,image:product.image_url}}/>
-        : <img src={productImageUrl(product.product_code,product.image_url)} alt=""
+        ? <Cover book={{code:product.product_code,name:product.name,image}}/>
+        : <img src={image} alt=""
             loading="lazy" onError={handleProductImageError}/>}
       <span className="product-type-tag">{typeLabel}</span>
     </div>
@@ -872,7 +874,7 @@ function StorefrontApp(){
   });
   const {productType,genre}=filters;
   const [detailQuantity,setDetailQuantity]=useState(1);
-  const [activeImage,setActiveImage]=useState(0);
+  const [activeImage,setActiveImage]=useState<string|null>(null);
   const [hasMore,setHasMore]=useState(false);
   const [loading,setLoading]=useState(isCatalog||["product","order","orders","addresses"].includes(page));
   const [busy,setBusy]=useState(false);
@@ -972,14 +974,35 @@ function StorefrontApp(){
   async function loadCart(){const result=await api<Cart>("/cart");setCart(result);return result;}
   async function loadAddresses(){const result=await api<{items:Address[]}>("/addresses");setAddresses(result.items);return result.items;}
   async function loadAccount(){const result=await api<{authenticated:boolean;customer:Customer|null}>("/auth/me");setCustomer(result.customer);return result.customer;}
+  function catalogParams(offset:number){
+    const params=new URLSearchParams({keyword,sort,limit:String(PAGE_SIZE),offset:String(offset)});
+    if(productType)params.set("product_type",productType);
+    if(genre&&productType!=="other")params.set("genre",genre);
+    return params;
+  }
+  const imageVersion=useProductImageRevision(isCatalog||page==="product",async signal=>{
+    if(detail){
+      const {item}=await api<{item:ProductDetail}>(detail.url,{signal});
+      if(signal.aborted)return;
+      setDetail(current=>current===detail?{...current,images:item.images,group:item.group,image_url:item.image_url}:current);
+    }else if(isCatalog&&products.length){
+      // Preserve the current filters, loaded pages and scroll position.
+      const covers=new Map<string,string|null>();
+      for(let offset=0;offset<products.length;offset+=PAGE_SIZE){
+        const {items}=await api<{items:Product[]}>("/products?"+catalogParams(offset),{signal});
+        if(signal.aborted)return;
+        for(const item of items)covers.set(item.product_code,item.image_url);
+      }
+      setProducts(current=>current===products?current.map(item=>covers.has(item.product_code)
+        ?{...item,image_url:covers.get(item.product_code)??null}:item):current);
+    }
+  });
   async function loadProducts(append=false){
     const signal=beginCatalogRequest();
     setLoading(true);
     setCatalogError("");
     const offset=append?products.length:0;
-    const params=new URLSearchParams({keyword,sort,limit:String(PAGE_SIZE),offset:String(offset)});
-    if(productType)params.set("product_type",productType);
-    if(genre&&productType!=="other")params.set("genre",genre);
+    const params=catalogParams(offset);
     try{
       const result=await api<{items:Product[]}>("/products?"+params.toString(),{signal});
       if(signal.aborted)return;
@@ -1084,7 +1107,7 @@ function StorefrontApp(){
     if(page==="product"&&initialProductKey){
       setLoading(true);
       api<{item:ProductDetail}>("/products/"+encodeURIComponent(initialProductKey))
-        .then(result=>{if(active){setDetail(result.item);setDetailQuantity(1);setActiveImage(0);}})
+        .then(result=>{if(active){setDetail(result.item);setDetailQuantity(1);setActiveImage(null);}})
         .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tìm thấy sản phẩm.");})
         .finally(()=>{if(active)setLoading(false);});
     }
@@ -1198,7 +1221,7 @@ function StorefrontApp(){
     try{
       const {item}=await api<{item:ProductDetail}>(variant.url);
       window.history.replaceState(window.history.state,"",item.url);
-      setDetail(item);setDetailQuantity(1);setActiveImage(0);
+      setDetail(item);setDetailQuantity(1);setActiveImage(null);
     }catch(reason){
       setError(reason instanceof Error?reason.message:"Không thể tải phiên bản này.");
     }finally{setLoading(false);}
@@ -1547,9 +1570,9 @@ function StorefrontApp(){
   const detailIsBook=detail?.product_type==="Sách";
   const detailGroup=detail?.group;
   const detailImages=detail?.images||[];
-  const selectedProductImage=detailImages[activeImage]||detailImages[0];
+  const selectedProductImage=detailImages.find(image=>image.url===activeImage)||detailImages[0];
   const detailImageUrl=detail
-    ?productImageUrl(detail.product_code,selectedProductImage?.url||detail.image_url)
+    ?imageSource(productImageUrl(detail.product_code,selectedProductImage?.url||detail.image_url),imageVersion)
     :"";
 
   const retryPage=<button type="button" className="shop-button shop-button-outline" onClick={()=>window.location.reload()}>Thử lại</button>;
@@ -1594,7 +1617,7 @@ function StorefrontApp(){
             </label>
           </div>
           {loading&&products.length===0?<div className="shop-loading">Đang tải sản phẩm...</div>:
-            products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item}/>)}</div>:
+            products.length?<div className="book-grid">{products.map(item=><ProductCard key={item.product_code} product={item} version={imageVersion}/>)}</div>:
               catalogError?null:<div className="shop-empty"><Package size={35}/><b>Chưa tìm thấy sản phẩm phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sản phẩm.</span><a className="shop-button shop-button-outline" href="/#store-products">Xem tất cả sản phẩm</a></div>}
           {catalogError?<div className="shop-empty" role="alert"><b>{catalogError}</b>
             <button className="shop-button shop-button-outline" onClick={()=>void loadProducts(products.length>0)}>Thử lại</button>
@@ -1613,8 +1636,8 @@ function StorefrontApp(){
                   : <img src={detailImageUrl} alt={selectedProductImage?.alt||detail.name} onError={handleProductImageError}/>}
               </div>
               {detail.images.length>1&&<div className="product-thumbnails">{detail.images.map((im,i)=>
-                <button type="button" className={activeImage===i?"active":""} key={im.url+i} onClick={()=>setActiveImage(i)}>
-                  <img src={im.url} alt={im.alt||detail.name} onError={handleProductImageError}/>
+                <button type="button" className={selectedProductImage===im?"active":""} key={im.url+i} onClick={()=>setActiveImage(i?im.url:null)}>
+                  <img src={imageSource(im.url,imageVersion)} alt={im.alt||detail.name} onError={handleProductImageError}/>
                 </button>)}</div>}
             </div>
             <div className="product-detail-info">
@@ -1635,7 +1658,7 @@ function StorefrontApp(){
                       className={item.is_book&&soldOut?"volume-sold-out":undefined}
                       title={item.name+" · "+money(item.price)+(soldOut?" · Hết hàng":"")}
                       onClick={()=>void selectVariant(item)}>
-                      {!item.is_book&&<img src={productImageUrl(item.product_code,item.image_url)} alt="" loading="lazy"
+                      {!item.is_book&&<img src={imageSource(productImageUrl(item.product_code,item.image_url),imageVersion)} alt="" loading="lazy"
                         onError={handleProductImageError}/>}
                       <span>{label}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
                       {!item.is_book&&selected&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}

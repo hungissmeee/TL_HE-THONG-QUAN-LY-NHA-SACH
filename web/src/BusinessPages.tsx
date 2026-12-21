@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type Chan
 import { AlertCircle, FileClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
+import { imageSource, useProductImageRevision } from "./productImages";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 import { ProductCodeField } from "./ProductCodeField";
@@ -92,7 +93,7 @@ function productImageUrl(product:Pick<Product,"masp"|"image_url">):string {
   return product.image_url?.trim()||"/assets/products/"+encodeURIComponent(product.masp)+".webp";
 }
 function handleProductImageError(event:SyntheticEvent<HTMLImageElement>):void {
-  const fallback=new URL("assets/products/placeholder.svg",document.baseURI).href;
+  const fallback=new URL("/assets/products/placeholder.svg",document.baseURI).href;
   if(event.currentTarget.src!==fallback)event.currentTarget.src=fallback;
 }
 type SortDirection = "asc" | "desc";
@@ -270,7 +271,8 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
   </div>;
 }
 
-function ProductForm({username,draft,permissions,onClose,onSaved}:{
+function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
+  imageVersion:string;
   username:string; draft:ProductDraft; permissions:ProductPermissions;
   onClose:(parked:Parked)=>void; onSaved:(message:string)=>void;
 }) {
@@ -556,7 +558,7 @@ function ProductForm({username,draft,permissions,onClose,onSaved}:{
         </div>
         <div className="product-image-gallery">
           {visibleImages.map(image=><article className={"product-image-card"+(primaryImageId===image.image_id?" product-image-card-primary":"")} key={"saved-"+image.image_id}>
-            <div className="product-image-card-picture"><img src={image.image_url} alt={image.alt||product?.tensp||"Ảnh sản phẩm"} onError={handleProductImageError}/></div>
+            <div className="product-image-card-picture"><img src={imageSource(image.image_url,imageVersion)} alt={image.alt||product?.tensp||"Ảnh sản phẩm"} onError={handleProductImageError}/></div>
             <div className="product-image-card-meta"><strong>{image.alt||"Ảnh sản phẩm"}</strong><small>{image.image_url}</small></div>
             <div className="product-image-card-actions">
               {primaryImageId===image.image_id?<span className="product-primary-label">Ảnh đại diện</span>:<button type="button" className="text-button" onClick={()=>chooseExistingPrimary(image.image_id)}>Đặt làm đại diện</button>}
@@ -572,7 +574,7 @@ function ProductForm({username,draft,permissions,onClose,onSaved}:{
             </div>
           </article>)}
           {pendingAssets.map(item=><article className={"product-image-card"+(primaryAssetKey===item.key?" product-image-card-primary":"")} key={"asset-"+item.key}>
-            <div className="product-image-card-picture"><img src={item.image_url} alt={item.alt||"Ảnh assets"} onError={handleProductImageError}/></div>
+            <div className="product-image-card-picture"><img src={imageSource(item.image_url,imageVersion)} alt={item.alt||"Ảnh assets"} onError={handleProductImageError}/></div>
             <label className="product-image-card-alt">Mô tả ảnh<input value={item.alt} maxLength={255} onChange={event=>setPendingAssets(old=>old.map(asset=>asset.key===item.key?{...asset,alt:event.target.value}:asset))}/></label>
             <div className="product-image-card-actions">
               {primaryAssetKey===item.key?<span className="product-primary-label">Ảnh đại diện</span>:<button type="button" className="text-button" onClick={()=>chooseAssetPrimary(item.key)}>Đặt làm đại diện</button>}
@@ -604,6 +606,17 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
   const [detail,setDetail]=useState<Product|null>(null);
   const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");
   const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
+  const imageVersion=useProductImageRevision(true,async signal=>{
+    const list=await apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(query),{signal});
+    if(signal.aborted)return;
+    setItems(current=>current===items?list.items:current);
+    // Only refresh the read-only gallery. An editor may contain unsaved changes.
+    if(detail){
+      const images=await apiRequest<{items:ProductImage[]}>("/api/v1/products/"+encodeURIComponent(detail.masp)+"/images",{signal});
+      if(!signal.aborted)setDetail(current=>current===detail?{...current,images:images.items,
+        image_url:images.items[0]?.image_url??null}:current);
+    }
+  });
   const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const beginRequest=useLatestRequest();
@@ -689,7 +702,7 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
       <th className="number-cell">Khối lượng (g)</th>
       <th className="number-cell" title="Dài × rộng × cao. Dấu — dùng giá trị mặc định khi tính cước.">Kích thước (mm)</th>
     </tr></thead><tbody>
-      {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={productImageUrl(item)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td>
+      {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={imageSource(productImageUrl(item),imageVersion)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td>
         <td className="code-cell">{item.masp}</td>
         <td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.description&&<small className="product-short-description">{descriptionExcerpt(item.description)}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td>
         <td data-label="Loại sản phẩm">{item.loai}</td>
@@ -706,7 +719,7 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
     {recovering&&<ProductRecovery username={username} close={()=>setRecovering(false)}
       resume={(restored,rights)=>{setRecovering(false);setPermissions(rights);setDraft(restored);}}/>}
-    {draft&&<ProductForm username={username} draft={draft} permissions={permissions}
+    {draft&&<ProductForm imageVersion={imageVersion} username={username} draft={draft} permissions={permissions}
       onClose={parked=>{
         setDraft(null);
         if(parked)setNotice(parked==="server"?"Đã lưu nháp sản phẩm. Mở lại trong Bản nháp.":
@@ -716,7 +729,7 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
     {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><ErrorMessage message={error} onClose={()=>setError("")}/><div className="detail-content">
       <div className="product-detail-gallery">
         {(detail.images?.length?detail.images:[{image_id:0,image_url:productImageUrl(detail),alt:detail.tensp,is_primary:true,sort_order:0}]).map(image=><div className={"product-detail-gallery-item"+(image.is_primary?" product-detail-gallery-primary":"")} key={image.image_id||image.image_url}>
-          <img src={image.image_url} alt={image.alt||detail.tensp} onError={handleProductImageError}/>
+          <img src={imageSource(image.image_url,imageVersion)} alt={image.alt||detail.tensp} onError={handleProductImageError}/>
           {image.is_primary&&<span>Ảnh đại diện</span>}
         </div>)}
       </div>

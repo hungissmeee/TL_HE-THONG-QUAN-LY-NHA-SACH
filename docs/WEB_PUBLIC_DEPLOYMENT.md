@@ -97,12 +97,19 @@ Caddy tự đọc `Caddyfile` và phục vụ Shop từ `./web/dist-shop`. Giữ
 
 Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không chạy `npm run dev:admin` trong cấu hình public production.
 
+### Cập nhật ảnh sản phẩm khi web đang chạy
+
+Khi nâng cấp từ bản cũ, dừng ba tiến trình Backend, Admin và Caddy, cập nhật mã nguồn rồi chạy `.\start-with-caddy.ps1` một lần ở thư mục gốc. Có thể dùng hai lệnh khởi động riêng ở trên. Tải lại các tab đang mở để nhận mã giao diện mới. Không cần chạy SQL cho bản sửa ảnh.
+
+Sau đó, tải ảnh trong **Admin → Sản phẩm** hoặc chép vào `web/public/assets/products/` trên máy chủ. Giữ thư mục này khi thay bản triển khai và sao lưu cùng dữ liệu cửa hàng. Xem [quy tắc tên tệp và cách chọn ảnh đại diện](../web/public/assets/products/README.md).
+
 ## 5. Caddy routing và SSL
 
 - `/api/*` được proxy tới FastAPI `127.0.0.1:8000`.
 - `/admin` redirect sang `/admin/`.
 - `/admin/*` được Caddy strip prefix `/admin` rồi proxy tới static server `127.0.0.1:12345`.
 - Riêng `/admin/*` được phép xin quyền camera để [quét mã vạch tại quầy](../web/README.md#quét-mã-vạch-tại-quầy). Khi cập nhật từ bản cũ, khởi động lại Caddy để áp dụng `Permissions-Policy` mới. Shop vẫn chặn camera. Máy quét USB dạng bàn phím hoạt động độc lập với quyền này.
+- `/assets/products/*` đọc trực tiếp từ `web/public/assets/products/`. Ảnh thiếu trả HTTP 404. Tệp cùng tên có thể thay ngay khi đang chạy.
 - Các đường dẫn còn lại do Caddy phục vụ từ `web/dist-shop` và fallback về `storefront.html`.
 - Admin build sử dụng Vite base path `/admin/`, vì vậy URL JS/CSS/assets tiếp tục đúng khi Caddy strip prefix.
 - Caddy tự quản lý certificate HTTPS cho hostname; Shop, Admin và API đều sử dụng cùng TLS origin. Cookie Secure, HttpOnly, SameSite và CSRF tiếp tục do backend quản lý.

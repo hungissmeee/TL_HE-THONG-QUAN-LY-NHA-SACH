@@ -36,6 +36,17 @@ hungissmeee.ddns.net {
         reverse_proxy 127.0.0.1:12345
     }
 
+    # Product files can be added or replaced after both Vite builds.
+    handle_path /assets/products/* {
+        root * ./web/public/assets/products
+        header Cache-Control "no-store"
+        @image path_regexp ^/(?i:placeholder\.svg|[a-z0-9][a-z0-9._-]*\.(?:jpe?g|png|webp))$
+        route {
+            file_server @image
+            respond 404
+        }
+    }
+
     handle {
         root * ./web/dist-shop
         try_files {path} /storefront.html

@@ -85,6 +85,8 @@ class CaddyHttpsTests(unittest.TestCase):
             reservation.bind((HOST, 0))
             port = reservation.getsockname()[1]
         url = f"https://{HOST}:{port}"
+        images = folder / "web/public/assets/products"
+        images.mkdir(parents=True)
         config = (ROOT / "Caddyfile").read_text(encoding="utf-8")
         self.assertEqual(config.count("hungissmeee.ddns.net {"), 1)
         config = (config.replace("admin off", "admin off\n    auto_https disable_redirects")
@@ -122,6 +124,20 @@ class CaddyHttpsTests(unittest.TestCase):
             script = re.search(r'src="([^"]+\.js)"', page.text).group(1)
             self.assertTrue(script.startswith(prefix))
             self.assertIn("javascript", client.get(script).headers["content-type"])
+        image = images / "SP502.webp"
+        path = "/assets/products/SP502.webp"
+        self.assertEqual(client.get(path).status_code, 404)
+        for content in (b"first", b"other"):
+            image.write_bytes(content)
+            result = client.get(path)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.headers["content-type"], "image/webp")
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(result.content, content)
+        image.unlink()
+        self.assertEqual(client.get(path + "?v=2").status_code, 404)
+        (images / "README.md").write_text("private")
+        self.assertEqual(client.get("/assets/products/README.md").status_code, 404)
         redirect = client.get("/admin")
         self.assertEqual((redirect.status_code, redirect.headers["location"]), (308, "/admin/"))
         self.assertEqual(client.get("/api/v1/health/live").json()["status"], "ok")

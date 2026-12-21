@@ -62,6 +62,7 @@ const dailySales = {
 };
 
 test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
   await page.route("**/api/v1/chat/events", route => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/chat/conversations?*", route => route.fulfill({ json: { items: [], pending: 0, total: 0 } }));
 });
@@ -877,6 +878,35 @@ test("product draft restores formatted copy and a private photo, then retries im
   expect([saved,updates,photos]).toEqual([1,1,2]);
   await drafts.click();
   await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
+});
+
+test("product list recovers a missing file and follows primary changes with search intact", async ({page})=>{
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  let added=false, primary=false;
+  await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{
+    files:added?"added":"empty",catalog:primary?"new":"original",
+  }}));
+  await page.route(url=>url.pathname==="/api/v1/products",route=>route.fulfill({json:{items:[{
+    masp:"SP502",tensp:"Komi",loai:"Sách",dvt:"Quyển",giaban:25000,slton:1,
+    image_url:primary?"/assets/products/SP001.webp":null,
+  }]}}));
+  await page.route("**/assets/products/SP502.webp*",route=>added?route.fulfill({
+    contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="40"/>',
+  }):route.fulfill({status:404}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  const cover=page.locator(".product-list-image");
+  await expect(cover).toHaveAttribute("src",/placeholder\.svg$/);
+  const search=page.locator(".business-page .search-bar input");
+  await search.fill("Komi");
+  added=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(cover).toHaveJSProperty("naturalWidth",20);
+  primary=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(cover).toHaveAttribute("src",/SP001\.webp/);
+  await expect(search).toHaveValue("Komi");
 });
 
 test("product creation completes lookup, validation and save flow", async ({ page }) => {

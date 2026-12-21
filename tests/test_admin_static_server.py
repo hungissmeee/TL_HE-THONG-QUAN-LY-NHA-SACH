@@ -6,7 +6,7 @@ import tempfile
 import threading
 import unittest
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from scripts.serve_admin import AdminStaticHandler
 
@@ -21,7 +21,9 @@ class AdminStaticServerTests(unittest.TestCase):
         assets = self.root / "assets"
         assets.mkdir()
         (assets / "app.js").write_text("console.log('admin');", encoding="utf-8")
-        handler = partial(AdminStaticHandler, directory=str(self.root))
+        self.images = self.root / "live"
+        self.images.mkdir()
+        handler = partial(AdminStaticHandler, directory=str(self.root), images=self.images)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -55,6 +57,39 @@ class AdminStaticServerTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as captured:
             urlopen(self.base_url + "/assets/", timeout=3)
         self.assertEqual(captured.exception.code, 404)
+
+    def test_live_images_ignore_built_copies_and_old_cache_validators(self):
+        built = self.root / "assets/products"
+        built.mkdir()
+        (built / "SP502.webp").write_bytes(b"old build")
+        image = self.images / "SP502.webp"
+        url = self.base_url + "/assets/products/SP502.webp?v=test"
+        for content in (None, b"first", b"other", None):
+            if content is None:
+                image.unlink(missing_ok=True)
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(url, timeout=3)
+                self.assertEqual(error.exception.code, 404)
+                self.assertEqual(error.exception.headers["Cache-Control"], "no-store")
+                continue
+            image.write_bytes(content)
+            request = Request(url, headers={"If-Modified-Since": "Wed, 01 Jan 2031 00:00:00 GMT"})
+            with urlopen(request, timeout=3) as response:
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertEqual(response.headers["Content-Type"], "image/webp")
+                self.assertEqual(response.read(), content)
+
+    def test_only_supported_images_and_placeholder_are_served(self):
+        for name in ("cover.JPEG", "SP502.png", "placeholder.svg"):
+            (self.images / name).write_bytes(b"image")
+            with urlopen(self.base_url + "/assets/products/" + name, timeout=3) as response:
+                self.assertEqual(response.read(), b"image")
+        (self.images / "README.md").write_text("private")
+        (self.root / "outside.jpg").write_bytes(b"outside")
+        for name in ("", "README.md", "../outside.jpg", "%2e%2e%2foutside.jpg", "file.svg"):
+            with self.subTest(name=name), self.assertRaises(HTTPError) as error:
+                urlopen(self.base_url + "/assets/products/" + name, timeout=3)
+            self.assertEqual(error.exception.code, 404)
 
 
 if __name__ == "__main__":
