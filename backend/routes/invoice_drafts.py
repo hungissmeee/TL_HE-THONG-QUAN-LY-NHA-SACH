@@ -22,6 +22,8 @@ from backend.routes.invoices import (
 
 MAX_DRAFTS = 5
 IDLE_SECONDS = 30 * 60
+RECOVERY_SECONDS = 24 * 60 * 60
+MAX_RECOVERIES = 20
 EXPIRED = "Phiên nhập hóa đơn đã đóng hoặc hết hạn. Hãy kiểm tra danh sách hóa đơn."
 CONFLICT = "Máy kia đã thay đổi hóa đơn. Hãy kiểm tra lại trước khi tiếp tục."
 
@@ -62,6 +64,10 @@ class SetField(Input):
     value: str = Field(max_length=40)
 
 
+class Leave(Input):
+    fields: list[SetField] = Field(default_factory=list, max_length=2)
+
+
 class Save(Input):
     version: int = Field(ge=0)
     invoice: InvoiceCreate
@@ -92,6 +98,10 @@ class Draft:
     lookups: dict
     stock: dict[str, int]
     slot: int
+    recovery_id: str = field(default_factory=_new_selection)
+    updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    connected_once: bool = False
+    first_product: str | None = None
     opened_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     members: dict[str, str] = field(default_factory=dict)  # browser handle -> employee session
     listeners: Counter[str] = field(default_factory=Counter)
@@ -114,12 +124,15 @@ class Draft:
             "accepting": self.selection is not None, "slot": self.slot,
         }
 
-    def choice(self):
+    def product_name(self):
         first = next(iter(self.data.items), None)
+        return next((p.get("tensp") or first for p in self.lookups.get("products", ()) if p["masp"] == first), first)
+
+    def choice(self):
         return {
             "selection": self.selection, "slot": self.slot, "opened_at": self.opened_at,
             "quantity": sum(self.data.items.values()),
-            "product": next((p["tensp"] for p in self.lookups["products"] if p["masp"] == first), None),
+            "product": self.product_name(),
         }
 
     def editable(self):
@@ -151,21 +164,60 @@ class Draft:
                 items[edit.code] = quantity
             else:
                 del items[edit.code]
+        self.updated_at = datetime.now(timezone.utc)
         self.notify()
 
 
 class InvoiceDrafts:
     def __init__(self):
         self.handles: dict[str, Draft] = {}
+        self.parked: dict[str, Draft] = {}
+
+    def retire(self, draft: Draft):
+        if draft.expiry:
+            draft.expiry.cancel()
+        self.parked.pop(draft.recovery_id, None)
+        for handle in draft.members:
+            del self.handles[handle]
+        draft.members.clear()
+        draft.notify()
 
     def expire(self, draft: Draft):
         if draft.saving:
             self.touch(draft)
             return
-        for handle in draft.members:
-            del self.handles[handle]
-        draft.members.clear()
-        draft.notify()
+        if len(draft.members) == 2 and not draft.mahd:
+            draft.selection = _new_selection()
+        self.retire(draft)
+        if draft.mahd or not draft.data.items:
+            return
+        # Keep only the cart and a short label, never the whole product catalogue.
+        draft.first_product = draft.product_name()
+        draft.lookups = {}
+        draft.stock = {}
+        mine = [d for d in self.parked.values() if d.username == draft.username]
+        if len(mine) >= MAX_RECOVERIES:
+            self.retire(mine[0])
+        self.parked[draft.recovery_id] = draft
+        draft.expiry = asyncio.get_running_loop().call_later(RECOVERY_SECONDS, self.retire, draft)
+
+    def recoverable(self, username: str):
+        for draft in self.parked.values():
+            if draft.username == username:
+                yield draft
+        # A crashed tab may never send /leave. Only offer takeover if all
+        # streams are gone. Recheck this after loading prices on resume.
+        for handle, draft in self.handles.items():
+            if (draft.username == username and draft.connected_once and not any(draft.listeners[m] for m in draft.members)
+                    and not draft.saving and not draft.mahd and draft.data.items
+                    and handle == next(iter(draft.members))):
+                yield draft
+
+    def find_recovery(self, username: str, recovery_id: str):
+        for draft in self.recoverable(username):
+            if draft.recovery_id == recovery_id:
+                return draft
+        raise HTTPException(404, "Bản nháp đã được mở, đã xóa hoặc hết hạn. Hãy kiểm tra lại danh sách.")
 
     def touch(self, draft: Draft):
         if draft.expiry:
@@ -202,11 +254,12 @@ class InvoiceDrafts:
         draft.editable()
         del self.handles[handle]
         del draft.members[handle]
+        if not draft.members:
+            self.expire(draft)
+            return
         # A voluntary exit frees the slot. Never reuse a choice from an earlier pairing.
-        draft.selection = _new_selection() if reopen and draft.members else None
+        draft.selection = _new_selection() if reopen else None
         draft.notify()
-        if not draft.members and draft.expiry:
-            draft.expiry.cancel()
 
 
 def staff(context: AuthenticatedContext = Depends(get_authenticated_context, scope="function")):
@@ -224,18 +277,53 @@ Registry = Annotated[InvoiceDrafts, Depends(registry)]
 router = APIRouter(prefix="/api/v1/invoice-drafts", tags=["invoices"])
 
 
-@router.post("")
-async def start(data: Start, context: Staff, drafts: Registry):
+def open_cart(data: Start, context: AuthenticatedContext, drafts: InvoiceDrafts, lookups: dict,
+              previous: Draft | None = None):
     username = _identity(context)[0].casefold()
-    lookups = await run_in_threadpool(invoice_lookups, context)
-    active = {d.slot for d in drafts.handles.values() if d.username == username and not d.mahd}
+    active = {d.slot for d in drafts.handles.values() if d.username == username and not d.mahd and d is not previous}
     if len(active) >= MAX_DRAFTS:
         raise HTTPException(429, "Hãy đóng bớt phiên nhập hóa đơn trước khi ghép máy.")
     slot = min(set(range(1, MAX_DRAFTS + 1)) - active)
     draft = Draft(username, data, lookups, {p["masp"]: p["stock"] for p in lookups["products"]}, slot)
     for code, quantity in data.items.items():
         draft.check_stock(code, quantity)
+    if previous:
+        if not previous.selection and len(previous.members) < 2:
+            draft.selection = None
+        drafts.retire(previous)
     return drafts.attach(draft, context)
+
+
+@router.post("")
+async def start(data: Start, context: Staff, drafts: Registry):
+    return open_cart(data, context, drafts, await run_in_threadpool(invoice_lookups, context))
+
+
+@router.get("")
+async def recoveries(context: Staff, drafts: Registry):
+    entries = drafts.recoverable(_identity(context)[0].casefold())
+    return {"items": [
+        {"id": d.recovery_id, "updated_at": d.updated_at, "quantity": sum(d.data.items.values()),
+         "product": d.first_product or d.product_name()}
+        for d in sorted(entries, key=lambda d: d.updated_at, reverse=True)
+    ]}
+
+
+@router.post("/{recovery_id}/resume")
+async def resume(recovery_id: str, context: Staff, drafts: Registry):
+    username = _identity(context)[0].casefold()
+    drafts.find_recovery(username, recovery_id)
+    lookups = await run_in_threadpool(invoice_lookups, context)
+    # Consume exactly once, only after stock and shift checks have succeeded.
+    previous = drafts.find_recovery(username, recovery_id)
+    return open_cart(previous.data, context, drafts, lookups, previous)
+
+
+@router.post("/{recovery_id}/discard")
+async def discard(recovery_id: str, context: Staff, drafts: Registry):
+    draft = drafts.find_recovery(_identity(context)[0].casefold(), recovery_id)
+    drafts.retire(draft)
+    return {"discarded": True}
 
 
 @router.post("/join")
@@ -280,10 +368,17 @@ async def change(handle: str, data: Add | SetQuantity | SetField, context: Staff
 
 
 @router.post("/{handle}/leave")
-async def leave(handle: str, context: Staff, drafts: Registry):
+async def leave(handle: str, context: Staff, drafts: Registry, data: Leave | None = None):
     draft = drafts.get(handle, context)
+    # The tab may close during the input debounce. Do not overwrite a newer
+    # value entered on the other terminal or prevent the browser from leaving.
+    if data:
+        for edit in data.fields:
+            if (getattr(draft.data, edit.action) == edit.expected
+                    and (edit.action != "promotion" or len(edit.value) <= 32)):
+                draft.change(edit)
     drafts.detach(draft, handle, reopen=True)
-    return {"left": True}
+    return {"left": True, "parked": not draft.members and bool(draft.data.items)}
 
 
 @router.post("/{handle}/disconnect")
@@ -330,6 +425,7 @@ async def save(handle: str, data: Save, context: Staff, drafts: Registry):
 
 async def revisions(draft: Draft, handle: str):
     # Only offer a register while its invoice screen is actually connected.
+    draft.connected_once = True
     draft.listeners[handle] += 1
     try:
         async for event in _revision_events(draft, handle):

@@ -28,6 +28,12 @@ Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức n�
 
 Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích thước** ngay dưới phần giá và VAT. Hai cột cuối trong danh sách hiển thị các số đo dùng để [ước tính cước GHN](../docs/GHN_SETUP.md#thông-số-và-giới-hạn).
 
+### Mở lại hóa đơn đang nhập
+
+Nếu lỡ bấm **Quay lại**, **Đóng**, tải lại trang hoặc đóng tab khi giỏ đã có hàng, vào **Hóa đơn → Bản nháp**, đối chiếu sản phẩm, số lượng và giờ cập nhật rồi chọn **Mở lại**. Nếu máy kia vẫn mở hóa đơn, chọn **Ghép thiết bị** để tiếp tục trên cùng giỏ.
+
+Kiểm tra lại giá, khuyến mãi và tiền khách đưa trước khi thanh toán. Máy chủ giữ tối đa 20 bản nháp mỗi tài khoản trong 24 giờ hoặc đến khi API khởi động lại. Nháp có nhãn **Trên máy này** được lưu riêng trên trình duyệt khi dịch vụ ghép không khả dụng và sẽ bị xóa khi đăng xuất. Xem [cách lưu và khôi phục](../backend/README.md#khôi-phục-hóa-đơn-đang-nhập).
+
 ### Quét mã vạch tại quầy
 
 Để quét bằng điện thoại cho hóa đơn trên máy tính, đăng nhập cùng tài khoản nhân viên trên hai máy. Mở **Hóa đơn → Tạo hóa đơn** trên máy tính, sau đó bấm **Hóa đơn → Ghép thiết bị** trên điện thoại. Nếu có nhiều hóa đơn đang chờ, chọn số phiên hiển thị trên máy tính. Cả hai máy đều có thể chỉnh giỏ hàng và thanh toán. Xem [cách ngắt và ghép lại](../backend/README.md#nhập-một-hóa-đơn-trên-hai-thiết-bị).

@@ -149,6 +149,110 @@ class DraftTests(unittest.TestCase):
         self.client.portal.call(drafts.expire, drafts.handles[pc.rsplit("/", 1)[1]])
         self.assertEqual(self.join().status_code, 404)
 
+    def recoveries(self, headers=None):
+        response = self.client.get(BASE, headers=headers or self.pc)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["items"]
+
+    def test_restore_last_exit_with_current_prices_and_no_second_copy(self):
+        pc, phone, _ = self.pair()
+        self.listen(phone)
+        self.assertFalse(self.client.post(pc+"/leave", headers=self.pc).json()["parked"])
+        self.assertEqual(self.recoveries(), [])
+        fields = [{"action":"cash","expected":"500","value":"600"},
+                  {"action":"promotion","expected":"","value":"KM01"}]
+        self.assertTrue(self.client.post(phone+"/leave", headers=self.phone, json={"fields":fields}).json()["parked"])
+        [row] = self.recoveries()
+        self.assertEqual((row["product"], row["quantity"]), ("Sách A", 1))
+        self.assertNotIn("cash", row)
+        path = BASE+"/"+row["id"]
+        other = self.headers("NV2")
+        self.assertEqual(self.recoveries(other), [])
+        self.assertEqual(self.client.post(path+"/resume", headers=other).status_code, 404)
+        self.assertEqual(self.client.post(path+"/discard", headers=other).status_code, 404)
+        self.assertEqual(self.client.get(BASE, headers=self.headers("warehouse")).status_code, 403)
+        self.assertEqual(self.client.post(path+"/resume", headers={"cookie":self.pc["cookie"]}).status_code, 403)
+        products = self.service.list_available_products()
+        with patch.object(self.service, "list_available_products", return_value=[]):
+            self.assertEqual(self.client.post(path+"/resume", headers=self.pc).status_code, 409)
+            self.assertEqual(self.recoveries(), [row])
+        products[0]["price"] = 120
+        with patch.object(self.service, "list_available_products", return_value=products):
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(lambda h:self.client.post(path+"/resume", headers=h), [self.pc,self.phone]))
+        self.assertEqual(sorted(r.status_code for r in results), [200,404])
+        restored = next(r.json() for r in results if r.status_code==200)
+        self.assertEqual(restored["lookups"]["products"][0]["price"], 120)
+        self.assertEqual(restored["draft"]["items"], CART["items"])
+        self.assertEqual(restored["draft"]["cash"], "600")
+        self.assertEqual(restored["draft"]["promotion"], "KM01")
+        self.assertTrue(restored["draft"]["accepting"])
+        self.assertEqual(self.recoveries(), [])
+
+    def test_empty_paid_discarded_and_expired_carts_cannot_be_restored(self):
+        empty = self.start({"items": {}, "cash": "100", "promotion": ""})
+        self.assertFalse(self.client.post(empty+"/leave", headers=self.pc).json()["parked"])
+        pc = self.start()
+        result = self.client.post(pc+"/save", headers=self.pc, json={"version":0, "invoice":SALE})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.recoveries(), [])
+        for _ in range(2):
+            self.client.post(self.start()+"/leave", headers=self.pc)
+        first, second = self.recoveries()
+        path = BASE+"/"+first["id"]
+        self.assertEqual(self.client.post(path+"/discard", headers=self.phone).status_code, 200)
+        self.assertEqual(self.client.post(path+"/resume", headers=self.pc).status_code, 404)
+        self.assertEqual(self.recoveries(), [second])
+        registry = self.app.state.invoice_drafts
+        self.client.portal.call(registry.retire, registry.parked[second["id"]])
+        self.assertEqual(self.recoveries(), [])
+
+    def test_lost_tab_can_be_recovered_but_reconnected_tab_cannot_be_taken_over(self):
+        pc = self.start(listen=False)
+        stream = self.listen(pc)
+        self.client.portal.call(stream.aclose)
+        [row] = self.recoveries()
+        path = BASE+"/"+row["id"]
+        stream = self.listen(pc)
+        self.assertEqual(self.client.post(path+"/resume", headers=self.phone).status_code, 404)
+        self.assertEqual(self.client.post(path+"/discard", headers=self.phone).status_code, 404)
+        self.client.portal.call(stream.aclose)
+        self.assertEqual(self.client.post(path+"/resume", headers=self.phone).status_code, 200)
+        self.assertEqual(self.client.get(pc, headers=self.pc).status_code, 404)
+        self.assertEqual(self.recoveries(), [])
+
+    def test_leaving_with_pending_typing_does_not_replace_newer_cash(self):
+        pc, phone, _ = self.pair()
+        change = {"action":"cash","expected":"500","value":"700"}
+        self.client.post(pc+"/change", headers=self.pc, json=change)
+        pending = {"fields":[{**change,"value":"600"}]}
+        self.assertEqual(self.client.post(phone+"/leave", headers=self.phone, json=pending).status_code, 200)
+        self.assertEqual(self.client.get(pc, headers=self.pc).json()["cash"], "700")
+
+    def test_idle_paired_cart_reopens_for_pairing_and_only_recent_drafts_are_kept(self):
+        pc, _, _ = self.pair()
+        registry = self.app.state.invoice_drafts
+        self.client.portal.call(registry.expire, registry.handles[pc.rsplit("/", 1)[1]])
+        [row] = self.recoveries()
+        opened = self.client.post(BASE+"/"+row["id"]+"/resume", headers=self.pc).json()
+        self.assertTrue(opened["draft"]["accepting"])
+        url = BASE+"/"+opened["handle"]
+        self.client.post(url+"/disconnect", headers=self.pc)
+        self.client.post(url+"/leave", headers=self.pc)
+        [row] = self.recoveries()
+        opened = self.client.post(BASE+"/"+row["id"]+"/resume", headers=self.pc).json()
+        self.assertFalse(opened["draft"]["accepting"])
+        self.client.post(BASE+"/"+opened["handle"]+"/leave", headers=self.pc)
+        [old] = self.recoveries()
+        with patch("backend.routes.invoice_drafts.MAX_RECOVERIES", 2):
+            for _ in range(2):
+                self.client.post(self.start()+"/leave", headers=self.pc)
+        self.assertEqual(len(self.recoveries()), 2)
+        self.assertNotIn(old, self.recoveries())
+        with patch("backend.routes.invoice_drafts.RECOVERY_SECONDS", 0):
+            self.client.post(self.start()+"/leave", headers=self.pc)
+        self.assertEqual(len(self.recoveries()), 2)
+
     def test_shared_quantity_field_conflicts_and_leave_do_not_affect_other_drafts(self):
         pc, phone, _ = self.pair()
         separate = self.start()

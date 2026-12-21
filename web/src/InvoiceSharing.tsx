@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link2, MonitorSmartphone, Unlink, X } from "lucide-react";
 import { apiRequest } from "./api";
 import type { Lookups } from "./InvoicesPage";
 
-const base = "/api/v1/invoice-drafts";
-type Contents = {items: Record<string,number>; cash: string; promotion: string};
+export const invoiceDraftsUrl = "/api/v1/invoice-drafts";
+export type Contents = {items: Record<string,number>; cash: string; promotion: string};
 type Draft = Contents & {
   version: number; paired: boolean; accepting: boolean; slot: number; saving: boolean; mahd: string | null;
 };
@@ -20,11 +20,11 @@ function post<T>(path: string, data?: unknown) {
 export type Choice = {selection:string; slot:number; opened_at:string; quantity:number; product:string|null};
 
 export function startInvoice(contents:Contents = {items:{},cash:"",promotion:""}) {
-  return post<Connection>(base,contents);
+  return post<Connection>(invoiceDraftsUrl,contents);
 }
 
 export function joinInvoice(selection?:string) {
-  return post<Connection|{choices:Choice[]}>(base+"/join",{selection});
+  return post<Connection|{choices:Choice[]}>(invoiceDraftsUrl+"/join",{selection});
 }
 
 export function ChooseInvoice({choices,join,close,busy}:{
@@ -83,7 +83,8 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
   const [connected,setConnected] = useState(false);
   const [expired,setExpired] = useState(false);
   const done = useRef(false);
-  const url = connection ? base+"/"+connection.handle : "";
+  const leaveBody = useRef("");
+  const url = connection ? invoiceDraftsUrl+"/"+connection.handle : "";
   const apply = useCallback((next:Draft)=>{
     if (!latest.current || next.version > latest.current.version) {
       latest.current = next;
@@ -139,7 +140,7 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
     function resume() { if (!document.hidden) schedule(0); }
     function onPageHide(event:PageTransitionEvent) {
       if (!event.persisted && !done.current) {
-        void apiRequest(url+"/leave",{method:"POST",keepalive:true}).catch(()=>{});
+        void apiRequest(url+"/leave",{method:"POST",keepalive:true,body:leaveBody.current}).catch(()=>{});
       }
     }
     window.addEventListener("pagehide",onPageHide);
@@ -186,6 +187,9 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
 
   const cash = useSharedField("cash",draft?.cash,change);
   const promotion = useSharedField("promotion",draft?.promotion,change);
+  useLayoutEffect(()=>{
+    leaveBody.current = JSON.stringify({fields:[cash.pending,promotion.pending].filter(Boolean)});
+  },[cash.pending,promotion.pending]);
   const busy = pending > 0 || cash.dirty || promotion.dirty;
   async function save(invoice:unknown) {
     if (!draft || busy || expired) return;
@@ -201,8 +205,10 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
       await refresh();
     }
   }
-  function leave() {
-    if (url && !expired) void post(url+"/leave").catch(()=>{});
+  async function leave() {
+    if (!url || expired) return false;
+    const result = await apiRequest<{parked:boolean}>(url+"/leave",{method:"POST",keepalive:true});
+    return result.parked;
   }
   return {draft,lookups:connection?.lookups,start,change,save,leave,cash,promotion,busy,connected,error,expired};
 }
@@ -223,6 +229,6 @@ function useSharedField(action:Field, value:string|undefined, change:(edit:Edit)
     },200);
     return ()=>window.clearTimeout(timer);
   },[edit,sending,action,change]);
-  return {value:edit?.value ?? value ?? "", dirty:!!edit,
+  return {value:edit?.value ?? value ?? "", dirty:!!edit, pending:edit && {action,...edit},
     set:(next:string)=>setEdit(old=>({expected:old?.expected ?? value ?? "", value:next}))};
 }

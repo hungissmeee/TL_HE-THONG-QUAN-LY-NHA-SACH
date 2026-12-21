@@ -874,8 +874,47 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
     await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
     await expect(pos.getByLabel("Tìm sản phẩm")).toBeVisible();
   }
-  return {pos, saved};
+  return {pos, saved, lookups};
 }
+
+test("invoice drafts allow removal with confirmation and restore the selected cart", async ({page}) => {
+  const {pos,lookups} = await openScannerInvoice(page,false);
+  const draft = {version:0,items:{SP01:2},cash:"100000",promotion:"KM10",
+    paired:false,accepting:true,slot:1,saving:false,mahd:null};
+  const items = [
+    {id:"first",product:"Sách thử nghiệm",quantity:2,updated_at:"2026-02-03T10:00:00Z"},
+    {id:"second",product:"Vở trắng",quantity:1,updated_at:"2026-02-03T09:00:00Z"},
+  ];
+  let discarded = 0;
+  await page.route("**/api/v1/invoice-drafts**", route=>{
+    const path = new URL(route.request().url()).pathname;
+    if(path.endsWith("/invoice-drafts")) return route.fulfill({json:{items}});
+    if(path.endsWith("/second/discard")){
+      discarded++;
+      return route.fulfill({json:{discarded:true}});
+    }
+    if(path.endsWith("/first/resume")) return route.fulfill({json:{handle:"pc",lookups,draft}});
+    if(path.endsWith("/events")) return route.fulfill({status:204});
+    return route.fulfill({json:draft});
+  });
+  await page.getByRole("button",{name:"Bản nháp",exact:true}).click();
+  const dialog = page.getByRole("dialog",{name:"Bản nháp hóa đơn"});
+  const discard = dialog.getByRole("button",{name:"Xóa bản nháp Vở trắng"});
+  page.once("dialog",d=>d.dismiss());
+  await discard.click();
+  expect(discarded).toBe(0);
+  page.once("dialog",d=>d.accept());
+  await discard.click();
+  await expect(discard).toHaveCount(0);
+  expect(discarded).toBe(1);
+  await expect(dialog.getByText(/2 sản phẩm/)).toBeVisible();
+  await dialog.getByRole("button",{name:"Mở lại"}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
+  await expect(pos.getByLabel("Khuyến mãi")).toHaveValue("KM10");
+  await expect(pos.getByLabel("Tiền khách đưa")).toHaveValue("100000");
+  await expect(pos.locator("video")).toHaveCount(0);
+});
 
 test("invoice pairing syncs edits both ways and the phone can take payment", async ({page, browser, baseURL}) => {
   const phone = await browser.newPage({baseURL});
@@ -1218,7 +1257,8 @@ test("invoice camera releases live and late streams when the cashier leaves", as
 });
 
 test("invoice creation still works on one device when the draft limit is reached", async ({ page }) => {
-  await page.route("**/api/v1/invoice-drafts", route => route.fulfill({status:429,json:{detail:"Đã đủ phiên."}}));
+  await page.route("**/api/v1/invoice-drafts", route => route.request().method()==="GET"
+    ? route.fulfill({json:{items:[]}}) : route.fulfill({status:429,json:{detail:"Đã đủ phiên."}}));
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
@@ -1317,6 +1357,14 @@ test("invoice creation still works on one device when the draft limit is reached
   expect(submitted).toBeNull();
 
   await workspace.getByLabel("Tiền khách đưa").fill("10000");
+  await workspace.getByRole("button",{name:"Đóng",exact:true}).click();
+  await expect(page.getByText(/Đã lưu bản nháp/)).toBeVisible();
+  await page.reload();
+  await page.getByRole("button",{name:"Bản nháp",exact:true}).click();
+  await expect(page.getByText(/Trên máy này/)).toBeVisible();
+  await page.getByRole("button",{name:"Mở lại",exact:true}).click();
+  await expect(quantityInput).toHaveValue("1");
+  await expect(workspace.getByLabel("Tiền khách đưa")).toHaveValue("10000");
   await workspace.getByRole("button", { name: "Lưu hóa đơn" }).click();
   await expect(workspace).toHaveCount(0);
   const detail = page.getByRole("dialog", { name: "Chi tiết hóa đơn HD000777" });
@@ -1366,6 +1414,9 @@ test("invoice creation still works on one device when the draft limit is reached
   expect(await page.locator(".confirm-overlay").evaluate(el => getComputedStyle(el).zIndex)).toBe("80");
   await confirmation.getByRole("button", { name: "Không" }).click();
   await expect(confirmation).toHaveCount(0);
+  await detail.getByLabel("Đóng",{exact:true}).click();
+  await page.getByRole("button",{name:"Bản nháp",exact:true}).click();
+  await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
 });
 
 test("return creation calculates preview and persists selected returned quantity", async ({ page }) => {

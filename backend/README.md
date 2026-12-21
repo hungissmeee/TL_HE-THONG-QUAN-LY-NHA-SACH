@@ -233,11 +233,21 @@ Khi một máy chọn **Quay lại** hoặc **Đóng**, máy còn lại giữ ng
 
 **Tắt ghép** dừng nhận kết nối. **Ngắt ghép** loại máy kia khỏi phiên và tạm dừng nhận kết nối. Sau hai thao tác này, hãy chọn **Cho phép ghép** khi muốn ghép lại. Nếu mất mạng khi lưu, kiểm tra danh sách hóa đơn trước khi lập lại.
 
-Phiên tạm nằm trong bộ nhớ của một tiến trình API (`BOOKSTORE_API_WORKERS=1`, mặc định). Phiên hết hạn sau 30 phút không chỉnh sửa hoặc khi khởi động lại API. Không cần thay đổi lược đồ SQL. Chỉ khi lưu, máy chủ mới kiểm tra lại ca làm việc, giá, VAT, khuyến mãi và tồn kho rồi ghi hóa đơn như luồng một máy.
+Phiên tạm nằm trong bộ nhớ của một tiến trình API (`BOOKSTORE_API_WORKERS=1`, mặc định). Sau 30 phút không chỉnh sửa, máy chủ đóng phiên và giữ giỏ có hàng dưới dạng bản nháp. Không cần thay đổi lược đồ SQL. Khi lưu hóa đơn, máy chủ kiểm tra lại ca làm việc, giá, VAT, khuyến mãi và tồn kho rồi ghi hóa đơn như luồng một máy.
 
 Các API dưới `/api/v1/invoice-drafts` kiểm tra quyền lập hóa đơn và ràng buộc từng thiết bị với phiên đăng nhập. `POST /join` với `{}` tìm hóa đơn đang nhận kết nối của cùng tài khoản ở một phiên đăng nhập khác còn hiệu lực. Chỉ các màn hình có luồng SSE đang mở mới xuất hiện. Hai tab dùng chung cookie không thể ghép với nhau. Mỗi hóa đơn nhận tối đa hai thiết bị. Khi có nhiều hóa đơn, gửi lại `selection` của phiên đã chọn. Máy chủ kiểm tra lại lựa chọn trước khi ghép.
 
 SSE tại `/{handle}/events` chỉ chuyển số phiên bản. Máy nhận đọc lại dữ liệu qua API đã xác thực. Khi lưu, máy chủ khóa phiên bản hiện tại và trả lại cùng mã hóa đơn cho yêu cầu lặp sau khi lưu thành công. Nếu tài khoản đã có năm phiên chưa lưu hoặc dịch vụ ghép tạm thời không khả dụng khi mở hóa đơn, có thể tiếp tục bán trên một máy rồi thử bật ghép lại.
+
+### Khôi phục hóa đơn đang nhập
+
+Khi máy cuối cùng thoát, giỏ có sản phẩm chưa thanh toán sẽ xuất hiện tại **Hóa đơn → Bản nháp**. Dùng cùng tài khoản nhân viên, chọn **Mở lại** để tiếp tục. Khi một máy vẫn đang nhập, máy kia có thể dùng **Ghép thiết bị**. Giỏ trống và hóa đơn đã lưu không xuất hiện trong danh sách.
+
+Máy chủ giữ tối đa 20 bản nháp mỗi tài khoản trong 24 giờ kể từ khi đóng phiên. Khởi động lại API sẽ xóa các phiên và bản nháp trong bộ nhớ. Nếu dịch vụ ghép không khả dụng khi tạo hóa đơn, chế độ bán một máy lưu nháp trong `localStorage` của trình duyệt khi đóng màn hình hoặc rời trang. Nháp này có nhãn **Trên máy này**, chỉ mở được bằng trình duyệt đó và bị xóa khi đăng xuất hoặc hết phiên đăng nhập.
+
+- `GET /api/v1/invoice-drafts` trả về các bản nháp của tài khoản đang đăng nhập. Nếu tab đóng đột ngột trước khi gửi `POST /{handle}/leave`, có thể khôi phục khi tất cả kết nối SSE của giỏ đã mất.
+- `POST /api/v1/invoice-drafts/{id}/resume` kiểm tra quyền, tải lại danh mục và giá, kiểm tra tồn kho rồi chuyển bản nháp thành một phiên mới. Nếu không đủ hàng, máy chủ giữ lại bản nháp. Mỗi bản nháp chỉ mở được một lần, kể cả khi hai thiết bị cùng yêu cầu.
+- `POST /api/v1/invoice-drafts/{id}/discard` xóa bản nháp đã chọn. Thao tác này không ghi hóa đơn hoặc thay đổi tồn kho.
 
 ## Chat hỗ trợ toàn hệ thống
 

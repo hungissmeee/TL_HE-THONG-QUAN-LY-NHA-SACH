@@ -231,3 +231,24 @@
   .invoice-sharing > span { flex-basis: 118px }
   .invoice-sharing button { font-size: 12px; padding-inline: 8px }
 }
+
+.invoice-recovery-body {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  overflow: auto;
+  font-size: 14px;
+}
+.invoice-recovery-body p { margin: 0; color: var(--text-secondary); line-height: 1.55 }
+.invoice-recovery-body .business-error button { flex: none; margin-left: auto; font-weight: 600 }
+.invoice-recovery-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.invoice-recovery-row strong { display: block; overflow-wrap: anywhere }
+.invoice-recovery-row small { display: block; margin-top: 4px; color: var(--text-secondary); line-height: 1.5 }
+.invoice-recovery-row .primary-button { padding-inline: 12px; min-height: 36px }
