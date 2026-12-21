@@ -5,9 +5,11 @@ import type { cameraControls, Lens } from "./invoiceCameraControls";
 type Camera = ReturnType<typeof cameraControls> & {
   track: MediaStreamTrack;
   read: ReturnType<typeof import("./readInvoiceBarcode").createBarcodeReader>;
-  stop: () => void;
   fail: (reason: string) => void;
 };
+
+const scanInterval = 200;
+const clearFrames = 4;
 
 function cameraError(error: unknown) {
   if (error instanceof DOMException) {
@@ -19,7 +21,7 @@ function cameraError(error: unknown) {
 }
 
 export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, backLabel="Về tìm kiếm"}: {
-  onRead: (code: string, upcA: boolean) => void; close: () => void; clearFeedback: () => void;
+  onRead: (code: string, upcA: boolean) => void | Promise<unknown>; close: () => void; clearFeedback: () => void;
   waiting?: boolean; backLabel?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -29,10 +31,11 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
   const [digitalZoom, setDigitalZoom] = useState(1);
   const [notice, setNotice] = useState("");
   const pending = useRef(Promise.resolve());
-  const [scanned, setScanned] = useState("");
+  const scan = useRef({busy:false, code:""});
+  const [phase, setPhase] = useState<"ready"|"processing"|"held">("ready");
   const [attempt, setAttempt] = useState(0);
-  const callbacks = useRef({onRead, close});
-  useLayoutEffect(() => { callbacks.current = {onRead, close}; }, [onRead, close]);
+  const callbacks = useRef({onRead, close, waiting});
+  useLayoutEffect(() => { callbacks.current = {onRead, close, waiting}; }, [onRead, close, waiting]);
 
   useEffect(() => {
     const preview = video.current!;
@@ -83,7 +86,7 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
           focus:controls.manual ? (typeof current.focus === "number" ? current.focus :
             controls.auto ? null : controls.manual.current()) : null,
         }));
-        setCamera({...controls, track, read, stop, fail});
+        setCamera({...controls, track, read, fail});
       } catch (cause) {
         if (!disposed) fail(cameraError(cause));
       }
@@ -101,7 +104,7 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
   // từ đầu. Chờ lệnh trước hoàn tất để thao tác kéo nhanh không bị đảo thứ tự.
   useEffect(() => {
     if (!camera) return;
-    const {track, read, stop, fail, apply} = camera;
+    const {track, read, fail, apply} = camera;
     let cancelled = false;
     let timer: number | undefined;
     async function configure() {
@@ -113,25 +116,52 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
         nativeZoom > lens.zoom + .01 ? "Camera không hỗ trợ thu nhỏ hơn." : "");
       let previous = "";
       let lastRead = 0;
-      timer = window.setInterval(() => {
-        if (document.hidden || cancelled || track.readyState !== "live") return;
+      let misses = 0;
+      timer = window.setInterval(async () => {
+        if (document.hidden || cancelled || track.readyState !== "live" || track.muted ||
+            scan.current.busy || callbacks.current.waiting || !video.current || video.current.readyState < 2) return;
+        let result;
         try {
-          const result = read(video.current!, digitalZoom);
-          if (!result) return;
-          // Vẫn xác nhận hai lần, cho phép một khung hình mờ khi camera lấy nét.
-          const now = performance.now();
-          if (result.code === previous && now - lastRead <= 500) {
-            stop();
-            setCamera(null);
-            setScanned(result.code);
-            callbacks.current.onRead(result.code, result.upcA);
-          }
-          previous = result.code;
-          lastRead = now;
+          result = read(video.current, digitalZoom);
         } catch (cause) {
           fail(cameraError(cause));
+          return;
         }
-      }, 200);
+        // Giữ mã vừa quét qua các lần lấy nét và đổi zoom. Chỉ cho quét lại
+        // cùng mã sau một khoảng trống, hoặc sau khi đã nhận một mã khác.
+        if (!result) {
+          if (scan.current.code && ++misses >= clearFrames) {
+            scan.current.code = "";
+            setPhase("ready");
+          }
+          return;
+        }
+        misses = 0;
+        const code = result.upcA ? "0" + result.code : result.code;
+        if (code === scan.current.code) {
+          previous = "";
+          return;
+        }
+        // Vẫn xác nhận hai lần, cho phép một khung hình mờ khi camera lấy nét.
+        const now = performance.now();
+        if (code !== previous || now - lastRead > 500) {
+          previous = code;
+          lastRead = now;
+          return;
+        }
+        previous = "";
+        // Hóa đơn ghép thiết bị và điện thoại có thể phải chờ máy chủ.
+        scan.current = {busy:true, code};
+        setPhase("processing");
+        try {
+          await callbacks.current.onRead(result.code, result.upcA);
+        } catch {
+          if (track.readyState === "live") fail("Chưa xác nhận được kết quả. Hãy kiểm tra mã vừa quét trước khi thử lại.");
+        } finally {
+          scan.current.busy = false;
+          setPhase("held");
+        }
+      }, scanInterval);
     }
     pending.current = pending.current.then(configure).catch(cause => {
       if (!cancelled) fail(cameraError(cause));
@@ -144,7 +174,8 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
 
   function retry() {
     clearFeedback();
-    setScanned("");
+    scan.current.code = "";
+    setPhase("ready");
     setNotice("");
     setDigitalZoom(1);
     setError("");
@@ -155,7 +186,7 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
   const tap = camera?.canTap && !manual;
   const range = camera?.manual;
   return <div className="invoice-camera">
-    <div className="invoice-viewfinder" hidden={!!error || !!scanned}>
+    <div className="invoice-viewfinder" hidden={!!error}>
       <video ref={video} muted playsInline aria-label="Camera quét mã vạch"
         style={{transform:"scale(" + digitalZoom + ")"}}/>
       {camera ? <div aria-hidden="true"/> : <span role="status">Đang mở camera…</span>}
@@ -194,11 +225,13 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
     </div>}
     {error && <div className="invoice-scan-feedback failed" role="alert"><CameraOff size={16}/>{error}</div>}
     <div className="invoice-camera-actions">
-      {error || scanned ? <button className="primary-button" type="button" disabled={waiting} onClick={retry}>
-        <ScanBarcode size={16}/>{error ? "Thử lại" : "Quét tiếp"}
-      </button> : <span>{tap ? "Chạm vào mã vạch để lấy nét." : manual ?
+      {error ? <button className="primary-button" type="button" disabled={waiting || phase==="processing"} onClick={retry}>
+        <ScanBarcode size={16}/>Thử lại
+      </button> : <span>{waiting || phase==="processing" ? "Đang chờ xác nhận…" : phase==="held" ?
+        "Đưa mã khác vào khung. Muốn quét lại mã này, đưa mã ra ngoài khoảng 1 giây." :
+        tap ? "Chạm vào mã vạch để lấy nét." : manual ?
         "Kéo đến khi thấy rõ từng vạch." : "Đặt mã vạch nằm ngang, trọn trong khung."}</span>}
-      <button type="button" className="secondary-button" onClick={close}>{scanned || error ? backLabel : "Đóng camera"}</button>
+      <button type="button" className="secondary-button" onClick={close}>{error ? backLabel : "Đóng camera"}</button>
     </div>
   </div>;
 }

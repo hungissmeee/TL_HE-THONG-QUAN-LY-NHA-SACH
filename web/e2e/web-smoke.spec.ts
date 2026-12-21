@@ -522,14 +522,24 @@ async function useIsbnCamera(page:import("@playwright/test").Page) {
       canvas.width=1280;
       canvas.height=720;
       const stream=canvas.captureStream(15),ctx=canvas.getContext("2d")!;
-      ctx.fillStyle="white";
-      ctx.fillRect(0,0,1280,720);
-      ctx.fillStyle="black";
-      [...bars].forEach((bit,i)=>{if(bit==="1")ctx.fillRect(450+4*i,265,4,190);});
+      function draw(bits:string){
+        ctx.fillStyle="white";
+        ctx.fillRect(0,0,1280,720);
+        ctx.fillStyle="black";
+        [...bits].forEach((bit,i)=>{if(bit==="1")ctx.fillRect(450+4*i,265,4,190);});
+      }
+      draw(bars);
+      window.addEventListener("show-label",event=>draw((event as CustomEvent<string>).detail));
       Object.assign(window,{testStream:stream});
       return stream;
     };
   },"10101110110001001010011101111010100111010111101010101110011100101010000110011010011101000100101");
+}
+
+// 9786041273955, a different product from the first book (9780306406157).
+async function showSecondBook(page:import("@playwright/test").Page) {
+  await page.evaluate(detail=>window.dispatchEvent(new CustomEvent("show-label",{detail})),
+    "10101110110001001000010100011010011101001100101010110110010001001000010111010010011101001110101");
 }
 
 test("purchase receipt scans out-of-stock products and recovers a local draft without changing prices", async ({page})=>{
@@ -564,6 +574,8 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
   await useIsbnCamera(page);
   await pos.getByRole("button",{name:"Camera",exact:true}).click();
   await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
+  await expect(pos.locator("video")).toBeVisible();
+  await expect(pos.getByRole("button",{name:"Quét tiếp"})).toHaveCount(0);
   await expect(pos.locator(".import-cart-table tbody tr")).toHaveCount(1);
   const supplier = pos.getByRole("combobox", { name: "Nhà cung cấp", exact: true });
   await supplier.fill("ncc1");
@@ -583,6 +595,47 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
     items:[{product_code:"SP01",quantity:2,price:"5000",vat:"5"}]});
   await page.getByRole("button",{name:"Bản nháp"}).click();
   await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
+});
+
+test("paired receipt camera sends consecutive barcodes and stops when the phone leaves",async ({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await mockManagerSession(page);
+  await page.route("**/api/v1/imports**",route=>route.fulfill({json:{items:[],products:[],suppliers:[]}}));
+  const sent:string[]=[];
+  await page.route("**/api/v1/scan-links/imports/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/join"))return route.fulfill({json:{handle:"phone",slot:1,target:"receipt"}});
+    if(path.endsWith("/scan")){
+      const code=route.request().postDataJSON().code;
+      sent.push(code);
+      return route.fulfill({json:{error:false,text:"Đã nhận "+code}});
+    }
+    return route.fulfill({json:{}});
+  });
+  await page.addInitScript(()=>{
+    window.EventSource=class {
+      onmessage?:(event:MessageEvent)=>void;
+      constructor(url:string){
+        if(url.includes("/scan-links/"))queueMicrotask(()=>this.onmessage?.(new MessageEvent("message",{
+          data:JSON.stringify({paired:true}),
+        })));
+      }
+      close(){}
+    } as unknown as typeof EventSource;
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Mở menu"}).click();
+  await page.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
+  await page.getByRole("button",{name:"Ghép thiết bị",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"Phiếu nhập · Phiên 1"});
+  await useIsbnCamera(page);
+  await dialog.getByRole("button",{name:"Camera",exact:true}).click();
+  await expect(dialog.getByText("Đã nhận 9780306406157")).toBeVisible();
+  await showSecondBook(page);
+  await expect(dialog.getByText("Đã nhận 9786041273955")).toBeVisible();
+  expect(sent).toEqual(["9780306406157","9786041273955"]);
+  await dialog.getByRole("button",{name:"Quay lại"}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as Window & {testStream?:MediaStream}).testStream?.active)).toBe(false);
 });
 
 test("purchase receipt draft requires a fresh selection when a supplier disappears", async ({ page }) => {
@@ -1248,7 +1301,8 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
   const lookups = {
     employee:{manv:"QL001",tennv:"Quản lý"}, active_shift:null, can_create:true,
     products:[product, {...product, masp:"SP02", barcode:"DUP", isbn:null},
-      {...product, masp:"SP03", barcode:"DUP", isbn:null}],
+      {...product, masp:"SP03", barcode:"DUP", isbn:null},
+      {...product, masp:"SP04", tensp:"Sách thứ hai", barcode:null, isbn:"9786041273955"}],
     promotions:[{code:"KM10",name:"Ưu đãi tại quầy",discount_rate:10,minimum_subtotal:80000}],
   };
   if (create) {
@@ -1481,7 +1535,7 @@ test("invoice reader scans exact codes repeatedly without submitting or exceedin
     items:[{product_code:"SP01",quantity:3,expected_price:40000,expected_vat:8}]}]);
 });
 
-test("invoice camera decodes a real EAN-13 frame once, stops the stream and handles denial", async ({page}) => {
+test("invoice camera counts a held EAN-13 once, stops on close and handles denial", async ({page}) => {
   const {pos,saved} = await openScannerInvoice(page);
   await page.setViewportSize({width:375,height:812});
   await page.evaluate(bars => {
@@ -1510,9 +1564,17 @@ test("invoice camera decodes a real EAN-13 frame once, stops the stream and hand
   await pos.getByRole("button",{name:"1×"}).click();
   await expect(pos.getByRole("spinbutton",{name:"Số lượng SP01"})).toHaveValue("1");
   await expect(pos.getByRole("status")).toContainText("SP01");
-  expect(await page.evaluate(() => (window as Window & {invoiceStream?:MediaStream})
-    .invoiceStream?.getVideoTracks()[0].readyState)).toBe("ended");
-  await pos.getByRole("button",{name:"Quét tiếp"}).click();
+  const trackState=()=>page.evaluate(() => (window as Window & {invoiceStream?:MediaStream})
+    .invoiceStream?.getVideoTracks()[0].readyState);
+  await expect(pos.locator("video")).toBeVisible();
+  await expect(pos.getByRole("button",{name:"Quét tiếp"})).toHaveCount(0);
+  // Hold the same printed pattern across several complete confirmation windows.
+  await page.waitForTimeout(1400);
+  await expect(pos.getByRole("spinbutton",{name:"Số lượng SP01"})).toHaveValue("1");
+  expect(await trackState()).toBe("live");
+  await pos.getByRole("button",{name:"Đóng camera"}).click();
+  await expect.poll(trackState).toBe("ended");
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
   await expect(pos.getByRole("alert")).toContainText("quyền dùng camera");
   await pos.getByRole("button",{name:"Máy quét"}).click();
   await expect(pos.getByLabel("Quét mã vạch")).toBeFocused();
@@ -1520,13 +1582,36 @@ test("invoice camera decodes a real EAN-13 frame once, stops the stream and hand
   expect(saved).toEqual([]);
 });
 
-test("invoice camera reads a centered barcode beside an ISBN and under uneven lighting", async ({page}) => {
+test("invoice camera accepts the next book automatically after the previous addition settles", async ({page})=>{
+  const {pos,saved}=await openScannerInvoice(page);
+  await useIsbnCamera(page);
+  const changes:string[]=[];
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/invoice-drafts/pc/change",async route=>{
+    changes.push(route.request().postDataJSON().code);
+    if(changes.length===1)await pending;
+    await route.fallback();
+  });
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  await expect.poll(()=>changes.slice()).toEqual(["SP01"]);
+  await expect(pos.locator(".invoice-camera-actions")).toContainText("Đang chờ xác nhận");
+  await showSecondBook(page);
+  await page.waitForTimeout(850);
+  expect(changes).toEqual(["SP01"]);
+  release();
+  await expect(pos.getByLabel("Số lượng SP04",{exact:true})).toHaveValue("1");
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("1");
+  expect(changes).toEqual(["SP01","SP04"]);
+  expect(saved).toEqual([]);
+});
+
+test("invoice camera rearms the same barcode after it leaves the frame, beside an ISBN and under uneven lighting", async ({page}) => {
   const {pos, saved} = await openScannerInvoice(page);
   await page.evaluate(() => {
     // SP01's 0012345678905 and an unrelated ISBN (9786041273955).
     const barcode = "10100011010011001001001101111010100011011000101010101000010001001001000111010011100101001110101";
     const isbn = "10101110110001001000010100011010011101001100101010110110010001001000010111010010011101001110101";
-    let scan = 0;
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement("canvas");
       // Keep both labels within the 960px-wide region visible at 2×.
@@ -1544,21 +1629,35 @@ test("invoice camera reads a centered barcode beside an ISBN and under uneven li
       function draw(bits: string, x: number, size: number) {
         [...bits].forEach((bit, i) => { if (bit === "1") ctx.fillRect(x + i*size, 190, size, 160); });
       }
-      scan++;
-      ctx.fillStyle = scan === 3 ? gradient(80, 254) : "white";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = scan === 3 ? gradient(12, 186) : "black";
-      if (scan === 1) draw(isbn, 55, 3);
-      if (scan === 2) draw(isbn, -63, 4); // Only part of the ISBN is visible.
-      draw(barcode, 366, 3);
+      function frame(scan:number){
+        ctx.fillStyle = scan === 3 ? gradient(80, 254) : "white";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (!scan) return;
+        ctx.fillStyle = scan === 3 ? gradient(12, 186) : "black";
+        if (scan === 1) draw(isbn, 55, 3);
+        if (scan === 2) draw(isbn, -63, 4); // Only part of the ISBN is visible.
+        draw(barcode, 366, 3);
+      }
+      frame(1);
+      window.addEventListener("scan-frame",event=>frame((event as CustomEvent<number>).detail));
       return stream;
     };
   });
   const quantity = pos.getByRole("spinbutton", {name:"Số lượng SP01"});
-  for (let scan = 1; scan <= 3; scan++) {
-    await pos.getByRole("button", {name:scan === 1 ? "Camera" : "Quét tiếp", exact:true}).click();
+  const frame=(n:number)=>page.evaluate(detail=>window.dispatchEvent(new CustomEvent("scan-frame",{detail})),n);
+  await pos.getByRole("button", {name:"Camera",exact:true}).click();
+  await expect(quantity).toHaveValue("1");
+  for (const scan of [2,3]) {
+    await frame(0);
+    await expect(pos.locator(".invoice-camera-actions")).toContainText("Đặt mã vạch");
+    await frame(scan);
     await expect(quantity).toHaveValue(String(scan));
   }
+  await frame(0);
+  await expect(pos.locator(".invoice-camera-actions")).toContainText("Đặt mã vạch");
+  await frame(1);
+  await expect(pos.getByRole("alert")).toContainText("Không đủ tồn kho");
+  await expect(quantity).toHaveValue("3");
   expect(saved).toEqual([]);
 });
 
