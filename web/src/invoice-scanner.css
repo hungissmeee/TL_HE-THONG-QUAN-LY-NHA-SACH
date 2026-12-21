@@ -82,6 +82,81 @@
   height: 2px;
   background: #ff5252;
 }
+.invoice-focus-target {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.invoice-focus-target:focus-visible { outline: 2px solid white; outline-offset: -4px }
+.invoice-focus-target i {
+  position: absolute;
+  top: var(--focus-y);
+  left: var(--focus-x);
+  width: 44px;
+  height: 44px;
+  border: 2px solid #ffdf66;
+  border-radius: 8px;
+  box-shadow: 0 0 2px #2a1900;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+}
+.invoice-camera-tools {
+  max-width: 520px;
+  margin: 10px auto 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.invoice-lens-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.invoice-lens-options small { color: var(--muted); font-size: 12px }
+.invoice-lens-options [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-raised);
+  border-radius: 9px;
+}
+.invoice-lens-options svg { margin: 0 5px }
+.invoice-lens-options button {
+  min-height: 38px;
+  min-width: 42px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
+.invoice-lens-options button[aria-pressed="true"] { background: var(--primary); color: white }
+.invoice-camera-tools .invoice-focus-slider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 5px;
+}
+.invoice-camera-tools .invoice-focus-slider input[type="range"] {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.invoice-camera-tools p { margin: 6px 0 0; color: var(--lv-red-dark) }
+.invoice-camera-tools + .invoice-camera-actions { max-width: 520px; margin-inline: auto }
 .invoice-camera-actions {
   display: flex;
   align-items: center;
@@ -101,4 +176,6 @@
 }
 @media (max-width: 380px) {
   .invoice-input-modes button { flex-direction: column }
+  .invoice-lens-options [role="group"] { flex: 1 1 100% }
+  .invoice-lens-options button { flex: 1 }
 }

@@ -917,6 +917,11 @@ test("invoice camera decodes a real EAN-13 frame once, stops the stream and hand
     };
   }, "10101110110001001010011101111010100111010111101010101110011100101010000110011010011101000100101");
   await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  // The wide ISBN only fits at 1×. A CSS-only zoom would read invisible bars at 2×.
+  await expect(pos.getByRole("button",{name:"2×"})).toHaveAttribute("aria-pressed","true");
+  await expect(pos.locator("video")).toHaveCSS("transform","matrix(2, 0, 0, 2, 0, 0)");
+  await expect(pos.getByRole("button",{name:"Thủ công"})).toHaveCount(0);
+  await pos.getByRole("button",{name:"1×"}).click();
   await expect(pos.getByRole("spinbutton",{name:"Số lượng SP01"})).toHaveValue("1");
   await expect(pos.getByRole("status")).toContainText("SP01");
   expect(await page.evaluate(() => (window as Window & {invoiceStream?:MediaStream})
@@ -938,12 +943,14 @@ test("invoice camera reads a centered barcode beside an ISBN and under uneven li
     let scan = 0;
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement("canvas");
-      canvas.width = 960;
-      canvas.height = 540;
+      // Keep both labels within the 960px-wide region visible at 2×.
+      canvas.width = 1920;
+      canvas.height = 1080;
       const stream = canvas.captureStream(15);
       const ctx = canvas.getContext("2d")!;
+      ctx.translate(480,270);
       function gradient(start: number, end: number) {
-        const fill = ctx.createLinearGradient(0, 0, canvas.width, 0);
+        const fill = ctx.createLinearGradient(0, 0, 960, 0);
         fill.addColorStop(0, `rgb(${start} ${start} ${start})`);
         fill.addColorStop(1, `rgb(${end} ${end} ${end})`);
         return fill;
@@ -967,6 +974,80 @@ test("invoice camera reads a centered barcode beside an ISBN and under uneven li
     await expect(quantity).toHaveValue(String(scan));
   }
   expect(saved).toEqual([]);
+});
+
+test("invoice camera keeps native zoom during manual focus and returns to autofocus", async ({page}) => {
+  const {pos,saved} = await openScannerInvoice(page);
+  await page.setViewportSize({width:320,height:680});
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width=960;
+      canvas.height=540;
+      const stream = canvas.captureStream(10);
+      canvas.getContext("2d")!.fillRect(0,0,960,540);
+      const track = stream.getVideoTracks()[0];
+      const settings = {zoom:1,focusMode:"continuous",focusDistance:2};
+      Object.assign(track,{
+        getCapabilities:()=>({zoom:{min:1,max:4,step:.1},focusMode:["continuous","manual"],
+          focusDistance:{min:.5,max:8,step:.5}}),
+        getSettings:()=>settings,
+        applyConstraints:async ({advanced}:MediaTrackConstraints)=>{Object.assign(settings,advanced![0]);},
+      });
+      return stream;
+    };
+  });
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  const video=pos.locator("video");
+  const settings=()=>video.evaluate(el=>(el.srcObject as MediaStream | null)?.getVideoTracks()[0].getSettings());
+  await expect.poll(settings).toMatchObject({zoom:2,focusMode:"continuous"});
+  await expect(video).toHaveCSS("transform","matrix(1, 0, 0, 1, 0, 0)");
+  await pos.getByRole("button",{name:"Thủ công"}).click();
+  const focus=pos.getByRole("slider",{name:"Lấy nét"});
+  await expect(focus).toHaveValue("2");
+  await focus.press("ArrowRight");
+  await expect.poll(settings).toMatchObject({zoom:2,focusMode:"manual",focusDistance:2.5});
+  await pos.getByRole("button",{name:"1×"}).click();
+  await expect.poll(settings).toMatchObject({zoom:1,focusMode:"manual",focusDistance:2.5});
+  expect(await pos.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  await pos.getByRole("button",{name:"Tự động",exact:true}).click();
+  await expect.poll(settings).toMatchObject({zoom:1,focusMode:"continuous"});
+  await expect(focus).toHaveCount(0);
+  await pos.getByRole("button",{name:"Đóng camera"}).click();
+  expect(saved).toEqual([]);
+});
+
+test("invoice camera falls back to digital zoom and maps a tap to the visible image", async ({page}) => {
+  const {pos} = await openScannerInvoice(page);
+  await page.evaluate(() => {
+    Object.assign(navigator.mediaDevices,{getSupportedConstraints:()=>({pointsOfInterest:true})});
+    navigator.mediaDevices.getUserMedia = async () => {
+      const canvas=document.createElement("canvas");
+      canvas.width=960;
+      canvas.height=540;
+      const stream=canvas.captureStream(10);
+      canvas.getContext("2d")!.fillRect(0,0,960,540);
+      const settings={zoom:1,focusMode:"continuous"};
+      Object.assign(stream.getVideoTracks()[0],{
+        getCapabilities:()=>({zoom:{min:1,max:4},focusMode:["continuous","single-shot"]}),
+        getSettings:()=>settings,
+        applyConstraints:async ({advanced}:MediaTrackConstraints)=>{
+          if ("zoom" in advanced![0]) throw new DOMException("Denied","NotAllowedError");
+          Object.assign(settings,advanced![0]);
+        },
+      });
+      return stream;
+    };
+  });
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  const video=pos.locator("video");
+  await expect(video).toHaveCSS("transform","matrix(2, 0, 0, 2, 0, 0)");
+  const target=pos.getByRole("button",{name:"Chạm để lấy nét"});
+  const box=(await target.boundingBox())!;
+  await target.click({position:{x:box.width * .75,y:box.height / 2}});
+  await expect.poll(()=>video.evaluate(el=>(el.srcObject as MediaStream).getVideoTracks()[0].getSettings()))
+    .toMatchObject({focusMode:"single-shot",pointsOfInterest:[{x:expect.closeTo(.625,2),y:expect.closeTo(.5,2)}]});
+  await expect(pos.getByRole("alert")).toHaveCount(0);
 });
 
 test("invoice camera releases live and late streams when the cashier leaves", async ({page}) => {

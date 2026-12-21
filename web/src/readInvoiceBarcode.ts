@@ -107,11 +107,11 @@ export function createBarcodeReader() {
     return fallback;
   }
 
-  return (video: HTMLVideoElement) => {
+  return (video: HTMLVideoElement, digitalZoom = 1) => {
     const {videoWidth, videoHeight, clientWidth, clientHeight} = video;
     if (!videoWidth || !videoHeight || !clientWidth || !clientHeight || video.readyState < 2) return null;
-    // Khớp với vùng camera thực sự hiển thị khi object-fit: cover cắt ảnh.
-    const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight);
+    // Chỉ cắt phần phóng bằng CSS. Zoom của camera đã nằm trong luồng video.
+    const scale = Math.max(clientWidth / videoWidth, clientHeight / videoHeight) * digitalZoom;
     const width = Math.max(1, Math.round(clientWidth / scale));
     const band = Math.max(1, Math.round(clientHeight * .45 / scale));
     if (canvas.width !== width) canvas.width = width;

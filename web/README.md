@@ -33,7 +33,9 @@ Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích 
 Trong **Bán hàng → Hóa đơn → Tạo hóa đơn**, chọn cách thêm sản phẩm.
 
 - **Máy quét** hoặc **F2** đưa con trỏ vào ô nhận mã. Đặt đầu đọc USB hoặc Bluetooth ở chế độ bàn phím (HID), gửi Enter hoặc Tab sau mỗi mã. Quét liên tục để thêm từng sản phẩm. Nếu vừa sửa số lượng hoặc nhập tiền, nhấn F2 trước khi quét tiếp.
-- **Camera** dùng camera sau nếu có. Cho phép truy cập trên HTTPS hoặc localhost, giữ mã nằm ngang trong khung. Khi đọc được mã, trình duyệt tắt camera để tránh cộng trùng. Bấm **Quét tiếp** cho lần sau. Hình ảnh được xử lý tại thiết bị.
+- **Camera** ưu tiên camera sau và mở ở mức **2×**. Cho phép truy cập trên HTTPS hoặc localhost. Đặt mã nằm ngang giữa khung, chuyển về **1×** nếu hai đầu mã bị cắt. Khi thiết bị không hỗ trợ zoom, ứng dụng phóng to vùng giữa ảnh. Hình ảnh được xử lý tại thiết bị.
+  - Nếu camera hỗ trợ, chạm vào mã để lấy nét hoặc chọn **Thủ công** và kéo thanh **Lấy nét** đến khi thấy rõ từng vạch. Chọn **Tự động** để camera tự lấy nét lại. Các điều khiển phụ thuộc vào trình duyệt và thiết bị.
+  - Sau khi đọc mã, camera tắt để tránh cộng trùng. Bấm **Quét tiếp** để dùng lại mức zoom và khoảng lấy nét thủ công vừa chọn.
 - **Tìm kiếm** dùng khi nhãn bị mờ, chưa có mã hoặc cần phân biệt các sản phẩm trùng mã. Nhập tên hoặc mã rồi chọn sản phẩm phù hợp.
 
 Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm với danh sách hàng bán được tại quầy. Kiểm tra các trường này ở **Sản phẩm** nếu quét không ra hàng. Mỗi lần quét thành công thêm một đơn vị và tính lại số tiền, kể cả điều kiện khuyến mãi. Kiểm tra giỏ hàng, nhập **Tiền khách đưa** và chọn **Lưu hóa đơn** để hoàn tất.
