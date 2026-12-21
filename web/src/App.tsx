@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
   FileBarChart, FileInput, FileText, Home, Layers, LogOut, Menu, MessageCircle, Package, ShoppingBag,
@@ -12,7 +12,6 @@ import { CatalogPage, ProductsPage } from "./BusinessPages";
 import { ProductGroupsPage } from "./ProductGroups";
 import { SuppliersPage } from "./SupplierPage";
 import { ImportsPage } from "./ImportsPage";
-import { InvoicesPage } from "./InvoicesPage";
 import { PromotionsPage } from "./PromotionsPage";
 import { ReturnsPage } from "./ReturnsPage";
 import { EmployeesPage } from "./EmployeesPage";
@@ -21,6 +20,8 @@ import { ReportsPage } from "./ReportsPage";
 import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
 import { BookVoteAdmin } from "./BookVoteAdmin";
 import { OverviewPage } from "./OverviewPage";
+
+const InvoicesPage = lazy(() => import("./InvoicesPage").then(module => ({default:module.InvoicesPage})));
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "product_groups" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
@@ -357,7 +358,7 @@ function ManagementApp() {
                 openOrders={order => navigateTo("online_orders", { order })}
                 openProduct={product => navigateTo("products", { product })} />
             : <HomePage user={auth.user} />
-        ) : active === "products" ? <ProductsPage initialCode={target.product} /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <InvoicesPage /> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? <CatalogPage key={active} catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        ) : active === "products" ? <ProductsPage initialCode={target.product} /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage /> : active === "invoices" ? <Suspense fallback={<div className="business-loading">Đang tải hóa đơn...</div>}><InvoicesPage /></Suspense> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? <CatalogPage key={active} catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} /> : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}

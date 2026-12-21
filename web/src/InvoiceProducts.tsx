@@ -5,6 +5,11 @@ import "./invoice-scanner.css";
 
 export type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null};
 export function productImage(product:Product){return product.image_url||"/assets/products/"+encodeURIComponent(product.masp)+".webp";}
+export function productImageFallback(event: React.SyntheticEvent<HTMLImageElement>) {
+  const image = event.currentTarget;
+  const fallback = new URL("assets/products/placeholder.svg", document.baseURI).href;
+  if (image.src !== fallback) image.src = fallback;
+}
 export function productAttributes(product:Product){return (product.isbn?["ISBN "+product.isbn]:[]).concat(product.publication_year?["Năm XB "+product.publication_year]:[]).concat(product.publisher?[product.publisher]:[]).concat(product.authors?[product.authors]:[]).concat(product.genres?[product.genres]:[]).concat(product.brand?[product.brand]:[]).concat(product.brand_origin?[product.brand_origin]:[]).concat(product.manufactured_at?["Ngày SX "+String(product.manufactured_at).slice(0,10)]:[]).join(" · ");}
 
 type Mode = "search" | "reader" | "camera";
@@ -30,7 +35,7 @@ function codeIndex(products: Product[]) {
 }
 
 export function InvoiceProducts({products, cart, saving, add}: {
-  products: Product[]; cart: Record<string, {quantity: number}>; saving: boolean; add: (product: Product) => number;
+  products: Product[]; cart: Record<string, {quantity: number}>; saving: boolean; add: (product: Product) => number | Promise<number | undefined>;
 }) {
   const [mode, setMode] = useState<Mode>("search");
   const [query, setQuery] = useState("");
@@ -73,9 +78,16 @@ export function InvoiceProducts({products, cart, saving, add}: {
     return () => window.removeEventListener("keydown", shortcut);
   }, [saving, mode, choose]);
 
-  function pick(product: Product) {
+  async function pick(product: Product) {
     if (saving) return;
-    const quantity = add(product);
+    const result = add(product);
+    setQuery("");
+    input.current?.focus();
+    const quantity = typeof result === "number" ? result : await result;
+    if (quantity === undefined) {
+      setFeedback(null); // The sharing panel shows the server error.
+      return;
+    }
     if (!quantity) {
       setFeedback({error:true, text:"Không đủ tồn kho cho " + product.tensp + " (còn " + product.stock + ").",
         line:{code:product.masp, quantity:cart[product.masp]?.quantity}});
@@ -84,8 +96,6 @@ export function InvoiceProducts({products, cart, saving, add}: {
         text:product.masp + " · " + product.tensp + " · Đã thêm 1 × " + money.format(Number(product.price)) +
           " · Trong giỏ " + quantity});
     }
-    setQuery("");
-    input.current?.focus();
   }
 
   function resolve(raw: string, upcA = false) {
@@ -157,7 +167,7 @@ export function InvoiceProducts({products, cart, saving, add}: {
     {matches.length > 0 && <div className="invoice-product-results pos-product-results">
       {matches.map(p => <button type="button" key={p.masp} disabled={saving} onClick={() => pick(p)}>
         <span className="catalog-result-row">
-          <img src={productImage(p)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/>
+          <img src={productImage(p)} alt="" loading="lazy" onError={productImageFallback}/>
           <span><strong>{p.masp} · {p.tensp}</strong>
             <small>{p.dvt||"—"} · Tồn {p.stock} · {money.format(Number(p.price))} · VAT {Number(p.vat)}%</small>
             {productAttributes(p) && <small>{productAttributes(p)}</small>}

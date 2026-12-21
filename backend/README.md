@@ -221,6 +221,20 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 
 Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Mọi đơn online mới phải có báo giá [GHN](../docs/GHN_SETUP.md). Gọi `POST /api/v1/storefront/shipping/ghn/quote` với địa chỉ, phương thức thanh toán và `cart_revision`. Khi đặt đơn, gửi lại `cart_revision`, `ghn_quote` và `expected_total`. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí mới. Admin chỉ tạo vận đơn qua GHN.
 
+## Nhập một hóa đơn trên hai thiết bị
+
+1. Đăng nhập Admin trên cả hai máy bằng cùng tài khoản có quyền lập hóa đơn. Dùng HTTPS để điện thoại mở được camera.
+2. Trên máy đầu tiên, vào **Hóa đơn → Tạo hóa đơn → Ghép thiết bị**. Có thể thêm hàng trước khi ghép.
+3. Trên máy thứ hai, vào **Hóa đơn → Nhập mã**. Nhập đủ 6 chữ số, kể cả số 0 đầu tiên. Mã dùng một lần, có hiệu lực 2 phút. Chọn **Camera** để quét.
+4. Cả hai máy có thể thêm, sửa, xóa sản phẩm, nhập khuyến mãi, nhận tiền và lưu. Nếu cả hai quét một sản phẩm, mỗi lần quét hợp lệ cộng một đơn vị. Khi hai người cùng sửa một số lượng hoặc ô nhập, kiểm tra lại giá trị nếu thấy báo xung đột.
+5. Bấm **Lưu hóa đơn** trên một trong hai máy. Cả hai cùng mở chi tiết hóa đơn đã lưu. Hóa đơn tiếp theo cần ghép riêng.
+
+**Quay lại** hoặc **Đóng** rời phiên trên máy hiện tại. Máy còn lại vẫn có thể thanh toán. Nếu một máy đóng tab hoặc tải lại trang, chọn **Ngắt ghép → Tạo mã mới** trên máy còn mở để ghép lại. Nếu mất mạng khi lưu, kiểm tra danh sách hóa đơn trước khi lập lại.
+
+Phiên tạm nằm trong bộ nhớ của một tiến trình API (`BOOKSTORE_API_WORKERS=1`, mặc định). Phiên hết hạn sau 30 phút không chỉnh sửa hoặc khi khởi động lại API. Không cần thay đổi lược đồ SQL. Chỉ khi lưu, máy chủ mới kiểm tra lại ca làm việc, giá, VAT, khuyến mãi và tồn kho rồi ghi hóa đơn như luồng một máy.
+
+Các API dưới `/api/v1/invoice-drafts` kiểm tra quyền lập hóa đơn và ràng buộc từng thiết bị với phiên đăng nhập. SSE tại `/{handle}/events` chỉ chuyển số phiên bản. Máy nhận đọc lại dữ liệu qua API đã xác thực. Khi lưu, máy chủ khóa phiên bản hiện tại và trả lại cùng mã hóa đơn cho yêu cầu lặp sau khi lưu thành công.
+
 ## Chat hỗ trợ toàn hệ thống
 
 Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin có quyền `chat` để vào **Bán hàng → Tin nhắn khách hàng**. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.

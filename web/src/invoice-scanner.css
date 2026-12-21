@@ -179,3 +179,56 @@
   .invoice-lens-options [role="group"] { flex: 1 1 100% }
   .invoice-lens-options button { flex: 1 }
 }
+
+.invoice-share-actions, .invoice-sharing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.invoice-sharing {
+  border-radius: 9px;
+  padding: 10px 14px;
+  color: var(--text-secondary);
+  background: var(--surface-raised);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.invoice-sharing > span:last-of-type { flex: 1 1 200px }
+.invoice-sharing button, .invoice-share-actions button, .invoice-join-body button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.invoice-sharing button { font-size: 13px; min-height: 34px }
+.invoice-sharing.paired { color: #196442; background: #edf8f2 }
+.invoice-pair-code {
+  font-size: 22px;
+  font-weight: 750;
+  color: var(--primary);
+  letter-spacing: .19em;
+  font-variant-numeric: tabular-nums;
+}
+.business-modal.invoice-join { width: min(395px, 100%) }
+.invoice-join-body { display: grid; gap: 12px; padding: 20px }
+.invoice-join-body label { font-size: 14px; font-weight: 600 }
+.invoice-join-body input {
+  min-width: 0;
+  width: 100%;
+  height: 54px;
+  text-align: center;
+  letter-spacing: .28em;
+  font-size: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.invoice-join-body p { font-size: 14px; margin: 0 0 6px; color: var(--text-secondary); line-height: 1.5 }
+@media (max-width: 620px) {
+  .invoice-pos-page .pos-page-header { flex-wrap: wrap; gap: 9px }
+  .invoice-pos-page .pos-page-header p { display: none }
+  .invoice-share-actions { flex: 1 0 auto; justify-content: flex-end }
+  .invoice-sharing { padding: 8px 10px }
+  .invoice-sharing.paired > span { flex-basis: 118px }
+  .invoice-sharing.paired button { font-size: 12px; padding-inline: 8px }
+}

@@ -1,12 +1,13 @@
-import { InvoiceProducts, productImage, productAttributes, type Product } from "./InvoiceProducts";
+import { InvoiceProducts, productImage, productImageFallback, productAttributes, type Product } from "./InvoiceProducts";
 import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
+import { Link2, MonitorSmartphone, ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
+import { DraftStatus, JoinInvoice, useInvoiceDraft, type Connection } from "./InvoiceSharing";
 
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
-type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
+export type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
 type Invoice={mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
 type Detail={header:{mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
 type Direction="asc"|"desc";
@@ -59,11 +60,33 @@ function allocateLineDiscounts(grossCents:number[],discount:number):number[]{
 function dateRange(preset:string){const today=new Date(),end=new Date(today);let start=new Date(today);if(preset==="yesterday"){start.setDate(today.getDate()-1);end.setDate(today.getDate()-1)}else if(preset==="last_7_days")start.setDate(today.getDate()-6);else if(preset==="last_30_days")start.setDate(today.getDate()-29);else if(preset==="this_week")start.setDate(today.getDate()-((today.getDay()+6)%7));else if(preset==="this_month")start=new Date(today.getFullYear(),today.getMonth(),1);else if(preset==="last_month"){const last=new Date(today.getFullYear(),today.getMonth(),0);start=new Date(last.getFullYear(),last.getMonth(),1);end.setTime(last.getTime())}else if(preset==="this_year")start=new Date(today.getFullYear(),0,1);else if(preset==="all")start=new Date(1753,0,1);return [iso(start),iso(end)] as const}
 function Sort({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>}
 
-function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void}){
- const [look,setLook]=useState<Lookups|null>(null),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState("");
- const [promotion,setPromotion]=useState(""),[cash,setCash]=useState("");
- const [cart,setCart]=useState<Record<string,{product:Product;quantity:number}>>({});
- useEffect(()=>{let live=true;apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)}).catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[]);
+function CreateInvoice({close,saved,initial}:{close:()=>void;saved:(code:string)=>void;initial:Connection|null}){
+ const shared=useInvoiceDraft(initial,saved);
+ const {draft}=shared;
+ const [localLook,setLook]=useState<Lookups|null>(null),[loading,setLoading]=useState(!initial),[submitting,setSaving]=useState(false),[error,setError]=useState("");
+ const [localPromotion,setPromotion]=useState(""),[localCash,setCash]=useState("");
+ const [localCart,setCart]=useState<Record<string,{product:Product;quantity:number}>>({});
+ const look=shared.lookups??localLook;
+ const saving=submitting||!!draft?.saving;
+ const locked=saving||shared.expired||(!draft&&shared.busy);
+ const promotion=draft?shared.promotion.value:localPromotion, cash=draft?shared.cash.value:localCash;
+ const products=useMemo(()=>new Map(look?.products.map(p=>[p.masp,p])),[look]);
+ const cart=useMemo(()=>draft?Object.fromEntries(Object.entries(draft.items).map(([code,quantity])=>
+  [code,{product:products.get(code)!,quantity}])):localCart,[draft,products,localCart]);
+
+ useEffect(()=>{
+  if(initial)return;
+  let live=true;
+  apiRequest<Lookups>("/api/v1/invoices/lookups").then(x=>{if(live)setLook(x)})
+   .catch(e=>{if(live)setError(e.message||"Không thể tải dữ liệu lập hóa đơn.")})
+   .finally(()=>{if(live)setLoading(false)});
+  return()=>{live=false};
+ },[initial]);
+ function share(){
+  setError("");
+  void shared.start({items:Object.fromEntries(Object.entries(cart).map(([code,x])=>[code,x.quantity])),promotion,cash});
+ }
+ function leave(){shared.leave();close();}
  const selectedPromotion=look?.promotions.find(p=>p.code===promotion);
  const grossLines=Object.values(cart).map(x=>lineCents(x.product.price,x.quantity));
  const grossCents=grossLines.reduce((sum,line)=>sum+line,0);
@@ -74,16 +97,18 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  const cashNum=parseCash(cash),change=Math.max(0,cashNum-total);
  function add(p:Product){
   const quantity=num(cart[p.masp]?.quantity)+1;
-  if(saving || quantity>Math.min(p.stock,999999))return 0;
+  if(locked || quantity>Math.min(p.stock,999999))return 0;
   setError("");
+  if(draft)return shared.change({action:"add",code:p.masp}).then(next=>next?.items[p.masp]);
   setCart(old=>({...old,[p.masp]:{product:p,quantity}}));
   return quantity;
  }
  function qty(code:string,quantity:number){
   setError("");
+  if(draft){void shared.change({action:"quantity",code,quantity,expected:cart[code].quantity});return}
   setCart(old=>({...old,[code]:{...old[code],quantity}}));
  }
- function removeCartLine(code:string){setCart(old=>{const next={...old};delete next[code];return next});setError("");}
+ function removeCartLine(code:string){if(draft){qty(code,0);return}setCart(old=>{const next={...old};delete next[code];return next});setError("");}
  function validateCart():boolean{
   for(const [code,line] of Object.entries(cart)){
    const quantity=Number(line.quantity);
@@ -100,7 +125,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
  }
  async function submit(e:FormEvent){
   e.preventDefault();
-  if(saving)return;
+  if(locked||shared.busy)return;
   setError("");
   if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
   if(!validateCart()||invalidPromotion||missing>0)return;
@@ -113,31 +138,41 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
    const items=Object.entries(cart).map(([product_code,{product,quantity}])=>({
     product_code,quantity,expected_price:product.price,expected_vat:product.vat,
    }));
-   const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{
-    method:"POST",body:JSON.stringify({items,promotion_code:promotion||null,expected_discount_rate:rate,cash:cashNum.toFixed(2)}),
-   });
+   const invoice={items,promotion_code:promotion||null,expected_discount_rate:rate,cash:cashNum.toFixed(2)};
+   if(draft){await shared.save(invoice);return}
+   const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify(invoice)});
    saved(r.mahd);
   }catch(e){
    setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.");
   }finally{setSaving(false)}
  }
- return <section className="pos-page-shell invoice-pos-page" aria-label="Lập hóa đơn"><div className="pos-page-header"><div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div><button type="button" className="secondary-button" onClick={close} disabled={saving}><ArrowLeft size={16}/> Quay lại</button></div><div className="pos-page-content">
- 
+ return <section className="pos-page-shell invoice-pos-page" aria-label="Lập hóa đơn">
+ <div className="pos-page-header">
+  <div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div>
+  <div className="invoice-share-actions">
+   {look&&!draft&&<button type="button" className="secondary-button" onClick={share} disabled={locked}><MonitorSmartphone size={16}/>Ghép thiết bị</button>}
+   <button type="button" className="secondary-button" onClick={leave} disabled={!shared.expired&&(saving||shared.busy)}><ArrowLeft size={16}/>Quay lại</button>
+  </div>
+ </div>
+ {draft&&!shared.expired&&<DraftStatus draft={draft} connected={shared.connected} busy={shared.busy||saving}
+  renew={()=>void shared.change("invite")} disconnect={()=>void shared.change("disconnect")}/>}
+ {shared.error&&<div className="business-error" role="alert">{shared.error}</div>}
+ <div className="pos-page-content">
  {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}
   onKeyDown={event=>{
    // Hậu tố Enter từ đầu đọc không được tự lưu hóa đơn khi con trỏ ở ô tiền.
    if(event.key==="Enter" && event.target instanceof HTMLInputElement)event.preventDefault();
   }}>
  <section className="pos-main">
-  <InvoiceProducts products={look.products} cart={cart} saving={saving} add={add}/>
+  <InvoiceProducts products={look.products} cart={cart} saving={locked} add={add}/>
   <section className="pos-panel pos-cart-panel">
    <div className="pos-panel-heading"><div><h3>Giỏ hàng</h3><p>Điều chỉnh số lượng hoặc bỏ sản phẩm trước khi thanh toán</p></div><span className="pos-count">{Object.values(cart).reduce((n,x)=>n+num(x.quantity),0)} sản phẩm</span></div>
    <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table invoice-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th><th></th></tr></thead><tbody>
-   {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td><div className="catalog-cart-product"><img src={productImage(x.product)} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{x.product.tensp}{productAttributes(x.product)&&<small>{productAttributes(x.product)}</small>}</span></div></td><td data-label="Đơn giá (đã gồm VAT)">{money(x.product.price)}</td><td data-label="VAT">{num(x.product.vat)}%</td>
-    <td data-label="Số lượng"><QuantityInput label={"Số lượng "+code} value={x.quantity}
-      max={Math.min(999999,x.product.stock)} disabled={saving} onChange={n=>qty(code,n)}/></td>
+   {Object.entries(cart).map(([code,x])=><tr key={code}><td className="code-cell">{code}</td><td><div className="catalog-cart-product"><img src={productImage(x.product)} alt="" loading="lazy" onError={productImageFallback}/><span>{x.product.tensp}{productAttributes(x.product)&&<small>{productAttributes(x.product)}</small>}</span></div></td><td data-label="Đơn giá (đã gồm VAT)">{money(x.product.price)}</td><td data-label="VAT">{num(x.product.vat)}%</td>
+    <td data-label="Số lượng"><QuantityInput key={draft?x.quantity:code} commitOnBlur={!!draft} label={"Số lượng "+code} value={x.quantity}
+      max={Math.min(999999,x.product.stock)} disabled={locked} onChange={n=>qty(code,n)}/></td>
     <td data-label="Thành tiền">{money(lineCents(x.product.price,x.quantity)/100)}</td>
-    <td className="line-remove"><button type="button" className="small-icon-button" disabled={saving} onClick={()=>removeCartLine(code)} aria-label={"Bỏ "+code} title="Bỏ"><X size={15}/></button></td></tr>)}
+    <td className="line-remove"><button type="button" className="small-icon-button" disabled={locked} onClick={()=>removeCartLine(code)} aria-label={"Bỏ "+code} title="Bỏ"><X size={15}/></button></td></tr>)}
    {!Object.keys(cart).length&&<tr><td colSpan={7} className="empty-cell">Chưa có sản phẩm trong giỏ hàng.</td></tr>}</tbody></table></div></div>
   </section>
  </section>
@@ -148,7 +183,7 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
     <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
     <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
     <label>Khuyến mãi<input list="pos-promotions" placeholder="Nhập hoặc chọn mã" maxLength={32}
-      value={promotion} onChange={e=>setPromotion(e.target.value.trim().toUpperCase())} autoComplete="off"/></label>
+      disabled={locked} value={promotion} onChange={e=>(draft?shared.promotion.set:setPromotion)(e.target.value.trim().toUpperCase())} autoComplete="off"/></label>
     <datalist id="pos-promotions">{look.promotions.map(p=><option key={p.code} value={p.code}
       disabled={(p.minimum_subtotal||0)*100>grossCents}>{p.name} ({num(p.discount_rate)}%){p.minimum_subtotal?" · Từ "+money(p.minimum_subtotal):""}</option>)}</datalist>
     {invalidPromotion&&<small role="alert" className="business-error">Mã chưa hợp lệ tại quầy. Hãy kiểm tra hoặc xóa mã.</small>}
@@ -163,10 +198,15 @@ function CreateInvoice({close,saved}:{close:()=>void;saved:(code:string)=>void})
     <div><span>Giảm giá ({rate}%)</span><strong>− {money(discount)}</strong></div>
     <div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>
    </div>
-   <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" value={cash} onChange={e=>setCash(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
+   <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" disabled={locked} maxLength={40} value={cash} onChange={e=>(draft?shared.cash.set:setCash)(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
    <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div>
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
-   <div className="pos-actions"><button type="button" className="secondary-button" disabled={saving} onClick={close}>Đóng</button><button className="primary-button" disabled={saving||invalidPromotion||missing>0||!Object.keys(cart).length}>{saving?"Đang lưu...":"Lưu hóa đơn"}</button></div>
+   <div className="pos-actions">
+    <button type="button" className="secondary-button" disabled={!shared.expired&&(saving||shared.busy)} onClick={leave}>Đóng</button>
+    <button className="primary-button" disabled={locked||shared.busy||invalidPromotion||missing>0||!Object.keys(cart).length}>
+     {saving?"Đang lưu...":"Lưu hóa đơn"}
+    </button>
+   </div>
   </section>
  </aside>
  </form>}
@@ -188,7 +228,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
  <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
- <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td><div className="catalog-cart-product"><img src={x.image_url||("/assets/products/"+encodeURIComponent(x.masp)+".webp")} alt="" loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/><span>{x.tensp}{detailAttributes(x)&&<small>{detailAttributes(x)}</small>}</span></div></td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>
+ <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td><div className="catalog-cart-product"><img src={x.image_url||("/assets/products/"+encodeURIComponent(x.masp)+".webp")} alt="" loading="lazy" onError={productImageFallback}/><span>{x.tensp}{detailAttributes(x)&&<small>{detailAttributes(x)}</small>}</span></div></td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>
  <div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Tổng thanh toán</span><strong>{money(total)}</strong></div><div><span>Tiền khách đưa</span><strong>{money(data.header.cash)}</strong></div><div><span>Tiền thừa</span><strong>{money(num(data.header.cash)-total)}</strong></div></div>
  </div>}
  {error&&<div className="business-error" role="alert">{error}</div>}{data&&<div className="modal-actions no-print">{data.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirm(true)}><Ban size={15}/>Hủy hóa đơn</button>}<button className="secondary-button" onClick={()=>setPreviewOpen(true)}><Printer size={15}/>Xem trước hóa đơn</button><button className="secondary-button" onClick={close}>Đóng</button></div>}
@@ -265,6 +305,10 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 }
 
 export function InvoicesPage(){
+ const [joining,setJoining]=useState(false);
+ const [initial,setInitial]=useState<Connection|null>(null);
+ function openDraft(connection:Connection|null){setInitial(connection);setJoining(false);setCreating(true);setNotice("")}
+ function closeDraft(){setCreating(false);setInitial(null)}
  const now=new Date(),[from,setFrom]=usePersistentState("bookhub.pageState.invoices.from",()=>iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=usePersistentState("bookhub.pageState.invoices.to",()=>iso(now)),[quick,setQuick]=usePersistentState("bookhub.pageState.invoices.quick","this_month");
  const [keyword,setKeyword]=usePersistentState("bookhub.pageState.invoices.keyword",""),[query,setQuery]=usePersistentState("bookhub.pageState.invoices.query",""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
@@ -275,7 +319,10 @@ export function InvoicesPage(){
  function search(e:FormEvent){e.preventDefault();if(from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return}setQuick("custom");setQuery(keyword.trim());void load(keyword.trim(),from,to)}
  function applyQuick(preset:string){setQuick(preset);if(preset==="custom")return;const [start,end]=dateRange(preset);setFrom(start);setTo(end);void load(query,start,end)}
  function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
- return <section className="business-page">{creating?<CreateInvoice close={()=>setCreating(false)} saved={code=>{setCreating(false);setNotice("Đã tạo hóa đơn "+code+".");void load(query,from,to);setSelected(code)}}/>:<><div className="business-toolbar"><p className="business-description">Quản lý hóa đơn bán hàng. Giá bán, VAT, khuyến mãi, ca làm việc và tồn kho được SQL Server xác nhận lại khi lưu.</p><div className="toolbar-actions">{canCreate&&<button className="primary-button action-button" onClick={()=>setCreating(true)}><Plus size={16}/>Tạo hóa đơn</button>}<button className="secondary-button action-button" onClick={()=>void load(query,from,to)}><RefreshCw size={15}/>Làm mới</button></div></div>
+ return <section className="business-page">{creating?<CreateInvoice initial={initial} close={closeDraft} saved={code=>{closeDraft();setNotice("Đã tạo hóa đơn "+code+".");void load(query,from,to);setSelected(code)}}/>:<><div className="business-toolbar"><p className="business-description">Quản lý hóa đơn bán hàng. Giá bán, VAT, khuyến mãi, ca làm việc và tồn kho được SQL Server xác nhận lại khi lưu.</p><div className="toolbar-actions">{canCreate&&<>
+ <button className="primary-button action-button" onClick={()=>openDraft(null)}><Plus size={16}/>Tạo hóa đơn</button>
+ <button className="secondary-button action-button" onClick={()=>setJoining(true)}><Link2 size={16}/>Nhập mã</button>
+ </>}<button className="secondary-button action-button" onClick={()=>void load(query,from,to)}><RefreshCw size={15}/>Làm mới</button></div></div>
  <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã hóa đơn, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div><label className="invoice-quick-filter">Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setQuick("custom")}}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>{setTo(e.target.value);setQuick("custom")}}/></label><button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [start,end]=dateRange("all");setFrom(start);setTo(end);void load("",start,end)}}>Xóa lọc</button></form>
  {error&&<div className="business-error" role="alert">{error}</div>}{notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
  <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div>:<div className="table-scroll"><table className="data-table invoice-list-table"><thead><tr>
@@ -283,6 +330,7 @@ export function InvoicesPage(){
  {sorted.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
  {!sorted.length&&<tr><td colSpan={8} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
  
+ {joining&&<JoinInvoice open={openDraft} close={()=>setJoining(false)}/>}
  {selected&&<InvoiceDetail code={selected} close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy hóa đơn "+selected+" và hoàn tồn kho.");void load(query,from,to)}}/>}
  </>}</section>
 }

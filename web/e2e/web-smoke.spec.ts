@@ -827,7 +827,7 @@ test("supplier creation and deactivate/reactivate flow updates the list", async 
 });
 
 
-async function openScannerInvoice(page: import("@playwright/test").Page) {
+async function openScannerInvoice(page: import("@playwright/test").Page, create = true) {
   await mockManagerSession(page);
   const saved: unknown[] = [];
   const product = {masp:"SP01", tensp:"Sách thử nghiệm", dvt:"Cuốn", price:40000, vat:8, stock:3,
@@ -847,11 +847,94 @@ async function openScannerInvoice(page: import("@playwright/test").Page) {
   });
   await page.goto("/");
   await page.getByRole("button",{name:"Hóa đơn",exact:true}).click();
-  await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
   const pos = page.locator(".invoice-pos-page");
-  await expect(pos.getByLabel("Tìm sản phẩm")).toBeVisible();
+  if (create) {
+    await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
+    await expect(pos.getByLabel("Tìm sản phẩm")).toBeVisible();
+  }
   return {pos, saved};
 }
+
+test("invoice pairing syncs edits both ways and the phone can take payment", async ({page, browser, baseURL}) => {
+  const phone = await browser.newPage({baseURL});
+  const lookups = {employee:{manv:"QL001",tennv:"Quản lý"},active_shift:null,promotions:[],
+    products:[{masp:"SP01",tensp:"Sách thử nghiệm",dvt:"Cuốn",price:40000,vat:8,stock:3,barcode:"0012345678905"}]};
+  const draft = {version:1,items:{SP01:1},paired:false,code:"041792",remaining:120,
+    cash:"",promotion:"",saving:false,mahd:""};
+  const sales: unknown[] = [];
+  try {
+    for (const p of [page,phone]) {
+      const handle = p === phone ? "phone" : "pc";
+      // Deliver a revision to both pages after each mocked API write.
+      await p.addInitScript(()=>{
+        window.EventSource = class extends EventTarget {
+          static OPEN = 1;
+          readyState = 1;
+          onmessage?: (e:MessageEvent)=>void;
+          notify = (event:Event)=>this.onmessage?.(new MessageEvent("message",{data:(event as CustomEvent).detail}));
+          constructor(url:string) {
+            super();
+            if (url.includes("/invoice-drafts/")) window.addEventListener("draft-revision",this.notify);
+          }
+          close(){window.removeEventListener("draft-revision",this.notify);}
+        } as unknown as typeof EventSource;
+      });
+      await p.route("**/api/v1/invoice-drafts**",async route=>{
+        const request = route.request(), path = new URL(request.url()).pathname;
+        if (request.method()==="GET") return route.fulfill({json:draft});
+        const data = request.postDataJSON();
+        if (path.endsWith("/invoice-drafts")) {
+          expect(data.items).toEqual({SP01:1});
+          return route.fulfill({json:{handle,draft,lookups}});
+        }
+        if (path.endsWith("/join")) {
+          expect(data.code).toBe(draft.code);
+          Object.assign(draft,{paired:true,code:"",remaining:0});
+        } else if (path.endsWith("/change")) {
+          if (data.action==="add") draft.items.SP01++;
+          if (data.action==="quantity") draft.items.SP01=data.quantity;
+          if (data.action==="cash") draft.cash=data.value;
+        } else if (path.endsWith("/phone/save")) {
+          sales.push(data.invoice);
+          draft.mahd="HD001";
+        }
+        draft.version++;
+        await route.fulfill({json:path.endsWith("/join")?{handle,draft,lookups}:draft});
+        await Promise.all([page,phone].map(client=>client.evaluate(version=>
+          window.dispatchEvent(new CustomEvent("draft-revision",{detail:version})),draft.version)));
+      });
+    }
+    const [{pos:desk,saved},{pos:mobile,saved:standalone}] = await Promise.all([
+      openScannerInvoice(page),openScannerInvoice(phone,false),
+    ]);
+    for (const p of [page,phone]) await p.route("**/api/v1/invoices/HD001",route=>route.fulfill({json:{
+      header:{mahd:"HD001",cash:150000,total:120000,discount_rate:0,status:1},items:[],permissions:{can_cancel:false},
+    }}));
+    await phone.setViewportSize({width:375,height:812});
+    await desk.getByLabel("Tìm sản phẩm").fill("SP01");
+    await desk.getByLabel("Tìm sản phẩm").press("Enter");
+    await desk.getByRole("button",{name:"Ghép thiết bị"}).click();
+    await phone.getByRole("button",{name:"Nhập mã",exact:true}).click();
+    await phone.getByLabel("Mã ghép 6 chữ số").fill(await desk.getByLabel("Mã ghép").innerText());
+    await phone.getByRole("button",{name:"Tham gia hóa đơn"}).click();
+    await expect(desk.getByText("Đã ghép hai thiết bị")).toBeVisible();
+    await expect(mobile.getByRole("spinbutton")).toHaveValue("1");
+    await mobile.getByLabel("Tìm sản phẩm").fill("0012345678905");
+    await mobile.getByLabel("Tìm sản phẩm").press("Enter");
+    await expect(desk.getByRole("spinbutton")).toHaveValue("2");
+    await desk.getByLabel("Tăng số lượng SP01").click();
+    await expect(mobile.getByRole("spinbutton")).toHaveValue("3");
+    await mobile.getByLabel("Tiền khách đưa").fill("150.000");
+    await expect(desk.locator(".pos-change-row")).toContainText("30.000");
+    await mobile.getByRole("button",{name:"Lưu hóa đơn"}).click();
+    for (const p of [page,phone]) await expect(p.getByText("Đã tạo hóa đơn HD001.")).toBeVisible();
+    expect(sales).toEqual([{cash:"150000.00",promotion_code:null,expected_discount_rate:0,
+      items:[{product_code:"SP01",quantity:3,expected_price:40000,expected_vat:8}]}]);
+    expect([...saved,...standalone]).toEqual([]);
+  } finally {
+    await phone.close();
+  }
+});
 
 test("invoice reader scans exact codes repeatedly without submitting or exceeding stock", async ({page}) => {
   const {pos, saved} = await openScannerInvoice(page);
