@@ -81,6 +81,10 @@ def _cash_amount(raw: str) -> Decimal | None:
     return None
 
 
+def _new_selection() -> str:
+    return secrets.token_urlsafe(16)
+
+
 @dataclass
 class Draft:
     username: str
@@ -91,7 +95,7 @@ class Draft:
     opened_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     members: dict[str, str] = field(default_factory=dict)  # browser handle -> employee session
     listeners: Counter[str] = field(default_factory=Counter)
-    selection: str | None = field(default_factory=lambda: secrets.token_urlsafe(16))
+    selection: str | None = field(default_factory=_new_selection)
     version: int = 0
     saving: bool = False
     mahd: str | None = None
@@ -194,10 +198,12 @@ class InvoiceDrafts:
         self.touch(draft)
         return {"handle": handle, "lookups": draft.lookups, "draft": draft.snapshot()}
 
-    def detach(self, draft: Draft, handle: str):
+    def detach(self, draft: Draft, handle: str, *, reopen: bool):
         draft.editable()
         del self.handles[handle]
         del draft.members[handle]
+        # A voluntary exit frees the slot. Never reuse a choice from an earlier pairing.
+        draft.selection = _new_selection() if reopen and draft.members else None
         draft.notify()
         if not draft.members and draft.expiry:
             draft.expiry.cancel()
@@ -259,7 +265,7 @@ async def allow(handle: str, context: Staff, drafts: Registry):
     draft.editable()
     if len(draft.members) > 1:
         raise HTTPException(409, "Phiên đã có hai thiết bị.")
-    draft.selection = secrets.token_urlsafe(16)
+    draft.selection = _new_selection()
     draft.notify()
     drafts.touch(draft)
     return draft.snapshot()
@@ -276,7 +282,7 @@ async def change(handle: str, data: Add | SetQuantity | SetField, context: Staff
 @router.post("/{handle}/leave")
 async def leave(handle: str, context: Staff, drafts: Registry):
     draft = drafts.get(handle, context)
-    drafts.detach(draft, handle)
+    drafts.detach(draft, handle, reopen=True)
     return {"left": True}
 
 
@@ -289,7 +295,7 @@ async def disconnect(handle: str, context: Staff, drafts: Registry):
         draft.notify()
     else:
         other = next(member for member in draft.members if member != handle)
-        drafts.detach(draft, other)
+        drafts.detach(draft, other, reopen=False)
     return draft.snapshot()
 
 

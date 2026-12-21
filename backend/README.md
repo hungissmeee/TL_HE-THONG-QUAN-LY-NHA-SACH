@@ -229,7 +229,9 @@ Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server �
 4. Cả hai máy có thể thêm, sửa, xóa sản phẩm, nhập khuyến mãi, nhận tiền và lưu. Nếu cả hai quét một sản phẩm, mỗi lần quét hợp lệ cộng một đơn vị. Khi hai người cùng sửa một số lượng hoặc ô nhập, kiểm tra lại giá trị nếu thấy báo xung đột.
 5. Bấm **Lưu hóa đơn** trên một trong hai máy. Cả hai cùng mở chi tiết hóa đơn đã lưu. Hóa đơn tiếp theo cần ghép riêng.
 
-**Tắt ghép** dừng nhận kết nối. **Ngắt ghép** loại máy kia khỏi phiên và giữ giỏ hàng trên máy hiện tại. **Quay lại** hoặc **Đóng** rời phiên trên máy hiện tại. Máy còn lại vẫn có thể thanh toán. Để ghép lại, chọn **Cho phép ghép** trên máy còn mở rồi chọn **Ghép thiết bị** trên máy kia. Nếu máy cũ vẫn hiện là đang ghép, hãy **Ngắt ghép** trước. Nếu mất mạng khi lưu, kiểm tra danh sách hóa đơn trước khi lập lại.
+Khi một máy chọn **Quay lại** hoặc **Đóng**, máy còn lại giữ nguyên giỏ hàng, vẫn có thể thanh toán và tự trở về trạng thái chờ ghép. Trên máy vừa thoát, chỉ cần chọn **Ghép thiết bị** để vào lại.
+
+**Tắt ghép** dừng nhận kết nối. **Ngắt ghép** loại máy kia khỏi phiên và tạm dừng nhận kết nối. Sau hai thao tác này, hãy chọn **Cho phép ghép** khi muốn ghép lại. Nếu mất mạng khi lưu, kiểm tra danh sách hóa đơn trước khi lập lại.
 
 Phiên tạm nằm trong bộ nhớ của một tiến trình API (`BOOKSTORE_API_WORKERS=1`, mặc định). Phiên hết hạn sau 30 phút không chỉnh sửa hoặc khi khởi động lại API. Không cần thay đổi lược đồ SQL. Chỉ khi lưu, máy chủ mới kiểm tra lại ca làm việc, giá, VAT, khuyến mãi và tồn kho rồi ghi hóa đơn như luồng một máy.
 

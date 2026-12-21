@@ -118,9 +118,14 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(self.join(selection=selected).status_code, 404)
         self.assertTrue(self.client.post(first+"/allow", headers=self.pc).json()["accepting"])
         self.assertEqual(self.join(selection=selected).status_code, 404)
-        self.assertEqual(self.join(selection=options[1]["selection"]).json()["draft"]["items"], {})
+        selected = options[1]["selection"]
+        joined = self.join(selection=selected).json()
+        self.assertEqual(joined["draft"]["items"], {})
         self.assertFalse(self.client.get(first, headers=self.pc).json()["paired"])
         self.assertEqual(self.join().json()["draft"]["items"], CART["items"])
+        self.assertEqual(self.client.post(BASE+"/"+joined["handle"]+"/leave", headers=self.phone).status_code, 200)
+        self.assertEqual(self.join(selection=selected).status_code, 404)
+        self.assertEqual(self.join().json()["draft"]["items"], {})
 
     def test_only_one_of_two_phones_can_join(self):
         pc = self.start()
@@ -167,9 +172,37 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(self.client.get(phone, headers=self.phone).status_code, 404)
         self.assertFalse(self.client.get(pc, headers=self.pc).json()["paired"])
 
+    def test_voluntary_leave_keeps_the_same_cart_ready_to_pair_in_both_directions(self):
+        pc, phone, _ = self.pair()
+        edit = self.client.post(phone+"/change", headers=self.phone, json={"action": "add", "code": "SP001"})
+        self.assertEqual(edit.status_code, 200)
+
+        def leave_and_rejoin(leaving, login, staying, other):
+            self.assertEqual(self.client.post(leaving+"/leave", headers=login).status_code, 200)
+            self.assertEqual(self.client.get(leaving, headers=login).status_code, 404)
+            remaining = self.client.get(staying, headers=other).json()
+            self.assertFalse(remaining["paired"])
+            self.assertTrue(remaining["accepting"])
+            self.assertEqual(self.join(self.headers("NV2")).status_code, 404)
+            joined = self.join(login).json()
+            new_path = BASE + "/" + joined["handle"]
+            self.assertNotEqual(new_path, leaving)
+            self.assertTrue(joined["draft"]["paired"])
+            self.assertFalse(joined["draft"]["accepting"])
+            self.assertEqual(joined["draft"]["items"], {"SP001": 2})
+            self.assertEqual(joined["draft"]["cash"], CART["cash"])
+            self.assertEqual(self.join(self.headers("NV1")).status_code, 404)
+            return new_path
+
+        new_phone = leave_and_rejoin(phone, self.phone, pc, self.pc)
+        self.listen(new_phone)
+        leave_and_rejoin(pc, self.pc, new_phone, self.phone)
+
     def test_lost_browser_can_be_replaced_without_forking_the_cart(self):
         pc, phone, _ = self.pair()
-        self.assertFalse(self.client.post(pc+"/disconnect", headers=self.pc).json()["paired"])
+        remaining = self.client.post(pc+"/disconnect", headers=self.pc).json()
+        self.assertFalse(remaining["paired"])
+        self.assertFalse(remaining["accepting"])
         self.assertEqual(self.client.get(phone, headers=self.phone).status_code, 404)
         self.assertEqual(self.join().status_code, 404)
         self.assertTrue(self.client.post(pc+"/allow", headers=self.pc).json()["accepting"])
