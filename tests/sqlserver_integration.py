@@ -718,7 +718,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail["group"]["name"], "Tủ sách mẫu")
             self.assertEqual(detail["group"]["description"], "Mô tả chung")
             self.assertIsNone(detail["description"])
-            self.assertNotIn(detail)
+            self.assertNotIn("short_description", detail)
+            self.assertNotIn("short_description", first)
             self.assertEqual(detail["group"]["items"][0]["image_url"], "/assets/products/VOL01.webp")
             self.assertIsNone(get_product(c, "VOL03"))
             self.assertEqual((detail["price"], detail["stock_quantity"]), (45000, 2))
@@ -1765,6 +1766,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         })
         before = catalog.get_product_detail(code)
         self.assertTrue(before["show_online"])
+        self.assertEqual(before["description"], "Bút xanh")
         self.assertEqual(before["packing"], packing)
         self.assertEqual(catalog.list_products(code)[0]["packing"], packing)
         row = connection.cursor().execute(
