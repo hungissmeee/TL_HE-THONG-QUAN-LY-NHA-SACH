@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, RefreshCw, Search, Trash2, Users, X } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest, type User } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
@@ -82,12 +83,12 @@ function compare(a: unknown, b: unknown): number {
 function Modal({ title, children, onClose, wide = false }: {
   title: string; children: React.ReactNode; onClose: () => void; wide?: boolean;
 }) {
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <ModalBackdrop onDismiss={onClose}>
     <section className={"business-modal " + (wide ? "business-modal-wide" : "")} role="dialog" aria-modal="true" aria-label={title}>
       <header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>
       {children}
     </section>
-  </div>;
+  </ModalBackdrop>;
 }
 function ErrorText({ message }: { message: string }) {
   return message ? <div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div> : null;

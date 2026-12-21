@@ -732,6 +732,55 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   });
 });
 
+for (const group of [false, true]) {
+  const title = group ? "Tạo nhóm mới" : "Thêm sản phẩm mới";
+  test(`${title} keeps text selections dragged onto the backdrop`, async ({ page }) => {
+    await mockManagerSession(page);
+    await mockProductNavigation(page);
+    await page.route("**/api/v1/products/groups/catalog", route => route.fulfill({ json: { groups: [], products: [] } }));
+    await page.route("**/api/v1/product-drafts", route => route.fulfill({ json: { handle: null } }));
+    await page.route("**/api/v1/products/next-code", route => route.fulfill({ json: { code: "SP001" } }));
+    await page.route("**/api/v1/products/lookups**", route => route.fulfill({ json: {} }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Sản phẩm", exact: true }).click();
+    if (group) await page.getByRole("button", { name: "Nhóm sản phẩm", exact: true }).click();
+    await page.getByRole("button", { name: group ? title : "Thêm sản phẩm" }).click();
+    const dialog = page.getByRole("dialog", { name: title });
+    const right = page.viewportSize()!.width - 2;
+    const text = "Sách tham khảo lớp 12";
+    for (const label of group ? ["Tên nhóm trên Shop", "Mô tả nhóm"] : ["Tên sản phẩm", "Mô tả"]) {
+      const field = dialog.getByLabel(label, { exact: true });
+      await field.fill(text);
+      await field.hover({ position: { x: 16, y: 18 } });
+      const box = (await field.boundingBox())!;
+      await page.mouse.down();
+      await page.mouse.move(right, box.y + 18, { steps: 8 });
+      await page.mouse.up();
+      await expect(dialog).toBeVisible();
+      await expect(field).toHaveValue(text);
+      expect(await field.evaluate((el: HTMLInputElement | HTMLTextAreaElement) =>
+        el.selectionStart !== el.selectionEnd)).toBe(true);
+    }
+
+    // A drag in the opposite direction should not dismiss the dialog either.
+    const heading = (await dialog.getByRole("heading", { name: title }).boundingBox())!;
+    const y = heading.y + heading.height / 2;
+    await page.mouse.move(right, y);
+    await page.mouse.down();
+    await page.mouse.move(heading.x + 10, y, { steps: 8 });
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(right, y, { button: "right" });
+    await expect(dialog).toBeVisible();
+    await page.mouse.down();
+    await page.mouse.move(right, y + 80, { steps: 4 });
+    await page.mouse.up();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(right, y);
+    await expect(dialog).toBeHidden();
+  });
+}
+
 test("product draft restores formatted copy and a private photo, then retries images without creating twice", async ({page})=>{
   await mockManagerSession(page);
   const permissions={can_add:true,can_edit:true,can_delete:true,can_edit_sale_price:true};

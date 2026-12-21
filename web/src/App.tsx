@@ -4,6 +4,7 @@ import {
   FileBarChart, FileInput, FileText, Home, Layers, LogOut, Menu, MessageCircle, Package, ShoppingBag,
   Percent, RotateCcw, Tags, Trophy, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { BookstoreBrand } from "./BookstoreBrand";
 import { PasswordField } from "./PasswordField";
 import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
@@ -269,7 +270,7 @@ function ChangePasswordModal({ onClose, onSuccess }: { onClose: () => void; onSu
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Không thể đổi mật khẩu."); }
     finally { setSaving(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !saving) onClose(); }}>
+  return <ModalBackdrop onDismiss={saving ? undefined : onClose}>
     <section className="business-modal" role="dialog" aria-modal="true" aria-label="Đổi mật khẩu">
       <header className="modal-header"><h2>Đổi mật khẩu SQL Server</h2><button className="icon-button" onClick={onClose} aria-label="Đóng" disabled={saving}><X size={18}/></button></header>
       <form className="business-form" onSubmit={submit}>
@@ -281,7 +282,7 @@ function ChangePasswordModal({ onClose, onSuccess }: { onClose: () => void; onSu
         <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Hủy</button><button type="submit" className="primary-button" disabled={saving || !current || !next || !confirm}>{saving ? "Đang đổi..." : "Đổi mật khẩu"}</button></div>
       </form>
     </section>
-  </div>;
+  </ModalBackdrop>;
 }
 
 function PlaceholderPage({ title }: { title: string }) {

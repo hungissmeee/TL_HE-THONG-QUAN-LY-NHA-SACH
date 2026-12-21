@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Ban, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
@@ -71,7 +72,7 @@ function SupplierModal({ supplier, codePreview, initialError, onClose, onSaved }
     }
   }
 
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <ModalBackdrop onDismiss={onClose}>
     <section className="business-modal" role="dialog" aria-modal="true" aria-label={editing ? "Chỉnh sửa nhà cung cấp" : "Thêm nhà cung cấp"}>
       <header className="modal-header">
         <h2>{editing ? "Chỉnh sửa nhà cung cấp" : "Thêm nhà cung cấp"}</h2>
@@ -90,7 +91,7 @@ function SupplierModal({ supplier, codePreview, initialError, onClose, onSaved }
         </div>
       </form>
     </section>
-  </div>;
+  </ModalBackdrop>;
 }
 
 function SupplierDetailModal({ supplier, canManage, error, onCloseError, onEdit, onToggleStatus, onClose }: {
@@ -104,7 +105,7 @@ function SupplierDetailModal({ supplier, canManage, error, onCloseError, onEdit,
     ["Mã số thuế", supplier.mst || "—"],
     ["Trạng thái", supplier.is_deleted ? "Ngừng hoạt động" : "Đang hoạt động"],
   ];
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <ModalBackdrop onDismiss={onClose}>
     <section className="business-modal" role="dialog" aria-modal="true" aria-label="Chi tiết nhà cung cấp">
       <header className="modal-header">
         <h2>Chi tiết nhà cung cấp</h2>
@@ -125,7 +126,7 @@ function SupplierDetailModal({ supplier, canManage, error, onCloseError, onEdit,
         </div>
       </div>
     </section>
-  </div>;
+  </ModalBackdrop>;
 }
 
 export function SuppliersPage() {

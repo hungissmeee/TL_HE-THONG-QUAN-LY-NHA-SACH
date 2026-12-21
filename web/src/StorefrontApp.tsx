@@ -501,16 +501,26 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
   useEffect(()=>{panel.current?.scrollIntoView({block:"nearest"});},[open,showGenre]);
   useEffect(()=>{
     if(!open)return;
+    let pressedOutside = false;
+    function outside(event: Event) {
+      return event.target instanceof Node && !root.current?.contains(event.target);
+    }
+    function rememberPress(event: PointerEvent) {
+      pressedOutside = event.isPrimary && event.button === 0 && outside(event);
+    }
     // Closing on focus or pointer down moves the product link before its click.
     function dismissOutside(event:MouseEvent){
-      if(event.target instanceof Node&&!root.current?.contains(event.target))setDraft(null);
+      if ((pressedOutside || event.detail === 0) && outside(event)) setDraft(null);
+      pressedOutside = false;
     }
     function dismissOnEscape(event:KeyboardEvent){
       if(event.key==="Escape"){event.preventDefault();close();}
     }
+    document.addEventListener("pointerdown", rememberPress, true);
     document.addEventListener("click",dismissOutside);
     document.addEventListener("keydown",dismissOnEscape);
     return()=>{
+      document.removeEventListener("pointerdown", rememberPress, true);
       document.removeEventListener("click",dismissOutside);
       document.removeEventListener("keydown",dismissOnEscape);
     };

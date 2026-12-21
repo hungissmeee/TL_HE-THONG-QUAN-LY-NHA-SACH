@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Ban, X } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
@@ -68,12 +69,12 @@ function SortHead({ label, active, direction, onClick }: {
 }
 
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <ModalBackdrop onDismiss={onClose}>
     <section className="business-modal" role="dialog" aria-modal="true" aria-label={title}>
       <header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>
       {children}
     </section>
-  </div>;
+  </ModalBackdrop>;
 }
 
 function PromotionForm({ code, editing, onClose, onSaved }: { code: string; editing?: Promotion; onClose: () => void; onSaved: () => void }) {

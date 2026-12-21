@@ -1548,6 +1548,24 @@ test("the shop only searches on submit and uses a separate results page",async({
   await expect(page.locator("h1")).toContainText("Văn học");
 });
 
+test("dragging text out of the catalog filters keeps the pending choice", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Bộ lọc" }).click();
+  const panel = page.getByRole("form", { name: "Lọc sản phẩm" });
+  const choice = panel.getByRole("button", { name: "Công nghệ" });
+  await choice.click();
+  const label = panel.getByText("Thể loại sách", { exact: true });
+  await label.hover({ position: { x: 12, y: 8 } });
+  const y = (await label.boundingBox())!.y + 8;
+  await page.mouse.down();
+  await page.mouse.move(2, y, { steps: 6 });
+  await page.mouse.up();
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.click(2, y);
+  await expect(panel).toBeHidden();
+});
+
 test("home keeps type and genre in a single menu and only applies confirmed filters",async({page})=>{
   await mockApi(page);
   const queries:URLSearchParams[]=[];

@@ -3,6 +3,7 @@ import { ProductRecovery, productFileKey, startProduct, useProductDraft, type Pa
 import { DescriptionEditor } from "./DescriptionEditor";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
 import { AlertCircle, FileClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
@@ -71,7 +72,7 @@ function ErrorMessage({message,onClose}:{message:string;onClose?:()=>void}) {
 }
 function Loading({label="Đang tải dữ liệu..."}:{label?:string}) { return <div className="business-loading"><LoaderCircle size={19} className="spin"/>{label}</div>; }
 function Modal({title,children,onClose,wide=false}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean}) {
-  return <div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button></header>{children}</section></div>;
+  return <ModalBackdrop onDismiss={onClose}><section className={"business-modal "+(wide?"business-modal-wide":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={19}/></button></header>{children}</section></ModalBackdrop>;
 }
 function localToday():string { const now=new Date();const month=String(now.getMonth()+1).padStart(2,"0");const day=String(now.getDate()).padStart(2,"0");return now.getFullYear()+"-"+month+"-"+day; }
 function money(value:Product["giaban"]):string {

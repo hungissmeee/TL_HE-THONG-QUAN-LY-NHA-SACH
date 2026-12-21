@@ -2,6 +2,7 @@ import { ProductPicker, productImage, productImageFallback, productAttributes, t
 import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { FileClock, Link2, MonitorSmartphone, ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 import { InvoiceRecovery, parkLocal, type LocalCart } from "./InvoiceRecovery";
@@ -258,7 +259,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  const lineDiscountCents=allocateLineDiscounts(grossLineCents,discount);
  async function cancel(){setBusy(true);setError("");try{await apiRequest("/api/v1/invoices/"+encodeURIComponent(code)+"/cancel",{method:"POST"});cancelled()}catch(e){setError(e instanceof Error?e.message:"Không thể hủy hóa đơn.")}finally{setBusy(false)}}
  return <>
- <div className="modal-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)close()}}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
+ <ModalBackdrop className="invoice-print-backdrop" onDismiss={busy ? undefined : close}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
  <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
@@ -269,9 +270,8 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 
 
  </section>
- 
- </div>
- {previewOpen&&data&&!loading&&<div className="modal-backdrop invoice-preview-backdrop invoice-print-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setPreviewOpen(false)}}>
+ </ModalBackdrop>
+ {previewOpen&&data&&!loading&&<ModalBackdrop className="invoice-preview-backdrop invoice-print-backdrop" onDismiss={()=>setPreviewOpen(false)}>
   <section className="invoice-preview-dialog" role="dialog" aria-modal="true" aria-label="Xem trước hóa đơn">
    <header className="invoice-preview-header">
     <div><h2>Xem trước hóa đơn</h2><p>Khổ giấy nhiệt 80mm · Kiểm tra nội dung trước khi in</p></div>
@@ -333,7 +333,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
     <button type="button" className="primary-button" onClick={()=>window.print()}><Printer size={15}/>In hóa đơn</button>
    </footer>
   </section>
- </div>}
+ </ModalBackdrop>}
   {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
  </>
 }

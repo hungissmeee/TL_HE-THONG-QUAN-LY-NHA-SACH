@@ -12,6 +12,7 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import { ModalBackdrop } from "./ModalDialog";
 import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
 import type { Returns } from "./OrderSupport";
 import { apiRequest, type User } from "./api";
@@ -975,12 +976,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
       </div>
 
       {detail && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(event) => {
-            if (!saving && event.target === event.currentTarget) setDetail(null);
-          }}
-        >
+        <ModalBackdrop onDismiss={saving ? undefined : () => setDetail(null)}>
           <section
             className="business-modal online-orders-modal"
             role="dialog"
@@ -1350,7 +1346,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
             </footer>
             </>}
           </section>
-        </div>
+        </ModalBackdrop>
       )}
     </section>
   );
