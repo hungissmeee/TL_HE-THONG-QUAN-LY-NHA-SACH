@@ -109,6 +109,28 @@ class SessionStore:
                 self._sessions[session_id] = record
         return session_id, csrf_token, dict(record)
 
+    def is_active(self, session_id: str) -> bool:
+        """Check a peer's login without extending its idle timeout or loading credentials."""
+        if self.persistent:
+            connection = self._connect()
+            cursor = connection.cursor()
+            try:
+                cursor.execute("""
+                    SELECT 1 FROM dbo.BOOKHUB_WEB_SESSION
+                    WHERE SESSION_HASH = ?
+                      AND EXPIRES_AT > SYSUTCDATETIME()
+                      AND LAST_SEEN_AT >= DATEADD(second, -?, SYSUTCDATETIME());
+                """, self._session_hash(session_id), self.settings.session_idle_seconds)
+                return cursor.fetchone() is not None
+            finally:
+                cursor.close()
+                connection.close()
+        now = time.time()
+        with self._lock:
+            record = self._sessions.get(session_id)
+            return bool(record and now < record["expires_at"]
+                        and now - record["last_seen_at"] < self.settings.session_idle_seconds)
+
     def load(self, session_id: str) -> dict[str, Any] | None:
         if self.persistent:
             connection = self._connect()

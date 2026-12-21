@@ -224,16 +224,18 @@ Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server �
 ## Nhập một hóa đơn trên hai thiết bị
 
 1. Đăng nhập Admin trên cả hai máy bằng cùng tài khoản có quyền lập hóa đơn. Dùng HTTPS để điện thoại mở được camera.
-2. Trên máy đầu tiên, vào **Hóa đơn → Tạo hóa đơn → Ghép thiết bị**. Có thể thêm hàng trước khi ghép.
-3. Trên máy thứ hai, vào **Hóa đơn → Nhập mã**. Nhập đủ 6 chữ số, kể cả số 0 đầu tiên. Mã dùng một lần, có hiệu lực 2 phút. Chọn **Camera** để quét.
+2. Trên máy tính, chọn **Hóa đơn → Tạo hóa đơn** và giữ màn hình này mở. Có thể thêm hàng trước khi ghép.
+3. Trên điện thoại, chọn **Hóa đơn → Ghép thiết bị**. Nếu chỉ có một phiên chờ, điện thoại mở ngay giỏ hàng đó. Nếu có nhiều phiên, đối chiếu số phiên trên máy tính, giờ mở và sản phẩm rồi chọn đúng hóa đơn. Chọn **Camera** để quét.
 4. Cả hai máy có thể thêm, sửa, xóa sản phẩm, nhập khuyến mãi, nhận tiền và lưu. Nếu cả hai quét một sản phẩm, mỗi lần quét hợp lệ cộng một đơn vị. Khi hai người cùng sửa một số lượng hoặc ô nhập, kiểm tra lại giá trị nếu thấy báo xung đột.
 5. Bấm **Lưu hóa đơn** trên một trong hai máy. Cả hai cùng mở chi tiết hóa đơn đã lưu. Hóa đơn tiếp theo cần ghép riêng.
 
-**Quay lại** hoặc **Đóng** rời phiên trên máy hiện tại. Máy còn lại vẫn có thể thanh toán. Nếu một máy đóng tab hoặc tải lại trang, chọn **Ngắt ghép → Tạo mã mới** trên máy còn mở để ghép lại. Nếu mất mạng khi lưu, kiểm tra danh sách hóa đơn trước khi lập lại.
+**Tắt ghép** dừng nhận kết nối. **Ngắt ghép** loại máy kia khỏi phiên và giữ giỏ hàng trên máy hiện tại. **Quay lại** hoặc **Đóng** rời phiên trên máy hiện tại. Máy còn lại vẫn có thể thanh toán. Để ghép lại, chọn **Cho phép ghép** trên máy còn mở rồi chọn **Ghép thiết bị** trên máy kia. Nếu máy cũ vẫn hiện là đang ghép, hãy **Ngắt ghép** trước. Nếu mất mạng khi lưu, kiểm tra danh sách hóa đơn trước khi lập lại.
 
 Phiên tạm nằm trong bộ nhớ của một tiến trình API (`BOOKSTORE_API_WORKERS=1`, mặc định). Phiên hết hạn sau 30 phút không chỉnh sửa hoặc khi khởi động lại API. Không cần thay đổi lược đồ SQL. Chỉ khi lưu, máy chủ mới kiểm tra lại ca làm việc, giá, VAT, khuyến mãi và tồn kho rồi ghi hóa đơn như luồng một máy.
 
-Các API dưới `/api/v1/invoice-drafts` kiểm tra quyền lập hóa đơn và ràng buộc từng thiết bị với phiên đăng nhập. SSE tại `/{handle}/events` chỉ chuyển số phiên bản. Máy nhận đọc lại dữ liệu qua API đã xác thực. Khi lưu, máy chủ khóa phiên bản hiện tại và trả lại cùng mã hóa đơn cho yêu cầu lặp sau khi lưu thành công.
+Các API dưới `/api/v1/invoice-drafts` kiểm tra quyền lập hóa đơn và ràng buộc từng thiết bị với phiên đăng nhập. `POST /join` với `{}` tìm hóa đơn đang nhận kết nối của cùng tài khoản ở một phiên đăng nhập khác còn hiệu lực. Chỉ các màn hình có luồng SSE đang mở mới xuất hiện. Hai tab dùng chung cookie không thể ghép với nhau. Mỗi hóa đơn nhận tối đa hai thiết bị. Khi có nhiều hóa đơn, gửi lại `selection` của phiên đã chọn. Máy chủ kiểm tra lại lựa chọn trước khi ghép.
+
+SSE tại `/{handle}/events` chỉ chuyển số phiên bản. Máy nhận đọc lại dữ liệu qua API đã xác thực. Khi lưu, máy chủ khóa phiên bản hiện tại và trả lại cùng mã hóa đơn cho yêu cầu lặp sau khi lưu thành công. Nếu tài khoản đã có năm phiên chưa lưu hoặc dịch vụ ghép tạm thời không khả dụng khi mở hóa đơn, có thể tiếp tục bán trên một máy rồi thử bật ghép lại.
 
 ## Chat hỗ trợ toàn hệ thống
 

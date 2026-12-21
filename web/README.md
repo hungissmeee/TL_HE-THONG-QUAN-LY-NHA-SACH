@@ -30,6 +30,8 @@ Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích 
 
 ### Quét mã vạch tại quầy
 
+Để quét bằng điện thoại cho hóa đơn trên máy tính, đăng nhập cùng tài khoản nhân viên trên hai máy. Mở **Hóa đơn → Tạo hóa đơn** trên máy tính, sau đó bấm **Hóa đơn → Ghép thiết bị** trên điện thoại. Nếu có nhiều hóa đơn đang chờ, chọn số phiên hiển thị trên máy tính. Cả hai máy đều có thể chỉnh giỏ hàng và thanh toán. Xem [cách ngắt và ghép lại](../backend/README.md#nhập-một-hóa-đơn-trên-hai-thiết-bị).
+
 Trong **Bán hàng → Hóa đơn → Tạo hóa đơn**, chọn cách thêm sản phẩm.
 
 - **Máy quét** hoặc **F2** đưa con trỏ vào ô nhận mã. Đặt đầu đọc USB hoặc Bluetooth ở chế độ bàn phím (HID), gửi Enter hoặc Tab sau mỗi mã. Quét liên tục để thêm từng sản phẩm. Nếu vừa sửa số lượng hoặc nhập tiền, nhấn F2 trước khi quét tiếp.

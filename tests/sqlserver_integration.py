@@ -2327,6 +2327,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             settings, connection_factory=connect_as_store_api,
             encryption_key=encryption_key,
         )
+        self.assertTrue(staff_store_b.is_active(previous_token))
         staff_session = staff_store_b.load(staff_token)
         self.assertIsNotNone(staff_session)
         self.assertEqual(staff_session["sql_password"], employee_password)
@@ -2339,6 +2340,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         staff_store_b.rotate_sql_password(
             staff_token, staff_session, rotated_password, changed_principal
         )
+        self.assertFalse(staff_store_a.is_active(previous_token))
         self.assertIsNone(staff_store_a.load(previous_token))
         self.assertIsNotNone(staff_store_a.load(independent))
         staff_store_a.revoke(independent)
@@ -2355,6 +2357,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(tuple(session_row[2:]), ("ci_manager", None))
         self.assertEqual(staff_store_a.load(staff_token)["principal"], changed_principal)
         staff_store_b.revoke(staff_token)
+        self.assertFalse(staff_store_a.is_active(staff_token))
         self.assertIsNone(staff_store_a.load(staff_token))
 
         cursor = self.database.cursor()

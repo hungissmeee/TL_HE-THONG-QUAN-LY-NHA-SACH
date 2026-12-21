@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link2, MonitorSmartphone, RefreshCw, Unlink, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link2, MonitorSmartphone, Unlink, X } from "lucide-react";
 import { apiRequest } from "./api";
 import type { Lookups } from "./InvoicesPage";
 
 const base = "/api/v1/invoice-drafts";
 type Contents = {items: Record<string,number>; cash: string; promotion: string};
 type Draft = Contents & {
-  version: number; paired: boolean; code: string; remaining: number; saving: boolean; mahd: string | null;
+  version: number; paired: boolean; accepting: boolean; slot: number; saving: boolean; mahd: string | null;
 };
 export type Connection = {handle: string; lookups: Lookups; draft: Draft};
 type Field = "promotion" | "cash";
@@ -17,51 +17,40 @@ function post<T>(path: string, data?: unknown) {
   return apiRequest<T>(path, {method:"POST", body:JSON.stringify(data)});
 }
 
-export function JoinInvoice({open, close}: {open:(connection:Connection)=>void; close:()=>void}) {
-  const [code,setCode] = useState("");
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState("");
-  async function join(e:FormEvent) {
-    e.preventDefault();
-    if (busy || code.length !== 6) return;
-    setBusy(true);
-    try {
-      open(await post<Connection>(base+"/join",{code}));
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  }
+export type Choice = {selection:string; slot:number; opened_at:string; quantity:number; product:string|null};
+
+export function startInvoice(contents:Contents = {items:{},cash:"",promotion:""}) {
+  return post<Connection>(base,contents);
+}
+
+export function joinInvoice(selection?:string) {
+  return post<Connection|{choices:Choice[]}>(base+"/join",{selection});
+}
+
+export function ChooseInvoice({choices,join,close,busy}:{
+  choices:Choice[]; join:(selection:string)=>void; close:()=>void; busy:boolean;
+}) {
   return <div className="modal-backdrop" onKeyDown={e=>{if(e.key==="Escape"&&!busy)close();}}>
-    <form role="dialog" aria-modal="true" aria-label="Ghép hóa đơn" className="business-modal invoice-join" onSubmit={join}>
+    <section role="dialog" aria-modal="true" aria-label="Chọn hóa đơn" className="business-modal invoice-join">
       <header className="modal-header">
-        <h2>Ghép hóa đơn</h2>
+        <h2>Chọn hóa đơn</h2>
         <button type="button" className="icon-button" aria-label="Đóng" onClick={close} disabled={busy}><X size={18}/></button>
       </header>
       <div className="invoice-join-body">
-        <label htmlFor="invoice-pair-code">Mã ghép 6 chữ số</label>
-        <input autoFocus id="invoice-pair-code" inputMode="numeric" autoComplete="off" maxLength={6}
-          placeholder="000000" value={code} disabled={busy}
-          onChange={e=>{setError("");setCode(e.target.value.replace(/\D/g,""));}}/>
-        <p>Trên máy kia, mở <b>Tạo hóa đơn</b> và chọn <b>Ghép thiết bị</b>. Dùng cùng tài khoản nhân viên trên hai máy.</p>
-        {error && <div role="alert" className="business-error">{error}</div>}
-        <button className="primary-button" disabled={busy||code.length!==6}><Link2 size={16}/>{busy?"Đang ghép…":"Tham gia hóa đơn"}</button>
+        <p>Chọn phiên đang mở trên máy kia.</p>
+        {choices.map((item,i)=><button key={item.selection} type="button" className="secondary-button"
+          autoFocus={i===0} disabled={busy} onClick={()=>join(item.selection)}>
+          <strong>Phiên {item.slot} · {new Date(item.opened_at).toLocaleTimeString("vi-VN")}</strong>
+          <span>{item.quantity ? item.quantity+" sản phẩm · "+item.product : "Giỏ hàng trống"}</span>
+        </button>)}
       </div>
-    </form>
+    </section>
   </div>;
 }
 
-export function DraftStatus({draft,connected,busy,renew,disconnect}:{
-  draft:Draft; connected:boolean; busy:boolean; renew:()=>void; disconnect:()=>void;
+export function DraftStatus({draft,connected,busy,allow,disconnect}:{
+  draft:Draft; connected:boolean; busy:boolean; allow:()=>void; disconnect:()=>void;
 }) {
-  const [seconds,setSeconds] = useState(draft.remaining);
-  useEffect(()=>{
-    const until = Date.now() + draft.remaining * 1000;
-    setSeconds(draft.remaining);
-    if (!draft.code) return;
-    const timer = window.setInterval(()=>setSeconds(Math.max(0, Math.ceil((until-Date.now())/1000))),1000);
-    return ()=>window.clearInterval(timer);
-  },[draft.code,draft.remaining]);
   return <div className={"invoice-sharing"+(draft.paired?" paired":"")}>
     <MonitorSmartphone size={20}/>
     {draft.paired ? <>
@@ -71,13 +60,14 @@ export function DraftStatus({draft,connected,busy,renew,disconnect}:{
         onClick={()=>{if(window.confirm("Ngắt máy kia và tiếp tục nhập hóa đơn trên máy này?"))disconnect();}}>
         <Unlink size={14}/>Ngắt ghép
       </button>
-    </>
-    : seconds > 0 && draft.code ? <>
-      <span className="invoice-pair-code" aria-label="Mã ghép">{draft.code}</span>
-      <span>Trên máy kia, vào <b>Hóa đơn → Nhập mã</b> bằng cùng tài khoản. Mã còn {seconds} giây.</span>
+    </> : draft.accepting ? <>
+      <span><strong>Phiên {draft.slot}</strong> · {connected
+        ? <>Trên máy kia, chọn <b>Hóa đơn → Ghép thiết bị</b> bằng cùng tài khoản.</>
+        : "Đang kết nối để ghép thiết bị…"}</span>
+      <button className="secondary-button" type="button" disabled={busy} onClick={disconnect}>Tắt ghép</button>
     </> : <>
-      <span>Chưa ghép thiết bị. Tạo mã mới để tiếp tục.</span>
-      <button className="secondary-button" type="button" disabled={busy} onClick={renew}><RefreshCw size={14}/>Tạo mã mới</button>
+      <span>Đã tắt ghép thiết bị.</span>
+      <button className="secondary-button" type="button" disabled={busy} onClick={allow}><Link2 size={14}/>Cho phép ghép</button>
     </>}
   </div>;
 }
@@ -147,11 +137,18 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
       schedule(100);
     };
     function resume() { if (!document.hidden) schedule(0); }
+    function onPageHide(event:PageTransitionEvent) {
+      if (!event.persisted && !done.current) {
+        void apiRequest(url+"/leave",{method:"POST",keepalive:true}).catch(()=>{});
+      }
+    }
+    window.addEventListener("pagehide",onPageHide);
     document.addEventListener("visibilitychange",resume);
     return ()=>{
       source.close();
       stopped = true;
       window.clearTimeout(timer);
+      window.removeEventListener("pagehide",onPageHide);
       document.removeEventListener("visibilitychange",resume);
     };
   },[url,refresh,expired]);
@@ -160,7 +157,7 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
     setError("");
     setPending(n=>n+1);
     try {
-      const result = await post<Connection>(base,contents);
+      const result = await startInvoice(contents);
       setConnection(result);
       apply(result.draft);
     } catch (e) {
@@ -170,7 +167,7 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
     }
   }
 
-  const change = useCallback(async (edit:Edit|"invite"|"disconnect")=>{
+  const change = useCallback(async (edit:Edit|"allow"|"disconnect")=>{
     setError("");
     setPending(n=>n+1);
     try {

@@ -43,44 +43,110 @@ class DraftTests(unittest.TestCase):
         return {"cookie": f"{settings.session_cookie_name}={sid}; {settings.csrf_cookie_name}={csrf}",
                 "X-CSRF-Token": csrf}
 
-    def start(self):
-        result = self.client.post(BASE, headers=self.pc, json=CART)
+    def listen(self, path):
+        handle = path.rsplit("/", 1)[1]
+        draft = self.app.state.invoice_drafts.handles[handle]
+        stream = revisions(draft, handle)
+        self.client.portal.call(anext, stream)
+        self.addCleanup(self.client.portal.call, stream.aclose)
+        return stream
+
+    def start(self, cart=CART, listen=True):
+        result = self.client.post(BASE, headers=self.pc, json=cart)
         self.assertEqual(result.status_code, 200, result.text)
         body = result.json()
-        return BASE + "/" + body["handle"], {"code": body["draft"]["code"]}
+        self.assertTrue(body["draft"]["accepting"])
+        self.assertNotIn("code", body["draft"])
+        path = BASE + "/" + body["handle"]
+        if listen:
+            self.listen(path)
+        return path
+
+    def join(self, headers=None, **body):
+        return self.client.post(BASE + "/join", headers=headers or self.phone, json=body)
 
     def pair(self):
-        pc, code = self.start()
-        joined = self.client.post(BASE + "/join", headers=self.phone, json=code).json()
+        pc = self.start()
+        joined = self.join().json()
         self.assertTrue(joined["draft"]["paired"])
+        self.assertFalse(joined["draft"]["accepting"])
         self.assertEqual(joined["draft"]["items"], CART["items"])
-        self.assertEqual(joined["draft"]["code"], "")
         return pc, BASE + "/" + joined["handle"], joined["draft"]["version"]
 
-    def test_same_account_one_time_code_session_bound_and_expiry(self):
+    def test_automatic_join_requires_two_logins_same_account_permission_and_csrf(self):
         post = self.client.post
         self.assertEqual(post(BASE, json=CART).status_code, 401)
         self.assertEqual(post(BASE, headers={"cookie": self.pc["cookie"]}, json=CART).status_code, 403)
         self.assertEqual(post(BASE, headers=self.headers("warehouse"), json=CART).status_code, 403)
-        pc, code = self.start()
-        self.assertRegex(code["code"], r"^[0-9]{6}$")
-        self.assertEqual(post(BASE+"/join", headers=self.headers("NV2"), json=code).status_code, 404)
-        self.assertEqual(self.client.get(pc, headers=self.phone).status_code, 404)
-        with patch("backend.routes.invoice_drafts.monotonic", return_value=10**12):
-            self.assertEqual(post(BASE+"/join", headers=self.phone, json=code).status_code, 404)
-        fresh = post(pc+"/invite", headers=self.pc).json()
-        self.assertNotEqual(code["code"], fresh["code"])
-        self.assertEqual(post(BASE+"/join", headers=self.phone, json=code).status_code, 404)
-        code = {"code": fresh["code"]}
-        self.assertEqual(post(BASE+"/join", headers=self.phone, json=code).status_code, 200)
-        self.assertEqual(post(BASE+"/join", headers=self.headers("NV1"), json=code).status_code, 404)
-        self.assertEqual(post(pc+"/invite", headers=self.pc).status_code, 409)
+        self.assertEqual(self.join().status_code, 404)
+        pc = self.start()
+        self.assertEqual(post(BASE+"/join", json={}).status_code, 401)
+        self.assertEqual(self.join({"cookie": self.phone["cookie"]}).status_code, 403)
+        self.assertEqual(self.join(self.headers("warehouse")).status_code, 403)
+        self.assertEqual(self.join(self.pc).status_code, 404)
+        self.assertEqual(self.join(self.headers("NV2")).status_code, 404)
+        self.assertEqual(self.join(username="NV1").status_code, 422)
+        self.assertEqual(self.join(code="123456").status_code, 422)
+        self.assertEqual(self.join(self.headers("nv1")).status_code, 200)
+        self.assertEqual(self.join().status_code, 404)
+        self.assertEqual(post(pc+"/allow", headers=self.pc).status_code, 409)
         self.assertEqual(self.client.get(pc, headers=self.phone).status_code, 404)
         self.assertEqual(self.client.get(pc+"/events", headers={**self.pc, "sec-fetch-site": "cross-site"}).status_code, 403)
 
+    def test_only_live_screens_with_valid_staff_logins_are_discoverable(self):
+        pc = self.start(listen=False)
+        self.assertEqual(self.join().status_code, 404)
+        stream = self.listen(pc)
+        self.client.portal.call(stream.aclose)
+        self.assertEqual(self.join().status_code, 404)
+        self.listen(pc)
+        self.assertEqual(self.client.post("/api/v1/auth/logout", headers=self.pc).status_code, 200)
+        self.assertEqual(self.join().status_code, 404)
+
+    def test_multiple_drafts_require_selection_and_stale_choice_never_redirects(self):
+        first = self.start()
+        self.start({"items": {}, "cash": "", "promotion": ""})
+        options = self.join().json()["choices"]
+        self.assertEqual([o["slot"] for o in options], [1, 2])
+        self.assertEqual(options[0]["product"], "Sách A")
+        self.assertEqual(options[1]["quantity"], 0)
+        self.assertNotIn("handle", options[0])
+        self.assertNotIn("cash", options[0])
+        selected = options[0]["selection"]
+        self.assertEqual(self.join(self.headers("NV2"), selection=selected).status_code, 404)
+        self.assertFalse(self.client.post(first+"/disconnect", headers=self.pc).json()["accepting"])
+        self.assertEqual(self.join(selection=selected).status_code, 404)
+        self.assertTrue(self.client.post(first+"/allow", headers=self.pc).json()["accepting"])
+        self.assertEqual(self.join(selection=selected).status_code, 404)
+        self.assertEqual(self.join(selection=options[1]["selection"]).json()["draft"]["items"], {})
+        self.assertFalse(self.client.get(first, headers=self.pc).json()["paired"])
+        self.assertEqual(self.join().json()["draft"]["items"], CART["items"])
+
+    def test_only_one_of_two_phones_can_join(self):
+        pc = self.start()
+        second = self.headers("NV1")
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(self.join, [self.phone, second]))
+        self.assertEqual(sorted(r.status_code for r in responses), [200, 404])
+        self.assertTrue(self.client.get(pc, headers=self.pc).json()["paired"])
+
+    def test_saved_closed_and_expired_drafts_are_not_reused(self):
+        pc = self.start()
+        version = self.client.get(pc, headers=self.pc).json()["version"]
+        result = self.client.post(pc+"/save", headers=self.pc, json={"version":version, "invoice":SALE})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(self.join().status_code, 404)
+        pc = self.start()
+        self.assertEqual(self.client.post(pc+"/leave", headers=self.pc).status_code, 200)
+        self.assertEqual(self.join().status_code, 404)
+        pc = self.start()
+        drafts = self.app.state.invoice_drafts
+        self.client.portal.call(drafts.expire, drafts.handles[pc.rsplit("/", 1)[1]])
+        self.assertEqual(self.join().status_code, 404)
+
     def test_shared_quantity_field_conflicts_and_leave_do_not_affect_other_drafts(self):
         pc, phone, _ = self.pair()
-        separate, _ = self.start()
+        separate = self.start()
         def edit(path, data):
             return self.client.post(path+"/change", headers=self.pc if path == pc else self.phone, json=data)
         add = {"action": "add", "code": "SP001"}
@@ -105,8 +171,9 @@ class DraftTests(unittest.TestCase):
         pc, phone, _ = self.pair()
         self.assertFalse(self.client.post(pc+"/disconnect", headers=self.pc).json()["paired"])
         self.assertEqual(self.client.get(phone, headers=self.phone).status_code, 404)
-        new_code = self.client.post(pc+"/invite", headers=self.pc).json()["code"]
-        joined = self.client.post(BASE+"/join", headers=self.phone, json={"code": new_code}).json()
+        self.assertEqual(self.join().status_code, 404)
+        self.assertTrue(self.client.post(pc+"/allow", headers=self.pc).json()["accepting"])
+        joined = self.join().json()
         self.assertEqual(joined["draft"]["items"], CART["items"])
         self.assertNotEqual(BASE + "/" + joined["handle"], phone)
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 import asyncio
 import re
 import secrets
+from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from decimal import Decimal
-from time import monotonic
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -19,7 +20,7 @@ from backend.routes.invoices import (
     InvoiceCreate, _identity, _require_create, create_invoice, invoice_lookups,
 )
 
-INVITE_SECONDS = 120
+MAX_DRAFTS = 5
 IDLE_SECONDS = 30 * 60
 EXPIRED = "Phiên nhập hóa đơn đã đóng hoặc hết hạn. Hãy kiểm tra danh sách hóa đơn."
 CONFLICT = "Máy kia đã thay đổi hóa đơn. Hãy kiểm tra lại trước khi tiếp tục."
@@ -40,7 +41,7 @@ class Start(Input):
 
 
 class Join(Input):
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    selection: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class Add(Input):
@@ -86,9 +87,11 @@ class Draft:
     data: Start
     lookups: dict
     stock: dict[str, int]
+    slot: int
+    opened_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     members: dict[str, str] = field(default_factory=dict)  # browser handle -> employee session
-    code: str = ""
-    invite_until: float = 0
+    listeners: Counter[str] = field(default_factory=Counter)
+    selection: str | None = field(default_factory=lambda: secrets.token_urlsafe(16))
     version: int = 0
     saving: bool = False
     mahd: str | None = None
@@ -101,11 +104,18 @@ class Draft:
         self.changed = asyncio.Event()
 
     def snapshot(self):
-        remaining = max(0, int(self.invite_until - monotonic() + 0.999))
         return {
             **self.data.model_dump(), "version": self.version, "mahd": self.mahd,
             "saving": self.saving, "paired": len(self.members) == 2,
-            "code": self.code if remaining else "", "remaining": remaining,
+            "accepting": self.selection is not None, "slot": self.slot,
+        }
+
+    def choice(self):
+        first = next(iter(self.data.items), None)
+        return {
+            "selection": self.selection, "slot": self.slot, "opened_at": self.opened_at,
+            "quantity": sum(self.data.items.values()),
+            "product": next((p["tensp"] for p in self.lookups["products"] if p["masp"] == first), None),
         }
 
     def editable(self):
@@ -165,27 +175,21 @@ class InvoiceDrafts:
             raise HTTPException(404, EXPIRED)
         return draft
 
-    def invite(self, draft: Draft):
-        draft.editable()
-        if len(draft.members) > 1:
-            raise HTTPException(409, "Phiên đã có hai thiết bị.")
-        codes = {d.code for d in self.handles.values()}
-        while True:
-            code = f"{secrets.randbelow(1000000):06d}"
-            if code not in codes:
-                break
-        draft.code = code
-        draft.invite_until = monotonic() + INVITE_SECONDS
-        self.touch(draft)
-        draft.notify()
+    def waiting(self, context: AuthenticatedContext, selection: str | None):
+        username = _identity(context)[0].casefold()
+        for handle, draft in self.handles.items():
+            if (draft.username == username and len(draft.members) == 1
+                    and draft.members[handle] != context.session_id and draft.listeners[handle]
+                    and not draft.saving and not draft.mahd and draft.selection
+                    and (selection is None or selection == draft.selection)):
+                yield draft, draft.members[handle]
 
     def attach(self, draft: Draft, context: AuthenticatedContext):
         handle = secrets.token_urlsafe(24)
         draft.members[handle] = context.session_id
         self.handles[handle] = draft
         if len(draft.members) == 2:
-            draft.code = ""
-            draft.invite_until = 0
+            draft.selection = None
             draft.notify()
         self.touch(draft)
         return {"handle": handle, "lookups": draft.lookups, "draft": draft.snapshot()}
@@ -218,24 +222,30 @@ router = APIRouter(prefix="/api/v1/invoice-drafts", tags=["invoices"])
 async def start(data: Start, context: Staff, drafts: Registry):
     username = _identity(context)[0].casefold()
     lookups = await run_in_threadpool(invoice_lookups, context)
-    active = {id(d) for d in drafts.handles.values() if d.username == username and not d.mahd}
-    if len(active) >= 5:
+    active = {d.slot for d in drafts.handles.values() if d.username == username and not d.mahd}
+    if len(active) >= MAX_DRAFTS:
         raise HTTPException(429, "Hãy đóng bớt phiên nhập hóa đơn trước khi ghép máy.")
-    draft = Draft(username, data, lookups, {p["masp"]: p["stock"] for p in lookups["products"]})
+    slot = min(set(range(1, MAX_DRAFTS + 1)) - active)
+    draft = Draft(username, data, lookups, {p["masp"]: p["stock"] for p in lookups["products"]}, slot)
     for code, quantity in data.items.items():
         draft.check_stock(code, quantity)
-    drafts.invite(draft)
     return drafts.attach(draft, context)
 
 
 @router.post("/join")
-async def join(data: Join, context: Staff, drafts: Registry):
-    username = _identity(context)[0].casefold()
-    for draft in drafts.handles.values():
-        if draft.username == username and draft.code == data.code and monotonic() < draft.invite_until:
-            draft.editable()
-            return drafts.attach(draft, context)
-    raise HTTPException(404, "Mã không đúng hoặc đã hết hạn. Hãy kiểm tra mã và tài khoản nhân viên.")
+async def join(data: Join, request: Request, context: Staff, drafts: Registry):
+    # An open stream may outlive a logout. Check the other login without refreshing it.
+    peers = {sid for _, sid in drafts.waiting(context, data.selection)}
+    active = {sid for sid in peers if await run_in_threadpool(request.app.state.session_store.is_active, sid)}
+    # Recheck after the SQL calls. No await between finding a free slot and claiming it.
+    candidates = [draft for draft, sid in drafts.waiting(context, data.selection) if sid in active]
+    if not candidates:
+        if data.selection is not None:
+            raise HTTPException(404, "Phiên đã chọn không còn chờ ghép. Hãy kiểm tra lại trên máy kia.")
+        raise HTTPException(404, "Không tìm thấy hóa đơn chờ ghép. Hãy chọn Tạo hóa đơn trên máy kia bằng cùng tài khoản nhân viên.")
+    if len(candidates) > 1:
+        return {"choices": [draft.choice() for draft in candidates]}
+    return drafts.attach(candidates[0], context)
 
 
 @router.get("/{handle}")
@@ -243,10 +253,15 @@ async def read(handle: str, context: Staff, drafts: Registry):
     return drafts.get(handle, context).snapshot()
 
 
-@router.post("/{handle}/invite")
-async def invite(handle: str, context: Staff, drafts: Registry):
+@router.post("/{handle}/allow")
+async def allow(handle: str, context: Staff, drafts: Registry):
     draft = drafts.get(handle, context)
-    drafts.invite(draft)
+    draft.editable()
+    if len(draft.members) > 1:
+        raise HTTPException(409, "Phiên đã có hai thiết bị.")
+    draft.selection = secrets.token_urlsafe(16)
+    draft.notify()
+    drafts.touch(draft)
     return draft.snapshot()
 
 
@@ -268,7 +283,12 @@ async def leave(handle: str, context: Staff, drafts: Registry):
 @router.post("/{handle}/disconnect")
 async def disconnect(handle: str, context: Staff, drafts: Registry):
     draft = drafts.get(handle, context)
-    for other in set(draft.members) - {handle}:
+    draft.editable()
+    if len(draft.members) == 1:
+        draft.selection = None
+        draft.notify()
+    else:
+        other = next(member for member in draft.members if member != handle)
         drafts.detach(draft, other)
     return draft.snapshot()
 
@@ -289,11 +309,10 @@ async def save(handle: str, data: Save, context: Staff, drafts: Registry):
     # endpoint performs the same SQL identity, price, shift and stock checks.
     draft.saving = True
     draft.notify()
-    draft.code = ""
-    draft.invite_until = 0
     try:
         result = await run_in_threadpool(create_invoice, invoice, context)
         draft.mahd = result["mahd"]
+        draft.selection = None
         draft.lookups.clear()
         draft.stock.clear()
         return result
@@ -304,6 +323,18 @@ async def save(handle: str, data: Save, context: Staff, drafts: Registry):
 
 
 async def revisions(draft: Draft, handle: str):
+    # Only offer a register while its invoice screen is actually connected.
+    draft.listeners[handle] += 1
+    try:
+        async for event in _revision_events(draft, handle):
+            yield event
+    finally:
+        draft.listeners[handle] -= 1
+        if not draft.listeners[handle]:
+            del draft.listeners[handle]
+
+
+async def _revision_events(draft: Draft, handle: str):
     # No customer, cart or cash information on the stream. A read checks the
     # session and permissions again, including after an EventSource reconnect.
     while True:

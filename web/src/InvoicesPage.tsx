@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link2, MonitorSmartphone, ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
-import { DraftStatus, JoinInvoice, useInvoiceDraft, type Connection } from "./InvoiceSharing";
+import { ChooseInvoice, DraftStatus, joinInvoice, startInvoice, useInvoiceDraft, type Choice, type Connection } from "./InvoiceSharing";
 
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
 export type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
@@ -150,12 +150,15 @@ function CreateInvoice({close,saved,initial}:{close:()=>void;saved:(code:string)
  <div className="pos-page-header">
   <div><h2>Lập hóa đơn bán hàng</h2><p>Tìm sản phẩm, thêm vào giỏ và hoàn tất thanh toán</p></div>
   <div className="invoice-share-actions">
-   {look&&!draft&&<button type="button" className="secondary-button" onClick={share} disabled={locked}><MonitorSmartphone size={16}/>Ghép thiết bị</button>}
    <button type="button" className="secondary-button" onClick={leave} disabled={!shared.expired&&(saving||shared.busy)}><ArrowLeft size={16}/>Quay lại</button>
   </div>
  </div>
  {draft&&!shared.expired&&<DraftStatus draft={draft} connected={shared.connected} busy={shared.busy||saving}
-  renew={()=>void shared.change("invite")} disconnect={()=>void shared.change("disconnect")}/>}
+  allow={()=>void shared.change("allow")} disconnect={()=>void shared.change("disconnect")}/>}
+ {look&&!draft&&<div className="invoice-sharing">
+  <MonitorSmartphone size={20}/><span>Chưa thể ghép thiết bị. Bạn vẫn có thể bán hàng trên máy này.</span>
+  <button type="button" className="secondary-button" onClick={share} disabled={locked}>Thử ghép lại</button>
+ </div>}
  {shared.error&&<div className="business-error" role="alert">{shared.error}</div>}
  <div className="pos-page-content">
  {loading?<div className="business-loading"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>:look&&<form className="business-form invoice-create-form pos-layout" onSubmit={submit}
@@ -305,9 +308,31 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 }
 
 export function InvoicesPage(){
- const [joining,setJoining]=useState(false);
+ const [opening,setOpening]=useState<"create"|"join"|null>(null);
+ const [choices,setChoices]=useState<Choice[]>([]);
  const [initial,setInitial]=useState<Connection|null>(null);
- function openDraft(connection:Connection|null){setInitial(connection);setJoining(false);setCreating(true);setNotice("")}
+ async function openDraft(mode:"create"|"join",selection?:string){
+  if(opening)return;
+  setOpening(mode);
+  setError("");
+  setNotice("");
+  try{
+   // Start only on the button click. StrictMode can mount the form twice.
+   const result=mode==="create"?await startInvoice():await joinInvoice(selection);
+   if("choices" in result){setChoices(result.choices);return}
+   setChoices([]);
+   setInitial(result);
+   setCreating(true);
+  }catch(e){
+   setChoices([]);
+   const issue=e as Error & {status?:number};
+   if(mode==="create" && (issue.status===429||issue.status===404||!issue.status||issue.status>=500)){
+    // Only fall back before entering a draft. Never fork a shared checkout.
+    setInitial(null);
+    setCreating(true);
+   }else setError(issue.message);
+  }finally{setOpening(null)}
+ }
  function closeDraft(){setCreating(false);setInitial(null)}
  const now=new Date(),[from,setFrom]=usePersistentState("bookhub.pageState.invoices.from",()=>iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=usePersistentState("bookhub.pageState.invoices.to",()=>iso(now)),[quick,setQuick]=usePersistentState("bookhub.pageState.invoices.quick","this_month");
  const [keyword,setKeyword]=usePersistentState("bookhub.pageState.invoices.keyword",""),[query,setQuery]=usePersistentState("bookhub.pageState.invoices.query",""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
@@ -320,8 +345,8 @@ export function InvoicesPage(){
  function applyQuick(preset:string){setQuick(preset);if(preset==="custom")return;const [start,end]=dateRange(preset);setFrom(start);setTo(end);void load(query,start,end)}
  function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
  return <section className="business-page">{creating?<CreateInvoice initial={initial} close={closeDraft} saved={code=>{closeDraft();setNotice("Đã tạo hóa đơn "+code+".");void load(query,from,to);setSelected(code)}}/>:<><div className="business-toolbar"><p className="business-description">Quản lý hóa đơn bán hàng. Giá bán, VAT, khuyến mãi, ca làm việc và tồn kho được SQL Server xác nhận lại khi lưu.</p><div className="toolbar-actions">{canCreate&&<>
- <button className="primary-button action-button" onClick={()=>openDraft(null)}><Plus size={16}/>Tạo hóa đơn</button>
- <button className="secondary-button action-button" onClick={()=>setJoining(true)}><Link2 size={16}/>Nhập mã</button>
+ <button className="primary-button action-button" disabled={!!opening} onClick={()=>void openDraft("create")}><Plus size={16}/>{opening==="create"?"Đang mở…":"Tạo hóa đơn"}</button>
+ <button className="secondary-button action-button" disabled={!!opening} onClick={()=>void openDraft("join")}><Link2 size={16}/>{opening==="join"?"Đang ghép…":"Ghép thiết bị"}</button>
  </>}<button className="secondary-button action-button" onClick={()=>void load(query,from,to)}><RefreshCw size={15}/>Làm mới</button></div></div>
  <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã hóa đơn, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div><label className="invoice-quick-filter">Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setQuick("custom")}}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>{setTo(e.target.value);setQuick("custom")}}/></label><button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [start,end]=dateRange("all");setFrom(start);setTo(end);void load("",start,end)}}>Xóa lọc</button></form>
  {error&&<div className="business-error" role="alert">{error}</div>}{notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
@@ -330,7 +355,7 @@ export function InvoicesPage(){
  {sorted.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
  {!sorted.length&&<tr><td colSpan={8} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
  
- {joining&&<JoinInvoice open={openDraft} close={()=>setJoining(false)}/>}
+ {choices.length>0&&<ChooseInvoice choices={choices} join={id=>void openDraft("join",id)} close={()=>setChoices([])} busy={!!opening}/>}
  {selected&&<InvoiceDetail code={selected} close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy hóa đơn "+selected+" và hoàn tồn kho.");void load(query,from,to)}}/>}
  </>}</section>
 }

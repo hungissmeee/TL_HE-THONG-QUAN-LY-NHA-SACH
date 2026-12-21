@@ -53,6 +53,15 @@ class SessionStoreTests(unittest.TestCase):
         self.assertIsNotNone(self.store.load(independent))
         self.assertEqual(self.store.load(current)["sql_password"], "new")
 
+    def test_checking_peer_does_not_extend_its_session(self):
+        with patch("backend.session_store.time.time", return_value=1000):
+            sid, _, _ = self.store.create("NV001", "secret", self.principal)
+        with patch("backend.session_store.time.time", return_value=1059):
+            self.assertTrue(self.store.is_active(sid))
+        with patch("backend.session_store.time.time", return_value=1060):
+            self.assertFalse(self.store.is_active(sid))
+            self.assertIsNone(self.store.load(sid))
+
     def test_idle_timeout_expires_session(self):
         with patch("backend.session_store.time.time", return_value=1000):
             sid, _, _ = self.store.create("NV001", "secret", self.principal)

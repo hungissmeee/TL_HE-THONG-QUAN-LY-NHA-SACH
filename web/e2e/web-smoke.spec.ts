@@ -832,13 +832,35 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
   const saved: unknown[] = [];
   const product = {masp:"SP01", tensp:"Sách thử nghiệm", dvt:"Cuốn", price:40000, vat:8, stock:3,
     barcode:"0012345678905", isbn:"978-0-306-40615-7"};
+  const lookups = {
+    employee:{manv:"QL001",tennv:"Quản lý"}, active_shift:null, can_create:true,
+    products:[product, {...product, masp:"SP02", barcode:"DUP", isbn:null},
+      {...product, masp:"SP03", barcode:"DUP", isbn:null}],
+    promotions:[{code:"KM10",name:"Ưu đãi tại quầy",discount_rate:10,minimum_subtotal:80000}],
+  };
+  if (create) {
+    const draft = {version:0,items:{} as Record<string,number>,paired:false,accepting:true,slot:1,
+      cash:"",promotion:"",saving:false,mahd:null};
+    await page.route("**/api/v1/invoice-drafts**", route=>{
+      const request=route.request(), path=new URL(request.url()).pathname;
+      if(path.endsWith("/invoice-drafts")) return route.fulfill({json:{handle:"pc",draft,lookups}});
+      if(path.endsWith("/events")) return route.fulfill({status:204});
+      if(path.endsWith("/change")){
+        const data = request.postDataJSON();
+        if(data.action==="add") draft.items[data.code]=(draft.items[data.code]||0)+1;
+        if(data.action==="cash") draft.cash=data.value;
+        if(data.action==="promotion") draft.promotion=data.value;
+        draft.version++;
+      }
+      if(path.endsWith("/save")){
+        saved.push(request.postDataJSON().invoice);
+        return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
+      }
+      return route.fulfill({json:draft});
+    });
+  }
   await page.route("**/api/v1/invoices**", route => {
-    if (route.request().url().endsWith("/lookups")) return route.fulfill({json:{
-      employee:{manv:"QL001",tennv:"Quản lý"}, active_shift:null, can_create:true,
-      products:[product, {...product, masp:"SP02", barcode:"DUP", isbn:null},
-        {...product, masp:"SP03", barcode:"DUP", isbn:null}],
-      promotions:[{code:"KM10",name:"Ưu đãi tại quầy",discount_rate:10,minimum_subtotal:80000}],
-    }});
+    if (route.request().url().endsWith("/lookups")) return route.fulfill({json:lookups});
     if (route.request().method() === "POST") {
       saved.push(route.request().postDataJSON());
       return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
@@ -859,7 +881,7 @@ test("invoice pairing syncs edits both ways and the phone can take payment", asy
   const phone = await browser.newPage({baseURL});
   const lookups = {employee:{manv:"QL001",tennv:"Quản lý"},active_shift:null,promotions:[],
     products:[{masp:"SP01",tensp:"Sách thử nghiệm",dvt:"Cuốn",price:40000,vat:8,stock:3,barcode:"0012345678905"}]};
-  const draft = {version:1,items:{SP01:1},paired:false,code:"041792",remaining:120,
+  const draft = {version:0,items:{} as Record<string,number>,paired:false,accepting:true,slot:1,
     cash:"",promotion:"",saving:false,mahd:""};
   const sales: unknown[] = [];
   try {
@@ -884,14 +906,15 @@ test("invoice pairing syncs edits both ways and the phone can take payment", asy
         if (request.method()==="GET") return route.fulfill({json:draft});
         const data = request.postDataJSON();
         if (path.endsWith("/invoice-drafts")) {
-          expect(data.items).toEqual({SP01:1});
+          expect(handle).toBe("pc");
+          expect(data).toEqual({items:{},promotion:"",cash:""});
           return route.fulfill({json:{handle,draft,lookups}});
         }
         if (path.endsWith("/join")) {
-          expect(data.code).toBe(draft.code);
-          Object.assign(draft,{paired:true,code:"",remaining:0});
+          expect(data).toEqual({});
+          Object.assign(draft,{paired:true,accepting:false});
         } else if (path.endsWith("/change")) {
-          if (data.action==="add") draft.items.SP01++;
+          if (data.action==="add") draft.items.SP01=(draft.items.SP01||0)+1;
           if (data.action==="quantity") draft.items.SP01=data.quantity;
           if (data.action==="cash") draft.cash=data.value;
         } else if (path.endsWith("/phone/save")) {
@@ -905,18 +928,20 @@ test("invoice pairing syncs edits both ways and the phone can take payment", asy
       });
     }
     const [{pos:desk,saved},{pos:mobile,saved:standalone}] = await Promise.all([
-      openScannerInvoice(page),openScannerInvoice(phone,false),
+      openScannerInvoice(page,false),openScannerInvoice(phone,false),
     ]);
+    await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
     for (const p of [page,phone]) await p.route("**/api/v1/invoices/HD001",route=>route.fulfill({json:{
       header:{mahd:"HD001",cash:150000,total:120000,discount_rate:0,status:1},items:[],permissions:{can_cancel:false},
     }}));
     await phone.setViewportSize({width:375,height:812});
     await desk.getByLabel("Tìm sản phẩm").fill("SP01");
     await desk.getByLabel("Tìm sản phẩm").press("Enter");
-    await desk.getByRole("button",{name:"Ghép thiết bị"}).click();
-    await phone.getByRole("button",{name:"Nhập mã",exact:true}).click();
-    await phone.getByLabel("Mã ghép 6 chữ số").fill(await desk.getByLabel("Mã ghép").innerText());
-    await phone.getByRole("button",{name:"Tham gia hóa đơn"}).click();
+    await expect(desk.getByRole("spinbutton")).toHaveValue("1");
+    await expect(desk.getByRole("button",{name:"Ghép thiết bị"})).toHaveCount(0);
+    await phone.getByRole("button",{name:"Ghép thiết bị",exact:true}).click();
+    await expect(mobile.getByText("Đã ghép hai thiết bị")).toBeVisible();
+    await expect(phone.getByRole("dialog")).toHaveCount(0);
     await expect(desk.getByText("Đã ghép hai thiết bị")).toBeVisible();
     await expect(mobile.getByRole("spinbutton")).toHaveValue("1");
     await mobile.getByLabel("Tìm sản phẩm").fill("0012345678905");
@@ -934,6 +959,32 @@ test("invoice pairing syncs edits both ways and the phone can take payment", asy
   } finally {
     await phone.close();
   }
+});
+
+test("invoice pairing explains missing sessions and only offers a choice for multiple registers", async ({page}) => {
+  await openScannerInvoice(page,false);
+  await page.setViewportSize({width:360,height:800});
+  const attempts:unknown[] = [];
+  await page.route("**/api/v1/invoice-drafts/join", async route=>{
+    attempts.push(route.request().postDataJSON());
+    if(attempts.length===1) return route.fulfill({status:404,json:{detail:"Không tìm thấy hóa đơn chờ ghép."}});
+    if(attempts.length===2) return route.fulfill({json:{choices:[
+      {selection:"one",slot:1,opened_at:"2026-12-01T08:30:00Z",quantity:0,product:null},
+      {selection:"two",slot:2,opened_at:"2026-12-01T08:31:00Z",quantity:3,product:"Sách thử nghiệm"},
+    ]}});
+    return route.fulfill({status:404,json:{detail:"Phiên đã đóng."}});
+  });
+  const pair = page.getByRole("button",{name:"Ghép thiết bị"});
+  await pair.click();
+  await expect(page.getByRole("alert")).toContainText("Không tìm thấy");
+  await pair.click();
+  const chooser = page.getByRole("dialog",{name:"Chọn hóa đơn"});
+  await expect(chooser.getByText("Giỏ hàng trống")).toBeVisible();
+  await expect(chooser.getByRole("textbox")).toHaveCount(0);
+  await chooser.getByRole("button",{name:/Phiên 2.*Sách thử nghiệm/}).click();
+  await expect(page.getByRole("alert")).toContainText("Phiên đã đóng");
+  await expect(chooser).toHaveCount(0);
+  expect(attempts).toEqual([{}, {}, {selection:"two"}]);
 });
 
 test("invoice reader scans exact codes repeatedly without submitting or exceeding stock", async ({page}) => {
@@ -1166,7 +1217,8 @@ test("invoice camera releases live and late streams when the cashier leaves", as
   await expect.poll(states).toEqual(["ended","ended"]);
 });
 
-test("invoice creation adds a product, validates cash and opens saved detail", async ({ page }) => {
+test("invoice creation still works on one device when the draft limit is reached", async ({ page }) => {
+  await page.route("**/api/v1/invoice-drafts", route => route.fulfill({status:429,json:{detail:"Đã đủ phiên."}}));
   await page.setViewportSize({ width: 390, height: 844 });
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
@@ -1220,6 +1272,7 @@ test("invoice creation adds a product, validates cash and opens saved detail", a
   await page.getByRole("button", { name: "Tạo hóa đơn" }).click();
   const workspace = page.locator(".invoice-pos-page");
   await expect(workspace).toBeVisible();
+  await expect(workspace.getByText("Chưa thể ghép thiết bị.",{exact:false})).toBeVisible();
   const invoiceOverlayBounds = await workspace.evaluate(element => {
     const rect = element.getBoundingClientRect();
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, zIndex: Number(getComputedStyle(element).zIndex) };
@@ -2772,6 +2825,7 @@ test("catalog pages keep separate searches when moving between authors and genre
 
 
 test("cash register rounds half cents like SQL Server and rejects malformed cash amounts", async ({page}) => {
+  await page.route("**/api/v1/invoice-drafts", route => route.fulfill({status:503,json:{detail:"Tạm ngừng ghép."}}));
   await mockManagerSession(page);
   let saved: unknown = null;
   await page.route("**/api/v1/invoices**", route => {
