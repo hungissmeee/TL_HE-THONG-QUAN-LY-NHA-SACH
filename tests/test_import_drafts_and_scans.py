@@ -91,7 +91,7 @@ class ImportAndScanTests(unittest.TestCase):
         path = DRAFTS + "/" + self.post(DRAFTS)["handle"]
         self.assertFalse(self.post(path+"/leave", {"version": 1, "contents": {**CONTENTS, "items": []}})["parked"])
         self.assertEqual(self.rows(), [])
-        with patch("backend.routes.import_drafts.MAX_RECOVERIES", 1):
+        with patch("backend.form_drafts.MAX_RECOVERIES", 1):
             for _ in range(2):
                 handle = self.post(DRAFTS)["handle"]
                 self.post(DRAFTS+"/"+handle+"/change", {"version": 1, "contents": CONTENTS})
@@ -99,7 +99,7 @@ class ImportAndScanTests(unittest.TestCase):
                 self.client.portal.call(drafts.park, drafts.active[handle])
         [row] = self.rows()
         self.post(DRAFTS+"/"+row["id"]+"/discard")
-        with patch("backend.routes.import_drafts.RECOVERY_SECONDS", 0):
+        with patch("backend.form_drafts.RECOVERY_SECONDS", 0):
             path = DRAFTS + "/" + self.post(DRAFTS)["handle"]
             self.post(path+"/leave", {"version": 1, "contents": CONTENTS})
         self.assertEqual(self.rows(), [])

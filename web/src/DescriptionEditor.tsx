@@ -10,9 +10,9 @@ const tools = [
   { mark: "~~", label: "Gạch ngang", icon: Strikethrough, key: "" },
 ] as const;
 
-export function DescriptionEditor({ label, initial, placeholder, rows, maxLength, disabled }: {
+export function DescriptionEditor({ label, initial, placeholder, rows, maxLength, disabled, onFormat }: {
   label: string; initial?: string | null; placeholder: string;
-  rows: number; maxLength: number; disabled: boolean;
+  rows: number; maxLength: number; disabled: boolean; onFormat?: () => void;
 }) {
   const id = useId();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -30,6 +30,7 @@ export function DescriptionEditor({ label, initial, placeholder, rows, maxLength
     field.setRangeText(replacement, start, end);
     field.setSelectionRange(start + inset, start + replacement.length - inset);
     setText(field.value);
+    onFormat?.();
     setWarning("");
     return true;
   }

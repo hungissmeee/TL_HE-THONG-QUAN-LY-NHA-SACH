@@ -1994,7 +1994,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
              INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
              WHERE TTL.MASP = CT.MASP) AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            SP.MO_TA_NGAN, SP.MO_TA_CHI_TIET, A.URL_ANH, CT.TIEN_GIAM
+            SP.MO_TA, A.URL_ANH, CT.TIEN_GIAM
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
         LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
         LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -2015,7 +2015,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "isbn": x[6], "publication_year": x[7], "publisher": x[8],
         "authors": x[9], "genre_names": x[10], "brand": x[11],
         "brand_origin": x[12], "manufactured_at": x[13],
-        "short_description": x[14], "description": x[15], "image_url": x[16], "discount": x[17],
+        "description": x[14], "image_url": x[15], "discount": x[16],
     } for x in cursor.fetchall()]
 
     # Both guest lookup and account history use this public timeline. Keep

@@ -257,12 +257,13 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         table = self.script.split("CREATE TABLE dbo.SAN_PHAM (", 1)[1].split(");", 1)[0]
         procedure = self.objects.split("CREATE OR ALTER PROCEDURE dbo.sp_LuuSanPham", 1)[1].split("\nGO", 1)[0]
         for column in (
-            "MO_TA_NGAN", "MO_TA_CHI_TIET",
+            "MO_TA NVARCHAR(MAX)",
             "HIEN_THI_ONLINE", "NGAY_CAP_NHAT_WEB",
             "KHOI_LUONG_G", "DAI_MM", "RONG_MM", "CAO_MM",
         ):
             self.assertIn(column, table)
             self.assertIn(column, procedure)
+        self.assertNotRegex(table + procedure, r"MO_TA_(NGAN|CHI_TIET)")
         self.assertNotIn("DONG_GOI_SAN_PHAM", self.script + self.objects)
         self.assertRegex(self.script, r"GRANT SELECT \([^)]*KHOI_LUONG_G, DAI_MM, RONG_MM, CAO_MM\s*\)"
                          r" ON dbo\.SAN_PHAM TO rl_OnlineStoreApi")

@@ -175,13 +175,10 @@ class ProductImageValidationTests(unittest.TestCase):
             giaban="25000",
             product_type="book",
             manxb="NXB001",
-            short_description="",
             description="Nội dung",
             show_online=False,
         )
         payload = _product_payload(product)
-        self.assertIn("short_description", payload)
-        self.assertEqual(payload["short_description"], "")
         self.assertEqual(payload["description"], "Nội dung")
         self.assertNotIn("slug", payload)
         self.assertIs(payload["show_online"], False)
@@ -193,11 +190,10 @@ class ProductImageValidationTests(unittest.TestCase):
             giaban="25000",
             product_type="book",
             manxb="NXB001",
-            short_description="Mô tả ngắn",
             description="Mô tả chi tiết",
             show_online=True,
         )
-        self.assertEqual(product.short_description, "Mô tả ngắn")
+        self.assertNotIn("short_description", ProductWrite.model_fields)
         self.assertNotIn("slug", ProductWrite.model_fields)
         self.assertTrue(product.show_online)
 

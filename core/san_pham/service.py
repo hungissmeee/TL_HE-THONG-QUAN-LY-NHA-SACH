@@ -112,15 +112,11 @@ class SanPhamService:
             payload["math"] = brand
             payload["ngaysx"] = payload.get("ngaysx")
 
-        web_fields = ("short_description", "description", "show_online")
+        web_fields = ("description", "show_online")
         if any(field in payload for field in web_fields):
-            short_description = str(payload.get("short_description") or "").strip() or None
             description = str(payload.get("description") or "").strip() or None
-            if short_description and len(short_description) > 500:
-                raise ValueError("Mô tả ngắn không được vượt quá 500 ký tự.")
-            if description and len(description) > 50000:
-                raise ValueError("Mô tả chi tiết không được vượt quá 50000 ký tự.")
-            payload["short_description"] = short_description
+            if description and len(description) > 51000:
+                raise ValueError("Mô tả không được vượt quá 51000 ký tự.")
             payload["description"] = description
             payload["show_online"] = bool(payload.get("show_online", False))
             if payload["show_online"] and price <= 0:

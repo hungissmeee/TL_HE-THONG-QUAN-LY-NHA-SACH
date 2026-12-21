@@ -383,7 +383,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     WHERE dg.TENTT=N'Hồ Chí Minh' AND dg.TENPX=N'Phường Vũng Tàu';
                 """).fetchval(), 300)
                 self.assertEqual(cursor.execute("""
-                    SELECT COUNT(*) FROM dbo.SAN_PHAM WHERE MO_TA_NGAN IS NOT NULL;
+                    SELECT COUNT(*) FROM dbo.SAN_PHAM WHERE MO_TA IS NOT NULL;
                 """).fetchone()[0], 0)
                 self.assertEqual(cursor.execute("""
                     SELECT COUNT(*) FROM dbo.DON_HANG_ONLINE WHERE MAKH IS NOT NULL AND SESSION_KEY IS NULL;
@@ -699,7 +699,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIsNone(get_product(c, "VOL01")["group"])
             c.execute("""
                 REVERT;
-                UPDATE dbo.SAN_PHAM SET MO_TA_NGAN=N'Riêng', MO_TA_CHI_TIET=N'Riêng tập 2' WHERE MASP='VOL02';
+                UPDATE dbo.SAN_PHAM SET MO_TA=N'Riêng tập 2' WHERE MASP='VOL02';
                 INSERT dbo.NHOM_SAN_PHAM(TENNHOM, MO_TA) VALUES (N'Tủ sách mẫu',N'Mô tả chung');
                 DECLARE @id int = SCOPE_IDENTITY();
                 INSERT dbo.THANH_VIEN_NHOM (MANHOM, MASP, THUTU) VALUES
@@ -718,7 +718,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(detail["group"]["name"], "Tủ sách mẫu")
             self.assertEqual(detail["group"]["description"], "Mô tả chung")
             self.assertIsNone(detail["description"])
-            self.assertIsNone(detail["short_description"])
+            self.assertNotIn(detail)
             self.assertEqual(detail["group"]["items"][0]["image_url"], "/assets/products/VOL01.webp")
             self.assertIsNone(get_product(c, "VOL03"))
             self.assertEqual((detail["price"], detail["stock_quantity"]), (45000, 2))
@@ -764,6 +764,37 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             lookup = Mock()
             lookup.cursor.return_value = db.cursor()
             self.assertEqual([b["name"] for b in eligible_books("YuruCamp", 0, lookup)["items"]], names)
+            db.rollback()
+
+    def test_product_description_upgrade_preserves_both_fields_and_shop_access(self):
+        from contextlib import closing
+        from scripts.export_product_description_upgrade import upgrade_sql
+
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            db.execute("""
+                EXEC sp_rename 'dbo.SAN_PHAM.MO_TA', 'MO_TA_CHI_TIET', 'COLUMN';
+                ALTER TABLE dbo.SAN_PHAM ADD MO_TA_NGAN NVARCHAR(500) NULL;
+            """)
+            db.execute("""
+                GRANT SELECT (MO_TA_NGAN) ON dbo.SAN_PHAM TO rl_OnlineStoreApi;
+                INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,VAT,SLTON,MO_TA_NGAN,MO_TA_CHI_TIET) VALUES
+                    ('MT1',N'A',N'Cây',1000,0,0,N'Giới thiệu',N'**Nội dung**'),
+                    ('MT2',N'B',N'Cây',1000,0,0,N'Bút',N'Bút'),
+                    ('MT3',N'C',N'Cây',1000,0,0,NULL,N'Chi tiết'),
+                    ('MT4',N'D',N'Cây',1000,0,0,N'Ngắn',NULL),
+                    ('MT5',N'E',N'Cây',1000,0,0,REPLICATE(N'x',500),REPLICATE(CONVERT(NVARCHAR(MAX),N'y'),50000)),
+                    ('MT6',N'F',N'Cây',1000,0,0,NULL,NULL);
+            """)
+            for _ in range(2):
+                execute_batches(db, upgrade_sql(), "Gộp mô tả sản phẩm")
+            rows = db.execute("SELECT MASP,MO_TA FROM dbo.vw_ThongTinSanPham WHERE MASP LIKE 'MT[1-6]'")
+            self.assertEqual({r[0]: r[1] for r in rows}, {
+                "MT1": "Giới thiệu\n\n**Nội dung**", "MT2": "Bút", "MT3": "Chi tiết",
+                "MT4": "Ngắn", "MT5": "x"*500 + "\n\n" + "y"*50000, "MT6": None,
+            })
+            db.execute("EXECUTE AS USER=N'bookhub_online_api'")
+            self.assertEqual(db.execute("SELECT MO_TA FROM dbo.SAN_PHAM WHERE MASP='MT2'").fetchval(), "Bút")
+            db.execute("REVERT")
             db.rollback()
 
     def test_product_group_changes_are_atomic_and_leave_products_intact(self):
@@ -1730,7 +1761,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         }
         packing = dict(weight_g=15, length_mm=143, width_mm=None, height_mm=11)
         code = catalog.save_product({
-            **data, "short_description": "Mẫu", "description": "Bút xanh", "show_online": True, "packing": packing,
+            **data, "description": "Bút xanh", "show_online": True, "packing": packing,
         })
         before = catalog.get_product_detail(code)
         self.assertTrue(before["show_online"])
@@ -1745,7 +1776,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         catalog.save_product({**data, "tensp": "Bút bi"}, product_code=code)
         edited = catalog.get_product_detail(code)
         self.assertEqual(edited["tensp"], "Bút bi")
-        for key in ("short_description", "description", "show_online", "web_updated_at"):
+        for key in ("description", "show_online", "web_updated_at"):
             self.assertEqual(edited[key], before[key])
         self.assertEqual(catalog.get_product_for_edit(code)["packing"], packing)
         with self.assertRaises(pyodbc.Error):

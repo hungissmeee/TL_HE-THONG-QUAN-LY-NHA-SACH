@@ -173,7 +173,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         return (
             "SP001", "Sách thử", loai, "Cuốn",
             Decimal("50000"), Decimal("75000"), 2,
-            Decimal("8"), "893001", None, None, False, None, None,
+            Decimal("8"), "893001", None, False, None, None,
             243, 210, 150, 12,
         )
 
@@ -183,7 +183,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         data = {
             "product_type": "book", "tensp": "Sách", "dvt": "Cuốn",
             "giaban": 10000, "vat": 0, "authors": ["TG001"], "genres": ["TL001"],
-            "book_categories": ["DMS001"], "short_description": None,
+            "book_categories": ["DMS001"],
             "description": "Nội dung", "show_online": False,
         }
         self.assertEqual(repository.save_product(data, "SP123"), "SP123")
@@ -191,7 +191,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         sql, params = cursor.calls[0]
         self.assertIn("EXEC dbo.sp_LuuSanPham", sql)
         self.assertEqual(sql.count("?"), len(params))
-        self.assertEqual(params[-6:], ('["TG001"]', '["TL001"]', '["DMS001"]', None, "Nội dung", False))
+        self.assertEqual(params[-5:], ('["TG001"]', '["TL001"]', '["DMS001"]', "Nội dung", False))
         self.assertEqual((connection.commits, connection.rollbacks), (1, 0))
 
     def test_counter_only_update_preserves_web_fields_and_failure_rolls_back(self):
@@ -199,7 +199,7 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
         data = {"product_type": "other", "tensp": "Bút", "dvt": "Cây", "giaban": 8000, "vat": 0}
         with self.assertRaises(RuntimeError):
             repository.save_product(data, "SP123")
-        self.assertEqual(cursor.calls[0][1][-3:], (None, None, None))
+        self.assertEqual(cursor.calls[0][1][-2:], (None, None))
         self.assertEqual((connection.commits, connection.rollbacks), (0, 1))
 
     def test_product_list_and_detail_use_shared_view(self):

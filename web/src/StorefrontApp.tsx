@@ -1,4 +1,4 @@
-import { Description } from "./Description";
+import { Description, descriptionExcerpt } from "./Description";
 import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
 import { ShopHomeBanner } from "./ShopHomeBanner";
 import { Cover, ShopBookVote } from "./ShopBookVote";
@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 type Product = {
-  product_code:string; name:string; url:string; short_description:string|null;
+  product_code:string; name:string; url:string; description:string|null;
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
@@ -47,7 +47,7 @@ function variantLabel(name:string, group:string){
 
 type ProductDetail = Omit<Product,"authors"> & {
   group?:{name:string;description:string|null;items:Variant[]}|null;
-  description:string|null; isbn:string|null; publication_year:number|null;
+  isbn:string|null; publication_year:number|null;
   authors:string[]; genres:string[]; images:{url:string;alt:string|null;is_primary:boolean}[];
 };
 type CartItem = {
@@ -56,7 +56,7 @@ type CartItem = {
   isbn?:string|null; publication_year?:number|null; publisher?:string|null;
   authors?:string|null; genre_names?:string|null; brand?:string|null;
   brand_origin?:string|null; manufactured_at?:string|null;
-  short_description?:string|null; description?:string|null;
+   description?:string|null;
 };
 class GhnPreviewOffered extends Error {
   constructor(message:string, readonly ticket:string){super(message);}
@@ -153,7 +153,7 @@ type OrderDetail = {
     discount?:number|string;
     publication_year?:number|null;publisher?:string|null;authors?:string|null;
     genre_names?:string|null;brand?:string|null;brand_origin?:string|null;
-    manufactured_at?:string|null;short_description?:string|null;description?:string|null}[];
+    manufactured_at?:string|null;description?:string|null}[];
   status_history:{previous_status:string|null;status:string;source:string;
     updated_by:string|null;note:string|null;created_at:string}[];
   tracking:null|{ghn_status?:string|null;carrier:string;tracking_code:string|null;tracking_url:string|null;
@@ -579,7 +579,7 @@ function ProductCard({product}:{product:Product}){
     </div>
     <div className="book-card-body">
       <span className="book-title">{product.name}</span>
-      <span className="book-author">{supportingText||product.short_description||"Sản phẩm tại Lạc Việt"}</span>
+      <span className="book-author">{supportingText||descriptionExcerpt(product.description)||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
       <strong className="book-price">
         {grouped&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}
@@ -1649,7 +1649,7 @@ function StorefrontApp(){
                     <Description className="product-description" text={detailGroup.description}/></section>
                 : detail.description
                   ? <Description className="product-description" text={detail.description}/>
-                  : <p className="product-description">{detail.short_description||"Thông tin giới thiệu đang được cập nhật."}</p>}
+                  : <p className="product-description">Thông tin giới thiệu đang được cập nhật.</p>}
               <dl className="product-meta">
                 {detail.unit&&<div><dt>Đơn vị tính</dt><dd>{detail.unit}</dd></div>}
                 {detailIsBook&&detail.isbn&&<div><dt>ISBN</dt><dd>{detail.isbn}</dd></div>}

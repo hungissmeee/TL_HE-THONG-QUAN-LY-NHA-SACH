@@ -6,7 +6,7 @@ export type Mark = keyof typeof tags;
 export const listPrefix = /^(-|\d{1,9}\.)[ \t]+/;
 
 // Only the four fixed tags above can become elements. Keep pasted HTML and unmatched marks as text.
-function inline(text: string) {
+function inline(text: string, plain = false) {
   const stack: { mark: Mark; children: ReactNode[] }[] = [];
   const result: ReactNode[] = [];
   const current = () => stack[stack.length - 1];
@@ -31,7 +31,7 @@ function inline(text: string) {
       const top = current();
       if (top && token.startsWith(top.mark) && top.children.length && !/\s/.test(text[start - 1])) {
         stack.pop();
-        append(createElement(tags[top.mark], { key: offset + top.mark }, top.children));
+        append(plain ? top.children.join("") : createElement(tags[top.mark], { key: offset + top.mark }, top.children));
         token = token.slice(top.mark.length);
       } else {
         const mark = (token === "***" ? "**" : token) as Mark;
@@ -51,6 +51,12 @@ function inline(text: string) {
     for (const child of frame.children) append(child);
   }
   return result;
+}
+
+export function descriptionExcerpt(text?: string | null) {
+  if (!text) return "";
+  const plain = inline(text.slice(0, 500).replace(/\s+/g, " "), true).join("").trim();
+  return plain.length > 120 ? plain.slice(0, 119) + "…" : plain;
 }
 
 export const Description = memo(function Description({ text, className = "" }: { text: string; className?: string }) {

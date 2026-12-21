@@ -101,14 +101,12 @@ def cart_payload(cursor, cart_id: int) -> dict:
             {_AUTHOR_NAMES} AS AUTHORS,
             {_GENRE_NAMES} AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_NGAN END,
-            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_CHI_TIET ELSE N.MO_TA END, DMS.TENDMS
+            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA ELSE N.MO_TA END
         FROM dbo.CHI_TIET_GIO_HANG CT
         INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
         LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
         LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
         {_PRODUCT_JOINS}
-        {_CATEGORIES}
         {_PRIMARY_IMAGE}
         {_ACTIVE_HOLDS}
         WHERE CT.MAGH = ?
@@ -137,10 +135,7 @@ def cart_payload(cursor, cart_id: int) -> dict:
             "brand": row[12],
             "brand_origin": row[13],
             "manufactured_at": row[14],
-            "short_description": _product_summary(
-                row[15], row[17] if len(row) > 17 else None, row[11], row[10], row[9] or row[12],
-            ),
-            "description": row[16],
+            "description": row[15],
         })
     return {
         "cart_id": cart_id, "items": items, "subtotal": total,
@@ -246,7 +241,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
             FROM Inventory GROUP BY DAI_DIEN HAVING MAX(KHOP) = 1
         )
         SELECT
-            SP.MASP, COALESCE(C.TENNHOM, SP.TENSP), CASE WHEN C.SO_SP IS NULL THEN SP.MO_TA_NGAN END,
+            SP.MASP, COALESCE(C.TENNHOM, SP.TENSP), CASE WHEN C.SO_SP IS NULL THEN LEFT(SP.MO_TA, 500) END,
             C.GIA, SP.VAT,
             C.SL_KHA_DUNG,
             A.URL_ANH, NXB.TENNXB,
@@ -271,7 +266,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
         "product_code": row[0],
         "name": row[1],
         "url": build_product_url(row[0], row[1]),
-        "short_description": _product_summary(
+        "description": _product_summary(
             row[2], row[17] if len(row) > 17 else None, row[16] if len(row) > 16 else None,
             row[8], row[7] or row[11],
         ),
@@ -334,8 +329,8 @@ def _group(cursor, product_code, description):
 def get_product(cursor, product_code: str) -> dict | None:
     cursor.execute(f"""
         SELECT
-            SP.MASP, SP.TENSP, CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_NGAN END,
-            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA_CHI_TIET ELSE N.MO_TA END,
+            SP.MASP, SP.TENSP,
+            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA ELSE N.MO_TA END,
             SP.DVT, SP.GIABAN, SP.VAT,
             {_AVAILABLE} AS SL_KHA_DUNG,
             S.ISBN, S.NAMXB, NXB.TENNXB,
@@ -373,19 +368,18 @@ def get_product(cursor, product_code: str) -> dict | None:
         WHERE TTL.MASP = ? ORDER BY TL.TENTL;
     """, row[0])
     genres = [x[0] for x in cursor.fetchall()]
-    grouped = len(row) > 16 and row[16] is not None
+    grouped = len(row) > 15 and row[15] is not None
     return {
         "product_code": row[0], "name": row[1],
         "url": build_product_url(row[0], row[1]),
-        "short_description": None if grouped else _product_summary(
-            row[2], row[15] if len(row) > 15 else None, ", ".join(genres), ", ".join(authors), row[10] or row[12],
+        "description": None if grouped else _product_summary(
+            row[2], row[14] if len(row) > 14 else None, ", ".join(genres), ", ".join(authors), row[9] or row[11],
         ),
-        "description": None if grouped else row[3],
-        "unit": row[4], "price": row[5], "vat": row[6],
-        "stock_quantity": max(0, int(row[7])), "isbn": row[8], "publication_year": row[9],
-        "publisher": row[10], "manufactured_at": row[11],
-        "brand": row[12], "brand_origin": row[13],
-        "product_type": row[14], "category_name": row[15] if len(row) > 15 else None,
+        "unit": row[3], "price": row[4], "vat": row[5],
+        "stock_quantity": max(0, int(row[6])), "isbn": row[7], "publication_year": row[8],
+        "publisher": row[9], "manufactured_at": row[10],
+        "brand": row[11], "brand_origin": row[12],
+        "product_type": row[13], "category_name": row[14] if len(row) > 14 else None,
         "authors": authors, "genres": genres, "images": images,
-        "group": _group(cursor, row[0], row[3]) if grouped else None,
+        "group": _group(cursor, row[0], row[2]) if grouped else None,
     }

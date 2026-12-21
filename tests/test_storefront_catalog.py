@@ -33,11 +33,11 @@ class StorefrontCatalogTests(unittest.TestCase):
         cursor = Mock()
         def read(description, publisher):
             cursor.fetchone.return_value = (
-                "SP001", "Sách", description, None, "Cuốn", 10000, 0, 3,
+                "SP001", "Sách", description, "Cuốn", 10000, 0, 3,
                 None, 2026, publisher, None, None, None, "book", "Truyện tranh",
             )
             cursor.fetchall.side_effect = [[], [("A",), ("B",)], [("Phiêu lưu",)]]
-            return storefront_catalog.get_product(cursor, "SP001")["short_description"]
+            return storefront_catalog.get_product(cursor, "SP001")["description"]
 
         self.assertEqual(read(None, "NXB A"), "Truyện tranh · Phiêu lưu · A, B · NXB A")
         self.assertEqual(read(" ", "NXB B"), "Truyện tranh · Phiêu lưu · A, B · NXB B")

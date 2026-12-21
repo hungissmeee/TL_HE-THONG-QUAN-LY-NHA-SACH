@@ -30,7 +30,7 @@ Khi thêm hoặc chỉnh sửa sản phẩm, nhập **Khối lượng và kích 
 
 ### Định dạng mô tả sản phẩm
 
-Trong **Sản phẩm → Mô tả chi tiết** hoặc **Nhóm sản phẩm → Mô tả nhóm**, chọn đoạn chữ rồi bấm nút định dạng. Bấm lại cùng nút để bỏ định dạng. Bấm biểu tượng con mắt để xem trước ngay khi soạn. Có thể dùng Ctrl+B, Ctrl+I, Ctrl+U hoặc phím Command trên máy Mac.
+Trong **Sản phẩm → Mô tả** hoặc **Nhóm sản phẩm → Mô tả nhóm**, chọn đoạn chữ rồi bấm nút định dạng. Bấm lại cùng nút để bỏ định dạng. Bấm biểu tượng con mắt để xem trước ngay khi soạn. Có thể dùng Ctrl+B, Ctrl+I, Ctrl+U hoặc phím Command trên máy Mac.
 
 | Kiểu chữ | Ký hiệu khi nhập |
 | --- | --- |
@@ -40,7 +40,17 @@ Trong **Sản phẩm → Mô tả chi tiết** hoặc **Nhóm sản phẩm → M
 | Gạch chân | `++Tặng kèm thẻ đánh dấu sách++` |
 | Gạch ngang | `~~Phiên bản cũ~~` |
 
-Dùng `- ` hoặc `1. ` ở đầu dòng để tạo danh sách. Muốn hiển thị dấu sao theo nghĩa đen, gõ `\*`. Các ký hiệu được tính vào giới hạn 50.000 ký tự cho sản phẩm và 4.000 ký tự cho nhóm. Shop dùng mô tả nhóm cho các phiên bản trong nhóm. Mô tả ngắn vẫn là văn bản thường.
+Dùng `- ` hoặc `1. ` ở đầu dòng để tạo danh sách. Muốn hiển thị dấu sao theo nghĩa đen, gõ `\*`. Các ký hiệu được tính vào giới hạn 51.000 ký tự cho sản phẩm và 4.000 ký tự cho nhóm. Shop dùng mô tả nhóm cho các phiên bản trong nhóm. Danh sách trích nội dung từ cùng trường mô tả, ẩn các ký hiệu định dạng.
+
+### Bản nháp sản phẩm
+
+Khi thêm hoặc sửa sản phẩm, bấm **Lưu nháp** hoặc dấu **×** để đóng và giữ nội dung đang nhập. Biểu mẫu chưa thay đổi sẽ đóng mà không tạo nháp. **Hủy** bỏ các thay đổi sau khi xác nhận. Chỉ khi lưu sản phẩm chính thức, thông tin mới được ghi vào danh mục và ảnh mới được đưa lên cửa hàng.
+
+Vào **Sản phẩm → Bản nháp → Mở lại** bằng cùng tài khoản trên máy tính hoặc điện thoại. Nháp sửa giữ mã sản phẩm gốc. Nháp thêm mới lấy lại mã dự kiến. Hãy kiểm tra giá, ảnh đại diện và trạng thái hiển thị trước khi lưu.
+
+- Máy chủ giữ tối đa 20 nháp sản phẩm mỗi tài khoản trong 24 giờ hoặc đến khi API khởi động lại. Nếu định đóng tab, nên bấm **Lưu nháp** để chờ ảnh và mô tả dài tải xong. Khi tải lại hoặc đóng tab đột ngột, chỉ phần đã gửi tới máy chủ mới khôi phục được.
+- Nháp **Trên máy này** lưu trong trình duyệt khi máy chủ không khả dụng. Hãy chọn lại tệp ảnh khi mở. Nháp cục bộ mất khi đăng xuất hoặc hết phiên.
+- Nếu đã có mã sản phẩm nhưng tải ảnh lỗi, giữ biểu mẫu mở và bấm **Lưu thay đổi** để thử lại với cùng mã.
 
 ### Quét mã khi nhập kho
 

@@ -87,8 +87,7 @@ class ProductWrite(BaseModel):
     genres: list[str] = Field(default_factory=list, max_length=100)
     ngaysx: date | None = None
     math: str | None = Field(default=None, max_length=20)
-    short_description: str | None = Field(default=None, max_length=500)
-    description: str | None = Field(default=None, max_length=50000)
+    description: str | None = Field(default=None, max_length=51000)
     show_online: bool = False
     packing: ProductPacking | None = None
 
@@ -151,7 +150,7 @@ def _product_payload(payload: ProductWrite) -> dict:
     data = payload.model_dump()
     if payload.packing is None:
         data.pop("packing")
-    web_fields = {"short_description", "description", "show_online"}
+    web_fields = {"description", "show_online"}
     if not web_fields.intersection(payload.model_fields_set):
         for field in web_fields:
             data.pop(field, None)

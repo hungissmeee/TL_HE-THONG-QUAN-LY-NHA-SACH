@@ -489,6 +489,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
 
     from backend.routes.catalogs import router as catalogs_router
     from backend.routes.products import router as products_router
+    from backend.routes.product_drafts import ProductDrafts, router as product_drafts_router
     from backend.routes.overview import router as overview_router
     from backend.routes.suppliers import router as suppliers_router
     from backend.routes.imports import router as imports_router
@@ -505,6 +506,8 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.online_orders import router as online_orders_router
     from backend.routes.book_vote import create_router as create_book_vote_router
     app.include_router(products_router)
+    app.state.product_drafts = ProductDrafts()
+    app.include_router(product_drafts_router)
     app.include_router(overview_router)
     app.include_router(catalogs_router)
     app.include_router(suppliers_router)

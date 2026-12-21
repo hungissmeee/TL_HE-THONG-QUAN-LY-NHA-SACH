@@ -11,7 +11,7 @@ _PRODUCT_COLUMNS = """
     V.GIANHAP, V.GIABAN, V.SLTON, V.VAT, V.BARCODE
 """
 _PRODUCT_WEB_COLUMNS = """
-    V.MO_TA_NGAN, V.MO_TA_CHI_TIET, V.HIEN_THI_ONLINE, V.NGAY_CAP_NHAT_WEB, A.URL_ANH,
+    V.MO_TA, V.HIEN_THI_ONLINE, V.NGAY_CAP_NHAT_WEB, A.URL_ANH,
     V.KHOI_LUONG_G, V.DAI_MM, V.RONG_MM, V.CAO_MM
 """
 _PRODUCT_SOURCE = """
@@ -55,7 +55,7 @@ class SanPhamRepository:
         keys = (
             "masp", "tensp", "loai", "dvt", "gianhap",
             "giaban", "slton", "vat", "barcode",
-            "short_description", "description", "show_online",
+            "description", "show_online",
             "web_updated_at", "image_url",
         )
         product = dict(zip(keys, row))
@@ -99,8 +99,7 @@ class SanPhamRepository:
                     OR V.MATH LIKE N'%' + @Keyword + N'%'
                     OR V.TENTH LIKE N'%' + @Keyword + N'%'
                     OR V.XUATXU LIKE N'%' + @Keyword + N'%'
-                    OR V.MO_TA_NGAN LIKE N'%' + @Keyword + N'%'
-                    OR V.MO_TA_CHI_TIET LIKE N'%' + @Keyword + N'%'
+                    OR V.MO_TA LIKE N'%' + @Keyword + N'%'
                   )
                 ORDER BY V.MASP;
             """, str(keyword or "").strip() or None)
@@ -157,10 +156,9 @@ class SanPhamRepository:
                 "vat": row[6], "loai": row[7], "isbn": row[8],
                 "namxb": row[9], "manxb": row[10], "ngaysx": row[11],
                 "math": row[12], "barcode": row[13],
-                "short_description": extra(14),
-                "description": extra(15), "show_online": bool(extra(16)),
-                "web_updated_at": extra(17), "image_url": extra(18),
-                "packing": packing_spec(extra(19), extra(20), extra(21), extra(22)),
+                "description": extra(14), "show_online": bool(extra(15)),
+                "web_updated_at": extra(16), "image_url": extra(17),
+                "packing": packing_spec(extra(18), extra(19), extra(20), extra(21)),
             }
             cursor.execute(
                 "SELECT MATG FROM dbo.THUOC_TG WHERE MASP = ? ORDER BY MATG",
@@ -390,7 +388,7 @@ class SanPhamRepository:
                     @MASP = ?, @LOAI = ?, @TENSP = ?, @DVT = ?, @BARCODE = ?,
                     @GIABAN = ?, @VAT = ?, @ISBN = ?, @NAMXB = ?, @MANXB = ?,
                     @NGAYSX = ?, @MATH = ?, @AuthorsJson = ?, @GenresJson = ?,
-                    @BookCategoriesJson = ?, @MO_TA_NGAN = ?, @MO_TA_CHI_TIET = ?,
+                    @BookCategoriesJson = ?, @MO_TA = ?,
                     @HIEN_THI_ONLINE = ?{extra_sql};
             """,
                 str(product_code).strip() if product_code else None,
@@ -399,7 +397,7 @@ class SanPhamRepository:
                 data.get("manxb"), data.get("ngaysx"), data.get("math"),
                 _codes_json(data.get("authors")), _codes_json(data.get("genres")),
                 _codes_json(data.get("book_categories")),
-                data.get("short_description"), data.get("description"), show_online, *extra_values,
+                data.get("description"), show_online, *extra_values,
             )
             row = cursor.fetchone()
             if row is None or not row[0]:

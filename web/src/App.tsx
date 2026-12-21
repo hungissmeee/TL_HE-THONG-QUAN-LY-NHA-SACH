@@ -8,7 +8,6 @@ import { BookstoreBrand } from "./BookstoreBrand";
 import { PasswordField } from "./PasswordField";
 import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
 import { api, type AuthResponse, type User } from "./api";
-import { CatalogPage, ProductsPage } from "./BusinessPages";
 import { ProductGroupsPage } from "./ProductGroups";
 import { SuppliersPage } from "./SupplierPage";
 import { ImportsPage } from "./ImportsPage";
@@ -21,6 +20,8 @@ import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
 import { BookVoteAdmin } from "./BookVoteAdmin";
 import { OverviewPage } from "./OverviewPage";
 
+const ProductsPage = lazy(() => import("./BusinessPages").then(module => ({default:module.ProductsPage})));
+const CatalogPage = lazy(() => import("./BusinessPages").then(module => ({default:module.CatalogPage})));
 const InvoicesPage = lazy(() => import("./InvoicesPage").then(module => ({default:module.InvoicesPage})));
 
 type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "product_groups" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
@@ -358,7 +359,15 @@ function ManagementApp() {
                 openOrders={order => navigateTo("online_orders", { order })}
                 openProduct={product => navigateTo("products", { product })} />
             : <HomePage user={auth.user} />
-        ) : active === "products" ? <ProductsPage initialCode={target.product} /> : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage username={auth.user.username} /> : active === "invoices" ? <Suspense fallback={<div className="business-loading">Đang tải hóa đơn...</div>}><InvoicesPage username={auth.user.username} /></Suspense> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? <CatalogPage key={active} catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} /> : <PlaceholderPage title={pageTitles[active]} />}
+        ) : active === "products" ? (
+          <Suspense fallback={<div className="business-loading">Đang tải sản phẩm…</div>}>
+            <ProductsPage username={auth.user.username} initialCode={target.product} />
+          </Suspense>
+        ) : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage username={auth.user.username} /> : active === "invoices" ? <Suspense fallback={<div className="business-loading">Đang tải hóa đơn...</div>}><InvoicesPage username={auth.user.username} /></Suspense> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? (
+          <Suspense fallback={<div className="business-loading">Đang tải danh mục…</div>}>
+            <CatalogPage key={active} catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} />
+          </Suspense>
+        ) : <PlaceholderPage title={pageTitles[active]} />}
       </div>
     </main>
     {changePasswordOpen && <ChangePasswordModal onClose={() => setChangePasswordOpen(false)} onSuccess={(message) => { setChangePasswordOpen(false); setNotice(message); }} />}

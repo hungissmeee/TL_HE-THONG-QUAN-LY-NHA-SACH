@@ -1,7 +1,8 @@
-import { Description } from "./Description";
+import { Description, descriptionExcerpt } from "./Description";
+import { ProductRecovery, productFileKey, startProduct, useProductDraft, type Parked, type ProductDraft } from "./ProductRecovery";
 import { DescriptionEditor } from "./DescriptionEditor";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
-import { AlertCircle, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, FileClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
@@ -19,7 +20,7 @@ const measurementFields = [
   { name: "height_mm", label: "Chiều cao (mm)", max: 2000 },
 ] as const;
 type Packing = Record<typeof measurementFields[number]["name"], number | null>;
-type Product = {
+export type Product = {
   packing?: Packing | null;
   masp: string; tensp: string; loai: string; dvt: string;
   gianhap: number | string | null; giaban: number | string | null; slton: number;
@@ -30,7 +31,7 @@ type Product = {
   selected_author_codes?: string[]; selected_genre_codes?: string[]; selected_book_category_codes?: string[];
   ten_nxb?: string; brand_name?: string; brand_origin?: string;
   url?: string | null;
-  short_description?: string | null; description?: string | null;
+  description?: string | null;
   show_online?: boolean; web_updated_at?: string | null;
   images?: ProductImage[];
 };
@@ -41,17 +42,17 @@ function productSize(packing: Product["packing"]) {
 }
 
 type ProductImage = {image_id:number;image_url:string;alt:string;sort_order:number;is_primary:boolean;created_at?:string};
-type PendingFileImage = {key:string;file:File;alt:string};
+export type PendingFileImage = {key:string;file:File;alt:string};
 type PendingFilePreview = PendingFileImage & {preview:string};
-type PendingAssetImage = {key:string;image_url:string;alt:string};
-type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boolean; can_edit_sale_price: boolean };
-type ProductWrite = {
+export type PendingAssetImage = {key:string;image_url:string;alt:string};
+export type ProductPermissions = { can_add: boolean; can_edit: boolean; can_delete: boolean; can_edit_sale_price: boolean };
+export type ProductWrite = {
   packing?: Packing;
   tensp: string; dvt: string; giaban: string; vat: string; barcode: string | null;
   product_type: "book" | "other"; isbn: string | null; namxb: number | null;
   manxb: string | null; book_categories: string[]; authors: string[]; genres: string[];
   ngaysx: string | null; math: string | null;
-  short_description: string | null; description: string | null;
+  description: string | null;
   show_online: boolean;
 };
 const labels: Record<CatalogKey,string> = {authors:"Tác giả",genres:"Thể loại",publishers:"Nhà xuất bản",brands:"Thương hiệu",book_categories:"Danh mục sách"};
@@ -268,25 +269,35 @@ function LookupSelect({label,items,selected,onChange}:{label:string;items:Lookup
   </div>;
 }
 
-function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null;permissions:ProductPermissions;onClose:()=>void;onSaved:(message:string)=>void}) {
+function ProductForm({username,draft,permissions,onClose,onSaved}:{
+  username:string; draft:ProductDraft; permissions:ProductPermissions;
+  onClose:(parked:Parked)=>void; onSaved:(message:string)=>void;
+}) {
+  const {item:product,contents:restored}=draft;
+  const fields=restored?.fields;
   const isEdit=product!==null;
   const savedPacking = useRef(product?.packing);
   const [lookups,setLookups]=useState<Record<string,LookupItem[]>>({publishers:[],authors:[],genres:[],brands:[],book_categories:[]});
-  const [type,setType]=useState<"book"|"other">(product?.loai==="Sản phẩm khác"?"other":"book");
-  const [publisher,setPublisher]=useState(product?.manxb||"");const [brand,setBrand]=useState(product?.math||"");
-  const [authors,setAuthors]=useState(product?.selected_author_codes||[]);const [genres,setGenres]=useState(product?.selected_genre_codes||[]);
-  const [bookCategories,setBookCategories]=useState(product?.selected_book_category_codes||[]);
-  const [nextCode,setNextCode]=useState("");const [productName,setProductName]=useState(product?.tensp||"");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
+  const [type,setType]=useState<"book"|"other">(restored?.type??(product?.loai==="Sản phẩm khác"?"other":"book"));
+  const [publisher,setPublisher]=useState(restored?.publisher??product?.manxb??"");const [brand,setBrand]=useState(restored?.brand??product?.math??"");
+  const [authors,setAuthors]=useState(restored?.authors??product?.selected_author_codes??[]);const [genres,setGenres]=useState(restored?.genres??product?.selected_genre_codes??[]);
+  const [bookCategories,setBookCategories]=useState(restored?.bookCategories??product?.selected_book_category_codes??[]);
+  const [nextCode,setNextCode]=useState("");const [productName,setProductName]=useState(fields?.tensp??product?.tensp??"");const [loading,setLoading]=useState(true);const [saving,setSaving]=useState(false);const [error,setError]=useState("");
   const [images,setImages]=useState<ProductImage[]>([]);
   const [maxImages,setMaxImages]=useState(20);
-  const [removedImageIds,setRemovedImageIds]=useState<number[]>([]);
-  const [pendingFiles,setPendingFiles]=useState<PendingFileImage[]>([]);
-  const [assetPathInput,setAssetPathInput]=useState("");
-  const [pendingAssets,setPendingAssets]=useState<PendingAssetImage[]>([]);
-  const [primaryImageId,setPrimaryImageId]=useState<number|null>(null);
-  const [primaryPendingKey,setPrimaryPendingKey]=useState<string|null>(null);
-  const [primaryAssetKey,setPrimaryAssetKey]=useState<string|null>(null);
+  const [removedImageIds,setRemovedImageIds]=useState<number[]>(restored?.removedImageIds??[]);
+  const [pendingFiles,setPendingFiles]=useState<PendingFileImage[]>(draft.pendingFiles??[]);
+  const [assetPathInput,setAssetPathInput]=useState(restored?.assetPathInput??"");
+  const [pendingAssets,setPendingAssets]=useState<PendingAssetImage[]>(restored?.pendingAssets??[]);
+  const [primaryImageId,setPrimaryImageId]=useState<number|null>(restored?.primaryImageId??null);
+  const [primaryPendingKey,setPrimaryPendingKey]=useState<string|null>(pendingFiles.find(f=>f.key===restored?.primaryPendingKey)?.key??null);
+  const [primaryAssetKey,setPrimaryAssetKey]=useState<string|null>(restored?.primaryAssetKey??null);
   const [createdProductCode,setCreatedProductCode]=useState<string|null>(null);
+  const [closing,setClosing]=useState(false);
+  const recovery=useProductDraft(username,draft,{
+    type,publisher,brand,authors,genres,bookCategories,removedImageIds,assetPathInput,pendingAssets,
+    primaryImageId,primaryPendingKey,primaryAssetKey
+  },pendingFiles,saving||closing);
   const visibleImages=images.filter(image=>!removedImageIds.includes(image.image_id));
   const previewUrl=productName.trim()?productUrlPreview(productName,createdProductCode||product?.masp||nextCode):"";
   const [pendingFilePreviews,setPendingFilePreviews]=useState<PendingFilePreview[]>([]);
@@ -301,11 +312,11 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
       setLoading(true);
       try{
         const params=new URLSearchParams();
-        if(product?.manxb)params.set("selected_publisher",product.manxb);
-        if(product?.math)params.set("selected_brand",product.math);
-        (product?.selected_book_category_codes||[]).forEach(x=>params.append("selected_book_categories",x));
-        (product?.selected_author_codes||[]).forEach(x=>params.append("selected_author_codes",x));
-        (product?.selected_genre_codes||[]).forEach(x=>params.append("selected_genre_codes",x));
+        if(publisher)params.set("selected_publisher",publisher);
+        if(brand)params.set("selected_brand",brand);
+        bookCategories.forEach(x=>params.append("selected_book_categories",x));
+        authors.forEach(x=>params.append("selected_author_codes",x));
+        genres.forEach(x=>params.append("selected_genre_codes",x));
         const [data,code,imageResult]=await Promise.all([
           apiRequest<Record<string,LookupItem[]>>("/api/v1/products/lookups?"+params.toString()),
           product?Promise.resolve({code:product.masp}):apiRequest<{code:string}>("/api/v1/products/next-code"),
@@ -313,7 +324,10 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         ]);
         if(alive){
           setLookups(data);setNextCode(code.code);setImages(imageResult.items);setMaxImages(imageResult.max_images);
-          setPrimaryImageId(imageResult.items.find(image=>image.is_primary)?.image_id??imageResult.items[0]?.image_id??null);
+          const kept=imageResult.items.filter(image=>!removedImageIds.includes(image.image_id));
+          if(!primaryPendingKey && !primaryAssetKey && !kept.some(image=>image.image_id===primaryImageId))
+            setPrimaryImageId(kept.find(image=>image.is_primary)?.image_id??kept[0]?.image_id??null);
+          setRemovedImageIds(ids=>ids.filter(id=>imageResult.items.some(image=>image.image_id===id)));
         }
       }catch(reason){if(alive)setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu biểu mẫu.");}
       finally{if(alive)setLoading(false);}
@@ -370,9 +384,9 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
       setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
     }
     setError("");
-    const additions=chosen.map((file,index)=>({
-      key:[file.name,file.size,file.lastModified,Date.now(),index].join(":"),
-      file,alt:product?.tensp||file.name.replace(/\.[^.]+$/,""),
+    const additions=chosen.map(file=>({
+      key:productFileKey(),
+      file,alt:product?.tensp||file.name.replace(/\.[^.]+$/,"").slice(0,255),
     }));
     setPendingFiles(old=>[...old,...additions]);
     if(primaryImageId===null&&primaryPendingKey===null&&primaryAssetKey===null&&visibleImages.length===0&&pendingFiles.length===0&&pendingAssets.length===0)
@@ -404,13 +418,14 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
   }
 
   async function submit(e:FormEvent<HTMLFormElement>){
-    e.preventDefault();const form=new FormData(e.currentTarget);const val=(key:string)=>String(form.get(key)||"").trim();
+    e.preventDefault();if(saving||closing)return;
+    const form=new FormData(e.currentTarget);const val=(key:string)=>String(form.get(key)||"").trim();
     const name=val("tensp"),unit=val("dvt"),sale=val("giaban"),vat=val("vat");
     if(!name||!unit||!sale){setError("Vui lòng nhập tên sản phẩm, đơn vị tính và giá bán.");return;}
     if(type==="book"&&!publisher){setError("Vui lòng chọn nhà xuất bản.");return;}
     if(type==="other"&&!brand){setError("Vui lòng chọn thương hiệu.");return;}
     const year=val("namxb");
-    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,short_description:val("short_description")||null,description:val("description")||null,show_online:form.get("show_online")==="on"};
+    const payload:ProductWrite={tensp:name,dvt:unit,giaban:sale,vat:vat||"0",barcode:val("barcode")||null,product_type:type,isbn:val("isbn")||null,namxb:year?Number(year):null,manxb:type==="book"?publisher:null,book_categories:type==="book"?bookCategories:[],authors:type==="book"?authors:[],genres:type==="book"?genres:[],ngaysx:type==="other"?(val("ngaysx")||null):null,math:type==="other"?brand:null,description:val("description")||null,show_online:form.get("show_online")==="on"};
     const packing: Packing = { weight_g: null, length_mm: null, width_mm: null, height_mm: null };
     for (const { name } of measurementFields) {
       const value = val(name);
@@ -423,14 +438,10 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
       setError("Mỗi sản phẩm được quản lý tối đa "+maxImages+" ảnh.");return;
     }
     setSaving(true);setError("");
-    let savedCode=createdProductCode||product?.masp||"";
+    let savedCode="";
     try{
-      if(savedCode){
-        await apiRequest("/api/v1/products/"+encodeURIComponent(savedCode),{method:"PUT",body:JSON.stringify(payload)});
-      }else{
-        const created=await apiRequest<{product_code:string}>("/api/v1/products",{method:"POST",body:JSON.stringify(payload)});
-        savedCode=created.product_code;setCreatedProductCode(savedCode);setNextCode(savedCode);
-      }
+      savedCode=await recovery.save(payload,createdProductCode||product?.masp||"");
+      if(!product){setCreatedProductCode(savedCode);setNextCode(savedCode);}
       // The product is already saved even if an image upload has to be retried.
       savedPacking.current = packing;
 
@@ -466,23 +477,36 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         :"Đã tạo sản phẩm "+savedCode+", bao gồm thông tin và danh sách hình ảnh.");
     }catch(reason){
       if(savedCode){try{await refreshImages(savedCode);}catch{/* Keep the original save error visible. */}}
-      setError(reason instanceof Error?reason.message:"Không thể lưu sản phẩm hoặc ảnh.");
+      const message=reason instanceof Error?reason.message:"Không thể lưu sản phẩm hoặc ảnh.";
+      setError(savedCode?"Đã lưu sản phẩm "+savedCode+". Hãy kiểm tra và lưu lại ảnh. "+message:message);
     }finally{setSaving(false);}
   }
 
-  return <Modal title={isEdit?"Chỉnh sửa sản phẩm "+product.masp:"Thêm sản phẩm mới"} onClose={onClose} wide>
-    {loading?<Loading label="Đang tải mã và dữ liệu tra cứu..."/>:<form className="business-form product-form" onSubmit={submit}>
+  async function close(discard=false){
+    if(saving||closing)return;
+    if(discard && recovery.dirty() && !window.confirm("Bỏ các thay đổi và xóa bản nháp sản phẩm này?"))return;
+    setClosing(true);setError("");
+    try {onClose(await recovery.leave(discard));}
+    catch(reason){
+      setClosing(false);
+      setError("Chưa lưu được bản nháp. "+(reason as Error).message);
+    }
+  }
+  return <Modal title={isEdit?"Chỉnh sửa sản phẩm "+product.masp:"Thêm sản phẩm mới"} onClose={()=>void close()} wide>
+    {loading?<Loading label="Đang tải mã và dữ liệu tra cứu..."/>:<form className="business-form product-form" ref={recovery.form} onInput={recovery.changed} onSubmit={submit}>
       <ErrorMessage message={error}/>
+      {!recovery.committed&&<ErrorMessage message={recovery.warning||draft.warning||""}/>}
+      {!recovery.committed&&!draft.handle&&<small>Nháp chỉ lưu trên trình duyệt này. Khi mở lại, bạn cần chọn lại ảnh từ máy.</small>}
       <div className="form-grid">
         <label>Mã sản phẩm<input value={createdProductCode||product?.masp||nextCode} readOnly/></label>
         <label>Loại sản phẩm<select value={type} disabled={isEdit} onChange={e=>setType(e.target.value as "book"|"other")}><option value="book">Sách</option><option value="other">Sản phẩm khác</option></select></label>
         <label className="span-2">Tên sản phẩm<input name="tensp" value={productName} onChange={event=>setProductName(event.target.value)} maxLength={150} required/></label>
-        <ProductCodeField name="barcode" initial={product?.barcode} disabled={saving}/>
-        <label>Đơn vị tính<input name="dvt" defaultValue={product?.dvt||""} maxLength={30} required/></label>
+        <ProductCodeField name="barcode" initial={fields?.barcode??product?.barcode} disabled={saving} onScan={recovery.changed}/>
+        <label>Đơn vị tính<input name="dvt" defaultValue={fields?.dvt??product?.dvt??""} maxLength={30} required/></label>
         <label>Giá nhập (tự động)<input value={product?money(product.gianhap):"Được tính từ phiếu nhập"} readOnly/></label>
-        <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={product?.giaban??"0"} readOnly={!permissions.can_edit_sale_price} required/></label>
+        <label>Giá bán<input name="giaban" type="number" min="0" step="0.01" defaultValue={(permissions.can_edit_sale_price?fields?.giaban:undefined)??product?.giaban??"0"} readOnly={!permissions.can_edit_sale_price} required/></label>
         <label>Số lượng tồn (tự động)<input value={product?.slton??"0"} readOnly/></label>
-        <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={product?.vat??"0"}/></label>
+        <label>VAT (%)<input name="vat" type="number" min="0" max="100" step="0.01" defaultValue={fields?.vat??product?.vat??"0"}/></label>
       </div>
       <section className="subform-section product-measurements" aria-labelledby="product-measurements-title">
         <h3 id="product-measurements-title">Khối lượng và kích thước</h3>
@@ -492,7 +516,7 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
             <label key={name}>
               {name === "height_mm" && type === "book" ? "Độ dày (mm)" : label}
               <input name={name} type="number" inputMode="numeric" min={1} max={max} step={1}
-                defaultValue={product?.packing?.[name] ?? ""} placeholder="Mặc định"
+                defaultValue={fields?.[name] ?? product?.packing?.[name] ?? ""} placeholder="Mặc định"
                 aria-describedby="product-measurements-hint"
                 onInvalid={event => event.currentTarget.setCustomValidity("Nhập số nguyên từ 1 đến " + max + " hoặc để trống.")}
                 onInput={event => event.currentTarget.setCustomValidity("")}/>
@@ -501,20 +525,19 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         </div>
       </section>
       {type==="book"?<div className="subform-section"><h3>Thông tin sách</h3><div className="form-grid">
-        <ProductCodeField name="isbn" initial={product?.isbn} disabled={saving}/>
-        <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={product?.namxb??""}/></label>
+        <ProductCodeField name="isbn" initial={fields?.isbn??product?.isbn} disabled={saving} onScan={recovery.changed}/>
+        <label>Năm xuất bản<input name="namxb" type="number" min="0" max="9999" step="1" defaultValue={fields?.namxb??product?.namxb??""}/></label>
         <div className="span-2"><LookupSelect label="Nhà xuất bản" items={lookups.publishers||[]} selected={publisher} onChange={setPublisher}/></div>
         <div className="span-2"><LookupChecks label="Danh mục sách (có thể chọn nhiều)" items={lookups.book_categories||[]} selected={bookCategories} onChange={setBookCategories}/></div>
       </div><div className="lookup-grid"><LookupChecks label="Tác giả (có thể chọn nhiều)" items={lookups.authors||[]} selected={authors} onChange={setAuthors}/><LookupChecks label="Thể loại (có thể chọn nhiều)" items={lookups.genres||[]} selected={genres} onChange={setGenres}/></div></div>
-      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={product?.ngaysx?String(product.ngaysx).slice(0,10):localToday()}/></label><LookupSelect label="Thương hiệu" items={lookups.brands||[]} selected={brand} onChange={setBrand}/></div></div>}
+      :<div className="subform-section"><h3>Thông tin sản phẩm khác</h3><div className="form-grid"><label>Ngày sản xuất<input name="ngaysx" type="date" defaultValue={fields?.ngaysx??(product?.ngaysx?String(product.ngaysx).slice(0,10):localToday())}/></label><LookupSelect label="Thương hiệu" items={lookups.brands||[]} selected={brand} onChange={setBrand}/></div></div>}
       <div className="subform-section">
         <h3>Thông tin cửa hàng online</h3>
         <div className="form-grid">
           <label className="span-2">URL sản phẩm (tự động)<input value={previewUrl} readOnly placeholder="Nhập tên sản phẩm để xem URL tự sinh"/></label>
-          <label className="span-2">Mô tả ngắn<textarea name="short_description" rows={3} maxLength={500} defaultValue={product?.short_description||""} placeholder="Mô tả ngắn hiển thị trên danh sách sản phẩm"/></label>
-          <DescriptionEditor label="Mô tả chi tiết" rows={6} maxLength={50000} initial={product?.description}
+          <DescriptionEditor label="Mô tả" rows={6} maxLength={51000} initial={restored?.description??product?.description} onFormat={recovery.changed}
             disabled={saving} placeholder="Nội dung giới thiệu chi tiết trên trang sản phẩm"/>
-          <label className="product-online-toggle"><input type="checkbox" name="show_online" defaultChecked={product?.show_online??false}/> Hiển thị sản phẩm trên cửa hàng online</label>
+          <label className="product-online-toggle"><input type="checkbox" name="show_online" defaultChecked={fields?fields.show_online==="on":product?.show_online??false}/> Hiển thị sản phẩm trên cửa hàng online</label>
         </div>
       </div>
       <div className="subform-section">
@@ -559,15 +582,25 @@ function ProductForm({product,permissions,onClose,onSaved}:{product:Product|null
         </div>
         {removedImageIds.length>0&&<small className="product-image-delete-note">{removedImageIds.length} ảnh đã chọn bỏ; thao tác sẽ được áp dụng khi lưu sản phẩm.</small>}
       </div>
-      <div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Hủy</button><button className="primary-button" disabled={saving}>{saving?"Đang lưu...":(isEdit||createdProductCode)?"Lưu thay đổi":"Thêm sản phẩm"}</button></div>
+      <div className="modal-actions">
+        {!recovery.committed&&<button type="button" className="text-button" disabled={saving||closing} onClick={()=>void close(true)}>Hủy</button>}
+        <button type="button" className="secondary-button" disabled={saving||closing} onClick={()=>void close()}>
+          {closing?"Đang đóng…":recovery.committed?"Đóng":"Lưu nháp"}
+        </button>
+        <button className="primary-button" disabled={saving||closing}>
+          {saving?"Đang lưu...":(isEdit||createdProductCode)?"Lưu thay đổi":"Thêm sản phẩm"}
+        </button>
+      </div>
     </form>}
   </Modal>;
 }
 
-export function ProductsPage({ initialCode }: { initialCode?: string }) {
+export function ProductsPage({ initialCode, username }: { initialCode?: string; username:string }) {
   const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
   const [keyword,setKeyword]=usePersistentState("bookhub.pageState.products.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.products.query","");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
-  const [formOpen,setFormOpen]=useState(false);const [editing,setEditing]=useState<Product|null>(null);const [detail,setDetail]=useState<Product|null>(null);
+  const [draft,setDraft]=useState<ProductDraft|null>(null);
+  const [recovering,setRecovering]=useState(false);
+  const [detail,setDetail]=useState<Product|null>(null);
   const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");
   const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
   const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
@@ -608,9 +641,16 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       setDetail({...result.item,images:imageResult.items});setPermissions(result.permissions);
     }catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết sản phẩm.");}
   }
-  async function openEdit(code:string){
-    setError("");try{const result=await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code)+"/edit");setEditing(result.item);setFormOpen(true);setDetail(null);setPermissions(result.permissions);}
-    catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải sản phẩm để sửa.");}
+  async function openForm(code?:string){
+    if(busy)return;
+    setBusy(true);setError("");setNotice("");
+    try{
+      const result=code?await apiRequest<{item:Product;permissions:ProductPermissions}>("/api/v1/products/"+encodeURIComponent(code)+"/edit"):null;
+      setDraft(await startProduct(result?.item??null));
+      if(result)setPermissions(result.permissions);
+      setDetail(null);
+    }catch(reason){setError(reason instanceof Error?reason.message:"Không thể mở biểu mẫu sản phẩm.");}
+    finally{setBusy(false);}
   }
   async function remove(){
     if(!confirmDelete)return;setBusy(true);setError("");setNotice("");
@@ -620,8 +660,11 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
   }
   return <section className="business-page">
     <div className="business-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
-      {permissions.can_add&&<button className="primary-button action-button" onClick={()=>{setEditing(null);setFormOpen(true);}}><Plus size={16}/>Thêm sản phẩm</button>}
-      {(permissions.can_add||permissions.can_edit)&&<JoinScanner scope="products"/>}
+      {permissions.can_add&&<button className="primary-button action-button" disabled={busy} onClick={()=>void openForm()}><Plus size={16}/>Thêm sản phẩm</button>}
+      {(permissions.can_add||permissions.can_edit)&&<>
+        <button className="secondary-button action-button" disabled={busy} onClick={()=>{setNotice("");setRecovering(true);}}><FileClock size={16}/>Bản nháp</button>
+        <JoinScanner scope="products"/>
+      </>}
       <button className="secondary-button action-button" onClick={()=>void load(query)}><RefreshCw size={15}/>Làm mới</button>
     </div></div>
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên…" aria-label="Tìm sản phẩm" title="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu"/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
@@ -647,7 +690,7 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
     </tr></thead><tbody>
       {sortedProducts.map(item=><tr key={item.masp} onClick={()=>void openDetail(item.masp)} className="interactive-row"><td><img className="product-list-image" src={productImageUrl(item)} alt={item.tensp} loading="lazy" onError={handleProductImageError}/></td>
         <td className="code-cell">{item.masp}</td>
-        <td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.short_description&&<small className="product-short-description">{item.short_description}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td>
+        <td className="product-name-cell"><button className="table-link" onClick={event=>{event.stopPropagation();void openDetail(item.masp);}}>{item.tensp}</button>{item.description&&<small className="product-short-description">{descriptionExcerpt(item.description)}</small>}<small className="product-visibility-status">{item.show_online?"Đang hiển thị online":"Đang ẩn khỏi cửa hàng"}</small></td>
         <td data-label="Loại sản phẩm">{item.loai}</td>
         <td data-label="Đơn vị tính">{item.dvt}</td>
         <td className="number-cell" data-label="Giá nhập">{money(item.gianhap)}</td>
@@ -660,7 +703,15 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       </tr>)}
       {!items.length&&<tr><td colSpan={12} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
     </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
-    {formOpen&&<ProductForm product={editing} permissions={permissions} onClose={()=>{setFormOpen(false);setEditing(null);}} onSaved={message=>{setFormOpen(false);setEditing(null);setNotice(message);void load(query);}}/>}
+    {recovering&&<ProductRecovery username={username} close={()=>setRecovering(false)}
+      resume={(restored,rights)=>{setRecovering(false);setPermissions(rights);setDraft(restored);}}/>}
+    {draft&&<ProductForm username={username} draft={draft} permissions={permissions}
+      onClose={parked=>{
+        setDraft(null);
+        if(parked)setNotice(parked==="server"?"Đã lưu nháp sản phẩm. Mở lại trong Bản nháp.":
+          "Đã lưu nháp trên trình duyệt này. Nếu có ảnh từ máy, hãy chọn lại khi mở nháp.");
+      }}
+      onSaved={message=>{setDraft(null);setNotice(message);void load(query);}}/>}
     {detail&&<Modal title="Chi tiết sản phẩm" onClose={()=>setDetail(null)} wide><ErrorMessage message={error} onClose={()=>setError("")}/><div className="detail-content">
       <div className="product-detail-gallery">
         {(detail.images?.length?detail.images:[{image_id:0,image_url:productImageUrl(detail),alt:detail.tensp,is_primary:true,sort_order:0}]).map(image=><div className={"product-detail-gallery-item"+(image.is_primary?" product-detail-gallery-primary":"")} key={image.image_id||image.image_url}>
@@ -671,12 +722,12 @@ export function ProductsPage({ initialCode }: { initialCode?: string }) {
       <div className="detail-grid">
       {([["Mã sản phẩm",detail.masp],["Tên sản phẩm",detail.tensp],["Loại sản phẩm",detail.loai],["Mã vạch",detail.barcode||"—"],["Đơn vị tính",detail.dvt],["Giá nhập",money(detail.gianhap)],["Giá bán",money(detail.giaban)],["Số lượng tồn",String(detail.slton)],["VAT (%)",money(detail.vat)],
         ["Khối lượng (g)", String(detail.packing?.weight_g ?? "Mặc định")],
-        ["Dài × rộng × cao (mm)", productSize(detail.packing)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([[ "URL cửa hàng",detail.url||"—"],["Mô tả ngắn",detail.short_description||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+        ["Dài × rộng × cao (mm)", productSize(detail.packing)]] as string[][]).concat(detail.loai==="Sách"?[["ISBN",detail.isbn||"—"],["Năm xuất bản",String(detail.namxb??"—")],["Nhà xuất bản",detail.ten_nxb||"—"],["Tác giả",(detail.authors||[]).join(", ")||"—"],["Thể loại",(detail.genres||[]).join(", ")||"—"]]:[["Ngày sản xuất",detail.ngaysx?String(detail.ngaysx).slice(0,10):"—"],["Thương hiệu",detail.brand_name||"—"],["Xuất xứ",detail.brand_origin||"—"]]).concat([[ "URL cửa hàng",detail.url||"—"],["Hiển thị online",detail.show_online?"Có":"Không"],["Cập nhật web",detail.web_updated_at?String(detail.web_updated_at).slice(0,19):"—"]]).map(([label,value])=><div className="detail-field" key={label}><span>{label}</span><strong>{value}</strong></div>)}
       <div className="detail-field description-detail">
-        <span>Mô tả chi tiết</span>
+        <span>Mô tả</span>
         <Description text={detail.description || "—"}/>
       </div>
-    </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" onClick={()=>void openEdit(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
+    </div><div className="modal-actions">{permissions.can_edit&&<button className="secondary-button" disabled={busy} onClick={()=>void openForm(detail.masp)}><Pencil size={15}/>Chỉnh sửa</button>}{permissions.can_delete&&<button className="danger-button" onClick={()=>setConfirmDelete(detail)}><Trash2 size={15}/>Xóa sản phẩm</button>}<button className="secondary-button" onClick={()=>setDetail(null)}>Đóng</button></div></div></Modal>}
     {confirmDelete&&<Modal title="Xác nhận xóa sản phẩm" onClose={()=>setConfirmDelete(null)}><div className="confirm-content"><ErrorMessage message={error} onClose={()=>setError("")}/><p>Bạn có chắc muốn xóa <strong>{confirmDelete.masp} – {confirmDelete.tensp}</strong>?</p><p>Sản phẩm sẽ được đánh dấu xóa mềm. Nếu sản phẩm còn tồn kho, SQL Server sẽ từ chối thao tác.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirmDelete(null)}>Hủy</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?"Đang xử lý...":"Xóa sản phẩm"}</button></div></div></Modal>}
   </section>;
 }

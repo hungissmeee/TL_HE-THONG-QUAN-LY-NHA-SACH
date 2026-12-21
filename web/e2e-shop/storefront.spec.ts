@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const product={product_code:"SP000001",name:"Sách kiểm thử Lạc Việt",url:"/products/sach-kiem-thu-lac-viet-sp000001",
-  short_description:"Mô tả ngắn",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",
+  description:"Mô tả chi tiết",price:150000,vat:0,stock_quantity:8,image_url:null,publisher:"NXB thử nghiệm",
   authors:"Tác giả thử nghiệm",unit:"Cuốn",product_type:"Sách",brand:null,brand_origin:null,manufactured_at:null};
 const detail={...product,description:"Mô tả chi tiết",isbn:"9786040000001",publication_year:2026,
   authors:["Tác giả thử nghiệm"],genres:["Công nghệ"],images:[]};

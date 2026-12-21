@@ -3,8 +3,8 @@ import { Camera, Smartphone } from "lucide-react";
 import { InvoiceCamera } from "./InvoiceCamera";
 import { ScanDialog, ScanReceiver, type ScanResult } from "./ScanLink";
 
-export function ProductCodeField({name,initial,disabled}:{
-  name:"barcode"|"isbn";initial?:string|null;disabled:boolean;
+export function ProductCodeField({name,initial,disabled,onScan}:{
+  name:"barcode"|"isbn";initial?:string|null;disabled:boolean;onScan?:()=>void;
 }) {
   const id=useId();
   const [value,setValue]=useState(initial??"");
@@ -22,6 +22,7 @@ export function ProductCodeField({name,initial,disabled}:{
     setError(issue);
     if(issue)return {error:true,text:issue};
     setValue(code);
+    onScan?.();
     return {error:false,text:label+" · "+code};
   }
   function close(){setMode(null);setError("");}

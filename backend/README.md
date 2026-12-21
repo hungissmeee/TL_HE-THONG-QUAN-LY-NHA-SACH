@@ -258,6 +258,14 @@ Xem [thao tác quét mã](../web/README.md#quét-mã-khi-nhập-kho). Các phiê
 - **Mở lại** nạp lại danh mục và nhà cung cấp, giữ đơn giá nhập và VAT đã điền. Chỉ một máy nhận được quyền mở lại. Nháp hết hạn sau 24 giờ, tối đa 20 nháp mỗi tài khoản. Nếu không tạo được phiên nháp lúc mở phiếu, trình duyệt có thể lưu nháp cục bộ khi đóng phiếu. Nháp cục bộ mất khi đăng xuất hoặc hết phiên đăng nhập.
 - `POST /api/v1/import-drafts/{handle}/save` gọi lại nghiệp vụ lập phiếu hiện có. Gửi lại sau khi lưu thành công trong cùng phiên sẽ trả về mã phiếu đã tạo. Nếu mất kết nối khi lập phiếu, kiểm tra danh sách phiếu trước khi tạo lại. Sửa chứng từ đã ghi kho vẫn dùng các API sửa phiếu hiện có.
 
+## Khôi phục biểu mẫu sản phẩm
+
+`/api/v1/product-drafts` dùng chung cách quản lý phiên với phiếu nhập. Dùng một tiến trình API. Mỗi tài khoản có tối đa 5 biểu mẫu sản phẩm đang mở và 20 nháp được giữ trong 24 giờ sau khi đóng. Sau 30 phút không nhận cập nhật, máy chủ chuyển biểu mẫu có nội dung thành nháp. Khởi động lại API sẽ mất các nháp máy chủ.
+
+- Tạo phiên bằng `POST` với `product_code` cho bản sửa hoặc `null` cho bản mới. Máy chủ kiểm tra quyền theo thao tác. Mỗi lần mở lại cấp một mã phiên mới và tải lại sản phẩm gốc nếu đang sửa.
+- `/change` và `/leave` nhận số phiên bản cùng nội dung có thể chưa hoàn chỉnh. `/files/{key}` giữ ảnh tạm riêng theo phiên, tối đa 20 tệp JPEG, PNG hoặc WebP, 5 MB mỗi tệp. Khi bỏ ảnh, xóa nháp, nháp hết hạn hoặc lưu sản phẩm, máy chủ đóng tệp tạm.
+- Chỉ `/{handle}/save` ghi sản phẩm qua nghiệp vụ hiện có. Trường `description` tương ứng với `SAN_PHAM.MO_TA`. [Nâng cấp cơ sở dữ liệu cũ](../docs/ONLINE_DATABASE_SETUP.md#gộp-mô-tả-trên-cơ-sở-dữ-liệu-đang-dùng) trước khi bật phiên bản API này. Gửi lại yêu cầu lưu thành công trong cùng phiên trả về mã đã lưu. Ảnh được ghi riêng sau khi có mã.
+
 ## Chat hỗ trợ toàn hệ thống
 
 Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quản lý và Admin có quyền `chat` để vào **Bán hàng → Tin nhắn khách hàng**. Mọi thao tác ghi dùng CSRF của ứng dụng tương ứng.

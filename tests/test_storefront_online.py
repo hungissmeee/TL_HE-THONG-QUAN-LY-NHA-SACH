@@ -799,7 +799,7 @@ class _FakeProductDetailCursor:
 
     def fetchone(self):
         return (
-            "SP002", "Bộ bút màu", "Mô tả ngắn",
+            "SP002", "Bộ bút màu",
             "Mô tả chi tiết", "Hộp", 85000, 0, 12,
             None, None, None, None, "Lạc Việt", "Việt Nam", "Sản phẩm khác",
         )

@@ -732,8 +732,109 @@ test("purchase receipt creation uses POS cart and supplier summary layout", asyn
   });
 });
 
+test("product draft restores formatted copy and a private photo, then retries images without creating twice", async ({page})=>{
+  await mockManagerSession(page);
+  const permissions={can_add:true,can_edit:true,can_delete:true,can_edit_sale_price:true};
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b3sAAAAASUVORK5CYII=", "base64");
+  let nextCode="SP001", parked=false, uploaded="", saved=0, updates=0, photos=0;
+  let contents:Record<string,unknown>|null=null;
+  await page.route("**/api/v1/products**",async route=>{
+    const request=route.request(), path=new URL(request.url()).pathname;
+    if(path.endsWith("/permissions"))return route.fulfill({json:permissions});
+    if(path.endsWith("/lookups"))return route.fulfill({json:{publishers:[{code:"NXB1",name:"Kim Đồng"}]}});
+    if(path.endsWith("/next-code"))return route.fulfill({json:{code:nextCode}});
+    if(path.endsWith("/SP002/images")&&request.method()==="POST"){
+      photos++;
+      expect(request.postDataBuffer()?.includes(png)).toBe(true);
+      return route.fulfill(photos===1?{status:503,json:{detail:"Lỗi tải ảnh"}}:{json:{}});
+    }
+    if(path.endsWith("/SP002")&&request.method()==="PUT"){
+      updates++;
+      return route.fulfill({json:{product_code:"SP002"}});
+    }
+    expect(request.method()).toBe("GET");
+    return route.fulfill({json:{items:[],max_images:20}});
+  });
+  await page.route("**/api/v1/product-drafts**",async route=>{
+    const request=route.request(), path=new URL(request.url()).pathname.slice("/api/v1/product-drafts".length);
+    if(!path && request.method()==="GET")return route.fulfill({json:{items:parked?
+      [{id:"token",updated_at:new Date().toISOString(),product:"Thêm mới · Truyện nhỏ",quantity:1}]:[]}});
+    if(!path)return route.fulfill({json:{handle:"first"}});
+    if(path.includes("/files/")){
+      if(request.method()==="POST"){
+        expect(request.postDataBuffer()?.includes(png)).toBe(true);
+        uploaded=path.split("/").pop()!;
+        return route.fulfill({json:{}});
+      }
+      expect(path).toBe("/resumed/files/"+uploaded);
+      return route.fulfill({body:png,contentType:"application/octet-stream"});
+    }
+    if(path==="/token/resume"){
+      expect(parked).toBe(true);
+      parked=false;
+      return route.fulfill({json:{handle:"resumed",item:null,permissions,contents,uploaded:[uploaded]}});
+    }
+    if(path==="/resumed/save"){
+      saved++;
+      expect(request.postDataJSON()).toMatchObject({tensp:"Truyện nhỏ",description:"**Chữ đậm**",manxb:"NXB1",show_online:true});
+      return route.fulfill({json:{product_code:"SP002",created:true}});
+    }
+    if(path.endsWith("/change")||path.endsWith("/leave")){
+      contents=request.postDataJSON().contents;
+      if(path.endsWith("/leave"))parked=!!contents;
+      return route.fulfill({json:{parked,uploaded:uploaded?[uploaded]:[]}});
+    }
+    throw new Error("Unexpected draft path "+path);
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  const form=page.getByRole("dialog",{name:"Thêm sản phẩm mới"});
+  const drafts=page.getByRole("button",{name:"Bản nháp",exact:true});
+  await page.getByRole("button",{name:"Thêm sản phẩm"}).click();
+  await expect(form.getByLabel("Mã sản phẩm")).toHaveValue("SP001");
+  await form.getByRole("button",{name:"Đóng",exact:true}).click();
+  await expect(form).toHaveCount(0);
+  expect(parked).toBe(false);
+  await page.getByRole("button",{name:"Thêm sản phẩm"}).click();
+  await form.getByLabel("Tên sản phẩm").fill("Truyện nhỏ");
+  await form.getByLabel("Đơn vị tính").fill("Quyển");
+  await form.getByLabel("Giá bán").fill("99000");
+  await form.getByRole("combobox",{name:"Nhà xuất bản"}).fill("Kim");
+  await form.getByRole("option",{name:/Kim Đồng/}).click();
+  await expect(form.getByLabel("Mô tả ngắn")).toHaveCount(0);
+  const description=form.getByLabel("Mô tả",{exact:true});
+  await description.fill("Chữ đậm");
+  await description.selectText();
+  await form.getByRole("button",{name:"In đậm",exact:true}).click();
+  await form.getByLabel("Hiển thị sản phẩm trên cửa hàng online").check();
+  await form.getByLabel("Chọn nhiều ảnh từ máy tính").setInputFiles({name:"bia.png",mimeType:"image/png",buffer:png});
+  await form.getByLabel("Mô tả ảnh").fill("Ảnh bìa");
+  await form.getByRole("button",{name:"Lưu nháp"}).click();
+  await expect(form).toHaveCount(0);
+  expect(uploaded).not.toBe("");
+  expect(parked).toBe(true);
+  expect(saved+photos+updates).toBe(0);
+  nextCode="SP002";
+  await drafts.click();
+  await page.getByRole("button",{name:"Mở lại"}).click();
+  await expect(form.getByLabel("Mã sản phẩm")).toHaveValue("SP002");
+  await expect(description).toHaveValue("**Chữ đậm**");
+  await expect(form.getByLabel("Mô tả ảnh")).toHaveValue("Ảnh bìa");
+  await expect(form.getByText("Ảnh đại diện",{exact:true})).toBeVisible();
+  await form.getByRole("button",{name:"Thêm sản phẩm",exact:true}).click();
+  await expect(form.getByRole("alert")).toContainText("Lỗi tải ảnh");
+  await form.getByRole("button",{name:"Lưu thay đổi"}).click();
+  await expect(form).toHaveCount(0);
+  expect([saved,updates,photos]).toEqual([1,1,2]);
+  await drafts.click();
+  await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
+});
+
 test("product creation completes lookup, validation and save flow", async ({ page }) => {
   await mockManagerSession(page);
+  await page.route("**/api/v1/product-drafts",route=>route.fulfill(
+    route.request().method()==="GET"?{json:{items:[]}}:{status:503,json:{detail:"Tạm ngưng đồng bộ"}}
+  ));
   let submitted: Record<string, unknown> | null = null;
   const edits: Record<string, unknown>[] = [];
   let created = false;
@@ -744,7 +845,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     masp: "SP000777", tensp: "Sách kiểm thử", loai: "Sách", dvt: "Quyển",
     gianhap: 0, giaban: 25000, slton: 0, vat: 0, barcode: "8930000000777",
     isbn: null, namxb: null, manxb: "NXB001",
-    ngaysx: null, math: null, slug: "sach-kiem-thu", short_description: null,
+    ngaysx: null, math: null, slug: "sach-kiem-thu",
     description: null as string | null, show_online: false, authors: [], genres: [],
     packing: null as Record<string, number | null> | null,
     selected_author_codes: [], selected_genre_codes: [], selected_book_category_codes: ["DMS001"], ten_nxb: "NXB Thử nghiệm",
@@ -867,7 +968,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await categoryField.getByRole("checkbox").check();
   await expect(categoryField.getByRole("checkbox")).toBeChecked();
 
-  const description = dialog.getByLabel("Mô tả chi tiết", {exact:true});
+  const description = dialog.getByLabel("Mô tả", {exact:true});
   await description.fill("Bản đặc biệt");
   await description.selectText();
   await dialog.getByRole("button", {name:"In đậm", exact:true}).click();
@@ -887,6 +988,17 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   const source = "**Bản đặc biệt**\n++ISBN++";
   await expect(description).toHaveValue(source);
   expect(submitted).toBeNull();
+
+  await page.reload();
+  const recover=page.getByRole("button",{name:"Bản nháp",exact:true});
+  await recover.click();
+  await expect(page.getByText("Thêm mới · Sách kiểm thử")).toBeVisible();
+  await page.getByRole("button",{name:"Mở lại"}).click();
+  await expect(description).toHaveValue(source);
+  await expect(weight).toHaveValue("243");
+  await expect(publisher).toHaveValue("NXB Thử nghiệm");
+  await expect(categoryField.getByRole("checkbox")).toBeChecked();
+  await useIsbnCamera(page);
 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/b3sAAAAASUVORK5CYII=", "base64");
   const imageInput = dialog.getByLabel("Chọn nhiều ảnh từ máy tính");
@@ -925,6 +1037,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
     authors: [],
     genres: [],
   });
+  expect(submitted).not.toHaveProperty("short_description");
   expect(imageUploads.map(item => item.filename)).toEqual(["cover-side.png", "cover-back.png"]);
   expect(imageUploads.map(item => item.isPrimary)).toEqual([true, false]);
   expect(savedImages).toHaveLength(2);
@@ -939,7 +1052,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(detailDialog.getByText("210 × 150 × 12")).toBeVisible();
   await detailDialog.getByRole("button", { name: "Chỉnh sửa" }).click();
   const editDialog = page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" });
-  await expect(editDialog.getByLabel("Mô tả chi tiết", {exact:true})).toHaveValue(source);
+  await expect(editDialog.getByLabel("Mô tả", {exact:true})).toHaveValue(source);
   await editDialog.getByRole("button",{name:"Quét mã vạch bằng camera"}).click();
   await expect(editDialog.getByRole("textbox",{name:"Mã vạch",exact:true})).toHaveValue("9780306406157");
   await expect(editDialog.getByLabel("Khối lượng (g)")).toHaveValue("243");
@@ -948,6 +1061,13 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await expect(editDialog.getByLabel("Độ dày (mm)")).toHaveValue("12");
   await expect(editDialog.locator(".product-image-card")).toHaveCount(2);
   await editDialog.locator(".product-image-card").first().getByRole("button", { name: "Bỏ ảnh" }).click();
+  await expect(editDialog.locator(".product-image-card")).toHaveCount(1);
+  await editDialog.getByRole("button", { name: "Đóng", exact:true }).click();
+  await recover.click();
+  await expect(page.getByText("Sửa SP000777 · Sách kiểm thử")).toBeVisible();
+  expect(edits).toHaveLength(0);
+  expect(imageDeletes).toHaveLength(0);
+  await page.getByRole("button",{name:"Mở lại"}).click();
   await expect(editDialog.locator(".product-image-card")).toHaveCount(1);
   await editDialog.getByRole("button", { name: "Lưu thay đổi" }).click();
   await expect(page.getByRole("dialog", { name: "Chỉnh sửa sản phẩm SP000777" })).toHaveCount(0);
