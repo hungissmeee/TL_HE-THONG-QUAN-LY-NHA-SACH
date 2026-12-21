@@ -80,6 +80,8 @@ Kiểm tra lại giá, khuyến mãi và tiền khách đưa trước khi thanh 
 
 ### Quét mã vạch tại quầy
 
+Khi dùng **Camera** hoặc **Máy quét** trên hóa đơn và phiếu nhập, thiết bị quét phát một tiếng bíp ngắn sau khi thêm hàng thành công. Quét bằng camera vào ô Mã vạch hoặc ISBN cũng phát tiếng bíp khi điền được mã. Điện thoại ghép thiết bị chờ máy nhận xác nhận rồi mới phát âm thanh. Nếu thiết bị tắt tiếng hoặc trình duyệt chặn âm thanh, hãy xem kết quả trên màn hình.
+
 Để quét bằng điện thoại cho hóa đơn trên máy tính, đăng nhập cùng tài khoản nhân viên trên hai máy. Mở **Hóa đơn → Tạo hóa đơn** trên máy tính, sau đó bấm **Hóa đơn → Ghép thiết bị** trên điện thoại. Nếu có nhiều hóa đơn đang chờ, chọn số phiên hiển thị trên máy tính. Cả hai máy đều có thể chỉnh giỏ hàng và thanh toán. Xem [cách ngắt và ghép lại](../backend/README.md#nhập-một-hóa-đơn-trên-hai-thiết-bị).
 
 Trong **Bán hàng → Hóa đơn → Tạo hóa đơn**, chọn cách thêm sản phẩm.

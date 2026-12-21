@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Camera, Link2, MonitorSmartphone, ScanBarcode, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { InvoiceCamera } from "./InvoiceCamera";
+import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
 import "./invoice-scanner.css";
 
 type Scope = "imports" | "products";
@@ -147,12 +148,14 @@ function Phone({scope,link,close}:{scope:Scope;link:Link;close:()=>void}) {
   const done=link.target!=="receipt" && result && !result.error;
   async function send(raw:string,upc=false) {
     if(!online || busy || !raw.trim() || done)return;
+    if(!camera)prepareScanSound();
     setBusy(true);
     setCode("");
     setResult(null);
     try {
       const reply=await post<ScanResult>(url+"/scan",{code:raw.trim(),upc});
       setResult(reply);
+      if(reply.error===false)beepOnScanSuccess();
     } catch (error) {
       setResult({error:true,text:(error as Error).message});
     } finally {setBusy(false);}
@@ -163,7 +166,7 @@ function Phone({scope,link,close}:{scope:Scope;link:Link;close:()=>void}) {
       <p>Đã ghép thiết bị. Mã quét sẽ được gửi đến máy đang mở {link.target==="receipt"?"phiếu nhập":"ô "+labels[link.target]}.</p>
       <div className="invoice-input-modes">
         <button type="button" aria-pressed={!camera} disabled={busy} onClick={()=>setCamera(false)}><ScanBarcode size={17}/>Máy quét</button>
-        <button type="button" aria-pressed={camera} disabled={busy} onClick={()=>setCamera(true)}><Camera size={17}/>Camera</button>
+        <button type="button" aria-pressed={camera} disabled={busy} onClick={()=>{prepareScanSound();setCamera(true);}}><Camera size={17}/>Camera</button>
       </div>
       {camera ? <InvoiceCamera onRead={send} close={()=>setCamera(false)} clearFeedback={()=>setResult(null)}
         waiting={busy} backLabel="Đóng camera"/> :

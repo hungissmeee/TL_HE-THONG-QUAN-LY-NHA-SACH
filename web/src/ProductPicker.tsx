@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, CircleAlert, ScanBarcode, Search } from "lucide-react";
 import { InvoiceCamera } from "./InvoiceCamera";
+import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
 import { ScanReceiver, type ScanResult } from "./ScanLink";
 import "./invoice-scanner.css";
 
@@ -54,6 +55,7 @@ export function ProductPicker({products, cart, saving, add, purpose="sale"}: {
   }, [query, mode, products]);
 
   const choose = useCallback((next: Mode) => {
+    if (next !== "search") prepareScanSound();
     if (next === "camera" && mode === "camera") return;
     setFeedback(null);
     setQuery("");
@@ -109,6 +111,8 @@ export function ProductPicker({products, cart, saving, add, purpose="sale"}: {
       ? " · Trong phiếu " + quantity + (price>0 ? " · Giá nhập " + money.format(price) : " · Cần nhập đơn giá")
       : " · Đã thêm 1 × " + money.format(price) + " · Trong giỏ " + quantity);
     setFeedback(!remote && mode === "search" ? null : {error:false,line:{code:product.masp,quantity},text});
+    // For a paired receipt the phone beeps once it receives the reply.
+    if (!remote && mode !== "search") beepOnScanSuccess();
     return {error:false,text};
   }
 

@@ -515,6 +515,19 @@ async function checkQuantityControls(workspace: import("@playwright/test").Locat
   }
 }
 
+// Count completed Web Audio tones without replacing actual sound generation.
+async function listenForBeeps(page:import("@playwright/test").Page) {
+  await page.evaluate(()=>{
+    const create=AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator=function(){
+      const tone=create.call(this);
+      tone.addEventListener("ended",()=>performance.mark("scan-tone"));
+      return tone;
+    };
+  });
+  return ()=>page.evaluate(()=>performance.getEntriesByName("scan-tone").length);
+}
+
 async function useIsbnCamera(page:import("@playwright/test").Page) {
   await page.evaluate(bars=>{
     navigator.mediaDevices.getUserMedia=async ()=>{
@@ -628,11 +641,13 @@ test("paired receipt camera sends consecutive barcodes and stops when the phone 
   await page.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
   await page.getByRole("button",{name:"Ghép thiết bị",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"Phiếu nhập · Phiên 1"});
+  const beeps=await listenForBeeps(page);
   await useIsbnCamera(page);
   await dialog.getByRole("button",{name:"Camera",exact:true}).click();
   await expect(dialog.getByText("Đã nhận 9780306406157")).toBeVisible();
   await showSecondBook(page);
   await expect(dialog.getByText("Đã nhận 9786041273955")).toBeVisible();
+  await expect.poll(beeps).toBe(2);
   expect(sent).toEqual(["9780306406157","9786041273955"]);
   await dialog.getByRole("button",{name:"Quay lại"}).click();
   await expect.poll(()=>page.evaluate(()=>(window as Window & {testStream?:MediaStream}).testStream?.active)).toBe(false);
@@ -1064,6 +1079,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await page.getByRole("button", { name: "Thêm sản phẩm" }).click();
   const dialog = page.getByRole("dialog", { name: "Thêm sản phẩm mới" });
   await expect(dialog.getByLabel("Mã sản phẩm")).toHaveValue("SP000777");
+  const beeps=await listenForBeeps(page);
   await useIsbnCamera(page);
   const barcode=dialog.getByRole("textbox",{name:"Mã vạch",exact:true});
   await barcode.fill("00001234");
@@ -1071,6 +1087,7 @@ test("product creation completes lookup, validation and save flow", async ({ pag
   await dialog.getByRole("button",{name:"Quét ISBN bằng camera"}).click();
   await expect(dialog.getByRole("textbox",{name:"ISBN",exact:true})).toHaveValue("9780306406157");
   await expect(barcode).toHaveValue("00001234");
+  await expect.poll(beeps).toBe(1);
   expect(submitted).toBeNull();
   expect(await page.evaluate(()=>(window as Window & {testStream?:MediaStream}).testStream?.active)).toBe(false);
   await dialog.getByLabel("Tên sản phẩm").fill("Sách kiểm thử");
@@ -1495,6 +1512,7 @@ test("invoice pairing explains missing sessions and only offers a choice for mul
 
 test("invoice reader scans exact codes repeatedly without submitting or exceeding stock", async ({page}) => {
   const {pos, saved} = await openScannerInvoice(page);
+  const beeps=await listenForBeeps(page);
   await page.keyboard.press("F2");
   const reader = pos.getByLabel("Quét mã vạch");
   await expect(reader).toBeFocused();
@@ -1511,6 +1529,7 @@ test("invoice reader scans exact codes repeatedly without submitting or exceedin
   await reader.press("Enter");
   await expect(pos.getByRole("alert")).toContainText("nhiều sản phẩm");
   await expect(quantity).toHaveValue("1");
+  await expect.poll(beeps).toBe(1);
   await reader.fill("9780306406157");
   await reader.press("Tab");
   await expect(reader).toBeFocused();
@@ -1528,6 +1547,7 @@ test("invoice reader scans exact codes repeatedly without submitting or exceedin
   await expect(pos.locator(".invoice-cart-table tbody tr")).toHaveCount(1);
   await expect(pos.locator(".invoice-grand-total")).toContainText("108.000");
   await expect(pos.locator(".pos-change-row")).toContainText("12.000");
+  await expect.poll(beeps).toBe(3);
   expect(saved).toEqual([]);
   await pos.getByRole("button",{name:"Lưu hóa đơn"}).click();
   await expect(pos.getByText("Giá bán đã thay đổi.")).toBeVisible();
@@ -1535,8 +1555,24 @@ test("invoice reader scans exact codes repeatedly without submitting or exceedin
     items:[{product_code:"SP01",quantity:3,expected_price:40000,expected_vat:8}]}]);
 });
 
+test("invoice scans still work when the browser blocks audio", async ({page})=>{
+  const {pos}=await openScannerInvoice(page);
+  await page.evaluate(()=>{
+    Object.defineProperty(window,"AudioContext",{value:class {
+      constructor(){throw new DOMException("Blocked","NotAllowedError");}
+    }});
+  });
+  await useIsbnCamera(page);
+  await pos.getByRole("button",{name:"Camera",exact:true}).click();
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("1");
+  await showSecondBook(page);
+  await expect(pos.getByLabel("Số lượng SP04",{exact:true})).toHaveValue("1");
+  await expect(pos.getByRole("alert")).toHaveCount(0);
+});
+
 test("invoice camera counts a held EAN-13 once, stops on close and handles denial", async ({page}) => {
   const {pos,saved} = await openScannerInvoice(page);
+  const beeps=await listenForBeeps(page);
   await page.setViewportSize({width:375,height:812});
   await page.evaluate(bars => {
     let calls = 0;
@@ -1571,6 +1607,7 @@ test("invoice camera counts a held EAN-13 once, stops on close and handles denia
   // Hold the same printed pattern across several complete confirmation windows.
   await page.waitForTimeout(1400);
   await expect(pos.getByRole("spinbutton",{name:"Số lượng SP01"})).toHaveValue("1");
+  expect(await beeps()).toBe(1);
   expect(await trackState()).toBe("live");
   await pos.getByRole("button",{name:"Đóng camera"}).click();
   await expect.poll(trackState).toBe("ended");
@@ -1584,6 +1621,7 @@ test("invoice camera counts a held EAN-13 once, stops on close and handles denia
 
 test("invoice camera accepts the next book automatically after the previous addition settles", async ({page})=>{
   const {pos,saved}=await openScannerInvoice(page);
+  const beeps=await listenForBeeps(page);
   await useIsbnCamera(page);
   const changes:string[]=[];
   let release!:()=>void;
@@ -1599,10 +1637,12 @@ test("invoice camera accepts the next book automatically after the previous addi
   await showSecondBook(page);
   await page.waitForTimeout(850);
   expect(changes).toEqual(["SP01"]);
+  expect(await beeps()).toBe(0);
   release();
   await expect(pos.getByLabel("Số lượng SP04",{exact:true})).toHaveValue("1");
   await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("1");
   expect(changes).toEqual(["SP01","SP04"]);
+  await expect.poll(beeps).toBe(2);
   expect(saved).toEqual([]);
 });
 

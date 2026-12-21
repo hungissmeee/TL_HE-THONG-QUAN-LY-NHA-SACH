@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Camera, Smartphone } from "lucide-react";
 import { InvoiceCamera } from "./InvoiceCamera";
+import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
 import { ScanDialog, ScanReceiver, type ScanResult } from "./ScanLink";
 
 export function ProductCodeField({name,initial,disabled,onScan}:{
@@ -33,12 +34,15 @@ export function ProductCodeField({name,initial,disabled,onScan}:{
         onFocus={event=>event.currentTarget.select()} onChange={event=>setValue(event.target.value)}
         onKeyDown={event=>{if(event.key==="Enter"&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.select();}}}/>
       <button type="button" className="icon-button" title={"Quét "+target+" bằng camera"}
-        aria-label={"Quét "+target+" bằng camera"} disabled={disabled} onClick={()=>setMode("camera")}><Camera size={18}/></button>
+        aria-label={"Quét "+target+" bằng camera"} disabled={disabled}
+        onClick={()=>{prepareScanSound();setMode("camera");}}><Camera size={18}/></button>
       <button type="button" className="icon-button" title={"Dùng điện thoại quét "+target}
         aria-label={"Dùng điện thoại quét "+target} disabled={disabled} onClick={()=>setMode("phone")}><Smartphone size={17}/></button>
     </div>
     {mode&&<ScanDialog title={"Quét "+target} close={close}>
-      {mode==="camera"?<InvoiceCamera onRead={raw=>{if(!read(raw).error)close();}} clearFeedback={()=>setError("")}
+      {mode==="camera"?<InvoiceCamera onRead={raw=>{
+        if(!read(raw).error){beepOnScanSuccess();close();}
+      }} clearFeedback={()=>setError("")}
         close={close} backLabel="Đóng camera"/>:<ScanReceiver target={name} onRead={read} complete={close}/>}
       {error&&<div className="invoice-scan-feedback failed" role="alert">{error}</div>}
     </ScanDialog>}
