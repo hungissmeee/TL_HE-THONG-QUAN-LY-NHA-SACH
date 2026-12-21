@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, CircleAlert, ScanBarcode, Search } from "lucide-react";
 import { InvoiceCamera } from "./InvoiceCamera";
 import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
-import { ScanReceiver, type ScanResult } from "./ScanLink";
+import { ScanReceiver } from "./ScanLink";
+import { productCodes, scanKey as key, type ScanResult } from "./scanCodes";
 import "./invoice-scanner.css";
 
 export type Product={masp:string;tensp:string;dvt:string;price:number|string;stock:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null};
@@ -18,18 +19,13 @@ type Mode = "search" | "reader" | "camera";
 type Feedback = {error: boolean; text: string; line?: {code: string; quantity: number}};
 
 const money = new Intl.NumberFormat("vi-VN", {style:"currency", currency:"VND", maximumFractionDigits:2});
-const key = (value: string) => value.trim().toLocaleLowerCase("vi");
 
 // ISBN có thể được nhập kèm dấu cách hoặc gạch nối. Giữ nguyên các số 0 đầu mã.
 function codeIndex(products: Product[]) {
   const index = new Map<string, Product | null>();
   for (const product of products) {
-    const isbn = product.isbn?.replace(/[\s-]/g, "");
-    for (const value of [product.masp, product.barcode, product.isbn, isbn]) {
-      if (!value?.trim()) continue;
-      const code = key(value);
+    for (const code of productCodes(product)) {
       const prior = index.get(code);
-      // Hai trường cùng mã trên một cuốn sách vẫn chỉ trỏ tới một sản phẩm.
       index.set(code, prior === undefined || prior === product ? product : null);
     }
   }
@@ -113,7 +109,9 @@ export function ProductPicker({products, cart, saving, add, purpose="sale"}: {
     setFeedback(!remote && mode === "search" ? null : {error:false,line:{code:product.masp,quantity},text});
     // For a paired receipt the phone beeps once it receives the reply.
     if (!remote && mode !== "search") beepOnScanSuccess();
-    return {error:false,text};
+    // Chỉ giữ các mã trỏ duy nhất đến sản phẩm vừa thêm.
+    const aliases = productCodes(product).filter(code => index.get(code) === product);
+    return {error:false,text,aliases};
   }
 
   async function resolve(raw: string, upcA = false, remote = false):Promise<ScanResult> {

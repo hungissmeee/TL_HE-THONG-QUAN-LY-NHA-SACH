@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Camera, Link2, MonitorSmartphone, ScanBarcode, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { InvoiceCamera } from "./InvoiceCamera";
+import type { ScanResult } from "./scanCodes";
 import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
 import "./invoice-scanner.css";
 
@@ -12,7 +13,6 @@ type Destination = {target:Target; slot:number};
 type Link = Destination & {handle:string};
 type Choice = Destination & {selection:string};
 type Message = {closed?:boolean; paired?:boolean; id?:number; code?:string; upc?:boolean};
-export type ScanResult = {error:boolean; text:string};
 type Read = (code:string, upc:boolean)=>ScanResult|Promise<ScanResult>;
 
 const labels = {receipt:"Phiếu nhập", barcode:"Mã vạch", isbn:"ISBN"};
@@ -94,7 +94,7 @@ export function ScanReceiver({target,onRead,complete}:{target:Target;onRead:Read
     if(!message.code || !message.id)return;
     const result = await onRead(message.code,!!message.upc);
     try {
-      await post(url+"/reply",{id:message.id,error:result.error,text:result.text});
+      await post(url+"/reply",{id:message.id,error:result.error,text:result.text,aliases:result.aliases});
       setError("");
     } catch {
       setError("Chưa gửi được xác nhận. Kiểm tra mã vừa quét trước khi quét lại.");
@@ -156,6 +156,7 @@ function Phone({scope,link,close}:{scope:Scope;link:Link;close:()=>void}) {
       const reply=await post<ScanResult>(url+"/scan",{code:raw.trim(),upc});
       setResult(reply);
       if(reply.error===false)beepOnScanSuccess();
+      return reply;
     } catch (error) {
       setResult({error:true,text:(error as Error).message});
     } finally {setBusy(false);}

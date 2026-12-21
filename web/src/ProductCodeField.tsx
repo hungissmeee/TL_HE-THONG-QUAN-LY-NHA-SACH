@@ -2,7 +2,8 @@ import { useId, useState } from "react";
 import { Camera, Smartphone } from "lucide-react";
 import { InvoiceCamera } from "./InvoiceCamera";
 import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
-import { ScanDialog, ScanReceiver, type ScanResult } from "./ScanLink";
+import { ScanDialog, ScanReceiver } from "./ScanLink";
+import type { ScanResult } from "./scanCodes";
 
 export function ProductCodeField({name,initial,disabled,onScan}:{
   name:"barcode"|"isbn";initial?:string|null;disabled:boolean;onScan?:()=>void;
@@ -41,7 +42,9 @@ export function ProductCodeField({name,initial,disabled,onScan}:{
     </div>
     {mode&&<ScanDialog title={"Quét "+target} close={close}>
       {mode==="camera"?<InvoiceCamera onRead={raw=>{
-        if(!read(raw).error){beepOnScanSuccess();close();}
+        const result=read(raw);
+        if(!result.error){beepOnScanSuccess();close();}
+        return result;
       }} clearFeedback={()=>setError("")}
         close={close} backLabel="Đóng camera"/>:<ScanReceiver target={name} onRead={read} complete={close}/>}
       {error&&<div className="invoice-scan-feedback failed" role="alert">{error}</div>}

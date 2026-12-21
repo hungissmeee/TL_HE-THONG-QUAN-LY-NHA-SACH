@@ -159,6 +159,23 @@ class ImportAndScanTests(unittest.TestCase):
         self.assertTrue(self.post(IMPORTS+"/"+new_peer+"/leave", headers=self.phone)["left"])
         self.assertIsNone(self.imports.created)
 
+    def test_receipt_only_relays_matching_labels_after_a_successful_scan(self):
+        host = self.post(IMPORTS+"/start", {"target": "receipt"})["handle"]
+        stream = self.listen(host)
+        phone = self.post(IMPORTS+"/join", headers=self.phone)["handle"]
+        self.client.portal.call(anext, stream)  # paired
+        aliases = ["sp01", "0012345678905", "978-0-306-40615-7", "9780306406157"]
+        with ThreadPoolExecutor(1) as pool:
+            for error in (False, True):
+                future = pool.submit(self.post, IMPORTS+"/"+phone+"/scan", {"code": aliases[-1]}, self.phone)
+                event = self.client.portal.call(asyncio.wait_for, anext(stream), 3)
+                scan_id = json.loads(event.removeprefix("data: "))["id"]
+                response = {"id": scan_id, "text": "SP01", "error": error}
+                self.post(IMPORTS+"/"+host+"/reply", {**response, "aliases": aliases + ["extra"]}, status=422)
+                self.post(IMPORTS+"/"+host+"/reply", {**response, "aliases": aliases})
+                result = future.result()
+                self.assertEqual(result.get("aliases"), None if error else aliases)
+
     def test_product_destinations_are_explicit_and_require_write_permission(self):
         for target in ("isbn", "barcode"):
             host = self.post(PRODUCTS+"/start", {"target": target})["handle"]

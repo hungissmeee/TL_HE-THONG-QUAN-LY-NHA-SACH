@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CameraOff, Focus, ScanBarcode, ZoomIn } from "lucide-react";
 import type { cameraControls, Lens } from "./invoiceCameraControls";
+import { scanKey, type ScanResult } from "./scanCodes";
 
 type Camera = ReturnType<typeof cameraControls> & {
   track: MediaStreamTrack;
@@ -10,7 +11,7 @@ type Camera = ReturnType<typeof cameraControls> & {
 
 const scanIntervalMs = 40;
 const confirmationWindowMs = 100;
-const sameCodeClearMs = 700;
+const sameProductClearMs = 700;
 
 function cameraError(error: unknown) {
   if (error instanceof DOMException) {
@@ -22,7 +23,8 @@ function cameraError(error: unknown) {
 }
 
 export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, backLabel="Về tìm kiếm"}: {
-  onRead: (code: string, upcA: boolean) => void | Promise<unknown>; close: () => void; clearFeedback: () => void;
+  onRead: (code: string, upcA: boolean) => ScanResult | Promise<ScanResult | undefined>;
+  close: () => void; clearFeedback: () => void;
   waiting?: boolean; backLabel?: string;
 }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -32,7 +34,7 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
   const [digitalZoom, setDigitalZoom] = useState(1);
   const [notice, setNotice] = useState("");
   const pending = useRef(Promise.resolve());
-  const scan = useRef({busy:false, code:""});
+  const scan = useRef({busy:false, held:new Set<string>(), rejected:""});
   const [phase, setPhase] = useState<"ready"|"processing"|"held">("ready");
   const [attempt, setAttempt] = useState(0);
   const callbacks = useRef({onRead, close, waiting});
@@ -129,19 +131,20 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
           fail(cameraError(cause));
           return;
         }
-        // Giữ mã vừa quét qua các lần lấy nét và đổi zoom. Chỉ cho quét lại
-        // cùng mã sau một khoảng trống, hoặc sau khi đã nhận một mã khác.
+        // Giữ cả mã vạch và ISBN qua các lần lấy nét, đổi zoom hoặc đổi góc.
         if (!result) {
           emptySince ??= started;
-          if (scan.current.code && started - emptySince >= sameCodeClearMs) {
-            scan.current.code = "";
+          if ((scan.current.held.size || scan.current.rejected) && started - emptySince >= sameProductClearMs) {
+            scan.current.held.clear();
+            scan.current.rejected = "";
             setPhase("ready");
           }
           return;
         }
         emptySince = undefined;
-        const code = result.upcA ? "0" + result.code : result.code;
-        if (code === scan.current.code) {
+        const raw = scanKey(result.code);
+        const code = result.upcA ? "0" + raw : raw;
+        if (scan.current.held.has(code) || scan.current.held.has(raw) || code === scan.current.rejected) {
           previous = "";
           return;
         }
@@ -153,10 +156,17 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
         }
         previous = "";
         // Hóa đơn ghép thiết bị và điện thoại có thể phải chờ máy chủ.
-        scan.current = {busy:true, code};
+        scan.current.busy = true;
         setPhase("processing");
         try {
-          await callbacks.current.onRead(result.code, result.upcA);
+          const reply = await callbacks.current.onRead(result.code, result.upcA);
+          if (reply && !reply.error) {
+            scan.current.held = new Set([code, ...(reply.aliases ?? []).map(scanKey)]);
+            scan.current.rejected = "";
+          } else {
+            // Mã lạ hoặc mơ hồ cạnh tem sách không được mở khóa cuốn vừa thêm.
+            scan.current.rejected = code;
+          }
         } catch {
           if (track.readyState === "live") fail("Chưa xác nhận được kết quả. Hãy kiểm tra mã vừa quét trước khi thử lại.");
         } finally {
@@ -176,7 +186,8 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
 
   function retry() {
     clearFeedback();
-    scan.current.code = "";
+    scan.current.held.clear();
+    scan.current.rejected = "";
     setPhase("ready");
     setNotice("");
     setDigitalZoom(1);
@@ -230,7 +241,7 @@ export function InvoiceCamera({onRead, close, clearFeedback, waiting=false, back
       {error ? <button className="primary-button" type="button" disabled={waiting || phase==="processing"} onClick={retry}>
         <ScanBarcode size={16}/>Thử lại
       </button> : <span>{waiting || phase==="processing" ? "Đang chờ xác nhận…" : phase==="held" ?
-        "Đưa mã khác vào khung. Muốn quét lại mã này, đưa mã ra ngoài khoảng 1 giây." :
+        "Đưa sản phẩm khác vào khung. Để quét lại cùng sản phẩm, đưa cả mã vạch và ISBN ra ngoài khoảng 1 giây." :
         tap ? "Chạm vào mã vạch để lấy nét." : manual ?
         "Kéo đến khi thấy rõ từng vạch." : "Đặt mã vạch nằm ngang, trọn trong khung."}</span>}
       <button type="button" className="secondary-button" onClick={close}>{error ? backLabel : "Đóng camera"}</button>

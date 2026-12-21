@@ -60,7 +60,7 @@ Vào **Phiếu nhập → Lập phiếu nhập**. Chọn **Máy quét** (F2) đ�
 
 Để quét từ điện thoại, mở phiếu trên máy tính rồi đăng nhập cùng tài khoản nhân viên trên điện thoại. Chọn **Phiếu nhập → Ghép thiết bị**, chọn đúng số phiên nếu có nhiều phiếu, sau đó bấm **Camera**. Điện thoại gửi mã đến biểu mẫu và hiển thị kết quả. Máy mở phiếu phụ trách chỉnh đơn giá, VAT, nhà cung cấp và lập phiếu. Bấm **Quay lại** trên điện thoại để rời phiên và cho phép ghép lại.
 
-Mỗi lần quét thành công thêm một đơn vị, kể cả khi tồn kho bằng 0. Camera trên máy lập phiếu và điện thoại ghép thiết bị đều sẵn sàng quét tiếp sau khi nhận kết quả. Đưa mã khác vào khung ngay hoặc đưa mã cũ ra ngoài khoảng một giây trước khi quét lại. Quét trùng sản phẩm sẽ giữ giá nhập và VAT đã chỉnh trên dòng đó. Nếu mã khớp nhiều sản phẩm, hãy dùng **Tìm kiếm** để chọn đúng mặt hàng. Kiểm tra giá nhập trước khi lưu, nhất là lần nhập đầu tiên của một sản phẩm.
+Mỗi lần quét thành công thêm một đơn vị, kể cả khi tồn kho bằng 0. Camera trên máy lập phiếu và điện thoại ghép thiết bị đều chỉ tính một cuốn khi đọc xen kẽ mã vạch và ISBN của cùng một sản phẩm. Có thể đưa sản phẩm khác vào ngay. Để thêm một cuốn cùng loại, đưa cả hai mã ra khỏi khung khoảng một giây rồi quét lại. Quét thêm cùng sản phẩm sẽ giữ giá nhập và VAT đã chỉnh trên dòng đó. Nếu mã khớp nhiều sản phẩm, hãy dùng **Tìm kiếm** để chọn đúng mặt hàng. Kiểm tra giá nhập trước khi lưu, nhất là lần nhập đầu tiên của một sản phẩm.
 
 ### Mở lại phiếu nhập đang lập
 
@@ -90,7 +90,7 @@ Trong **Bán hàng → Hóa đơn → Tạo hóa đơn**, chọn cách thêm s�
 - **Camera** ưu tiên camera sau và mở ở mức **2×**. Cho phép truy cập trên HTTPS hoặc localhost. Đặt mã nằm ngang giữa khung, chuyển về **1×** nếu hai đầu mã bị cắt. Khi thiết bị không hỗ trợ zoom, ứng dụng phóng to vùng giữa ảnh. Hình ảnh được xử lý tại thiết bị.
   - Camera kiểm tra mã mỗi 40 ms và cần hai lần đọc khớp trong khoảng 100 ms. Thời gian thực tế còn tùy vào tốc độ lấy nét, xử lý của thiết bị và phản hồi của máy chủ.
   - Nếu camera hỗ trợ, chạm vào mã để lấy nét hoặc chọn **Thủ công** và kéo thanh **Lấy nét** đến khi thấy rõ từng vạch. Chọn **Tự động** để camera tự lấy nét lại. Các điều khiển phụ thuộc vào trình duyệt và thiết bị.
-  - Sau khi nhận kết quả, đưa mã tiếp theo vào khung. Camera vẫn mở và giữ mức zoom, lấy nét đã chọn. Giữ nguyên một mã trong khung chỉ tính một lần. Để thêm một sản phẩm cùng mã, đưa mã ra khỏi khung khoảng một giây rồi quét lại. Khi xong, bấm **Đóng camera**.
+  - Sau khi nhận kết quả, đưa sản phẩm khác vào khung. Camera vẫn mở và giữ mức zoom, lấy nét đã chọn. Khi mã vạch và ISBN cùng trỏ đến một sản phẩm, camera chỉ cộng và bíp một lần dù đọc xen kẽ hai mã. Để thêm một cuốn cùng loại, đưa cả hai mã ra khỏi khung khoảng một giây rồi quét lại. Khi xong, bấm **Đóng camera**.
 - **Tìm kiếm** dùng khi nhãn bị mờ, chưa có mã hoặc cần phân biệt các sản phẩm trùng mã. Nhập tên hoặc mã rồi chọn sản phẩm phù hợp.
 
 Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm với danh sách hàng bán được tại quầy. Kiểm tra các trường này ở **Sản phẩm** nếu quét không ra hàng. Mỗi lần quét thành công thêm một đơn vị và tính lại số tiền, kể cả điều kiện khuyến mãi. Kiểm tra giỏ hàng, nhập **Tiền khách đưa** và chọn **Lưu hóa đơn** để hoàn tất.

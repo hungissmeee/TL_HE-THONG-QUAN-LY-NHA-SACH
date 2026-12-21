@@ -43,6 +43,7 @@ class Reply(Input):
     id: int
     error: bool
     text: str = Field(max_length=400)
+    aliases: list[Annotated[str, Field(min_length=1, max_length=50)]] = Field(default_factory=list, max_length=4)
 
 
 def staff(scope: Scope, context: AuthenticatedContext = Depends(get_authenticated_context, scope="function")):
@@ -237,7 +238,10 @@ async def reply(scope: Scope, handle: str, data: Reply, context: Staff, links: R
     link = links.get(handle, context, scope)
     if handle != link.host or data.id != link.serial or not link.pending or link.pending.done():
         raise HTTPException(409, "Lượt quét đã kết thúc.")
-    link.pending.set_result({"text": data.text, "error": data.error})
+    result = {"text": data.text, "error": data.error}
+    if link.target == "receipt" and not data.error and data.aliases:
+        result["aliases"] = data.aliases
+    link.pending.set_result(result)
     return {"received": True}
 
 
