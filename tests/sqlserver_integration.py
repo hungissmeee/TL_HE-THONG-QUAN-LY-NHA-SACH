@@ -147,17 +147,98 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from core.ca_lam_viec.repository import CaLamViecRepository
         from core.ca_lam_viec.service import CaLamViecService
 
-        def create(day):
+        def create(day, start, end):
             with closing(connect("CSDLQLNHASACH", user="admin", password=self.admin_password,
                                  autocommit=False)) as db:
                 service = CaLamViecService(CaLamViecRepository(db))
-                return service.create_shift(dict(ngaylam=day, tgmo="21:30", tgdong="05:30", tmdauca="0"),
+                return service.create_shift(dict(ngaylam=day, tgmo=start, tgdong=end, tmdauca="0"),
                                             is_manager=True)["soca"]
 
+        def try_create(*args):
+            try:
+                return create(*args)
+            except pyodbc.Error as exc:
+                self.assertIn("(52205)", str(exc))
+                return None
+
+        day, tomorrow = "2099-11-20", "2099-11-21"
         with ThreadPoolExecutor(4) as pool:
-            self.assertCountEqual(pool.map(create, ["2099-11-20"] * 6), range(1, 7))
-        self.assertEqual(create("2099-11-21"), 1)
-        self.assertEqual(CaLamViecRepository(self.database).next_shift_number("2099-11-20"), 7)
+            adjacent = [pool.submit(create, day, f"{h:02}:00", f"{h+1:02}:00") for h in range(7, 13)]
+            self.assertCountEqual([j.result() for j in adjacent], range(1, 7))
+            same = [pool.submit(try_create, day, "21:30", "05:30") for _ in range(4)]
+            self.assertCountEqual([j.result() for j in same], [7, None, None, None])
+            night = pool.submit(try_create, "2099-11-23", "22:00", "06:00")
+            morning = pool.submit(try_create, "2099-11-24", "05:00", "07:00")
+            self.assertCountEqual([night.result(), morning.result()], [1, None])
+
+        for start, end in [("06:00", "07:01"), ("07:15", "07:30"), ("06:00", "16:00"),
+                           ("12:59", "14:00"), ("23:59", "00:01")]:
+            with self.subTest(start=start, end=end):
+                self.assertIsNone(try_create(day, start, end))
+        self.assertIsNone(try_create(tomorrow, "05:29:59.999999", "08:00"))
+        self.assertEqual(create(tomorrow, "05:30", "08:00"), 1)
+        self.assertEqual(create("2099-11-19", "22:00", "07:00"), 1)
+        self.assertIsNone(try_create("2099-11-18", "23:00", "22:01"))
+        self.assertEqual(CaLamViecRepository(self.database).next_shift_number(day), 8)
+
+    def test_shift_manager_can_register_once_and_use_the_shift_for_sales(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from core.ca_lam_viec.repository import CaLamViecRepository
+        from core.hoa_don.repository import HoaDonRepository
+
+        login, password = "ci_shift_manager", temporary_password()
+        self.master.cursor().execute(f"CREATE LOGIN ci_shift_manager WITH PASSWORD=N'{password}';")
+        execute_batches(self.database, """
+            CREATE USER ci_shift_manager FOR LOGIN ci_shift_manager;
+            ALTER ROLE rl_QuanLy ADD MEMBER ci_shift_manager;
+            INSERT dbo.NHAN_VIEN (MANV,TENNV,VAITRO)
+            VALUES ('ci_shift_manager',N'Quản lý ca',N'Quản lý');
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+            VALUES ('CI-SHIFT',N'Sách',N'Cuốn',100,60,10,0);
+            -- Simulate two overlapping shifts left by an older version.
+            DECLARE @Start DATETIME2 = DATEADD(HOUR,-1,SYSDATETIME());
+            INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
+            VALUES (81,CONVERT(TIME,@Start),CONVERT(TIME,DATEADD(HOUR,2,@Start)),CONVERT(DATE,@Start),0),
+                   (82,CONVERT(TIME,@Start),CONVERT(TIME,DATEADD(HOUR,3,@Start)),CONVERT(DATE,@Start),0);
+        """, "Manager and legacy shifts")
+        ids = [row[0] for row in self.database.cursor().execute(
+            "SELECT MACA FROM dbo.CA_LAM_VIEC WHERE SOCA IN (81,82) ORDER BY SOCA")]
+        self.assertEqual(len(ids), 2)
+
+        def manager_connection():
+            return closing(connect("CSDLQLNHASACH", user=login, password=password))
+
+        def register(shift_id):
+            with manager_connection() as db:
+                try:
+                    CaLamViecRepository(db).register_current_shift(shift_id, login)
+                    return shift_id
+                except pyodbc.Error as exc:
+                    self.assertIn("(52007)", str(exc))
+                    return None
+
+        with ThreadPoolExecutor(2) as pool:
+            winners = [key for key in pool.map(register, ids) if key is not None]
+        self.assertEqual(len(winners), 1)
+        shift_id = winners[0]
+        with manager_connection() as db:
+            repo = CaLamViecRepository(db)
+            self.assertEqual([row[0] for row in repo.list_current_shifts() if row[7]], [shift_id])
+            self.assertTrue(repo.get_shift_detail(shift_id)["is_registered"])
+            self.assertEqual([row[0] for row in repo.get_shift_roster(shift_id)], [login])
+            with self.assertRaisesRegex(pyodbc.Error, "52006"):
+                repo.register_current_shift(shift_id, login)
+            with self.assertRaisesRegex(pyodbc.Error, "52001"):
+                repo.register_current_shift(shift_id, "admin")
+            invoices = HoaDonRepository(db)
+            sale = invoices.get_employee_and_active_shift(login)
+            self.assertEqual(sale["active_shift"]["maca"], shift_id)
+            code = invoices.create_invoice({
+                **sale, "cash": 100, "cart": {"CI-SHIFT": {"quantity": 1, "price": 100, "vat": 0}},
+            })
+            row = self.database.cursor().execute("SELECT MANV,MACA FROM dbo.HOA_DON WHERE MAHD=?", code).fetchone()
+            self.assertEqual(tuple(row), (login, shift_id))
 
     def test_verified_backup_restores_data_and_service_role_in_isolation(self):
         """Run the PowerShell scripts' SQL batches in the disposable SQL Server container."""

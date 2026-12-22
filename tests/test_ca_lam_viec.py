@@ -98,6 +98,7 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
         self.repository.list_current_shifts()
         self.assertIn("FROM dbo.vw_ThongTinCaLamViec", self.repository.calls[-1][0])
         self.assertIn("@Now >= C.StartAt AND @Now < C.EndAt", self.repository.calls[-1][0])
+        self.assertIn("L.MANV = ORIGINAL_LOGIN()", self.repository.calls[-1][0])
         self.assertEqual(self.repository.calls[-1][1], ())
     def test_custom_history_passes_validated_dates_and_keyword(self):
         self.repository.list_shift_history(
@@ -120,7 +121,7 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
 
     def test_shift_detail_maps_all_columns_and_missing_shift(self):
         self.repository.one_result = (
-            12, 2, "2026-11-30", "12:00", "17:00", 4, 100, None, "Đã kết thúc"
+            12, 2, "2026-11-30", "12:00", "17:00", 4, 100, None, "Đã kết thúc", 1
         )
         detail = self.repository.get_shift_detail("12")
         self.assertEqual(
@@ -129,7 +130,7 @@ class ShiftRepositoryProcedureTests(unittest.TestCase):
                 "maca": 12, "soca": 2, "ngaylam": "2026-11-30",
                 "tgmo": "12:00", "tgdong": "17:00",
                 "so_nhan_vien": 4, "tien_dau_ca": 100,
-                "tien_cuoi_ca": None, "trang_thai": "Đã kết thúc",
+                "tien_cuoi_ca": None, "trang_thai": "Đã kết thúc", "is_registered": True,
             },
         )
         self.assertIn("FROM dbo.vw_ThongTinCaLamViec", self.repository.calls[-1][0])

@@ -2413,15 +2413,16 @@ BEGIN
         IF LOWER(ORIGINAL_LOGIN()) <> LOWER(COALESCE(@MANV, ''))
             THROW 52001, N'Tài khoản SQL Server không khớp với mã nhân viên.', 1;
 
+        -- Hai máy có thể cùng đăng ký một nhân viên vào hai ca cũ bị trùng giờ.
+        -- Khóa theo nhân viên trước khi đọc ca và kiểm tra các lượt đăng ký.
         IF NOT EXISTS (
-            SELECT 1 FROM dbo.NHAN_VIEN
+            SELECT 1 FROM dbo.NHAN_VIEN WITH (UPDLOCK, HOLDLOCK)
             WHERE MANV = @MANV
         )
             THROW 52002, N'Không tìm thấy hồ sơ nhân viên.', 1;
 
         DECLARE @StartAt DATETIME2;
         DECLARE @EndAt DATETIME2;
-        DECLARE @Now DATETIME2 = SYSDATETIME();
         DECLARE @ClosingCash DECIMAL(15,2);
 
         SELECT @StartAt = StartAt, @EndAt = EndAt, @ClosingCash = TMCUOICA
@@ -2431,6 +2432,7 @@ BEGIN
         IF @StartAt IS NULL OR @EndAt IS NULL
             THROW 52003, N'Không tìm thấy ca hoặc ca chưa được cấu hình giờ làm.', 1;
 
+        DECLARE @Now DATETIME2 = SYSDATETIME();
         IF NOT (@Now >= @StartAt AND @Now < @EndAt)
             THROW 52004, N'Chỉ được đăng ký ca đang diễn ra tại thời điểm hiện tại.', 1;
         IF @ClosingCash IS NOT NULL
@@ -2558,7 +2560,33 @@ BEGIN
            OR @TGMO = @TGDONG
             THROW 52202, N'Thông tin ca làm việc không hợp lệ; giờ bắt đầu và kết thúc không được trùng nhau.', 1;
 
-        -- Giữ khóa khoảng trên (NGAYLAM, SOCA) đến khi ghi xong, kể cả ngày chưa có ca.
+        IF @NGAYLAM = '99991231' AND @TGDONG < @TGMO
+            THROW 52203, N'Ngày kết thúc ca vượt quá giới hạn cho phép.', 1;
+
+        -- Dùng cùng cách ghép ngày và giờ với vw_ThongTinCaLamViec, giữ cả phần lẻ giây.
+        DECLARE @Days INT = DATEDIFF(DAY, '19000101', @NGAYLAM);
+        DECLARE @StartAt DATETIME2 = DATEADD(DAY, @Days, CAST(@TGMO AS DATETIME2));
+        DECLARE @EndAt DATETIME2 = DATEADD(DAY, @Days + CASE WHEN @TGDONG < @TGMO THEN 1 ELSE 0 END,
+                                          CAST(@TGDONG AS DATETIME2));
+
+        -- Ca qua đêm giao với lịch ngày kế tiếp. Các lần tạo ca phải kiểm tra
+        -- và cấp số trong cùng một giao dịch, kể cả khi hai ngày đều chưa có ca.
+        DECLARE @LockResult INT;
+        EXEC @LockResult = sys.sp_getapplock
+            @Resource = N'BookHub:CaLamViec:TaoCa',
+            @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        IF @LockResult < 0
+            THROW 52204, N'Lịch ca đang được cập nhật. Vui lòng thử lại.', 1;
+
+        DECLARE @FirstDate DATE = DATEADD(DAY, CASE WHEN @NGAYLAM = '00010101' THEN 0 ELSE -1 END, @NGAYLAM);
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.vw_ThongTinCaLamViec C
+            WHERE C.NGAYLAM BETWEEN @FirstDate AND CONVERT(DATE, @EndAt)
+              AND C.StartAt < @EndAt AND @StartAt < C.EndAt
+        )
+            THROW 52205, N'Khung giờ này trùng với một ca đã có. Vui lòng chọn giờ khác.', 1;
+
         SELECT @SOCA = ISNULL(MAX(SOCA), 0) + 1
         FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
         WHERE NGAYLAM = @NGAYLAM;

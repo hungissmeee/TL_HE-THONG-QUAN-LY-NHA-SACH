@@ -1,4 +1,4 @@
-"""Xuất bản nâng cấp trả hàng online, có thể kèm thủ tục tự đánh số ca."""
+"""Xuất bản nâng cấp trả hàng online, ca làm việc hoặc cả hai."""
 import argparse
 from pathlib import Path
 import re
@@ -15,12 +15,8 @@ def section(filename, name="RETURN_PICKUP"):
     return sql.split(start)[1].split(end)[0].strip()
 
 
-def object_batches(include_shifts):
+def object_batches(names):
     sql = (DATABASE / "sql_objects.sql").read_text(encoding="utf-8-sig")
-    names = ["fn_BienDongSauNhap", "vw_BienDongKho", "sp_DeXuatNhapHang",
-             "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoTraHangOnline"]
-    if include_shifts:
-        names.append("sp_TaoCa")
     for name in names:
         matches = re.findall(
             rf"^CREATE OR ALTER (?:VIEW|FUNCTION|PROCEDURE) dbo\.{name}\b.*?^GO$",
@@ -30,8 +26,44 @@ def object_batches(include_shifts):
         yield matches[0]
 
 
+def shift_upgrade_sql():
+    procedures = "\n".join(object_batches(["sp_TaoCa", "sp_DangKyCa"]))
+    return f"""-- Sao lưu, chọn CSDLQLNHASACH trong SSMS và chạy toàn bộ tệp ở cửa sổ mới.
+-- Giữ nguyên ca và lượt đăng ký cũ. Kết quả cuối liệt kê các cặp ca trùng giờ.
+IF DB_NAME() <> N'CSDLQLNHASACH'
+   OR OBJECT_ID('dbo.CA_LAM_VIEC','U') IS NULL
+   OR OBJECT_ID('dbo.LAMCA','U') IS NULL
+   OR OBJECT_ID('dbo.vw_ThongTinCaLamViec','V') IS NULL
+   OR DATABASE_PRINCIPAL_ID(N'rl_QuanLy') IS NULL
+BEGIN
+    RAISERROR(N'Cần chọn đúng cơ sở dữ liệu BookHub đã có chức năng ca làm việc.',16,1);
+    SET NOEXEC ON;
+END;
+GO
+SET ANSI_NULLS, QUOTED_IDENTIFIER ON;
+GO
+{procedures}
+GRANT EXECUTE ON dbo.sp_TaoCa TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy;
+GO
+SELECT A.MACA AS MA_CA_1, A.SOCA AS SO_CA_1, A.StartAt AS BAT_DAU_1, A.EndAt AS KET_THUC_1,
+       B.MACA AS MA_CA_2, B.SOCA AS SO_CA_2, B.StartAt AS BAT_DAU_2, B.EndAt AS KET_THUC_2
+FROM dbo.vw_ThongTinCaLamViec A
+JOIN dbo.vw_ThongTinCaLamViec B
+  ON A.MACA < B.MACA AND A.StartAt < B.EndAt AND B.StartAt < A.EndAt
+ORDER BY A.StartAt, B.StartAt;
+GO
+SET NOEXEC OFF;
+GO
+"""
+
+
 def upgrade_sql(*, include_shifts=False):
-    objects = "\n".join(object_batches(include_shifts))
+    objects = "\n".join(object_batches([
+        "fn_BienDongSauNhap", "vw_BienDongKho", "sp_DeXuatNhapHang",
+        "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoTraHangOnline",
+    ]))
+    end = shift_upgrade_sql() if include_shifts else "SET NOEXEC OFF;\nGO\n"
     return f"""-- Sao lưu, chọn CSDLQLNHASACH trong SSMS và chạy toàn bộ tệp ở cửa sổ mới.
 IF DB_NAME() <> N'CSDLQLNHASACH'
    OR OBJECT_ID('dbo.sp_DuyetTraHangOnline','P') IS NULL
@@ -73,14 +105,15 @@ GO
 {section("sql_objects.sql", "RETURN_SETTLEMENT")}
 {section("sql_objects.sql", "PICKUP_QUEUE")}
 {objects}
-SET NOEXEC OFF;
-GO
-"""
+{end}"""
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--include-shifts", action="store_true", help="Cập nhật cả sp_TaoCa.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--include-shifts", action="store_true", help="Cập nhật cả ca làm việc.")
+    mode.add_argument("--shifts-only", action="store_true", help="Chỉ cập nhật ca làm việc.")
     args = parser.parse_args()
-    args.output.write_text(upgrade_sql(include_shifts=args.include_shifts), encoding="utf-8-sig")
+    sql = shift_upgrade_sql() if args.shifts_only else upgrade_sql(include_shifts=args.include_shifts)
+    args.output.write_text(sql, encoding="utf-8-sig")

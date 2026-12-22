@@ -161,6 +161,18 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertIn("@TGMO = @TGDONG", procedure)
         self.assertNotIn("DROP CONSTRAINT CK_CA_LAM_VIEC_CA_CO_DINH", self.sql)
 
+    def test_shift_upgrades_match_the_fresh_install(self):
+        from scripts.export_return_pickup_upgrade import shift_upgrade_sql, upgrade_sql
+
+        for filename, generated in (("BookHub-CaLamViec.sql", shift_upgrade_sql()),
+                                    ("BookHub-CapNhat.sql", upgrade_sql(include_shifts=True))):
+            with self.subTest(filename=filename):
+                self.assertEqual(read_sql(ROOT / filename), generated)
+                for name in ("sp_TaoCa", "sp_DangKyCa"):
+                    self.assertEqual(self._procedure(generated, name), self._procedure(self.sql, name))
+                self.assertIn("GRANT EXECUTE ON dbo.sp_DangKyCa TO rl_QuanLy", generated)
+        self.assertNotIn("sp_TaoCa", upgrade_sql())
+
     def test_invoice_creation_uses_absolute_shift_window_for_overnight_ca(self):
         procedure = self._procedure(self.sql, "sp_TaoHoaDon")
         self.assertIn("INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA", procedure)

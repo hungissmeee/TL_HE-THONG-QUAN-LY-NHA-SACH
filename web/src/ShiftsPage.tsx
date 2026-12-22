@@ -7,10 +7,11 @@ import { usePersistentState } from "./usePersistentState";
 type Direction = "asc" | "desc";
 type ManagerSortKey = "maca" | "ngaylam" | "soca" | "tgmo" | "tgdong" | "so_nhan_vien" | "tien_dau_ca" | "tien_cuoi_ca" | "trang_thai";
 
-type EmployeeShift = {
+type CurrentShift = {
   maca: number; soca: number; ngaylam: string; tgmo: string; tgdong: string;
-  so_nhan_vien: number; is_registered: boolean; tien_cuoi_ca: number | string | null; is_ended: boolean;
+  so_nhan_vien: number; is_registered: boolean; tien_cuoi_ca: number | string | null;
 };
+type EmployeeShift = CurrentShift & { is_ended: boolean };
 type EmployeeShiftsResponse = {
   server_time: string; items: EmployeeShift[];
   permissions: { can_register: boolean; can_record_closing_cash: boolean };
@@ -23,11 +24,7 @@ type ManagerShift = {
   maca: number; ngaylam: string; soca: number; tgmo: string; tgdong: string;
   so_nhan_vien: number; tien_dau_ca: number | string | null; tien_cuoi_ca: number | string | null; trang_thai: string;
 };
-type ShiftDetail = {
-  maca: number; soca: number; ngaylam: string; tgmo: string; tgdong: string;
-  so_nhan_vien: number; tien_dau_ca: number | string | null; tien_cuoi_ca: number | string | null; trang_thai: string;
-  is_registered?: boolean;
-};
+type ShiftDetail = ManagerShift & { is_registered: boolean };
 type RosterEmployee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
 type ShiftPeriod = "all" | "today" | "yesterday" | "7days" | "30days" | "this_week" | "this_month" | "last_month" | "this_year" | "custom";
 
@@ -157,7 +154,7 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
       <label>Tiền đầu ca (VNĐ) *
         <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
       </label>
-      <p className="muted">Số ca được xác nhận khi lưu. Giờ kết thúc sớm hơn giờ bắt đầu được tính sang hôm sau.</p>
+      <p className="muted">Giờ kết thúc sớm hơn giờ bắt đầu được tính sang hôm sau. Ca mới có thể bắt đầu đúng lúc ca trước kết thúc.</p>
       <ErrorText message={error}/>
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>
@@ -232,9 +229,9 @@ function EmployeeShiftDetail({ shift, canRegister, canClose, busy, error, onClos
   </Modal>;
 }
 
-function ManagerShiftDetail({ shift, roster, isAdmin, error, onClose, onDelete, onClosingCash }: {
+function ManagerShiftDetail({ shift, roster, isAdmin, registration, error, onClose, onDelete, onClosingCash }: {
   shift: ShiftDetail; roster: RosterEmployee[]; isAdmin: boolean; error: string; onClose: () => void;
-  onDelete: () => void; onClosingCash: () => void;
+  registration: React.ReactNode; onDelete: () => void; onClosingCash: () => void;
 }) {
   const canDelete = shift.trang_thai === "Sắp bắt đầu";
   const canClose = isAdmin && shift.trang_thai === "Đã kết thúc" && shift.tien_cuoi_ca == null;
@@ -262,6 +259,7 @@ function ManagerShiftDetail({ shift, roster, isAdmin, error, onClose, onDelete, 
         </table>
       </div>
       <div className="modal-actions">
+        {shift.trang_thai === "Đang diễn ra" && registration}
         {canClose && <button className="primary-button" onClick={onClosingCash}>Ghi tiền cuối ca</button>}
         {canDelete && <button className="danger-button" onClick={onDelete}><Trash2 size={15}/>Xóa ca</button>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
@@ -362,7 +360,8 @@ function EmployeeShiftsPage({ user }: { user: User }) {
 function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
   const today = new Date();
   const [summary, setSummary] = useState<ManagerSummary | null>(null);
-  const [current, setCurrent] = useState<ManagerShift[]>([]);
+  const [current, setCurrent] = useState<CurrentShift[]>([]);
+  const [registering, setRegistering] = useState<number | null>(null);
   const [history, setHistory] = useState<ManagerShift[]>([]);
   const [period, setPeriod] = usePersistentState<ShiftPeriod>("bookhub.pageState.managerShifts.period", "this_month");
   const [startDate, setStartDate] = usePersistentState("bookhub.pageState.managerShifts.startDate", () => localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
@@ -397,7 +396,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
       }
       const [nextSummary, nextCurrent, nextHistory] = await Promise.all([
         apiRequest<ManagerSummary>("/api/v1/shifts/manager/summary"),
-        apiRequest<{ items: ManagerShift[] }>("/api/v1/shifts/manager/current"),
+        apiRequest<{ items: CurrentShift[] }>("/api/v1/shifts/manager/current"),
         apiRequest<{ items: ManagerShift[] }>("/api/v1/shifts/manager/history?" + historyParams.toString()),
       ]);
       setSummary(nextSummary); setCurrent(nextCurrent.items); setHistory(nextHistory.items);
@@ -429,6 +428,34 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể tải chi tiết ca làm việc.");
     }
+  }
+
+  async function register(item: CurrentShift) {
+    if (registering !== null || !window.confirm("Đăng ký ca " + item.soca + " ngày " + formatDate(item.ngaylam) + "?")) return;
+    setRegistering(item.maca); setError(""); setNotice("");
+    try {
+      await apiRequest("/api/v1/shifts/" + item.maca + "/register", { method: "POST" });
+      setCurrent(rows => rows.map(row => row.maca === item.maca ? { ...row, is_registered: true } : row));
+      setDetail(null);
+      setNotice("Đã đăng ký ca " + item.soca + " ngày " + formatDate(item.ngaylam) + ".");
+      await load(query, period, startDate, endDate);
+    } catch (reason) {
+      if ((reason as { status?: number })?.status === 409) {
+        setDetail(null);
+        await load(query, period, startDate, endDate);
+      }
+      setError(reason instanceof Error ? reason.message : "Không thể đăng ký ca.");
+    } finally { setRegistering(null); }
+  }
+
+  function registration(item: CurrentShift) {
+    if (isAdmin) return null;
+    if (item.is_registered) return <span className="shift-status shift-status-live">Đã đăng ký</span>;
+    if (item.tien_cuoi_ca != null) return <span className="shift-status shift-status-ended">Đã chốt</span>;
+    return <button type="button" className="primary-button shift-register" disabled={registering !== null}
+      onClick={event => { event.stopPropagation(); void register(item); }}>
+      <CheckCircle2 size={15}/>{registering === item.maca ? "Đang gửi…" : "Đăng ký ca"}
+    </button>;
   }
 
   async function deleteSelected() {
@@ -471,18 +498,20 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
       <div className="shift-stat-card"><Users size={18}/><span>Nhân viên đang làm</span><strong>{summary.active_employees}</strong></div>
       <div className="shift-stat-card"><CalendarClock size={18}/><span>Ca trong ngày</span><strong>{summary.today_shifts}</strong></div>
     </div>}
-    {notice && <div className="inline-notice">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    {notice && <div className="inline-notice" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
 
     <div className="table-card">
       <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
       <div className="table-scroll"><table className="data-table shift-current-table">
-        <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th></tr></thead>
+        <thead><tr><th>Mã ca</th>{!isAdmin && <th>Đăng ký</th>}<th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th></tr></thead>
         <tbody>
-          {loading && !summary ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
-            : current.length === 0 ? <tr><td colSpan={7} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
+          {loading && !summary ? <tr><td colSpan={isAdmin ? 7 : 8} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
+            : current.length === 0 ? <tr><td colSpan={isAdmin ? 7 : 8} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
             : current.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
-              <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td><td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
+              <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td>
+              {!isAdmin && <td>{registration(item)}</td>}
+              <td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
               <td>{item.so_nhan_vien}</td><td>{money(item.tien_cuoi_ca)}</td>
             </tr>)}
@@ -534,7 +563,9 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
     {creating && <CreateShift onClose={() => setCreating(false)} onSaved={refresh}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={refresh}/>}
-    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} error={error} onClose={() => { setDetail(null); setRoster([]); }} onDelete={() => void deleteSelected()} onClosingCash={() => { setClosing(detail); setDetail(null); }}/>}
+    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} registration={registration(detail)}
+      error={error} onClose={() => { setDetail(null); setRoster([]); }} onDelete={() => void deleteSelected()}
+      onClosingCash={() => { setClosing(detail); setDetail(null); }}/>}
   </section>;
 }
 

@@ -61,9 +61,7 @@ def _require_manager(context: AuthenticatedContext) -> tuple[str, bool]:
 def _require_employee_shift_user(context: AuthenticatedContext) -> tuple[str, str, bool]:
     _require_page(context)
     username, role, is_admin = _identity(context)
-    if is_admin or role.casefold() == "quản lý":
-        raise HTTPException(status_code=403, detail="Chức năng này dành cho nhân viên đăng ký ca.")
-    if role.casefold() not in {"thu ngân", "nhân viên kho", "kế toán"}:
+    if is_admin or role.casefold() not in {"quản lý", "thu ngân", "nhân viên kho", "kế toán"}:
         raise HTTPException(status_code=403, detail="Vai trò hiện tại không được sử dụng chức năng ca làm việc.")
     return username, role, is_admin
 
@@ -99,6 +97,7 @@ def _current_shift(row) -> dict:
         "tgdong": row[4],
         "so_nhan_vien": int(row[5] or 0),
         "tien_cuoi_ca": row[6],
+        "is_registered": bool(row[7]),
     }
 
 
@@ -154,6 +153,15 @@ def register_shift(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        for code, message in {
+            52003: "Không tìm thấy ca làm việc.",
+            52004: "Chỉ được đăng ký ca đang diễn ra.",
+            52005: "Ca này đã chốt, không thể đăng ký thêm.",
+            52006: "Bạn đã đăng ký ca này rồi.",
+            52007: "Ca này trùng giờ với một ca bạn đã đăng ký.",
+        }.items():
+            if f"({code})" in str(exc):
+                raise HTTPException(status_code=409, detail=message) from exc
         logger.exception("Không thể đăng ký ca %s cho %s", shift_id, username)
         raise service_error(exc) from exc
 
@@ -253,6 +261,12 @@ def create_shift(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as exc:
+        if "(52205)" in str(exc):
+            raise HTTPException(409, "Khung giờ này trùng với một ca đã có. Vui lòng chọn giờ khác.") from exc
+        if "(52204)" in str(exc):
+            raise HTTPException(409, "Lịch ca đang được cập nhật. Vui lòng thử lại.") from exc
+        if "(52203)" in str(exc):
+            raise HTTPException(422, "Ngày kết thúc ca vượt quá giới hạn cho phép.") from exc
         logger.exception("Không thể tạo ca ngày %s", payload.work_date)
         raise service_error(exc) from exc
 

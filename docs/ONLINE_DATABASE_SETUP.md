@@ -33,6 +33,15 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 Giữ `BOOKSTORE_API_WORKERS=1` để Shop và Admin dùng chung tiến trình phát sự kiện SSE. Mở hai phiên trình duyệt. Trong Shop, đăng nhập và chọn **Liên hệ nhân viên** để gửi tin. Trong Admin, mở **Bán hàng → Tin nhắn khách hàng** và trả lời. Hai bên phải thấy tin mà không cần tải lại trang. Tài khoản chưa có đơn cũng có thể nhắn tin.
 
+### Cập nhật ca làm việc trên CSDL hiện có
+
+1. Sao lưu CSDL, dừng API và cập nhật mã nguồn. Giữ lại tệp `.env` của máy đang dùng.
+2. Nếu chỉ cần sửa ca làm việc, mở [BookHub-CaLamViec.sql](../BookHub-CaLamViec.sql) trong cửa sổ SSMS mới. Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp. Nếu cần nâng cấp cả trả hàng, chạy [BookHub-CapNhat.sql](../BookHub-CapNhat.sql) một lần theo mục bên dưới. Tệp này đã bao gồm phần ca làm việc.
+3. Kiểm tra bảng kết quả cuối. Mỗi dòng là một cặp ca trùng giờ, kèm mã, số ca và thời điểm bắt đầu, kết thúc. Bảng trống nghĩa là không có ca trùng. Hai tệp đều giữ nguyên ca và lượt đăng ký cũ.
+4. Khởi động lại bằng `.\start.ps1`. Đăng nhập tài khoản **Quản lý**, mở **Ca làm việc** rồi kiểm tra nút **Đăng ký ca** trên ca đang diễn ra và chưa chốt.
+
+Để tạo lại tệp riêng cho ca làm việc, chạy `python -m scripts.export_return_pickup_upgrade --shifts-only BookHub-CaLamViec.sql` từ thư mục gốc.
+
 ### Trả hàng
 
 Để nâng cấp cả trả hàng và cách đánh số ca trên CSDL hiện có, hãy sao lưu, dừng API và dùng tệp `BookHub-CapNhat.sql`. Có thể tạo lại tệp này bằng lệnh sau.

@@ -60,7 +60,7 @@ class FakeShiftService:
 
     def list_current_shifts(self):
         return [(
-            10, date(2026, 12, 1), 1, time(7, 0), time(12, 0), 3, None,
+            10, date(2026, 12, 1), 1, time(7, 0), time(12, 0), 3, None, 1,
         )]
 
     def list_shift_history(self, period="all", start_date=None, end_date=None, keyword=""):
@@ -82,6 +82,7 @@ class FakeShiftService:
             "tgmo": time(7, 0), "tgdong": time(12, 0),
             "so_nhan_vien": 3, "tien_dau_ca": Decimal("500000"),
             "tien_cuoi_ca": None, "trang_thai": "Đang diễn ra",
+            "is_registered": True,
         }
 
     def get_shift_roster(self, shift_id):
@@ -132,11 +133,19 @@ class ShiftRouteTests(unittest.TestCase):
         self.assertEqual(recorded["closing_cash"], Decimal("123456.50"))
         self.assertEqual(service.closing, (10, "NV002", Decimal("123456.50")))
 
-    def test_manager_and_admin_use_manager_views_not_employee_registration(self):
+    def test_manager_can_register_only_as_the_signed_in_employee(self):
         service = FakeShiftService()
         manager = make_context("NV003", "Quản lý")
+        with patch.object(shifts, "_service", return_value=service):
+            result = shifts.manager_summary(manager)
+            self.assertTrue(shifts.list_my_shifts(manager)["permissions"]["can_register"])
+            self.assertTrue(shifts.register_shift(10, manager)["registered"])
+        self.assertEqual(service.registered, (10, "NV003"))
+        self.assertEqual(result["active_shifts"], 1)
+
+    def test_admin_unknown_role_and_missing_permission_cannot_register(self):
         admin = make_context("admin", "Quản trị hệ thống")
-        for context in (manager, admin):
+        for context in (admin, make_context("NV004", "Khác"), make_context("NV003", "Quản lý", ["home"])):
             with self.subTest(user=context.principal["user"]["username"]):
                 with self.assertRaises(HTTPException) as raised:
                     shifts.list_my_shifts(context)
@@ -145,9 +154,22 @@ class ShiftRouteTests(unittest.TestCase):
                     shifts.register_shift(10, context)
                 self.assertEqual(raised.exception.status_code, 403)
 
-        with patch.object(shifts, "_service", return_value=service):
-            result = shifts.manager_summary(manager)
-        self.assertEqual(result["active_shifts"], 1)
+    def test_sql_conflicts_do_not_expose_driver_errors(self):
+        manager = make_context("NV003", "Quản lý")
+        payload = shifts.ShiftCreate(start_time=time(8), end_time=time(12),
+                                     work_date=date(2026, 12, 2), opening_cash=Decimal("0"))
+        with patch.object(shifts, "_service") as service:
+            service.return_value.create_shift.side_effect = RuntimeError("ODBC (52205)")
+            with self.assertRaises(HTTPException) as raised:
+                shifts.create_shift(payload, manager)
+            self.assertEqual(raised.exception.status_code, 409)
+            self.assertIn("trùng", raised.exception.detail)
+            for code in (52004, 52005, 52006, 52007):
+                service.return_value.register_current_shift.side_effect = RuntimeError(f"ODBC ({code})")
+                with self.assertRaises(HTTPException) as raised:
+                    shifts.register_shift(10, manager)
+                self.assertEqual(raised.exception.status_code, 409)
+                self.assertNotIn("ODBC", raised.exception.detail)
 
     def test_only_accountant_or_admin_can_record_closing_cash(self):
         service = FakeShiftService()
@@ -175,6 +197,8 @@ class ShiftRouteTests(unittest.TestCase):
             detail = shifts.get_shift_detail(10, manager)
             roster = shifts.get_shift_roster(10, manager)
         self.assertEqual(current["items"][0]["soca"], 1)
+        self.assertIs(current["items"][0]["is_registered"], True)
+        self.assertIs(detail["item"]["is_registered"], True)
         self.assertEqual(history["items"][0]["trang_thai"], "Đang diễn ra")
         self.assertEqual(service.history_args, ("custom", "2026-12-01", "2026-12-01", "NV001"))
         self.assertEqual(detail["item"]["maca"], 10)

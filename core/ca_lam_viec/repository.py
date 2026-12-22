@@ -197,7 +197,8 @@ class CaLamViecRepository:
 
             SELECT
                 C.MACA, C.NGAYLAM, C.SOCA, C.TGMO, C.TGDONG,
-                COUNT(DISTINCT L.MANV), C.TMCUOICA
+                COUNT(DISTINCT L.MANV), C.TMCUOICA,
+                MAX(CASE WHEN L.MANV = ORIGINAL_LOGIN() THEN 1 ELSE 0 END) AS IsRegistered
             FROM dbo.vw_ThongTinCaLamViec C
             LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
             WHERE @Now >= C.StartAt AND @Now < C.EndAt
@@ -314,7 +315,8 @@ class CaLamViecRepository:
                     WHEN @Now < C.StartAt THEN N'Sắp bắt đầu'
                     WHEN @Now < C.EndAt THEN N'Đang diễn ra'
                     ELSE N'Đã kết thúc'
-                END
+                END,
+                MAX(CASE WHEN L.MANV = ORIGINAL_LOGIN() THEN 1 ELSE 0 END) AS IsRegistered
             FROM dbo.vw_ThongTinCaLamViec C
             LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
             WHERE C.MACA = ?
@@ -329,6 +331,7 @@ class CaLamViecRepository:
             "tgmo": row[3], "tgdong": row[4],
             "so_nhan_vien": row[5], "tien_dau_ca": row[6],
             "tien_cuoi_ca": row[7], "trang_thai": row[8],
+            "is_registered": bool(row[9]),
         }
 
     def get_shift_roster(self, shift_id):

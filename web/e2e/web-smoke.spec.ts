@@ -2306,7 +2306,67 @@ test("manager opens a historical shift detail from its code link", async ({ page
   const dialog = page.getByRole("dialog", { name: "Chi tiết ca 77" });
   await expect(dialog.getByText("Nhân viên đăng ký ca (2)")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Xóa ca" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Đăng ký ca" })).toHaveCount(0);
 });
+
+for (const entry of ["table", "detail", "admin"] as const) {
+  test("active shift registration from " + entry, async ({ page }) => {
+    await mockManagerSession(page);
+    if (entry === "admin") {
+      await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+        ...manager, user: { ...manager.user, username: "admin", employee_code: "admin", role: "Quản trị hệ thống" },
+      } }));
+    }
+    let posts = 0;
+    await page.route("**/api/v1/shifts/**", async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const shift = {
+        maca: 84, ngaylam: "2026-12-01", soca: 4, tgmo: "22:00:00", tgdong: "05:30:00",
+        so_nhan_vien: posts, tien_dau_ca: 0, tien_cuoi_ca: null,
+        trang_thai: "Đang diễn ra", is_registered: posts > 0,
+      };
+      if (path.endsWith("/manager/summary")) return route.fulfill({ json: {
+        server_time: "2026-12-02T03:00:00", active_shifts: 1, active_employees: posts, today_shifts: 0,
+      } });
+      if (path.endsWith("/manager/current")) return route.fulfill({ json: { items: [shift] } });
+      if (path.endsWith("/manager/history")) return route.fulfill({ json: { items: [] } });
+      if (path.endsWith("/manager/84")) return route.fulfill({ json: { item: shift } });
+      if (path.endsWith("/manager/84/roster")) return route.fulfill({ json: {
+        items: posts ? [{ manv: "QL001", tennv: "Quản lý ca", vaitro: "Quản lý", sdt: null }] : [],
+      } });
+      if (path.endsWith("/84/register") && request.method() === "POST") {
+        expect(request.postData()).toBeNull();
+        posts++;
+        return route.fulfill({ json: { registered: true, maca: 84 } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ca làm việc" }).click();
+    const row = page.getByRole("row", { name: /84.*01\/12\/2026/ });
+    const open = row.getByRole("button", { name: "84" });
+    const dialog = page.getByRole("dialog", { name: "Chi tiết ca 84" });
+    const register = { name: "Đăng ký ca", exact: true };
+    await expect(row).toBeVisible();
+    if (entry === "admin") {
+      await open.click();
+      await expect(dialog).toBeVisible();
+      await expect(page.getByRole("button", register)).toHaveCount(0);
+      return;
+    }
+    if (entry === "detail") await open.click();
+    page.once("dialog", confirmation => confirmation.accept());
+    await (entry === "detail" ? dialog : row).getByRole("button", register).click();
+    await expect(row.getByText("Đã đăng ký", { exact: true })).toBeVisible();
+    await expect(row.getByRole("button", register)).toHaveCount(0);
+    await expect(page.getByRole("status")).toContainText("Đã đăng ký ca 4 ngày 01/12/2026");
+    await open.click();
+    await expect(dialog.getByText("QL001")).toBeVisible();
+    await expect(dialog.getByRole("button", register)).toHaveCount(0);
+    expect(posts).toBe(1);
+  });
+}
 
 
 test("promotion creation accepts a valid 20 percent discount", async ({ page }) => {
@@ -2389,6 +2449,9 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
     }
     if (url.pathname === "/api/v1/shifts/manager" && request.method() === "POST") {
       submitted = request.postDataJSON() as Record<string, unknown>;
+      if (submitted.start_time === "20:30") {
+        return route.fulfill({ status: 409, json: { detail: "Khung giờ này trùng với một ca đã có." } });
+      }
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ maca: 78, soca: 6 }) });
     }
     return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
@@ -2406,9 +2469,12 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await expect(dialog).toContainText("Dự kiến ca 1");
   await dialog.getByLabel("Ngày làm *").fill("2099-01-03");
   await expect(dialog).toContainText("Dự kiến ca 5");
-  await dialog.getByLabel("Giờ bắt đầu *").fill("21:30");
+  await dialog.getByLabel("Giờ bắt đầu *").fill("20:30");
   await dialog.getByLabel("Giờ kết thúc *").fill("05:30");
   await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
+  await dialog.getByRole("button", { name: "Tạo ca" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("trùng với một ca đã có");
+  await dialog.getByLabel("Giờ bắt đầu *").fill("21:30");
   await dialog.getByRole("button", { name: "Tạo ca" }).click();
 
   await expect(page.getByText(/Đã tạo ca 6 ngày/)).toBeVisible();
