@@ -14,13 +14,18 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend import ghn, ghn_orders, internal_shipping
 from backend.ghn_orders import transaction
-from backend.order_support import _check_code
+from backend.order_support import _check_code, pickup_steps
 
 CARRIER_PREFIX = "BHR-"
+FeePayer = Literal["seller", "buyer"]
 
 
-class PickupConfirmation(BaseModel):
+class PickupOptions(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    fee_payer: FeePayer = "seller"
+
+
+class PickupConfirmation(PickupOptions):
     expires: int = Field(gt=0, le=9999999999)
     signature: str = Field(pattern=r"^[0-9a-f]{64}$")
     carrier_fee: int = Field(ge=0)
@@ -31,6 +36,12 @@ class PickupConfirmation(BaseModel):
 class InternalStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["picked", "delivering", "delivered", "cancel"]
+
+
+class StagingStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    previous_status: str = Field(min_length=1, max_length=40)
+    status: str = Field(min_length=1, max_length=40)
 
 
 def _warehouse(config):
@@ -58,13 +69,13 @@ def _warehouse(config):
     raise HTTPException(409, "Cần kho GHN đang hoạt động, đủ tên, điện thoại, địa chỉ và mã địa giới của Shop ID.")
 
 
-def _pickup(cursor, config, code, request_id):
+def _pickup(cursor, config, code, request_id, fee_payer):
     # Deliberately do not reapply the intake deadline after approval.
     cursor.execute("""
         SELECT D.MADH, D.TEN_NGUOI_NHAN, D.SDT_NGUOI_NHAN, D.DIA_CHI_GIAO_HANG, A.TENPX,
                CASE H.CACH_GHI_TINH WHEN 'city' THEN N'Thành phố ' WHEN 'tp' THEN N'TP. ' ELSE N'' END
                    + A.TENTT AS TINH, R.MA_VAN_DON, R.MA_YEU_CAU,
-               V.MA_VAN_DON AS MA_GIAO, V.PHI_VAN_CHUYEN,
+               V.MA_VAN_DON AS MA_GIAO, V.PHI_VAN_CHUYEN, R.BEN_TRA_PHI,
                CASE WHEN EXISTS (
                    SELECT 1 FROM dbo.LICH_SU_DON_HANG L WHERE L.MADH=D.MADH
                      AND L.TRANGTHAI_CU IS NULL AND L.NGUON_CAP_NHAT='HE_THONG'
@@ -89,6 +100,8 @@ def _pickup(cursor, config, code, request_id):
         raise HTTPException(409, "Cần phiếu đã duyệt của đơn giao thành công, đúng cửa hàng và môi trường GHN.")
     if row.MA_VAN_DON:
         raise HTTPException(409, "Phiếu này đã có vận đơn ngược. Hãy tải lại đơn hàng.")
+    if row.MA_YEU_CAU and row.BEN_TRA_PHI != fee_payer:
+        raise HTTPException(409, "Không thể đổi bên trả phí khi đang chờ mã GHN. Hãy tải lại đơn hàng.")
     # A GHN reservation made before internal returns were supported must be
     # reconciled with that same carrier, never replaced with a second pickup.
     local_shipment = row.MA_GIAO == "NB-" + row.MADH
@@ -115,21 +128,21 @@ def _pickup(cursor, config, code, request_id):
     sender = {"from_" + k[3:]: v for k, v in customer.items()}
     fallback = {"return_" + k[3:]: v for k, v in customer.items()}
     prefix = internal_shipping.RETURN_PREFIX if internal_fee is not None else CARRIER_PREFIX
-    # payment_type_id 2 charges the receiving bookstore. No collection at the customer's door.
+    # On a return the buyer is GHN's sender (1), the bookstore is the recipient (2).
     return {**sender, **fallback, **package, "is_new_from_address": True, "is_new_return_address": True,
             "items": [{"code": line[0], "quantity": line[1], "name": line[5]} for line in lines],
-            "payment_type_id": 2, "cod_amount": 0,
+            "payment_type_id": 1 if fee_payer == "buyer" else 2, "cod_amount": 0,
             "required_note": "CHOXEMHANGKHONGTHU", "content": f"Hàng trả nhà sách · Phiếu {request_id}",
             "client_order_code": f"{prefix}{row.MADH}-{request_id}"}, internal_fee
 
 
-def _body(db, config, code, request_id, confirmation=None):
+def _body(db, config, code, request_id, options):
     _check_code(code)
     with transaction(db) as cursor:
-        body, internal_fee = _pickup(cursor, config, code, request_id)
-    if confirmation is not None:
+        body, internal_fee = _pickup(cursor, config, code, request_id, options.fee_payer)
+    if isinstance(options, PickupConfirmation):
         internal = internal_fee is not None
-        if (confirmation.confirm_internal, confirmation.confirm_ghn) != (internal, not internal):
+        if (options.confirm_internal, options.confirm_ghn) != (internal, not internal):
             raise HTTPException(409, "Cần xác nhận đúng phương thức lấy hàng.")
     if internal_fee is not None:
         return {**body, "to_name": "Kho nhà sách", "to_phone": "", "to_address": ""}, internal_fee
@@ -145,13 +158,14 @@ def _signature(config, body, fee, expires):
     return hmac.digest(config.token.encode(), data.encode(), "sha256").hex()
 
 
-def preview(db, code, request_id):
+def preview(db, code, request_id, options=None):
+    options = options or PickupOptions()
     config = ghn.require_config()
-    body, internal_fee = _body(db, config, code, request_id)
+    body, internal_fee = _body(db, config, code, request_id, options)
     fee = internal_fee if internal_fee is not None else ghn.preview_body(config, body)
     expires = int(time.time()) + ghn.PREVIEW_TICKET_SECONDS
     return {"environment": config.environment, "internal_shipping": internal_fee is not None,
-            "carrier_fee": fee, "expires": expires,
+            "carrier_fee": fee, "expires": expires, "fee_payer": options.fee_payer,
             "signature": _signature(config, body, fee, expires),
             **{key: body[key] for key in ("from_name", "from_phone", "from_address", "to_name", "to_phone",
                                          "to_address", "weight", "length", "width", "height", "insurance_value")}}
@@ -174,8 +188,9 @@ def create(db, code, request_id, confirmation):
         raise HTTPException(409, "Thông tin đã thay đổi hoặc báo giá đã hết hạn. Hãy xem trước lại.")
     client_code = body["client_order_code"]
     with transaction(db) as cursor:
-        cursor.execute("EXEC dbo.sp_DatLayHangTra ?, ?, ?, ?, ?;",
-                       code, request_id, config.shop_id, client_code, _fingerprint(config, body))
+        cursor.execute("EXEC dbo.sp_DatLayHangTra ?, ?, ?, ?, ?, ?;",
+                       code, request_id, config.shop_id, client_code, _fingerprint(config, body),
+                       confirmation.fee_payer)
         attempt = cursor.fetchone()[0]
         if not attempt:
             raise HTTPException(409, "Phiếu đang được xử lý hoặc đã thay đổi. Hãy tải lại đơn hàng.")
@@ -222,6 +237,21 @@ def advance_internal(db, code, request_id, step):
     return {"updated": True, "ghn_status": step.status}
 
 
+def advance_staging(db, code, request_id, step):
+    _check_code(code)
+    config = ghn.require_config()
+    if config.environment != "staging":
+        raise HTTPException(403, "Chỉ được chuyển trạng thái thủ công trên staging.")
+    if step.status not in pickup_steps(step.previous_status):
+        raise HTTPException(409, "Bước này không hợp lệ với trạng thái vận đơn ngược hiện tại.")
+    with transaction(db) as cursor:
+        cursor.execute("EXEC dbo.sp_MoPhongVanDonTra ?, ?, ?, ?, ?;",
+                       code, request_id, config.shop_id, step.previous_status, step.status)
+        if not cursor.fetchone()[0]:
+            raise HTTPException(409, "Không thể chuyển trạng thái vận đơn ngược. Hãy tải lại đơn hàng.")
+    return {"updated": True, "ghn_status": step.status}
+
+
 def _find(db, config, code, request_id, tracking=None):
     if tracking is None:
         _check_code(code)
@@ -229,12 +259,15 @@ def _find(db, config, code, request_id, tracking=None):
     params = (tracking,) if tracking is not None else (code, request_id)
     with transaction(db) as cursor:
         cursor.execute(f"""
-            SELECT R.MAYC, R.MA_YEU_CAU, R.MA_VAN_DON
+            SELECT R.MAYC, R.MA_YEU_CAU, R.MA_VAN_DON, R.MO_PHONG
             FROM dbo.GHN_TRA_HANG R JOIN dbo.YEU_CAU_TRA_HANG_ONLINE Y ON Y.MAYC=R.MAYC
             WHERE R.SHOP_ID=? AND dbo.fn_MoiTruongGHN()=? AND R.MA_YEU_CAU LIKE ?
               AND Y.TRANGTHAI='CHO_NHAN_HANG' AND {condition};
         """, config.shop_id, config.environment, CARRIER_PREFIX + "%", *params)
-        return cursor.fetchone()
+        row = cursor.fetchone()
+        if row and row.MO_PHONG and tracking is None:
+            raise HTTPException(409, "Vận đơn ngược đang mô phỏng trên BookHub, đã dừng đồng bộ GHN.")
+        return row
 
 
 def recover(db, code, request_id):
@@ -252,6 +285,8 @@ def recover(db, code, request_id):
 
 def sync(db, config, code=None, request_id=None, *, tracking=None):
     row = _find(db, config, code, request_id, tracking)
+    if row and row.MO_PHONG:
+        return {"updated": False}
     if not row or not row.MA_VAN_DON:
         if tracking is not None:
             return None

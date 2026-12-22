@@ -82,6 +82,18 @@
 .order-support .pickup-preview p { margin: 0; }
 .order-support .pickup-preview strong { color: var(--lv-red-dark); }
 .order-support .pickup-preview .return-actions { margin-top: 2px; }
+.order-support .pickup-preview { grid-template-columns: minmax(0, 1fr); }
+.return-payer {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+}
+.order-support .return-payer button { background: white; border-color: #d9c7c6; color: var(--lv-ink); }
+.order-support .return-payer button[aria-pressed=true] {
+  color: var(--lv-red-dark);
+  background: var(--lv-red-soft);
+  border-color: var(--lv-red);
+}
 .order-support .return-form input[type=text] { box-sizing: border-box; }
 
 .online-orders-info .order-support, .order-delivery-panel .order-support {

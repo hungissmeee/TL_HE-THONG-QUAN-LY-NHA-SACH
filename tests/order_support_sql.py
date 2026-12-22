@@ -359,6 +359,57 @@ def _check_self_shipment(case, shop, manager, warehouse, base, owner, request_id
     case.assertNotIn("received_by", record)
 
 
+def _check_staging_return(case, shop, manager, warehouse, path, owner):
+    from backend import ghn, ghn_tracking
+
+    pickup = path + "/ghn"
+    base = path.split("/returns/")[0]
+    endpoint = pickup + "/staging-status"
+    first = dict(previous_status="ready_to_pick", status="picked")
+    with (patch("backend.ghn_returns._warehouse", return_value=dict(to_name="Kho", to_address="Đà Nẵng", to_phone="0900000001")),
+          patch.object(ghn, "preview_body", return_value=21000),
+          patch.object(ghn, "create_body", return_value=("GHN-BUYER", 21500))):
+        quote = manager.post(pickup + "/preview", json={"fee_payer": "buyer"})
+        case.assertEqual(quote.status_code, 200, quote.text)
+        ticket = {k: quote.json()[k] for k in ("signature", "expires", "carrier_fee", "fee_payer")}
+        result = manager.post(pickup, json=dict(ticket, confirm_ghn=True))
+        case.assertEqual(result.status_code, 201, result.text)
+    public = shop.get(owner).json()["returns"]["requests"][0]
+    case.assertEqual((public["fee_payer"], public["pickup"]["shipping_fee"]), ("buyer", 21500))
+    case.assertNotIn("manual_steps", public["pickup"])
+    case.assertNotIn("manual_steps", warehouse.get(base).json()["returns"]["requests"][0]["pickup"])
+    case.assertEqual(warehouse.patch(endpoint, json=first).status_code, 403)
+    with patch.dict(os.environ, BOOKSTORE_GHN_ENV="production"):
+        case.assertEqual(manager.patch(endpoint, json=first).status_code, 403)
+    with patch.dict(os.environ, BOOKSTORE_GHN_SHOP_ID="54321"):
+        case.assertEqual(manager.patch(endpoint, json=first).status_code, 409)
+    case.assertEqual(manager.patch(endpoint, json=dict(first, status="delivered")).status_code, 409)
+    case.assertEqual(manager.patch(endpoint, json=first).status_code, 200)
+    case.assertEqual(manager.patch(endpoint, json=first).status_code, 409)
+    case.assertEqual(manager.post(pickup + "/sync").status_code, 409)
+    parcel = manager.get(base).json()["returns"]["requests"][0]["pickup"]
+    case.assertTrue(parcel["manual"])
+    case.assertIn("delivering", [s["status"] for s in parcel["manual_steps"]])
+    with closing(shop.app.state.online_db_factory()) as conn:
+        pending = ghn_tracking.pending_pickups(conn, ghn.require_config(), 0, 100)
+        case.assertNotIn("GHN-BUYER", [r.MA_VAN_DON for r in pending])
+        # A sync started before the first manual step must not overwrite that step.
+        case.assertEqual(conn.cursor().execute("""
+            EXEC dbo.sp_DongBoVanDonTra ?,12345,'GHN-BUYER','delivered','2030-01-01';
+        """, int(path.split("/")[-1])).fetchval(), 0)
+    with patch.object(ghn, "detail", side_effect=AssertionError("unexpected carrier lookup")):
+        result = shop.post("/api/v1/storefront/shipping/ghn/webhook",
+                           headers={"X-BookHub-GHN": os.environ["BOOKSTORE_GHN_WEBHOOK_SECRET"]},
+                           json={"OrderCode": "GHN-BUYER", "ShopID": 12345})
+        case.assertEqual(result.json(), {"updated": False})
+    for before, after in (("picked", "storing"), ("storing", "delivering"),
+                          ("delivering", "delivery_fail"), ("delivery_fail", "delivering"),
+                          ("delivering", "delivered")):
+        response = manager.patch(endpoint, json={"previous_status": before, "status": after})
+        case.assertEqual(response.status_code, 200, response.text)
+    case.assertEqual(manager.get(base).json()["header"]["status"], "CHO_KIEM_NHAN")
+
+
 def _check_paid_returns(case, shop, manager, warehouse, customer_code):
     """Discounted two-line orders, full refunds, customer visibility and reconciliation."""
     from backend.online_order_expiry import complete_delivered_online_orders
@@ -409,7 +460,10 @@ def _check_paid_returns(case, shop, manager, warehouse, customer_code):
         damaged = [dict(item, damaged=item["quantity"]) for item in items]
         form = dict(items=damaged, confirmed=True, note="Ghi chú kiểm kho riêng")
         case.assertEqual(warehouse.post(base + "/inspect", json=form).status_code, 409)
-        case.assertEqual(warehouse.post(path + "/receipt", json={"method": "TAI_QUAY"}).status_code, 200)
+        if method == "VNPAY":
+            _check_staging_return(case, shop, manager, warehouse, path, purchases + "/" + code)
+        else:
+            case.assertEqual(warehouse.post(path + "/receipt", json={"method": "TAI_QUAY"}).status_code, 200)
         for client, endpoint in ((manager, orders), (shop, purchases)):
             result = client.get(endpoint, params={"keyword": code, "status": "CHO_KIEM_NHAN"})
             case.assertEqual(result.json()["total"], 1, result.text)
@@ -451,7 +505,8 @@ def _check_paid_returns(case, shop, manager, warehouse, customer_code):
         case.assertEqual(detail.json()["status"], "DA_HOAN_TIEN")
         case.assertEqual(detail.json()["returns"]["refund"]["amount"], 305000)
         case.assertEqual([e["status"] for e in detail.json()["status_history"]],
-                         ["CHO_DUYET_TRA", "CHO_GUI_TRA", "CHO_KIEM_NHAN", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"])
+                         ["CHO_DUYET_TRA", "CHO_GUI_TRA"] + (["DANG_TRA_HANG"] if method == "VNPAY" else [])
+                         + ["CHO_KIEM_NHAN", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"])
         case.assertNotIn("Ghi chú kiểm kho riêng", detail.text)
         case.assertNotIn("ci_manager", detail.text)
         case.assertNotIn("items", detail.json()["returns"]["inspection"])

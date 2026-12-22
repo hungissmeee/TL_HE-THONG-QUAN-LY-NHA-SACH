@@ -18,7 +18,7 @@ Chọn **Tắt giao nội bộ** để đơn mới trở lại GHN. Đơn đã �
 
 Mở đơn có mã giao `NB-<mã đơn>` đã giao thành công, chọn **Lập phiếu trả hàng**, gửi duyệt và duyệt toàn bộ đơn. Để thử cả ba cách, dùng ba đơn khác nhau.
 
-* **Tạo vận đơn ngược** mở bản xem trước chuyến từ địa chỉ khách về kho. Cước mô phỏng bằng phí nội bộ của lượt giao đi trước giảm giá, nhà sách trả, COD 0 đ. Chọn **Xác nhận tạo vận đơn nội bộ** để cấp mã `NB-TRA-<mã đơn>-<mã phiếu>`. Nhân viên lần lượt bấm **Đã lấy hàng từ khách** → **Bắt đầu giao về kho** → **Đã nhận tại kho**. Trước khi lấy, có thể chọn **Hủy lấy hàng** để chuyển sang tự gửi hoặc nhận tại quầy.
+* **Tạo vận đơn ngược** mở bản xem trước chuyến từ địa chỉ khách về kho. Cước mô phỏng bằng phí nội bộ của lượt giao đi trước giảm giá. Chọn **Người bán trả** hoặc **Người mua trả**. COD vẫn là 0 đ. Chọn **Xác nhận tạo vận đơn nội bộ** để cấp mã `NB-TRA-<mã đơn>-<mã phiếu>`. Nhân viên lần lượt bấm **Đã lấy hàng từ khách** → **Bắt đầu giao về kho** → **Đã nhận tại kho**. Trước khi lấy, có thể chọn **Hủy lấy hàng** để chuyển sang tự gửi hoặc nhận tại quầy.
 * **Khách tự gửi** điền sẵn đơn vị và mã mẫu `NB-GUI-<mã phiếu>`. Nhân viên hoặc chủ đơn trên Shop có thể sửa rồi xác nhận. Nhân viên bấm **Nhận kiện khách gửi** khi mô phỏng hàng về.
 * **Nhận tại quầy** chỉ cần xác nhận đã nhận hàng trực tiếp.
 
@@ -279,11 +279,15 @@ Mở **Admin → Bán hàng → Đơn hàng online**. Dùng bộ lọc **Trạng
 
 #### Ba cách nhận hàng
 
-- **Tạo vận đơn ngược** tạo chuyến mới từ địa chỉ khách trên đơn gốc về kho của Shop ID. [API trả hàng GHN](https://developer.ghn.vn/vi/docs/order/return) áp dụng cho kiện còn ở GHN. Khi đã [giao thành công](https://developer.ghn.vn/vi/docs/master-data/order-status), vận đơn giao đi đã kết thúc. Lần bấm đầu chỉ xem thông tin hai đầu, kiện hàng và cước dự kiến. Kiểm tra và xác nhận để đặt lấy hàng. Trên production, xác nhận sẽ đặt chuyến thật. Nhà sách chịu cước chiều về, COD bằng 0. Chủ đơn xem mã trên Shop. Nhân viên có thể chọn **Đồng bộ vận đơn ngược**. Khi chuyến về báo `delivered`, đơn chờ kiểm nhận.
+- **Tạo vận đơn ngược** tạo chuyến mới từ địa chỉ khách trên đơn gốc về kho của Shop ID. [API trả hàng GHN](https://developer.ghn.vn/vi/docs/order/return) áp dụng cho kiện còn ở GHN. Khi đã [giao thành công](https://developer.ghn.vn/vi/docs/master-data/order-status), vận đơn giao đi đã kết thúc. Lần bấm đầu chỉ xem thông tin hai đầu, kiện hàng và cước dự kiến. Kiểm tra và xác nhận để đặt lấy hàng. Trên production, xác nhận sẽ đặt chuyến thật. Chọn **Người bán trả** (mặc định, nhà sách nhận kiện) hoặc **Người mua trả** (khách gửi kiện). Mỗi lần đổi bên trả phí, cần đợi báo giá mới. COD bằng 0. Khi đã đặt lấy hàng, bên trả phí được giữ cố định kể cả khi gửi lại hoặc kiểm tra mã. Chủ đơn xem mã trên Shop. Nhân viên có thể chọn **Đồng bộ vận đơn ngược**. Khi chuyến về báo `delivered`, đơn chờ kiểm nhận.
 - **Khách tự gửi**. Thống nhất địa chỉ nhận với khách. Sau khi giao kiện cho hãng, chủ đơn chọn **Tôi đã tự gửi hàng** trên Shop, nhập tên hãng và mã gửi. Nhân viên cũng có thể nhập thay. Mã này do người gửi cung cấp. Khi nhận đúng kiện, nhân viên chọn **Nhận kiện khách gửi** và xác nhận.
 - **Nhận tại quầy**. Khi khách mang đủ hàng của đơn online tới nhà sách, nhân viên chọn **Nhận tại quầy → Xác nhận đã nhận** ngay trong đơn online. Hai cách tự trả đều không tạo chuyến GHN.
 
 Nếu mất phản hồi khi tạo chuyến, dùng **Kiểm tra mã GHN** để tra theo mã đối tác `BHR-<mã đơn>-<mã phiếu>`. Chỉ gửi lại cùng yêu cầu sau 60 giây nếu đã đối chiếu với GHN và biết chưa cấp mã. Khi còn chờ xác minh, không chuyển sang tự gửi. Nếu chuyến ngược bị hủy hoặc GHN trả lại kiện cho khách, có thể chuyển sang tự gửi hoặc mang tới quầy. Nếu thất lạc hoặc có sự cố, đối chiếu với GHN trước khi xử lý tiếp.
+
+#### Thử chuyển trạng thái vận đơn ngược
+
+Trên staging, Quản lý hoặc Admin vào chi tiết đơn, tìm vận đơn ngược GHN rồi chọn **Chuyển trạng thái**. Chọn bước tiếp theo và bấm **Xác nhận chuyển**. Ví dụ, đi từ đã lấy hàng đến đang giao về nhà sách rồi đã giao về nhà sách. Có thể thử cả giao thất bại và trả lại kiện cho khách. Lần xác nhận đầu tiên dừng đồng bộ và webhook cho riêng vận đơn ngược này. GHN giữ nguyên trạng thái. Khi kiện về kho vẫn cần kiểm nhận trước khi hoàn tiền.
 
 #### Kiểm nhận, nhập kho và hoàn tiền
 

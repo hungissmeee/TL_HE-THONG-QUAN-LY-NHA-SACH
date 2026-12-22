@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from backend import internal_shipping
+from backend import ghn, internal_shipping
 from backend.online_time import as_utc
 from backend.ghn_orders import MESSAGES, transaction
 
@@ -129,16 +129,37 @@ INTERNAL_PICKUP_MESSAGES = {
 }
 
 
-def return_info(cursor, code, status, shipment, items, *, staff):
+def pickup_steps(status):
+    """Only the next test steps for a GHN parcel travelling from customer to shop."""
+    if status in ("ready_to_pick", "picking", "money_collect_picking"):
+        return ("picked", "cancel")
+    if status == "picked":
+        return ("delivering", "storing")
+    if status in ("storing", "sorting", "transporting"):
+        return ("delivering",)
+    if status in ("delivering", "money_collect_delivering"):
+        return ("delivered", "delivery_fail")
+    if status == "delivery_fail":
+        return ("delivering", "returning")
+    if status in ("waiting_to_return", "return", "return_transporting", "return_sorting", "return_fail"):
+        return ("returning",)
+    if status == "returning":
+        return ("returned",)
+    return ()
+
+
+def return_info(cursor, code, status, shipment, items, *, staff, can_manage=False):
     if status not in ("DA_GIAO", "DA_HOAN_TAT") and status not in RETURN_STATUSES:
         return None
     # The storefront SQL role cannot read staff identities or intake channel.
-    extra = (", Y.MANV_LAP, Y.MANV_DUYET, Y.KENH, R.MANV_TAO, R.PHI_VAN_CHUYEN,"
+    config = ghn.configured() if staff and can_manage else None
+    extra = (", Y.MANV_LAP, Y.MANV_DUYET, Y.KENH, R.MANV_TAO, R.SHOP_ID, dbo.fn_MoiTruongGHN() AS GHN_ENV,"
              " S.MANV_BAO, S.MANV_NHAN") if staff else ""
     cursor.execute(f"""
         SELECT Y.MAYC, Y.NGAY_YEU_CAU, Y.LY_DO, Y.TRANGTHAI, Y.NGAY_DUYET, Y.PHAN_HOI,
                T.MASP, T.SOLUONG, R.MA_VAN_DON, R.TRANGTHAI_GHN, R.DONG_BO_LAN_CUOI,
-               R.MA_YEU_CAU, R.NGAY_GUI, S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
+               R.MA_YEU_CAU, R.NGAY_GUI, R.BEN_TRA_PHI, R.PHI_VAN_CHUYEN, R.MO_PHONG,
+               S.DON_VI_GUI, S.MA_GUI, S.NGAY_BAO, S.NGAY_NHAN {extra}
         FROM dbo.YEU_CAU_TRA_HANG_ONLINE Y
         JOIN dbo.CHI_TIET_TRA_HANG_ONLINE T ON T.MAYC = Y.MAYC
         LEFT JOIN dbo.GHN_TRA_HANG R ON R.MAYC=Y.MAYC
@@ -160,15 +181,24 @@ def return_info(cursor, code, status, shipment, items, *, staff):
                 entry["internal_shipping"] = True
             if row.MA_YEU_CAU:
                 entry["pickup_requested_at"] = as_utc(row.NGAY_GUI)
+                entry["fee_payer"] = row.BEN_TRA_PHI
             if row.MA_VAN_DON:
                 messages = INTERNAL_PICKUP_MESSAGES if internal else PICKUP_MESSAGES
                 entry["pickup"] = {
                     "tracking_code": row.MA_VAN_DON, "ghn_status": row.TRANGTHAI_GHN,
                     "description": messages.get(row.TRANGTHAI_GHN, "Chờ cập nhật hành trình"),
                     "synced_at": as_utc(row.DONG_BO_LAN_CUOI),
+                    "manual": bool(row.MO_PHONG),
                 }
+                if staff or row.BEN_TRA_PHI == "buyer":
+                    entry["pickup"]["shipping_fee"] = row.PHI_VAN_CHUYEN
                 if staff:
-                    entry["pickup"].update(shipping_fee=row.PHI_VAN_CHUYEN, created_by=row.MANV_TAO)
+                    entry["pickup"]["created_by"] = row.MANV_TAO
+                if (config and config.environment == row.GHN_ENV == "staging" and row.SHOP_ID == config.shop_id
+                        and not internal and not row.NGAY_BAO and row.TRANGTHAI == "CHO_NHAN_HANG"):
+                    entry["pickup"]["manual_steps"] = [
+                        {"status": step, "label": PICKUP_MESSAGES[step]} for step in pickup_steps(row.TRANGTHAI_GHN)
+                    ]
             elif row.MA_YEU_CAU:
                 entry["pickup_pending"] = True
             if row.NGAY_BAO:

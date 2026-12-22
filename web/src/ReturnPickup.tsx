@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Truck } from "lucide-react";
+import { Check, FlaskConical, Truck } from "lucide-react";
 import { apiRequest } from "./api";
-import { canSelfShip, returnFee, SelfShipmentForm, type ReturnRecord } from "./OrderSupport";
+import { canSelfShip, payerLabels, returnFee, SelfShipmentForm, type FeePayer, type ReturnRecord } from "./OrderSupport";
 
 type Preview = {
+  fee_payer: FeePayer;
   internal_shipping?: boolean;
   environment: "production" | "staging"; carrier_fee: number; expires: number; signature: string;
   from_name: string; from_phone: string; from_address: string;
@@ -16,7 +17,8 @@ type Props = {
 };
 
 export function ReturnPickup({ base, record, saving, run }: Props) {
-  const [mode, setMode] = useState<"self" | "receipt" | "preview" | "cancel" | null>(null);
+  const [mode, setMode] = useState<"self" | "receipt" | "preview" | "cancel" | "manual" | null>(null);
+  const [selected, setSelected] = useState("");
   const [quote, setQuote] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -24,12 +26,15 @@ export function ReturnPickup({ base, record, saving, run }: Props) {
   const busy = saving || loading;
   const { handoff, pickup, pickup_pending: pending } = record;
 
-  async function preview() {
+  async function preview(fee_payer: FeePayer = record.fee_payer ?? "seller") {
     if (busy) return;
     setError("");
     setLoading(true);
     try {
-      const data = await apiRequest<Preview>(path + "/ghn/preview", { method: "POST" });
+      const data = await apiRequest<Preview>(path + "/ghn/preview", {
+        method: "POST", body: JSON.stringify({fee_payer}),
+      });
+      if (data.fee_payer !== fee_payer) throw new Error("Báo giá chưa khớp bên trả phí. Hãy xem lại cước.");
       setQuote(data);
       setMode("preview");
     } catch (reason) {
@@ -52,7 +57,7 @@ export function ReturnPickup({ base, record, saving, run }: Props) {
   const action = (title: string, onClick: () => void, primary = false) =>
     <button type="button" className={primary ? "support-primary" : "support-outline"} disabled={busy}
       onClick={onClick}>{title}</button>;
-  const back = () => setMode(null);
+  const back = () => { setError(""); setMode(null); };
   const advance = (status: string, message: string) => void send("/internal/status", message, { status });
 
   if (handoff?.received_at) return null;
@@ -78,8 +83,35 @@ export function ReturnPickup({ base, record, saving, run }: Props) {
           action("Đã nhận tại kho", () => advance("delivered", "Kho đã nhận kiện trả, chờ kiểm nhận."), true)}
       </div>;
     }
+    const steps = pickup.manual_steps ?? [];
+    const next = steps.find(step => step.status === selected) ?? steps[0];
+    if (mode === "manual" && next) return <div className="pickup-preview">
+      <b>Chuyển trạng thái trên staging</b>
+      <small>{pickup.manual ? "Chỉ cập nhật hành trình trả hàng trong BookHub." :
+        "BookHub sẽ dừng đồng bộ vận đơn ngược này đến hết hành trình. Trạng thái bên GHN vẫn giữ nguyên."}</small>
+      <select autoFocus aria-label="Trạng thái vận đơn ngược tiếp theo" disabled={busy} value={next.status}
+        onChange={event => setSelected(event.target.value)}>
+        {steps.map(step => <option key={step.status} value={step.status}>{step.label}</option>)}
+      </select>
+      {next.status === "delivered" && <small>Kho vẫn cần kiểm nhận trước khi nhập hàng và hoàn tiền.</small>}
+      {["cancel", "returned"].includes(next.status) && <small>Khách có thể tự gửi lại hoặc trả tại quầy.</small>}
+      <div className="return-actions">
+        {action("Quay lại", back)}
+        {action("Xác nhận chuyển", () => void run(async () => {
+          await apiRequest(path + "/ghn/staging-status", {
+            method: "PATCH", body: JSON.stringify({previous_status: pickup.ghn_status, status: next.status}),
+          });
+          setMode(null);
+          return "Đã chuyển vận đơn ngược sang “" + next.label + "” trên staging.";
+        }), true)}
+      </div>
+    </div>;
     return <div className="return-actions">
-      {action("Đồng bộ vận đơn ngược", () => void send("/ghn/sync", "Đã kiểm tra hành trình lấy hàng."))}
+      {!pickup.manual && action("Đồng bộ vận đơn ngược", () => void send("/ghn/sync", "Đã kiểm tra hành trình lấy hàng."))}
+      {next && <button type="button" className="support-outline" disabled={busy}
+        onClick={() => { setSelected(""); setMode("manual"); }}>
+        <FlaskConical size={15} /> Chuyển trạng thái
+      </button>}
     </div>;
   }
   if (mode === "receipt" && !pending) return <div className="pickup-preview">
@@ -99,7 +131,7 @@ export function ReturnPickup({ base, record, saving, run }: Props) {
     sampleId={record.internal_shipping ? record.id : undefined}
     submit={data => send("/self-shipment", "Đã ghi nhận mã khách tự gửi.", data)} />;
   if (mode === "preview" && quote && !pickup) {
-    const { signature, expires, carrier_fee, internal_shipping: internal } = quote;
+    const { signature, expires, carrier_fee, internal_shipping: internal, fee_payer } = quote;
     const production = quote.environment === "production";
     const confirmation = internal ? { confirm_internal: true } : { confirm_ghn: true };
     return <div className="pickup-preview">
@@ -107,14 +139,25 @@ export function ReturnPickup({ base, record, saving, run }: Props) {
       <p><small>Điểm lấy hàng</small>{quote.from_name} · {quote.from_phone}<br />{quote.from_address}</p>
       <p><small>Điểm giao hàng</small>{quote.to_name}{!internal && <> · {quote.to_phone}<br />{quote.to_address}</>}</p>
       <p>{quote.weight} g · {quote.length} × {quote.width} × {quote.height} cm · Khai giá {returnFee(quote.insurance_value)}</p>
-      <p><strong>{internal ? "Cước nội bộ" : "Cước dự kiến"} {returnFee(carrier_fee)}</strong> · Nhà sách trả · COD 0 ₫</p>
+      <b>Ai trả phí gửi hàng về kho?</b>
+      <div className="return-payer" role="group" aria-label="Bên trả phí gửi trả">
+        {(["seller", "buyer"] as const).map(payer =>
+          <button key={payer} type="button" aria-pressed={fee_payer === payer}
+            disabled={busy || pending} onClick={() => void preview(payer)}>
+            {fee_payer === payer && <Check size={15} aria-hidden="true" />}{payerLabels[payer]}
+          </button>)}
+      </div>
+      {pending && <small>Đã gửi yêu cầu đến GHN nên không thể đổi bên trả phí.</small>}
+      <p aria-live="polite">{loading ? "Đang cập nhật cước…" :
+        <><strong>{internal ? "Cước nội bộ" : "Cước dự kiến"} {returnFee(carrier_fee)}</strong> · {payerLabels[fee_payer]} · COD 0 ₫</>}</p>
+      {error && <p role="alert">{error}</p>}
       <small>{internal ? "BookHub tạo mã thử và cho bạn cập nhật từng bước lấy hàng. Không gửi yêu cầu đến GHN." :
         production ? "Xác nhận sẽ yêu cầu GHN đến lấy hàng thật tại địa chỉ khách." :
         "Đây là môi trường thử nghiệm. GHN sẽ không đến lấy hàng thật."}</small>
       <div className="return-actions">
-        {action(internal ? "Xác nhận tạo vận đơn nội bộ" : production ? "Xác nhận đặt lấy hàng thật" : "Xác nhận tạo vận đơn ngược",
+        {!error && action(internal ? "Xác nhận tạo vận đơn nội bộ" : production ? "Xác nhận đặt lấy hàng thật" : "Xác nhận tạo vận đơn ngược",
           () => void send("/ghn", internal ? "Đã tạo vận đơn ngược nội bộ" : "Đã tạo vận đơn ngược GHN",
-            { signature, expires, carrier_fee, ...confirmation }), true)}
+            { signature, expires, carrier_fee, fee_payer, ...confirmation }), true)}
         {action("Quay lại", back)}
       </div>
     </div>;

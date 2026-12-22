@@ -10,12 +10,16 @@ const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
 export const channels = { CHAT: "Chat", DIEN_THOAI: "Điện thoại", TRUC_TIEP: "Trực tiếp" };
 export type ReturnItem = { product_code: string; quantity: number };
 export type SelfShipment = { carrier: string; tracking_code: string };
+export type FeePayer = "seller" | "buyer";
+export const payerLabels = { seller: "Người bán trả", buyer: "Người mua trả" };
 export type ReturnRecord = {
   internal_shipping?: boolean;
+  fee_payer?: FeePayer;
   pickup_pending?: boolean;
   pickup?: {
     tracking_code: string; ghn_status: string; description: string; synced_at: string | null;
     shipping_fee?: number; created_by?: string;
+    manual?: boolean; manual_steps?: {status: string; label: string}[];
   };
   handoff?: {
     carrier: string | null; tracking_code: string | null; reported_at: string; received_at: string | null;
@@ -81,6 +85,15 @@ export function SelfShipmentForm({ staff, disabled, submit, cancel, sampleId }: 
   </form>;
 }
 
+function PickupFee({record, staff}: {record: ReturnRecord; staff?: boolean}) {
+  const pickup = record.pickup;
+  if (!pickup || ["cancel", "returned"].includes(pickup.ghn_status)) return null;
+  return <small>Phí gửi trả · {payerLabels[record.fee_payer ?? "seller"]}
+    {pickup.shipping_fee != null && (staff || record.fee_payer === "buyer") && " " + returnFee(pickup.shipping_fee)}
+    {staff && <> · COD 0 ₫ · {pickup.created_by}</>}
+  </small>;
+}
+
 function ReturnDelivery({ record: r, staff }: { record: ReturnRecord; staff?: boolean }) {
   const { pickup, handoff } = r;
   const waiting = !pickup && !handoff && !r.pickup_pending;
@@ -90,10 +103,10 @@ function ReturnDelivery({ record: r, staff }: { record: ReturnRecord; staff?: bo
     {pickup && <>
       <b>Vận đơn ngược {r.internal_shipping ? "nội bộ" : "GHN"} · {pickup.tracking_code}</b>
       <p>{pickup.description}</p>
-      {staff && pickup.shipping_fee != null &&
-        <small>Cước nhà sách trả {returnFee(pickup.shipping_fee)} · COD 0 ₫ · {pickup.created_by}</small>}
+      <PickupFee record={r} staff={staff} />
+      {pickup.manual && <small>Mô phỏng trên BookHub · Đã dừng đồng bộ GHN</small>}
       {pickup.synced_at && <small>Cập nhật {stamp(pickup.synced_at)}</small>}
-      {!staff && !r.internal_shipping && ["ready_to_pick", "picking"].includes(pickup.ghn_status) &&
+      {!staff && !r.internal_shipping && !pickup.manual && ["ready_to_pick", "picking"].includes(pickup.ghn_status) &&
         <p>Vui lòng đóng gói đúng các sản phẩm trên phiếu. GHN sẽ liên hệ để lấy hàng tại địa chỉ nhận đơn ban đầu.</p>}
     </>}
     {r.pickup_pending && <p>Nhà sách đang kiểm tra mã lấy hàng với GHN. Vui lòng chờ xác nhận trước khi gửi.</p>}
@@ -131,7 +144,10 @@ export function ReturnHistory({ info, products, staff, review, delivery }: {
       <p><b>Lý do</b> · {r.reason}</p>
       {r.reviewed_at && <small>Xét duyệt {stamp(r.reviewed_at)}{staff && " · " + r.reviewed_by}</small>}
       {r.response && <p><b>{r.status === "TU_CHOI" ? "Lý do từ chối" : "Phản hồi"}</b> · {r.response}</p>}
-      {inspection && r.pickup && <small>Vận đơn ngược · {r.pickup.tracking_code}</small>}
+      {inspection && r.pickup && <>
+        <small>Vận đơn ngược · {r.pickup.tracking_code}</small>
+        <PickupFee record={r} staff={staff} />
+      </>}
       {inspection && r.handoff && <small>{r.handoff.tracking_code
         ? "Khách tự gửi · " + r.handoff.carrier + " · " + r.handoff.tracking_code : "Nhận tại quầy"}</small>}
       {r.status === "CHO_NHAN_HANG" && !inspection && <>

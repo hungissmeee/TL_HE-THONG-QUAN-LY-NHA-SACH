@@ -41,7 +41,7 @@ Bản cài mới đã có đủ cấu trúc trả hàng. Nếu CSDL đã có ch�
 python -m scripts.export_return_pickup_upgrade BookHub-TraHangOnline.sql
 ```
 
-Trong SSMS, chọn `CSDLQLNHASACH` và chạy toàn bộ tệp vừa xuất ở cửa sổ mới. Tệp tạo các bảng vận chuyển còn thiếu, thêm ba bảng kiểm nhận và hoàn tiền, cập nhật thủ tục, quyền, trạng thái và báo cáo. Có thể chạy lại. Không chạy lại `database/script.sql` trên CSDL hiện có. Giữ nguyên các phiếu cũ. Sau đó chạy lại `.\start.ps1` và kiểm tra [các cách trả hàng online](GHN_SETUP.md#trả-hàng-online).
+Trong SSMS, chọn `CSDLQLNHASACH` và chạy toàn bộ tệp vừa xuất ở cửa sổ mới. Bản nâng cấp bổ sung bên trả phí và chế độ mô phỏng cho vận đơn ngược. Vận đơn cũ giữ nhà sách trả phí và cách đồng bộ hiện tại. Tệp tạo các bảng vận chuyển còn thiếu, thêm ba bảng kiểm nhận và hoàn tiền, cập nhật thủ tục, quyền, trạng thái và báo cáo. Có thể chạy lại. Không chạy lại `database/script.sql` trên CSDL hiện có. Giữ nguyên các phiếu cũ. Sau đó chạy lại `.\start.ps1` và kiểm tra [các cách trả hàng online](GHN_SETUP.md#trả-hàng-online).
 
 `BOOKSTORE_RETURN_WINDOW_DAYS=7` trong `.env` đặt hạn lập phiếu kể từ lúc giao thành công. Thiếu biến thì mặc định 7 ngày. Giá trị 0 hoặc ngoài khoảng 1–365 tạm dừng lập phiếu mới. Nhân viên vẫn có thể trả lời chat và xử lý phiếu đã lập. Mã nhân viên lấy từ người dùng SQL đang thao tác. Tài khoản dịch vụ không có quyền lập hoặc duyệt phiếu. Xem [quy trình P1.3A](BOOKHUB_ONLINE_ROADMAP.md#p13a--tiếp-nhận-và-duyệt-yêu-cầu).
 

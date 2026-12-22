@@ -2599,7 +2599,7 @@ test("owner reports a self-shipped parcel only for an approved return without pi
   await page.route("**" + path, route => route.fulfill({json: {
     ...order, status: "DA_HOAN_TAT", tracking: {...order.tracking, status: "GIAO_THANH_CONG", delivered_at: stamp},
     returns: { window_days: 7, deadline: stamp, blocked: "Đã hết hạn tiếp nhận yêu cầu trả hàng.",
-      remaining: { SP000001: 0 }, requests: [{...request, handoff, pickup}] },
+      remaining: { SP000001: 0 }, requests: [{...request, handoff, pickup, fee_payer: "buyer"}] },
   }}));
   await page.route("**" + path + "/returns/42/self-shipment", route => {
     const body = route.request().postDataJSON();
@@ -2619,10 +2619,12 @@ test("owner reports a self-shipped parcel only for an approved return without pi
   await expect(panel).toContainText("Bưu điện · VN-123");
   await expect(report).toHaveCount(0);
   handoff = null;
-  pickup = {tracking_code: "RET-123", ghn_status: "picking", synced_at: stamp, description: "GHN đang đến lấy hàng"};
+  pickup = {tracking_code: "RET-123", ghn_status: "picking", synced_at: stamp, description: "GHN đang đến lấy hàng", shipping_fee: 25000};
   await page.reload();
   await expect(panel).toContainText("RET-123");
   await expect(panel).toContainText("GHN đang đến lấy hàng");
+  await expect(panel).toContainText("Người mua trả 25.000 ₫");
+  await expect(panel.getByRole("button", {name: "Chuyển trạng thái"})).toHaveCount(0);
   await expect(report).toHaveCount(0);
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   Object.assign(request, {internal_shipping: true});

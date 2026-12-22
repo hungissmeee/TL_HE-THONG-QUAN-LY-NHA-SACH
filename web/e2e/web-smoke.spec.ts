@@ -3226,13 +3226,15 @@ test("staff reply from the dedicated inbox and process a full return through the
   let created = 0;
   const pickup = path + "/returns/7/ghn";
   await page.route("**" + pickup + "/preview", route => route.fulfill({ json: {
+    fee_payer: route.request().postDataJSON().fee_payer,
     from_name: "Nguyễn An", from_phone: "0900000000", from_address: "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng",
     to_name: "Kho nhà sách", to_phone: "0900000001", to_address: "7 Thành Thái, Phường 10, Quận 10, TP. Hồ Chí Minh",
-    environment: "staging", carrier_fee: 21000, expires: 12345, signature: "preview-7", insurance_value: 450000,
+    environment: "staging", carrier_fee: 21000, expires: 12345, signature: "preview-7-" + route.request().postDataJSON().fee_payer, insurance_value: 450000,
     weight: 562, length: 22, width: 16, height: 5,
   } }));
   await page.route("**" + pickup, route => {
-    expect(route.request().postDataJSON()).toEqual({ carrier_fee: 21000, expires: 12345, signature: "preview-7", confirm_ghn: true });
+    expect(route.request().postDataJSON()).toEqual({ carrier_fee: 21000, expires: 12345, signature: "preview-7-buyer", confirm_ghn: true, fee_payer: "buyer" });
+    requests[0].fee_payer = "buyer";
     header.status = "DANG_TRA_HANG";
     created++;
     requests[0].pickup = { tracking_code: "BHR-7", ghn_status: "ready_to_pick", description: "Chờ GHN đến lấy hàng",
@@ -3240,6 +3242,20 @@ test("staff reply from the dedicated inbox and process a full return through the
     return route.fulfill({ json: requests[0].pickup });
   });
   await page.route("**" + pickup + "/sync", route => {
+    Object.assign(requests[0].pickup as object, { ghn_status: "picked", description: "Đã lấy hàng từ khách",
+      manual_steps: [{status: "delivering", label: "Đang giao về nhà sách"}, {status: "storing", label: "Đang lưu kho"}] });
+    return route.fulfill({ json: { updated: true } });
+  });
+  await page.route("**" + pickup + "/staging-status", route => {
+    expect(route.request().method()).toBe("PATCH");
+    const parcel = requests[0].pickup as {ghn_status: string};
+    if (parcel.ghn_status === "picked") {
+      expect(route.request().postDataJSON()).toEqual({previous_status: "picked", status: "delivering"});
+      Object.assign(parcel, {ghn_status: "delivering", manual: true, description: "Đang giao về nhà sách",
+        manual_steps: [{status: "delivered", label: "Đã giao về nhà sách, chờ kiểm nhận"}]});
+      return route.fulfill({json: {updated: true}});
+    }
+    expect(route.request().postDataJSON()).toEqual({previous_status: "delivering", status: "delivered"});
     header.status = "CHO_KIEM_NHAN";
     Object.assign(requests[0].pickup as object, { ghn_status: "delivered", description: "Đã giao về nhà sách, chờ kiểm nhận" });
     return route.fulfill({ json: { updated: true } });
@@ -3332,13 +3348,30 @@ test("staff reply from the dedicated inbox and process a full return through the
   await expect(dialog.locator(".pickup-preview")).toContainText("7 Thành Thái");
   await expect(dialog.locator(".pickup-preview")).toContainText("21.000 ₫");
   await expect(dialog.locator(".pickup-preview")).toContainText("COD 0 ₫");
+  const payer = dialog.getByRole("group", {name: "Bên trả phí gửi trả"});
+  await expect(payer.getByRole("button", {name: "Người bán trả"})).toHaveAttribute("aria-pressed", "true");
+  await payer.getByRole("button", {name: "Người mua trả"}).click();
+  await expect(payer.getByRole("button", {name: "Người mua trả"})).toHaveAttribute("aria-pressed", "true");
   expect(created).toBe(0);
   expect(await dialog.locator(".order-support").last().evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await dialog.getByRole("button", { name: "Xác nhận tạo vận đơn ngược" }).click();
   await expect(dialog.locator(".return-delivery")).toContainText("BHR-7");
+  await expect(dialog.locator(".return-delivery")).toContainText("Người mua trả 21.500 ₫");
   await expect(create).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Khách tự gửi" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Đồng bộ vận đơn ngược" }).click();
+  const changeStep = dialog.locator(".return-record").getByRole("button", {name: "Chuyển trạng thái"});
+  await changeStep.click();
+  await expect(dialog.getByLabel("Trạng thái vận đơn ngược tiếp theo")).toHaveValue("delivering");
+  await dialog.getByRole("button", {name: "Quay lại", exact: true}).click();
+  await changeStep.click();
+  await dialog.getByRole("button", {name: "Xác nhận chuyển", exact: true}).click();
+  await expect(dialog.locator(".return-delivery")).toContainText("Đã dừng đồng bộ GHN");
+  await expect(dialog.getByRole("button", {name: "Đồng bộ vận đơn ngược"})).toHaveCount(0);
+  await changeStep.click();
+  await expect(dialog.getByLabel("Trạng thái vận đơn ngược tiếp theo")).toHaveValue("delivered");
+  await dialog.getByRole("button", {name: "Xác nhận chuyển", exact: true}).click();
+  await expect(changeStep).toHaveCount(0);
   await expect(dialog.getByText("Chờ kiểm nhận hàng trả", {exact: true})).toBeVisible();
   await dialog.getByText("Kiểm nhận và nhập kho").click();
   const panel = dialog.locator(".settlement");
@@ -3389,7 +3422,7 @@ test("legacy internal parcels must all arrive before a single simulated refund",
     permissions: { can_manage: true, can_prepare: true, can_cancel: false },
   }}));
   const first = path + "/returns/7", tracking_code = "NB-TRA-DH-INTERNAL-7";
-  const ticket = {carrier_fee: 24000, expires: 12345, signature: "internal-7"};
+  const ticket = {carrier_fee: 24000, expires: 12345, signature: "internal-7", fee_payer: "seller"};
   await page.route("**" + first + "/ghn/preview", route => route.fulfill({json: {
     ...ticket, environment: "staging", internal_shipping: true, from_name: "Nguyễn An", from_phone: "0900000000",
     from_address: "10 Nguyễn Văn Linh, Phường Hải Châu, Đà Nẵng", to_name: "Kho nhà sách", to_phone: "", to_address: "",

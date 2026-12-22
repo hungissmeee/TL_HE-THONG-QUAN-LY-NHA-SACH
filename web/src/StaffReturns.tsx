@@ -83,7 +83,7 @@ export default function StaffReturns(props: Props) {
 
   return <section className="order-support">
     <ReturnHistory info={info} products={products} staff review={canManage ? controls : undefined}
-      delivery={record => <ReturnPickup key={record.handoff?.reported_at || record.pickup?.tracking_code || String(record.pickup_pending)}
+      delivery={record => <ReturnPickup key={record.handoff?.reported_at || record.pickup?.ghn_status || String(record.pickup_pending)}
         base={base} record={record} saving={saving || creating || !!decision} run={run} />} />
     <ReturnSettlement key={props.status} {...props} base={base} />
     {!info.blocked && !pending && (!creating ?

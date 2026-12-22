@@ -20,7 +20,7 @@ class ReturnPickupTests(unittest.TestCase):
         self.warehouse = dict(_id=12345, status=1, district_id=1452, ward_code="21007", name="Kho sách",
                               phone="0901234567", address="7 Thành Thái, Phường 10, Quận 10, TP. Hồ Chí Minh, Vietnam")
         customer = SimpleNamespace(MADH="DH01", MA_VAN_DON=None, TEN_NGUOI_NHAN="Lê An",
-                                   NOI_BO=0, MA_GIAO="GHN01", MA_YEU_CAU=None,
+                                   NOI_BO=0, MA_GIAO="GHN01", MA_YEU_CAU=None, BEN_TRA_PHI="seller",
                                    SDT_NGUOI_NHAN="0900000001", DIA_CHI_GIAO_HANG="5 Lê Lợi",
                                    TENPX="Phường Thuận Hóa", TINH="Thành phố Huế")
         self.customer = customer
@@ -82,6 +82,39 @@ class ReturnPickupTests(unittest.TestCase):
             result = ghn_returns.create(self.db, "DH01", 7, ticket)
         self.assertEqual(result, dict(tracking_code="NB-TRA-DH01-7", shipping_fee=24000, ghn_status="ready_to_pick"))
         self.assertEqual(self.db.commit.call_count, 3)  # two reads, one transaction for reserve + save
+
+    def test_buyer_pays_as_sender_and_no_cod_is_collected(self):
+        offer = ghn_returns.preview(self.db, "DH01", 7, ghn_returns.PickupOptions(fee_payer="buyer"))
+        ticket = ghn_returns.PickupConfirmation(
+            **{k: offer[k] for k in ("signature", "expires", "carrier_fee", "fee_payer")}, confirm_ghn=True)
+        ghn_returns.create(self.db, "DH01", 7, ticket)
+        self.assertEqual(offer["fee_payer"], "buyer")
+        self.assertEqual([body["payment_type_id"] for _, body in self.sent], [1, 1])
+        self.assertEqual([body["cod_amount"] for _, body in self.sent], [0, 0])
+        reserve = next(c for c in self.db.cursor.return_value.execute.call_args_list if "sp_DatLayHangTra" in c.args[0])
+        self.assertEqual(reserve.args[-1], "buyer")
+
+    def test_payer_cannot_change_after_preview_or_during_recovery(self):
+        ticket = self.preview().model_copy(update={"fee_payer": "buyer"})
+        with self.assertRaises(HTTPException) as error:
+            ghn_returns.create(self.db, "DH01", 7, ticket)
+        self.assertEqual(error.exception.status_code, 409)
+        self.customer.MA_YEU_CAU = "BHR-DH01-7"
+        self.db.cursor.return_value.fetchone.side_effect = [self.customer]
+        with self.assertRaises(HTTPException) as error:
+            ghn_returns.preview(self.db, "DH01", 7, ghn_returns.PickupOptions(fee_payer="buyer"))
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_internal_buyer_quote_requires_the_same_payer(self):
+        self.customer.NOI_BO = 1
+        self.customer.MA_GIAO = "NB-DH01"
+        self.customer.PHI_VAN_CHUYEN = Decimal("24000")
+        offer = ghn_returns.preview(self.db, "DH01", 7, ghn_returns.PickupOptions(fee_payer="buyer"))
+        ticket = ghn_returns.PickupConfirmation(
+            **{k: offer[k] for k in ("signature", "expires", "carrier_fee", "fee_payer")}, confirm_internal=True)
+        self.assertEqual(ghn_returns.create(self.db, "DH01", 7, ticket)["shipping_fee"], 24000)
+        self.assertFalse(self.sent)
 
     def test_internal_shipment_cannot_fall_through_to_production(self):
         self.customer.NOI_BO = 1

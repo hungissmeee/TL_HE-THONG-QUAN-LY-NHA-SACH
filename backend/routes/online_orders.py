@@ -467,7 +467,8 @@ def get_online_order(
             or (before_pickup and not pending and selection["ready"])
             or (row.TRANGTHAI == "YEU_CAU_HOAN_TRA" and latest and latest["status"] == "DA_HOAN_VE")
         ))
-        info = order_support.return_info(cursor, row.MADH, row.TRANGTHAI, latest, items, staff=True)
+        info = order_support.return_info(cursor, row.MADH, row.TRANGTHAI, latest, items,
+                                         staff=True, can_manage=can_manage)
         return_settlement.add_to_order(cursor, row.MADH, info, history, staff=True, manager=can_manage)
         return {
             "header": {
@@ -562,10 +563,11 @@ def receive_return(order_code: str, payload: order_support.Receipt,
 
 
 @router.post("/{order_code}/returns/{request_id}/ghn/preview")
-def preview_return_shipment(order_code: str, request_id: int = Path(ge=1, le=2147483647),
+def preview_return_shipment(order_code: str, payload: ghn_returns.PickupOptions | None = None,
+                            request_id: int = Path(ge=1, le=2147483647),
                             context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
-    return ghn_returns.preview(context.db.get_connection(), order_code, request_id)
+    return ghn_returns.preview(context.db.get_connection(), order_code, request_id, payload)
 
 
 @router.post("/{order_code}/returns/{request_id}/ghn", status_code=201)
@@ -582,6 +584,16 @@ def advance_internal_return(order_code: str, payload: ghn_returns.InternalStep,
                             context: AuthenticatedContext = Depends(get_authenticated_context)):
     _require_online_orders(context)
     return ghn_returns.advance_internal(context.db.get_connection(), order_code, request_id, payload)
+
+
+@router.patch("/{order_code}/returns/{request_id}/ghn/staging-status")
+def change_return_staging_status(order_code: str, payload: ghn_returns.StagingStep,
+                                 request_id: int = Path(ge=1, le=2147483647),
+                                 context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_online_orders(context)
+    if not _can_manage_all(context):
+        raise HTTPException(403, "Chỉ Admin và Quản lý được chuyển trạng thái thủ công.")
+    return ghn_returns.advance_staging(context.db.get_connection(), order_code, request_id, payload)
 
 
 @router.post("/{order_code}/returns/{request_id}/ghn/recover")
