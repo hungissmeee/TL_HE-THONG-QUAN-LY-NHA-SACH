@@ -24,7 +24,8 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Quản lý các nhóm danh mục: danh mục sách, tác giả, thể loại, nhà xuất bản và thương hiệu.
 - Quản lý nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả tại quầy.
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
-- Tạo ca làm việc theo ngày, tùy chỉnh giờ bắt đầu/kết thúc, hỗ trợ ca qua đêm; đăng ký và chốt tiền cuối ca.
+- Tạo ca làm việc với số ca tự tăng theo ngày, tùy chỉnh giờ bắt đầu và kết thúc, hỗ trợ ca qua đêm, đăng ký và chốt tiền cuối ca.
+- [Lập phiếu nhập trên hai thiết bị](web/README.md#quét-mã-khi-nhập-kho) và [in phiếu tính tiền Lạc Việt khổ 80 mm](web/README.md#in-hóa-đơn-tại-quầy). Khi nâng cấp CSDL đang dùng, xem [cách chạy tệp cập nhật trả hàng và ca làm việc](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
 - [Trả hàng online](docs/GHN_SETUP.md#trả-hàng-online) khi khách không nhận, tạo vận đơn lấy hàng về, nhận kiện khách tự gửi hoặc nhận tại quầy. Sau khi giao thành công, chỉ nhận trả toàn bộ đơn, nhập lại hàng tốt và ghi nhận hoàn đủ tiền trên chính đơn hàng. Có thể [mô phỏng trả hàng nội bộ](docs/GHN_SETUP.md#mô-phỏng-trả-hàng-nội-bộ) trên staging. Với CSDL đã có duyệt phiếu, xem [hướng dẫn nâng cấp](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
 - Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn dùng tối đa một mã. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức, chi vượt ngân sách và nhật ký chỉnh sửa.

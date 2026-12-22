@@ -1,7 +1,7 @@
-"""Xuất bản nâng cấp trả hàng online từ các batch SQL dùng cho bản cài mới."""
+"""Xuất bản nâng cấp trả hàng online, có thể kèm thủ tục tự đánh số ca."""
+import argparse
 from pathlib import Path
 import re
-import sys
 
 
 DATABASE = Path(__file__).resolve().parents[1] / "database"
@@ -15,10 +15,13 @@ def section(filename, name="RETURN_PICKUP"):
     return sql.split(start)[1].split(end)[0].strip()
 
 
-def report_batches():
+def object_batches(include_shifts):
     sql = (DATABASE / "sql_objects.sql").read_text(encoding="utf-8-sig")
-    for name in ("fn_BienDongSauNhap", "vw_BienDongKho", "sp_DeXuatNhapHang",
-                 "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoTraHangOnline"):
+    names = ["fn_BienDongSauNhap", "vw_BienDongKho", "sp_DeXuatNhapHang",
+             "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoTraHangOnline"]
+    if include_shifts:
+        names.append("sp_TaoCa")
+    for name in names:
         matches = re.findall(
             rf"^CREATE OR ALTER (?:VIEW|FUNCTION|PROCEDURE) dbo\.{name}\b.*?^GO$",
             sql, flags=re.MULTILINE | re.DOTALL)
@@ -27,8 +30,8 @@ def report_batches():
         yield matches[0]
 
 
-def upgrade_sql():
-    reports = "\n".join(report_batches())
+def upgrade_sql(*, include_shifts=False):
+    objects = "\n".join(object_batches(include_shifts))
     return f"""-- Sao lưu, chọn CSDLQLNHASACH trong SSMS và chạy toàn bộ tệp ở cửa sổ mới.
 IF DB_NAME() <> N'CSDLQLNHASACH'
    OR OBJECT_ID('dbo.sp_DuyetTraHangOnline','P') IS NULL
@@ -69,13 +72,15 @@ GO
 {section("sql_objects.sql", "FULL_ORDER_RETURN")}
 {section("sql_objects.sql", "RETURN_SETTLEMENT")}
 {section("sql_objects.sql", "PICKUP_QUEUE")}
-{reports}
+{objects}
 SET NOEXEC OFF;
 GO
 """
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("python -m scripts.export_return_pickup_upgrade <duong-dan.sql>")
-    Path(sys.argv[1]).write_text(upgrade_sql(), encoding="utf-8-sig")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--include-shifts", action="store_true", help="Cập nhật cả sp_TaoCa.")
+    args = parser.parse_args()
+    args.output.write_text(upgrade_sql(include_shifts=args.include_shifts), encoding="utf-8-sig")

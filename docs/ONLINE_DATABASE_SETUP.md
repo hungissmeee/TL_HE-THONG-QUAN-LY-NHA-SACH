@@ -35,6 +35,14 @@ Giữ `BOOKSTORE_API_WORKERS=1` để Shop và Admin dùng chung tiến trình p
 
 ### Trả hàng
 
+Để nâng cấp cả trả hàng và cách đánh số ca trên CSDL hiện có, hãy sao lưu, dừng API và dùng tệp `BookHub-CapNhat.sql`. Có thể tạo lại tệp này bằng lệnh sau.
+
+```powershell
+python -m scripts.export_return_pickup_upgrade --include-shifts BookHub-CapNhat.sql
+```
+
+Chạy toàn bộ tệp trong cửa sổ SSMS mới đã chọn `CSDLQLNHASACH`. Thủ tục `sp_TaoCa` giữ nguyên các ca cũ và tự cấp số kế tiếp theo ngày làm việc, bắt đầu từ 1. Khởi động lại bằng `.\start.ps1` với `BOOKSTORE_API_WORKERS=1`. Nếu dùng Caddy, nạp lại Caddyfile để áp dụng cấu hình SSE cho phiếu nhập. Khi đã chạy tệp này, bỏ qua bước nâng cấp riêng phần trả hàng bên dưới.
+
 Bản cài mới đã có đủ cấu trúc trả hàng. Nếu CSDL đã có chức năng duyệt phiếu trả hàng online, kể cả đã cài vận đơn ngược, sao lưu CSDL và xuất bản nâng cấp từ thư mục gốc dự án.
 
 ```powershell
