@@ -280,7 +280,8 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
             12, 2, "2026-11-30", "12:00", "17:00",
             "KM01", "Giảm giá", Decimal("10.00"),
         )
-        line = ("SP001", "Sách", "Cuốn", Decimal("100.00"), 2, Decimal("8.00"))
+        line = ("SP001", "Sách", "Cuốn", Decimal("100.00"), 2, Decimal("8.00"),
+                None, None, None, None, None, None, None, None, None, "0012345678905")
         repository, cursor = self.make_repository(one=header, many=[line])
         result = repository.get_invoice_detail("HD000001")
         self.assertEqual(result["header"]["mahd"], "HD000001")
@@ -293,11 +294,13 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
                 "isbn": None, "publication_year": None, "publisher": None,
                 "authors": None, "genres": None, "manufactured_at": None,
                 "brand": None, "brand_origin": None, "image_url": None,
+                "barcode": "0012345678905",
             }],
         )
         self.assertIn("FROM dbo.HOA_DON HD", cursor.calls[0][0])
         self.assertEqual(cursor.calls[0][1], ("HD000001",))
         self.assertIn("FROM dbo.vw_ChiTietHoaDon", cursor.calls[1][0])
+        self.assertIn("V.BARCODE", cursor.calls[1][0])
         self.assertEqual(cursor.calls[1][1], ("HD000001",))
 
     def test_invoice_list_reads_shared_sql_view(self):
