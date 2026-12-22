@@ -3,12 +3,15 @@ import { apiRequest } from "./api";
 import { draftStore, DraftRecovery } from "./DraftRecovery";
 import type { Lookups, Line } from "./ImportsPage";
 
-const url="/api/v1/import-drafts";
-type Contents = {
+import type { PairState } from "./PairedDraft";
+
+export const url="/api/v1/import-drafts";
+export type Contents = {
   items:Line[]; supplier_code:string; supplier_search:string; supplier_invoice:string;
   import_type:string; product:string;
 };
-export type Receipt = {handle:string|null; contents?:Contents};
+export type ReceiptState = PairState & {contents:Contents; mapn:string|null};
+export type Receipt = {handle:string|null; contents?:Contents; draft?:ReceiptState; lookups?:Lookups};
 type Restored = Receipt & {lookups:Lookups};
 
 const store=draftStore<Contents>("importDrafts",data=>
@@ -22,7 +25,7 @@ const store=draftStore<Contents>("importDrafts",data=>
 export async function startReceipt():Promise<Receipt>{
   try {
     const response=await apiRequest<Receipt>(url,{method:"POST"});
-    return {handle:response.handle||null};
+    return response.handle ? response : {handle:null};
   } catch(reason) {
     const status=(reason as {status?:number}).status;
     if(status && status<500 && status!==429 && status!==404)throw reason;
@@ -86,7 +89,7 @@ export function ImportRecovery({username,close,resume}:{
 }) {
   return <DraftRecovery username={username} close={close} store={store} url={url}
     title="Bản nháp phiếu nhập" hint="Kiểm tra nhà cung cấp, đơn giá nhập và VAT trước khi lập phiếu."
-    empty="Phiếu đang mở sẽ xuất hiện sau khi bạn đóng phiếu có hàng."
+    empty="Nếu máy kia vẫn đang nhập phiếu, hãy chọn Ghép thiết bị."
     resumeRemote={async path=>resume(await apiRequest<Restored>(path,{method:"POST"}))}
     resumeLocal={async contents=>{
       const lookups = await apiRequest<Lookups>("/api/v1/imports/lookups");

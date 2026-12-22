@@ -14,8 +14,8 @@
 }
 
 hungissmeee.ddns.net {
-    # Send small chat and invoice events immediately, without compression buffers.
-    @compressible not path /api/v1/chat/events /api/v1/storefront/chat/events /api/v1/invoice-drafts/*/events
+    # Send small chat and draft events immediately, without compression buffers.
+    @compressible not path /api/v1/chat/events /api/v1/storefront/chat/events /api/v1/invoice-drafts/*/events /api/v1/import-drafts/*/events
     encode @compressible zstd gzip
 
     redir /admin /admin/ 308

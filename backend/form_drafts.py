@@ -10,15 +10,11 @@ from typing import Generic, TypeVar
 from fastapi import HTTPException
 
 from backend.app import AuthenticatedContext
-from backend.routes.invoice_drafts import IDLE_SECONDS, MAX_DRAFTS, MAX_RECOVERIES, RECOVERY_SECONDS
+from backend.paired_drafts import IDLE_SECONDS, MAX_DRAFTS, MAX_RECOVERIES, RECOVERY_SECONDS, owner
 
 
 def token():
     return secrets.token_urlsafe(24)
-
-
-def owner(context: AuthenticatedContext):
-    return context.principal["user"]["username"].strip().casefold()
 
 
 T = TypeVar("T")

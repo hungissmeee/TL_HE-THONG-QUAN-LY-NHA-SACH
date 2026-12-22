@@ -8,7 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
-from backend.routes.invoice_drafts import revisions
+from backend.paired_drafts import revisions
 from backend.session_store import SessionStore
 from backend.settings import Settings
 from tests.test_web_business_api import FakeInvoiceService
@@ -244,12 +244,12 @@ class DraftTests(unittest.TestCase):
         self.assertFalse(opened["draft"]["accepting"])
         self.client.post(BASE+"/"+opened["handle"]+"/leave", headers=self.pc)
         [old] = self.recoveries()
-        with patch("backend.routes.invoice_drafts.MAX_RECOVERIES", 2):
+        with patch("backend.paired_drafts.MAX_RECOVERIES", 2):
             for _ in range(2):
                 self.client.post(self.start()+"/leave", headers=self.pc)
         self.assertEqual(len(self.recoveries()), 2)
         self.assertNotIn(old, self.recoveries())
-        with patch("backend.routes.invoice_drafts.RECOVERY_SECONDS", 0):
+        with patch("backend.paired_drafts.RECOVERY_SECONDS", 0):
             self.client.post(self.start()+"/leave", headers=self.pc)
         self.assertEqual(len(self.recoveries()), 2)
 

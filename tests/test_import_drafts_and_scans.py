@@ -3,11 +3,13 @@ import asyncio
 import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from backend.app import create_app
+from backend.paired_drafts import revisions
 from backend.session_store import SessionStore
 from backend.settings import Settings
 from tests.test_web_business_api import FakeImportService, FakeProductService
@@ -91,15 +93,15 @@ class ImportAndScanTests(unittest.TestCase):
         path = DRAFTS + "/" + self.post(DRAFTS)["handle"]
         self.assertFalse(self.post(path+"/leave", {"version": 1, "contents": {**CONTENTS, "items": []}})["parked"])
         self.assertEqual(self.rows(), [])
-        with patch("backend.form_drafts.MAX_RECOVERIES", 1):
+        with patch("backend.paired_drafts.MAX_RECOVERIES", 1):
             for _ in range(2):
                 handle = self.post(DRAFTS)["handle"]
                 self.post(DRAFTS+"/"+handle+"/change", {"version": 1, "contents": CONTENTS})
                 drafts = self.app.state.import_drafts
-                self.client.portal.call(drafts.park, drafts.active[handle])
+                self.client.portal.call(drafts.expire, drafts.handles[handle])
         [row] = self.rows()
         self.post(DRAFTS+"/"+row["id"]+"/discard")
-        with patch("backend.form_drafts.RECOVERY_SECONDS", 0):
+        with patch("backend.paired_drafts.RECOVERY_SECONDS", 0):
             path = DRAFTS + "/" + self.post(DRAFTS)["handle"]
             self.post(path+"/leave", {"version": 1, "contents": CONTENTS})
         self.assertEqual(self.rows(), [])
@@ -114,6 +116,89 @@ class ImportAndScanTests(unittest.TestCase):
         [row] = self.rows()
         restored = self.post(DRAFTS+"/"+row["id"]+"/resume", headers=self.phone)
         self.assertEqual(restored["contents"], contents)
+
+    def open_receipt(self):
+        handle = self.post(DRAFTS)["handle"]
+        stream = revisions(self.app.state.import_drafts.handles[handle], handle)
+        self.assertEqual(self.client.portal.call(anext, stream), "retry: 1500\ndata: 0\n\n")
+        self.addCleanup(self.client.portal.call, stream.aclose)
+        return DRAFTS + "/" + handle
+
+    def test_receipt_shares_all_fields_and_records_stock_only_once(self):
+        pc = self.open_receipt()
+        self.post(DRAFTS+"/join", status=404)
+        self.post(DRAFTS+"/join", headers=self.other, status=404)
+        self.post(DRAFTS+"/join", headers=self.cashier, status=403)
+        self.post(pc+"/change", {"action":"add", "code":"SP001"})
+        pair = self.post(DRAFTS+"/join", headers=self.phone)
+        self.assertTrue(pair["draft"]["paired"])
+        phone = DRAFTS + "/" + pair["handle"]
+        self.post(DRAFTS+"/join", headers=self.headers("NV01"), status=404)
+        self.post(phone+"/change", {"action":"add", "code":"SP001"}, self.pc, 404)
+        self.post(pc+"/change", {"version":99, "contents":CONTENTS}, status=409)
+        with ThreadPoolExecutor(2) as pool:
+            writes = [pool.submit(self.post, path+"/change", {"action":"add", "code":"SP001"}, actor)
+                      for path, actor in [(pc,self.pc),(phone,self.phone)]]
+            for write in writes:
+                write.result()
+        item = self.client.get(pc, headers=self.pc).json()["contents"]["items"][0]
+        self.assertEqual(item["quantity"], 3)
+        self.post(phone+"/change", {"action":"quantity","code":"SP001","quantity":1,"expected":2}, self.phone, 409)
+        self.post(phone+"/change", {"action":"price","code":"SP001","expected":item["price"],"value":"14500.25"}, self.phone)
+        self.post(pc+"/change", {"action":"price","code":"SP001","expected":item["price"],"value":"1"}, status=409)
+        self.post(pc+"/change", {"action":"vat","code":"SP001","expected":item["vat"],"value":"5"})
+        self.post(phone+"/change", {"action":"supplier","expected_code":"","expected_search":"",
+                                    "code":"NCC001","search":CONTENTS["supplier_search"]}, self.phone)
+        self.post(pc+"/change", {"action":"supplier_invoice","expected":"","value":"INV-09"})
+        final = self.post(phone+"/change", {"action":"import_type","expected":"Nhập mua","value":"Nhập bổ sung"}, self.phone)
+        self.assertEqual(final["contents"], CONTENTS)
+        self.assertEqual(self.client.get(pc, headers=self.pc).json(), final)
+        self.post(pc+"/save", {"version":final["version"]-1}, status=409)
+        self.post(pc+"/save", PURCHASE, status=409)
+        entered, release = Event(), Event()
+        record = self.imports.create_import
+
+        def blocked_create(payload):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return record(payload)
+
+        version = {"version": final["version"]}
+        with patch.object(self.imports, "create_import", side_effect=blocked_create) as create, ThreadPoolExecutor(1) as pool:
+            saving = pool.submit(self.post, phone+"/save", version, self.phone)
+            try:
+                self.assertTrue(entered.wait(3))
+                self.post(pc+"/save", version, status=409)
+                self.post(pc+"/change", {"action":"add", "code":"SP001"}, status=409)
+            finally:
+                release.set()
+            self.assertEqual(saving.result()["mapn"], "PN002")
+            self.assertEqual(self.post(pc+"/save", version)["mapn"], "PN002")
+            create.assert_called_once()
+            self.assertEqual(self.imports.created["items"][0]["quantity"], 3)
+        self.assertEqual(self.client.get(pc, headers=self.pc).json()["mapn"], "PN002")
+        self.assertEqual(self.rows(), [])
+
+    def test_receipt_choice_leave_disconnect_and_recovery(self):
+        pc, other = self.open_receipt(), self.open_receipt()
+        self.post(other+"/change", {"action":"add", "code":"SP001"})
+        choices = self.post(DRAFTS+"/join", headers=self.phone)["choices"]
+        self.assertEqual([c["quantity"] for c in choices], [0,1])
+        selected = {"selection":choices[1]["selection"]}
+        self.post(pc+"/disconnect")
+        phone = DRAFTS + "/" + self.post(DRAFTS+"/join", selected, self.phone)["handle"]
+        self.assertFalse(self.post(phone+"/leave", {"fields":[{"action":"supplier_invoice","expected":"","value":"INV"}]}, self.phone)["parked"])
+        self.post(DRAFTS+"/join", selected, self.phone, 404)
+        phone = DRAFTS + "/" + self.post(DRAFTS+"/join", headers=self.phone)["handle"]
+        self.assertFalse(self.post(other+"/disconnect")["paired"])
+        self.assertEqual(self.client.get(phone,headers=self.phone).status_code, 404)
+        self.post(DRAFTS+"/join", headers=self.phone, status=404)
+        self.post(other+"/allow")
+        self.assertTrue(self.post(other+"/leave")["parked"])
+        [row] = self.rows()
+        resumed = self.post(DRAFTS+"/"+row["id"]+"/resume", headers=self.phone)
+        self.assertEqual(resumed["draft"]["contents"]["supplier_invoice"], "INV")
+        self.assertTrue(resumed["draft"]["accepting"])
 
     def listen(self, handle):
         links = self.app.state.scan_links

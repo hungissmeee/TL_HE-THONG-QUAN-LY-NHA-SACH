@@ -190,7 +190,7 @@ function Phone({scope,link,close}:{scope:Scope;link:Link;close:()=>void}) {
   </ScanDialog>;
 }
 
-export function JoinScanner({scope}:{scope:Scope}) {
+export function JoinScanner({scope,label="Ghép thiết bị"}:{scope:Scope;label?:string}) {
   const [link,setLink]=useState<Link|null>(null);
   const [choices,setChoices]=useState<Choice[]>([]);
   const [busy,setBusy]=useState(false);
@@ -215,7 +215,7 @@ export function JoinScanner({scope}:{scope:Scope}) {
   }
   return <>
     <button type="button" className="secondary-button action-button" disabled={busy} onClick={()=>void join()}>
-      <Link2 size={16}/>{busy?"Đang ghép…":"Ghép thiết bị"}
+      <Link2 size={16}/>{busy?"Đang ghép…":label}
     </button>
     {link&&<Phone scope={scope} link={link} close={close}/>}
     {(!!choices.length||error)&&<ScanDialog title="Ghép thiết bị" close={close}>

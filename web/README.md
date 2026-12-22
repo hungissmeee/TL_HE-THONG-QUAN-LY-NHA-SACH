@@ -58,13 +58,15 @@ Trong **Thông tin phiếu nhập**, bấm **Chọn nhà cung cấp** rồi tìm
 
 Vào **Phiếu nhập → Lập phiếu nhập**. Chọn **Máy quét** (F2) để dùng đầu đọc USB hoặc Bluetooth gửi Enter hoặc Tab sau mã. Chọn **Camera** để quét trực tiếp. Có thể quét khi sửa phiếu nếu vẫn được phép thay đổi chi tiết hàng hóa.
 
-Để quét từ điện thoại, mở phiếu trên máy tính rồi đăng nhập cùng tài khoản nhân viên trên điện thoại. Chọn **Phiếu nhập → Ghép thiết bị**, chọn đúng số phiên nếu có nhiều phiếu, sau đó bấm **Camera**. Điện thoại gửi mã đến biểu mẫu và hiển thị kết quả. Máy mở phiếu phụ trách chỉnh đơn giá, VAT, nhà cung cấp và lập phiếu. Bấm **Quay lại** trên điện thoại để rời phiên và cho phép ghép lại.
+Để cùng lập phiếu, mở phiếu nhập mới trên máy tính rồi đăng nhập cùng tài khoản nhân viên trên điện thoại. Chọn **Phiếu nhập → Ghép thiết bị** và chọn đúng số phiên nếu có nhiều phiếu đang chờ. Cả hai máy đều mở biểu mẫu đầy đủ và có thể quét mã, tìm hàng, chỉnh số lượng, đơn giá, VAT, nhà cung cấp, số hóa đơn và loại phiếu. Khi một máy lập phiếu thành công, cả hai máy nhận cùng mã phiếu.
+
+Bấm **Quay lại** để rời phiên và cho phép ghép lại. Máy còn lại có thể tiếp tục nhập. Nếu đang sửa phiếu đã ghi kho và chỉ cần điện thoại làm đầu đọc, chọn **Chỉ quét mã** khi không tìm thấy phiên lập phiếu.
 
 Mỗi lần quét thành công thêm một đơn vị, kể cả khi tồn kho bằng 0. Camera trên máy lập phiếu và điện thoại ghép thiết bị đều chỉ tính một cuốn khi đọc xen kẽ mã vạch và ISBN của cùng một sản phẩm. Có thể đưa sản phẩm khác vào ngay. Để thêm một cuốn cùng loại, đưa cả hai mã ra khỏi khung khoảng một giây rồi quét lại. Quét thêm cùng sản phẩm sẽ giữ giá nhập và VAT đã chỉnh trên dòng đó. Nếu mã khớp nhiều sản phẩm, hãy dùng **Tìm kiếm** để chọn đúng mặt hàng. Kiểm tra giá nhập trước khi lưu, nhất là lần nhập đầu tiên của một sản phẩm.
 
 ### Mở lại phiếu nhập đang lập
 
-Với phiếu mới đã có hàng, bấm **Đóng** hoặc **Quay lại** trên máy lập phiếu để giữ bản nháp. Khi đóng tab hoặc tải lại trang, trình duyệt cũng gửi bản nháp. Dùng cùng tài khoản, chọn **Phiếu nhập → Bản nháp → Mở lại**. Kiểm tra nhà cung cấp, loại phiếu, số hóa đơn và từng dòng hàng trước khi lập phiếu. Chỉ khi lập phiếu thành công hệ thống mới cập nhật kho.
+Với phiếu mới đã có hàng, khi máy cuối cùng bấm **Đóng** hoặc **Quay lại**, hệ thống giữ bản nháp. Khi đóng tab hoặc tải lại trang, trình duyệt cũng gửi các thay đổi còn chờ. Dùng cùng tài khoản, chọn **Phiếu nhập → Bản nháp → Mở lại**. Kiểm tra nhà cung cấp, loại phiếu, số hóa đơn và từng dòng hàng trước khi lập phiếu. Chỉ khi lập phiếu thành công hệ thống mới cập nhật kho.
 
 Máy chủ giữ tối đa 20 nháp phiếu nhập mỗi tài khoản trong 24 giờ hoặc đến khi API khởi động lại. Nháp có nhãn **Trên máy này** chỉ mở được trong trình duyệt đã tạo nháp, và bị xóa khi đăng xuất.
 

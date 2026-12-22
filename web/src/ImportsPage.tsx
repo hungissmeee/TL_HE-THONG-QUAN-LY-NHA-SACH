@@ -1,10 +1,12 @@
+import { joinReceipt, useSharedReceipt } from "./ImportSharing";
+import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
 import { ImportRecovery, startReceipt, useReceiptDraft, type Receipt } from "./ImportRecovery";
 import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
 import { SupplierPicker, type Supplier } from "./SupplierPicker";
 import { JoinScanner } from "./ScanLink";
 import { QuantityInput } from "./QuantityInput";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, ArrowLeft, FileClock, FilePlus2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, FileClock, FilePlus2, Link2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
@@ -44,39 +46,47 @@ function ErrorText({message}:{message:string}){return message?<div className="bu
 
 function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,username}:{
  lookups:Lookups;initial?:{header:Header;items:DetailLine[];permissions:Permissions};
- onClose:(parked:boolean)=>void;onSaved:()=>void;canEditDetails:boolean;receipt:Receipt|null;username:string
+ onClose:(parked:boolean)=>void;onSaved:(code?:string)=>void;canEditDetails:boolean;receipt:Receipt|null;username:string
 }){
- const restored=receipt?.contents;
+ const shared=useSharedReceipt(receipt,onSaved);
+ const live=shared.contents;
+ const restored=receipt?.contents ?? receipt?.draft?.contents;
  // Only a selected catalog entry (or the original receipt header) carries a supplier code.
- const [selection,setSelection]=useState<Supplier|string>(()=>{
+ const [localSelection,setSelection]=useState<Supplier|string>(()=>{
   if(initial)return lookups.suppliers.find(x=>x.code===initial.header.mancc)
     ??{code:initial.header.mancc,name:initial.header.tenncc};
   if(restored?.supplier_code)return lookups.suppliers.find(x=>x.code===restored.supplier_code)??"";
   return restored?.supplier_search??"";
  });
+ const selection=live ? (live.supplier_code ? lookups.suppliers.find(x=>x.code===live.supplier_code)??"" : live.supplier_search) : localSelection;
  const supplier=typeof selection==="string"?"":selection.code;
  const supplierSearch=typeof selection==="string"?selection:selection.name+" ("+selection.code+")";
- const [invoice,setInvoice]=useState(restored?.supplier_invoice??initial?.header.shdncc??"");
+ const [localInvoice,setInvoice]=useState(restored?.supplier_invoice??initial?.header.shdncc??"");
+ const invoice=live?.supplier_invoice??localInvoice;
  const [savedSupplier,setSavedSupplier]=useState(initial?.header.mancc||"");
  const [savedInvoice,setSavedInvoice]=useState(initial?.header.shdncc||"");
  const [notice,setNotice]=useState(restored?.supplier_code&&!supplier
   ? "Nhà cung cấp "+restored.supplier_code+" không còn trong danh sách. Hãy chọn lại nhà cung cấp."
   : "");
- const [type,setType]=useState(restored?.import_type??initial?.header.loai??lookups.import_types[0]);
- const [lines,setLines]=useState<Line[]>(restored?.items||initial?.items.map(x=>({product_code:x.masp,quantity:x.quantity,price:String(x.price),vat:String(x.vat)}))||[]);
+ const [localType,setType]=useState(restored?.import_type??initial?.header.loai??lookups.import_types[0]);
+ const [localLines,setLines]=useState<Line[]>(restored?.items||initial?.items.map(x=>({product_code:x.masp,quantity:x.quantity,price:String(x.price),vat:String(x.vat)}))||[]);
+ const type=live?.import_type??localType;
+ const lines=live?.items??localLines;
  const [error,setError]=useState("");
  const [submitting,setSubmitting]=useState(false), [leaving,setLeaving]=useState(false);
- const saving=submitting||leaving;
+ const saving=submitting||leaving||!!shared.draft?.saving;
+ const locked=saving||shared.expired;
 
  const contents=useMemo(()=>({
   items:lines,supplier_code:supplier,supplier_search:supplierSearch,supplier_invoice:invoice,import_type:type,
   product:lookups.products.find(p=>p.masp===lines[0]?.product_code)?.tensp??lines[0]?.product_code??"",
  }),[lines,supplier,supplierSearch,invoice,type,lookups.products]);
- const draft=useReceiptDraft(username,receipt,contents,saving);
+ const draft=useReceiptDraft(username,live?null:receipt,contents,saving);
  async function leave(){
-  if(saving)return;
+  if(shared.expired){onClose(false);return;}
+  if(saving||shared.busy)return;
   setLeaving(true);
-  try{onClose(await draft.leave());}
+  try{onClose(await (live?shared.leave():draft.leave()));}
   catch{
    if(window.confirm("Chưa thể xác nhận lưu bản nháp. Bạn vẫn muốn thoát?"))onClose(false);
    else setLeaving(false);
@@ -87,8 +97,9 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
  function addProduct(product:Product){
   const code=product.masp;
   const quantity=(cart[code]?.quantity??0)+1;
-  if(saving||quantity>999999||(!cart[code]&&lines.length>=500))return 0;
+  if(locked||quantity>999999||(!cart[code]&&lines.length>=500))return 0;
   setError("");
+  if(live)return shared.change({action:"add",code}).then(next=>next?.contents.items.find(x=>x.product_code===code)?.quantity);
   setLines(old=>{
    if(old.some(x=>x.product_code===code)){
     return old.map(x=>x.product_code===code?{...x,quantity:Math.min(999999,x.quantity+1)}:x);
@@ -98,7 +109,15 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
   });
   return quantity;
  }
- function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){setLines(old=>old.map(x=>{if(x.product_code!==code)return x;if(field==="quantity")return {...x,quantity:Number(value)};if(field==="price")return {...x,price:value};return {...x,vat:value};}));}
+ function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){
+  if(live){
+   if(field==="quantity")void shared.change({action:"quantity",code,quantity:Number(value),expected:cart[code].quantity});
+   else shared.edit({action:field,code,expected:cart[code][field],value});
+   return;
+  }
+  if(field==="quantity"&&!Number(value))setLines(old=>old.filter(x=>x.product_code!==code));
+  else setLines(old=>old.map(x=>x.product_code!==code?x:{...x,[field]:field==="quantity"?Number(value):value}));
+ }
  async function saveHeader(){
   if(!initial||!supplier){setError("Vui lòng chọn nhà cung cấp.");return;}
   const nextInvoice=invoice.trim();
@@ -111,7 +130,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
   finally{setSubmitting(false);}
  }
  async function save(){
-  if(saving)return;
+  if(locked||shared.busy)return;
   if(!initial&&lines.some(line=>!lookups.products.some(p=>p.masp===line.product_code))){
    setError("Có sản phẩm đã ngừng sử dụng. Hãy xóa dòng không còn trong danh mục.");return;
   }
@@ -124,6 +143,8 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
    if(initial){
     if(canEditDetails)await apiRequest("/api/v1/imports/"+encodeURIComponent(initial.header.mapn)+"/details",{method:"PUT",body:JSON.stringify({items:lines.map(x=>({...x,quantity:Number(x.quantity)}))})});
     else {setError("Phiếu này chỉ cho phép sửa thông tin chung.");return;}
+   }else if(live){
+    await shared.save();return;
    }else{
     await draft.save();
    }
@@ -133,23 +154,26 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
  }
  return <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={leave} wide pos>
   {receipt&&!receipt.handle&&<div className="inline-notice">Bản nháp sẽ được lưu trên trình duyệt này khi đóng phiếu.</div>}
+  {shared.draft&&!shared.expired&&<DraftStatus receipt draft={shared.draft} connected={shared.connected}
+    busy={saving||shared.busy} allow={()=>void shared.change("allow")} disconnect={()=>void shared.change("disconnect")}/>}
+  {shared.error&&<ErrorText message={shared.error}/>}
   {draft.warning&&<ErrorText message={draft.warning}/>}
   <form className="business-form import-editor pos-layout"
     onKeyDown={event=>{if(event.key==="Enter"&&event.target instanceof HTMLInputElement)event.preventDefault();}}
     onSubmit={e=>{e.preventDefault();void save();}}>
    <section className="pos-main">
     {(!initial||canEditDetails)?<>
-    <ProductPicker purpose="import" products={lookups.products} cart={cart} saving={saving} add={addProduct}/>
+    <ProductPicker purpose="import" shared={!!live} products={lookups.products} cart={cart} saving={locked} add={addProduct}/>
     <section className="pos-panel pos-cart-panel import-lines">
      <div className="pos-panel-heading"><div><h3>Sản phẩm nhập kho</h3><p>Thêm sản phẩm, cập nhật số lượng, đơn giá nhập và VAT</p></div><span className="pos-count">{lines.length} mặt hàng</span></div>
      <div className="table-card pos-cart-card"><div className="table-scroll"><table className="data-table import-cart-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Số lượng</th><th>Đơn giá nhập (đã gồm VAT)</th><th>VAT (%)</th><th>Thành tiền</th><th/></tr></thead><tbody>
       {lines.map(line=>{const p=lookups.products.find(x=>x.masp===line.product_code);return <tr key={line.product_code}><td>{line.product_code}</td><td><div className="catalog-cart-product">{p&&<img src={productImage(p)} alt="" loading="lazy" onError={productImageFallback}/>}<span>{p?.tensp||line.product_code}{p&&productAttributes(p)&&<small>{productAttributes(p)}</small>}</span></div></td><td data-label="Đơn vị tính">{p?.dvt||"—"}</td>
        <td data-label="Số lượng"><QuantityInput label={"Số lượng "+line.product_code} value={line.quantity}
-         max={999999} disabled={saving} onChange={n=>updateLine(line.product_code,"quantity",String(n))}/></td>
-       <td data-label="Đơn giá nhập (đã gồm VAT)"><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td>
-       <td data-label="VAT (%)"><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td>
+         max={999999} commitOnBlur={!!live} disabled={locked} onChange={n=>updateLine(line.product_code,"quantity",String(n))}/></td>
+       <td data-label="Đơn giá nhập (đã gồm VAT)"><input aria-label={"Đơn giá "+line.product_code} type="number" min="0.01" step="0.01" disabled={locked} value={line.price} onChange={e=>updateLine(line.product_code,"price",e.target.value)}/></td>
+       <td data-label="VAT (%)"><input aria-label={"VAT "+line.product_code} type="number" min="0" max="100" step="0.01" disabled={locked} value={line.vat} onChange={e=>updateLine(line.product_code,"vat",e.target.value)}/></td>
        <td data-label="Thành tiền">{money(Number(line.price||0)*Number(line.quantity||0))}</td>
-       <td className="line-remove"><button type="button" className="small-icon-button danger-icon" aria-label={"Xóa "+line.product_code} onClick={()=>setLines(old=>old.filter(x=>x.product_code!==line.product_code))}><Trash2 size={14}/></button></td></tr>;})}
+       <td className="line-remove"><button type="button" className="small-icon-button danger-icon" aria-label={"Xóa "+line.product_code} disabled={locked||shared.busy} onClick={()=>updateLine(line.product_code,"quantity","0")}><Trash2 size={14}/></button></td></tr>;})}
       {!lines.length&&<tr><td colSpan={8} className="empty-cell">Chưa có sản phẩm trong phiếu.</td></tr>}
      </tbody></table></div></div>
     </section></>:<div className="inline-notice" role="status">Không thể sửa chi tiết vì sản phẩm đã phát sinh giao dịch kho sau phiếu nhập. Bạn vẫn có thể sửa thông tin chung.</div>}
@@ -159,10 +183,10 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
      <div className="pos-panel-heading"><div><h3>Thông tin phiếu nhập</h3><p>Thông tin nhân viên và chứng từ nhà cung cấp</p></div></div>
      <div className="pos-fields">
       <label>Nhân viên lập<input value={initial?(initial.header.tennv||initial.header.manv||"Admin")+(initial.header.manv?" ("+initial.header.manv+")":""):lookups.employee.tennv+(lookups.employee.manv?" ("+lookups.employee.manv+")":"")} readOnly/></label>
-      <SupplierPicker suppliers={lookups.suppliers} value={selection} disabled={saving}
-       onChange={value=>{setSelection(value);setNotice("");}}/>
-      {!initial&&<label>Loại phiếu nhập<select value={type} onChange={e=>setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
-      <label>Số hóa đơn nhà cung cấp<input value={invoice} onChange={e=>{setInvoice(e.target.value);setNotice("");}} maxLength={50} placeholder="Nhập số hóa đơn (nếu có)"/></label>
+      <SupplierPicker suppliers={lookups.suppliers} value={selection} disabled={locked}
+       onChange={value=>{if(live)shared.supplier(value);else setSelection(value);setNotice("");}}/>
+      {!initial&&<label>Loại phiếu nhập<select value={type} disabled={locked} onChange={e=>live?shared.edit({action:"import_type",expected:type,value:e.target.value}):setType(e.target.value)}>{lookups.import_types.map(x=><option key={x}>{x}</option>)}</select></label>}
+      <label>Số hóa đơn nhà cung cấp<input value={invoice} disabled={locked} onChange={e=>{if(live)shared.edit({action:"supplier_invoice",expected:invoice,value:e.target.value});else setInvoice(e.target.value);setNotice("");}} maxLength={50} placeholder="Nhập số hóa đơn (nếu có)"/></label>
      </div>
     </section>
     <section className="pos-panel pos-checkout-panel">
@@ -172,9 +196,9 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
      {notice&&<div className="inline-notice" role="status">{notice}</div>}
      {error&&<div className="business-error pos-error" role="alert"><AlertCircle size={15}/>{error}</div>}
      <div className="pos-actions pos-actions-stack">
-      <button type="button" className="secondary-button" onClick={leave} disabled={saving}>Đóng</button>
+      <button type="button" className="secondary-button" onClick={leave} disabled={!shared.expired&&(saving||shared.busy)}>Đóng</button>
       {initial&&<button type="button" className="secondary-button" disabled={saving||!supplier} onClick={()=>void saveHeader()}>{saving?"Đang lưu...":"Lưu thông tin chung"}</button>}
-      {(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={saving||!supplier||(!initial&&!lines.length)}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}
+      {(!initial||canEditDetails)&&<button type="submit" className="primary-button" disabled={locked||shared.busy||!supplier||(!initial&&!lines.length)}>{saving?"Đang lưu...":initial?"Lưu chi tiết hàng hóa":"Lập phiếu nhập"}</button>}
      </div>
     </section>
    </aside>
@@ -183,6 +207,8 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
 }
 
 export function ImportsPage({username}:{username:string}){
+ const [scanOnly,setScanOnly]=useState(false);
+ const [choices,setChoices]=useState<Choice[]>([]);
  const [recovering,setRecovering]=useState(false);
  const [receipt,setReceipt]=useState<Receipt|null>(null);
  const [notice,setNotice]=useState("");
@@ -204,11 +230,17 @@ export function ImportsPage({username}:{username:string}){
  useEffect(()=>{void load(query,startDate,endDate);},[load]);
  useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(reason=>{setCanCreate(false);setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu nhà cung cấp và sản phẩm. Vui lòng kiểm tra kết nối rồi thử lại.");});},[]);
  async function loadLookups(){if(lookups)return lookups;const result=await apiRequest<Lookups>("/api/v1/imports/lookups");setLookups(result);return result;}
- async function openCreate(){
+ async function openCreate(join=false,selection?:string){
   if(busy)return;
-  setBusy(true);setError("");setNotice("");
-  try{await loadLookups();setReceipt(await startReceipt());}
-  catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu lập phiếu.");}
+  setBusy(true);setError("");setNotice("");setScanOnly(false);
+  try{
+   const result=join?await joinReceipt(selection):await startReceipt();
+   if("choices" in result){setChoices(result.choices);return;}
+   setChoices([]);
+   if(result.lookups)setLookups(result.lookups);
+   setReceipt(result);
+  }
+  catch(reason){setChoices([]);setScanOnly(join&&!selection&&(reason as {status?:number}).status===404);setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu lập phiếu.");}
   finally{setBusy(false);}
  }
  async function openDetail(code:string){setError("");try{const result=await apiRequest<{header:Header;items:DetailLine[];permissions:Permissions}>("/api/v1/imports/"+encodeURIComponent(code));setDetail(result);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết phiếu nhập.");}}
@@ -224,12 +256,15 @@ export function ImportsPage({username}:{username:string}){
  if((receipt||editor)&&lookups)return <ImportEditor username={username} receipt={receipt} lookups={lookups}
   initial={editor||undefined} canEditDetails={editor?editor.permissions.can_edit_details:true}
   onClose={parked=>{setReceipt(null);setEditor(null);setNotice(parked?"Đã lưu bản nháp. Chọn Bản nháp để mở lại.":"");}}
-  onSaved={()=>{setReceipt(null);setEditor(null);setNotice("");void load(query,startDate,endDate);}}/>;
+  onSaved={code=>{setReceipt(null);setEditor(null);setNotice(code?"Đã lập phiếu nhập "+code+".":"");void load(query,startDate,endDate);}}/>;
  return <section className="business-page">
   <div className="business-toolbar"><p className="business-description">Theo dõi chứng từ nhập kho, tồn kho và giá nhập bình quân. Việc sửa/hủy phụ thuộc lịch sử giao dịch sau thời điểm nhập.</p><div className="toolbar-actions">{canCreate&&<button className="primary-button action-button" disabled={busy} onClick={()=>void openCreate()}><FilePlus2 size={16}/>Lập phiếu nhập</button>}{canCreate&&<>
-    <JoinScanner scope="imports"/>
+    <button className="secondary-button action-button" disabled={busy} onClick={()=>void openCreate(true)}><Link2 size={16}/>Ghép thiết bị</button>
     <button className="secondary-button action-button" disabled={busy} onClick={()=>setRecovering(true)}><FileClock size={16}/>Bản nháp</button>
   </>}<button className="secondary-button action-button" onClick={()=>void load(query,startDate,endDate)}><RefreshCw size={15}/>Làm mới</button></div></div>
+  {!!choices.length&&<ChooseDraft receipt choices={choices} busy={busy} close={()=>setChoices([])}
+    join={id=>void openCreate(true,id)}/>}
+  {error&&canCreate&&scanOnly&&<JoinScanner scope="imports" label="Chỉ quét mã"/>}
   {recovering&&<ImportRecovery username={username} close={()=>setRecovering(false)} resume={result=>{
     setRecovering(false);setNotice("");setError("");setLookups(result.lookups);setReceipt(result);
   }}/>}

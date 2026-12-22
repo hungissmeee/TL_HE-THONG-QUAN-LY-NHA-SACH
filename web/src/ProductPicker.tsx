@@ -32,9 +32,9 @@ function codeIndex(products: Product[]) {
   return index;
 }
 
-export function ProductPicker({products, cart, saving, add, purpose="sale"}: {
+export function ProductPicker({products, cart, saving, add, purpose="sale", shared=false}: {
   products: Product[]; cart: Record<string, {quantity: number; price?: string}>; saving: boolean;
-  add: (product: Product) => number | Promise<number | undefined>; purpose?: "sale"|"import";
+  add: (product: Product) => number | Promise<number | undefined>; purpose?: "sale"|"import"; shared?: boolean;
 }) {
   const receiving = purpose==="import";
   const [mode, setMode] = useState<Mode>("search");
@@ -145,7 +145,7 @@ export function ProductPicker({products, cart, saving, add, purpose="sale"}: {
       <h3>Chọn sản phẩm</h3>
       {!receiving && <span className="pos-count">{Object.keys(cart).length} mặt hàng</span>}
     </div>
-    {receiving && <ScanReceiver target="receipt" onRead={(code,upcA)=>resolve(code,upcA,true)}/>}
+    {receiving && !shared && <ScanReceiver target="receipt" onRead={(code,upcA)=>resolve(code,upcA,true)}/>}
     <div className="invoice-input-modes" role="group" aria-label="Cách thêm sản phẩm">
       <button type="button" disabled={saving} aria-pressed={mode === "search"} onClick={() => choose("search")}>
         <Search size={16}/>Tìm kiếm

@@ -623,10 +623,104 @@ test("purchase receipt scans out-of-stock products and recovers a local draft wi
   await expect(page.getByText(/Chưa có bản nháp/)).toBeVisible();
 });
 
+test("paired receipt opens both full forms, scans, edits fields and saves from the phone",async ({page,browser,baseURL})=>{
+  const phone = await browser.newPage({baseURL});
+  const lookups = {employee:{manv:"QL001",tennv:"Quản lý"},
+    suppliers:[{code:"NCC1",name:"Đông Á"}],import_types:["Nhập mua","Nhập bổ sung"],
+    products:[{masp:"SP01",tensp:"Sách",dvt:"Cuốn",stock:0,price:100,vat:8,barcode:"0012345678905"}]};
+  const contents = {supplier_code:"",supplier_search:"",supplier_invoice:"",import_type:"Nhập mua",product:"",
+    items:[] as {product_code:string;quantity:number;price:string;vat:string}[]};
+  const draft = {version:0,contents,paired:false,accepting:true,slot:1,saving:false,mapn:""};
+  let saves = 0;
+  try {
+    for (const p of [page,phone]) {
+      const handle = p === phone ? "phone" : "pc";
+      await mockManagerSession(p);
+      await p.route("**/api/v1/imports**",route=>route.fulfill({json:route.request().url().endsWith("/lookups")?lookups:{items:[]}}));
+      await p.addInitScript(()=>{
+        window.EventSource = class extends EventTarget {
+          static OPEN = 1;
+          readyState = 1;
+          onmessage?: (e:MessageEvent)=>void;
+          notify = (event:Event)=>this.onmessage?.(new MessageEvent("message",{data:(event as CustomEvent).detail}));
+          constructor(url:string) {
+            super();
+            if (url.includes("/import-drafts/")) window.addEventListener("receipt-revision",this.notify);
+          }
+          close(){window.removeEventListener("receipt-revision",this.notify);}
+        } as unknown as typeof EventSource;
+      });
+      await p.route("**/api/v1/import-drafts**",async route=>{
+        const request=route.request(),path=new URL(request.url()).pathname;
+        if(request.method()==="GET")return route.fulfill({json:draft});
+        if(path.endsWith("/import-drafts"))return route.fulfill({json:{handle,lookups,draft}});
+        const edit=request.postDataJSON();
+        if(path.endsWith("/join"))Object.assign(draft,{paired:true,accepting:false});
+        else if(path.endsWith("/change")){
+          const item=contents.items[0];
+          if(edit.action==="add"){
+            if(item)item.quantity++;
+            else contents.items.push({product_code:edit.code,quantity:1,price:"100",vat:"8"});
+          }else if(edit.action==="supplier"){
+            contents.supplier_code=edit.code;
+            contents.supplier_search=edit.search;
+          }else if(edit.action==="quantity")item.quantity=edit.quantity;
+          else if(edit.action==="price"||edit.action==="vat")Object.assign(item,{[edit.action]:edit.value});
+          else Object.assign(contents,{[edit.action]:edit.value});
+        }else if(path.endsWith("/phone/save")){
+          expect(edit).toEqual({version:draft.version});
+          draft.mapn="PN009";
+          saves++;
+        }else throw new Error("Unexpected request "+path);
+        draft.version++;
+        await route.fulfill({json:path.endsWith("/join")?{handle,draft,lookups}:draft});
+        await Promise.all([page,phone].map(client=>client.evaluate(version=>
+          window.dispatchEvent(new CustomEvent("receipt-revision",{detail:version})),draft.version)));
+      });
+      await p.goto("/");
+      await p.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
+    }
+    await page.getByRole("button",{name:"Lập phiếu nhập"}).click();
+    const desk=page.locator(".import-pos-page"),mobile=phone.locator(".import-pos-page");
+    await desk.getByLabel("Tìm sản phẩm").fill("SP01");
+    await desk.getByLabel("Tìm sản phẩm").press("Enter");
+    await expect(desk.getByLabel("Đơn giá SP01")).toHaveValue("100");
+    await phone.setViewportSize({width:375,height:812});
+    await phone.getByRole("button",{name:"Ghép thiết bị",exact:true}).click();
+    for(const form of [desk,mobile])await expect(form.getByText("Đã ghép hai thiết bị")).toBeVisible();
+    await expect(phone.getByRole("dialog")).toHaveCount(0);
+    await mobile.getByRole("button",{name:/Máy quét/}).click();
+    await mobile.getByLabel("Quét mã vạch").fill("0012345678905");
+    await mobile.getByLabel("Quét mã vạch").press("Enter");
+    await expect(desk.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("2");
+    await desk.getByLabel("Tăng số lượng SP01").click();
+    await expect(mobile.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("3");
+    await mobile.getByLabel("Đơn giá SP01").fill("15000");
+    await desk.getByLabel("VAT SP01").fill("5");
+    await expect(desk.getByLabel("Đơn giá SP01")).toHaveValue("15000");
+    await expect(mobile.getByLabel("VAT SP01")).toHaveValue("5");
+    const supplier=mobile.getByRole("combobox",{name:"Nhà cung cấp",exact:true});
+    await supplier.fill("NCC1");
+    await supplier.press("Enter");
+    await expect(desk.getByRole("combobox",{name:"Nhà cung cấp",exact:true})).toHaveValue(/Đông Á/);
+    await desk.getByLabel("Loại phiếu nhập").selectOption("Nhập bổ sung");
+    await desk.getByLabel("Số hóa đơn nhà cung cấp").fill("NCC-123");
+    await expect(mobile.getByLabel("Số hóa đơn nhà cung cấp")).toHaveValue("NCC-123");
+    await expect(mobile.getByLabel("Loại phiếu nhập")).toHaveValue("Nhập bổ sung");
+    await expect(mobile.locator(".pos-import-total")).toContainText("45.000");
+    await mobile.getByRole("button",{name:"Lập phiếu nhập"}).click();
+    for(const p of [page,phone])await expect(p.getByText("Đã lập phiếu nhập PN009.")).toBeVisible();
+    expect(saves).toBe(1);
+  } finally {
+    await phone.close();
+  }
+});
+
 test("paired receipt camera sends consecutive barcodes and stops when the phone leaves",async ({page})=>{
   await page.setViewportSize({width:375,height:812});
   await mockManagerSession(page);
   await page.route("**/api/v1/imports**",route=>route.fulfill({json:{items:[],products:[],suppliers:[]}}));
+  await page.route("**/api/v1/import-drafts/join",route=>route.fulfill({status:404,json:{detail:"Không có phiên chờ ghép."}}));
   const sent:string[]=[];
   await page.route("**/api/v1/scan-links/imports/**",route=>{
     const path=new URL(route.request().url()).pathname;
@@ -654,6 +748,7 @@ test("paired receipt camera sends consecutive barcodes and stops when the phone 
   await page.getByRole("button",{name:"Mở menu"}).click();
   await page.getByRole("button",{name:"Phiếu nhập",exact:true}).click();
   await page.getByRole("button",{name:"Ghép thiết bị",exact:true}).click();
+  await page.getByRole("button",{name:"Chỉ quét mã"}).click();
   const dialog=page.getByRole("dialog",{name:"Phiếu nhập · Phiên 1"});
   const beeps=await listenForBeeps(page);
   await useIsbnCamera(page);

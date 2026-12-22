@@ -6,7 +6,8 @@ import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 import { InvoiceRecovery, parkLocal, type LocalCart } from "./InvoiceRecovery";
-import { ChooseInvoice, DraftStatus, joinInvoice, startInvoice, useInvoiceDraft, type Choice, type Connection } from "./InvoiceSharing";
+import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
+import { joinInvoice, startInvoice, useInvoiceDraft, type Connection } from "./InvoiceSharing";
 
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
 export type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
@@ -403,7 +404,7 @@ export function InvoicesPage({username}:{username:string}){
  {!sorted.length&&<tr><td colSpan={8} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
  
  {recovering&&<InvoiceRecovery username={username} close={()=>setRecovering(false)} resume={resume}/>}
- {choices.length>0&&<ChooseInvoice choices={choices} join={id=>void openDraft("join",id)} close={()=>setChoices([])} busy={!!opening}/>}
+ {choices.length>0&&<ChooseDraft choices={choices} join={id=>void openDraft("join",id)} close={()=>setChoices([])} busy={!!opening}/>}
  {selected&&<InvoiceDetail code={selected} close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy hóa đơn "+selected+" và hoàn tồn kho.");void load(query,from,to)}}/>}
  </>}</section>
 }
