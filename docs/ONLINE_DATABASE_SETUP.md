@@ -6,7 +6,12 @@ Nếu đang dùng BookHub, xem [nâng cấp nhóm sản phẩm và sắp xếp t
 
 ## Nâng cấp thanh toán hóa đơn tại quầy
 
-Tệp [BookHub-ThanhToan.sql](../BookHub-ThanhToan.sql) dùng cho cả bản có thanh toán Shop và bản đã thêm VNPAY tại quầy. Cần có ca làm việc, voucher và giữ hàng online. Khi cài mới chỉ cần hai tệp SQL chính.
+Khi cài mới chỉ cần hai tệp SQL chính. Nếu đang nâng cấp CSDL, chọn **một** tệp phù hợp với bản đang dùng.
+
+- [BookHub-XoaBangCu.sql](../BookHub-XoaBangCu.sql) dành cho bản đã nâng cấp VNPAY tại quầy và còn bảng cũ. Tệp chuyển và đối chiếu giao dịch trước khi xóa `VNPAY_TAI_QUAY`, đổi khóa ngay trên `CHI_TIET_VNPAY_QUAY` và giữ nguyên các dòng hàng. Nếu đã gộp giao dịch và xóa bảng cũ thì có thể bỏ qua bước này.
+- [BookHub-ThanhToan.sql](../BookHub-ThanhToan.sql) là bản nâng cấp đầy đủ cho CSDL có thanh toán Shop, ca làm việc, voucher và giữ hàng online. Dùng tệp này nếu chưa cài VNPAY tại quầy.
+
+Nếu CSDL đã nâng cấp xong và chỉ cần sửa lỗi lựa chọn ngân hàng trên VNPAY, cập nhật mã nguồn và khởi động lại ứng dụng. Không cần chạy thêm SQL.
 
 **Bản nâng cấp xóa bảng `NHAT_KY_KHUYEN_MAI` và hai trigger ghi lịch sử.** Sau khi nâng cấp chỉ có thể xem lại các lần chỉnh sửa cũ từ bản sao lưu. Chương trình, quy tắc voucher, hạn mức, hóa đơn, đơn hàng và số tiền giảm đã lưu vẫn được giữ lại.
 
@@ -25,7 +30,9 @@ Mỗi lần thanh toán có một khóa `MATT` trong `GIAO_DICH_THANH_TOAN`. C�
 | Shop | `MADH → DON_HANG_ONLINE.MADH`. Mỗi đơn có thể có nhiều lần thanh toán. | `MATT` dạng số |
 | Quầy | `MAHD → HOA_DON.MAHD`. Chỉ gắn hóa đơn sau khi nhận IPN thành công và đủ điều kiện bán hàng. | `THAM_CHIEU` bắt đầu bằng `POS` |
 
-Ràng buộc trên bảng ngăn một giao dịch gắn đồng thời với cả đơn Shop và hóa đơn. Mỗi hóa đơn chỉ liên kết với tối đa một giao dịch VNPAY. Chi tiết sản phẩm đang giữ tại quầy nằm ở `CHI_TIET_VNPAY_QUAY`, liên kết qua `MATT`. Chuyển khoản do nhân viên xác nhận thủ công chỉ ghi `HOA_DON.PHUONG_THUC`.
+Ràng buộc trên bảng ngăn một giao dịch gắn đồng thời với cả đơn Shop và hóa đơn. Mỗi hóa đơn chỉ liên kết với tối đa một giao dịch VNPAY. Chuyển khoản do nhân viên xác nhận thủ công chỉ ghi `HOA_DON.PHUONG_THUC`.
+
+Shop lưu từng mặt hàng trong `CHI_TIET_DON_HANG_ONLINE` theo mã đơn `MADH`. Tại quầy, lúc khách bắt đầu thanh toán chưa có mã hóa đơn. Vì vậy, `sp_TaoHoaDon` lưu mã sản phẩm, số lượng, đơn giá và VAT trong `CHI_TIET_VNPAY_QUAY` theo mã giao dịch `MATT`. View `vw_SoLuongGiuOnline` dùng các dòng này để tính số lượng đang giữ. Khi VNPAY xác nhận và đủ điều kiện bán, `sp_IpnVnpayQuay` dùng đúng các dòng đã lưu để lập `CHI_TIET_HOA_DON` theo `MAHD`, kể cả khi thu ngân đã đóng trình duyệt.
 
 Hai view `vw_GiaoDichShop` và `vw_VnpayQuay` lọc cùng một bảng. API Shop ghi giao dịch qua view Shop. Việc lập hóa đơn VNPAY tại quầy chỉ diễn ra trong thủ tục xử lý IPN. [Báo cáo đối soát tại quầy](REPORTS.md#đối-soát-vnpay-tại-quầy) loại trừ giao dịch Shop.
 
