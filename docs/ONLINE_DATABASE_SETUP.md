@@ -38,7 +38,7 @@ Giữ `BOOKSTORE_API_WORKERS=1` để Shop và Admin dùng chung tiến trình p
 1. Sao lưu CSDL, dừng API và cập nhật mã nguồn. Giữ lại tệp `.env` của máy đang dùng.
 2. Nếu chỉ cần sửa ca làm việc, mở [BookHub-CaLamViec.sql](../BookHub-CaLamViec.sql) trong cửa sổ SSMS mới. Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp. Nếu cần nâng cấp cả trả hàng, chạy [BookHub-CapNhat.sql](../BookHub-CapNhat.sql) một lần theo mục bên dưới. Tệp này đã bao gồm phần ca làm việc.
 3. Kiểm tra bảng kết quả cuối. Mỗi dòng là một cặp ca trùng giờ, kèm mã, số ca và thời điểm bắt đầu, kết thúc. Bảng trống nghĩa là không có ca trùng. Hai tệp đều giữ nguyên ca và lượt đăng ký cũ.
-4. Khởi động lại bằng `.\start.ps1`. Đăng nhập tài khoản **Quản lý**, mở **Ca làm việc** rồi kiểm tra nút **Đăng ký ca** trên ca đang diễn ra và chưa chốt.
+4. Khởi động lại bằng `.\start.ps1`. Đăng nhập tài khoản **Quản lý**, mở **Ca làm việc** và chọn một ca đang diễn ra, chưa chốt mà bạn chưa đăng ký. Kiểm tra nút **Đăng ký ca** trong cửa sổ chi tiết.
 
 Để tạo lại tệp riêng cho ca làm việc, chạy `python -m scripts.export_return_pickup_upgrade --shifts-only BookHub-CaLamViec.sql` từ thư mục gốc.
 

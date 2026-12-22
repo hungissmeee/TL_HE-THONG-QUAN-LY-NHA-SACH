@@ -120,7 +120,7 @@ Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm v�
 
 Trong **Ca làm việc → Thêm ca**, chọn ngày bắt đầu và nhập giờ làm. SQL Server tự cấp số ca theo ngày khi lưu. Giờ kết thúc sớm hơn giờ bắt đầu thuộc ngày hôm sau. Nếu đã có ca từ 22:00 đến 05:30, ca hôm sau bắt đầu lúc 05:29 sẽ bị từ chối. Ca bắt đầu lúc 05:30 hợp lệ nếu không trùng ca khác.
 
-Tài khoản **Quản lý** có thể chọn **Đăng ký ca** ngay trong danh sách ca đang diễn ra hoặc mở chi tiết ca rồi chọn nút đó. Sau khi xác nhận, trạng thái chuyển thành **Đã đăng ký** và tên của bạn xuất hiện trong danh sách nhân viên của ca. Mỗi người chỉ tự đăng ký cho mình, trong thời gian ca diễn ra và trước khi chốt. Tài khoản hệ thống `admin` vẫn quản lý lịch và chốt ca riêng.
+Với tài khoản **Quản lý** hoặc **Thu ngân**, cột **Đăng ký** hiển thị **Chưa đăng ký** hoặc **Đã đăng ký**. Bấm vào dòng hoặc mã ca để mở chi tiết, chọn **Đăng ký ca** rồi xác nhận. Nút này chỉ xuất hiện khi ca đang diễn ra, chưa chốt và bạn chưa đăng ký. Mỗi người chỉ tự đăng ký cho mình. Tài khoản hệ thống `admin` vẫn quản lý lịch và chốt ca riêng.
 
 Nếu đang dùng CSDL cũ, xem [cách cập nhật ca làm việc](../docs/ONLINE_DATABASE_SETUP.md#cập-nhật-ca-làm-việc-trên-csdl-hiện-có).
 

@@ -2309,8 +2309,8 @@ test("manager opens a historical shift detail from its code link", async ({ page
   await expect(dialog.getByRole("button", { name: "Đăng ký ca" })).toHaveCount(0);
 });
 
-for (const entry of ["table", "detail", "admin"] as const) {
-  test("active shift registration from " + entry, async ({ page }) => {
+for (const entry of ["row", "code", "admin", "closed"] as const) {
+  test("active shift registration is only available in the eligible manager's detail dialog - " + entry, async ({ page }) => {
     await mockManagerSession(page);
     if (entry === "admin") {
       await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
@@ -2323,7 +2323,7 @@ for (const entry of ["table", "detail", "admin"] as const) {
       const path = new URL(request.url()).pathname;
       const shift = {
         maca: 84, ngaylam: "2026-12-01", soca: 4, tgmo: "22:00:00", tgdong: "05:30:00",
-        so_nhan_vien: posts, tien_dau_ca: 0, tien_cuoi_ca: null,
+        so_nhan_vien: posts, tien_dau_ca: 0, tien_cuoi_ca: entry === "closed" ? 0 : null,
         trang_thai: "Đang diễn ra", is_registered: posts > 0,
       };
       if (path.endsWith("/manager/summary")) return route.fulfill({ json: {
@@ -2349,24 +2349,57 @@ for (const entry of ["table", "detail", "admin"] as const) {
     const dialog = page.getByRole("dialog", { name: "Chi tiết ca 84" });
     const register = { name: "Đăng ký ca", exact: true };
     await expect(row).toBeVisible();
-    if (entry === "admin") {
-      await open.click();
-      await expect(dialog).toBeVisible();
-      await expect(page.getByRole("button", register)).toHaveCount(0);
+    await expect(page.getByRole("button", register)).toHaveCount(0);
+    if (entry !== "admin") await expect(row.getByText("Chưa đăng ký", { exact: true })).toBeVisible();
+    if (entry === "row") await row.getByText("Chưa đăng ký", { exact: true }).click();
+    else await open.click();
+    await expect(dialog).toBeVisible();
+    expect(posts).toBe(0);
+    if (entry === "admin" || entry === "closed") {
+      await expect(dialog.getByRole("button", register)).toHaveCount(0);
       return;
     }
-    if (entry === "detail") await open.click();
     page.once("dialog", confirmation => confirmation.accept());
-    await (entry === "detail" ? dialog : row).getByRole("button", register).click();
+    await dialog.getByRole("button", register).click();
+    await expect(dialog).toHaveCount(0);
     await expect(row.getByText("Đã đăng ký", { exact: true })).toBeVisible();
     await expect(row.getByRole("button", register)).toHaveCount(0);
     await expect(page.getByRole("status")).toContainText("Đã đăng ký ca 4 ngày 01/12/2026");
     await open.click();
     await expect(dialog.getByText("QL001")).toBeVisible();
+    await expect(dialog.getByText("Đã đăng ký", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", register)).toHaveCount(0);
     expect(posts).toBe(1);
   });
 }
+
+test("cashier shift registration still uses the detail dialog", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+    ...manager, permissions: ["home", "shifts"], user: { ...manager.user, username: "NV001", employee_code: "NV001", role: "Thu ngân" },
+  } }));
+  let registered = false;
+  await page.route("**/api/v1/shifts/my", route => route.fulfill({ json: {
+    server_time: "2026-12-01T08:00:00", permissions: { can_register: true, can_record_closing_cash: false },
+    accountant_view: false, items: [{
+      maca: 85, ngaylam: "2026-12-01", soca: 1, tgmo: "07:00:00", tgdong: "12:00:00",
+      so_nhan_vien: Number(registered), tien_cuoi_ca: null, is_ended: false, is_registered: registered,
+    }],
+  } }));
+  await page.route("**/api/v1/shifts/85/register", route => {
+    registered = true;
+    return route.fulfill({ json: { registered, maca: 85 } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ca làm việc" }).click();
+  const row = page.getByRole("row", { name: /85.*01\/12\/2026/ });
+  await expect(row.getByText("Chưa đăng ký")).toBeVisible();
+  await expect(row.getByRole("button", { name: "Đăng ký ca" })).toHaveCount(0);
+  await row.click();
+  page.once("dialog", confirmation => confirmation.accept());
+  await page.getByRole("dialog").getByRole("button", { name: "Đăng ký ca" }).click();
+  await expect(row.getByText("Đã đăng ký")).toBeVisible();
+});
 
 
 test("promotion creation accepts a valid 20 percent discount", async ({ page }) => {

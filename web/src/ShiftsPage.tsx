@@ -203,8 +203,17 @@ function ClosingCash({ shift, onClose, onSaved }: {
   </Modal>;
 }
 
-function EmployeeShiftDetail({ shift, canRegister, canClose, busy, error, onClose, onRegister, onClosingCash }: {
-  shift: ShiftDetail; canRegister: boolean; canClose: boolean; busy: boolean; error: string; onClose: () => void;
+function RegisterShiftButton({ shift, busy, onRegister }: {
+  shift: ShiftDetail; busy: boolean; onRegister: () => void;
+}) {
+  if (shift.trang_thai !== "Đang diễn ra" || shift.is_registered || shift.tien_cuoi_ca != null) return null;
+  return <button type="button" className="primary-button shift-register" onClick={onRegister} disabled={busy}>
+    <CheckCircle2 size={15}/>{busy ? "Đang đăng ký..." : "Đăng ký ca"}
+  </button>;
+}
+
+function EmployeeShiftDetail({ shift, canClose, busy, error, onClose, onRegister, onClosingCash }: {
+  shift: ShiftDetail; canClose: boolean; busy: boolean; error: string; onClose: () => void;
   onRegister: () => void; onClosingCash: () => void;
 }) {
   return <Modal title={"Chi tiết ca làm việc " + shift.maca} onClose={onClose}>
@@ -221,7 +230,7 @@ function EmployeeShiftDetail({ shift, canRegister, canClose, busy, error, onClos
         <div className="detail-field"><span>Tiền cuối ca</span><strong>{money(shift.tien_cuoi_ca)}</strong></div>
       </div>
       <div className="modal-actions">
-        {canRegister && <button className="primary-button" onClick={onRegister} disabled={busy}><CheckCircle2 size={15}/>{busy ? "Đang đăng ký..." : "Đăng ký ca"}</button>}
+        <RegisterShiftButton shift={shift} busy={busy} onRegister={onRegister}/>
         {canClose && <button className="primary-button" onClick={onClosingCash}>Ghi tiền cuối ca</button>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
       </div>
@@ -229,9 +238,9 @@ function EmployeeShiftDetail({ shift, canRegister, canClose, busy, error, onClos
   </Modal>;
 }
 
-function ManagerShiftDetail({ shift, roster, isAdmin, registration, error, onClose, onDelete, onClosingCash }: {
+function ManagerShiftDetail({ shift, roster, isAdmin, busy, error, onClose, onRegister, onDelete, onClosingCash }: {
   shift: ShiftDetail; roster: RosterEmployee[]; isAdmin: boolean; error: string; onClose: () => void;
-  registration: React.ReactNode; onDelete: () => void; onClosingCash: () => void;
+  busy: boolean; onRegister: () => void; onDelete: () => void; onClosingCash: () => void;
 }) {
   const canDelete = shift.trang_thai === "Sắp bắt đầu";
   const canClose = isAdmin && shift.trang_thai === "Đã kết thúc" && shift.tien_cuoi_ca == null;
@@ -247,6 +256,7 @@ function ManagerShiftDetail({ shift, roster, isAdmin, registration, error, onClo
         <div className="detail-field"><span>Trạng thái</span><strong><ShiftStatus value={shift.trang_thai}/></strong></div>
         <div className="detail-field"><span>Tiền đầu ca</span><strong>{money(shift.tien_dau_ca)} đ</strong></div>
         <div className="detail-field"><span>Tiền cuối ca</span><strong>{money(shift.tien_cuoi_ca)}{shift.tien_cuoi_ca == null ? "" : " đ"}</strong></div>
+        {!isAdmin && <div className="detail-field"><span>Đăng ký</span><strong>{shift.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</strong></div>}
       </div>
       <h3 className="shift-roster-heading">Nhân viên đăng ký ca ({roster.length})</h3>
       <div className="table-scroll">
@@ -259,7 +269,7 @@ function ManagerShiftDetail({ shift, roster, isAdmin, registration, error, onClo
         </table>
       </div>
       <div className="modal-actions">
-        {shift.trang_thai === "Đang diễn ra" && registration}
+        {!isAdmin && <RegisterShiftButton shift={shift} busy={busy} onRegister={onRegister}/>}
         {canClose && <button className="primary-button" onClick={onClosingCash}>Ghi tiền cuối ca</button>}
         {canDelete && <button className="danger-button" onClick={onDelete}><Trash2 size={15}/>Xóa ca</button>}
         <button className="secondary-button" onClick={onClose}>Đóng</button>
@@ -350,7 +360,9 @@ function EmployeeShiftsPage({ user }: { user: User }) {
         </tbody>
       </table></div>
     </div>
-    {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} error={error} canRegister={!selected.is_ended && !selected.is_registered && selected.tien_cuoi_ca == null} canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null} onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
+    {selected && <EmployeeShiftDetail shift={detailFor(selected)} busy={busy} error={error}
+      canClose={isAccountant && selected.is_ended && selected.tien_cuoi_ca == null}
+      onClose={() => setSelected(null)} onRegister={() => void register(selected)} onClosingCash={() => openClosing(selected)}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={message => {
       setClosing(null); setNotice(message); void load();
     }}/>}
@@ -361,7 +373,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
   const today = new Date();
   const [summary, setSummary] = useState<ManagerSummary | null>(null);
   const [current, setCurrent] = useState<CurrentShift[]>([]);
-  const [registering, setRegistering] = useState<number | null>(null);
+  const [registering, setRegistering] = useState(false);
   const [history, setHistory] = useState<ManagerShift[]>([]);
   const [period, setPeriod] = usePersistentState<ShiftPeriod>("bookhub.pageState.managerShifts.period", "this_month");
   const [startDate, setStartDate] = usePersistentState("bookhub.pageState.managerShifts.startDate", () => localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
@@ -430,9 +442,9 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
     }
   }
 
-  async function register(item: CurrentShift) {
-    if (registering !== null || !window.confirm("Đăng ký ca " + item.soca + " ngày " + formatDate(item.ngaylam) + "?")) return;
-    setRegistering(item.maca); setError(""); setNotice("");
+  async function register(item: ShiftDetail) {
+    if (registering || !window.confirm("Đăng ký ca " + item.soca + " ngày " + formatDate(item.ngaylam) + "?")) return;
+    setRegistering(true); setError(""); setNotice("");
     try {
       await apiRequest("/api/v1/shifts/" + item.maca + "/register", { method: "POST" });
       setCurrent(rows => rows.map(row => row.maca === item.maca ? { ...row, is_registered: true } : row));
@@ -445,17 +457,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
         await load(query, period, startDate, endDate);
       }
       setError(reason instanceof Error ? reason.message : "Không thể đăng ký ca.");
-    } finally { setRegistering(null); }
-  }
-
-  function registration(item: CurrentShift) {
-    if (isAdmin) return null;
-    if (item.is_registered) return <span className="shift-status shift-status-live">Đã đăng ký</span>;
-    if (item.tien_cuoi_ca != null) return <span className="shift-status shift-status-ended">Đã chốt</span>;
-    return <button type="button" className="primary-button shift-register" disabled={registering !== null}
-      onClick={event => { event.stopPropagation(); void register(item); }}>
-      <CheckCircle2 size={15}/>{registering === item.maca ? "Đang gửi…" : "Đăng ký ca"}
-    </button>;
+    } finally { setRegistering(false); }
   }
 
   async function deleteSelected() {
@@ -504,16 +506,17 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
     <div className="table-card">
       <div className="table-footer"><Clock3 size={15}/> Các ca đang diễn ra ngay lúc này · {current.length} ca</div>
       <div className="table-scroll"><table className="data-table shift-current-table">
-        <thead><tr><th>Mã ca</th>{!isAdmin && <th>Đăng ký</th>}<th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th><th>Tiền cuối ca</th></tr></thead>
+        <thead><tr><th>Mã ca</th><th>Ngày làm</th><th>Ca</th><th>Giờ mở</th><th>Giờ đóng</th><th>Số nhân viên</th>{!isAdmin && <th>Đăng ký</th>}<th>Tiền cuối ca</th></tr></thead>
         <tbody>
           {loading && !summary ? <tr><td colSpan={isAdmin ? 7 : 8} className="empty-cell"><LoaderCircle size={16}/> Đang tải...</td></tr>
             : current.length === 0 ? <tr><td colSpan={isAdmin ? 7 : 8} className="empty-cell">Hiện không có ca nào đang diễn ra.</td></tr>
             : current.map(item => <tr key={item.maca} onClick={() => void openDetail(item.maca)} className="interactive-row">
               <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.maca); }}>{item.maca}</button></td>
-              {!isAdmin && <td>{registration(item)}</td>}
               <td>{formatDate(item.ngaylam)}</td><td>Ca {item.soca}</td>
               <td>{formatTime(item.tgmo)}</td><td>{formatTime(item.tgdong)}</td>
-              <td>{item.so_nhan_vien}</td><td>{money(item.tien_cuoi_ca)}</td>
+              <td>{item.so_nhan_vien}</td>
+              {!isAdmin && <td>{item.is_registered ? "Đã đăng ký" : "Chưa đăng ký"}</td>}
+              <td>{money(item.tien_cuoi_ca)}</td>
             </tr>)}
         </tbody>
       </table></div>
@@ -563,7 +566,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
 
     {creating && <CreateShift onClose={() => setCreating(false)} onSaved={refresh}/>}
     {closing && <ClosingCash shift={closing} onClose={() => setClosing(null)} onSaved={refresh}/>}
-    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} registration={registration(detail)}
+    {detail && <ManagerShiftDetail shift={detail} roster={roster} isAdmin={isAdmin} busy={registering} onRegister={() => void register(detail)}
       error={error} onClose={() => { setDetail(null); setRoster([]); }} onDelete={() => void deleteSelected()}
       onClosingCash={() => { setClosing(detail); setDetail(null); }}/>}
   </section>;
