@@ -25,7 +25,7 @@ Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên 
 ### Thu tiền tại quầy
 
 - **Tiền mặt**. Nhập số tiền khách đưa, kiểm tra tiền thừa rồi chọn **Lưu hóa đơn**.
-- **Chuyển khoản**. Khi VNPAY đã bật, thu ngân chọn **Hiện mã VNPAY-QR**. Đưa màn hình mã QR của VNPAY cho khách quét bằng ứng dụng ngân hàng. Nếu trình duyệt chặn cửa sổ, chọn **Mở mã VNPAY-QR**. Chờ màn hình tự mở chi tiết hóa đơn rồi mới giao hàng. Nếu quầy dùng chuyển khoản thủ công, kiểm tra tiền vào tài khoản cửa hàng trước khi chọn **Xác nhận đã nhận tiền**.
+- **Chuyển khoản**. Khi VNPAY đã bật, thu ngân chọn **Thanh toán qua VNPAY**. Nếu trình duyệt chặn cửa sổ, chọn **Mở trang VNPAY**. Kiểm tra số tiền và chọn phương thức được hỗ trợ trên trang VNPAY. Khách có thể quét mã nếu trang có tùy chọn QR. Chờ màn hình tự mở chi tiết hóa đơn rồi mới giao hàng. Nếu quầy dùng chuyển khoản thủ công, kiểm tra tiền vào tài khoản cửa hàng trước khi chọn **Xác nhận đã nhận tiền**.
 
 Nếu mất kết nối, mở **Hóa đơn** và chọn giao dịch VNPAY đang chờ hoặc tìm theo mã giao dịch. Nếu có cảnh báo **Cần đối soát**, báo quản lý và tránh thu thêm tiền. Xem [cách cấu hình và xử lý giao dịch](../docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 

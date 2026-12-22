@@ -153,9 +153,7 @@ def build_payment_url(
         "vnp_CreateDate": local_now.strftime("%Y%m%d%H%M%S"),
         "vnp_ExpireDate": expires.strftime("%Y%m%d%H%M%S"),
     }
-    if POS_REFERENCE.fullmatch(reference):
-        # At the counter the cashier opens VNPAY's bank-scannable QR screen.
-        params["vnp_BankCode"] = "VNPAYQR"
+    # Leave the choice of payment method to VNPAY for both Shop and POS.
     query = _canonical_query(params)
     secure_hash = hmac.new(
         cfg["secret"].encode("utf-8"), query.encode("utf-8"), hashlib.sha512

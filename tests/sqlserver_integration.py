@@ -193,7 +193,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
         def notify(ref, **changes):
             fields = dict(vnp_TmnCode=env["BOOKSTORE_VNPAY_TMN_CODE"], vnp_TxnRef=ref,
-                          vnp_OrderInfo=f"Thanh toan tai quay {ref}", vnp_Amount="5000000",
+                          vnp_OrderInfo=f"Thanh toan tai quay {ref}", vnp_Amount="5000000", vnp_BankCode="NCB",
                           vnp_ResponseCode="00", vnp_TransactionStatus="00", vnp_TransactionNo="987654")
             fields.update(changes)
             fields.setdefault("vnp_SecureHash", vnpay.sign(fields, env["BOOKSTORE_VNPAY_HASH_SECRET"]))
@@ -212,7 +212,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertTrue(vnpay.verify_response(query, env["BOOKSTORE_VNPAY_HASH_SECRET"]))
         self.assertEqual(query["vnp_TxnRef"], ref)
         self.assertEqual(query["vnp_Amount"], "5000000")
-        self.assertEqual(query["vnp_BankCode"], "VNPAYQR")
+        self.assertNotIn("vnp_BankCode", query)
         self.assertEqual(query["vnp_OrderInfo"], f"Thanh toan tai quay {ref}")
         with self.assertRaises(pyodbc.Error):
             db.execute("EXEC dbo.sp_IpnVnpayQuay ?,50000,1,'987654'", ref)
@@ -3626,7 +3626,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 }
                 self.assertEqual(query["vnp_TmnCode"], environment["BOOKSTORE_VNPAY_TMN_CODE"])
                 self.assertEqual(query["vnp_Version"], "2.1.0")
-                self.assertNotIn("vnp_BankCode", query)  # Only the counter forces VNPAY-QR.
+                self.assertNotIn("vnp_BankCode", query)
                 payment_id = int(query["vnp_TxnRef"])
 
                 # Sign the callback fields with the CI-only merchant secret.

@@ -10,7 +10,7 @@ import { InvoiceRecovery, parkLocal, type LocalCart } from "./InvoiceRecovery";
 import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
 import { joinInvoice, startInvoice, useInvoiceDraft, type Connection } from "./InvoiceSharing";
 
-import { InvoicePayment, useQrWindow, PaymentPicker, paymentLabel, type PaymentMethod, type PaymentMode, type Payment, type CheckoutResult } from "./InvoicePayment";
+import { InvoicePayment, useVnpayWindow, PaymentPicker, paymentLabel, type PaymentMethod, type PaymentMode, type Payment, type CheckoutResult } from "./InvoicePayment";
 
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
 export type Lookups={vnpay_mode?:PaymentMode;employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
@@ -75,7 +75,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
  const [leaving,setLeaving]=useState(false);
  const [localMethod,setMethod]=useState<PaymentMethod>(local?.contents.payment_method??"TIEN_MAT");
  const [localRef,setLocalRef]=useState("");
- const qr=useQrWindow();
+ const paymentWindow=useVnpayWindow();
  const paymentRef=draft?.payment_ref||localRef;
  const method=draft?draft.payment_method??"TIEN_MAT":localMethod;
  const transfer=method==="CHUYEN_KHOAN";
@@ -188,7 +188,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
   }
   setSaving(true);
   try{
-   if(gateway)qr.prepare();
+   if(gateway)paymentWindow.prepare();
    const items=Object.entries(cart).map(([product_code,{product,quantity}])=>({
     product_code,quantity,expected_price:product.price,expected_vat:product.vat,
    }));
@@ -196,14 +196,14 @@ function CreateInvoice({close,saved,initial,local,username}:{
     ...(transfer?{payment_method:method,transfer_confirmed:!gateway}:{cash:cashNum.toFixed(2)})};
    if(draft){
     const ref=await shared.save(invoice);
-    if(ref)setLocalRef(ref);else qr.close();
+    if(ref)setLocalRef(ref);else paymentWindow.close();
     return;
    }
    const r=await apiRequest<CheckoutResult>("/api/v1/invoices",{method:"POST",body:JSON.stringify(invoice)});
    if(r.payment_ref!==undefined)setLocalRef(r.payment_ref);
    else saved(r.mahd);
   }catch(e){
-   qr.close();
+   paymentWindow.close();
    setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.");
   }finally{setSaving(false)}
  }
@@ -269,14 +269,14 @@ function CreateInvoice({close,saved,initial,local,username}:{
    <div className="pos-actions">
     <button type="button" className="secondary-button" disabled={leaving||(!shared.expired&&(saving||shared.busy))} onClick={leave}>Đóng</button>
     <button className="primary-button" disabled={locked||shared.busy||invalidPromotion||missing>0||!Object.keys(cart).length}>
-     {saving?"Đang xử lý…":gateway?"Hiện mã VNPAY-QR":transfer?"Xác nhận đã nhận tiền":"Lưu hóa đơn"}
+     {saving?"Đang xử lý…":gateway?"Thanh toán qua VNPAY":transfer?"Xác nhận đã nhận tiền":"Lưu hóa đơn"}
     </button>
    </div>
   </section>
  </aside>
  </form>}
  {error&&!look&&<div className="business-error" role="alert">{error}</div>}</div>
- {paymentRef&&<InvoicePayment key={paymentRef} reference={paymentRef} showQr={qr.show} close={()=>void leave()}
+ {paymentRef&&<InvoicePayment key={paymentRef} reference={paymentRef} showPayment={paymentWindow.show} close={()=>void leave()}
   paid={code=>{if(draft)void shared.leave().catch(()=>{});saved(code)}}
   retry={async()=>{if(!draft||await shared.refresh())setLocalRef("")}}/>}
  </section>

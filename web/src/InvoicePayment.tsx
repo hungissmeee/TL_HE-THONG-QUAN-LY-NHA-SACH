@@ -34,14 +34,14 @@ export function PaymentPicker({method, mode, disabled, change}: {
     {method==="CHUYEN_KHOAN" && <p>
       {mode==="manual" ? "VNPAY chưa bật. Chỉ lưu hóa đơn khi tài khoản cửa hàng đã nhận đủ tiền."
         : mode==="sandbox" ? "VNPAY Sandbox · Chỉ dùng thử, không thu tiền thật."
-        : "Mở mã VNPAY-QR trên máy quầy để khách quét bằng ứng dụng ngân hàng."}
+        : "Chọn phương thức thanh toán trên trang VNPAY."}
     </p>}
   </div>;
 }
 
 // Open synchronously from the cashier's click. Navigating after the API call
 // keeps the original checkout open and avoids opening a window on each poll.
-export function useQrWindow() {
+export function useVnpayWindow() {
   const popup = useRef<Window | null>(null);
   function close() {
     popup.current?.close();
@@ -53,8 +53,8 @@ export function useQrWindow() {
     const win = window.open("about:blank", "_blank", "popup,width=1024,height=820");
     if (!win) return; // The dialog also has a manual link for blocked popups.
     win.opener = null;
-    win.document.title = "VNPAY-QR";
-    win.document.body.textContent = "Đang mở mã VNPAY-QR…";
+    win.document.title = "Thanh toán VNPAY";
+    win.document.body.textContent = "Đang mở trang thanh toán VNPAY…";
     popup.current = win;
   }
   function show(url?: string) {
@@ -78,8 +78,8 @@ const messages = {
   CAN_DOI_SOAT: "VNPAY đã thu tiền nhưng chưa lập được hóa đơn. Không thu lại. Báo quản lý để đối soát và hoàn tiền.",
 };
 
-export function InvoicePayment({reference, paid, close, retry, showQr}: {
-  reference:string; paid:(code:string)=>void; close:()=>void; retry?:()=>void; showQr?:(url?:string)=>void;
+export function InvoicePayment({reference, paid, close, retry, showPayment}: {
+  reference:string; paid:(code:string)=>void; close:()=>void; retry?:()=>void; showPayment?:(url?:string)=>void;
 }) {
   const [data,setData] = useState<Payment>();
   const [error,setError] = useState("");
@@ -88,8 +88,8 @@ export function InvoicePayment({reference, paid, close, retry, showQr}: {
   const [cancelling,setCancelling] = useState(false);
   const onPaid = useRef(paid);
   onPaid.current = paid;
-  const onQr = useRef(showQr);
-  onQr.current = showQr;
+  const onShowPayment = useRef(showPayment);
+  onShowPayment.current = showPayment;
   const waiting = !data || data.status==="CHO_THANH_TOAN";
   const path = "/api/v1/invoices/payments/vnpay/"+encodeURIComponent(reference);
   useEffect(()=>{
@@ -102,12 +102,12 @@ export function InvoicePayment({reference, paid, close, retry, showQr}: {
         if (!active) return;
         setError("");
         setData(result);
-        onQr.current?.(result.status==="CHO_THANH_TOAN" ? result.payment_url : undefined);
+        onShowPayment.current?.(result.status==="CHO_THANH_TOAN" ? result.payment_url : undefined);
         if (result.status==="THANH_CONG" && result.mahd) onPaid.current(result.mahd);
         if (result.status!=="CHO_THANH_TOAN") return;
       } catch (e) {
         if (active) {
-          onQr.current?.();
+          onShowPayment.current?.();
           setError((e as Error).message);
         }
       } finally {
@@ -123,7 +123,7 @@ export function InvoicePayment({reference, paid, close, retry, showQr}: {
   },[path,cancelling,refresh]);
 
   function cancel(){
-    if(window.confirm("Đã đóng cửa sổ mã QR và kiểm tra với khách chưa? VNPAY vẫn có thể thu tiền nếu khách đã quét. Chọn OK để dừng giữ hàng.")){
+    if(window.confirm("Đã đóng trang VNPAY và kiểm tra với khách chưa? Giao dịch vẫn có thể hoàn tất sau khi dừng chờ. Chọn OK để dừng giữ hàng.")){
       setCancelling(true);
     }
   }
@@ -143,9 +143,9 @@ export function InvoicePayment({reference, paid, close, retry, showQr}: {
       {data?.transaction_no && <span>Mã VNPAY {data.transaction_no}</span>}
       {waiting && data && <>
         {data.payment_url ? <>
-          <p>Đưa màn hình VNPAY-QR cho khách quét bằng ứng dụng ngân hàng. Nếu cửa sổ chưa hiện, bấm nút bên dưới.</p>
+          <p>Chọn phương thức thanh toán trên trang VNPAY. Nếu cửa sổ chưa hiện, bấm nút bên dưới.</p>
           <a className="primary-button" href={data.payment_url} target="_blank" rel="noopener noreferrer">
-            Mở mã VNPAY-QR <ExternalLink size={15}/>
+            Mở trang VNPAY <ExternalLink size={15}/>
           </a>
         </> : <p>Không thể mở liên kết. Hãy kiểm tra cấu hình VNPAY.</p>}
         <small>Giữ hàng đến {new Date(data.expires_at).toLocaleTimeString("vi-VN")} · Chỉ giao hàng khi đã có hóa đơn.</small>
