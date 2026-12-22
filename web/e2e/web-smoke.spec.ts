@@ -40,22 +40,22 @@ const dailySales = {
   key: "daily_sales",
   start_date: "2026-12-01", end_date: "2026-12-01",
   caption: "01/12/2026 · Giờ Việt Nam",
-  totals: { 2: 2, 3: 200, 4: 0, 5: 200, 6: 0, 7: 200 },
+  totals: { 2: 2, 3: 200, 4: 0, 5: 200, 6: 0, 7: 200, 14: 0, 15: 200 },
   title: "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
   headers: [
     "Mã chứng từ", "Thời gian", "SL sản phẩm", "Doanh thu", "Giảm giá",
     "Thực thu", "Tiền hoàn", "Doanh thu sau hoàn", "Nhân viên", "Ca",
-    "Trạng thái", "Loại chứng từ",
+    "Trạng thái", "Loại chứng từ", "Hình thức thanh toán", "Mã VNPAY", "Thu tiền mặt", "Thu chuyển khoản",
   ],
   rows: [
-    ["HD000001", "2026-12-01T10:00:00", 2, 200, 0, 200, 0, 200, "NV001", "Ca 1", "Hợp lệ", "Bán hàng"],
-    ["HD000002", "2026-12-01T10:30:00", 1, 100, 0, 0, 0, 0, "NV001", "Ca 1", "Đã hủy", "Bán hàng"],
+    ["HD000001", "2026-12-01T10:00:00", 2, 200, 0, 200, 0, 200, "NV001", "Ca 1", "Hợp lệ", "Bán hàng", "Chuyển khoản · VNPAY", "001234", 0, 200],
+    ["HD000002", "2026-12-01T10:30:00", 1, 100, 0, 0, 0, 0, "NV001", "Ca 1", "Đã hủy", "Bán hàng", "Tiền mặt", null, 0, 0],
   ],
-  money_cols: [3, 4, 5, 6, 7],
+  money_cols: [3, 4, 5, 6, 7, 14, 15],
   number_cols: [2],
   date_cols: [1],
   percent_cols: [],
-  sum_cols: [2, 3, 4, 5, 6, 7],
+  sum_cols: [2, 3, 4, 5, 6, 7, 14, 15],
   period: false,
   period_value: "day",
   no_date: false,
@@ -195,9 +195,13 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByLabel("Tổng hợp")).toHaveCount(0);
   await expect(page.getByLabel("Từ khóa")).toBeVisible();
   await expect(page.locator(".report-heading")).toContainText("Hôm nay · 01/12/2026");
-  await expect(page.locator(".report-table tfoot td").nth(3)).toHaveText("200 đ");
+  await expect(page.locator(".report-table tfoot td").nth(5)).toHaveText("200 đ");
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
+  await expect(page.locator(".report-summary dt").nth(1)).toHaveText("Thu chuyển khoản");
+  await expect(page.locator(".report-summary dd").nth(1)).toHaveText("200 đ");
+  await expect(page.locator(".report-table tbody tr").first().locator("td").nth(2)).toHaveText("Chuyển khoản · VNPAY");
+  await expect(page.getByRole("cell", {name:"001234"})).toBeVisible();
   await expect(page.getByRole("cell", { name: "TỔNG CỘNG" })).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
@@ -1472,6 +1476,94 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
   }
   return {pos, saved, lookups};
 }
+
+
+test("invoice transfer on a paired draft waits for verified VNPAY before showing the receipt", async ({page})=>{
+  const {pos,lookups}=await openScannerInvoice(page,false);
+  const reference="POS1234567890ABCDEF1234";
+  const draft={version:0,items:{SP01:2},cash:"",promotion:"KM10",payment_method:"TIEN_MAT",
+    paired:true,accepting:false,slot:1,saving:false,mahd:null,payment_ref:null as string|null};
+  let sent:unknown, paid=false;
+  await page.route("**/api/v1/invoice-drafts**",route=>{
+    const request=route.request(), path=new URL(request.url()).pathname;
+    if(path.endsWith("/invoice-drafts"))return route.fulfill({json:{handle:"pc",draft,lookups:{...lookups,vnpay_mode:"sandbox"}}});
+    if(path.endsWith("/events"))return route.fulfill({status:204});
+    if(path.endsWith("/change")){
+      draft.payment_method=request.postDataJSON().value;
+      draft.version++;
+    }
+    if(path.endsWith("/save")){
+      sent=request.postDataJSON().invoice;
+      draft.payment_ref=reference;
+      draft.version++;
+      return route.fulfill({json:{created:false,payment_ref:reference}});
+    }
+    return route.fulfill({json:draft});
+  });
+  const header={mahd:"HD001",ngaylap:"2026-12-01T10:00:00",cash:72000,status:1,payment_method:"CHUYEN_KHOAN",
+    transaction_no:"123456",tennv:"An",maca:null,discount_rate:10};
+  await page.route("**/api/v1/invoices/payments/vnpay/"+reference,route=>route.fulfill({json:{
+    reference,amount:72000,status:paid?"THANH_CONG":"CHO_THANH_TOAN",mahd:paid?header.mahd:null,
+    mode:"sandbox",expires_at:"2026-12-01T10:10:00Z",payment_url:"https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?vnp_BankCode=VNPAYQR",
+  }}));
+  await page.route("**/api/v1/invoices/HD001",route=>route.fulfill({json:{header,
+    items:[{...lookups.products[0],quantity:2}],permissions:{can_cancel:true}}}));
+  await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
+  await pos.getByRole("button",{name:"Chuyển khoản"}).click();
+  await expect(pos.getByLabel("Tiền khách đưa")).toHaveCount(0);
+  await expect(pos.locator(".pos-change-row")).toHaveCount(0);
+  await page.context().route("https://sandbox.vnpaytest.vn/**", route=>route.fulfill({body:"VNPAY-QR"}));
+  const opened=page.waitForEvent("popup");
+  await pos.getByRole("button",{name:"Hiện mã VNPAY-QR"}).click();
+  const qr=await opened;
+  await qr.waitForURL("https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?vnp_BankCode=VNPAYQR");
+  expect(await qr.evaluate(()=>window.opener===null)).toBe(true);
+  const dialog=page.getByRole("dialog",{name:"Thanh toán VNPAY"});
+  await expect(dialog.getByRole("link")).toHaveAttribute("href",/^https:\/\/sandbox.vnpaytest.vn/);
+  await expect(dialog).toContainText("quét bằng ứng dụng ngân hàng");
+  await expect(dialog).toContainText("72.000");
+  expect(sent).toMatchObject({payment_method:"CHUYEN_KHOAN",transfer_confirmed:false,expected_discount_rate:10});
+  expect(sent).not.toHaveProperty("cash");
+  await expect(page.getByText("Đã tạo hóa đơn HD001.")).toHaveCount(0);
+  paid=true;
+  await dialog.getByRole("button",{name:"Kiểm tra"}).click();
+  const detail=page.getByRole("dialog",{name:"Chi tiết hóa đơn HD001"});
+  await expect(detail).toContainText("Chuyển khoản · VNPAY");
+  await expect(dialog).toHaveCount(0);
+  await qr.close();
+  await detail.getByRole("button",{name:"Xem trước hóa đơn"}).click();
+  const receipt=page.locator(".invoice-print-receipt");
+  await expect(receipt).toContainText("Mã VNPAY: 123456");
+  await expect(receipt).not.toContainText("Tiền trả khách");
+  await expect(receipt).not.toContainText("HÓA ĐƠN ĐÃ HỦY");
+});
+
+test("invoice manual transfer requires explicit confirmation and never sends cash", async ({page})=>{
+  const {pos,lookups}=await openScannerInvoice(page,false);
+  let sent:unknown;
+  await page.route("**/api/v1/invoice-drafts",route=>route.fulfill({status:429,json:{}}));
+  await page.route("**/api/v1/invoices/lookups",route=>route.fulfill({json:{...lookups,vnpay_mode:"manual"}}));
+  await page.route("**/api/v1/invoices",route=>{
+    sent=route.request().postDataJSON();
+    return route.fulfill({status:409,json:{detail:"Giá bán đã thay đổi."}});
+  });
+  await page.getByRole("button",{name:"Tạo hóa đơn"}).click();
+  await pos.getByLabel("Tìm sản phẩm").fill("SP01");
+  await pos.getByLabel("Tìm sản phẩm").press("Enter");
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toBeVisible();
+  await pos.getByLabel("Tiền khách đưa").fill("100000");
+  await pos.getByRole("button",{name:"Chuyển khoản"}).click();
+  await expect(pos.getByText(/VNPAY chưa bật/)).toBeVisible();
+  const submit=pos.getByRole("button",{name:"Xác nhận đã nhận tiền"});
+  page.once("dialog",dialog=>dialog.dismiss());
+  await submit.click();
+  expect(sent).toBeUndefined();
+  page.once("dialog",dialog=>dialog.accept());
+  await submit.click();
+  await expect(pos.getByText("Giá bán đã thay đổi.")).toBeVisible();
+  expect(sent).toMatchObject({payment_method:"CHUYEN_KHOAN",transfer_confirmed:true});
+  expect(sent).not.toHaveProperty("cash");
+});
 
 test("invoice drafts allow removal with confirmation and restore the selected cart", async ({page}) => {
   const {pos,lookups} = await openScannerInvoice(page,false);
@@ -3994,9 +4086,6 @@ test("a used voucher locks only discounted books during group edits", async ({pa
       saved=request.postDataJSON();
       return route.fulfill({json:{updated:true}});
     }
-    if(request.url().endsWith("/KM123/history"))return route.fulfill({json:{items:[{
-      id:1,actor:"QL001",time:"2026-01-02T12:00:00",action:"edit",changes:[{field:"TENKM",before:"Đầu năm",after:"Ưu đãi"}]
-    }],next_before:null}});
     if(request.url().endsWith("/KM123"))return route.fulfill({json:{item:used}});
     if(request.url().endsWith("/voucher/products"))return route.fulfill({json:{items:["A","B","C"].map(code=>
       ({code,name:"Cuốn "+code,categories:["Sách"],price:60000,cost:30000}))}});
@@ -4011,9 +4100,7 @@ test("a used voucher locks only discounted books during group edits", async ({pa
   await expect(modal).toContainText("60.000 đ");
   await expect(modal).toContainText("30.000 đ / 150.000 đ");
   await expect(modal).toContainText("Đã hết lượt sử dụng.");
-  await modal.getByText("Nhật ký chỉnh sửa").click();
-  await expect(modal.locator(".promotion-history article")).toContainText("QL001");
-  await expect(modal.locator(".promotion-history article")).toContainText("Đầu năm → Ưu đãi");
+  await expect(modal.getByText("Nhật ký chỉnh sửa")).toHaveCount(0);
   await modal.getByText("Điều chỉnh mặt hàng",{exact:true}).click();
   await expect(modal.getByLabel("Giảm tối đa mỗi đơn")).toHaveCount(0);
   await expect(modal.getByLabel("Giá trị đơn tối thiểu")).toHaveCount(0);

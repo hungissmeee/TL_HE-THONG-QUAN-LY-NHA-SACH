@@ -153,7 +153,7 @@ class HoaDonRepository:
                 SET @TuKhoa = NULLIF(LTRIM(RTRIM(@TuKhoa)), N'');
                 SELECT V.MAHD, V.NGAYLAP, V.MANV, V.TENNV,
                        V.MACA, V.SOCA, V.TIENKHACHDUA,
-                       V.TONG_THANH_TOAN, V.TRANGTHAI
+                       V.TONG_THANH_TOAN, V.TRANGTHAI, V.PHUONG_THUC, V.MA_GIAO_DICH
                 FROM dbo.vw_DanhSachHoaDon V
                 WHERE V.NGAYLAP >= @TuNgay
                   AND V.NGAYLAP < DATEADD(DAY, 1, @DenNgay)
@@ -163,6 +163,8 @@ class HoaDonRepository:
                     OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
                     OR CONVERT(NVARCHAR(20), V.MACA) LIKE N'%' + @TuKhoa + N'%'
                     OR CONVERT(NVARCHAR(20), V.SOCA) LIKE N'%' + @TuKhoa + N'%'
+                    OR V.THAM_CHIEU LIKE N'%' + @TuKhoa + N'%'
+                    OR V.MA_GIAO_DICH LIKE N'%' + @TuKhoa + N'%'
                     OR V.MAKM LIKE N'%' + @TuKhoa + N'%'
                     OR V.TENKM LIKE N'%' + @TuKhoa + N'%'
                     OR EXISTS (
@@ -188,11 +190,11 @@ class HoaDonRepository:
                     HD.MAHD, HD.NGAYLAP, HD.TIENKHACHDUA,
                     HD.TRANGTHAI, HD.MANV, NV.TENNV, NV.VAITRO,
                     HD.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
-                    HD.MAKM, KM.TENKM, KM.TYLEGIAM
-                FROM dbo.HOA_DON HD
+                    HD.MAKM, HD.TENKM, HD.TYLEGIAM,
+                    HD.PHUONG_THUC, HD.THAM_CHIEU, HD.MA_GIAO_DICH
+                FROM dbo.vw_DanhSachHoaDon HD
                 LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
                 LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
-                LEFT JOIN dbo.CHUONG_TRINH_KM KM ON KM.MAKM = HD.MAKM
                 WHERE HD.MAHD = ?;
             """, str(invoice_code))
             row = cursor.fetchone()
@@ -201,7 +203,7 @@ class HoaDonRepository:
             header = dict(zip(
                 ("mahd", "ngaylap", "cash", "status", "manv", "tennv", "vaitro",
                  "maca", "soca", "ngaylam", "tgmo", "tgdong", "makm", "tenkm",
-                 "discount_rate"),
+                 "discount_rate", "payment_method", "payment_ref", "transaction_no"),
                 row,
             ))
 
@@ -281,26 +283,50 @@ class HoaDonRepository:
                 DECLARE @Cash DECIMAL(15,2) = ?;
                 DECLARE @PromotionCode VARCHAR(32) = ?;
                 DECLARE @Details NVARCHAR(MAX) = ?;
+                DECLARE @Method VARCHAR(20) = ?;
 
                 EXEC dbo.sp_TaoHoaDon
                     @MANV = @EmployeeCode,
                     @MACA = @ShiftCode,
                     @TIENKHACHDUA = @Cash,
                     @MAKM = @PromotionCode,
-                    @ChiTietJson = @Details;
+                    @ChiTietJson = @Details,
+                    @PhuongThuc = @Method;
             """,
                 employee_code,
                 int(shift_code) if shift_code is not None else None,
                 payload["cash"],
                 payload.get("promotion_code"),
                 details_json,
+                payload.get("payment_method", "TIEN_MAT"),
             )
             row = cursor.fetchone()
             if row is None or not row[0]:
                 raise RuntimeError("Stored Procedure không trả về mã hóa đơn.")
-            invoice_code = str(row[0])
+            if payload.get("payment_method") == "VNPAY":
+                payment = dict(zip(("reference", "amount", "created_at", "expires_at"), row))
+                conn.commit()
+                return payment
             conn.commit()
-            return invoice_code
+            return str(row[0])
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
+    def payments(self, reference=None, *, cancel=False):
+        """SQL giới hạn giao dịch theo tài khoản đăng nhập tại quầy."""
+        conn = self._connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("EXEC dbo.sp_GiaoDichVnpayQuay @Ref=?, @Huy=?;", reference, cancel)
+            keys = ("reference", "amount", "created_at", "expires_at", "status",
+                    "mahd", "transaction_no", "username")
+            rows = [dict(zip(keys, row)) for row in cursor.fetchall()]
+            if cancel:
+                conn.commit()
+            return rows
         except Exception:
             conn.rollback()
             raise

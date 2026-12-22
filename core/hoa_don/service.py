@@ -41,6 +41,9 @@ class HoaDonService:
             raise ValueError("Ngày bắt đầu không được lớn hơn ngày kết thúc.")
         return self.repository.list_invoices(start_date, end_date, keyword)
 
+    def open_payments(self):
+        return self.repository.payments()
+
     def get_invoice_detail(self, invoice_code):
         code = str(invoice_code or "").strip()
         if not code:
@@ -98,9 +101,19 @@ class HoaDonService:
             MONEY_QUANT, rounding=ROUND_HALF_UP
         )
         total = (subtotal - discount).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
-        cash = self._decimal(data.get("cash"), "Tiền khách đưa").quantize(
-            MONEY_QUANT, rounding=ROUND_HALF_UP
-        )
+        method = data.get("payment_method", "TIEN_MAT")
+        if method == "TIEN_MAT":
+            cash = self._decimal(data.get("cash"), "Tiền khách đưa").quantize(
+                MONEY_QUANT, rounding=ROUND_HALF_UP
+            )
+        elif method in ("CHUYEN_KHOAN", "VNPAY"):
+            if total <= 0:
+                raise ValueError("Chỉ chuyển khoản khi tổng thanh toán lớn hơn 0.")
+            if method == "VNPAY" and (total != total.to_integral_value() or total >= 10**10):
+                raise ValueError("VNPAY cần số tiền nguyên đồng, dưới 10 tỷ đồng.")
+            cash = total
+        else:
+            raise ValueError("Hình thức thanh toán không hợp lệ.")
         if cash < total:
             raise ValueError(
                 f"Khách cần trả {total} nhưng mới đưa {cash}; chưa đủ tiền thanh toán."
@@ -111,6 +124,7 @@ class HoaDonService:
             "cart": cart,
             "promotion_code": promotion_code,
             "discount_rate": discount_rate,
+            "payment_method": method,
             "cash": cash,
             "subtotal": subtotal,
             "discount": discount,

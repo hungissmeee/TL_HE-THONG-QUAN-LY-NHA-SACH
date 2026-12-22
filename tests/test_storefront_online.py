@@ -1058,7 +1058,7 @@ class _FakeVnpayCursor:
         query = self.current_query.casefold()
         if "select @lock_result" in query:
             return (0,)
-        if "from dbo.giao_dich_thanh_toan" in query:
+        if "from dbo.vw_giaodichshop" in query:
             return (123, "DH123", Decimal("125000"), self.payment_status, "VNPAY")
         if "from dbo.don_hang_online" in query:
             return (self.order_status, self.order_payment_status)
@@ -1215,8 +1215,22 @@ class VnpayIpnProcessingTests(unittest.TestCase):
                               vnp_TransactionNo=reference)
                 self.assertEqual(_process_vnpay_ipn(connection, params)[0], "00")
                 updates = [args for sql, args in connection.fake_cursor.queries
-                           if "UPDATE dbo.GIAO_DICH_THANH_TOAN" in sql]
+                           if "UPDATE dbo.vw_GiaoDichShop" in sql]
                 self.assertEqual(updates, [(None, 123)])
+
+    def test_success_without_gateway_number_does_not_mark_order_as_paid(self):
+        for number in (None, "", "0", " 000 "):
+            with self.subTest(number=number):
+                connection = _FakeVnpayConnection()
+                params = self.valid_params()
+                if number is None:
+                    del params["vnp_TransactionNo"]
+                else:
+                    params["vnp_TransactionNo"] = number
+                self.assertEqual(_process_vnpay_ipn(connection, params)[0], "99")
+                self.assertEqual(connection.commit_count, 0)
+                self.assertEqual(connection.rollback_count, 1)
+                self.assertFalse(any("UPDATE dbo." in sql for sql, _ in connection.fake_cursor.queries))
 
     def test_overlong_gateway_reference_is_not_silently_truncated(self):
         connection = _FakeVnpayConnection()

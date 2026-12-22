@@ -142,15 +142,16 @@
   width: 100%;
   table-layout: fixed;
 }
-.invoice-list-table { min-width: 1155px; }
+.invoice-list-table { min-width: 1340px; }
 .invoice-list-table th:nth-child(1) { width: 135px; }
 .invoice-list-table th:nth-child(2) { width: 150px; }
 .invoice-list-table th:nth-child(3) { width: 220px; }
 .invoice-list-table th:nth-child(4) { width: 110px; }
 .invoice-list-table th:nth-child(5) { width: 85px; }
 .invoice-list-table th:nth-child(6) { width: 160px; }
-.invoice-list-table th:nth-child(7) { width: 160px; }
-.invoice-list-table th:nth-child(8) { width: 135px; }
+.invoice-list-table th:nth-child(7) { width: 185px; }
+.invoice-list-table th:nth-child(8) { width: 160px; }
+.invoice-list-table th:nth-child(9) { width: 135px; }
 
 .import-list-table { min-width: 1235px; }
 .import-list-table th:nth-child(1) { width: 125px; }

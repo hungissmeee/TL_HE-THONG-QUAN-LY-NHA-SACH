@@ -5,7 +5,6 @@ import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 
-import { PromotionHistory } from "./PromotionHistory";
 import { VoucherProducts, type VoucherLine } from "./VoucherProducts";
 
 const scopes = {
@@ -287,7 +286,6 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdi
       {promotion.items && <div className="voucher-detail">
         {promotion.items.map(l => <div key={l.product_code}>{l.product_code} · {l.name} <strong>−{Number(l.value).toLocaleString("vi-VN")}{l.kind === "percent" ? "%" : " đ/món"}</strong>{l.locked && " · Đã dùng mã"}</div>)}
       </div>}
-      {canManage && <PromotionHistory code={promotion.makm}/>}
       <div className="modal-actions">
         {canManage && !promotion.is_deleted && (!promotion.used || promotion.scope === "items") &&
           <button className="primary-button" onClick={onEdit}>{promotion.used ? "Điều chỉnh mặt hàng" : "Sửa khuyến mãi"}</button>}

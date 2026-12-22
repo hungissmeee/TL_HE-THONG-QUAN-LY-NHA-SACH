@@ -10,10 +10,13 @@ import { InvoiceRecovery, parkLocal, type LocalCart } from "./InvoiceRecovery";
 import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
 import { joinInvoice, startInvoice, useInvoiceDraft, type Connection } from "./InvoiceSharing";
 
+import { InvoicePayment, useQrWindow, PaymentPicker, paymentLabel, type PaymentMethod, type PaymentMode, type Payment, type CheckoutResult } from "./InvoicePayment";
+
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
-export type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
-type Invoice={mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
-type Detail={header:{mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
+export type Lookups={vnpay_mode?:PaymentMode;employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
+type PaymentInfo={payment_method:PaymentMethod;transaction_no:string|null};
+type Invoice=PaymentInfo & {mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
+type Detail={header:PaymentInfo & {mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
 type Direction="asc"|"desc";
 function detailAttributes(item:Detail["items"][number]){
  return (item.isbn?["ISBN "+item.isbn]:[]).concat(item.publication_year?["Năm XB "+item.publication_year]:[]).concat(item.publisher?[item.publisher]:[]).concat(item.authors?[item.authors]:[]).concat(item.genres?[item.genres]:[]).concat(item.brand?[item.brand]:[]).concat(item.brand_origin?[item.brand_origin]:[]).concat(item.manufactured_at?["Ngày SX "+String(item.manufactured_at).slice(0,10)]:[]).join(" · ");
@@ -70,6 +73,18 @@ function CreateInvoice({close,saved,initial,local,username}:{
  const shared=useInvoiceDraft(initial,saved);
  const {draft}=shared;
  const [leaving,setLeaving]=useState(false);
+ const [localMethod,setMethod]=useState<PaymentMethod>(local?.contents.payment_method??"TIEN_MAT");
+ const [localRef,setLocalRef]=useState("");
+ const qr=useQrWindow();
+ const paymentRef=draft?.payment_ref||localRef;
+ const method=draft?draft.payment_method??"TIEN_MAT":localMethod;
+ const transfer=method==="CHUYEN_KHOAN";
+ function chooseMethod(value:PaymentMethod){
+  setError("");
+  if(method===value)return;
+  if(draft)void shared.change({action:"payment_method",expected:method,value});
+  else setMethod(value);
+ }
  const [localLook,setLook]=useState<Lookups|null>(local?.lookups??null),[loading,setLoading]=useState(!initial&&!local),[submitting,setSaving]=useState(false),[error,setError]=useState("");
  const [localPromotion,setPromotion]=useState(local?.contents.promotion??""),[localCash,setCash]=useState(local?.contents.cash??"");
  const [localCart,setCart]=useState<Record<string,{product:Product;quantity:number}>>(()=>{
@@ -78,8 +93,10 @@ function CreateInvoice({close,saved,initial,local,username}:{
   return Object.fromEntries(Object.entries(local.contents.items).map(([code,quantity])=>[code,{product:products.get(code)!,quantity}]));
  });
  const look=shared.lookups??localLook;
+ const mode=look?.vnpay_mode??"manual";
+ const gateway=transfer&&mode!=="manual";
  const saving=submitting||!!draft?.saving;
- const locked=leaving||saving||shared.expired||(!draft&&shared.busy);
+ const locked=!!paymentRef||leaving||saving||shared.expired||(!draft&&shared.busy);
  const promotion=draft?shared.promotion.value:localPromotion, cash=draft?shared.cash.value:localCash;
  const products=useMemo(()=>new Map(look?.products.map(p=>[p.masp,p])),[look]);
  const cart=useMemo(()=>draft?Object.fromEntries(Object.entries(draft.items).map(([code,quantity])=>
@@ -95,18 +112,18 @@ function CreateInvoice({close,saved,initial,local,username}:{
  },[initial,local]);
  const localContents=useMemo(()=>({
   items:Object.fromEntries(Object.entries(localCart).map(([code,x])=>[code,x.quantity])),
-  promotion:localPromotion,cash:localCash,
- }),[localCart,localPromotion,localCash]);
+  promotion:localPromotion,cash:localCash,payment_method:localMethod,
+ }),[localCart,localPromotion,localCash,localMethod]);
  const backup=useCallback(()=>parkLocal(username,localContents,Object.values(localCart)[0]?.product.tensp??""),
   [username,localContents,localCart]);
  useEffect(()=>{
-  if(draft||submitting||shared.busy)return;
+  if(paymentRef||draft||submitting||shared.busy)return;
   function hide(event:PageTransitionEvent){
    if(!event.persisted)try{backup()}catch{/* Storage is unavailable during close. */}
   }
   window.addEventListener("pagehide",hide);
   return()=>window.removeEventListener("pagehide",hide);
- },[backup,draft,submitting,shared.busy]);
+ },[backup,draft,submitting,shared.busy,paymentRef]);
  function share(){
   setError("");
   void shared.start(localContents);
@@ -115,7 +132,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
   if(leaving)return;
   setLeaving(true);
   try{
-   close(draft?await shared.leave():backup());
+   close(draft?await shared.leave():paymentRef?false:backup());
   }catch{
    if(window.confirm("Chưa thể xác nhận lưu bản nháp. Bạn vẫn muốn thoát?"))close(false);
    else setLeaving(false);
@@ -163,20 +180,30 @@ function CreateInvoice({close,saved,initial,local,username}:{
   setError("");
   if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
   if(!validateCart()||invalidPromotion||missing>0)return;
-  if(!Number.isFinite(cashNum)||cashNum<total){
+  if(transfer&&total<=0){setError("Chỉ chuyển khoản khi tổng thanh toán lớn hơn 0.");return}
+  if(transfer&&!gateway&&!window.confirm("Bạn đã kiểm tra tài khoản cửa hàng và nhận đủ "+money(total)+" chuyển khoản?"))return;
+  if(!transfer&&(!Number.isFinite(cashNum)||cashNum<total)){
    setError("Tiền khách đưa không hợp lệ hoặc chưa đủ thanh toán.");
    return;
   }
   setSaving(true);
   try{
+   if(gateway)qr.prepare();
    const items=Object.entries(cart).map(([product_code,{product,quantity}])=>({
     product_code,quantity,expected_price:product.price,expected_vat:product.vat,
    }));
-   const invoice={items,promotion_code:promotion||null,expected_discount_rate:rate,cash:cashNum.toFixed(2)};
-   if(draft){await shared.save(invoice);return}
-   const r=await apiRequest<{mahd:string}>("/api/v1/invoices",{method:"POST",body:JSON.stringify(invoice)});
-   saved(r.mahd);
+   const invoice={items,promotion_code:promotion||null,expected_discount_rate:rate,
+    ...(transfer?{payment_method:method,transfer_confirmed:!gateway}:{cash:cashNum.toFixed(2)})};
+   if(draft){
+    const ref=await shared.save(invoice);
+    if(ref)setLocalRef(ref);else qr.close();
+    return;
+   }
+   const r=await apiRequest<CheckoutResult>("/api/v1/invoices",{method:"POST",body:JSON.stringify(invoice)});
+   if(r.payment_ref!==undefined)setLocalRef(r.payment_ref);
+   else saved(r.mahd);
   }catch(e){
+   qr.close();
    setError(e instanceof Error?e.message:"Không thể tạo hóa đơn.");
   }finally{setSaving(false)}
  }
@@ -235,19 +262,24 @@ function CreateInvoice({close,saved,initial,local,username}:{
     <div><span>Giảm giá ({rate}%)</span><strong>− {money(discount)}</strong></div>
     <div className="invoice-grand-total"><span>Khách cần trả</span><strong>{money(total)}</strong></div>
    </div>
-   <label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" disabled={locked} maxLength={40} value={cash} onChange={e=>(draft?shared.cash.set:setCash)(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
-   <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div>
+   <PaymentPicker method={method} mode={mode} disabled={locked||shared.busy} change={chooseMethod}/>
+   {!transfer&&<><label className="pos-cash-field">Tiền khách đưa<input aria-label="Tiền khách đưa" disabled={locked} maxLength={40} value={cash} onChange={e=>(draft?shared.cash.set:setCash)(e.target.value)} inputMode="decimal" placeholder="Nhập số tiền khách đưa"/></label>
+   <div className="pos-change-row"><span>Tiền thừa</span><strong>{money(change)}</strong></div></>}
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
    <div className="pos-actions">
     <button type="button" className="secondary-button" disabled={leaving||(!shared.expired&&(saving||shared.busy))} onClick={leave}>Đóng</button>
     <button className="primary-button" disabled={locked||shared.busy||invalidPromotion||missing>0||!Object.keys(cart).length}>
-     {saving?"Đang lưu...":"Lưu hóa đơn"}
+     {saving?"Đang xử lý…":gateway?"Hiện mã VNPAY-QR":transfer?"Xác nhận đã nhận tiền":"Lưu hóa đơn"}
     </button>
    </div>
   </section>
  </aside>
  </form>}
- {error&&!look&&<div className="business-error" role="alert">{error}</div>}</div></section>
+ {error&&!look&&<div className="business-error" role="alert">{error}</div>}</div>
+ {paymentRef&&<InvoicePayment key={paymentRef} reference={paymentRef} showQr={qr.show} close={()=>void leave()}
+  paid={code=>{if(draft)void shared.leave().catch(()=>{});saved(code)}}
+  retry={async()=>{if(!draft||await shared.refresh())setLocalRef("")}}/>}
+ </section>
 }
 
 function ReceiptHeader({header}:{header:Detail["header"]}) {
@@ -273,6 +305,8 @@ function ReceiptHeader({header}:{header:Detail["header"]}) {
     <span>Số HĐ: {header.mahd}</span>
     {header.soca != null && <span>Ca: {header.soca}</span>}
    </div>
+   <div>Thanh toán: {paymentLabel(header)}</div>
+   {header.transaction_no&&<div>Mã VNPAY: {header.transaction_no}</div>}
    {header.makm && <div>Khuyến mãi: {[header.makm,header.tenkm].filter(Boolean).join(" · ")} ({receiptMoney(header.discount_rate)}%)</div>}
   </div>
  </>
@@ -292,9 +326,11 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  <ModalBackdrop onDismiss={busy ? undefined : close}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
- <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
+ <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Hình thức thanh toán</span><strong>{paymentLabel(data.header)}</strong></div>
+ {data.header.transaction_no&&<div><span>Mã giao dịch VNPAY</span><strong>{data.header.transaction_no}</strong></div>}
+ <div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
  <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td><div className="catalog-cart-product"><img src={x.image_url||("/assets/products/"+encodeURIComponent(x.masp)+".webp")} alt="" loading="lazy" onError={productImageFallback}/><span>{x.tensp}{detailAttributes(x)&&<small>{detailAttributes(x)}</small>}</span></div></td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>
- <div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Tổng thanh toán</span><strong>{money(total)}</strong></div><div><span>Tiền khách đưa</span><strong>{money(data.header.cash)}</strong></div><div><span>Tiền thừa</span><strong>{money(num(data.header.cash)-total)}</strong></div></div>
+ <div className="invoice-totals"><div><span>Tiền hàng (đã gồm VAT)</span><strong>{money(subtotal)}</strong></div><div><span>Giảm giá</span><strong>− {money(discount)}</strong></div><div className="invoice-grand-total"><span>Tổng thanh toán</span><strong>{money(total)}</strong></div>{data.header.payment_method!=="CHUYEN_KHOAN"&&<><div><span>Tiền khách đưa</span><strong>{money(data.header.cash)}</strong></div><div><span>Tiền thừa</span><strong>{money(change)}</strong></div></>}</div>
  </div>}
  {error&&<div className="business-error" role="alert">{error}</div>}{data&&<div className="modal-actions no-print">{data.permissions.can_cancel&&<button className="danger-button" onClick={()=>setConfirm(true)}><Ban size={15}/>Hủy hóa đơn</button>}<button className="secondary-button" onClick={()=>setPreviewOpen(true)}><Printer size={15}/>Xem trước hóa đơn</button><button className="secondary-button" onClick={close}>Đóng</button></div>}
 
@@ -334,8 +370,8 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
      <tr><td>Giảm giá:</td><td>{receiptMoney(discount)}</td></tr>
      <tr className="receipt-total"><td>Tổng cộng:</td><td>{receiptMoney(total)}</td></tr>
      <tr><td colSpan={2}>Đã bao gồm thuế GTGT</td></tr>
-     <tr><td>Tiền khách đưa:</td><td>{receiptMoney(data.header.cash)}</td></tr>
-     <tr><td>Tiền trả khách:</td><td>{receiptMoney(change)}</td></tr>
+     {data.header.payment_method!=="CHUYEN_KHOAN"&&<><tr><td>Tiền khách đưa:</td><td>{receiptMoney(data.header.cash)}</td></tr>
+     <tr><td>Tiền trả khách:</td><td>{receiptMoney(change)}</td></tr></>}
     </tbody>
    </table>
   <footer className="receipt-footer">
@@ -351,12 +387,14 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
    </footer>
   </section>
  </ModalBackdrop>,document.body)}
-  {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
+  {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p>{data?.header.payment_method==="CHUYEN_KHOAN"&&<p><strong>Hủy hóa đơn không tự hoàn tiền chuyển khoản. Cần đối soát và hoàn tiền cho khách riêng.</strong></p>}<div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
  </>
 }
 
 export function InvoicesPage({username}:{username:string}){
  const [recovering,setRecovering]=useState(false);
+ const [payments,setPayments]=useState<Payment[]>([]);
+ const [payment,setPayment]=useState("");
  const [local,setLocal]=useState<LocalCart|null>(null);
  function resume(connection:Connection|null,cart:LocalCart|null){
   setInitial(connection);
@@ -395,29 +433,41 @@ export function InvoicesPage({username}:{username:string}){
   setCreating(false);
   setInitial(null);
   setLocal(null);
+  if(!parked)void load(query,from,to);
   if(parked)setNotice("Đã lưu bản nháp. Chọn Bản nháp để mở lại.");
  }
  const now=new Date(),[from,setFrom]=usePersistentState("bookhub.pageState.invoices.from",()=>iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=usePersistentState("bookhub.pageState.invoices.to",()=>iso(now)),[quick,setQuick]=usePersistentState("bookhub.pageState.invoices.quick","this_month");
  const [keyword,setKeyword]=usePersistentState("bookhub.pageState.invoices.keyword",""),[query,setQuery]=usePersistentState("bookhub.pageState.invoices.query",""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
  const [sortKey,setSortKey]=usePersistentState<keyof Invoice>("bookhub.pageState.invoices.sortKey","ngaylap"),[direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.invoices.direction","desc");
- const load=useCallback(async(term:string,start:string,end:string)=>{setLoading(true);setError("");try{const r=await apiRequest<{items:Invoice[];permissions:{can_create:boolean}}>("/api/v1/invoices?start_date="+encodeURIComponent(start)+"&end_date="+encodeURIComponent(end)+"&keyword="+encodeURIComponent(term));setItems(r.items);setCanCreate(r.permissions.can_create)}catch(e){setError(e instanceof Error?e.message:"Không thể tải danh sách hóa đơn.")}finally{setLoading(false)}},[]);
+ const load=useCallback(async(term:string,start:string,end:string)=>{setLoading(true);setError("");try{const r=await apiRequest<{items:Invoice[];open_payments?:Payment[];permissions:{can_create:boolean}}>("/api/v1/invoices?start_date="+encodeURIComponent(start)+"&end_date="+encodeURIComponent(end)+"&keyword="+encodeURIComponent(term));setItems(r.items);setPayments(r.open_payments??[]);setCanCreate(r.permissions.can_create)}catch(e){setError(e instanceof Error?e.message:"Không thể tải danh sách hóa đơn.")}finally{setLoading(false)}},[]);
  useEffect(()=>{void load(query,from,to)},[load]);
  const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction]);
  function search(e:FormEvent){e.preventDefault();if(from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return}setQuick("custom");setQuery(keyword.trim());void load(keyword.trim(),from,to)}
  function applyQuick(preset:string){setQuick(preset);if(preset==="custom")return;const [start,end]=dateRange(preset);setFrom(start);setTo(end);void load(query,start,end)}
  function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
- return <section className="business-page">{creating?<CreateInvoice username={username} local={local} initial={initial} close={closeDraft} saved={code=>{closeDraft();setNotice("Đã tạo hóa đơn "+code+".");void load(query,from,to);setSelected(code)}}/>:<><div className="business-toolbar"><p className="business-description">Quản lý hóa đơn bán hàng. Giá bán, VAT, khuyến mãi, ca làm việc và tồn kho được SQL Server xác nhận lại khi lưu.</p><div className="toolbar-actions">{canCreate&&<>
+ function saved(code:string){
+  setPayment("");
+  closeDraft();
+  setNotice("Đã tạo hóa đơn "+code+".");
+  setSelected(code);
+ }
+ return <section className="business-page">{creating?<CreateInvoice username={username} local={local} initial={initial} close={closeDraft} saved={saved}/>:<><div className="business-toolbar"><p className="business-description">Quản lý hóa đơn bán hàng. Giá bán, VAT, khuyến mãi, ca làm việc và tồn kho được SQL Server xác nhận lại khi lưu.</p><div className="toolbar-actions">{canCreate&&<>
  <button className="primary-button action-button" disabled={!!opening} onClick={()=>void openDraft("create")}><Plus size={16}/>{opening==="create"?"Đang mở…":"Tạo hóa đơn"}</button>
  <button className="secondary-button action-button" disabled={!!opening} onClick={()=>void openDraft("join")}><Link2 size={16}/>{opening==="join"?"Đang ghép…":"Ghép thiết bị"}</button>
  <button className="secondary-button action-button" disabled={!!opening} onClick={()=>setRecovering(true)}><FileClock size={16}/>Bản nháp</button>
  </>}<button className="secondary-button action-button" onClick={()=>void load(query,from,to)}><RefreshCw size={15}/>Làm mới</button></div></div>
- <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã hóa đơn, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div><label className="invoice-quick-filter">Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setQuick("custom")}}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>{setTo(e.target.value);setQuick("custom")}}/></label><button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [start,end]=dateRange("all");setFrom(start);setTo(end);void load("",start,end)}}>Xóa lọc</button></form>
+ {payments.length>0&&<div className="pos-open-payments">{payments.map(p=>
+  <button key={p.reference} type="button" className={p.status==="CAN_DOI_SOAT"?"danger-button":"secondary-button"} onClick={()=>setPayment(p.reference)}>
+   VNPAY · {p.status==="CAN_DOI_SOAT"?"Cần đối soát":"Chờ thanh toán"} · {money(p.amount)} · {p.username} · {p.reference.slice(-6)}
+  </button>)}</div>}
+ {payment&&<InvoicePayment reference={payment} paid={saved} close={()=>{setPayment("");void load(query,from,to)}}/>}
+ <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm hóa đơn, mã VNPAY, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div><label className="invoice-quick-filter">Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setQuick("custom")}}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>{setTo(e.target.value);setQuick("custom")}}/></label><button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [start,end]=dateRange("all");setFrom(start);setTo(end);void load("",start,end)}}>Xóa lọc</button></form>
  {error&&<div className="business-error" role="alert">{error}</div>}{notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
  <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div>:<div className="table-scroll"><table className="data-table invoice-list-table"><thead><tr>
- <th><Sort label="Mã hóa đơn" active={sortKey==="mahd"} direction={direction} onClick={()=>sort("mahd")}/></th><th><Sort label="Ngày lập" active={sortKey==="ngaylap"} direction={direction} onClick={()=>sort("ngaylap")}/></th><th><Sort label="Nhân viên" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th><th><Sort label="Mã ca" active={sortKey==="maca"} direction={direction} onClick={()=>sort("maca")}/></th><th><Sort label="Số ca" active={sortKey==="soca"} direction={direction} onClick={()=>sort("soca")}/></th><th><Sort label="Tổng thanh toán" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><Sort label="Tiền khách đưa" active={sortKey==="cash"} direction={direction} onClick={()=>sort("cash")}/></th><th><Sort label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th></tr></thead><tbody>
- {sorted.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
- {!sorted.length&&<tr><td colSpan={8} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
+ <th><Sort label="Mã hóa đơn" active={sortKey==="mahd"} direction={direction} onClick={()=>sort("mahd")}/></th><th><Sort label="Ngày lập" active={sortKey==="ngaylap"} direction={direction} onClick={()=>sort("ngaylap")}/></th><th><Sort label="Nhân viên" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th><th><Sort label="Mã ca" active={sortKey==="maca"} direction={direction} onClick={()=>sort("maca")}/></th><th><Sort label="Số ca" active={sortKey==="soca"} direction={direction} onClick={()=>sort("soca")}/></th><th><Sort label="Tổng thanh toán" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><Sort label="Thanh toán" active={sortKey==="payment_method"} direction={direction} onClick={()=>sort("payment_method")}/></th><th><Sort label="Tiền khách đưa" active={sortKey==="cash"} direction={direction} onClick={()=>sort("cash")}/></th><th><Sort label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th></tr></thead><tbody>
+ {sorted.map(x=><tr key={x.mahd} onClick={()=>setSelected(x.mahd)} className="interactive-row"><td className="code-cell"><button className="table-link" onClick={event=>{event.stopPropagation();setSelected(x.mahd);}}>{x.mahd}</button></td><td>{dateText(x.ngaylap)}</td><td>{x.tennv||"Admin"} ({x.manv||"—"})</td><td>{x.maca??"—"}</td><td>{x.soca??"—"}</td><td>{money(x.total)}</td><td>{paymentLabel(x)}</td><td>{x.payment_method==="CHUYEN_KHOAN"?"—":money(x.cash)}</td><td><span className={"supplier-status "+(x.status===1?"supplier-status-active":"supplier-status-inactive")}>{x.status===1?"Đã thanh toán":"Đã hủy"}</span></td></tr>)}
+ {!sorted.length&&<tr><td colSpan={9} className="empty-cell">Không có hóa đơn phù hợp.</td></tr>}</tbody></table></div>}<footer className="table-footer">Tổng số hóa đơn: {items.length}</footer></div>
  
  {recovering&&<InvoiceRecovery username={username} close={()=>setRecovering(false)} resume={resume}/>}
  {choices.length>0&&<ChooseDraft choices={choices} join={id=>void openDraft("join",id)} close={()=>setChoices([])} busy={!!opening}/>}

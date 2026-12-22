@@ -51,29 +51,31 @@ REPORTS = {
         "title": "BÁO CÁO CUỐI NGÀY BÁN HÀNG",
         "method": "daily_sales_report", "today_only": True,
         "note": "Tại quầy · Hóa đơn hủy chỉ dùng để tra cứu. Tiền hoàn tính theo ngày lập phiếu đổi trả, kể cả khi hóa đơn gốc thuộc kỳ trước.",
-        "headers": ["Mã chứng từ", "Thời gian", "SL bán", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Sau hoàn", "Nhân viên", "Ca", "Trạng thái", "Loại chứng từ"],
-        "money_cols": [3, 4, 5, 6, 7], "number_cols": [2], "date_cols": [1],
-        "sum_cols": [2, 3, 4, 5, 6, 7], "search": True,
+        "headers": ["Mã chứng từ", "Thời gian", "SL bán", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Sau hoàn", "Nhân viên", "Ca", "Trạng thái", "Loại chứng từ",
+                    "Hình thức thanh toán", "Mã VNPAY", "Thu tiền mặt", "Thu chuyển khoản"],
+        "money_cols": [3, 4, 5, 6, 7, 14, 15], "number_cols": [2], "date_cols": [1],
+        "sum_cols": [2, 3, 4, 5, 6, 7, 14, 15], "search": True,
     },
     "sales_time": {
         "title": "BÁO CÁO BÁN HÀNG THEO THỜI GIAN",
         "method": "sales_by_period_report",
         "note": "Hóa đơn hợp lệ tại quầy theo ngày bán. Phiếu hoàn tính theo ngày xử lý, kể cả hóa đơn gốc thuộc kỳ trước.",
-        "headers": ["Thời gian", "SL đơn bán", "Tổng tiền hàng", "Giảm giá HĐ", "Doanh số", "Tiền hoàn", "Doanh số sau hoàn theo kỳ"],
-        "money_cols": [2, 3, 4, 5, 6], "number_cols": [1], "date_cols": [0],
-        "sum_cols": [1, 2, 3, 4, 5, 6], "period": True,
+        "headers": ["Thời gian", "SL đơn bán", "Tổng tiền hàng", "Giảm giá HĐ", "Doanh số", "Tiền hoàn", "Doanh số sau hoàn theo kỳ", "Thu tiền mặt", "Thu chuyển khoản"],
+        "money_cols": [2, 3, 4, 5, 6, 7, 8], "number_cols": [1], "date_cols": [0],
+        "sum_cols": [1, 2, 3, 4, 5, 6, 7, 8], "period": True,
         "group_headers": [
             (1, 4, "BÁN HÀNG"),
             (5, 6, "HOÀN TRẢ & KẾT QUẢ"),
+            (7, 8, "THU THEO HÌNH THỨC"),
         ],
     },
     "sales_employee": {
         "title": "BÁO CÁO BÁN HÀNG THEO NHÂN VIÊN",
         "method": "sales_by_employee_report",
         "note": "Tiền hoàn tính theo ngày lập phiếu và quy về nhân viên bán hàng trên hóa đơn gốc.",
-        "headers": ["Mã NV", "Tên nhân viên", "SL hóa đơn", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn"],
-        "money_cols": [3, 4, 5, 6], "number_cols": [2],
-        "sum_cols": [2, 3, 4, 5, 6], "search": True,
+        "headers": ["Mã NV", "Tên nhân viên", "SL hóa đơn", "Tiền hàng", "Giảm giá", "Doanh số", "Tiền hoàn", "Thu tiền mặt", "Thu chuyển khoản"],
+        "money_cols": [3, 4, 5, 6, 7, 8], "number_cols": [2],
+        "sum_cols": [2, 3, 4, 5, 6, 7, 8], "search": True,
     },
     "sales_product": {
         "title": "BÁO CÁO BÁN HÀNG THEO SẢN PHẨM",
@@ -91,11 +93,20 @@ REPORTS = {
         "money_cols": [4, 5, 6, 7, 8], "number_cols": [3], "percent_cols": [2],
         "sum_cols": [3, 4, 5, 6, 7, 8], "search": True,
     },
+    "counter_vnpay": {
+        "title": "ĐỐI SOÁT VNPAY TẠI QUẦY",
+        "method": "counter_vnpay_report", "search": True,
+        "note": "Theo ngày tạo yêu cầu (giờ Việt Nam). VNPAY đã thu tính trước hoàn tiền và phí. Đối chiếu riêng các khoản đã thu thiếu hóa đơn hợp lệ, kể cả hóa đơn hủy.",
+        "headers": ["Tạo yêu cầu", "Mã VNPAY", "Mã hóa đơn", "Trạng thái", "Tài khoản", "Mã ca",
+                    "Mã tham chiếu", "Nhận thông báo", "Số tiền yêu cầu", "Đang chờ", "VNPAY đã thu",
+                    "Hóa đơn hợp lệ", "Cần đối soát"],
+        "date_cols": [0, 7], "money_cols": [8, 9, 10, 11, 12], "sum_cols": [9, 10, 11, 12],
+    },
     "cash_flow": {
         "title": "THU CHI THEO CHỨNG TỪ",
         "method": "cash_flow_report",
-        "headers": ["Ngày", "Thu bán tại quầy", "Chi nhập hàng", "Hoàn tại quầy", "Tổng chi", "Thu trừ chi"],
-        "money_cols": [1, 2, 3, 4, 5], "sum_cols": [1, 2, 3, 4, 5],
+        "headers": ["Ngày", "Thu bán tại quầy", "Chi nhập hàng", "Hoàn tại quầy", "Tổng chi", "Thu trừ chi", "Thu tiền mặt", "Thu chuyển khoản"],
+        "money_cols": [1, 2, 3, 4, 5, 6, 7], "sum_cols": [1, 2, 3, 4, 5, 6, 7],
         "period": True, "date_cols": [0],
         "note": "Theo ngày hóa đơn, phiếu nhập và phiếu trả. Chưa bao gồm giao dịch Shop và các khoản thu chi ngoài chứng từ.",
     },
@@ -142,27 +153,29 @@ REPORTS = {
         "title": "BÁO CÁO DOANH THU",
         "method": "revenue_report",
         "note": "Lợi nhuận tại quầy bằng doanh số sau giảm trừ tiền hoàn, giá vốn đã điều chỉnh và giá trị hàng hỏng. Chưa trừ chi phí vận hành.",
-        "headers": ["Ngày", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận"],
-        "money_cols": [2, 3, 4, 5, 6], "number_cols": [1], "date_cols": [0],
-        "sum_cols": [1, 2, 3, 4, 5, 6], "period": True,
+        "headers": ["Ngày", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận", "Thu tiền mặt", "Thu chuyển khoản"],
+        "money_cols": [2, 3, 4, 5, 6, 7, 8], "number_cols": [1], "date_cols": [0],
+        "sum_cols": [1, 2, 3, 4, 5, 6, 7, 8], "period": True,
         "group_headers": [
             (1, 2, "BÁN HÀNG"),
             (3, 5, "GIÁ VỐN & HOÀN TRẢ"),
             (6, 6, "KẾT QUẢ"),
+            (7, 8, "THU THEO HÌNH THỨC"),
         ],
     },
     "revenue_by_shift": {
         "title": "BÁO CÁO DOANH THU THEO CA",
         "method": "revenue_by_shift_report",
         "note": "Theo ngày phát sinh tại quầy. Phiếu đổi trả theo ca của người xử lý tại thời điểm lập phiếu. Nếu thiếu phân công, phiếu thuộc nhóm Chưa xác định.",
-        "headers": ["Ngày", "Ca", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận"],
-        "money_cols": [3, 4, 5, 6, 7], "number_cols": [2], "date_cols": [0],
-        "sum_cols": [2, 3, 4, 5, 6, 7],
+        "headers": ["Ngày", "Ca", "Số lượng", "Doanh thu", "Giá vốn", "Giá trị hàng hỏng", "Tiền hoàn", "Lợi nhuận", "Thu tiền mặt", "Thu chuyển khoản"],
+        "money_cols": [3, 4, 5, 6, 7, 8, 9], "number_cols": [2], "date_cols": [0],
+        "sum_cols": [2, 3, 4, 5, 6, 7, 8, 9],
         "group_headers": [
             (0, 1, "CA LÀM VIỆC"),
             (2, 4, "BÁN HÀNG & GIÁ VỐN"),
             (5, 6, "HOÀN TRẢ"),
             (7, 7, "KẾT QUẢ"),
+            (8, 9, "THU THEO HÌNH THỨC"),
         ],
     },
     "stock_movement": {
@@ -235,9 +248,9 @@ REPORTS = {
         "title": "BÁO CÁO CUỐI CA", "today_only": True,
         "note": "Ca đã chốt tính theo ngày kết thúc. Cột Ngày làm ghi ngày mở ca, kể cả ca qua đêm.",
         "method": "closed_shift_report",
-        "headers": ["Mã ca", "Ngày làm", "Ca", "Giờ bắt đầu", "Giờ kết thúc", "Lượt nhân viên đăng ký", "Số hóa đơn", "Số lượng bán", "Doanh số", "Số phiếu đổi trả", "Tiền hoàn", "Tiền đầu ca", "Tiền cuối ca", "Trạng thái"],
-        "number_cols": [5, 6, 7, 9], "money_cols": [8, 10, 11, 12],
-        "date_cols": [1], "sum_cols": [5, 6, 7, 8, 9, 10],
+        "headers": ["Mã ca", "Ngày làm", "Ca", "Giờ bắt đầu", "Giờ kết thúc", "Lượt nhân viên đăng ký", "Số hóa đơn", "Số lượng bán", "Doanh số", "Số phiếu đổi trả", "Tiền hoàn", "Tiền đầu ca", "Tiền cuối ca", "Trạng thái", "Thu tiền mặt", "Thu chuyển khoản"],
+        "number_cols": [5, 6, 7, 9], "money_cols": [8, 10, 11, 12, 14, 15],
+        "date_cols": [1], "sum_cols": [5, 6, 7, 8, 9, 10, 14, 15],
     },
 }
 
@@ -271,6 +284,7 @@ REPORT_GROUPS = [
         {"key": "revenue_by_shift", "title": "Doanh thu theo ca"},
         {"key": "actual_profit", "title": "Lợi nhuận thực tế theo kênh"},
         {"key": "cash_flow", "title": "Thu chi theo chứng từ"},
+        {"key": "counter_vnpay", "title": "Đối soát VNPAY tại quầy"},
     ]},
     {"title": "BÁO CÁO HÀNG HÓA / KHO", "items": [
         {"key": "stock_movement", "title": "Báo cáo nhập xuất tồn"},
@@ -372,6 +386,9 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
         for column in definition.get("sum_cols", [])
     }
     note = definition.get("note", "")
+    if report_key in ("daily_sales", "sales_detail", "sales_time", "sales_employee", "cash_flow",
+                      "revenue", "revenue_by_shift", "shift", "shift_history"):
+        note += " Tiền thu đã trừ giảm giá, chưa trừ tiền hoàn. Chuyển khoản gồm cả VNPAY."
     if report_key in ("actual_profit", "voucher"):
         cost, profit, missing = (6, 8, 10) if report_key == "actual_profit" else (13, 14, 16)
         if totals[missing]:
@@ -436,7 +453,7 @@ def _build_workbook(report_key: str, payload: dict) -> BytesIO:
     for col, header in enumerate(payload["headers"]):
         worksheet.write_string(header_row, col, header, header_format)
         width = 21 if col in payload["money_cols"] or col in payload["date_cols"] else min(max(len(header) + 4, 15), 32)
-        if header.startswith(("Mã đơn", "Tên ", "Loại chứng từ", "Mã chứng từ")):
+        if header.startswith(("Mã đơn", "Mã tham chiếu", "Mã VNPAY", "Hình thức thanh toán", "Tên ", "Loại chứng từ", "Mã chứng từ")):
             width = max(width, 30)
         worksheet.set_column(col, col, width)
 

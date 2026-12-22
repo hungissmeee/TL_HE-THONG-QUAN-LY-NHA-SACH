@@ -58,3 +58,23 @@ Kết quả mong đợi là JSON có `RspCode = "97"` và `Message = "Invalid si
 7. Kiểm tra callback lặp không ghi nhận thanh toán lần hai; kiểm thử các trường hợp sai chữ ký, sai số tiền và giao dịch bị hủy bằng các bài test tự động trước khi kết luận nghiệm thu.
 
 Không chia sẻ toàn bộ query callback hoặc Hash Secret trong ảnh/log công khai. Nếu Return thành công nhưng không có dòng IPN, giao dịch vẫn có thể nằm ở trạng thái chờ thanh toán; cần hoàn thành cấu hình IPN với VNPay trước, không sửa Return để tự xác nhận tiền.
+
+## 5. Thanh toán tại quầy
+
+Quầy dùng chung terminal, Return URL và IPN HTTPS của Shop ở mục 1. Giao dịch tại quầy có mã bắt đầu bằng `POS`. Shop vẫn dùng mã số. BookHub ký tham số `vnp_BankCode=VNPAYQR` theo [tài liệu VNPAY PAY 2.1.0](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) cho giao dịch tại quầy. Máy thu ngân mở màn hình mã QR do VNPAY cung cấp. Khách dùng ứng dụng ngân hàng hỗ trợ VNPAY-QR để quét và xác nhận. Cần terminal được VNPAY cấp quyền thanh toán QR.
+
+### Trước khi bật
+
+1. Trên bản đang dùng, [nâng cấp SQL](ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy). Dùng CSDL riêng để thử nghiệm. **Sandbox không chuyển tiền thật nhưng IPN thành công vẫn lập hóa đơn và trừ kho trong CSDL đang kết nối.**
+2. Trong `.env` của máy chủ, kiểm tra `BOOKSTORE_ONLINE_SQL_USER`, `BOOKSTORE_ONLINE_SQL_PASSWORD` và năm biến `BOOKSTORE_VNPAY_*` ở mục 1. Khai báo IPN trong cổng quản trị VNPAY. Nếu Shop đã nhận được IPN thì quầy dùng lại chính địa chỉ này.
+3. Quầy tự bật khi đủ cấu hình. Đặt `BOOKSTORE_POS_VNPAY_ENABLED=0` để tắt riêng VNPAY tại quầy. Khi tắt hoặc thiếu cấu hình, thu ngân phải kiểm tra tiền vào tài khoản và xác nhận thủ công. Khởi động lại API sau khi chỉnh `.env`.
+4. Với giao dịch thật, dùng terminal, khóa và Payment URL chính thức do VNPAY cấp. Kiểm tra HTTPS, đồng hồ máy chủ và IPN với VNPAY trước khi thu tiền. Kết thúc các yêu cầu đang chờ trước khi đổi môi trường hoặc đổi khóa.
+
+### Nghiệm thu
+
+- Vào **Hóa đơn → Tạo hóa đơn**, thêm hàng, chọn **Chuyển khoản → Hiện mã VNPAY-QR**. Kiểm tra cảnh báo Sandbox, tổng tiền sau khuyến mãi và hạn giữ. Số tiền qua VNPAY phải là số nguyên đồng dương. Nếu có phần lẻ, có thể dùng tiền mặt.
+- Máy thu ngân mở cửa sổ VNPAY. Nếu trình duyệt chặn cửa sổ, bấm **Mở mã VNPAY-QR**. Đối chiếu người nhận và số tiền trước khi đưa màn hình QR cho khách. Với Sandbox, dùng công cụ thử nghiệm theo chỉ dẫn của VNPAY. Khi trình duyệt báo thành công, BookHub vẫn phải nhận được IPN hợp lệ. Quầy giữ hàng tối đa 15 phút, đến giờ kết ca nếu sớm hơn. Chỉ giao hàng khi BookHub hiển thị hóa đơn đã thanh toán. Kiểm tra mã VNPAY trên bản in 80 mm và tồn kho.
+- Chọn **Về danh sách** để đóng cửa sổ mà vẫn giữ yêu cầu. Mở lại từ danh sách **Hóa đơn**. Nếu khách đã bị trừ tiền, kiểm tra mã giao dịch với VNPAY trước khi yêu cầu thanh toán lại.
+- Đóng cửa sổ mã QR và kiểm tra với khách trước khi bấm **Dừng chờ** để giải phóng hàng tại quầy. Liên kết đã mở vẫn có thể thu tiền tại cổng. Nếu khách thanh toán muộn, hoặc kho và ca không còn đáp ứng, BookHub hiển thị **Cần đối soát** kèm mã giao dịch và số tiền. Quản lý đối chiếu trên cổng VNPAY và xử lý hoàn tiền riêng. Hủy hóa đơn đã lập cũng không tự hoàn tiền ngân hàng.
+- Nếu thiếu chi tiết giỏ hàng hoặc tổng sau giảm giá khác số tiền VNPAY đã thu, BookHub ghi nhận **Cần đối soát**, giữ nguyên tồn kho và chưa lập hóa đơn. Kiểm tra dữ liệu gốc trước khi giao hàng hoặc hoàn tiền.
+- Vào **Báo cáo doanh thu → Đối soát VNPAY tại quầy**. Tìm theo mã tham chiếu `POS…`, mã giao dịch VNPAY, số hóa đơn hoặc trạng thái. [Hướng dẫn đối chiếu tiền bán hàng](../web/README.md#đối-chiếu-tiền-bán-hàng).

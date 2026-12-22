@@ -1,0 +1,58 @@
+.pos-method {
+  display: grid;
+  gap: 8px;
+  margin-top: 13px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.pos-method > div {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 1fr 1.3fr;
+}
+.pos-method button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 600;
+}
+.pos-method button[aria-pressed="true"] {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--active);
+}
+.pos-method p, .pos-payment-body p { margin: 0; color: var(--text-secondary); line-height: 1.5 }
+dialog.pos-payment-dialog {
+  padding: 0;
+  margin: auto;
+  width: min(450px, 94vw);
+  color: var(--text);
+}
+.pos-payment-dialog::backdrop { background: #100d1680 }
+.pos-payment-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  overflow: auto;
+  text-align: center;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.pos-payment-body > * { flex-shrink: 0; max-width: 100% }
+.pos-payment-body a { text-decoration: none }
+.pos-payment-body .modal-actions { justify-content: center }
+.pos-payment-body [role="status"] { display: flex; gap: 6px; align-items: center; font-weight: 600 }
+.pos-payment-amount { font-size: 26px; font-variant-numeric: tabular-nums }
+.pos-payment-ref { color: var(--muted); overflow-wrap: anywhere }
+.pos-test { color: #8a4700; background: #fff2da; padding: 4px 10px; border-radius: 5px }
+.pos-open-payments { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px }
+.pos-open-payments button { white-space: normal; overflow-wrap: anywhere }

@@ -117,10 +117,12 @@ function buildQuery(item: ReportItem | undefined, filters: {
 
 const highlights: Record<string, number[]> = {
   restock: [3, 4, 7, 8], actual_profit: [5, 6, 7, 8], voucher: [4, 8, 9, 14],
-  daily_sales: [2, 5, 6, 7], sales_detail: [2, 5, 6, 7],
+  daily_sales: [14, 15, 6, 7], sales_detail: [14, 15, 6, 7],
+  shift: [14, 15, 10, 8], shift_history: [14, 15, 10, 8],
+  sales_employee: [7, 8, 6, 5], revenue_by_shift: [8, 9, 3, 7],
   channel_sales: [2, 7, 8, 9], online_sales: [2, 5, 6, 7],
-  current_inventory: [4, 9, 10, 5], sales_time: [1, 4, 5, 6],
-  cash_flow: [1, 2, 3, 5], revenue: [2, 3, 5, 6],
+  current_inventory: [4, 9, 10, 5], sales_time: [7, 8, 5, 6],
+  counter_vnpay: [9, 10, 11, 12], cash_flow: [6, 7, 4, 5], revenue: [7, 8, 2, 6],
 };
 
 function ReportSummary({ report }: { report: ReportData }) {
@@ -308,6 +310,12 @@ export function ReportsPage() {
     }
   }
 
+  // Keep existing API and spreadsheet columns stable. At the counter put the
+  // payment method and gateway number beside the document on narrow screens.
+  const columns = (report?.headers || []).map((header, index) => ({header, index}));
+  if (report && ["daily_sales", "sales_detail"].includes(report.key)) {
+    columns.splice(2, 0, ...columns.splice(12, 2));
+  }
   const groupHeaders = report?.group_headers || [];
   const detailColumns = new Set<number>();
   groupHeaders.forEach((group, index) => {
@@ -413,7 +421,8 @@ export function ReportsPage() {
         </label>
       </>}
       {activeItem?.search && <label className="report-keyword"><span>Từ khóa</span>
-        <span className="search-input-wrap"><Search size={15}/><input value={keyword} maxLength={100} onChange={event => setKeyword(event.target.value)} placeholder="Tìm mã / tên / chứng từ..."/></span>
+        <span className="search-input-wrap"><Search size={15}/><input value={keyword} maxLength={100} onChange={event => setKeyword(event.target.value)} placeholder={reportKey === "counter_vnpay" ? "Mã VNPAY, hóa đơn, trạng thái…" :
+          ["daily_sales", "sales_detail"].includes(reportKey) ? "Chứng từ, tiền mặt, VNPAY…" : "Tìm mã / tên / chứng từ..."}/></span>
       </label>}
       {(!fixedDate || activeItem.search) && <button type="submit" className="primary-button report-apply" disabled={loading}>Xem báo cáo</button>}
     </form>
@@ -451,7 +460,7 @@ export function ReportsPage() {
           <thead>
             {groupHeaders.length > 0 && <tr className="report-group-row">{groupHeaderCells}</tr>}
             <tr className={groupHeaders.length ? "report-subgroup-row" : undefined}>
-              {(report?.headers || []).map((header, index) => groupHeaders.length > 0 && !detailColumns.has(index) ? null : <th key={index}>
+              {columns.map(({header, index}) => groupHeaders.length > 0 && !detailColumns.has(index) ? null : <th key={index}>
                 {reportKey === "stock_card" ? header : <button type="button" className="report-sort" onClick={() => toggleSort(index)}>{header}<span>{sort?.column === index ? (sort.direction === "asc" ? "↑" : "↓") : "↕"}</span></button>}
               </th>)}
             </tr>
@@ -470,12 +479,12 @@ export function ReportsPage() {
                   </tr>;
                 }
                 return <tr key={rowIndex}>
-                  {report?.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
+                  {report && columns.map(({index: column}) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
                 </tr>;
               })
               : <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>{report ? "Không có dữ liệu phù hợp." : "Chọn báo cáo để xem dữ liệu."}</td></tr>}
           </tbody>
-          {report && <tfoot><tr>{report.headers.map((_header, column) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""}>
+          {report && <tfoot><tr>{columns.map(({index: column}) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""}>
             {column === 0 ? "TỔNG CỘNG" : report.sum_cols.includes(column) ? displayValue(report.totals[column], column, report) : ""}
           </td>)}</tr></tfoot>}
         </table>

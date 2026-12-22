@@ -23,13 +23,14 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Tạo [nhóm sản phẩm](docs/PRODUCT_GROUPS.md) trong **Quản lý kho → Nhóm sản phẩm**. Chọn ảnh đại diện, thứ tự phiên bản và mô tả chung trên Shop.
 - Quản lý các nhóm danh mục: danh mục sách, tác giả, thể loại, nhà xuất bản và thương hiệu.
 - Quản lý nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả tại quầy.
+- Hóa đơn tại quầy nhận tiền mặt hoặc chuyển khoản. Shop và quầy lưu giao dịch VNPAY trong cùng một bảng. Xem [cách nâng cấp và sao lưu trước khi xóa nhật ký khuyến mãi](docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy) và [cách bật VNPAY](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
 - Tạo ca làm việc với số ca tự tăng theo ngày, tùy chỉnh giờ bắt đầu và kết thúc, hỗ trợ ca qua đêm, đăng ký và chốt tiền cuối ca.
 - [Lập phiếu nhập trên hai thiết bị](web/README.md#quét-mã-khi-nhập-kho) và [in phiếu tính tiền Lạc Việt khổ 80 mm](web/README.md#in-hóa-đơn-tại-quầy). Khi nâng cấp CSDL đang dùng, xem [cách chạy tệp cập nhật trả hàng và ca làm việc](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
 - [Trả hàng online](docs/GHN_SETUP.md#trả-hàng-online) khi khách không nhận, tạo vận đơn lấy hàng về, nhận kiện khách tự gửi hoặc nhận tại quầy. Sau khi giao thành công, chỉ nhận trả toàn bộ đơn, nhập lại hàng tốt và ghi nhận hoàn đủ tiền trên chính đơn hàng. Có thể [mô phỏng trả hàng nội bộ](docs/GHN_SETUP.md#mô-phỏng-trả-hàng-nội-bộ) trên staging. Với CSDL đã có duyệt phiếu, xem [hướng dẫn nâng cấp](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
-- Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn dùng tối đa một mã. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức, chi vượt ngân sách và nhật ký chỉnh sửa.
-- Xem [26 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
+- Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn dùng tối đa một mã. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức và các khoản chi vượt ngân sách.
+- Xem [27 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
 - Tạo và điều hành [bình chọn sách](docs/BOOK_VOTE.md) trong **Bán hàng → Bình chọn sách**. Quản lý có thể chuyển vòng, hủy cuộc thi đang mở hoặc ẩn kết quả khỏi Shop sau khi có quán quân.
 
 ### Shop – cửa hàng trực tuyến

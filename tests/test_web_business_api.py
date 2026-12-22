@@ -81,8 +81,11 @@ class FakeInvoiceService:
             {"masp": "SP002", "tensp": "Sách B", "dvt": "Cuốn", "price": Decimal("50"), "stock": 3, "vat": Decimal("0"), "barcode": None, "isbn": None},
         ]
 
+    def open_payments(self):
+        return []
+
     def list_invoices(self, start_date, end_date, keyword=""):
-        return [("HD001", start_date, "NV001", "Nhân viên A", 10, 1, Decimal("300"), Decimal("225"), 1)]
+        return [("HD001", start_date, "NV001", "Nhân viên A", 10, 1, Decimal("300"), Decimal("225"), 1, "TIEN_MAT", None)]
 
     def get_invoice_detail(self, code):
         return {

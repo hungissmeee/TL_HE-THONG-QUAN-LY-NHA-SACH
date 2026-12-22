@@ -31,12 +31,12 @@ from backend.email_delivery import (
     EmailDeliveryConfigurationError, EmailDeliveryError, customer_action_link,
     ensure_email_delivery_configured, send_customer_email,
 )
-from backend import (storefront_catalog, reservations, ghn, ghn_orders, ghn_returns, internal_shipping,
+from backend import (pos_payments, storefront_catalog, reservations, ghn, ghn_orders, ghn_returns, internal_shipping,
                      order_support, return_settlement)
 from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
-    VnpayConfigurationError,
+    POS_REFERENCE, VnpayConfigurationError,
     build_payment_url,
     configuration as vnpay_configuration,
     verify_response,
@@ -1576,7 +1576,7 @@ def create_store_order(
             if payload.payment_method == "VNPAY":
                 cursor.execute("""
                     SELECT TOP (1) MATT, SOTIEN, TRANGTHAI
-                    FROM dbo.GIAO_DICH_THANH_TOAN WITH (UPDLOCK, HOLDLOCK)
+                    FROM dbo.vw_GiaoDichShop WITH (UPDLOCK, HOLDLOCK)
                     WHERE MADH = ? AND PHUONG_THUC = 'VNPAY'
                     ORDER BY MATT DESC;
                 """, existing[0])
@@ -1720,7 +1720,7 @@ def create_store_order(
 
         payment_method = payload.payment_method
         cursor.execute("""
-            INSERT INTO dbo.GIAO_DICH_THANH_TOAN
+            INSERT INTO dbo.vw_GiaoDichShop
                 (MADH, PHUONG_THUC, SOTIEN, TRANGTHAI)
             OUTPUT INSERTED.MATT
             VALUES (?, ?, ?, 'CHO_THANH_TOAN');
@@ -1815,7 +1815,7 @@ def list_customer_orders(
             LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
             OUTER APPLY (
                 SELECT TOP (1) PHUONG_THUC
-                FROM dbo.GIAO_DICH_THANH_TOAN
+                FROM dbo.vw_GiaoDichShop
                 WHERE MADH = D.MADH
                 ORDER BY MATT DESC
             ) P
@@ -1971,7 +1971,7 @@ _STORE_ORDER_HEADER = """
     LEFT JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
     OUTER APPLY (
         SELECT TOP (1) PHUONG_THUC
-        FROM dbo.GIAO_DICH_THANH_TOAN GD
+        FROM dbo.vw_GiaoDichShop GD
         WHERE GD.MADH = D.MADH
         ORDER BY GD.MATT DESC
     ) P
@@ -2301,6 +2301,8 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
         return "97", "Invalid signature"
     if params.get("vnp_TmnCode") != cfg["tmn_code"]:
         return "97", "Invalid terminal code"
+    if POS_REFERENCE.fullmatch(params.get("vnp_TxnRef", "")):
+        return pos_payments.verified_ipn(connection, params)
     try:
         payment_id = int(params.get("vnp_TxnRef", ""))
         amount_minor = int(params.get("vnp_Amount", ""))
@@ -2317,7 +2319,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
 
         cursor.execute("""
             SELECT MATT, MADH, SOTIEN, TRANGTHAI, PHUONG_THUC
-            FROM dbo.GIAO_DICH_THANH_TOAN WITH (UPDLOCK, HOLDLOCK)
+            FROM dbo.vw_GiaoDichShop WITH (UPDLOCK, HOLDLOCK)
             WHERE MATT = ?;
         """, payment_id)
         payment = cursor.fetchone()
@@ -2353,9 +2355,12 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             connection.rollback()
             return "01", "Order not found"
         gateway_transaction = str(params.get("vnp_TransactionNo") or "").strip() or None
-        # The unique gateway index must not treat unrelated failed attempts
-        # with the same placeholder as one transaction.
-        if not success and gateway_transaction == "0":
+        # VNPAY uses zero as a placeholder on failed attempts. A capture needs
+        # a real identifier so the shared unique index can detect duplicates.
+        if not gateway_transaction or not gateway_transaction.strip("0"):
+            if success:
+                connection.rollback()
+                return "99", "Missing gateway transaction number"
             gateway_transaction = None
         if gateway_transaction and len(gateway_transaction) > 150:
             connection.rollback()
@@ -2375,7 +2380,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                 # be fulfilled from a complete, valid reservation. Keep the
                 # capture visible as awaiting refund; never mark it as paid.
                 cursor.execute("""
-                    UPDATE dbo.GIAO_DICH_THANH_TOAN
+                    UPDATE dbo.vw_GiaoDichShop
                     SET TRANGTHAI = 'CHO_HOAN_TIEN',
                         MA_GIAO_DICH_NCC = ?,
                         NGAYCAPNHAT = SYSUTCDATETIME()
@@ -2422,7 +2427,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
                 return "00", "Payment received; refund review required"
 
             cursor.execute("""
-                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                UPDATE dbo.vw_GiaoDichShop
                 SET TRANGTHAI = 'THANH_CONG',
                     MA_GIAO_DICH_NCC = ?,
                     NGAYCAPNHAT = SYSUTCDATETIME()
@@ -2436,7 +2441,7 @@ def _process_vnpay_ipn(connection, params: dict[str, str]) -> tuple[str, str]:
             """, payment[1])
         else:
             cursor.execute("""
-                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                UPDATE dbo.vw_GiaoDichShop
                 SET TRANGTHAI = 'THAT_BAI',
                     MA_GIAO_DICH_NCC = ?,
                     NGAYCAPNHAT = SYSUTCDATETIME()
@@ -2485,7 +2490,7 @@ def get_customer_payment_status(
         cursor.execute(f"""
             SELECT P.MATT, P.MADH, P.PHUONG_THUC, COALESCE(Z.THANH_TOAN, P.TRANGTHAI),
                    COALESCE(Z.THANH_TOAN, D.TRANGTHAI_THANH_TOAN)
-            FROM dbo.GIAO_DICH_THANH_TOAN P
+            FROM dbo.vw_GiaoDichShop P
             INNER JOIN dbo.DON_HANG_ONLINE D ON D.MADH = P.MADH
             LEFT JOIN dbo.vw_TrangThaiTraOnline Z ON Z.MADH=D.MADH AND P.TRANGTHAI='THANH_CONG'
             WHERE P.MATT = ? AND {_ORDER_OWNER};
@@ -2516,10 +2521,12 @@ def get_customer_payment_status(
 @router.get("/payments/vnpay/ipn")
 def vnpay_ipn(request: Request, connection=Depends(get_online_db)):
     params = {key: value for key, value in request.query_params.items()}
+    if len(params) != len(request.query_params.multi_items()):
+        return {"RspCode": "97", "Message": "Invalid signature"}
     response_code, message = _process_vnpay_ipn(connection, params)
 
     transaction_ref = str(params.get("vnp_TxnRef") or "").strip()
-    if response_code not in {"00", "02"} or not re.fullmatch(r"[0-9]{1,20}", transaction_ref):
+    if response_code not in {"00", "02"} or not (transaction_ref.isdigit() or POS_REFERENCE.fullmatch(transaction_ref)):
         transaction_ref = "invalid"
     log = logger.info if response_code in {"00", "02"} else logger.warning
     log(
@@ -2548,6 +2555,8 @@ def vnpay_return(request: Request):
 
     # Return is a browser notification. It may tell the customer VNPay's result,
     # but only the independently verified IPN is allowed to update SQL payment state.
+    if POS_REFERENCE.fullmatch(transaction_ref):
+        return pos_payments.browser_return(valid, response_code, transaction_status)
     if not valid or not transaction_ref.isdigit():
         status = "invalid"
         transaction_ref = ""

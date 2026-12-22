@@ -46,6 +46,12 @@ class BaoCaoRepository:
             (start_date, end_date, period),
         )
 
+    def counter_vnpay_report(self, start_date, end_date, keyword=""):
+        return self._fetch_all(
+            "EXEC dbo.sp_BaoCaoVnpayQuay ?, ?, ?",
+            (start_date, end_date, keyword or None),
+        )
+
     def cash_flow_report(self, start_date, end_date, period="day"):
         return self._fetch_all(
             "EXEC dbo.sp_BaoCaoDongTien ?, ?, ?",

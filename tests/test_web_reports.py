@@ -30,11 +30,13 @@ class FakeReportService:
                 "HD000001", date(2026, 12, 1), 2, Decimal("200.00"),
                 Decimal("0.00"), Decimal("200.00"), Decimal("0.00"),
                 Decimal("200.00"), "NV001", "Ca 1", "Hợp lệ", "Bán hàng",
+                "Chuyển khoản · VNPAY", "001234", 0, 200,
             ),
             (
                 "HD000002", date(2026, 12, 1), 1, Decimal("100.00"),
                 Decimal("0.00"), Decimal("0.00"), Decimal("0.00"),
                 Decimal("0.00"), "NV001", "Ca 1", "Đã hủy", "Bán hàng",
+                "Tiền mặt", None, 0, 0,
             ),
         ]
 
@@ -126,7 +128,9 @@ class ReportsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["key"], "daily_sales")
-        self.assertEqual(len(body["headers"]), 12)
+        self.assertEqual(body["headers"][12:], ["Hình thức thanh toán", "Mã VNPAY", "Thu tiền mặt", "Thu chuyển khoản"])
+        self.assertEqual(body["rows"][0][13], "001234")
+        self.assertEqual((body["totals"]["14"], body["totals"]["15"]), (0, 200))
         self.assertEqual(len(body["rows"]), 2)
         self.assertEqual(body["rows"][0][3], 200.0)
         self.assertEqual(body["rows"][1][10], "Đã hủy")
@@ -139,7 +143,7 @@ class ReportsApiTests(unittest.TestCase):
         service = Mock()
         service.daily_sales_report.return_value = []
         service.closed_shift_report.return_value = [
-            (1, today, 1, "08:00", "12:00", 1, 2, 3, 400, 0, 0, 0, 0, "Đã chốt"),
+            (1, today, 1, "08:00", "12:00", 1, 2, 3, 400, 0, 0, 0, 0, "Đã chốt", 150, 250),
         ]
         with patch("backend.routes.reports.BaoCaoService", return_value=service):
             for key in ("daily_sales", "shift"):
@@ -289,7 +293,10 @@ class ReportsApiTests(unittest.TestCase):
         self.assertTrue(response.content.startswith(b"PK"))
         with ZipFile(BytesIO(response.content)) as archive:
             self.assertIn("xl/worksheets/sheet1.xml", archive.namelist())
-            self.assertIn("Giờ Việt Nam", archive.read("xl/sharedStrings.xml").decode())
+            strings = archive.read("xl/sharedStrings.xml").decode()
+            for label in ("Giờ Việt Nam", "Thu tiền mặt", "Thu chuyển khoản", "Chuyển khoản · VNPAY", "001234"):
+                self.assertIn(label, strings)
+            self.assertRegex(archive.read("xl/worksheets/sheet1.xml").decode(), r'<c r="P6"[^>]*><v>200</v>')
             self.assertRegex(archive.read("xl/worksheets/sheet1.xml").decode(), r'<c r="D6"[^>]*><v>200</v>')
 
 

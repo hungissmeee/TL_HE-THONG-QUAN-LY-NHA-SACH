@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.invoices import (
-    InvoiceCreate, _identity, _require_create, create_invoice, invoice_lookups,
+    InvoiceCreate, PaymentMethod, _identity, _require_create, create_invoice, invoice_lookups,
 )
 
 from backend.paired_drafts import Join, PairedDrafts, SharedDraft, event_stream
@@ -34,6 +35,7 @@ class Start(Input):
     items: dict[Code, Quantity] = Field(max_length=500)
     promotion: str = Field(max_length=32)
     cash: str = Field(max_length=40)
+    payment_method: PaymentMethod = "TIEN_MAT"
 
 
 class Add(Input):
@@ -49,7 +51,7 @@ class SetQuantity(Input):
 
 
 class SetField(Input):
-    action: Literal["cash", "promotion"]
+    action: Literal["cash", "promotion", "payment_method"]
     expected: str = Field(max_length=40)
     value: str = Field(max_length=40)
 
@@ -80,13 +82,19 @@ def _cash_amount(raw: str) -> Decimal | None:
 @dataclass
 class Draft(SharedDraft[Start]):
     stock: dict[str, int] = field(default_factory=dict)
+    payment_ref: str | None = None
+
+    def editable(self):
+        super().editable()
+        if self.payment_ref:
+            raise HTTPException(409, "Hóa đơn đang chờ VNPAY. Hãy kiểm tra giao dịch trước.")
 
     def release(self):
         super().release()
         self.stock = {}
 
     def snapshot(self):
-        return {**self.data.model_dump(), **self.state(), "mahd": self.saved}
+        return {**self.data.model_dump(), **self.state(), "mahd": self.saved, "payment_ref": self.payment_ref}
 
     def product_name(self):
         first = next(iter(self.data.items), None)
@@ -110,6 +118,8 @@ class Draft(SharedDraft[Start]):
                 raise HTTPException(409, CONFLICT)
             if edit.action == "promotion" and len(edit.value) > 32:
                 raise HTTPException(422, "Mã khuyến mãi quá dài.")
+            if edit.action == "payment_method" and edit.value not in ("TIEN_MAT", "CHUYEN_KHOAN"):
+                raise HTTPException(422, "Hình thức thanh toán không hợp lệ.")
             setattr(self.data, edit.action, edit.value)
         else:
             items = self.data.items
@@ -129,6 +139,16 @@ class Draft(SharedDraft[Start]):
 
 
 class InvoiceDrafts(PairedDrafts[Draft]):
+    # Yêu cầu đã gửi được mở lại từ SQL, không cho nhân bản thành giỏ chưa thu tiền.
+    def recoverable(self, username):
+        return (d for d in super().recoverable(username) if not d.payment_ref)
+
+    def expire(self, draft):
+        if draft.payment_ref:
+            self.retire(draft)
+        else:
+            super().expire(draft)
+
     expired = EXPIRED
     missing = "Không tìm thấy hóa đơn chờ ghép. Hãy chọn Tạo hóa đơn trên máy kia bằng cùng tài khoản nhân viên."
 
@@ -201,7 +221,17 @@ async def join(data: Join, request: Request, context: Staff, drafts: Registry):
 
 @router.get("/{handle}")
 async def read(handle: str, context: Staff, drafts: Registry):
-    return drafts.get(handle, context).snapshot()
+    draft = drafts.get(handle, context)
+    ref = draft.payment_ref
+    if ref:
+        payment = await run_in_threadpool(pos_payments.payment_state, context.db, ref)
+        if draft.payment_ref == ref and payment["status"] not in ("CHO_THANH_TOAN", "CAN_DOI_SOAT"):
+            draft.payment_ref = None
+            if payment["mahd"]:
+                draft.saved = payment["mahd"]
+                draft.release()
+            draft.notify()
+    return draft.snapshot()
 
 
 @router.post("/{handle}/allow")
@@ -220,6 +250,15 @@ async def change(handle: str, data: Add | SetQuantity | SetField, context: Staff
 @router.post("/{handle}/leave")
 async def leave(handle: str, context: Staff, drafts: Registry, data: Leave | None = None):
     draft = drafts.get(handle, context)
+    if draft.payment_ref:
+        # Khi đóng trang, chỉ bỏ kết nối. Không tự hủy giao dịch đã gửi tới cổng.
+        draft.members.pop(handle)
+        del drafts.handles[handle]
+        if not draft.members:
+            drafts.retire(draft)
+        else:
+            draft.notify()
+        return {"left": True, "parked": False}
     # The tab may close during the input debounce. Do not overwrite a newer
     # value entered on the other terminal or prevent the browser from leaving.
     if data:
@@ -241,12 +280,15 @@ async def save(handle: str, data: Save, context: Staff, drafts: Registry):
     draft = drafts.get(handle, context)
     if draft.saved:
         return {"mahd": draft.saved}
+    if draft.payment_ref:
+        return {"created": False, "payment_ref": draft.payment_ref}
     draft.editable()
     invoice = data.invoice
     if (data.version != draft.version or len(invoice.items) != len(draft.data.items)
             or {line.product_code: line.quantity for line in invoice.items} != draft.data.items
             or (invoice.promotion_code or "") != draft.data.promotion
-            or invoice.cash != _cash_amount(draft.data.cash)):
+            or invoice.payment_method != draft.data.payment_method
+            or (invoice.payment_method == "TIEN_MAT" and invoice.cash != _cash_amount(draft.data.cash))):
         raise HTTPException(409, CONFLICT)
     # No await between checking the revision and locking it. The normal invoice
     # endpoint performs the same SQL identity, price, shift and stock checks.
@@ -254,9 +296,12 @@ async def save(handle: str, data: Save, context: Staff, drafts: Registry):
     draft.notify()
     try:
         result = await run_in_threadpool(create_invoice, invoice, context)
-        draft.saved = result["mahd"]
         draft.selection = None
-        draft.release()
+        if result.get("payment_ref"):
+            draft.payment_ref = result["payment_ref"]
+        else:
+            draft.saved = result["mahd"]
+            draft.release()
         return result
     finally:
         draft.saving = False

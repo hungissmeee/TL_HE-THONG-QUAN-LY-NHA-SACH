@@ -52,10 +52,11 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/invoices/lookups` | Nhân viên, ca hiện tại, sản phẩm còn hàng và khuyến mãi |
 | GET | `/api/v1/invoices/{invoice_code}` | Chi tiết hóa đơn |
 | POST | `/api/v1/invoices` | Lập hóa đơn, kiểm tra lại giá/VAT/khuyến mãi và tồn kho trong SQL |
+| GET | `/api/v1/invoices/payments/vnpay/{reference}` | Trạng thái giao dịch tại quầy và liên kết khi còn hạn |
+| POST | `/api/v1/invoices/payments/vnpay/{reference}/cancel` | Dừng chờ giao dịch tại quầy và giải phóng giữ hàng |
 | POST | `/api/v1/invoices/{invoice_code}/cancel` | Hủy hóa đơn và hoàn tồn kho nếu không có phiếu đổi trả |
 | GET | `/api/v1/promotions` | Tìm kiếm khuyến mãi, lọc cả chương trình đã ngừng áp dụng |
 | GET | `/api/v1/promotions/permissions` | Quyền quản lý khuyến mãi |
-| GET | `/api/v1/promotions/{promotion_code}/history` | Nhật ký cho Admin và Quản lý, 50 sự kiện mỗi trang, lấy trang trước bằng `?before={next_before}` |
 | GET | `/api/v1/storefront/vouchers` | Trả `revision` và danh sách mã công khai kèm mức giảm hoặc lý do chưa đủ điều kiện. `account_uses_left` là số lượt còn lại của tài khoản, bằng `null` nếu chưa đăng nhập hoặc không giới hạn theo tài khoản |
 | GET | `/api/v1/promotions/{promotion_code}` | Chi tiết khuyến mãi |
 | POST | `/api/v1/promotions` | Tạo khuyến mãi |
@@ -103,7 +104,7 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/reports/{report_key}` | Lấy dữ liệu báo cáo; hỗ trợ ngày, kỳ, từ khóa và bộ lọc tồn kho |
 | GET | `/api/v1/reports/{report_key}/export.xlsx` | Xuất cùng bộ dữ liệu báo cáo thành tệp Excel |
 
-Xem [26 mẫu báo cáo và quy tắc tính](../docs/REPORTS.md). Mẫu `actual_profit` nhận `period=day|month|year`. Mẫu `voucher` lọc theo ngày đặt và `keyword`. Mẫu `restock` nhận `history` và `coverage` từ 1 đến 365 ngày, `reserve` từ 0 đến 100.000 đơn vị. Mặc định lần lượt là 30, 14 và 2. API xem và xuất Excel nhận cùng bộ lọc.
+Xem [27 mẫu báo cáo và quy tắc tính](../docs/REPORTS.md). Mẫu `actual_profit` nhận `period=day|month|year`. Mẫu `voucher` lọc theo ngày đặt và `keyword`. Mẫu `restock` nhận `history` và `coverage` từ 1 đến 365 ngày, `reserve` từ 0 đến 100.000 đơn vị. Mặc định lần lượt là 30, 14 và 2. API xem và xuất Excel nhận cùng bộ lọc.
 
 ### Khuyến mãi
 
@@ -167,7 +168,6 @@ Tài liệu chi tiết: [WEB_PUBLIC_DEPLOYMENT.md](../docs/WEB_PUBLIC_DEPLOYMENT
 - Rate-limit đăng nhập khách và nhân viên được lưu dùng chung trong SQL Server; giới hạn tra cứu đơn khách vãng lai áp dụng theo IP và cặp mã đơn/số điện thoại.
 - GitHub Actions hiện chạy unit/API tests, TypeScript + hai bản build, Playwright Admin/Shop và kiểm thử SQL Server 2022 trên database mới với quyền tối thiểu.
 - Trước production cần diễn tập backup/restore, migration trên bản sao database hiện tại, xác nhận SQL role bằng từng tài khoản, thử Caddy/HTTPS/IP thực và đối soát kết quả báo cáo với dữ liệu nghiệp vụ.
-
 
 ## BookHub Online (branch `feature/bookhub-online`)
 
@@ -239,6 +239,12 @@ Phiên tạm nằm trong bộ nhớ của một tiến trình API (`BOOKSTORE_AP
 Các API dưới `/api/v1/invoice-drafts` kiểm tra quyền lập hóa đơn và ràng buộc từng thiết bị với phiên đăng nhập. `POST /join` với `{}` tìm hóa đơn đang nhận kết nối của cùng tài khoản ở một phiên đăng nhập khác còn hiệu lực. Chỉ các màn hình có luồng SSE đang mở mới xuất hiện. Hai tab dùng chung cookie không thể ghép với nhau. Mỗi hóa đơn nhận tối đa hai thiết bị. Khi có nhiều hóa đơn, gửi lại `selection` của phiên đã chọn. Máy chủ kiểm tra lại lựa chọn trước khi ghép.
 
 SSE tại `/{handle}/events` chỉ chuyển số phiên bản. Máy nhận đọc lại dữ liệu qua API đã xác thực. Khi lưu, máy chủ khóa phiên bản hiện tại và trả lại cùng mã hóa đơn cho yêu cầu lặp sau khi lưu thành công. Nếu tài khoản đã có năm phiên chưa lưu hoặc dịch vụ ghép tạm thời không khả dụng khi mở hóa đơn, có thể tiếp tục bán trên một máy rồi thử bật ghép lại.
+
+### Thanh toán tại quầy
+
+Cả `POST /api/v1/invoices` và trường `invoice` trong yêu cầu lưu bản nháp nhận `payment_method` bằng `TIEN_MAT` (mặc định, cần `cash`) hoặc `CHUYEN_KHOAN` (bỏ `cash`). Khi `vnpay_mode` của lookups là `manual`, chỉ gửi `transfer_confirmed: true` sau khi đã kiểm tra tiền vào tài khoản. Khi VNPAY bật, máy chủ từ chối xác nhận thủ công. Kết quả `created: false` kèm `payment_ref` cho biết mới tạo yêu cầu. Dùng mã này để đọc trạng thái tại `GET /api/v1/invoices/payments/vnpay/{payment_ref}`. Mở `payment_url` trên máy thu ngân để VNPAY hiển thị mã QR. Chỉ các tham chiếu quầy mới ký thêm `vnp_BankCode=VNPAYQR`. Chỉ `THANH_CONG` kèm `mahd` mới cho phép in hóa đơn.
+
+Khi ghép máy, gửi thay đổi `payment_method` kèm giá trị cũ và mới. Cả hai máy cùng chờ một giao dịch. Các yêu cầu VNPAY đang chờ hoặc cần đối soát nằm trong `open_payments` của danh sách hóa đơn, độc lập với bản nháp trong bộ nhớ. Thu ngân xem yêu cầu của mình. Quản lý và Admin xem được mọi quầy. Xem [cấu hình VNPAY tại quầy](../docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 
 ### Khôi phục hóa đơn đang nhập
 

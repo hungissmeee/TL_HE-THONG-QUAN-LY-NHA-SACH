@@ -77,10 +77,8 @@ class PromotionRouteTests(unittest.TestCase):
             promotions.list_promotions("", False, make_context("Kế toán", ["home"]))
         self.assertEqual(raised.exception.status_code, 403)
 
-    def test_history_is_manager_only(self):
-        with self.assertRaises(HTTPException) as denied:
-            promotions.promotion_history("TEST", None, make_context("Kế toán"))
-        self.assertEqual(denied.exception.status_code, 403)
+    def test_promotion_history_route_removed(self):
+        self.assertFalse(any(route.path.endswith("/history") for route in promotions.router.routes))
 
     def test_create_uses_fixed_rate_and_date_payload(self):
         service = FakePromotionService()

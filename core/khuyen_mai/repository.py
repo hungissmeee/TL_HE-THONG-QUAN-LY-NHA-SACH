@@ -200,27 +200,3 @@ class KhuyenMaiRepository:
             raise
         finally:
             cursor.close()
-
-    def history(self, code, before=None):
-        cursor = self._connection().cursor()
-        try:
-            self._require_manager(cursor)
-            cursor.execute("""
-                DECLARE @Before BIGINT = ?;
-                SELECT TOP (51) ID, TAI_KHOAN, DATEADD(HOUR,7,THOI_GIAN), THAO_TAC, TRUOC, SAU
-                FROM dbo.NHAT_KY_KHUYEN_MAI
-                WHERE MAKM=? AND (@Before IS NULL OR ID<@Before)
-                ORDER BY ID DESC;
-            """, before, code)
-            rows = cursor.fetchall()
-            entries = []
-            for row in rows[:50]:
-                old, new = (json.loads(value) if value else {} for value in row[4:6])
-                changes = [{"field": key, "before": old.get(key), "after": new.get(key)}
-                           for key in dict.fromkeys([*old, *new])
-                           if key != "MASP" and (key != "MAKM" or old) and old.get(key) != new.get(key)]
-                entries.append({"id": row[0], "actor": row[1], "time": row[2], "action": row[3],
-                                "product_code": new.get("MASP") or old.get("MASP"), "changes": changes})
-            return {"items": entries, "next_before": rows[49][0] if len(rows) > 50 else None}
-        finally:
-            cursor.close()

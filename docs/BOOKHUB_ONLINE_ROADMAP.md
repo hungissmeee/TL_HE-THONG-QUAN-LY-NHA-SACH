@@ -87,7 +87,7 @@ Với **hai cuốn SP068**, mỗi cuốn 135 g và 176 × 113 × 11 mm, hệ th�
 | Mốc đề xuất | Phạm vi | Dấu hiệu hoàn thành |
 | --- | --- | --- |
 | P1.4 · Quản trị khách hàng | Tìm khách, xem lịch sử đơn theo quyền, khóa và mở tài khoản có lý do | Khi khóa, hệ thống thu hồi các phiên đang dùng. Mở khóa cho phép đăng nhập lại và giữ nguyên đơn cũ. |
-| P1.5 · Voucher online | [Một mã nhập tay trên mỗi đơn](VOUCHERS.md). Kho mã công khai, giới hạn theo tài khoản, ngưỡng tiền và số lượng, giảm theo bộ, phí giao và nhật ký chỉnh sửa. | Kiểm tra trần giảm, đơn cuối vượt ngân sách, cạnh tranh lượt cuối, trả lượt khi hủy, sửa mã chưa dùng và khóa chứng từ. |
+| P1.5 · Voucher online | [Một mã nhập tay trên mỗi đơn](VOUCHERS.md). Kho mã công khai, giới hạn theo tài khoản, ngưỡng tiền và số lượng, giảm theo bộ và phí giao. | Kiểm tra trần giảm, đơn cuối vượt ngân sách, cạnh tranh lượt cuối, trả lượt khi hủy, sửa mã chưa dùng và khóa chứng từ. |
 | P1.6 · Thông báo đơn hàng | Ưu tiên email khi đặt, thanh toán, giao, hủy và hoàn tiền. Xem xét SMS sau khi có chi phí và sự đồng ý | Gửi lại sau lỗi tạm thời. Cùng một sự kiện không phát thông báo trùng. Lỗi gửi thư không làm mất đơn. |
 
 ## P2

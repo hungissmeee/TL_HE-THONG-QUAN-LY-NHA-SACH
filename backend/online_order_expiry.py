@@ -41,7 +41,7 @@ def expire_unpaid_vnpay_orders(
                    OR (D.TRANGTHAI_THANH_TOAN = 'COD_CHO_THU' AND D.TRANGTHAI = 'CHO_XAC_NHAN'))
               AND EXISTS (
                   SELECT 1
-                  FROM dbo.GIAO_DICH_THANH_TOAN AS P WITH (UPDLOCK, HOLDLOCK)
+                  FROM dbo.vw_GiaoDichShop AS P WITH (UPDLOCK, HOLDLOCK)
                   WHERE P.MADH = D.MADH
                     AND ((P.PHUONG_THUC = 'VNPAY' AND D.TRANGTHAI_THANH_TOAN = 'CHO_THANH_TOAN')
                       OR (P.PHUONG_THUC = 'COD' AND D.TRANGTHAI_THANH_TOAN = 'COD_CHO_THU'))

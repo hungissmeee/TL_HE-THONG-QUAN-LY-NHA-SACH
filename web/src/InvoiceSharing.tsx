@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { post, usePairedDraft, type Choice, type PairState } from "./PairedDraft";
+import type { PaymentMethod, CheckoutResult } from "./InvoicePayment";
 import type { Lookups } from "./InvoicesPage";
 
 export const invoiceDraftsUrl = "/api/v1/invoice-drafts";
-export type Contents = {items: Record<string,number>; cash: string; promotion: string};
-type Draft = Contents & PairState & {mahd:string|null};
+export type Contents = {items: Record<string,number>; cash: string; promotion: string; payment_method?:PaymentMethod};
+type Draft = Contents & PairState & {mahd:string|null;payment_ref?:string|null};
 export type Connection = {handle: string; lookups: Lookups; draft: Draft};
 type Field = "promotion" | "cash";
 type Edit = {action:"add"; code:string} | {action:"quantity"; code:string; expected:number; quantity:number}
+  | {action:"payment_method"; value:PaymentMethod; expected:PaymentMethod}
   | {action:Field; value:string; expected:string};
 
 export function startInvoice(contents:Contents = {items:{},cash:"",promotion:""}) {
@@ -49,7 +51,11 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
     if (!draft || busy || expired) return;
     setError("");
     try {
-      const result = await post<{mahd:string}>(url+"/save",{version:draft.version,invoice});
+      const result = await post<CheckoutResult>(url+"/save",{version:draft.version,invoice});
+      if (result.payment_ref !== undefined) {
+        await refresh();
+        return result.payment_ref;
+      }
       if (!done.current) {
         done.current = true;
         saved(result.mahd);
@@ -59,7 +65,7 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
       await refresh();
     }
   }
-  return {draft,lookups:connection?.lookups,start,change,save,leave,cash,promotion,busy,connected,error,expired};
+  return {draft,lookups:connection?.lookups,start,change,save,leave,refresh,cash,promotion,busy,connected,error,expired};
 }
 
 // Debounce typing without losing keystrokes while a previous write is in flight.

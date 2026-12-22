@@ -141,6 +141,207 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS {principal}",
         )
 
+    def test_counter_transfer_and_verified_vnpay_settlement(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from unittest.mock import patch
+        from urllib.parse import parse_qsl, urlsplit
+
+        from backend import pos_payments, vnpay
+        from core.bao_cao.repository import BaoCaoRepository
+        from backend.routes.invoices import InvoiceCreate, create_invoice, get_invoice_detail
+        from backend.routes.storefront import _process_vnpay_ipn
+        from core.hoa_don.repository import HoaDonRepository
+
+        name = "CSDLQLNHASACH_CI_PAY"
+        with closing(connect()) as db:
+            for script in ("database/script.sql", "database/sql_objects.sql", "BookHub-ThanhToan.sql"):
+                execute_file(db, script, {"CSDLQLNHASACH": name})
+
+        login, password = "ci_payment_cashier", temporary_password()
+        self.master.execute(f"CREATE LOGIN ci_payment_cashier WITH PASSWORD=N'{password}';")
+        admin = self.enterContext(closing(connect(name)))
+        execute_batches(admin, """
+            CREATE USER ci_payment_cashier FOR LOGIN ci_payment_cashier;
+            ALTER ROLE rl_ThuNgan ADD MEMBER ci_payment_cashier;
+            INSERT dbo.NHAN_VIEN(MANV,TENNV,VAITRO) VALUES ('ci_payment_cashier',N'An',N'Thu ngân');
+            DECLARE @Start DATETIME2=DATEADD(HOUR,-1,SYSDATETIME());
+            INSERT dbo.CA_LAM_VIEC (SOCA,TGMO,TGDONG,NGAYLAM,TMDAUCA)
+            VALUES (1,CONVERT(TIME,@Start),CONVERT(TIME,DATEADD(HOUR,2,@Start)),CONVERT(DATE,@Start),0);
+            INSERT dbo.LAMCA(MANV,MACA) SELECT 'ci_payment_cashier', MACA FROM dbo.CA_LAM_VIEC;
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+            VALUES ('CI-PAY',N'Sách',N'Cuốn',50000,30000,3,8);
+        """, "POS cashier")
+        db = self.enterContext(closing(connect(name, user=login, password=password, autocommit=False)))
+        staff = AuthenticatedContext("test", {}, db, {
+            "user": {"username": login, "role": "Thu ngân"}, "permissions": ["invoices"]})
+        env = {**payment_environment(), "BOOKSTORE_POS_VNPAY_ENABLED": "1",
+               "BOOKSTORE_ONLINE_SQL_USER": "bookhub_online_api", "BOOKSTORE_ONLINE_SQL_PASSWORD": self.service_password}
+        self.enterContext(patch.dict(os.environ, env))
+        repo = HoaDonRepository(db)
+
+        def inventory():
+            return tuple(admin.execute("""
+                SELECT SLTON, SL_KHA_DUNG, (SELECT COUNT(*) FROM dbo.HOA_DON)
+                FROM dbo.vw_ThongTinSanPham WHERE MASP='CI-PAY';
+            """).fetchone())
+
+        def checkout(**options):
+            sale = InvoiceCreate(items=[{"product_code": "CI-PAY", "quantity": 1}],
+                                 payment_method="CHUYEN_KHOAN", **options)
+            return create_invoice(sale, staff)
+
+        def notify(ref, **changes):
+            fields = dict(vnp_TmnCode=env["BOOKSTORE_VNPAY_TMN_CODE"], vnp_TxnRef=ref,
+                          vnp_OrderInfo=f"Thanh toan tai quay {ref}", vnp_Amount="5000000",
+                          vnp_ResponseCode="00", vnp_TransactionStatus="00", vnp_TransactionNo="987654")
+            fields.update(changes)
+            fields.setdefault("vnp_SecureHash", vnpay.sign(fields, env["BOOKSTORE_VNPAY_HASH_SECRET"]))
+            with closing(connect(name, user="bookhub_online_api", password=self.service_password,
+                                 autocommit=False)) as connection:
+                return _process_vnpay_ipn(connection, fields)[0]
+
+        with patch.dict(os.environ, {"BOOKSTORE_POS_VNPAY_ENABLED": "0"}):
+            code = checkout(transfer_confirmed=True)["mahd"]
+            self.assertEqual(repo.get_invoice_detail(code)["header"]["payment_method"], "CHUYEN_KHOAN")
+        self.assertEqual(inventory(), (2, 2, 1))
+        ref = checkout()["payment_ref"]
+        self.assertEqual(inventory(), (2, 1, 1))
+        payment = pos_payments.display(repo.payments(ref)[0], "127.0.0.1")
+        query = dict(parse_qsl(urlsplit(payment["payment_url"]).query))
+        self.assertTrue(vnpay.verify_response(query, env["BOOKSTORE_VNPAY_HASH_SECRET"]))
+        self.assertEqual(query["vnp_TxnRef"], ref)
+        self.assertEqual(query["vnp_Amount"], "5000000")
+        self.assertEqual(query["vnp_BankCode"], "VNPAYQR")
+        self.assertEqual(query["vnp_OrderInfo"], f"Thanh toan tai quay {ref}")
+        with self.assertRaises(pyodbc.Error):
+            db.execute("EXEC dbo.sp_IpnVnpayQuay ?,50000,1,'987654'", ref)
+        db.rollback()
+        self.assertEqual(notify(ref, vnp_Amount="10"), "04")
+        self.assertEqual(notify(ref, vnp_SecureHash="invalid"), "97")
+        self.assertEqual(notify(ref, vnp_OrderInfo="Other"), "01")
+        self.assertEqual(notify(ref, vnp_TmnCode="Other"), "97")
+        self.assertEqual(inventory(), (2, 1, 1))
+        with ThreadPoolExecutor(2) as pool:
+            self.assertCountEqual(pool.map(notify, [ref, ref]), ["00", "02"])
+        self.assertEqual(inventory(), (1, 1, 2))
+        row = repo.payments(ref)[0]
+        self.assertEqual(row["status"], "THANH_CONG")
+        header = get_invoice_detail(row["mahd"], staff)["header"]
+        self.assertIs(type(header["status"]), int)
+        self.assertEqual(header["status"], 1)
+        self.assertEqual((header["transaction_no"],header["manv"],header["cash"]), ("987654", login, 50000))
+        self.assertEqual(header["payment_method"], "CHUYEN_KHOAN")
+        self.assertEqual(header["payment_ref"], ref)
+        pos_id = admin.execute("""
+            SELECT MATT FROM dbo.GIAO_DICH_THANH_TOAN
+            WHERE THAM_CHIEU=? AND MAHD=? AND MADH IS NULL AND PHUONG_THUC='VNPAY'
+              AND MA_GIAO_DICH_NCC='987654'
+        """, ref, row["mahd"]).fetchval()
+        self.assertIsNotNone(pos_id)
+        self.assertEqual(admin.execute(
+            "SELECT MASP FROM dbo.CHI_TIET_VNPAY_QUAY WHERE MATT=?", pos_id).fetchval(), "CI-PAY")
+        with closing(connect(name, user="bookhub_online_api", password=self.service_password)) as api:
+            self.assertFalse(api.execute("SELECT MATT FROM dbo.vw_GiaoDichShop WHERE MATT=?", pos_id).fetchall())
+            with self.assertRaises(pyodbc.Error):
+                api.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET SOTIEN=1 WHERE MATT=?", pos_id)
+            self.assertEqual(api.execute(
+                "UPDATE dbo.vw_GiaoDichShop SET SOTIEN=1 WHERE MATT=?", pos_id).rowcount, 0)
+        with self.assertRaises(pyodbc.Error):
+            admin.execute("INSERT dbo.GIAO_DICH_THANH_TOAN(PHUONG_THUC,SOTIEN) VALUES ('VNPAY',50000)")
+        with self.assertRaises(pyodbc.Error):
+            admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET MAHD=NULL WHERE MATT=?", pos_id)
+        for i, failure in enumerate(("cancel", "failed", "expired")):
+            ref = checkout()["payment_ref"]
+            self.assertEqual(inventory(), (1, 0, 2))
+            if failure == "cancel":
+                self.assertEqual(repo.payments(ref, cancel=True)[0]["status"], "DA_HUY")
+            elif failure == "failed":
+                self.assertEqual(notify(ref, vnp_ResponseCode="24", vnp_TransactionStatus="02"), "00")
+                self.assertEqual(repo.payments(ref)[0]["status"], "THAT_BAI")
+            else:
+                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=SYSUTCDATETIME() WHERE THAM_CHIEU=?", ref)
+                self.assertEqual(repo.payments(ref)[0]["status"], "HET_HAN")
+            self.assertEqual(inventory(), (1, 1, 2))
+            self.assertEqual(notify(ref, vnp_TransactionNo=str(i+100)), "00")
+            self.assertEqual(repo.payments(ref)[0]["status"], "CAN_DOI_SOAT")
+            self.assertEqual(inventory(), (1, 1, 2))
+
+        # Count each sale once, excluding change and late bank notifications.
+        cash = create_invoice(InvoiceCreate(items=[{"product_code": "CI-PAY", "quantity": 1}],
+                                            cash=100000), staff)["mahd"]
+        reports = BaoCaoRepository(admin)
+        day = admin.execute("SELECT CAST(GETDATE() AS DATE)").fetchone()[0]
+        self.assertEqual(reports.daily_sales_report(day, day, keyword="987654")[0][12:],
+                         ("Chuyển khoản · VNPAY", "987654", 0, 50000))
+        self.assertEqual(reports.daily_sales_report(day, day, keyword="Tiền mặt")[0][0], cash)
+        self.assertEqual(len(reports.daily_sales_report(day, day, keyword="Chuyển khoản")), 2)
+        for report in (reports.sales_by_period_report, reports.cash_flow_report, reports.sales_by_employee_report,
+                       reports.revenue_report, reports.revenue_by_shift_report, reports.shift_report):
+            with self.subTest(report=report.__name__):
+                rows = report(day, day)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0][-2:], (50000, 100000))
+
+        day_vn = admin.execute("SELECT CAST(DATEADD(HOUR,7,SYSUTCDATETIME()) AS DATE)").fetchone()[0]
+        with self.assertRaises(pyodbc.Error):
+            BaoCaoRepository(db).counter_vnpay_report(day_vn, day_vn)
+        db.rollback()
+        cases = reports.counter_vnpay_report(day_vn, day_vn)
+        self.assertEqual(len(cases), 4)
+        self.assertEqual([sum(row[i] for row in cases) for i in range(9, 13)], [0, 200000, 50000, 150000])
+        self.assertEqual(len(reports.counter_vnpay_report(day_vn, day_vn, "Cần đối soát")), 3)
+        self.assertEqual(reports.counter_vnpay_report(day_vn, day_vn, "987654")[0][2], row["mahd"])
+        admin.execute("UPDATE dbo.HOA_DON SET TRANGTHAI=0 WHERE MAHD=?", row["mahd"])
+        cancelled = reports.counter_vnpay_report(day_vn, day_vn, "987654")[0]
+        self.assertEqual(cancelled[3], "Hóa đơn đã hủy")
+        self.assertEqual(cancelled[10:], (50000, 0, 50000))
+        self.assertEqual(reports.sales_by_period_report(day, day)[0][-2:], (50000, 50000))
+
+        links = admin.execute((ROOT / "scripts/check_vnpay_links.sql").read_text(encoding="utf-8"))
+        self.assertCountEqual([tuple(r) for r in links.fetchall()], [
+            ("GIAO_DICH_THANH_TOAN", "MAHD", "HOA_DON", "MAHD", 1, 1),
+            ("GIAO_DICH_THANH_TOAN", "MADH", "DON_HANG_ONLINE", "MADH", 1, 1),
+        ])
+        self.assertTrue(links.nextset())
+        self.assertIn((row["mahd"], header["payment_ref"], "987654"), [r[1:4] for r in links.fetchall()])
+
+    def test_counter_ipn_reconciles_incomplete_cart_without_billing_or_removing_stock(self):
+        from contextlib import closing
+
+        # Simulate a migrated payment with missing or inconsistent basket lines.
+        # The outer transaction also rolls back the procedure's nested commit.
+        with closing(connect("CSDLQLNHASACH", autocommit=False)) as db:
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+                VALUES ('CI-CART',N'Sách thử',N'Cuốn',12000,10000,5,0)
+            """)
+            before = db.execute("SELECT COUNT(*) FROM dbo.HOA_DON").fetchval()
+            for index, price in enumerate((None, 12000)):
+                with self.subTest(price=price):
+                    ref = "POS" + secrets.token_hex(10).upper()
+                    payment_id = db.execute("""
+                        INSERT dbo.vw_VnpayQuay(THAM_CHIEU,PHUONG_THUC,TAI_KHOAN,TYLEGIAM,SOTIEN,HAN_GIU)
+                        OUTPUT INSERTED.MATT
+                        VALUES (?,'VNPAY','admin',0,12345,DATEADD(MINUTE,15,SYSUTCDATETIME()))
+                    """, ref).fetchval()
+                    if price is not None:
+                        db.execute("""
+                            INSERT dbo.CHI_TIET_VNPAY_QUAY(MATT,MASP,SOLUONG,DONGIA,VAT)
+                            VALUES (?,'CI-CART',1,?,0)
+                        """, payment_id, price)
+                    number = str(900800 + index)
+                    for expected in ("00", "02"):
+                        self.assertEqual(db.execute(
+                            "EXEC dbo.sp_IpnVnpayQuay ?,12345,1,?", ref, number).fetchval(), expected)
+                    payment = db.execute("""
+                        SELECT TRANGTHAI,MAHD,MA_GIAO_DICH FROM dbo.vw_VnpayQuay WHERE MATT=?
+                    """, payment_id).fetchone()
+                    self.assertEqual(tuple(payment), ("CAN_DOI_SOAT", None, number))
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.HOA_DON").fetchval(), before)
+                    self.assertEqual(db.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='CI-CART'").fetchval(), 5)
+            db.rollback()
+
     def test_shift_numbers_are_serialized_per_day(self):
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing
@@ -1171,6 +1372,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             tables = cursor.fetchall()
             self.assertEqual(len(tables), 59)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
+            self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())
             self.assertEqual(cursor.fetchall(), [])
             self.assertTrue(cursor.nextset())
@@ -1290,6 +1492,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 start, end = (None, None) if definition.get("today_only") else (date(1753, 1, 1), date(9999, 12, 30))
                 payload = _report_parameters(key, context, start, end, "day", "", 5, "all")
                 totals[key] = payload["totals"]
+                amount_col = {"daily_sales": 5, "sales_detail": 5, "sales_time": 4, "cash_flow": 1,
+                              "sales_employee": 5, "revenue": 2, "revenue_by_shift": 3, "shift": 8, "shift_history": 8}
+                if key in amount_col:
+                    end_col = len(payload["headers"]) - 1
+                    self.assertAlmostEqual(totals[key][end_col] + totals[key][end_col-1],
+                                           totals[key][amount_col[key]], places=2)
                 with ZipFile(_build_workbook(key, payload)) as workbook:
                     self.assertIsNone(workbook.testzip())
                 if key == "stock_movement":
@@ -1384,9 +1592,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(repo.shift_report(first, first)[0][6:11], (2, 3, 300, 1, 100))
         self.assertEqual(repo.closed_shift_report(first, first), [])
         self.assertEqual([row[2] for row in repo.closed_shift_report(day, day)], [3])
-        self.assertEqual(repo.cash_flow_report(day, day)[0][1:], (100, 0, 100, 100, 0))
+        self.assertEqual(repo.cash_flow_report(day, day)[0][1:], (100, 0, 100, 100, 0, 100, 0))
+        self.assertEqual(refunds[0][12:], (None, None, 0, 0))
+        self.assertEqual(repo.closed_shift_report(day, day)[0][-2:], (300, 0))
         channels = {row[1]: row[2:] for row in repo.channel_sales_report(day, day)}
-        self.assertEqual(channels["Tại quầy"][:6], repo.sales_by_period_report(day, day)[0][1:])
+        self.assertEqual(channels["Tại quầy"][:6], repo.sales_by_period_report(day, day)[0][1:7])
         self.assertEqual(channels["Shop"], (1, 200, 10, 190, 0, 190, 15, 205, 0))
         self.assertEqual(repo.online_sales_report(day, day)[0][0], "RP-A")
         # Cost at issue differs from current purchase price. Cross-day returns restore only the original cost.
@@ -1607,10 +1817,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 service.update_voucher_items(code, [rule, pen])
             service.update_voucher_items(code, [original])
             self.assertEqual(len(repo.voucher_items(code)), 1)
-            events = repo.history(code)["items"]
-            self.assertEqual(events[0]["action"], "remove_item")
-            self.assertEqual(events[0]["product_code"], "VPEN")
-            self.assertIn("edit_item", {e["action"] for e in events})
             admin.commit()
             self.assertEqual(post(order).json()["order_code"],order_id)
             lookup = client.post(store + "/orders/lookup", headers=headers, json={
@@ -1653,7 +1859,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             service.rename_promotion(web, "Tên mới", can_manage=True)
             self.assertEqual(repo.get_promotion(web)[10:15], (14000, 1, 14000, 1, 14000))
 
-    def test_voucher_catalog_account_limits_bundle_free_shipping_and_audit(self):
+    def test_voucher_catalog_account_limits_bundle_free_shipping_and_rename(self):
         from unittest.mock import patch
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -1681,11 +1887,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         code = service.create_promotion(bundle, can_manage=True)
         service.update_promotion(code, dict(bundle, voucher_code="SET02", name="Hai tập"), can_manage=True)
         self.assertEqual(len(repo.voucher_items("SET02")), 2)
-        history = repo.history("SET02")["items"]
-        self.assertEqual([h["action"] for h in history], ["edit","add_item","add_item","create"])
-        self.assertEqual(history[0]["actor"], "admin")
-        self.assertIn(dict(field="MAKM", before="SET01", after="SET02"), history[0]["changes"])
-        self.assertEqual(len(repo.history("SET02", history[0]["id"])["items"]), 3)
         self.assertIsNone(repo.get_promotion("SET01"))
         pickup = dict(base, scope="pos", voucher_code="POS-"+"A"*28, discount_rate=10, is_public=False)
         self.assertEqual(service.create_promotion(pickup, can_manage=True), pickup["voucher_code"])
@@ -1967,7 +2168,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         )
         VALUES ('CI-ORDER', NULL, 'CHO_XAC_NHAN', 'HE_THONG', N'CI', N'Integration test');
 
-        INSERT INTO dbo.GIAO_DICH_THANH_TOAN (MADH, PHUONG_THUC, SOTIEN, TRANGTHAI)
+        INSERT INTO dbo.vw_GiaoDichShop (MADH, PHUONG_THUC, SOTIEN, TRANGTHAI)
         VALUES ('CI-ORDER', 'COD', 130000, 'CHO_THANH_TOAN');
 
         UPDATE dbo.GIO_HANG
@@ -2149,7 +2350,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         UPDATE dbo.DON_HANG_ONLINE
         SET TRANGTHAI='DA_XAC_NHAN', TRANGTHAI_THANH_TOAN='COD_DA_THU'
         WHERE MADH='CI-ORDER';
-        UPDATE dbo.GIAO_DICH_THANH_TOAN
+        UPDATE dbo.vw_GiaoDichShop
         SET TRANGTHAI='THANH_CONG'
         WHERE MADH='CI-ORDER';
         """)
@@ -3425,6 +3626,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 }
                 self.assertEqual(query["vnp_TmnCode"], environment["BOOKSTORE_VNPAY_TMN_CODE"])
                 self.assertEqual(query["vnp_Version"], "2.1.0")
+                self.assertNotIn("vnp_BankCode", query)  # Only the counter forces VNPAY-QR.
                 payment_id = int(query["vnp_TxnRef"])
 
                 # Sign the callback fields with the CI-only merchant secret.
@@ -3543,6 +3745,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             """, success_payment).fetchone()
             self.assertEqual(payment[0], "THANH_CONG")
             self.assertEqual(payment[1], "CI-SUCCESS-TXN")
+            self.assertEqual(tuple(cursor.execute("""
+                SELECT MAHD, THAM_CHIEU FROM dbo.GIAO_DICH_THANH_TOAN WHERE MATT=?
+            """, success_payment).fetchone()), (None, None))
+            self.assertEqual(cursor.execute("""
+                SELECT D.MADH FROM dbo.DON_HANG_ONLINE D
+                JOIN dbo.GIAO_DICH_THANH_TOAN G ON G.MADH=D.MADH
+                WHERE G.PHUONG_THUC='VNPAY' AND G.MATT=? AND G.MA_GIAO_DICH_NCC=?;
+            """, success_payment, payment[1]).fetchone()[0], success_order)
 
             success_state = cursor.execute("""
                 SELECT TRANGTHAI, TRANGTHAI_THANH_TOAN

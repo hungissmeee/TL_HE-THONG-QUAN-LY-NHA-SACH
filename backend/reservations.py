@@ -61,7 +61,7 @@ def expire_order(cursor, order_code: str, previous_status: str) -> None:
         WHERE G.MADH = ? AND G.TRANGTHAI = 'DANG_GIU';
     """, order_code)
     cursor.execute("""
-        UPDATE dbo.GIAO_DICH_THANH_TOAN
+        UPDATE dbo.vw_GiaoDichShop
         SET TRANGTHAI = 'HET_HAN',
             NGAYCAPNHAT = SYSUTCDATETIME()
         WHERE MADH = ?

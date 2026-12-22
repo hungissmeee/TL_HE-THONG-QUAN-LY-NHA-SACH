@@ -4,6 +4,31 @@ Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Serv
 
 Nếu đang dùng BookHub, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
 
+## Nâng cấp thanh toán hóa đơn tại quầy
+
+Tệp [BookHub-ThanhToan.sql](../BookHub-ThanhToan.sql) dùng cho cả bản có thanh toán Shop và bản đã thêm VNPAY tại quầy. Cần có ca làm việc, voucher và giữ hàng online. Khi cài mới chỉ cần hai tệp SQL chính.
+
+**Bản nâng cấp xóa bảng `NHAT_KY_KHUYEN_MAI` và hai trigger ghi lịch sử.** Sau khi nâng cấp chỉ có thể xem lại các lần chỉnh sửa cũ từ bản sao lưu. Chương trình, quy tắc voucher, hạn mức, hóa đơn, đơn hàng và số tiền giảm đã lưu vẫn được giữ lại.
+
+1. Chọn lúc vắng khách, chờ các lượt thanh toán đang diễn ra hoàn tất nếu có thể. Dừng API và sao lưu toàn bộ CSDL. Giữ lại `.env`.
+2. Mở cửa sổ mới trong SSMS bằng tài khoản quản trị. Chọn `CSDLQLNHASACH` rồi chạy toàn bộ tệp nâng cấp. Tệp giữ nguyên mã giao dịch Shop và tham chiếu `POS…` của quầy, chuyển cả các yêu cầu chưa lập hóa đơn và chi tiết giỏ hàng. Hóa đơn cũ chỉ được mặc định là tiền mặt khi trước đó chưa có cột `PHUONG_THUC`.
+3. Nếu gặp lỗi 54032, cùng một số giao dịch VNPAY xuất hiện ở cả hai kênh. Tệp hoàn tác toàn bộ thay đổi. Đối chiếu với VNPAY trước khi sửa dữ liệu và chạy lại.
+4. Chạy [truy vấn kiểm tra liên kết](../scripts/check_vnpay_links.sql). Cả hai dòng khóa ngoại cần có `KICH_HOAT` và `DA_KIEM_TRA` bằng 1. Bảng kết quả sau liệt kê tối đa 100 giao dịch gần nhất của cả hai kênh. Điền `@Ma` nếu cần tra một chứng từ hoặc giao dịch.
+5. Dùng mã nguồn cùng phiên bản, khởi động lại bằng `.\start.ps1` hoặc `.\start-with-caddy.ps1`. Kiểm tra [cấu hình VNPAY tại quầy](VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy). Đối chiếu các giao dịch đang chờ trong thời gian API tạm dừng trước khi thu lại.
+
+### Liên kết giao dịch VNPAY
+
+Mỗi lần thanh toán có một khóa `MATT` trong `GIAO_DICH_THANH_TOAN`. Cột `MA_GIAO_DICH_NCC` lưu số giao dịch do VNPAY cấp và có ràng buộc duy nhất trên cả hai kênh đối với VNPAY.
+
+| Kênh | Liên kết chứng từ | Tham chiếu gửi VNPAY |
+| --- | --- | --- |
+| Shop | `MADH → DON_HANG_ONLINE.MADH`. Mỗi đơn có thể có nhiều lần thanh toán. | `MATT` dạng số |
+| Quầy | `MAHD → HOA_DON.MAHD`. Chỉ gắn hóa đơn sau khi nhận IPN thành công và đủ điều kiện bán hàng. | `THAM_CHIEU` bắt đầu bằng `POS` |
+
+Ràng buộc trên bảng ngăn một giao dịch gắn đồng thời với cả đơn Shop và hóa đơn. Mỗi hóa đơn chỉ liên kết với tối đa một giao dịch VNPAY. Chi tiết sản phẩm đang giữ tại quầy nằm ở `CHI_TIET_VNPAY_QUAY`, liên kết qua `MATT`. Chuyển khoản do nhân viên xác nhận thủ công chỉ ghi `HOA_DON.PHUONG_THUC`.
+
+Hai view `vw_GiaoDichShop` và `vw_VnpayQuay` lọc cùng một bảng. API Shop ghi giao dịch qua view Shop. Việc lập hóa đơn VNPAY tại quầy chỉ diễn ra trong thủ tục xử lý IPN. [Báo cáo đối soát tại quầy](REPORTS.md#đối-soát-vnpay-tại-quầy) loại trừ giao dịch Shop.
+
 ## Gộp mô tả trên cơ sở dữ liệu đang dùng
 
 Nếu bảng `SAN_PHAM` còn hai cột `MO_TA_NGAN` và `MO_TA_CHI_TIET`, hãy sao lưu, dừng API và nâng cấp trước khi chạy phiên bản mới.
@@ -81,7 +106,7 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 
 ### Kết quả trên bản cài mới
 
-Bản cài trên SQL Server 2022 có 59 bảng, 59 khóa chính và 79 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 10 chỉ mục duy nhất trên toàn bảng và 15 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
+Bản cài trên SQL Server 2022 có 59 bảng, 59 khóa chính và 81 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 10 chỉ mục duy nhất trên toàn bảng và 17 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
 
 | Quan hệ | Quy tắc áp dụng |
 | --- | --- |
@@ -113,10 +138,11 @@ Các dòng giữ hàng cùng đơn có thể khác trạng thái. Giá, VAT, gi�
 | `TAC_GIA`, `THE_LOAI`, `DANH_MUC_SACH`, `THUOC_TG`, `THUOC_TL`, `THUOC_DMS`, `NHA_XUAT_BAN`, `THUONG_HIEU` | Dùng ba bảng liên kết riêng cho các quan hệ nhiều-nhiều. Giữ mã nhà xuất bản trên sách và mã thương hiệu trên sản phẩm khác. Tên trùng nhau chưa đủ để gộp hai tác giả. |
 | `NHAN_VIEN`, `CA_LAM_VIEC`, `LAMCA`, `HOA_DON` | Ngày làm và số ca xác định một ca. Giờ mở, đóng có thể khác theo ngày. `vw_ThongTinCaLamViec` tính cả ca qua đêm. Khi hóa đơn có cả nhân viên và ca thì cặp này phải tồn tại trong phân công. |
 | `NHA_CUNG_CAP`, `PHIEU_NHAP`, `CHI_TIET_PHIEU_NHAP` | Số hóa đơn nhà cung cấp chỉ duy nhất theo nhà cung cấp trên phiếu còn hiệu lực có số. Xem, sửa chi tiết và hủy phiếu cùng dùng `fn_BienDongSauNhap` để kiểm tra cả biến động online. |
-| `CHI_TIET_VOUCHER`, `NHAT_KY_KHUYEN_MAI` | Mỗi chương trình có một mã nhập tay. Cặp (mã, sản phẩm) xác định một kiểu và mức giảm. Mỗi đơn có tối đa một `MAKM`. Tiền giảm từng món lưu ở chi tiết đơn, phần giảm phí giao lưu ở `GIAM_VAN_CHUYEN`. Nhật ký lưu thay đổi từ ngày nâng cấp. |
+| `CHI_TIET_VOUCHER` | Mỗi chương trình có một mã nhập tay. Cặp (mã, sản phẩm) xác định một kiểu và mức giảm. Mỗi đơn có tối đa một `MAKM`. Tiền giảm từng món lưu ở chi tiết đơn, phần giảm phí giao lưu ở `GIAM_VAN_CHUYEN`. |
 | `CHUONG_TRINH_KM`, `CHI_TIET_HOA_DON`, `PHIEU_DOI_TRA`, `CHI_TIET_DOI_TRA` | Mã sản phẩm hiện tại không quyết định giá bán, thuế và giá vốn lịch sử. Một hóa đơn có thể được trả nhiều lần. Kiểm tra sản phẩm thuộc hóa đơn, tổng số đã xử lý và điều kiện đổi hàng lỗi. Giữ số tiền đã hoàn của từng phiếu. |
 | `KHACH_HANG`, `GIO_HANG`, `CHI_TIET_GIO_HANG` | Giỏ có đúng một chủ là khách đăng nhập hoặc phiên khách vãng lai. Một sản phẩm chỉ có một dòng trên giỏ. Thông tin nhận hàng của từng đơn có thể khác hồ sơ người mua. |
-| `GIAO_DICH_THANH_TOAN`, `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán hoặc cập nhật trạng thái. Giữ lịch sử vận đơn cũ, chỉ cấp một vận đơn cho đơn mới. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |
+| `GIAO_DICH_THANH_TOAN`, `CHI_TIET_VNPAY_QUAY` | Mỗi lần thanh toán gắn với một kênh. Các dòng sản phẩm chờ VNPAY tại quầy có khóa ghép `(MATT, MASP)`. |
+| `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán hoặc cập nhật trạng thái. Giữ lịch sử vận đơn cũ, chỉ cấp một vận đơn cho đơn mới. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |
 | `BOOKHUB_WEB_SESSION`, `BOOKHUB_STOREFRONT_SESSION`, `BOOKHUB_CUSTOMER_AUTH_TOKEN`, `BOOKHUB_RATE_LIMIT` | Phiên và giới hạn yêu cầu có vòng đời riêng. Phiên khách có mã khách phải tham chiếu khách tồn tại. Mỗi cặp khách và mục đích chỉ có tối đa một mã xác thực chưa dùng. |
 
 ### Kiểm tra sau khi nạp dữ liệu thử

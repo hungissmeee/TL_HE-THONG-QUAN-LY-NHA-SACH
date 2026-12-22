@@ -50,6 +50,16 @@ class InvoiceServiceTests(unittest.TestCase):
         self.assertEqual(payload["change"], Decimal("74.55"))
         self.assertEqual(payload["cart"]["SP001"]["price"], Decimal("100.25"))
 
+    def test_transfer_uses_the_exact_discounted_total_and_never_issues_change(self):
+        data = {**self.valid_payload(), "cash": None, "payment_method": "CHUYEN_KHOAN"}
+        self.service.create_invoice(data)
+        self.assertEqual(self.repository.created["cash"], Decimal("225.45"))
+        self.assertEqual(self.repository.created["change"], Decimal("0.00"))
+        with self.assertRaisesRegex(ValueError, "nguyên đồng"):
+            self.service.create_invoice({**data, "payment_method": "VNPAY"})
+        with self.assertRaisesRegex(ValueError, "lớn hơn 0"):
+            self.service.create_invoice({**data, "discount_rate": 100})
+
     def test_invoice_rounds_half_cent_discount_up_before_subtraction(self):
         data = self.valid_payload()
         data["cart"] = {"SP001": {"quantity": 1, "price": "2", "vat": "0", "stock": 1}}
@@ -273,18 +283,20 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
         self.assertIn("FROM dbo.CHUONG_TRINH_KM", cursor.calls[-1][0])
         self.assertEqual(cursor.calls[-1][1], ())
 
-    def test_invoice_detail_uses_direct_header_and_shared_line_view(self):
+    def test_invoice_detail_uses_payment_and_line_views(self):
         header = (
             "HD000001", "2026-11-30", Decimal("200.00"), 1,
             "NV01", "Nhân viên A", "Thu ngân",
             12, 2, "2026-11-30", "12:00", "17:00",
-            "KM01", "Giảm giá", Decimal("10.00"),
+            "KM01", "Giảm giá", Decimal("10.00"), "CHUYEN_KHOAN", "POS1", "12345",
         )
         line = ("SP001", "Sách", "Cuốn", Decimal("100.00"), 2, Decimal("8.00"),
                 None, None, None, None, None, None, None, None, None, "0012345678905")
         repository, cursor = self.make_repository(one=header, many=[line])
         result = repository.get_invoice_detail("HD000001")
         self.assertEqual(result["header"]["mahd"], "HD000001")
+        self.assertEqual(result["header"]["payment_method"], "CHUYEN_KHOAN")
+        self.assertEqual(result["header"]["transaction_no"], "12345")
         self.assertEqual(result["header"]["discount_rate"], Decimal("10.00"))
         self.assertEqual(
             result["items"],
@@ -297,7 +309,7 @@ class InvoiceReadRepositoryTests(unittest.TestCase):
                 "barcode": "0012345678905",
             }],
         )
-        self.assertIn("FROM dbo.HOA_DON HD", cursor.calls[0][0])
+        self.assertIn("FROM dbo.vw_DanhSachHoaDon HD", cursor.calls[0][0])
         self.assertEqual(cursor.calls[0][1], ("HD000001",))
         self.assertIn("FROM dbo.vw_ChiTietHoaDon", cursor.calls[1][0])
         self.assertIn("V.BARCODE", cursor.calls[1][0])

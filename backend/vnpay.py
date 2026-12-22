@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode, urlsplit
@@ -12,6 +13,15 @@ from urllib.parse import urlencode, urlsplit
 from backend.online_time import VIETNAM_TIMEZONE
 
 VN_PAY_SANDBOX_URL = "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html"
+
+
+POS_REFERENCE = re.compile(r"POS[A-F0-9]{20}")
+
+
+def order_info(reference: int | str, order_code: str) -> str:
+    if POS_REFERENCE.fullmatch(str(reference)):
+        return f"Thanh toan tai quay {reference}"
+    return f"Thanh toan don hang {order_code}"
 
 
 class VnpayConfigurationError(RuntimeError):
@@ -79,7 +89,7 @@ def sign(params: dict[str, str], secret: str) -> str:
 
 def verify_response(params: dict[str, str], secret: str) -> bool:
     received = str(params.get("vnp_SecureHash") or "").lower()
-    if not received:
+    if not re.fullmatch(r"[a-f0-9]{128}", received):
         return False
     unsigned = {
         str(key): str(value)
@@ -91,7 +101,7 @@ def verify_response(params: dict[str, str], secret: str) -> bool:
 
 
 def build_payment_url(
-    transaction_ref: int,
+    transaction_ref: int | str,
     amount: Decimal,
     order_code: str,
     client_ip: str,
@@ -127,14 +137,15 @@ def build_payment_url(
         expires = min(expires, hold_until_utc.astimezone(VIETNAM_TIMEZONE))
         if expires.replace(microsecond=0) <= local_now:
             raise ValueError("Liên kết thanh toán đã hết hạn giữ hàng.")
+    reference = str(transaction_ref) if POS_REFERENCE.fullmatch(str(transaction_ref)) else str(int(transaction_ref))
     params = {
         "vnp_Version": "2.1.0",
         "vnp_Command": "pay",
         "vnp_TmnCode": cfg["tmn_code"],
         "vnp_Amount": str(amount_minor),
         "vnp_CurrCode": "VND",
-        "vnp_TxnRef": str(int(transaction_ref)),
-        "vnp_OrderInfo": f"Thanh toan don hang {order_code}",
+        "vnp_TxnRef": reference,
+        "vnp_OrderInfo": order_info(reference, order_code),
         "vnp_OrderType": "other",
         "vnp_Locale": "vn",
         "vnp_ReturnUrl": return_url,
@@ -142,6 +153,9 @@ def build_payment_url(
         "vnp_CreateDate": local_now.strftime("%Y%m%d%H%M%S"),
         "vnp_ExpireDate": expires.strftime("%Y%m%d%H%M%S"),
     }
+    if POS_REFERENCE.fullmatch(reference):
+        # At the counter the cashier opens VNPAY's bank-scannable QR screen.
+        params["vnp_BankCode"] = "VNPAYQR"
     query = _canonical_query(params)
     secure_hash = hmac.new(
         cfg["secret"].encode("utf-8"), query.encode("utf-8"), hashlib.sha512

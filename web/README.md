@@ -22,6 +22,21 @@ Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên 
 
 ## Giao diện Admin
 
+### Thu tiền tại quầy
+
+- **Tiền mặt**. Nhập số tiền khách đưa, kiểm tra tiền thừa rồi chọn **Lưu hóa đơn**.
+- **Chuyển khoản**. Khi VNPAY đã bật, thu ngân chọn **Hiện mã VNPAY-QR**. Đưa màn hình mã QR của VNPAY cho khách quét bằng ứng dụng ngân hàng. Nếu trình duyệt chặn cửa sổ, chọn **Mở mã VNPAY-QR**. Chờ màn hình tự mở chi tiết hóa đơn rồi mới giao hàng. Nếu quầy dùng chuyển khoản thủ công, kiểm tra tiền vào tài khoản cửa hàng trước khi chọn **Xác nhận đã nhận tiền**.
+
+Nếu mất kết nối, mở **Hóa đơn** và chọn giao dịch VNPAY đang chờ hoặc tìm theo mã giao dịch. Nếu có cảnh báo **Cần đối soát**, báo quản lý và tránh thu thêm tiền. Xem [cách cấu hình và xử lý giao dịch](../docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
+
+### Đối chiếu tiền bán hàng
+
+**Báo cáo cuối ngày** và **Chi tiết theo chứng từ** hiển thị hình thức thanh toán và mã giao dịch. Tìm theo mã VNPAY, mã tham chiếu, “tiền mặt” hoặc “chuyển khoản”. Báo cáo bán hàng theo thời gian, theo nhân viên, thu chi theo chứng từ, doanh thu theo thời gian, doanh thu theo ca, cuối ca và lịch sử ca cũng tách tiền mặt và chuyển khoản trên màn hình và trong Excel.
+
+- Tiền thu là số phải trả sau giảm giá trên hóa đơn hợp lệ. Chuyển khoản gồm cả VNPAY. Tiền mặt loại trừ tiền thừa. Tiền đầu ca và cuối ca vẫn là các số kiểm đếm.
+- Tiền hoàn được ghi riêng theo ngày xử lý vì phiếu đổi trả chưa lưu cách hoàn tiền.
+- Vào **Trung tâm báo cáo → Báo cáo doanh thu → Đối soát VNPAY tại quầy** để kiểm tra từng yêu cầu, gồm cả giao dịch không có hóa đơn. Chọn khoảng ngày tạo yêu cầu theo giờ Việt Nam. Số tiền VNPAY đã thu căn cứ vào thông báo thành công, chưa trừ phí hoặc tiền hoàn qua ngân hàng. Các khoản đã thu thiếu hóa đơn hợp lệ vẫn được liệt kê để đối chiếu, kể cả sau khi xử lý hoàn bên ngoài BookHub.
+
 ### In hóa đơn tại quầy
 
 Vào **Hóa đơn**, chọn số hóa đơn rồi chọn **Xem trước hóa đơn → In hóa đơn**. Chọn khổ giấy nhiệt 80 mm, tỷ lệ 100% và tắt đầu trang, chân trang của trình duyệt. Phiếu tính tiền Nhà sách Lạc Việt hiện số ca theo ngày làm việc nếu hóa đơn có ca. Mã hàng ưu tiên mã vạch, tiếp theo là ISBN rồi đến mã sản phẩm. Trên hóa đơn có khuyến mãi, thành tiền từng dòng đã trừ phần giảm giá tương ứng.
@@ -99,7 +114,7 @@ Trong **Bán hàng → Hóa đơn → Tạo hóa đơn**, chọn cách thêm s�
   - Sau khi nhận kết quả, đưa sản phẩm khác vào khung. Camera vẫn mở và giữ mức zoom, lấy nét đã chọn. Khi mã vạch và ISBN cùng trỏ đến một sản phẩm, camera chỉ cộng và bíp một lần dù đọc xen kẽ hai mã. Để thêm một cuốn cùng loại, đưa cả hai mã ra khỏi khung khoảng một giây rồi quét lại. Khi xong, bấm **Đóng camera**.
 - **Tìm kiếm** dùng khi nhãn bị mờ, chưa có mã hoặc cần phân biệt các sản phẩm trùng mã. Nhập tên hoặc mã rồi chọn sản phẩm phù hợp.
 
-Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm với danh sách hàng bán được tại quầy. Kiểm tra các trường này ở **Sản phẩm** nếu quét không ra hàng. Mỗi lần quét thành công thêm một đơn vị và tính lại số tiền, kể cả điều kiện khuyến mãi. Kiểm tra giỏ hàng, nhập **Tiền khách đưa** và chọn **Lưu hóa đơn** để hoàn tất.
+Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm với danh sách hàng bán được tại quầy. Kiểm tra các trường này ở **Sản phẩm** nếu quét không ra hàng. Mỗi lần quét thành công thêm một đơn vị và tính lại số tiền, kể cả điều kiện khuyến mãi. Kiểm tra giỏ hàng rồi chọn hình thức thanh toán.
 
 ## Phân hệ đã nối API
 
@@ -112,7 +127,7 @@ Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm v�
 - **Nhân viên:** Admin tìm kiếm, xem, tạo hồ sơ cùng SQL Login, cập nhật vai trò và khóa/mở tài khoản.
 - **Ca làm việc:** xem/đăng ký ca, quản lý lịch, lịch sử, danh sách nhân viên và chốt tiền cuối ca theo quyền.
 - [**Khuyến mãi**](../docs/VOUCHERS.md) hỗ trợ giảm toàn đơn tại quầy và trên Shop. Chỉ Shop có thêm voucher theo mặt hàng. Mỗi đơn dùng tối đa một mã.
-- [**Trung tâm báo cáo**](../docs/REPORTS.md) có 26 mẫu, gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop. Hỗ trợ lọc, sắp xếp, phân trang và xuất Excel.
+- [**Trung tâm báo cáo**](../docs/REPORTS.md) có 27 mẫu, gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop. Hỗ trợ lọc, sắp xếp, phân trang và xuất Excel.
 - **Tài khoản:** đổi mật khẩu SQL Login từ giao diện, giữ phiên hiện tại sau khi SQL Server xác nhận thành công.
 - **Xác thực:** SQL Login riêng từng nhân viên, cookie session HttpOnly, CSRF token, kiểm tra lại SQL identity/role ở mỗi request và thu hồi session khi đăng xuất hoặc identity bị vô hiệu hóa.
 

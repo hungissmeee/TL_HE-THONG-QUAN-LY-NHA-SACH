@@ -314,6 +314,61 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(joined["draft"]["items"], CART["items"])
         self.assertNotEqual(BASE + "/" + joined["handle"], phone)
 
+    def test_bank_transfer_stays_locked_on_both_devices_until_confirmed(self):
+        pc, phone, version = self.pair()
+        ref = "POS" + "A" * 20
+        edit = {"action": "payment_method", "expected": "TIEN_MAT", "value": "CHUYEN_KHOAN"}
+        post = self.client.post
+        result = post(pc + "/change", headers=self.pc, json=edit)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(self.client.get(phone, headers=self.phone).json()["payment_method"], "CHUYEN_KHOAN")
+        self.assertEqual(post(pc + "/change", headers=self.pc, json=edit).status_code, 409)
+        checkout = {"version": result.json()["version"], "invoice": SALE}
+        self.assertEqual(post(pc + "/save", headers=self.pc, json=checkout).status_code, 409)
+        invoice = {**SALE, "payment_method": "CHUYEN_KHOAN", "cash": None}
+        checkout["invoice"] = invoice
+        with patch("backend.pos_payments.mode", return_value="sandbox"), patch.object(
+            self.service, "create_invoice", return_value={"reference": ref}
+        ) as create:
+            invoice["transfer_confirmed"] = True
+            self.assertEqual(post(pc + "/save", headers=self.pc, json=checkout).status_code, 409)
+            invoice["transfer_confirmed"] = False
+            checkout["version"] = self.client.get(pc, headers=self.pc).json()["version"]
+            saved = post(pc + "/save", headers=self.pc, json=checkout)
+            self.assertEqual(saved.json(), {"created": False, "payment_ref": ref})
+            self.assertEqual(post(phone + "/save", headers=self.phone, json=checkout).json(), saved.json())
+            create.assert_called_once()
+            self.assertEqual(create.call_args.args[0]["payment_method"], "VNPAY")
+        self.assertEqual(post(pc + "/change", headers=self.pc, json={"action":"add","code":"SP001"}).status_code, 409)
+        state = {"status": "CHO_THANH_TOAN", "mahd": None}
+        with patch("backend.pos_payments.payment_state", return_value=state):
+            waiting = self.client.get(phone, headers=self.phone).json()
+            self.assertIsNone(waiting["mahd"])
+            self.assertEqual(waiting["payment_ref"], ref)
+            state.update(status="THANH_CONG", mahd="HD023")
+            self.assertEqual(self.client.get(pc, headers=self.pc).json()["mahd"], "HD023")
+            self.assertEqual(self.client.get(phone, headers=self.phone).json()["mahd"], "HD023")
+            self.assertEqual(self.recoveries(), [])
+
+    def test_failed_gateway_checkout_unlocks_the_cart_and_manual_requires_confirmation(self):
+        cart = {**CART, "payment_method": "CHUYEN_KHOAN", "cash": ""}
+        pc = self.start(cart)
+        payload = {"version": 0, "invoice": {"payment_method":"CHUYEN_KHOAN", "items":SALE["items"]}}
+        with patch("backend.pos_payments.mode", return_value="live"), patch.object(
+            self.service, "create_invoice", return_value={"reference": "POS" + "A" * 20}
+        ):
+            self.assertFalse(self.client.post(pc + "/save", headers=self.pc, json=payload).json()["created"])
+        with patch("backend.pos_payments.payment_state", return_value={"status":"THAT_BAI", "mahd":None}):
+            snapshot = self.client.get(pc, headers=self.pc).json()
+        self.assertIsNone(snapshot["payment_ref"])
+        self.assertEqual(snapshot["items"], cart["items"])
+        payload["version"] = snapshot["version"]
+        with patch("backend.pos_payments.mode", return_value="manual"):
+            self.assertEqual(self.client.post(pc + "/save", headers=self.pc, json=payload).status_code, 409)
+            payload["invoice"]["transfer_confirmed"] = True
+            payload["version"] = self.client.get(pc, headers=self.pc).json()["version"]
+            self.assertEqual(self.client.post(pc + "/save", headers=self.pc, json=payload).json()["mahd"], "HD002")
+
     def test_two_concurrent_checkouts_and_a_retry_create_one_sale(self):
         pc, phone, version = self.pair()
         data = {"version": version, "invoice": SALE}

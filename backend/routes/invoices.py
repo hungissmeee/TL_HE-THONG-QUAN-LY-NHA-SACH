@@ -2,11 +2,12 @@
 import logging
 from datetime import date
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page, service_error
 from core.hoa_don.repository import HoaDonRepository
@@ -24,12 +25,17 @@ class InvoiceItemWrite(BaseModel):
     expected_vat: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
 
 
+PaymentMethod = Literal["TIEN_MAT", "CHUYEN_KHOAN"]
+
+
 class InvoiceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[InvoiceItemWrite] = Field(min_length=1, max_length=500)
     promotion_code: Optional[str] = Field(default=None, max_length=32)
     expected_discount_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
-    cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
+    payment_method: PaymentMethod = "TIEN_MAT"
+    cash: Decimal | None = Field(default=None, ge=0, max_digits=15, decimal_places=2)
+    transfer_confirmed: bool = Field(default=False, strict=True)
 
 
 def _service(context: AuthenticatedContext) -> HoaDonService:
@@ -64,7 +70,7 @@ def _json_row(row) -> dict:
     return {
         "mahd": row[0], "ngaylap": row[1], "manv": row[2], "tennv": row[3],
         "maca": row[4], "soca": row[5], "cash": row[6], "total": row[7],
-        "status": int(row[8] or 0),
+        "status": int(row[8] or 0), "payment_method": row[9], "transaction_no": row[10],
     }
 
 
@@ -86,6 +92,7 @@ def invoice_lookups(context: AuthenticatedContext = Depends(get_authenticated_co
             "promotions": promotions,
             "products": products,
             "can_create": True,
+            "vnpay_mode": pos_payments.mode(),
         }
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -105,14 +112,32 @@ def list_invoices(
     if start_date > end_date:
         raise HTTPException(status_code=422, detail="Ngày bắt đầu không được lớn hơn ngày kết thúc.")
     try:
-        rows = _service(context).list_invoices(start_date, end_date, keyword)
+        service = _service(context)
+        rows = service.list_invoices(start_date, end_date, keyword)
+        payments = service.open_payments() if _can_create(context) else []
         return {
             "items": [_json_row(row) for row in rows],
+            "open_payments": [pos_payments.display(row) for row in payments],
             "permissions": {"can_create": _can_create(context), "can_cancel": _can_cancel(context)},
         }
     except Exception as exc:
         logger.exception("Không thể tải danh sách hóa đơn")
         raise service_error(exc) from exc
+
+
+@router.get("/payments/vnpay/{reference}")
+def invoice_payment(reference: str, request: Request, response: Response,
+                    context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    response.headers["Cache-Control"] = "private, no-store"
+    payment = pos_payments.payment_state(context.db, reference)
+    return pos_payments.display(payment, request.client.host if request.client else "127.0.0.1")
+
+
+@router.post("/payments/vnpay/{reference}/cancel")
+def cancel_payment(reference: str, context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    return pos_payments.display(pos_payments.payment_state(context.db, reference, cancel=True))
 
 
 @router.get("/{invoice_code}")
@@ -123,10 +148,12 @@ def get_invoice_detail(
     require_page(context, "invoices")
     try:
         data = _service(context).get_invoice_detail(invoice_code)
+        # pyodbc returns BIT as bool. Both detail and list expose 0/1 to the receipt.
+        status = int(data["header"]["status"])
         return {
-            "header": data["header"],
+            "header": {**data["header"], "status": status},
             "items": data["items"],
-            "permissions": {"can_cancel": _can_cancel(context) and int(data["header"].get("status") or 0) == 1},
+            "permissions": {"can_cancel": _can_cancel(context) and status == 1},
         }
     except Exception as exc:
         logger.exception("Không thể tải chi tiết hóa đơn %s", invoice_code)
@@ -183,6 +210,20 @@ def create_invoice(
         if payload.expected_discount_rate is not None and payload.expected_discount_rate != discount_rate:
             raise HTTPException(status_code=409, detail="Mức giảm giá đã thay đổi. Hãy mở lại biểu mẫu để kiểm tra.")
 
+        method = payload.payment_method
+        if method == "TIEN_MAT":
+            if payload.cash is None or payload.transfer_confirmed:
+                raise HTTPException(422, "Vui lòng nhập tiền mặt khách đưa.")
+        elif payload.cash is not None:
+            raise HTTPException(422, "Không nhập tiền mặt khi chuyển khoản.")
+        elif pos_payments.mode() == "manual":
+            if not payload.transfer_confirmed:
+                raise HTTPException(409, "Cần xác nhận đã nhận đủ tiền chuyển khoản tại quầy.")
+        elif payload.transfer_confirmed:
+            raise HTTPException(409, "VNPAY đang bật. Hãy tải lại biểu mẫu để tạo mã thanh toán.")
+        else:
+            method = "VNPAY"
+
         invoice_code = service.create_invoice({
             "employee": employee_data["employee"],
             "active_shift": employee_data["active_shift"],
@@ -190,7 +231,10 @@ def create_invoice(
             "promotion_code": promotion_code,
             "discount_rate": discount_rate,
             "cash": payload.cash,
+            "payment_method": method,
         }, is_admin=is_admin)
+        if method == "VNPAY":
+            return {"created": False, "payment_ref": invoice_code["reference"]}
         return {"created": True, "mahd": invoice_code}
     except HTTPException:
         raise

@@ -115,7 +115,7 @@ def add_to_order(cursor, code, info, history, *, staff=False, manager=False):
         LEFT JOIN dbo.HOAN_TIEN_ONLINE H ON H.MADH=B.MADH
         OUTER APPLY (
             SELECT TOP (1) PHUONG_THUC, TRANGTHAI, NGAYCAPNHAT
-            FROM dbo.GIAO_DICH_THANH_TOAN
+            FROM dbo.vw_GiaoDichShop
             WHERE MADH=B.MADH AND TRANGTHAI IN ('THANH_CONG','CHO_THANH_TOAN')
             ORDER BY CASE WHEN TRANGTHAI='THANH_CONG' THEN 0 ELSE 1 END, MATT DESC
         ) P

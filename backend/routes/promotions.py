@@ -187,13 +187,6 @@ def update_voucher_items(promotion_code: str, payload: VoucherSelection,
         raise _edit_error(exc) from exc
 
 
-@router.get("/{promotion_code}/history")
-def promotion_history(promotion_code: str, before: int | None = Query(default=None, gt=0, le=2**63-1),
-                      context: AuthenticatedContext = Depends(get_authenticated_context)):
-    _require_promotion_manager(context)
-    return KhuyenMaiRepository(context.db).history(promotion_code, before)
-
-
 @router.get("/{promotion_code}")
 def get_promotion(
     promotion_code: str,

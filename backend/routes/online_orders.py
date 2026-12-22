@@ -278,7 +278,7 @@ def list_online_orders(
             ) CT
             OUTER APPLY (
                 SELECT TOP (1) GD.PHUONG_THUC
-                FROM dbo.GIAO_DICH_THANH_TOAN GD
+                FROM dbo.vw_GiaoDichShop GD
                 WHERE GD.MADH = D.MADH
                 ORDER BY GD.MATT DESC
             ) P
@@ -381,7 +381,7 @@ def get_online_order(
         cursor.execute("""
             SELECT MATT, PHUONG_THUC, MA_GIAO_DICH_NCC,
                    SOTIEN, TRANGTHAI, NGAYTAO, NGAYCAPNHAT
-            FROM dbo.GIAO_DICH_THANH_TOAN
+            FROM dbo.vw_GiaoDichShop
             WHERE MADH = ? ORDER BY MATT DESC;
         """, order_code)
         payments = [{
@@ -955,7 +955,7 @@ def mark_cod_collected(
             raise HTTPException(status_code=409, detail="Chỉ xác nhận COD khi đơn đã giao và còn trạng thái chờ thu.")
         cursor.execute("""
             SELECT P.MATT, P.SOTIEN, T.TONG_THANH_TOAN
-            FROM dbo.GIAO_DICH_THANH_TOAN P WITH (UPDLOCK, HOLDLOCK)
+            FROM dbo.vw_GiaoDichShop P WITH (UPDLOCK, HOLDLOCK)
             JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = P.MADH
             WHERE P.MADH = ? AND P.PHUONG_THUC = 'COD' AND P.TRANGTHAI IN ('CHO_THANH_TOAN', 'THANH_CONG');
         """, order_code)
@@ -963,7 +963,7 @@ def mark_cod_collected(
         if len(payments) != 1 or payments[0][1] != payments[0][2]:
             raise HTTPException(409, "Cần đúng một giao dịch COD chờ thu khớp tổng tiền đơn hàng. Vui lòng đối soát lại.")
         cursor.execute("""
-            UPDATE dbo.GIAO_DICH_THANH_TOAN
+            UPDATE dbo.vw_GiaoDichShop
             SET TRANGTHAI = 'THANH_CONG', NGAYCAPNHAT = SYSUTCDATETIME()
             WHERE MATT = ? AND TRANGTHAI = 'CHO_THANH_TOAN';
         """, payments[0][0])
@@ -1033,7 +1033,7 @@ def reconcile_order(order_code: str, payload: ReconciliationWrite,
             if previous != "DA_HUY" or payment != "CHO_HOAN_TIEN":
                 raise HTTPException(status_code=409, detail="Đơn không chờ hoàn tiền.")
             cursor.execute("""
-                UPDATE dbo.GIAO_DICH_THANH_TOAN
+                UPDATE dbo.vw_GiaoDichShop
                 SET TRANGTHAI = 'DA_HOAN_TIEN', NGAYCAPNHAT = SYSUTCDATETIME()
                 WHERE MADH = ? AND TRANGTHAI = 'CHO_HOAN_TIEN' AND PHUONG_THUC = 'VNPAY';
             """, order_code)

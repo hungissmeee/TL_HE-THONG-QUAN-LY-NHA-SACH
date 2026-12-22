@@ -15,6 +15,12 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 
 Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày và cuối ca, máy chủ xác định ngày hiện tại theo UTC+7. API xem và xuất từ chối kỳ khác. Các bộ lọc nhanh như **Tháng này** tính lại theo ngày Việt Nam khi mở lại trang. Dữ liệu thời gian tại quầy sử dụng giờ địa phương của SQL Server. Máy chủ ghi nhận giao dịch tại quầy cần chạy theo giờ Việt Nam. Các mốc trực tuyến được lưu UTC và chuyển sang giờ Việt Nam khi lập báo cáo.
 
+## Đối soát VNPAY tại quầy
+
+Vào **Báo cáo doanh thu → Đối soát VNPAY tại quầy**. Chọn ngày tạo yêu cầu theo giờ Việt Nam, tìm theo mã giao dịch, mã hóa đơn, tham chiếu `POS…` hoặc trạng thái. Cột **Cần đối soát** gồm tiền đã thu thiếu hóa đơn hợp lệ, kể cả hóa đơn đã hủy. Số tiền VNPAY đã thu tính trước phí và hoàn tiền qua ngân hàng. Dữ liệu Shop cùng nằm trong bảng thanh toán và được loại khỏi báo cáo này.
+
+Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân viên, doanh thu theo kỳ và ca, thu chi, cuối ca và lịch sử ca tách riêng tiền mặt với chuyển khoản. Các khoản thu tính sau giảm giá, trước hoàn tiền. Chuyển khoản đã gồm VNPAY. Tiền thừa được loại khỏi tiền mặt. Phiếu trả chưa ghi cách hoàn tiền nên tiền hoàn được trình bày riêng.
+
 ## Shop và tại quầy
 
 | Mẫu | Cách đối chiếu |

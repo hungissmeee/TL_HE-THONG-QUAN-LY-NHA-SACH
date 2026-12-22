@@ -5,6 +5,7 @@ import type { Lookups } from "./InvoicesPage";
 
 export type LocalCart = {lookups:Lookups; contents:Contents};
 const store=draftStore<Contents>("invoiceDrafts",d=>
+  (d.payment_method===undefined || d.payment_method==="TIEN_MAT" || d.payment_method==="CHUYEN_KHOAN") &&
   typeof d.promotion==="string" && d.promotion.length<=32 &&
   typeof d.cash==="string" && d.cash.length<=40 &&
   d.items && typeof d.items==="object" && !Array.isArray(d.items) &&

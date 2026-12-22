@@ -78,8 +78,6 @@ Bật **Chỉ giảm khi mua đủ bộ** và chọn ít nhất hai mã sản ph
 
 Một đơn Shop được tính từ lúc đặt thành công. Hóa đơn hoặc đơn Shop đã hủy vẫn là chứng từ lịch sử. Khi lọc theo danh mục, thể loại hoặc nhóm khác, thao tác hàng loạt bỏ qua từng món đã khóa. Một cuốn sách thuộc nhiều nhóm vẫn có chung trạng thái khóa. Sản phẩm có trong đơn mà không được giảm bằng mã đó vẫn có thể thêm vào chương trình. Nếu khách dùng mã khi quản lý đang mở biểu mẫu, hệ thống kiểm tra lại lúc lưu và từ chối thay đổi xung đột.
 
-Trong **Chi tiết chương trình khuyến mãi → Nhật ký chỉnh sửa**, Admin hoặc Quản lý xem được tài khoản thao tác, giờ Việt Nam, mã mặt hàng nếu có và giá trị trước, sau khi thay đổi. Nhật ký bắt đầu từ khi cài bản cập nhật. Đổi mã của chương trình chưa dùng vẫn giữ nhật ký.
-
 ## Ví dụ đối chiếu
 
 Giỏ có hai cuốn sách giá 100.000 đ/cuốn và một cây bút 12.000 đ. Phí giao là 21.800 đ.
