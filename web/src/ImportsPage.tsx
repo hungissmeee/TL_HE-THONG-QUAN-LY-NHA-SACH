@@ -111,7 +111,8 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
  }
  function updateLine(code:string,field:"quantity"|"price"|"vat",value:string){
   if(live){
-   if(field==="quantity")void shared.change({action:"quantity",code,quantity:Number(value),expected:cart[code].quantity});
+   if(field==="quantity")void shared.change({action:"quantity",code,quantity:Number(value),expected:cart[code].quantity,
+     expected_price:cart[code].price,expected_vat:cart[code].vat});
    else shared.edit({action:field,code,expected:cart[code][field],value});
    return;
   }

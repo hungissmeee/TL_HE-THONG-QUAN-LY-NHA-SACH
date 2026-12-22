@@ -8,7 +8,7 @@ type Field = {action:"price"|"vat"; code:string; expected:string; value:string}
   | {action:"supplier_invoice"|"import_type"; expected:string; value:string}
   | {action:"supplier"; code:string; search:string; expected_code:string; expected_search:string};
 type Change = Field | {action:"add"; code:string}
-  | {action:"quantity"; code:string; expected:number; quantity:number};
+  | {action:"quantity"; code:string; expected:number; quantity:number; expected_price:string; expected_vat:string};
 
 export function joinReceipt(selection?:string) {
   return post<(Receipt & {lookups:Lookups})|{choices:Choice[]}>(url+"/join",{selection});

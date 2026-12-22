@@ -179,6 +179,19 @@ class ImportAndScanTests(unittest.TestCase):
         self.assertEqual(self.client.get(pc, headers=self.pc).json()["mapn"], "PN002")
         self.assertEqual(self.rows(), [])
 
+    def test_remove_checks_fields_changed_by_other_device(self):
+        pc = self.open_receipt()
+        self.post(pc+"/change", {"action":"add", "code":"SP001"})
+        pair = self.post(DRAFTS+"/join", headers=self.phone)
+        phone = DRAFTS + "/" + pair["handle"]
+        item = pair["draft"]["contents"]["items"][0]
+        remove = {"action":"quantity", "quantity":0, "code":"SP001", "expected":1,
+                  "expected_price":item["price"], "expected_vat":item["vat"]}
+        self.post(phone+"/change", {"action":"vat","code":"SP001","expected":item["vat"],"value":"5"}, self.phone)
+        self.post(pc+"/change", remove, status=409)
+        self.post(pc+"/change", {**remove, "expected_vat":"5"})
+        self.assertEqual(self.client.get(phone, headers=self.phone).json()["contents"]["items"], [])
+
     def test_receipt_choice_leave_disconnect_and_recovery(self):
         pc, other = self.open_receipt(), self.open_receipt()
         self.post(other+"/change", {"action":"add", "code":"SP001"})

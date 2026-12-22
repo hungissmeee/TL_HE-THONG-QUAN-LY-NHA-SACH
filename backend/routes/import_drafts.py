@@ -55,6 +55,8 @@ class Quantity(Input):
     code: Code
     expected: int = Field(ge=1, le=999999)
     quantity: int = Field(ge=0, le=999999)
+    expected_price: str | None = Field(default=None, max_length=40)
+    expected_vat: str | None = Field(default=None, max_length=40)
 
 
 class Cell(Input):
@@ -140,6 +142,9 @@ class Receipt(SharedDraft[Contents]):
             elif isinstance(edit, Quantity):
                 if edit.quantity:
                     line.quantity = edit.quantity
+                elif (line.price, line.vat) != (edit.expected_price, edit.expected_vat):
+                    # Removing a row discards both cells, so check those too.
+                    raise HTTPException(409, CONFLICT)
                 else:
                     data.items.remove(line)
             else:
