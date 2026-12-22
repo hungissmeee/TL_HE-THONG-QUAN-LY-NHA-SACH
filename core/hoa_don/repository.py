@@ -217,7 +217,7 @@ class HoaDonRepository:
                      FROM dbo.THUOC_TL TTL
                      INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
                      WHERE TTL.MASP = CT.MASP) AS GENRES,
-                    A.URL_ANH
+                    A.URL_ANH, V.BARCODE
                 FROM dbo.vw_ChiTietHoaDon CT
                 LEFT JOIN dbo.vw_ThongTinSanPham V ON V.MASP = CT.MASP
                 OUTER APPLY (
@@ -248,6 +248,7 @@ class HoaDonRepository:
                     "authors": extra(12),
                     "genres": extra(13),
                     "image_url": extra(14),
+                    "barcode": extra(15),
                 })
             return {"header": header, "items": items}
         finally:

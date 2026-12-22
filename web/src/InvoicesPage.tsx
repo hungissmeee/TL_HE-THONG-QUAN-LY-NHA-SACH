@@ -1,6 +1,7 @@
 import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
 import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { FileClock, Link2, MonitorSmartphone, ArrowLeft, Ban, LoaderCircle, Plus, Printer, RefreshCw, Search, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
@@ -12,7 +13,7 @@ import { joinInvoice, startInvoice, useInvoiceDraft, type Connection } from "./I
 type Promotion={code:string;name:string;discount_rate:number|string;minimum_subtotal?:number};
 export type Lookups={employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
 type Invoice={mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
-type Detail={header:{mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
+type Detail={header:{mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
 type Direction="asc"|"desc";
 function detailAttributes(item:Detail["items"][number]){
  return (item.isbn?["ISBN "+item.isbn]:[]).concat(item.publication_year?["Năm XB "+item.publication_year]:[]).concat(item.publisher?[item.publisher]:[]).concat(item.authors?[item.authors]:[]).concat(item.genres?[item.genres]:[]).concat(item.brand?[item.brand]:[]).concat(item.brand_origin?[item.brand_origin]:[]).concat(item.manufactured_at?["Ngày SX "+String(item.manufactured_at).slice(0,10)]:[]).join(" · ");
@@ -249,6 +250,34 @@ function CreateInvoice({close,saved,initial,local,username}:{
  {error&&!look&&<div className="business-error" role="alert">{error}</div>}</div></section>
 }
 
+function ReceiptHeader({header}:{header:Detail["header"]}) {
+ const issued = new Date(header.ngaylap);
+ const valid = !Number.isNaN(issued.getTime());
+ return <>
+  <header className="receipt-header">
+   <h1>NHÀ SÁCH LẠC VIỆT</h1>
+   <div>82 Hùng Vương, Thành phố Huế</div>
+   <div>MST: 3301042457</div>
+   <div>Website: nhasachlacviet.com.vn</div>
+   <div>ĐT: 0931921628</div>
+   <h2>PHIẾU TÍNH TIỀN</h2>
+   {header.status !== 1 && <strong>HÓA ĐƠN ĐÃ HỦY</strong>}
+  </header>
+  <div className="receipt-meta">
+   <div>Nhân viên: {header.tennv || header.manv || "Admin"}</div>
+   <div className="receipt-meta-line">
+    <span>Ngày: {valid ? issued.toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric"}) : header.ngaylap}</span>
+    {valid && <span>Giờ: {issued.toLocaleTimeString("vi-VN",{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>}
+   </div>
+   <div className="receipt-meta-line">
+    <span>Số HĐ: {header.mahd}</span>
+    {header.soca != null && <span>Ca: {header.soca}</span>}
+   </div>
+   {header.makm && <div>Khuyến mãi: {[header.makm,header.tenkm].filter(Boolean).join(" · ")} ({receiptMoney(header.discount_rate)}%)</div>}
+  </div>
+ </>
+}
+
 function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancelled:()=>void}){
  const [data,setData]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[confirm,setConfirm]=useState(false),[previewOpen,setPreviewOpen]=useState(false);
  const load=useCallback(async()=>{setLoading(true);try{setData(await apiRequest<Detail>("/api/v1/invoices/"+encodeURIComponent(code)))}catch(e){setError(e instanceof Error?e.message:"Không thể tải chi tiết.")}finally{setLoading(false)}},[code]);
@@ -260,7 +289,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  const lineDiscountCents=allocateLineDiscounts(grossLineCents,discount);
  async function cancel(){setBusy(true);setError("");try{await apiRequest("/api/v1/invoices/"+encodeURIComponent(code)+"/cancel",{method:"POST"});cancelled()}catch(e){setError(e instanceof Error?e.message:"Không thể hủy hóa đơn.")}finally{setBusy(false)}}
  return <>
- <ModalBackdrop className="invoice-print-backdrop" onDismiss={busy ? undefined : close}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
+ <ModalBackdrop onDismiss={busy ? undefined : close}><section className="business-modal business-modal-wide invoice-modal" role="dialog" aria-modal="true" aria-label={"Chi tiết hóa đơn "+code}>
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
  <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
@@ -272,7 +301,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 
  </section>
  </ModalBackdrop>
- {previewOpen&&data&&!loading&&<ModalBackdrop className="invoice-preview-backdrop invoice-print-backdrop" onDismiss={()=>setPreviewOpen(false)}>
+ {previewOpen&&data&&!loading&&createPortal(<ModalBackdrop className="invoice-preview-backdrop" onDismiss={()=>setPreviewOpen(false)}>
   <section className="invoice-preview-dialog" role="dialog" aria-modal="true" aria-label="Xem trước hóa đơn">
    <header className="invoice-preview-header">
     <div><h2>Xem trước hóa đơn</h2><p>Khổ giấy nhiệt 80mm · Kiểm tra nội dung trước khi in</p></div>
@@ -280,52 +309,39 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
    </header>
    <div className="invoice-preview-scroll">
     <article className="invoice-print-receipt invoice-preview-paper" aria-label={"Bản in hóa đơn 80mm "+code}>
-  <header className="receipt-header">
-   <h1>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</h1>
-   <h2>PHIẾU THANH TOÁN</h2>
-  </header>
-  <div className="receipt-meta">
-   <div className="receipt-meta-line">
-    <span><b>HĐ:</b> {data.header.mahd}</span>
-    <span><b>Ngày lập:</b> {dateText(data.header.ngaylap)}</span>
-   </div>
-   <p><b>Nhân viên:</b> {data.header.tennv||"Admin"}{data.header.manv?" ("+data.header.manv+")":""}</p>
-   {data.header.makm&&<p><b>Khuyến mãi:</b> {[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({receiptMoney(rate)}%)</p>}
-   <p className="receipt-vat-note">Đơn giá đã bao gồm VAT.</p>
-  </div>
+  <ReceiptHeader header={data.header}/>
   <table className="receipt-items">
-   <colgroup><col style={{width:"42%"}}/><col style={{width:"8%"}}/><col style={{width:"17%"}}/><col style={{width:"14%"}}/><col style={{width:"19%"}}/></colgroup>
-   <thead><tr><th>Món</th><th>SL</th><th>Đ.Giá</th><th>CK</th><th>T.Tiền</th></tr></thead>
-   <tbody>
+   <thead><tr><th>Mã hàng</th><th>Đơn giá</th><th>SL</th><th>Thành tiền</th></tr></thead>
     {data.items.map((item,index)=>{
      const gross=(grossLineCents[index]||0)/100;
      const lineDiscount=(lineDiscountCents[index]||0)/100;
-     return <tr key={item.masp}>
-      <td className="receipt-product-name"><strong>{item.tensp}</strong><small>{item.masp}{item.dvt?" · "+item.dvt:""}</small></td>
-      <td className="receipt-number">{item.quantity}</td>
-      <td className="receipt-number">{receiptMoney(item.price)}</td>
-      <td className="receipt-number">{receiptMoney(lineDiscount)}</td>
-      <td className="receipt-number receipt-amount">{receiptMoney(gross-lineDiscount)}</td>
-     </tr>;
+     return <tbody key={item.masp}>
+      <tr><td colSpan={4} className="receipt-product-name"><strong>{item.tensp}</strong>{item.dvt && " · "+item.dvt}</td></tr>
+      <tr>
+       <td>{item.barcode || item.isbn || item.masp}</td>
+       <td>{receiptMoney(item.price)}</td>
+       <td>{item.quantity}</td>
+       <td>{receiptMoney(gross-lineDiscount)}</td>
+      </tr>
+      {lineDiscount > 0 && <tr><td colSpan={4}>Đã giảm {receiptMoney(lineDiscount)}</td></tr>}
+     </tbody>;
     })}
-    {!data.items.length&&<tr><td colSpan={5} className="receipt-empty">Không có sản phẩm</td></tr>}
-   </tbody>
+    {!data.items.length && <tbody><tr><td colSpan={4}>Không có sản phẩm</td></tr></tbody>}
   </table>
-  <div className="receipt-footer-grid">
-   <div className="receipt-date">{dateText(data.header.ngaylap)}</div>
    <table className="receipt-summary">
     <tbody>
-     <tr><td>Thành tiền:</td><td>{receiptMoney(subtotal)}</td></tr>
+     <tr><td>Tiền hàng ({data.items.reduce((n,item)=>n+item.quantity,0)} sản phẩm):</td><td>{receiptMoney(subtotal)}</td></tr>
      <tr><td>Giảm giá:</td><td>{receiptMoney(discount)}</td></tr>
      <tr className="receipt-total"><td>Tổng cộng:</td><td>{receiptMoney(total)}</td></tr>
-     <tr><td>Khách đưa:</td><td>{receiptMoney(data.header.cash)}</td></tr>
-     <tr><td>Tiền thừa:</td><td>{receiptMoney(change)}</td></tr>
+     <tr><td colSpan={2}>Đã bao gồm thuế GTGT</td></tr>
+     <tr><td>Tiền khách đưa:</td><td>{receiptMoney(data.header.cash)}</td></tr>
+     <tr><td>Tiền trả khách:</td><td>{receiptMoney(change)}</td></tr>
     </tbody>
    </table>
-  </div>
   <footer className="receipt-footer">
-   <strong>Cảm ơn quý khách, hẹn gặp lại!</strong>
-   <span>HỆ THỐNG QUẢN LÝ NHÀ SÁCH</span>
+   <div>Giờ mở cửa từ 7h00 đến 22h00</div>
+   <strong>Cảm ơn Quý khách và hẹn gặp lại!</strong>
+   <div>Vui lòng kiểm tra tiền và hàng trước khi rời quầy.</div>
   </footer>
  </article>
    </div>
@@ -334,7 +350,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
     <button type="button" className="primary-button" onClick={()=>window.print()}><Printer size={15}/>In hóa đơn</button>
    </footer>
   </section>
- </ModalBackdrop>}
+ </ModalBackdrop>,document.body)}
   {confirm&&<div className="modal-backdrop confirm-overlay"><section className="business-modal" role="dialog" aria-modal="true" aria-label="Xác nhận hủy hóa đơn"><header className="modal-header"><h2>Xác nhận hủy hóa đơn</h2><button className="icon-button" onClick={()=>setConfirm(false)}><X size={18}/></button></header><div className="confirm-content"><p>Bạn có chắc muốn hủy hóa đơn <strong>{code}</strong>?</p><p>SQL Server sẽ kiểm tra phiếu đổi trả và hoàn tồn kho trong cùng giao dịch.</p><div className="modal-actions"><button className="secondary-button" onClick={()=>setConfirm(false)} disabled={busy}>Không</button><button className="danger-button" onClick={()=>void cancel()} disabled={busy}>{busy?"Đang xử lý...":"Xác nhận hủy"}</button></div></div></section></div>}
  </>
 }

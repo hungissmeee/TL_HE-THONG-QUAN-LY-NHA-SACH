@@ -22,6 +22,10 @@ Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên 
 
 ## Giao diện Admin
 
+### In hóa đơn tại quầy
+
+Vào **Hóa đơn**, chọn số hóa đơn rồi chọn **Xem trước hóa đơn → In hóa đơn**. Chọn khổ giấy nhiệt 80 mm, tỷ lệ 100% và tắt đầu trang, chân trang của trình duyệt. Phiếu tính tiền Nhà sách Lạc Việt hiện số ca theo ngày làm việc nếu hóa đơn có ca. Mã hàng ưu tiên mã vạch, tiếp theo là ISBN rồi đến mã sản phẩm. Trên hóa đơn có khuyến mãi, thành tiền từng dòng đã trừ phần giảm giá tương ứng.
+
 Admin và Shop dùng chung logo LV, phông chữ và bảng màu trong [BookstoreBrand.tsx](src/BookstoreBrand.tsx) và [brand.css](src/brand.css). Bấm logo để về **Tổng quan**. Gõ tên chức năng có dấu hoặc không dấu để lọc các mục được cấp quyền, rồi chọn một mục hoặc nhấn Enter để mở kết quả đầu tiên.
 
 Trên màn hình rộng hơn 850 px, menu nằm bên trái và ô tìm chức năng nằm trên thanh đầu trang. Trên điện thoại và máy tính bảng, bấm **Mở menu** để tìm chức năng. Bảng nhiều cột có thể cuộn ngang.

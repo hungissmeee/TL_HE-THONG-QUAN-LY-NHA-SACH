@@ -2009,7 +2009,7 @@ test("invoice creation still works on one device when the draft limit is reached
     if (url.pathname === "/api/v1/invoices/lookups" && request.method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         employee: { manv: "QL001", tennv: "Quản lý thử nghiệm" },
-        active_shift: { maca: 10, soca: 1, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00" },
+        active_shift: { maca: 10, soca: 6, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00" },
         products: [product], promotions: [], can_create: true,
       }) });
     }
@@ -2017,7 +2017,7 @@ test("invoice creation still works on one device when the draft limit is reached
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         items: created ? [{
           mahd: "HD000777", ngaylap: "2026-12-01T10:00:00", manv: "QL001", tennv: "Quản lý thử nghiệm",
-          maca: 10, soca: 1, cash: 10000, total: 10000, status: 1,
+          maca: 10, soca: 6, cash: 10000, total: 10000, status: 1,
         }] : [],
         permissions: { can_create: true, can_cancel: true },
       }) });
@@ -2032,10 +2032,10 @@ test("invoice creation still works on one device when the draft limit is reached
         header: {
           mahd: "HD000777", ngaylap: "2026-12-01T10:00:00", cash: 10000, status: 1,
           manv: "QL001", tennv: "Quản lý thử nghiệm", vaitro: "Quản lý",
-          maca: 10, soca: 1, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00",
+          maca: 10, soca: 6, ngaylam: "2026-12-01", tgmo: "07:00", tgdong: "12:00",
           makm: null, tenkm: null, discount_rate: 0,
         },
-        items: [{ masp: product.masp, tensp: product.tensp, dvt: product.dvt, price: 10000, quantity: 1, vat: 0 }],
+        items: [{ masp: product.masp, tensp: product.tensp, dvt: product.dvt, barcode: product.barcode, price: 10000, quantity: 1, vat: 0 }],
         permissions: { can_cancel: true },
       }) });
     }
@@ -2114,13 +2114,19 @@ test("invoice creation still works on one device when the draft limit is reached
   const previewWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
   expect(previewWidth).toBeGreaterThan(270);
   expect(previewWidth).toBeLessThan(290);
-  await expect(thermalReceipt.getByRole("heading", { name: "PHIẾU THANH TOÁN" })).toBeVisible();
-  await expect(thermalReceipt.locator(".receipt-items thead th")).toHaveText(["Món", "SL", "Đ.Giá", "CK", "T.Tiền"]);
-  await expect(thermalReceipt.locator(".receipt-items tbody tr")).toHaveCount(1);
+  await expect(thermalReceipt.getByRole("heading", { name: "NHÀ SÁCH LẠC VIỆT" })).toBeVisible();
+  await expect(thermalReceipt.getByRole("heading", { name: "PHIẾU TÍNH TIỀN" })).toBeVisible();
+  for (const text of ["82 Hùng Vương, Thành phố Huế", "3301042457", "nhasachlacviet.com.vn", "0931921628",
+    "Nhân viên: Quản lý thử nghiệm", "Số HĐ: HD000777", "Ca: 6", "01/12/2026", "10:00:00"]) {
+    await expect(thermalReceipt).toContainText(text);
+  }
+  await expect(thermalReceipt.locator(".receipt-items thead th")).toHaveText(["Mã hàng","Đơn giá","SL","Thành tiền"]);
+  await expect(thermalReceipt.locator(".receipt-items tbody")).toHaveCount(1);
   await expect(thermalReceipt.locator(".receipt-product-name strong")).toHaveText("Sách thử nghiệm");
-  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Thành tiền:");
+  await expect(thermalReceipt.locator(".receipt-items tbody tr").last().locator("td")).toHaveText(["8930000000001","10,000","1","10,000"]);
+  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Tiền hàng (1 sản phẩm):");
   await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Giảm giá:");
-  await expect(thermalReceipt.locator(".receipt-summary")).toContainText("Tổng cộng:");
+  await expect(thermalReceipt.locator(".receipt-summary .receipt-total td").last()).toHaveText("10,000");
   const previewFont = await thermalReceipt.evaluate(element => getComputedStyle(element).fontFamily);
   expect(previewFont).toContain("Tahoma");
 
@@ -2128,6 +2134,9 @@ test("invoice creation still works on one device when the draft limit is reached
   await expect(thermalReceipt).toBeVisible();
   await expect(detail).toBeHidden();
   await expect(preview.getByText("Tổng cộng:")).toBeVisible();
+  await expect(preview.getByRole("button",{name:"In hóa đơn"})).toBeHidden();
+  await expect(thermalReceipt.getByText("NHÀ SÁCH LẠC VIỆT")).toBeVisible();
+  expect(await thermalReceipt.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   const printWidth = await thermalReceipt.evaluate(element => element.getBoundingClientRect().width);
   expect(printWidth).toBeGreaterThan(270);
   expect(printWidth).toBeLessThan(290);

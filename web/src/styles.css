@@ -3362,263 +3362,6 @@ textarea:focus-visible {
   z-index: 80;
 }
 
-/* Thermal receipt: dedicated 80mm paper layout (74mm printable width). */
-.invoice-print-receipt {
-  display: none;
-}
-@page {
-  size: 80mm auto;
-  margin: 0;
-}
-@media print {
-  html,
-  body,
-  #root {
-    width: 80mm !important;
-    min-width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    background: #fff !important;
-  }
-
-  body * {
-    visibility: hidden !important;
-  }
-
-  /* Keep the backdrop in the print tree: hiding its display would also
-     suppress the receipt nested inside it. Hide only the on-screen detail modal. */
-  .invoice-print-backdrop {
-    display: block !important;
-    position: absolute !important;
-    inset: 0 auto auto 0 !important;
-    width: 80mm !important;
-    min-width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    background: #fff !important;
-    visibility: hidden !important;
-  }
-
-  .invoice-print-backdrop > .invoice-modal {
-    display: none !important;
-    visibility: hidden !important;
-  }
-
-  .invoice-print-backdrop > .invoice-print-receipt,
-  .invoice-print-backdrop > .invoice-print-receipt * {
-    visibility: visible !important;
-  }
-
-  .invoice-print-receipt,
-  .invoice-print-receipt * {
-    display: revert;
-    visibility: visible !important;
-    box-sizing: border-box;
-    color: #111 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
-  }
-
-  .invoice-print-receipt {
-    display: block !important;
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 74mm !important;
-    min-width: 74mm !important;
-    max-width: 74mm !important;
-    margin: 0 !important;
-    padding: 2mm 1.5mm 3mm !important;
-    border: 0 !important;
-    background: #fff !important;
-    color: #111 !important;
-    font-family: Arial, Helvetica, sans-serif !important;
-    font-size: 8.5pt !important;
-    font-weight: 400;
-    line-height: 1.28 !important;
-    overflow: visible !important;
-    break-inside: auto;
-    page-break-inside: auto;
-  }
-
-  .invoice-print-receipt .receipt-header {
-    display: block;
-    margin: 0 0 3mm;
-    text-align: center;
-  }
-
-  .invoice-print-receipt .receipt-header h1 {
-    margin: 0 0 1mm;
-    font-size: 11pt !important;
-    font-weight: 800;
-    line-height: 1.2;
-    text-align: center;
-  }
-
-  .invoice-print-receipt .receipt-header h2 {
-    margin: 0;
-    font-size: 10pt !important;
-    font-weight: 800;
-    line-height: 1.2;
-    text-align: center;
-  }
-
-  .invoice-print-receipt .receipt-meta {
-    display: block;
-    margin: 0;
-    font-size: 8pt !important;
-    line-height: 1.35;
-  }
-
-  .invoice-print-receipt .receipt-meta p,
-  .invoice-print-receipt .receipt-promotion,
-  .invoice-print-receipt .receipt-note {
-    display: block;
-    margin: 0 0 1mm;
-    font-size: inherit !important;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-  }
-
-  .invoice-print-receipt .receipt-divider {
-    display: block;
-    height: 0;
-    margin: 2mm 0;
-    border: 0;
-    border-top: .25mm dashed #333;
-  }
-
-  .invoice-print-receipt h3 {
-    display: block;
-    margin: 0 0 1mm;
-    font-size: 8.5pt !important;
-    font-weight: 800;
-    line-height: 1.25;
-  }
-
-  .invoice-print-receipt .receipt-items,
-  .invoice-print-receipt .receipt-summary {
-    display: table !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    table-layout: fixed !important;
-    border-collapse: collapse !important;
-    border-spacing: 0 !important;
-    font-size: 8pt !important;
-    line-height: 1.25;
-  }
-
-  .invoice-print-receipt .receipt-items tbody {
-    display: table-row-group !important;
-  }
-
-  .invoice-print-receipt .receipt-items tr,
-  .invoice-print-receipt .receipt-summary tr {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .invoice-print-receipt .receipt-items td,
-  .invoice-print-receipt .receipt-summary td {
-    display: table-cell !important;
-    min-width: 0 !important;
-    padding: 1mm 0 !important;
-    border: 0 !important;
-    vertical-align: top;
-    color: #111 !important;
-    white-space: normal !important;
-    overflow-wrap: anywhere;
-  }
-
-  .invoice-print-receipt .receipt-item-name td {
-    padding-top: 2mm !important;
-    padding-bottom: .5mm !important;
-  }
-
-  .invoice-print-receipt .receipt-item-name strong,
-  .invoice-print-receipt .receipt-item-name small {
-    display: block !important;
-    margin: 0 0 .5mm;
-    font-size: inherit !important;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-  }
-
-  .invoice-print-receipt .receipt-item-name strong {
-    font-size: 8.5pt !important;
-    font-weight: 800;
-  }
-
-  .invoice-print-receipt .receipt-item-name small {
-    font-size: 7.5pt !important;
-  }
-
-  .invoice-print-receipt .receipt-item-price td {
-    padding: .5mm 0 1.5mm !important;
-    border-bottom: .2mm dashed #999 !important;
-  }
-
-  .invoice-print-receipt .receipt-item-price td:first-child {
-    width: 68% !important;
-    text-align: left;
-  }
-
-  .invoice-print-receipt .receipt-amount,
-  .invoice-print-receipt .receipt-summary td:last-child {
-    width: 32% !important;
-    text-align: right !important;
-    white-space: nowrap !important;
-    overflow-wrap: normal !important;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .invoice-print-receipt .receipt-summary td:first-child {
-    width: 68% !important;
-    text-align: left !important;
-    padding-right: 2mm !important;
-  }
-
-  .invoice-print-receipt .receipt-total td {
-    padding-top: 2mm !important;
-    border-top: .3mm solid #111 !important;
-    font-size: 9pt !important;
-    font-weight: 800 !important;
-  }
-
-  .invoice-print-receipt .receipt-empty {
-    text-align: center;
-  }
-
-  .invoice-print-receipt .receipt-footer {
-    display: block !important;
-    margin-top: 3mm;
-    text-align: center;
-    line-height: 1.4;
-  }
-
-  .invoice-print-receipt .receipt-footer strong,
-  .invoice-print-receipt .receipt-footer span {
-    display: block !important;
-    margin: 0 0 .5mm;
-    font-size: 8.5pt !important;
-  }
-
-  .invoice-print-receipt .receipt-footer strong {
-    font-weight: 800;
-  }
-
-  .invoice-print-receipt * {
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-}
-
 /* Invoice preview window: screen presentation of the exact thermal receipt. */
 .invoice-preview-backdrop {
   z-index: 90;
@@ -3673,177 +3416,6 @@ textarea:focus-visible {
   background: #0E1725;
   overscroll-behavior: contain;
 }
-.invoice-preview-dialog .invoice-preview-paper {
-  display: block;
-  position: relative;
-  width: 74mm;
-  min-width: 0;
-  max-width: 100%;
-  margin: 0 auto;
-  padding: 2mm 1.5mm 3mm;
-  border: 0;
-  background: #fff;
-  color: #111;
-  box-shadow: 0 5px 22px rgba(0, 0, 0, .3);
-  box-sizing: border-box;
-  font-family: Arial, Helvetica, sans-serif;
-  font-size: 8.5pt;
-  font-weight: 400;
-  line-height: 1.28;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-header {
-  display: block;
-  margin: 0 0 3mm;
-  color: #111;
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-header h1 {
-  margin: 0 0 1mm;
-  color: #111;
-  font-size: 11pt;
-  font-weight: 800;
-  line-height: 1.2;
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-header h2 {
-  margin: 0;
-  color: #111;
-  font-size: 10pt;
-  font-weight: 800;
-  line-height: 1.2;
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-meta {
-  display: block;
-  margin: 0;
-  color: #111;
-  font-size: 8pt;
-  line-height: 1.35;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-meta p,
-.invoice-preview-dialog .invoice-preview-paper .receipt-promotion,
-.invoice-preview-dialog .invoice-preview-paper .receipt-note {
-  display: block;
-  margin: 0 0 1mm;
-  color: #111;
-  font-size: inherit;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-divider {
-  display: block;
-  height: 0;
-  margin: 2mm 0;
-  border: 0;
-  border-top: .25mm dashed #333;
-}
-.invoice-preview-dialog .invoice-preview-paper h3 {
-  display: block;
-  margin: 0 0 1mm;
-  color: #111;
-  font-size: 8.5pt;
-  font-weight: 800;
-  line-height: 1.25;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items,
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary {
-  display: table;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  border-spacing: 0;
-  color: #111;
-  font-size: 8pt;
-  line-height: 1.25;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items tbody {
-  display: table-row-group;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items tr,
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary tr {
-  break-inside: avoid;
-  page-break-inside: avoid;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items td,
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td {
-  display: table-cell;
-  min-width: 0;
-  padding: 1mm 0;
-  border: 0;
-  color: #111;
-  vertical-align: top;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-name td {
-  padding-top: 2mm;
-  padding-bottom: .5mm;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-name strong,
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-name small {
-  display: block;
-  margin: 0 0 .5mm;
-  color: #111;
-  font-size: inherit;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-name strong {
-  font-size: 8.5pt;
-  font-weight: 800;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-name small {
-  font-size: 7.5pt;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-price td {
-  padding: .5mm 0 1.5mm;
-  border-bottom: .2mm dashed #999;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-item-price td:first-child,
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td:first-child {
-  width: 68%;
-  text-align: left;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-amount,
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td:last-child {
-  width: 32%;
-  text-align: right;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  font-variant-numeric: tabular-nums;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td:first-child {
-  padding-right: 2mm;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-total td {
-  padding-top: 2mm;
-  border-top: .3mm solid #111;
-  color: #111;
-  font-size: 9pt;
-  font-weight: 800;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-empty {
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer {
-  display: block;
-  margin-top: 3mm;
-  color: #111;
-  text-align: center;
-  line-height: 1.4;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer strong,
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer span {
-  display: block;
-  margin: 0 0 .5mm;
-  color: #111;
-  font-size: 8.5pt;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer strong {
-  font-weight: 800;
-}
 .invoice-preview-actions {
   display: flex;
   flex: 0 0 auto;
@@ -3889,352 +3461,137 @@ textarea:focus-visible {
   }
 }
 
-/* Print only the paper inside the preview dialog, never its controls. */
+/* The same 74 mm of text is used for the preview and the 80 mm thermal roll. */
+.invoice-preview-paper {
+  box-sizing: border-box;
+  width: 74mm;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 3mm 1.5mm;
+  background: white;
+  color: black;
+  font: 9pt/1.38 Tahoma, Arial, "Liberation Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.invoice-preview-paper .receipt-header,
+.invoice-preview-paper .receipt-footer {
+  text-align: center;
+  break-inside: avoid;
+}
+.invoice-preview-paper .receipt-header h1 {
+  font-size: 13pt;
+  line-height: 1.2;
+  margin: 0 0 1mm;
+}
+.invoice-preview-paper .receipt-header h2 {
+  font-size: 11pt;
+  margin: 1.5mm 0;
+}
+.invoice-preview-paper .receipt-meta {
+  break-inside: avoid;
+  break-after: avoid;
+}
+.invoice-preview-paper .receipt-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 2mm;
+}
+.invoice-preview-paper table {
+  width: 100%;
+  min-width: 0;
+  margin: 1mm 0;
+  border-collapse: collapse;
+  border-top: .25mm dashed;
+  font: inherit;
+}
+.invoice-preview-paper th,
+.invoice-preview-paper td {
+  text-align: right;
+  padding: .35mm 0 .35mm .7mm;
+  vertical-align: top;
+}
+.invoice-preview-paper th:first-child,
+.invoice-preview-paper td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.invoice-preview-paper .receipt-items {
+  font-size: 8pt;
+}
+.invoice-preview-paper .receipt-items thead {
+  border-bottom: .25mm dotted;
+}
+.invoice-preview-paper .receipt-items th:nth-child(3),
+.invoice-preview-paper .receipt-items td:nth-child(3) {
+  width: 15%;
+  text-align: center;
+}
+.invoice-preview-paper .receipt-items .receipt-product-name {
+  padding-top: 1mm;
+  font-size: 9pt;
+}
+.invoice-preview-paper tbody {
+  break-inside: avoid;
+}
+.invoice-preview-paper .receipt-summary td:not(:first-child) {
+  white-space: nowrap;
+}
+.invoice-preview-paper .receipt-total td {
+  border-top: .25mm dotted;
+  font-size: 10pt;
+  font-weight: bold;
+  padding-top: 1mm;
+}
+.invoice-preview-paper .receipt-footer {
+  border-top: .25mm dashed;
+  padding-top: 1.5mm;
+  font-size: 8pt;
+}
+.invoice-preview-paper .receipt-footer strong {
+  display: block;
+  margin: .6mm 0;
+  font-size: 9pt;
+}
+
+/* The printer driver chooses roll length. Exclude the whole Admin app from
+   pagination while the receipt portal is open, including on long sales. */
+@page lac-viet {
+  margin: 0;
+}
 @media print {
-  .invoice-print-backdrop > .invoice-preview-dialog,
-  .invoice-print-backdrop > .invoice-preview-dialog .invoice-preview-scroll,
-  .invoice-print-backdrop > .invoice-preview-dialog .invoice-preview-paper,
-  .invoice-print-backdrop > .invoice-preview-dialog .invoice-preview-paper * {
-    visibility: visible !important;
+  body:has(> .invoice-preview-backdrop) {
+    page: lac-viet;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+    background: white;
   }
-  .invoice-print-backdrop > .invoice-preview-dialog {
-    display: block !important;
-    position: static !important;
-    width: 80mm !important;
-    min-width: 80mm !important;
-    max-width: 80mm !important;
-    max-height: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    border: 0 !important;
-    border-radius: 0 !important;
-    background: #fff !important;
-    box-shadow: none !important;
-  }
+  body:has(> .invoice-preview-backdrop) > :not(.invoice-preview-backdrop),
   .invoice-preview-dialog > .invoice-preview-header,
   .invoice-preview-dialog > .invoice-preview-actions {
     display: none !important;
-    visibility: hidden !important;
   }
-  .invoice-preview-dialog > .invoice-preview-scroll {
-    display: block !important;
-    width: 80mm !important;
-    min-width: 80mm !important;
-    max-width: 80mm !important;
-    height: auto !important;
-    max-height: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    background: #fff !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper {
-    display: block !important;
-    position: relative !important;
-    top: auto !important;
-    left: auto !important;
-    width: 74mm !important;
-    min-width: 74mm !important;
-    max-width: 74mm !important;
-    margin: 0 !important;
-    padding: 2mm 1.5mm 3mm !important;
-    border: 0 !important;
-    background: #fff !important;
-    color: #111 !important;
-    box-shadow: none !important;
+  body > .invoice-preview-backdrop,
+  .invoice-preview-backdrop .invoice-preview-dialog,
+  .invoice-preview-dialog .invoice-preview-scroll {
+    position: static;
+    display: block;
+    width: 80mm;
+    max-width: 100%;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: white;
   }
 }
-
-/* POS receipt typography and five-column thermal-ticket layout.
-   Keep this after the legacy receipt declarations to avoid mixed font styles. */
-.invoice-preview-paper,
-.invoice-preview-paper * {
-  font-family: Tahoma, Arial, "Liberation Sans", sans-serif !important;
-  font-kerning: none;
-  font-variant-ligatures: none;
-  text-transform: none;
-}
-.invoice-preview-dialog .invoice-preview-paper {
-  width: 74mm;
-  font-family: Tahoma, Arial, "Liberation Sans", sans-serif;
-  font-size: 8.5pt;
-  line-height: 1.28;
-  color: #111;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-header {
-  margin: 0 0 2.2mm;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-header h1 {
-  margin: 0 0 1mm;
-  font-family: Tahoma, Arial, sans-serif;
-  font-size: 16pt;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -.2px;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-header h2 {
-  margin: 1.2mm 0 1.5mm;
-  font-size: 10.5pt;
-  font-weight: 800;
-  line-height: 1.2;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-meta {
-  margin-bottom: 2mm;
-  font-family: Tahoma, Arial, sans-serif;
-  font-size: 8pt;
-  line-height: 1.35;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-meta-line {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 2mm;
-  margin-bottom: .8mm;
-  white-space: nowrap;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-meta-line span:last-child {
-  text-align: right;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-meta p {
-  margin: .5mm 0;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-vat-note {
-  margin-top: 1mm;
-  font-size: 7.2pt;
-  font-style: italic;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  table-layout: fixed;
-  border: .25mm solid #222;
-  border-collapse: collapse;
-  border-spacing: 0;
-  font-size: 7.7pt;
-  line-height: 1.24;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items th,
-.invoice-preview-dialog .invoice-preview-paper .receipt-items td {
-  border: .2mm dotted #444;
-  padding: 1.4mm .65mm;
-  vertical-align: middle;
-  color: #111;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items thead {
-  display: table-header-group;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items thead th {
-  background: #fff;
-  font-size: 7.8pt;
-  font-weight: 700;
-  text-align: center;
-  white-space: nowrap;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items tbody tr {
-  break-inside: avoid;
-  page-break-inside: avoid;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-items td.receipt-product-name {
-  text-align: left;
-  overflow-wrap: anywhere;
-  word-break: normal;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-product-name strong {
-  display: block;
-  margin: 0;
-  font-size: 8pt;
-  font-weight: 600;
-  line-height: 1.24;
-  overflow-wrap: anywhere;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-product-name small {
-  display: block;
-  margin-top: .6mm;
-  color: #333;
-  font-size: 6.8pt;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-number {
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-number:nth-child(2) {
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-amount {
-  font-weight: 600;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-empty {
-  padding: 3mm 1mm;
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
-  align-items: start;
-  gap: 1.5mm;
-  margin-top: 2mm;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-date {
-  min-width: 0;
-  padding-top: 1mm;
-  font-size: 7.7pt;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  table-layout: fixed;
-  border: 0;
-  border-collapse: collapse;
-  font-size: 8pt;
-  line-height: 1.22;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td {
-  border: 0;
-  padding: .45mm 0;
-  color: #111;
-  vertical-align: top;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td:first-child {
-  width: 62%;
-  padding-right: 1mm;
-  text-align: right;
-  white-space: normal;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary td:last-child {
-  width: 38%;
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-summary .receipt-total td {
-  border-top: .3mm solid #222;
-  padding-top: 1.2mm;
-  font-size: 8.8pt;
-  font-weight: 800;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer {
-  margin-top: 4mm;
-  text-align: center;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer strong {
-  display: block;
-  margin-bottom: 2mm;
-  font-size: 10pt;
-  font-style: italic;
-  font-weight: 500;
-}
-.invoice-preview-dialog .invoice-preview-paper .receipt-footer span {
-  display: block;
-  padding: 1.2mm 1mm;
-  border: .25mm solid #222;
-  border-radius: 1mm;
-  font-size: 8pt;
-  font-style: italic;
-  font-weight: 700;
-  text-align: center;
-}
-
-/* Mirror exactly the preview typography and grid on the physical 80mm roll. */
-@media print {
-  .invoice-preview-dialog .invoice-preview-paper,
-  .invoice-preview-dialog .invoice-preview-paper * {
-    font-family: Tahoma, Arial, "Liberation Sans", sans-serif !important;
-    font-kerning: none !important;
-    font-variant-ligatures: none !important;
-    color: #111 !important;
-    text-transform: none !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-header h1 {
-    font-size: 16pt !important;
-    font-weight: 700 !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-header h2 {
-    font-size: 10.5pt !important;
-    font-weight: 800 !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-items {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    table-layout: fixed !important;
-    border: .25mm solid #222 !important;
-    border-collapse: collapse !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-items th,
-  .invoice-preview-dialog .invoice-preview-paper .receipt-items td {
-    border: .2mm dotted #444 !important;
-    padding: 1.4mm .65mm !important;
-    color: #111 !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-items thead {
-    display: table-header-group !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-items thead th {
-    font-size: 7.8pt !important;
-    font-weight: 700 !important;
-    text-align: center !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-product-name strong {
-    font-size: 8pt !important;
-    font-weight: 600 !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-product-name small {
-    font-size: 6.8pt !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-number {
-    text-align: right !important;
-    white-space: nowrap !important;
-    font-size: 7.7pt !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-number:nth-child(2) {
-    text-align: center !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-footer-grid {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) !important;
-    gap: 1.5mm !important;
-    margin-top: 2mm !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-date {
-    font-size: 7.7pt !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-summary {
-    width: 100% !important;
-    min-width: 0 !important;
-    border: 0 !important;
-    font-size: 8pt !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-summary td {
-    border: 0 !important;
-    padding: .45mm 0 !important;
-    font-size: 8pt !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-summary .receipt-total td {
-    border-top: .3mm solid #222 !important;
-    font-size: 8.8pt !important;
-    font-weight: 800 !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-footer strong {
-    font-size: 10pt !important;
-    font-style: italic !important;
-  }
-  .invoice-preview-dialog .invoice-preview-paper .receipt-footer span {
-    border: .25mm solid #222 !important;
-    font-size: 8pt !important;
-    font-style: italic !important;
-    font-weight: 700 !important;
-  }
-}
-
-
 
 /* Staff screens use the same palette and type as the shop. */
 :root {
