@@ -2525,7 +2525,7 @@ END;
 GO
 
 CREATE OR ALTER PROCEDURE dbo.sp_TaoCa
-    @SOCA INT,
+    @SOCA INT = NULL, -- Giữ tương thích với máy cũ. SQL Server luôn cấp lại số ca.
     @TGMO TIME(7),
     @TGDONG TIME(7),
     @NGAYLAM DATE,
@@ -2553,23 +2553,19 @@ BEGIN
                 THROW 52201, N'Chỉ Quản lý hoặc Admin được tạo ca làm việc.', 1;
         END;
 
-        IF @SOCA IS NULL OR @SOCA <= 0 OR @TGMO IS NULL OR @TGDONG IS NULL
+        IF @TGMO IS NULL OR @TGDONG IS NULL
            OR @NGAYLAM IS NULL OR @TMDAUCA IS NULL OR @TMDAUCA < 0
            OR @TGMO = @TGDONG
             THROW 52202, N'Thông tin ca làm việc không hợp lệ; giờ bắt đầu và kết thúc không được trùng nhau.', 1;
 
-        IF @SOCA NOT IN (1, 2, 3)
-            THROW 52204, N'Chỉ được tạo ca 1, ca 2 hoặc ca 3.', 1;
-
-        IF EXISTS (
-            SELECT 1 FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
-            WHERE NGAYLAM = @NGAYLAM AND SOCA = @SOCA
-        )
-            THROW 52203, N'Số ca đã tồn tại trong ngày đã chọn.', 1;
+        -- Giữ khóa khoảng trên (NGAYLAM, SOCA) đến khi ghi xong, kể cả ngày chưa có ca.
+        SELECT @SOCA = ISNULL(MAX(SOCA), 0) + 1
+        FROM dbo.CA_LAM_VIEC WITH (UPDLOCK, HOLDLOCK)
+        WHERE NGAYLAM = @NGAYLAM;
 
         INSERT INTO dbo.CA_LAM_VIEC
             (SOCA, TGMO, TGDONG, NGAYLAM, TMDAUCA, TMCUOICA)
-        OUTPUT INSERTED.MACA
+        OUTPUT INSERTED.MACA, INSERTED.SOCA
         VALUES (@SOCA, @TGMO, @TGDONG, @NGAYLAM, @TMDAUCA, NULL);
 
         COMMIT TRANSACTION;

@@ -141,6 +141,24 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             f"EXECUTE AS {principal}",
         )
 
+    def test_shift_numbers_are_serialized_per_day(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+        from core.ca_lam_viec.repository import CaLamViecRepository
+        from core.ca_lam_viec.service import CaLamViecService
+
+        def create(day):
+            with closing(connect("CSDLQLNHASACH", user="admin", password=self.admin_password,
+                                 autocommit=False)) as db:
+                service = CaLamViecService(CaLamViecRepository(db))
+                return service.create_shift(dict(ngaylam=day, tgmo="21:30", tgdong="05:30", tmdauca="0"),
+                                            is_manager=True)["soca"]
+
+        with ThreadPoolExecutor(4) as pool:
+            self.assertCountEqual(pool.map(create, ["2099-11-20"] * 6), range(1, 7))
+        self.assertEqual(create("2099-11-21"), 1)
+        self.assertEqual(CaLamViecRepository(self.database).next_shift_number("2099-11-20"), 7)
+
     def test_verified_backup_restores_data_and_service_role_in_isolation(self):
         """Run the PowerShell scripts' SQL batches in the disposable SQL Server container."""
         from contextlib import closing

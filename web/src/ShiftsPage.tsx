@@ -43,12 +43,6 @@ const periods: Array<{ value: ShiftPeriod; label: string }> = [
   { value: "all", label: "Toàn bộ" },
   { value: "custom", label: "Tùy chỉnh" },
 ];
-const shiftTimes: Record<number, { start: string; end: string }> = {
-  1: { start: "07:00", end: "12:00" },
-  2: { start: "12:00", end: "17:00" },
-  3: { start: "17:00", end: "22:00" },
-};
-
 function localDate(value: Date): string {
   return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
 }
@@ -106,13 +100,22 @@ function ShiftStatus({ value }: { value: string }) {
 }
 
 function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
-  const [shiftNumber, setShiftNumber] = useState("1");
+  const [next, setNext] = useState<number | null>(null);
   const [workDate, setWorkDate] = useState(localDate(new Date()));
-  const [startTime, setStartTime] = useState(shiftTimes[1].start);
-  const [endTime, setEndTime] = useState(shiftTimes[1].end);
+  const [startTime, setStartTime] = useState("07:00");
+  const [endTime, setEndTime] = useState("12:00");
   const [openingCash, setOpeningCash] = useState("0");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    setNext(null);
+    if (!workDate) return;
+    const controller = new AbortController();
+    void apiRequest<{soca: number}>("/api/v1/shifts/manager/next?work_date=" + workDate, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setNext(result.soca); })
+      .catch(() => { /* The server still assigns the number when saving. */ });
+    return () => controller.abort();
+  }, [workDate]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cash = Number(openingCash);
@@ -125,35 +128,26 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
     }
     setSaving(true); setError("");
     try {
-      const result = await apiRequest<{ maca: number }>("/api/v1/shifts/manager", {
+      const result = await apiRequest<{ maca: number; soca: number }>("/api/v1/shifts/manager", {
         method: "POST",
         body: JSON.stringify({
-          shift_number: Number(shiftNumber), work_date: workDate,
+          work_date: workDate,
           opening_cash: cash.toFixed(2), start_time: startTime, end_time: endTime,
         }),
       });
-      onSaved("Đã tạo ca " + shiftNumber + " ngày " + formatDate(workDate) + " (mã ca " + result.maca + ").");
+      onSaved("Đã tạo ca " + result.soca + " ngày " + formatDate(workDate) + " (mã ca " + result.maca + ").");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể tạo ca làm việc.");
     } finally { setSaving(false); }
   }
   return <Modal title="Tạo ca làm việc" onClose={onClose}>
     <form className="business-form" onSubmit={submit}>
-      <label>Số ca *
-        <select value={shiftNumber} onChange={event => {
-          const next = Number(event.target.value);
-          setShiftNumber(event.target.value);
-          setStartTime(shiftTimes[next].start);
-          setEndTime(shiftTimes[next].end);
-        }}>
-          <option value="1">Ca 1</option>
-          <option value="2">Ca 2</option>
-          <option value="3">Ca 3</option>
-        </select>
-      </label>
       <label>Ngày làm *
         <input type="date" min={localDate(new Date())} value={workDate} onChange={event => setWorkDate(event.target.value)}/>
       </label>
+      <div className="inline-notice" aria-live="polite">
+        {next ? "Dự kiến ca " + next : "Tự động đánh số khi lưu"} · Mỗi ngày bắt đầu từ ca 1.
+      </div>
       <label>Giờ bắt đầu *
         <input type="time" required value={startTime} onChange={event => setStartTime(event.target.value)}/>
       </label>
@@ -163,7 +157,7 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
       <label>Tiền đầu ca (VNĐ) *
         <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
       </label>
-      <p className="muted">Mỗi ngày chỉ có một ca theo từng số ca. Có thể tùy chỉnh giờ cho ngày đã chọn và hỗ trợ ca qua đêm.</p>
+      <p className="muted">Số ca được xác nhận khi lưu. Giờ kết thúc sớm hơn giờ bắt đầu được tính sang hôm sau.</p>
       <ErrorText message={error}/>
       <div className="modal-actions">
         <button type="button" className="secondary-button" onClick={onClose}>Hủy</button>

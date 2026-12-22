@@ -72,7 +72,7 @@ class FakeShiftService:
 
     def create_shift(self, data, is_manager=False):
         self.created = (data, is_manager)
-        return 10
+        return {"maca": 10, "soca": 6}
 
     def get_shift_detail(self, shift_id):
         if shift_id != 10:
@@ -180,25 +180,25 @@ class ShiftRouteTests(unittest.TestCase):
         self.assertEqual(detail["item"]["maca"], 10)
         self.assertEqual(roster["items"][0]["manv"], "NV001")
 
-    def test_manager_can_create_only_fixed_shift_numbers_and_schedule_is_owned_by_service(self):
+    def test_manager_receives_server_assigned_shift_number(self):
         service = FakeShiftService()
         manager = make_context("NV003", "Quản lý")
         payload = shifts.ShiftCreate(
-            shift_number=2,
+            start_time=time(12), end_time=time(17),
             work_date=date(2026, 12, 2),
             opening_cash=Decimal("500000.00"),
         )
         with patch.object(shifts, "_service", return_value=service):
             result = shifts.create_shift(payload, manager)
-        self.assertEqual(result, {"created": True, "maca": 10})
+        self.assertEqual(result, {"created": True, "maca": 10, "soca": 6})
         self.assertTrue(service.created[1])
-        self.assertEqual(service.created[0]["soca"], 2)
+        self.assertNotIn("soca", service.created[0])
         self.assertEqual(service.created[0]["ngaylam"], "2026-12-02")
         self.assertEqual(service.created[0]["tmdauca"], Decimal("500000.00"))
 
         with self.assertRaises(ValidationError):
             shifts.ShiftCreate(
-                shift_number=4,
+                shift_number=4, start_time=time(12), end_time=time(17),
                 work_date=date(2026, 12, 2),
                 opening_cash=Decimal("0"),
             )
@@ -207,7 +207,6 @@ class ShiftRouteTests(unittest.TestCase):
         service = FakeShiftService()
         manager = make_context("NV003", "Quản lý")
         payload = shifts.ShiftCreate(
-            shift_number=3,
             work_date=date(2026, 12, 2),
             opening_cash=Decimal("0"),
             start_time=time(21, 30),
@@ -215,7 +214,7 @@ class ShiftRouteTests(unittest.TestCase):
         )
         with patch.object(shifts, "_service", return_value=service):
             result = shifts.create_shift(payload, manager)
-        self.assertEqual(result, {"created": True, "maca": 10})
+        self.assertEqual(result, {"created": True, "maca": 10, "soca": 6})
         self.assertEqual(service.created[0]["tgmo"], "21:30:00")
         self.assertEqual(service.created[0]["tgdong"], "05:30:00")
 

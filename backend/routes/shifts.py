@@ -24,11 +24,10 @@ ShiftPeriod = Literal[
 
 class ShiftCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    shift_number: int = Field(strict=True, ge=1, le=3)
     work_date: date
     opening_cash: Decimal = Field(ge=0, max_digits=15, decimal_places=2)
-    start_time: time | None = None
-    end_time: time | None = None
+    start_time: time
+    end_time: time
 
 
 class ClosingCashWrite(BaseModel):
@@ -229,6 +228,12 @@ def manager_shift_history(
         raise service_error(exc) from exc
 
 
+@router.get("/manager/next")
+def next_shift_number(work_date: date, context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_manager(context)
+    return {"soca": _service(context).next_shift_number(work_date)}
+
+
 @router.post("/manager", status_code=201)
 def create_shift(
     payload: ShiftCreate,
@@ -236,20 +241,19 @@ def create_shift(
 ):
     _require_manager(context)
     try:
-        shift_id = _service(context).create_shift({
-            "soca": payload.shift_number,
+        created = _service(context).create_shift({
             "ngaylam": payload.work_date.isoformat(),
             "tmdauca": payload.opening_cash,
-            "tgmo": payload.start_time.isoformat() if payload.start_time else None,
-            "tgdong": payload.end_time.isoformat() if payload.end_time else None,
+            "tgmo": payload.start_time.isoformat(),
+            "tgdong": payload.end_time.isoformat(),
         }, is_manager=True)
-        return {"created": True, "maca": shift_id}
+        return {"created": True, **created}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("Không thể tạo ca số %s ngày %s", payload.shift_number, payload.work_date)
+        logger.exception("Không thể tạo ca ngày %s", payload.work_date)
         raise service_error(exc) from exc
 
 

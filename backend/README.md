@@ -83,7 +83,8 @@ Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token
 | GET | `/api/v1/shifts/manager/summary` | Tổng quan ca đang diễn ra và số nhân viên (Quản lý/Admin) |
 | GET | `/api/v1/shifts/manager/current` | Danh sách ca đang diễn ra |
 | GET | `/api/v1/shifts/manager/history` | Lọc lịch sử ca theo thời gian/từ khóa |
-| POST | `/api/v1/shifts/manager` | Tạo ca 1/2/3 theo giờ mặc định; Quản lý có thể tùy chỉnh giờ, kể cả ca qua đêm |
+| GET | `/api/v1/shifts/manager/next?work_date=YYYY-MM-DD` | Xem trước số ca tiếp theo của ngày |
+| POST | `/api/v1/shifts/manager` | Quản lý nhập ngày, giờ bắt đầu, giờ kết thúc và tiền đầu ca. SQL Server cấp số lớn nhất trong ngày cộng 1, kể cả ca qua đêm. |
 | GET | `/api/v1/shifts/manager/{shift_id}` | Chi tiết ca |
 | GET | `/api/v1/shifts/manager/{shift_id}/roster` | Danh sách nhân viên đăng ký trong ca |
 | DELETE | `/api/v1/shifts/manager/{shift_id}` | Xóa ca chưa bắt đầu và chưa có hóa đơn (Quản lý/Admin) |

@@ -123,36 +123,40 @@ class CaLamViecRepository:
         finally:
             cursor.close()
 
+    def next_shift_number(self, work_date):
+        """Only a preview. sp_TaoCa allocates the number under a date-range lock."""
+        return self._fetch_one("""
+            SELECT ISNULL(MAX(SOCA), 0) + 1 FROM dbo.vw_ThongTinCaLamViec WHERE NGAYLAM = ?;
+        """, (work_date,))[0]
+
     def create_shift(self, values):
-        """Gọi Stored Procedure tạo ca và nhận MACA từ SQL Server."""
+        """Gọi Stored Procedure tạo ca và nhận MACA, SOCA từ SQL Server."""
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
-                DECLARE @ShiftNumber INT = ?;
                 DECLARE @OpenTime TIME(7) = ?;
                 DECLARE @CloseTime TIME(7) = ?;
                 DECLARE @WorkDate DATE = ?;
                 DECLARE @OpeningCash DECIMAL(15,2) = ?;
                 DECLARE @EmployeeCode VARCHAR(20) = ?;
                 EXEC dbo.sp_TaoCa
-                    @SOCA = @ShiftNumber,
                     @TGMO = @OpenTime,
                     @TGDONG = @CloseTime,
                     @NGAYLAM = @WorkDate,
                     @TMDAUCA = @OpeningCash,
                     @MANV = @EmployeeCode;
             """,
-                values["soca"], values["tgmo"], values["tgdong"],
+                values["tgmo"], values["tgdong"],
                 values["ngaylam"], values["tmdauca"],
                 str(getattr(self.connection_source, "username", "") or "").strip(),
             )
             row = cursor.fetchone()
             if row is None:
                 raise RuntimeError("Stored Procedure không trả về mã ca vừa tạo.")
-            shift_id = int(row[0])
+            created = {"maca": int(row[0]), "soca": int(row[1])}
             conn.commit()
-            return shift_id
+            return created
         except Exception:
             conn.rollback()
             raise

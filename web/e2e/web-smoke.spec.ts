@@ -2269,6 +2269,9 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await page.route("**/api/v1/shifts/manager**", async route => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname === "/api/v1/shifts/manager/next") {
+      return route.fulfill({json: {soca: url.searchParams.get("work_date")==="2099-01-02" ? 1 : 5}});
+    }
     if (url.pathname === "/api/v1/shifts/manager/summary") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         server_time: "2026-12-01T10:00:00", active_shifts: 0, active_employees: 0, today_shifts: 0,
@@ -2282,7 +2285,7 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
     }
     if (url.pathname === "/api/v1/shifts/manager" && request.method() === "POST") {
       submitted = request.postDataJSON() as Record<string, unknown>;
-      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ maca: 78 }) });
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ maca: 78, soca: 6 }) });
     }
     return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({
       detail: "Unexpected shift API: " + request.method() + " " + url.pathname,
@@ -2293,20 +2296,25 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await page.getByRole("button", { name: "Ca làm việc" }).click();
   await page.getByRole("button", { name: "Thêm ca" }).click();
   const dialog = page.getByRole("dialog", { name: "Tạo ca làm việc" });
-  await dialog.getByLabel("Số ca *").selectOption("3");
-  await expect(dialog.getByLabel("Giờ bắt đầu *")).toHaveValue("17:00");
+  await expect(dialog.getByRole("combobox")).toHaveCount(0);
+  await expect(dialog).toContainText("Dự kiến ca 5");
+  await dialog.getByLabel("Ngày làm *").fill("2099-01-02");
+  await expect(dialog).toContainText("Dự kiến ca 1");
+  await dialog.getByLabel("Ngày làm *").fill("2099-01-03");
+  await expect(dialog).toContainText("Dự kiến ca 5");
   await dialog.getByLabel("Giờ bắt đầu *").fill("21:30");
   await dialog.getByLabel("Giờ kết thúc *").fill("05:30");
   await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
   await dialog.getByRole("button", { name: "Tạo ca" }).click();
 
-  await expect(page.getByText(/Đã tạo ca 3 ngày/)).toBeVisible();
+  await expect(page.getByText(/Đã tạo ca 6 ngày/)).toBeVisible();
   expect(submitted).toMatchObject({
-    shift_number: 3,
+    work_date: "2099-01-03",
     opening_cash: "20.00",
     start_time: "21:30",
     end_time: "05:30",
   });
+  expect(submitted).not.toHaveProperty("shift_number");
   expect(submitted?.work_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 

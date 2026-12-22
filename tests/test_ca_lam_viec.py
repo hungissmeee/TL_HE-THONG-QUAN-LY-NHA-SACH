@@ -154,9 +154,9 @@ class ShiftServiceTests(unittest.TestCase):
         self.repository = FakeShiftRepository()
         self.service = CaLamViecService(self.repository)
 
-    def test_create_shift_uses_fixed_schedule_and_decimal_cash(self):
+    def test_create_shift_uses_selected_hours_and_decimal_cash(self):
         shift_id = self.service.create_shift({
-            "soca": 2, "ngaylam": "2026-11-28", "tmdauca": "500000"
+            "ngaylam": "2026-11-28", "tmdauca": "500000", "tgmo": "12:00", "tgdong": "17:00"
         }, is_manager=True)
         self.assertEqual(shift_id, 12)
         self.assertEqual(self.repository.created["tgmo"], "12:00:00")
@@ -181,11 +181,11 @@ class ShiftServiceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.service.create_shift(data, is_manager=True)
 
-    def test_create_shift_rejects_unknown_shift_number(self):
-        with self.assertRaisesRegex(ValueError, "ca 1"):
-            self.service.create_shift({
-                "soca": 4, "ngaylam": "2026-11-28", "tmdauca": "0"
-            }, is_manager=True)
+    def test_create_shift_leaves_numbering_to_sql(self):
+        self.service.create_shift({
+            "soca": 17, "ngaylam": "2026-11-28", "tgmo": "05:00", "tgdong": "07:00", "tmdauca": "0"
+        }, is_manager=True)
+        self.assertNotIn("soca", self.repository.created)
 
     def test_create_shift_rejects_invalid_date(self):
         with self.assertRaisesRegex(ValueError, "Ngày làm"):

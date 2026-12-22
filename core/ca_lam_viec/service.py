@@ -1,17 +1,12 @@
 """Service nghiệp vụ ca làm việc."""
 
+from datetime import date, time
 from decimal import Decimal, InvalidOperation
 
 from core.ca_lam_viec.repository import CaLamViecRepository
 
 
 class CaLamViecService:
-    SHIFT_SCHEDULE = {
-        1: ("07:00:00", "12:00:00"),
-        2: ("12:00:00", "17:00:00"),
-        3: ("17:00:00", "22:00:00"),
-    }
-
     def __init__(self, repository):
         if not isinstance(repository, CaLamViecRepository):
             raise TypeError("repository phải là CaLamViecRepository.")
@@ -36,45 +31,32 @@ class CaLamViecService:
         value = self.parse_cash(amount, "tiền cuối ca")
         return self.repository.record_closing_cash(shift_id, username, value)
 
+    def next_shift_number(self, work_date):
+        return self.repository.next_shift_number(work_date)
+
     def create_shift(self, data, is_manager=False):
         if not is_manager:
             raise PermissionError("Chỉ Quản lý/Admin mới được tạo ca làm việc.")
         data = dict(data or {})
-        try:
-            shift_number = int(data.get("soca"))
-        except (TypeError, ValueError):
-            raise ValueError("Số ca không hợp lệ.")
-        if shift_number not in self.SHIFT_SCHEDULE:
-            raise ValueError("Chỉ được tạo ca 1, ca 2 hoặc ca 3.")
         date_value = str(data.get("ngaylam") or "").strip()
         try:
-            from datetime import date
             parsed_date = date.fromisoformat(date_value)
         except (TypeError, ValueError):
             raise ValueError("Ngày làm không hợp lệ.")
-        start, end = self.SHIFT_SCHEDULE[shift_number]
-        provided_start = data.get("tgmo")
-        provided_end = data.get("tgdong")
-        if (provided_start is None) != (provided_end is None):
-            raise ValueError("Phải cung cấp cả giờ bắt đầu và giờ kết thúc của ca.")
-        if provided_start is not None:
-            from datetime import time as time_type
-            try:
-                parsed_start = time_type.fromisoformat(str(provided_start))
-                parsed_end = time_type.fromisoformat(str(provided_end))
-            except (TypeError, ValueError):
-                raise ValueError("Giờ bắt đầu hoặc giờ kết thúc không hợp lệ.")
-            if parsed_start.tzinfo is not None or parsed_end.tzinfo is not None:
-                raise ValueError("Giờ ca không được chứa múi giờ.")
-            if parsed_start == parsed_end:
-                raise ValueError("Giờ bắt đầu và giờ kết thúc không được trùng nhau.")
-            start, end = parsed_start.isoformat(), parsed_end.isoformat()
+        try:
+            start = time.fromisoformat(str(data.get("tgmo")))
+            end = time.fromisoformat(str(data.get("tgdong")))
+        except (TypeError, ValueError):
+            raise ValueError("Giờ bắt đầu hoặc giờ kết thúc không hợp lệ.")
+        if start.tzinfo is not None or end.tzinfo is not None:
+            raise ValueError("Giờ ca không được chứa múi giờ.")
+        if start == end:
+            raise ValueError("Giờ bắt đầu và giờ kết thúc không được trùng nhau.")
         opening_cash = self.parse_cash(data.get("tmdauca"), "tiền đầu ca")
         return self.repository.create_shift({
-            "soca": shift_number,
             "ngaylam": parsed_date.isoformat(),
-            "tgmo": start,
-            "tgdong": end,
+            "tgmo": start.isoformat(),
+            "tgdong": end.isoformat(),
             "tmdauca": opening_cash,
         })
 
