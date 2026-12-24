@@ -1512,7 +1512,8 @@ test("the shop only searches on submit and uses a separate results page",async({
     return route.fallback();
   });
   await page.goto("/");
-  await expect(page.locator(".shop-nav a")).toHaveText(["Trang chủ","Sách","Sản phẩm khác","Bình chọn"]);
+  await expect(page.locator(".shop-nav a")).toHaveText(["Trang chủ","Sách","Sản phẩm khác","Flash Sale","Bình chọn"]);
+  await expect(page.locator(".shop-nav").getByRole("link",{name:"Flash Sale"})).toHaveAttribute("href","/?flash_only=1#store-products");
   await expect(page.locator(".shop-header-actions a")).toHaveCount(3);
   await expect(page.getByRole("link",{name:product.name})).toBeVisible();
   const field=page.getByRole("searchbox",{name:"Tìm kiếm sản phẩm"});

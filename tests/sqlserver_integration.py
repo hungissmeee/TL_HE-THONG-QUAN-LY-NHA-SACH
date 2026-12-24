@@ -260,7 +260,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(notify(ref, vnp_ResponseCode="24", vnp_TransactionStatus="02"), "00")
                 self.assertEqual(repo.payments(ref)[0]["status"], "THAT_BAI")
             else:
-                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=SYSUTCDATETIME() WHERE THAM_CHIEU=?", ref)
+                # DATETIME2(3) can round the current timestamp up. Use an unambiguously expired hold.
+                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=DATEADD(SECOND,-1,SYSUTCDATETIME()) WHERE THAM_CHIEU=?", ref)
                 self.assertEqual(repo.payments(ref)[0]["status"], "HET_HAN")
             self.assertEqual(inventory(), (1, 1, 2))
             self.assertEqual(notify(ref, vnp_TransactionNo=str(i+100)), "00")
