@@ -27,7 +27,7 @@ type Product = Flash & {
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
   isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
-  category_name?:string|null; flash_ordered?:number; group_flash?:boolean; group_size?:number; max_price?:number|string;
+  category_name?:string|null; flash_sold?:number; group_flash?:boolean; group_size?:number; max_price?:number|string;
 };
 type Variant = Flash & Pick<Product,"name"|"product_code"|"url"|"price"|"stock_quantity"|"image_url"> & {is_book:boolean};
 
@@ -700,14 +700,14 @@ function FlashShelf({version}:{version:string}){
       <div ref={rail} className="flash-rail">
         {live.map(item=>{
           const image=imageSource(productImageUrl(item.product_code,item.image_url),version);
-          const ordered=item.flash_ordered??0;
-          const fill=100*ordered/(ordered+item.stock_quantity);
-          const progress=ordered>=item.stock_quantity?"Đang bán chạy":ordered?"Đã đặt "+ordered.toLocaleString("vi-VN"):"Đang mở bán";
+          const sold=item.flash_sold??0;
+          const fill=100*sold/(sold+item.stock_quantity);
+          const progress="Đã bán "+sold.toLocaleString("vi-VN");
           const end=dateTime(item.flash_end+"+07:00");
           const percent=offerPercent(item);
           return <a key={item.product_code} href={item.url} aria-label={item.name+" · Flash Sale"}
-            aria-description={money(item.price)+(percent?", giảm "+item.flash_rate+"%":"")+", đến "+end+". Đã đặt "+ordered}
-            title={item.name+" · Đã đặt "+ordered+" · Đến "+end}>
+            aria-description={money(item.price)+(percent?", giảm "+item.flash_rate+"%":"")+", đến "+end+". "+progress}
+            title={item.name+" · "+progress+" · Đến "+end}>
             <div className="flash-image">
               {item.product_type==="Sách"
                 ? <Cover book={{code:item.product_code,name:item.name,image}}/>
@@ -1771,8 +1771,8 @@ function StorefrontApp(){
       {page==="vote"&&<ShopBookVote api={api} loggedIn={Boolean(customer)}/>}
       {isCatalog&&<div className={page==="home"?"shop-home":"shop-results"}>
         {page==="home"&&!queryParams.get("type")&&!filters.flash_only&&<>
-        {ready&&<FlashShelf version={imageVersion}/>}
         <ShopHomeBanner api={api} ready={ready}/>
+        {ready&&<FlashShelf version={imageVersion}/>}
         <section className="shop-benefits">
           <div><Truck size={22}/><span><b>Giao hàng tận nơi</b><small>Nhận hàng tiện lợi</small></span></div>
           <div><CreditCard size={22}/><span><b>Thanh toán linh hoạt</b><small>COD hoặc VNPay</small></span></div>

@@ -16,17 +16,17 @@ _ACTIVE_HOLDS = """
 _OFFER = "LEFT JOIN dbo.vw_GiaKhuyenMaiShop F ON F.MASP=SP.MASP"
 _PRICE = "COALESCE(F.GIA,SP.GIABAN)"
 
-# Chỉ đếm số lượng đã xác nhận của đúng phiên bản và chương trình trên kệ Flash Sale.
-_FLASH_ORDERED = """
+# Chỉ đếm số lượng đã giao, đã thu tiền của đúng phiên bản và chương trình trên kệ Flash Sale.
+_FLASH_SOLD = """
     , (SELECT COALESCE(SUM(CONVERT(bigint, CT.SOLUONG)), 0)
        FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
        JOIN dbo.DON_HANG_ONLINE D ON D.MADH=CT.MADH
        WHERE CT.MAKM_SP=C.MAKM AND CT.MASP=C.MASP
-         AND D.TRANGTHAI IN ('DA_XAC_NHAN','DANG_CHUAN_BI','DANG_GIAO','DA_GIAO','DA_HOAN_TAT')
-         AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG','COD_CHO_THU','COD_DA_THU')
+         AND D.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT')
+         AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG','COD_DA_THU')
          AND NOT EXISTS (SELECT 1 FROM dbo.BIEN_BAN_TRA_ONLINE B WHERE B.MADH=D.MADH)
          AND NOT EXISTS (SELECT 1 FROM dbo.HOAN_TIEN_ONLINE H WHERE H.MADH=D.MADH)
-      ) AS SL_DA_DAT
+      ) AS SL_DA_BAN
 """
 
 
@@ -319,7 +319,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             {_GENRE_NAMES} AS THE_LOAI,
             DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT,
             C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH
-            {_FLASH_ORDERED if featured else ""}
+            {_FLASH_SOLD if featured else ""}
         FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
         {_PRODUCT_JOINS}
         {_CATEGORIES}
@@ -337,7 +337,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         ),
         "price": row[3],
         **_offer_fields(row, 20),
-        **({"flash_ordered": int(row[26])} if featured else {}),
+        **({"flash_sold": int(row[26])} if featured else {}),
         **({"group_flash": True} if len(row) > 25 and row[25] and row[24] != "flash" else {}),
         "vat": row[4],
         "stock_quantity": max(0, int(row[5])),

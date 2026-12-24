@@ -1921,7 +1921,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual((direct["price"],direct["offer_scope"],direct["original_price"]),(85000,"direct",100000))
             featured = [p for p in featured_flash_sale(shop)["items"] if p["product_code"].startswith("DEAL")]
             self.assertEqual([(p["product_code"],p["price"]) for p in featured], [("DEAL2",21250)])
-            self.assertEqual(featured[0]["flash_ordered"], 0)
+            self.assertEqual(featured[0]["flash_sold"], 0)
             visible = public_vouchers(shop.cursor(), {"DEAL1":(Decimal(85000),1)}, None)
             self.assertFalse(any(v["code"] in ("NEW15","NOW15") for v in visible))
         for code in ("NEW15","NOW15"):
@@ -1930,10 +1930,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
     def test_membership_and_flash_reports_exclude_returned_orders(self):
         from backend.storefront_catalog import list_products
 
-        def ordered(cursor):
+        def sold(cursor):
             result = list_products(cursor, keyword="MEM-SP", genre=None, product_type=None,
                                    sort="ending", offset=0, limit=12, flash_only=True, in_stock=True)
-            return result["items"][0]["flash_ordered"]
+            return result["items"][0]["flash_sold"]
 
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             c = db.cursor()
@@ -1961,10 +1961,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(row[2:7], ("Bạc",1,1000000,100,200))
             sales = "EXEC dbo.sp_BaoCaoFlashSale '20261202','20261202','MEM20'"
             self.assertEqual(c.execute(sales).fetchone()[3:], (2,1500000,300000,200000,1000000,"Flash Sale"))
-            c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_HUY' WHERE MADH='MEM-B'")
-            self.assertEqual(ordered(c), 2)
+            self.assertEqual(sold(c), 2)  # MEM-B chưa thu tiền
+            c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_HUY',TRANGTHAI_THANH_TOAN='COD_DA_THU' WHERE MADH='MEM-B'")
+            self.assertEqual(sold(c), 2)
             c.execute("INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('MEM-A','admin')")
-            self.assertEqual(ordered(c), 0)
+            self.assertEqual(sold(c), 0)
             self.assertIsNone(c.execute(sales).fetchone())
             row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 1,'MEM01'").fetchone()
             self.assertEqual(row[2:7], ("Đồng",0,0,0,100))

@@ -15,9 +15,9 @@ Khi cài mới, chỉ dùng `database/script.sql` rồi `database/sql_objects.sq
 Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi**. Cả hai hình thức đều chọn sản phẩm đang hiển thị trên Shop, nhập MAKM, tỷ lệ và thời gian bắt đầu, kết thúc theo giờ Việt Nam. Mặc định **Mọi tuổi tồn** cho phép chọn cả hàng mới, hàng chưa có lịch sử nhập và hàng lâu năm.
 
 - **Shop · Giảm trực tiếp trên sản phẩm** gắn nhãn **Tiết kiệm** trên ảnh, tính bằng giá gốc trừ giá mới. Trong danh mục, giá mới màu xanh nằm trên giá gốc gạch ngang và tỷ lệ giảm. Ở trang chi tiết, giỏ hàng và khi thanh toán, khách thấy giá gốc và giá mới mà không kèm tỷ lệ.
-- **Shop · Flash Sale tự động** đưa tối đa 12 nhóm sản phẩm còn hàng lên đầu trang chủ. Đồng hồ đếm ngược đến ưu đãi kết thúc gần nhất theo giờ Việt Nam. Từng sản phẩm có nhãn phần trăm ở góc ảnh và giá sau giảm màu đỏ. Khách bấm **Xem tất cả** để duyệt tiếp. Khu này kiểm tra lại mỗi phút và ẩn ưu đãi hết giờ.
+- **Shop · Flash Sale tự động** hiển thị tối đa 12 nhóm sản phẩm còn hàng ngay dưới banner trang chủ. Đồng hồ đếm ngược đến ưu đãi kết thúc gần nhất theo giờ Việt Nam. Từng sản phẩm có nhãn phần trăm ở góc ảnh và giá sau giảm màu đỏ. Khách bấm **Xem tất cả** để duyệt tiếp. Khu này kiểm tra lại mỗi phút và ẩn ưu đãi hết giờ.
 
-Thanh dưới giá Flash Sale thể hiện số lượng đã đặt chia cho tổng số đã đặt và còn có thể mua, tính riêng theo mã sản phẩm và chương trình. Hệ thống tính từ khi xác nhận đơn, loại đơn đã hủy, trả hàng hoặc hoàn tiền. Thanh hiển thị **Đang mở bán** khi chưa có đơn xác nhận, **Đã đặt** kèm số lượng khi có đơn và **Đang bán chạy** khi lượng đã đặt bằng hoặc lớn hơn lượng còn có thể mua.
+Thanh **Đã bán** dưới mỗi giá Flash Sale hiển thị số lượng sản phẩm đã giao và thu tiền theo đúng mã hàng và mã chương trình, kể cả khi số lượng bằng 0. Không tính đơn hủy, trả hàng hoặc hoàn tiền. Phần tô màu bằng số lượng đã bán chia cho tổng số đã bán và số còn có thể mua.
 
 Vẫn có thể tạo voucher theo mặt hàng, toàn đơn, phí giao hàng và các chương trình tại quầy như trước. Voucher theo mặt hàng cần khách chọn hoặc nhập mã. Giá giảm trực tiếp áp dụng tự động.
 

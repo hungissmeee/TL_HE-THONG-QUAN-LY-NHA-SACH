@@ -2717,7 +2717,7 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
 
 test("home highlights live Flash Sale separately from direct product discounts",async({page})=>{
   await mockApi(page);
-  const sale={...product,price:120000,original_price:150000,makm:"SALE20",flash_rate:20,flash_ordered:8,
+  const sale={...product,price:120000,original_price:150000,makm:"SALE20",flash_rate:20,flash_sold:8,
     flash_end:"2099-12-31T23:59:00",offer_scope:"flash",stock_quantity:5};
   const directOffer={...sale,...otherProduct,price:120000,offer_scope:"direct",makm:"KHO",stock_quantity:1};
   await page.route("**/api/v1/storefront/flash-sale",route=>route.fulfill({json:{items:[
@@ -2732,7 +2732,8 @@ test("home highlights live Flash Sale separately from direct product discounts",
   await expect(rail).toContainText("120.000");
   await expect(rail).toContainText("−20%");
   const card=page.getByRole("link",{name:otherProduct.name});
-  await expect(rail.locator(".flash-progress")).toHaveText("Đang bán chạy");
+  await expect(page.locator(".home-banner + .flash-shelf")).toBeVisible();
+  await expect(rail.locator(".flash-progress")).toHaveText("Đã bán 8");
   await expect(card.locator(".direct-saving")).toContainText("Tiết kiệm");
   await expect(card.locator(".direct-saving")).toContainText("30.000");
   await expect(card.locator("del")).toContainText("150.000");
@@ -2757,7 +2758,7 @@ test("Flash Sale carousel counts down to the nearest end and removes expired off
   await page.goto("/");
   const rail=page.getByRole("region",{name:"Flash Sale hôm nay"});
   await expect(rail.getByRole("timer").locator("span")).toHaveText(["00","00","02"]);
-  await expect(rail.locator(".flash-progress").first()).toHaveText("Đang mở bán");
+  await expect(rail.locator(".flash-progress").first()).toHaveText("Đã bán 0");
   await page.clock.runFor(2000);
   await expect(rail.locator(".flash-rail a")).toHaveCount(4);
   await expect(rail.getByRole("timer").locator("span")).toHaveText(["01","00","01"]);
