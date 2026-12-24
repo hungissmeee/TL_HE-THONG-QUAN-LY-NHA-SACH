@@ -107,6 +107,8 @@ type OnlineOrderDetail = {
   items: Array<{
     product_code: string;
     product_name: string;
+    makm?: string;
+    original_price?: number | string;
     unit_price: number | string;
     quantity: number;
     discount?: number | string;
@@ -1079,6 +1081,7 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                     <img src={orderItemImage(item)} alt={item.product_name} loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/>
                     <span>
                       <b>{item.product_name}</b>
+                      {item.makm && <small>Giảm trực tiếp {item.makm} · Giá gốc {formatMoney(item.original_price!)}</small>}
                       <small>{item.product_code} · Số lượng {item.quantity}</small>
                       {Number(item.discount) > 0 && <small>Đã giảm {formatMoney(item.discount!)}</small>}
                       {orderItemAttributes(item)&&<small>{orderItemAttributes(item)}</small>}

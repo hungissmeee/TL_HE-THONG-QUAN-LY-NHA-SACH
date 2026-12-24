@@ -97,6 +97,19 @@ class BaoCaoService:
         start, end = self.validate_dates(start_date, end_date)
         return self.repository.import_supplier_report(start, end, self._keyword(keyword))
 
+    def aging_report(self, years, keyword=""):
+        if years not in (0, 1, 2):
+            raise ValueError("Ngưỡng tuổi tồn không hợp lệ.")
+        return self.repository.aging_report(years, self._keyword(keyword))
+
+    def member_report(self, tier, keyword=""):
+        if tier not in (0, 1, 2, 3):
+            raise ValueError("Hạng hội viên không hợp lệ.")
+        return self.repository.member_report(tier, self._keyword(keyword))
+
+    def flash_report(self, start, end, keyword=""):
+        return self.repository.flash_report(*self.validate_dates(start, end), self._keyword(keyword))
+
     def current_inventory_report(self, threshold=5, status="all", keyword=""):
         try:
             threshold = int(threshold)

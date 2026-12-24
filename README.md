@@ -2,6 +2,8 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
+**Nâng cấp từ bản BookHub Online đã hợp nhất thanh toán** — Xem [hướng dẫn cập nhật, xử lý hàng tồn, giảm trực tiếp và tạo Flash Sale](docs/FLASH_SALE.md). Chạy `BookHub-FlashSale.sql` rồi `database/sql_objects.sql` trước khi triển khai phiên bản mới.
+
 ## 1. Thành phần hệ thống
 
 | Thành phần | Công nghệ | Trách nhiệm |
@@ -29,13 +31,14 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - [Lập phiếu nhập trên hai thiết bị](web/README.md#quét-mã-khi-nhập-kho) và [in phiếu tính tiền Lạc Việt khổ 80 mm](web/README.md#in-hóa-đơn-tại-quầy). Khi nâng cấp CSDL đang dùng, xem [cách chạy tệp cập nhật trả hàng và ca làm việc](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.
 - [Trả hàng online](docs/GHN_SETUP.md#trả-hàng-online) khi khách không nhận, tạo vận đơn lấy hàng về, nhận kiện khách tự gửi hoặc nhận tại quầy. Sau khi giao thành công, chỉ nhận trả toàn bộ đơn, nhập lại hàng tốt và ghi nhận hoàn đủ tiền trên chính đơn hàng. Có thể [mô phỏng trả hàng nội bộ](docs/GHN_SETUP.md#mô-phỏng-trả-hàng-nội-bộ) trên staging. Với CSDL đã có duyệt phiếu, xem [hướng dẫn nâng cấp](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
-- Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn dùng tối đa một mã. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức và các khoản chi vượt ngân sách.
-- Xem [27 mẫu báo cáo và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
+- Tạo [khuyến mãi tại quầy và voucher Shop](docs/VOUCHERS.md) bằng một mã tự nhập. Mỗi đơn Shop có thể dùng một voucher riêng sau khi tự giảm theo MAKM trên từng sản phẩm. Shop có kho mã công khai, giảm theo số lượng, theo bộ hoặc phí giao. Quản lý theo dõi hạn mức và các khoản chi vượt ngân sách.
+- Xem [Các mẫu báo cáo, biểu đồ và xuất Excel](docs/REPORTS.md), gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop.
 - Tạo và điều hành [bình chọn sách](docs/BOOK_VOTE.md) trong **Bán hàng → Bình chọn sách**. Quản lý có thể chuyển vòng, hủy cuộc thi đang mở hoặc ẩn kết quả khỏi Shop sau khi có quán quân.
 
 ### Shop – cửa hàng trực tuyến
 
-- Duyệt, tìm kiếm và xem thông tin sách/sản phẩm.
+- Lọc sản phẩm theo giá sau giảm, Flash Sale, hàng còn bán, tác giả, nhà xuất bản, năm xuất bản và thương hiệu.
+- Xem điểm, hạng Đồng, Bạc, Vàng và tiến độ lên hạng tại **Tài khoản**. Chọn voucher theo hạng khi mua hàng.
 - Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
 - Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. Mặc định Shop lấy phí từ GHN. Trên staging, Admin có thể [bật giao nội bộ đồng giá](docs/GHN_SETUP.md#thử-giao-hàng-nội-bộ). Cần có báo giá hợp lệ trước khi đặt hàng.

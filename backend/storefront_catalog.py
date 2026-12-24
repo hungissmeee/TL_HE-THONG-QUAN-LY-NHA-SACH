@@ -13,6 +13,31 @@ from backend.product_urls import build_product_url
 _ACTIVE_HOLDS = """
     LEFT JOIN dbo.vw_SoLuongGiuOnline H ON H.MASP = SP.MASP
 """
+_OFFER = "LEFT JOIN dbo.vw_GiaKhuyenMaiShop F ON F.MASP=SP.MASP"
+_PRICE = "COALESCE(F.GIA,SP.GIABAN)"
+
+# Chỉ đếm số lượng đã giao, đã thu tiền của đúng phiên bản và chương trình trên kệ Flash Sale.
+_FLASH_SOLD = """
+    , (SELECT COALESCE(SUM(CONVERT(bigint, CT.SOLUONG)), 0)
+       FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+       JOIN dbo.DON_HANG_ONLINE D ON D.MADH=CT.MADH
+       WHERE CT.MAKM_SP=C.MAKM AND CT.MASP=C.MASP
+         AND D.TRANGTHAI IN ('DA_GIAO','DA_HOAN_TAT')
+         AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG','COD_DA_THU')
+         AND NOT EXISTS (SELECT 1 FROM dbo.BIEN_BAN_TRA_ONLINE B WHERE B.MADH=D.MADH)
+         AND NOT EXISTS (SELECT 1 FROM dbo.HOAN_TIEN_ONLINE H WHERE H.MADH=D.MADH)
+      ) AS SL_DA_BAN
+"""
+
+
+def _offer_fields(row, index):
+    if len(row) <= index or not row[index]:
+        return {}
+    return {"makm": row[index], "original_price": row[index+1],
+            "flash_rate": row[index+2], "flash_end": row[index+3],
+            "offer_scope": row[index+4] if len(row) > index+4 else "flash"}
+
+
 _AVAILABLE = "SP.SLTON - COALESCE(H.GIU, 0)"
 _PRODUCT_JOINS = """
     LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
@@ -73,8 +98,10 @@ def checkout_products(cursor, product_codes: list[str]) -> dict:
         return {}
     placeholders = ",".join("?" for _ in product_codes)
     cursor.execute(f"""
-        SELECT SP.MASP, SP.TENSP, SP.GIABAN, SP.VAT, {_AVAILABLE} AS SL_KHA_DUNG
+        SELECT SP.MASP, SP.TENSP, {_PRICE}, SP.VAT, {_AVAILABLE} AS SL_KHA_DUNG,
+               F.MAKM, SP.GIABAN
         FROM dbo.SAN_PHAM SP WITH (UPDLOCK, HOLDLOCK)
+        LEFT JOIN dbo.vw_GiaKhuyenMaiShop F WITH (HOLDLOCK) ON F.MASP=SP.MASP
         {_ACTIVE_HOLDS}
         WHERE SP.MASP IN ({placeholders})
           AND SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
@@ -93,7 +120,7 @@ def cart_revision(cart_id: int, lines: Iterable[tuple[str, int, Decimal]]) -> st
 def cart_payload(cursor, cart_id: int) -> dict:
     cursor.execute(f"""
         SELECT
-            CT.MASP, SP.TENSP, SP.GIABAN, SP.VAT,
+            CT.MASP, SP.TENSP, {_PRICE}, SP.VAT,
             CT.SOLUONG, A.URL_ANH,
             CASE WHEN SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
                  THEN {_AVAILABLE} ELSE 0 END AS SL_KHA_DUNG,
@@ -101,9 +128,11 @@ def cart_payload(cursor, cart_id: int) -> dict:
             {_AUTHOR_NAMES} AS AUTHORS,
             {_GENRE_NAMES} AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA ELSE N.MO_TA END
+            CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA ELSE N.MO_TA END,
+            F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI
         FROM dbo.CHI_TIET_GIO_HANG CT
         INNER JOIN dbo.SAN_PHAM SP ON SP.MASP = CT.MASP
+        {_OFFER}
         LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
         LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
         {_PRODUCT_JOINS}
@@ -136,6 +165,7 @@ def cart_payload(cursor, cart_id: int) -> dict:
             "brand_origin": row[13],
             "manufactured_at": row[14],
             "description": row[15],
+            **_offer_fields(row, 16),
         })
     return {
         "cart_id": cart_id, "items": items, "subtotal": total,
@@ -197,20 +227,44 @@ def list_genres(cursor) -> dict:
     return {"items": genres, "product_types": _counts(cursor.fetchall())}
 
 
-def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) -> dict:
+def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
+                  min_price=None, max_price=None, in_stock=False, flash_only=False,
+                  author="", publisher="", brand="", year=None) -> dict:
+    conditions, params = [], []
+    for column, value in ((f"{_PRICE} >= ?", min_price), (f"{_PRICE} <= ?", max_price), ("S.NAMXB = ?", year)):
+        if value is not None:
+            conditions.append(column)
+            params.append(value)
+    if in_stock:
+        conditions.append(f"{_AVAILABLE}>0")
+    if flash_only:
+        conditions.append("F.PHAM_VI='flash'")
+    for column, term in (("NXB.TENNXB", publisher), ("TH.TENTH", brand), (_AUTHOR_NAMES, author)):
+        if term.strip():
+            conditions.append(f"CHARINDEX(?, {column})>0")
+            params.append(term.strip())
+    extra = "".join(f" AND {test}" for test in conditions)
     # Sắp xếp toàn danh mục trước OFFSET. MASP phân định các tên có cùng khóa số.
     name_order = "dbo.fn_KhoaSapXepTuNhien(COALESCE(C.TENNHOM, SP.TENSP)) COLLATE Vietnamese_CI_AS, SP.MASP"
     order_by = {
         "newest": "C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP",
+        "ending": "C.NGAYKT, C.TYLEGIAM DESC, SP.MASP",
         "price_asc": f"C.GIA ASC, {name_order}",
         "price_desc": f"C.GIA DESC, {name_order}",
         "name": name_order,
     }[sort]
     search_term = keyword.strip()
+    # Giữ đại diện do quản lý chọn và phạm vi giá cả nhóm khi tìm kiếm thông thường.
+    # Bộ lọc chi tiết cần cùng khớp một phiên bản, mở đúng phiên bản có giá hiển thị.
+    include = "WHERE KHOP=1" if conditions else ""
+    display_code = "C.MASP" if conditions else "CASE WHEN C.MAKM IS NULL THEN C.DAI_DIEN ELSE C.MASP END"
+    featured = flash_only and sort == "ending"
+    stock = "SL_KHA_DUNG" if featured else "SUM(CONVERT(bigint, SL_KHA_DUNG)) OVER (PARTITION BY DAI_DIEN)"
     # Tìm theo nhóm hoặc thành viên. Khi mua, giá và tồn vẫn theo đúng mã sản phẩm.
     cursor.execute(f"""
         WITH {SHOP_GROUPS}, Inventory AS (
-            SELECT COALESCE(B.DAI_DIEN, SP.MASP) AS DAI_DIEN, B.TENNHOM, B.SO_SP, SP.GIABAN, SP.NGAY_CAP_NHAT_WEB,
+            SELECT COALESCE(B.DAI_DIEN, SP.MASP) AS DAI_DIEN, B.TENNHOM, B.SO_SP,
+                   SP.MASP, {_PRICE} AS GIABAN, SP.GIABAN AS GOC, F.MAKM, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI, SP.NGAY_CAP_NHAT_WEB,
                    CASE WHEN {_AVAILABLE} > 0 THEN {_AVAILABLE} ELSE 0 END AS SL_KHA_DUNG,
                    CASE WHEN (? = N'' OR CONCAT(SP.TENSP, N' ', B.TENNHOM) LIKE N'%' + ? + N'%'
                        OR SP.MASP LIKE N'%' + ? + N'%'
@@ -229,16 +283,25 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
                       SELECT 1 FROM dbo.THUOC_TL TTL
                       WHERE TTL.MASP = SP.MASP AND TTL.MATL = ?
                   ))
+                  {extra}
                    THEN 1 ELSE 0 END AS KHOP
             FROM dbo.SAN_PHAM SP
             {_PRODUCT_JOINS}
+            {_OFFER}
             {_ACTIVE_HOLDS}
             LEFT JOIN ProductGroups B ON B.MASP = SP.MASP
             WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
         ), Cards AS (
-            SELECT DAI_DIEN, MAX(TENNHOM) AS TENNHOM, MAX(SO_SP) AS SO_SP, MAX(NGAY_CAP_NHAT_WEB) AS CAP_NHAT,
-                   MIN(GIABAN) AS GIA, MAX(GIABAN) AS GIA_CAO_NHAT, SUM(CONVERT(bigint, SL_KHA_DUNG)) AS SL_KHA_DUNG
-            FROM Inventory GROUP BY DAI_DIEN HAVING MAX(KHOP) = 1
+            -- Chọn đúng phiên bản có giá hiển thị, chỉ tổng hợp các phiên bản khớp bộ lọc.
+            SELECT MASP, DAI_DIEN, TENNHOM, SO_SP, MAKM, GOC, TYLEGIAM, NGAYKT, PHAM_VI, GIABAN AS GIA,
+                   MAX(KHOP) OVER (PARTITION BY DAI_DIEN) AS HIEN,
+                   MAX(CASE WHEN PHAM_VI='flash' THEN 1 ELSE 0 END) OVER (PARTITION BY DAI_DIEN) AS CO_FLASH,
+                   ROW_NUMBER() OVER (PARTITION BY DAI_DIEN ORDER BY GIABAN,
+                       CASE WHEN MASP=DAI_DIEN THEN 0 ELSE 1 END, MASP) AS RN,
+                   MAX(NGAY_CAP_NHAT_WEB) OVER (PARTITION BY DAI_DIEN) AS CAP_NHAT,
+                   MAX(GIABAN) OVER (PARTITION BY DAI_DIEN) AS GIA_CAO_NHAT,
+                   {stock} AS SL_KHA_DUNG
+            FROM Inventory {include}
         )
         SELECT
             SP.MASP, COALESCE(C.TENNHOM, SP.TENSP), CASE WHEN C.SO_SP IS NULL THEN LEFT(SP.MO_TA, 500) END,
@@ -254,14 +317,16 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
             S.ISBN,
             S.NAMXB,
             {_GENRE_NAMES} AS THE_LOAI,
-            DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT
-        FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = C.DAI_DIEN
+            DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT,
+            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH
+            {_FLASH_SOLD if featured else ""}
+        FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
         ORDER BY {order_by}
         OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
-    """, *([search_term] * 7), product_type, product_type, product_type, genre, genre, offset, limit)
+    """, *([search_term] * 7), product_type, product_type, product_type, genre, genre, *params, offset, limit)
     items = [{
         "product_code": row[0],
         "name": row[1],
@@ -271,6 +336,9 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset) 
             row[8], row[7] or row[11],
         ),
         "price": row[3],
+        **_offer_fields(row, 20),
+        **({"flash_sold": int(row[26])} if featured else {}),
+        **({"group_flash": True} if len(row) > 25 and row[25] and row[24] != "flash" else {}),
         "vat": row[4],
         "stock_quantity": max(0, int(row[5])),
         "image_url": row[6],
@@ -306,10 +374,11 @@ def _product_summary(description, *fields):
 def _group(cursor, product_code, description):
     cursor.execute(f"""
         WITH {SHOP_GROUPS}
-        SELECT B.TENNHOM, SP.MASP, SP.TENSP, SP.GIABAN, {_AVAILABLE} AS SL_KHA_DUNG,
-               A.URL_ANH, S.MASP
+        SELECT B.TENNHOM, SP.MASP, SP.TENSP, {_PRICE}, {_AVAILABLE} AS SL_KHA_DUNG,
+               A.URL_ANH, S.MASP, F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI
         FROM ProductGroups B
         JOIN dbo.SAN_PHAM SP ON SP.MASP = B.MASP
+        {_OFFER}
         LEFT JOIN dbo.SACH S ON S.MASP = SP.MASP
         {_ACTIVE_HOLDS}
         {_PRIMARY_IMAGE}
@@ -321,8 +390,9 @@ def _group(cursor, product_code, description):
         return None
     return {"name": rows[0][0], "description": description, "items": [
         {"name": name, "product_code": code, "url": build_product_url(code, name),
-         "price": price, "stock_quantity": max(0, int(stock)), "image_url": image, "is_book": book is not None}
-        for _, code, name, price, stock, image, book in rows
+         "price": price, "stock_quantity": max(0, int(stock)), "image_url": image, "is_book": book is not None,
+         **_offer_fields(flash, 0)}
+        for _, code, name, price, stock, image, book, *flash in rows
     ]}
 
 
@@ -331,13 +401,15 @@ def get_product(cursor, product_code: str) -> dict | None:
         SELECT
             SP.MASP, SP.TENSP,
             CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA ELSE N.MO_TA END,
-            SP.DVT, SP.GIABAN, SP.VAT,
+            SP.DVT, {_PRICE}, SP.VAT,
             {_AVAILABLE} AS SL_KHA_DUNG,
             S.ISBN, S.NAMXB, NXB.TENNXB,
             SPK.NGAYSX, TH.TENTH, TH.XUATXU,
             {_PRODUCT_TYPE} AS LOAI_SAN_PHAM,
-            DMS.TENDMS AS DANH_MUC_SACH, M.MANHOM
+            DMS.TENDMS AS DANH_MUC_SACH, M.MANHOM,
+            F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI
         FROM dbo.SAN_PHAM SP
+        {_OFFER}
         LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
         LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
         {_PRODUCT_JOINS}
@@ -375,6 +447,7 @@ def get_product(cursor, product_code: str) -> dict | None:
         "description": None if grouped else _product_summary(
             row[2], row[14] if len(row) > 14 else None, ", ".join(genres), ", ".join(authors), row[9] or row[11],
         ),
+        **_offer_fields(row, 16),
         "unit": row[3], "price": row[4], "vat": row[5],
         "stock_quantity": max(0, int(row[6])), "isbn": row[7], "publication_year": row[8],
         "publisher": row[9], "manufactured_at": row[10],

@@ -14,21 +14,22 @@ import { BookstoreBrand } from "./BookstoreBrand";
 import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
 import {
-  ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
+  AlarmClock, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CreditCard,
   ClipboardList, Home, LogOut, MapPin, Package, Pencil,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
-  SlidersHorizontal, Store, Trophy, Truck, UserRound, X,
+  SlidersHorizontal, Store, Trophy, Truck, UserRound, X, Zap,
 } from "lucide-react";
 
-type Product = {
+type Flash = {offer_scope?:"direct"|"flash";makm?:string;original_price?:number|string;flash_rate?:number|string;flash_end?:string};
+type Product = Flash & {
   product_code:string; name:string; url:string; description:string|null;
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
   isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
-  category_name?:string|null; group_size?:number; max_price?:number|string;
+  category_name?:string|null; flash_sold?:number; group_flash?:boolean; group_size?:number; max_price?:number|string;
 };
-type Variant = Pick<Product,"name"|"product_code"|"url"|"price"|"stock_quantity"|"image_url"> & {is_book:boolean};
+type Variant = Flash & Pick<Product,"name"|"product_code"|"url"|"price"|"stock_quantity"|"image_url"> & {is_book:boolean};
 
 function variantLabel(name:string, group:string){
   // Compare whole words, but slice the original so accents and volume numbers survive.
@@ -51,7 +52,7 @@ type ProductDetail = Omit<Product,"authors"> & {
   isbn:string|null; publication_year:number|null;
   authors:string[]; genres:string[]; images:{url:string;alt:string|null;is_primary:boolean}[];
 };
-type CartItem = {
+type CartItem = Flash & {
   product_code:string; name:string; url:string; unit_price:number|string;
   quantity:number; image_url:string|null; available_quantity:number; line_total:number|string;
   isbn?:string|null; publication_year?:number|null; publisher?:string|null;
@@ -75,8 +76,39 @@ function LineTotal({item,discount,estimated}:{item:CartItem;discount?:number;est
   </span>;
 }
 
+function flashSaving(cart:Cart) {
+  return cart.items.reduce((sum,item)=>sum+(Number(item.original_price??item.unit_price)-Number(item.unit_price))*item.quantity,0);
+}
+
+function offerPercent(item:Flash) {
+  if(!item.makm||!item.flash_rate)return null;
+  return "−"+Number(item.flash_rate).toLocaleString("vi-VN")+"%";
+}
+
+function FlashLabel({item,full=false}:{item:Flash;full?:boolean}) {
+  if(!item.makm)return null;
+  const percent=item.offer_scope==="direct"?null:offerPercent(item);
+  return <span className="shop-flash-price">
+    <del>{money(item.original_price)}</del>
+    <span>{percent?"Flash Sale "+percent:"Giảm trực tiếp"}</span>
+    {full&&<small>{item.makm}{item.flash_end&&" · Đến "+dateTime(item.flash_end+"+07:00")+" (giờ Việt Nam)"}</small>}
+  </span>;
+}
+
+function MemberCard({member,code}:{member:Membership;code:string}){
+  const names=["","Đồng","Bạc","Vàng"];
+  return <section className="shop-member" aria-label="Thẻ hội viên">
+    <header><span>Hội viên {names[member.tier]}</span><strong>{member.points.toLocaleString("vi-VN")} điểm</strong></header>
+    <div>{code} · {member.orders} đơn hợp lệ · {money(member.spend)}</div>
+    <progress max={member.next_at??300} value={member.points} aria-label="Tiến độ lên hạng"/>
+    <b>{member.next_at?"Còn "+(member.next_at-member.points)+" điểm để lên hạng "+names[member.tier+1]:"Bạn đang ở hạng cao nhất"}</b>
+    <small>Mỗi 10.000 đ tiền hàng sau giảm được 1 điểm. Chỉ tính đơn đã giao, đã thu tiền và chưa trả hàng. Bạc từ 100 điểm, Vàng từ 300 điểm. Xem ưu đãi theo hạng trong kho voucher.</small>
+  </section>;
+}
+
 function CheckoutBreakdown({cart,quote,quoting}:{cart:Cart;quote:GhnQuote|null;quoting:boolean}){
   return <div className="checkout-total-breakdown">
+      {flashSaving(cart)>0&&<div className="voucher-saving"><span>Giảm trực tiếp trên sản phẩm</span><b>{money(flashSaving(cart))}</b></div>}
       <div><span>Tổng tiền hàng ({cart.item_count} sản phẩm)</span><b>{money(cart.subtotal)}</b></div>
       {!!quote?.discount&&<div className="voucher-saving"><span>Giảm tiền hàng · {quote.voucher_code}</span><b>−{money(quote.discount)}</b></div>}
       <div><span>Phí vận chuyển</span><b>{quote?money(quote.shipping_fee+(quote.shipping_discount||0)):quoting?"Đang tính…":"Chưa có báo giá"}</b></div>
@@ -105,10 +137,15 @@ function orderItemAttributes(item:OrderDetail["items"][number]):string {
     item.manufactured_at?("Ngày SX "+productionDate(item.manufactured_at)):null,
   ].filter(Boolean).join(" · ");
 }
-type Customer = {customer_code:string;full_name:string;email:string;phone:string|null};
+type Membership = {tier:number;points:number;next_at:number|null;spend:number;orders:number};
+type Customer = {membership?:Membership;customer_code:string;full_name:string;email:string;phone:string|null};
 type Genre = {code:string;name:string};
 type ProductTypeOption = {code:"book"|"other";name:string};
-type CatalogFilters = {productType:ProductTypeOption["code"]|"";genre:string};
+const extraFields = ["min_price", "max_price", "author", "publisher", "brand", "year", "in_stock", "flash_only"] as const;
+type CatalogFilters = {productType:ProductTypeOption["code"]|"";genre:string} & Partial<Record<typeof extraFields[number],string>>;
+function addFilters(params:URLSearchParams,filters:CatalogFilters){
+  for(const key of extraFields) if(filters[key]?.trim()) params.set(key,filters[key]!.trim());
+}
 type Address = {
   address_id:number;full_name:string;phone:string;province:string;commune:string;
   province_id:number|null;ward_id:number|null;requires_update:boolean;
@@ -149,12 +186,12 @@ type OrderDetail = {
     province_id:number;ward_id:number;
   };
   note:string|null;payment_method:string|null;cancellation_reason?:string|null;
-  items:{product_code:string;name:string;unit_price:number|string;vat:number|string;
+  items:(Flash & {product_code:string;name:string;unit_price:number|string;vat:number|string;
     quantity:number;line_total:number|string;image_url?:string|null;isbn?:string|null;
     discount?:number|string;
     publication_year?:number|null;publisher?:string|null;authors?:string|null;
     genre_names?:string|null;brand?:string|null;brand_origin?:string|null;
-    manufactured_at?:string|null;description?:string|null}[];
+    manufactured_at?:string|null;description?:string|null})[];
   status_history:{previous_status:string|null;status:string;source:string;
     updated_by:string|null;note:string|null;created_at:string}[];
   tracking:null|{ghn_status?:string|null;carrier:string;tracking_code:string|null;tracking_url:string|null;
@@ -481,8 +518,9 @@ function Header({
       </div>
     </div>
     <nav className="shop-nav">
-      <a className={window.location.pathname==="/"&&!productType?"shop-nav-featured":""} href="/"><Home size={15}/> Trang chủ</a>
+      <a className={window.location.pathname==="/"&&!productType&&!new URLSearchParams(window.location.search).has("flash_only")?"shop-nav-featured":""} href="/"><Home size={15}/> Trang chủ</a>
       <a className={productType==="book"?"shop-nav-featured":""} href="/?type=book">Sách</a><a className={productType==="other"?"shop-nav-featured":""} href="/?type=other">Sản phẩm khác</a>
+      <a className={new URLSearchParams(window.location.search).has("flash_only")?"shop-nav-featured":""} href="/?flash_only=1#store-products">Flash Sale</a>
       <a className={window.location.pathname==="/binh-chon"?"shop-nav-featured":""} href="/binh-chon"><Trophy size={15}/> Bình chọn</a>
       <span className="shop-nav-trust"><ShieldCheck size={15}/> Thanh toán an toàn</span>
     </nav>
@@ -497,7 +535,8 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
   const trigger=useRef<HTMLButtonElement>(null);
   const open=draft!==null;
   const showGenre=draft?.productType!=="other";
-  const active=Boolean(filters.productType||filters.genre);
+  const active=Object.values(filters).some(Boolean);
+  const invalidPrice=!!draft?.min_price&&!!draft.max_price&&Number(draft.min_price)>Number(draft.max_price);
 
   useEffect(()=>{panel.current?.scrollIntoView({block:"nearest"});},[open,showGenre]);
   useEffect(()=>{
@@ -539,13 +578,14 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
       <ChevronDown size={15}/>
     </button>
     {draft&&<form ref={panel} id="catalog-filter-panel" className="catalog-filter-panel" aria-label="Lọc sản phẩm"
-      onSubmit={event=>{event.preventDefault();onApply(draft);close();}}>
+      onSubmit={event=>{event.preventDefault();if(!invalidPrice){onApply(draft);close();}}}>
       <div className="catalog-types" role="group" aria-label="Loại sản phẩm">
-        <button type="button" aria-pressed={!draft.productType} onClick={()=>setDraft({productType:"",genre:""})}>
+        <button type="button" aria-pressed={!draft.productType} onClick={()=>setDraft({...draft,productType:"",genre:""})}>
           <ShoppingBag size={17}/><span>Tất cả sản phẩm</span>
         </button>
         {productTypes.map(item=><button key={item.code} type="button" aria-pressed={draft.productType===item.code}
-          onClick={()=>setDraft({productType:item.code,genre:item.code==="other"?"":draft.genre})}>
+          onClick={()=>setDraft({...draft,productType:item.code,...(item.code==="other"
+            ?{genre:"",author:"",publisher:"",year:""}:{brand:""})})}>
           {item.code==="book"?<BookOpen size={17}/>:<Package size={17}/>}
           <span>{item.name}</span>
         </button>)}
@@ -560,12 +600,131 @@ function CatalogFilterMenu({filters,productTypes,genres,onApply}:{
           </button>)}
         </div>
       </div>}
+      <div className="shop-filter-fields">
+        <label>Giá từ (đ)<input type="number" min={0} max={9999999999999} value={draft.min_price??""} placeholder="0" onChange={e=>setDraft({...draft,min_price:e.target.value})}/></label>
+        <label>Giá đến (đ)<input type="number" min={0} max={9999999999999} value={draft.max_price??""} placeholder="Không giới hạn" onChange={e=>setDraft({...draft,max_price:e.target.value})}/></label>
+        <label><input type="checkbox" checked={!!draft.in_stock} onChange={e=>setDraft({...draft,in_stock:e.target.checked?"1":""})}/>Còn hàng</label>
+        <label><input type="checkbox" checked={!!draft.flash_only} onChange={e=>setDraft({...draft,flash_only:e.target.checked?"1":""})}/>Flash Sale</label>
+        <details className="shop-filter-more" open={Boolean(draft.author||draft.publisher||draft.year||draft.brand)}>
+          <summary>{draft.productType==="other"?"Lọc theo thương hiệu":"Tác giả, nhà xuất bản, năm xuất bản"+(!draft.productType?" và thương hiệu":"")}</summary>
+          <div className="shop-filter-fields">
+        {showGenre&&<>
+          <label>Tác giả<input maxLength={100} value={draft.author??""} onChange={e=>setDraft({...draft,author:e.target.value})}/></label>
+          <label>Nhà xuất bản<input maxLength={100} value={draft.publisher??""} onChange={e=>setDraft({...draft,publisher:e.target.value})}/></label>
+          <label>Năm xuất bản<input type="number" min={1} max={9999} value={draft.year??""} onChange={e=>setDraft({...draft,year:e.target.value})}/></label>
+        </>}
+        {draft.productType!=="book"&&<label>Thương hiệu<input maxLength={100} value={draft.brand??""} onChange={e=>setDraft({...draft,brand:e.target.value})}/></label>}
+          </div>
+        </details>
+        {invalidPrice&&<span role="alert">Giá từ phải nhỏ hơn hoặc bằng giá đến.</span>}
+      </div>
       <div className="catalog-filter-actions">
         <button type="button" className="shop-text-button" onClick={()=>{onApply({productType:"",genre:""});close();}}>Xóa bộ lọc</button>
-        <button className="shop-button shop-button-primary" type="submit">Áp dụng</button>
+        <button className="shop-button shop-button-primary" type="submit" disabled={invalidPrice}>Áp dụng</button>
       </div>
     </form>}
   </div>;
+}
+
+function offerEnd(item:Flash){
+  return item.flash_end ? Date.parse(item.flash_end+"+07:00") : NaN;
+}
+
+function FlashShelf({version}:{version:string}){
+  const [items,setItems]=useState<Product[]>([]);
+  const [now,setNow]=useState(Date.now);
+  const rail=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    let timer:number;
+    async function refresh(){
+      let delay=60000;
+      try{
+        const result=await api<{items:Product[]}>("/flash-sale",{signal:controller.signal});
+        if(controller.signal.aborted)return;
+        const current=Date.now();
+        const live=result.items.filter(item=>item.offer_scope==="flash"&&item.stock_quantity>0&&offerEnd(item)>current);
+        setItems(live);
+        setNow(current);
+        delay=Math.min(delay,...live.map(item=>offerEnd(item)-current+250));
+      }catch{
+        // Sự cố riêng của khu Flash Sale không làm gián đoạn danh mục.
+        if(!controller.signal.aborted)setItems([]);
+      }
+      if(!controller.signal.aborted)timer=window.setTimeout(refresh,Math.max(delay,1000));
+    }
+    void refresh();
+    return ()=>{controller.abort();window.clearTimeout(timer);};
+  },[]);
+  useEffect(()=>{
+    if(!items.length)return;
+    const timer=window.setInterval(()=>setNow(Date.now()),1000);
+    return ()=>window.clearInterval(timer);
+  },[items]);
+  const live=items.filter(p=>offerEnd(p)>now);
+  const [canGoBack,setCanGoBack]=useState(false);
+  const [canGoNext,setCanGoNext]=useState(false);
+  useEffect(()=>{
+    const list=rail.current;
+    if(!list)return;
+    function update(){
+      if(!list)return;
+      setCanGoBack(list.scrollLeft>1);
+      setCanGoNext(list.scrollLeft+list.clientWidth<list.scrollWidth-1);
+    }
+    const observer=new ResizeObserver(update);
+    observer.observe(list);
+    list.addEventListener("scroll",update);
+    return ()=>{observer.disconnect();list.removeEventListener("scroll",update);};
+  },[live.length]);
+  if(!live.length)return null;
+  const deadline=Math.min(...live.map(offerEnd));
+  const seconds=Math.ceil((deadline-now)/1000);
+  const clock=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    .map(n=>String(n).padStart(2,"0"));
+  const multiple=live.some(item=>offerEnd(item)!==deadline);
+  function scroll(direction:number){
+    const list=rail.current;
+    if(list)list.scrollBy({left:direction*list.clientWidth,behavior:"smooth"});
+  }
+  return <section className="flash-shelf" aria-label="Flash Sale hôm nay">
+    <header>
+      <h2><AlarmClock size={22} strokeWidth={2.5}/><span>Flash</span> Sale</h2>
+      <div className="flash-timer" role="timer" aria-label={(multiple?"Ưu đãi kết thúc sớm nhất":"Flash Sale")+" còn "+clock.join(":")}>
+        {multiple&&<small>Kết thúc gần nhất</small>}
+        {clock.map((value,i)=><span key={i}>{value}</span>)}
+      </div>
+      <a href="/?flash_only=1&in_stock=1#store-products">Xem tất cả <ChevronRight size={16}/></a>
+    </header>
+    <div className="flash-slider">
+      <div ref={rail} className="flash-rail">
+        {live.map(item=>{
+          const image=imageSource(productImageUrl(item.product_code,item.image_url),version);
+          const sold=item.flash_sold??0;
+          const fill=100*sold/(sold+item.stock_quantity);
+          const progress="Đã bán "+sold.toLocaleString("vi-VN");
+          const end=dateTime(item.flash_end+"+07:00");
+          const percent=offerPercent(item);
+          return <a key={item.product_code} href={item.url} aria-label={item.name+" · Flash Sale"}
+            aria-description={money(item.price)+(percent?", giảm "+item.flash_rate+"%":"")+", đến "+end+". "+progress}
+            title={item.name+" · "+progress+" · Đến "+end}>
+            <div className="flash-image">
+              {item.product_type==="Sách"
+                ? <Cover book={{code:item.product_code,name:item.name,image}}/>
+                : <img src={image} alt="" onError={handleProductImageError}/>}
+              {percent&&<em><Zap size={14} fill="currentColor"/>{percent}</em>}
+            </div>
+            <strong>{money(item.price)}</strong>
+            <span className="flash-progress">
+              <i style={{width:fill+"%"}}/><b>{progress}</b>
+            </span>
+          </a>;
+        })}
+      </div>
+      {canGoBack&&<button type="button" aria-label="Ưu đãi trước" onClick={()=>scroll(-1)}><ChevronLeft size={20}/></button>}
+      {canGoNext&&<button type="button" className="flash-next" aria-label="Ưu đãi sau" onClick={()=>scroll(1)}><ChevronRight size={20}/></button>}
+    </div>
+  </section>;
 }
 
 function ProductCard({product,version}:{product:Product;version:string}){
@@ -573,6 +732,9 @@ function ProductCard({product,version}:{product:Product;version:string}){
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
   const grouped=Boolean(product.group_size);
+  const saving=product.offer_scope==="direct"&&product.makm
+    ? Number(product.original_price)-Number(product.price) : 0;
+  const direct=saving>0;
   const typeLabel=grouped ? product.group_size+" lựa chọn" : product.product_type||"Chưa phân loại";
   const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
   const supportingText=isBook
@@ -581,21 +743,31 @@ function ProductCard({product,version}:{product:Product;version:string}){
   const metadataText=isBook
     ? [product.category_name,product.genre_names,!grouped&&product.publication_year?("Năm XB "+product.publication_year):null,!grouped&&product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
-  return <a className="book-card product-card" href={key} aria-label={grouped?product.name+" · "+typeLabel:product.name}>
+  return <a className={"book-card product-card"+(direct?" direct-offer":"")} href={key}
+    aria-label={grouped?product.name+" · "+typeLabel:product.name}
+    aria-description={direct?money(product.price)+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price):undefined}>
     <div className="book-cover">
       {isBook
         ? <Cover book={{code:product.product_code,name:product.name,image}}/>
         : <img src={image} alt=""
             loading="lazy" onError={handleProductImageError}/>}
       <span className="product-type-tag">{typeLabel}</span>
+      {direct&&<span className="direct-saving">
+        <Zap aria-hidden="true" fill="currentColor"/><small>Tiết kiệm</small><b>{money(saving)}</b>
+      </span>}
     </div>
     <div className="book-card-body">
       <span className="book-title">{product.name}</span>
       <span className="book-author">{supportingText||descriptionExcerpt(product.description)||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
+      {product.group_flash&&<span className="shop-flash-price"><span>Có phiên bản Flash Sale</span></span>}
+      {!direct&&<FlashLabel item={product}/>}
       <strong className="book-price">
         {grouped&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}
       </strong>
+      {direct&&<span className="direct-original">
+        <del>{money(product.original_price)}</del><span>{offerPercent(product)}</span>
+      </span>}
       <div className="book-card-actions">
         <span className={product.stock_quantity>0?"in-stock":"out-stock"}>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
         <span className="book-detail-link">{grouped?"Xem nhóm":"Chi tiết"} <ChevronRight size={15}/></span>
@@ -796,6 +968,7 @@ function OrderView({
             <div className="order-item-product">
               <img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} loading="lazy" onError={handleProductImageError}/>
               <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code} · Số lượng: {item.quantity}</small>
+                <FlashLabel item={item} full/>
                 {Number(item.discount)>0&&<small>Đã giảm {money(item.discount!)}</small>}
                 {orderItemAttributes(item)&&<small>{orderItemAttributes(item)}</small>}
               </span>
@@ -868,6 +1041,7 @@ function StorefrontApp(){
   const [filters,setFilters]=useState<CatalogFilters>(()=>{
     const type=queryParams.get("type");
     return {
+      ...Object.fromEntries(extraFields.map(key=>[key,queryParams.get(key)||""])),
       productType:type==="book"||type==="other"?type:"",
       genre:type==="other"?"":queryParams.get("genre")||"",
     };
@@ -978,6 +1152,7 @@ function StorefrontApp(){
     const params=new URLSearchParams({keyword,sort,limit:String(PAGE_SIZE),offset:String(offset)});
     if(productType)params.set("product_type",productType);
     if(genre&&productType!=="other")params.set("genre",genre);
+    addFilters(params,filters);
     return params;
   }
   const imageVersion=useProductImageRevision(isCatalog||page==="product",async signal=>{
@@ -1100,7 +1275,7 @@ function StorefrontApp(){
     setProducts([]);
     setHasMore(false);
     void loadProducts();
-  },[ready,isCatalog,keyword,sort,genre,productType,beginCatalogRequest]);
+  },[ready,isCatalog,keyword,sort,filters,beginCatalogRequest]);
   useEffect(()=>{
     if(!ready)return;
     let active=true;
@@ -1387,7 +1562,7 @@ function StorefrontApp(){
           phone:profileForm.phone.trim(),
         }),
       });
-      setCustomer(result.customer);
+      setCustomer({...result.customer,membership:customer?.membership});
       setCheckout(old=>({...old,receiver_name:result.customer.full_name,
         receiver_phone:result.customer.phone||"",receiver_email:result.customer.email}));
       setProfileFeedback({type:"success",message:"Đã cập nhật thông tin tài khoản."});
@@ -1556,6 +1731,7 @@ function StorefrontApp(){
     const params=new URLSearchParams({q});
     if(productType)params.set("type",productType);
     if(genre&&productType!=="other")params.set("genre",genre);
+    addFilters(params,filters);
     go("/search?"+params.toString());
   }
 
@@ -1594,8 +1770,9 @@ function StorefrontApp(){
        needsAccount&&accountFailed?<div className="shop-empty shop-empty-card"><b>Chưa kiểm tra được tài khoản</b>{retryPage}</div>:<>
       {page==="vote"&&<ShopBookVote api={api} loggedIn={Boolean(customer)}/>}
       {isCatalog&&<div className={page==="home"?"shop-home":"shop-results"}>
-        {page==="home"&&!queryParams.get("type")&&<>
+        {page==="home"&&!queryParams.get("type")&&!filters.flash_only&&<>
         <ShopHomeBanner api={api} ready={ready}/>
+        {ready&&<FlashShelf version={imageVersion}/>}
         <section className="shop-benefits">
           <div><Truck size={22}/><span><b>Giao hàng tận nơi</b><small>Nhận hàng tiện lợi</small></span></div>
           <div><CreditCard size={22}/><span><b>Thanh toán linh hoạt</b><small>COD hoặc VNPay</small></span></div>
@@ -1607,7 +1784,7 @@ function StorefrontApp(){
           <div className="shop-products-heading">
             {page==="search"
               ?<h1>{keyword?<>Kết quả tìm kiếm cho <span>“{keyword}”</span></>:"Tất cả sản phẩm"}</h1>
-              :<h2>{genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>}
+              :<h2>{filters.flash_only?"Flash Sale":genre?(genres.find(x=>x.code===genre)?.name||"Sách theo thể loại"):productType==="book"?"Khám phá sách":productType==="other"?"Sản phẩm khác":"Sản phẩm nổi bật"}</h2>}
             <CatalogFilterMenu filters={filters} productTypes={productTypes} genres={genres} onApply={setFilters}/>
             <label className="shop-sort"><span>Sắp xếp</span>
               <select aria-label="Sắp xếp" value={sort} onChange={e=>setSort(e.target.value)}>
@@ -1650,6 +1827,7 @@ function StorefrontApp(){
                 <div className={detailGroup.items.every(item=>item.is_book)?"product-variants product-volumes":"product-variants"}>
                   {detailGroup.items.map(item=>{
                     const label=variantLabel(item.name,detailGroup.name);
+                    const percent=item.offer_scope==="direct"?null:offerPercent(item);
                     const soldOut=item.stock_quantity<=0;
                     const selected=item.product_code===detail.product_code;
                     return <button type="button" key={item.product_code}
@@ -1660,12 +1838,13 @@ function StorefrontApp(){
                       onClick={()=>void selectVariant(item)}>
                       {!item.is_book&&<img src={imageSource(productImageUrl(item.product_code,item.image_url),imageVersion)} alt="" loading="lazy"
                         onError={handleProductImageError}/>}
-                      <span>{label}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
+                      <span>{label}{percent&&<small>{percent}</small>}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
                       {!item.is_book&&selected&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
                     </button>;
                   })}
                 </div>
               </div>}
+              <FlashLabel item={detail} full/>
               <strong className="product-detail-price">{money(detail.price)}</strong>
               <span className={detail.stock_quantity>0?"product-stock in-stock":"product-stock out-stock"}>{detail.stock_quantity>0?"Còn hàng · "+detail.stock_quantity+" sản phẩm":"Tạm hết hàng"}</span>
               {!cart&&cartFailed&&<div className="shop-inline-error">Chưa tải được giỏ hàng. {retryPage}</div>}
@@ -1708,6 +1887,7 @@ function StorefrontApp(){
               <a className="cart-line-cover" href={item.url}><img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} onError={handleProductImageError}/></a>
               <div className="cart-line-info"><a className="cart-line-title" href={item.url}>{item.name}</a>
                 <small>Mã sản phẩm: {item.product_code}</small>
+                <FlashLabel item={item} full/>
                 {cartItemAttributes(item)&&<small className="cart-product-metadata">{cartItemAttributes(item)}</small>}
                 <small>{item.available_quantity>0?"Còn "+item.available_quantity+" sản phẩm":"Tạm hết hàng"}</small>
                 {item.available_quantity>0&&item.quantity>item.available_quantity&&
@@ -1795,7 +1975,7 @@ function StorefrontApp(){
                       <img src={productImageUrl(item.product_code,item.image_url)} alt={item.name} loading="lazy" onError={handleProductImageError}/>
                       <span><b>{item.name}</b><small>Mã sản phẩm: {item.product_code}</small>{cartItemAttributes(item)&&<small>{cartItemAttributes(item)}</small>}</span>
                     </div></td>
-                    <td data-label="Đơn giá">{money(item.unit_price)}</td>
+                    <td data-label="Đơn giá"><FlashLabel item={item}/>{money(item.unit_price)}</td>
                     <td data-label="Số lượng">{item.quantity}</td>
                     <td data-label="Thành tiền"><LineTotal item={item} discount={lineDiscounts?.[item.product_code]} estimated={!quote}/></td>
                   </tr>)}</tbody>
@@ -1891,7 +2071,7 @@ function StorefrontApp(){
             <div className="checkout-footer-actions">
               <div className="checkout-total-final" aria-live="polite">
                 <span>Tổng thanh toán <strong>{quote?money(quote.total):"—"}</strong></span>
-                {saving>0&&<b>Tiết kiệm {money(saving)}</b>}
+                {saving+flashSaving(cart)>0&&<b>Tiết kiệm {money(saving+flashSaving(cart))}</b>}
               </div>
               <button className="shop-button shop-button-primary" disabled={busy||checkingCart||unavailable||quoting||!quote||changedVoucher}>{busy?"Đang xử lý...":checkout.payment_method==="VNPAY"?"Tiếp tục đến VNPay":"Đặt hàng"} <ArrowRight size={17}/></button>
             </div>
@@ -1984,6 +2164,7 @@ function StorefrontApp(){
               </div>
               <div className="account-welcome-meta"><span>Email tài khoản</span><strong>{customer.email}</strong></div>
             </header>
+            {customer.membership&&<MemberCard member={customer.membership} code={customer.customer_code}/>}
             <section className="account-section-card">
               <div className="account-panel-heading">
                 <div><h2>Thông tin tài khoản</h2><p>Cập nhật thông tin dùng cho những lần mua hàng tiếp theo.</p></div>

@@ -70,8 +70,9 @@ class SanPhamRepository:
             cursor.execute(f"""
                 DECLARE @Keyword NVARCHAR(200) = ?;
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
-                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}
+                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}, V.MAKM, F.GIA, F.PHAM_VI
                 {_PRODUCT_SOURCE}
+                LEFT JOIN dbo.vw_GiaKhuyenMaiShop F ON F.MASP=V.MASP
                 WHERE V.IS_DELETED = 0
                   AND (
                     @Keyword IS NULL OR V.MASP LIKE N'%' + @Keyword + N'%'
@@ -99,11 +100,13 @@ class SanPhamRepository:
                     OR V.MATH LIKE N'%' + @Keyword + N'%'
                     OR V.TENTH LIKE N'%' + @Keyword + N'%'
                     OR V.XUATXU LIKE N'%' + @Keyword + N'%'
+                    OR V.MAKM LIKE N'%' + @Keyword + N'%'
                     OR V.MO_TA LIKE N'%' + @Keyword + N'%'
                   )
                 ORDER BY V.MASP;
             """, str(keyword or "").strip() or None)
-            return [self._product_dict(row) for row in cursor.fetchall()]
+            return [dict(self._product_dict(row), **dict(zip(("makm", "offer_price", "offer_scope"), row[17:20])))
+                    for row in cursor.fetchall()]
         finally:
             cursor.close()
 

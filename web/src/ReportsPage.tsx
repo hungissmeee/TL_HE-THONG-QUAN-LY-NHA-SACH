@@ -1,12 +1,13 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { ReportChart } from "./ReportChart";
 import { apiErrorMessage, apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
 type ReportItem = { key: string; title: string; search?: boolean; period?: boolean; no_date?: boolean; today_only?: boolean; stock_filter?: boolean };
 type ReportGroup = { title: string; items: ReportItem[] };
 type ReportGroupsResponse = { groups: ReportGroup[] };
-type ReportData = {
+export type ReportData = {
   key: string;
   title: string;
   headers: string[];
@@ -94,7 +95,7 @@ function displayValue(value: unknown, column: number, report: ReportData): strin
 }
 
 function buildQuery(item: ReportItem | undefined, filters: {
-  startDate: string; endDate: string; period: string; keyword: string; threshold: number; status: string; history: number; coverage: number; reserve: number;
+  startDate: string; endDate: string; period: string; keyword: string; threshold: number; status: string; years: number; tier: number; history: number; coverage: number; reserve: number;
 }): string {
   const params = new URLSearchParams();
   if (!item?.no_date && !item?.today_only) {
@@ -108,6 +109,8 @@ function buildQuery(item: ReportItem | undefined, filters: {
     params.set("coverage", String(filters.coverage));
     params.set("reserve", String(filters.reserve));
   }
+  if (item?.key === "aging") params.set("years", String(filters.years));
+  if (item?.key === "members") params.set("tier", String(filters.tier));
   if (item?.stock_filter) {
     params.set("threshold", String(filters.threshold));
     params.set("status", filters.status);
@@ -116,6 +119,7 @@ function buildQuery(item: ReportItem | undefined, filters: {
 }
 
 const highlights: Record<string, number[]> = {
+  aging: [2, 6, 7, 8], members: [3, 4, 5], flash: [3, 5, 6, 7],
   restock: [3, 4, 7, 8], actual_profit: [5, 6, 7, 8], voucher: [4, 8, 9, 14],
   daily_sales: [14, 15, 6, 7], sales_detail: [14, 15, 6, 7],
   shift: [14, 15, 10, 8], shift_history: [14, 15, 10, 8],
@@ -150,6 +154,8 @@ export function ReportsPage() {
   const [datePreset, setDatePreset] = usePersistentState("bookhub.pageState.reports.datePreset", "this_month");
   const [period, setPeriod] = usePersistentState("bookhub.pageState.reports.period", "day");
   const [keyword, setKeyword] = useState("");
+  const [years, setYears] = useState(1);
+  const [tier, setTier] = useState(0);
   const [history, setHistory] = useState(30);
   const [coverage, setCoverage] = useState(14);
   const [reserve, setReserve] = useState(2);
@@ -167,7 +173,7 @@ export function ReportsPage() {
   const fixedDate = activeItem?.today_only;
   const hasRange = !!activeItem && !fixedDate && !activeItem.no_date;
   const [startDate, endDate] = datePreset === "custom" ? [customStart, customEnd] : dateRange(datePreset, today);
-  const query = buildQuery(activeItem, { startDate, endDate, period, keyword, threshold, status: stockStatus, history, coverage, reserve });
+  const query = buildQuery(activeItem, { startDate, endDate, period, keyword, threshold, status: stockStatus, years, tier, history, coverage, reserve });
   const report = result?.data.key === reportKey ? result.data : null;
   const missingCosts = report?.key === "actual_profit" ? Number(report.totals[10]) :
     report?.key === "voucher" ? Number(report.totals[16]) : 0;
@@ -410,6 +416,17 @@ export function ReportsPage() {
         <label>Dự phòng mỗi mặt hàng<input type="number" min={0} max={100000} required value={reserve}
           onChange={e => setReserve(Number(e.target.value))}/></label>
       </>}
+      {reportKey === "aging" && <label>Tuổi tồn cần xử lý
+        <select value={years} onChange={e=>setYears(Number(e.target.value))}>
+          <option value={1}>Từ 1 năm</option><option value={2}>Từ 2 năm</option>
+          <option value={0}>Tất cả, kể cả chưa rõ tuổi</option>
+        </select>
+      </label>}
+      {reportKey === "members" && <label>Hạng hội viên
+        <select value={tier} onChange={e=>setTier(Number(e.target.value))}>
+          {["Tất cả hạng","Đồng","Bạc","Vàng"].map((name,n)=><option key={n} value={n}>{name}</option>)}
+        </select>
+      </label>}
       {activeItem?.stock_filter && <>
         <label>Tình trạng kho
           <select value={stockStatus} onChange={event => setStockStatus(event.target.value)}>
@@ -448,6 +465,7 @@ export function ReportsPage() {
     </div>
 
     {report && <ReportSummary report={report}/>}
+    {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}/>}
     {report && missingCosts > 0 &&
       <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !report.rows.length ? <div className="table-card report-empty" role="status">

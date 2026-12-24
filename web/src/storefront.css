@@ -179,7 +179,7 @@ body{background:#fff;color:var(--shop-ink)}
     gap:3px;padding:6px 3px;font-size:12px;height:100%
   }
   .catalog-types span{line-height:1.25}
-  .catalog-genre-list{gap:6px;max-height:clamp(108px,100dvh - 480px,190px)}
+  .catalog-genre-list{gap:6px;max-height:clamp(104px,100dvh - 560px,156px)}
   .catalog-genre-list button{min-height:34px}
 }
 @media(max-width:410px){
@@ -878,3 +878,146 @@ button,input,select,textarea{font-family:inherit}
 .line-discount small,.cart-summary .voucher-saving,.cart-summary .voucher-saving>b,
 .checkout-total-breakdown .voucher-saving,.checkout-total-breakdown .voucher-saving b { color:#08725f }
 @media(max-width:380px){.shop-nav a svg{display:none}}
+
+/* Giá tự động và bộ lọc Shop */
+.shop-flash-price {display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;font-size:12px;line-height:1.45}
+.shop-flash-price del,.shop-flash-price small {color:#725853;font-size:12px;overflow-wrap:anywhere}
+.shop-flash-price>span {padding:3px 7px;border-radius:5px;background:#fff0e3;color:#a02b0f;font-weight:700}
+.shop-flash-price small {flex-basis:100%}
+.book-card-body .shop-flash-price {margin-top:auto}
+.book-card-body .shop-flash-price+.book-price {margin-top:0}
+.shop-filter-fields {grid-column:1/-1;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));align-items:end}
+.shop-filter-fields label {display:grid;gap:6px;font-size:13px;color:var(--lv-secondary);font-weight:600}
+.shop-filter-fields input {min-width:0;width:100%;border-radius:6px;border:1px solid var(--lv-divider);padding:8px;background:white;color:inherit}
+.shop-filter-fields label:has([type=checkbox]) {display:flex;align-items:center;min-height:36px;cursor:pointer}
+.shop-filter-fields input[type=checkbox] {width:17px;height:17px;accent-color:var(--lv-red)}
+.shop-filter-fields [role=alert] {grid-column:1/-1;color:var(--lv-red)}
+.shop-member {padding:20px;border-radius:12px;display:grid;gap:9px;background:linear-gradient(115deg,#68101c,#a52334);color:white;font-size:14px}
+.shop-member header {display:flex;flex-wrap:wrap;justify-content:space-between;font-size:18px;font-weight:700;gap:8px}
+.shop-member small {color:#ffe8df;font-size:13px;line-height:1.55}
+.shop-member progress {border:none;width:100%;height:7px;border-radius:9px;overflow:hidden;accent-color:#ffcd8f}
+.shop-member progress::-webkit-progress-bar {background:#ffffff38}
+.shop-member progress::-webkit-progress-value {background:#ffcd8f}
+@media(max-width:760px) {
+  .shop-nav {display:flex;justify-content:space-between;gap:11px;overflow-x:auto}
+  .shop-nav a {flex:none;font-size:11px}
+  .shop-nav a svg {display:none}
+  .shop-filter-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .shop-filter-fields label {min-width:0}
+  .shop-filter-fields input {font-size:16px}
+}
+.shop-filter-more {grid-column:1/-1;min-width:0}
+.shop-filter-more summary {font-weight:600;cursor:pointer;color:var(--lv-red);padding-block:6px}
+.shop-filter-more .shop-filter-fields {margin-top:6px}
+@media(max-width:760px){
+  .catalog-filter-panel {scroll-margin-bottom:16px}
+  .catalog-filter-actions {padding-right:43px}
+  .catalog-filter-actions .shop-button {padding-inline:10px}
+  .shop-nav {gap:4px}
+  .shop-nav a {padding:0 1px;font-size:clamp(10px,2.85vw,12px)}
+}
+
+.direct-offer .book-cover {background:#fff;padding-block:14px 22px}
+.direct-saving {
+  position:absolute;bottom:8px;left:9px;max-width:calc(100% - 18px);isolation:isolate;
+  display:grid;gap:2px;padding:5px 11px 6px 8px;overflow:hidden;border-radius:5px;
+  background:linear-gradient(115deg,#a716e2,#4735ff 92%);color:#fff;line-height:1.15
+}
+.direct-saving svg {position:absolute;z-index:-1;right:0;top:-4px;width:34px;height:37px;opacity:.17}
+.direct-saving small {text-transform:uppercase;font-size:10px;font-weight:750;letter-spacing:.3px}
+.direct-saving b {font-size:14px;font-weight:800;overflow-wrap:anywhere}
+.direct-offer .book-price {color:#1746dc;font-size:18px}
+.direct-original {display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:-4px;font-size:13px}
+.direct-original del {color:#777d91}
+.direct-original span {color:#d52b36;font-weight:600}
+
+.flash-shelf {
+  --sale:#ea3f1b;--gap:20px;--columns:6;
+  margin-top:20px;padding:17px 18px 16px;border-radius:10px;
+  border:1px solid #f0e9e6;background:#fff
+}
+.flash-shelf header,.flash-shelf h2,.flash-timer,.flash-shelf header a {
+  display:flex;align-items:center;gap:5px
+}
+.flash-shelf header {margin-bottom:15px;gap:12px;flex-wrap:wrap}
+.flash-shelf h2 {
+  margin:0;color:var(--sale);font-size:21px;font-weight:500;letter-spacing:-.6px;
+  text-transform:uppercase;gap:4px;line-height:1.2
+}
+.flash-shelf h2 span {font-style:italic;font-weight:850}
+.flash-timer {gap:4px;font-size:14px;font-weight:750;font-variant-numeric:tabular-nums}
+.flash-timer span {background:#231f20;color:#fff;border-radius:3px;padding:3px 4px;line-height:1}
+.flash-timer small {color:#6a5755;margin-right:3px;font-weight:500}
+.flash-shelf header a {margin-left:auto;gap:1px;color:#cd3016;font-weight:500;font-size:14px}
+.flash-shelf header a:hover {text-decoration:underline}
+.flash-slider {position:relative}
+.flash-slider button {
+  display:grid;place-items:center;position:absolute;top:40%;left:-16px;transform:translateY(-50%);
+  border:1px solid #eee6e3;border-radius:50%;width:34px;height:34px;padding:0;
+  background:white;color:#513f3a;box-shadow:0 2px 9px #40251a20
+}
+.flash-slider button.flash-next {left:auto;right:-16px}
+.flash-slider button:hover {color:var(--sale);box-shadow:0 2px 12px #40251a36}
+.flash-rail {
+  display:grid;grid-auto-flow:column;gap:var(--gap);
+  grid-auto-columns:calc((100% + var(--gap))/var(--columns) - var(--gap));
+  scroll-snap-type:x mandatory;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain
+}
+.flash-rail a {
+  display:flex;flex-direction:column;align-items:center;min-width:0;
+  scroll-snap-align:start;color:var(--sale);gap:7px
+}
+.flash-rail a:focus-visible {outline:2px solid var(--sale);outline-offset:-2px}
+.flash-image {
+  width:100%;aspect-ratio:1;position:relative;overflow:hidden;display:grid;place-items:center;
+  grid-template: minmax(0,1fr)/minmax(0,1fr);background:#faf8f6;border-radius:4px
+}
+.flash-image img {width:100%;height:100%;object-fit:contain;transition:transform .2s}
+.flash-image .poll-cover {height:93%;margin:0}
+.flash-image .poll-fallback {width:auto;aspect-ratio:5/7}
+.flash-image .poll-fallback span {font-size:13px}
+.flash-rail a:hover img {transform:scale(1.04)}
+.flash-image em {
+  position:absolute;top:0;right:0;display:flex;align-items:center;gap:2px;padding:2px 5px 2px 2px;
+  background:#ffed8b;color:#cb2e0a;font-size:13px;font-weight:700;font-style:normal;border-bottom-left-radius:5px
+}
+.flash-image em svg {color:#fff;background:#f2451d;padding:1px;border-radius:50%}
+.flash-rail strong {font-size:19px;font-weight:600;line-height:1.4;margin-top:4px;overflow-wrap:anywhere;max-width:100%}
+.flash-progress {
+  position:relative;isolation:isolate;width:90%;background:#ffbca7;color:#fff;
+  text-transform:uppercase;font-size:11px;line-height:18px;text-align:center;
+  border-radius:99px;overflow:hidden;text-shadow:0 1px 3px #ac3218
+}
+.flash-progress i {position:absolute;inset:0 auto 0 0;z-index:-1;background:linear-gradient(90deg,#ee4020,#ff7324);border-radius:inherit}
+.flash-progress b {font-weight:800}
+@media(max-width:1100px){.flash-shelf {--columns:5;--gap:16px}}
+@media(max-width:910px){.flash-shelf {--columns:4}}
+@media(max-width:700px){
+  .flash-shelf {--columns:3;--gap:12px;padding:12px;margin-top:14px}
+  .flash-shelf header {gap:8px;margin-bottom:11px}
+  .flash-shelf h2 {font-size:17px;gap:3px}
+  .flash-shelf h2 svg {width:18px;height:18px}
+  .flash-timer {font-size:12px;gap:3px}
+  .flash-timer small {display:none}
+  .flash-shelf header a {font-size:12px}
+  .flash-slider button {width:27px;height:27px;left:-12px}
+  .flash-slider button.flash-next {right:-12px}
+  .flash-rail strong {font-size:16px;margin-top:0}
+  .flash-image em {font-size:12px}
+  .flash-progress {width:96%;font-size:10px}
+}
+@media(max-width:510px){
+  .flash-shelf {--columns:2}
+  .direct-offer .book-price {font-size:16px}
+  .direct-original {font-size:12px}
+  .direct-saving {left:5px;bottom:5px}
+  .direct-saving b {font-size:12px}
+  .direct-saving small {font-size:9px}
+}
+@media(max-width:365px){
+  .flash-shelf h2 {font-size:15px}
+  .flash-shelf header {gap:5px}
+  .flash-timer span {padding:3px}
+  .flash-shelf header a {font-size:11px}
+  .flash-shelf header a svg {width:12px}
+}

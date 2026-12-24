@@ -35,7 +35,8 @@ class PromotionCreate(BaseModel):
     discount_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
     start_at: datetime
     end_at: datetime
-    scope: Literal["pos", "both", "shop", "items", "shipping"] = "pos"
+    scope: Literal["pos", "both", "shop", "items", "shipping", "flash", "direct"] = "pos"
+    minimum_tier: int = Field(default=0, ge=0, le=3, strict=True)
     minimum_subtotal: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
     max_discount: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
     usage_limit: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
@@ -87,6 +88,7 @@ def _promotion(row) -> dict:
     return {
         "makm": str(row[0]),
         "used": bool(row[9]) if len(row) > 9 else False,
+        "minimum_tier": row[19] if len(row) > 19 else 0,
         "scope": row[7] if len(row) > 7 else "pos",
         "minimum_subtotal": row[8] if len(row) > 8 else 0,
         "max_discount": row[10] if len(row) > 10 else 0,
@@ -152,6 +154,8 @@ def _check_editable(row):
 
 def _edit_error(exc):
     # A sale may commit between the detail request and the write.
+    if "52614" in str(exc):
+        return HTTPException(409, "Mặt hàng đã gắn mã giảm trực tiếp, ngừng bán hoặc mức giảm không hợp lệ. Hãy kiểm tra lại.")
     if "52604" in str(exc):
         return HTTPException(409, "Mã khuyến mãi đã được sử dụng. Hãy chọn mã khác.")
     if "52612" in str(exc):
@@ -198,6 +202,8 @@ def get_promotion(
         item = _promotion(row)
         if item["scope"] == "items" and _can_manage(context):
             item["items"] = KhuyenMaiRepository(context.db).voucher_items(promotion_code)
+        if item["scope"] in ("flash", "direct") and _can_manage(context):
+            item["items"] = KhuyenMaiRepository(context.db).product_offers(promotion_code)
         return {
             "item": item,
             "permissions": {"can_manage": _can_manage(context)},
@@ -254,7 +260,8 @@ def update_promotion_status(
     try:
         service = _service(context)
         current = service.get_promotion(promotion_code)
-        _check_editable(current)
+        if len(current) <= 7 or current[7] not in ("flash", "direct") or current[5]:
+            _check_editable(current)
         code = service.soft_delete_promotion(promotion_code, can_manage=True)
         return {"updated": True, "makm": code, "is_deleted": True}
     except HTTPException:

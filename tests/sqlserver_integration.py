@@ -260,7 +260,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 self.assertEqual(notify(ref, vnp_ResponseCode="24", vnp_TransactionStatus="02"), "00")
                 self.assertEqual(repo.payments(ref)[0]["status"], "THAT_BAI")
             else:
-                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=SYSUTCDATETIME() WHERE THAM_CHIEU=?", ref)
+                # DATETIME2(3) can round the current timestamp up. Use an unambiguously expired hold.
+                admin.execute("UPDATE dbo.GIAO_DICH_THANH_TOAN SET HAN_GIU=DATEADD(SECOND,-1,SYSUTCDATETIME()) WHERE THAM_CHIEU=?", ref)
                 self.assertEqual(repo.payments(ref)[0]["status"], "HET_HAN")
             self.assertEqual(inventory(), (1, 1, 2))
             self.assertEqual(notify(ref, vnp_TransactionNo=str(i+100)), "00")
@@ -1721,7 +1722,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                              max_discount=14000,usage_limit=1,budget=14000),
                                        can_manage=True)
         self.assertEqual(code, "BOOK20")
-        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False))
+        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False, 0))
         self.assertEqual(repo.get_promotion(web)[10], 14000)
         self.assertEqual(repo.voucher_items(code)[0]["value"], 20)
         eligible = {r[0] for r in HoaDonRepository(admin).list_active_promotions()}
@@ -1858,6 +1859,140 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             admin.rollback()
             service.rename_promotion(web, "Tên mới", can_manage=True)
             self.assertEqual(repo.get_promotion(web)[10:15], (14000, 1, 14000, 1, 14000))
+
+            # Sale price forms the cart and shipping quote. A second code applies to that price.
+            headers["Idempotency-Key"] = "flash-and-voucher"
+            cart = client.post(store+"/cart/items", json=dict(product_code="VBOOK", quantity=2), headers=headers)
+            base["cart_revision"] = cart.json()["revision"]
+            prior = quote("BOOK20")
+            sale = dict(data, scope="flash", voucher_code="FLASH20", items=[rule], discount_rate=20)
+            service.create_promotion(sale, can_manage=True)
+            stale = post(dict(order, **base, expected_total=prior["total"], ghn_quote=prior["quote"]))
+            self.assertEqual(stale.status_code, 409)
+            with self.assertRaisesRegex(pyodbc.Error, "52614"):
+                service.create_promotion(dict(sale, voucher_code="CONFLICT"), can_manage=True)
+            fresh = client.get(store+"/cart").json()
+            self.assertEqual(fresh["subtotal"], 160000)
+            self.assertEqual(fresh["items"][0]["makm"], "FLASH20")
+            base["cart_revision"] = fresh["revision"]
+            self.assertEqual(client.post(store+"/shipping/ghn/quote",
+                             json=dict(base,voucher_code="FLASH20"), headers=headers).status_code, 409)
+            service.create_promotion(dict(data,scope="shop",voucher_code="EXTRA10",discount_rate=10),can_manage=True)
+            offer = quote("EXTRA10")
+            self.assertEqual(offer["total"], 144000+21800)
+            response = post(dict(order, **base, voucher_code="EXTRA10", expected_total=offer["total"],
+                                 ghn_quote=offer["quote"]))
+            self.assertEqual(response.status_code, 201, response.text)
+            service.soft_delete_promotion("FLASH20", can_manage=True)
+            snapshot = self.database.execute("""
+                SELECT D.MAKM, C.MAKM_SP, C.GIA_GOC, C.DONGIA, C.TIEN_GIAM
+                FROM dbo.DON_HANG_ONLINE D JOIN dbo.CHI_TIET_DON_HANG_ONLINE C ON D.MADH=C.MADH
+                WHERE D.MADH=?
+            """, response.json()["order_code"]).fetchone()
+            self.assertEqual(tuple(snapshot), ("EXTRA10","FLASH20",100000,80000,16000))
+
+    def test_direct_price_is_available_without_stock_history_and_separate_from_flash(self):
+        from backend.routes.storefront import featured_flash_sale
+        from backend.storefront_catalog import get_product
+        from backend.shop_vouchers import public_vouchers
+        from core.khuyen_mai.repository import KhuyenMaiRepository
+        from core.khuyen_mai.service import KhuyenMaiService
+        from core.san_pham.repository import SanPhamRepository
+
+        self.database.cursor().execute("""
+            INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT,HIEN_THI_ONLINE) VALUES
+                ('DEAL1',N'Sách mới',N'Cuốn',100000,40000,10,0,1),
+                ('DEAL2',N'Bút',N'Cây',25000,15000,5,0,1),
+                ('DEAL3',N'Hết hàng',N'Bộ',100000,50000,0,0,1)
+        """)
+        admin = connect("CSDLQLNHASACH",user="admin",password=self.admin_password,autocommit=False)
+        self.addCleanup(admin.close)
+        service = KhuyenMaiService(KhuyenMaiRepository(admin))
+        now = datetime.now(timezone(timedelta(hours=7))).replace(tzinfo=None)
+        for scope, code, products in (("direct","NEW15",["DEAL1"]), ("flash","NOW15",["DEAL2","DEAL3"])):
+            service.create_promotion(dict(name="CI", start_at=now-timedelta(hours=1),
+                end_at=now+timedelta(hours=1), scope=scope, voucher_code=code, discount_rate=15,
+                items=[dict(product_code=p,kind="percent",value=15) for p in products]),can_manage=True)
+        product = SanPhamRepository(admin).list_products("NEW15")[0]
+        self.assertEqual((product["makm"],product["offer_scope"],product["offer_price"]),("NEW15","direct",85000))
+        admin.commit()
+        with connect("CSDLQLNHASACH",user="bookhub_online_api",password=self.service_password) as shop:
+            direct = get_product(shop.cursor(),"DEAL1")
+            self.assertEqual((direct["price"],direct["offer_scope"],direct["original_price"]),(85000,"direct",100000))
+            featured = [p for p in featured_flash_sale(shop)["items"] if p["product_code"].startswith("DEAL")]
+            self.assertEqual([(p["product_code"],p["price"]) for p in featured], [("DEAL2",21250)])
+            self.assertEqual(featured[0]["flash_sold"], 0)
+            visible = public_vouchers(shop.cursor(), {"DEAL1":(Decimal(85000),1)}, None)
+            self.assertFalse(any(v["code"] in ("NEW15","NOW15") for v in visible))
+        for code in ("NEW15","NOW15"):
+            service.soft_delete_promotion(code,can_manage=True)
+
+    def test_membership_and_flash_reports_exclude_returned_orders(self):
+        from backend.storefront_catalog import list_products
+
+        def sold(cursor):
+            result = list_products(cursor, keyword="MEM-SP", genre=None, product_type=None,
+                                   sort="ending", offset=0, limit=12, flash_only=True, in_stock=True)
+            return result["items"][0]["flash_sold"]
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                EXEC dbo.sp_LuuDiaGioi 'staging',9301,9302,N'Tỉnh',N'Phường';
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH)
+                    VALUES ('MEM01',N'An','member@example.test','fixture');
+                INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
+                    VALUES ('MEM20','Flash',20,DATEADD(HOUR,6,SYSUTCDATETIME()),DATEADD(HOUR,8,SYSUTCDATETIME()),'flash');
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,MAKM,HIEN_THI_ONLINE)
+                    VALUES ('MEM-SP',N'Sách',N'Cuốn',750000,10,0,300000,'MEM20',1);
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,PHI_VAN_CHUYEN,
+                     TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT ID,'MEM01','DA_GIAO',PAY,30000,N'An','0',9302,N'Test'
+                FROM (VALUES ('MEM-A','COD_DA_THU'),('MEM-B','COD_CHO_THU')) O(ID,PAY);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE
+                    (MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM,MAKM_SP,GIA_GOC)
+                SELECT MADH,'MEM-SP',N'Sách',600000,0,2,200000,'MEM20',750000
+                    FROM dbo.DON_HANG_ONLINE WHERE MAKH='MEM01';
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
+                    VALUES ('MEM-A','Test','GIAO_THANH_CONG','20261129','2026-12-01T17:00:00');
+            """)
+            row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 2,'MEM01'").fetchone()
+            self.assertEqual(row[2:7], ("Bạc",1,1000000,100,200))
+            sales = "EXEC dbo.sp_BaoCaoFlashSale '20261202','20261202','MEM20'"
+            self.assertEqual(c.execute(sales).fetchone()[3:], (2,1500000,300000,200000,1000000,"Flash Sale"))
+            self.assertEqual(sold(c), 2)  # MEM-B chưa thu tiền
+            c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_HUY',TRANGTHAI_THANH_TOAN='COD_DA_THU' WHERE MADH='MEM-B'")
+            self.assertEqual(sold(c), 2)
+            c.execute("INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('MEM-A','admin')")
+            self.assertEqual(sold(c), 0)
+            self.assertIsNone(c.execute(sales).fetchone())
+            row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 1,'MEM01'").fetchone()
+            self.assertEqual(row[2:7], ("Đồng",0,0,0,100))
+            db.rollback()
+
+    def test_aging_uses_remaining_receipts_and_excludes_invalid_history(self):
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                    VALUES ('FIFO',N'Sách',N'Cuốn',100000,20,5,30000);
+                INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST) VALUES ('FIFO','12345','A','B','FIFO');
+                INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
+                    ('FIFO1',DATEADD(YEAR,-3,GETDATE()),N'Nhập','FIFO',1),
+                    ('FIFO2',DATEADD(MONTH,-15,GETDATE()),N'Nhập','FIFO',1),
+                    ('FIFO3',DATEADD(DAY,-1,GETDATE()),N'Nhập','FIFO',1),
+                    ('FIFO4',DATEADD(DAY,-1,GETDATE()),N'Nhập','FIFO',0);
+                INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
+                    ('FIFO1','FIFO',30000,14,5),('FIFO2','FIFO',30000,6,5),
+                    ('FIFO3','FIFO',30000,5,5),('FIFO4','FIFO',30000,8,5);
+            """)
+            for years, qty in ((1,15), (2,9)):
+                row = c.execute("EXEC dbo.sp_BaoCaoTuoiTon ?, 'FIFO'", years).fetchone()
+                self.assertEqual(row[4:9], (6,9,0,qty,qty*30000))
+            c.execute("UPDATE dbo.SAN_PHAM SET SLTON=26 WHERE MASP='FIFO'")
+            self.assertEqual(c.execute("SELECT CHUA_RO FROM dbo.vw_TuoiTonKho WHERE MASP='FIFO'").fetchval(),1)
+            db.rollback()
 
     def test_voucher_catalog_account_limits_bundle_free_shipping_and_rename(self):
         from unittest.mock import patch

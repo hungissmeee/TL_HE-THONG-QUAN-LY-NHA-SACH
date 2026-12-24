@@ -21,6 +21,26 @@ logger = logging.getLogger("bookstore.web.reports")
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
 
 REPORTS = {
+    "aging": {
+        "title": "TUỔI TỒN KHO", "method": "aging_report", "no_date": True, "search": True,
+        "headers": ["Mã hàng", "Tên hàng", "Tồn thực tế", "Lô cũ nhất", "1 đến dưới 2 năm", "Từ 2 năm",
+                    "Chưa rõ tuổi", "SL cần xử lý", "Giá vốn cần xử lý", "MAKM gắn với hàng", "Shop"],
+        "number_cols": [2, 4, 5, 6, 7], "money_cols": [8], "date_cols": [3], "sum_cols": [2, 4, 5, 6, 7, 8],
+        "note": "Ước tính nhập trước, xuất trước từ phiếu nhập hợp lệ. Tồn chưa rõ tuổi không tính vào lượng cần xử lý. Giá vốn theo giá nhập hiện tại. Để giảm giá, vào Khuyến mãi → Giảm trực tiếp và chọn cùng ngưỡng tuổi tồn.",
+    },
+    "members": {
+        "title": "HỘI VIÊN SHOP", "method": "member_report", "no_date": True, "search": True,
+        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn hợp lệ", "Chi tiêu", "Điểm", "Điểm còn thiếu", "Đặt gần nhất"],
+        "number_cols": [3, 5, 6], "date_cols": [7], "money_cols": [4], "sum_cols": [3, 4, 5],
+        "note": "Tài khoản đang hoạt động. Mỗi 10.000 đ tiền hàng sau ưu đãi được 1 điểm. Chỉ tính đơn đã giao và đã thu tiền, loại đơn hoàn trả. Hạng Bạc từ 100 điểm, Vàng từ 300 điểm.",
+    },
+    "flash": {
+        "title": "GIẢM TRỰC TIẾP VÀ FLASH SALE", "method": "flash_report", "search": True,
+        "headers": ["MAKM sản phẩm", "Mã hàng", "Tên hàng", "SL bán", "Tiền theo giá gốc", "Giảm trực tiếp",
+                    "Giảm voucher", "Tiền hàng sau giảm", "Hình thức"],
+        "number_cols": [3], "money_cols": [4, 5, 6, 7], "sum_cols": [3, 4, 5, 6, 7],
+        "note": "Theo ngày giao thành công tại Shop, loại hàng đã kiểm nhận trả. Chỉ tính dòng giảm trực tiếp hoặc Flash Sale, chưa tính phí vận chuyển.",
+    },
     "restock": {
         "title": "ĐỀ XUẤT NHẬP HÀNG", "method": "restock_report", "no_date": True, "search": True,
         "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Đề xuất nhập", "Chi phí dự kiến", "Tồn thực tế", "Đang giữ",
@@ -274,6 +294,8 @@ REPORT_GROUPS = [
     {"title": "SHOP VÀ TẠI QUẦY", "items": [
         {"key": "channel_sales", "title": "Doanh số theo kênh"},
         {"key": "best_sellers", "title": "Sản phẩm bán chạy"},
+        {"key": "members", "title": "Hội viên Shop"},
+        {"key": "flash", "title": "Giảm trực tiếp và Flash Sale"},
         {"key": "voucher", "title": "Hiệu quả voucher Shop"},
         {"key": "online_sales", "title": "Chi tiết đơn Shop đã giao"},
         {"key": "online_cancellations", "title": "Đơn hủy và hoàn tiền"},
@@ -289,6 +311,7 @@ REPORT_GROUPS = [
     {"title": "BÁO CÁO HÀNG HÓA / KHO", "items": [
         {"key": "stock_movement", "title": "Báo cáo nhập xuất tồn"},
         {"key": "stock_card", "title": "Xuất nhập tồn chi tiết"},
+        {"key": "aging", "title": "Tuổi tồn kho"},
         {"key": "current_inventory", "title": "Tồn kho hiện tại"},
     ]},
     {"title": "BÁO CÁO NHẬP HÀNG", "items": [
@@ -342,6 +365,7 @@ def _run_report(
     threshold: int,
     status: str,
     plan: tuple[date, int, int, int],
+    years: int, tier: int,
 ):
     definition = _get_report(report_key)
     service = _service(context)
@@ -350,6 +374,10 @@ def _run_report(
     try:
         if report_key == "restock":
             return service.restock_report(*plan, keyword)
+        if report_key == "aging":
+            return service.aging_report(years, keyword)
+        if report_key == "members":
+            return service.member_report(tier, keyword)
         if definition.get("no_date"):
             return service.current_inventory_report(threshold, status, keyword)
         if start_date is None or end_date is None:
@@ -517,7 +545,7 @@ def _report_parameters(
     keyword: str,
     threshold: int,
     status: str,
-    history=30, coverage=14, reserve=2,
+    history=30, coverage=14, reserve=2, years=1, tier=0,
 ):
     require_page(context, "report_center")
     definition = _get_report(report_key)
@@ -533,7 +561,7 @@ def _report_parameters(
 
     through = datetime.now(VIETNAM_TIMEZONE).date() - timedelta(days=1)
     rows = _run_report(report_key, context, start_date, end_date, period, keyword, threshold, status,
-                       (through, history, coverage, reserve))
+                       (through, history, coverage, reserve), years, tier)
     payload = _payload(report_key, definition, rows, period)
     payload["start_date"] = start_date.isoformat() if start_date else None
     payload["end_date"] = end_date.isoformat() if end_date else None
@@ -546,6 +574,11 @@ def _report_parameters(
     if report_key == "restock":
         caption += (f" · {history} ngày bán đến {through:%d/%m/%Y}"
                     f" · Dự trữ {coverage} ngày · Dự phòng {reserve} mỗi mặt hàng")
+    if report_key == "aging":
+        caption += " · " + ("Tất cả, xử lý từ 1 năm", "Từ 1 năm", "Từ 2 năm")[years]
+    if report_key == "members":
+        caption = datetime.now(VIETNAM_TIMEZONE).strftime("Hội viên lúc %H:%M ngày %d/%m/%Y")
+        caption += " · " + ("Tất cả hạng", "Đồng", "Bạc", "Vàng")[tier]
     if definition.get("stock_filter"):
         label = {"all": "Tất cả", "low": "Sắp hết", "out": "Hết hàng"}[status]
         caption += f" · {label} · Ngưỡng sắp hết {threshold}"
@@ -584,12 +617,14 @@ def export_report(
     keyword: str = Query(default="", max_length=100),
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
+    years: int = Query(default=1, ge=0, le=2),
+    tier: int = Query(default=0, ge=0, le=3),
     history: int = Query(default=30, ge=1, le=365),
     coverage: int = Query(default=14, ge=1, le=365),
     reserve: int = Query(default=2, ge=0, le=100000),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    payload = _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve)
+    payload = _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve, years, tier)
     stream = _build_workbook(report_key, payload)
     filename = f"bookstore_{report_key}.xlsx"
     return StreamingResponse(
@@ -608,9 +643,11 @@ def get_report(
     keyword: str = Query(default="", max_length=100),
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
+    years: int = Query(default=1, ge=0, le=2),
+    tier: int = Query(default=0, ge=0, le=3),
     history: int = Query(default=30, ge=1, le=365),
     coverage: int = Query(default=14, ge=1, le=365),
     reserve: int = Query(default=2, ge=0, le=100000),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve)
+    return _report_parameters(report_key, context, start_date, end_date, period, keyword, threshold, status, history, coverage, reserve, years, tier)
