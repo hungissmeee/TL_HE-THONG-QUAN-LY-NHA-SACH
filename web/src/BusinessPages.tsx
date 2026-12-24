@@ -23,6 +23,7 @@ const measurementFields = [
 ] as const;
 type Packing = Record<typeof measurementFields[number]["name"], number | null>;
 export type Product = {
+  makm?: string | null; offer_price?: number | null; offer_scope?: "flash" | "direct" | null;
   packing?: Packing | null;
   masp: string; tensp: string; loai: string; dvt: string;
   gianhap: number | string | null; giaban: number | string | null; slton: number;
@@ -109,7 +110,7 @@ function SortHeader({label,active,direction,onClick}:{label:string;active:boolea
 }
 const productColumns = [
   ["masp","Mã sản phẩm"], ["tensp","Tên sản phẩm"], ["loai","Loại sản phẩm"], ["dvt","Đơn vị tính"],
-  ["gianhap","Giá nhập"], ["giaban","Giá bán"], ["slton","Số lượng tồn"], ["vat","VAT (%)"], ["barcode","Mã vạch"],
+  ["gianhap","Giá nhập"], ["giaban","Giá bán"], ["slton","Số lượng tồn"], ["vat","VAT (%)"], ["barcode","Mã vạch"], ["makm","MAKM"],
 ] as const;
 type ProductSortKey = typeof productColumns[number][0];
 
@@ -617,7 +618,16 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
         image_url:images.items[0]?.image_url??null}:current);
     }
   });
-  const sortedProducts=useMemo(()=>[...items].sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),[items,sortKey,sortDirection]);
+  const [kind,setKind]=useState("");
+  const [visibility,setVisibility]=useState("");
+  const [stock,setStock]=useState("");
+  const [offer,setOffer]=useState("");
+  const sortedProducts=useMemo(()=>items.filter(p=>
+    (!kind || p.loai===kind) && (!visibility || !!p.show_online===(visibility==="online"))
+    && (!stock || (stock==="out" ? !p.slton : stock==="low" ? p.slton>0 && p.slton<=5 : p.slton>0))
+    && (!offer || (offer==="linked" ? !!p.makm : offer==="none" ? !p.makm : p.offer_scope===offer))
+  ).sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),
+    [items,sortKey,sortDirection,kind,visibility,stock,offer]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const beginRequest=useLatestRequest();
   const load=useCallback(async(term:string)=>{
@@ -684,6 +694,24 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
     <form className="search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input maxLength={200} value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm theo mã, mã vạch, tên…" aria-label="Tìm sản phẩm" title="Tìm theo mã, mã vạch, tên, ISBN, tác giả, thể loại, NXB hoặc thương hiệu"/></div><button className="secondary-button">Tìm kiếm</button><button className="text-button" type="button" onClick={()=>{setKeyword("");setQuery("");void load("");}}>Xóa tìm kiếm</button></form>
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
+    <div className="stock-controls">
+      <select aria-label="Loại sản phẩm" value={kind} onChange={e=>setKind(e.target.value)}>
+        <option value="">Mọi loại sản phẩm</option>
+        {Array.from(new Set(items.map(p=>p.loai))).map(k=><option key={k}>{k}</option>)}
+      </select>
+      <select aria-label="Hiển thị trên Shop" value={visibility} onChange={e=>setVisibility(e.target.value)}>
+        <option value="">Mọi trạng thái Shop</option><option value="online">Đang hiển thị</option><option value="hidden">Đang ẩn</option>
+      </select>
+      <select aria-label="Lượng tồn" value={stock} onChange={e=>setStock(e.target.value)}>
+        <option value="">Mọi mức tồn</option><option value="in">Còn hàng</option><option value="low">Còn 1–5</option><option value="out">Hết hàng</option>
+      </select>
+      <select aria-label="Khuyến mãi sản phẩm" value={offer} onChange={e=>setOffer(e.target.value)}>
+        <option value="">Mọi khuyến mãi</option><option value="flash">Đang Flash Sale</option>
+        <option value="direct">Đang giảm trực tiếp</option>
+        <option value="linked">Có MAKM</option><option value="none">Chưa gắn MAKM</option>
+      </select>
+      <button type="button" className="text-button" onClick={()=>{setKind("");setStock("");setVisibility("");setOffer("");}}>Xóa bộ lọc</button>
+    </div>
     <div className="product-mobile-sort">
       <label>Sắp xếp theo
         <select value={sortKey} onChange={e=>toggleSort(e.target.value as ProductSortKey)}>
@@ -712,11 +740,12 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
         <td className="number-cell" data-label="Số lượng tồn">{item.slton}</td>
         <td className="number-cell" data-label="VAT (%)">{money(item.vat)}</td>
         <td data-label="Mã vạch">{item.barcode||"—"}</td>
+        <td data-label="MAKM">{item.makm||"—"}{!!item.offer_price&&<small className="voucher-code">Shop {money(item.offer_price)}</small>}</td>
         <td className="number-cell" data-label="Khối lượng (g)">{item.packing?.weight_g ?? "Mặc định"}</td>
         <td className="number-cell" data-label="Kích thước (mm)">{productSize(item.packing)}</td>
       </tr>)}
-      {!items.length&&<tr><td colSpan={12} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
-    </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {items.length}</footer></div>
+      {!sortedProducts.length&&<tr><td colSpan={13} className="empty-cell">Không có sản phẩm phù hợp.</td></tr>}
+    </tbody></table></div>}<footer className="table-footer">Tổng số sản phẩm: {sortedProducts.length}</footer></div>
     {recovering&&<ProductRecovery username={username} close={()=>setRecovering(false)}
       resume={(restored,rights)=>{setRecovering(false);setPermissions(rights);setDraft(restored);}}/>}
     {draft&&<ProductForm imageVersion={imageVersion} username={username} draft={draft} permissions={permissions}

@@ -185,6 +185,33 @@ class ReportsApiTests(unittest.TestCase):
                 for query in ("history=0", "coverage=366", "reserve=-1"):
                     self.assertEqual(self._get_as(self.manager, path + "?" + query).status_code, 422)
 
+    def test_aging_member_and_product_offer_filters_are_preserved_for_excel(self):
+        service = Mock()
+        cases = [
+            ("aging", "years=2&keyword=BK", service.aging_report, (2, "BK"),
+             ("BK", "Sách", 8, date(2023, 4, 2), 3, 5, 0, 5, 150000, None, "Đang hiển thị")),
+            ("members", "tier=2&keyword=An", service.member_report, (2, "An"),
+             ("KH1", "An", "Bạc", 1, 1000000, 100, 200, datetime(2026, 1, 1))),
+            ("flash", "start_date=2026-01-01&end_date=2026-01-02&keyword=NEW",
+             service.flash_report, ("2026-01-01", "2026-01-02", "NEW"),
+             ("NEW", "BK", "Sách", 1, 100000, 20000, 8000, 72000, "Giảm trực tiếp")),
+        ]
+        with patch("backend.routes.reports.BaoCaoService", return_value=service):
+            for key, query, method, args, row in cases:
+                method.return_value = [row]
+                for suffix in ("", "/export.xlsx"):
+                    with self.subTest(report=key, export=bool(suffix)):
+                        url = f"/api/v1/reports/{key}{suffix}?{query}"
+                        response = self._get_as(self.manager, url)
+                        self.assertEqual(response.status_code, 200)
+                        method.assert_called_with(*args)
+                        if suffix:
+                            self.assertTrue(response.content.startswith(b"PK"))
+                        else:
+                            self.assertEqual(len(response.json()["headers"]), len(row))
+            for query in ("members?tier=4", "aging?years=3", "flash?keyword=NEW"):
+                self.assertEqual(self._get_as(self.manager, "/api/v1/reports/" + query).status_code, 422)
+
     def test_partial_costs_do_not_create_false_profit_in_table_or_excel(self):
         data = _payload("actual_profit", REPORTS["actual_profit"], [
             (date(2026, 5, 1), "Shop", 150, 20, 0, 130, None, 0, None, None, 1),

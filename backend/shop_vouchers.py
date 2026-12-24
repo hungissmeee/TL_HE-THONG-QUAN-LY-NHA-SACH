@@ -52,7 +52,7 @@ def _cap_discounts(discounts: dict[str, int], maximum: int) -> dict[str, int]:
 
 
 def apply_voucher(cursor, voucher, lines, customer=None):
-    """lines maps SKU to (original unit price, quantity) read from SQL."""
+    """lines maps SKU to (unit price after automatic product discounts, quantity) read from SQL."""
     if not voucher:
         return Discount(None, {})
     cursor.execute("EXEC dbo.sp_TraVoucherShop ?, ?, ?", voucher, json.dumps(list(lines)), customer)
@@ -64,6 +64,13 @@ def apply_voucher(cursor, voucher, lines, customer=None):
 
 def _evaluate(rules, lines, customer):
     promotion, rate, scope = rules[0][:3]
+    if scope not in ("shop", "items", "both", "shipping"):
+        raise HTTPException(409, "Mã này không dùng tại bước thanh toán.")
+    if len(rules[0]) >= 20:
+        required_tier, tier = rules[0][18:20]
+        if required_tier and (not customer or tier < required_tier):
+            label = ("", "Đồng", "Bạc", "Vàng")[required_tier]
+            raise HTTPException(409, f"Voucher dành cho hội viên hạng {label} trở lên.")
     minimum, maximum, remaining_uses, remaining_budget = rules[0][6:10]
     if remaining_uses is not None and remaining_uses <= 0:
         raise HTTPException(409, "Voucher đã hết lượt sử dụng. Hãy chọn mã khác hoặc bỏ mã.")
@@ -140,7 +147,7 @@ def public_vouchers(cursor, lines, customer):
         offers.append({
             "code": row[0], "name": row[15], "end_at": row[16], "scope": scope,
             "rate": rate, "minimum_subtotal": row[6], "max_discount": row[7],
-            "per_account_limit": row[10],
+            "per_account_limit": row[10], "minimum_tier": row[18] if len(row) > 18 else 0,
             "account_uses_left": max(0, row[10] - row[11]) if customer and row[10] else None,
             "minimum_quantity": row[12], "require_bundle": bool(row[13]),
             "item_count": row[14], "products": [p["name"] for p in json.loads(row[17] or "[]")],

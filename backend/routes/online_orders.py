@@ -355,7 +355,7 @@ def get_online_order(
                  INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
                  WHERE TTL.MASP = CT.MASP) AS GENRES,
                 TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-                SP.MO_TA, A.URL_ANH
+                SP.MO_TA, A.URL_ANH, CT.MAKM_SP, CT.GIA_GOC
             FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
             LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
             LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -377,6 +377,7 @@ def get_online_order(
             "authors": x[10], "genres": x[11], "brand": x[12],
             "brand_origin": x[13], "manufactured_at": x[14],
             "description": x[15], "image_url": x[16],
+            **({"makm": x[17], "original_price": x[18]} if len(x) > 18 and x[17] else {}),
         } for x in cursor.fetchall()]
         cursor.execute("""
             SELECT MATT, PHUONG_THUC, MA_GIAO_DICH_NCC,

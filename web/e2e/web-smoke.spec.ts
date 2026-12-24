@@ -4493,3 +4493,67 @@ test("admin switches internal shipping and can hand over an existing internal or
   await expect(dialog.getByText("Đơn cũ chưa có thông tin GHN")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Bàn giao vận chuyển" })).toBeEnabled();
 });
+
+for (const scope of ["flash", "direct"]) {
+test("product discounts with optional age filter · " + scope, async ({page}) => {
+  await mockManagerSession(page);
+  let saved: unknown;
+  await page.route("**/api/v1/promotions**", route => {
+    if (route.request().method()==="POST") {
+      saved = route.request().postDataJSON();
+      return route.fulfill({status:201,json:{created:true,makm:"KHO20"}});
+    }
+    if(route.request().url().endsWith("/voucher/products")) return route.fulfill({json:{items:[
+      {code:"A",name:"Sách cũ",price:100000,cost:40000,stock:10,age_one:6,age_two:3},
+      {code:"B",name:"Bút",price:20000,cost:7000,stock:5,age_one:0,age_two:0},
+      {code:"C",name:"Sách khác",price:30000,cost:15000,stock:2,age_one:2,age_two:2,makm:"OTHER"},
+    ]}});
+    return route.fulfill({json:{items:[],permissions:{can_manage:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
+  await page.getByRole("button",{name:"Thêm khuyến mãi"}).click();
+  const modal = page.getByRole("dialog");
+  await modal.getByLabel("Phạm vi áp dụng").selectOption(scope);
+  await modal.getByLabel("Mã khuyến mãi *").fill("KHO20");
+  await modal.getByLabel("Tên chương trình *").fill("Tuần lễ đọc sách");
+  await modal.getByLabel("Tỷ lệ giảm (%)").fill("20");
+  await expect(modal.getByRole("checkbox",{name:/Sách khác/})).toBeDisabled();
+  if (scope === "flash") {
+    await modal.getByLabel("Tuổi tồn kho").selectOption("2");
+    await modal.getByRole("button",{name:"Áp dụng cho 1 kết quả"}).click();
+    await expect(modal.getByText("80.000 đ",{exact:true})).toBeVisible();
+  } else {
+    await expect(modal.getByLabel("Tuổi tồn kho")).toHaveValue("");
+    await modal.getByRole("checkbox",{name:/Bút/}).check();
+    await expect(modal.getByText("16.000 đ",{exact:true})).toBeVisible();
+  }
+  await modal.getByRole("button",{name:"Tạo khuyến mãi"}).click();
+  await expect.poll(()=>saved).toMatchObject({scope,discount_rate:"20.00",is_public:false,
+    items:[{product_code:scope==="flash"?"A":"B",kind:"percent",value:"20"}]});
+});
+}
+
+test("member chart groups filtered totals and switches measures", async ({page}) => {
+  await mockManagerSession(page);
+  const item = {key:"members",title:"Hội viên Shop",no_date:true,search:true};
+  await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Shop",items:[item]}]}}));
+  await page.route("**/api/v1/reports/members?*",route=>route.fulfill({json:{
+    ...dailySales,...item,headers:["Mã hội viên","Họ tên","Hạng","Đơn","Chi tiêu","Điểm","Thiếu","Gần nhất"],
+    rows:[["KH01","An","Bạc",2,1000000,100,200,null],["KH02","Bình","Bạc",3,1200000,120,180,null]],
+    totals:{3:5,4:2200000,5:220},sum_cols:[3,4,5],money_cols:[4],number_cols:[3,5],date_cols:[7],
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  const chart=page.locator(".report-chart");
+  await expect(chart.locator("li")).toHaveText(["Bạc2.200.000 đ"]);
+  await chart.getByLabel("Chỉ tiêu").selectOption("5");
+  await expect(chart.locator("li")).toHaveText(["Bạc220"]);
+  await page.getByLabel("Hạng hội viên").selectOption("2");
+  await expect(chart).toBeHidden();
+  const request=page.waitForRequest("**/api/v1/reports/members?tier=2");
+  await page.getByRole("button",{name:"Xem báo cáo"}).click();
+  await request;
+  await expect(chart).toBeVisible();
+});

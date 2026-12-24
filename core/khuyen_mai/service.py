@@ -100,7 +100,16 @@ class KhuyenMaiService:
             raise ValueError("Chỉ mã dành riêng cho Shop được đặt hạn mức.")
         voucher = (data.get("voucher_code") or "").strip().upper() or None
         items = data.get("items") or []
-        if scope not in {"pos", "shop", "both", "items", "shipping"}:
+        tier = data.get("minimum_tier", 0)
+        if type(tier) is not int or not 0 <= tier <= 3 or (tier and scope not in {"shop", "items", "shipping"}):
+            raise ValueError("Hạng tối thiểu chỉ dành cho voucher Shop.")
+        if scope in {"flash", "direct"}:
+            if minimum or public or not 0 < rate < 100:
+                raise ValueError("Giảm trực tiếp yêu cầu tỷ lệ từ 0,01% đến 99,99%, không đặt ngưỡng đơn hoặc công khai mã.")
+            self.validate_items(items)
+            if any(i["kind"] != "percent" or Decimal(str(i["value"])) != rate for i in items):
+                raise ValueError("Tất cả mặt hàng phải dùng tỷ lệ của chương trình.")
+        if scope not in {"pos", "shop", "both", "items", "shipping", "flash", "direct"}:
             raise ValueError("Phạm vi không hợp lệ.")
         if not voucher or not re.fullmatch(r"[A-Z0-9_-]{3,32}", voucher):
             raise ValueError("Mã khuyến mãi cần 3–32 ký tự gồm chữ không dấu, số, gạch ngang hoặc gạch dưới.")
@@ -113,10 +122,10 @@ class KhuyenMaiService:
                 raise ValueError("Tỷ lệ giảm phí giao phải lớn hơn 0% và không vượt 100%.")
         elif scope != "pos" and not 0 < rate < 100:
             raise ValueError("Mức giảm toàn đơn trên Shop phải lớn hơn 0% và nhỏ hơn 100%.")
-        if scope != "items" and items:
-            raise ValueError("Chỉ voucher mặt hàng được chọn sản phẩm.")
+        if scope not in {"items", "flash", "direct"} and items:
+            raise ValueError("Phạm vi này không cho phép chọn sản phẩm.")
         return {
-            "scope": scope, "voucher_code": voucher, "items": items,
+            "scope": scope, "minimum_tier": tier, "voucher_code": voucher, "items": items,
             "minimum_subtotal": minimum, "max_discount": maximum,
             "per_account_limit": account, "minimum_quantity": quantity,
             "is_public": public, "require_bundle": bundle,

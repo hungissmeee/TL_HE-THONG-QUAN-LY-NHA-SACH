@@ -5251,3 +5251,31 @@ button,input,select,textarea{font-family:inherit}
   .internal-shipping button, .internal-shipping label { width: 100%; justify-content: space-between; }
   .internal-shipping button { justify-content: center; }
 }
+
+.stock-controls {display:flex;align-items:end;flex-wrap:wrap;gap:10px}
+.stock-controls label {display:grid;gap:5px;min-width:0;font-size:12px;color:var(--muted)}
+.stock-controls select,.search-bar>select,.voucher-products .voucher-toolbar>select,.voucher-products .voucher-toolbar>input {
+  background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;
+  min-height:36px;padding:6px 10px;font-size:13px;min-width:0;max-width:100%;width:auto
+}
+.voucher-products .voucher-toolbar>input {width:140px}
+.voucher-products .voucher-toolbar .voucher-option input {width:16px}
+.report-chart {padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:8px;min-width:0}
+.report-chart summary {cursor:pointer;font-size:14px;font-weight:650}
+.report-chart summary svg {vertical-align:middle;color:var(--primary)}
+.report-chart .stock-controls {margin:14px 0}
+.report-chart ul {list-style:none;display:grid;gap:11px;padding:0;font-size:13px}
+.report-chart li {display:grid;grid-template-columns:minmax(90px,22%) 1fr minmax(90px,18%);gap:12px;align-items:center}
+.report-chart li span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.report-chart li b {text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.report-chart li div {position:relative;height:16px;border-radius:4px;background:#8596a81c;overflow:hidden}
+.report-chart li i {position:absolute;height:100%;background:#13786a;border-radius:3px}
+.report-chart li i.negative {background:#c04539}
+.report-chart small {font-size:12px;color:var(--muted)}
+@media(max-width:680px) {
+  .stock-controls>select,.stock-controls>label,.search-bar>select {flex:1 1 145px}
+  .report-chart li {grid-template-columns:1fr auto;gap:6px}
+  .report-chart li div {grid-area:2/1/3/-1;height:10px}
+}
+.business-page form.search-bar.promotion-search {display:flex;flex-wrap:wrap}
+.business-page form.search-bar.promotion-search .search-input-wrap {flex:1 1 300px}

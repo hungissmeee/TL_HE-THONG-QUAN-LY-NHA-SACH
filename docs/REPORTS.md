@@ -2,6 +2,8 @@
 
 Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản lý, Kế toán hoặc Admin. Chọn nhóm rồi chọn mẫu. Đổi mẫu sẽ tải dữ liệu ngay và xóa từ khóa cũ. Sau khi sửa bộ lọc, bấm **Xem báo cáo** hoặc nhấn Enter trong ô tìm kiếm.
 
+Mở **Biểu đồ** để chọn nhóm, chỉ tiêu và số cột hiển thị. Biểu đồ dùng toàn bộ kết quả đã lọc. Với báo cáo theo thời gian, có thể xem 5, 10 hoặc 20 kỳ gần nhất. Các nhóm khác xếp theo tổng từ cao xuống thấp. Xem [quy tắc tính tuổi tồn, điểm hội viên và giá Flash Sale](FLASH_SALE.md).
+
 ## Chọn kỳ
 
 | Nhu cầu | Chọn mẫu | Kỳ và cách tính |
@@ -30,7 +32,10 @@ Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân 
 | Chi tiết đơn Shop đã giao | Một dòng mỗi đơn. COD gồm cả phí giao. Hai cột COD phản ánh tình trạng đối soát hiện tại của đơn giao trong kỳ. Không cộng COD lần nữa vào doanh số. |
 | Đơn hủy và hoàn tiền | Chọn theo mốc hủy trong lịch sử đơn. Hiển thị tình trạng nhập lại và số tiền chờ hoàn hoặc đã hoàn toàn đơn đến thời điểm xem. Đơn hủy chưa giao không phát sinh doanh số. |
 | Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Trạng thái theo tiến độ hiện tại của đơn hoặc quyết định từ chối từng phiếu. |
-| Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một mã. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
+| Tuổi tồn kho | Ước tính theo nhập trước, xuất trước. Lọc từ 1 năm, 2 năm hoặc xem cả hàng thiếu lịch sử nhập. |
+| Hội viên Shop | Lọc theo mã, tên và hạng tài khoản đang hoạt động. Điểm tính từ chi tiêu hợp lệ tới hiện tại. |
+| Giảm trực tiếp và Flash Sale | Theo ngày giao thành công. Hiển thị hình thức, mã sản phẩm, mức giảm trực tiếp và phần voucher phân bổ trên dòng hàng. |
+| Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một voucher do khách chọn. Tiền hàng đã trừ ưu đãi sản phẩm. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
 
 Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao 15.000 đ. Doanh số là 190.000 đ. Nếu khách thanh toán COD, số cần đối soát là 205.000 đ. Chuyển từ chờ đối soát sang đã đối soát giữ nguyên doanh số.
 

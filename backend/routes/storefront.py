@@ -7,7 +7,7 @@ import os
 import re
 import uuid
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlencode, urlsplit
 import hashlib
 import json
@@ -755,14 +755,19 @@ def customer_me(
     cursor = connection.cursor()
     try:
         cursor.execute("""
-            SELECT MAKH, HOTEN, EMAIL, SDT, EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL
-            FROM dbo.KHACH_HANG
-            WHERE MAKH = ? AND TRANGTHAI = 'HOAT_DONG';
+            SELECT K.MAKH, K.HOTEN, K.EMAIL, K.SDT, K.EMAIL_DA_XAC_THUC, K.YEU_CAU_XAC_THUC_EMAIL,
+                   V.HANG, V.DIEM, V.MOC_TIEP, V.CHI_TIEU, V.SO_DON
+            FROM dbo.KHACH_HANG K JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH
+            WHERE K.MAKH = ? AND K.TRANGTHAI = 'HOAT_DONG';
         """, customer_code)
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=401, detail="Tài khoản khách hàng không còn hoạt động.")
-        return {"authenticated": True, "customer": {"customer_code": row[0], "full_name": row[1], "email": row[2], "phone": row[3], "email_verified": bool(row[4]) or not bool(row[5])}}
+        customer = {"customer_code": row[0], "full_name": row[1], "email": row[2],
+                    "phone": row[3], "email_verified": bool(row[4]) or not bool(row[5])}
+        if len(row) >= 11:
+            customer["membership"] = dict(zip(("tier", "points", "next_at", "spend", "orders"), row[6:11]))
+        return {"authenticated": True, "customer": customer}
     finally:
         cursor.close()
 
@@ -1272,6 +1277,19 @@ def list_store_genres(connection=Depends(get_online_db)):
         cursor.close()
 
 
+@router.get("/flash-sale")
+def featured_flash_sale(connection=Depends(get_online_db)):
+    """Lấy riêng các nhóm còn hàng đang Flash Sale, độc lập với phân trang danh mục."""
+    cursor = connection.cursor()
+    try:
+        return storefront_catalog.list_products(
+            cursor, keyword="", genre=None, product_type=None, sort="ending",
+            offset=0, limit=12, flash_only=True, in_stock=True,
+        )
+    finally:
+        cursor.close()
+
+
 @router.get("/products")
 def list_store_products(
     keyword: str = Query(default="", max_length=150),
@@ -1280,13 +1298,24 @@ def list_store_products(
     sort: Literal["newest", "price_asc", "price_desc", "name"] = "newest",
     limit: int = Query(default=24, ge=1, le=60),
     offset: int = Query(default=0, ge=0, le=10000),
+    min_price: Annotated[int | None, Query(ge=0, le=9999999999999)] = None,
+    max_price: Annotated[int | None, Query(ge=0, le=9999999999999)] = None,
+    year: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    author: Annotated[str, Query(max_length=100)] = "",
+    publisher: Annotated[str, Query(max_length=100)] = "",
+    brand: Annotated[str, Query(max_length=100)] = "",
+    in_stock: bool = False,
+    flash_only: bool = False,
     connection=Depends(get_online_db),
 ):
+    if min_price is not None and max_price is not None and min_price > max_price:
+        raise HTTPException(422, "Giá tối thiểu phải nhỏ hơn hoặc bằng giá tối đa.")
     cursor = connection.cursor()
     try:
         return storefront_catalog.list_products(
             cursor, keyword=keyword, genre=genre, product_type=product_type,
-            sort=sort, limit=limit, offset=offset,
+            sort=sort, limit=limit, offset=offset, min_price=min_price, max_price=max_price,
+            year=year, author=author, publisher=publisher, brand=brand, in_stock=in_stock, flash_only=flash_only,
         )
     finally:
         cursor.close()
@@ -1700,11 +1729,14 @@ def create_store_order(
             ghn_orders.save_selection(cursor, order_code, config, package, spelling=location.spelling)
 
         for code, name, price, vat, qty in order_lines:
+            product = products[code]
+            flash = product[5] if len(product) > 5 else None
             cursor.execute("""
                 INSERT INTO dbo.CHI_TIET_DON_HANG_ONLINE
-                    (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM)
-                VALUES (?, ?, ?, ?, ?, ?, ?);
-            """, order_code, code, name, price, vat, qty, discount.lines.get(code, 0))
+                    (MADH, MASP, TENSP_TAI_THOI_DIEM_DAT, DONGIA, VAT, SOLUONG, TIEN_GIAM, MAKM_SP, GIA_GOC)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, order_code, code, name, price, vat, qty, discount.lines.get(code, 0),
+                flash, product[6] if flash else None)
             cursor.execute("""
                 INSERT INTO dbo.GIU_HANG_DON_HANG
                     (MADH, MASP, TRANGTHAI)
@@ -1994,7 +2026,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
              INNER JOIN dbo.THE_LOAI TL ON TL.MATL = TTL.MATL
              WHERE TTL.MASP = CT.MASP) AS GENRES,
             TH.TENTH, TH.XUATXU, SPK.NGAYSX,
-            SP.MO_TA, A.URL_ANH, CT.TIEN_GIAM
+            SP.MO_TA, A.URL_ANH, CT.TIEN_GIAM, CT.MAKM_SP, CT.GIA_GOC
         FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
         LEFT JOIN dbo.SACH S ON S.MASP = CT.MASP
         LEFT JOIN dbo.NHA_XUAT_BAN NXB ON NXB.MANXB = S.MANXB
@@ -2016,6 +2048,7 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
         "authors": x[9], "genre_names": x[10], "brand": x[11],
         "brand_origin": x[12], "manufactured_at": x[13],
         "description": x[14], "image_url": x[15], "discount": x[16],
+        **({"makm": x[17], "original_price": x[18]} if len(x) > 18 and x[17] else {}),
     } for x in cursor.fetchall()]
 
     # Both guest lookup and account history use this public timeline. Keep

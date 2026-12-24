@@ -113,6 +113,15 @@ class BaoCaoRepository:
             (start_date, end_date, keyword or None),
         )
 
+    def aging_report(self, years, keyword):
+        return self._fetch_all("EXEC dbo.sp_BaoCaoTuoiTon ?, ?", (years, keyword or None))
+
+    def member_report(self, tier, keyword):
+        return self._fetch_all("EXEC dbo.sp_BaoCaoHoiVien ?, ?", (tier, keyword or None))
+
+    def flash_report(self, start, end, keyword):
+        return self._fetch_all("EXEC dbo.sp_BaoCaoFlashSale ?, ?, ?", (start, end, keyword or None))
+
     def current_inventory_report(self, threshold=5, status="all", keyword=""):
         return self._fetch_all(
             "EXEC dbo.sp_BaoCaoTonKho ?, ?, ?",

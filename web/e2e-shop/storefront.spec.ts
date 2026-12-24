@@ -78,6 +78,7 @@ async function mockApi(
     const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
     const respond=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
     if(path.endsWith("/chat/events"))return route.fulfill({status:204});
+    if(path.endsWith("/flash-sale")&&method==="GET")return respond({items:[]});
     if(path.endsWith("/book-vote")&&method==="GET")return respond({game:null});
     if(path.endsWith("/session")&&method==="GET")return respond({ready:true,csrf_token:"e2e-csrf"});
     if(path.endsWith("/shipping/ghn/provinces")&&method==="GET")
@@ -2677,4 +2678,62 @@ test("a refunded order shows one return status, the original shipment and the re
   await expect(page.locator(".return-history")).toContainText("Đã hoàn 180.000 ₫ · Chuyển khoản");
   await expect(page.getByRole("button", {name: /Tôi đã tự gửi hàng|Hoàn tất đơn/})).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("Flash Sale prices, detailed filters and membership on mobile",async({page})=>{
+  await mockApi(page);
+  const sale={makm:"KHO20",flash_rate:20,original_price:150000,price:120000,flash_end:"2030-12-31T23:59:00"};
+  await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({json:{items:[{...product,...sale}]}}));
+  await page.route("**/api/v1/storefront/products/*",route=>route.fulfill({json:{item:{...detail,...sale}}}));
+  await page.route("**/api/v1/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
+    customer:{customer_code:"KH01",full_name:"Nguyễn An",email:"an@example.com",phone:null,
+      membership:{tier:2,points:120,next_at:300,spend:1200000,orders:3}}}}));
+  await page.setViewportSize({width:375,height:812});
+  await page.goto("/");
+  await page.getByRole("button",{name:"Bộ lọc"}).click();
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  await panel.getByLabel("Giá đến").fill("125000");
+  await panel.getByLabel("Flash Sale").check();
+  await panel.getByLabel("Còn hàng").check();
+  await panel.locator("summary").click();
+  await panel.getByLabel("Tác giả",{exact:true}).fill("An");
+  const query=page.waitForRequest(req=>req.url().includes("flash_only=1"));
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  expect(Object.fromEntries(new URL((await query).url()).searchParams)).toMatchObject({
+    author:"An",max_price:"125000",in_stock:"1",flash_only:"1",
+  });
+  const card=page.getByRole("link",{name:product.name});
+  await expect(card).toContainText("Flash Sale −20%");
+  await expect(card.locator("del")).toContainText("150.000");
+  await card.click();
+  await expect(page.locator(".product-detail-price")).toContainText("120.000");
+  await expect(page.locator(".product-detail-info")).toContainText("KHO20");
+  await page.goto("/account");
+  await expect(page.locator(".shop-member")).toContainText("Hội viên Bạc");
+  await expect(page.locator(".shop-member")).toContainText("Còn 180 điểm");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("home highlights live Flash Sale separately from direct product discounts",async({page})=>{
+  await mockApi(page);
+  const sale={...product,price:120000,original_price:150000,makm:"SALE20",flash_rate:20,
+    flash_end:"2099-12-31T23:59:00",offer_scope:"flash",stock_quantity:5};
+  const directOffer={...sale,...otherProduct,price:110000,offer_scope:"direct",makm:"KHO",stock_quantity:1};
+  await page.route("**/api/v1/storefront/flash-sale",route=>route.fulfill({json:{items:[
+    sale,directOffer,{...sale,name:"Đã hết hạn",flash_end:"2020-01-01T00:00:00"},
+    {...sale,name:"Hết hàng",stock_quantity:0}
+  ]}}));
+  await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({json:{items:[directOffer]}}));
+  await page.goto("/");
+  const rail=page.getByRole("region",{name:"Flash Sale hôm nay"});
+  await expect(rail.getByRole("link",{name:product.name+" · Flash Sale"})).toBeVisible();
+  await expect(rail.locator(".flash-rail a")).toHaveCount(1);
+  await expect(rail).toContainText("120.000");
+  await expect(rail).toContainText("−20%");
+  await expect(page.getByRole("link",{name:otherProduct.name})).toContainText("Giảm trực tiếp");
+  await page.setViewportSize({width:320,height:740});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await rail.getByRole("link",{name:"Xem tất cả"}).click();
+  await expect(page).toHaveURL(/flash_only=1&in_stock=1/);
+  await expect(rail).toHaveCount(0);
 });
