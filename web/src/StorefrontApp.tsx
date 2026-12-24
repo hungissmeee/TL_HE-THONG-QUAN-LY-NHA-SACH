@@ -14,7 +14,7 @@ import { BookstoreBrand } from "./BookstoreBrand";
 import { apiErrorMessage } from "./api";
 import { checkoutKey, clearCheckoutKey } from "./checkoutRetry";
 import {
-  ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, CreditCard,
+  AlarmClock, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CreditCard,
   ClipboardList, Home, LogOut, MapPin, Package, Pencil,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
   SlidersHorizontal, Store, Trophy, Truck, UserRound, X, Zap,
@@ -27,7 +27,7 @@ type Product = Flash & {
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
   brand:string|null; brand_origin:string|null; manufactured_at:string|null;
   isbn?:string|null; publication_year?:number|null; genre_names?:string|null;
-  category_name?:string|null; group_flash?:boolean; group_size?:number; max_price?:number|string;
+  category_name?:string|null; flash_ordered?:number; group_flash?:boolean; group_size?:number; max_price?:number|string;
 };
 type Variant = Flash & Pick<Product,"name"|"product_code"|"url"|"price"|"stock_quantity"|"image_url"> & {is_book:boolean};
 
@@ -80,11 +80,17 @@ function flashSaving(cart:Cart) {
   return cart.items.reduce((sum,item)=>sum+(Number(item.original_price??item.unit_price)-Number(item.unit_price))*item.quantity,0);
 }
 
+function offerPercent(item:Flash) {
+  if(!item.makm||!item.flash_rate)return null;
+  return "−"+Number(item.flash_rate).toLocaleString("vi-VN")+"%";
+}
+
 function FlashLabel({item,full=false}:{item:Flash;full?:boolean}) {
   if(!item.makm)return null;
+  const percent=item.offer_scope==="direct"?null:offerPercent(item);
   return <span className="shop-flash-price">
     <del>{money(item.original_price)}</del>
-    <span>{item.offer_scope==="direct"||!item.flash_rate?"Giảm trực tiếp":"Flash Sale"}{item.flash_rate?" −"+Number(item.flash_rate).toLocaleString("vi-VN")+"%":""}</span>
+    <span>{percent?"Flash Sale "+percent:"Giảm trực tiếp"}</span>
     {full&&<small>{item.makm}{item.flash_end&&" · Đến "+dateTime(item.flash_end+"+07:00")+" (giờ Việt Nam)"}</small>}
   </span>;
 }
@@ -656,41 +662,67 @@ function FlashShelf({version}:{version:string}){
     return ()=>window.clearInterval(timer);
   },[items]);
   const live=items.filter(p=>offerEnd(p)>now);
+  const [canGoBack,setCanGoBack]=useState(false);
+  const [canGoNext,setCanGoNext]=useState(false);
+  useEffect(()=>{
+    const list=rail.current;
+    if(!list)return;
+    function update(){
+      if(!list)return;
+      setCanGoBack(list.scrollLeft>1);
+      setCanGoNext(list.scrollLeft+list.clientWidth<list.scrollWidth-1);
+    }
+    const observer=new ResizeObserver(update);
+    observer.observe(list);
+    list.addEventListener("scroll",update);
+    return ()=>{observer.disconnect();list.removeEventListener("scroll",update);};
+  },[live.length]);
   if(!live.length)return null;
-  function remaining(item:Product){
-    const seconds=Math.ceil((offerEnd(item)-now)/1000);
-    if(seconds>=86400)return "Đến "+dateTime(item.flash_end+"+07:00");
-    return "Còn "+[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
-      .map(n=>String(n).padStart(2,"0")).join(":");
-  }
+  const deadline=Math.min(...live.map(offerEnd));
+  const seconds=Math.ceil((deadline-now)/1000);
+  const clock=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    .map(n=>String(n).padStart(2,"0"));
+  const multiple=live.some(item=>offerEnd(item)!==deadline);
   function scroll(direction:number){
     const list=rail.current;
     if(list)list.scrollBy({left:direction*list.clientWidth,behavior:"smooth"});
   }
   return <section className="flash-shelf" aria-label="Flash Sale hôm nay">
     <header>
-      <h2><Zap size={25} fill="currentColor"/>Flash Sale</h2>
-      {live.length>3&&<div>
-        <button type="button" aria-label="Ưu đãi trước" onClick={()=>scroll(-1)}><ArrowLeft size={16}/></button>
-        <button type="button" aria-label="Ưu đãi sau" onClick={()=>scroll(1)}><ArrowRight size={16}/></button>
-      </div>}
+      <h2><AlarmClock size={22} strokeWidth={2.5}/><span>Flash</span> Sale</h2>
+      <div className="flash-timer" role="timer" aria-label={(multiple?"Ưu đãi kết thúc sớm nhất":"Flash Sale")+" còn "+clock.join(":")}>
+        {multiple&&<small>Kết thúc gần nhất</small>}
+        {clock.map((value,i)=><span key={i}>{value}</span>)}
+      </div>
       <a href="/?flash_only=1&in_stock=1#store-products">Xem tất cả <ChevronRight size={16}/></a>
     </header>
-    <div ref={rail} className="flash-rail">
-      {live.map(item=>{
-        const image=imageSource(productImageUrl(item.product_code,item.image_url),version);
-        return <a key={item.product_code} href={item.url} aria-label={item.name+" · Flash Sale"}>
-          {item.product_type==="Sách"
-            ? <Cover book={{code:item.product_code,name:item.name,image}}/>
-            : <img src={image} alt="" onError={handleProductImageError}/>}
-          <div>
-            <b>{item.name}</b>
-            <span><strong>{money(item.price)}</strong><em>−{Number(item.flash_rate).toLocaleString("vi-VN")}%</em></span>
-            <del>{money(item.original_price)}</del>
-            <small>{remaining(item)}</small>
-          </div>
-        </a>;
-      })}
+    <div className="flash-slider">
+      <div ref={rail} className="flash-rail">
+        {live.map(item=>{
+          const image=imageSource(productImageUrl(item.product_code,item.image_url),version);
+          const ordered=item.flash_ordered??0;
+          const fill=100*ordered/(ordered+item.stock_quantity);
+          const progress=ordered>=item.stock_quantity?"Đang bán chạy":ordered?"Đã đặt "+ordered.toLocaleString("vi-VN"):"Đang mở bán";
+          const end=dateTime(item.flash_end+"+07:00");
+          const percent=offerPercent(item);
+          return <a key={item.product_code} href={item.url} aria-label={item.name+" · Flash Sale"}
+            aria-description={money(item.price)+(percent?", giảm "+item.flash_rate+"%":"")+", đến "+end+". Đã đặt "+ordered}
+            title={item.name+" · Đã đặt "+ordered+" · Đến "+end}>
+            <div className="flash-image">
+              {item.product_type==="Sách"
+                ? <Cover book={{code:item.product_code,name:item.name,image}}/>
+                : <img src={image} alt="" onError={handleProductImageError}/>}
+              {percent&&<em><Zap size={14} fill="currentColor"/>{percent}</em>}
+            </div>
+            <strong>{money(item.price)}</strong>
+            <span className="flash-progress">
+              <i style={{width:fill+"%"}}/><b>{progress}</b>
+            </span>
+          </a>;
+        })}
+      </div>
+      {canGoBack&&<button type="button" aria-label="Ưu đãi trước" onClick={()=>scroll(-1)}><ChevronLeft size={20}/></button>}
+      {canGoNext&&<button type="button" className="flash-next" aria-label="Ưu đãi sau" onClick={()=>scroll(1)}><ChevronRight size={20}/></button>}
     </div>
   </section>;
 }
@@ -700,6 +732,9 @@ function ProductCard({product,version}:{product:Product;version:string}){
   const key=product.url||("/products/"+product.product_code.toLowerCase());
   const isBook=product.product_type==="Sách";
   const grouped=Boolean(product.group_size);
+  const saving=product.offer_scope==="direct"&&product.makm
+    ? Number(product.original_price)-Number(product.price) : 0;
+  const direct=saving>0;
   const typeLabel=grouped ? product.group_size+" lựa chọn" : product.product_type||"Chưa phân loại";
   const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
   const supportingText=isBook
@@ -708,23 +743,31 @@ function ProductCard({product,version}:{product:Product;version:string}){
   const metadataText=isBook
     ? [product.category_name,product.genre_names,!grouped&&product.publication_year?("Năm XB "+product.publication_year):null,!grouped&&product.isbn?("ISBN "+product.isbn):null].filter(Boolean).join(" · ")
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
-  return <a className="book-card product-card" href={key} aria-label={grouped?product.name+" · "+typeLabel:product.name}>
+  return <a className={"book-card product-card"+(direct?" direct-offer":"")} href={key}
+    aria-label={grouped?product.name+" · "+typeLabel:product.name}
+    aria-description={direct?money(product.price)+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price):undefined}>
     <div className="book-cover">
       {isBook
         ? <Cover book={{code:product.product_code,name:product.name,image}}/>
         : <img src={image} alt=""
             loading="lazy" onError={handleProductImageError}/>}
       <span className="product-type-tag">{typeLabel}</span>
+      {direct&&<span className="direct-saving">
+        <Zap aria-hidden="true" fill="currentColor"/><small>Tiết kiệm</small><b>{money(saving)}</b>
+      </span>}
     </div>
     <div className="book-card-body">
       <span className="book-title">{product.name}</span>
       <span className="book-author">{supportingText||descriptionExcerpt(product.description)||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
       {product.group_flash&&<span className="shop-flash-price"><span>Có phiên bản Flash Sale</span></span>}
-      <FlashLabel item={product}/>
+      {!direct&&<FlashLabel item={product}/>}
       <strong className="book-price">
         {grouped&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}
       </strong>
+      {direct&&<span className="direct-original">
+        <del>{money(product.original_price)}</del><span>{offerPercent(product)}</span>
+      </span>}
       <div className="book-card-actions">
         <span className={product.stock_quantity>0?"in-stock":"out-stock"}>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
         <span className="book-detail-link">{grouped?"Xem nhóm":"Chi tiết"} <ChevronRight size={15}/></span>
@@ -1784,6 +1827,7 @@ function StorefrontApp(){
                 <div className={detailGroup.items.every(item=>item.is_book)?"product-variants product-volumes":"product-variants"}>
                   {detailGroup.items.map(item=>{
                     const label=variantLabel(item.name,detailGroup.name);
+                    const percent=item.offer_scope==="direct"?null:offerPercent(item);
                     const soldOut=item.stock_quantity<=0;
                     const selected=item.product_code===detail.product_code;
                     return <button type="button" key={item.product_code}
@@ -1794,7 +1838,7 @@ function StorefrontApp(){
                       onClick={()=>void selectVariant(item)}>
                       {!item.is_book&&<img src={imageSource(productImageUrl(item.product_code,item.image_url),imageVersion)} alt="" loading="lazy"
                         onError={handleProductImageError}/>}
-                      <span>{label}{item.makm&&<small>−{Number(item.flash_rate)}%</small>}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
+                      <span>{label}{percent&&<small>{percent}</small>}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
                       {!item.is_book&&selected&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
                     </button>;
                   })}

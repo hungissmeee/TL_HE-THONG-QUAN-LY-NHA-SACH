@@ -1921,12 +1921,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual((direct["price"],direct["offer_scope"],direct["original_price"]),(85000,"direct",100000))
             featured = [p for p in featured_flash_sale(shop)["items"] if p["product_code"].startswith("DEAL")]
             self.assertEqual([(p["product_code"],p["price"]) for p in featured], [("DEAL2",21250)])
+            self.assertEqual(featured[0]["flash_ordered"], 0)
             visible = public_vouchers(shop.cursor(), {"DEAL1":(Decimal(85000),1)}, None)
             self.assertFalse(any(v["code"] in ("NEW15","NOW15") for v in visible))
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
     def test_membership_and_flash_reports_exclude_returned_orders(self):
+        from backend.storefront_catalog import list_products
+
+        def ordered(cursor):
+            result = list_products(cursor, keyword="MEM-SP", genre=None, product_type=None,
+                                   sort="ending", offset=0, limit=12, flash_only=True, in_stock=True)
+            return result["items"][0]["flash_ordered"]
+
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             c = db.cursor()
             c.execute("""
@@ -1934,9 +1942,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH)
                     VALUES ('MEM01',N'An','member@example.test','fixture');
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
-                    VALUES ('MEM20','Flash',20,'20260101','20261231','flash');
-                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
-                    VALUES ('MEM-SP',N'Sách',N'Cuốn',750000,10,0,300000);
+                    VALUES ('MEM20','Flash',20,DATEADD(HOUR,6,SYSUTCDATETIME()),DATEADD(HOUR,8,SYSUTCDATETIME()),'flash');
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,MAKM,HIEN_THI_ONLINE)
+                    VALUES ('MEM-SP',N'Sách',N'Cuốn',750000,10,0,300000,'MEM20',1);
                 INSERT dbo.DON_HANG_ONLINE
                     (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,PHI_VAN_CHUYEN,
                      TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
@@ -1953,7 +1961,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(row[2:7], ("Bạc",1,1000000,100,200))
             sales = "EXEC dbo.sp_BaoCaoFlashSale '20261202','20261202','MEM20'"
             self.assertEqual(c.execute(sales).fetchone()[3:], (2,1500000,300000,200000,1000000,"Flash Sale"))
+            c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_HUY' WHERE MADH='MEM-B'")
+            self.assertEqual(ordered(c), 2)
             c.execute("INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('MEM-A','admin')")
+            self.assertEqual(ordered(c), 0)
             self.assertIsNone(c.execute(sales).fetchone())
             row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 1,'MEM01'").fetchone()
             self.assertEqual(row[2:7], ("Đồng",0,0,0,100))

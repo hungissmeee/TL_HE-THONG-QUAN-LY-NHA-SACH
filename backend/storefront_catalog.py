@@ -16,6 +16,19 @@ _ACTIVE_HOLDS = """
 _OFFER = "LEFT JOIN dbo.vw_GiaKhuyenMaiShop F ON F.MASP=SP.MASP"
 _PRICE = "COALESCE(F.GIA,SP.GIABAN)"
 
+# Chỉ đếm số lượng đã xác nhận của đúng phiên bản và chương trình trên kệ Flash Sale.
+_FLASH_ORDERED = """
+    , (SELECT COALESCE(SUM(CONVERT(bigint, CT.SOLUONG)), 0)
+       FROM dbo.CHI_TIET_DON_HANG_ONLINE CT
+       JOIN dbo.DON_HANG_ONLINE D ON D.MADH=CT.MADH
+       WHERE CT.MAKM_SP=C.MAKM AND CT.MASP=C.MASP
+         AND D.TRANGTHAI IN ('DA_XAC_NHAN','DANG_CHUAN_BI','DANG_GIAO','DA_GIAO','DA_HOAN_TAT')
+         AND D.TRANGTHAI_THANH_TOAN IN ('THANH_CONG','COD_CHO_THU','COD_DA_THU')
+         AND NOT EXISTS (SELECT 1 FROM dbo.BIEN_BAN_TRA_ONLINE B WHERE B.MADH=D.MADH)
+         AND NOT EXISTS (SELECT 1 FROM dbo.HOAN_TIEN_ONLINE H WHERE H.MADH=D.MADH)
+      ) AS SL_DA_DAT
+"""
+
 
 def _offer_fields(row, index):
     if len(row) <= index or not row[index]:
@@ -245,6 +258,8 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
     # Bộ lọc chi tiết cần cùng khớp một phiên bản, mở đúng phiên bản có giá hiển thị.
     include = "WHERE KHOP=1" if conditions else ""
     display_code = "C.MASP" if conditions else "CASE WHEN C.MAKM IS NULL THEN C.DAI_DIEN ELSE C.MASP END"
+    featured = flash_only and sort == "ending"
+    stock = "SL_KHA_DUNG" if featured else "SUM(CONVERT(bigint, SL_KHA_DUNG)) OVER (PARTITION BY DAI_DIEN)"
     # Tìm theo nhóm hoặc thành viên. Khi mua, giá và tồn vẫn theo đúng mã sản phẩm.
     cursor.execute(f"""
         WITH {SHOP_GROUPS}, Inventory AS (
@@ -285,7 +300,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
                        CASE WHEN MASP=DAI_DIEN THEN 0 ELSE 1 END, MASP) AS RN,
                    MAX(NGAY_CAP_NHAT_WEB) OVER (PARTITION BY DAI_DIEN) AS CAP_NHAT,
                    MAX(GIABAN) OVER (PARTITION BY DAI_DIEN) AS GIA_CAO_NHAT,
-                   SUM(CONVERT(bigint, SL_KHA_DUNG)) OVER (PARTITION BY DAI_DIEN) AS SL_KHA_DUNG
+                   {stock} AS SL_KHA_DUNG
             FROM Inventory {include}
         )
         SELECT
@@ -304,6 +319,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             {_GENRE_NAMES} AS THE_LOAI,
             DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT,
             C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH
+            {_FLASH_ORDERED if featured else ""}
         FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
         {_PRODUCT_JOINS}
         {_CATEGORIES}
@@ -321,6 +337,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         ),
         "price": row[3],
         **_offer_fields(row, 20),
+        **({"flash_ordered": int(row[26])} if featured else {}),
         **({"group_flash": True} if len(row) > 25 and row[25] and row[24] != "flash" else {}),
         "vat": row[4],
         "stock_quantity": max(0, int(row[5])),

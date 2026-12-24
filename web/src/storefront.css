@@ -917,49 +917,107 @@ button,input,select,textarea{font-family:inherit}
   .shop-nav a {padding:0 1px;font-size:clamp(10px,2.85vw,12px)}
 }
 
-.flash-shelf {
-  margin-bottom:20px;padding:12px 16px 16px;border-radius:12px;color:white;
-  background:linear-gradient(110deg,#97102a 15%,#ca2831 72%,#df5023)
+.direct-offer .book-cover {background:#fff;padding-block:14px 22px}
+.direct-saving {
+  position:absolute;bottom:8px;left:9px;max-width:calc(100% - 18px);isolation:isolate;
+  display:grid;gap:2px;padding:5px 11px 6px 8px;overflow:hidden;border-radius:5px;
+  background:linear-gradient(115deg,#a716e2,#4735ff 92%);color:#fff;line-height:1.15
 }
-.flash-shelf header,.flash-shelf h2,.flash-shelf header div,.flash-shelf header a,
-.flash-shelf header button,.flash-rail a div>span {display:flex;align-items:center;gap:8px}
-.flash-shelf header {margin-bottom:11px}
-.flash-shelf h2 {margin:0 auto 0 0;color:#fff;font-size:22px;font-weight:800;letter-spacing:-.5px}
-.flash-shelf h2 svg {color:#ffdb66}
-.flash-shelf header a,.flash-shelf header button {background:transparent;color:white;font-weight:600;font-size:13px}
-.flash-shelf header a {margin-left:8px;gap:3px}
-.flash-shelf header button {padding:6px;border-radius:50%;border:1px solid #ffffff80}
-.flash-shelf header button:hover {background:#ffffff30}
+.direct-saving svg {position:absolute;z-index:-1;right:0;top:-4px;width:34px;height:37px;opacity:.17}
+.direct-saving small {text-transform:uppercase;font-size:10px;font-weight:750;letter-spacing:.3px}
+.direct-saving b {font-size:14px;font-weight:800;overflow-wrap:anywhere}
+.direct-offer .book-price {color:#1746dc;font-size:18px}
+.direct-original {display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:-4px;font-size:13px}
+.direct-original del {color:#777d91}
+.direct-original span {color:#d52b36;font-weight:600}
+
+.flash-shelf {
+  --sale:#ea3f1b;--gap:20px;--columns:6;
+  margin-bottom:20px;padding:17px 18px 16px;border-radius:10px;
+  border:1px solid #f0e9e6;background:#fff
+}
+.flash-shelf header,.flash-shelf h2,.flash-timer,.flash-shelf header a {
+  display:flex;align-items:center;gap:5px
+}
+.flash-shelf header {margin-bottom:15px;gap:12px;flex-wrap:wrap}
+.flash-shelf h2 {
+  margin:0;color:var(--sale);font-size:21px;font-weight:500;letter-spacing:-.6px;
+  text-transform:uppercase;gap:4px;line-height:1.2
+}
+.flash-shelf h2 span {font-style:italic;font-weight:850}
+.flash-timer {gap:4px;font-size:14px;font-weight:750;font-variant-numeric:tabular-nums}
+.flash-timer span {background:#231f20;color:#fff;border-radius:3px;padding:3px 4px;line-height:1}
+.flash-timer small {color:#6a5755;margin-right:3px;font-weight:500}
+.flash-shelf header a {margin-left:auto;gap:1px;color:#cd3016;font-weight:500;font-size:14px}
+.flash-shelf header a:hover {text-decoration:underline}
+.flash-slider {position:relative}
+.flash-slider button {
+  display:grid;place-items:center;position:absolute;top:40%;left:-16px;transform:translateY(-50%);
+  border:1px solid #eee6e3;border-radius:50%;width:34px;height:34px;padding:0;
+  background:white;color:#513f3a;box-shadow:0 2px 9px #40251a20
+}
+.flash-slider button.flash-next {left:auto;right:-16px}
+.flash-slider button:hover {color:var(--sale);box-shadow:0 2px 12px #40251a36}
 .flash-rail {
-  display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 24px)/3);gap:12px;
-  scroll-snap-type:x mandatory;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#ffffff80 transparent
+  display:grid;grid-auto-flow:column;gap:var(--gap);
+  grid-auto-columns:calc((100% + var(--gap))/var(--columns) - var(--gap));
+  scroll-snap-type:x mandatory;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain
 }
 .flash-rail a {
-  display:grid;grid-template-columns:82px 1fr;min-width:0;gap:12px;align-items:center;
-  padding:12px;border-radius:8px;background:white;color:#291d1e;scroll-snap-align:start;
+  display:flex;flex-direction:column;align-items:center;min-width:0;
+  scroll-snap-align:start;color:var(--sale);gap:7px
 }
-.flash-rail a:hover b {color:var(--lv-red)}
-.flash-rail a:focus-visible {outline:3px solid #e9ab36;outline-offset:-3px}
-.flash-rail a>img,.flash-rail a>.poll-cover {width:100%;height:110px;object-fit:contain;margin:0;border-radius:4px}
-.flash-rail a>div {display:grid;gap:4px;min-width:0}
-.flash-rail b {
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
-  line-height:1.35;overflow-wrap:anywhere;font-size:14px
+.flash-rail a:focus-visible {outline:2px solid var(--sale);outline-offset:-2px}
+.flash-image {
+  width:100%;aspect-ratio:1;position:relative;overflow:hidden;display:grid;place-items:center;
+  grid-template: minmax(0,1fr)/minmax(0,1fr);background:#faf8f6;border-radius:4px
 }
-.flash-rail a div>span {flex-wrap:wrap;gap:4px 8px}
-.flash-rail strong {color:var(--lv-red);font-size:17px;font-weight:750}
-.flash-rail em {color:white;font:700 12px system-ui;background:#c51c2d;padding:2px 5px;border-radius:4px}
-.flash-rail del {font-size:12px;color:#746465}
-.flash-rail small {font-size:12px;font-weight:600;color:#a93110;font-variant-numeric:tabular-nums}
-@media(max-width:1024px){.flash-rail{grid-auto-columns:calc((100% - 12px)/2)}}
-@media(max-width:680px){
-  .flash-shelf {padding:10px;margin-bottom:14px}
-  .flash-shelf h2 {font-size:19px;gap:4px}
-  .flash-shelf header div {display:none}
-  .flash-rail {grid-auto-columns:min(88%,320px);gap:8px}
-  .flash-rail a {padding:9px;grid-template-columns:27% 1fr;gap:8px}
-  .flash-rail a:only-child {grid-column:1/-1}
-  .flash-rail a>img,.flash-rail a>.poll-cover {height:95px}
-  .flash-rail strong {font-size:15px}
-  .flash-rail b {font-size:13px}
+.flash-image img {width:100%;height:100%;object-fit:contain;transition:transform .2s}
+.flash-image .poll-cover {height:93%;margin:0}
+.flash-image .poll-fallback {width:auto;aspect-ratio:5/7}
+.flash-image .poll-fallback span {font-size:13px}
+.flash-rail a:hover img {transform:scale(1.04)}
+.flash-image em {
+  position:absolute;top:0;right:0;display:flex;align-items:center;gap:2px;padding:2px 5px 2px 2px;
+  background:#ffed8b;color:#cb2e0a;font-size:13px;font-weight:700;font-style:normal;border-bottom-left-radius:5px
+}
+.flash-image em svg {color:#fff;background:#f2451d;padding:1px;border-radius:50%}
+.flash-rail strong {font-size:19px;font-weight:600;line-height:1.4;margin-top:4px;overflow-wrap:anywhere;max-width:100%}
+.flash-progress {
+  position:relative;isolation:isolate;width:90%;background:#ffbca7;color:#fff;
+  text-transform:uppercase;font-size:11px;line-height:18px;text-align:center;
+  border-radius:99px;overflow:hidden;text-shadow:0 1px 3px #ac3218
+}
+.flash-progress i {position:absolute;inset:0 auto 0 0;z-index:-1;background:linear-gradient(90deg,#ee4020,#ff7324);border-radius:inherit}
+.flash-progress b {font-weight:800}
+@media(max-width:1100px){.flash-shelf {--columns:5;--gap:16px}}
+@media(max-width:910px){.flash-shelf {--columns:4}}
+@media(max-width:700px){
+  .flash-shelf {--columns:3;--gap:12px;padding:12px;margin-bottom:14px}
+  .flash-shelf header {gap:8px;margin-bottom:11px}
+  .flash-shelf h2 {font-size:17px;gap:3px}
+  .flash-shelf h2 svg {width:18px;height:18px}
+  .flash-timer {font-size:12px;gap:3px}
+  .flash-timer small {display:none}
+  .flash-shelf header a {font-size:12px}
+  .flash-slider button {width:27px;height:27px;left:-12px}
+  .flash-slider button.flash-next {right:-12px}
+  .flash-rail strong {font-size:16px;margin-top:0}
+  .flash-image em {font-size:12px}
+  .flash-progress {width:96%;font-size:10px}
+}
+@media(max-width:510px){
+  .flash-shelf {--columns:2}
+  .direct-offer .book-price {font-size:16px}
+  .direct-original {font-size:12px}
+  .direct-saving {left:5px;bottom:5px}
+  .direct-saving b {font-size:12px}
+  .direct-saving small {font-size:9px}
+}
+@media(max-width:365px){
+  .flash-shelf h2 {font-size:15px}
+  .flash-shelf header {gap:5px}
+  .flash-timer span {padding:3px}
+  .flash-shelf header a {font-size:11px}
+  .flash-shelf header a svg {width:12px}
 }

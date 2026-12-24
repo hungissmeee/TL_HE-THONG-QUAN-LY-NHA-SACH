@@ -2717,9 +2717,9 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
 
 test("home highlights live Flash Sale separately from direct product discounts",async({page})=>{
   await mockApi(page);
-  const sale={...product,price:120000,original_price:150000,makm:"SALE20",flash_rate:20,
+  const sale={...product,price:120000,original_price:150000,makm:"SALE20",flash_rate:20,flash_ordered:8,
     flash_end:"2099-12-31T23:59:00",offer_scope:"flash",stock_quantity:5};
-  const directOffer={...sale,...otherProduct,price:110000,offer_scope:"direct",makm:"KHO",stock_quantity:1};
+  const directOffer={...sale,...otherProduct,price:120000,offer_scope:"direct",makm:"KHO",stock_quantity:1};
   await page.route("**/api/v1/storefront/flash-sale",route=>route.fulfill({json:{items:[
     sale,directOffer,{...sale,name:"Đã hết hạn",flash_end:"2020-01-01T00:00:00"},
     {...sale,name:"Hết hàng",stock_quantity:0}
@@ -2731,10 +2731,67 @@ test("home highlights live Flash Sale separately from direct product discounts",
   await expect(rail.locator(".flash-rail a")).toHaveCount(1);
   await expect(rail).toContainText("120.000");
   await expect(rail).toContainText("−20%");
-  await expect(page.getByRole("link",{name:otherProduct.name})).toContainText("Giảm trực tiếp");
+  const card=page.getByRole("link",{name:otherProduct.name});
+  await expect(rail.locator(".flash-progress")).toHaveText("Đang bán chạy");
+  await expect(card.locator(".direct-saving")).toContainText("Tiết kiệm");
+  await expect(card.locator(".direct-saving")).toContainText("30.000");
+  await expect(card.locator("del")).toContainText("150.000");
+  await expect(card.locator(".book-price")).toContainText("120.000");
+  await expect(card.locator(".direct-original span")).toHaveText("−20%");
   await page.setViewportSize({width:320,height:740});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await rail.getByRole("link",{name:"Xem tất cả"}).click();
   await expect(page).toHaveURL(/flash_only=1&in_stock=1/);
   await expect(rail).toHaveCount(0);
+});
+
+test("Flash Sale carousel counts down to the nearest end and removes expired offers",async({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:390,height:844});
+  await page.clock.install({time:new Date("2026-06-01T02:59:00Z")});
+  await page.clock.pauseAt(new Date("2026-06-01T03:00:00Z"));
+  const items=Array.from({length:5},(_,i)=>({...product,product_code:"FS"+i,name:"Sách "+i,
+    offer_scope:"flash",makm:"SALE"+i,flash_rate:20,price:120000,original_price:150000,
+    flash_end:i===0?"2026-06-01T10:00:02":"2026-06-01T11:00:03"}));
+  await page.route("**/api/v1/storefront/flash-sale",route=>route.fulfill({json:{items}}));
+  await page.goto("/");
+  const rail=page.getByRole("region",{name:"Flash Sale hôm nay"});
+  await expect(rail.getByRole("timer").locator("span")).toHaveText(["00","00","02"]);
+  await expect(rail.locator(".flash-progress").first()).toHaveText("Đang mở bán");
+  await page.clock.runFor(2000);
+  await expect(rail.locator(".flash-rail a")).toHaveCount(4);
+  await expect(rail.getByRole("timer").locator("span")).toHaveText(["01","00","01"]);
+  await page.clock.resume();
+  await rail.getByRole("button",{name:"Ưu đãi sau"}).click();
+  await expect(rail.getByRole("link",{name:/Sách 4/})).toBeInViewport();
+  await rail.getByRole("button",{name:"Ưu đãi trước"}).click();
+  await expect(rail.getByRole("link",{name:/Sách 1/})).toBeInViewport();
+});
+
+test("direct discount percentages stay off variants, details, cart and checkout",async({page})=>{
+  await mockApi(page);
+  const direct={offer_scope:"direct",makm:"DOCSACH",flash_rate:20,original_price:150000};
+  const group={name:product.name,description:null,items:[
+    {...product,...direct,is_book:true,name:product.name+" - Tập 1",price:120000},
+    {...product,is_book:true,name:product.name+" - Tập 2",product_code:"SP000002",url:"/products/tap-2-sp000002",
+      offer_scope:"flash",makm:"FLASH",flash_rate:30,original_price:150000,price:105000},
+  ]};
+  await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,...direct,price:120000,group}}}));
+  const cart=fullCart();
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{...cart,subtotal:120000,
+    items:[{...cart.items[0],...direct,unit_price:120000,line_total:120000}]}}));
+  await page.goto(product.url);
+  const variants=page.getByRole("group",{name:"Phiên bản"}).getByRole("button");
+  await expect(variants.first()).toHaveText("Tập 1");
+  await expect(variants.nth(1)).toContainText("−30%");
+  await expect(page.locator(".product-detail-info .shop-flash-price > span")).toHaveText("Giảm trực tiếp");
+  await expect(page.locator(".product-detail-price")).toContainText("120.000");
+  for(const [path,selector] of [["/cart",".cart-line"],["/checkout",".checkout-product-table"]]){
+    await page.goto(path);
+    const line=page.locator(selector);
+    await expect(line.locator(".shop-flash-price > span")).toHaveText("Giảm trực tiếp");
+    await expect(line.locator("del")).toContainText("150.000");
+    await expect(line).toContainText("120.000");
+    await expect(line).not.toContainText("%");
+  }
 });

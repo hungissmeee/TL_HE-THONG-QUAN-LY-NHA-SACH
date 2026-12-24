@@ -209,7 +209,7 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       </>}
       {scope === "items" && Number(maximum) > 0 && <p className="supplier-filter">Giá từng món dưới đây tính trước khi áp dụng giới hạn {Number(maximum).toLocaleString("vi-VN")} đ cho cả đơn.</p>}
       {automatic && <p className="supplier-filter">
-        {scope === "flash" ? "Sản phẩm còn hàng sẽ được giới thiệu ở mục Flash Sale trên trang chủ." : "Shop hiển thị giá gốc, giá sau giảm và phần trăm ưu đãi ngay trên từng sản phẩm đã chọn."}
+        {scope === "flash" ? "Trang chủ hiển thị sản phẩm còn hàng trong mục Flash Sale với đồng hồ đếm ngược, tỷ lệ giảm và giá mới." : "Shop hiển thị nhãn Tiết kiệm trên ảnh, giá mới màu xanh và tỷ lệ giảm cạnh giá gốc gạch ngang."}
         {" "}Shop tự áp MAKM theo giờ Việt Nam. Khách vẫn có thể dùng một voucher riêng khi thanh toán.
       </p>}
       {(automatic || scope === "items") && <VoucherProducts lines={lines} onChange={setLines}
