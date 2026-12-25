@@ -2739,6 +2739,8 @@ test("home highlights live Flash Sale separately from direct product discounts",
   await expect(card.locator("del")).toContainText("150.000");
   await expect(card.locator(".book-price")).toContainText("120.000");
   await expect(card.locator(".direct-original span")).toHaveText("−20%");
+  await expect(card.locator(".book-price")).toHaveCSS("color","rgb(181, 31, 43)");
+  await expect(card.locator(".direct-saving")).toHaveCSS("background-image",/rgb\(143, 23, 34\)/);
   await page.setViewportSize({width:320,height:740});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await rail.getByRole("link",{name:"Xem tất cả"}).click();
@@ -2769,7 +2771,7 @@ test("Flash Sale carousel counts down to the nearest end and removes expired off
   await expect(rail.getByRole("link",{name:/Sách 1/})).toBeInViewport();
 });
 
-test("direct discount percentages stay off variants, details, cart and checkout",async({page})=>{
+test("direct discount percentages appear on variants, details, cart and checkout",async({page})=>{
   await mockApi(page);
   const direct={offer_scope:"direct",makm:"DOCSACH",flash_rate:20,original_price:150000};
   const group={name:product.name,description:null,items:[
@@ -2783,16 +2785,87 @@ test("direct discount percentages stay off variants, details, cart and checkout"
     items:[{...cart.items[0],...direct,unit_price:120000,line_total:120000}]}}));
   await page.goto(product.url);
   const variants=page.getByRole("group",{name:"Phiên bản"}).getByRole("button");
-  await expect(variants.first()).toHaveText("Tập 1");
+  await expect(variants.first()).toContainText("Tập 1");
+  await expect(variants.first().locator("small")).toHaveText("−20%");
   await expect(variants.nth(1)).toContainText("−30%");
-  await expect(page.locator(".product-detail-info .shop-flash-price > span")).toHaveText("Giảm trực tiếp");
+  await expect(page.locator(".product-detail-info .shop-flash-price > span")).toHaveText("Giảm 20%");
   await expect(page.locator(".product-detail-price")).toContainText("120.000");
   for(const [path,selector] of [["/cart",".cart-line"],["/checkout",".checkout-product-table"]]){
     await page.goto(path);
     const line=page.locator(selector);
-    await expect(line.locator(".shop-flash-price > span")).toHaveText("Giảm trực tiếp");
+    await expect(line.locator(".shop-flash-price > span")).toHaveText("Giảm 20%");
     await expect(line.locator("del")).toContainText("150.000");
     await expect(line).toContainText("120.000");
-    await expect(line).not.toContainText("%");
+    await expect(page.locator("body")).not.toContainText("Giảm trực tiếp");
   }
+  await expect(page.locator(".checkout-total-breakdown")).toContainText("Giảm 20% trên sản phẩm");
+});
+
+test("checkout keeps different rates separate and older orders use the stored unit price before vouchers",async({page})=>{
+  await mockApi(page);
+  const cart=fullCart();
+  const book={...cart.items[0],makm:"DOCSACH",offer_scope:"direct",flash_rate:"25.00",
+    original_price:245000,unit_price:183750,line_total:183750};
+  const pen={...cart.items[0],product_code:"SP000002",name:"Bút",makm:"BUT",offer_scope:"direct",flash_rate:12.5,
+    original_price:10000,unit_price:8750,line_total:8750};
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:{...cart,items:[book,pen],item_count:2,subtotal:192500}}));
+  await page.setViewportSize({width:360,height:810});
+  await page.goto("/checkout");
+  await expect(page.locator(".checkout-product-table .product-discount > span")).toHaveText(["Giảm 25%","Giảm 12,5%"]);
+  const summary=page.locator(".checkout-total-breakdown .voucher-saving");
+  await expect(summary).toContainText("62.500");
+  await expect(summary).not.toContainText("%");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const item={...order,items:[{...order.items[0],makm:"CŨ",original_price:245000,unit_price:183750,discount:10000,line_total:173750}]};
+  await page.route("**/storefront/orders/lookup",route=>route.fulfill({json:{item}}));
+  await page.goto("/orders/lookup");
+  await page.getByLabel("Mã đơn hàng").fill(order.order_code);
+  await page.getByLabel("Số điện thoại nhận hàng").fill(order.receiver.phone);
+  await page.getByRole("button",{name:"Tra cứu đơn hàng"}).click();
+  await expect(page.locator(".order-item .product-discount > span")).toHaveText("Giảm 25%");
+});
+
+test("catalog uses exact category, publisher and brand codes across search, sorting and reset",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/genres",route=>route.fulfill({json:{
+    items:[{code:"TL01",name:"Truyện"}],categories:[{code:"DM1",name:"Thiếu nhi"}],
+    publishers:[{code:"N1",name:"Văn học"},{code:"N2",name:"Văn học trẻ"}],
+    brands:[{code:"H1",name:"Thiên Long"}],
+  }}));
+  await page.setViewportSize({width:360,height:800});
+  await page.goto("/?flash_only=1");
+  const toggle=page.getByRole("button",{name:"Bộ lọc"});
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  const apply=panel.getByRole("button",{name:"Áp dụng"});
+  const pending=()=>page.waitForRequest(req=>new URL(req.url()).pathname==="/api/v1/storefront/products");
+  await toggle.click();
+  await panel.getByRole("combobox",{name:"Danh mục",exact:true}).selectOption("DM1");
+  await panel.getByRole("combobox",{name:"Nhà xuất bản",exact:true}).selectOption("N1");
+  await panel.getByRole("button",{name:"Truyện"}).click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  let request=pending();
+  await apply.click();
+  const book={category:"DM1",publisher_code:"N1",genre:"TL01",flash_only:"1"};
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toMatchObject(book);
+  request=pending();
+  await page.getByLabel("Sắp xếp").selectOption("price_asc");
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toMatchObject({...book,sort:"price_asc"});
+  await page.getByRole("searchbox").fill("Mèo");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page).toHaveURL(/search\?/);
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({...book,q:"Mèo"});
+  await toggle.click();
+  await expect(panel.getByRole("combobox",{name:"Danh mục",exact:true})).toHaveValue("DM1");
+  await panel.getByRole("button",{name:"Sản phẩm khác"}).click();
+  await expect(panel.getByRole("combobox",{name:"Danh mục",exact:true})).toHaveCount(0);
+  await panel.getByRole("combobox",{name:"Thương hiệu",exact:true}).selectOption("H1");
+  request=pending();
+  await apply.click();
+  const other=new URL((await request).url()).searchParams;
+  expect(Object.fromEntries(other)).toMatchObject({brand_code:"H1",product_type:"other",keyword:"Mèo",flash_only:"1"});
+  for(const key of ["category","publisher_code","genre"])expect(other.has(key)).toBe(false);
+  await toggle.click();
+  request=pending();
+  await panel.getByRole("button",{name:"Xóa bộ lọc"}).click();
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Mèo",sort:"newest",limit:"24",offset:"0"});
 });

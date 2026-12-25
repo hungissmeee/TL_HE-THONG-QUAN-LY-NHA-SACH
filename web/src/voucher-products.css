@@ -7,7 +7,7 @@
 .voucher-toolbar, .voucher-discount { display: flex; gap: 6px; align-items: center; }
 .voucher-toolbar { flex-wrap: wrap; justify-content: space-between; }
 .voucher-filters, .voucher-row { display: grid; gap: 8px; align-items: center; }
-.voucher-filters { grid-template-columns: 1fr 1.25fr 1.4fr; }
+.voucher-filters { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .voucher-products :is(input, select) { min-width: 0; width: 100%; }
 .voucher-products .voucher-discount input { width: 95px; }
 .voucher-products .voucher-discount select { width: 84px; }
@@ -22,7 +22,7 @@
 .voucher-detail { max-height: 240px; overflow-y: auto; font-size: 13px; }
 .voucher-detail div { padding: 8px; border-bottom: 1px solid var(--border); }
 @media(max-width: 680px) {
-  .voucher-filters { grid-template-columns: 1fr; }
+  .voucher-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .voucher-row { grid-template-columns: minmax(0,1fr) auto; }
   .voucher-row label, .voucher-discount { grid-column: 1 / -1; }
   .voucher-row strong { text-align: left; }

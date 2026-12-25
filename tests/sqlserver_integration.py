@@ -971,6 +971,43 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
+    def test_shop_filters_only_offer_public_choices_and_match_exact_codes(self):
+        from backend.storefront_catalog import list_genres, list_products
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.DANH_MUC_SACH(MADMS,TENDMS) VALUES
+                   ('FC-A',N'Văn học'),('FC-B',N'Truyện'),('FC-H',N'Đang ẩn');
+                INSERT dbo.NHA_XUAT_BAN(MANXB,TENNXB) VALUES
+                   ('FP-A',N'Văn học'),('FP-B',N'Văn học trẻ'),('FP-H',N'Đang ẩn');
+                INSERT dbo.THUONG_HIEU(MATH,TENTH) VALUES ('FB-A',N'Bút Việt'),('FB-B',N'Bút Việt Nam');
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE) VALUES
+                   ('FIX-A',N'Sách A',N'Cuốn',50000,0,4,1),('FIX-B',N'Sách B',N'Cuốn',30000,0,2,1),
+                   ('FIX-H',N'Ẩn',N'Cuốn',20000,0,1,0),('FIX-X',N'Bút A',N'Cây',2000,0,4,1),
+                   ('FIX-Y',N'Bút B',N'Cây',1000,0,3,1);
+                INSERT dbo.SACH(MASP,MANXB) VALUES ('FIX-A','FP-A'),('FIX-B','FP-B'),('FIX-H','FP-H');
+                INSERT dbo.THUOC_DMS(MASP,MADMS) VALUES
+                   ('FIX-A','FC-A'),('FIX-A','FC-B'),('FIX-B','FC-B'),('FIX-H','FC-H');
+                INSERT dbo.SAN_PHAM_KHAC(MASP,MATH) VALUES ('FIX-X','FB-A'),('FIX-Y','FB-B');
+                EXECUTE AS USER=N'bookhub_online_api';
+            """)
+            choices = list_genres(c)
+            self.assertEqual({o["code"] for o in choices["categories"] if o["code"].startswith("FC-")}, {"FC-A","FC-B"})
+            self.assertNotIn("FP-H", [o["code"] for o in choices["publishers"]])
+            self.assertIn("FB-B", [o["code"] for o in choices["brands"]])
+
+            def codes(**filters):
+                result = list_products(c, keyword="FIX-", genre=None, product_type=None, sort="price_asc",
+                                       limit=1, offset=0, **filters)
+                return [item["product_code"] for item in result["items"]]
+
+            self.assertEqual(codes(category="FC-B", publisher_code="FP-A"), ["FIX-A"])
+            self.assertEqual(codes(category="FC-A", publisher_code="FP-B"), [])
+            self.assertEqual(codes(brand_code="FB-A"), ["FIX-X"])
+            c.execute("REVERT")
+            db.rollback()
+
     def test_catalog_groups_only_selected_products_before_search_and_paging(self):
         from backend.storefront_catalog import get_product, list_products
 

@@ -9,7 +9,7 @@ import { VoucherProducts, type VoucherLine } from "./VoucherProducts";
 
 const tiers = ["Mọi khách hàng", "Đồng trở lên", "Bạc trở lên", "Vàng"];
 const scopes = {
-  direct: "Shop · Giảm trực tiếp trên sản phẩm",
+  direct: "Shop · Giảm tự động theo %",
   flash: "Shop · Flash Sale tự động",
   pos: "Tại quầy · Toàn hóa đơn", shop: "Shop · Toàn đơn",
   shipping: "Shop · Phí vận chuyển", items: "Shop · Theo mặt hàng", both: "Cả hai kênh · Toàn đơn",
@@ -55,6 +55,12 @@ function compare(a: unknown, b: unknown): number {
 
 function formatRate(value: number | string): string {
   return Number(value).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
+}
+
+function promotionScope(promotion: Promotion) {
+  return promotion.scope === "direct"
+    ? "Shop · Giảm " + Number(promotion.tylegiam).toLocaleString("vi-VN") + "%"
+    : scopes[promotion.scope || "pos"];
 }
 
 function formatDateTime(value: string): string {
@@ -209,7 +215,7 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       </>}
       {scope === "items" && Number(maximum) > 0 && <p className="supplier-filter">Giá từng món dưới đây tính trước khi áp dụng giới hạn {Number(maximum).toLocaleString("vi-VN")} đ cho cả đơn.</p>}
       {automatic && <p className="supplier-filter">
-        {scope === "flash" ? "Trang chủ hiển thị sản phẩm còn hàng trong mục Flash Sale với đồng hồ đếm ngược, tỷ lệ giảm và giá mới." : "Shop hiển thị nhãn Tiết kiệm trên ảnh, giá mới màu xanh và tỷ lệ giảm cạnh giá gốc gạch ngang."}
+        {scope === "flash" ? "Trang chủ hiển thị sản phẩm còn hàng trong mục Flash Sale với đồng hồ đếm ngược, tỷ lệ giảm và giá mới." : "Shop hiển thị số tiền tiết kiệm trên ảnh, giá mới màu đỏ và tỷ lệ giảm cạnh giá gốc gạch ngang."}
         {" "}Shop tự áp MAKM theo giờ Việt Nam. Khách vẫn có thể dùng một voucher riêng khi thanh toán.
       </p>}
       {(automatic || scope === "items") && <VoucherProducts lines={lines} onChange={setLines}
@@ -265,7 +271,7 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdi
   const fields: Array<[string, string]> = [
     ["Mã khuyến mãi", promotion.makm],
     ["Tên chương trình", promotion.tenkm],
-    ["Phạm vi", scopes[promotion.scope || "pos"]],
+    ["Phạm vi", promotionScope(promotion)],
     ["Đơn tối thiểu", promotion.minimum_subtotal ? promotion.minimum_subtotal.toLocaleString("vi-VN") + " đ" : "Không giới hạn"],
     ["Mức giảm", promotion.scope === "items" ? "Theo từng mặt hàng" : formatRate(promotion.tylegiam)],
     ["Bắt đầu", formatDateTime(promotion.ngaybd)],
@@ -451,7 +457,7 @@ export function PromotionsPage() {
             {loading ? <tr><td colSpan={6} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
               : sorted.length === 0 ? <tr><td colSpan={6} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
               : sorted.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
-                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}<small className="voucher-code">{scopes[item.scope || "pos"]}</small>
+                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}<small className="voucher-code">{promotionScope(item)}</small>
                   {!!item.minimum_subtotal && <small className="voucher-code">Đơn từ {item.minimum_subtotal.toLocaleString("vi-VN")} đ</small>}</td>
                 <td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}
                   {!!item.max_discount && <small className="voucher-code">Tối đa {item.max_discount.toLocaleString("vi-VN")} đ/đơn</small>}</td>

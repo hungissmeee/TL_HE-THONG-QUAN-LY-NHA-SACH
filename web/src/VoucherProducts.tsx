@@ -1,3 +1,4 @@
+import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "./api";
 import "./voucher-products.css";
@@ -10,15 +11,8 @@ type Product = {
   stock?: number; age_one?: number; age_two?: number; makm?: string;
   categories: string[]; genres: string[]; authors: string[]; publisher?: string; brand?: string;
 };
-const labels = { categories: "Danh mục", genres: "Thể loại", authors: "Tác giả", publisher: "Nhà xuất bản", brand: "Thương hiệu" };
-type Field = keyof typeof labels;
 const money = (v: number) => v.toLocaleString("vi-VN") + " đ";
 const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/đ/g, "d");
-function tags(product: Product, field: Field) {
-  const values = product[field];
-  return Array.isArray(values) ? values : values ? [values] : [];
-}
-
 function DiscountFields({ rule, label, onChange, bulk = false }: {
   rule: Rule; label: string; onChange: (rule: Rule) => void; bulk?: boolean;
 }) {
@@ -43,8 +37,10 @@ export function VoucherProducts({ lines, onChange, flash }: {
   const conflict = (p: Product) => Boolean(flash && p.makm && p.makm !== flash.code);
   const [catalog, setCatalog] = useState<Product[]>();
   const [error, setError] = useState("");
-  const [field, setField] = useState<Field>("categories");
-  const [tag, setTag] = useState("");
+  const [tags, setTags] = useState<ProductTags>({});
+  function clearFilters() {
+    setTags({}); setKeyword(""); setAge(""); setStock(""); setAvailable(false); setLimit(50);
+  }
   const [keyword, setKeyword] = useState("");
   const [chosen, setChosen] = useState(false);
   const [bulk, setBulk] = useState<Rule>({ kind: "percent", value: "10" });
@@ -57,11 +53,10 @@ export function VoucherProducts({ lines, onChange, flash }: {
     return () => controller.abort();
   }, []);
   const selected = useMemo(() => new Map(lines.map(l => [l.product_code, l])), [lines]);
-  const tagsList = useMemo(() => [...new Set(catalog?.flatMap(p => tags(p, field)))].sort((a,b) => a.localeCompare(b,"vi")), [catalog, field]);
   const byCode = useMemo(() => new Map(catalog?.map(p => [p.code,p])), [catalog]);
   const missing = lines.filter(l => !l.locked && !byCode.has(l.product_code));
   const search = fold(keyword.trim());
-  const rows = (catalog || []).filter(p => (!chosen || selected.has(p.code)) && (!tag || tags(p,field).includes(tag))
+  const rows = (catalog || []).filter(p => (!chosen || selected.has(p.code)) && matchesTags(p,tags)
     && (!age || Number(age === "1" ? p.age_one : p.age_two) > 0)
     && (!stock || Number(p.stock) >= Number(stock)) && (!flash || !available || !conflict(p))
     && (!search || fold([p.code,p.name,p.barcode,p.isbn,p.makm].join(" ")).includes(search)));
@@ -89,18 +84,13 @@ export function VoucherProducts({ lines, onChange, flash }: {
   return <div className="voucher-products">
     <div className="voucher-toolbar">
       <strong>Đã chọn {lines.length} mặt hàng</strong>
+      <button type="button" className="text-button" onClick={clearFilters}>Xóa bộ lọc</button>
       <button type="button" className="secondary-button" onClick={() => {
-        setChosen(!chosen); setKeyword(""); setTag(""); setLimit(50);
+        setChosen(!chosen); clearFilters();
       }}>{chosen ? "Xem tất cả" : "Xem đã chọn"}</button>
     </div>
     <div className="voucher-filters">
-      <select aria-label="Lọc theo" value={field} onChange={e => { setField(e.target.value as Field); setTag(""); setLimit(50); }}>
-        {Object.entries(labels).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
-      <select aria-label={labels[field]} value={tag} onChange={e => { setTag(e.target.value); setLimit(50); }}>
-        <option value="">Tất cả {labels[field].toLowerCase()}</option>
-        {tagsList.map(v => <option key={v}>{v}</option>)}
-      </select>
+      <ProductTagFilters products={catalog} tags={tags} onChange={next=>{setTags(next);setLimit(50);}} withBookDetails/>
       <input type="search" aria-label="Tìm mặt hàng" placeholder="Tên, mã, ISBN, mã vạch" value={keyword}
         onChange={e => { setKeyword(e.target.value); setLimit(50); }}/>
     </div>

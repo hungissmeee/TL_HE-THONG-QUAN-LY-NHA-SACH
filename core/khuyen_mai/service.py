@@ -105,7 +105,7 @@ class KhuyenMaiService:
             raise ValueError("Hạng tối thiểu chỉ dành cho voucher Shop.")
         if scope in {"flash", "direct"}:
             if minimum or public or not 0 < rate < 100:
-                raise ValueError("Giảm trực tiếp yêu cầu tỷ lệ từ 0,01% đến 99,99%, không đặt ngưỡng đơn hoặc công khai mã.")
+                raise ValueError("Khuyến mãi tự động yêu cầu tỷ lệ từ 0,01% đến 99,99%, không đặt ngưỡng đơn hoặc công khai mã.")
             self.validate_items(items)
             if any(i["kind"] != "percent" or Decimal(str(i["value"])) != rate for i in items):
                 raise ValueError("Tất cả mặt hàng phải dùng tỷ lệ của chương trình.")

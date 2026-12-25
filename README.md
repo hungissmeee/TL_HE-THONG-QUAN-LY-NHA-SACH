@@ -2,7 +2,7 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
-**Nâng cấp từ bản BookHub Online đã hợp nhất thanh toán** — Xem [hướng dẫn cập nhật, xử lý hàng tồn, giảm trực tiếp và tạo Flash Sale](docs/FLASH_SALE.md). Chạy `BookHub-FlashSale.sql` rồi `database/sql_objects.sql` trước khi triển khai phiên bản mới.
+**Nâng cấp từ bản BookHub Online đã hợp nhất thanh toán** — Xem [hướng dẫn cập nhật, xử lý hàng tồn, giảm theo % và tạo Flash Sale](docs/FLASH_SALE.md). Chạy `BookHub-FlashSale.sql` rồi `database/sql_objects.sql` trước khi triển khai phiên bản mới.
 
 ## 1. Thành phần hệ thống
 
@@ -37,7 +37,8 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 
 ### Shop – cửa hàng trực tuyến
 
-- Lọc sản phẩm theo giá sau giảm, Flash Sale, hàng còn bán, tác giả, nhà xuất bản, năm xuất bản và thương hiệu.
+- Trên Shop, mở **Bộ lọc** để chọn danh mục sách, nhà xuất bản hoặc thương hiệu. Có thể kết hợp với giá sau giảm, Flash Sale, hàng còn bán, tác giả, thể loại và năm xuất bản.
+- Trong Admin, dùng các bộ lọc này ở **Sản phẩm** và khi chọn mặt hàng trong **Khuyến mãi**. Chọn thương hiệu sẽ xóa các điều kiện riêng của sách và ngược lại. **Xóa bộ lọc** giữ nguyên các mặt hàng đã đánh dấu.
 - Xem điểm, hạng Đồng, Bạc, Vàng và tiến độ lên hạng tại **Tài khoản**. Chọn voucher theo hạng khi mua hàng.
 - Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.

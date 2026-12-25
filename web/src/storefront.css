@@ -887,8 +887,8 @@ button,input,select,textarea{font-family:inherit}
 .book-card-body .shop-flash-price {margin-top:auto}
 .book-card-body .shop-flash-price+.book-price {margin-top:0}
 .shop-filter-fields {grid-column:1/-1;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));align-items:end}
-.shop-filter-fields label {display:grid;gap:6px;font-size:13px;color:var(--lv-secondary);font-weight:600}
-.shop-filter-fields input {min-width:0;width:100%;border-radius:6px;border:1px solid var(--lv-divider);padding:8px;background:white;color:inherit}
+.shop-filter-fields label {display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:6px;font-size:13px;color:var(--lv-secondary);font-weight:600}
+.shop-filter-fields :is(input,select) {font:inherit;font-weight:400;min-width:0;width:100%;text-overflow:ellipsis;border-radius:6px;border:1px solid var(--lv-divider);padding:8px;background:white;color:inherit}
 .shop-filter-fields label:has([type=checkbox]) {display:flex;align-items:center;min-height:36px;cursor:pointer}
 .shop-filter-fields input[type=checkbox] {width:17px;height:17px;accent-color:var(--lv-red)}
 .shop-filter-fields [role=alert] {grid-column:1/-1;color:var(--lv-red)}
@@ -904,7 +904,8 @@ button,input,select,textarea{font-family:inherit}
   .shop-nav a svg {display:none}
   .shop-filter-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .shop-filter-fields label {min-width:0}
-  .shop-filter-fields input {font-size:16px}
+  .shop-filter-fields>label:nth-child(odd):has(select):not(:has(+ label select)) {grid-column:1/-1}
+  .shop-filter-fields :is(input,select) {font-size:16px}
 }
 .shop-filter-more {grid-column:1/-1;min-width:0}
 .shop-filter-more summary {font-weight:600;cursor:pointer;color:var(--lv-red);padding-block:6px}
@@ -921,15 +922,18 @@ button,input,select,textarea{font-family:inherit}
 .direct-saving {
   position:absolute;bottom:8px;left:9px;max-width:calc(100% - 18px);isolation:isolate;
   display:grid;gap:2px;padding:5px 11px 6px 8px;overflow:hidden;border-radius:5px;
-  background:linear-gradient(115deg,#a716e2,#4735ff 92%);color:#fff;line-height:1.15
+  background:linear-gradient(115deg,var(--lv-active),var(--lv-red-dark));color:#fff;line-height:1.15
 }
 .direct-saving svg {position:absolute;z-index:-1;right:0;top:-4px;width:34px;height:37px;opacity:.17}
 .direct-saving small {text-transform:uppercase;font-size:10px;font-weight:750;letter-spacing:.3px}
 .direct-saving b {font-size:14px;font-weight:800;overflow-wrap:anywhere}
-.direct-offer .book-price {color:#1746dc;font-size:18px}
+.direct-offer .book-price {color:var(--lv-red);font-size:18px}
 .direct-original {display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-top:-4px;font-size:13px}
-.direct-original del {color:#777d91}
-.direct-original span {color:#d52b36;font-weight:600}
+.direct-original del,.product-discount del,.product-discount small {color:var(--lv-muted)}
+.direct-original span,.shop-flash-price.product-discount>span {
+  padding:2px 6px;border-radius:5px;background:var(--lv-red-soft);color:var(--lv-red);font-weight:700
+}
+.product-variants .variant-discount {color:var(--lv-red);font-weight:600}
 
 .flash-shelf {
   --sale:#ea3f1b;--gap:20px;--columns:6;

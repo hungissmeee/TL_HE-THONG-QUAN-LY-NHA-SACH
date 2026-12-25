@@ -209,6 +209,8 @@ class ReportsApiTests(unittest.TestCase):
                             self.assertTrue(response.content.startswith(b"PK"))
                         else:
                             self.assertEqual(len(response.json()["headers"]), len(row))
+                            if key == "flash":
+                                self.assertEqual(response.json()["rows"][0][-1], "Giảm 20%")
             for query in ("members?tier=4", "aging?years=3", "flash?keyword=NEW"):
                 self.assertEqual(self._get_as(self.manager, "/api/v1/reports/" + query).status_code, 422)
 
