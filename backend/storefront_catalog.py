@@ -224,12 +224,37 @@ def list_genres(cursor) -> dict:
             CASE WHEN S.MASP IS NOT NULL THEN N'Sách' ELSE N'Sản phẩm khác' END
         ORDER BY PRODUCT_TYPE;
     """)
-    return {"items": genres, "product_types": _counts(cursor.fetchall())}
+    product_types = _counts(cursor.fetchall())
+
+    # Chỉ cung cấp các lựa chọn gắn với sản phẩm trên Shop, độc lập với trang hiện tại.
+    cursor.execute("""
+        WITH Visible AS (
+            SELECT MASP FROM dbo.SAN_PHAM
+            WHERE IS_DELETED = 0 AND HIEN_THI_ONLINE = 1 AND GIABAN > 0
+        )
+        SELECT DISTINCT 'categories' AS KIND, D.MADMS AS CODE, D.TENDMS AS LABEL
+        FROM Visible V JOIN dbo.THUOC_DMS T ON T.MASP = V.MASP
+        JOIN dbo.DANH_MUC_SACH D ON D.MADMS = T.MADMS
+        UNION ALL
+        SELECT DISTINCT 'publishers', N.MANXB, N.TENNXB
+        FROM Visible V JOIN dbo.SACH S ON S.MASP = V.MASP
+        JOIN dbo.NHA_XUAT_BAN N ON N.MANXB = S.MANXB AND N.IS_DELETED = 0
+        UNION ALL
+        SELECT DISTINCT 'brands', H.MATH, H.TENTH
+        FROM Visible V JOIN dbo.SAN_PHAM_KHAC K ON K.MASP = V.MASP
+        JOIN dbo.THUONG_HIEU H ON H.MATH = K.MATH AND H.IS_DELETED = 0
+        ORDER BY KIND, LABEL, CODE;
+    """)
+    choices = {"categories": [], "publishers": [], "brands": []}
+    for kind, code, name in cursor.fetchall():
+        choices[kind].append({"code": code, "name": name})
+    return {"items": genres, "product_types": product_types, **choices}
 
 
 def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
                   min_price=None, max_price=None, in_stock=False, flash_only=False,
-                  author="", publisher="", brand="", year=None) -> dict:
+                  author="", publisher="", brand="", year=None,
+                  category="", publisher_code="", brand_code="") -> dict:
     conditions, params = [], []
     for column, value in ((f"{_PRICE} >= ?", min_price), (f"{_PRICE} <= ?", max_price), ("S.NAMXB = ?", year)):
         if value is not None:
@@ -239,6 +264,13 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         conditions.append(f"{_AVAILABLE}>0")
     if flash_only:
         conditions.append("F.PHAM_VI='flash'")
+    if category.strip():
+        conditions.append("EXISTS (SELECT 1 FROM dbo.THUOC_DMS TD WHERE TD.MASP=SP.MASP AND TD.MADMS=?)")
+        params.append(category.strip())
+    for column, code in (("S.MANXB", publisher_code), ("SPK.MATH", brand_code)):
+        if code.strip():
+            conditions.append(f"{column} = ?")
+            params.append(code.strip())
     for column, term in (("NXB.TENNXB", publisher), ("TH.TENTH", brand), (_AUTHOR_NAMES, author)):
         if term.strip():
             conditions.append(f"CHARINDEX(?, {column})>0")

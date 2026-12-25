@@ -2796,3 +2796,48 @@ test("direct discount percentages stay off variants, details, cart and checkout"
     await expect(line).not.toContainText("%");
   }
 });
+
+test("catalog uses exact category, publisher and brand codes across search, sorting and reset",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/genres",route=>route.fulfill({json:{
+    items:[{code:"TL01",name:"Truyện"}],categories:[{code:"DM1",name:"Thiếu nhi"}],
+    publishers:[{code:"N1",name:"Văn học"},{code:"N2",name:"Văn học trẻ"}],
+    brands:[{code:"H1",name:"Thiên Long"}],
+  }}));
+  await page.setViewportSize({width:360,height:800});
+  await page.goto("/?flash_only=1");
+  const toggle=page.getByRole("button",{name:"Bộ lọc"});
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  const apply=panel.getByRole("button",{name:"Áp dụng"});
+  const pending=()=>page.waitForRequest(req=>new URL(req.url()).pathname==="/api/v1/storefront/products");
+  await toggle.click();
+  await panel.getByRole("combobox",{name:"Danh mục",exact:true}).selectOption("DM1");
+  await panel.getByRole("combobox",{name:"Nhà xuất bản",exact:true}).selectOption("N1");
+  await panel.getByRole("button",{name:"Truyện"}).click();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  let request=pending();
+  await apply.click();
+  const book={category:"DM1",publisher_code:"N1",genre:"TL01",flash_only:"1"};
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toMatchObject(book);
+  request=pending();
+  await page.getByLabel("Sắp xếp").selectOption("price_asc");
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toMatchObject({...book,sort:"price_asc"});
+  await page.getByRole("searchbox").fill("Mèo");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page).toHaveURL(/search\?/);
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({...book,q:"Mèo"});
+  await toggle.click();
+  await expect(panel.getByRole("combobox",{name:"Danh mục",exact:true})).toHaveValue("DM1");
+  await panel.getByRole("button",{name:"Sản phẩm khác"}).click();
+  await expect(panel.getByRole("combobox",{name:"Danh mục",exact:true})).toHaveCount(0);
+  await panel.getByRole("combobox",{name:"Thương hiệu",exact:true}).selectOption("H1");
+  request=pending();
+  await apply.click();
+  const other=new URL((await request).url()).searchParams;
+  expect(Object.fromEntries(other)).toMatchObject({brand_code:"H1",product_type:"other",keyword:"Mèo",flash_only:"1"});
+  for(const key of ["category","publisher_code","genre"])expect(other.has(key)).toBe(false);
+  await toggle.click();
+  request=pending();
+  await panel.getByRole("button",{name:"Xóa bộ lọc"}).click();
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Mèo",sort:"newest",limit:"24",offset:"0"});
+});

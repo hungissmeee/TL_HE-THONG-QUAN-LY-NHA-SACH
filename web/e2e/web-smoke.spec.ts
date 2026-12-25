@@ -4001,8 +4001,8 @@ test("online item vouchers combine groups and individual overrides without chang
       return route.fulfill({status: 201, json:{created:true,makm:"KM0042"}});
     }
     if (request.url().endsWith("/voucher/products")) return route.fulfill({json:{items:[
-      {code:"SP1",name:"Dế Mèn",categories:["Thiếu nhi"],genres:["Truyện"],authors:["Tô Hoài"],price:60000,cost:35000},
-      {code:"SP2",name:"Doraemon",categories:["Thiếu nhi"],genres:["Truyện tranh"],price:20000,cost:17000},
+      {code:"SP1",name:"Dế Mèn",publisher:"Kim Đồng",categories:["Văn học","Thiếu nhi"],genres:["Truyện"],authors:["Tô Hoài"],price:60000,cost:35000},
+      {code:"SP2",name:"Doraemon",publisher:"NXB Trẻ",categories:["Thiếu nhi"],genres:["Truyện tranh"],price:20000,cost:17000},
       {code:"SP3",name:"Bút",brand:"Thiên Long",price:10000,cost:7000},
     ]}});
     return route.fulfill({json:{items:[],permissions:{can_manage:true}}});
@@ -4034,7 +4034,16 @@ test("online item vouchers combine groups and individual overrides without chang
   await modal.getByLabel("Kiểu giảm SP2").selectOption("amount");
   await modal.getByLabel("Mức giảm SP2").fill("5000");
   await expect(modal).toContainText("1 mặt hàng có giá sau giảm thấp hơn giá nhập");
-  await modal.getByLabel("Lọc theo").selectOption("genres");
+  await modal.getByLabel("Nhà xuất bản",{exact:true}).selectOption("Kim Đồng");
+  await expect(modal.locator(".voucher-row")).toHaveCount(1);
+  await expect(modal.locator(".voucher-row")).toContainText("Dế Mèn");
+  await modal.getByLabel("Thương hiệu",{exact:true}).selectOption("Thiên Long");
+  await expect(modal.locator(".voucher-row")).toHaveCount(1);
+  await expect(modal.locator(".voucher-row")).toContainText("Bút");
+  await expect(modal.getByLabel("Danh mục",{exact:true})).toHaveValue("");
+  await modal.getByRole("button",{name:"Xóa bộ lọc"}).click();
+  await expect(modal.locator(".voucher-row")).toHaveCount(3);
+  await expect(modal.getByText("Đã chọn 2 mặt hàng")).toBeVisible();
   await modal.getByLabel("Thể loại",{exact:true}).selectOption("Truyện");
   await expect(modal.getByText("Doraemon")).toHaveCount(0);
   await page.setViewportSize({width:390,height:844});
@@ -4556,4 +4565,28 @@ test("member chart groups filtered totals and switches measures", async ({page})
   await page.getByRole("button",{name:"Xem báo cáo"}).click();
   await request;
   await expect(chart).toBeVisible();
+});
+
+test("product list combines category, publisher and stock and switches to a brand", async ({page})=>{
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  const book={loai:"Sách",dvt:"Cuốn",giaban:80000,slton:5,categories:["Văn học","Thiếu nhi"],publisher:"Kim Đồng"};
+  await page.route(url=>url.pathname==="/api/v1/products",route=>route.fulfill({json:{items:[
+    {...book,masp:"FA",tensp:"Sách A"}, {...book,masp:"FB",tensp:"Sách B",publisher:"NXB Trẻ"},
+    {...book,masp:"FC",tensp:"Sách C",slton:0},
+    {masp:"FD",tensp:"Bút đỏ",loai:"Sản phẩm khác",brand:"Thiên Long",dvt:"Cây",giaban:8000,slton:3},
+  ]}}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  const filters=page.locator(".stock-controls");
+  const names=page.locator(".product-table .product-name-cell button");
+  await filters.getByLabel("Danh mục").selectOption("Thiếu nhi");
+  await filters.getByLabel("Nhà xuất bản").selectOption("Kim Đồng");
+  await expect(names).toHaveText(["Sách A","Sách C"]);
+  await filters.getByLabel("Lượng tồn").selectOption("in");
+  await expect(names).toHaveText(["Sách A"]);
+  await filters.getByLabel("Thương hiệu").selectOption("Thiên Long");
+  await expect(names).toHaveText(["Bút đỏ"]);
+  await filters.getByRole("button",{name:"Xóa bộ lọc"}).click();
+  await expect(names).toHaveCount(4);
 });

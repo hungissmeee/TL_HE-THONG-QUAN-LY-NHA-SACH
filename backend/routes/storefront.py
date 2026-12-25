@@ -1269,7 +1269,7 @@ def set_default_customer_address(
 
 @router.get("/genres")
 def list_store_genres(connection=Depends(get_online_db)):
-    """Trả thể loại sách và nhóm loại sản phẩm đang được công khai online."""
+    """Trả các lựa chọn lọc danh mục sản phẩm trên Shop."""
     cursor = connection.cursor()
     try:
         return storefront_catalog.list_genres(cursor)
@@ -1304,6 +1304,9 @@ def list_store_products(
     author: Annotated[str, Query(max_length=100)] = "",
     publisher: Annotated[str, Query(max_length=100)] = "",
     brand: Annotated[str, Query(max_length=100)] = "",
+    category: Annotated[str, Query(max_length=20)] = "",
+    publisher_code: Annotated[str, Query(max_length=20)] = "",
+    brand_code: Annotated[str, Query(max_length=20)] = "",
     in_stock: bool = False,
     flash_only: bool = False,
     connection=Depends(get_online_db),
@@ -1316,6 +1319,7 @@ def list_store_products(
             cursor, keyword=keyword, genre=genre, product_type=product_type,
             sort=sort, limit=limit, offset=offset, min_price=min_price, max_price=max_price,
             year=year, author=author, publisher=publisher, brand=brand, in_stock=in_stock, flash_only=flash_only,
+            category=category, publisher_code=publisher_code, brand_code=brand_code,
         )
     finally:
         cursor.close()

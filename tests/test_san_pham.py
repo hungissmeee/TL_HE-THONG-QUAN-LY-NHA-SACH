@@ -204,11 +204,14 @@ class ProductRepositoryProcedureTests(unittest.TestCase):
 
     def test_product_list_and_detail_use_shared_view(self):
         repository, cursor, _ = self.repository(
-            all_results=[[self.product_row()]],
+            all_results=[[self.product_row() + (None, None, None, "Kim Đồng", None,
+                                               '[{"name":"Truyện, thơ"},{"name":"Thiếu nhi"}]')]],
             one_results=[self.product_row()],
         )
         rows = repository.list_products(" Sách ")
         self.assertEqual(rows[0]["masp"], "SP001")
+        self.assertEqual(rows[0]["categories"], ["Truyện, thơ", "Thiếu nhi"])
+        self.assertEqual(rows[0]["publisher"], "Kim Đồng")
         self.assertEqual(rows[0]["packing"], dict(weight_g=243, length_mm=210, width_mm=150, height_mm=12))
         self.assertIn("FROM dbo.vw_ThongTinSanPham", cursor.calls[-1][0])
         self.assertNotIn("JOIN dbo.SAN_PHAM", cursor.calls[-1][0])

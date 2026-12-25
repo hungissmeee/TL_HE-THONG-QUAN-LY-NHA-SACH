@@ -1,3 +1,4 @@
+import { matchesTags, ProductTagFilters, type ProductTags } from "./ProductTagFilters";
 import { Description, descriptionExcerpt } from "./Description";
 import { ProductRecovery, productFileKey, startProduct, useProductDraft, type Parked, type ProductDraft } from "./ProductRecovery";
 import { DescriptionEditor } from "./DescriptionEditor";
@@ -23,6 +24,7 @@ const measurementFields = [
 ] as const;
 type Packing = Record<typeof measurementFields[number]["name"], number | null>;
 export type Product = {
+  categories?: string[]; publisher?: string | null; brand?: string | null;
   makm?: string | null; offer_price?: number | null; offer_scope?: "flash" | "direct" | null;
   packing?: Packing | null;
   masp: string; tensp: string; loai: string; dvt: string;
@@ -622,12 +624,14 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
   const [visibility,setVisibility]=useState("");
   const [stock,setStock]=useState("");
   const [offer,setOffer]=useState("");
+  const [tags,setTags]=useState<ProductTags>({});
   const sortedProducts=useMemo(()=>items.filter(p=>
+    matchesTags(p,tags) &&
     (!kind || p.loai===kind) && (!visibility || !!p.show_online===(visibility==="online"))
     && (!stock || (stock==="out" ? !p.slton : stock==="low" ? p.slton>0 && p.slton<=5 : p.slton>0))
     && (!offer || (offer==="linked" ? !!p.makm : offer==="none" ? !p.makm : p.offer_scope===offer))
   ).sort((a,b)=>compareSortValues(a[sortKey],b[sortKey])*(sortDirection==="asc"?1:-1)),
-    [items,sortKey,sortDirection,kind,visibility,stock,offer]);
+    [items,sortKey,sortDirection,kind,visibility,stock,offer,tags]);
   function toggleSort(key:ProductSortKey){if(sortKey===key)setSortDirection(value=>value==="asc"?"desc":"asc");else{setSortKey(key);setSortDirection("asc");}}
   const beginRequest=useLatestRequest();
   const load=useCallback(async(term:string)=>{
@@ -695,10 +699,16 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
     <ErrorMessage message={error} onClose={()=>setError("")}/>
     {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <div className="stock-controls">
-      <select aria-label="Loại sản phẩm" value={kind} onChange={e=>setKind(e.target.value)}>
+      <select aria-label="Loại sản phẩm" value={kind} onChange={e=>{
+        const next=e.target.value;
+        setKind(next);
+        if(next==="Sách")setTags({...tags,brand:""});
+        else if(next)setTags(next==="Sản phẩm khác"?{brand:tags.brand}:{});
+      }}>
         <option value="">Mọi loại sản phẩm</option>
         {Array.from(new Set(items.map(p=>p.loai))).map(k=><option key={k}>{k}</option>)}
       </select>
+      <ProductTagFilters products={items} tags={tags} onChange={setTags} kind={kind}/>
       <select aria-label="Hiển thị trên Shop" value={visibility} onChange={e=>setVisibility(e.target.value)}>
         <option value="">Mọi trạng thái Shop</option><option value="online">Đang hiển thị</option><option value="hidden">Đang ẩn</option>
       </select>
@@ -710,7 +720,7 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
         <option value="direct">Đang giảm trực tiếp</option>
         <option value="linked">Có MAKM</option><option value="none">Chưa gắn MAKM</option>
       </select>
-      <button type="button" className="text-button" onClick={()=>{setKind("");setStock("");setVisibility("");setOffer("");}}>Xóa bộ lọc</button>
+      <button type="button" className="text-button" onClick={()=>{setKind("");setTags({});setStock("");setVisibility("");setOffer("");}}>Xóa bộ lọc</button>
     </div>
     <div className="product-mobile-sort">
       <label>Sắp xếp theo

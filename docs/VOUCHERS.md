@@ -47,7 +47,7 @@ Khi tổng giảm vượt trần, Shop phân bổ trần theo tỷ lệ tiền g
 ## Giảm cho một nhóm rồi đổi riêng từng món
 
 1. Chọn **Shop · Theo mặt hàng**, nhập tên, mã và thời gian áp dụng.
-2. Lọc theo danh mục, thể loại, tác giả, nhà xuất bản hoặc thương hiệu. Có thể tìm thêm theo tên, mã hàng, ISBN hay mã vạch.
+2. Có thể chọn đồng thời danh mục, thể loại, tác giả và nhà xuất bản để lọc sách. Với sản phẩm khác, chọn thương hiệu. Chuyển giữa hai nhóm sẽ bỏ các điều kiện không phù hợp. Tìm thêm theo tên, mã hàng, ISBN hay mã vạch. **Xóa bộ lọc** giữ nguyên lựa chọn và mức giảm đã đặt cho từng mặt hàng.
 3. Chọn % hoặc đ/món và bấm **Áp dụng cho … kết quả**. Nút này cập nhật toàn bộ kết quả lọc, kể cả các dòng chưa hiện trên màn hình. Có thể tích riêng từng món.
 4. Lọc tiếp nhóm khác rồi áp dụng. Sản phẩm thuộc nhiều nhóm chỉ có một mức giảm, lần chỉnh cuối cùng được giữ. Bấm **Xem đã chọn** để rà lại giá sau giảm, điều chỉnh từng dòng và kiểm tra cảnh báo giá dưới giá nhập.
 5. Bấm **Tạo khuyến mãi**. Danh sách được chốt theo sản phẩm tại lúc lưu. Khi có đầu sách mới, mở chi tiết chương trình để thêm. Thao tác này giữ nguyên các đơn đã đặt.

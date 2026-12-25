@@ -70,7 +70,11 @@ class SanPhamRepository:
             cursor.execute(f"""
                 DECLARE @Keyword NVARCHAR(200) = ?;
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
-                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}, V.MAKM, F.GIA, F.PHAM_VI
+                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}, V.MAKM, F.GIA, F.PHAM_VI,
+                       V.TENNXB, V.TENTH,
+                       (SELECT D.TENDMS AS name FROM dbo.THUOC_DMS T
+                        JOIN dbo.DANH_MUC_SACH D ON D.MADMS=T.MADMS
+                        WHERE T.MASP=V.MASP FOR JSON PATH)
                 {_PRODUCT_SOURCE}
                 LEFT JOIN dbo.vw_GiaKhuyenMaiShop F ON F.MASP=V.MASP
                 WHERE V.IS_DELETED = 0
@@ -105,8 +109,13 @@ class SanPhamRepository:
                   )
                 ORDER BY V.MASP;
             """, str(keyword or "").strip() or None)
-            return [dict(self._product_dict(row), **dict(zip(("makm", "offer_price", "offer_scope"), row[17:20])))
-                    for row in cursor.fetchall()]
+            items = []
+            for row in cursor.fetchall():
+                item = self._product_dict(row)
+                item.update(zip(("makm", "offer_price", "offer_scope", "publisher", "brand"), row[17:22]))
+                item["categories"] = [v["name"] for v in json.loads(row[22] or "[]")] if len(row) > 22 else []
+                items.append(item)
+            return items
         finally:
             cursor.close()
 

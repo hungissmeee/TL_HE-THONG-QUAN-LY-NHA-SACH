@@ -887,8 +887,8 @@ button,input,select,textarea{font-family:inherit}
 .book-card-body .shop-flash-price {margin-top:auto}
 .book-card-body .shop-flash-price+.book-price {margin-top:0}
 .shop-filter-fields {grid-column:1/-1;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));align-items:end}
-.shop-filter-fields label {display:grid;gap:6px;font-size:13px;color:var(--lv-secondary);font-weight:600}
-.shop-filter-fields input {min-width:0;width:100%;border-radius:6px;border:1px solid var(--lv-divider);padding:8px;background:white;color:inherit}
+.shop-filter-fields label {display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:6px;font-size:13px;color:var(--lv-secondary);font-weight:600}
+.shop-filter-fields :is(input,select) {font:inherit;font-weight:400;min-width:0;width:100%;text-overflow:ellipsis;border-radius:6px;border:1px solid var(--lv-divider);padding:8px;background:white;color:inherit}
 .shop-filter-fields label:has([type=checkbox]) {display:flex;align-items:center;min-height:36px;cursor:pointer}
 .shop-filter-fields input[type=checkbox] {width:17px;height:17px;accent-color:var(--lv-red)}
 .shop-filter-fields [role=alert] {grid-column:1/-1;color:var(--lv-red)}
@@ -904,7 +904,8 @@ button,input,select,textarea{font-family:inherit}
   .shop-nav a svg {display:none}
   .shop-filter-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .shop-filter-fields label {min-width:0}
-  .shop-filter-fields input {font-size:16px}
+  .shop-filter-fields>label:nth-child(odd):has(select):not(:has(+ label select)) {grid-column:1/-1}
+  .shop-filter-fields :is(input,select) {font-size:16px}
 }
 .shop-filter-more {grid-column:1/-1;min-width:0}
 .shop-filter-more summary {font-weight:600;cursor:pointer;color:var(--lv-red);padding-block:6px}

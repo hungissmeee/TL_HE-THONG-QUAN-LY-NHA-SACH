@@ -264,6 +264,8 @@ class _FakeGenreCursor:
     def fetchall(self):
         if "THE_LOAI TL" in self.query:
             return [("TL001", "Manga", 24), ("TL002", "Fantasy", 0)]
+        if "THUOC_DMS" in self.query:
+            return [("categories", "D1", "Văn học"), ("publishers", "N1", "Kim Đồng"), ("brands", "H1", "Bút Việt")]
         return [("book", "Sách", 18), ("other", "Sản phẩm khác", 9)]
 
     def close(self):
@@ -879,6 +881,15 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
         self.assertNotIn("SLUG", connection.fake_cursor.queries[0])
         self.assertTrue(connection.fake_cursor.closed)
 
+    def test_filter_codes_are_bound_before_paging_and_grouping(self):
+        connection = _FakeProductConnection()
+        list_store_products(keyword="", genre="TL", product_type=None, sort="newest", limit=24, offset=0,
+                            category=" D1 ", publisher_code="N1", brand_code="H1", connection=connection)
+        sql = connection.fake_cursor.query
+        for clause in ("TD.MADMS=?", "S.MANXB = ?", "SPK.MATH = ?"):
+            self.assertLess(sql.index(clause), sql.index("Cards AS"))
+        self.assertEqual(connection.fake_cursor.params[-5:], ("D1", "N1", "H1", 0, 24))
+
     def test_public_genres_returns_product_counts_and_filters_hidden_products(self):
         connection = _FakeGenreConnection()
 
@@ -891,6 +902,9 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
                     {"code": "TL001", "name": "Manga", "product_count": 24},
                     {"code": "TL002", "name": "Fantasy", "product_count": 0},
                 ],
+                "categories": [{"code":"D1", "name":"Văn học"}],
+                "publishers": [{"code":"N1", "name":"Kim Đồng"}],
+                "brands": [{"code":"H1", "name":"Bút Việt"}],
                 "product_types": [
                     {"code": "book", "name": "Sách", "product_count": 18},
                     {"code": "other", "name": "Sản phẩm khác", "product_count": 9},
