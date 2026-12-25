@@ -26,7 +26,7 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "Tồn thực tế", "Lô cũ nhất", "1 đến dưới 2 năm", "Từ 2 năm",
                     "Chưa rõ tuổi", "SL cần xử lý", "Giá vốn cần xử lý", "MAKM gắn với hàng", "Shop"],
         "number_cols": [2, 4, 5, 6, 7], "money_cols": [8], "date_cols": [3], "sum_cols": [2, 4, 5, 6, 7, 8],
-        "note": "Ước tính nhập trước, xuất trước từ phiếu nhập hợp lệ. Tồn chưa rõ tuổi không tính vào lượng cần xử lý. Giá vốn theo giá nhập hiện tại. Để giảm giá, vào Khuyến mãi → Giảm trực tiếp và chọn cùng ngưỡng tuổi tồn.",
+        "note": "Ước tính nhập trước, xuất trước từ phiếu nhập hợp lệ. Tồn chưa rõ tuổi không tính vào lượng cần xử lý. Giá vốn theo giá nhập hiện tại. Để giảm giá, vào Khuyến mãi → Giảm tự động theo % và chọn cùng ngưỡng tuổi tồn.",
     },
     "members": {
         "title": "HỘI VIÊN SHOP", "method": "member_report", "no_date": True, "search": True,
@@ -35,11 +35,11 @@ REPORTS = {
         "note": "Tài khoản đang hoạt động. Mỗi 10.000 đ tiền hàng sau ưu đãi được 1 điểm. Chỉ tính đơn đã giao và đã thu tiền, loại đơn hoàn trả. Hạng Bạc từ 100 điểm, Vàng từ 300 điểm.",
     },
     "flash": {
-        "title": "GIẢM TRỰC TIẾP VÀ FLASH SALE", "method": "flash_report", "search": True,
-        "headers": ["MAKM sản phẩm", "Mã hàng", "Tên hàng", "SL bán", "Tiền theo giá gốc", "Giảm trực tiếp",
+        "title": "GIẢM THEO % VÀ FLASH SALE", "method": "flash_report", "search": True,
+        "headers": ["MAKM sản phẩm", "Mã hàng", "Tên hàng", "SL bán", "Tiền theo giá gốc", "Tiền giảm trên sản phẩm",
                     "Giảm voucher", "Tiền hàng sau giảm", "Hình thức"],
         "number_cols": [3], "money_cols": [4, 5, 6, 7], "sum_cols": [3, 4, 5, 6, 7],
-        "note": "Theo ngày giao thành công tại Shop, loại hàng đã kiểm nhận trả. Chỉ tính dòng giảm trực tiếp hoặc Flash Sale, chưa tính phí vận chuyển.",
+        "note": "Theo ngày giao thành công tại Shop, loại hàng đã kiểm nhận trả. Chỉ tính sản phẩm giảm theo % hoặc Flash Sale, chưa tính phí vận chuyển.",
     },
     "restock": {
         "title": "ĐỀ XUẤT NHẬP HÀNG", "method": "restock_report", "no_date": True, "search": True,
@@ -295,7 +295,7 @@ REPORT_GROUPS = [
         {"key": "channel_sales", "title": "Doanh số theo kênh"},
         {"key": "best_sellers", "title": "Sản phẩm bán chạy"},
         {"key": "members", "title": "Hội viên Shop"},
-        {"key": "flash", "title": "Giảm trực tiếp và Flash Sale"},
+        {"key": "flash", "title": "Giảm theo % và Flash Sale"},
         {"key": "voucher", "title": "Hiệu quả voucher Shop"},
         {"key": "online_sales", "title": "Chi tiết đơn Shop đã giao"},
         {"key": "online_cancellations", "title": "Đơn hủy và hoàn tiền"},
@@ -406,6 +406,15 @@ def _payload(report_key: str, definition: dict, rows, period: str) -> dict:
     rows = rows or []
     if any(len(row) != len(headers) for row in rows):
         raise HTTPException(status_code=500, detail="Cấu trúc báo cáo chưa khớp. Hãy cập nhật database/sql_objects.sql.")
+    if report_key == "flash":
+        # Cùng cách hiển thị cho bảng và Excel, dùng tiền giảm trước voucher trên từng dòng.
+        rows = [list(row) for row in rows]
+        for row in rows:
+            if row[8] == "Giảm trực tiếp":
+                row[8] = "Giảm theo %"
+                if row[4] and row[5]:
+                    rate = Decimal(str(row[5])) * 100 / Decimal(str(row[4]))
+                    row[8] = "Giảm " + f"{rate:.2f}".rstrip("0").rstrip(".").replace(".", ",") + "%"
     included = rows
     if definition["method"] == "daily_sales_report":
         included = [row for row in rows if str(row[10]).strip().casefold() == "hợp lệ"]

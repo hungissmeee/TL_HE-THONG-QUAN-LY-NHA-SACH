@@ -1,6 +1,6 @@
 # Khuyến mãi tại quầy và voucher Shop
 
-[Giảm trực tiếp và Flash Sale](FLASH_SALE.md) tự giảm giá trên từng sản phẩm Shop theo `SAN_PHAM.MAKM`. Giá sau giảm trực tiếp hoặc Flash Sale là cơ sở xét ngưỡng và tính voucher. Các voucher riêng của Shop có thể giới hạn theo hạng hội viên.
+[Giảm theo % và Flash Sale](FLASH_SALE.md) tự giảm giá trên từng sản phẩm Shop theo `SAN_PHAM.MAKM`. Giá sau giảm theo % hoặc Flash Sale là cơ sở xét ngưỡng và tính voucher. Các voucher riêng của Shop có thể giới hạn theo hạng hội viên.
 
 Mỗi hóa đơn tại quầy hoặc đơn Shop dùng tối đa **một mã do khách chọn**, kể cả mã miễn phí giao hàng. Tại quầy, gõ hoặc chọn mã trong ô **Khuyến mãi** khi lập hóa đơn. Trên Shop, khách chọn mã trong giỏ hoặc nhập tại bước thanh toán. **Thay mã** tính lại đơn với mã mới. **Bỏ mã** gỡ voucher và giữ giá ưu đãi sản phẩm còn hiệu lực.
 
@@ -11,7 +11,7 @@ Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi** bằng t
 | Phạm vi | Tại quầy | Shop |
 | --- | --- | --- |
 | Tại quầy · Toàn hóa đơn | Giảm % toàn hóa đơn | Không áp dụng |
-| Shop · Giảm trực tiếp trên sản phẩm | Không áp dụng | Tự giảm % trên từng sản phẩm đã chọn, cho phép dùng thêm một voucher. |
+| Shop · Giảm tự động theo % | Không áp dụng | Tự giảm % trên từng sản phẩm đã chọn, cho phép dùng thêm một voucher. |
 | Shop · Flash Sale tự động | Không áp dụng | Tự giảm % và giới thiệu hàng còn bán tại khu Flash Sale trên trang chủ, cho phép dùng thêm một voucher. |
 | Shop · Toàn đơn | Không áp dụng | Giảm % toàn bộ tiền hàng |
 | Shop · Theo mặt hàng | Không áp dụng | Giảm % hoặc số đồng cố định cho từng đơn vị đủ điều kiện |

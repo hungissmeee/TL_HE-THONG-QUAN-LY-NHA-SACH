@@ -1,4 +1,4 @@
-# Hội viên, hàng tồn, giảm trực tiếp và Flash Sale
+# Hội viên, hàng tồn, giảm theo % và Flash Sale
 
 ## Cập nhật hệ thống
 
@@ -14,19 +14,19 @@ Khi cài mới, chỉ dùng `database/script.sql` rồi `database/sql_objects.sq
 
 Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi**. Cả hai hình thức đều chọn sản phẩm đang hiển thị trên Shop, nhập MAKM, tỷ lệ và thời gian bắt đầu, kết thúc theo giờ Việt Nam. Mặc định **Mọi tuổi tồn** cho phép chọn cả hàng mới, hàng chưa có lịch sử nhập và hàng lâu năm.
 
-- **Shop · Giảm trực tiếp trên sản phẩm** gắn nhãn **Tiết kiệm** trên ảnh, tính bằng giá gốc trừ giá mới. Trong danh mục, giá mới màu xanh nằm trên giá gốc gạch ngang và tỷ lệ giảm. Ở trang chi tiết, giỏ hàng và khi thanh toán, khách thấy giá gốc và giá mới mà không kèm tỷ lệ.
+- **Shop · Giảm tự động theo %** gắn nhãn **Tiết kiệm** trên ảnh, tính bằng giá gốc trừ giá mới. Thẻ sản phẩm dùng màu đỏ của Shop cho nhãn và giá bán, kèm giá gốc gạch ngang cùng tỷ lệ giảm. Trang chi tiết, giỏ hàng, thanh toán và đơn đã đặt hiển thị mức giảm của từng món, ví dụ **Giảm 25%** khi giá từ 245.000 đ còn 183.750 đ. Nếu đơn có nhiều mức giảm, phần tổng chỉ ghi số tiền được giảm trên sản phẩm.
 - **Shop · Flash Sale tự động** hiển thị tối đa 12 nhóm sản phẩm còn hàng ngay dưới banner trang chủ. Đồng hồ đếm ngược đến ưu đãi kết thúc gần nhất theo giờ Việt Nam. Từng sản phẩm có nhãn phần trăm ở góc ảnh và giá sau giảm màu đỏ. Khách bấm **Xem tất cả** để duyệt tiếp. Khu này kiểm tra lại mỗi phút và ẩn ưu đãi hết giờ.
 
 Thanh **Đã bán** dưới mỗi giá Flash Sale hiển thị số lượng sản phẩm đã giao và thu tiền theo đúng mã hàng và mã chương trình, kể cả khi số lượng bằng 0. Không tính đơn hủy, trả hàng hoặc hoàn tiền. Phần tô màu bằng số lượng đã bán chia cho tổng số đã bán và số còn có thể mua.
 
-Vẫn có thể tạo voucher theo mặt hàng, toàn đơn, phí giao hàng và các chương trình tại quầy như trước. Voucher theo mặt hàng cần khách chọn hoặc nhập mã. Giá giảm trực tiếp áp dụng tự động.
+Vẫn có thể tạo voucher theo mặt hàng, toàn đơn, phí giao hàng và các chương trình tại quầy như trước. Voucher theo mặt hàng cần khách chọn hoặc nhập mã. Giá giảm theo % được áp dụng tự động.
 
 ## Ví dụ xử lý hàng tồn
 
 1. Trong **Trung tâm báo cáo → Hàng hóa / Kho → Tuổi tồn kho**, chọn **Từ 1 năm** hoặc **Từ 2 năm**. Cột **SL cần xử lý** tính theo ngưỡng đã chọn. Giá vốn cần xử lý bằng lượng này nhân giá nhập hiện tại. Dùng **Tất cả** để kiểm tra cả hàng thiếu lịch sử.
-2. Kiểm tra mã hàng, số tồn, khả năng bán trên Shop, giá vốn và MAKM đang gắn. Admin hoặc Quản lý mở **Bán hàng → Khuyến mãi → Thêm khuyến mãi → Shop · Giảm trực tiếp trên sản phẩm**. Nhập tên, mã, phần trăm giảm và giờ bắt đầu, kết thúc theo giờ Việt Nam.
+2. Kiểm tra mã hàng, số tồn, khả năng bán trên Shop, giá vốn và MAKM đang gắn. Admin hoặc Quản lý mở **Bán hàng → Khuyến mãi → Thêm khuyến mãi → Shop · Giảm tự động theo %**. Nhập tên, mã, phần trăm giảm và giờ bắt đầu, kết thúc theo giờ Việt Nam.
 3. Chọn cùng ngưỡng tuổi tồn, lọc tiếp theo lượng tồn, thể loại, tác giả, nhà xuất bản hoặc thương hiệu. Chọn từng sản phẩm hoặc áp dụng cho toàn bộ kết quả lọc. Kiểm tra **Xem đã chọn** và cảnh báo bán dưới giá nhập trước khi lưu.
-4. Trong **Sản phẩm**, lọc theo **Đang giảm trực tiếp** hoặc **Đang Flash Sale** hoặc tìm MAKM. Xem **Giảm trực tiếp và Flash Sale** để đối chiếu lượng bán, tiền giảm tự động và tiền giảm bằng voucher theo ngày giao thành công.
+4. Trong **Sản phẩm**, lọc theo **Đang giảm theo %** hoặc **Đang Flash Sale** hoặc tìm MAKM. Xem **Giảm theo % và Flash Sale** để đối chiếu lượng bán, tiền giảm tự động và tiền giảm bằng voucher theo ngày giao thành công.
 
 Hệ thống ước tính lô còn lại theo nguyên tắc nhập trước, xuất trước. Ví dụ còn 20 cuốn, các lần nhập từ mới đến cũ lần lượt có 5 cuốn dưới 1 năm, 6 cuốn từ 1 đến dưới 2 năm và 14 cuốn từ 2 năm. Ước tính 15 cuốn tồn từ 1 năm, trong đó 9 cuốn từ 2 năm. Bỏ phiếu đã hủy hoặc có ngày nhập trong tương lai. Phần vượt lịch sử nhập được ghi **Chưa rõ tuổi**. Ngưỡng dùng ngày kỷ niệm theo lịch Việt Nam.
 
@@ -34,10 +34,10 @@ Hệ thống ước tính lô còn lại theo nguyên tắc nhập trước, xu�
 
 ## Hai lớp giảm giá
 
-- `SAN_PHAM.MAKM` gắn một chương trình giảm trực tiếp hoặc Flash Sale với mỗi sản phẩm. Không cho ghi đè mã khác đang chạy hoặc đã lên lịch. Khi hết hạn hoặc ngừng, giá tự trở về giá bán và có thể gắn mã mới. Khách không thể dùng MAKM của hai hình thức tự động làm voucher. Giá bán tại quầy giữ nguyên.
-- Tiền giảm được làm tròn đến đồng cho từng đơn vị. Shop xét ngưỡng voucher trên tiền hàng sau giảm trực tiếp hoặc Flash Sale. Một đơn có thể chứa nhiều sản phẩm với các chương trình khác nhau và dùng thêm một voucher riêng, kể cả voucher vận chuyển.
-- Ví dụ hai cuốn giá 100.000 đ/cuốn giảm trực tiếp 20% còn 160.000 đ. Voucher toàn đơn 10% giảm thêm 16.000 đ. Tiền hàng còn 144.000 đ, phí giao tính riêng.
-- Máy chủ kiểm tra lại giá khi đặt hàng. Nếu giá đổi, khách cần xem lại giỏ và báo giá mới. Đơn lưu `MAKM_SP`, `GIA_GOC` và `DONGIA` sau giảm trực tiếp hoặc Flash Sale trên từng dòng. `DON_HANG_ONLINE.MAKM` và `TIEN_GIAM` từng dòng dành riêng cho voucher. Khi đã có đơn, có thể ngừng chương trình tự động hoặc đổi tên mà vẫn giữ giá của đơn cũ.
+- `SAN_PHAM.MAKM` gắn một chương trình giảm theo % hoặc Flash Sale với mỗi sản phẩm. Không cho ghi đè mã khác đang chạy hoặc đã lên lịch. Khi hết hạn hoặc ngừng, giá tự trở về giá bán và có thể gắn mã mới. Khách không thể dùng MAKM của hai hình thức tự động làm voucher. Giá bán tại quầy giữ nguyên.
+- Tiền giảm được làm tròn đến đồng cho từng đơn vị. Shop xét ngưỡng voucher trên tiền hàng sau giảm theo % hoặc Flash Sale. Một đơn có thể chứa nhiều sản phẩm với các chương trình khác nhau và dùng thêm một voucher riêng, kể cả voucher vận chuyển.
+- Ví dụ hai cuốn giá 100.000 đ/cuốn giảm 20% còn 160.000 đ. Voucher toàn đơn 10% giảm thêm 16.000 đ. Tiền hàng còn 144.000 đ, phí giao tính riêng.
+- Máy chủ kiểm tra lại giá khi đặt hàng. Nếu giá đổi, khách cần xem lại giỏ và báo giá mới. Đơn lưu `MAKM_SP`, `GIA_GOC` và `DONGIA` sau giảm theo % hoặc Flash Sale trên từng dòng. `DON_HANG_ONLINE.MAKM` và `TIEN_GIAM` từng dòng dành riêng cho voucher. Khi đã có đơn, có thể ngừng chương trình tự động hoặc đổi tên mà vẫn giữ giá của đơn cũ.
 
 ## Hạng và ưu đãi hội viên
 

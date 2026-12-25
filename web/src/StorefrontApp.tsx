@@ -1,3 +1,4 @@
+import { productDiscount } from "./productDiscount";
 import { Description, descriptionExcerpt } from "./Description";
 import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
 import { ShopHomeBanner } from "./ShopHomeBanner";
@@ -80,17 +81,13 @@ function flashSaving(cart:Cart) {
   return cart.items.reduce((sum,item)=>sum+(Number(item.original_price??item.unit_price)-Number(item.unit_price))*item.quantity,0);
 }
 
-function offerPercent(item:Flash) {
-  if(!item.makm||!item.flash_rate)return null;
-  return "−"+Number(item.flash_rate).toLocaleString("vi-VN")+"%";
-}
-
-function FlashLabel({item,full=false}:{item:Flash;full?:boolean}) {
+function FlashLabel({item,full=false}:{item:Flash & {price?:number|string;unit_price?:number|string};full?:boolean}) {
   if(!item.makm)return null;
-  const percent=item.offer_scope==="direct"?null:offerPercent(item);
-  return <span className="shop-flash-price">
-    <del>{money(item.original_price)}</del>
-    <span>{percent?"Flash Sale "+percent:"Giảm trực tiếp"}</span>
+  const percent=productDiscount(item);
+  const flash=item.offer_scope==="flash"||(!item.offer_scope&&!!item.flash_rate);
+  return <span className={flash?"shop-flash-price":"shop-flash-price product-discount"}>
+    {Number(item.original_price)>0&&<del>{money(item.original_price)}</del>}
+    {flash?<span>Flash Sale{percent&&" −"+percent}</span>:percent&&<span>Giảm {percent}</span>}
     {full&&<small>{item.makm}{item.flash_end&&" · Đến "+dateTime(item.flash_end+"+07:00")+" (giờ Việt Nam)"}</small>}
   </span>;
 }
@@ -107,8 +104,11 @@ function MemberCard({member,code}:{member:Membership;code:string}){
 }
 
 function CheckoutBreakdown({cart,quote,quoting}:{cart:Cart;quote:GhnQuote|null;quoting:boolean}){
+  const saved=flashSaving(cart);
+  const rates=new Set(cart.items.map(productDiscount));
+  const rate=rates.size===1?rates.values().next().value:null;
   return <div className="checkout-total-breakdown">
-      {flashSaving(cart)>0&&<div className="voucher-saving"><span>Giảm trực tiếp trên sản phẩm</span><b>{money(flashSaving(cart))}</b></div>}
+      {saved>0&&<div className="voucher-saving"><span>{rate?"Giảm "+rate+" trên sản phẩm":"Tổng giảm giá sản phẩm"}</span><b>{money(saved)}</b></div>}
       <div><span>Tổng tiền hàng ({cart.item_count} sản phẩm)</span><b>{money(cart.subtotal)}</b></div>
       {!!quote?.discount&&<div className="voucher-saving"><span>Giảm tiền hàng · {quote.voucher_code}</span><b>−{money(quote.discount)}</b></div>}
       <div><span>Phí vận chuyển</span><b>{quote?money(quote.shipping_fee+(quote.shipping_discount||0)):quoting?"Đang tính…":"Chưa có báo giá"}</b></div>
@@ -735,15 +735,15 @@ function FlashShelf({version}:{version:string}){
           const fill=100*sold/(sold+item.stock_quantity);
           const progress="Đã bán "+sold.toLocaleString("vi-VN");
           const end=dateTime(item.flash_end+"+07:00");
-          const percent=offerPercent(item);
+          const percent=productDiscount(item);
           return <a key={item.product_code} href={item.url} aria-label={item.name+" · Flash Sale"}
-            aria-description={money(item.price)+(percent?", giảm "+item.flash_rate+"%":"")+", đến "+end+". "+progress}
+            aria-description={money(item.price)+(percent?", giảm "+percent:"")+", đến "+end+". "+progress}
             title={item.name+" · "+progress+" · Đến "+end}>
             <div className="flash-image">
               {item.product_type==="Sách"
                 ? <Cover book={{code:item.product_code,name:item.name,image}}/>
                 : <img src={image} alt="" onError={handleProductImageError}/>}
-              {percent&&<em><Zap size={14} fill="currentColor"/>{percent}</em>}
+              {percent&&<em><Zap size={14} fill="currentColor"/>−{percent}</em>}
             </div>
             <strong>{money(item.price)}</strong>
             <span className="flash-progress">
@@ -766,6 +766,7 @@ function ProductCard({product,version}:{product:Product;version:string}){
   const saving=product.offer_scope==="direct"&&product.makm
     ? Number(product.original_price)-Number(product.price) : 0;
   const direct=saving>0;
+  const percent=direct?productDiscount(product):null;
   const typeLabel=grouped ? product.group_size+" lựa chọn" : product.product_type||"Chưa phân loại";
   const authorsText=Array.isArray(product.authors)?product.authors.join(", "):product.authors;
   const supportingText=isBook
@@ -776,7 +777,7 @@ function ProductCard({product,version}:{product:Product;version:string}){
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
   return <a className={"book-card product-card"+(direct?" direct-offer":"")} href={key}
     aria-label={grouped?product.name+" · "+typeLabel:product.name}
-    aria-description={direct?money(product.price)+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price):undefined}>
+    aria-description={direct?money(product.price)+(percent?", giảm "+percent:"")+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price):undefined}>
     <div className="book-cover">
       {isBook
         ? <Cover book={{code:product.product_code,name:product.name,image}}/>
@@ -797,7 +798,7 @@ function ProductCard({product,version}:{product:Product;version:string}){
         {grouped&&Number(product.max_price)>Number(product.price)?"Từ ":""}{money(product.price)}
       </strong>
       {direct&&<span className="direct-original">
-        <del>{money(product.original_price)}</del><span>{offerPercent(product)}</span>
+        <del>{money(product.original_price)}</del>{percent&&<span>−{percent}</span>}
       </span>}
       <div className="book-card-actions">
         <span className={product.stock_quantity>0?"in-stock":"out-stock"}>{product.stock_quantity>0?"Còn hàng":"Hết hàng"}</span>
@@ -1862,7 +1863,7 @@ function StorefrontApp(){
                 <div className={detailGroup.items.every(item=>item.is_book)?"product-variants product-volumes":"product-variants"}>
                   {detailGroup.items.map(item=>{
                     const label=variantLabel(item.name,detailGroup.name);
-                    const percent=item.offer_scope==="direct"?null:offerPercent(item);
+                    const percent=productDiscount(item);
                     const soldOut=item.stock_quantity<=0;
                     const selected=item.product_code===detail.product_code;
                     return <button type="button" key={item.product_code}
@@ -1873,7 +1874,7 @@ function StorefrontApp(){
                       onClick={()=>void selectVariant(item)}>
                       {!item.is_book&&<img src={imageSource(productImageUrl(item.product_code,item.image_url),imageVersion)} alt="" loading="lazy"
                         onError={handleProductImageError}/>}
-                      <span>{label}{percent&&<small>{percent}</small>}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
+                      <span>{label}{percent&&<small className="variant-discount">−{percent}</small>}{!item.is_book&&soldOut&&<small>Hết hàng</small>}</span>
                       {!item.is_book&&selected&&<i aria-hidden="true"><Check size={11} strokeWidth={3}/></i>}
                     </button>;
                   })}

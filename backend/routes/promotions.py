@@ -155,7 +155,7 @@ def _check_editable(row):
 def _edit_error(exc):
     # A sale may commit between the detail request and the write.
     if "52614" in str(exc):
-        return HTTPException(409, "Mặt hàng đã gắn mã giảm trực tiếp, ngừng bán hoặc mức giảm không hợp lệ. Hãy kiểm tra lại.")
+        return HTTPException(409, "Mặt hàng đã gắn mã giảm giá tự động, ngừng bán hoặc mức giảm không hợp lệ. Hãy kiểm tra lại.")
     if "52604" in str(exc):
         return HTTPException(409, "Mã khuyến mãi đã được sử dụng. Hãy chọn mã khác.")
     if "52612" in str(exc):

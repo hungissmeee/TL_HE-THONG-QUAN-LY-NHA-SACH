@@ -717,7 +717,7 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
       </select>
       <select aria-label="Khuyến mãi sản phẩm" value={offer} onChange={e=>setOffer(e.target.value)}>
         <option value="">Mọi khuyến mãi</option><option value="flash">Đang Flash Sale</option>
-        <option value="direct">Đang giảm trực tiếp</option>
+        <option value="direct">Đang giảm theo %</option>
         <option value="linked">Có MAKM</option><option value="none">Chưa gắn MAKM</option>
       </select>
       <button type="button" className="text-button" onClick={()=>{setKind("");setTags({});setStock("");setVisibility("");setOffer("");}}>Xóa bộ lọc</button>

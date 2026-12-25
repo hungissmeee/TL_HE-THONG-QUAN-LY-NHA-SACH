@@ -1,3 +1,4 @@
+import { productDiscount } from "./productDiscount";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -1081,7 +1082,8 @@ export function OnlineOrdersPage({ user, initial }: { user?: User; initial?: Ord
                     <img src={orderItemImage(item)} alt={item.product_name} loading="lazy" onError={event=>{event.currentTarget.src="/assets/products/placeholder.svg";}}/>
                     <span>
                       <b>{item.product_name}</b>
-                      {item.makm && <small>Giảm trực tiếp {item.makm} · Giá gốc {formatMoney(item.original_price!)}</small>}
+                      {item.makm && <small>{productDiscount(item) && "Giảm "+productDiscount(item)+" · "}{item.makm}
+                        {Number(item.original_price)>0 && " · Giá gốc "+formatMoney(item.original_price!)}</small>}
                       <small>{item.product_code} · Số lượng {item.quantity}</small>
                       {Number(item.discount) > 0 && <small>Đã giảm {formatMoney(item.discount!)}</small>}
                       {orderItemAttributes(item)&&<small>{orderItemAttributes(item)}</small>}

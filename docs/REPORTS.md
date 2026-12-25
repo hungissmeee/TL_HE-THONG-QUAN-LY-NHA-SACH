@@ -34,7 +34,7 @@ Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân 
 | Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Trạng thái theo tiến độ hiện tại của đơn hoặc quyết định từ chối từng phiếu. |
 | Tuổi tồn kho | Ước tính theo nhập trước, xuất trước. Lọc từ 1 năm, 2 năm hoặc xem cả hàng thiếu lịch sử nhập. |
 | Hội viên Shop | Lọc theo mã, tên và hạng tài khoản đang hoạt động. Điểm tính từ chi tiêu hợp lệ tới hiện tại. |
-| Giảm trực tiếp và Flash Sale | Theo ngày giao thành công. Hiển thị hình thức, mã sản phẩm, mức giảm trực tiếp và phần voucher phân bổ trên dòng hàng. |
+| Giảm theo % và Flash Sale | Theo ngày giao thành công. Hiển thị hình thức, mã sản phẩm, số tiền giảm trên sản phẩm và phần voucher phân bổ trên dòng hàng. Với chương trình giảm theo %, tỷ lệ được tính từ tiền giảm và tiền theo giá gốc trước voucher. |
 | Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một voucher do khách chọn. Tiền hàng đã trừ ưu đãi sản phẩm. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
 
 Ví dụ, đơn Shop có tiền hàng 200.000 đ, giảm 10.000 đ và phí giao 15.000 đ. Doanh số là 190.000 đ. Nếu khách thanh toán COD, số cần đối soát là 205.000 đ. Chuyển từ chờ đối soát sang đã đối soát giữ nguyên doanh số.
