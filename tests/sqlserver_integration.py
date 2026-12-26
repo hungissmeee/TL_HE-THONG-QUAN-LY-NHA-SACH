@@ -1135,6 +1135,39 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(codes(best_seller=True), [])
             db.rollback()
 
+    def test_shop_label_priority_precedes_pagination_but_not_explicit_sort(self):
+        from backend.storefront_catalog import list_products
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            # Hàng thường mới cập nhật và rẻ nhất, còn Flash Sale cũ nhất và đắt nhất.
+            c.execute("""
+                DECLARE @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
+                VALUES ('PRI-F',N'Flash Sale',10,DATEADD(HOUR,-1,@VN),DATEADD(HOUR,1,@VN),'flash');
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB,MAKM)
+                VALUES ('PRI-A',N'Hàng thường',N'Cây',10000,0,10,1,'20260105',NULL),
+                       ('PRI-B',N'Phổ biến',N'Cây',20000,0,10,1,'20260104',NULL),
+                       ('PRI-C',N'Xu hướng',N'Cây',30000,0,10,1,'20260103',NULL),
+                       ('PRI-D',N'Cả hai nhãn',N'Cây',40000,0,10,1,'20260102',NULL),
+                       ('PRI-E',N'Flash Sale',N'Cây',50000,0,10,1,'20260101','PRI-F');
+                INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG,PHO_BIEN)
+                VALUES ('PRI-B',0,1),('PRI-C',1,0),('PRI-D',1,1);
+                EXECUTE AS USER=N'bookhub_online_api';
+            """)
+
+            def page(offset, sort="newest"):
+                result = list_products(c, keyword="PRI-", genre=None, product_type=None,
+                                       sort=sort, limit=2, offset=offset)
+                return [item["product_code"] for item in result["items"]]
+
+            self.assertEqual(page(0), ["PRI-E", "PRI-D"])
+            self.assertEqual(page(2), ["PRI-C", "PRI-B"])
+            self.assertEqual(page(4), ["PRI-A"])
+            self.assertEqual(page(0, "price_asc"), ["PRI-A", "PRI-B"])
+            c.execute("REVERT;")
+            db.rollback()
+
     def test_shop_filters_only_offer_public_choices_and_match_exact_codes(self):
         from backend.storefront_catalog import list_genres, list_products
 

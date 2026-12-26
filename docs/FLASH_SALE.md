@@ -24,7 +24,7 @@ Vào **Admin → Quản lý kho → Sản phẩm → Nhãn Shop** bằng tài kh
 
 Tìm theo tên hoặc mã, lọc **Đang hiện** hoặc **Ngoại lệ**. Chọn **Luôn hiện**, **Luôn ẩn** hoặc **Tự động** độc lập cho từng nhãn rồi bấm **Lưu thay đổi**. Ngoại lệ áp dụng sau khi xếp hạng. Đặt cả hai nhãn về **Tự động** để xóa ngoại lệ.
 
-Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Mặc định Shop xếp Flash Sale còn hiệu lực lên trước khi phân trang. Khi khách chọn cách sắp xếp khác, Shop giữ lựa chọn đó.
+Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Chế độ mặc định **Nổi bật** sắp xếp toàn bộ kết quả trước khi phân trang theo thứ tự **Flash Sale → Xu hướng → Phổ biến → sản phẩm còn lại**. Sản phẩm có nhiều nhãn chỉ xuất hiện một lần. Trong nhóm Xu hướng, sản phẩm có thêm nhãn Phổ biến đứng trước. Nếu các nhãn giống nhau, Shop ưu tiên sản phẩm cập nhật gần nhất. Khách vẫn có thể chọn sắp xếp theo giá, mức giảm hoặc tên.
 
 ## Chọn cách giảm giá sản phẩm
 

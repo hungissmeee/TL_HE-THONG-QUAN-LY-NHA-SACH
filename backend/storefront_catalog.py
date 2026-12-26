@@ -299,7 +299,10 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
     # Sắp xếp toàn danh mục trước OFFSET. MASP phân định các tên có cùng khóa số.
     name_order = "dbo.fn_KhoaSapXepTuNhien(COALESCE(C.TENNHOM, SP.TENSP)) COLLATE Vietnamese_CI_AS, SP.MASP"
     order_by = {
-        "newest": "C.CO_FLASH DESC, C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP",
+        "newest": (
+            "C.CO_FLASH DESC, T.XU_HUONG DESC, T.PHO_BIEN DESC, "
+            "C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP"
+        ),
         "ending": "C.NGAYKT, C.TYLEGIAM DESC, SP.MASP",
         "price_asc": f"C.GIA ASC, {name_order}",
         "price_desc": f"C.GIA DESC, {name_order}",
