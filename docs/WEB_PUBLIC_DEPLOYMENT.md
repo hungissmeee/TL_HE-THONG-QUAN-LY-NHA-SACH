@@ -62,7 +62,7 @@ Backend chỉ bind loopback port 8000 và chỉ nhận forwarded headers từ Ca
 
 ## 4. Cập nhật và khởi động
 
-Dùng Ctrl+C để dừng Backend, Admin và Auto Build cũ (nếu có). Có thể giữ Caddy chạy nếu `Caddyfile` không thay đổi. Sau khi pull mã mới, mở PowerShell tại thư mục gốc.
+Dùng Ctrl+C để dừng Backend và Admin cũ. Có thể giữ Caddy chạy nếu `Caddyfile` không thay đổi. Sau khi pull mã mới, mở PowerShell tại thư mục gốc.
 
 Trên máy Windows mới, mở PowerShell tại thư mục dự án và chạy lệnh sau **một lần cho tài khoản Windows hiện tại**:
 
@@ -79,7 +79,13 @@ git pull origin feature/bookhub-online
 .\start.ps1
 ```
 
-Khi khởi động, script cập nhật các biến còn thiếu trong `.env`, kiểm tra các cổng đang dùng và chạy `npm run build` trong `web`. Sau khi build thành công, script mở Backend, Admin và **BookHub - Auto Build** trong các cửa sổ PowerShell riêng. Nếu dùng `.\start-with-caddy.ps1`, script mở thêm Caddy và kiểm tra cả cổng 80 và 443.
+Script sẽ:
+
+1. Cập nhật các biến còn thiếu trong `.env` và giữ nguyên bí mật.
+2. Build Admin (`npm run build:admin`) và Shop (`npm run build:shop`).
+3. Kiểm tra static build Admin đã tồn tại.
+4. Kiểm tra hai cổng 8000 và 12345 trước khi mở tiến trình; nếu đang bị chiếm thì dừng với thông báo PID để tránh tạo bản chạy trùng.
+5. Mở Backend và Admin static server trong hai cửa sổ PowerShell.
 
 Nếu Caddy chưa chạy, tại thư mục gốc chứa `Caddyfile`, đợi script hoàn tất rồi chạy.
 
@@ -90,16 +96,6 @@ caddy run
 Caddy tự đọc `Caddyfile` và phục vụ Shop từ `./web/dist-shop`. Giữ cửa sổ này mở. Khi thay đổi `Caddyfile`, dừng Caddy bằng Ctrl+C rồi chạy lại `caddy run`.
 
 Cửa sổ Admin chạy `scripts/serve_admin.py` trên `127.0.0.1:12345`; không chạy `npm run dev:admin` trong cấu hình public production.
-
-### Tự build và tải lại trên web công khai
-
-Khi cài tính năng lần đầu, cập nhật mã trên máy chủ và khởi động lại với `Caddyfile` mới. Sau khi lưu xong công việc, tải lại một lần các tab đang mở từ bản cũ để nhận mã kiểm tra phiên bản.
-
-- Giữ cửa sổ **BookHub - Auto Build** mở. Khi lưu hoặc kéo mã mới về **thư mục trên máy chủ**, tiến trình này phát hiện thay đổi trong `web/src`, hai tệp HTML, cấu hình Vite, TypeScript, `package.json` và tài nguyên tĩnh. Nó không tự kéo mã từ GitHub. Ảnh trong `web/public/assets/products` vẫn được phục vụ trực tiếp.
-- Sau khi các lần lưu liên tiếp kết thúc, hệ thống kiểm tra TypeScript và build cả hai giao diện trong thư mục tạm. Nếu build lỗi, web giữ bản cũ và thử lại khi mã thay đổi. Nếu mã thay đổi giữa lúc build, hệ thống bỏ bản trung gian. Khi thành công, hệ thống đưa các tệp JS và CSS lên trước rồi thay từng trang HTML. Các tệp JS và CSS phiên bản cũ được giữ ít nhất 7 ngày để tab cũ còn tải được chức năng cần dùng.
-- Tab đang xem kiểm tra phiên bản của từng giao diện mỗi **30 giây**, khi quay lại tab và khi có mạng trở lại. Khi có bản mới, tab tải lại URL hiện tại. Thay đổi riêng Shop không làm Admin tải lại và ngược lại.
-- Tab đang nhập liệu sẽ hoãn cập nhật, kể cả khi đã rời ô hoặc lưu thất bại. Trang thanh toán, màn hình lập chứng từ và biểu mẫu đang mở được bảo vệ ngay cả khi chưa gõ. Đóng biểu mẫu hoặc chuyển trang sau khi hoàn tất để nhận bản mới. Không có thời hạn ép tải lại.
-- Muốn dừng build tự động, nhấn Ctrl+C ở cửa sổ Auto Build. Muốn bật lại, chạy `npm run watch:public` trong `web`. Thêm `-NoWatch` khi khởi động để chỉ build một lần. Mã backend, cấu hình môi trường và thay đổi thư viện vẫn cần quy trình cập nhật riêng.
 
 ### Cập nhật ảnh sản phẩm khi web đang chạy
 

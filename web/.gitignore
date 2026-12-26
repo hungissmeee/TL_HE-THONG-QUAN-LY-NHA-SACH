@@ -6,4 +6,3 @@ dist-shop/
 *.tsbuildinfo
 playwright-report/
 test-results/
-.bookhub-build-*/

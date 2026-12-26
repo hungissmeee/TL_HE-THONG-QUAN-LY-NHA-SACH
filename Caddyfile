@@ -49,8 +49,6 @@ hungissmeee.ddns.net {
 
     handle {
         root * ./web/dist-shop
-        @shopPages not path /assets/*
-        header @shopPages Cache-Control "no-store"
         try_files {path} /storefront.html
         file_server
     }

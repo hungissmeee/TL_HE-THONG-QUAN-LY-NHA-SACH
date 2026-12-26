@@ -5,15 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/public-build.mjs",
+    "build": "npm run build:admin && npm run build:shop",
     "preview": "vite preview",
     "test:e2e": "playwright test",
     "dev:admin": "vite --config vite.config.ts",
     "dev:shop": "vite --config vite.shop.config.ts",
-    "build:admin": "node scripts/public-build.mjs admin",
-    "build:shop": "node scripts/public-build.mjs shop",
-    "test:shop:e2e": "playwright test --config playwright.shop.config.ts",
-    "watch:public": "node scripts/public-build.mjs --watch"
+    "build:admin": "tsc -b && vite build --config vite.config.ts",
+    "build:shop": "tsc -b && vite build --config vite.shop.config.ts",
+    "test:shop:e2e": "playwright test --config playwright.shop.config.ts"
   },
   "dependencies": {
     "@zxing/library": "0.21.3",

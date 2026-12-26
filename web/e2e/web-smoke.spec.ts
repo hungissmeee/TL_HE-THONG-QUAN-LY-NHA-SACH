@@ -4606,35 +4606,6 @@ test("product list combines category, publisher and stock and switches to a bran
   await expect(names).toHaveCount(4);
 });
 
-test("public reload defers Admin updates until the promotion editor closes", async ({page})=>{
-  await mockManagerSession(page);
-  await page.route("**/api/v1/promotions**", route=>route.fulfill({json:{items:[],permissions:{can_manage:true}}}));
-  // The Admin suite normally runs on the dev server. Supply the production marker.
-  await page.route("**/admin/", async route=>{
-    const response=await route.fetch();
-    const tag='<meta name="bookhub-admin" content="'+"a".repeat(64)+'">';
-    await route.fulfill({response,body:(await response.text()).replace("</head>",tag+"</head>")});
-  });
-  await page.route("**/admin/index.html", route=>route.fulfill({
-    body:'<meta name="bookhub-admin" content="'+"b".repeat(64)+'">',
-  }));
-  await page.goto("/admin/");
-  await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
-  await page.getByRole("button",{name:"Thêm khuyến mãi"}).click();
-  const modal=page.getByRole("dialog");
-  const name=modal.getByLabel("Tên chương trình *");
-  await name.fill("Đang soạn");
-  await name.blur();
-  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
-  await expect(name).toHaveValue("Đang soạn");
-  await modal.getByRole("button",{name:"Đóng",exact:true}).click();
-  await expect(modal).toHaveCount(0);
-  const reload=page.waitForEvent("framenavigated");
-  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
-  await reload;
-  await expect(page).toHaveURL(/\/admin\/$/);
-});
-
 test("report chart orders periods, shows losses and switches to the full channel mix",async({page})=>{
   await mockManagerSession(page);
   const item={key:"actual_profit",title:"Lợi nhuận theo kênh",period:true};
