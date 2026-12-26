@@ -5,27 +5,10 @@
 Áp dụng cho BookHub Online từ bản `34cd953` đã hợp nhất thanh toán Shop và tại quầy. Sao lưu cơ sở dữ liệu, tạm ngừng ghi đơn rồi chạy lần lượt trong SSMS bằng tài khoản quản trị SQL Server.
 
 1. Chạy [BookHub-FlashSale.sql](../BookHub-FlashSale.sql) để thêm cột, khóa ngoại, chỉ mục và điều kiện hợp lệ. Mặc định hàng cũ chưa gắn mã, voucher cũ giữ phạm vi khách hàng hiện có.
-2. Cài [nhãn sản phẩm trên Shop](#nhãn-sản-phẩm-trên-shop) nếu chưa có bảng `RA_MAT_SHOP`.
-3. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, thủ tục và phân quyền.
-4. Triển khai lại FastAPI, bản build Admin và Shop cùng phiên bản. Kiểm tra trên dữ liệu thử trước khi mở bán.
+2. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, thủ tục và phân quyền.
+3. Triển khai lại FastAPI, bản build Admin và Shop cùng phiên bản. Kiểm tra trên dữ liệu thử trước khi mở bán.
 
 Khi cài mới, chỉ dùng `database/script.sql` rồi `database/sql_objects.sql` theo README. Không chạy script cài mới trên cơ sở dữ liệu đang dùng.
-
-## Nhãn sản phẩm trên Shop
-
-Với CSDL đã có Flash Sale, nhóm sản phẩm và báo cáo đơn đã giao, chỉ cần nâng cấp nhãn một lần. Từ thư mục gốc của dự án, tạo tệp SQL nếu chưa có sẵn.
-
-```powershell
-python -m scripts.export_shop_highlights_upgrade BookHub-NhanSanPham.sql
-```
-
-Dừng API, sao lưu dữ liệu rồi chọn `CSDLQLNHASACH` trong một cửa sổ SSMS mới. Chạy toàn bộ `BookHub-NhanSanPham.sql` bằng tài khoản quản trị trước khi khởi động lại backend và hai giao diện. Tệp chạy lại được và giữ ngày ra mắt đã lưu.
-
-- **Xu hướng** áp dụng trong 30 ngày kể từ lần đầu sản phẩm có giá lớn hơn 0 và hiển thị trên Shop. Sửa giá, sửa mô tả hoặc ẩn rồi hiện lại không đặt lại ngày. Hàng đã hiển thị hoặc đã có đơn online trước khi nâng cấp có ngày chưa rõ, nên chưa nhận nhãn. Nếu có hồ sơ ra mắt, quản trị viên có thể bổ sung mốc UTC đã xác minh vào `dbo.RA_MAT_SHOP.NGAY_UTC`.
-- **Bán chạy** dành cho tối đa 10 sản phẩm có số lượng bán cao nhất trong 30 ngày gần nhất và đã bán ít nhất 5 đơn vị. Tại quầy, tính từ ngày lập hóa đơn còn hiệu lực, trừ số lượng đã trả lấy tiền. Online, tính từ ngày giao thành công của đơn đã thu tiền, loại đơn đã trả hoặc hoàn tiền.
-- Mỗi nhóm tính một vị trí theo tổng số bán của các phiên bản đang hiển thị. Nhóm chỉ nhận **Xu hướng** nếu tất cả phiên bản đang hiển thị đều mới. Hai nhãn có thể xuất hiện cùng lúc. Lọc theo nhãn không tính lại thứ hạng theo trang hoặc từ khóa.
-
-Khách có thể kết hợp các nút trong **Bộ lọc → Lọc nhanh** rồi bấm **Áp dụng**. Danh sách mặc định đưa sản phẩm và nhóm có Flash Sale đang hiệu lực lên trước, sau đó xếp theo ngày cập nhật. Khi khách chọn giá, mức giảm hoặc tên, Shop sắp xếp theo lựa chọn đó.
 
 ## Chọn cách giảm giá sản phẩm
 

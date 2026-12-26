@@ -846,7 +846,7 @@ function FlashShelf({version}:{version:string}){
 function ProductHighlights({item}:{item:Highlights}){
   if(!item.trending&&!item.best_seller)return null;
   return <span className="product-highlights">
-    {item.trending&&<span title="Ra mắt trên Shop trong 30 ngày qua"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
+    {item.trending&&<span title="Sản phẩm do nhà sách chọn"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
     {item.best_seller&&<span className="best-seller" title="Top 10 bán chạy trong 30 ngày qua"><Flame aria-hidden="true"/>Bán chạy</span>}
   </span>;
 }

@@ -17,7 +17,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import product_groups
+from backend import product_groups, shop_highlights
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.product_urls import build_product_url
 from backend.routes.common import require_page, service_error
@@ -198,6 +198,25 @@ def product_permissions(context: AuthenticatedContext = Depends(get_authenticate
     except Exception as exc:
         logger.exception("Không thể đọc quyền sản phẩm")
         raise service_error(exc) from exc
+
+
+def _trend_db(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    require_page(context, "products")
+    user = context.principal.get("user") or {}
+    manager = user.get("username", "").casefold() == "admin" or user.get("role") == "Quản lý"
+    if not manager or not _service(context).get_permissions()["can_edit"]:
+        raise HTTPException(403, "Chỉ quản lý và admin được chọn sản phẩm Xu hướng.")
+    return context.db.get_connection()
+
+
+@router.get("/trending/selection")
+def list_trends(db=Depends(_trend_db)):
+    return shop_highlights.catalog(db)
+
+
+@router.put("/trending/selection")
+def save_trends(payload: shop_highlights.Selection, db=Depends(_trend_db)):
+    return shop_highlights.save(db, payload)
 
 
 GroupId = Annotated[int, PathParam(gt=0, le=2147483647)]

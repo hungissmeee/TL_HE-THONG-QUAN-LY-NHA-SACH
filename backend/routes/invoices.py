@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend import pos_payments
+from backend.shop_highlights import refresh_counter
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page, service_error
 from core.hoa_don.repository import HoaDonRepository
@@ -131,6 +132,8 @@ def invoice_payment(reference: str, request: Request, response: Response,
     _require_create(context)
     response.headers["Cache-Control"] = "private, no-store"
     payment = pos_payments.payment_state(context.db, reference)
+    if payment.get("mahd"):
+        refresh_counter(context)
     return pos_payments.display(payment, request.client.host if request.client else "127.0.0.1")
 
 
@@ -235,6 +238,7 @@ def create_invoice(
         }, is_admin=is_admin)
         if method == "VNPAY":
             return {"created": False, "payment_ref": invoice_code["reference"]}
+        refresh_counter(context)
         return {"created": True, "mahd": invoice_code}
     except HTTPException:
         raise
@@ -256,6 +260,7 @@ def cancel_invoice(
     try:
         username, role, is_admin = _identity(context)
         _service(context).cancel_invoice(invoice_code, username, role, is_admin)
+        refresh_counter(context)
         return {"cancelled": True, "mahd": invoice_code}
     except Exception as exc:
         logger.exception("Không thể hủy hóa đơn %s", invoice_code)
