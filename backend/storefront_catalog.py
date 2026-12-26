@@ -5,7 +5,6 @@ import json
 from collections.abc import Iterable
 from decimal import Decimal
 
-from backend import shop_highlights
 from backend.product_groups import SHOP_GROUPS
 from backend.product_urls import build_product_url
 
@@ -296,7 +295,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
     # Nhãn áp dụng cho cả nhóm, không thay đổi phiên bản hiển thị hay khoảng giá.
     tag_filter = " AND T.XU_HUONG=1" if trending else ""
     if best_seller:
-        tag_filter += " AND T.BAN_CHAY=1"
+        tag_filter += " AND T.PHO_BIEN=1"
     # Sắp xếp toàn danh mục trước OFFSET. MASP phân định các tên có cùng khóa số.
     name_order = "dbo.fn_KhoaSapXepTuNhien(COALESCE(C.TENNHOM, SP.TENSP)) COLLATE Vietnamese_CI_AS, SP.MASP"
     order_by = {
@@ -317,7 +316,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
     stock = "SL_KHA_DUNG" if featured else "SUM(CONVERT(bigint, SL_KHA_DUNG)) OVER (PARTITION BY DAI_DIEN)"
     # Tìm theo nhóm hoặc thành viên. Khi mua, giá và tồn vẫn theo đúng mã sản phẩm.
     cursor.execute(f"""
-        WITH {SHOP_GROUPS}, {shop_highlights.HIGHLIGHTS}, Inventory AS (
+        WITH {SHOP_GROUPS}, Inventory AS (
             SELECT COALESCE(B.DAI_DIEN, SP.MASP) AS DAI_DIEN, B.TENNHOM, B.SO_SP,
                    SP.MASP, {_PRICE} AS GIABAN, SP.GIABAN AS GOC, F.MAKM, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI, SP.NGAY_CAP_NHAT_WEB,
                    CASE WHEN {_AVAILABLE} > 0 THEN {_AVAILABLE} ELSE 0 END AS SL_KHA_DUNG,
@@ -373,16 +372,16 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             S.NAMXB,
             {_GENRE_NAMES} AS THE_LOAI,
             DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT,
-            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH, T.XU_HUONG, T.BAN_CHAY
+            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH, T.XU_HUONG, T.PHO_BIEN
             {_FLASH_SOLD if featured else ""}
         FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
-        JOIN Highlights T ON T.MASP=SP.MASP{tag_filter}
+        JOIN dbo.vw_NhanShop T ON T.MASP=SP.MASP{tag_filter}
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
         ORDER BY {order_by}
         OFFSET ? ROWS FETCH NEXT ? ROWS ONLY;
-    """, *shop_highlights.parameters(), *([search_term] * 7), product_type, product_type, product_type, genre, genre, *params, offset, limit)
+    """, *([search_term] * 7), product_type, product_type, product_type, genre, genre, *params, offset, limit)
     items = [{
         "product_code": row[0],
         "name": row[1],
@@ -455,7 +454,6 @@ def _group(cursor, product_code, description):
 
 def get_product(cursor, product_code: str) -> dict | None:
     cursor.execute(f"""
-        WITH {SHOP_GROUPS}, {shop_highlights.HIGHLIGHTS}
         SELECT
             SP.MASP, SP.TENSP,
             CASE WHEN M.MANHOM IS NULL THEN SP.MO_TA ELSE N.MO_TA END,
@@ -465,9 +463,9 @@ def get_product(cursor, product_code: str) -> dict | None:
             SPK.NGAYSX, TH.TENTH, TH.XUATXU,
             {_PRODUCT_TYPE} AS LOAI_SAN_PHAM,
             DMS.TENDMS AS DANH_MUC_SACH, M.MANHOM,
-            F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI, T.XU_HUONG, T.BAN_CHAY
+            F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI, T.XU_HUONG, T.PHO_BIEN
         FROM dbo.SAN_PHAM SP
-        JOIN Highlights T ON T.MASP=SP.MASP
+        JOIN dbo.vw_NhanShop T ON T.MASP=SP.MASP
         {_OFFER}
         LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
         LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
@@ -476,7 +474,7 @@ def get_product(cursor, product_code: str) -> dict | None:
         {_ACTIVE_HOLDS}
         WHERE SP.IS_DELETED = 0 AND SP.HIEN_THI_ONLINE = 1 AND SP.GIABAN > 0
           AND SP.MASP = ?;
-    """, *shop_highlights.parameters(), product_code)
+    """, product_code)
     row = cursor.fetchone()
     if row is None:
         return None

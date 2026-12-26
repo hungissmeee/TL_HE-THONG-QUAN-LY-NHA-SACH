@@ -200,22 +200,22 @@ def product_permissions(context: AuthenticatedContext = Depends(get_authenticate
         raise service_error(exc) from exc
 
 
-def _trend_db(context: AuthenticatedContext = Depends(get_authenticated_context)):
+def _label_db(context: AuthenticatedContext = Depends(get_authenticated_context)):
     require_page(context, "products")
     user = context.principal.get("user") or {}
     manager = user.get("username", "").casefold() == "admin" or user.get("role") == "Quản lý"
     if not manager or not _service(context).get_permissions()["can_edit"]:
-        raise HTTPException(403, "Chỉ quản lý và admin được chọn sản phẩm Xu hướng.")
+        raise HTTPException(403, "Chỉ quản lý và admin được chỉnh nhãn sản phẩm trên Shop.")
     return context.db.get_connection()
 
 
-@router.get("/trending/selection")
-def list_trends(db=Depends(_trend_db)):
+@router.get("/shop-labels")
+def list_labels(db=Depends(_label_db)):
     return shop_highlights.catalog(db)
 
 
-@router.put("/trending/selection")
-def save_trends(payload: shop_highlights.Selection, db=Depends(_trend_db)):
+@router.put("/shop-labels")
+def save_labels(payload: shop_highlights.LabelChanges, db=Depends(_label_db)):
     return shop_highlights.save(db, payload)
 
 
