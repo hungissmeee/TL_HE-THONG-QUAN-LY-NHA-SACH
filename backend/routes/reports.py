@@ -30,9 +30,9 @@ REPORTS = {
     },
     "members": {
         "title": "HỘI VIÊN SHOP", "method": "member_report", "no_date": True, "search": True,
-        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn hợp lệ", "Chi tiêu", "Điểm", "Điểm còn thiếu", "Đặt gần nhất"],
-        "number_cols": [3, 5, 6], "date_cols": [7], "money_cols": [4], "sum_cols": [3, 4, 5],
-        "note": "Tài khoản đang hoạt động. Mỗi 10.000 đ tiền hàng sau ưu đãi được 1 điểm. Chỉ tính đơn đã giao và đã thu tiền, loại đơn hoàn trả. Hạng Bạc từ 100 điểm, Vàng từ 300 điểm.",
+        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn trong năm", "Chi tiêu trong năm", "Đơn còn thiếu", "Tiền còn thiếu", "Giao gần nhất"],
+        "number_cols": [3, 5], "date_cols": [7], "money_cols": [4, 6], "sum_cols": [3, 4],
+        "note": "Tính từ ngày 01/01 theo giờ Việt Nam. Chỉ tính đơn giao thành công đã thu tiền, loại đơn hoàn trả. Bạc cần 5 đơn và 1.000.000 đ, Vàng cần 15 đơn và 3.000.000 đ, Kim cương cần 75 đơn và 15.000.000 đ.",
     },
     "flash": {
         "title": "GIẢM THEO % VÀ FLASH SALE", "method": "flash_report", "search": True,
@@ -587,7 +587,7 @@ def _report_parameters(
         caption += " · " + ("Tất cả, xử lý từ 1 năm", "Từ 1 năm", "Từ 2 năm")[years]
     if report_key == "members":
         caption = datetime.now(VIETNAM_TIMEZONE).strftime("Hội viên lúc %H:%M ngày %d/%m/%Y")
-        caption += " · " + ("Tất cả hạng", "Đồng", "Bạc", "Vàng")[tier]
+        caption += " · " + ("Tất cả hạng", "Đồng", "Bạc", "Vàng", "Kim cương")[tier]
     if definition.get("stock_filter"):
         label = {"all": "Tất cả", "low": "Sắp hết", "out": "Hết hàng"}[status]
         caption += f" · {label} · Ngưỡng sắp hết {threshold}"
@@ -627,7 +627,7 @@ def export_report(
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
     years: int = Query(default=1, ge=0, le=2),
-    tier: int = Query(default=0, ge=0, le=3),
+    tier: int = Query(default=0, ge=0, le=4),
     history: int = Query(default=30, ge=1, le=365),
     coverage: int = Query(default=14, ge=1, le=365),
     reserve: int = Query(default=2, ge=0, le=100000),
@@ -653,7 +653,7 @@ def get_report(
     threshold: int = Query(default=5, ge=1, le=100000),
     status: str = Query(default="all", pattern="^(all|low|out)$"),
     years: int = Query(default=1, ge=0, le=2),
-    tier: int = Query(default=0, ge=0, le=3),
+    tier: int = Query(default=0, ge=0, le=4),
     history: int = Query(default=30, ge=1, le=365),
     coverage: int = Query(default=14, ge=1, le=365),
     reserve: int = Query(default=2, ge=0, le=100000),

@@ -403,7 +403,7 @@ export function ReportsPage() {
       </label>}
       {reportKey === "members" && <label>Hạng hội viên
         <select value={tier} onChange={e=>setTier(Number(e.target.value))}>
-          {["Tất cả hạng","Đồng","Bạc","Vàng"].map((name,n)=><option key={n} value={n}>{name}</option>)}
+          {["Tất cả hạng","Đồng","Bạc","Vàng","Kim cương"].map((name,n)=><option key={n} value={n}>{name}</option>)}
         </select>
       </label>}
       {activeItem?.stock_filter && <>

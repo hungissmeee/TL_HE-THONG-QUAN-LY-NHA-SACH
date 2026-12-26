@@ -62,15 +62,23 @@ def apply_voucher(cursor, voucher, lines, customer=None):
     return _evaluate(rules, lines, customer)
 
 
+def _member_tiers(row):
+    mask = row[20] if len(row) > 20 else 0
+    minimum = row[18] if len(row) > 18 else 0
+    return [i for i in (1, 2, 3, 4) if mask & (1 << (i-1)) or (minimum and i >= minimum)]
+
+
+def _allowed(row, customer):
+    tiers = _member_tiers(row)
+    return not tiers or (customer and len(row) >= 20 and row[19] in tiers)
+
+
 def _evaluate(rules, lines, customer):
     promotion, rate, scope = rules[0][:3]
     if scope not in ("shop", "items", "both", "shipping"):
         raise HTTPException(409, "Mã này không dùng tại bước thanh toán.")
-    if len(rules[0]) >= 20:
-        required_tier, tier = rules[0][18:20]
-        if required_tier and (not customer or tier < required_tier):
-            label = ("", "Đồng", "Bạc", "Vàng")[required_tier]
-            raise HTTPException(409, f"Voucher dành cho hội viên hạng {label} trở lên.")
+    if not _allowed(rules[0], customer):
+        raise HTTPException(409, "Voucher không áp dụng cho hạng hội viên hiện tại.")
     minimum, maximum, remaining_uses, remaining_budget = rules[0][6:10]
     if remaining_uses is not None and remaining_uses <= 0:
         raise HTTPException(409, "Voucher đã hết lượt sử dụng. Hãy chọn mã khác hoặc bỏ mã.")
@@ -128,7 +136,7 @@ def _evaluate(rules, lines, customer):
     return result
 
 
-def public_vouchers(cursor, lines, customer):
+def public_vouchers(cursor, lines, customer, *, member_only=False):
     """One query for public codes. Quotes and checkout always recheck eligibility."""
     cursor.execute("EXEC dbo.sp_TraVoucherShop NULL, ?, ?", json.dumps(list(lines)), customer)
     grouped = {}
@@ -137,17 +145,23 @@ def public_vouchers(cursor, lines, customer):
     offers = []
     for rules in grouped.values():
         row = rules[0]
+        if not _allowed(row, customer):
+            continue
+        tiers = _member_tiers(row)
+        if member_only and (not tiers or any(v is not None and v <= 0 for v in row[8:10])
+                            or (row[10] and row[11] >= row[10])):
+            continue
         _, rate, scope = row[:3]
         reason = None
         try:
-            discount = _evaluate(rules, lines, customer)
+            discount = Discount(None, {}) if member_only else _evaluate(rules, lines, customer)
         except HTTPException as error:
             reason = error.detail
             discount = Discount(None, {})
         offers.append({
             "code": row[0], "name": row[15], "end_at": row[16], "scope": scope,
             "rate": rate, "minimum_subtotal": row[6], "max_discount": row[7],
-            "per_account_limit": row[10], "minimum_tier": row[18] if len(row) > 18 else 0,
+            "member_tiers": tiers, "per_account_limit": row[10], "minimum_tier": row[18] if len(row) > 18 else 0,
             "account_uses_left": max(0, row[10] - row[11]) if customer and row[10] else None,
             "minimum_quantity": row[12], "require_bundle": bool(row[13]),
             "item_count": row[14], "products": [p["name"] for p in json.loads(row[17] or "[]")],

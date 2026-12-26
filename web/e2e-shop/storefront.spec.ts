@@ -2688,7 +2688,7 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
   await page.route("**/api/v1/storefront/products/*",route=>route.fulfill({json:{item:{...detail,...sale}}}));
   await page.route("**/api/v1/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
     customer:{customer_code:"KH01",full_name:"Nguyễn An",email:"an@example.com",phone:null,
-      membership:{tier:2,points:120,next_at:300,spend:1200000,orders:3}}}}));
+      membership:{tier:2,year:2026,next_orders:15,next_spend:3000000,spend:1200000,orders:5}}}}));
   await page.setViewportSize({width:375,height:812});
   await page.goto("/");
   await page.getByRole("button",{name:"Bộ lọc"}).click();
@@ -2710,10 +2710,38 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
   await card.click();
   await expect(page.locator(".product-detail-price")).toContainText("120.000");
   await expect(page.locator(".product-detail-info")).toContainText("KHO20");
+  await page.route("**/api/v1/storefront/membership/offers",route=>route.fulfill({json:{items:[
+    {code:"BAC20",name:"Ưu đãi tháng 12",end_at:"2026-12-31T22:00:00",scope:"shop",minimum_subtotal:150000},
+  ]}}));
   await page.goto("/account");
   await expect(page.locator(".shop-member")).toContainText("Hội viên Bạc");
-  await expect(page.locator(".shop-member")).toContainText("Còn 180 điểm");
+  await expect(page.locator(".shop-member")).toContainText("Còn 10 đơn và 1.800.000 đ");
+  await expect(page.locator("#member-orders")).toHaveAttribute("max","15");
+  await expect(page.locator("#member-spend")).toHaveAttribute("value","1200000");
+  await expect(page.getByRole("button",{name:"Sao chép mã BAC20"})).toBeVisible();
+  await page.getByText("Cách tính hạng").click();
+  await expect(page.locator(".shop-member")).toContainText("Kim cương · 75 đơn và 15 triệu đồng");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test("Diamond is the highest annual tier and links to its own offers on a narrow phone", async ({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
+    customer:{customer_code:"KH04",full_name:"Nguyễn Minh Anh",email:"anh@example.com",phone:null,
+      membership:{tier:4,year:2026,next_orders:null,next_spend:null,spend:15000000,orders:75}}}}));
+  await page.route("**/api/v1/storefront/membership/offers",route=>route.fulfill({json:{items:[]}}));
+  await page.setViewportSize({width:320,height:700});
+  await page.goto("/account");
+  const card=page.locator(".shop-member");
+  await expect(card.locator("h2")).toHaveText("Hội viên Kim cương");
+  await expect(card).toContainText("Bạn đang ở hạng cao nhất");
+  await expect(card).not.toContainText("Còn ");
+  await expect(card.locator("#member-spend")).toHaveJSProperty("position",1);
+  await expect(card.locator("#member-orders")).toHaveJSProperty("position",1);
+  await card.getByRole("link",{name:"Ưu đãi của tôi"}).click();
+  await expect(page.getByRole("heading",{name:"Ưu đãi hạng Kim cương"})).toBeInViewport();
+  await expect(page.getByText("Hiện chưa có voucher riêng cho hạng của bạn.")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test("home highlights live Flash Sale separately from direct product discounts",async({page})=>{
@@ -2996,13 +3024,13 @@ test("product highlights appear on cards and details, and quick filters survive 
   await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,...tags}}}));
   await page.goto("/search?q=sach");
   const card=page.getByRole("link",{name:product.name,exact:true});
-  await expect(card.locator(".product-highlights span")).toHaveText(["Xu hướng","Bán chạy"]);
+  await expect(card.locator(".product-highlights span")).toHaveText(["Xu hướng","Phổ biến"]);
   await expect(page.getByRole("link",{name:otherProduct.name}).locator(".product-highlights")).toHaveCount(0);
   await expect(page.locator(".book-title").first()).toHaveCSS("font-size","17.5px");
   const toggle=page.getByRole("button",{name:"Bộ lọc"});
   await toggle.click();
   const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
-  for(const label of ["Xu hướng","Bán chạy","Flash Sale"])await panel.getByRole("button",{name:label,exact:true}).click();
+  for(const label of ["Xu hướng","Phổ biến","Flash Sale"])await panel.getByRole("button",{name:label,exact:true}).click();
   const pending=page.waitForRequest(req=>req.url().includes("/storefront/products?")&&req.url().includes("best_seller=1"));
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   expect(Object.fromEntries(new URL((await pending).url()).searchParams)).toMatchObject({
@@ -3016,7 +3044,7 @@ test("product highlights appear on cards and details, and quick filters survive 
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   await expect(page).toHaveURL(url=>url.search==="?q=sach");
   await card.click();
-  await expect(page.locator(".product-detail-info .product-highlights span")).toHaveText(["Xu hướng","Bán chạy"]);
+  await expect(page.locator(".product-detail-info .product-highlights span")).toHaveText(["Xu hướng","Phổ biến"]);
 });
 
 test("filter actions stay clear of support chat when the list scrolls",async({page})=>{

@@ -49,3 +49,10 @@
 }
 .business-form label.voucher-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .business-form .voucher-option input[type=checkbox] { width: 16px; height: 16px; min-height: 16px; accent-color: var(--lv-red); }
+
+.promotion-tiers { grid-column:1/-1; display:grid; gap:8px; min-width:0; padding-bottom:10px; border-bottom:1px solid var(--border) }
+.promotion-tiers > div { display:flex; gap:7px; flex-wrap:wrap }
+.promotion-tiers button { padding:7px 13px; font-size:13px; border:1px solid var(--lv-divider); border-radius:24px; background:white; color:var(--lv-secondary); font-weight:600 }
+.promotion-tiers button[aria-pressed=true] { background:var(--lv-red); color:white; border-color:var(--lv-red) }
+.promotion-tiers button:hover { border-color:var(--lv-red) }
+.supplier-status.promotion-ended { color:#b51f2b; background:#fff1f1; border-color:#efc5c9 }

@@ -1,3 +1,4 @@
+import { MemberCard, type Membership } from "./MemberCard";
 import { productDiscount } from "./productDiscount";
 import { Description, descriptionExcerpt } from "./Description";
 import { returnStatuses, returnEvents, isReturning } from "./returnStatus";
@@ -93,17 +94,6 @@ function FlashLabel({item,full=false}:{item:Flash & {price?:number|string;unit_p
   </span>;
 }
 
-function MemberCard({member,code}:{member:Membership;code:string}){
-  const names=["","Đồng","Bạc","Vàng"];
-  return <section className="shop-member" aria-label="Thẻ hội viên">
-    <header><span>Hội viên {names[member.tier]}</span><strong>{member.points.toLocaleString("vi-VN")} điểm</strong></header>
-    <div>{code} · {member.orders} đơn hợp lệ · {money(member.spend)}</div>
-    <progress max={member.next_at??300} value={member.points} aria-label="Tiến độ lên hạng"/>
-    <b>{member.next_at?"Còn "+(member.next_at-member.points)+" điểm để lên hạng "+names[member.tier+1]:"Bạn đang ở hạng cao nhất"}</b>
-    <small>Mỗi 10.000 đ tiền hàng sau giảm được 1 điểm. Chỉ tính đơn đã giao, đã thu tiền và chưa trả hàng. Bạc từ 100 điểm, Vàng từ 300 điểm. Xem ưu đãi theo hạng trong kho voucher.</small>
-  </section>;
-}
-
 function CheckoutBreakdown({cart,quote,quoting}:{cart:Cart;quote:GhnQuote|null;quoting:boolean}){
   const saved=flashSaving(cart);
   const rates=new Set(cart.items.map(productDiscount));
@@ -138,7 +128,6 @@ function orderItemAttributes(item:OrderDetail["items"][number]):string {
     item.manufactured_at?("Ngày SX "+productionDate(item.manufactured_at)):null,
   ].filter(Boolean).join(" · ");
 }
-type Membership = {tier:number;points:number;next_at:number|null;spend:number;orders:number};
 type Customer = {membership?:Membership;customer_code:string;full_name:string;email:string;phone:string|null};
 type Genre = {code:string;name:string};
 type ProductTypeOption = {code:"book"|"other";name:string};
@@ -587,7 +576,7 @@ function PriceFilter({min="",max="",invalid,onChange}:{
 }
 
 const quickFilters = [
-  ["in_stock","Còn hàng"],["flash_only","Flash Sale"],["trending","Xu hướng"],["best_seller","Bán chạy"],
+  ["in_stock","Còn hàng"],["flash_only","Flash Sale"],["trending","Xu hướng"],["best_seller","Phổ biến"],
 ] as const;
 
 function AppliedFilters({filters, choices, genres, onApply}: {
@@ -598,7 +587,7 @@ function AppliedFilters({filters, choices, genres, onApply}: {
     productType:filters.productType==="book"?"Sách":"Sản phẩm khác",
     genre:names(genres,filters.genre), category:names(choices.categories,filters.category),
     publisher_code:names(choices.publishers,filters.publisher_code),brand_code:names(choices.brands,filters.brand_code),
-    origin:"Xuất xứ "+filters.origin, in_stock:"Còn hàng",flash_only:"Flash Sale",trending:"Xu hướng",best_seller:"Bán chạy",
+    origin:"Xuất xứ "+filters.origin, in_stock:"Còn hàng",flash_only:"Flash Sale",trending:"Xu hướng",best_seller:"Phổ biến",
     min_discount:filters.min_discount==="0"?"Đang giảm giá":"Giảm từ "+filters.min_discount+"%",
     year:"Năm "+filters.year,year_from:"Từ năm "+filters.year_from,
     author:"Tác giả "+filters.author, publisher:filters.publisher,brand:filters.brand,
@@ -846,8 +835,8 @@ function FlashShelf({version}:{version:string}){
 function ProductHighlights({item}:{item:Highlights}){
   if(!item.trending&&!item.best_seller)return null;
   return <span className="product-highlights">
-    {item.trending&&<span title="Sản phẩm do nhà sách chọn"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
-    {item.best_seller&&<span className="best-seller" title="Top 10 bán chạy trong 30 ngày qua"><Flame aria-hidden="true"/>Bán chạy</span>}
+    {item.trending&&<span title="Xu hướng tại nhà sách"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
+    {item.best_seller&&<span className="best-seller" title="Sản phẩm phổ biến tại nhà sách"><Flame aria-hidden="true"/>Phổ biến</span>}
   </span>;
 }
 
@@ -870,7 +859,7 @@ function ProductCard({product,version}:{product:Product;version:string}){
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
   return <a className={"book-card product-card"+(direct?" direct-offer":"")} href={key}
     aria-label={grouped?product.name+" · "+typeLabel:product.name}
-    aria-description={[product.trending&&"Xu hướng",product.best_seller&&"Bán chạy",
+    aria-description={[product.trending&&"Xu hướng",product.best_seller&&"Phổ biến",
       direct&&money(product.price)+(percent?", giảm "+percent:"")+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price)].filter(Boolean).join(" · ")||undefined}>
     <div className="book-cover">
       {isBook
@@ -2307,15 +2296,16 @@ function StorefrontApp(){
             <button onClick={logout} disabled={busy}><LogOut size={17}/> Đăng xuất</button>
           </aside>
           <div className="account-content account-main-content">
-            <header className="account-welcome-card">
+            {customer.membership
+              ? <MemberCard member={customer.membership} name={customer.full_name} code={customer.customer_code} api={api}/>
+              : <header className="account-welcome-card">
               <span className="account-welcome-avatar"><UserRound size={28}/></span>
               <div className="account-welcome-copy">
                 <small>KHÔNG GIAN CỦA BẠN</small><h2>Xin chào, {customer.full_name}</h2>
                 <p>Quản lý hồ sơ, bảo mật và thông tin giao hàng của bạn.</p>
               </div>
               <div className="account-welcome-meta"><span>Email tài khoản</span><strong>{customer.email}</strong></div>
-            </header>
-            {customer.membership&&<MemberCard member={customer.membership} code={customer.customer_code}/>}
+            </header>}
             <section className="account-section-card">
               <div className="account-panel-heading">
                 <div><h2>Thông tin tài khoản</h2><p>Cập nhật thông tin dùng cho những lần mua hàng tiếp theo.</p></div>

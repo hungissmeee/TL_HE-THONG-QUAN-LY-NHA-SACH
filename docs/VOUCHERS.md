@@ -20,6 +20,16 @@ Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi** bằng t
 
 Nhập **Mã khuyến mãi** cho mọi phạm vi. Mã có 3–32 ký tự gồm chữ cái Latin không dấu, số, dấu gạch ngang hoặc gạch dưới. Hệ thống đổi chữ thường thành chữ hoa và kiểm tra trùng trên tất cả chương trình, kể cả mã đã ngừng. Mỗi chương trình có duy nhất mã này. Ví dụ, tạo một chương trình **Cả hai kênh** với mã `SACH15` để dùng cùng mã ở quầy và Shop. Thời gian hiệu lực tính theo giờ Việt Nam.
 
+Mặc định danh sách hiển thị cả chương trình **Ngừng áp dụng**. Trạng thái **Đã kết thúc** có màu đỏ. Bỏ tích **Hiện cả khuyến mãi đã ngừng áp dụng** để ẩn các chương trình đã ngừng.
+
+## Chọn hạng hội viên
+
+Với voucher riêng của Shop dành cho toàn đơn, mặt hàng hoặc phí vận chuyển, dùng các nút trong **Ai được xem và dùng voucher?**
+
+- Chọn một hay nhiều [hạng](FLASH_SALE.md#hạng-và-ưu-đãi-hội-viên). Ví dụ, chọn Đồng và Vàng chỉ cho hai hạng này xem và dùng mã. Chọn cả bốn hạng nếu muốn giới hạn cho khách đã đăng nhập. **Mọi khách hàng** bao gồm cả khách vãng lai.
+- Bật **Công khai trong kho voucher Shop** để người đủ điều kiện thấy mã trong kho voucher. Mã giới hạn hạng còn xuất hiện trong **Tài khoản → Ưu đãi của tôi**. Khi tắt công khai, khách cần tự nhập mã và vẫn phải đúng hạng.
+- Voucher cũ đặt hạng tối thiểu tiếp tục áp dụng cho hạng đó và mọi hạng cao hơn, kể cả Kim cương.
+
 ## Đặt giá trị đơn tối thiểu
 
 Nhập **Giá trị đơn tối thiểu (đ)** khi tạo hoặc sửa chương trình chưa dùng. Để trống hoặc nhập 0 nếu không giới hạn. Với mọi phạm vi, hệ thống xét tổng tiền hàng trước giảm, đã gồm VAT và chưa tính phí giao. Với voucher mặt hàng, toàn bộ giỏ được tính để xét ngưỡng, chỉ những món đã chọn được giảm.

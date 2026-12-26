@@ -95,11 +95,6 @@ def execute_file(connection, relative_path: str, replacements: dict[str, str] | 
 class BookHubSqlServerIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from tempfile import TemporaryDirectory
-        from unittest.mock import patch
-
-        directory = Path(cls.enterClassContext(TemporaryDirectory()))
-        cls.enterClassContext(patch("backend.shop_highlights.DIRECTORY", directory))
         # The fixtures use EXECUTE AS and SET NOEXEC. Some unixODBC versions
         # retain those settings across pooled connections, including role switches.
         cls.addClassCleanup(setattr, pyodbc, "pooling", pyodbc.pooling)
@@ -979,14 +974,37 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
-    def test_shop_highlights_follow_staff_selection_and_recent_net_sales(self):
-        from tempfile import TemporaryDirectory
-        from unittest.mock import Mock, patch
+    def test_label_upgrade_preserves_overrides_and_limits_shop_permissions(self):
+        from scripts.export_shop_labels_upgrade import upgrade_sql
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            # Roll back the simulated old schema together with the upgrade.
+            db.execute("""
+                DROP VIEW dbo.vw_NhanShop;
+                DROP TABLE dbo.NHAN_SAN_PHAM_SHOP;
+                ALTER TABLE dbo.CHUONG_TRINH_KM DROP CONSTRAINT CK_KM_HANG_AP_DUNG, DF_KM_HANG_AP_DUNG;
+                ALTER TABLE dbo.CHUONG_TRINH_KM DROP COLUMN HANG_AP_DUNG;
+            """)
+            execute_batches(db, upgrade_sql(), "Cài nhãn trên cấu trúc cũ")
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE)
+                    VALUES ('LBL',N'Sách',N'Cuốn',5000,0,100,1);
+                INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG) VALUES ('LBL',1);
+            """)
+            execute_batches(db, upgrade_sql(), "Cài lại nhãn")
+            c = db.cursor()
+            c.execute("EXECUTE AS USER=N'bookhub_online_api'")
+            self.assertTrue(c.execute("SELECT XU_HUONG FROM dbo.vw_NhanShop WHERE MASP='LBL'").fetchval())
+            for table, column in (("vw_NhanShop", "DA_BAN"), ("vw_NhanShop", "NHAP_CUOI"),
+                                  ("NHAN_SAN_PHAM_SHOP", "XU_HUONG")):
+                self.assertEqual(c.execute(
+                    "SELECT HAS_PERMS_BY_NAME(?, 'OBJECT','SELECT',?,'COLUMN')", "dbo."+table, column
+                ).fetchval(), 0)
+            c.execute("REVERT;")
+            db.rollback()
+
+    def test_shop_highlights_follow_receipts_net_sales_and_overrides(self):
         from backend import shop_highlights as labels
         from backend.storefront_catalog import get_product, list_products
-
-        directory = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(patch.object(labels, "DIRECTORY", directory))
 
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             execute_batches(db, """
@@ -1004,6 +1022,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.THUONG_HIEU(MATH,TENTH) VALUES ('TAG-TH',N'Bút thử nhãn');
                 INSERT dbo.SAN_PHAM_KHAC(MASP,MATH,NGAYSX)
                     VALUES ('TAG-B','TAG-TH','20240101'),('TAG-C','TAG-TH','20260101'),('TAG-D','TAG-TH',NULL);
+                CREATE USER ci_label_manager WITHOUT LOGIN;
+                ALTER ROLE rl_QuanLy ADD MEMBER ci_label_manager;
+                INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
+                    VALUES ('TAG-NCC','123456','Tag','A','TAG-NCC');
+                INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
+                    ('TAG-P0',DATEADD(DAY,-31,GETDATE()),N'Nhập mua','TAG-NCC',1),
+                    ('TAG-P1',DATEADD(DAY,-29,GETDATE()),N'Nhập bổ sung','TAG-NCC',1),
+                    ('TAG-P2',DATEADD(DAY,-1,GETDATE()),N'Nhập bổ sung','TAG-NCC',1),
+                    ('TAG-P3',DATEADD(DAY,-1,GETDATE()),N'Nhập mua','TAG-NCC',0),
+                    ('TAG-P4',DATEADD(DAY,1,GETDATE()),N'Nhập mua','TAG-NCC',1);
+                INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
+                    ('TAG-P0','TAG-A',1000,10,0),('TAG-P0','TAG-C',1000,10,0),
+                    ('TAG-P1','TAG-C',1000,2,0),('TAG-P2','TAG-C',1000,8,0),
+                    ('TAG-P3','TAG-D',1000,1,0),('TAG-P4','TAG-D',1000,1,0);
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES
                     ('TAG-HD',DATEADD(DAY,-29,@VN),500000,1),
                     ('TAG-HUY',DATEADD(DAY,-1,@VN),500000,0),
@@ -1020,16 +1052,24 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 DECLARE @id int=SCOPE_IDENTITY();
                 INSERT dbo.THANH_VIEN_NHOM(MANHOM,MASP,THUTU) VALUES (@id,'TAG-B',1),(@id,'TAG-C',2);
             """, "Tạo sản phẩm, hóa đơn và nhóm thử nhãn")
-            staff = Mock(principal={"permissions": ["products", "returns"]})
-            staff.db.get_connection.return_value = db
-            labels.refresh_counter(staff)
-            catalog = labels.catalog(db)
-            self.assertEqual(catalog["codes"], [])
-            self.assertEqual([(p["code"], p["year"]) for p in catalog["items"] if p["code"].startswith("TAG-")],
-                             [("TAG-C", 2026), ("TAG-A", 2025), ("TAG-B", 2024), ("TAG-D", None)])
-            # An older product is chosen explicitly, newer dates never enable the tag.
-            saved = labels.save(db, labels.Selection(revision=catalog["revision"], codes=["TAG-B"]))
             c = db.cursor()
+
+            def card(code):
+                return next(card for card in labels.catalog(db)["items"]
+                            if any(m["code"] == code for m in card["members"]))
+
+            def change(item, trending, popular):
+                return labels.LabelChange(code=item["code"], group_id=item["group_id"],
+                                          revision=item["revision"], trending=trending, popular=popular)
+
+            c.execute("EXECUTE AS USER=N'ci_label_manager'")
+            group = card("TAG-C")
+            pen = card("TAG-D")
+            self.assertEqual((group["sold"], len(group["members"])), (5, 2))
+            self.assertTrue(group["auto_popular"] and group["auto_trending"])
+            self.assertIsNone(pen["last_import"])
+            self.assertEqual(pen["sold"], 4)
+            c.execute("REVERT;")
             c.execute("EXECUTE AS USER=N'bookhub_online_api'")
 
             def codes(sort="newest", limit=24, **filters):
@@ -1046,9 +1086,26 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertFalse(get_product(c, "TAG-D")["trending"])
             self.assertFalse(get_product(c, "TAG-A")["trending"])
             self.assertTrue(get_product(c, "TAG-B")["trending"])
+            self.assertTrue(get_product(c, "TAG-C")["trending"])
             c.execute("REVERT;")
+            c.execute("EXECUTE AS USER=N'ci_label_manager'")
+            labels._save(c, [change(group, False, None), change(pen, True, True)])
+            self.assertEqual(codes(trending=True), ["TAG-D"])
+            self.assertCountEqual(codes(best_seller=True), ["TAG-B", "TAG-D"])
+            self.assertFalse(get_product(c, "TAG-C")["trending"])
+            self.assertTrue(card("TAG-B")["auto_trending"])
+            labels._save(c, [change(card("TAG-B"), None, False)])
+            self.assertEqual(codes(best_seller=True), ["TAG-D"])
+            labels._save(c, [change(card("TAG-C"), None, None), change(card("TAG-D"), None, None)])
+            self.assertEqual(codes(best_seller=True), ["TAG-B"])
+            c.execute("REVERT;")
+            c.execute("UPDATE dbo.PHIEU_NHAP SET TRANGTHAI=0 WHERE MAPN='TAG-P2'")
+            self.assertLess(card("TAG-C")["last_import"], group["last_import"])
+            self.assertEqual(codes(trending=True), ["TAG-B"])
+            c.execute("UPDATE dbo.CHI_TIET_PHIEU_NHAP SET MASP='TAG-A' WHERE MAPN='TAG-P1'")
+            self.assertEqual(codes(trending=True), ["TAG-A"])
+            c.execute("UPDATE dbo.PHIEU_NHAP SET TRANGTHAI=0 WHERE MAPN='TAG-P1'")
             c.close()
-            labels.save(db, labels.Selection(revision=saved["revision"], codes=[]))
             execute_batches(db, """
                 EXEC dbo.sp_LuuDiaGioi 'staging',9401,9402,N'Tỉnh thử',N'Phường thử';
                 INSERT dbo.DON_HANG_ONLINE
@@ -1074,7 +1131,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
                 SELECT 'TAG-HD',MASP,1000,6,0,0 FROM dbo.SAN_PHAM WHERE MASP LIKE 'TOP%';
             """, "Tạo mười sản phẩm bán nhiều hơn")
-            labels.refresh_counter(staff)
             c = db.cursor()
             self.assertEqual(codes(best_seller=True), [])
             db.rollback()
@@ -1523,7 +1579,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 59)
+            self.assertEqual(len(tables), 60)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())
@@ -1874,7 +1930,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                              max_discount=14000,usage_limit=1,budget=14000),
                                        can_manage=True)
         self.assertEqual(code, "BOOK20")
-        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False, 0))
+        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False, 0, 0))
         self.assertEqual(repo.get_promotion(web)[10], 14000)
         self.assertEqual(repo.voucher_items(code)[0]["value"], 20)
         eligible = {r[0] for r in HoaDonRepository(admin).list_active_promotions()}
@@ -2086,6 +2142,74 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
+    def test_annual_membership_boundaries_and_disjoint_voucher_tiers(self):
+        from backend.shop_vouchers import public_vouchers, apply_voucher
+        from fastapi import HTTPException
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                EXEC dbo.sp_LuuDiaGioi 'staging',9391,9392,N'Tỉnh',N'Phường';
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH)
+                    VALUES ('LV-Y',N'An','annual@example.test','fixture');
+                INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI,CONG_KHAI,HANG_AP_DUNG)
+                    VALUES ('LV13',N'Đồng và Vàng',10,DATEADD(HOUR,6,SYSUTCDATETIME()),DATEADD(HOUR,8,SYSUTCDATETIME()),'shop',1,5);
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,HIEN_THI_ONLINE)
+                    VALUES ('LV-SP',N'Sách',N'Cuốn',200000,100,0,100000,1);
+                DECLARE @Start datetime2=DATEADD(HOUR,-7,CONVERT(datetime2,DATEFROMPARTS(YEAR(DATEADD(HOUR,7,SYSUTCDATETIME())),1,1)));
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT CONCAT('LV-Y',N),'LV-Y','DA_GIAO',IIF(N<=5,'COD_DA_THU','COD_CHO_THU'),N'An','0',9392,N'Test'
+                FROM (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12),(13),(14),(15)) O(N);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+                SELECT MADH,'LV-SP',N'Sách',200000,0,1 FROM dbo.DON_HANG_ONLINE WHERE MAKH='LV-Y';
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                SELECT MADH,'Test','GIAO_THANH_CONG',IIF(MADH='LV-Y0',DATEADD(SECOND,-1,@Start),@Start)
+                FROM dbo.DON_HANG_ONLINE WHERE MAKH='LV-Y';
+            """)
+            def progress():
+                return tuple(c.execute("SELECT HANG,SO_DON,CHI_TIEU,MOC_DON,MOC_TIEN FROM dbo.vw_HoiVien WHERE MAKH='LV-Y'").fetchone())
+
+            def codes(customer):
+                return [o["code"] for o in public_vouchers(c, {}, customer, member_only=True)]
+
+            self.assertEqual(progress(), (2,5,1000000,15,3000000))
+            self.assertNotIn("LV13", codes(None))
+            self.assertNotIn("LV13", codes("LV-Y"))
+            with self.assertRaises(HTTPException):
+                apply_voucher(c, "LV13", {"LV-SP": (Decimal(200000),1)}, "LV-Y")
+            c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET TIEN_GIAM=1 WHERE MADH='LV-Y1'")
+            self.assertEqual(progress(), (1,5,999999,5,1000000))
+            self.assertIn("LV13", codes("LV-Y"))
+            c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET TIEN_GIAM=0 WHERE MADH='LV-Y1'")
+            c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI_THANH_TOAN='COD_DA_THU' WHERE MAKH='LV-Y'")
+            self.assertEqual(progress(), (3,15,3000000,75,15000000))
+            self.assertIn("LV13", codes("LV-Y"))
+            self.assertEqual(apply_voucher(c, "LV13", {"LV-SP": (Decimal(200000),1)}, "LV-Y").total, 20000)
+            c.execute("""
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT CONCAT('LV-D',N,K),'LV-Y','DA_GIAO','COD_DA_THU',N'An','0',9392,N'Test'
+                FROM (VALUES(1),(2),(3),(4),(5),(6)) A(N) CROSS JOIN
+                     (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) B(K);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+                SELECT MADH,'LV-SP',N'Sách',200000,0,1 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                SELECT MADH,'Test','GIAO_THANH_CONG',SYSUTCDATETIME() FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
+            """)
+            self.assertEqual(progress(), (4,75,15000000,None,None))
+            # Sufficient spend alone cannot compensate for a delivery still in the future.
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=DATEADD(HOUR,1,SYSUTCDATETIME()) WHERE MADH='LV-D10'")
+            c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=2 WHERE MADH='LV-D11'")
+            self.assertEqual(progress(), (3,74,15000000,75,15000000))
+            c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=1 WHERE MADH='LV-D11'")
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=SYSUTCDATETIME() WHERE MADH='LV-D10'")
+            self.assertEqual(progress(), (4,75,15000000,None,None))
+            self.assertNotIn("LV13", codes("LV-Y"))
+            c.execute("UPDATE dbo.CHUONG_TRINH_KM SET HANG_AP_DUNG=8 WHERE MAKM='LV13'")
+            self.assertIn("LV13", codes("LV-Y"))
+            self.assertEqual(c.execute("EXEC dbo.sp_BaoCaoHoiVien 4, 'LV-Y'").fetchone()[2], "Kim cương")
+            db.rollback()
+
     def test_membership_and_flash_reports_exclude_returned_orders(self):
         from backend.storefront_catalog import list_products
 
@@ -2116,10 +2240,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAYTAO,NGAY_GIAO_THANH_CONG)
                     VALUES ('MEM-A','Test','GIAO_THANH_CONG','20261129','2026-12-01T17:00:00');
             """)
-            row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 2,'MEM01'").fetchone()
-            self.assertEqual(row[2:7], ("Bạc",1,1000000,100,200))
             sales = "EXEC dbo.sp_BaoCaoFlashSale '20261202','20261202','MEM20'"
             self.assertEqual(c.execute(sales).fetchone()[3:], (2,1500000,300000,200000,1000000,"Flash Sale"))
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=SYSUTCDATETIME() WHERE MADH='MEM-A'")
+            row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 1,'MEM01'").fetchone()
+            self.assertEqual(row[2:7], ("Đồng",1,1000000,4,0))
             self.assertEqual(sold(c), 2)  # MEM-B chưa thu tiền
             c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI='DA_HUY',TRANGTHAI_THANH_TOAN='COD_DA_THU' WHERE MADH='MEM-B'")
             self.assertEqual(sold(c), 2)
@@ -2127,7 +2252,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(sold(c), 0)
             self.assertIsNone(c.execute(sales).fetchone())
             row = c.execute("EXEC dbo.sp_BaoCaoHoiVien 1,'MEM01'").fetchone()
-            self.assertEqual(row[2:7], ("Đồng",0,0,0,100))
+            self.assertEqual(row[2:7], ("Đồng",0,0,5,1000000))
             db.rollback()
 
     def test_aging_uses_remaining_receipts_and_excludes_invalid_history(self):

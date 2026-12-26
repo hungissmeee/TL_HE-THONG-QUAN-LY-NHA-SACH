@@ -7,7 +7,10 @@ import { usePersistentState } from "./usePersistentState";
 
 import { VoucherProducts, type VoucherLine } from "./VoucherProducts";
 
-const tiers = ["Mọi khách hàng", "Đồng trở lên", "Bạc trở lên", "Vàng"];
+const tiers = ["Mọi khách hàng", "Đồng", "Bạc", "Vàng", "Kim cương"];
+function audience(p?: Promotion) {
+  return p?.member_tiers?.length ? p.member_tiers : p?.minimum_tier ? [1,2,3,4].filter(t => t >= p.minimum_tier!) : [];
+}
 const scopes = {
   direct: "Shop · Giảm tự động theo %",
   flash: "Shop · Flash Sale tự động",
@@ -19,6 +22,7 @@ const isAutomatic = (scope?: Scope) => scope === "flash" || scope === "direct";
 type Promotion = {
   scope?: Scope;
   minimum_tier?: number;
+  member_tiers?: number[];
   minimum_subtotal?: number;
   max_discount?: number;
   usage_limit?: number;
@@ -91,7 +95,7 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState(editing?.tenkm || "");
-  const [tier, setTier] = useState(editing?.minimum_tier ?? 0);
+  const [memberTiers, setMemberTiers] = useState(() => audience(editing));
   const [minimum, setMinimum] = useState(String(editing?.minimum_subtotal || ""));
   const [maximum, setMaximum] = useState(String(editing?.max_discount || ""));
   const [limit, setLimit] = useState(String(editing?.usage_limit || ""));
@@ -140,7 +144,7 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       await apiRequest(editing ? "/api/v1/promotions/" + encodeURIComponent(code) : "/api/v1/promotions", {
         method: editing ? "PUT" : "POST",
         body: JSON.stringify({ name: cleanName, discount_rate: numericRate.toFixed(2), start_at: startAt, end_at: endAt,
-          scope, minimum_tier: shopOnly ? tier : 0, minimum_subtotal: automatic ? 0 : Number(minimum), max_discount: shopOnly ? Number(maximum) : 0,
+          scope, member_tiers: shopOnly ? memberTiers : [], minimum_subtotal: automatic ? 0 : Number(minimum), max_discount: shopOnly ? Number(maximum) : 0,
           usage_limit: shopOnly ? Number(limit) : 0, budget: shopOnly ? Number(budget) : 0,
           per_account_limit: shopOnly ? Number(accountLimit) : 0, minimum_quantity: shopOnly ? Number(quantity) : 0,
           is_public: !automatic && scope !== "pos" && isPublic, require_bundle: scope === "items" && bundle,
@@ -177,11 +181,17 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       {scope === "items" && <label className="voucher-option"><input type="checkbox" checked={bundle} onChange={e => setBundle(e.target.checked)}/>Chỉ giảm khi mua đủ bộ</label>}
       {shopOnly ? <fieldset className="voucher-limits">
         <legend>Hạn mức voucher Shop</legend>
-        <label>Hạng hội viên tối thiểu
-          <select value={tier} onChange={e => setTier(Number(e.target.value))}>
-            {tiers.map((name, n) => <option key={n} value={n}>{name}</option>)}
-          </select>
-        </label>
+        <div className="promotion-tiers" role="group" aria-label="Hạng hội viên">
+          <strong>Ai được xem và dùng voucher?</strong>
+          <div>{tiers.map((name, n) => <button type="button" key={name}
+            aria-pressed={n ? memberTiers.includes(n) : !memberTiers.length}
+            onClick={() => setMemberTiers(current => !n ? [] : current.includes(n)
+              ? current.filter(t => t !== n) : [...current, n].sort())}>{name}</button>)}</div>
+          <small>{memberTiers.length
+            ? "Chỉ dành cho hội viên hạng " + memberTiers.map(n=>tiers[n]).join(", ") + "."
+            : "Áp dụng cả khách chưa đăng nhập. Chọn một hoặc nhiều hạng để giới hạn."}
+            {!isPublic && " Mã chưa công khai, khách cần tự nhập mã."}</small>
+        </div>
         <label>Giảm tối đa mỗi đơn (đ)
           <input type="number" min={0} step={1} max={9999999999999} inputMode="numeric" value={maximum}
             placeholder="Không giới hạn" onChange={e => setMaximum(e.target.value)}/>
@@ -278,7 +288,7 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdi
     ["Kết thúc", formatDateTime(promotion.ngaykt)],
     ["Trạng thái", promotion.trangthai],
   ];
-  if (promotion.minimum_tier) fields.push(["Hạng hội viên", tiers[promotion.minimum_tier]]);
+  if (audience(promotion).length) fields.push(["Hạng hội viên", audience(promotion).map(n=>tiers[n]).join(", ")]);
   if (isAutomatic(promotion.scope)) fields.push(["Áp dụng", "Tự động trên Shop, được dùng thêm voucher"]);
   else if (promotion.scope && promotion.scope !== "pos") fields.push(["Kho voucher Shop", promotion.is_public ? "Công khai" : "Chỉ nhập mã"]);
   if (promotion.scope === "items" || promotion.scope === "shop" || promotion.scope === "shipping") {
@@ -333,7 +343,7 @@ export function PromotionsPage() {
   const [items, setItems] = useState<Promotion[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [keyword, setKeyword] = usePersistentState("bookhub.pageState.promotions.keyword", "");
-  const [showInactive, setShowInactive] = usePersistentState("bookhub.pageState.promotions.showInactive", false);
+  const [showInactive, setShowInactive] = usePersistentState("bookhub.pageState.promotions.showInactive", true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -411,7 +421,7 @@ export function PromotionsPage() {
 
   return <section className="business-page">
     <div className="business-toolbar">
-      <label className="muted promotion-inactive"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã ngừng áp dụng</label>
+      <label className="muted promotion-inactive"><input type="checkbox" checked={showInactive} onChange={event => { setShowInactive(event.target.checked); if (!event.target.checked && status === "Ngừng áp dụng") setStatus(""); void load(keyword.trim(), event.target.checked); }}/>Hiện cả khuyến mãi đã ngừng áp dụng</label>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(keyword.trim(), showInactive)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
         {canManage && <button className="primary-button" onClick={() => void addPromotion()}><Plus size={16}/>Thêm khuyến mãi</button>}
@@ -462,7 +472,7 @@ export function PromotionsPage() {
                 <td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}
                   {!!item.max_discount && <small className="voucher-code">Tối đa {item.max_discount.toLocaleString("vi-VN")} đ/đơn</small>}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
-                <td><span className={"supplier-status " + (item.is_deleted || item.trangthai.startsWith("Hết ") ? "supplier-status-inactive" : "supplier-status-active")}>{item.trangthai}</span></td>
+                <td><span className={"supplier-status " + (item.is_deleted || item.trangthai.startsWith("Hết ") ? "supplier-status-inactive" : item.trangthai === "Đã kết thúc" ? "promotion-ended" : "supplier-status-active")}>{item.trangthai}</span></td>
               </tr>)}
           </tbody>
         </table>

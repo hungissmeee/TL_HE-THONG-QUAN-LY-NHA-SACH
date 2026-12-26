@@ -31,7 +31,7 @@ class FlashMembershipTests(unittest.TestCase):
                 0, 0, 0, False, 0, "Hội viên", "2030-01-01", None, 2)
         for customer, tier in [(None, 0), ("KH1", 1)]:
             cursor.fetchall.return_value = [rule + (tier,)]
-            self.assertFalse(public_vouchers(cursor, lines, customer)[0]["eligible"])
+            self.assertEqual(public_vouchers(cursor, lines, customer), [])
             with self.assertRaises(HTTPException):
                 apply_voucher(cursor, "VIP10", lines, customer)
         for tier in (2, 3):

@@ -1,0 +1,97 @@
+html:has(.trend-picker[open]) { overflow:hidden }
+.trend-picker {
+  width:min(852px,calc(100% - 28px)); max-width:none; height:min(820px,92dvh); max-height:none;
+  margin:auto; padding:0; overflow:hidden; background:white; border:0; border-radius:14px;
+  color:var(--lv-ink); font:400 14px/1.4 var(--lv-font); box-shadow:0 20px 80px #32151433;
+  --edge:22px;
+}
+.trend-picker[open] { display:flex; flex-direction:column }
+.trend-picker::backdrop { background:#291b206b }
+.trend-picker > header, .trend-list-heading, .trend-picker > footer {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:9px; padding-inline:var(--edge)
+}
+.trend-picker > header { padding-block:16px 10px }
+.trend-picker h2 { font-size:18px; line-height:1.25; margin:0; display:flex; align-items:center; gap:10px }
+.trend-picker h2 svg, .trend-picker footer span { color:#08725f }
+.trend-picker svg { flex:none }
+.trend-controls { padding:0 var(--edge) 15px; display:grid; gap:11px }
+.trend-controls .search-input-wrap { width:100%; min-width:0 }
+.trend-filters { display:flex; flex-wrap:wrap; gap:7px; align-items:center }
+.trend-filters button {
+  background:white; color:var(--lv-secondary); border:1px solid var(--lv-divider);
+  border-radius:22px; padding:6px 13px; font-size:13px; font-weight:550
+}
+.trend-filters button:hover { border-color:var(--lv-red) }
+.trend-filters button[aria-pressed=true] { color:white; background:var(--lv-red); border-color:var(--lv-red) }
+.trend-list-heading { padding-block:4px; background:#faf7f7; font-size:13px; border-block:1px solid var(--lv-divider); color:var(--lv-secondary) }
+.trend-list-heading button, .trend-error button {
+  display:flex; align-items:center; gap:5px; padding:6px 0; border:0; background:none; font-weight:650; color:var(--lv-red)
+}
+.trend-list { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain }
+.trend-list p { text-align:center; color:var(--lv-muted); font-size:13px; margin:26px var(--edge) }
+.trend-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:14px;
+  padding:12px var(--edge); border-bottom:1px solid #f1eceb
+}
+.trend-row:hover { background:#faf8f7 }
+.trend-product { display:grid; gap:4px; overflow-wrap:anywhere }
+.trend-product strong { font-weight:620 }
+.trend-row small { color:var(--lv-muted); font-size:12px; font-weight:400 }
+.trend-product small { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.trend-metric { display:grid; text-align:right; font-weight:650; font-variant-numeric:tabular-nums }
+.trend-error { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px var(--edge); background:var(--lv-red-soft); color:var(--lv-red); font-size:13px }
+.trend-error button { flex:none; text-decoration:underline }
+.trend-picker > footer { padding-block:14px; border-top:1px solid var(--lv-divider) }
+.trend-picker footer button, .trend-picker footer span { display:inline-flex; gap:6px; align-items:center; justify-content:center; font-size:13px }
+.trend-picker footer span { margin-right:auto; font-weight:650 }
+.trend-product small span { display:inline-flex; align-items:center; gap:5px }
+.trend-product small span::before { content:""; width:6px; height:6px; background:#adb0b4; border-radius:50% }
+.trend-row[data-active=true] .trend-product small span { color:#08725f; font-weight:600 }
+.trend-row[data-active=true] .trend-product small span::before { background:#10947a }
+.label-switch,.label-modes { display:grid; gap:3px; padding:4px; border-radius:10px; background:#f5f3f2 }
+.label-switch { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.label-switch button,.label-modes button {
+  border:0; border-radius:7px; color:var(--lv-secondary); background:transparent;
+  display:flex; align-items:center; justify-content:center; gap:7px; padding:8px; font-size:14px; font-weight:600
+}
+.label-switch button:hover,.label-modes button:hover { background:#ffffff99 }
+.label-switch [aria-pressed=true],.label-modes [aria-pressed=true] {
+  color:var(--lv-red); background:white; box-shadow:0 1px 4px #40231c22
+}
+.label-rule { font-size:13px; margin:0; color:var(--lv-secondary) }
+.label-modes { grid-template-columns:repeat(3,1fr); padding:3px; border-radius:8px; gap:1px }
+.label-modes button { font-size:12px; padding:7px 8px; white-space:nowrap; font-weight:500 }
+.label-modes [aria-pressed=true] { font-weight:650; color:var(--lv-ink) }
+.label-modes button:nth-child(2)[aria-pressed=true] { color:white; background:#08725f }
+.label-modes button:nth-child(3)[aria-pressed=true] { color:white; background:var(--lv-red) }
+.trend-filters select { margin-left:auto; padding:6px 8px; border-radius:8px; border:1px solid var(--lv-divider); color:var(--lv-ink); background:white; font-size:13px }
+.trend-row .label-reset { display:flex; align-items:center; gap:6px; font-size:12px }
+@media(max-width:760px) {
+  .trend-row { grid-template-columns:minmax(0,1fr) auto; gap:9px }
+  .label-modes,.label-reset { grid-column:1/-1 }
+  .label-modes button { padding:8px 2px }
+}
+@media (max-width:540px) {
+  .trend-picker { width:100%; height:100dvh; border-radius:0; --edge:14px }
+  .trend-picker > header { padding-top:max(10px,env(safe-area-inset-top)) }
+  .trend-picker h2 { font-size:16px }
+  .trend-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+  .trend-filters select { grid-column:1/-1; width:100%; padding-block:4px }
+  .trend-filters button { padding:6px 2px; font-size:12px }
+  .trend-row { gap:10px }
+  .trend-picker > footer { justify-content:flex-end; padding-bottom:max(12px,env(safe-area-inset-bottom)) }
+  .trend-picker footer span { display:none }
+  .trend-picker footer button { flex:auto; padding-inline:8px }
+}
+@media(max-width:380px) {
+  .trend-picker { --edge:10px }
+  .trend-controls { gap:8px; padding-bottom:10px }
+  .label-switch button { padding-inline:3px; gap:4px; font-size:13px }
+  .label-modes button,.trend-filters button { font-size:11px }
+  .trend-list-heading,.label-rule { font-size:12px }
+}
+@media(max-height:540px) {
+  .trend-picker[open] { overflow:auto; overscroll-behavior:contain }
+  .trend-list { flex:none; overflow:visible }
+  .trend-picker > footer { position:sticky; bottom:0; background:white }
+}
