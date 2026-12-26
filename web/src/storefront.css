@@ -251,7 +251,7 @@ body{background:#fff;color:var(--shop-ink)}
 .shop-breadcrumb a,.shop-breadcrumb svg{flex:none}
 .shop-breadcrumb span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shop-page-heading{min-width:0;overflow-wrap:anywhere}
-.shop-header-action span{overflow:hidden;text-overflow:ellipsis;max-width:78px}
+.shop-header-action span{overflow:hidden;text-overflow:ellipsis;max-width:90px}
 .shop-header-action svg{flex:none}
 
 .product-detail-info h1{color:#3d3031;font-size:29px;line-height:1.3}
@@ -375,9 +375,12 @@ body{background:#fff;color:var(--shop-ink)}
   .shop-brand{justify-content:flex-start;gap:7px}
   .shop-brand b{font-size: 15px}
   html{--shop-header-offset:158px}
-  .shop-nav{display:grid;grid-template-columns:1fr .6fr 1.3fr 1.1fr;padding:0 2%;gap:0}
-  .shop-nav a{gap:3px}
-  .shop-nav a{padding:0 2px;justify-content:center;font-size:12px}
+  .shop-nav {justify-content:space-between;gap:4px;padding:0 2%}
+  .shop-nav a {
+    flex:0 1 auto;justify-content:center;min-height:41px;height:auto;padding:0 1px;
+    white-space:normal;text-align:center;text-wrap:balance;line-height:1.2;font-size:clamp(.65rem,3.5vw,.75rem)
+  }
+  .shop-nav a svg {display:none}
   .shop-header .shop-search input,.shop-form input,.shop-form select,.shop-form textarea{font-size:16px}
   .shop-header .shop-search input::placeholder{font-size:13px}
   .shop-home{padding-top:14px}
@@ -897,7 +900,6 @@ button,input,select,textarea{font-family:inherit}
 }
 .line-discount small,.cart-summary .voucher-saving,.cart-summary .voucher-saving>b,
 .checkout-total-breakdown .voucher-saving,.checkout-total-breakdown .voucher-saving b { color:#08725f }
-@media(max-width:380px){.shop-nav a svg{display:none}}
 
 /* Giá tự động và bộ lọc Shop */
 .shop-flash-price {display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;font-size:12px;line-height:1.45}
@@ -918,9 +920,6 @@ button,input,select,textarea{font-family:inherit}
 .shop-member progress::-webkit-progress-bar {background:#ffffff38}
 .shop-member progress::-webkit-progress-value {background:#ffcd8f}
 @media(max-width:760px) {
-  .shop-nav {display:flex;justify-content:space-between;gap:4px;overflow-x:auto}
-  .shop-nav a {flex:none;padding:0 1px;font-size:clamp(.57rem,3.5vw,.75rem)}
-  .shop-nav a svg {display:none}
   .shop-filter-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .shop-filter-fields input {font-size:16px}
 }
