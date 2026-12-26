@@ -1,16 +1,44 @@
 """Xuất bản nâng cấp nhãn từ chính định nghĩa dùng cho cài mới."""
 from pathlib import Path
-import sys
+import argparse
+
+
+def _batches(filename):
+    sql = (Path(__file__).resolve().parents[1] / "database" / filename).read_text(encoding="utf-8-sig")
+    return sql.split("-- BEGIN SHOP_LABELS\n")[1].split("\n-- END SHOP_LABELS")[0].removesuffix("\nGO").split("\nGO\n")
+
+
+def _view_upgrade():
+    # Biên dịch GRANT sau khi view cũ đã có các cột thứ tự.
+    return "\n".join("EXEC(N'" + batch.replace("'", "''") + "');" for batch in _batches("sql_objects.sql"))
+
+
+def ranking_upgrade_sql():
+    return f"""-- BookHub từ PR #18 hoặc #19. Sao lưu và chọn CSDLQLNHASACH trong SSMS.
+-- Chỉ cập nhật view nhãn và quyền đọc thứ tự. Có thể chạy lại.
+SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
+SET XACT_ABORT ON;
+IF DB_NAME() <> N'CSDLQLNHASACH'
+    OR OBJECT_ID(N'dbo.NHAN_SAN_PHAM_SHOP', N'U') IS NULL
+    OR OBJECT_ID(N'dbo.vw_NhanShop', N'V') IS NULL
+    THROW 53546, N'Kiểm tra CSDL BookHub. Nếu chưa cài nhãn, dùng BookHub-NhanVaHoiVien.sql.', 1;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+{_view_upgrade()}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
 
 
 def upgrade_sql():
-    def batches(filename):
-        sql = (Path(__file__).resolve().parents[1] / "database" / filename).read_text(encoding="utf-8-sig")
-        return sql.split("-- BEGIN SHOP_LABELS\n")[1].split("\n-- END SHOP_LABELS")[0].removesuffix("\nGO").split("\nGO\n")
-
-    table, write_access = batches("script.sql")
-    view, read_access = batches("sql_objects.sql")
-    view = view.replace("'", "''")
+    table, write_access = _batches("script.sql")
     objects = (Path(__file__).resolve().parents[1] / "database/sql_objects.sql").read_text(encoding="utf-8-sig")
     updates = []
     for obj in ("VIEW dbo.vw_HoiVien", "PROCEDURE dbo.sp_BaoCaoHoiVien", "VIEW dbo.vw_DanhSachKhuyenMai",
@@ -46,8 +74,7 @@ BEGIN TRY
 {table}
     END;
 {write_access}
-    EXEC(N'{view}');
-{read_access}
+{_view_upgrade()}
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH
@@ -59,6 +86,8 @@ GO
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("python -m scripts.export_shop_labels_upgrade <duong-dan.sql>")
-    Path(sys.argv[1]).write_text(upgrade_sql(), encoding="utf-8-sig")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ranking-only", action="store_true", help="Chỉ nâng cấp thứ tự nhãn từ PR #18 hoặc #19")
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.write_text(ranking_upgrade_sql() if args.ranking_only else upgrade_sql(), encoding="utf-8-sig")
