@@ -4649,75 +4649,70 @@ test("report chart orders periods, shows losses and switches to the full channel
   }
 });
 
-test("managers select and remove Shop trends independently of release years", async ({ page }) => {
+test("managers can review automatic Shop labels, override both and return to automatic", async ({page})=>{
   await mockManagerSession(page);
   await mockProductNavigation(page);
-  const items = [
-    {code:"VP02",name:"Bút mực",year:2026,book:false,visible:true},
-    {code:"S02",name:"Dế Mèn phiêu lưu ký",year:2025,book:true,visible:true},
-    {code:"S01",name:"Đất rừng phương Nam",year:2008,book:true,visible:true},
-    {code:"VP01",name:"Thước",year:null,book:false,visible:true},
+  const rows = [
+    {code:"B1",name:"Bút mực",date:"2026-11-12",sold:42,rank:1,book:false},
+    {code:"S1",name:"Đất rừng phương Nam",date:"2026-12-22",sold:3,rank:2,book:true},
+    {code:"X",name:"Thước",date:null,sold:0,rank:3,book:false},
   ];
-  let codes: string[] = [];
-  let revision = "";
-  await page.route("**/api/v1/products/trending/selection", route => {
-    const request = route.request();
-    if (request.method() === "PUT") {
+  const items = rows.map(({name,code,date,sold,rank,book})=>({
+    code, group_id:null, name, last_import:date && date+"T12:00:00", sold, rank, members:[{name,code,book}],
+    auto_trending:code==="S1",auto_popular:code==="B1",revision:null,trending:null,popular:null,
+  }));
+  await page.route("**/api/v1/products/shop-labels",route=>{
+    const request=route.request();
+    if(request.method()==="PUT"){
       expect(request.headers()["x-csrf-token"]).toBe("e2e-csrf-token");
-      expect(request.postDataJSON().revision).toBe(revision);
-      codes = request.postDataJSON().codes;
-      revision += "a";
+      const {changes}=request.postDataJSON();
+      expect(changes).toHaveLength(1);
+      for(const change of changes) Object.assign(items.find(i=>i.code===change.code)!,change,{revision:"1234567812345678"});
+      return route.fulfill({json:{updated:1}});
     }
-    return route.fulfill({json:{items, codes, revision}});
+    return route.fulfill({json:{items}});
   });
   await page.goto("/");
   await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
-  const launch = page.getByRole("button",{name:"Xu hướng",exact:true});
+  const launch=page.getByRole("button",{name:"Nhãn Shop",exact:true});
+  const modal=page.getByRole("dialog",{name:"Nhãn sản phẩm"});
+  const button=(name:string)=>modal.getByRole("button",{name,exact:true});
+  const row=modal.getByRole("group",{name:rows[1].name,exact:true});
+  const mode=(name:string)=>row.getByRole("button",{name,exact:true});
+  const list=modal.locator(".trend-product strong");
   await launch.click();
-  const modal = page.getByRole("dialog",{name:"Sản phẩm xu hướng"});
-  const button = (name:string) => modal.getByRole("button",{name,exact:true});
-  const list = modal.locator(".trend-product strong");
-  await expect(list).toHaveText(items.map(x=>x.name));
-  await expect(modal.getByRole("checkbox",{checked:true})).toHaveCount(0);
-  await expect(modal.locator(".trend-year").first()).toContainText("Sản xuất2026");
-  await expect(modal.locator(".trend-year").nth(1)).toContainText("Xuất bản2025");
-  await button("Năm mới nhất").click();
-  await expect(list).toHaveText([items[2].name,items[1].name,items[0].name,items[3].name]);
-  await button("Sách").click();
-  const search = modal.getByRole("searchbox");
-  await search.fill("dat rung");
-  await expect(list).toHaveText([items[2].name]);
-  await modal.getByRole("checkbox").check();
-  await search.clear();
-  await button("Sản phẩm khác").click();
-  await modal.getByRole("checkbox",{name:/VP02/}).check();
-  await button("Đã chọn 2").click();
-  await expect(list).toHaveText([items[2].name,items[0].name]);
+  await expect(list).toHaveText([rows[1].name,rows[0].name,rows[2].name]);
+  await button("Nhập mới nhất").click();
+  await expect(list).toHaveText(rows.map(r=>r.name));
+  await modal.getByRole("searchbox").fill("dat rung");
+  await expect(list).toHaveText([rows[1].name]);
+  await expect(row).toContainText("Có nhãn");
+  await mode("Luôn ẩn").click();
+  await expect(row).toContainText("Không gắn");
+  await modal.getByRole("searchbox").clear();
+  await button("Phổ biến").click();
+  await expect(list).toHaveText(rows.map(r=>r.name));
+  await expect(row).toContainText("3 đã bán");
+  await mode("Luôn hiện").click();
   await button("Lưu thay đổi").click();
   await expect(modal).toBeHidden();
-  expect(codes).toEqual(["S01","VP02"]);
+  expect(items[1]).toMatchObject({trending:false,popular:true});
   await launch.click();
   await page.setViewportSize({width:320,height:640});
   await expect(button("Lưu thay đổi")).toBeInViewport({ratio:1});
-  await button("Đã chọn 2").click();
+  await button("Ngoại lệ").click();
+  await expect(list).toHaveText([rows[1].name]);
   expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
-  await modal.getByRole("checkbox",{name:/S01/}).click();
-  await expect(modal.getByRole("checkbox",{name:/S01/})).toHaveCount(0);
-  await expect(button("Đã chọn 1")).toBeVisible();
-  await button("Hủy").click();
-  expect(codes).toEqual(["S01","VP02"]);
-  await launch.click();
-  await button("Đã chọn 2").click();
-  await modal.getByRole("checkbox",{name:/S01/}).click();
-  await modal.getByRole("checkbox",{name:/VP02/}).click();
-  await expect(modal.getByRole("checkbox")).toHaveCount(0);
-  await expect(button("Đã chọn 0")).toBeVisible();
+  await expect(mode("Luôn ẩn")).toHaveAttribute("aria-pressed","true");
+  await mode("Tự động").click();
+  await button("Phổ biến").click();
+  await mode("Tự động").click();
   await button("Lưu thay đổi").click();
   await expect(modal).toBeHidden();
-  expect(codes).toEqual([]);
+  expect(items[1]).toMatchObject({trending:null,popular:null});
 });
 
-test("warehouse staff can edit products without managing Shop trends", async ({ page }) => {
+test("warehouse staff can edit products without managing Shop labels", async ({ page }) => {
   await mockManagerSession(page);
   await mockProductNavigation(page);
   await page.route("**/api/v1/auth/me", route => route.fulfill({json:{
@@ -4726,5 +4721,5 @@ test("warehouse staff can edit products without managing Shop trends", async ({ 
   await page.goto("/");
   await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
   await expect(page.getByRole("button",{name:"Thêm sản phẩm",exact:true})).toBeVisible();
-  await expect(page.getByRole("button",{name:"Xu hướng",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Nhãn Shop",exact:true})).toHaveCount(0);
 });

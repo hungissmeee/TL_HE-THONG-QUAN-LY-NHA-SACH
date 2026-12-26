@@ -363,7 +363,7 @@ function ManagementApp() {
         ) : active === "products" ? (
           <Suspense fallback={<div className="business-loading">Đang tải sản phẩm…</div>}>
             <ProductsPage username={auth.user.username} initialCode={target.product}
-              canManageTrends={auth.user.role === "Quản lý" || auth.user.username.toLowerCase() === "admin"} />
+              canManageLabels={auth.user.role === "Quản lý" || auth.user.username.toLowerCase() === "admin"} />
           </Suspense>
         ) : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage username={auth.user.username} /> : active === "invoices" ? <Suspense fallback={<div className="business-loading">Đang tải hóa đơn...</div>}><InvoicesPage username={auth.user.username} /></Suspense> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? (
           <Suspense fallback={<div className="business-loading">Đang tải danh mục…</div>}>

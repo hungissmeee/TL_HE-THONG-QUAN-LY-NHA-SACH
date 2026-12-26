@@ -2996,13 +2996,13 @@ test("product highlights appear on cards and details, and quick filters survive 
   await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,...tags}}}));
   await page.goto("/search?q=sach");
   const card=page.getByRole("link",{name:product.name,exact:true});
-  await expect(card.locator(".product-highlights span")).toHaveText(["Xu hướng","Bán chạy"]);
+  await expect(card.locator(".product-highlights span")).toHaveText(["Xu hướng","Phổ biến"]);
   await expect(page.getByRole("link",{name:otherProduct.name}).locator(".product-highlights")).toHaveCount(0);
   await expect(page.locator(".book-title").first()).toHaveCSS("font-size","17.5px");
   const toggle=page.getByRole("button",{name:"Bộ lọc"});
   await toggle.click();
   const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
-  for(const label of ["Xu hướng","Bán chạy","Flash Sale"])await panel.getByRole("button",{name:label,exact:true}).click();
+  for(const label of ["Xu hướng","Phổ biến","Flash Sale"])await panel.getByRole("button",{name:label,exact:true}).click();
   const pending=page.waitForRequest(req=>req.url().includes("/storefront/products?")&&req.url().includes("best_seller=1"));
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   expect(Object.fromEntries(new URL((await pending).url()).searchParams)).toMatchObject({
@@ -3016,7 +3016,7 @@ test("product highlights appear on cards and details, and quick filters survive 
   await panel.getByRole("button",{name:"Áp dụng"}).click();
   await expect(page).toHaveURL(url=>url.search==="?q=sach");
   await card.click();
-  await expect(page.locator(".product-detail-info .product-highlights span")).toHaveText(["Xu hướng","Bán chạy"]);
+  await expect(page.locator(".product-detail-info .product-highlights span")).toHaveText(["Xu hướng","Phổ biến"]);
 });
 
 test("filter actions stay clear of support chat when the list scrolls",async({page})=>{

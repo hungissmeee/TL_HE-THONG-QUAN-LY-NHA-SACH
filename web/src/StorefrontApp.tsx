@@ -587,7 +587,7 @@ function PriceFilter({min="",max="",invalid,onChange}:{
 }
 
 const quickFilters = [
-  ["in_stock","Còn hàng"],["flash_only","Flash Sale"],["trending","Xu hướng"],["best_seller","Bán chạy"],
+  ["in_stock","Còn hàng"],["flash_only","Flash Sale"],["trending","Xu hướng"],["best_seller","Phổ biến"],
 ] as const;
 
 function AppliedFilters({filters, choices, genres, onApply}: {
@@ -598,7 +598,7 @@ function AppliedFilters({filters, choices, genres, onApply}: {
     productType:filters.productType==="book"?"Sách":"Sản phẩm khác",
     genre:names(genres,filters.genre), category:names(choices.categories,filters.category),
     publisher_code:names(choices.publishers,filters.publisher_code),brand_code:names(choices.brands,filters.brand_code),
-    origin:"Xuất xứ "+filters.origin, in_stock:"Còn hàng",flash_only:"Flash Sale",trending:"Xu hướng",best_seller:"Bán chạy",
+    origin:"Xuất xứ "+filters.origin, in_stock:"Còn hàng",flash_only:"Flash Sale",trending:"Xu hướng",best_seller:"Phổ biến",
     min_discount:filters.min_discount==="0"?"Đang giảm giá":"Giảm từ "+filters.min_discount+"%",
     year:"Năm "+filters.year,year_from:"Từ năm "+filters.year_from,
     author:"Tác giả "+filters.author, publisher:filters.publisher,brand:filters.brand,
@@ -846,8 +846,8 @@ function FlashShelf({version}:{version:string}){
 function ProductHighlights({item}:{item:Highlights}){
   if(!item.trending&&!item.best_seller)return null;
   return <span className="product-highlights">
-    {item.trending&&<span title="Sản phẩm do nhà sách chọn"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
-    {item.best_seller&&<span className="best-seller" title="Top 10 bán chạy trong 30 ngày qua"><Flame aria-hidden="true"/>Bán chạy</span>}
+    {item.trending&&<span title="Xu hướng tại nhà sách"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
+    {item.best_seller&&<span className="best-seller" title="Sản phẩm phổ biến tại nhà sách"><Flame aria-hidden="true"/>Phổ biến</span>}
   </span>;
 }
 
@@ -870,7 +870,7 @@ function ProductCard({product,version}:{product:Product;version:string}){
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
   return <a className={"book-card product-card"+(direct?" direct-offer":"")} href={key}
     aria-label={grouped?product.name+" · "+typeLabel:product.name}
-    aria-description={[product.trending&&"Xu hướng",product.best_seller&&"Bán chạy",
+    aria-description={[product.trending&&"Xu hướng",product.best_seller&&"Phổ biến",
       direct&&money(product.price)+(percent?", giảm "+percent:"")+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price)].filter(Boolean).join(" · ")||undefined}>
     <div className="book-cover">
       {isBook
