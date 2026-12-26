@@ -979,8 +979,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         from scripts.export_shop_highlights_upgrade import upgrade_sql
 
         with connect("CSDLQLNHASACH", autocommit=False) as db:
-            c = db.cursor()
-            c.execute("""
+            execute_batches(db, """
                 DECLARE @Now datetime2=SYSUTCDATETIME(), @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
                 INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
                     VALUES ('TAG-F','Tag',20,DATEADD(HOUR,-1,@VN),DATEADD(HOUR,1,@VN),'flash');
@@ -1009,8 +1008,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.NHOM_SAN_PHAM(TENNHOM) VALUES (N'Bộ bút thử nhãn');
                 DECLARE @id int=SCOPE_IDENTITY();
                 INSERT dbo.THANH_VIEN_NHOM(MANHOM,MASP,THUTU) VALUES (@id,'TAG-B',1),(@id,'TAG-C',2);
-            """)
+            """, "Tạo sản phẩm, hóa đơn và nhóm thử nhãn")
             execute_batches(db, upgrade_sql(), "Chạy lại cập nhật nhãn Shop")
+            c = db.cursor()
             c.execute("EXECUTE AS USER=N'bookhub_online_api'")
 
             def codes(sort="newest", limit=24, **filters):
@@ -1025,8 +1025,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(codes(best_seller=True), ["TAG-B"])
             self.assertTrue(get_product(c, "TAG-C")["best_seller"])
             self.assertFalse(get_product(c, "TAG-D")["trending"])
-            c.execute("""
-                REVERT;
+            c.execute("REVERT;")
+            c.close()
+            execute_batches(db, """
                 EXEC dbo.sp_LuuDiaGioi 'staging',9401,9402,N'Tỉnh thử',N'Phường thử';
                 INSERT dbo.DON_HANG_ONLINE
                     (MADH,SESSION_KEY,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
@@ -1037,17 +1038,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
                 SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(DAY,IIF(MADH='TAG-OLD',-31,-2),SYSUTCDATETIME())
                 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'TAG-%';
-            """)
+            """, "Tạo đơn giao và thanh toán thử nhãn")
+            c = db.cursor()
             self.assertTrue(get_product(c, "TAG-A")["best_seller"])
             c.execute("INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('TAG-PAID','admin')")
             self.assertFalse(get_product(c, "TAG-A")["best_seller"])
-            c.execute("""
+            c.close()
+            execute_batches(db, """
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE)
                 SELECT CONCAT('TOP',N),N'Thử',N'Cây',1000,0,100,1 FROM
                   (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) V(N);
                 INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
                 SELECT 'TAG-HD',MASP,1000,6,0,0 FROM dbo.SAN_PHAM WHERE MASP LIKE 'TOP%';
-            """)
+            """, "Tạo mười sản phẩm bán nhiều hơn")
+            c = db.cursor()
             self.assertEqual(codes(best_seller=True), [])
             db.rollback()
 

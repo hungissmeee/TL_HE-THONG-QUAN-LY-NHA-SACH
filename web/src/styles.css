@@ -4941,6 +4941,8 @@ button,input,select,textarea{font-family:inherit}
   }
   .online-orders-filter > label { min-width: 0; }
   .online-orders-heading { gap: 12px; }
+  .online-orders-heading > div { min-width: 0; }
+  .online-orders-heading .topbar-page-title { white-space: normal; text-wrap: balance; }
   .online-orders-heading > button { flex: none; }
   .pos-panel-heading > div { min-width: 0; }
   .pos-panel-heading .pos-count { flex: none; }
