@@ -1,6 +1,5 @@
 param(
-    [switch]$SkipInstall,
-    [switch]$NoWatch
+    [switch]$SkipInstall
 )
 
 $ErrorActionPreference = "Stop"
@@ -148,27 +147,17 @@ if (-not $SkipInstall -and -not (Test-Path (Join-Path $WebDirectory "node_module
     }
 }
 
-# Do not spawn duplicate BookHub processes when a previous start is still running.
-$RequiredPorts = @(8000, 12345)
-$PortConflicts = @()
-foreach ($Port in $RequiredPorts) {
-    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
-    foreach ($Listener in $Listeners) {
-        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
-        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
-        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
-    }
-}
-if ($PortConflicts.Count -gt 0) {
-    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
-}
-
 Write-Host "Dang build Admin va Shop..."
 Push-Location $WebDirectory
 try {
-    npm run build
+    npm run build:admin
     if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc frontend. Kiem tra loi Admin va Shop o tren."
+        throw "Khong build duoc Admin frontend."
+    }
+
+    npm run build:shop
+    if ($LASTEXITCODE -ne 0) {
+        throw "Khong build duoc Shop frontend."
     }
 }
 finally {
@@ -200,7 +189,6 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
-$EscapedWeb = $WebDirectory.Replace("'", "''")
 $EscapedRoot = $ProjectRoot.Replace("'", "''")
 $EscapedPython = $Python.Replace("'", "''")
 $BackendCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Backend API'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' -m backend"
@@ -211,21 +199,28 @@ if (-not (Test-Path -LiteralPath $AdminServerScript)) {
 $EscapedAdminServer = $AdminServerScript.Replace("'", "''")
 $AdminCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Admin'; Set-Location -LiteralPath '$EscapedRoot'; & '$EscapedPython' '$EscapedAdminServer'"
 
-Write-Host "Dang mo backend va Admin static server..."
+# Do not spawn duplicate BookHub processes when a previous start is still running.
+$RequiredPorts = @(8000, 12345)
+$PortConflicts = @()
+foreach ($Port in $RequiredPorts) {
+    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    foreach ($Listener in $Listeners) {
+        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
+        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
+        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
+    }
+}
+if ($PortConflicts.Count -gt 0) {
+    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
+}
+
+Write-Host "Dang mo backend va Admin static server trong hai cua so PowerShell rieng..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $AdminCommand
 )
-
-if (-not $NoWatch) {
-    $WatchCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Auto Build'; Set-Location -LiteralPath '$EscapedWeb'; npm run watch:public"
-    Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
-        "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $WatchCommand
-    )
-    Write-Host "Giu cua so Auto Build mo de tu cap nhat Shop va Admin. Dung theo doi bang Ctrl+C."
-}
 
 Write-Host "API:   http://127.0.0.1:8000 (chi loopback)"
 Write-Host "Admin upstream: 127.0.0.1:12345 (chi loopback)"

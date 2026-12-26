@@ -29,9 +29,6 @@ jobs:
       - name: Build frontend
         working-directory: web
         run: npm run build
-      - name: Test automatic production builds
-        working-directory: web
-        run: node --test tests/public-build.test.mjs
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium

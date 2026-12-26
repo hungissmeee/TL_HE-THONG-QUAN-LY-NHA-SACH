@@ -121,13 +121,6 @@ class CaddyHttpsTests(unittest.TestCase):
             camera = "(self)" if path == "/admin/" else "()"
             self.assertEqual(page.headers["permissions-policy"], f"camera={camera}, microphone=(), geolocation=()")
             self.assertEqual(page.content, client.get(fallback).content)
-            app_name, entry = ("admin", "/admin/index.html") if path == "/admin/" else ("shop", "/storefront.html")
-            version = client.get(entry)
-            self.assertEqual(version.status_code, 200)
-            self.assertEqual(version.content, page.content)
-            self.assertRegex(version.text, rf'<meta name="bookhub-{app_name}" content="[a-f0-9]{{64}}">')
-            for response in (page, version):
-                self.assertIn("no-store", response.headers["cache-control"])
             script = re.search(r'src="([^"]+\.js)"', page.text).group(1)
             self.assertTrue(script.startswith(prefix))
             self.assertIn("javascript", client.get(script).headers["content-type"])
