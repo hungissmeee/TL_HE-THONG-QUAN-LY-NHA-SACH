@@ -43,14 +43,20 @@ class HttpsDeploymentConfigTests(unittest.TestCase):
 
     def test_start_script_builds_admin_and_shop_and_starts_loopback_admin_server(self):
         script = (ROOT / "start.ps1").read_text(encoding="utf-8")
-        self.assertIn("npm run build:admin", script)
-        self.assertIn("npm run build:shop", script)
+        for launcher in ("start.ps1", "start-with-caddy.ps1"):
+            with self.subTest(launcher=launcher):
+                commands = (ROOT / launcher).read_text(encoding="utf-8")
+                self.assertIn("npm run build\n", commands)
+                self.assertIn("if (-not $NoWatch)", commands)
+                self.assertLess(commands.index("Get-NetTCPConnection"), commands.index("npm run build"))
+                self.assertLess(commands.index("npm run build"), commands.index("npm run watch:public"))
+                self.assertNotIn("npm run dev", commands)
         self.assertIn("serve_admin.py", script)
         self.assertIn("https://hungissmeee.ddns.net/admin/", script)
         self.assertIn("Get-NetTCPConnection -State Listen", script)
         self.assertNotIn("npm run dev:admin", script)
         self.assertIn("$RequiredPorts = @(8000, 12345)", script)
-        self.assertEqual(script.count("Start-Process"), 2)
+        self.assertEqual(script.count("Start-Process"), 3)
         self.assertNotIn("caddy", script.lower())
 
     def test_admin_static_server_binds_loopback_and_disables_directory_listing(self):

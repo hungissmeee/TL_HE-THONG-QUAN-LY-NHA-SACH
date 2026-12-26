@@ -1793,7 +1793,7 @@ function StorefrontApp(){
     ?<div className="shop-empty shop-empty-card"><b>Chưa tải được giỏ hàng</b>{retryPage}</div>
     :<div className="shop-loading" role="status">Đang tải giỏ hàng...</div>;
 
-  return <div className={page==="orders"?"shop-shell purchase-page":"shop-shell"}>
+  return <div className={page==="orders"?"shop-shell purchase-page":"shop-shell"} data-prevent-reload={busy||undefined}>
     <Header productType={page==="home"?productType:""} customer={customer} count={count} keyword={keyword} onSearch={submitSearch}/>
     <SupportChat api={api} customer={customer?.customer_code} open={chatOpen} setOpen={setChatOpen}/>
     {error&&<div className="shop-global-message shop-error" role="alert"><span>{error}</span><button aria-label="Đóng thông báo" onClick={()=>setError("")}><X size={16}/></button></div>}

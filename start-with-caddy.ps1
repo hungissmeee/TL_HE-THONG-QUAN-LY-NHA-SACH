@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipInstall
+    [switch]$SkipInstall,
+    [switch]$NoWatch
 )
 
 $ErrorActionPreference = "Stop"
@@ -160,17 +161,27 @@ if (-not (Test-Path -LiteralPath $Caddyfile)) {
     throw "Khong tim thay Caddyfile tai thu muc goc repository."
 }
 
+# Do not spawn duplicate BookHub processes when a previous start is still running.
+$RequiredPorts = @(80, 443, 8000, 12345)
+$PortConflicts = @()
+foreach ($Port in $RequiredPorts) {
+    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    foreach ($Listener in $Listeners) {
+        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
+        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
+        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
+    }
+}
+if ($PortConflicts.Count -gt 0) {
+    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
+}
+
 Write-Host "Dang build Admin va Shop cho Caddy..."
 Push-Location $WebDirectory
 try {
-    npm run build:admin
+    npm run build
     if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc Admin frontend."
-    }
-
-    npm run build:shop
-    if ($LASTEXITCODE -ne 0) {
-        throw "Khong build duoc Shop frontend."
+        throw "Khong build duoc frontend. Kiem tra loi Admin va Shop o tren."
     }
 }
 finally {
@@ -228,22 +239,7 @@ finally {
     Pop-Location
 }
 
-# Do not spawn duplicate BookHub processes when a previous start is still running.
-$RequiredPorts = @(80, 443, 8000, 12345)
-$PortConflicts = @()
-foreach ($Port in $RequiredPorts) {
-    $Listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
-    foreach ($Listener in $Listeners) {
-        $Owner = Get-Process -Id $Listener.OwningProcess -ErrorAction SilentlyContinue
-        $ProcessName = if ($Owner) { $Owner.ProcessName } else { "unknown" }
-        $PortConflicts += "Port $Port (PID $($Listener.OwningProcess), $ProcessName)"
-    }
-}
-if ($PortConflicts.Count -gt 0) {
-    throw ("Cac cong BookHub dang duoc su dung: " + ($PortConflicts -join "; ") + ". Hay dung cac cua so/dich vu cu bang Ctrl+C roi chay lai start.ps1.")
-}
-
-Write-Host "Dang mo backend, Admin static server va Caddy trong ba cua so PowerShell rieng..."
+Write-Host "Dang mo backend, Admin static server va Caddy..."
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $BackendCommand
 )
@@ -253,6 +249,14 @@ Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -Argumen
 Start-Process -FilePath "powershell.exe" -WorkingDirectory $ProjectRoot -ArgumentList @(
     "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $CaddyCommandLine
 )
+
+if (-not $NoWatch) {
+    $WatchCommand = "`$Host.UI.RawUI.WindowTitle = 'BookHub - Auto Build'; Set-Location -LiteralPath '$EscapedWeb'; npm run watch:public"
+    Start-Process -FilePath "powershell.exe" -WorkingDirectory $WebDirectory -ArgumentList @(
+        "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $WatchCommand
+    )
+    Write-Host "Giu cua so Auto Build mo de tu cap nhat Shop va Admin. Dung theo doi bang Ctrl+C."
+}
 
 Write-Host "SHOP:  https://hungissmeee.ddns.net (Caddy HTTPS)"
 Write-Host "ADMIN: https://hungissmeee.ddns.net/admin/ (Caddy HTTPS; upstream 127.0.0.1:12345)"

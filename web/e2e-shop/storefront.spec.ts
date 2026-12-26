@@ -2869,3 +2869,76 @@ test("catalog uses exact category, publisher and brand codes across search, sort
   await panel.getByRole("button",{name:"Xóa bộ lọc"}).click();
   expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Mèo",sort:"newest",limit:"24",offset:"0"});
 });
+
+test("public reload checks the compiled Shop entry and keeps the current URL", async ({page})=>{
+  await mockApi(page);
+  await page.clock.install();
+  await page.goto("/search?q=book");
+  const current = await page.locator('meta[name="bookhub-shop"]').getAttribute("content");
+  expect(current).toMatch(/^[a-f0-9]{64}$/);
+  let checks = 0;
+  await page.route("**/storefront.html", route => {
+    checks++;
+    const body = checks===1 ? "Server unavailable" :
+      '<meta name="bookhub-shop" content="'+(checks===2 ? current : "a".repeat(64))+'">';
+    return route.fulfill({contentType:"text/html",body});
+  });
+  let reloads=0;
+  page.on("framenavigated", frame=>{if(frame===page.mainFrame())reloads++;});
+  for (let i=1; i<=3; i++) {
+    const response = page.waitForResponse("**/storefront.html");
+    await page.clock.fastForward(30000);
+    await (await response).finished();
+    if(i<3)expect(reloads).toBe(0);
+  }
+  await expect.poll(()=>reloads).toBe(1);
+  await expect(page).toHaveURL(/\/search\?q=book$/);
+});
+
+test("public reload rechecks edits after a slow response, even after blur", async ({page})=>{
+  await mockApi(page);
+  await page.goto("/");
+  const search = page.getByRole("searchbox");
+  await expect(search).toBeVisible();
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/storefront.html", async route => {
+    await gate;
+    await route.fulfill({body:'<meta name="bookhub-shop" content="'+"b".repeat(64)+'">'});
+  });
+  const pending = page.waitForRequest("**/storefront.html");
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await pending;
+  await search.fill("Đang nhập");
+  await search.blur();
+  const response = page.waitForResponse("**/storefront.html");
+  release();
+  await (await response).finished();
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await expect(search).toHaveValue("Đang nhập");
+  await search.fill("");
+  await search.blur();
+  const reload=page.waitForEvent("framenavigated");
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await reload;
+  await expect(search).toHaveValue("");
+});
+
+test("public reload skips checkout including before the first keystroke",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/cart",route=>route.fulfill({json:fullCart()}));
+  await page.goto("/checkout");
+  await expect(page.locator(".checkout-layout")).toBeVisible();
+  const checked=await page.evaluate(()=>{
+    let requested=false;
+    const fetch=window.fetch;
+    window.fetch=(input,options)=>{
+      if(input==="/storefront.html")requested=true;
+      return fetch(input,options);
+    };
+    window.dispatchEvent(new Event("online"));
+    window.fetch=fetch;
+    return requested;
+  });
+  expect(checked).toBe(false);
+});

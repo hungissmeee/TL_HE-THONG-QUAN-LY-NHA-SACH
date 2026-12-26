@@ -132,7 +132,9 @@ Sau khi script build xong Admin và Shop, mở FastAPI và Admin static server, 
 caddy run
 ```
 
-Caddy tự đọc `Caddyfile`. Giữ cửa sổ này mở để phục vụ HTTPS. Bạn có thể khởi động lại Backend và Admin bằng `.\start.ps1` mà vẫn để Caddy chạy.
+Caddy tự đọc `Caddyfile`. Giữ cửa sổ này mở để phục vụ HTTPS. Giữ cửa sổ **BookHub - Auto Build** mở để tự build Shop và Admin khi lưu mã frontend trên máy chủ. Các tab đang xem tự nhận bản mới sau khi build thành công, thường trong 30 giây. Tab đang nhập liệu sẽ chờ đến khi an toàn. Xem [cách cập nhật web công khai](docs/WEB_PUBLIC_DEPLOYMENT.md#tự-build-và-tải-lại-trên-web-công-khai).
+
+Khi khởi động lại bằng `.\start.ps1`, hãy dừng cả cửa sổ Auto Build cũ. Có thể giữ Caddy chạy nếu cấu hình không đổi. Dùng `.\start.ps1 -NoWatch` để chỉ build một lần.
 
 | Thành phần | Đường dẫn |
 |---|---|
