@@ -280,7 +280,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for report in (reports.sales_by_period_report, reports.cash_flow_report, reports.sales_by_employee_report,
                        reports.revenue_report, reports.revenue_by_shift_report, reports.shift_report):
             with self.subTest(report=report.__name__):
-                rows = report(day, day)
+                # The shift started an hour ago, possibly yesterday. Its history
+                # uses the opening date, while sales reports use the invoice date.
+                report_day = header["ngaylam"] if report == reports.shift_report else day
+                rows = report(report_day, report_day)
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0][-2:], (50000, 100000))
 
