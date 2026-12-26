@@ -2724,6 +2724,26 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
+test("Diamond is the highest annual tier and links to its own offers on a narrow phone", async ({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
+    customer:{customer_code:"KH04",full_name:"Nguyễn Minh Anh",email:"anh@example.com",phone:null,
+      membership:{tier:4,year:2026,next_orders:null,next_spend:null,spend:15000000,orders:75}}}}));
+  await page.route("**/api/v1/storefront/membership/offers",route=>route.fulfill({json:{items:[]}}));
+  await page.setViewportSize({width:320,height:700});
+  await page.goto("/account");
+  const card=page.locator(".shop-member");
+  await expect(card.locator("h2")).toHaveText("Hội viên Kim cương");
+  await expect(card).toContainText("Bạn đang ở hạng cao nhất");
+  await expect(card).not.toContainText("Còn ");
+  await expect(card.locator("#member-spend")).toHaveJSProperty("position",1);
+  await expect(card.locator("#member-orders")).toHaveJSProperty("position",1);
+  await card.getByRole("link",{name:"Ưu đãi của tôi"}).click();
+  await expect(page.getByRole("heading",{name:"Ưu đãi hạng Kim cương"})).toBeInViewport();
+  await expect(page.getByText("Hiện chưa có voucher riêng cho hạng của bạn.")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test("home highlights live Flash Sale separately from direct product discounts",async({page})=>{
   await mockApi(page);
   const sale={...product,price:120000,original_price:150000,makm:"SALE20",flash_rate:20,flash_sold:8,

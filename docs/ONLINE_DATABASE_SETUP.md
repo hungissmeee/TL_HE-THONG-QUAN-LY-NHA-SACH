@@ -2,7 +2,7 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
-Nếu đang dùng BookHub, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
+Nếu đã cập nhật đến PR #17, chạy [bản nâng cấp nhãn và hội viên](../BookHub-NhanVaHoiVien.sql) theo [hướng dẫn nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Với bản cũ hơn, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
 
 ## Nâng cấp thanh toán hóa đơn tại quầy
 
@@ -57,7 +57,7 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 ## Kiểm tra sau khi cài
 
-1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 59 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
+1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 60 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
 2. [Cấu hình ứng dụng](../README.md#6-cấu-hình-môi-trường) trong `.env`. Dùng `bookhub_online_api` thuộc `rl_OnlineStoreApi` cho Shop. Tài khoản `admin` thuộc `db_owner`. Không cấp quyền này cho Shop.
 3. [Cấu hình GHN](GHN_SETUP.md), chạy `python -m backend.check_ghn`, rồi chạy `.\start.ps1`. Trên máy thử nghiệm, dùng GHN staging, VNPay sandbox và tắt gửi thư thật. Kiểm tra một giỏ có hàng, địa chỉ hai cấp và báo giá trước khi đặt.
 
@@ -113,7 +113,7 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 
 ### Kết quả trên bản cài mới
 
-Bản cài trên SQL Server 2022 có 59 bảng, 59 khóa chính và 81 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 10 chỉ mục duy nhất trên toàn bảng và 17 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
+Bản cài trên SQL Server 2022 có 60 bảng, 60 khóa chính và 83 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 10 chỉ mục duy nhất trên toàn bảng và 19 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
 
 | Quan hệ | Quy tắc áp dụng |
 | --- | --- |
@@ -141,6 +141,7 @@ Các dòng giữ hàng cùng đơn có thể khác trạng thái. Giá, VAT, gi�
 | `DIA_CHI_KHACH_HANG`, `DON_HANG_ONLINE` | Mỗi dòng giữ một `MAPX`. Tỉnh và tên địa giới được tra qua khóa ngoại. Xóa địa chỉ trong sổ không làm mất địa chỉ giao hàng của đơn. Nếu quản trị viên sửa danh mục trực tiếp, tên hiển thị trên đơn cũ cũng thay đổi. |
 | `CHI_TIET_DON_HANG_ONLINE`, `GIU_HANG_DON_HANG` | Mỗi cặp (đơn, sản phẩm) có một số lượng. BookHub giữ đủ dòng và xuất đủ đơn. Khóa ngoại ghép ngăn giữ sản phẩm ngoài đơn. Nếu sau này giao một phần, cần ghi từng lần phân bổ và kiểm tra tổng. |
 | `NHOM_SAN_PHAM`, `THANH_VIEN_NHOM` | Tên và mô tả chung thuộc nhóm. Khóa chính `MASP` ở bảng thành viên bảo đảm một sản phẩm có tối đa một nhóm. Mỗi vị trí trong một nhóm là duy nhất. |
+| `NHAN_SAN_PHAM_SHOP` | Mỗi dòng thuộc một sản phẩm lẻ hoặc một nhóm. Hai chỉ mục duy nhất có điều kiện ngăn lưu trùng. Mỗi nhãn có thể theo số liệu tự động, luôn hiện hoặc luôn ẩn. |
 | `SAN_PHAM`, `SACH`, `SAN_PHAM_KHAC`, `ANH_SAN_PHAM` | Mã sản phẩm xác định thuộc tính chung. Hai bảng con loại trừ nhau. Từng ảnh có khóa riêng. Dữ liệu mẫu để trống mô tả, Shop ghép từ danh mục khi đọc và ưu tiên nội dung biên tập. |
 | `TAC_GIA`, `THE_LOAI`, `DANH_MUC_SACH`, `THUOC_TG`, `THUOC_TL`, `THUOC_DMS`, `NHA_XUAT_BAN`, `THUONG_HIEU` | Dùng ba bảng liên kết riêng cho các quan hệ nhiều-nhiều. Giữ mã nhà xuất bản trên sách và mã thương hiệu trên sản phẩm khác. Tên trùng nhau chưa đủ để gộp hai tác giả. |
 | `NHAN_VIEN`, `CA_LAM_VIEC`, `LAMCA`, `HOA_DON` | Ngày làm và số ca xác định một ca. Giờ mở, đóng có thể khác theo ngày. `vw_ThongTinCaLamViec` tính cả ca qua đêm. Khi hóa đơn có cả nhân viên và ca thì cặp này phải tồn tại trong phân công. |

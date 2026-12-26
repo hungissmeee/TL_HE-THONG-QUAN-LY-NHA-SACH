@@ -130,14 +130,15 @@ function BranchColumn({game, r, side, height, select}: {
       const match = game.rounds[r]?.[index];
       const offset = final && side === "B" ? 1 : 0;
       const books = final ? [match?.books[offset]] : match?.books ?? [undefined,undefined];
+      // Giữ tọa độ gốc cho viewBox, đổi chiều cao sang rem để khớp thẻ sách khi phóng to.
       const rowHeight = height/perSide;
       const middle = rowHeight/2;
       // Ở hai mép, chừa khoảng cách giữa các cặp rộng hơn khoảng cách giữa hai sách cùng cặp.
       const offsetY = r === 0 ? 47 : rowHeight/4;
       const centers = books.length === 1 ? [middle] : [middle-offsetY,middle+offsetY];
-      return <div className="poll-node" key={index} style={{height:rowHeight}}>
+      return <div className="poll-node" key={index} style={{height:rowHeight/16+"rem"}}>
         <Paths books={books} winner={match?.winner} height={rowHeight} centers={centers}/>
-        {books.map((book,j) => <div className="poll-slot" key={j} style={{top:centers[j]}}>
+        {books.map((book,j) => <div className="poll-slot" key={j} style={{top:centers[j]/rowHeight*100+"%"}}>
           <Leaf book={book} match={match} name={name}
             select={() => select(r+1,index+1)}/>
         </div>)}
@@ -168,7 +169,7 @@ function Bracket({game, select, champion}: {game: Game; select: SelectMatch; cha
             r={Math.min(col,columns-1-col)} side={col<depth ? "A" : "B"} height={height}/>;
           return <div className="poll-column podium" key={col}>
             <strong><Trophy size={15}/> Quán quân</strong>
-            <div className="poll-node" style={{height}}>
+            <div className="poll-node" style={{height:height/16+"rem"}}>
               <button disabled={!game.rounds[depth-1]} onClick={() => select(depth,1)}
                 aria-label={champion ? "Quán quân · " + champion.name : "Xem chung kết"}>
                 {champion ? <><Cover book={champion}/><b>{champion.name}</b></>

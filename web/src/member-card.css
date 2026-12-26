@@ -64,3 +64,9 @@
   .member-offer { grid-template-columns:auto minmax(0,1fr); gap:8px; padding:12px }
   .member-offer button { grid-column:2; justify-self:start; max-width:100% }
 }
+@media(max-width:440px) {
+  .shop-member header { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 8px }
+  .shop-member header > div { display:contents }
+  .shop-member header a { grid-area:1/2 }
+  .shop-member header h2,.shop-member header p { grid-column:1/-1; margin:0 }
+}

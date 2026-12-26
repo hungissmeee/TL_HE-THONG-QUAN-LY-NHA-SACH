@@ -2,9 +2,9 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
-**[Nhãn Xu hướng và Bán chạy](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** — Quản lý chọn Xu hướng tại **Sản phẩm → Xu hướng**. Với hệ thống đã có Flash Sale và nhóm sản phẩm, hai nhãn không yêu cầu thay đổi CSDL. Khi triển khai, giữ lại `runtime/shop/` trên máy chủ.
+**[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
-**Nâng cấp từ bản BookHub Online đã hợp nhất thanh toán** — Xem [hướng dẫn cập nhật, xử lý hàng tồn, giảm theo % và tạo Flash Sale](docs/FLASH_SALE.md). Chạy `BookHub-FlashSale.sql` rồi `database/sql_objects.sql` trước khi triển khai phiên bản mới.
+**Nâng cấp từ PR #17** — Sao lưu CSDL rồi chạy [BookHub-NhanVaHoiVien.sql](BookHub-NhanVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 ## 1. Thành phần hệ thống
 
@@ -42,7 +42,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Trên Shop, mở **Bộ lọc** để chọn danh mục sách, nhà xuất bản hoặc thương hiệu. Có thể kết hợp với giá sau giảm, Flash Sale, hàng còn bán, tác giả, thể loại và năm xuất bản.
 - Trên Shop, chọn khoảng giá nhanh hoặc nhập giá tùy ý. **Đang giảm giá** bao gồm cả Flash Sale và ưu đãi theo % trên sản phẩm trước voucher. Có thể chọn ngưỡng giảm từ 10%, 20%, 30%, 50% hoặc sắp xếp **Giảm nhiều nhất**. Với sách, nhập năm rồi chọn **Từ năm này trở đi**. Với sản phẩm khác, có thể lọc **Xuất xứ thương hiệu**. Bấm dấu × trên từng điều kiện để gỡ riêng. Đường dẫn giữ các bộ lọc đã áp dụng và cách sắp xếp khi tải lại.
 - Trong Admin, dùng bộ lọc danh mục, nhà xuất bản và thương hiệu ở **Sản phẩm** và khi chọn mặt hàng trong **Khuyến mãi**. Chọn thương hiệu sẽ xóa các điều kiện riêng của sách và ngược lại. **Xóa bộ lọc** giữ nguyên các mặt hàng đã đánh dấu.
-- Xem điểm, hạng Đồng, Bạc, Vàng và tiến độ lên hạng tại **Tài khoản**. Chọn voucher theo hạng khi mua hàng.
+- Xem số đơn, chi tiêu trong năm và ưu đãi tại **Tài khoản**. Bốn hạng [hội viên](docs/FLASH_SALE.md#hạng-và-ưu-đãi-hội-viên) gồm Đồng, Bạc, Vàng và Kim cương.
 - Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
 - Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. Mặc định Shop lấy phí từ GHN. Trên staging, Admin có thể [bật giao nội bộ đồng giá](docs/GHN_SETUP.md#thử-giao-hàng-nội-bộ). Cần có báo giá hợp lệ trước khi đặt hàng.
@@ -75,7 +75,9 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
+**Đã có dữ liệu** — Nếu đã cập nhật đến PR #17, chỉ cần chạy [bản nâng cấp nhãn và hội viên](BookHub-NhanVaHoiVien.sql). Với bản cũ hơn, kiểm tra các bước dưới đây và [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+
+[Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 
 Chạy [nâng cấp bình chọn sách](docs/BOOK_VOTE.md#cài-đặt) để bổ sung `VONG_BINH_CHON`, `CACH_DONG` và các thủ tục mới, kể cả khi đã có lịch sử bình chọn.
 

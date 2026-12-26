@@ -15,7 +15,7 @@ Cả 30 mẫu đều mở ở chế độ **Biểu đồ**. Chọn **Bộ lọc*
 
 **Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc, kể cả khi chỉ vẽ một phần các nhóm. Biểu đồ thời gian hiển thị lần lượt 30, 60 hoặc 90 kỳ gần nhất có dữ liệu. Chênh lệch so sánh hai kỳ có dữ liệu gần nhất, dùng mức chênh tuyệt đối nếu kỳ trước bằng 0 hoặc âm. Nhóm xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
 
-Hóa đơn hủy và dòng số dư đầu kỳ vẫn tra cứu được trong bảng. Biểu đồ loại chúng khỏi doanh số và phát sinh kho. Khi thiếu giá vốn, hệ thống cảnh báo và ẩn lựa chọn tổng giá vốn, lợi nhuận chưa xác định. Xem [quy tắc tính tuổi tồn, điểm hội viên và giá Flash Sale](FLASH_SALE.md).
+Hóa đơn hủy và dòng số dư đầu kỳ vẫn tra cứu được trong bảng. Biểu đồ loại chúng khỏi doanh số và phát sinh kho. Khi thiếu giá vốn, hệ thống cảnh báo và ẩn lựa chọn tổng giá vốn, lợi nhuận chưa xác định. Xem [quy tắc tính tuổi tồn, hạng hội viên và giá Flash Sale](FLASH_SALE.md).
 
 Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tham khảo [Shopify Analytics](https://help.shopify.com/en/manual/reports-and-analytics/shopify-reports/overview-dashboard) và [WooCommerce Analytics](https://woocommerce.com/document/woocommerce-analytics/). Quy tắc tính số liệu vẫn theo báo cáo của nhà sách.
 
@@ -48,7 +48,7 @@ Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân 
 | Đơn hủy và hoàn tiền | Chọn theo mốc hủy trong lịch sử đơn. Hiển thị tình trạng nhập lại và số tiền chờ hoàn hoặc đã hoàn toàn đơn đến thời điểm xem. Đơn hủy chưa giao không phát sinh doanh số. |
 | Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Trạng thái theo tiến độ hiện tại của đơn hoặc quyết định từ chối từng phiếu. |
 | Tuổi tồn kho | Ước tính theo nhập trước, xuất trước. Lọc từ 1 năm, 2 năm hoặc xem cả hàng thiếu lịch sử nhập. |
-| Hội viên Shop | Lọc theo mã, tên và hạng tài khoản đang hoạt động. Điểm tính từ chi tiêu hợp lệ tới hiện tại. |
+| Hội viên Shop | Lọc theo mã, tên và hạng tài khoản đang hoạt động. Xem số đơn, chi tiêu hợp lệ trong năm, số đơn và số tiền còn thiếu để lên hạng tiếp theo. |
 | Giảm theo % và Flash Sale | Theo ngày giao thành công. Hiển thị hình thức, mã sản phẩm, số tiền giảm trên sản phẩm và phần voucher phân bổ trên dòng hàng. Với chương trình giảm theo %, tỷ lệ được tính từ tiền giảm và tiền theo giá gốc trước voucher. |
 | Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một voucher do khách chọn. Tiền hàng đã trừ ưu đãi sản phẩm. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
 

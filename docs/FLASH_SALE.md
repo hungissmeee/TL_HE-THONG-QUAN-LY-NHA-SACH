@@ -2,28 +2,29 @@
 
 ## Cập nhật hệ thống
 
-Áp dụng cho BookHub Online từ bản `34cd953` đã hợp nhất thanh toán Shop và tại quầy. Sao lưu cơ sở dữ liệu, tạm ngừng ghi đơn rồi chạy lần lượt trong SSMS bằng tài khoản quản trị SQL Server.
+**Từ bản PR #17** đã có Flash Sale, nhóm sản phẩm và báo cáo giao hàng, thực hiện các bước sau.
 
-1. Chạy [BookHub-FlashSale.sql](../BookHub-FlashSale.sql) để thêm cột, khóa ngoại, chỉ mục và điều kiện hợp lệ. Mặc định hàng cũ chưa gắn mã, voucher cũ giữ phạm vi khách hàng hiện có.
-2. Chạy toàn bộ [database/sql_objects.sql](../database/sql_objects.sql) cùng phiên bản để cập nhật view, thủ tục và phân quyền.
-3. Triển khai lại FastAPI, bản build Admin và Shop cùng phiên bản. Kiểm tra trên dữ liệu thử trước khi mở bán.
+1. Tạm dừng API, sao lưu CSDL và giữ bản sao thư mục `runtime/shop/` để đối chiếu các lựa chọn cũ.
+2. Trong SSMS, chọn `CSDLQLNHASACH` bằng tài khoản quản trị và chạy toàn bộ [BookHub-NhanVaHoiVien.sql](../BookHub-NhanVaHoiVien.sql). Tệp tạo bảng ngoại lệ, bổ sung phạm vi hạng voucher và cập nhật các view, thủ tục cùng phân quyền liên quan. Có thể chạy lại mà vẫn giữ các ngoại lệ.
+3. Triển khai cùng phiên bản FastAPI, Admin và Shop. Kiểm tra **Nhãn Shop**, thẻ hội viên và một voucher giới hạn hạng trước khi mở bán.
 
-Khi cài mới, chỉ dùng `database/script.sql` rồi `database/sql_objects.sql` theo README. Không chạy script cài mới trên cơ sở dữ liệu đang dùng.
+Bản mới đọc trực tiếp chứng từ trong SQL Server. Danh sách chọn tay trong `trending.json` và số bán cũ trong `counter.json` không được nhập tự động. Nếu muốn giữ một lựa chọn cũ, đặt ngoại lệ trong **Nhãn Shop**.
+
+**Bản cũ hơn** cần có [nhóm sản phẩm](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) với cột `THANH_VIEN_NHOM.LA_DAI_DIEN`, [Flash Sale](../BookHub-FlashSale.sql) với cột `CHUONG_TRINH_KM.HANG_TOI_THIEU` và view báo cáo `vw_DonGiaoBaoCao`. Hoàn tất các bước nâng cấp còn thiếu đến bản PR #17 trước khi chạy tệp trên.
+
+**Cài mới** chỉ dùng `database/script.sql` rồi `database/sql_objects.sql` theo README. Không chạy script cài mới trên cơ sở dữ liệu đang dùng.
 
 ## Nhãn sản phẩm trên Shop
 
-Với hệ thống đã có Flash Sale và nhóm sản phẩm, phần nhãn chỉ cần cập nhật API và hai giao diện. Không cần chạy thêm SQL.
+Vào **Admin → Quản lý kho → Sản phẩm → Nhãn Shop** bằng tài khoản Quản lý hoặc Admin. Chọn một trong hai thẻ để xem số liệu theo thứ tự hệ thống tự xét.
 
-- **Xu hướng** do Quản lý hoặc admin chọn ở **Quản lý kho → Sản phẩm → Xu hướng**. Danh sách mặc định xếp năm mới nhất trước. Sách dùng năm xuất bản đã nhập. Sản phẩm khác dùng phần năm của ngày sản xuất. Mục thiếu năm nằm cuối danh sách dù sắp xếp theo chiều nào.
-- Tích sản phẩm rồi bấm **Lưu thay đổi**. Để gỡ nhãn, mở **Đã chọn**, bỏ tích và lưu. Lựa chọn giữ nguyên qua các lần sửa giá, thay năm hoặc khởi động lại. Sản phẩm bị ẩn không hiển thị trên Shop. Một nhóm nhận nhãn khi có ít nhất một phiên bản đang hiển thị được chọn.
-- **Bán chạy** tự động dành cho tối đa 10 sản phẩm bán nhiều nhất trong 30 ngày gần đây, tối thiểu 5 đơn vị. Mỗi nhóm tính một vị trí theo tổng lượng bán của các phiên bản đang hiển thị. Đơn online cần giao thành công và đã thu tiền, loại đơn đã trả hoặc hoàn tiền. Hóa đơn tại quầy cần còn hiệu lực và được trừ số lượng trả lấy tiền.
-- Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Thứ tự mặc định đưa Flash Sale còn hiệu lực lên trước khi phân trang. Nếu khách chọn sắp xếp theo giá, tên hoặc mức giảm, Shop giữ lựa chọn đó.
+- **Xu hướng** xếp lần nhập gần nhất lên trước. Phiếu nhập còn hiệu lực có số lượng dương trong 30 ngày qua được tính, kể cả nhập bổ sung.
+- **Phổ biến** xếp theo số lượng bán ròng trong 30 ngày qua. Tối đa 10 sản phẩm đứng đầu, mỗi sản phẩm bán ít nhất 5 đơn vị, được tự động gắn nhãn. Shop tính đơn đã giao và thu tiền, loại đơn đã trả hoặc hoàn tiền. Tại quầy chỉ tính hóa đơn còn hiệu lực và trừ số lượng trả lấy tiền.
+- Mỗi nhóm chiếm một vị trí. Hệ thống lấy ngày nhập gần nhất và cộng số bán của các phiên bản đang hiển thị. Ngoại lệ của sản phẩm lẻ tạm ngừng hiệu lực khi sản phẩm vào nhóm.
 
-### Lưu dữ liệu trên máy chủ
+Tìm theo tên hoặc mã, lọc **Đang hiện** hoặc **Ngoại lệ**. Chọn **Luôn hiện**, **Luôn ẩn** hoặc **Tự động** độc lập cho từng nhãn rồi bấm **Lưu thay đổi**. Ngoại lệ áp dụng sau khi xếp hạng. Đặt cả hai nhãn về **Tự động** để xóa ngoại lệ.
 
-Giữ thư mục riêng `runtime/shop/` của backend khi cập nhật mã. Sao lưu `trending.json` cùng cấu hình nhà sách. Tệp này lưu danh sách mã đã chọn và phiên bản để tránh ghi đè khi hai quản lý cùng sửa. Các tiến trình API của cùng một nhà sách phải dùng chung thư mục có quyền đọc và ghi. Không đưa thư mục này vào phần tệp công khai của web.
-
-Tài khoản Shop không có quyền đọc hóa đơn tại quầy. Backend dùng phiên nhân viên có quyền để cập nhật `counter.json` khi mở hoặc làm mới **Tổng quan → Sắp hết**, khi lập, hủy hóa đơn, nhận kết quả thanh toán tại quầy và xử lý đổi trả. Tệp chỉ lưu thời điểm, mã sản phẩm và số lượng. Sau lần cài đầu hoặc khôi phục dữ liệu, quản lý mở **Tổng quan** để đồng bộ số bán tại quầy. Khi chưa có bộ đệm, nhãn Bán chạy chỉ tính các đơn online. Số liệu quá 30 ngày tự hết hiệu lực.
+Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Mặc định Shop xếp Flash Sale còn hiệu lực lên trước khi phân trang. Khi khách chọn cách sắp xếp khác, Shop giữ lựa chọn đó.
 
 ## Chọn cách giảm giá sản phẩm
 
@@ -56,8 +57,17 @@ Hệ thống ước tính lô còn lại theo nguyên tắc nhập trước, xu�
 
 ## Hạng và ưu đãi hội viên
 
-Mỗi tài khoản Shop hoạt động có một thẻ tại **Tài khoản**. Điểm bằng phần nguyên của tổng tiền hàng hợp lệ chia 10.000. Tiền hàng tính sau hai lớp ưu đãi, loại phí giao, đơn chưa thu tiền, chưa giao hoặc đã kiểm nhận trả. Điểm được tính lại từ chứng từ, dùng để xét hạng. Hạng Đồng từ 0 điểm, Bạc từ 100 điểm và Vàng từ 300 điểm.
+Mở **Tài khoản** để xem số đơn, tiền hàng, hai thanh tiến độ và ưu đãi của hạng hiện tại. Hệ thống xét **đồng thời cả hai mốc** từ ngày 01/01 đến 31/12 theo giờ Việt Nam và tính lại từ đầu vào năm mới.
 
-Trong các loại voucher riêng của Shop, đặt **Hạng hội viên tối thiểu** để giới hạn người dùng. Máy chủ kiểm tra hạng tài khoản khi xem ưu đãi, báo giá và tạo đơn. Khách vãng lai vẫn được giá Flash Sale và có thể dùng voucher không giới hạn hội viên.
+| Hạng | Số đơn tối thiểu | Chi tiêu tối thiểu |
+| --- | ---: | ---: |
+| Đồng | 0 | 0 đ |
+| Bạc | 5 | 1.000.000 đ |
+| Vàng | 15 | 3.000.000 đ |
+| Kim cương | 75 | 15.000.000 đ |
+
+Ngày giao thành công quyết định năm ghi nhận đơn Shop đã thu tiền. Chi tiêu là tiền hàng sau giảm, không gồm phí giao. Hệ thống loại đơn đã kiểm nhận trả hoặc có hoàn tiền. Ví dụ, 15 đơn với 2.900.000 đ vẫn ở hạng Bạc và còn thiếu 100.000 đ để lên Vàng.
+
+Quản lý có thể [chọn nhiều hạng cho từng voucher Shop](VOUCHERS.md#chọn-hạng-hội-viên). Máy chủ kiểm tra hạng khi xem ưu đãi, nhập mã, báo giá và tạo đơn.
 
 **Trung tâm báo cáo → Shop và tại quầy → Hội viên Shop** cho phép tìm theo mã, họ tên và hạng. Mở **Biểu đồ** để chọn cách nhóm, chỉ tiêu và số nhóm hiển thị. Dữ liệu bao gồm toàn bộ kết quả đã áp dụng bộ lọc, kể cả các trang chưa mở. Tệp Excel giữ đủ các dòng của bảng.

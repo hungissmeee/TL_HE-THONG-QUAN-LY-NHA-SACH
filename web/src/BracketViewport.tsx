@@ -127,7 +127,7 @@ export function BracketViewport({columns, children}: {columns: number; children:
         if (moved.current && e.detail > 0) { e.preventDefault(); e.stopPropagation(); }
       }}>
       <div className="poll-surface" style={{width:size.width * scale, height:size.height * scale}}>
-        <div className="poll-grid" ref={grid} style={{gridAutoColumns:columns <= 5 ? 200 : columns === 7 ? 156 : 144,
+        <div className="poll-grid" ref={grid} style={{gridAutoColumns:(columns <= 5 ? 200 : columns === 7 ? 156 : 144)/16+"rem",
           transform:"scale(" + scale + ")"}}>
           {children}
         </div>
