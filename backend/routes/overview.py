@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from backend.online_time import as_utc
+from backend.shop_highlights import refresh_counter
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
@@ -101,6 +102,8 @@ def stock_overview(
             ORDER BY P.AVAILABLE, dbo.fn_KhoaSapXepTuNhien(P.TENSP) COLLATE Vietnamese_CI_AS, P.MASP;
         """, LOW_STOCK, group, offset, limit)
         rows = cursor.fetchall()
+        if offset == 0 and group == "low":
+            refresh_counter(context)
         return {
             "low": rows[0][0], "out": rows[0][1], "threshold": LOW_STOCK,
             "items": [{"code": code, "name": name, "unit": unit,

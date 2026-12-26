@@ -3,13 +3,14 @@ import { Description, descriptionExcerpt } from "./Description";
 import { ProductRecovery, productFileKey, startProduct, useProductDraft, type Parked, type ProductDraft } from "./ProductRecovery";
 import { DescriptionEditor } from "./DescriptionEditor";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from "react";
-import { AlertCircle, FileClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, FileClock, LoaderCircle, Pencil, Plus, RefreshCw, Search, Trash2, TrendingUp, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { imageSource, useProductImageRevision } from "./productImages";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
 import { ProductCodeField } from "./ProductCodeField";
+import { ShopTrends } from "./ShopTrends";
 import { JoinScanner } from "./ScanLink";
 
 type CatalogKey = "authors" | "genres" | "publishers" | "brands" | "book_categories";
@@ -601,7 +602,10 @@ function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
   </Modal>;
 }
 
-export function ProductsPage({ initialCode, username }: { initialCode?: string; username:string }) {
+export function ProductsPage({ initialCode, username, canManageTrends }: {
+  initialCode?: string; username:string; canManageTrends:boolean;
+}) {
+  const [showTrends,setShowTrends]=useState(false);
   const [items,setItems]=useState<Product[]>([]);const [permissions,setPermissions]=useState<ProductPermissions>({can_add:false,can_edit:false,can_delete:false,can_edit_sale_price:false});
   const [keyword,setKeyword]=usePersistentState("bookhub.pageState.products.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.products.query","");const [loading,setLoading]=useState(true);const [error,setError]=useState("");
   const [draft,setDraft]=useState<ProductDraft|null>(null);
@@ -689,6 +693,12 @@ export function ProductsPage({ initialCode, username }: { initialCode?: string; 
   return <section className="business-page">
     <div className="business-toolbar"><p className="business-description">Tra cứu, thêm mới, xem chi tiết và chỉnh sửa sách hoặc sản phẩm khác.</p><div className="toolbar-actions">
       {permissions.can_add&&<button className="primary-button action-button" disabled={busy} onClick={()=>void openForm()}><Plus size={16}/>Thêm sản phẩm</button>}
+      {canManageTrends && permissions.can_edit && <button className="secondary-button action-button"
+        onClick={()=>{setNotice("");setShowTrends(true);}}><TrendingUp size={17}/>Xu hướng</button>}
+      {showTrends && <ShopTrends close={()=>setShowTrends(false)} saved={count=>{
+        setShowTrends(false);
+        setNotice(count ? "Đã chọn "+count+" sản phẩm cho mục Xu hướng trên Shop." : "Đã gỡ tất cả sản phẩm khỏi mục Xu hướng.");
+      }}/>}
       {(permissions.can_add||permissions.can_edit)&&<>
         <button className="secondary-button action-button" disabled={busy} onClick={()=>{setNotice("");setRecovering(true);}}><FileClock size={16}/>Bản nháp</button>
         <JoinScanner scope="products"/>

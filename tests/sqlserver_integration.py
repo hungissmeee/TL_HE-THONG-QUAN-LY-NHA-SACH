@@ -95,6 +95,11 @@ def execute_file(connection, relative_path: str, replacements: dict[str, str] | 
 class BookHubSqlServerIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        directory = Path(cls.enterClassContext(TemporaryDirectory()))
+        cls.enterClassContext(patch("backend.shop_highlights.DIRECTORY", directory))
         # The fixtures use EXECUTE AS and SET NOEXEC. Some unixODBC versions
         # retain those settings across pooled connections, including role switches.
         cls.addClassCleanup(setattr, pyodbc, "pooling", pyodbc.pooling)
@@ -974,9 +979,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
-    def test_shop_highlights_follow_first_publication_and_recent_net_sales(self):
+    def test_shop_highlights_follow_staff_selection_and_recent_net_sales(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import Mock, patch
+        from backend import shop_highlights as labels
         from backend.storefront_catalog import get_product, list_products
-        from scripts.export_shop_highlights_upgrade import upgrade_sql
+
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(labels, "DIRECTORY", directory))
 
         with connect("CSDLQLNHASACH", autocommit=False) as db:
             execute_batches(db, """
@@ -988,11 +998,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                        ('TAG-B',N'Bút B',N'Cây',10000,0,100,1,DATEADD(DAY,-45,@Now),'TAG-F'),
                        ('TAG-C',N'Bút C',N'Cây',12000,0,100,0,NULL,NULL),
                        ('TAG-D',N'Bút D',N'Cây',9000,0,100,1,DATEADD(DAY,-50,@Now),NULL);
-                UPDATE dbo.RA_MAT_SHOP SET NGAY_UTC=DATEADD(DAY,-31,@Now) WHERE MASP='TAG-A';
-                UPDATE dbo.RA_MAT_SHOP SET NGAY_UTC=NULL WHERE MASP='TAG-D';
-                UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP IN ('TAG-A','TAG-D');
-                UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=1,NGAY_CAP_NHAT_WEB=@Now
-                  WHERE MASP IN ('TAG-A','TAG-C','TAG-D');
+                UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=1,NGAY_CAP_NHAT_WEB=@Now WHERE MASP='TAG-C';
+                INSERT dbo.NHA_XUAT_BAN(MANXB,TENNXB) VALUES ('TAG-NXB',N'Nhà xuất bản thử nhãn');
+                INSERT dbo.SACH(MASP,MANXB,NAMXB) VALUES ('TAG-A','TAG-NXB',2025);
+                INSERT dbo.THUONG_HIEU(MATH,TENTH) VALUES ('TAG-TH',N'Bút thử nhãn');
+                INSERT dbo.SAN_PHAM_KHAC(MASP,MATH,NGAYSX)
+                    VALUES ('TAG-B','TAG-TH','20240101'),('TAG-C','TAG-TH','20260101'),('TAG-D','TAG-TH',NULL);
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES
                     ('TAG-HD',DATEADD(DAY,-29,@VN),500000,1),
                     ('TAG-HUY',DATEADD(DAY,-1,@VN),500000,0),
@@ -1009,7 +1020,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 DECLARE @id int=SCOPE_IDENTITY();
                 INSERT dbo.THANH_VIEN_NHOM(MANHOM,MASP,THUTU) VALUES (@id,'TAG-B',1),(@id,'TAG-C',2);
             """, "Tạo sản phẩm, hóa đơn và nhóm thử nhãn")
-            execute_batches(db, upgrade_sql(), "Chạy lại cập nhật nhãn Shop")
+            staff = Mock(principal={"permissions": ["products", "returns"]})
+            staff.db.get_connection.return_value = db
+            labels.refresh_counter(staff)
+            catalog = labels.catalog(db)
+            self.assertEqual(catalog["codes"], [])
+            self.assertEqual([(p["code"], p["year"]) for p in catalog["items"] if p["code"].startswith("TAG-")],
+                             [("TAG-C", 2026), ("TAG-A", 2025), ("TAG-B", 2024), ("TAG-D", None)])
+            # An older product is chosen explicitly, newer dates never enable the tag.
+            saved = labels.save(db, labels.Selection(revision=catalog["revision"], codes=["TAG-B"]))
             c = db.cursor()
             c.execute("EXECUTE AS USER=N'bookhub_online_api'")
 
@@ -1025,8 +1044,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(codes(best_seller=True), ["TAG-B"])
             self.assertTrue(get_product(c, "TAG-C")["best_seller"])
             self.assertFalse(get_product(c, "TAG-D")["trending"])
+            self.assertFalse(get_product(c, "TAG-A")["trending"])
+            self.assertTrue(get_product(c, "TAG-B")["trending"])
             c.execute("REVERT;")
             c.close()
+            labels.save(db, labels.Selection(revision=saved["revision"], codes=[]))
             execute_batches(db, """
                 EXEC dbo.sp_LuuDiaGioi 'staging',9401,9402,N'Tỉnh thử',N'Phường thử';
                 INSERT dbo.DON_HANG_ONLINE
@@ -1040,6 +1062,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'TAG-%';
             """, "Tạo đơn giao và thanh toán thử nhãn")
             c = db.cursor()
+            self.assertEqual(codes(trending=True), [])
             self.assertTrue(get_product(c, "TAG-A")["best_seller"])
             c.execute("INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('TAG-PAID','admin')")
             self.assertFalse(get_product(c, "TAG-A")["best_seller"])
@@ -1051,6 +1074,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
                 SELECT 'TAG-HD',MASP,1000,6,0,0 FROM dbo.SAN_PHAM WHERE MASP LIKE 'TOP%';
             """, "Tạo mười sản phẩm bán nhiều hơn")
+            labels.refresh_counter(staff)
             c = db.cursor()
             self.assertEqual(codes(best_seller=True), [])
             db.rollback()
@@ -1499,7 +1523,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 60)
+            self.assertEqual(len(tables), 59)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())

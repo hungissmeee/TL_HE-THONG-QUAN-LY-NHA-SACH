@@ -230,3 +230,6 @@ __marimo__/
 # BookHub runtime data
 logs/
 backups/
+
+# Cấu hình và số liệu Shop do backend lưu cục bộ
+/runtime/shop/

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page, service_error
+from backend.shop_highlights import refresh_counter
 from core.doi_tra.repository import ReturnRepository
 from core.doi_tra.service import ReturnService
 
@@ -225,6 +226,7 @@ def create_return(
             is_admin=is_admin,
             confirmed_restore_codes=sorted(required_codes),
         )
+        refresh_counter(context)
         return {
             "created": True,
             "mapdt": result["return_code"],
@@ -272,6 +274,7 @@ def delete_return(
         raise HTTPException(status_code=403, detail="Chỉ Admin được xóa phiếu đổi trả.")
     try:
         _service(context).delete_return(return_code, username, is_admin=True)
+        refresh_counter(context)
         return {"deleted": True, "mapdt": return_code}
     except Exception as exc:
         logger.exception("Không thể xóa phiếu đổi trả %s", return_code)

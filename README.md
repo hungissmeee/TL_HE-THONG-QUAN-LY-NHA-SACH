@@ -2,9 +2,9 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
-**Đã có Flash Sale và nhóm sản phẩm** — Trước khi chạy backend mới, [nâng cấp nhãn Shop](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop) một lần bằng `BookHub-NhanSanPham.sql`.
+**[Nhãn Xu hướng và Bán chạy](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** — Quản lý chọn Xu hướng tại **Sản phẩm → Xu hướng**. Với hệ thống đã có Flash Sale và nhóm sản phẩm, hai nhãn không yêu cầu thay đổi CSDL. Khi triển khai, giữ lại `runtime/shop/` trên máy chủ.
 
-**Nâng cấp từ bản BookHub Online đã hợp nhất thanh toán** — Xem [hướng dẫn cập nhật, xử lý hàng tồn, giảm theo % và tạo Flash Sale](docs/FLASH_SALE.md). Chạy `BookHub-FlashSale.sql`, `BookHub-NhanSanPham.sql` rồi `database/sql_objects.sql` trước khi triển khai phiên bản mới.
+**Nâng cấp từ bản BookHub Online đã hợp nhất thanh toán** — Xem [hướng dẫn cập nhật, xử lý hàng tồn, giảm theo % và tạo Flash Sale](docs/FLASH_SALE.md). Chạy `BookHub-FlashSale.sql` rồi `database/sql_objects.sql` trước khi triển khai phiên bản mới.
 
 ## 1. Thành phần hệ thống
 

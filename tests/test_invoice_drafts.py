@@ -27,6 +27,7 @@ class DraftTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(self.app))
         self.service = FakeInvoiceService()
         self.enterContext(patch("backend.routes.invoices._service", return_value=self.service))
+        self.enterContext(patch("backend.routes.invoices.refresh_counter"))
         self.enterContext(patch("backend.app.connect_as_sql_login"))
         self.enterContext(patch("backend.app.read_sql_principal", side_effect=lambda db, name: self.principal(name)))
         self.pc = self.headers("NV1")
