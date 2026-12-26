@@ -4,7 +4,7 @@ import { ModalDialog } from "./ModalDialog";
 import "./voucher-shelf.css";
 
 type Offer = {
-  minimum_tier?:number; code:string; name:string; scope:string; rate:number|string; max_discount:number; end_at:string;
+  member_tiers?:number[]; minimum_tier?:number; code:string; name:string; scope:string; rate:number|string; max_discount:number; end_at:string;
   eligible:boolean; reason:string|null; saving:number|null; minimum_quantity:number; minimum_subtotal:number;
   require_bundle:boolean; products:string[]; item_count:number; per_account_limit:number; account_uses_left?:number|null;
   line_discounts?:Record<string,number>;
@@ -93,7 +93,8 @@ function VoucherTicket({offer,active,busy,money,toggle}:{
         <span className="voucher-stub"><Icon size={32} strokeWidth={1.7}/>{scope}</span>
         <span className="voucher-copy" id={"offer-"+offer.code}>
           <strong>{offer.name}</strong>
-          {!!offer.minimum_tier&&<span>Hội viên từ hạng {["","Đồng","Bạc","Vàng"][offer.minimum_tier]}</span>}
+          {offer.member_tiers?.length ? <span>Hội viên {offer.member_tiers.map(n=>["","Đồng","Bạc","Vàng","Kim cương"][n]).join(", ")}</span>
+            : !!offer.minimum_tier&&<span>Hội viên từ hạng {["","Đồng","Bạc","Vàng","Kim cương"][offer.minimum_tier]}</span>}
           <span>{offer.minimum_subtotal ? "Đơn tối thiểu "+money(offer.minimum_subtotal) : "Không yêu cầu đơn tối thiểu"}</span>
           <b>{offer.code}</b>
           {used>0 && <span className="voucher-usage">

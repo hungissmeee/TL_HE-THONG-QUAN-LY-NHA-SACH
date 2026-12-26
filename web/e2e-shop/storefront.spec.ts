@@ -2688,7 +2688,7 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
   await page.route("**/api/v1/storefront/products/*",route=>route.fulfill({json:{item:{...detail,...sale}}}));
   await page.route("**/api/v1/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
     customer:{customer_code:"KH01",full_name:"Nguyễn An",email:"an@example.com",phone:null,
-      membership:{tier:2,points:120,next_at:300,spend:1200000,orders:3}}}}));
+      membership:{tier:2,year:2026,next_orders:15,next_spend:3000000,spend:1200000,orders:5}}}}));
   await page.setViewportSize({width:375,height:812});
   await page.goto("/");
   await page.getByRole("button",{name:"Bộ lọc"}).click();
@@ -2710,9 +2710,17 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
   await card.click();
   await expect(page.locator(".product-detail-price")).toContainText("120.000");
   await expect(page.locator(".product-detail-info")).toContainText("KHO20");
+  await page.route("**/api/v1/storefront/membership/offers",route=>route.fulfill({json:{items:[
+    {code:"BAC20",name:"Ưu đãi tháng 12",end_at:"2026-12-31T22:00:00",scope:"shop",minimum_subtotal:150000},
+  ]}}));
   await page.goto("/account");
   await expect(page.locator(".shop-member")).toContainText("Hội viên Bạc");
-  await expect(page.locator(".shop-member")).toContainText("Còn 180 điểm");
+  await expect(page.locator(".shop-member")).toContainText("Còn 10 đơn và 1.800.000 đ");
+  await expect(page.locator("#member-orders")).toHaveAttribute("max","15");
+  await expect(page.locator("#member-spend")).toHaveAttribute("value","1200000");
+  await expect(page.getByRole("button",{name:"Sao chép mã BAC20"})).toBeVisible();
+  await page.getByText("Cách tính hạng").click();
+  await expect(page.locator(".shop-member")).toContainText("Kim cương · 75 đơn và 15 triệu đồng");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 

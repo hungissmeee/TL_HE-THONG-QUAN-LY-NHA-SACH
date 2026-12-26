@@ -4033,6 +4033,11 @@ test("online item vouchers combine groups and individual overrides without chang
   await modal.getByLabel("Phạm vi áp dụng").selectOption("shipping");
   await expect(modal.getByLabel("Giảm phí vận chuyển (%)")).toHaveValue("100");
   await modal.getByLabel("Phạm vi áp dụng").selectOption("items");
+  const tiers = modal.getByRole("group",{name:"Hạng hội viên"});
+  await tiers.getByRole("button",{name:"Đồng",exact:true}).click();
+  await tiers.getByRole("button",{name:"Vàng",exact:true}).click();
+  await tiers.getByRole("button",{name:"Kim cương",exact:true}).click();
+  await expect(tiers.getByRole("button",{name:"Bạc",exact:true})).toHaveAttribute("aria-pressed","false");
   await modal.getByLabel("Mã khuyến mãi *").fill("SACH10");
   await modal.getByLabel("Lượt mỗi tài khoản").fill("2");
   await modal.getByLabel("Số lượng tối thiểu").fill("4");
@@ -4067,7 +4072,7 @@ test("online item vouchers combine groups and individual overrides without chang
   expect(await modal.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await modal.getByRole("button",{name:"Tạo khuyến mãi"}).click();
   await expect(page.getByText("Đã tạo chương trình khuyến mãi.")).toBeVisible();
-  expect(saved).toMatchObject({scope:"items",voucher_code:"SACH10",per_account_limit:2,minimum_quantity:4,require_bundle:true,is_public:true,minimum_subtotal:300000,max_discount:60000,usage_limit:100,budget:3000000,discount_rate:"0.00",items:[
+  expect(saved).toMatchObject({scope:"items",member_tiers:[1,3,4],voucher_code:"SACH10",per_account_limit:2,minimum_quantity:4,require_bundle:true,is_public:true,minimum_subtotal:300000,max_discount:60000,usage_limit:100,budget:3000000,discount_rate:"0.00",items:[
     {product_code:"SP1",kind:"percent",value:"10"},{product_code:"SP2",kind:"amount",value:"5000"},
   ]});
 });
@@ -4722,4 +4727,27 @@ test("warehouse staff can edit products without managing Shop labels", async ({ 
   await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
   await expect(page.getByRole("button",{name:"Thêm sản phẩm",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Nhãn Shop",exact:true})).toHaveCount(0);
+});
+
+
+test("promotion list includes stopped campaigns by default and only ended campaigns are red", async ({page}) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/promotions?*", route=>{
+    const all=new URL(route.request().url()).searchParams.get("show_inactive")==="true";
+    const items=["Đang áp dụng","Đã kết thúc","Ngừng áp dụng"].slice(0,all?3:2).map((trangthai,i)=>({
+      makm:"KM0"+i,tenkm:"Sách tháng "+i,tylegiam:20,scope:"shop",is_deleted:i===2,trangthai,
+      ngaybd:"2026-10-01T00:00:00",ngaykt:"2026-12-20T00:00:00",
+    }));
+    return route.fulfill({json:{items,permissions:{can_manage:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
+  const inclusion = page.getByRole("checkbox",{name:/Hiện cả khuyến mãi/});
+  await expect(inclusion).toBeChecked();
+  const badge=(text:string)=>page.locator(".supplier-status").filter({hasText:text});
+  await expect(badge("Đã kết thúc")).toHaveCSS("color","rgb(181, 31, 43)");
+  await expect(badge("Đang áp dụng")).toHaveClass(/supplier-status-active/);
+  await expect(badge("Ngừng áp dụng")).toHaveClass(/supplier-status-inactive/);
+  await inclusion.uncheck();
+  await expect(badge("Ngừng áp dụng")).toHaveCount(0);
 });

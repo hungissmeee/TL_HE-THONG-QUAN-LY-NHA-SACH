@@ -37,5 +37,8 @@
 .shop-brand small { display: block; margin-top: 2px; font-size: 10px; letter-spacing: .5px; color: #897d7e; }
 
 @media screen {
-  :root { font-size: 125%; }
+  :root { font-size: clamp(100%, 1.777778vw, 125%); }
+}
+@media screen and (min-width: 900px) {
+  :where(svg.lucide) { zoom: 1.25; }
 }

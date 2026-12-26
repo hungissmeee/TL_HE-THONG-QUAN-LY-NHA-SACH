@@ -914,12 +914,6 @@ button,input,select,textarea{font-family:inherit}
 .shop-filter-fields input {font:inherit;font-weight:400;min-width:0;width:100%;text-overflow:ellipsis;border-radius:6px;border:1px solid var(--lv-divider);padding:8px;background:white;color:inherit}
 .shop-filter-fields.catalog-price {grid-template-columns:repeat(2,minmax(0,1fr));max-width:430px;margin-top:10px}
 .shop-filter-fields [role=alert] {grid-column:1/-1;color:var(--lv-red)}
-.shop-member {padding:20px;border-radius:12px;display:grid;gap:9px;background:linear-gradient(115deg,#68101c,#a52334);color:white;font-size:14px}
-.shop-member header {display:flex;flex-wrap:wrap;justify-content:space-between;font-size:18px;font-weight:700;gap:8px}
-.shop-member small {color:#ffe8df;font-size:13px;line-height:1.55}
-.shop-member progress {border:none;width:100%;height:7px;border-radius:9px;overflow:hidden;accent-color:#ffcd8f}
-.shop-member progress::-webkit-progress-bar {background:#ffffff38}
-.shop-member progress::-webkit-progress-value {background:#ffcd8f}
 @media(max-width:760px) {
   .shop-filter-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .shop-filter-fields input {font-size:16px}
