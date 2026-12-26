@@ -156,3 +156,9 @@ html:has(.voucher-picker[open]) { overflow:hidden }
   .voucher-meta { gap:6px; font-size:11px }
   .voucher-copy strong { font-size:15px }
 }
+@media(max-width:420px) {
+  .voucher-selection:has(button) > .voucher-check { display:none }
+  .voucher-selection div { line-height:1.3 }
+  .voucher-selection div span { margin-top:4px }
+  .voucher-toggle { text-align:center }
+}

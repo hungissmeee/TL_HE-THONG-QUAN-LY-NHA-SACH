@@ -298,7 +298,8 @@ body{background:#fff;color:var(--shop-ink)}
 @media(max-width:980px){
   .product-options{grid-template-columns:minmax(0,1fr);gap:8px}
   .product-options>span{padding-top:0}
-  .product-variants.product-volumes button{padding-inline:3px}
+  .product-variants.product-volumes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,96px),1fr))}
+  .product-variants.product-volumes button{padding-inline:3px;text-wrap:balance}
   .product-variants{grid-template-columns:repeat(2,minmax(0,1fr));max-height:328px}
   .product-variants button{font-size:12px;padding:6px 9px 6px 6px;gap:6px}
 }
