@@ -4,7 +4,7 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
-**Nâng cấp từ PR #17** — Sao lưu CSDL rồi chạy [BookHub-NhanVaHoiVien.sql](BookHub-NhanVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Nâng cấp từ PR #18 hoặc #19** — Sao lưu CSDL rồi chạy [BookHub-SapXepNhan.sql](BookHub-SapXepNhan.sql) trước khi cập nhật API. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 ## 1. Thành phần hệ thống
 
@@ -75,7 +75,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — Nếu đã cập nhật đến PR #17, chỉ cần chạy [bản nâng cấp nhãn và hội viên](BookHub-NhanVaHoiVien.sql). Với bản cũ hơn, kiểm tra các bước dưới đây và [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Đã có dữ liệu** — Từ PR #18 hoặc #19, chỉ chạy [bản nâng cấp thứ tự nhãn](BookHub-SapXepNhan.sql). Từ PR #17, chỉ chạy [bản nâng cấp nhãn và hội viên](BookHub-NhanVaHoiVien.sql). Với bản cũ hơn, kiểm tra các bước dưới đây và [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 

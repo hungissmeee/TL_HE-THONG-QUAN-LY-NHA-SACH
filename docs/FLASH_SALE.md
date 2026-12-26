@@ -2,10 +2,12 @@
 
 ## Cập nhật hệ thống
 
+**Từ PR #18 hoặc #19** đã có nhãn và hội viên. Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-SapXepNhan.sql](../BookHub-SapXepNhan.sql) trước khi cập nhật API. Tệp chỉ cập nhật `vw_NhanShop` và quyền đọc thứ tự của Shop. Hệ thống giữ nguyên các ngoại lệ. Không cần chạy thêm bản nâng cấp hội viên.
+
 **Từ bản PR #17** đã có Flash Sale, nhóm sản phẩm và báo cáo giao hàng, thực hiện các bước sau.
 
 1. Tạm dừng API, sao lưu CSDL và giữ bản sao thư mục `runtime/shop/` để đối chiếu các lựa chọn cũ.
-2. Trong SSMS, chọn `CSDLQLNHASACH` bằng tài khoản quản trị và chạy toàn bộ [BookHub-NhanVaHoiVien.sql](../BookHub-NhanVaHoiVien.sql). Tệp tạo bảng ngoại lệ, bổ sung phạm vi hạng voucher và cập nhật các view, thủ tục cùng phân quyền liên quan. Có thể chạy lại mà vẫn giữ các ngoại lệ.
+2. Trong SSMS, chọn `CSDLQLNHASACH` bằng tài khoản quản trị và chạy toàn bộ [BookHub-NhanVaHoiVien.sql](../BookHub-NhanVaHoiVien.sql). Tệp tạo bảng ngoại lệ, bổ sung phạm vi hạng voucher và cập nhật các view, thủ tục cùng phân quyền liên quan. Bản này đã bao gồm thứ tự nhãn mới. Có thể chạy lại mà vẫn giữ các ngoại lệ.
 3. Triển khai cùng phiên bản FastAPI, Admin và Shop. Kiểm tra **Nhãn Shop**, thẻ hội viên và một voucher giới hạn hạng trước khi mở bán.
 
 Bản mới đọc trực tiếp chứng từ trong SQL Server. Danh sách chọn tay trong `trending.json` và số bán cũ trong `counter.json` không được nhập tự động. Nếu muốn giữ một lựa chọn cũ, đặt ngoại lệ trong **Nhãn Shop**.
@@ -24,7 +26,11 @@ Vào **Admin → Quản lý kho → Sản phẩm → Nhãn Shop** bằng tài kh
 
 Tìm theo tên hoặc mã, lọc **Đang hiện** hoặc **Ngoại lệ**. Chọn **Luôn hiện**, **Luôn ẩn** hoặc **Tự động** độc lập cho từng nhãn rồi bấm **Lưu thay đổi**. Ngoại lệ áp dụng sau khi xếp hạng. Đặt cả hai nhãn về **Tự động** để xóa ngoại lệ.
 
-Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Chế độ mặc định **Nổi bật** sắp xếp toàn bộ kết quả trước khi phân trang theo thứ tự **Flash Sale → Xu hướng → Phổ biến → sản phẩm còn lại**. Sản phẩm có nhiều nhãn chỉ xuất hiện một lần. Trong nhóm Xu hướng, sản phẩm có thêm nhãn Phổ biến đứng trước. Nếu các nhãn giống nhau, Shop ưu tiên sản phẩm cập nhật gần nhất. Khách vẫn có thể chọn sắp xếp theo giá, mức giảm hoặc tên.
+Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Chế độ mặc định **Nổi bật** sắp xếp toàn bộ kết quả trước khi phân trang theo thứ tự **Flash Sale → Xu hướng → Phổ biến → sản phẩm còn lại**. Sản phẩm có nhiều nhãn chỉ xuất hiện một lần.
+
+- Trong **Xu hướng**, lần nhập gần nhất đứng đầu, kể cả nhập bổ sung. Sản phẩm có cả hai nhãn vẫn xếp theo ngày nhập. Nếu trùng thời điểm nhập, sản phẩm có thêm nhãn Phổ biến được ưu tiên. Hàng được gắn nhãn thủ công nhưng chưa có phiếu nhập hợp lệ đứng cuối nhóm này.
+- Trong **Phổ biến**, sản phẩm bán ròng nhiều nhất trong 30 ngày qua đứng đầu. Khi chỉ lọc Phổ biến, Shop xếp cả sản phẩm có hai nhãn theo số bán, vẫn ưu tiên Flash Sale.
+- Khi các tiêu chí bằng nhau, Shop dùng ngày cập nhật mới nhất rồi mã sản phẩm để giữ thứ tự ổn định. Khách có thể chọn sắp xếp riêng theo giá, mức giảm hoặc tên.
 
 ## Chọn cách giảm giá sản phẩm
 

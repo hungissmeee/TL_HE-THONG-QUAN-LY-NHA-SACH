@@ -991,9 +991,22 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG) VALUES ('LBL',1);
             """)
             execute_batches(db, upgrade_sql(), "Cài lại nhãn")
+            # Mô phỏng view cũ chưa có hai cột thứ tự, rồi thử chạy lại bản nâng cấp riêng.
+            db.execute("REVOKE SELECT (THU_TU_NHAP,THU_TU_BAN) ON dbo.vw_NhanShop FROM rl_OnlineStoreApi")
+            db.execute("""
+                ALTER VIEW dbo.vw_NhanShop AS
+                SELECT MASP, MANHOM, MASP AS DAI_DIEN, NULL AS NHAP_CUOI, 0 AS DA_BAN,
+                       1 AS HANG, 0 AS MOI, 0 AS BAN_NHIEU, XU_HUONG, PHO_BIEN
+                FROM dbo.NHAN_SAN_PHAM_SHOP
+            """)
+            execute_file(db, "BookHub-SapXepNhan.sql")
+            execute_file(db, "BookHub-SapXepNhan.sql")
             c = db.cursor()
             c.execute("EXECUTE AS USER=N'bookhub_online_api'")
-            self.assertTrue(c.execute("SELECT XU_HUONG FROM dbo.vw_NhanShop WHERE MASP='LBL'").fetchval())
+            row = c.execute("SELECT XU_HUONG,THU_TU_NHAP,THU_TU_BAN FROM dbo.vw_NhanShop WHERE MASP='LBL'").fetchone()
+            self.assertTrue(row[0])
+            self.assertGreater(row[1], 0)
+            self.assertIsNone(row[2])
             for table, column in (("vw_NhanShop", "DA_BAN"), ("vw_NhanShop", "NHAP_CUOI"),
                                   ("NHAN_SAN_PHAM_SHOP", "XU_HUONG")):
                 self.assertEqual(c.execute(
@@ -1166,6 +1179,57 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(page(4), ["PRI-A"])
             self.assertEqual(page(0, "price_asc"), ["PRI-A", "PRI-B"])
             c.execute("REVERT;")
+            db.rollback()
+
+    def test_shop_ranks_trends_by_restock_and_popular_by_recent_group_sales(self):
+        from backend.storefront_catalog import list_products
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            execute_batches(db, """
+                DECLARE @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
+                VALUES ('ORD-A',N'Nhập bổ sung',N'Cây',10000,0,10,1,'20260101'),
+                       ('ORD-B',N'Cả hai nhãn',N'Cây',20000,0,10,1,'20260102'),
+                       ('ORD-C',N'Phổ biến',N'Cây',30000,0,10,1,'20260103'),
+                       ('ORD-D',N'Bộ 1',N'Cây',40000,0,10,1,'20260101'),
+                       ('ORD-E',N'Bộ 2',N'Cây',50000,0,10,1,'20260101'),
+                       ('ORD-F',N'Chưa nhập',N'Cây',60000,0,10,1,'20260106');
+                INSERT dbo.NHOM_SAN_PHAM(TENNHOM) VALUES (N'Bộ thử thứ tự');
+                DECLARE @id int=SCOPE_IDENTITY();
+                INSERT dbo.THANH_VIEN_NHOM(MANHOM,MASP,THUTU) VALUES (@id,'ORD-D',1),(@id,'ORD-E',2);
+                INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
+                    VALUES ('ORD-NCC','123456','Ord','A','ORD-NCC');
+                INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
+                    ('ORD-P1',DATEADD(DAY,-20,GETDATE()),N'Nhập mua','ORD-NCC',1),
+                    ('ORD-P2',DATEADD(DAY,-5,GETDATE()),N'Nhập mua','ORD-NCC',1),
+                    ('ORD-P3',DATEADD(DAY,-1,GETDATE()),N'Nhập bổ sung','ORD-NCC',1);
+                INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
+                    ('ORD-P1','ORD-A',1000,10,0),('ORD-P2','ORD-B',1000,10,0),('ORD-P3','ORD-A',1000,3,0);
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI)
+                VALUES ('ORD-HD',DATEADD(DAY,-29,@VN),1000000,1),('ORD-OLD',DATEADD(DAY,-31,@VN),3000000,1);
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON) VALUES
+                    ('ORD-HD','ORD-B',20000,6,0,0),('ORD-HD','ORD-C',30000,5,0,0),
+                    ('ORD-HD','ORD-D',40000,4,0,0),('ORD-HD','ORD-E',50000,4,0,0),
+                    ('ORD-OLD','ORD-C',30000,70,0,0);
+                INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG) VALUES ('ORD-F',1);
+            """, "Xếp nhãn theo nhập bổ sung và doanh số 30 ngày")
+            c = db.cursor()
+
+            def page(offset=0, **filters):
+                result = list_products(c, keyword="ORD-", genre=None, product_type=None,
+                                       sort="newest", limit=2, offset=offset, **filters)
+                return [item["product_code"] for item in result["items"]]
+
+            c.execute("EXECUTE AS USER=N'bookhub_online_api'")
+            self.assertEqual(page(), ["ORD-A", "ORD-B"])
+            self.assertEqual(page(2), ["ORD-F", "ORD-D"])
+            self.assertEqual(page(4), ["ORD-C"])
+            self.assertEqual(page(trending=True), ["ORD-A", "ORD-B"])
+            self.assertEqual(page(best_seller=True), ["ORD-D", "ORD-B"])
+            self.assertEqual(page(2, best_seller=True), ["ORD-C"])
+            c.execute("REVERT;")
+            c.execute("UPDATE dbo.PHIEU_NHAP SET TRANGTHAI=0 WHERE MAPN='ORD-P3'")
+            self.assertEqual(page(), ["ORD-B", "ORD-A"])
             db.rollback()
 
     def test_shop_filters_only_offer_public_choices_and_match_exact_codes(self):

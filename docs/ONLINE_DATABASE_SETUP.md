@@ -2,7 +2,7 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
-Nếu đã cập nhật đến PR #17, chạy [bản nâng cấp nhãn và hội viên](../BookHub-NhanVaHoiVien.sql) theo [hướng dẫn nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Với bản cũ hơn, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
+Từ PR #18 hoặc #19, chạy [bản nâng cấp thứ tự nhãn](../BookHub-SapXepNhan.sql). Từ PR #17, chạy [bản nâng cấp nhãn và hội viên](../BookHub-NhanVaHoiVien.sql) theo [hướng dẫn nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Với bản cũ hơn, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
 
 ## Nâng cấp thanh toán hóa đơn tại quầy
 

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from backend.app import create_app, get_authenticated_context
-from scripts.export_shop_labels_upgrade import upgrade_sql
+from scripts.export_shop_labels_upgrade import ranking_upgrade_sql, upgrade_sql
 
 URL = "/api/v1/products/shop-labels"
 CHANGE = {"code": "A", "group_id": None, "revision": None, "trending": True, "popular": None}
@@ -75,3 +75,10 @@ class LabelTests(unittest.TestCase):
         script = Path(__file__).resolve().parents[1] / "BookHub-NhanVaHoiVien.sql"
         self.assertEqual(script.read_text(encoding="utf-8-sig"), upgrade_sql())
         self.assertNotIn("DROP ", upgrade_sql())
+
+    def test_ranking_upgrade_only_replaces_the_view_and_grants_rank_access(self):
+        script = Path(__file__).resolve().parents[1] / "BookHub-SapXepNhan.sql"
+        upgrade = ranking_upgrade_sql()
+        self.assertEqual(script.read_text(encoding="utf-8-sig"), upgrade)
+        self.assertIn("CREATE OR ALTER VIEW dbo.vw_NhanShop", upgrade)
+        self.assertNotRegex(upgrade, r"(?i)\b(?:DROP|DELETE|UPDATE|INSERT|ALTER TABLE)\b")
