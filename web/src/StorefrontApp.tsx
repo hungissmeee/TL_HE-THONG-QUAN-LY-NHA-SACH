@@ -1924,7 +1924,7 @@ function StorefrontApp(){
             <CatalogFilterMenu filters={filters} productTypes={productTypes} genres={genres} choices={choices} onApply={applyCatalog}/>
             <label className="shop-sort"><span>Sắp xếp</span>
               <select aria-label="Sắp xếp" value={sort} onChange={e=>applyCatalog(filters,e.target.value)}>
-                <option value="newest">Ưu tiên Flash Sale</option><option value="price_asc">Giá thấp đến cao</option>
+                <option value="newest">Nổi bật</option><option value="price_asc">Giá thấp đến cao</option>
                 <option value="discount_desc">Giảm nhiều nhất</option><option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
               </select>
             </label>

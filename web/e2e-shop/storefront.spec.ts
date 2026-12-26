@@ -3023,6 +3023,7 @@ test("product highlights appear on cards and details, and quick filters survive 
   await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({json:{items:[{...product,...tags},otherProduct]}}));
   await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,...tags}}}));
   await page.goto("/search?q=sach");
+  await expect(page.getByLabel("Sắp xếp").locator("option:checked")).toHaveText("Nổi bật");
   const card=page.getByRole("link",{name:product.name,exact:true});
   await expect(card.locator(".product-highlights span")).toHaveText(["Xu hướng","Phổ biến"]);
   await expect(page.getByRole("link",{name:otherProduct.name}).locator(".product-highlights")).toHaveCount(0);
