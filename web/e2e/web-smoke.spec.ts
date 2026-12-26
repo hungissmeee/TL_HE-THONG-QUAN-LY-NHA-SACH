@@ -190,11 +190,17 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await page.goto("/");
   await page.getByRole("button", { name: "BÁO CÁO" }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo" }).click();
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await expect(page.getByLabel("Lọc nhanh")).toHaveCount(0);
   await expect(page.locator(".report-filters input[type=date]")).toHaveCount(0);
   await expect(page.getByLabel("Tổng hợp")).toHaveCount(0);
   await expect(page.getByLabel("Từ khóa")).toBeVisible();
   await expect(page.locator(".report-heading")).toContainText("Hôm nay · 01/12/2026");
+  await expect(page.locator(".report-table")).toHaveCount(0);
+  await expect(page.locator(".chart-time .time-hit")).toHaveCount(1);
+  await expect(page.locator(".chart-readout")).toHaveText("10:00200 đ");
+  await expect(page.locator(".chart-findings")).toContainText("Đã loại 1 chứng từ không hợp lệ");
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.locator(".report-table tfoot td").nth(5)).toHaveText("200 đ");
   await expect(page.getByText("HD000001")).toBeVisible();
   await expect(page.getByText("HD000002")).toBeVisible();
@@ -230,8 +236,8 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeDisabled();
   await page.getByRole("button", { name: "Xem báo cáo" }).click();
   await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeEnabled();
-  await expect(page.getByText("Tồn đầu kỳ")).toBeVisible();
-  await expect(page.getByText("Nhập trong kỳ")).toBeVisible();
+  await expect(page.getByText("Tồn đầu kỳ",{exact:true})).toBeVisible();
+  await expect(page.getByText("Nhập trong kỳ",{exact:true})).toBeVisible();
   const stockTable = page.locator(".report-table-stock-movement");
   await expect(stockTable.locator("thead tr")).toHaveCount(2);
   await expect(stockTable.locator("thead tr").first().locator("th")).toHaveCount(5);
@@ -337,7 +343,9 @@ test("mobile sidebar collapses into a drawer and main content uses full width", 
   await expect(sidebar).toHaveClass(/sidebar-open/);
   await page.getByRole("button", { name: "BÁO CÁO", exact: true }).click();
   await page.getByRole("button", { name: "Trung tâm báo cáo", exact: true }).click();
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.getByText("HD000001")).toBeVisible();
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   const mobileButtonLayout = await page.evaluate(() => {
     const groups = [
       document.querySelector(".report-toolbar .toolbar-actions"),
@@ -3931,7 +3939,9 @@ test("report filters follow the template, Vietnam date and latest request", asyn
   await page.goto("/");
   await page.getByRole("button", {name:"BÁO CÁO", exact:true}).click();
   await page.getByRole("button", {name:"Trung tâm báo cáo"}).click();
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.getByText("HD000001")).toBeVisible();
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   expect(requests[0].search).toBe("");
   await page.getByLabel("Từ khóa").fill("HD");
   await page.getByLabel("Từ khóa").press("Enter");
@@ -3970,6 +3980,7 @@ test("paging and sorting keep full report totals and applied filters for export"
   await page.goto("/");
   await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
   await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   const rows=page.locator(".report-table tbody tr");
   const footer=page.locator(".report-table tfoot");
   await expect(rows).toHaveCount(100);
@@ -3980,6 +3991,7 @@ test("paging and sorting keep full report totals and applied filters for export"
   await page.getByRole("button",{name:/Mã hàng/}).click();
   await expect(rows).toHaveCount(100);
   await expect(page.getByRole("button",{name:"Trang trước"})).toBeDisabled();
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await page.getByLabel("Từ khóa").fill("Sách");
   await page.getByLabel("Tình trạng kho").selectOption("low");
   const download=page.getByRole("button",{name:"Xuất Excel"});
@@ -4146,6 +4158,8 @@ test("voucher report shows gross losses and flags missing costs without a false 
   await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
   await expect(page.locator(".report-pending")).toContainText("1 dòng thiếu giá vốn");
   await expect(page.locator(".report-summary dd").last()).toHaveText("—");
+  await expect(page.getByLabel("Chỉ tiêu").locator('option[value="14"]')).toHaveCount(0);
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.locator(".report-table tbody tr").first()).toContainText("-10.000 đ");
   await expect(page.locator(".report-table tfoot td").nth(14)).toHaveText("—");
   await expect(page.locator(".report-table tfoot td").nth(9)).toHaveText("260.000 đ");
@@ -4559,6 +4573,7 @@ test("member chart groups filtered totals and switches measures", async ({page})
   await expect(chart.locator("li")).toHaveText(["Bạc2.200.000 đ"]);
   await chart.getByLabel("Chỉ tiêu").selectOption("5");
   await expect(chart.locator("li")).toHaveText(["Bạc220"]);
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await page.getByLabel("Hạng hội viên").selectOption("2");
   await expect(chart).toBeHidden();
   const request=page.waitForRequest("**/api/v1/reports/members?tier=2");
@@ -4618,4 +4633,42 @@ test("public reload defers Admin updates until the promotion editor closes", asy
   await page.evaluate(()=>window.dispatchEvent(new Event("online")));
   await reload;
   await expect(page).toHaveURL(/\/admin\/$/);
+});
+
+test("report chart orders periods, shows losses and switches to the full channel mix",async({page})=>{
+  await mockManagerSession(page);
+  const item={key:"actual_profit",title:"Lợi nhuận theo kênh",period:true};
+  const report={...dailySales,...item,
+    headers:["Ngày","Kênh","Tiền hàng","Giảm giá","Hoàn tiền","Doanh thu sau hoàn","Giá vốn","Hàng hỏng","Lợi nhuận gộp","Biên gộp","Dòng thiếu giá vốn"],
+    rows:[["2026-12-02","Shop",100,0,0,100,220,0,-120,-120,0],
+      ["2026-12-01","Tại quầy",700,0,0,700,400,0,300,42.86,0],
+      ["2026-12-01","Shop",200,0,0,200,100,0,100,50,0]],
+    totals:{2:1000,3:0,4:0,5:1000,6:720,7:0,8:280,10:0},
+    money_cols:[2,3,4,5,6,7,8],number_cols:[10],sum_cols:[2,3,4,5,6,7,8,10],date_cols:[0],percent_cols:[9],
+  };
+  await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Kinh doanh",items:[item]}]}}));
+  await page.route("**/api/v1/reports/actual_profit?*",route=>route.fulfill({json:report}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  await expect(page.locator(".chart-plot polyline")).toBeVisible();
+  await expect(page.locator(".chart-readout")).toHaveText("02/12/2026-120 đ");
+  await expect(page.locator(".chart-change")).toContainText("Giảm 130%");
+  await page.getByRole("button",{name:"01/12/2026 · 400 đ"}).focus();
+  await expect(page.locator(".chart-readout")).toHaveText("01/12/2026400 đ");
+  await page.getByRole("button",{name:"Biểu đồ cột"}).click();
+  await expect(page.locator(".time-bar.negative")).toHaveCount(1);
+  await page.getByLabel("Nhóm theo").selectOption("1");
+  await expect(page.locator(".chart-ranking .negative")).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Biểu đồ tỷ trọng"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Ưu tiên thấp nhất"}).click();
+  await expect(page.locator(".chart-ranking li").first()).toHaveText("Shop-20 đ");
+  await page.locator(".report-summary").getByRole("button",{name:"Doanh thu sau hoàn"}).click();
+  await page.getByRole("button",{name:"Biểu đồ tỷ trọng"}).click();
+  await expect(page.locator(".chart-key")).toContainText("Tại quầy70%700 đ");
+  await expect(page.locator(".chart-key")).toContainText("Shop30%300 đ");
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:840});
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
 });

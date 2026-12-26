@@ -243,9 +243,14 @@ def list_genres(cursor) -> dict:
         SELECT DISTINCT 'brands', H.MATH, H.TENTH
         FROM Visible V JOIN dbo.SAN_PHAM_KHAC K ON K.MASP = V.MASP
         JOIN dbo.THUONG_HIEU H ON H.MATH = K.MATH AND H.IS_DELETED = 0
+        UNION ALL
+        SELECT DISTINCT 'origins', TRIM(H.XUATXU), TRIM(H.XUATXU)
+        FROM Visible V JOIN dbo.SAN_PHAM_KHAC K ON K.MASP = V.MASP
+        JOIN dbo.THUONG_HIEU H ON H.MATH = K.MATH AND H.IS_DELETED = 0
+        WHERE NULLIF(TRIM(H.XUATXU), N'') IS NOT NULL
         ORDER BY KIND, LABEL, CODE;
     """)
-    choices = {"categories": [], "publishers": [], "brands": []}
+    choices = {"categories": [], "publishers": [], "brands": [], "origins": []}
     for kind, code, name in cursor.fetchall():
         choices[kind].append({"code": code, "name": name})
     return {"items": genres, "product_types": product_types, **choices}
@@ -254,9 +259,11 @@ def list_genres(cursor) -> dict:
 def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
                   min_price=None, max_price=None, in_stock=False, flash_only=False,
                   author="", publisher="", brand="", year=None,
-                  category="", publisher_code="", brand_code="") -> dict:
+                  category="", publisher_code="", brand_code="", origin="", min_discount=None, year_from=None) -> dict:
     conditions, params = [], []
-    for column, value in ((f"{_PRICE} >= ?", min_price), (f"{_PRICE} <= ?", max_price), ("S.NAMXB = ?", year)):
+    # F only contains active offers with a lower selling price. Zero means any discount.
+    for column, value in ((f"{_PRICE} >= ?", min_price), (f"{_PRICE} <= ?", max_price),
+                          ("S.NAMXB = ?", year), ("S.NAMXB >= ?", year_from), ("F.TYLEGIAM >= ?", min_discount)):
         if value is not None:
             conditions.append(column)
             params.append(value)
@@ -264,6 +271,9 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         conditions.append(f"{_AVAILABLE}>0")
     if flash_only:
         conditions.append("F.PHAM_VI='flash'")
+    if origin.strip():
+        conditions.append("TH.IS_DELETED=0 AND TRIM(TH.XUATXU) = ?")
+        params.append(origin.strip())
     if category.strip():
         conditions.append("EXISTS (SELECT 1 FROM dbo.THUOC_DMS TD WHERE TD.MASP=SP.MASP AND TD.MADMS=?)")
         params.append(category.strip())
@@ -283,6 +293,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         "ending": "C.NGAYKT, C.TYLEGIAM DESC, SP.MASP",
         "price_asc": f"C.GIA ASC, {name_order}",
         "price_desc": f"C.GIA DESC, {name_order}",
+        "discount_desc": f"C.TYLEGIAM DESC, C.GIA, {name_order}",
         "name": name_order,
     }[sort]
     search_term = keyword.strip()
@@ -290,6 +301,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
     # Bộ lọc chi tiết cần cùng khớp một phiên bản, mở đúng phiên bản có giá hiển thị.
     include = "WHERE KHOP=1" if conditions else ""
     display_code = "C.MASP" if conditions else "CASE WHEN C.MAKM IS NULL THEN C.DAI_DIEN ELSE C.MASP END"
+    offer_order = "TYLEGIAM DESC, " if sort == "discount_desc" else ""
     featured = flash_only and sort == "ending"
     stock = "SL_KHA_DUNG" if featured else "SUM(CONVERT(bigint, SL_KHA_DUNG)) OVER (PARTITION BY DAI_DIEN)"
     # Tìm theo nhóm hoặc thành viên. Khi mua, giá và tồn vẫn theo đúng mã sản phẩm.
@@ -328,7 +340,7 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             SELECT MASP, DAI_DIEN, TENNHOM, SO_SP, MAKM, GOC, TYLEGIAM, NGAYKT, PHAM_VI, GIABAN AS GIA,
                    MAX(KHOP) OVER (PARTITION BY DAI_DIEN) AS HIEN,
                    MAX(CASE WHEN PHAM_VI='flash' THEN 1 ELSE 0 END) OVER (PARTITION BY DAI_DIEN) AS CO_FLASH,
-                   ROW_NUMBER() OVER (PARTITION BY DAI_DIEN ORDER BY GIABAN,
+                   ROW_NUMBER() OVER (PARTITION BY DAI_DIEN ORDER BY {offer_order}GIABAN,
                        CASE WHEN MASP=DAI_DIEN THEN 0 ELSE 1 END, MASP) AS RN,
                    MAX(NGAY_CAP_NHAT_WEB) OVER (PARTITION BY DAI_DIEN) AS CAP_NHAT,
                    MAX(GIABAN) OVER (PARTITION BY DAI_DIEN) AS GIA_CAO_NHAT,

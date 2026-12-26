@@ -890,6 +890,21 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
             self.assertLess(sql.index(clause), sql.index("Cards AS"))
         self.assertEqual(connection.fake_cursor.params[-5:], ("D1", "N1", "H1", 0, 24))
 
+    def test_discount_year_and_origin_select_matching_variants_before_paging(self):
+        connection = _FakeProductConnection()
+        list_store_products(keyword="", genre=None, product_type=None, sort="discount_desc", limit=12, offset=24,
+                            min_discount=20, origin=" Nhật Bản ", connection=connection)
+        sql = connection.fake_cursor.query
+        for clause in ("F.TYLEGIAM >= ?", "TRIM(TH.XUATXU) = ?"):
+            self.assertLess(sql.index(clause), sql.index("Cards AS"))
+        self.assertIn("PARTITION BY DAI_DIEN ORDER BY TYLEGIAM DESC", sql)
+        self.assertIn("ORDER BY C.TYLEGIAM DESC", sql)
+        self.assertEqual(connection.fake_cursor.params[-4:], (20, "Nhật Bản", 24, 12))
+        list_store_products(keyword="", genre=None, product_type="book", sort="name", limit=24, offset=0,
+                            year_from=2022, connection=connection)
+        self.assertIn("S.NAMXB >= ?", connection.fake_cursor.query)
+        self.assertEqual(connection.fake_cursor.params[-3:], (2022, 0, 24))
+
     def test_public_genres_returns_product_counts_and_filters_hidden_products(self):
         connection = _FakeGenreConnection()
 
@@ -905,6 +920,7 @@ class StorefrontCatalogRouteTests(unittest.TestCase):
                 "categories": [{"code":"D1", "name":"Văn học"}],
                 "publishers": [{"code":"N1", "name":"Kim Đồng"}],
                 "brands": [{"code":"H1", "name":"Bút Việt"}],
+                "origins": [],
                 "product_types": [
                     {"code": "book", "name": "Sách", "product_count": 18},
                     {"code": "other", "name": "Sản phẩm khác", "product_count": 9},

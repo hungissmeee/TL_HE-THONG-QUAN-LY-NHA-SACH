@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { ReportChart } from "./ReportChart";
 import { apiErrorMessage, apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
@@ -118,32 +118,12 @@ function buildQuery(item: ReportItem | undefined, filters: {
   return params.toString();
 }
 
-const highlights: Record<string, number[]> = {
-  aging: [2, 6, 7, 8], members: [3, 4, 5], flash: [3, 5, 6, 7],
-  restock: [3, 4, 7, 8], actual_profit: [5, 6, 7, 8], voucher: [4, 8, 9, 14],
-  daily_sales: [14, 15, 6, 7], sales_detail: [14, 15, 6, 7],
-  shift: [14, 15, 10, 8], shift_history: [14, 15, 10, 8],
-  sales_employee: [7, 8, 6, 5], revenue_by_shift: [8, 9, 3, 7],
-  channel_sales: [2, 7, 8, 9], online_sales: [2, 5, 6, 7],
-  current_inventory: [4, 9, 10, 5], sales_time: [7, 8, 5, 6],
-  counter_vnpay: [9, 10, 11, 12], cash_flow: [6, 7, 4, 5], revenue: [7, 8, 2, 6],
-};
-
-function ReportSummary({ report }: { report: ReportData }) {
-  const columns = highlights[report.key];
-  if (!columns || !report.rows.length) return null;
-  return <dl className="report-summary" aria-label="Tổng theo bộ lọc">
-    {columns.map(column => <div key={column}>
-      <dt>{report.headers[column]}</dt>
-      <dd>{displayValue(report.totals[column], column, report)}</dd>
-    </div>)}
-  </dl>;
-}
-
 export function ReportsPage() {
   const [groups, setGroups] = useState<ReportGroup[]>([]);
   const [reportKey, setReportKey] = usePersistentState("bookhub.pageState.reports.reportKey", "");
   const [result, setResult] = useState<{ data: ReportData; query: string } | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [table, setTable] = useState(false);
   const [page, setPage] = useState(0);
   const tableScroll = useRef<HTMLDivElement>(null);
   const [today, setToday] = useState(todayIso);
@@ -352,22 +332,6 @@ export function ReportsPage() {
 
   return <section className="business-page report-page">
     <div className="business-toolbar report-toolbar">
-      <p className="business-description">{fixedDate
-        ? (reportKey === "shift" ? "Chỉ hiển thị ca kết thúc hôm nay và đã chốt. Xem các ngày khác trong Lịch sử ca làm việc."
-          : "Báo cáo hôm nay tại quầy. Để xem ngày khác, chọn Chi tiết theo chứng từ.")
-        : report?.note || "Chọn mẫu và bộ lọc để xem báo cáo."}</p>
-      <div className="toolbar-actions">
-        <button className="secondary-button action-button" onClick={() => void loadReport()} disabled={loading || !reportKey}>
-          {loading ? <LoaderCircle className="spin" size={15}/> : <RefreshCw size={15}/>}Làm mới
-        </button>
-        <button className="primary-button action-button" onClick={() => void exportExcel()} disabled={exporting || !report || dirty || loading}>
-          {exporting ? <LoaderCircle className="spin" size={15}/> : <Download size={15}/>}Xuất Excel
-        </button>
-      </div>
-    </div>
-
-    <form className={`report-filters${fixedDate ? " report-filters-today" : ""}`}
-      onSubmit={event => { event.preventDefault(); void loadReport(); }}>
       <label>Nhóm báo cáo
         <select value={activeGroup?.title || ""} onChange={event => {
           const next = groups.find(group => group.title === event.target.value);
@@ -381,6 +345,21 @@ export function ReportsPage() {
           {(activeGroup?.items || []).map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
         </select>
       </label>
+      <div className="toolbar-actions">
+        {(!fixedDate || activeItem.search) && <button type="button" aria-expanded={filtersOpen || dirty}
+          aria-controls="report-criteria" className="secondary-button action-button" disabled={dirty}
+          onClick={()=>setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15}/>Bộ lọc</button>}
+        <button className="secondary-button action-button" onClick={() => void loadReport()} disabled={loading || !reportKey}>
+          {loading ? <LoaderCircle className="spin" size={15}/> : <RefreshCw size={15}/>}Làm mới
+        </button>
+        <button className="primary-button action-button" onClick={() => void exportExcel()} disabled={exporting || !report || dirty || loading}>
+          {exporting ? <LoaderCircle className="spin" size={15}/> : <Download size={15}/>}Xuất Excel
+        </button>
+      </div>
+    </div>
+
+    <form id="report-criteria" hidden={!(filtersOpen || dirty) || !!(fixedDate && !activeItem.search)} className={`report-filters${fixedDate ? " report-filters-today" : ""}`}
+      onSubmit={event => { event.preventDefault(); void loadReport(); }}>
       {hasRange && <>
         <label className="report-preset">Lọc nhanh
           <select value={datePreset} onChange={event => {
@@ -445,14 +424,24 @@ export function ReportsPage() {
     </form>
 
     {error && <div className="business-error" role="alert"><AlertCircle size={16}/><span>{error}</span></div>}
-    {dirty && <div className="report-pending" role="status">Bộ lọc đã thay đổi. Bấm “Xem báo cáo” để cập nhật bảng và xuất Excel.</div>}
+    {dirty && <div className="report-pending" role="status">Bộ lọc đã thay đổi. Bấm “Xem báo cáo” để cập nhật biểu đồ, bảng và bản Excel.</div>}
     {!dirty && notice && <div className="employee-admin-note">{notice}</div>}
 
     <div className="report-heading">
       <div><h2>{report?.title || activeGroup?.items.find(item => item.key === reportKey)?.title || "Trung tâm báo cáo"}</h2>
         {report && <p>{fixedDate && <strong>Hôm nay · </strong>}{report.caption}</p>}
       </div>
-      {report && <div className="report-pagination">
+      {report && !dirty && report.rows.length>0 && <div className="report-views" role="group" aria-label="Chế độ xem">
+        <button type="button" aria-pressed={!table} onClick={()=>setTable(false)}><ChartNoAxesCombined size={16}/>Biểu đồ</button>
+        <button type="button" aria-pressed={table} onClick={()=>setTable(true)}><Table2 size={16}/>Bảng chi tiết</button>
+      </div>}
+    </div>
+
+    {!dirty && report && missingCosts > 0 &&
+      <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
+    {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}
+      table={table} onChart={()=>setTable(false)}/>}
+    {report && !dirty && table && report.rows.length>0 && <div className="report-pagination">
         <span>{integer.format(report.rows.length)} dòng</span>
         {pageCount > 1 && <>
           <button className="secondary-button" type="button" onClick={() => changePage(page - 1)}
@@ -461,18 +450,13 @@ export function ReportsPage() {
           <button className="secondary-button" type="button" onClick={() => changePage(page + 1)}
             disabled={page + 1 >= pageCount} aria-label="Trang sau"><ChevronRight size={16}/></button>
         </>}
-      </div>}
-    </div>
-
-    {report && <ReportSummary report={report}/>}
-    {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}/>}
-    {report && missingCosts > 0 &&
-      <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
-    {report && !report.rows.length ? <div className="table-card report-empty" role="status">
+    </div>}
+    {loading && <div className="business-loading" role="status"><LoaderCircle className="spin" size={18}/>Đang tải dữ liệu...</div>}
+    {!dirty && report && !report.rows.length ? <div className="table-card report-empty" role="status">
       {report.key === "shift" ? "Chưa có ca kết thúc hôm nay được chốt." : report.key === "restock" ?
         "Không có mặt hàng cần nhập theo mức dự trữ này." : report.key === "voucher" ?
         "Không có voucher phù hợp. Tạo mã Shop trong mục Khuyến mãi hoặc thay đổi bộ lọc." : "Không có dữ liệu phù hợp."}
-    </div> : <div className="table-card report-table-card">
+    </div> : !dirty && table && report && <div className="table-card report-table-card">
       <div ref={tableScroll} key={reportKey} className="table-scroll report-table-scroll">
         <table data-report={report?.key} className={`data-table report-table${report?.key === "stock_movement" ? " report-table-stock-movement" : report?.key === "stock_card" ? " report-table-stock-card" : ""}`}>
           <thead>
@@ -484,8 +468,7 @@ export function ReportsPage() {
             </tr>
           </thead>
           <tbody>
-            {loading ? <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>Đang tải dữ liệu...</td></tr>
-              : visibleRows.length ? visibleRows.map((row, rowIndex) => {
+            {visibleRows.map((row, rowIndex) => {
                 const openingBalance = report?.key === "stock_card"
                   && row.length >= 14
                   && String(row[5] ?? "").trim() === "Số dư đầu kỳ";
@@ -499,8 +482,7 @@ export function ReportsPage() {
                 return <tr key={rowIndex}>
                   {report && columns.map(({index: column}) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""} title={row[column] == null ? "" : String(row[column])}>{displayValue(row[column], column, report)}</td>)}
                 </tr>;
-              })
-              : <tr><td className="empty-cell" colSpan={report?.headers.length || 1}>{report ? "Không có dữ liệu phù hợp." : "Chọn báo cáo để xem dữ liệu."}</td></tr>}
+              })}
           </tbody>
           {report && <tfoot><tr>{columns.map(({index: column}) => <td key={column} className={(report.money_cols.includes(column) || report.number_cols.includes(column)) ? "number-cell" : ""}>
             {column === 0 ? "TỔNG CỘNG" : report.sum_cols.includes(column) ? displayValue(report.totals[column], column, report) : ""}
@@ -508,7 +490,11 @@ export function ReportsPage() {
         </table>
       </div>
     </div>}
-    {pageCount > 1 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(sortedRows.length)} dòng.</p>}
-    {fixedDate && report?.note && <p className="report-footnote">{report.note}</p>}
+    {table && !dirty && pageCount > 1 && <p className="report-footnote">Tổng cộng và bản Excel bao gồm toàn bộ {integer.format(sortedRows.length)} dòng.</p>}
+    {report?.note && <details className="report-method">
+      <summary>Cách tính và phạm vi báo cáo</summary>
+      {fixedDate && <p>{reportKey==="shift"?"Xem các ngày khác trong Lịch sử ca làm việc.":"Để xem ngày khác, chọn Chi tiết theo chứng từ."}</p>}
+      <p>{report.note}</p>
+    </details>}
   </section>;
 }

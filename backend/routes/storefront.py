@@ -1295,12 +1295,15 @@ def list_store_products(
     keyword: str = Query(default="", max_length=150),
     genre: str | None = Query(default=None, max_length=20),
     product_type: Literal["book", "other"] | None = Query(default=None),
-    sort: Literal["newest", "price_asc", "price_desc", "name"] = "newest",
+    sort: Literal["newest", "price_asc", "price_desc", "discount_desc", "name"] = "newest",
     limit: int = Query(default=24, ge=1, le=60),
     offset: int = Query(default=0, ge=0, le=10000),
     min_price: Annotated[int | None, Query(ge=0, le=9999999999999)] = None,
     max_price: Annotated[int | None, Query(ge=0, le=9999999999999)] = None,
     year: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    year_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    min_discount: Annotated[int | None, Query(ge=0, le=99)] = None,
+    origin: Annotated[str, Query(max_length=100)] = "",
     author: Annotated[str, Query(max_length=100)] = "",
     publisher: Annotated[str, Query(max_length=100)] = "",
     brand: Annotated[str, Query(max_length=100)] = "",
@@ -1313,6 +1316,8 @@ def list_store_products(
 ):
     if min_price is not None and max_price is not None and min_price > max_price:
         raise HTTPException(422, "Giá tối thiểu phải nhỏ hơn hoặc bằng giá tối đa.")
+    if year is not None and year_from is not None:
+        raise HTTPException(422, "Chọn năm xuất bản cụ thể hoặc mốc bắt đầu.")
     cursor = connection.cursor()
     try:
         return storefront_catalog.list_products(
@@ -1320,6 +1325,7 @@ def list_store_products(
             sort=sort, limit=limit, offset=offset, min_price=min_price, max_price=max_price,
             year=year, author=author, publisher=publisher, brand=brand, in_stock=in_stock, flash_only=flash_only,
             category=category, publisher_code=publisher_code, brand_code=brand_code,
+            origin=origin, min_discount=min_discount, year_from=year_from,
         )
     finally:
         cursor.close()

@@ -38,7 +38,8 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 ### Shop – cửa hàng trực tuyến
 
 - Trên Shop, mở **Bộ lọc** để chọn danh mục sách, nhà xuất bản hoặc thương hiệu. Có thể kết hợp với giá sau giảm, Flash Sale, hàng còn bán, tác giả, thể loại và năm xuất bản.
-- Trong Admin, dùng các bộ lọc này ở **Sản phẩm** và khi chọn mặt hàng trong **Khuyến mãi**. Chọn thương hiệu sẽ xóa các điều kiện riêng của sách và ngược lại. **Xóa bộ lọc** giữ nguyên các mặt hàng đã đánh dấu.
+- Trên Shop, chọn khoảng giá nhanh hoặc nhập giá tùy ý. **Đang giảm giá** bao gồm cả Flash Sale và ưu đãi theo % trên sản phẩm trước voucher. Có thể chọn ngưỡng giảm từ 10%, 20%, 30%, 50% hoặc sắp xếp **Giảm nhiều nhất**. Với sách, nhập năm rồi chọn **Từ năm này trở đi**. Với sản phẩm khác, có thể lọc **Xuất xứ thương hiệu**. Bấm dấu × trên từng điều kiện để gỡ riêng. Đường dẫn giữ các bộ lọc đã áp dụng và cách sắp xếp khi tải lại.
+- Trong Admin, dùng bộ lọc danh mục, nhà xuất bản và thương hiệu ở **Sản phẩm** và khi chọn mặt hàng trong **Khuyến mãi**. Chọn thương hiệu sẽ xóa các điều kiện riêng của sách và ngược lại. **Xóa bộ lọc** giữ nguyên các mặt hàng đã đánh dấu.
 - Xem điểm, hạng Đồng, Bạc, Vàng và tiến độ lên hạng tại **Tài khoản**. Chọn voucher theo hạng khi mua hàng.
 - Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.

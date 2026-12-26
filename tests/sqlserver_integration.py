@@ -984,12 +984,14 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                    ('FC-A',N'Văn học'),('FC-B',N'Truyện'),('FC-H',N'Đang ẩn');
                 INSERT dbo.NHA_XUAT_BAN(MANXB,TENNXB) VALUES
                    ('FP-A',N'Văn học'),('FP-B',N'Văn học trẻ'),('FP-H',N'Đang ẩn');
-                INSERT dbo.THUONG_HIEU(MATH,TENTH) VALUES ('FB-A',N'Bút Việt'),('FB-B',N'Bút Việt Nam');
+                INSERT dbo.THUONG_HIEU(MATH,TENTH,XUATXU) VALUES
+                   ('FB-A',N'Bút Việt',N'Việt Nam'),('FB-B',N'Bút Việt Nam',N'Nhật Bản');
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE) VALUES
                    ('FIX-A',N'Sách A',N'Cuốn',50000,0,4,1),('FIX-B',N'Sách B',N'Cuốn',30000,0,2,1),
                    ('FIX-H',N'Ẩn',N'Cuốn',20000,0,1,0),('FIX-X',N'Bút A',N'Cây',2000,0,4,1),
                    ('FIX-Y',N'Bút B',N'Cây',1000,0,3,1);
-                INSERT dbo.SACH(MASP,MANXB) VALUES ('FIX-A','FP-A'),('FIX-B','FP-B'),('FIX-H','FP-H');
+                INSERT dbo.SACH(MASP,MANXB,NAMXB) VALUES
+                   ('FIX-A','FP-A',2024),('FIX-B','FP-B',2020),('FIX-H','FP-H',2025);
                 INSERT dbo.THUOC_DMS(MASP,MADMS) VALUES
                    ('FIX-A','FC-A'),('FIX-A','FC-B'),('FIX-B','FC-B'),('FIX-H','FC-H');
                 INSERT dbo.SAN_PHAM_KHAC(MASP,MATH) VALUES ('FIX-X','FB-A'),('FIX-Y','FB-B');
@@ -1008,6 +1010,11 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(codes(category="FC-B", publisher_code="FP-A"), ["FIX-A"])
             self.assertEqual(codes(category="FC-A", publisher_code="FP-B"), [])
             self.assertEqual(codes(brand_code="FB-A"), ["FIX-X"])
+            self.assertIn("Việt Nam", [o["code"] for o in choices["origins"]])
+            self.assertEqual(codes(origin="Việt Nam"), ["FIX-X"])
+            self.assertEqual(codes(origin="Nhật Bản", brand_code="FB-A"), [])
+            self.assertEqual(codes(year_from=2021), ["FIX-A"])
+            self.assertEqual(codes(min_discount=0), [])
             c.execute("REVERT")
             db.rollback()
 
@@ -1933,7 +1940,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
 
     def test_direct_price_is_available_without_stock_history_and_separate_from_flash(self):
         from backend.routes.storefront import featured_flash_sale
-        from backend.storefront_catalog import get_product
+        from backend.storefront_catalog import get_product, list_products
         from backend.shop_vouchers import public_vouchers
         from core.khuyen_mai.repository import KhuyenMaiRepository
         from core.khuyen_mai.service import KhuyenMaiService
@@ -1959,6 +1966,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with connect("CSDLQLNHASACH",user="bookhub_online_api",password=self.service_password) as shop:
             direct = get_product(shop.cursor(),"DEAL1")
             self.assertEqual((direct["price"],direct["offer_scope"],direct["original_price"]),(85000,"direct",100000))
+            def discounted(rate, **filters):
+                return [p["product_code"] for p in list_products(shop.cursor(), keyword="DEAL", genre=None,
+                        product_type=None, sort="discount_desc", limit=24, offset=0, in_stock=True,
+                        min_discount=rate, **filters)["items"]]
+            self.assertEqual(discounted(15), ["DEAL2", "DEAL1"])
+            self.assertEqual(discounted(15, flash_only=True), ["DEAL2"])
+            self.assertEqual(discounted(16), [])
             featured = [p for p in featured_flash_sale(shop)["items"] if p["product_code"].startswith("DEAL")]
             self.assertEqual([(p["product_code"],p["price"]) for p in featured], [("DEAL2",21250)])
             self.assertEqual(featured[0]["flash_sold"], 0)
