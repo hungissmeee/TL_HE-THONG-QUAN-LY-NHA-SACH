@@ -211,7 +211,7 @@ class ReportsApiTests(unittest.TestCase):
                             self.assertEqual(len(response.json()["headers"]), len(row))
                             if key == "flash":
                                 self.assertEqual(response.json()["rows"][0][-1], "Giảm 20%")
-            for query in ("members?tier=4", "aging?years=3", "flash?keyword=NEW"):
+            for query in ("members?tier=5", "aging?years=3", "flash?keyword=NEW"):
                 self.assertEqual(self._get_as(self.manager, "/api/v1/reports/" + query).status_code, 422)
 
     def test_partial_costs_do_not_create_false_profit_in_table_or_excel(self):

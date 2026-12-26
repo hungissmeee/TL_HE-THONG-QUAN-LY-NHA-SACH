@@ -102,7 +102,7 @@ class KhuyenMaiService:
         items = data.get("items") or []
         tier = data.get("minimum_tier", 0)
         tiers = data.get("member_tiers", [])
-        if (not isinstance(tiers, list) or any(type(t) is not int or t not in (1, 2, 3) for t in tiers)
+        if (not isinstance(tiers, list) or any(type(t) is not int or t not in (1, 2, 3, 4) for t in tiers)
                 or len(set(tiers)) != len(tiers) or (tiers and (tier or scope not in {"shop", "items", "shipping"}))):
             raise ValueError("Chọn các hạng hội viên hợp lệ cho voucher Shop.")
         if type(tier) is not int or not 0 <= tier <= 3 or (tier and scope not in {"shop", "items", "shipping"}):

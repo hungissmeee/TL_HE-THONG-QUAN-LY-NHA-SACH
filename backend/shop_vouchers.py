@@ -65,7 +65,7 @@ def apply_voucher(cursor, voucher, lines, customer=None):
 def _member_tiers(row):
     mask = row[20] if len(row) > 20 else 0
     minimum = row[18] if len(row) > 18 else 0
-    return [i for i in (1, 2, 3) if mask & (1 << (i-1)) or (minimum and i >= minimum)]
+    return [i for i in (1, 2, 3, 4) if mask & (1 << (i-1)) or (minimum and i >= minimum)]
 
 
 def _allowed(row, customer):

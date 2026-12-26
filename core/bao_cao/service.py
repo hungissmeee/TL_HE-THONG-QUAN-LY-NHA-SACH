@@ -103,7 +103,7 @@ class BaoCaoService:
         return self.repository.aging_report(years, self._keyword(keyword))
 
     def member_report(self, tier, keyword=""):
-        if tier not in (0, 1, 2, 3):
+        if tier not in (0, 1, 2, 3, 4):
             raise ValueError("Hạng hội viên không hợp lệ.")
         return self.repository.member_report(tier, self._keyword(keyword))
 

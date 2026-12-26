@@ -36,7 +36,7 @@ class PromotionCreate(BaseModel):
     start_at: datetime
     end_at: datetime
     scope: Literal["pos", "both", "shop", "items", "shipping", "flash", "direct"] = "pos"
-    member_tiers: list[Annotated[int, Field(ge=1, le=3, strict=True)]] = Field(default_factory=list, max_length=3)
+    member_tiers: list[Annotated[int, Field(ge=1, le=4, strict=True)]] = Field(default_factory=list, max_length=4)
     minimum_tier: int = Field(default=0, ge=0, le=3, strict=True)
     minimum_subtotal: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
     max_discount: int = Field(default=0, ge=0, le=9_999_999_999_999, strict=True)
@@ -90,7 +90,7 @@ def _promotion(row) -> dict:
         "makm": str(row[0]),
         "used": bool(row[9]) if len(row) > 9 else False,
         "minimum_tier": row[19] if len(row) > 19 else 0,
-        "member_tiers": [i for i in (1, 2, 3) if len(row) > 20 and row[20] & (1 << (i-1))],
+        "member_tiers": [i for i in (1, 2, 3, 4) if len(row) > 20 and row[20] & (1 << (i-1))],
         "scope": row[7] if len(row) > 7 else "pos",
         "minimum_subtotal": row[8] if len(row) > 8 else 0,
         "max_discount": row[10] if len(row) > 10 else 0,

@@ -1930,7 +1930,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                              max_discount=14000,usage_limit=1,budget=14000),
                                        can_manage=True)
         self.assertEqual(code, "BOOK20")
-        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False, 0))
+        self.assertEqual(repo.get_promotion(code)[7:], ("items", 212000, False, 0, 0, 0, 0, 0, 0, False, 0, False, 0, 0))
         self.assertEqual(repo.get_promotion(web)[10], 14000)
         self.assertEqual(repo.voucher_items(code)[0]["value"], 20)
         eligible = {r[0] for r in HoaDonRepository(admin).list_active_promotions()}
@@ -2182,9 +2182,25 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertIn("LV13", codes("LV-Y"))
             c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET TIEN_GIAM=0 WHERE MADH='LV-Y1'")
             c.execute("UPDATE dbo.DON_HANG_ONLINE SET TRANGTHAI_THANH_TOAN='COD_DA_THU' WHERE MAKH='LV-Y'")
-            self.assertEqual(progress(), (3,15,3000000,None,None))
+            self.assertEqual(progress(), (3,15,3000000,75,15000000))
             self.assertIn("LV13", codes("LV-Y"))
             self.assertEqual(apply_voucher(c, "LV13", {"LV-SP": (Decimal(200000),1)}, "LV-Y").total, 20000)
+            c.execute("""
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT CONCAT('LV-D',N,K),'LV-Y','DA_GIAO','COD_DA_THU',N'An','0',9392,N'Test'
+                FROM (VALUES(1),(2),(3),(4),(5),(6)) A(N) CROSS JOIN
+                     (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) B(K);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+                SELECT MADH,'LV-SP',N'Sách',200000,0,1 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                SELECT MADH,'Test','GIAO_THANH_CONG',SYSUTCDATETIME() FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
+            """)
+            self.assertEqual(progress(), (4,75,15000000,None,None))
+            self.assertNotIn("LV13", codes("LV-Y"))
+            c.execute("UPDATE dbo.CHUONG_TRINH_KM SET HANG_AP_DUNG=8 WHERE MAKM='LV13'")
+            self.assertIn("LV13", codes("LV-Y"))
+            self.assertEqual(c.execute("EXEC dbo.sp_BaoCaoHoiVien 4, 'LV-Y'").fetchone()[2], "Kim cương")
             db.rollback()
 
     def test_membership_and_flash_reports_exclude_returned_orders(self):
