@@ -8,7 +8,7 @@ import { QuantityInput } from "./QuantityInput";
 import { PasswordField } from "./PasswordField";
 import { useLatestRequest } from "./useLatestRequest";
 import { imageSource, useProductImageRevision } from "./productImages";
-import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import { SupportChat } from "./SupportChat";
 import { canSelfShip, ReturnHistory, SelfShipmentForm, type Returns } from "./OrderSupport";
 import { BookstoreBrand } from "./BookstoreBrand";
@@ -18,11 +18,12 @@ import {
   AlarmClock, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CreditCard,
   ClipboardList, Home, LogOut, MapPin, Package, Pencil,
   Plus, Search, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, RefreshCw,
-  SlidersHorizontal, Store, Trophy, Truck, UserRound, X, Zap,
+  SlidersHorizontal, Store, TrendingUp, Flame, Trophy, Truck, UserRound, X, Zap,
 } from "lucide-react";
 
 type Flash = {offer_scope?:"direct"|"flash";makm?:string;original_price?:number|string;flash_rate?:number|string;flash_end?:string};
-type Product = Flash & {
+type Highlights = {trending?:boolean; best_seller?:boolean};
+type Product = Flash & Highlights & {
   product_code:string; name:string; url:string; description:string|null;
   price:number|string; vat:number|string; stock_quantity:number; image_url:string|null;
   publisher:string|null; authors:string|null; unit:string|null; product_type:string|null;
@@ -142,7 +143,7 @@ type Customer = {membership?:Membership;customer_code:string;full_name:string;em
 type Genre = {code:string;name:string};
 type ProductTypeOption = {code:"book"|"other";name:string};
 type CatalogChoices = {categories:Genre[];publishers:Genre[];brands:Genre[];origins:Genre[]};
-const extraFields = ["category", "publisher_code", "brand_code", "min_price", "max_price", "author", "publisher", "brand", "year", "year_from", "in_stock", "flash_only", "origin", "min_discount"] as const;
+const extraFields = ["category", "publisher_code", "brand_code", "min_price", "max_price", "author", "publisher", "brand", "year", "year_from", "in_stock", "flash_only", "trending", "best_seller", "origin", "min_discount"] as const;
 type CatalogFilters = {productType:ProductTypeOption["code"]|"";genre:string} & Partial<Record<typeof extraFields[number],string>>;
 function addFilters(params:URLSearchParams,filters:CatalogFilters){
   for(const key of extraFields) if(filters[key]?.trim()) params.set(key,filters[key]!.trim());
@@ -527,22 +528,66 @@ function Header({
     </nav>
   </header>;
 }
-function CatalogSelect({label,items,value,onChange}:{
-  label:string;items:Genre[];value?:string;onChange:(code:string)=>void;
+function FilterGroup({label,children}:{label:string;children:ReactNode}){
+  return <div className="catalog-group" role="group" aria-label={label}>
+    <b>{label}</b>
+    <div className="catalog-pills">{children}</div>
+  </div>;
+}
+
+function CatalogOptions({label,all,items,value,custom,onChange}:{
+  label:string;all:string;items:Genre[];value?:string;custom?:string;onChange:(code:string)=>void;
 }){
-  if(!items.length&&!value)return null;
-  return <label>{label}
-    <select value={value??""} onChange={event=>onChange(event.target.value)}>
-      <option value="">Tất cả</option>
-      {value&&!items.some(o=>o.code===value)&&<option value={value}>{value}</option>}
-      {items.map(o=><option key={o.code} value={o.code}>{o.name}</option>)}
-    </select>
-  </label>;
+  if(!items.length&&!value&&!custom)return null;
+  return <FilterGroup label={label}>
+    <button type="button" aria-pressed={!value&&!custom} onClick={()=>onChange("")}>{all}</button>
+    {value&&!items.some(item=>item.code===value)&&
+      <button type="button" aria-pressed onClick={()=>onChange("")}>{value}</button>}
+    {items.map(item=><button type="button" key={item.code} aria-pressed={item.code===value}
+      onClick={()=>onChange(item.code===value?"":item.code)}>{item.name}</button>)}
+  </FilterGroup>;
 }
 
 const priceBands = [
   ["Dưới 50.000 đ","","49999"],["50.000 – 100.000 đ","50000","100000"],
   ["100.000 – 200.000 đ","100000","200000"],["Từ 200.000 đ","200000",""],
+] as const;
+
+function PriceFilter({min="",max="",invalid,onChange}:{
+  min?:string;max?:string;invalid:boolean;onChange:(min:string,max:string)=>void;
+}){
+  const band=priceBands.find(([,low,high])=>min===low&&max===high);
+  const [custom,setCustom]=useState(Boolean((min||max)&&!band));
+  const fields=useRef<HTMLDivElement>(null);
+  function select(low:string,high:string){
+    setCustom(false);
+    onChange(low,high);
+  }
+  return <div>
+    <FilterGroup label="Khoảng giá">
+      <button type="button" aria-pressed={!custom&&!min&&!max} onClick={()=>select("","")}>Mọi mức giá</button>
+      {priceBands.map(([label,low,high])=>{
+        const selected=!custom&&band?.[0]===label;
+        return <button key={label} type="button" aria-pressed={selected}
+          onClick={()=>selected?select("",""):select(low,high)}>{label}</button>;
+      })}
+      <button type="button" aria-pressed={custom} aria-expanded={custom} onClick={()=>{
+        setCustom(true);
+        requestAnimationFrame(()=>fields.current?.scrollIntoView({block:"nearest"}));
+      }}>Tùy chỉnh</button>
+    </FilterGroup>
+    {custom&&<div ref={fields} className="shop-filter-fields catalog-price">
+      <label>Giá từ (đ)<input type="number" min={0} max={9999999999999} value={min}
+        placeholder="0" onChange={e=>onChange(e.target.value,max)}/></label>
+      <label>Giá đến (đ)<input type="number" min={0} max={9999999999999} value={max}
+        placeholder="Không giới hạn" onChange={e=>onChange(min,e.target.value)}/></label>
+      {invalid&&<span role="alert">Giá từ phải nhỏ hơn hoặc bằng giá đến.</span>}
+    </div>}
+  </div>;
+}
+
+const quickFilters = [
+  ["in_stock","Còn hàng"],["flash_only","Flash Sale"],["trending","Xu hướng"],["best_seller","Bán chạy"],
 ] as const;
 
 function AppliedFilters({filters, choices, genres, onApply}: {
@@ -553,7 +598,7 @@ function AppliedFilters({filters, choices, genres, onApply}: {
     productType:filters.productType==="book"?"Sách":"Sản phẩm khác",
     genre:names(genres,filters.genre), category:names(choices.categories,filters.category),
     publisher_code:names(choices.publishers,filters.publisher_code),brand_code:names(choices.brands,filters.brand_code),
-    origin:"Xuất xứ "+filters.origin, in_stock:"Còn hàng",flash_only:"Flash Sale",
+    origin:"Xuất xứ "+filters.origin, in_stock:"Còn hàng",flash_only:"Flash Sale",trending:"Xu hướng",best_seller:"Bán chạy",
     min_discount:filters.min_discount==="0"?"Đang giảm giá":"Giảm từ "+filters.min_discount+"%",
     year:"Năm "+filters.year,year_from:"Từ năm "+filters.year_from,
     author:"Tác giả "+filters.author, publisher:filters.publisher,brand:filters.brand,
@@ -632,7 +677,7 @@ function CatalogFilterMenu({filters,productTypes,genres,choices,onApply}:{
     </button>
     {draft&&<form ref={panel} id="catalog-filter-panel" className="catalog-filter-panel" aria-label="Lọc sản phẩm"
       onSubmit={event=>{event.preventDefault();if(!invalidPrice){onApply(draft);close();}}}>
-      <div className="catalog-types" role="group" aria-label="Loại sản phẩm">
+      <div className="catalog-types catalog-pills" role="group" aria-label="Loại sản phẩm">
         <button type="button" aria-pressed={!draft.productType} onClick={()=>setDraft({...draft,productType:"",genre:""})}>
           <ShoppingBag size={17}/><span>Tất cả sản phẩm</span>
         </button>
@@ -642,45 +687,34 @@ function CatalogFilterMenu({filters,productTypes,genres,choices,onApply}:{
           <span>{item.name}</span>
         </button>)}
       </div>
-      {showGenre&&<div className="catalog-genres" role="group" aria-label="Thể loại sách">
-        <b>Thể loại sách</b>
-        <div className="catalog-genre-list">
-          <button type="button" aria-pressed={!draft.genre} onClick={()=>setDraft({...draft,genre:""})}>Tất cả thể loại</button>
-          {genres.map(item=><button key={item.code} type="button" aria-pressed={draft.genre===item.code}
-            onClick={()=>choose({genre:item.code})}>
-            {item.name}
-          </button>)}
-        </div>
-      </div>}
-      <div className="shop-presets">
-        <div role="group" aria-label="Khoảng giá nhanh">
-          <b>Khoảng giá</b>
-          {priceBands.map(([label,min,max])=>{
-            const selected=(draft.min_price||"")===min&&(draft.max_price||"")===max;
-            return <button key={label} type="button" aria-pressed={selected}
-              onClick={()=>choose({min_price:selected?"":min,max_price:selected?"":max})}>{label}</button>;
-          })}
-        </div>
-        <div role="group" aria-label="Mức giảm giá">
-          <b>Ưu đãi</b>
+      <div className="catalog-filter-body">
+        <FilterGroup label="Lọc nhanh">
+          <button type="button" aria-pressed={quickFilters.every(([key])=>!draft[key])}
+            onClick={()=>choose({in_stock:"",flash_only:"",trending:"",best_seller:""})}>Tất cả</button>
+          {quickFilters.map(([key,label])=><button key={key} type="button" aria-pressed={!!draft[key]}
+            onClick={()=>choose({[key]:draft[key]?"":"1"})}>{label}</button>)}
+        </FilterGroup>
+        {showGenre&&<>
+          <CatalogOptions label="Thể loại sách" all="Tất cả thể loại" items={genres} value={draft.genre}
+            onChange={genre=>choose({genre})}/>
+          <CatalogOptions label="Danh mục" all="Tất cả danh mục" items={choices.categories} value={draft.category}
+            onChange={category=>choose({category})}/>
+          <CatalogOptions label="Nhà xuất bản" all="Tất cả nhà xuất bản" items={choices.publishers} value={draft.publisher_code}
+            custom={draft.publisher} onChange={publisher_code=>choose({publisher_code,publisher:""})}/>
+        </>}
+        {draft.productType!=="book"&&<>
+          <CatalogOptions label="Thương hiệu" all="Tất cả thương hiệu" items={choices.brands} value={draft.brand_code}
+            custom={draft.brand} onChange={brand_code=>choose({brand_code,brand:""})}/>
+          <CatalogOptions label="Xuất xứ thương hiệu" all="Tất cả xuất xứ" items={choices.origins} value={draft.origin}
+            onChange={origin=>choose({origin})}/>
+        </>}
+        <PriceFilter min={draft.min_price} max={draft.max_price} invalid={invalidPrice}
+          onChange={(min_price,max_price)=>choose({min_price,max_price})}/>
+        <FilterGroup label="Ưu đãi">
+          <button type="button" aria-pressed={!draft.min_discount} onClick={()=>choose({min_discount:""})}>Tất cả ưu đãi</button>
           {["0","10","20","30","50"].map(rate=><button key={rate} type="button" aria-pressed={draft.min_discount===rate}
             onClick={()=>choose({min_discount:draft.min_discount===rate?"":rate})}>{rate==="0"?"Đang giảm giá":"Từ "+rate+"%"}</button>)}
-        </div>
-      </div>
-      <div className="shop-filter-fields">
-        {showGenre&&<>
-          <CatalogSelect label="Danh mục" items={choices.categories} value={draft.category} onChange={category=>choose({category})}/>
-          <CatalogSelect label="Nhà xuất bản" items={choices.publishers} value={draft.publisher_code}
-            onChange={publisher_code=>choose({publisher_code,publisher:""})}/>
-        </>}
-        {draft.productType!=="book"&&<CatalogSelect label="Thương hiệu" items={choices.brands} value={draft.brand_code}
-          onChange={brand_code=>choose({brand_code,brand:""})}/>}
-        {draft.productType!=="book"&&<CatalogSelect label="Xuất xứ thương hiệu" items={choices.origins} value={draft.origin}
-          onChange={origin=>choose({origin})}/>}
-        <label>Giá từ (đ)<input type="number" min={0} max={9999999999999} value={draft.min_price??""} placeholder="0" onChange={e=>setDraft({...draft,min_price:e.target.value})}/></label>
-        <label>Giá đến (đ)<input type="number" min={0} max={9999999999999} value={draft.max_price??""} placeholder="Không giới hạn" onChange={e=>setDraft({...draft,max_price:e.target.value})}/></label>
-        <label><input type="checkbox" checked={!!draft.in_stock} onChange={e=>setDraft({...draft,in_stock:e.target.checked?"1":""})}/>Còn hàng</label>
-        <label><input type="checkbox" checked={!!draft.flash_only} onChange={e=>setDraft({...draft,flash_only:e.target.checked?"1":""})}/>Flash Sale</label>
+        </FilterGroup>
         {(showGenre||!draft.brand_code)&&<details className="shop-filter-more" open={Boolean(draft.author||draft.publisher||draft.year||draft.year_from||draft.brand)}>
           <summary>{showGenre?"Bộ lọc khác":"Tìm theo tên thương hiệu"}</summary>
           <div className="shop-filter-fields">
@@ -688,14 +722,17 @@ function CatalogFilterMenu({filters,productTypes,genres,choices,onApply}:{
               <label>Tác giả<input maxLength={100} value={draft.author??""} onChange={e=>choose({author:e.target.value})}/></label>
               <label>Năm xuất bản<input type="number" min={1} max={9999} value={draft.year||draft.year_from||""}
                 onChange={e=>choose(draft.year_from?{year_from:e.target.value}:{year:e.target.value})}/></label>
-              {(draft.year||draft.year_from)&&<label><input type="checkbox" checked={!!draft.year_from}
-                onChange={e=>choose(e.target.checked?{year_from:draft.year,year:""}:{year:draft.year_from,year_from:""})}/>Từ năm này trở đi</label>}
               {!draft.publisher_code&&<label>Tên nhà xuất bản<input maxLength={100} value={draft.publisher??""} onChange={e=>choose({publisher:e.target.value})}/></label>}
             </>}
             {draft.productType!=="book"&&!draft.brand_code&&<label>Tên thương hiệu<input maxLength={100} value={draft.brand??""} onChange={e=>choose({brand:e.target.value})}/></label>}
           </div>
+          {showGenre&&(draft.year||draft.year_from)&&<FilterGroup label="Lọc theo năm">
+            <button type="button" aria-pressed={!!draft.year}
+              onClick={()=>choose({year:draft.year||draft.year_from,year_from:""})}>Đúng năm</button>
+            <button type="button" aria-pressed={!!draft.year_from}
+              onClick={()=>choose({year_from:draft.year_from||draft.year,year:""})}>Từ năm này trở đi</button>
+          </FilterGroup>}
         </details>}
-        {invalidPrice&&<span role="alert">Giá từ phải nhỏ hơn hoặc bằng giá đến.</span>}
       </div>
       <div className="catalog-filter-actions">
         <button type="button" className="shop-text-button" onClick={()=>{onApply({productType:"",genre:""});close();}}>Xóa bộ lọc</button>
@@ -806,6 +843,14 @@ function FlashShelf({version}:{version:string}){
   </section>;
 }
 
+function ProductHighlights({item}:{item:Highlights}){
+  if(!item.trending&&!item.best_seller)return null;
+  return <span className="product-highlights">
+    {item.trending&&<span title="Ra mắt trên Shop trong 30 ngày qua"><TrendingUp aria-hidden="true"/>Xu hướng</span>}
+    {item.best_seller&&<span className="best-seller" title="Top 10 bán chạy trong 30 ngày qua"><Flame aria-hidden="true"/>Bán chạy</span>}
+  </span>;
+}
+
 function ProductCard({product,version}:{product:Product;version:string}){
   const image=imageSource(productImageUrl(product.product_code,product.image_url),version);
   const key=product.url||("/products/"+product.product_code.toLowerCase());
@@ -825,7 +870,8 @@ function ProductCard({product,version}:{product:Product;version:string}){
     : product.manufactured_at?("Ngày sản xuất "+productionDate(product.manufactured_at)):"";
   return <a className={"book-card product-card"+(direct?" direct-offer":"")} href={key}
     aria-label={grouped?product.name+" · "+typeLabel:product.name}
-    aria-description={direct?money(product.price)+(percent?", giảm "+percent:"")+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price):undefined}>
+    aria-description={[product.trending&&"Xu hướng",product.best_seller&&"Bán chạy",
+      direct&&money(product.price)+(percent?", giảm "+percent:"")+", tiết kiệm "+money(saving)+" so với giá gốc "+money(product.original_price)].filter(Boolean).join(" · ")||undefined}>
     <div className="book-cover">
       {isBook
         ? <Cover book={{code:product.product_code,name:product.name,image}}/>
@@ -837,6 +883,7 @@ function ProductCard({product,version}:{product:Product;version:string}){
       </span>}
     </div>
     <div className="book-card-body">
+      <ProductHighlights item={product}/>
       <span className="book-title">{product.name}</span>
       <span className="book-author">{supportingText||descriptionExcerpt(product.description)||"Sản phẩm tại Lạc Việt"}</span>
       {metadataText&&<span className="product-card-metadata">{metadataText}</span>}
@@ -1888,7 +1935,7 @@ function StorefrontApp(){
             <CatalogFilterMenu filters={filters} productTypes={productTypes} genres={genres} choices={choices} onApply={applyCatalog}/>
             <label className="shop-sort"><span>Sắp xếp</span>
               <select aria-label="Sắp xếp" value={sort} onChange={e=>applyCatalog(filters,e.target.value)}>
-                <option value="newest">Mới cập nhật</option><option value="price_asc">Giá thấp đến cao</option>
+                <option value="newest">Ưu tiên Flash Sale</option><option value="price_asc">Giá thấp đến cao</option>
                 <option value="discount_desc">Giảm nhiều nhất</option><option value="price_desc">Giá cao đến thấp</option><option value="name">Tên A–Z</option>
               </select>
             </label>
@@ -1919,7 +1966,10 @@ function StorefrontApp(){
                 </button>)}</div>}
             </div>
             <div className="product-detail-info">
-              <div className="product-detail-type">{detailGroup?.name||detail.product_type||"Chưa phân loại"}</div>
+              <div className="product-badges">
+                <span className="product-detail-type">{detailGroup?.name||detail.product_type||"Chưa phân loại"}</span>
+                <ProductHighlights item={detail}/>
+              </div>
               <h1 aria-live="polite">{detail.name}</h1>
               {detailIsBook&&<p className="product-authors">{detail.authors.join(", ")||detail.publisher||"Thông tin tác giả đang cập nhật"}</p>}
               {!detailIsBook&&detail.brand&&<p className="product-authors">Thương hiệu: {detail.brand}</p>}
