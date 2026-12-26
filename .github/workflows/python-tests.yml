@@ -40,6 +40,7 @@ jobs:
         run: |
           $PowerShellFiles = @(
             "start.ps1",
+            "start-with-caddy.ps1",
             "scripts/backup_database.ps1",
             "scripts/restore_database_test.ps1"
           )

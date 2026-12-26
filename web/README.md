@@ -9,6 +9,12 @@ Admin và Shop dùng React, TypeScript, Vite và lucide-react. Cả hai giao di�
 3. Trên Windows, chạy `./start.ps1` tại thư mục gốc để build hai giao diện và mở Backend cùng Admin. Nếu Caddy chưa chạy, chạy `caddy run` trong cùng thư mục. Xem [hướng dẫn triển khai](../docs/WEB_PUBLIC_DEPLOYMENT.md) khi cần cấu hình HTTPS.
 4. Để phát triển giao diện riêng, chạy `npm install` trong thư mục `web`. Chạy `npm run dev:admin` cho Admin tại `127.0.0.1:12345` hoặc `npm run dev:shop` cho Shop. Dùng `npm run build:admin` và `npm run build:shop` để build riêng từng ứng dụng.
 
+## Cập nhật web công khai
+
+Hai script khởi động ở thư mục gốc mặc định mở **BookHub - Auto Build**. Dùng `npm run watch:public` trong thư mục `web` để mở lại tiến trình này nếu đã dừng. Chỉ chạy một tiến trình theo dõi trên cùng thư mục. Lệnh `npm run build` build cả hai giao diện một lần. Xem [cách phát hành và bảo vệ trang đang nhập liệu](../docs/WEB_PUBLIC_DEPLOYMENT.md#tự-build-và-tải-lại-trên-web-công-khai).
+
+Với trình soạn thảo tùy chỉnh lưu bản nháp ngoài ô nhập, đặt `data-prevent-reload` trên phần tử bao ngoài khi còn bản nháp. Gỡ thuộc tính sau khi lưu thành công hoặc hủy.
+
 ## Địa chỉ giao hàng Shop
 
 Shop lấy dữ liệu từ [danh mục hai cấp](../docs/GHN_SETUP.md). Cả sổ địa chỉ và trang thanh toán đều dùng quy trình sau.
