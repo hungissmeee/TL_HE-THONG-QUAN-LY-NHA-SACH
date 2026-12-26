@@ -2942,3 +2942,45 @@ test("public reload skips checkout including before the first keystroke",async({
   });
   expect(checked).toBe(false);
 });
+
+test("shop filters combine savings, origin and price, then remove only the selected constraint",async({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:360,height:800});
+  await page.route("**/api/v1/storefront/genres",route=>route.fulfill({json:{
+    items:[],origins:[{code:"Việt Nam",name:"Việt Nam"}],
+    product_types:[{code:"book",name:"Sách"},{code:"other",name:"Sản phẩm khác"}],
+  }}));
+  await page.goto("/search?q=sen");
+  const toggle=page.getByRole("button",{name:"Bộ lọc",exact:true});
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  const request=()=>page.waitForRequest(url=>new URL(url.url()).pathname==="/api/v1/storefront/products")
+    .then(r=>Object.fromEntries(new URL(r.url()).searchParams));
+  await toggle.click();
+  await panel.getByLabel("Xuất xứ thương hiệu").selectOption("Việt Nam");
+  await panel.getByRole("button",{name:"Từ 20%"}).click();
+  await panel.getByRole("button",{name:"Dưới 50.000 đ"}).click();
+  let pending=request();
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  await expect(pending).resolves.toMatchObject({min_discount:"20",origin:"Việt Nam",max_price:"49999",keyword:"sen"});
+  pending=request();
+  await page.getByRole("button",{name:"Bỏ lọc Giảm từ 20%"}).click();
+  expect(await pending).toEqual({origin:"Việt Nam",max_price:"49999",keyword:"sen",limit:"24",offset:"0",sort:"newest"});
+  await toggle.click();
+  await panel.getByRole("button",{name:"Sách",exact:true}).click();
+  await expect(panel.getByLabel("Xuất xứ thương hiệu")).toHaveCount(0);
+  await panel.locator("summary").click();
+  await panel.getByLabel("Năm xuất bản").fill("2023");
+  await panel.getByLabel("Từ năm này trở đi").check();
+  await panel.getByRole("button",{name:"Đang giảm giá"}).click();
+  pending=request();
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  expect(await pending).toEqual({year_from:"2023",min_discount:"0",max_price:"49999",product_type:"book",keyword:"sen",limit:"24",offset:"0",sort:"newest"});
+  pending=request();
+  await page.getByLabel("Sắp xếp").selectOption("discount_desc");
+  expect(await pending).toMatchObject({year_from:"2023",min_discount:"0",sort:"discount_desc"});
+  pending=request();
+  await page.reload();
+  expect(await pending).toMatchObject({year_from:"2023",min_discount:"0",sort:"discount_desc",keyword:"sen"});
+  await expect(page.getByRole("button",{name:"Bỏ lọc Từ năm 2023"})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
