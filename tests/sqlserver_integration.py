@@ -2197,6 +2197,13 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 SELECT MADH,'Test','GIAO_THANH_CONG',SYSUTCDATETIME() FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'LV-D%';
             """)
             self.assertEqual(progress(), (4,75,15000000,None,None))
+            # Sufficient spend alone cannot compensate for a delivery still in the future.
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=DATEADD(HOUR,1,SYSUTCDATETIME()) WHERE MADH='LV-D10'")
+            c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=2 WHERE MADH='LV-D11'")
+            self.assertEqual(progress(), (3,74,15000000,75,15000000))
+            c.execute("UPDATE dbo.CHI_TIET_DON_HANG_ONLINE SET SOLUONG=1 WHERE MADH='LV-D11'")
+            c.execute("UPDATE dbo.VAN_DON SET NGAY_GIAO_THANH_CONG=SYSUTCDATETIME() WHERE MADH='LV-D10'")
+            self.assertEqual(progress(), (4,75,15000000,None,None))
             self.assertNotIn("LV13", codes("LV-Y"))
             c.execute("UPDATE dbo.CHUONG_TRINH_KM SET HANG_AP_DUNG=8 WHERE MAKM='LV13'")
             self.assertIn("LV13", codes("LV-Y"))
