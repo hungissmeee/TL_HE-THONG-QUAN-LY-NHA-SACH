@@ -35,3 +35,7 @@
 .shop-brand > span:last-child { text-align: left; }
 .shop-brand b { display: block; font: 700 17px/1.55 var(--lv-font); letter-spacing: .35px; }
 .shop-brand small { display: block; margin-top: 2px; font-size: 10px; letter-spacing: .5px; color: #897d7e; }
+
+@media screen {
+  :root { font-size: 125%; }
+}

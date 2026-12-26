@@ -2693,9 +2693,10 @@ test("Flash Sale prices, detailed filters and membership on mobile",async({page}
   await page.goto("/");
   await page.getByRole("button",{name:"Bộ lọc"}).click();
   const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  await panel.getByRole("button",{name:"Tùy chỉnh"}).click();
   await panel.getByLabel("Giá đến").fill("125000");
-  await panel.getByLabel("Flash Sale").check();
-  await panel.getByLabel("Còn hàng").check();
+  await panel.getByRole("button",{name:"Flash Sale"}).click();
+  await panel.getByRole("button",{name:"Còn hàng"}).click();
   await panel.locator("summary").click();
   await panel.getByLabel("Tác giả",{exact:true}).fill("An");
   const query=page.waitForRequest(req=>req.url().includes("flash_only=1"));
@@ -2839,8 +2840,10 @@ test("catalog uses exact category, publisher and brand codes across search, sort
   const apply=panel.getByRole("button",{name:"Áp dụng"});
   const pending=()=>page.waitForRequest(req=>new URL(req.url()).pathname==="/api/v1/storefront/products");
   await toggle.click();
-  await panel.getByRole("combobox",{name:"Danh mục",exact:true}).selectOption("DM1");
-  await panel.getByRole("combobox",{name:"Nhà xuất bản",exact:true}).selectOption("N1");
+  const categories=panel.getByRole("group",{name:"Danh mục",exact:true});
+  const kids=categories.getByRole("button",{name:"Thiếu nhi"});
+  await kids.click();
+  await panel.getByRole("group",{name:"Nhà xuất bản"}).getByRole("button",{name:"Văn học",exact:true}).click();
   await panel.getByRole("button",{name:"Truyện"}).click();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   let request=pending();
@@ -2855,10 +2858,10 @@ test("catalog uses exact category, publisher and brand codes across search, sort
   await expect(page).toHaveURL(/search\?/);
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({...book,q:"Mèo"});
   await toggle.click();
-  await expect(panel.getByRole("combobox",{name:"Danh mục",exact:true})).toHaveValue("DM1");
+  await expect(kids).toHaveAttribute("aria-pressed","true");
   await panel.getByRole("button",{name:"Sản phẩm khác"}).click();
-  await expect(panel.getByRole("combobox",{name:"Danh mục",exact:true})).toHaveCount(0);
-  await panel.getByRole("combobox",{name:"Thương hiệu",exact:true}).selectOption("H1");
+  await expect(categories).toHaveCount(0);
+  await panel.getByRole("group",{name:"Thương hiệu",exact:true}).getByRole("button",{name:"Thiên Long"}).click();
   request=pending();
   await apply.click();
   const other=new URL((await request).url()).searchParams;
@@ -2883,7 +2886,8 @@ test("shop filters combine savings, origin and price, then remove only the selec
   const request=()=>page.waitForRequest(url=>new URL(url.url()).pathname==="/api/v1/storefront/products")
     .then(r=>Object.fromEntries(new URL(r.url()).searchParams));
   await toggle.click();
-  await panel.getByLabel("Xuất xứ thương hiệu").selectOption("Việt Nam");
+  const origins=panel.getByRole("group",{name:"Xuất xứ thương hiệu"});
+  await origins.getByRole("button",{name:"Việt Nam"}).click();
   await panel.getByRole("button",{name:"Từ 20%"}).click();
   await panel.getByRole("button",{name:"Dưới 50.000 đ"}).click();
   let pending=request();
@@ -2894,10 +2898,10 @@ test("shop filters combine savings, origin and price, then remove only the selec
   expect(await pending).toEqual({origin:"Việt Nam",max_price:"49999",keyword:"sen",limit:"24",offset:"0",sort:"newest"});
   await toggle.click();
   await panel.getByRole("button",{name:"Sách",exact:true}).click();
-  await expect(panel.getByLabel("Xuất xứ thương hiệu")).toHaveCount(0);
+  await expect(origins).toHaveCount(0);
   await panel.locator("summary").click();
   await panel.getByLabel("Năm xuất bản").fill("2023");
-  await panel.getByLabel("Từ năm này trở đi").check();
+  await panel.getByRole("button",{name:"Từ năm này trở đi"}).click();
   await panel.getByRole("button",{name:"Đang giảm giá"}).click();
   pending=request();
   await panel.getByRole("button",{name:"Áp dụng"}).click();
@@ -2910,4 +2914,131 @@ test("shop filters combine savings, origin and price, then remove only the selec
   expect(await pending).toMatchObject({year_from:"2023",min_discount:"0",sort:"discount_desc",keyword:"sen"});
   await expect(page.getByRole("button",{name:"Bỏ lọc Từ năm 2023"})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("catalog filter groups use genre pills and reset independently",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/genres",route=>route.fulfill({json:{
+    items:[{code:"TL1",name:"Thơ"}],categories:[{code:"DM1",name:"Văn học"}],
+    publishers:[{code:"NXB1",name:"NXB Trẻ"}],brands:[{code:"H1",name:"Thiên Long"}],
+    origins:[{code:"Việt Nam",name:"Việt Nam"}],
+  }}));
+  await page.goto("/search?q=but");
+  await page.getByRole("button",{name:"Bộ lọc"}).click();
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  const button=(name:string)=>panel.getByRole("button",{name,exact:true});
+  await expect(button("Tất cả thể loại")).toBeVisible();
+  await expect(panel.locator("select,input[type=checkbox]")).toHaveCount(0);
+  const selected=panel.getByRole("button",{pressed:true}).filter({hasNot:page.locator("svg")});
+  await expect(selected).toHaveCount(8);
+  const styles=await selected.evaluateAll(buttons=>buttons.map(button=>{
+    const css=getComputedStyle(button);
+    return [css.backgroundColor,css.color,css.borderRadius,css.fontSize,css.minHeight];
+  }));
+  for(const style of styles)expect(style).toEqual(styles[0]);
+  await button("NXB Trẻ").click();
+  await button("Văn học").click();
+  await button("Tất cả danh mục").click();
+  await expect(button("NXB Trẻ")).toHaveAttribute("aria-pressed","true");
+  await expect(button("Văn học")).toHaveAttribute("aria-pressed","false");
+  await button("Thiên Long").click();
+  await expect(button("Tất cả nhà xuất bản")).toHaveAttribute("aria-pressed","true");
+  await button("Việt Nam").click();
+  await button("Tất cả thương hiệu").click();
+  await button("Còn hàng").click();
+  await button("Flash Sale").click();
+  await expect(button("Còn hàng")).toHaveAttribute("aria-pressed","true");
+  await expect(button("Flash Sale")).toHaveAttribute("aria-pressed","true");
+  await button("Tất cả").click();
+  await button("Từ 30%").click();
+  await button("Tất cả ưu đãi").click();
+  expect(new URL(page.url()).search).toBe("?q=but");
+  const query=page.waitForRequest(req=>req.url().includes("/storefront/products?")&&req.url().includes("origin="));
+  await button("Áp dụng").click();
+  expect(Object.fromEntries(new URL((await query).url()).searchParams)).toEqual({
+    keyword:"but",origin:"Việt Nam",sort:"newest",offset:"0",limit:"24",
+  });
+});
+
+test("custom price stays editable after reopening and can be cleared with one pill on mobile",async({page})=>{
+  await mockApi(page);
+  await page.setViewportSize({width:320,height:700});
+  await page.goto("/search?q=sach&max_price=125000");
+  const toggle=page.getByRole("button",{name:"Bộ lọc"});
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  const apply=panel.getByRole("button",{name:"Áp dụng"});
+  await toggle.click();
+  const max=panel.getByLabel("Giá đến");
+  await expect(max).toHaveValue("125000");
+  await max.clear();
+  await expect(max).toBeVisible();
+  await max.fill("90000");
+  await panel.getByLabel("Giá từ").fill("110000");
+  await expect(panel.getByRole("alert")).toContainText("Giá từ phải nhỏ hơn");
+  await expect(apply).toBeDisabled();
+  await expect(apply).toBeInViewport({ratio:1});
+  await max.fill("160000");
+  await apply.click();
+  await expect(page).toHaveURL(url=>url.searchParams.get("min_price")==="110000"&&url.searchParams.get("max_price")==="160000");
+  await toggle.click();
+  await expect(panel.getByRole("button",{name:"Tùy chỉnh"})).toHaveAttribute("aria-pressed","true");
+  await expect(max).toHaveValue("160000");
+  await panel.getByRole("button",{name:"Mọi mức giá"}).click();
+  await expect(max).toBeHidden();
+  await apply.click();
+  await expect(page).toHaveURL(url=>!url.searchParams.has("max_price")&&!url.searchParams.has("min_price"));
+});
+
+test("product highlights appear on cards and details, and quick filters survive reload",async({page})=>{
+  await mockApi(page);
+  const tags={trending:true,best_seller:true};
+  await page.route("**/api/v1/storefront/products?*",route=>route.fulfill({json:{items:[{...product,...tags},otherProduct]}}));
+  await page.route("**/api/v1/storefront"+product.url,route=>route.fulfill({json:{item:{...detail,...tags}}}));
+  await page.goto("/search?q=sach");
+  const card=page.getByRole("link",{name:product.name,exact:true});
+  await expect(card.locator(".product-highlights span")).toHaveText(["Xu hướng","Bán chạy"]);
+  await expect(page.getByRole("link",{name:otherProduct.name}).locator(".product-highlights")).toHaveCount(0);
+  await expect(page.locator(".book-title").first()).toHaveCSS("font-size","17.5px");
+  const toggle=page.getByRole("button",{name:"Bộ lọc"});
+  await toggle.click();
+  const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+  for(const label of ["Xu hướng","Bán chạy","Flash Sale"])await panel.getByRole("button",{name:label,exact:true}).click();
+  const pending=page.waitForRequest(req=>req.url().includes("/storefront/products?")&&req.url().includes("best_seller=1"));
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  expect(Object.fromEntries(new URL((await pending).url()).searchParams)).toMatchObject({
+    keyword:"sach",trending:"1",best_seller:"1",flash_only:"1",
+  });
+  await page.reload();
+  await page.getByRole("button",{name:"Bỏ lọc Xu hướng"}).click();
+  await expect(page).toHaveURL(url=>!url.searchParams.has("trending")&&url.searchParams.get("best_seller")==="1");
+  await toggle.click();
+  await panel.getByRole("button",{name:"Tất cả",exact:true}).click();
+  await panel.getByRole("button",{name:"Áp dụng"}).click();
+  await expect(page).toHaveURL(url=>url.search==="?q=sach");
+  await card.click();
+  await expect(page.locator(".product-detail-info .product-highlights span")).toHaveText(["Xu hướng","Bán chạy"]);
+});
+
+test("filter actions stay clear of support chat when the list scrolls",async({page})=>{
+  await mockApi(page);
+  await page.route("**/api/v1/storefront/genres",route=>route.fulfill({json:{
+    items:Array.from({length:80},(_,i)=>({code:"TL"+i,name:"Thể loại "+i})),
+  }}));
+  for (const width of [320,390,768,840,1024]){
+    await page.setViewportSize({width,height:740});
+    await page.goto("/search?q=sach");
+    expect(await page.locator(".shop-nav").evaluate(nav=>nav.scrollWidth<=nav.clientWidth)).toBe(true);
+    await page.getByRole("button",{name:"Bộ lọc"}).click();
+    const panel=page.getByRole("form",{name:"Lọc sản phẩm"});
+    await panel.getByRole("button",{name:"Thể loại 79"}).click();
+    const apply=panel.getByRole("button",{name:"Áp dụng"});
+    await expect(apply).toBeInViewport({ratio:1});
+    await expect(page.locator(".chat-launch")).toBeVisible();
+    expect(await apply.evaluate(button=>{
+      const a=button.getBoundingClientRect(), b=document.querySelector(".chat-launch")!.getBoundingClientRect();
+      return a.right<=b.left||a.bottom<=b.top||a.top>=b.bottom;
+    })).toBe(true);
+    await apply.click();
+    await expect(page).toHaveURL(url=>url.searchParams.get("genre")==="TL79");
+  }
 });

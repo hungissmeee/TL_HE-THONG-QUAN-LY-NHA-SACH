@@ -95,6 +95,8 @@ test("admin uses the store brand and only searches authorized functions", async 
   await mockManagerSession(page);
   await mockProductNavigation(page);
   await page.goto("/");
+  await expect(page.locator("body")).toHaveCSS("font-size","17.5px");
+  await expect(page.locator(".admin-actions > button").first()).toHaveCSS("font-size","16.25px");
   await expect(page.locator(".admin-header .shop-brand-mark")).toHaveText("LV");
   await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Tìm chức năng" });

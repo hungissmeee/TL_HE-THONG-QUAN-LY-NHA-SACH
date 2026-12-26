@@ -1312,6 +1312,8 @@ def list_store_products(
     brand_code: Annotated[str, Query(max_length=20)] = "",
     in_stock: bool = False,
     flash_only: bool = False,
+    trending: bool = False,
+    best_seller: bool = False,
     connection=Depends(get_online_db),
 ):
     if min_price is not None and max_price is not None and min_price > max_price:
@@ -1326,6 +1328,7 @@ def list_store_products(
             year=year, author=author, publisher=publisher, brand=brand, in_stock=in_stock, flash_only=flash_only,
             category=category, publisher_code=publisher_code, brand_code=brand_code,
             origin=origin, min_discount=min_discount, year_from=year_from,
+            trending=trending, best_seller=best_seller,
         )
     finally:
         cursor.close()

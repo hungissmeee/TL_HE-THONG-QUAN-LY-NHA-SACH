@@ -974,6 +974,83 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertCountEqual(results, [rows[0][0], rows[0][0], None, None])
 
+    def test_shop_highlights_follow_first_publication_and_recent_net_sales(self):
+        from backend.storefront_catalog import get_product, list_products
+        from scripts.export_shop_highlights_upgrade import upgrade_sql
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                DECLARE @Now datetime2=SYSUTCDATETIME(), @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,NGAYBD,NGAYKT,PHAM_VI)
+                    VALUES ('TAG-F','Tag',20,DATEADD(HOUR,-1,@VN),DATEADD(HOUR,1,@VN),'flash');
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB,MAKM)
+                VALUES ('TAG-A',N'Bút A',N'Cây',5000,0,100,1,@Now,NULL),
+                       ('TAG-B',N'Bút B',N'Cây',10000,0,100,1,DATEADD(DAY,-45,@Now),'TAG-F'),
+                       ('TAG-C',N'Bút C',N'Cây',12000,0,100,0,NULL,NULL),
+                       ('TAG-D',N'Bút D',N'Cây',9000,0,100,1,DATEADD(DAY,-50,@Now),NULL);
+                UPDATE dbo.RA_MAT_SHOP SET NGAY_UTC=DATEADD(DAY,-31,@Now) WHERE MASP='TAG-A';
+                UPDATE dbo.RA_MAT_SHOP SET NGAY_UTC=NULL WHERE MASP='TAG-D';
+                UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=0 WHERE MASP IN ('TAG-A','TAG-D');
+                UPDATE dbo.SAN_PHAM SET HIEN_THI_ONLINE=1,NGAY_CAP_NHAT_WEB=@Now
+                  WHERE MASP IN ('TAG-A','TAG-C','TAG-D');
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES
+                    ('TAG-HD',DATEADD(DAY,-29,@VN),500000,1),
+                    ('TAG-HUY',DATEADD(DAY,-1,@VN),500000,0),
+                    ('TAG-CU',DATEADD(DAY,-31,@VN),500000,1);
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON) VALUES
+                    ('TAG-HD','TAG-B',10000,3,0,0),('TAG-HD','TAG-C',12000,2,0,0),
+                    ('TAG-HD','TAG-D',9000,5,0,0),('TAG-CU','TAG-A',5000,30,0,0),
+                    ('TAG-HUY','TAG-A',5000,20,0,0);
+                INSERT dbo.PHIEU_DOI_TRA(MAPDT,NGAY_DOI_TRA,LY_DO,TONG_TIEN_HOAN,MAHD,MANV)
+                    VALUES ('TAG-RET',@VN,N'Trả',9000,'TAG-HD','admin');
+                INSERT dbo.CHI_TIET_DOI_TRA(MASP,MAPDT,SOLUONG,TINHTRANGHANG,HINH_THUC_XU_LY)
+                    VALUES ('TAG-D','TAG-RET',1,1,0);
+                INSERT dbo.NHOM_SAN_PHAM(TENNHOM) VALUES (N'Bộ bút thử nhãn');
+                DECLARE @id int=SCOPE_IDENTITY();
+                INSERT dbo.THANH_VIEN_NHOM(MANHOM,MASP,THUTU) VALUES (@id,'TAG-B',1),(@id,'TAG-C',2);
+            """)
+            execute_batches(db, upgrade_sql(), "Chạy lại cập nhật nhãn Shop")
+            c.execute("EXECUTE AS USER=N'bookhub_online_api'")
+
+            def codes(sort="newest", limit=24, **filters):
+                items = list_products(c, keyword="TAG-", genre=None, product_type=None, sort=sort,
+                                      offset=0, limit=limit, **filters)["items"]
+                return [item["product_code"] for item in items]
+
+            self.assertEqual(codes(limit=1), ["TAG-B"])
+            self.assertEqual(codes(trending=True, best_seller=True, flash_only=True), ["TAG-B"])
+            self.assertEqual(codes(sort="price_asc", limit=1), ["TAG-A"])
+            self.assertEqual(codes(trending=True), ["TAG-B"])
+            self.assertEqual(codes(best_seller=True), ["TAG-B"])
+            self.assertTrue(get_product(c, "TAG-C")["best_seller"])
+            self.assertFalse(get_product(c, "TAG-D")["trending"])
+            c.execute("""
+                REVERT;
+                EXEC dbo.sp_LuuDiaGioi 'staging',9401,9402,N'Tỉnh thử',N'Phường thử';
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,SESSION_KEY,TRANGTHAI,TRANGTHAI_THANH_TOAN,TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                SELECT ID,REPLICATE('X',64),'DA_GIAO',PAY,N'An','0',9402,N'Test'
+                FROM (VALUES ('TAG-PAID','COD_DA_THU'),('TAG-OPEN','COD_CHO_THU'),('TAG-OLD','THANH_CONG')) O(ID,PAY);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG)
+                SELECT MADH,'TAG-A',N'Bút A',5000,0,5 FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'TAG-%';
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(DAY,IIF(MADH='TAG-OLD',-31,-2),SYSUTCDATETIME())
+                FROM dbo.DON_HANG_ONLINE WHERE MADH LIKE 'TAG-%';
+            """)
+            self.assertTrue(get_product(c, "TAG-A")["best_seller"])
+            c.execute("INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('TAG-PAID','admin')")
+            self.assertFalse(get_product(c, "TAG-A")["best_seller"])
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE)
+                SELECT CONCAT('TOP',N),N'Thử',N'Cây',1000,0,100,1 FROM
+                  (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) V(N);
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                SELECT 'TAG-HD',MASP,1000,6,0,0 FROM dbo.SAN_PHAM WHERE MASP LIKE 'TOP%';
+            """)
+            self.assertEqual(codes(best_seller=True), [])
+            db.rollback()
+
     def test_shop_filters_only_offer_public_choices_and_match_exact_codes(self):
         from backend.storefront_catalog import list_genres, list_products
 
@@ -1418,7 +1495,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 59)
+            self.assertEqual(len(tables), 60)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())

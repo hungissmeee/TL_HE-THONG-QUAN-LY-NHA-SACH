@@ -30,6 +30,12 @@ _FLASH_SOLD = """
 """
 
 
+def _highlights(row, index):
+    if len(row) <= index + 1:
+        return {}
+    return {"trending": bool(row[index]), "best_seller": bool(row[index + 1])}
+
+
 def _offer_fields(row, index):
     if len(row) <= index or not row[index]:
         return {}
@@ -258,7 +264,7 @@ def list_genres(cursor) -> dict:
 
 def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
                   min_price=None, max_price=None, in_stock=False, flash_only=False,
-                  author="", publisher="", brand="", year=None,
+                  trending=False, best_seller=False, author="", publisher="", brand="", year=None,
                   category="", publisher_code="", brand_code="", origin="", min_discount=None, year_from=None) -> dict:
     conditions, params = [], []
     # F only contains active offers with a lower selling price. Zero means any discount.
@@ -286,10 +292,14 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             conditions.append(f"CHARINDEX(?, {column})>0")
             params.append(term.strip())
     extra = "".join(f" AND {test}" for test in conditions)
+    # Nhãn áp dụng cho cả nhóm, không thay đổi phiên bản hiển thị hay khoảng giá.
+    tag_filter = " AND T.XU_HUONG=1" if trending else ""
+    if best_seller:
+        tag_filter += " AND T.BAN_CHAY=1"
     # Sắp xếp toàn danh mục trước OFFSET. MASP phân định các tên có cùng khóa số.
     name_order = "dbo.fn_KhoaSapXepTuNhien(COALESCE(C.TENNHOM, SP.TENSP)) COLLATE Vietnamese_CI_AS, SP.MASP"
     order_by = {
-        "newest": "C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP",
+        "newest": "C.CO_FLASH DESC, C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP",
         "ending": "C.NGAYKT, C.TYLEGIAM DESC, SP.MASP",
         "price_asc": f"C.GIA ASC, {name_order}",
         "price_desc": f"C.GIA DESC, {name_order}",
@@ -362,9 +372,10 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
             S.NAMXB,
             {_GENRE_NAMES} AS THE_LOAI,
             DMS.TENDMS AS DANH_MUC_SACH, C.SO_SP, C.GIA_CAO_NHAT,
-            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH
+            C.MAKM, C.GOC, C.TYLEGIAM, C.NGAYKT, C.PHAM_VI, C.CO_FLASH, T.XU_HUONG, T.BAN_CHAY
             {_FLASH_SOLD if featured else ""}
         FROM Cards C JOIN dbo.SAN_PHAM SP ON SP.MASP = {display_code} AND C.RN=1 AND C.HIEN=1
+        JOIN dbo.vw_NhanSanPhamShop T ON T.MASP=SP.MASP{tag_filter}
         {_PRODUCT_JOINS}
         {_CATEGORIES}
         {_PRIMARY_IMAGE}
@@ -381,7 +392,8 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         ),
         "price": row[3],
         **_offer_fields(row, 20),
-        **({"flash_sold": int(row[26])} if featured else {}),
+        **_highlights(row, 26),
+        **({"flash_sold": int(row[28])} if featured else {}),
         **({"group_flash": True} if len(row) > 25 and row[25] and row[24] != "flash" else {}),
         "vat": row[4],
         "stock_quantity": max(0, int(row[5])),
@@ -451,8 +463,9 @@ def get_product(cursor, product_code: str) -> dict | None:
             SPK.NGAYSX, TH.TENTH, TH.XUATXU,
             {_PRODUCT_TYPE} AS LOAI_SAN_PHAM,
             DMS.TENDMS AS DANH_MUC_SACH, M.MANHOM,
-            F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI
+            F.MAKM, SP.GIABAN, F.TYLEGIAM, F.NGAYKT, F.PHAM_VI, T.XU_HUONG, T.BAN_CHAY
         FROM dbo.SAN_PHAM SP
+        JOIN dbo.vw_NhanSanPhamShop T ON T.MASP=SP.MASP
         {_OFFER}
         LEFT JOIN dbo.THANH_VIEN_NHOM M ON M.MASP=SP.MASP
         LEFT JOIN dbo.NHOM_SAN_PHAM N ON N.MANHOM=M.MANHOM
@@ -492,6 +505,7 @@ def get_product(cursor, product_code: str) -> dict | None:
             row[2], row[14] if len(row) > 14 else None, ", ".join(genres), ", ".join(authors), row[9] or row[11],
         ),
         **_offer_fields(row, 16),
+        **_highlights(row, 21),
         "unit": row[3], "price": row[4], "vat": row[5],
         "stock_quantity": max(0, int(row[6])), "isbn": row[7], "publication_year": row[8],
         "publisher": row[9], "manufactured_at": row[10],
