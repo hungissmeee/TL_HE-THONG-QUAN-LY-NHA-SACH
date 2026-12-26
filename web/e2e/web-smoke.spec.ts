@@ -4648,3 +4648,83 @@ test("report chart orders periods, shows losses and switches to the full channel
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
+
+test("managers select and remove Shop trends independently of release years", async ({ page }) => {
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  const items = [
+    {code:"VP02",name:"Bút mực",year:2026,book:false,visible:true},
+    {code:"S02",name:"Dế Mèn phiêu lưu ký",year:2025,book:true,visible:true},
+    {code:"S01",name:"Đất rừng phương Nam",year:2008,book:true,visible:true},
+    {code:"VP01",name:"Thước",year:null,book:false,visible:true},
+  ];
+  let codes: string[] = [];
+  let revision = "";
+  await page.route("**/api/v1/products/trending/selection", route => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      expect(request.headers()["x-csrf-token"]).toBe("e2e-csrf-token");
+      expect(request.postDataJSON().revision).toBe(revision);
+      codes = request.postDataJSON().codes;
+      revision += "a";
+    }
+    return route.fulfill({json:{items, codes, revision}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  const launch = page.getByRole("button",{name:"Xu hướng",exact:true});
+  await launch.click();
+  const modal = page.getByRole("dialog",{name:"Sản phẩm xu hướng"});
+  const button = (name:string) => modal.getByRole("button",{name,exact:true});
+  const list = modal.locator(".trend-product strong");
+  await expect(list).toHaveText(items.map(x=>x.name));
+  await expect(modal.getByRole("checkbox",{checked:true})).toHaveCount(0);
+  await expect(modal.locator(".trend-year").first()).toContainText("Sản xuất2026");
+  await expect(modal.locator(".trend-year").nth(1)).toContainText("Xuất bản2025");
+  await button("Năm mới nhất").click();
+  await expect(list).toHaveText([items[2].name,items[1].name,items[0].name,items[3].name]);
+  await button("Sách").click();
+  const search = modal.getByRole("searchbox");
+  await search.fill("dat rung");
+  await expect(list).toHaveText([items[2].name]);
+  await modal.getByRole("checkbox").check();
+  await search.clear();
+  await button("Sản phẩm khác").click();
+  await modal.getByRole("checkbox",{name:/VP02/}).check();
+  await button("Đã chọn 2").click();
+  await expect(list).toHaveText([items[2].name,items[0].name]);
+  await button("Lưu thay đổi").click();
+  await expect(modal).toBeHidden();
+  expect(codes).toEqual(["S01","VP02"]);
+  await launch.click();
+  await page.setViewportSize({width:320,height:640});
+  await expect(button("Lưu thay đổi")).toBeInViewport({ratio:1});
+  await button("Đã chọn 2").click();
+  expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await modal.getByRole("checkbox",{name:/S01/}).click();
+  await expect(modal.getByRole("checkbox",{name:/S01/})).toHaveCount(0);
+  await expect(button("Đã chọn 1")).toBeVisible();
+  await button("Hủy").click();
+  expect(codes).toEqual(["S01","VP02"]);
+  await launch.click();
+  await button("Đã chọn 2").click();
+  await modal.getByRole("checkbox",{name:/S01/}).click();
+  await modal.getByRole("checkbox",{name:/VP02/}).click();
+  await expect(modal.getByRole("checkbox")).toHaveCount(0);
+  await expect(button("Đã chọn 0")).toBeVisible();
+  await button("Lưu thay đổi").click();
+  await expect(modal).toBeHidden();
+  expect(codes).toEqual([]);
+});
+
+test("warehouse staff can edit products without managing Shop trends", async ({ page }) => {
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  await page.route("**/api/v1/auth/me", route => route.fulfill({json:{
+    ...manager,user:{...manager.user,username:"KHO1",role:"Nhân viên kho"},permissions:["products","home"],
+  }}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Sản phẩm",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Thêm sản phẩm",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Xu hướng",exact:true})).toHaveCount(0);
+});

@@ -10,6 +10,21 @@
 
 Khi cài mới, chỉ dùng `database/script.sql` rồi `database/sql_objects.sql` theo README. Không chạy script cài mới trên cơ sở dữ liệu đang dùng.
 
+## Nhãn sản phẩm trên Shop
+
+Với hệ thống đã có Flash Sale và nhóm sản phẩm, phần nhãn chỉ cần cập nhật API và hai giao diện. Không cần chạy thêm SQL.
+
+- **Xu hướng** do Quản lý hoặc admin chọn ở **Quản lý kho → Sản phẩm → Xu hướng**. Danh sách mặc định xếp năm mới nhất trước. Sách dùng năm xuất bản đã nhập. Sản phẩm khác dùng phần năm của ngày sản xuất. Mục thiếu năm nằm cuối danh sách dù sắp xếp theo chiều nào.
+- Tích sản phẩm rồi bấm **Lưu thay đổi**. Để gỡ nhãn, mở **Đã chọn**, bỏ tích và lưu. Lựa chọn giữ nguyên qua các lần sửa giá, thay năm hoặc khởi động lại. Sản phẩm bị ẩn không hiển thị trên Shop. Một nhóm nhận nhãn khi có ít nhất một phiên bản đang hiển thị được chọn.
+- **Bán chạy** tự động dành cho tối đa 10 sản phẩm bán nhiều nhất trong 30 ngày gần đây, tối thiểu 5 đơn vị. Mỗi nhóm tính một vị trí theo tổng lượng bán của các phiên bản đang hiển thị. Đơn online cần giao thành công và đã thu tiền, loại đơn đã trả hoặc hoàn tiền. Hóa đơn tại quầy cần còn hiệu lực và được trừ số lượng trả lấy tiền.
+- Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Thứ tự mặc định đưa Flash Sale còn hiệu lực lên trước khi phân trang. Nếu khách chọn sắp xếp theo giá, tên hoặc mức giảm, Shop giữ lựa chọn đó.
+
+### Lưu dữ liệu trên máy chủ
+
+Giữ thư mục riêng `runtime/shop/` của backend khi cập nhật mã. Sao lưu `trending.json` cùng cấu hình nhà sách. Tệp này lưu danh sách mã đã chọn và phiên bản để tránh ghi đè khi hai quản lý cùng sửa. Các tiến trình API của cùng một nhà sách phải dùng chung thư mục có quyền đọc và ghi. Không đưa thư mục này vào phần tệp công khai của web.
+
+Tài khoản Shop không có quyền đọc hóa đơn tại quầy. Backend dùng phiên nhân viên có quyền để cập nhật `counter.json` khi mở hoặc làm mới **Tổng quan → Sắp hết**, khi lập, hủy hóa đơn, nhận kết quả thanh toán tại quầy và xử lý đổi trả. Tệp chỉ lưu thời điểm, mã sản phẩm và số lượng. Sau lần cài đầu hoặc khôi phục dữ liệu, quản lý mở **Tổng quan** để đồng bộ số bán tại quầy. Khi chưa có bộ đệm, nhãn Bán chạy chỉ tính các đơn online. Số liệu quá 30 ngày tự hết hiệu lực.
+
 ## Chọn cách giảm giá sản phẩm
 
 Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi**. Cả hai hình thức đều chọn sản phẩm đang hiển thị trên Shop, nhập MAKM, tỷ lệ và thời gian bắt đầu, kết thúc theo giờ Việt Nam. Mặc định **Mọi tuổi tồn** cho phép chọn cả hàng mới, hàng chưa có lịch sử nhập và hàng lâu năm.

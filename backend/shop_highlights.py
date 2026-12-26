@@ -1,13 +1,12 @@
 """Nhãn Shop dùng dữ liệu có sẵn, không thay đổi lược đồ hay quyền SQL."""
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import json
 import logging
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from threading import Lock
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -15,8 +14,21 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 logger = logging.getLogger("bookstore.web.highlights")
 DIRECTORY = Path(__file__).resolve().parents[1] / "runtime" / "shop"
-_selection_lock = Lock()
-_sales_lock = Lock()
+
+
+@contextmanager
+def _writer(name):
+    """Serialize read/modify/write across API workers. Closing releases the file lock."""
+    DIRECTORY.mkdir(parents=True, exist_ok=True)
+    with (DIRECTORY / (name + ".lock")).open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def _read(name, default):
@@ -27,7 +39,6 @@ def _read(name, default):
 
 
 def _write(name, value):
-    DIRECTORY.mkdir(parents=True, exist_ok=True)
     f = NamedTemporaryFile(mode="w", dir=DIRECTORY, encoding="utf-8", delete=False)
     tmp = Path(f.name)
     try:
@@ -81,31 +92,39 @@ def catalog(db):
         items = [{"code": code, "name": name, "book": book is not None, "year": year,
                   "group": group, "visible": bool(visible)}
                  for code, name, book, year, group, visible in cursor.fetchall()]
+    found = {item["code"] for item in items}
+    items.extend({"code": code, "name": "Sản phẩm không còn trong danh mục", "book": False,
+                  "year": None, "group": None, "visible": False}
+                 for code in current.codes if code not in found)
     return {**current.model_dump(), "items": items}
 
 
 def save(db, data: Selection):
-    with _selection_lock:
-        current = selection()
-        if data.revision != current.revision:
-            raise HTTPException(409, "Danh sách đã được người khác cập nhật. Hãy tải lại trước khi chọn.")
-        added = set(data.codes) - set(current.codes)
-        if added:
-            with closing(db.cursor()) as cursor:
-                cursor.execute("""
-                    SELECT MASP FROM dbo.SAN_PHAM
-                    WHERE IS_DELETED=0 AND HIEN_THI_ONLINE=1 AND GIABAN>0
-                      AND MASP IN (SELECT value FROM OPENJSON(?))
-                """, json.dumps(sorted(added)))
-                if {r[0] for r in cursor.fetchall()} != added:
-                    raise HTTPException(409, "Có sản phẩm không còn hiển thị trên Shop. Hãy tải lại danh sách.")
-        updated = {"revision": uuid4().hex, "codes": sorted(data.codes)}
-        try:
-            _write("trending.json", updated)
-        except OSError as exc:
-            logger.exception("Không lưu được danh sách Xu hướng")
-            raise HTTPException(503, "Không lưu được Xu hướng. Hãy kiểm tra quyền ghi trên máy chủ.") from exc
-        return updated
+    try:
+        with _writer("trending"):
+            return _save_selection(db, data)
+    except OSError as exc:
+        logger.exception("Không lưu được danh sách Xu hướng")
+        raise HTTPException(503, "Không lưu được Xu hướng. Hãy kiểm tra quyền ghi trên máy chủ.") from exc
+
+
+def _save_selection(db, data):
+    current = selection()
+    if data.revision != current.revision:
+        raise HTTPException(409, "Danh sách đã được người khác cập nhật. Hãy tải lại trước khi chọn.")
+    added = set(data.codes) - set(current.codes)
+    if added:
+        with closing(db.cursor()) as cursor:
+            cursor.execute("""
+                SELECT MASP FROM dbo.SAN_PHAM
+                WHERE IS_DELETED=0 AND HIEN_THI_ONLINE=1 AND GIABAN>0
+                  AND MASP IN (SELECT value FROM OPENJSON(?))
+            """, json.dumps(sorted(added)))
+            if {r[0] for r in cursor.fetchall()} != added:
+                raise HTTPException(409, "Có sản phẩm không còn hiển thị trên Shop. Hãy tải lại danh sách.")
+    updated = {"revision": uuid4().hex, "codes": sorted(data.codes)}
+    _write("trending.json", updated)
+    return updated
 
 
 # Shop không có quyền đọc hóa đơn tại quầy. Chỉ lưu thời điểm, mã hàng và số lượng.
@@ -134,7 +153,7 @@ _ADJUSTED = """
 def refresh_counter(context):
     """Chỉ đọc sau khi nghiệp vụ hoàn tất. Lỗi bộ đệm không làm thất bại giao dịch."""
     try:
-        with _sales_lock, closing(context.db.get_connection().cursor()) as cursor:
+        with _writer("counter"), closing(context.db.get_connection().cursor()) as cursor:
             def rows(sql):
                 cursor.execute(sql)
                 return [(when.isoformat(), code, qty) for when, code, qty in cursor.fetchall() if qty > 0]
