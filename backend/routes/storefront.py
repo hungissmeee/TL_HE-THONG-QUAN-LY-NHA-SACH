@@ -756,7 +756,7 @@ def customer_me(
     try:
         cursor.execute("""
             SELECT K.MAKH, K.HOTEN, K.EMAIL, K.SDT, K.EMAIL_DA_XAC_THUC, K.YEU_CAU_XAC_THUC_EMAIL,
-                   V.HANG, V.DIEM, V.MOC_TIEP, V.CHI_TIEU, V.SO_DON
+                   V.HANG, V.DIEM, V.MOC_TIEP, V.CHI_TIEU, V.SO_DON, V.NAM, V.MOC_DON, V.MOC_TIEN
             FROM dbo.KHACH_HANG K JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH
             WHERE K.MAKH = ? AND K.TRANGTHAI = 'HOAT_DONG';
         """, customer_code)
@@ -766,7 +766,9 @@ def customer_me(
         customer = {"customer_code": row[0], "full_name": row[1], "email": row[2],
                     "phone": row[3], "email_verified": bool(row[4]) or not bool(row[5])}
         if len(row) >= 11:
-            customer["membership"] = dict(zip(("tier", "points", "next_at", "spend", "orders"), row[6:11]))
+            customer["membership"] = dict(zip(
+                ("tier", "points", "next_at", "spend", "orders", "year", "next_orders", "next_spend"), row[6:14]
+            ))
         return {"authenticated": True, "customer": customer}
     finally:
         cursor.close()
@@ -1481,6 +1483,19 @@ def remove_cart_item(
 
 def _voucher_lines(cart):
     return {item["product_code"]: (Decimal(str(item["unit_price"])), item["quantity"]) for item in cart["items"]}
+
+
+@router.get("/membership/offers")
+def membership_offers(response: Response, session: dict = Depends(get_store_session), connection=Depends(get_online_db)):
+    """Ưu đãi dành riêng cho hạng hiện tại, kể cả lúc giỏ hàng trống."""
+    response.headers["Cache-Control"] = "private, no-store"
+    customer = session.get("customer_code")
+    if not customer:
+        raise HTTPException(401, "Đăng nhập để xem ưu đãi hội viên.")
+    with ghn_orders.transaction(connection) as cursor:
+        offers = public_vouchers(cursor, {}, customer, member_only=True)
+        keys = ("code", "name", "end_at", "minimum_subtotal", "scope", "products", "minimum_quantity", "require_bundle")
+        return {"items": [{key: offer[key] for key in keys} for offer in offers]}
 
 
 @router.get("/vouchers")

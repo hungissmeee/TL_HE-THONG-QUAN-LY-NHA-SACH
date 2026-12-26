@@ -72,6 +72,6 @@ class LabelTests(unittest.TestCase):
         self.db.commit.assert_called_once()
 
     def test_upgrade_matches_fresh_install_and_does_not_remove_data(self):
-        script = Path(__file__).resolve().parents[1] / "BookHub-NhanShop.sql"
+        script = Path(__file__).resolve().parents[1] / "BookHub-NhanVaHoiVien.sql"
         self.assertEqual(script.read_text(encoding="utf-8-sig"), upgrade_sql())
         self.assertNotIn("DROP ", upgrade_sql())

@@ -101,6 +101,10 @@ class KhuyenMaiService:
         voucher = (data.get("voucher_code") or "").strip().upper() or None
         items = data.get("items") or []
         tier = data.get("minimum_tier", 0)
+        tiers = data.get("member_tiers", [])
+        if (not isinstance(tiers, list) or any(type(t) is not int or t not in (1, 2, 3) for t in tiers)
+                or len(set(tiers)) != len(tiers) or (tiers and (tier or scope not in {"shop", "items", "shipping"}))):
+            raise ValueError("Chọn các hạng hội viên hợp lệ cho voucher Shop.")
         if type(tier) is not int or not 0 <= tier <= 3 or (tier and scope not in {"shop", "items", "shipping"}):
             raise ValueError("Hạng tối thiểu chỉ dành cho voucher Shop.")
         if scope in {"flash", "direct"}:
@@ -125,7 +129,7 @@ class KhuyenMaiService:
         if scope not in {"items", "flash", "direct"} and items:
             raise ValueError("Phạm vi này không cho phép chọn sản phẩm.")
         return {
-            "scope": scope, "minimum_tier": tier, "voucher_code": voucher, "items": items,
+            "scope": scope, "minimum_tier": tier, "member_tiers": tiers, "voucher_code": voucher, "items": items,
             "minimum_subtotal": minimum, "max_discount": maximum,
             "per_account_limit": account, "minimum_quantity": quantity,
             "is_public": public, "require_bundle": bundle,

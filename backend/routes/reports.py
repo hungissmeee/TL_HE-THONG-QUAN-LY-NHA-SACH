@@ -30,9 +30,9 @@ REPORTS = {
     },
     "members": {
         "title": "HỘI VIÊN SHOP", "method": "member_report", "no_date": True, "search": True,
-        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn hợp lệ", "Chi tiêu", "Điểm", "Điểm còn thiếu", "Đặt gần nhất"],
-        "number_cols": [3, 5, 6], "date_cols": [7], "money_cols": [4], "sum_cols": [3, 4, 5],
-        "note": "Tài khoản đang hoạt động. Mỗi 10.000 đ tiền hàng sau ưu đãi được 1 điểm. Chỉ tính đơn đã giao và đã thu tiền, loại đơn hoàn trả. Hạng Bạc từ 100 điểm, Vàng từ 300 điểm.",
+        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn trong năm", "Chi tiêu trong năm", "Đơn còn thiếu", "Tiền còn thiếu", "Giao gần nhất"],
+        "number_cols": [3, 5], "date_cols": [7], "money_cols": [4, 6], "sum_cols": [3, 4],
+        "note": "Tính từ ngày 01/01 theo giờ Việt Nam. Chỉ tính đơn giao thành công đã thu tiền, loại đơn hoàn trả. Bạc cần 5 đơn và 1.000.000 đ, Vàng cần 15 đơn và 3.000.000 đ.",
     },
     "flash": {
         "title": "GIẢM THEO % VÀ FLASH SALE", "method": "flash_report", "search": True,

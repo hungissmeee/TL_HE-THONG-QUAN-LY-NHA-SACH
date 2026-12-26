@@ -50,7 +50,7 @@ class KhuyenMaiRepository:
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
                 SELECT MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT, IS_DELETED, TRANGTHAI, PHAM_VI, DON_TOI_THIEU, DA_SU_DUNG, GIAM_TOI_DA,
                     GIOI_HAN_LUOT, NGAN_SACH, LUOT_DUNG, DA_GIAM,
-                    GIOI_HAN_TAI_KHOAN, CONG_KHAI, SL_TOI_THIEU, DU_BO, HANG_TOI_THIEU
+                    GIOI_HAN_TAI_KHOAN, CONG_KHAI, SL_TOI_THIEU, DU_BO, HANG_TOI_THIEU, HANG_AP_DUNG
                 FROM dbo.vw_DanhSachKhuyenMai
                 WHERE (@ShowDeleted = 1 OR IS_DELETED = 0)
                   AND (@Keyword IS NULL OR MAKM LIKE N'%' + @Keyword + N'%'
@@ -71,7 +71,7 @@ class KhuyenMaiRepository:
                     MAKM, TENKM, TYLEGIAM, NGAYBD, NGAYKT,
                     IS_DELETED, TRANGTHAI, PHAM_VI, DON_TOI_THIEU, DA_SU_DUNG, GIAM_TOI_DA,
                     GIOI_HAN_LUOT, NGAN_SACH, LUOT_DUNG, DA_GIAM,
-                    GIOI_HAN_TAI_KHOAN, CONG_KHAI, SL_TOI_THIEU, DU_BO, HANG_TOI_THIEU
+                    GIOI_HAN_TAI_KHOAN, CONG_KHAI, SL_TOI_THIEU, DU_BO, HANG_TOI_THIEU, HANG_AP_DUNG
                 FROM dbo.vw_DanhSachKhuyenMai
                 WHERE MAKM = ?;
             """, str(promotion_code))
@@ -96,12 +96,12 @@ class KhuyenMaiRepository:
                     @NGAYBD = @StartAt,
                     @NGAYKT = @EndAt, @MAKM = ?, @PhamVi = ?, @MatHang = ?, @DonToiThieu = ?,
                     @MaCanSua = ?, @GiamToiDa = ?, @GioiHanLuot = ?, @NganSach = ?,
-                    @GioiHanTaiKhoan = ?, @CongKhai = ?, @SlToiThieu = ?, @DuBo = ?, @HangToiThieu = ?;
+                    @GioiHanTaiKhoan = ?, @CongKhai = ?, @SlToiThieu = ?, @DuBo = ?, @HangToiThieu = ?, @HangApDung = ?;
             """, data["name"], data["discount_rate"], data["start_at"], data["end_at"],
                 data["voucher_code"], data["scope"], json.dumps(data["items"], default=str), data["minimum_subtotal"],
                 edit_code, data["max_discount"], data["usage_limit"], data["budget"],
                 data["per_account_limit"], data["is_public"], data["minimum_quantity"], data["require_bundle"],
-                data.get("minimum_tier", 0))
+                data.get("minimum_tier", 0), sum(1 << (t-1) for t in data.get("member_tiers", [])))
             row = cursor.fetchone()
             if row is None or not row[0]:
                 raise RuntimeError("Stored Procedure không trả về mã khuyến mãi.")
