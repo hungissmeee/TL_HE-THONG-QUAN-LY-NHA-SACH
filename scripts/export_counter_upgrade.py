@@ -36,14 +36,42 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.HOA_DON'
     EXEC(N'CREATE INDEX IX_HD_HOIVIEN ON dbo.HOA_DON(MAKH,NGAYLAP) WHERE MAKH IS NOT NULL AND TRANGTHAI=1;');"""
 
 
+def _compile(batches):
+    return "\n".join("EXEC(N'" + sql.strip().replace("'", "''") + "');"
+                           for sql in re.split(r"(?m)^GO$", "\n".join(batches)) if sql.strip())
+
+
+def customers_sql():
+    sql = _compile([section('sql_objects.sql', 'CUSTOMER_MANAGEMENT')])
+    return f"""-- Trang Khách hàng cho BookHub đã nâng cấp xuất kho và hội viên tại quầy (#20).
+-- Sao lưu và chọn CSDLQLNHASACH trong SSMS. Chỉ cài đối tượng tra cứu và quyền thực thi.
+IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
+IF DB_NAME()<>N'CSDLQLNHASACH' OR COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NULL
+   OR COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL OR OBJECT_ID('dbo.sp_HoiVienTaiQuay','P') IS NULL
+   OR OBJECT_ID('dbo.vw_HoiVien','V') IS NULL OR DATABASE_PRINCIPAL_ID('rl_QuanLy') IS NULL
+    THROW 51822,N'Cần nâng cấp xuất kho và hội viên tại quầy trước.',1;
+SET ANSI_NULLS, QUOTED_IDENTIFIER, XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+{sql}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
+
+
 def upgrade_sql():
     batches = list(object_batches([
         "vw_VnpayQuay", "vw_DanhSachHoaDon", "vw_HoiVien", "sp_TaoHoaDon", "sp_IpnVnpayQuay",
         "sp_XacThucEmailKhachHang", "fn_BienDongSauNhap", "vw_BienDongKho",
     ]))
     batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "SHOP_LABELS"))
-    statements = "\n".join("EXEC(N'" + sql.strip().replace("'", "''") + "');"
-                           for sql in re.split(r"(?m)^GO$", "\n".join(batches)) if sql.strip())
+    batches.append(section('sql_objects.sql', 'CUSTOMER_MANAGEMENT'))
+    statements = _compile(batches)
     return f"""-- Từ BookHub #18, #19 hoặc bản đã xếp nhãn. Sao lưu, dừng API, chọn CSDLQLNHASACH và chạy toàn bộ tệp.
 -- Giữ nguyên hóa đơn cũ, hồ sơ và nhãn. Không tự gán khách cho chứng từ cũ.
 IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
@@ -72,4 +100,5 @@ GO
 
 
 if __name__ == "__main__":
+    (DATABASE.parent / "BookHub-KhachHang.sql").write_text(customers_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-XuatKhoVaHoiVien.sql").write_text(upgrade_sql(), encoding="utf-8-sig")

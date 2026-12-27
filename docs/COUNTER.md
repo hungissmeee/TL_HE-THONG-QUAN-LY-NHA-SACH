@@ -26,6 +26,18 @@ Trong **Hóa đơn → Tạo hóa đơn**, nhập đủ số điện thoại ho�
 
 Có thể kiểm tra số liệu tại **Trung tâm báo cáo → Shop và tại quầy → Hội viên Shop và tại quầy**.
 
+## Quản lý khách hàng
+
+Quản lý và Admin vào **Bán hàng → Khách hàng**. Tìm theo tên, mã khách hàng, điện thoại hoặc email. Có thể lọc riêng hạng Đồng, Bạc, Vàng hoặc Kim cương. Mặc định, danh sách ưu tiên hội viên có lần tích lũy gần nhất trong năm. Có thể sắp xếp theo chi tiêu, số đơn hoặc tên.
+
+Chọn một khách để xem tiến độ lên hạng và lịch sử mua hàng. Hai chỉ số ở đầu trang dùng cùng cách tính với thẻ hội viên trên Shop, theo năm dương lịch hiện tại ở Việt Nam. Hồ sơ chưa được xét hạng hiển thị dấu gạch ngang ở hai cột này.
+
+- **Tất cả** hiển thị giao dịch của mọi năm theo thời gian đặt hàng hoặc lập hóa đơn, mới nhất trước. Chọn **Online** hoặc **Tại quầy** để xem riêng từng kênh.
+- **Chỉ đơn tính hạng** giới hạn lịch sử ở các đơn được tính vào hạng trong năm. Đơn đặt cuối năm và giao thành công đầu năm sau được tính vào năm giao nếu đã thu tiền.
+- Bấm mã giao dịch để xem các mặt hàng, số lượng, đơn giá, giảm giá, phí giao, tiền hoàn và số tiền được tính hạng. Đơn hủy và đơn hoàn toàn bộ vẫn có trong lịch sử đầy đủ.
+
+Hồ sơ tại quầy đã liên kết với Shop chỉ xuất hiện một lần. Có thể tìm theo mã cũ tại quầy. Hệ thống tra giao dịch theo mã khách đã lưu, tránh gộp nhầm khi nhiều khách dùng chung số điện thoại. Hóa đơn khách lẻ chưa gắn mã không xuất hiện trong lịch sử cá nhân.
+
 ## Nâng cấp
 
-Xem [thứ tự nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Tệp [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) có thể chạy lại. Hóa đơn cũ không được tự gắn khách. Sau khi nâng cấp, đăng nhập lại để tải quyền truy cập Phiếu xuất.
+Nếu đã chạy bản xuất kho và hội viên tại quầy của PR #20, chỉ cần chạy [BookHub-KhachHang.sql](../BookHub-KhachHang.sql) trên CSDL đã sao lưu. Xem [thứ tự nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Tệp [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) có thể chạy lại. Hóa đơn cũ không được tự gắn khách. Sau khi nâng cấp, đăng nhập lại để tải quyền truy cập Phiếu xuất và Khách hàng.

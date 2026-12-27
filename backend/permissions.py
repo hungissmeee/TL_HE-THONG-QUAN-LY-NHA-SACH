@@ -2,7 +2,7 @@
 
 ROLE_PAGE_ACCESS = {
     "Quản lý": (
-        "home", "products", "product_groups", "suppliers", "imports", "stock_issues", "invoices",
+        "home", "products", "product_groups", "suppliers", "imports", "stock_issues", "invoices", "customers",
         "returns", "promotions", "book_vote", "authors", "genres", "publishers", "brands", "book_categories", "online_orders", "chat",
         "shifts", "report_center",
     ),
