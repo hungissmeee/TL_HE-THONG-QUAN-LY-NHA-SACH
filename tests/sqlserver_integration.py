@@ -1676,7 +1676,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 60)
+            self.assertEqual(len(tables), 62)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())
@@ -2239,6 +2239,24 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
+    def test_counter_upgrade_from_existing_schema(self):
+        # Gỡ riêng các phần bổ sung trong giao dịch thử, rồi nâng cấp trên các bảng hiện có.
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            db.execute("""
+                DROP TABLE dbo.CHI_TIET_PHIEU_XUAT, dbo.PHIEU_XUAT;
+                DROP INDEX IX_HD_HOIVIEN ON dbo.HOA_DON;
+                ALTER TABLE dbo.HOA_DON DROP CONSTRAINT FK_HD_KH;
+                ALTER TABLE dbo.HOA_DON DROP COLUMN MAKH;
+                ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP CONSTRAINT FK_GDTT_KH_QUAY,CK_GDTT_KH_QUAY;
+                ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP COLUMN MAKH_QUAY;
+                ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT FK_KH_SHOP,CK_KH_QUAY,DF_KH_QUAY;
+                ALTER TABLE dbo.KHACH_HANG DROP COLUMN MAKH_SHOP,TAO_TAI_QUAY;
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES ('UPG21',GETDATE(),10000,1);
+            """)
+            execute_file(db, "BookHub-XuatKhoVaHoiVien.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.vw_DanhSachHoaDon WHERE MAHD='UPG21' AND MAKH IS NULL").fetchval(),1)
+            db.rollback()
+
     def test_counter_upgrade_and_non_sale_stock_issues(self):
         execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
         execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
@@ -2274,6 +2292,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
             c = db.cursor()
             c.execute("""
+                SET NOCOUNT ON;
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
                 VALUES ('PX-RES',N'Bút',N'Cây',20000,2,0,5000);
                 EXEC dbo.sp_TaoHoaDon @MANV='admin',@TIENKHACHDUA=20000,@PhuongThuc='VNPAY',

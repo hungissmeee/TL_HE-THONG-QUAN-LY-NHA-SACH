@@ -68,14 +68,14 @@ class PhieuNhapRepository:
         finally:
             cursor.close()
 
-    def list_products_for_import(self):
+    def list_products_for_import(self, *, for_issue=False):
         conn = self._connection()
         cursor = conn.cursor()
         try:
             cursor.execute("""
                 SELECT
                     V.MASP, V.TENSP, V.DVT, V.GIANHAP,
-                    V.SLTON, V.VAT, V.BARCODE, V.ISBN, V.NAMXB,
+                    CASE WHEN ?=1 THEN V.SL_KHA_DUNG ELSE V.SLTON END, V.VAT, V.BARCODE, V.ISBN, V.NAMXB,
                     V.TENNXB, V.NGAYSX, V.TENTH, V.XUATXU,
                     (SELECT STRING_AGG(TG.TENTG, N', ')
                      FROM dbo.THUOC_TG TTG
@@ -93,9 +93,9 @@ class PhieuNhapRepository:
                     WHERE MASP = V.MASP
                     ORDER BY LA_ANH_DAI_DIEN DESC, THUTU, MAANH
                 ) A
-                WHERE V.IS_DELETED = 0
+                WHERE V.IS_DELETED = 0 AND (?=0 OR V.SL_KHA_DUNG>0)
                 ORDER BY dbo.fn_KhoaSapXepTuNhien(V.TENSP) COLLATE Vietnamese_CI_AS, V.MASP
-            """)
+            """, for_issue, for_issue)
             keys = (
                 "masp", "tensp", "dvt", "price", "stock", "vat", "barcode", "isbn",
                 "publication_year", "publisher", "manufactured_at", "brand",

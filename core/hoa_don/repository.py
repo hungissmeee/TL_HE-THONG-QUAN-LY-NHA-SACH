@@ -160,6 +160,7 @@ class HoaDonRepository:
                   AND (
                     @TuKhoa IS NULL OR V.MAHD LIKE N'%' + @TuKhoa + N'%'
                     OR V.MANV LIKE N'%' + @TuKhoa + N'%'
+                    OR V.MAKH LIKE N'%' + @TuKhoa + N'%' OR V.TENKH LIKE N'%' + @TuKhoa + N'%'
                     OR V.TENNV LIKE N'%' + @TuKhoa + N'%'
                     OR CONVERT(NVARCHAR(20), V.MACA) LIKE N'%' + @TuKhoa + N'%'
                     OR CONVERT(NVARCHAR(20), V.SOCA) LIKE N'%' + @TuKhoa + N'%'
@@ -191,7 +192,7 @@ class HoaDonRepository:
                     HD.TRANGTHAI, HD.MANV, NV.TENNV, NV.VAITRO,
                     HD.MACA, C.SOCA, C.NGAYLAM, C.TGMO, C.TGDONG,
                     HD.MAKM, HD.TENKM, HD.TYLEGIAM,
-                    HD.PHUONG_THUC, HD.THAM_CHIEU, HD.MA_GIAO_DICH
+                    HD.PHUONG_THUC, HD.THAM_CHIEU, HD.MA_GIAO_DICH, HD.MAKH, HD.TENKH
                 FROM dbo.vw_DanhSachHoaDon HD
                 LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
                 LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
@@ -203,7 +204,7 @@ class HoaDonRepository:
             header = dict(zip(
                 ("mahd", "ngaylap", "cash", "status", "manv", "tennv", "vaitro",
                  "maca", "soca", "ngaylam", "tgmo", "tgdong", "makm", "tenkm",
-                 "discount_rate", "payment_method", "payment_ref", "transaction_no"),
+                 "discount_rate", "payment_method", "payment_ref", "transaction_no", "customer_code", "customer_name"),
                 row,
             ))
 
@@ -256,6 +257,20 @@ class HoaDonRepository:
         finally:
             cursor.close()
 
+    def counter_member(self, email, phone, full_name):
+        conn = self._connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("EXEC dbo.sp_HoiVienTaiQuay @Email=?, @SDT=?, @HoTen=?", email, phone, full_name)
+            row = cursor.fetchone()
+            conn.commit()
+            return dict(zip(("code", "name", "tier", "orders", "spend"), row)) if row else None
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
     def create_invoice(self, payload, is_admin=False):
         """Gọi Stored Procedure tạo hóa đơn; Trigger chịu trách nhiệm trừ tồn kho."""
         conn = self._connection()
@@ -291,7 +306,7 @@ class HoaDonRepository:
                     @TIENKHACHDUA = @Cash,
                     @MAKM = @PromotionCode,
                     @ChiTietJson = @Details,
-                    @PhuongThuc = @Method;
+                    @PhuongThuc = @Method, @MAKH = ?;
             """,
                 employee_code,
                 int(shift_code) if shift_code is not None else None,
@@ -299,6 +314,7 @@ class HoaDonRepository:
                 payload.get("promotion_code"),
                 details_json,
                 payload.get("payment_method", "TIEN_MAT"),
+                payload.get("customer_code"),
             )
             row = cursor.fetchone()
             if row is None or not row[0]:

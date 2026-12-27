@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend import pos_payments
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.invoices import (
-    InvoiceCreate, PaymentMethod, _identity, _require_create, create_invoice, invoice_lookups,
+    InvoiceCreate, MemberInput, resolve_member, PaymentMethod, _identity, _require_create, create_invoice, invoice_lookups,
 )
 
 from backend.paired_drafts import Join, PairedDrafts, SharedDraft, event_stream
@@ -60,6 +60,11 @@ class Leave(Input):
     fields: list[SetField] = Field(default_factory=list, max_length=2)
 
 
+class SelectMember(Input):
+    expected: Code | None
+    details: MemberInput | None
+
+
 class Save(Input):
     version: int = Field(ge=0)
     invoice: InvoiceCreate
@@ -83,6 +88,7 @@ def _cash_amount(raw: str) -> Decimal | None:
 class Draft(SharedDraft[Start]):
     stock: dict[str, int] = field(default_factory=dict)
     payment_ref: str | None = None
+    member: dict | None = None
 
     def editable(self):
         super().editable()
@@ -94,7 +100,7 @@ class Draft(SharedDraft[Start]):
         self.stock = {}
 
     def snapshot(self):
-        return {**self.data.model_dump(), **self.state(), "mahd": self.saved, "payment_ref": self.payment_ref}
+        return {**self.data.model_dump(), **self.state(), "mahd": self.saved, "payment_ref": self.payment_ref, "member": self.member}
 
     def product_name(self):
         first = next(iter(self.data.items), None)
@@ -176,6 +182,7 @@ def open_cart(data: Start, context: AuthenticatedContext, drafts: InvoiceDrafts,
     for code, quantity in data.items.items():
         draft.check_stock(code, quantity)
     if previous:
+        draft.member = previous.member
         if not previous.selection and len(previous.members) < 2:
             draft.selection = None
         drafts.retire(previous)
@@ -239,6 +246,27 @@ async def allow(handle: str, context: Staff, drafts: Registry):
     return drafts.allow(handle, context)
 
 
+@router.post("/{handle}/member")
+async def select_member(handle: str, data: SelectMember, context: Staff, drafts: Registry):
+    draft = drafts.get(handle, context)
+    draft.editable()
+    if data.expected != (draft.member or {}).get("code"):
+        raise HTTPException(409, CONFLICT)
+    # Không lưu thông tin liên hệ trong bản nháp, kể cả khi ghép hai máy.
+    draft.saving = True
+    draft.notify()
+    try:
+        member = await run_in_threadpool(resolve_member, data.details, context) if data.details else None
+        if data.details is None or member:
+            draft.member = member
+            draft.updated_at = datetime.now(timezone.utc)
+    finally:
+        draft.saving = False
+        drafts.touch(draft)
+        draft.notify()
+    return {"member": member, "draft": draft.snapshot()}
+
+
 @router.post("/{handle}/change")
 async def change(handle: str, data: Add | SetQuantity | SetField, context: Staff, drafts: Registry):
     draft = drafts.get(handle, context)
@@ -287,6 +315,7 @@ async def save(handle: str, data: Save, context: Staff, drafts: Registry):
     if (data.version != draft.version or len(invoice.items) != len(draft.data.items)
             or {line.product_code: line.quantity for line in invoice.items} != draft.data.items
             or (invoice.promotion_code or "") != draft.data.promotion
+            or invoice.customer_code != (draft.member or {}).get("code")
             or invoice.payment_method != draft.data.payment_method
             or (invoice.payment_method == "TIEN_MAT" and invoice.cash != _cash_amount(draft.data.cash))):
         raise HTTPException(409, CONFLICT)
