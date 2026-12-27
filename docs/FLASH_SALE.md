@@ -2,7 +2,7 @@
 
 ## Cập nhật hệ thống
 
-**Từ PR #18 hoặc #19** đã có nhãn và hội viên. Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-SapXepNhan.sql](../BookHub-SapXepNhan.sql) trước khi cập nhật API. Tệp chỉ cập nhật `vw_NhanShop` và quyền đọc thứ tự của Shop. Hệ thống giữ nguyên các ngoại lệ. Không cần chạy thêm bản nâng cấp hội viên.
+**Từ PR #18 hoặc #19** đã có nhãn và hội viên. Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-SapXepNhan.sql](../BookHub-SapXepNhan.sql) trước khi cập nhật API và Shop. Tệp chỉ cập nhật `vw_NhanShop` và quyền đọc thứ tự của Shop. Hệ thống giữ nguyên các ngoại lệ. Không cần chạy thêm bản nâng cấp hội viên.
 
 **Từ bản PR #17** đã có Flash Sale, nhóm sản phẩm và báo cáo giao hàng, thực hiện các bước sau.
 
@@ -31,6 +31,8 @@ Khách có thể kết hợp các nhãn trong **Bộ lọc → Lọc nhanh**. Ch
 - Trong **Xu hướng**, lần nhập gần nhất đứng đầu, kể cả nhập bổ sung. Sản phẩm có cả hai nhãn vẫn xếp theo ngày nhập. Nếu trùng thời điểm nhập, sản phẩm có thêm nhãn Phổ biến được ưu tiên. Hàng được gắn nhãn thủ công nhưng chưa có phiếu nhập hợp lệ đứng cuối nhóm này.
 - Trong **Phổ biến**, sản phẩm bán ròng nhiều nhất trong 30 ngày qua đứng đầu. Khi chỉ lọc Phổ biến, Shop xếp cả sản phẩm có hai nhãn theo số bán, vẫn ưu tiên Flash Sale.
 - Khi các tiêu chí bằng nhau, Shop dùng ngày cập nhật mới nhất rồi mã sản phẩm để giữ thứ tự ổn định. Khách có thể chọn sắp xếp riêng theo giá, mức giảm hoặc tên.
+
+Mỗi lần tải hiển thị tối đa 24 sản phẩm. Nút **Xem thêm sản phẩm** chỉ hiện khi còn kết quả. Nếu thứ tự giữa các trang thay đổi do nhập hàng hoặc bán hàng, Shop kiểm tra lại phần danh sách đã tải để tránh lặp hoặc bỏ sót sản phẩm.
 
 ## Chọn cách giảm giá sản phẩm
 

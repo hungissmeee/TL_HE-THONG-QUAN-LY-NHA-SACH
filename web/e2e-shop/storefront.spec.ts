@@ -1483,6 +1483,7 @@ test("typing in the sticky search bar keeps the current scroll position",async({
     await page.setViewportSize({width,height:790});
     await page.goto("/");
     await expect(page.locator(".book-card")).toHaveCount(24);
+    await expect(page.getByRole("button",{name:"Xem thêm sản phẩm"})).toHaveCount(0);
     await page.getByRole("link",{name:"Khám phá sản phẩm"}).click();
     await expect.poll(()=>page.evaluate(()=>{
       const top=document.querySelector("#store-products")!.getBoundingClientRect().top;
@@ -1686,6 +1687,52 @@ test("a long genre list scrolls on mobile without covering products or blocking 
   await expect(page).toHaveURL(product.url);
 });
 
+test("loading more reconciles a restock across pages and stops on an exact full page", async ({page})=>{
+  await mockApi(page);
+  const catalog=Array.from({length:48},(_,i)=>({
+    ...product,product_code:"BK"+i,name:"Sách "+i,url:"/products/bk"+i,trending:true,
+  }));
+  await page.route("**/api/v1/storefront/products?*",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const offset=Number(params.get("offset")),limit=Number(params.get("limit"));
+    return route.fulfill({json:{items:catalog.slice(offset,offset+limit)}});
+  });
+  await page.goto("/search?trending=1");
+  const cards=page.locator(".book-grid .book-title");
+  const more=page.getByRole("button",{name:"Xem thêm sản phẩm"});
+  await expect(cards).toHaveCount(24);
+  await expect(cards.first()).toHaveText("Sách 0");
+  // Nhập bổ sung làm sản phẩm ở trang sau nhảy lên đầu.
+  catalog.unshift(catalog.pop()!);
+  await more.click();
+  await expect(cards).toHaveText(catalog.map(item=>item.name));
+  await expect(more).toHaveCount(0);
+});
+
+test("loading a third page does not skip an item after a product leaves the popular list", async ({page})=>{
+  await mockApi(page);
+  const catalog=Array.from({length:73},(_,i)=>({
+    ...product,product_code:"PB"+i,name:"Tập "+i,url:"/products/pb"+i,best_seller:true,
+  }));
+  const offsets:number[]=[];
+  await page.route("**/api/v1/storefront/products?*",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const offset=Number(params.get("offset")),limit=Number(params.get("limit"));
+    offsets.push(offset);
+    return route.fulfill({json:{items:catalog.slice(offset,offset+limit)}});
+  });
+  await page.goto("/search?best_seller=1");
+  const cards=page.locator(".book-grid .book-title");
+  const more=page.getByRole("button",{name:"Xem thêm sản phẩm"});
+  await more.click();
+  await expect(cards).toHaveCount(48);
+  expect(offsets).toEqual([0,24]);
+  catalog.shift();
+  await more.click();
+  await expect(cards).toHaveText(catalog.map(item=>item.name));
+  await expect(more).toHaveCount(0);
+});
+
 test("changing categories cancels an older page of results and failed searches can be retried", async ({page}) => {
   await mockApi(page);
   let release!:()=>void;
@@ -1699,7 +1746,7 @@ test("changing categories cancels an older page of results and failed searches c
       await slowPage;
       return route.fulfill({json:{items:[product]}});
     }
-    return route.fulfill({json:{items:Array.from({length:24},(_,n)=>({...product,product_code:"SP"+n}))}});
+    return route.fulfill({json:{items:Array.from({length:25},(_,n)=>({...product,product_code:"SP"+n}))}});
   });
   await page.goto("/");
   const more=page.waitForRequest(req=>req.url().includes("offset=24"));
@@ -2898,7 +2945,7 @@ test("catalog uses exact category, publisher and brand codes across search, sort
   await toggle.click();
   request=pending();
   await panel.getByRole("button",{name:"Xóa bộ lọc"}).click();
-  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Mèo",sort:"newest",limit:"24",offset:"0"});
+  expect(Object.fromEntries(new URL((await request).url()).searchParams)).toEqual({keyword:"Mèo",sort:"newest",limit:"25",offset:"0"});
 });
 
 test("shop filters combine savings, origin and price, then remove only the selected constraint",async({page})=>{
@@ -2923,7 +2970,7 @@ test("shop filters combine savings, origin and price, then remove only the selec
   await expect(pending).resolves.toMatchObject({min_discount:"20",origin:"Việt Nam",max_price:"49999",keyword:"sen"});
   pending=request();
   await page.getByRole("button",{name:"Bỏ lọc Giảm từ 20%"}).click();
-  expect(await pending).toEqual({origin:"Việt Nam",max_price:"49999",keyword:"sen",limit:"24",offset:"0",sort:"newest"});
+  expect(await pending).toEqual({origin:"Việt Nam",max_price:"49999",keyword:"sen",limit:"25",offset:"0",sort:"newest"});
   await toggle.click();
   await panel.getByRole("button",{name:"Sách",exact:true}).click();
   await expect(origins).toHaveCount(0);
@@ -2933,7 +2980,7 @@ test("shop filters combine savings, origin and price, then remove only the selec
   await panel.getByRole("button",{name:"Đang giảm giá"}).click();
   pending=request();
   await panel.getByRole("button",{name:"Áp dụng"}).click();
-  expect(await pending).toEqual({year_from:"2023",min_discount:"0",max_price:"49999",product_type:"book",keyword:"sen",limit:"24",offset:"0",sort:"newest"});
+  expect(await pending).toEqual({year_from:"2023",min_discount:"0",max_price:"49999",product_type:"book",keyword:"sen",limit:"25",offset:"0",sort:"newest"});
   pending=request();
   await page.getByLabel("Sắp xếp").selectOption("discount_desc");
   expect(await pending).toMatchObject({year_from:"2023",min_discount:"0",sort:"discount_desc"});
@@ -2984,7 +3031,7 @@ test("catalog filter groups use genre pills and reset independently",async({page
   const query=page.waitForRequest(req=>req.url().includes("/storefront/products?")&&req.url().includes("origin="));
   await button("Áp dụng").click();
   expect(Object.fromEntries(new URL((await query).url()).searchParams)).toEqual({
-    keyword:"but",origin:"Việt Nam",sort:"newest",offset:"0",limit:"24",
+    keyword:"but",origin:"Việt Nam",sort:"newest",offset:"0",limit:"25",
   });
 });
 

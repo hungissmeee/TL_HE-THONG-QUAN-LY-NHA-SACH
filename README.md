@@ -4,7 +4,7 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
-**Nâng cấp từ PR #18 hoặc #19** — Sao lưu CSDL rồi chạy [BookHub-SapXepNhan.sql](BookHub-SapXepNhan.sql) trước khi cập nhật API. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Nâng cấp từ PR #18 hoặc #19** — Sao lưu CSDL rồi chạy [BookHub-SapXepNhan.sql](BookHub-SapXepNhan.sql) trước khi cập nhật API và Shop. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 ## 1. Thành phần hệ thống
 
