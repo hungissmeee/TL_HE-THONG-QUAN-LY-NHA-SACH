@@ -1,23 +1,31 @@
 # Trung tâm báo cáo
 
-Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản lý, Kế toán hoặc Admin. Chọn nhóm rồi chọn mẫu. Đổi mẫu sẽ tải dữ liệu ngay và xóa từ khóa cũ. Sau khi sửa bộ lọc, bấm **Xem báo cáo** hoặc nhấn Enter trong ô tìm kiếm.
+Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản lý, Kế toán hoặc Admin. Chọn nhóm rồi chọn mẫu. Đổi mẫu sẽ tải dữ liệu ngay và xóa từ khóa cũ. Trong **Bộ lọc**, đổi **Lọc nhanh** hoặc **Tổng hợp** để cập nhật ngay. Khi tự nhập khoảng ngày, từ khóa hay điều kiện riêng của mẫu, bấm **Xem báo cáo** hoặc nhấn Enter trong ô tìm kiếm.
 
 ## Đọc biểu đồ
 
-Cả 30 mẫu đều mở ở chế độ **Biểu đồ**. Chọn **Bộ lọc** để đổi khoảng ngày, từ khóa hoặc điều kiện riêng của mẫu. Bấm vào một chỉ số tổng hoặc đổi **Chỉ tiêu** và **Nhóm theo** dưới biểu đồ. **Bảng chi tiết** giữ các chứng từ, sắp xếp, phân trang và số tổng. Có thể **Xuất Excel** trực tiếp ở cả hai chế độ.
+1. Bấm ô số liệu muốn xem. Dấu tích cho biết biểu đồ đang hiển thị số nào. Nếu mẫu còn số liệu khác, bấm **Tất cả số liệu** để xem từng mục theo **Số tiền** và **Số lượng**, kèm tổng sau khi lọc.
+2. Với mẫu có nhiều cách phân nhóm, đổi mục **theo** cạnh tên số liệu. Ví dụ, trong **Doanh số theo kênh**, chọn **Kênh bán** để so sánh Shop với quầy hoặc **Ngày** để xem diễn biến của cả hai cộng lại.
+3. Chọn **Bảng chi tiết** để xem chứng từ, sắp xếp và phân trang. Cả hai chế độ đều có **Xuất Excel**. Đổi bộ lọc giữ số liệu đã chọn khi dữ liệu còn đủ để tính.
 
 | Cần kiểm tra | Cách xem |
 | --- | --- |
-| Doanh thu thay đổi vào lúc nào? | Xem đường theo kỳ hoặc đổi sang cột. Di chuột, chạm hoặc dùng phím Tab trên từng điểm để đọc giá trị. Báo cáo cuối ngày nhóm chứng từ theo giờ. |
-| Sản phẩm nào bán chậm? | Trong **Sản phẩm bán chạy**, chọn **Tổng SL bán**, rồi đảo thứ tự các thanh để đưa số lượng thấp nhất lên đầu. Kết quả chỉ gồm những sản phẩm có trong báo cáo. |
-| Hàng nào cần bổ sung? | **Tồn kho hiện tại** đếm số mặt hàng theo tình trạng để cả hàng hết tồn vẫn hiện trên biểu đồ. Chọn **Bộ lọc → Tình trạng kho** rồi mở **Bảng chi tiết** để xem mã hàng. |
-| Kênh nào đóng góp nhiều nhất? | Chọn **Doanh số theo kênh** và nhóm theo kênh. Chuyển giữa tỷ trọng và thanh. Khi có giá trị âm hoặc tổng bằng 0, dùng thanh để thể hiện đúng dấu và độ lớn. |
+| Doanh thu thay đổi vào lúc nào? | Dùng **Đường** để xem xu hướng hoặc **Cột** để so sánh từng kỳ. Di chuột, chạm hoặc dùng phím Tab để đọc giá trị. |
+| Sản phẩm nào bán chậm? | Trong **Sản phẩm bán chạy**, chọn **Số lượng bán hai kênh**. Bấm **Cao đến thấp** để đảo thứ tự các thanh. Kết quả chỉ gồm sản phẩm có trong báo cáo. |
+| Hàng nào cần bổ sung? | **Tồn kho hiện tại** đếm số mặt hàng theo tình trạng, kể cả hàng hết tồn. Chọn **Bộ lọc → Tình trạng kho** rồi mở **Bảng chi tiết** để xem mã hàng. |
+| Kênh nào đóng góp nhiều nhất? | Dùng **Tỷ trọng** để xem phần trăm, **Cột** hoặc **Thanh ngang** để so sánh giá trị. Khi có số âm hoặc tổng bằng 0, biểu đồ tỷ trọng sẽ ẩn. |
 
-**Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc, kể cả khi chỉ vẽ một phần các nhóm. Biểu đồ thời gian hiển thị lần lượt 30, 60 hoặc 90 kỳ gần nhất có dữ liệu. Chênh lệch so sánh hai kỳ có dữ liệu gần nhất, dùng mức chênh tuyệt đối nếu kỳ trước bằng 0 hoặc âm. Nhóm xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
+**Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc. Biểu đồ xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
+
+### Khoảng thời gian trên biểu đồ
+
+- Báo cáo cuối ngày và chi tiết chứng từ tại quầy trong một ngày hiển thị theo giờ. **7 ngày qua** luôn có đủ bảy mốc ngày khi có kết quả. **Năm nay** hiển thị theo tháng đến tháng hiện tại. **Toàn bộ** bắt đầu ở năm có dữ liệu đầu tiên.
+- Tự chọn ngày sẽ đặt lại **Tổng hợp** về **Tự động**. Khoảng đến 90 ngày chia theo ngày, khoảng dài hơn chia theo tháng, trên 1.098 ngày chia theo năm. Với mẫu hỗ trợ tổng hợp, có thể chọn lại ngày, tháng hoặc năm. Để biểu đồ vẫn bao quát cả kỳ, trục ngày trên 366 ngày chuyển sang tháng và trục tháng trên 30 năm chuyển sang năm. Bảng và Excel giữ mức tổng hợp đã chọn.
+- Mốc trống hiện **Không có dữ liệu**. Đường biểu diễn ngắt tại mốc trống. Nhận xét so sánh hai kỳ có dữ liệu gần nhất, dùng chênh lệch tuyệt đối nếu kỳ trước bằng 0 hoặc âm.
 
 Hóa đơn hủy và dòng số dư đầu kỳ vẫn tra cứu được trong bảng. Biểu đồ loại chúng khỏi doanh số và phát sinh kho. Khi thiếu giá vốn, hệ thống cảnh báo và ẩn lựa chọn tổng giá vốn, lợi nhuận chưa xác định. Xem [quy tắc tính tuổi tồn, hạng hội viên và giá Flash Sale](FLASH_SALE.md).
 
-Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tham khảo [Shopify Analytics](https://help.shopify.com/en/manual/reports-and-analytics/shopify-reports/overview-dashboard) và [WooCommerce Analytics](https://woocommerce.com/document/woocommerce-analytics/). Quy tắc tính số liệu vẫn theo báo cáo của nhà sách.
+Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tham khảo [Shopify Analytics](https://help.shopify.com/en/manual/reports-and-analytics/shopify-reports/overview-dashboard) và [WooCommerce Analytics](https://woocommerce.com/document/woocommerce-analytics/). Cách chọn dạng biểu đồ tham khảo [hướng dẫn Power BI](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualizations-overview). Quy tắc tính số liệu vẫn theo báo cáo của nhà sách.
 
 ## Chọn kỳ
 
