@@ -1190,7 +1190,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
                 VALUES ('ORD-A',N'Nhập bổ sung',N'Cây',10000,0,10,1,'20260101'),
                        ('ORD-B',N'Cả hai nhãn',N'Cây',20000,0,10,1,'20260102'),
-                       ('ORD-C',N'Phổ biến',N'Cây',30000,0,10,1,'20260103'),
+                       ('ORD-C',N'Phổ biến',N'Cây',30000,0,100,1,'20260103'),
                        ('ORD-D',N'Bộ 1',N'Cây',40000,0,10,1,'20260101'),
                        ('ORD-E',N'Bộ 2',N'Cây',50000,0,10,1,'20260101'),
                        ('ORD-F',N'Chưa nhập',N'Cây',60000,0,10,1,'20260106');
