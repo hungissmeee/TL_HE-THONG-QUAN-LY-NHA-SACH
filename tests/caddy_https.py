@@ -58,6 +58,13 @@ class CaddyHttpsTests(unittest.TestCase):
                "BOOKSTORE_SESSION_ENCRYPTION_KEY": ""}
         self.enterContext(patch.dict(os.environ, env))
         app = create_app()
+
+        @app.middleware("http")
+        async def record_client_ip(request, call_next):
+            response = await call_next(request)
+            response.headers["X-Test-Client-IP"] = request.client.host
+            return response
+
         # Release the test log before TemporaryDirectory cleans up on Windows.
         logger = logging.getLogger("bookstore")
         for handler in logger.handlers:
@@ -148,13 +155,12 @@ class CaddyHttpsTests(unittest.TestCase):
         self.assertTrue(all(cookie.secure for cookie in client.cookies.jar))
         headers = {"X-CSRF-Token": session.json()["csrf_token"]}
         stores = app.state.store_sessions
-        with patch.object(stores, "consume_lookup_attempt", wraps=stores.consume_lookup_attempt) as limit:
-            for status in [404] * 5 + [429]:
-                lookup = client.post(STORE + "/orders/lookup", headers=headers,
-                                     json={"order_code": "CI-HTTPS", "receiver_phone": "0912345709"})
-                self.assertEqual(lookup.status_code, status)
-                self.assertEqual(limit.call_args.args[-1], "127.0.0.2")
-            self.assertEqual(lookup.headers["retry-after"], "900")
+        for _ in range(6):
+            lookup = client.post(STORE + "/orders/lookup", headers=headers,
+                                 json={"order_code": "CI-HTTPS", "receiver_phone": "0912345709"})
+            self.assertEqual(lookup.status_code, 404)
+            self.assertEqual(lookup.headers["X-Test-Client-IP"], "127.0.0.2")
+            self.assertNotIn("retry-after", lookup.headers)
 
         # A small SSE frame must arrive immediately through the HTTPS compression proxy.
         token, csrf, _ = stores.create("KH-HTTPS")

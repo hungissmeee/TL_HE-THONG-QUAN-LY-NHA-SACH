@@ -107,12 +107,6 @@ class InMemorySessionSecurityTests(unittest.TestCase):
         another_process_store = SessionStore(self.settings)
         self.assertIsNone(another_process_store.load(session_id))
 
-    def test_login_rate_limit_uses_username_and_ip(self):
-        for _ in range(5):
-            self.store.register_login_failure("NV001", "127.0.0.1")
-        self.assertTrue(self.store.is_login_rate_limited("NV001", "127.0.0.1"))
-        self.assertFalse(self.store.is_login_rate_limited("NV001", "127.0.0.2"))
-
 
 if __name__ == "__main__":
     unittest.main()

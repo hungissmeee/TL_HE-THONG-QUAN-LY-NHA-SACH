@@ -154,18 +154,18 @@ class WebApiTests(unittest.TestCase):
         self.assertNotIn("bookstore_session", response.cookies)
         self.assertEqual(self.session_store._sessions, {})
 
-    def test_invalid_sql_password_returns_401_then_rate_limits_after_five(self):
+    def test_staff_login_accepts_correct_password_immediately_after_repeated_failures(self):
         error = Exception("[28000] Login failed for user 'NV001'. (18456)")
         with patch("backend.app.connect_as_sql_login", side_effect=error):
-            responses = [
-                self.client.post("/api/v1/auth/login",
-                                 json={"username": "NV001", "password": "wrong-password"})
-                for _ in range(5)
-            ]
-            limited = self.client.post("/api/v1/auth/login",
-                                       json={"username": "NV001", "password": "wrong-password"})
-        self.assertTrue(all(item.status_code == 401 for item in responses))
-        self.assertEqual(limited.status_code, 429)
+            for _ in range(6):
+                response = self.client.post(
+                    "/api/v1/auth/login",
+                    json={"username": "NV001", "password": "wrong-password"},
+                )
+                self.assertEqual(response.status_code, 401, response.text)
+                self.assertNotIn("bookstore_session", response.cookies)
+        response, _ = self._successful_login()
+        self.assertTrue(response.json()["authenticated"])
 
     def test_disabled_sql_login_revokes_existing_session(self):
         self._successful_login()

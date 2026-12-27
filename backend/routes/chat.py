@@ -153,10 +153,10 @@ def _send(request, db, customer, payload):
         result, message_id, recipient = cursor.fetchone()
         if result == "missing":
             raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
-        if result == "limited":
-            raise HTTPException(429, "Bạn đã gửi nhiều tin liên tiếp. Vui lòng thử lại sau một phút.")
-        if result not in ("sent", "replay"):
+        if result == "conflict":
             raise HTTPException(409, "Mã tin nhắn đã được dùng.")
+        if result not in ("sent", "replay"):
+            raise HTTPException(503, "Chưa gửi được tin nhắn. Vui lòng liên hệ quản trị viên.")
     # Sync routes run in the thread pool. Notify on the event loop only after commit.
     if result == "sent":
         from_thread.run_sync(request.app.state.chat_events.publish, recipient)

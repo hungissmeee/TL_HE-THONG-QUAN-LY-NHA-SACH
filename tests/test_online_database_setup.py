@@ -81,7 +81,7 @@ class OnlineDatabaseSetupTests(unittest.TestCase):
         self.assertNotIn("ALTER ROLE db_owner ADD MEMBER [bookhub_online_api]", script)
         self.assertIn("BOOKHUB_WEB_SESSION", script)
         self.assertIn("BOOKHUB_STOREFRONT_SESSION", script)
-        self.assertIn("BOOKHUB_RATE_LIMIT", script)
+        self.assertIn("BOOKHUB_CUSTOMER_AUTH_TOKEN", script)
 
     def test_sql_objects_enforce_customer_insert_views_and_cod_cancellation(self):
         script = (ROOT / "database" / "sql_objects.sql").read_text(encoding="utf-8-sig")

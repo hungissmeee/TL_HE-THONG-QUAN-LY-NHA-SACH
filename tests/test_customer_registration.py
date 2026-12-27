@@ -78,7 +78,6 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
     def common_patches(self, *, send_side_effect=None):
         return (
             patch("backend.routes.storefront.ensure_email_delivery_configured"),
-            patch("backend.routes.storefront._consume_customer_auth_attempt"),
             patch("backend.routes.storefront.hash_password", return_value="test-password-hash"),
             patch("backend.routes.storefront._create_customer_auth_token", return_value="verification-token-" + "x" * 30),
             patch(
@@ -92,7 +91,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
             existing_account=("KH001", "HOAT_DONG", False, True)
         )
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2], patches[3] as create_token, patches[4] as send_email:
+        with patches[0], patches[1], patches[2] as create_token, patches[3] as send_email:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -125,7 +124,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
         patches = self.common_patches(
             send_side_effect=EmailDeliveryError("SMTP unavailable")
         )
-        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        with patches[0], patches[1], patches[2], patches[3]:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -143,7 +142,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
             existing_account=("KH001", "HOAT_DONG", True, False)
         )
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2], patches[3] as create_token, patches[4] as send_email:
+        with patches[0], patches[1], patches[2] as create_token, patches[3] as send_email:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -163,7 +162,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
             existing_account=("KH001", "TAM_KHOA", False, True)
         )
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        with patches[0], patches[1], patches[2], patches[3]:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -178,7 +177,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
     def test_duplicate_key_race_returns_conflict_not_generic_server_error(self):
         connection = FakeRegistrationConnection(duplicate_on_insert=True)
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        with patches[0], patches[1], patches[2], patches[3]:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -194,7 +193,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
         patches = self.common_patches(
             send_side_effect=EmailDeliveryError("SMTP unavailable")
         )
-        with patches[0], patches[1], patches[2], patches[3], patches[4]:
+        with patches[0], patches[1], patches[2], patches[3]:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",

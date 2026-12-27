@@ -1670,13 +1670,24 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         start(payload, staff)
         self.assertNotEqual(read_game(shop)["id"], pending.game_id)
 
+    def test_chat_upgrade_is_repeatable_and_matches_fresh_install(self):
+        def definition():
+            return self.database.cursor().execute(
+                "SELECT OBJECT_DEFINITION(OBJECT_ID(N'dbo.sp_GuiTinNhanHoTro'));"
+            ).fetchval().split("PROCEDURE dbo.sp_GuiTinNhanHoTro", 1)[1].strip()
+
+        installed = definition()
+        for _ in range(2):
+            execute_file(self.database, "BookHub-BoGioiHan.sql")
+            self.assertEqual(definition(), installed)
+
     def test_schema_audit_matches_fresh_database(self):
         script = (ROOT / "scripts/audit_schema.sql").read_text(encoding="utf-8-sig")
         cursor = self.database.cursor()
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 62)
+            self.assertEqual(len(tables), 61)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())
@@ -3249,7 +3260,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(add_response.status_code, 200, add_response.text)
             self.assertEqual(add_response.json()["items"][0]["quantity"], 2)
 
-            payload = self._quote(client, csrf_token, payload)
+            # Exercise repeated quotes for one session against the simulated carrier.
+            for _ in range(13):
+                payload = self._quote(client, csrf_token, payload)
             invalid_address_response = client.post(
                 "/api/v1/storefront/orders",
                 json={**payload, "province_id": 0},
@@ -3315,33 +3328,17 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertTrue(detail_response.json()["created_at"].endswith(("Z", "+00:00")))
             self.assertTrue(detail_response.json()["status_history"][0]["created_at"].endswith(("Z", "+00:00")))
 
-            # Exercise the public HTTP endpoint against the shared SQL-backed
-            # rate limiter. The sixth lookup for one order/phone pair must be
-            # rejected before the order-detail query and advertise Retry-After.
-            lookup_order_code = f"CI{uuid.uuid4().hex[:18].upper()}"
-            lookup_payload = {
-                "order_code": lookup_order_code,
-                "receiver_phone": "0912345678",
-            }
-            for attempt in range(5):
-                lookup_response = client.post(
-                    "/api/v1/storefront/orders/lookup",
-                    json=lookup_payload,
-                    headers=headers,
-                )
-                self.assertEqual(
-                    lookup_response.status_code,
-                    404,
-                    f"Lookup attempt {attempt + 1}: {lookup_response.text}",
-                )
+            # Repeating a lookup never changes the required order and phone match.
+            lookup_payload = {"order_code": order_code, "receiver_phone": "0900000000"}
+            for _ in range(6):
+                lookup = client.post("/api/v1/storefront/orders/lookup", json=lookup_payload, headers=headers)
+                self.assertEqual(lookup.status_code, 404, lookup.text)
+                self.assertNotIn("retry-after", lookup.headers)
 
-            blocked_lookup = client.post(
-                "/api/v1/storefront/orders/lookup",
-                json=lookup_payload,
-                headers=headers,
-            )
-            self.assertEqual(blocked_lookup.status_code, 429, blocked_lookup.text)
-            self.assertEqual(blocked_lookup.headers.get("retry-after"), "900")
+            lookup_payload["receiver_phone"] = payload["receiver_phone"]
+            lookup = client.post("/api/v1/storefront/orders/lookup", json=lookup_payload, headers=headers)
+            self.assertEqual(lookup.status_code, 200, lookup.text)
+            self.assertEqual(lookup.json()["item"]["order_code"], order_code)
 
             session_token = client.cookies.get("bookstore_store_session")
             self.assertTrue(session_token)
@@ -3354,20 +3351,6 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(restored_session)
         self.assertEqual(restored_session["csrf_token"], csrf_token)
         self.assertIsNone(restored_session["customer_code"])
-
-        # Customer login failures and guest order lookups are shared across instances.
-        for _ in range(5):
-            restored_store.register_login_failure("rate@example.test", "203.0.113.1")
-        second_store = StoreSessionStore(connection_factory=connect_as_store_api)
-        self.assertTrue(second_store.is_login_rate_limited("rate@example.test", "203.0.113.1"))
-        second_store.clear_login_failures("rate@example.test", "203.0.113.1")
-        for _ in range(5):
-            self.assertFalse(
-                restored_store.consume_lookup_attempt("DH-RATE-1", "0912345678", "203.0.113.2")
-            )
-        self.assertTrue(
-            second_store.consume_lookup_attempt("DH-RATE-1", "0912345678", "203.0.113.2")
-        )
 
         # Staff session SQL passwords are encrypted at rest; a different worker
         # can decrypt them only when it has the same external Fernet key.

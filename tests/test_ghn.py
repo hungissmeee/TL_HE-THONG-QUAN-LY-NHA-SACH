@@ -300,7 +300,6 @@ class GhnTests(unittest.TestCase):
     def test_staging_service_error_allows_a_quote_only_with_a_valid_ghn_fee(self):
         app = FastAPI()
         app.include_router(router)
-        app.state.online_db_factory = Mock()
         app.dependency_overrides[storefront.get_online_db] = lambda: Mock()
         app.dependency_overrides[storefront.require_store_mutation] = lambda: {"session_id": "guest"}
         cart = dict(self.cart, items=[dict(product_code="BOOK", quantity=1, unit_price=150000)])
@@ -310,7 +309,6 @@ class GhnTests(unittest.TestCase):
         ok = httpx.Response(200, json={"code": 200, "data": {"total": 21800}})
         invalid = httpx.Response(200, json={"code": 200, "data": {}})
         with (TestClient(app) as client,
-              patch.object(storefront.SqlRateLimiter, "consume_buckets", return_value=False),
               patch.object(storefront.ghn_orders, "installed", return_value=True),
               patch.object(storefront.ghn_orders, "require_location_storage"),
               patch.object(storefront.internal_shipping, "active_fee", return_value=None),
