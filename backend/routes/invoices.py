@@ -80,7 +80,7 @@ class MemberInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     contact: str = Field(min_length=1, max_length=254)
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
-    additional_contact: str | None = Field(default=None, min_length=1, max_length=254)
+    additional_contact: str | None = Field(default=None, max_length=254)
 
 
 def resolve_member(payload: MemberInput, context: AuthenticatedContext):
@@ -99,9 +99,13 @@ def resolve_member(payload: MemberInput, context: AuthenticatedContext):
             if phone or len(number)>15 or not re.fullmatch(r"\+?[0-9]{9,15}", number):
                 raise HTTPException(422, "Vui lòng nhập đúng số điện thoại hoặc email.")
             phone = "0"+number[3:] if number.startswith("+84") and len(number)==12 else number
+    if payload.full_name and not email:
+        raise HTTPException(422, "Vui lòng nhập email để tạo hồ sơ tại quầy.")
     try:
         return HoaDonRepository(context.db).counter_member(email, phone, payload.full_name)
     except Exception as exc:
+        if "51832" in str(exc):
+            raise HTTPException(422, "Cần email hợp lệ để tạo hồ sơ tại quầy.") from exc
         messages = {
             "51813": "Có nhiều hồ sơ phù hợp. Vui lòng tra riêng bằng email của khách.",
             "51814": "Khách đã có hồ sơ. Hãy tra lại bằng số điện thoại hoặc email.",

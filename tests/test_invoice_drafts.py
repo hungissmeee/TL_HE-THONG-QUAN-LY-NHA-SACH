@@ -75,6 +75,8 @@ class DraftTests(unittest.TestCase):
 
     def test_member_sync_does_not_share_phone_or_allow_stale_customer_on_checkout(self):
         pc, phone, _ = self.pair()
+        missing_email = {"expected": None, "details": {"contact": "0912345678", "full_name": "An"}}
+        self.assertEqual(self.client.post(pc+"/member", headers=self.pc, json=missing_email).status_code, 422)
         member = {"code": "KH01", "name": "An", "tier": 1, "orders": 0, "spend": 0}
         with patch("backend.routes.invoice_drafts.resolve_member",return_value=member):
             select = self.client.post(pc+"/member", headers=self.pc,

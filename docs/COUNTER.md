@@ -18,9 +18,10 @@ Phiếu xuất ngoài bán hàng không làm tăng doanh thu, số bán hoặc h
 
 Trong **Hóa đơn → Tạo hóa đơn**, nhập đủ số điện thoại hoặc email ở **Tích điểm hội viên**, nhấn Enter hoặc nút tra cứu. Đối chiếu tên và hạng trước khi thu tiền. Dùng nút × để bỏ chọn. Để trống nếu bán khách lẻ.
 
-- Nếu chưa có hồ sơ, nhập họ tên và chọn **Tạo hồ sơ và chọn**. Khách được ghi nhận ngay trên hóa đơn đầu tiên sau khi thanh toán thành công.
+- Nếu chưa có hồ sơ, nhập **họ tên và email** rồi bấm **Tạo hồ sơ và chọn**. Số điện thoại là tùy chọn. Hệ thống điền sẵn thông tin vừa tra, bạn có thể sửa hoặc xóa số điện thoại trước khi lưu. Khách được ghi nhận ngay trên hóa đơn đầu tiên sau khi thanh toán thành công.
 - Nếu nhiều người dùng chung số điện thoại, tra riêng bằng email. Khi ghép hai máy, cả hai cùng thấy hội viên trên hóa đơn. Bản nháp dùng chung không lưu số điện thoại hoặc email đã nhập.
-- Nên ghi email khi tạo hồ sơ tại quầy. Khách đăng ký Shop bằng email đó sẽ dùng lại mã tại quầy. Sau khi xác minh, hệ thống cập nhật tên và số điện thoại theo đăng ký Shop. Nếu hai số khác nhau, nhân viên vẫn có thể tra bằng số cũ. Hồ sơ chỉ có số điện thoại vẫn tích điểm tại quầy. Hệ thống không tự gộp theo tên hay số điện thoại.
+- Khi khách đăng ký Shop và xác minh cùng email, hồ sơ giữ mã tại quầy và dùng tên cùng số điện thoại trên Shop. Số cũ được thay thế. Từ đó, hãy tra bằng email hoặc số hiện tại trên Shop.
+- Hồ sơ cũ chỉ có số điện thoại vẫn tích điểm tại quầy. Hệ thống không tự gộp theo tên hay số điện thoại.
 
 [Hạng hội viên](FLASH_SALE.md#hạng-và-ưu-đãi-hội-viên) dùng số đơn và tiền hàng sau giảm trong năm dương lịch theo giờ Việt Nam. Hóa đơn tại quầy tính theo ngày lập. Shop tính theo ngày giao thành công của đơn đã thu tiền. Phần trả hàng được hoàn tiền sẽ giảm chi tiêu. Hóa đơn bị hủy hoặc hoàn toàn bộ sẽ bị loại. Đổi ngang không phát sinh thêm đơn. Thanh toán VNPAY đang chờ chưa được tính.
 
@@ -40,7 +41,9 @@ Mỗi khách có một mã dùng cho cả hai kênh. Khi chuyển đổi dữ li
 
 ## Nâng cấp
 
-Với CSDL từ PR #20 đến #22 đã có hội viên tại quầy, dùng [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql). Tệp đã gồm các thủ tục và quyền cho trang Khách hàng. Với bản cũ hơn, xem [thứ tự nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống).
+Với CSDL từ PR #20 đến #23 đã có hội viên tại quầy, dùng [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql). Tệp đã gồm các thủ tục và quyền cho trang Khách hàng. Với bản cũ hơn, xem [thứ tự nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống).
+
+**Nếu đã chạy bản #23**, chạy lại tệp mới theo các bước dưới đây. Bản #23 đã lưu số Shop vào `SDT` và chuyển các đơn về một mã. Bản mới xóa cột `SDT_QUAY` và cập nhật quy tắc tạo hồ sơ. Khi không còn cặp cần gộp, bảng kết quả sẽ trống. Xem thông báo ở **Messages**.
 
 1. Dừng API và các tiến trình đang ghi dữ liệu. Sao lưu CSDL rồi mở cửa sổ SSMS mới bằng tài khoản quản trị và chọn `CSDLQLNHASACH`.
 2. Để chạy thử, đổi `@ChiKiemTra BIT=0` thành `@ChiKiemTra BIT=1` và chạy toàn bộ tệp. Kiểm tra cặp mã cũ và mã giữ lại, số hóa đơn, số đơn online, chi tiêu, điểm và hạng trong kết quả. Chế độ này hoàn tác mọi thay đổi.

@@ -2,7 +2,7 @@
 
 ## Cập nhật hệ thống
 
-**Từ PR #20 đến #22**, chạy [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql) theo [hướng dẫn chạy thử và gộp hồ sơ](COUNTER.md#nâng-cấp). Tệp giữ mã tại quầy và đã bao gồm trang Khách hàng.
+**Từ PR #20 đến #23**, chạy [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql) theo [hướng dẫn chạy thử và gộp hồ sơ](COUNTER.md#nâng-cấp). Tệp giữ mã tại quầy và đã bao gồm trang Khách hàng.
 
 Nếu chưa nâng cấp lên PR #22, chạy thêm [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql) sau các tệp nâng cấp tương ứng và trước khi khởi động API mới.
 

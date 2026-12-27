@@ -332,7 +332,7 @@ CREATE TABLE dbo.KHACH_HANG (
     SDT VARCHAR(15) NULL,
     MATKHAU_HASH VARCHAR(255) NULL,
     TAO_TAI_QUAY BIT NOT NULL CONSTRAINT DF_KH_QUAY DEFAULT 0,
-    SDT_QUAY VARCHAR(15) NULL, -- Giữ số tra cứu cũ nếu số Shop khác số lúc tạo hồ sơ.
+    -- Giữ được hồ sơ cũ chỉ có số điện thoại. Hồ sơ mới tại quầy bắt buộc có email.
     CONSTRAINT CK_KH_QUAY CHECK (TAO_TAI_QUAY=0 OR EMAIL IS NOT NULL OR SDT IS NOT NULL),
     EMAIL_DA_XAC_THUC BIT NOT NULL
         CONSTRAINT DF_KHACH_HANG_EMAIL_XAC_THUC DEFAULT (0),
