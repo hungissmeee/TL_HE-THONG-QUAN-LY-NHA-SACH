@@ -2,6 +2,8 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
+Từ PR #24, sao lưu CSDL rồi chạy [BookHub-LichSuDonShop.sql](../BookHub-LichSuDonShop.sql) trên `CSDLQLNHASACH` trước khi triển khai API và Shop. Bản cài mới và các bản nâng cấp gộp khách hàng, xuất kho và hội viên hiện đã có chức năng này.
+
 Với CSDL từ PR #20 đến #23, chạy [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql) theo [hướng dẫn sao lưu, chạy thử và gộp hồ sơ](COUNTER.md#nâng-cấp). Tệp giữ mã tại quầy và chuyển lịch sử Shop về cùng mã. Nếu đã gộp ở #23, chạy lại phiên bản mới để bỏ cột `SDT_QUAY` và cập nhật thủ tục.
 
 Nếu chưa cập nhật PR #22, chạy thêm [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql) sau khi nâng cấp CSDL để bỏ giới hạn gửi tin nhắn. Thủ tục mới giữ lịch sử và vẫn nhận diện tin gửi trùng. Các bộ đếm cũ trong `BOOKHUB_RATE_LIMIT` không còn tác dụng. Bảng cũ có thể xuất hiện ngoài danh sách bản cài mới khi kiểm kê và không cần xóa.

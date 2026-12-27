@@ -209,6 +209,7 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 - `POST /api/v1/storefront/auth/register`, `POST /api/v1/storefront/auth/login`, `GET /api/v1/storefront/auth/me`, `POST /api/v1/storefront/auth/logout`.
 - `GET /api/v1/storefront/cart`, `POST /api/v1/storefront/cart/items`, `PATCH /api/v1/storefront/cart/items/{product_code}`, `DELETE /api/v1/storefront/cart/items/{product_code}`.
 - `POST /api/v1/storefront/orders`: create an order with `payment_method=COD` or `VNPAY`. Send `Idempotency-Key` and `X-CSRF-Token`. Reuse the same key and purchase details for retries. Keys are scoped to the customer account or the guest session.
+- `GET /api/v1/storefront/orders` requires a signed-in customer. Filter by `channel=all|online|pos`, `keyword` (part of an order or receipt code) and `status`. Pagination uses `limit` (1–50, default 20) and `offset`. The response uses UTC dates and identifies each purchase by the pair `(channel, order_code)`. Receipts include `subtotal`, `discount`, `total` before refunds and `refund`. Canceled receipts have zero net spend. All receipt lines are in the list. Order detail, tracking and reorder endpoints apply to online orders only.
 - `GET /api/v1/storefront/orders/{order_code}`: read an order owned by the current guest session/customer.
 - `GET /api/v1/storefront/payments/vnpay/ipn`: configure as the VNPay server-to-server IPN URL.
 - `GET /api/v1/storefront/payments/vnpay/return`: browser return only; it never marks an order paid.

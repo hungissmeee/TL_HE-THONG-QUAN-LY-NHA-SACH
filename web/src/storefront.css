@@ -801,6 +801,17 @@ button,input,select,textarea{font-family:inherit}
 .purchase-page h1{font-size:25px;font-weight:600;margin:0}
 .purchase-page .orders-toolbar{margin:0;justify-self:end;width:min(100%,520px)}
 .purchase-page .orders-toolbar select{min-width:0}
+.orders-channels{
+  grid-column:1/-1;display:flex;gap:24px;border-bottom:1px solid #dfdcdb;
+  margin-bottom:-4px
+}
+.orders-channels button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  color:var(--lv-secondary);font-size:14px;font-weight:550;padding:10px 8px 12px;
+  border:0;border-bottom:3px solid transparent;margin-bottom:-1px;background:transparent;cursor:pointer
+}
+.orders-channels button[aria-pressed=true]{color:var(--lv-red);border-bottom-color:currentColor}
+.orders-channels button:hover{color:var(--lv-red)}
 .purchase-page .shop-page>:is(.shop-empty,.shop-loading,.purchase-list){grid-column:1/-1}
 .purchase-list{display:grid;gap:14px;min-width:0}
 .purchase-card{
@@ -814,7 +825,13 @@ button,input,select,textarea{font-family:inherit}
   margin:0 var(--gutter);padding:17px 0 14px;justify-content:space-between;
   flex-wrap:wrap;border-bottom:1px solid var(--lv-divider)
 }
-.purchase-shop svg{color:var(--lv-red)}
+.purchase-shop{flex-wrap:wrap}
+.purchase-channel{
+  display:inline-flex;align-items:center;gap:5px;border-radius:4px;
+  font-size:12px;font-weight:650;padding:4px 9px;white-space:nowrap
+}
+.purchase-channel.online{background:#edf3ff;color:#264e99}
+.purchase-channel.pos{background:#e5f6ee;color:#116343}
 .purchase-shop b{font-weight:650}
 .purchase-shop a{
   background:white;border:1px solid var(--lv-divider);border-radius:3px;
@@ -834,7 +851,7 @@ button,input,select,textarea{font-family:inherit}
 .purchase-line img{display:block;width:100%;aspect-ratio:1;object-fit:contain;border:1px solid #ede9e8;padding:3px}
 .purchase-line>div{display:grid;gap:3px}
 .purchase-line b{font-size:15px;font-weight:550}
-.purchase-lines:hover b{color:var(--lv-red)}
+a.purchase-lines:hover b{color:var(--lv-red)}
 .purchase-line small,.purchase-count{color:var(--lv-muted);font-size:13px}
 .purchase-count{display:block;padding:20px 0}
 .purchase-line strong{font-size:14px;font-weight:500;white-space:nowrap}
@@ -854,6 +871,17 @@ button,input,select,textarea{font-family:inherit}
 .purchase-actions .shop-button{min-width:132px;min-height:40px;font-weight:550;font-size:13px;border-radius:3px}
 .purchase-actions .shop-button-outline{background:#fff;border-color:var(--lv-divider);color:var(--lv-secondary)}
 .purchase-actions .shop-button-outline:hover:not(:disabled){color:var(--lv-red);background:white;border-color:var(--lv-red)}
+.purchase-actions [aria-expanded=true] svg{transform:rotate(180deg)}
+.counter-receipt{
+  display:grid;grid-template-columns:1fr minmax(260px,40%);gap:16px;
+  border-top:1px dashed var(--lv-divider);padding:18px var(--gutter);font-size:13px
+}
+.counter-receipt>div{display:grid;align-content:start;gap:4px;color:var(--lv-muted)}
+.counter-receipt b{color:var(--lv-secondary);font-size:15px}
+.counter-receipt dl,.counter-receipt dd{margin:0}
+.counter-receipt dl{display:grid;gap:6px}
+.counter-receipt dl>div{display:flex;justify-content:space-between;gap:10px}
+.counter-receipt dl>div:last-child{font-size:15px;font-weight:650;padding-top:8px;border-top:1px solid var(--lv-divider)}
 .purchase-error{grid-column:1/-1;margin:0;color:var(--lv-red);text-align:right;font-size:13px}
 @media(max-width:820px){
   .purchase-page .shop-page{grid-template-columns:minmax(0,1fr);gap:12px}
@@ -863,6 +891,13 @@ button,input,select,textarea{font-family:inherit}
   .purchase-actions .shop-button{min-width:0;padding:0 13px}
 }
 @media(max-width:680px){
+  .orders-channels{gap:0}
+  .orders-channels button{flex:1;padding:10px 0;font-size:13px}
+  .counter-receipt{grid-template-columns:minmax(0,1fr)}
+  .counter-receipt>div{display:none}
+  .purchase-shop{gap:8px}
+  .purchase-shop b{font-size:13px}
+  .purchase-shop a{display:none}
   .purchase-card{--gutter:14px}
   .purchase-header{padding:12px 0;align-items:flex-start;flex-direction:column;gap:9px}
   .purchase-state{font-size:12px;gap:5px 9px}
@@ -874,10 +909,11 @@ button,input,select,textarea{font-family:inherit}
   .purchase-line b{font-size:14px}
   .purchase-line small{font-size:12px}
   .purchase-line span,.purchase-line strong{grid-area:3/2;font-size:13px}
+  .purchase-card:has(.purchase-channel.pos) .purchase-line strong{grid-area:4/2;justify-self:start;font-weight:650}
   .purchase-line strong{justify-self:end}
   .purchase-footer{grid-template-columns:minmax(0,1fr);gap:11px;padding:13px var(--gutter) 15px}
   .purchase-meta{grid-row:auto;gap:2px}
-  .purchase-total{font-size:13px}
+  .purchase-total{font-size:13px;justify-content:flex-start;flex-wrap:wrap}
   .purchase-total strong{font-size:20px}
   .purchase-actions{gap:6px;flex-wrap:wrap}
   .purchase-actions .shop-button{padding:0 8px;flex:1 0 auto;font-size:12px}

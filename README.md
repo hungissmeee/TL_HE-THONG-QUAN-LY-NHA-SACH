@@ -4,6 +4,8 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
+**Từ PR #24** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-LichSuDonShop.sql](BookHub-LichSuDonShop.sql) trước khi cập nhật API và Shop. Tệp bổ sung lịch sử mua hàng hai kênh, giữ nguyên dữ liệu hiện có.
+
 **Từ PR #20 đến #23** — Dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-GopKhachHang.sql](BookHub-GopKhachHang.sql) theo [hướng dẫn gộp khách hàng](docs/COUNTER.md#nâng-cấp) để giữ mã tại quầy, lịch sử và điểm của cả hai kênh. Nếu đã chạy bản #23, chạy lại tệp mới để bỏ số điện thoại phụ và yêu cầu email khi tạo hồ sơ.
 
 **Nếu chưa cập nhật PR #22** — Chạy thêm [BookHub-BoGioiHan.sql](BookHub-BoGioiHan.sql) sau khi nâng cấp CSDL để cập nhật thủ tục chat. Cập nhật API, Admin và Shop cùng phiên bản rồi đăng nhập lại.
@@ -53,6 +55,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Tham gia [bình chọn sách](docs/BOOK_VOTE.md) ở `/binh-chon`, xem ảnh bìa, theo dõi từng nhánh trên sơ đồ và xem lại kết quả.
 - Quản lý giỏ hàng, tài khoản khách hàng và sổ địa chỉ.
 - Đặt hàng bằng COD hoặc thanh toán VNPay Sandbox. Mặc định Shop lấy phí từ GHN. Trên staging, Admin có thể [bật giao nội bộ đồng giá](docs/GHN_SETUP.md#thử-giao-hàng-nội-bộ). Cần có báo giá hợp lệ trước khi đặt hàng.
+- [Đơn hàng của tôi](docs/COUNTER.md#lịch-sử-mua-hàng-trên-shop) hiển thị cả đơn online và hóa đơn tại quầy. Lọc theo kênh, trạng thái hoặc mã chứng từ.
 - Tra cứu đơn hàng, xem trạng thái và thông tin vận chuyển.
 - Khách đã đăng nhập có thể xác nhận hoàn tất đơn đã giao; worker tự hoàn tất đơn sau 24 giờ kể từ khi ghi nhận giao hàng thành công.
 
@@ -82,7 +85,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — Từ PR #20 đến #23, dùng [bản gộp khách hàng](BookHub-GopKhachHang.sql). Từ PR #18 hoặc #19, dùng [bản nâng cấp xuất kho và hội viên](BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nhãn và hội viên](BookHub-NhanVaHoiVien.sql) trước rồi chạy bản xuất kho. Xem [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống) nếu dùng bản cũ hơn.
+**Đã có dữ liệu** — Từ PR #24, chạy [bản lịch sử đơn Shop](BookHub-LichSuDonShop.sql). Từ PR #20 đến #23, dùng [bản gộp khách hàng](BookHub-GopKhachHang.sql). Từ PR #18 hoặc #19, dùng [bản nâng cấp xuất kho và hội viên](BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nhãn và hội viên](BookHub-NhanVaHoiVien.sql) trước rồi chạy bản xuất kho. Xem [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống) nếu dùng bản cũ hơn.
 
 [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 

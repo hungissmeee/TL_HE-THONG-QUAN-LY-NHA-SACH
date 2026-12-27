@@ -77,13 +77,36 @@ GO
 """
 
 
+def shop_history_sql():
+    batches = [*object_batches(["vw_HoaDonHoiVien"]), section("sql_objects.sql", "SHOP_ORDER_HISTORY")]
+    return f"""-- BookHub từ #24. Sao lưu, chọn CSDLQLNHASACH trong cửa sổ SSMS mới và chạy toàn bộ tệp.
+-- Bổ sung lịch sử hai kênh trên Shop. Có thể chạy lại, không thay đổi chứng từ.
+IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
+IF DB_NAME()<>N'CSDLQLNHASACH' OR OBJECT_ID('dbo.LICH_SU_GOP_KHACH','U') IS NULL
+   OR COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL OR COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NOT NULL
+   OR OBJECT_ID('dbo.vw_DanhSachHoaDon','V') IS NULL OR DATABASE_PRINCIPAL_ID('rl_OnlineStoreApi') IS NULL
+    THROW 51834,N'Cần nâng cấp bằng BookHub-GopKhachHang.sql trước.',1;
+SET ANSI_NULLS, QUOTED_IDENTIFIER, XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+{_compile(batches)}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
+
+
 def upgrade_sql():
     batches = list(object_batches([
         "vw_VnpayQuay", "vw_DanhSachHoaDon", "vw_HoiVien", "sp_TaoHoaDon", "sp_IpnVnpayQuay",
         "fn_BienDongSauNhap", "vw_BienDongKho",
     ]))
     batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "SHOP_LABELS", "CUSTOMER_REGISTRATION"))
-    batches.append(section('sql_objects.sql', 'CUSTOMER_MANAGEMENT'))
+    batches.extend(section('sql_objects.sql', key) for key in ("CUSTOMER_MANAGEMENT", "SHOP_ORDER_HISTORY"))
     statements = _compile(batches)
     return f"""-- Từ BookHub #18, #19 hoặc bản đã xếp nhãn. Sao lưu, dừng API, chọn CSDLQLNHASACH và chạy toàn bộ tệp.
 -- Giữ nguyên hóa đơn cũ, hồ sơ và nhãn. Không tự gán khách cho chứng từ cũ.
@@ -117,5 +140,6 @@ GO
 
 
 if __name__ == "__main__":
+    (DATABASE.parent / "BookHub-LichSuDonShop.sql").write_text(shop_history_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-KhachHang.sql").write_text(customers_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-XuatKhoVaHoiVien.sql").write_text(upgrade_sql(), encoding="utf-8-sig")
