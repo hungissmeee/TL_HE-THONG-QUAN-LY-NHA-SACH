@@ -4,7 +4,9 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
-**Nâng cấp từ PR #18 hoặc #19** — Dừng API, sao lưu CSDL rồi chạy [BookHub-XuatKhoVaHoiVien.sql](BookHub-XuatKhoVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Tệp đã gồm thứ tự nhãn, phiếu xuất và hội viên tại quầy. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Nâng cấp từ PR #20** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS và chạy [BookHub-KhachHang.sql](BookHub-KhachHang.sql) trước khi cập nhật API và Admin. Đăng nhập lại để tải quyền mới.
+
+**Nâng cấp từ PR #18 hoặc #19** — Dừng API, sao lưu CSDL rồi chạy [BookHub-XuatKhoVaHoiVien.sql](BookHub-XuatKhoVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Tệp đã gồm thứ tự nhãn, phiếu xuất, hội viên tại quầy và trang Khách hàng. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 ## 1. Thành phần hệ thống
 
@@ -29,6 +31,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Quản lý nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả tại quầy.
 - [Lập phiếu xuất kho](docs/COUNTER.md#phiếu-xuất) để xuất hủy, trả nhà cung cấp, dùng nội bộ, tặng hoặc xuất khác. Tra lịch sử và hoàn kho nếu lập sai.
 - [Tra hội viên bằng số điện thoại hoặc email](docs/COUNTER.md#hội-viên-tại-quầy) khi bán trực tiếp. Có thể tạo hồ sơ và ghi nhận ngay hóa đơn đầu tiên.
+- [Tra cứu khách hàng](docs/COUNTER.md#quản-lý-khách-hàng) trong **Bán hàng → Khách hàng** để xem hạng, số đơn, chi tiêu trong năm và lịch sử mua online lẫn tại quầy.
 - Hóa đơn tại quầy nhận tiền mặt hoặc chuyển khoản. Shop và quầy lưu giao dịch VNPAY trong cùng một bảng. Xem [cách nâng cấp và sao lưu trước khi xóa nhật ký khuyến mãi](docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy) và [cách bật VNPAY](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
 - Tạo ca làm việc với số ca tự tăng theo ngày, tùy chỉnh giờ bắt đầu và kết thúc, hỗ trợ ca qua đêm, đăng ký và chốt tiền cuối ca.

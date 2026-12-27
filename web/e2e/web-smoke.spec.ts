@@ -4832,3 +4832,107 @@ test("stock issues confirm quantities, require a supplier and record cancellatio
   await expect(page.getByText("Đã hủy",{exact:true})).toBeVisible();
   expect(writes[1]).toEqual({reason:"Ghi nhầm"});
 });
+
+const member = {
+  code:"KH000001", name:"Nguyễn Minh Anh", phone:"0912345678", email:"minhanh@example.test",
+  status:"HOAT_DONG", from_counter:false, tier:2, orders:5, spend:1240000, next_orders:15, next_spend:3000000, year:2026,
+};
+const storePurchase = {
+  channel:"pos", code:"HD000013", created_at:"2026-04-25T14:30:00", status:"HOAN_MOT_PHAN",
+  payment:"TIEN_MAT", total:300000, discount:0, shipping:0, refunded:100000, annual_credit:200000,
+  lines:[{code:"SP001",name:"Sổ tay bìa cứng",quantity:3,price:100000}],
+};
+const shopPurchase = {
+  channel:"online", code:"DH000028", created_at:"2026-04-18T10:32:00", delivered_at:"2026-04-21T09:05:00",
+  status:"DA_GIAO", payment:"COD_DA_THU", total:390000, discount:30000, shipping:20000, refunded:0,
+  annual_credit:370000, lines:[{code:"SP002",name:"Lịch sử Việt Nam",quantity:2,price:200000}],
+};
+
+test("customer directory shows annual totals and purchase details for both channels", async ({page}) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/auth/me", r=>r.fulfill({json:{...manager,permissions:[...manager.permissions,"customers"]}}));
+  const profiles = [member,
+    {...member,code:"KH000002",name:"Trần Minh Quân",tier:4,email:"quantran@example.test",phone:"0934567890",orders:82,spend:16303000},
+    {...member,code:"KH000003",name:"Lê Thùy Linh",tier:3,email:"linh.le@example.test",phone:"0978787888",orders:18,spend:4250000},
+    {...member,code:"KH000004",name:"Phạm Vân",tier:1,email:null,phone:"0977343478",orders:2,spend:495000},
+    {...member,code:"KH000005",name:"Hoàng Nguyễn Phương Thảo",tier:1,email:"phuongthao.nguyen@example.test",phone:null,orders:0,spend:0}];
+  await page.route("**/api/v1/customers/search", r=>{
+    const query=r.request().postDataJSON();
+    const items=profiles.filter(c=>(!query.tier||c.tier===query.tier)&&c.name.includes(query.keyword));
+    if(query.sort==="spend") items.sort((a,b)=>b.spend-a.spend);
+    return r.fulfill({json:{items,total:items.length}});
+  });
+  await page.route("**/api/v1/customers/KH000001/purchases?*", r=>{
+    const params=new URL(r.request().url()).searchParams;
+    const orders=[storePurchase, shopPurchase,
+      {...storePurchase,code:"HD000009",created_at:"2025-02-02T09:00:00",status:"DA_HUY",refunded:0,annual_credit:null}];
+    const items=orders.filter(o=>(params.get("channel")==="all"||params.get("channel")===o.channel)
+      &&(params.get("credited")==="false"||o.annual_credit!==null));
+    return r.fulfill({json:{customer:member,items,total:items.length}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Khách hàng",exact:true}).click();
+  const directory=page.getByRole("region",{name:"Quản lý khách hàng"});
+  await expect(directory.getByText("Chi tiêu 2026")).toBeVisible();
+  await expect(directory.getByText("Kim cương",{exact:true}).last()).toBeVisible();
+  expect(await directory.getByRole("searchbox").evaluate(el=>parseFloat(getComputedStyle(el).paddingLeft))).toBeGreaterThan(28);
+  await page.getByLabel("Sắp xếp khách hàng").selectOption("spend");
+  await expect(directory.locator(".customer-row").first()).toContainText("Trần Minh Quân");
+  const search=directory.getByRole("searchbox");
+  await search.fill("Minh");
+  await search.press("Enter");
+  await expect(directory.locator(".customer-row")).toHaveCount(2);
+  await page.getByLabel("Hạng hội viên").selectOption("2");
+  await expect(directory.locator(".customer-row")).toHaveCount(1);
+  await directory.getByRole("button",{name:/Nguyễn Minh Anh/}).click();
+  const dialog=page.getByRole("dialog",{name:"Khách hàng Nguyễn Minh Anh"});
+  await expect(dialog.getByText("1.240.000 đ")).toBeVisible();
+  await expect(dialog.getByText("Để lên hạng Vàng, cần thêm 10 đơn và 1.760.000 đ.")).toBeVisible();
+  await expect(dialog.locator("summary")).toHaveCount(3);
+  await dialog.getByRole("button",{name:"Tại quầy"}).click();
+  await expect(dialog.locator("summary")).toHaveCount(2);
+  await dialog.getByLabel("Chỉ đơn tính hạng 2026").check();
+  await expect(dialog.locator("summary")).toHaveCount(1);
+  await dialog.locator("summary").click();
+  await expect(dialog.getByText("Sổ tay bìa cứng")).toBeVisible();
+  await expect(dialog.getByText("200.000 đ")).toBeVisible();
+  await expect(dialog.getByText("Đã hoàn",{exact:true})).toBeVisible();
+  await dialog.getByRole("button",{name:"Online"}).click();
+  await dialog.locator("summary").filter({hasText:"DH000028"}).click();
+  await expect(dialog.getByText("Giao thành công · 21/04/2026 · 09:05")).toBeVisible();
+  await expect(dialog.getByText("370.000 đ")).toBeVisible();
+  await page.setViewportSize({width:390,height:820});
+  await dialog.getByText("370.000 đ").scrollIntoViewIfNeeded();
+  await expect(dialog.getByText("370.000 đ")).toBeInViewport();
+  expect(await dialog.locator(".customer-body").evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await search.clear();
+  await page.getByLabel("Hạng hội viên").selectOption("0");
+  await expect(directory.locator(".customer-row")).toHaveCount(5);
+  expect(await directory.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+});
+
+test("customer directory requires permission and supports retry and paging", async ({page})=>{
+  await mockManagerSession(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading",{name:"Tổng quan"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Khách hàng",exact:true})).toHaveCount(0);
+  await page.route("**/api/v1/auth/me", r=>r.fulfill({json:{...manager,permissions:[...manager.permissions,"customers"]}}));
+  let unavailable=true;
+  await page.route("**/api/v1/customers/search", r=>{
+    if(unavailable)return r.fulfill({status:500,json:{detail:"Lỗi tải khách hàng"}});
+    const offset=r.request().postDataJSON().offset;
+    return r.fulfill({json:{items:[offset===20?{...member,code:"KH21",name:"Mai Hoa"}:member],total:21}});
+  });
+  await page.reload();
+  await page.getByRole("button",{name:"Khách hàng",exact:true}).click();
+  await expect(page.getByRole("alert")).toContainText("Lỗi tải khách hàng");
+  unavailable=false;
+  await page.getByRole("button",{name:"Thử lại"}).click();
+  await page.getByRole("button",{name:"Trang sau"}).click();
+  await expect(page.getByText("Mai Hoa")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Trang sau"})).toBeDisabled();
+  await page.getByRole("button",{name:"Trang trước"}).click();
+  await expect(page.getByText("Nguyễn Minh Anh")).toBeVisible();
+});

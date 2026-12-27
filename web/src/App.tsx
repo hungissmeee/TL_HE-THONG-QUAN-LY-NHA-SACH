@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
+  AlertCircle, BookOpen, ContactRound, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
   FileBarChart, FileInput, FileOutput, FileText, Home, Layers, LogOut, Menu, MessageCircle, Package, ShoppingBag,
   Percent, RotateCcw, Tags, Trophy, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
@@ -21,12 +21,13 @@ import { OnlineOrdersPage, type OrderFilter } from "./OnlineOrdersPage";
 import { BookVoteAdmin } from "./BookVoteAdmin";
 import { OverviewPage } from "./OverviewPage";
 
+const CustomersPage = lazy(() => import("./CustomersPage"));
 const ProductsPage = lazy(() => import("./BusinessPages").then(module => ({default:module.ProductsPage})));
 const CatalogPage = lazy(() => import("./BusinessPages").then(module => ({default:module.CatalogPage})));
 const StockIssuesPage = lazy(() => import("./StockIssuesPage").then(module => ({default:module.StockIssuesPage})));
 const InvoicesPage = lazy(() => import("./InvoicesPage").then(module => ({default:module.InvoicesPage})));
 
-type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "product_groups" | "suppliers" | "imports" | "stock_issues" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
+type PageKey = "home" | "customers" | "invoices" | "returns" | "promotions" | "products" | "product_groups" | "suppliers" | "imports" | "stock_issues" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
 type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
@@ -35,6 +36,7 @@ const navGroups: NavGroup[] = [
   { key: "sales", title: "BÁN HÀNG", expanded: true, items: [
     { key: "online_orders", label: "Đơn hàng online", icon: ShoppingBag },
     { key: "chat", label: "Tin nhắn khách hàng", icon: MessageCircle },
+    { key: "customers", label: "Khách hàng", icon: ContactRound },
     { key: "invoices", label: "Hóa đơn", icon: FileText },
     { key: "returns", label: "Đổi trả", icon: RotateCcw },
     { key: "promotions", label: "Khuyến mãi", icon: Percent },
@@ -61,7 +63,7 @@ const navGroups: NavGroup[] = [
   ] },
 ];
 const pageTitles: Record<PageKey, string> = {
-  home:"Tổng quan", book_vote:"Bình chọn sách", chat:"Tin nhắn khách hàng", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
+  home:"Tổng quan", customers:"Khách hàng", book_vote:"Bình chọn sách", chat:"Tin nhắn khách hàng", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
   products:"Sản phẩm", product_groups:"Nhóm sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập", stock_issues:"Phiếu xuất",
   authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
   brands:"Thương hiệu", book_categories:"Danh mục sách", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
@@ -352,6 +354,10 @@ function ManagementApp() {
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         {active === "chat" && auth.permissions.includes("chat") ? (
           <CustomerMessagesPage chat={chat}/>
+        ) : active === "customers" && auth.permissions.includes("customers") ? (
+          <Suspense fallback={<div className="business-loading">Đang tải khách hàng…</div>}>
+            <CustomersPage/>
+          </Suspense>
         ) : active === "book_vote" && auth.permissions.includes("book_vote") ? (
           <BookVoteAdmin/>
         ) : active === "product_groups" && auth.permissions.includes("product_groups") ? (

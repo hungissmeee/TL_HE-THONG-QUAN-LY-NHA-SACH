@@ -2,7 +2,9 @@
 
 ## Cập nhật hệ thống
 
-**Từ PR #18 hoặc #19** hoặc đã cập nhật riêng thứ tự nhãn, dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) trước khi triển khai API, Admin và Shop. Tệp bao gồm thứ tự nhãn, [phiếu xuất và hội viên tại quầy](COUNTER.md). Các ngoại lệ đang dùng được giữ nguyên.
+**Từ PR #20**, sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-KhachHang.sql](../BookHub-KhachHang.sql). Tệp này chỉ thêm đối tượng tra cứu và cấp quyền đọc qua thủ tục. Cập nhật API và Admin, đăng nhập lại và kiểm tra [trang Khách hàng](COUNTER.md#quản-lý-khách-hàng).
+
+**Từ PR #18 hoặc #19** hoặc đã cập nhật riêng thứ tự nhãn, dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) trước khi triển khai API, Admin và Shop. Tệp bao gồm thứ tự nhãn, [phiếu xuất, hội viên tại quầy và trang Khách hàng](COUNTER.md). Các ngoại lệ đang dùng được giữ nguyên.
 
 **Từ bản PR #17** đã có Flash Sale, nhóm sản phẩm và báo cáo giao hàng, thực hiện các bước sau.
 
