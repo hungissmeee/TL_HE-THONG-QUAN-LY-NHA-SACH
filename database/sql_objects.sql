@@ -6312,7 +6312,7 @@ GO
 -- BEGIN CUSTOMER_REGISTRATION
 -- Đăng ký và gửi lại cùng khóa hồ sơ với tạo tại quầy. Không cấp quyền UPDATE bảng khách.
 CREATE OR ALTER PROCEDURE dbo.sp_DangKyKhachHang
-    @Email VARCHAR(254), @Token CHAR(64),
+    @Email NVARCHAR(254), @Token CHAR(64),
     @HoTen NVARCHAR(150)=NULL, @SDT VARCHAR(15)=NULL, @MatKhau VARCHAR(255)=NULL
 AS
 BEGIN
@@ -6322,6 +6322,13 @@ BEGIN
     IF NULLIF(@Email,'') IS NULL OR @Token IS NULL OR LEN(@Token)<>64
         OR (@MatKhau IS NOT NULL AND (LEN(@MatKhau)=0 OR NULLIF(@HoTen,N'') IS NULL OR NULLIF(@SDT,'') IS NULL))
         THROW 53665,N'Thông tin đăng ký không đầy đủ.',1;
+    -- Tránh gửi liên kết xác minh cho địa chỉ khác do collation hoặc chuyển mã VARCHAR.
+    DECLARE @EmailLuu VARCHAR(254)=@Email;
+    IF @EmailLuu COLLATE Latin1_General_100_BIN2<>@Email
+    BEGIN
+        SELECT 'conflict' AS KET_QUA;
+        RETURN;
+    END;
     DECLARE @Ma VARCHAR(20), @Khoa INT, @TaiQuay BIT, @TaiKhoan BIT, @Cho BIT,
             @TrangThai VARCHAR(20), @KetQua VARCHAR(10), @BayGio DATETIME2(3)=SYSUTCDATETIME();
     BEGIN TRY
@@ -6331,7 +6338,8 @@ BEGIN
         IF @Khoa<0 THROW 51812,N'Đang tạo hồ sơ khác. Hãy thử lại.',1;
         SELECT @Ma=MAKH,@TaiQuay=TAO_TAI_QUAY,@TrangThai=TRANGTHAI,
                @TaiKhoan=CASE WHEN MATKHAU_HASH IS NULL THEN 0 ELSE 1 END,@Cho=YEU_CAU_XAC_THUC_EMAIL
-        FROM dbo.KHACH_HANG WITH (UPDLOCK,HOLDLOCK) WHERE EMAIL=@Email;
+        FROM dbo.KHACH_HANG WITH (UPDLOCK,HOLDLOCK) WHERE EMAIL=@EmailLuu
+          AND LOWER(EMAIL) COLLATE Latin1_General_100_BIN2=@Email;
 
         IF @Ma IS NULL AND @MatKhau IS NULL SET @KetQua='skip';
         ELSE IF @Ma IS NULL

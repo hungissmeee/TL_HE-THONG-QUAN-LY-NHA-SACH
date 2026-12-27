@@ -4,9 +4,9 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
-**Nâng cấp từ PR #21** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS và chạy [BookHub-BoGioiHan.sql](BookHub-BoGioiHan.sql) để cập nhật thủ tục chat. Khởi động lại API với mã mới để bỏ thời gian chờ đăng nhập và các giới hạn tần suất khác. Với bản cũ hơn, chạy tệp này sau các bước nâng cấp dưới đây.
+**Từ PR #20 đến #22** — Dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-GopKhachHang.sql](BookHub-GopKhachHang.sql) theo [hướng dẫn gộp khách hàng](docs/COUNTER.md#nâng-cấp) để giữ mã tại quầy, lịch sử và điểm của cả hai kênh. Tệp đã bao gồm trang Khách hàng.
 
-**Nâng cấp từ PR #20** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS và chạy [BookHub-KhachHang.sql](BookHub-KhachHang.sql) trước khi cập nhật API và Admin. Đăng nhập lại để tải quyền mới.
+**Nếu chưa cập nhật PR #22** — Chạy thêm [BookHub-BoGioiHan.sql](BookHub-BoGioiHan.sql) sau khi nâng cấp CSDL để cập nhật thủ tục chat. Cập nhật API, Admin và Shop cùng phiên bản rồi đăng nhập lại.
 
 **Nâng cấp từ PR #18 hoặc #19** — Dừng API, sao lưu CSDL rồi chạy [BookHub-XuatKhoVaHoiVien.sql](BookHub-XuatKhoVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Tệp đã gồm thứ tự nhãn, phiếu xuất, hội viên tại quầy và trang Khách hàng. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
@@ -82,7 +82,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — Từ PR #18 hoặc #19, chỉ chạy [bản nâng cấp xuất kho và hội viên](BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nhãn và hội viên](BookHub-NhanVaHoiVien.sql) trước rồi chạy bản xuất kho. Với bản cũ hơn, kiểm tra các bước dưới đây và [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Đã có dữ liệu** — Từ PR #20 đến #22, dùng [bản gộp khách hàng](BookHub-GopKhachHang.sql). Từ PR #18 hoặc #19, dùng [bản nâng cấp xuất kho và hội viên](BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nhãn và hội viên](BookHub-NhanVaHoiVien.sql) trước rồi chạy bản xuất kho. Xem [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống) nếu dùng bản cũ hơn.
 
 [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 

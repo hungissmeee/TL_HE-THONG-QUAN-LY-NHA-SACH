@@ -2250,6 +2250,33 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
+    def test_customer_merge_preview_and_ambiguous_email_rollback(self):
+        from tests.customer_merge_sql import install_legacy_membership
+
+        script = "BookHub-GopKhachHang.sql"
+        # The fixture and upgrade share a transaction so ROLLBACK also restores the test database.
+        nested = {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"}
+        for ambiguous in (False, True):
+            with self.subTest(ambiguous=ambiguous), connect("CSDLQLNHASACH", autocommit=False) as db:
+                install_legacy_membership(db)
+                db.execute("""
+                    INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
+                        VALUES ('PREVIEW-POS',N'An','Preview@example.test',1);
+                    INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,MATKHAU_HASH,EMAIL_DA_XAC_THUC)
+                        VALUES ('PREVIEW-SHOP',N'An','preview@example.test','fixture',1);
+                """)
+                if ambiguous:
+                    db.execute("""INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,TAO_TAI_QUAY)
+                                  VALUES ('PREVIEW-2',N'Khác','preview@example.test',1)""")
+                    with self.assertRaisesRegex(RuntimeError, '51826'):
+                        execute_file(db, script, nested)
+                else:
+                    result = execute_file(db, script, {**nested, "DECLARE @ChiKiemTra BIT=0": "DECLARE @ChiKiemTra BIT=1"})
+                    self.assertEqual([tuple(row[:3]) for row in result], [('PREVIEW-SHOP','PREVIEW-POS',True)])
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.KHACH_HANG WHERE MAKH LIKE 'PREVIEW-%'").fetchval(), 0)
+                self.assertIsNone(db.execute("SELECT COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP')").fetchval())
+                db.rollback()
+
     def test_customer_directory_and_combined_purchase_history(self):
         from fastapi import Response
         from backend.routes.customers import CustomerSearch, purchases, search
@@ -3753,6 +3780,16 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                     headers={"X-CSRF-Token": self._current_storefront_csrf(second)})
                 self.assertEqual(login.status_code, 200, login.text)
                 retry = {**headers, "X-CSRF-Token": self._current_storefront_csrf(second)}
+                replay = second.post(endpoint, json=payload, headers=retry)
+                self.assertEqual(replay.status_code, 201, replay.text)
+                self.assertTrue(replay.json()["idempotent_replay"])
+                self.assertEqual(replay.json()["order_code"], order_code)
+                # Reproduce a retry with the key saved before a Shop code was retired.
+                old_key = hashlib.sha256(b"customer:CI-OLD-SHOP:ci-customer-save-address").hexdigest()
+                self.database.execute("""
+                    INSERT dbo.LICH_SU_GOP_KHACH(MA_CU, MAKH) VALUES ('CI-OLD-SHOP', ?);
+                    UPDATE dbo.DON_HANG_ONLINE SET IDEMPOTENCY_KEY=? WHERE MADH=?;
+                """, customer_code, old_key, order_code)
                 replay = second.post(endpoint, json=payload, headers=retry)
                 self.assertEqual(replay.status_code, 201, replay.text)
                 self.assertTrue(replay.json()["idempotent_replay"])

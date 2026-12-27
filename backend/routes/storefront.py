@@ -608,7 +608,7 @@ def register_customer(
                 "bạn cần xác minh email trước khi đăng nhập. Liên kết chỉ có hiệu lực 30 phút và dùng một lần."
                 if email_sent else
                 "Tuy nhiên, email xác minh chưa gửi được. Bạn không cần đăng ký lại. "
-                "hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên."
+                "Hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên."
             )
         )
 

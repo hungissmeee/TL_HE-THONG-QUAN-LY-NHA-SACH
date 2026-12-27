@@ -52,6 +52,11 @@ BEGIN
 END;"""
 
 
+def customer_email_index():
+    return """EXEC(N'CREATE UNIQUE INDEX UX_KHACH_HANG_ACCOUNT_EMAIL ON dbo.KHACH_HANG(EMAIL)
+           WHERE EMAIL IS NOT NULL WITH (DROP_EXISTING=ON);');"""
+
+
 def customers_sql():
     sql = _compile([section('sql_objects.sql', 'CUSTOMER_MANAGEMENT')])
     return f"""-- Cài lại trang Khách hàng sau khi đã gộp hồ sơ tại quầy và Shop.
@@ -102,6 +107,7 @@ IF COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NOT NULL
     THROW 51824,N'Bản đã có hội viên tại quầy cần chạy BookHub-GopKhachHang.sql.',1;
 {pos_customer()}
 {customer_schema()}
+{customer_email_index()}
 {statements}
     COMMIT TRANSACTION;
 END TRY

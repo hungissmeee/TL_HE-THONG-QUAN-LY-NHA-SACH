@@ -14,7 +14,7 @@ BEGIN TRY
     SELECT @Tong=COUNT_BIG(*) FROM dbo.KHACH_HANG WITH (TABLOCKX,HOLDLOCK);
     CREATE TABLE #Gop (MaQuay VARCHAR(20) COLLATE DATABASE_DEFAULT, MaShop VARCHAR(20) COLLATE DATABASE_DEFAULT, DaXacMinh BIT);
     CREATE TABLE #Truoc (Ma VARCHAR(20) COLLATE DATABASE_DEFAULT PRIMARY KEY, SoDon BIGINT,
-        Tien DECIMAL(38,2), Diem BIGINT, Hang INT, HoaDon BIGINT, DonShop BIGINT);
+        Tien DECIMAL(38,2), Diem BIGINT, Hang INT, SoHoSo INT, HoaDon BIGINT, DonShop BIGINT);
 IF COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NULL
     ALTER TABLE dbo.KHACH_HANG ADD SDT_QUAY VARCHAR(15) NULL;
 IF COL_LENGTH('dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN','MATKHAU_CHO') IS NULL
@@ -36,7 +36,8 @@ END;
 EXEC(N'-- Chỉ ghép một hồ sơ tại quầy với một tài khoản Shop. Không suy đoán từ tên hoặc SĐT.
 INSERT #Gop (MaQuay,MaShop,DaXacMinh)
 SELECT P.MAKH,S.MAKH,S.EMAIL_DA_XAC_THUC
-FROM dbo.KHACH_HANG P JOIN dbo.KHACH_HANG S ON LOWER(LTRIM(RTRIM(P.EMAIL)))=LOWER(LTRIM(RTRIM(S.EMAIL)))
+FROM dbo.KHACH_HANG P JOIN dbo.KHACH_HANG S
+  ON LOWER(LTRIM(RTRIM(P.EMAIL))) COLLATE Latin1_General_100_BIN2=LOWER(LTRIM(RTRIM(S.EMAIL)))
 WHERE P.TAO_TAI_QUAY=1 AND P.MATKHAU_HASH IS NULL AND NULLIF(LTRIM(RTRIM(P.EMAIL)),'''') IS NOT NULL
   AND S.TAO_TAI_QUAY=0 AND S.MATKHAU_HASH IS NOT NULL
   AND P.TRANGTHAI=''HOAT_DONG'' AND S.TRANGTHAI=''HOAT_DONG''
@@ -72,7 +73,7 @@ IF EXISTS (SELECT 1 FROM #Gop G WHERE G.DaXacMinh=0 AND (
 INSERT #Truoc
 SELECT G.MaQuay,SUM(V.SO_DON),SUM(V.CHI_TIEU),
        CASE WHEN COUNT(*)=1 THEN MAX(V.DIEM) ELSE FLOOR(SUM(V.CHI_TIEU)/10000) END,
-       CASE WHEN COUNT(*)=1 THEN MAX(V.HANG) END,
+       MAX(V.HANG),COUNT(*),
        (SELECT COUNT_BIG(*) FROM dbo.HOA_DON WHERE MAKH IN (G.MaQuay,G.MaShop)),
        (SELECT COUNT_BIG(*) FROM dbo.DON_HANG_ONLINE WHERE MAKH IN (G.MaQuay,G.MaShop))
 FROM #Gop G JOIN dbo.vw_HoiVien V ON V.MAKH IN (G.MaQuay,G.MaShop)
@@ -103,7 +104,7 @@ DECLARE @TaiKhoan TABLE (Ma VARCHAR(20) PRIMARY KEY, HoTen NVARCHAR(150), SDT VA
 INSERT @TaiKhoan
 SELECT G.MaQuay,S.HOTEN,S.SDT,S.MATKHAU_HASH,S.LAN_DANG_NHAP_CUOI
 FROM #Gop G JOIN dbo.KHACH_HANG S ON S.MAKH=G.MaShop WHERE G.DaXacMinh=1;
-UPDATE P SET MAKH_SHOP=NULL FROM dbo.KHACH_HANG P JOIN #Gop G ON P.MAKH=G.MaQuay;
+UPDATE P SET MAKH_SHOP=NULL,EMAIL=LOWER(LTRIM(RTRIM(P.EMAIL))) FROM dbo.KHACH_HANG P JOIN #Gop G ON P.MAKH=G.MaQuay;
 DELETE S FROM dbo.KHACH_HANG S JOIN #Gop G ON S.MAKH=G.MaShop;
 IF @@ROWCOUNT<>(SELECT COUNT(*) FROM #Gop) THROW 51829,N''Chưa gộp đủ hồ sơ.'',1;
 ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT FK_KH_SHOP,CK_KH_QUAY;
@@ -424,7 +425,7 @@ END;');
 EXEC(N'GRANT EXECUTE ON dbo.sp_HoiVienTaiQuay TO rl_ThuNgan,rl_QuanLy;');
 EXEC(N'-- Đăng ký và gửi lại cùng khóa hồ sơ với tạo tại quầy. Không cấp quyền UPDATE bảng khách.
 CREATE OR ALTER PROCEDURE dbo.sp_DangKyKhachHang
-    @Email VARCHAR(254), @Token CHAR(64),
+    @Email NVARCHAR(254), @Token CHAR(64),
     @HoTen NVARCHAR(150)=NULL, @SDT VARCHAR(15)=NULL, @MatKhau VARCHAR(255)=NULL
 AS
 BEGIN
@@ -434,6 +435,13 @@ BEGIN
     IF NULLIF(@Email,'''') IS NULL OR @Token IS NULL OR LEN(@Token)<>64
         OR (@MatKhau IS NOT NULL AND (LEN(@MatKhau)=0 OR NULLIF(@HoTen,N'''') IS NULL OR NULLIF(@SDT,'''') IS NULL))
         THROW 53665,N''Thông tin đăng ký không đầy đủ.'',1;
+    -- Tránh gửi liên kết xác minh cho địa chỉ khác do collation hoặc chuyển mã VARCHAR.
+    DECLARE @EmailLuu VARCHAR(254)=@Email;
+    IF @EmailLuu COLLATE Latin1_General_100_BIN2<>@Email
+    BEGIN
+        SELECT ''conflict'' AS KET_QUA;
+        RETURN;
+    END;
     DECLARE @Ma VARCHAR(20), @Khoa INT, @TaiQuay BIT, @TaiKhoan BIT, @Cho BIT,
             @TrangThai VARCHAR(20), @KetQua VARCHAR(10), @BayGio DATETIME2(3)=SYSUTCDATETIME();
     BEGIN TRY
@@ -443,7 +451,8 @@ BEGIN
         IF @Khoa<0 THROW 51812,N''Đang tạo hồ sơ khác. Hãy thử lại.'',1;
         SELECT @Ma=MAKH,@TaiQuay=TAO_TAI_QUAY,@TrangThai=TRANGTHAI,
                @TaiKhoan=CASE WHEN MATKHAU_HASH IS NULL THEN 0 ELSE 1 END,@Cho=YEU_CAU_XAC_THUC_EMAIL
-        FROM dbo.KHACH_HANG WITH (UPDLOCK,HOLDLOCK) WHERE EMAIL=@Email;
+        FROM dbo.KHACH_HANG WITH (UPDLOCK,HOLDLOCK) WHERE EMAIL=@EmailLuu
+          AND LOWER(EMAIL) COLLATE Latin1_General_100_BIN2=@Email;
 
         IF @Ma IS NULL AND @MatKhau IS NULL SET @KetQua=''skip'';
         ELSE IF @Ma IS NULL
@@ -636,7 +645,8 @@ GRANT EXECUTE ON dbo.sp_LichSuMuaHangKhach TO rl_QuanLy;');
     IF (SELECT COUNT_BIG(*) FROM dbo.KHACH_HANG)+(SELECT COUNT_BIG(*) FROM #Gop)<>@Tong
         THROW 51830,N'Số hồ sơ sau gộp không khớp.',1;
     IF EXISTS (SELECT 1 FROM #Truoc T LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=T.Ma
-        WHERE V.MAKH IS NULL OR V.SO_DON<>T.SoDon OR V.CHI_TIEU<>T.Tien OR V.DIEM<>T.Diem OR V.HANG<>T.Hang
+        WHERE V.MAKH IS NULL OR V.SO_DON<>T.SoDon OR V.CHI_TIEU<>T.Tien OR V.DIEM<>T.Diem
+          OR V.HANG<T.Hang OR (T.SoHoSo=1 AND V.HANG<>T.Hang)
           OR T.HoaDon<>(SELECT COUNT_BIG(*) FROM dbo.HOA_DON WHERE MAKH=T.Ma)
           OR T.DonShop<>(SELECT COUNT_BIG(*) FROM dbo.DON_HANG_ONLINE WHERE MAKH=T.Ma))
         THROW 51831,N'Lịch sử mua, chi tiêu, điểm hoặc hạng không khớp. Đã dừng gộp.',1;
@@ -644,8 +654,16 @@ GRANT EXECUTE ON dbo.sp_LichSuMuaHangKhach TO rl_QuanLy;');
            T.HoaDon AS HOA_DON,T.DonShop AS DON_ONLINE,V.CHI_TIEU,V.DIEM,V.HANG
     FROM #Gop G JOIN #Truoc T ON T.Ma=G.MaQuay JOIN dbo.vw_HoiVien V ON V.MAKH=T.Ma;
     DROP TABLE #Gop,#Truoc;
-    IF @ChiKiemTra=1 ROLLBACK TRANSACTION;
-    ELSE COMMIT TRANSACTION;
+    IF @ChiKiemTra=1
+    BEGIN
+        ROLLBACK TRANSACTION;
+        PRINT N'Đã chạy thử và hoàn tác toàn bộ thay đổi.';
+    END
+    ELSE
+    BEGIN
+        COMMIT TRANSACTION;
+        PRINT N'Đã áp dụng nâng cấp hồ sơ khách hàng.';
+    END;
 END TRY
 BEGIN CATCH
     IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
