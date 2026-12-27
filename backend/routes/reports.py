@@ -29,10 +29,10 @@ REPORTS = {
         "note": "Ước tính nhập trước, xuất trước từ phiếu nhập hợp lệ. Tồn chưa rõ tuổi không tính vào lượng cần xử lý. Giá vốn theo giá nhập hiện tại. Để giảm giá, vào Khuyến mãi → Giảm tự động theo % và chọn cùng ngưỡng tuổi tồn.",
     },
     "members": {
-        "title": "HỘI VIÊN SHOP", "method": "member_report", "no_date": True, "search": True,
-        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn trong năm", "Chi tiêu trong năm", "Đơn còn thiếu", "Tiền còn thiếu", "Giao gần nhất"],
+        "title": "HỘI VIÊN SHOP VÀ TẠI QUẦY", "method": "member_report", "no_date": True, "search": True,
+        "headers": ["Mã hội viên", "Họ tên", "Hạng", "Đơn trong năm", "Chi tiêu trong năm", "Đơn còn thiếu", "Tiền còn thiếu", "Lần mua gần nhất"],
         "number_cols": [3, 5], "date_cols": [7], "money_cols": [4, 6], "sum_cols": [3, 4],
-        "note": "Tính từ ngày 01/01 theo giờ Việt Nam. Chỉ tính đơn giao thành công đã thu tiền, loại đơn hoàn trả. Bạc cần 5 đơn và 1.000.000 đ, Vàng cần 15 đơn và 3.000.000 đ, Kim cương cần 75 đơn và 15.000.000 đ.",
+        "note": "Tính từ ngày 01/01 theo giờ Việt Nam. Gồm đơn Shop giao thành công đã thu tiền và hóa đơn tại quầy có hội viên. Trừ tiền hoàn, loại đơn hủy và trả toàn bộ. Bạc cần 5 đơn và 1.000.000 đ, Vàng cần 15 đơn và 3.000.000 đ, Kim cương cần 75 đơn và 15.000.000 đ.",
     },
     "flash": {
         "title": "GIẢM THEO % VÀ FLASH SALE", "method": "flash_report", "search": True,
@@ -294,7 +294,7 @@ REPORT_GROUPS = [
     {"title": "SHOP VÀ TẠI QUẦY", "items": [
         {"key": "channel_sales", "title": "Doanh số theo kênh"},
         {"key": "best_sellers", "title": "Sản phẩm bán chạy"},
-        {"key": "members", "title": "Hội viên Shop"},
+        {"key": "members", "title": "Hội viên Shop và tại quầy"},
         {"key": "flash", "title": "Giảm theo % và Flash Sale"},
         {"key": "voucher", "title": "Hiệu quả voucher Shop"},
         {"key": "online_sales", "title": "Chi tiết đơn Shop đã giao"},

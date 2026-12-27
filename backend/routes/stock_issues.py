@@ -102,11 +102,11 @@ def history(start_date: date, end_date: date, keyword: str = Query("", max_lengt
     with query(context) as c:
         c.execute(SELECT + """
             WHERE NGAYXUAT>=? AND NGAYXUAT<DATEADD(DAY,1,CONVERT(date,?))
-            AND (CHARINDEX(?,CONCAT(MAPXK,N' ',TENNV,N' ',MANV,N' ',TENNCC,N' ',LY_DO))>0
+            AND (?=N'' OR CHARINDEX(?,CONCAT(MAPXK,N' ',TENNV,N' ',MANV,N' ',TENNCC,N' ',LY_DO))>0
                  OR EXISTS (SELECT 1 FROM dbo.vw_ChiTietPhieuXuat C WHERE C.MAPXK=vw_PhieuXuat.MAPXK
                             AND CHARINDEX(?,CONCAT(C.MASP,N' ',C.TENSP))>0))
             ORDER BY NGAYXUAT DESC, MAPXK DESC
-        """, start_date, end_date, keyword.strip(), keyword.strip())
+        """, start_date, end_date, keyword.strip(), keyword.strip(), keyword.strip())
         return {"permissions": access, "items": [dict(zip(HEADER, row)) for row in c.fetchall()]}
 
 

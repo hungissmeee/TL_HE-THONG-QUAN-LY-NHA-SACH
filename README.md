@@ -4,7 +4,7 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
-**Nâng cấp từ PR #18 hoặc #19** — Sao lưu CSDL rồi chạy [BookHub-SapXepNhan.sql](BookHub-SapXepNhan.sql) trước khi cập nhật API và Shop. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Nâng cấp từ PR #18 hoặc #19** — Dừng API, sao lưu CSDL rồi chạy [BookHub-XuatKhoVaHoiVien.sql](BookHub-XuatKhoVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Tệp đã gồm thứ tự nhãn, phiếu xuất và hội viên tại quầy. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 ## 1. Thành phần hệ thống
 
@@ -27,6 +27,8 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - Tạo [nhóm sản phẩm](docs/PRODUCT_GROUPS.md) trong **Quản lý kho → Nhóm sản phẩm**. Chọn ảnh đại diện, thứ tự phiên bản và mô tả chung trên Shop.
 - Quản lý các nhóm danh mục: danh mục sách, tác giả, thể loại, nhà xuất bản và thương hiệu.
 - Quản lý nhà cung cấp, phiếu nhập, hóa đơn, khuyến mãi và đổi trả tại quầy.
+- [Lập phiếu xuất kho](docs/COUNTER.md#phiếu-xuất) để xuất hủy, trả nhà cung cấp, dùng nội bộ, tặng hoặc xuất khác. Tra lịch sử và hoàn kho nếu lập sai.
+- [Tra hội viên bằng số điện thoại hoặc email](docs/COUNTER.md#hội-viên-tại-quầy) khi bán trực tiếp. Có thể tạo hồ sơ và ghi nhận ngay hóa đơn đầu tiên.
 - Hóa đơn tại quầy nhận tiền mặt hoặc chuyển khoản. Shop và quầy lưu giao dịch VNPAY trong cùng một bảng. Xem [cách nâng cấp và sao lưu trước khi xóa nhật ký khuyến mãi](docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy) và [cách bật VNPAY](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
 - Quản lý nhân viên và tài khoản SQL Login theo vai trò.
 - Tạo ca làm việc với số ca tự tăng theo ngày, tùy chỉnh giờ bắt đầu và kết thúc, hỗ trợ ca qua đêm, đăng ký và chốt tiền cuối ca.
@@ -75,7 +77,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 
 Shop dùng [địa chỉ GHN hai cấp](docs/GHN_SETUP.md) gồm tỉnh/thành và phường/xã. Dùng cơ sở dữ liệu có cấu trúc hai cấp tương ứng.
 
-**Đã có dữ liệu** — Từ PR #18 hoặc #19, chỉ chạy [bản nâng cấp thứ tự nhãn](BookHub-SapXepNhan.sql). Từ PR #17, chỉ chạy [bản nâng cấp nhãn và hội viên](BookHub-NhanVaHoiVien.sql). Với bản cũ hơn, kiểm tra các bước dưới đây và [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
+**Đã có dữ liệu** — Từ PR #18 hoặc #19, chỉ chạy [bản nâng cấp xuất kho và hội viên](BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nhãn và hội viên](BookHub-NhanVaHoiVien.sql) trước rồi chạy bản xuất kho. Với bản cũ hơn, kiểm tra các bước dưới đây và [thứ tự nâng cấp](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
 
 [Nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](docs/PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng) trước khi cập nhật ứng dụng. Nếu đã có nhóm, chạy lại bản nâng cấp mới để thêm cột `THANH_VIEN_NHOM.LA_DAI_DIEN` lưu dấu sao độc lập với thứ tự.
 

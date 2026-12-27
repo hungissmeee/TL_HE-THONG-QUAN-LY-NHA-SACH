@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle, BookOpen, Boxes, Building2, ChevronDown, ClipboardList, Search, ShieldCheck,
-  FileBarChart, FileInput, FileText, Home, Layers, LogOut, Menu, MessageCircle, Package, ShoppingBag,
+  FileBarChart, FileInput, FileOutput, FileText, Home, Layers, LogOut, Menu, MessageCircle, Package, ShoppingBag,
   Percent, RotateCcw, Tags, Trophy, UserRound, Users, Warehouse, X, LockKeyhole,
 } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
@@ -23,9 +23,10 @@ import { OverviewPage } from "./OverviewPage";
 
 const ProductsPage = lazy(() => import("./BusinessPages").then(module => ({default:module.ProductsPage})));
 const CatalogPage = lazy(() => import("./BusinessPages").then(module => ({default:module.CatalogPage})));
+const StockIssuesPage = lazy(() => import("./StockIssuesPage").then(module => ({default:module.StockIssuesPage})));
 const InvoicesPage = lazy(() => import("./InvoicesPage").then(module => ({default:module.InvoicesPage})));
 
-type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "product_groups" | "suppliers" | "imports" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
+type PageKey = "home" | "invoices" | "returns" | "promotions" | "products" | "product_groups" | "suppliers" | "imports" | "stock_issues" | "authors" | "genres" | "publishers" | "brands" | "book_categories" | "report_center" | "employees" | "shifts" | "online_orders" | "chat" | "book_vote";
 type NavItem = { key: PageKey; label: string; icon: typeof Home };
 type NavGroup = { key: string; title: string; items: NavItem[]; expanded: boolean };
 
@@ -44,6 +45,7 @@ const navGroups: NavGroup[] = [
     { key: "product_groups", label: "Nhóm sản phẩm", icon: Layers },
     { key: "suppliers", label: "Nhà cung cấp", icon: Building2 },
     { key: "imports", label: "Phiếu nhập", icon: FileInput },
+    { key: "stock_issues", label: "Phiếu xuất", icon: FileOutput },
   ] },
   { key: "catalogs", title: "QUẢN LÝ DANH MỤC", expanded: false, items: [
     { key: "authors", label: "Tác giả", icon: UserRound },
@@ -60,7 +62,7 @@ const navGroups: NavGroup[] = [
 ];
 const pageTitles: Record<PageKey, string> = {
   home:"Tổng quan", book_vote:"Bình chọn sách", chat:"Tin nhắn khách hàng", invoices:"Hóa đơn", returns:"Đổi trả", promotions:"Khuyến mãi",
-  products:"Sản phẩm", product_groups:"Nhóm sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập",
+  products:"Sản phẩm", product_groups:"Nhóm sản phẩm", suppliers:"Nhà cung cấp", imports:"Phiếu nhập", stock_issues:"Phiếu xuất",
   authors:"Tác giả", genres:"Thể loại", publishers:"Nhà xuất bản",
   brands:"Thương hiệu", book_categories:"Danh mục sách", report_center:"Trung tâm báo cáo", employees:"Nhân viên", shifts:"Ca làm việc", online_orders:"Đơn hàng online",
 };
@@ -365,7 +367,7 @@ function ManagementApp() {
             <ProductsPage username={auth.user.username} initialCode={target.product}
               canManageLabels={auth.user.role === "Quản lý" || auth.user.username.toLowerCase() === "admin"} />
           </Suspense>
-        ) : active === "suppliers" ? <SuppliersPage /> : active === "imports" ? <ImportsPage username={auth.user.username} /> : active === "invoices" ? <Suspense fallback={<div className="business-loading">Đang tải hóa đơn...</div>}><InvoicesPage username={auth.user.username} /></Suspense> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? (
+        ) : active === "suppliers" ? <SuppliersPage /> : active === "stock_issues" ? <Suspense fallback={<div className="business-loading">Đang tải phiếu xuất…</div>}><StockIssuesPage /></Suspense> : active === "imports" ? <ImportsPage username={auth.user.username} /> : active === "invoices" ? <Suspense fallback={<div className="business-loading">Đang tải hóa đơn...</div>}><InvoicesPage username={auth.user.username} /></Suspense> : active === "promotions" ? <PromotionsPage /> : active === "returns" ? <ReturnsPage /> : active === "employees" ? <EmployeesPage /> : active === "shifts" ? <ShiftsPage user={auth.user} /> : active === "report_center" ? <ReportsPage /> : active === "online_orders" ? <OnlineOrdersPage user={auth.user} initial={target.order} /> : (["authors", "genres", "publishers", "brands", "book_categories"] as PageKey[]).includes(active) ? (
           <Suspense fallback={<div className="business-loading">Đang tải danh mục…</div>}>
             <CatalogPage key={active} catalogType={active as "authors" | "genres" | "publishers" | "brands" | "book_categories"} />
           </Suspense>

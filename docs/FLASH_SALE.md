@@ -2,13 +2,14 @@
 
 ## Cập nhật hệ thống
 
-**Từ PR #18 hoặc #19** đã có nhãn và hội viên. Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-SapXepNhan.sql](../BookHub-SapXepNhan.sql) trước khi cập nhật API và Shop. Tệp chỉ cập nhật `vw_NhanShop` và quyền đọc thứ tự của Shop. Hệ thống giữ nguyên các ngoại lệ. Không cần chạy thêm bản nâng cấp hội viên.
+**Từ PR #18 hoặc #19** hoặc đã cập nhật riêng thứ tự nhãn, dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) trước khi triển khai API, Admin và Shop. Tệp bao gồm thứ tự nhãn, [phiếu xuất và hội viên tại quầy](COUNTER.md). Các ngoại lệ đang dùng được giữ nguyên.
 
 **Từ bản PR #17** đã có Flash Sale, nhóm sản phẩm và báo cáo giao hàng, thực hiện các bước sau.
 
 1. Tạm dừng API, sao lưu CSDL và giữ bản sao thư mục `runtime/shop/` để đối chiếu các lựa chọn cũ.
 2. Trong SSMS, chọn `CSDLQLNHASACH` bằng tài khoản quản trị và chạy toàn bộ [BookHub-NhanVaHoiVien.sql](../BookHub-NhanVaHoiVien.sql). Tệp tạo bảng ngoại lệ, bổ sung phạm vi hạng voucher và cập nhật các view, thủ tục cùng phân quyền liên quan. Bản này đã bao gồm thứ tự nhãn mới. Có thể chạy lại mà vẫn giữ các ngoại lệ.
-3. Triển khai cùng phiên bản FastAPI, Admin và Shop. Kiểm tra **Nhãn Shop**, thẻ hội viên và một voucher giới hạn hạng trước khi mở bán.
+3. Chạy tiếp [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql).
+4. Triển khai cùng phiên bản FastAPI, Admin và Shop. Kiểm tra **Nhãn Shop**, thẻ hội viên và một voucher giới hạn hạng trước khi mở bán.
 
 Bản mới đọc trực tiếp chứng từ trong SQL Server. Danh sách chọn tay trong `trending.json` và số bán cũ trong `counter.json` không được nhập tự động. Nếu muốn giữ một lựa chọn cũ, đặt ngoại lệ trong **Nhãn Shop**.
 
@@ -74,8 +75,10 @@ Mở **Tài khoản** để xem số đơn, tiền hàng, hai thanh tiến độ
 | Vàng | 15 | 3.000.000 đ |
 | Kim cương | 75 | 15.000.000 đ |
 
+Với [hóa đơn tại quầy](COUNTER.md#hội-viên-tại-quầy), ngày lập quyết định năm ghi nhận. Hóa đơn cần gắn hội viên và còn tiền hàng sau khi trừ khuyến mãi và hoàn tiền.
+
 Ngày giao thành công quyết định năm ghi nhận đơn Shop đã thu tiền. Chi tiêu là tiền hàng sau giảm, không gồm phí giao. Hệ thống loại đơn đã kiểm nhận trả hoặc có hoàn tiền. Ví dụ, 15 đơn với 2.900.000 đ vẫn ở hạng Bạc và còn thiếu 100.000 đ để lên Vàng.
 
 Quản lý có thể [chọn nhiều hạng cho từng voucher Shop](VOUCHERS.md#chọn-hạng-hội-viên). Máy chủ kiểm tra hạng khi xem ưu đãi, nhập mã, báo giá và tạo đơn.
 
-**Trung tâm báo cáo → Shop và tại quầy → Hội viên Shop** cho phép tìm theo mã, họ tên và hạng. Mở **Biểu đồ** để chọn cách nhóm, chỉ tiêu và số nhóm hiển thị. Dữ liệu bao gồm toàn bộ kết quả đã áp dụng bộ lọc, kể cả các trang chưa mở. Tệp Excel giữ đủ các dòng của bảng.
+**Trung tâm báo cáo → Shop và tại quầy → Hội viên Shop và tại quầy** cho phép tìm theo mã, họ tên và hạng. Mở **Biểu đồ** để chọn cách nhóm, chỉ tiêu và số nhóm hiển thị. Dữ liệu bao gồm toàn bộ kết quả đã áp dụng bộ lọc, kể cả các trang chưa mở. Tệp Excel giữ đủ các dòng của bảng.

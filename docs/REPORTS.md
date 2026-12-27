@@ -27,6 +27,7 @@ Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tha
 | Tra cứu ngày cũ | Chi tiết theo chứng từ | Chọn một ngày hoặc khoảng ngày. Tìm mã hóa đơn để xem cả phiếu trả liên quan phát sinh trong kỳ. |
 | Chốt ca | Báo cáo cuối ca | Các ca đã chốt và kết thúc hôm nay, kể cả ca mở tối qua. Tiền cuối ca bằng 0 vẫn là đã chốt. |
 | Tra cứu ca | Lịch sử ca làm việc | Theo ngày mở ca, gồm cả ca chưa chốt. Toàn bộ hóa đơn gắn với ca được cộng, kể cả sau nửa đêm. |
+| Kiểm tra [phiếu xuất](COUNTER.md#phiếu-xuất) | Thẻ kho và biến động kho | Ghi lần xuất theo giá vốn khi lập và lần hoàn theo ngày hủy phiếu. Không tính vào doanh thu hoặc số bán. |
 | Xem lượng có thể bán | Tồn kho hiện tại | Ảnh chụp tại thời điểm truy vấn. Lượng khả dụng bằng tồn thực tế trừ lượng giữ còn hiệu lực cho Shop. Hết hàng nếu khả dụng không dương. Sắp hết nếu khả dụng dương và không vượt ngưỡng. |
 | Xem thu chi | Thu chi theo chứng từ | Thu bán tại quầy trừ trị giá nhập và tiền hoàn tại quầy theo ngày chứng từ. Đây là số liệu theo chứng từ, chưa bao gồm thu chi ngoài hệ thống. |
 
@@ -48,7 +49,7 @@ Báo cáo cuối ngày, chi tiết chứng từ, bán hàng theo kỳ và nhân 
 | Đơn hủy và hoàn tiền | Chọn theo mốc hủy trong lịch sử đơn. Hiển thị tình trạng nhập lại và số tiền chờ hoàn hoặc đã hoàn toàn đơn đến thời điểm xem. Đơn hủy chưa giao không phát sinh doanh số. |
 | Yêu cầu trả hàng Shop | Chọn theo ngày lập phiếu. Số lượng gồm các yêu cầu đang chờ, đã duyệt và bị từ chối. Trạng thái theo tiến độ hiện tại của đơn hoặc quyết định từ chối từng phiếu. |
 | Tuổi tồn kho | Ước tính theo nhập trước, xuất trước. Lọc từ 1 năm, 2 năm hoặc xem cả hàng thiếu lịch sử nhập. |
-| Hội viên Shop | Lọc theo mã, tên và hạng tài khoản đang hoạt động. Xem số đơn, chi tiêu hợp lệ trong năm, số đơn và số tiền còn thiếu để lên hạng tiếp theo. |
+| Hội viên Shop và tại quầy | Gộp số liệu theo hội viên, gồm cả hồ sơ mở tại quầy. Lọc theo mã, tên và hạng. Xem số đơn, chi tiêu hợp lệ trong năm, số đơn và số tiền còn thiếu để lên hạng tiếp theo. |
 | Giảm theo % và Flash Sale | Theo ngày giao thành công. Hiển thị hình thức, mã sản phẩm, số tiền giảm trên sản phẩm và phần voucher phân bổ trên dòng hàng. Với chương trình giảm theo %, tỷ lệ được tính từ tiền giảm và tiền theo giá gốc trước voucher. |
 | Hiệu quả voucher Shop | Chọn theo ngày đặt. Mỗi đơn chỉ được tính cho một voucher do khách chọn. Tiền hàng đã trừ ưu đãi sản phẩm. Số đơn đã giao và đã hủy phản ánh tình trạng tại lúc xem. Chỉ đơn đã giao được cộng tiền hàng, tiền giảm và doanh số sau giảm. |
 

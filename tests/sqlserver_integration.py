@@ -2239,6 +2239,46 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
+    def test_counter_and_warehouse_routes_use_the_same_database(self):
+        from datetime import date
+        from unittest.mock import Mock
+        from backend.routes import invoices, stock_issues
+
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            # Các API dùng cursor thật nhưng để giao dịch ngoài hoàn tác toàn bộ dữ liệu thử.
+            connection = Mock(spec=["cursor", "commit", "rollback"])
+            connection.cursor = db.cursor
+            context = AuthenticatedContext("session", {}, connection, {
+                "user":{"username":"admin","role":"Quản trị hệ thống"},
+                "permissions":["stock_issues","invoices"],
+            })
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('PX-API',N'Bút máy',N'Cây',200000,12,0,50000);
+            """)
+            item = {"product_code":"PX-API","quantity":1}
+            profile = invoices.MemberInput(contact="0912 555 999", full_name="Thủy")
+            member = invoices.resolve_member(profile,context)
+            sale = invoices.InvoiceCreate(items=[item], customer_code=member["code"], cash=500000)
+            for _ in range(5):
+                receipt = invoices.create_invoice(sale,context)
+            header = invoices.get_invoice_detail(receipt["mahd"],context)["header"]
+            self.assertEqual(header["customer_name"],"Thủy")
+            progress = invoices.resolve_member(invoices.MemberInput(contact="+84912555999"),context)
+            self.assertEqual((progress["tier"],progress["orders"],progress["spend"]), (2,5,1000000))
+            data = stock_issues.lookups(context)
+            self.assertEqual(next(x["stock"] for x in data["products"] if x["masp"]=="PX-API"),7)
+            issue = stock_issues.Issue(request_id=uuid.uuid4(),kind="TANG",reason="Tặng bạn đọc",items=[item])
+            code = stock_issues.create(issue,context)["code"]
+            for keyword in ("","Bút máy",code):
+                rows = stock_issues.history(date(2000,1,1),date(2100,1,1),keyword,context)["items"]
+                self.assertTrue(any(row["code"]==code for row in rows))
+            self.assertEqual(stock_issues.detail(code,context)["items"][0]["cost"],50000)
+            stock_issues.cancel(code,stock_issues.Reason(reason="Nhập nhầm"),context)
+            self.assertEqual(stock_issues.detail(code,context)["cancelled_by"],"admin")
+            self.assertEqual(db.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='PX-API'").fetchval(),7)
+            db.rollback()
+
     def test_counter_upgrade_from_existing_schema(self):
         # Gỡ riêng các phần bổ sung trong giao dịch thử, rồi nâng cấp trên các bảng hiện có.
         with connect("CSDLQLNHASACH", autocommit=False) as db:
