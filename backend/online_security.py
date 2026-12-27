@@ -9,8 +9,6 @@ import threading
 import time
 from typing import Any
 
-from backend.sql_rate_limit import SqlRateLimiter
-
 
 # Storefront sessions expire after seven days of inactivity or seven days total.
 SESSION_IDLE_SECONDS = 7 * 24 * 60 * 60
@@ -66,13 +64,9 @@ class StoreSessionStore:
         self.idle_seconds = max(60, int(idle_seconds))
         self.absolute_seconds = max(300, int(absolute_seconds))
         self._sessions: dict[str, dict[str, Any]] = {}
-        self._login_failures: dict[str, tuple[int, float]] = {}
-        self._lookup_attempts: dict[str, tuple[int, float]] = {}
-        self._auth_action_attempts: dict[str, tuple[int, float]] = {}
         self._lock = threading.RLock()
         self._connection_factory = connection_factory
         self.persistent = connection_factory is not None
-        self._rate_limiter = SqlRateLimiter(connection_factory) if self.persistent else None
 
     def _connect(self):
         return self._connection_factory()
@@ -163,110 +157,6 @@ class StoreSessionStore:
             record["last_seen_at"] = now
             return dict(record)
 
-    def is_login_rate_limited(self, identifier: str, client_ip: str, limit: int = 5) -> bool:
-        identity = f"{identifier.casefold()}|{client_ip}"
-        if self._rate_limiter:
-            return self._rate_limiter.is_limited(
-                "storefront-login", identity, limit=limit, window_seconds=900
-            )
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        now = time.time()
-        with self._lock:
-            record = self._login_failures.get(key)
-            if record is None:
-                return False
-            count, deadline = record
-            if now >= deadline:
-                self._login_failures.pop(key, None)
-                return False
-            return count >= limit
-
-    def register_login_failure(self, identifier: str, client_ip: str) -> None:
-        identity = f"{identifier.casefold()}|{client_ip}"
-        if self._rate_limiter:
-            self._rate_limiter.register_failure(
-                "storefront-login", identity, limit=5,
-                window_seconds=900, block_seconds=900,
-            )
-            return
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        now = time.time()
-        with self._lock:
-            record = self._login_failures.get(key)
-            if record is None or now >= record[1]:
-                self._login_failures[key] = (1, now + 900)
-            else:
-                self._login_failures[key] = (record[0] + 1, record[1])
-
-    def clear_login_failures(self, identifier: str, client_ip: str) -> None:
-        identity = f"{identifier.casefold()}|{client_ip}"
-        if self._rate_limiter:
-            self._rate_limiter.clear("storefront-login", identity)
-            return
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        with self._lock:
-            self._login_failures.pop(key, None)
-
-    def consume_lookup_attempt(self, order_code: str, receiver_phone: str, client_ip: str) -> bool:
-        """Atomically rate-limit both a client IP and a specific order/phone pair."""
-        pair = f"{order_code.strip().casefold()}|{receiver_phone.strip()}|{client_ip}"
-        if self._rate_limiter:
-            return self._rate_limiter.consume_buckets((
-                ("guest-order-lookup-ip", client_ip, 30, 900),
-                ("guest-order-lookup-pair", pair, 5, 900),
-            ))
-        now = time.time()
-        identities = (
-            (hashlib.sha256(f"ip|{client_ip}".encode()).hexdigest(), 30),
-            (hashlib.sha256(f"pair|{pair}".encode()).hexdigest(), 5),
-        )
-        with self._lock:
-            if any(
-                (stored := self._lookup_attempts.get(key)) is not None
-                and now < stored[1] and stored[0] >= limit
-                for key, limit in identities
-            ):
-                return True
-            for key, _limit in identities:
-                stored = self._lookup_attempts.get(key)
-                if stored is None or now >= stored[1]:
-                    self._lookup_attempts[key] = (1, now + 900)
-                else:
-                    self._lookup_attempts[key] = (stored[0] + 1, stored[1])
-            return False
-
-    def consume_auth_action_attempt(
-        self, action: str, email: str, client_ip: str,
-        *, email_limit: int = 5, ip_limit: int = 20,
-    ) -> bool:
-        """Rate-limit email actions per client IP and normalized email/IP pair."""
-        category = f"storefront-{action}"
-        identity = f"{email.casefold()}|{client_ip}"
-        if self._rate_limiter:
-            return self._rate_limiter.consume_buckets((
-                (f"{category}-ip", client_ip, ip_limit, 900),
-                (f"{category}-email", identity, email_limit, 900),
-            ))
-        now = time.time()
-        buckets = (
-            (hashlib.sha256(f"{category}|ip|{client_ip}".encode()).hexdigest(), ip_limit),
-            (hashlib.sha256(f"{category}|email|{identity}".encode()).hexdigest(), email_limit),
-        )
-        with self._lock:
-            if any(
-                (stored := self._auth_action_attempts.get(key)) is not None
-                and now < stored[1] and stored[0] >= limit
-                for key, limit in buckets
-            ):
-                return True
-            for key, _limit in buckets:
-                stored = self._auth_action_attempts.get(key)
-                if stored is None or now >= stored[1]:
-                    self._auth_action_attempts[key] = (1, now + 900)
-                else:
-                    self._auth_action_attempts[key] = (stored[0] + 1, stored[1])
-            return False
-
     def rotate(self, old_session_id: str, customer_code: str):
         """Rotate bearer token after authentication to reduce session fixation risk."""
         new_id, csrf, record = self.create(customer_code)
@@ -304,4 +194,3 @@ class StoreSessionStore:
             finally:
                 cursor.close()
                 connection.close()
-            self._rate_limiter.ping()

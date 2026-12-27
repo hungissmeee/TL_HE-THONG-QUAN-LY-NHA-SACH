@@ -160,94 +160,74 @@ class StorefrontSecurityTests(unittest.TestCase):
         self.assertEqual(record["customer_code"], "KH001")
         self.assertEqual(store.load(new_token)["customer_code"], "KH001")
 
-    def test_login_rate_limit_applies_per_email_and_ip(self):
-        store = StoreSessionStore()
-        for _ in range(5):
-            store.register_login_failure("a@example.test", "127.0.0.1")
-        self.assertTrue(store.is_login_rate_limited("a@example.test", "127.0.0.1"))
-        self.assertFalse(store.is_login_rate_limited("a@example.test", "127.0.0.2"))
-
     def test_session_key_is_not_raw_bearer_token(self):
         token = "sensitive-session-token"
         self.assertNotEqual(hash_session_key(token), token)
         self.assertEqual(len(hash_session_key(token)), 64)
 
-    def test_customer_email_actions_are_rate_limited_by_email_and_ip(self):
-        store = StoreSessionStore()
-        for _ in range(5):
-            self.assertFalse(
-                store.consume_auth_action_attempt("verification-resend", "a@example.test", "127.0.0.1")
-            )
-        self.assertTrue(
-            store.consume_auth_action_attempt("verification-resend", "a@example.test", "127.0.0.1")
-        )
-        self.assertFalse(
-            store.consume_auth_action_attempt("verification-resend", "a@example.test", "127.0.0.2")
-        )
-        self.assertFalse(
-            store.consume_auth_action_attempt("password-reset", "a@example.test", "127.0.0.1")
-        )
 
-    def test_guest_order_lookup_rate_limit_blocks_repeated_pair_and_ip(self):
-        store = StoreSessionStore()
-        for _ in range(5):
-            self.assertFalse(
-                store.consume_lookup_attempt("DH0001", "0912345678", "203.0.113.10")
-            )
-        self.assertTrue(
-            store.consume_lookup_attempt("DH0001", "0912345678", "203.0.113.10")
-        )
-        # A caller cannot bypass the per-IP ceiling by rotating order codes/phones.
-        blocked = False
-        for index in range(26):
-            blocked = store.consume_lookup_attempt(
-                f"DH{index + 2:04d}", f"09{index + 1:08d}", "203.0.113.10"
-            )
-            if blocked:
-                break
-        self.assertTrue(blocked)
-
-    def test_guest_order_lookup_http_429_includes_retry_after(self):
-        class BlockingStore:
-            def __init__(self):
-                self.calls = []
-
-            def consume_lookup_attempt(self, order_code, receiver_phone, client_ip):
-                self.calls.append((order_code, receiver_phone, client_ip))
-                return True
-
-        class UnusedConnection:
-            def __init__(self):
-                self.cursor_calls = 0
-
-            def cursor(self):
-                self.cursor_calls += 1
-                raise AssertionError("A rate-limited lookup must not query order data.")
-
-        store = BlockingStore()
-        connection = UnusedConnection()
+class StorefrontRetryTests(unittest.TestCase):
+    def setUp(self):
         app = FastAPI()
-        app.state.store_sessions = store
         app.include_router(storefront_router)
-        app.dependency_overrides[require_store_mutation] = lambda: {
-            "session_id": "unit-test-session",
-            "customer_code": None,
-        }
-        app.dependency_overrides[get_online_db] = lambda: connection
+        self.store = app.state.store_sessions = StoreSessionStore()
+        self.db = Mock()
+        app.dependency_overrides[get_online_db] = lambda: self.db
+        self.client = self.enterContext(TestClient(app))
+        session = self.client.get("/api/v1/storefront/session")
+        self.client.headers["X-CSRF-Token"] = session.json()["csrf_token"]
 
-        with TestClient(app) as client:
-            response = client.post(
-                "/api/v1/storefront/orders/lookup",
-                json={"order_code": "DH-RATE-LIMIT", "receiver_phone": "0912345678"},
-            )
-
-        self.assertEqual(response.status_code, 429, response.text)
-        self.assertEqual(response.headers.get("retry-after"), "900")
-        self.assertEqual(
-            store.calls,
-            [("DH-RATE-LIMIT", "0912345678", "testclient")],
+    def test_customer_can_log_in_immediately_after_repeated_failures(self):
+        cursor = self.db.cursor.return_value
+        cursor.fetchone.return_value = (
+            "KH001", "An", "an@example.test", "0912345678",
+            hash_password("correct-password"), "HOAT_DONG", True, True,
         )
-        self.assertEqual(connection.cursor_calls, 0)
+        cursor.fetchall.return_value = []
+        guest_token = self.client.cookies[storefront.SESSION_COOKIE]
+        url = "/api/v1/storefront/auth/login"
+        for _ in range(6):
+            result = self.client.post(url, json={"email": "an@example.test", "password": "wrong"})
+            self.assertEqual(result.status_code, 401, result.text)
+            self.assertIsNone(self.store.load(guest_token)["customer_code"])
+
+        result = self.client.post(url, json={"email": "an@example.test", "password": "correct-password"})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertTrue(result.json()["authenticated"])
+        self.assertIsNone(self.store.load(guest_token))
+        self.assertEqual(self.store.load(self.client.cookies[storefront.SESSION_COOKIE])["customer_code"], "KH001")
+
+    def test_repeated_email_requests_still_reach_delivery(self):
+        email = {"email": "an@example.test"}
+        actions = (
+            ("register", {**email, "full_name": "An", "phone": "0912345678", "password": "Passw0rd"}),
+            ("verification/resend", email),
+            ("password/forgot", email),
+        )
+        for action, payload in actions:
+            with (self.subTest(action=action),
+                  patch.object(storefront, "ensure_email_delivery_configured"),
+                  patch.object(storefront, "_send_customer_action_email") as send):
+                self.db.cursor.return_value.fetchone.return_value = (
+                    ("KH001", "HOAT_DONG", False, True) if action == "register" else ("KH001",)
+                )
+                for _ in range(6):
+                    result = self.client.post("/api/v1/storefront/auth/" + action, json=payload)
+                    self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(send.call_count, 6)
+
+    def test_repeated_guest_lookup_still_requires_matching_order_and_phone(self):
+        cursor = self.db.cursor.return_value
+        cursor.fetchone.return_value = None
+        for _ in range(6):
+            result = self.client.post(
+                "/api/v1/storefront/orders/lookup",
+                json={"order_code": "DH0001", "receiver_phone": "0912345678"},
+            )
+            self.assertEqual(result.status_code, 404, result.text)
+            self.assertNotIn("retry-after", result.headers)
+        self.assertEqual(cursor.execute.call_count, 6)
+        self.assertEqual(cursor.execute.call_args.args[1:], ("DH0001", "0912345678"))
 
 
 class _FakeGenreCursor:

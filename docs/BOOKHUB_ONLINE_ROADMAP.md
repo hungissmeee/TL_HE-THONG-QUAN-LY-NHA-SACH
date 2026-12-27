@@ -108,7 +108,7 @@ Có thể làm song song với P1.3. Khi đánh dấu hoàn thành, ghi môi tr�
 
 - [ ] **Quản trị CSDL** lưu bản sao CSDL và `.env` được bảo vệ ngoài máy chủ. Thử [sao lưu](../scripts/backup_database.ps1) và [khôi phục vào CSDL riêng](../scripts/restore_database_test.ps1), kiểm tra toàn vẹn, số đơn và quyền của `bookhub_online_api` trong `rl_OnlineStoreApi`.
 - [ ] **Vận hành** kiểm tra phiên Shop và Admin sau khởi động lại, giữa các tiến trình và sau thu hồi. Giữ khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY`. Kiểm tra tác vụ hết hạn, tự hoàn tất và đồng bộ GHN đã chạy.
-- [ ] **Vận hành** kiểm tra HTTPS, IP khách thực qua Caddy, giới hạn tra cứu và `Retry-After`. Thử cảnh báo bên ngoài khi dịch vụ mất kết nối hoặc chưa sẵn sàng. Xác nhận người nhận cảnh báo.
+- [ ] **Vận hành** kiểm tra HTTPS, IP khách thực qua Caddy và kết quả tra cứu đơn liên tiếp. Thử cảnh báo bên ngoài khi dịch vụ mất kết nối hoặc chưa sẵn sàng. Xác nhận người nhận cảnh báo.
 - [x] **VNPay Sandbox** đã ghi nhận giao dịch thành công và thất bại qua IPN trên tên miền HTTPS trong lần nghiệm thu trước. [Hướng dẫn thử lại](VNPAY_SANDBOX_SETUP.md).
 - [ ] **Bán hàng và kho** thử COD, VNPay, thanh toán đến muộn, hủy, giữ chỗ, xuất kho và hai kênh cùng bán món cuối. Thử callback lặp, sai chữ ký, sai mã cửa hàng và sai số tiền trong môi trường thử.
 - [ ] **Quản lý** kiểm tra quyền Quản lý, Admin và Nhân viên kho. Thử giao thành công, khách bấm hoàn tất đồng thời với tác vụ 24 giờ, kiểm tra chỉ có một lần chuyển trạng thái. Phân công người phụ trách vận đơn, hàng hoàn và đối soát tiền.
@@ -119,7 +119,7 @@ Có thể làm song song với P1.3. Khi đánh dấu hoàn thành, ghi môi tr�
 - Backend tính giá, kiểm tra tồn và chống tạo đơn trùng khi khách gửi lại. Tạo đơn, chi tiết và giữ hàng trong cùng giao dịch. Giữ chỗ chưa trừ tồn vật lý. Hủy hoặc hết hạn giải phóng giữ hàng một lần. Xuất kho trừ tồn và chuyển giữ hàng sang `DA_XUAT` cùng lúc.
 - Đơn online mới cần báo giá GHN hợp lệ. Khi hủy đơn đang chờ lấy hàng, chỉ công bố lý do cho khách sau khi GHN xác nhận hủy. Khi giao thành công, khách có thể hoàn tất hoặc hệ thống tự hoàn tất sau 24 giờ tính từ `VAN_DON.NGAY_GIAO_THANH_CONG`. Nhân viên không tự đánh dấu hoàn tất. COD được đối soát riêng.
 - VNPay chỉ ghi nhận thành công qua IPN hợp lệ. Khi chốt hủy đơn đã thu qua VNPay, chuyển sang chờ hoàn trong cùng giao dịch. Chỉ ghi đã hoàn khi có chứng từ. Không dùng trang chuyển hướng về Shop làm bằng chứng đã thu tiền.
-- [Phân quyền và phiên đăng nhập](../backend/README.md) dựa trên SQL Login riêng của nhân viên và tài khoản dịch vụ tối thiểu của Shop. SQL Server lưu mã phiên dưới dạng băm SHA-256 và dùng chung giới hạn tần suất. Mật khẩu SQL của phiên nhân viên được mã hóa bằng Fernet, khóa lưu ngoài CSDL.
+- [Phân quyền và phiên đăng nhập](../backend/README.md) dựa trên SQL Login riêng của nhân viên và tài khoản dịch vụ tối thiểu của Shop. SQL Server lưu mã phiên dưới dạng băm SHA-256. Mật khẩu SQL của phiên nhân viên được mã hóa bằng Fernet, khóa lưu ngoài CSDL.
 - Caddy phục vụ Shop và Admin qua HTTPS. Giữ cổng nội bộ trên máy chủ. Khi mở rộng API, duy trì kiểm tra quyền, CSRF và nhật ký an toàn. Không ghi cookie, nội dung yêu cầu, chuỗi truy vấn hay chữ ký thanh toán vào log.
 
 ## Bàn giao cho lần phát triển tiếp theo

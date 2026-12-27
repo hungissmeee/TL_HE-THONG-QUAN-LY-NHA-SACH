@@ -22,7 +22,7 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         self.assertIn("CREATE TABLE dbo.ANH_SAN_PHAM", self.script)
         self.assertIn("CREATE TABLE dbo.BOOKHUB_WEB_SESSION", self.script)
         self.assertIn("CREATE TABLE dbo.BOOKHUB_STOREFRONT_SESSION", self.script)
-        self.assertIn("CREATE TABLE dbo.BOOKHUB_RATE_LIMIT", self.script)
+        self.assertNotIn("BOOKHUB_RATE_LIMIT", self.script + self.objects)
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_KHACH_HANG_TAO", self.objects)
         self.assertIn("CREATE OR ALTER VIEW dbo.VW_ONLINE_DON_HANG_TAO", self.objects)
         self.assertIn("CREATE OR ALTER PROCEDURE dbo.sp_HuyDonHangOnline_KhachHang", self.objects)
@@ -77,7 +77,6 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
             "GIU_HANG_DON_HANG", "GIAO_DICH_THANH_TOAN",
             "VAN_DON", "LICH_SU_VAN_DON",
             "BOOKHUB_WEB_SESSION", "BOOKHUB_STOREFRONT_SESSION",
-            "BOOKHUB_RATE_LIMIT",
         }
         created = set(re.findall(
             r"CREATE\s+TABLE\s+dbo\.([A-Z_]+)",
@@ -212,17 +211,15 @@ class BookHubOnlineSchemaTests(unittest.TestCase):
         for view in ("VW_ONLINE_KHACH_HANG_TAO", "VW_ONLINE_DON_HANG_TAO"):
             self.assertIn(f"GRANT INSERT ON OBJECT::dbo.{view} TO rl_OnlineStoreApi", self.objects)
 
-    def test_persistent_sessions_and_rate_limit_store_only_hashed_identities(self):
+    def test_persistent_sessions_store_only_hashed_tokens(self):
         for table in (
             "BOOKHUB_WEB_SESSION",
             "BOOKHUB_STOREFRONT_SESSION",
-            "BOOKHUB_RATE_LIMIT",
         ):
             self.assertIn(f"CREATE TABLE dbo.{table}", self.script)
             self.assertIn(f"ON dbo.{table} TO rl_OnlineStoreApi", self.script)
         self.assertIn("SQL_PASSWORD_CIPHER", self.script)
         self.assertIn("SESSION_HASH CHAR(64)", self.script)
-        self.assertIn("BUCKET_HASH CHAR(64)", self.script)
         self.assertNotIn("CLIENT_IP VARCHAR", self.script.upper())
 
     def test_addresses_tracking_and_shipping_roles_are_configured(self):

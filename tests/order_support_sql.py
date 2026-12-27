@@ -131,12 +131,12 @@ def check_order_support(case, shop, manager, warehouse, code, customer_code):
         case.assertEqual(manager.post(other_thread, json=answer).status_code, 200)
         case.assertNotIn(message["text"], other.get(chat).text)
         case.assertNotIn(question["text"], shop.get(chat).text)
-        for i in range(19):
+        for i in range(20):
             data = dict(question, client_id=f"{i:032x}")
             case.assertEqual(other.post(chat, json=data, headers=other_csrf).status_code, 200)
-        limited = dict(question, client_id="f" * 32)
-        case.assertEqual(other.post(chat, json=limited, headers=other_csrf).status_code, 429)
         case.assertEqual(other.post(chat, json=question, headers=other_csrf).status_code, 200)
+        messages = other.get(chat).json()["items"]
+        case.assertEqual(sum(item["sender"] == "customer" for item in messages), 21)
 
     case.assertEqual(create("bad", items=[line, line]).status_code, 422)
     case.assertEqual(create("bad", channel=None).status_code, 422)

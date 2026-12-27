@@ -8,22 +8,22 @@ Backend được xây dựng bằng FastAPI. API phục vụ ứng dụng Admin 
 - Mỗi request của nhân viên mở kết nối bằng đúng SQL Login của người đó rồi kiểm tra lại danh tính và quyền SQL. Backend không dùng một SQL service account chung cho thao tác nhân viên.
 - Session Admin được lưu trong SQL Server (`BOOKHUB_WEB_SESSION`). Token trong cookie `HttpOnly` chỉ được lưu dưới dạng SHA-256; mật khẩu SQL Login được lưu dạng Fernet ciphertext, khóa giải mã nằm trong biến môi trường `BOOKSTORE_SESSION_ENCRYPTION_KEY`, không lưu cùng database.
 - Session khách Shop (bao gồm khách vãng lai) được lưu trong `BOOKHUB_STOREFRONT_SESSION`; token cũng chỉ lưu dưới dạng SHA-256. CSRF token được xác thực bằng cookie double-submit và header `X-CSRF-Token`.
-- Rate-limit được dùng chung qua SQL Server (`BOOKHUB_RATE_LIMIT`); bảng chỉ lưu hash của định danh bucket, không lưu IP/email/điện thoại nguyên bản.
-- Session Admin/nhân viên và Shop/khách hàng mặc định hết hạn sau 7 ngày không hoạt động hoặc 7 ngày tuyệt đối (điều kiện nào đến trước). Vì session và rate-limit nằm trong SQL Server, dữ liệu phiên không tự mất khi backend restart. Phải giữ nguyên khóa Fernet; đổi/mất khóa sẽ khiến phiên nhân viên cũ không giải mã được.
-- Readiness endpoint kiểm tra kết nối SQL và các bảng session/rate-limit. Kết nối SQL được đóng sau mỗi request; không chia sẻ connection giữa người dùng.
+- Admin và Shop cho phép đăng nhập lại ngay sau khi nhập sai mật khẩu. Chính sách tài khoản SQL Server của nhân viên vẫn áp dụng.
+- Session Admin/nhân viên và Shop/khách hàng mặc định hết hạn sau 7 ngày không hoạt động hoặc 7 ngày tuyệt đối (điều kiện nào đến trước). SQL Server giữ dữ liệu phiên khi backend khởi động lại. Phải giữ nguyên khóa Fernet; đổi/mất khóa sẽ khiến phiên nhân viên cũ không giải mã được.
+- Readiness endpoint kiểm tra kết nối SQL và các bảng session. Kết nối SQL được đóng sau mỗi request; không chia sẻ connection giữa người dùng.
 
 ## Cấu hình môi trường
 
 Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Không sử dụng các biến cũ `BOOKHUB_*`. Đặt `BOOKSTORE_SESSION_IDLE_SECONDS=604800` và `BOOKSTORE_SESSION_ABSOLUTE_SECONDS=604800` để duy trì phiên Admin trong một tuần; hai giá trị này cũng được ghi trong `.env.example`. Khi đã có `.env` cũ, phải sửa hai dòng này thủ công vì launcher giữ nguyên cấu hình đang tồn tại. `start.ps1` tự tạo khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nếu chưa có; cần backup file `.env` an toàn và không commit file này.
 
-Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token xác minh và đặt lại mật khẩu chỉ lưu SHA-256 trong `BOOKHUB_CUSTOMER_AUTH_TOKEN`, hết hạn sau 30 phút và chỉ sử dụng một lần. Thao tác gửi lại xác minh/khôi phục mật khẩu được giới hạn tần suất bằng SQL Server. SMTP sử dụng `BOOKSTORE_SMTP_HOST`, `BOOKSTORE_SMTP_PORT`, `BOOKSTORE_SMTP_USER`, `BOOKSTORE_SMTP_PASSWORD`, `BOOKSTORE_SMTP_FROM` và một trong `BOOKSTORE_SMTP_STARTTLS` hoặc `BOOKSTORE_SMTP_SSL`.
+Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token xác minh và đặt lại mật khẩu chỉ lưu SHA-256 trong `BOOKHUB_CUSTOMER_AUTH_TOKEN`, hết hạn sau 30 phút và chỉ sử dụng một lần. SMTP sử dụng `BOOKSTORE_SMTP_HOST`, `BOOKSTORE_SMTP_PORT`, `BOOKSTORE_SMTP_USER`, `BOOKSTORE_SMTP_PASSWORD`, `BOOKSTORE_SMTP_FROM` và một trong `BOOKSTORE_SMTP_STARTTLS` hoặc `BOOKSTORE_SMTP_SSL`.
 
 ## API hiện có
 
 | Method | Endpoint | Mục đích |
 |---|---|---|
 | GET | `/api/v1/health/live` | Liveness check |
-| GET | `/api/v1/health/ready` | Kiểm tra backend, session store và rate-limit trong SQL Server |
+| GET | `/api/v1/health/ready` | Kiểm tra backend và các bảng phiên trong SQL Server |
 | POST | `/api/v1/auth/login` | Xác thực SQL Login và tạo session |
 | GET | `/api/v1/auth/me` | Lấy người dùng/role/quyền hiện tại |
 | POST | `/api/v1/auth/change-password` | Đổi mật khẩu SQL Login hiện tại |
@@ -163,9 +163,9 @@ Tài liệu chi tiết: [WEB_PUBLIC_DEPLOYMENT.md](../docs/WEB_PUBLIC_DEPLOYMENT
 
 ## Giới hạn và kiểm thử
 
-- Session Admin, session Shop và rate-limit được lưu trong SQL Server; không cần Redis. Khóa Fernet nằm ngoài database trong `.env` và phải được backup cùng quy trình triển khai.
+- SQL Server lưu phiên Admin và Shop. Khóa Fernet nằm ngoài database trong `.env` và phải được backup cùng quy trình triển khai.
 - Thời gian session mặc định là 7 ngày không hoạt động và 7 ngày tuyệt đối. Cấu hình API mặc định dùng một worker; trước khi tăng số worker cần kiểm thử worker hoàn tất đơn, giám sát và tải trên môi trường staging.
-- Rate-limit đăng nhập khách và nhân viên được lưu dùng chung trong SQL Server; giới hạn tra cứu đơn khách vãng lai áp dụng theo IP và cặp mã đơn/số điện thoại.
+- BookHub không giới hạn tần suất đăng nhập, đăng ký, gửi email xác minh hoặc khôi phục mật khẩu, tra cứu đơn, lấy báo giá vận chuyển hay gửi tin nhắn hỗ trợ. Tra cứu đơn vẫn phải khớp mã đơn và số điện thoại người nhận.
 - GitHub Actions hiện chạy unit/API tests, TypeScript + hai bản build, Playwright Admin/Shop và kiểm thử SQL Server 2022 trên database mới với quyền tối thiểu.
 - Trước production cần diễn tập backup/restore, migration trên bản sao database hiện tại, xác nhận SQL role bằng từng tài khoản, thử Caddy/HTTPS/IP thực và đối soát kết quả báo cáo với dữ liệu nghiệp vụ.
 
@@ -220,7 +220,7 @@ in the VNPay merchant configuration after both SQL files have completed. The bro
 
 ### Giới hạn vận hành hiện tại
 
-Session khách hàng và bộ đếm rate-limit được lưu trong SQL Server để dùng chung giữa các tiến trình backend. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Mọi đơn online mới phải có báo giá [GHN](../docs/GHN_SETUP.md). Gọi `POST /api/v1/storefront/shipping/ghn/quote` với địa chỉ, phương thức thanh toán và `cart_revision`. Khi đặt đơn, gửi lại `cart_revision`, `ghn_quote` và `expected_total`. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí mới. Admin chỉ tạo vận đơn qua GHN.
+Các tiến trình backend dùng chung phiên khách hàng qua SQL Server. Shop cần chạy qua HTTPS, cấu hình merchant/IPN VNPay thật khi mở thanh toán thật và duy trì expiry worker. Mọi đơn online mới phải có báo giá [GHN](../docs/GHN_SETUP.md). Gọi `POST /api/v1/storefront/shipping/ghn/quote` với địa chỉ, phương thức thanh toán và `cart_revision`. Khi đặt đơn, gửi lại `cart_revision`, `ghn_quote` và `expected_total`. Đổi địa chỉ, giỏ hàng hoặc phương thức thanh toán cần lấy phí mới. Admin chỉ tạo vận đơn qua GHN.
 
 ## Nhập một hóa đơn trên hai thiết bị
 
@@ -287,7 +287,7 @@ Mỗi tài khoản khách có một hội thoại riêng. Nhân viên kho, Quả
 - Hộp thư tìm theo tên hoặc mã khách. Dùng `pending=true` để chỉ lấy hội thoại có tin cuối do khách gửi. Kết quả `total` đếm hội thoại khớp bộ lọc, còn `pending` luôn đếm tất cả khách đang chờ trả lời.
 - Trong Admin, mỗi tin nhân viên gửi có `employee_code` và `employee_name`. Hộp thư cũng trả hai trường này khi tin cuối do nhân viên gửi. Mã được ghi theo tài khoản SQL lúc gửi, tên lấy từ hồ sơ hiện tại. API Shop không trả hai trường này. Khi cập nhật cơ sở dữ liệu BookHub hiện có, làm theo [thứ tự nâng cấp](../docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-bookhub-online-đang-chạy).
 - Shop lấy mã khách từ phiên đăng nhập. Khi gửi, giao diện kèm `X-Chat-Customer` để phát hiện tài khoản thay đổi ở tab khác. Nhân viên chỉ trả lời sau khi khách đã nhắn.
-- Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Mỗi khách gửi tối đa 20 tin/phút. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
+- Gửi `text` tối đa 1.000 ký tự UTF-16 và `client_id` gồm 32 ký tự hex thường. Giữ cùng mã nếu thử lại. Đọc tối đa 40 tin mỗi lần, dùng `before` cho tin cũ hoặc `after` cho tin mới.
 - Dùng **một tiến trình API** như cấu hình mặc định `BOOKSTORE_API_WORKERS=1`. Danh sách kết nối SSE nằm trong tiến trình. Cần bổ sung kênh phát sự kiện dùng chung trước khi chạy nhiều worker hoặc nhiều máy chủ API.
 - Kết nối nhận `data: sync` khi mở, khi kết nối lại và sau khi lưu thành công tin của hội thoại. Tín hiệu không mang nội dung hay mã khách. Trình duyệt đọc phần còn thiếu bằng API có xác thực. Dòng giữ kết nối mỗi 20 giây không truy vấn lịch sử.
 

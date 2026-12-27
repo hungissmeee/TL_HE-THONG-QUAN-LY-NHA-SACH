@@ -2,6 +2,8 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
+Với CSDL đã cập nhật đến PR #21, sao lưu rồi chạy [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql) trong `CSDLQLNHASACH` để bỏ giới hạn gửi tin nhắn. Với bản cũ hơn, chạy tệp này sau khi nâng cấp lên PR #21. Thủ tục mới giữ lịch sử và vẫn nhận diện tin gửi trùng. Khởi động lại API với mã mới. Các bộ đếm cũ trong `BOOKHUB_RATE_LIMIT` không còn tác dụng. Bảng cũ có thể xuất hiện ngoài danh sách bản cài mới khi kiểm kê và không cần xóa.
+
 Từ PR #20, sao lưu CSDL rồi chạy [BookHub-KhachHang.sql](../BookHub-KhachHang.sql) trên `CSDLQLNHASACH` trước khi cập nhật API và Admin.
 
 Từ PR #18 hoặc #19, chạy [bản xuất kho, hội viên tại quầy, thứ tự nhãn và trang Khách hàng](../BookHub-XuatKhoVaHoiVien.sql). Từ PR #17, chạy [bản nâng cấp nhãn và hội viên](../BookHub-NhanVaHoiVien.sql) trước bản xuất kho theo [hướng dẫn nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống). Với bản cũ hơn, xem [nâng cấp nhóm sản phẩm và sắp xếp tự nhiên](PRODUCT_GROUPS.md#nâng-cấp-cơ-sở-dữ-liệu-đang-dùng). Nếu cần thêm bình chọn sách hoặc cập nhật lịch sử từng vòng, xem [cách nâng cấp cơ sở dữ liệu hiện có](BOOK_VOTE.md#cài-đặt).
@@ -59,7 +61,7 @@ Chỉ chuyển sang bước tiếp theo khi bước hiện tại thành công. M
 
 ## Kiểm tra sau khi cài
 
-1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 62 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
+1. Chạy [scripts/audit_schema.sql](../scripts/audit_schema.sql) trong `CSDLQLNHASACH` bằng tài khoản quản trị. Tệp chỉ đọc. Kết quả đầu có 61 bảng với khóa chính. Kết quả thứ hai phải trống. `RANG_BUOC_CHU_DON` bằng 1, `DON_SAI_CHU` bằng 0 và `SO_TRIGGER_TRA_HANG_CAN_DU_3` bằng 3.
 2. [Cấu hình ứng dụng](../README.md#6-cấu-hình-môi-trường) trong `.env`. Dùng `bookhub_online_api` thuộc `rl_OnlineStoreApi` cho Shop. Tài khoản `admin` thuộc `db_owner`. Không cấp quyền này cho Shop.
 3. [Cấu hình GHN](GHN_SETUP.md), chạy `python -m backend.check_ghn`, rồi chạy `.\start.ps1`. Trên máy thử nghiệm, dùng GHN staging, VNPay sandbox và tắt gửi thư thật. Kiểm tra một giỏ có hàng, địa chỉ hai cấp và báo giá trước khi đặt.
 
@@ -115,7 +117,7 @@ Rà soát theo các khóa và quy tắc nghiệp vụ đang dùng trong BookHub.
 
 ### Kết quả trên bản cài mới
 
-Bản cài trên SQL Server 2022 có 62 bảng, 62 khóa chính và 91 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 11 chỉ mục duy nhất trên toàn bảng và 19 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
+Bản cài trên SQL Server 2022 có 61 bảng, 61 khóa chính và 91 khóa ngoại đã kiểm tra. Ngoài khóa chính, có 11 chỉ mục duy nhất trên toàn bảng và 19 chỉ mục duy nhất có điều kiện. Chỉ mục có điều kiện chỉ bảo đảm duy nhất cho các dòng thỏa điều kiện.
 
 | Quan hệ | Quy tắc áp dụng |
 | --- | --- |
@@ -153,7 +155,7 @@ Các dòng giữ hàng cùng đơn có thể khác trạng thái. Giá, VAT, gi�
 | `KHACH_HANG`, `GIO_HANG`, `CHI_TIET_GIO_HANG` | Giỏ có đúng một chủ là khách đăng nhập hoặc phiên khách vãng lai. Một sản phẩm chỉ có một dòng trên giỏ. Thông tin nhận hàng của từng đơn có thể khác hồ sơ người mua. |
 | `GIAO_DICH_THANH_TOAN`, `CHI_TIET_VNPAY_QUAY` | Mỗi lần thanh toán gắn với một kênh. Các dòng sản phẩm chờ VNPAY tại quầy có khóa ghép `(MATT, MASP)`. |
 | `LICH_SU_DON_HANG`, `VAN_DON`, `LICH_SU_VAN_DON`, `GHN_DON_HANG`, `GHN_VAN_DON` | Một đơn có thể có nhiều lần thanh toán hoặc cập nhật trạng thái. Giữ lịch sử vận đơn cũ, chỉ cấp một vận đơn cho đơn mới. Phí đã báo khách và phí nhà vận chuyển tính khi gửi có thể khác nhau. Thuộc tính riêng của GHN gắn với đơn hoặc vận đơn tương ứng. |
-| `BOOKHUB_WEB_SESSION`, `BOOKHUB_STOREFRONT_SESSION`, `BOOKHUB_CUSTOMER_AUTH_TOKEN`, `BOOKHUB_RATE_LIMIT` | Phiên và giới hạn yêu cầu có vòng đời riêng. Phiên khách có mã khách phải tham chiếu khách tồn tại. Mỗi cặp khách và mục đích chỉ có tối đa một mã xác thực chưa dùng. |
+| `BOOKHUB_WEB_SESSION`, `BOOKHUB_STOREFRONT_SESSION`, `BOOKHUB_CUSTOMER_AUTH_TOKEN` | Phiên và mã xác thực có vòng đời riêng. Phiên khách có mã khách phải tham chiếu khách tồn tại. Mỗi cặp khách và mục đích chỉ có tối đa một mã xác thực chưa dùng. |
 
 ### Kiểm tra sau khi nạp dữ liệu thử
 

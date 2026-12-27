@@ -227,10 +227,6 @@ class AuthenticatedContext:
     principal: dict
 
 
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
-
-
 def _is_sql_authentication_error(error: Exception) -> bool:
     diagnostic = " ".join(str(part) for part in getattr(error, "args", ())).casefold()
     return any(marker in diagnostic for marker in ("18456", "18470", "18487", "18488", "28000", "login failed"))
@@ -396,16 +392,9 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
                 status_code=503,
                 detail="Kho phiên nhân viên chưa sẵn sàng. Chạy start.ps1 để tạo khóa session và kiểm tra bảng dbo.BOOKHUB_WEB_SESSION.",
             )
-        username, ip = payload.username.strip(), _client_ip(request)
+        username = payload.username.strip()
         if not username:
             raise HTTPException(status_code=422, detail="Vui lòng nhập tài khoản.")
-        try:
-            limited = app.state.session_store.is_login_rate_limited(username, ip)
-        except Exception as exc:
-            logger.exception("Không thể kiểm tra giới hạn đăng nhập")
-            raise HTTPException(status_code=503, detail="Dịch vụ đăng nhập tạm thời chưa sẵn sàng.") from exc
-        if limited:
-            raise HTTPException(status_code=429, detail="Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.")
 
         db = None
         try:
@@ -414,18 +403,12 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
             session_id, csrf_token, _ = app.state.session_store.create(
                 principal["user"]["username"], payload.password, principal
             )
-            app.state.session_store.clear_login_failures(username, ip)
         except IdentityError as exc:
             raise HTTPException(status_code=403, detail="Tài khoản chưa được cấp quyền hoặc chưa có hồ sơ nhân viên.") from exc
         except HTTPException:
             raise
         except Exception as exc:
             if _is_sql_authentication_error(exc):
-                try:
-                    app.state.session_store.register_login_failure(username, ip)
-                except Exception:
-                    logger.exception("Không thể ghi nhận lần đăng nhập thất bại")
-                    raise HTTPException(status_code=503, detail="Không thể cập nhật bảo vệ đăng nhập. Vui lòng thử lại.") from exc
                 raise HTTPException(status_code=401, detail="Tài khoản hoặc mật khẩu không chính xác.") from exc
             logger.exception("Lỗi khi tạo phiên đăng nhập SQL Server")
             raise HTTPException(status_code=503, detail="Không thể kết nối hoặc xác thực với SQL Server.") from exc

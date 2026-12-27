@@ -4,6 +4,8 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
+**Nâng cấp từ PR #21** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS và chạy [BookHub-BoGioiHan.sql](BookHub-BoGioiHan.sql) để cập nhật thủ tục chat. Khởi động lại API với mã mới để bỏ thời gian chờ đăng nhập và các giới hạn tần suất khác. Với bản cũ hơn, chạy tệp này sau các bước nâng cấp dưới đây.
+
 **Nâng cấp từ PR #20** — Sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS và chạy [BookHub-KhachHang.sql](BookHub-KhachHang.sql) trước khi cập nhật API và Admin. Đăng nhập lại để tải quyền mới.
 
 **Nâng cấp từ PR #18 hoặc #19** — Dừng API, sao lưu CSDL rồi chạy [BookHub-XuatKhoVaHoiVien.sql](BookHub-XuatKhoVaHoiVien.sql) trước khi cập nhật API, Admin và Shop. Tệp đã gồm thứ tự nhãn, phiếu xuất, hội viên tại quầy và trang Khách hàng. Với bản cũ hơn, xem [hướng dẫn cập nhật](docs/FLASH_SALE.md#cập-nhật-hệ-thống).
@@ -15,7 +17,7 @@ BookHub Online là phiên bản web của hệ thống quản lý nhà sách L�
 | Admin | React, TypeScript, Vite | Quản trị nghiệp vụ dành cho nhân viên nhà sách |
 | Shop | React, TypeScript, Vite | Cửa hàng trực tuyến dành cho khách hàng |
 | Backend | Python, FastAPI | API, xác thực, quy tắc nghiệp vụ và xử lý đơn |
-| Database | Microsoft SQL Server | Dữ liệu nghiệp vụ, tồn kho, phiên đăng nhập và rate-limit |
+| Database | Microsoft SQL Server | Dữ liệu nghiệp vụ, tồn kho và phiên đăng nhập |
 | Web server | Caddy | Phục vụ Shop, proxy Admin/API và HTTPS |
 | Kiểm thử | unittest, Playwright, GitHub Actions | Unit/API tests, kiểm thử SQL Server và trình duyệt |
 
@@ -64,7 +66,7 @@ Các luồng thanh toán, xuất kho, giữ hàng và cập nhật trạng thái
 - Phiên mặc định hết hạn sau 7 ngày không hoạt động hoặc 7 ngày tuyệt đối; cấu hình trong `.env` phải đặt cả hai biến thời hạn là `604800` giây.
 - Cookie session dùng HttpOnly; request ghi dữ liệu được bảo vệ bằng CSRF.
 - Mật khẩu SQL Login nhân viên được mã hóa bằng Fernet. Khóa `BOOKSTORE_SESSION_ENCRYPTION_KEY` nằm trong file `.env`, ngoài database.
-- Session và rate-limit dùng SQL Server, không cần Redis.
+- BookHub cho phép thử đăng nhập lại ngay. Khi công khai dịch vụ, lưu ý [rủi ro thử mật khẩu và gửi thư liên tục](docs/WEB_PUBLIC_DEPLOYMENT.md).
 - Backend và các dịch vụ nội bộ bind loopback; khi triển khai công khai, Caddy là đầu mối nhận kết nối Internet.
 
 ## 4. Yêu cầu môi trường

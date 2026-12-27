@@ -15,8 +15,6 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from backend.sql_rate_limit import SqlRateLimiter
-
 
 class SessionStore:
     """Thread-safe sessions; persistent across workers/restarts when configured."""
@@ -29,12 +27,10 @@ class SessionStore:
     ):
         self.settings = settings
         self._sessions: dict[str, dict[str, Any]] = {}
-        self._login_failures: dict[str, tuple[int, float]] = {}
         self._lock = threading.RLock()
         self._connection_factory = connection_factory
         self._fernet = Fernet(encryption_key.encode("ascii")) if encryption_key else None
         self.persistent = bool(connection_factory and self._fernet)
-        self._rate_limiter = SqlRateLimiter(connection_factory) if self.persistent else None
 
     @staticmethod
     def _session_hash(session_id: str) -> str:
@@ -57,12 +53,6 @@ class SessionStore:
         ]
         for sid in expired:
             self._sessions.pop(sid, None)
-        expired_failures = [
-            key for key, (_, deadline) in self._login_failures.items()
-            if now >= deadline
-        ]
-        for key in expired_failures:
-            self._login_failures.pop(key, None)
 
     def create(self, username: str, password: str, principal: dict[str, Any]):
         now = time.time()
@@ -278,55 +268,6 @@ class SessionStore:
             with self._lock:
                 self._sessions.pop(session_id, None)
 
-    @staticmethod
-    def _failure_identity(username: str, client_ip: str) -> str:
-        return f"{username.casefold()}|{client_ip}"
-
-    def is_login_rate_limited(self, username: str, client_ip: str, limit: int = 5) -> bool:
-        identity = self._failure_identity(username, client_ip)
-        if self._rate_limiter:
-            return self._rate_limiter.is_limited(
-                "staff-login", identity, limit=limit, window_seconds=900
-            )
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        now = time.time()
-        with self._lock:
-            current = self._login_failures.get(key)
-            if current is None:
-                return False
-            count, expires_at = current
-            if now >= expires_at:
-                self._login_failures.pop(key, None)
-                return False
-            return count >= limit
-
-    def register_login_failure(self, username: str, client_ip: str) -> None:
-        identity = self._failure_identity(username, client_ip)
-        if self._rate_limiter:
-            self._rate_limiter.register_failure(
-                "staff-login", identity, limit=5, window_seconds=900, block_seconds=900
-            )
-            return
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        now = time.time()
-        with self._lock:
-            current = self._login_failures.get(key)
-            if current is None or now >= current[1]:
-                # Keep the short in-memory window used by local unit tests.
-                # Production uses the shared SQL limiter above (15 minutes).
-                self._login_failures[key] = (1, now + 60)
-            else:
-                self._login_failures[key] = (current[0] + 1, current[1])
-
-    def clear_login_failures(self, username: str, client_ip: str) -> None:
-        identity = self._failure_identity(username, client_ip)
-        if self._rate_limiter:
-            self._rate_limiter.clear("staff-login", identity)
-            return
-        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        with self._lock:
-            self._login_failures.pop(key, None)
-
     def ping(self) -> None:
         if self.persistent:
             connection = self._connect()
@@ -336,4 +277,3 @@ class SessionStore:
             finally:
                 cursor.close()
                 connection.close()
-            self._rate_limiter.ping()

@@ -33,7 +33,6 @@ from backend.email_delivery import (
 )
 from backend import (pos_payments, storefront_catalog, reservations, ghn, ghn_orders, ghn_returns, internal_shipping,
                      order_support, return_settlement)
-from backend.sql_rate_limit import SqlRateLimiter
 from backend.product_urls import product_code_from_url_key
 from backend.vnpay import (
     POS_REFERENCE, VnpayConfigurationError,
@@ -501,16 +500,6 @@ def _send_customer_action_email(email: str, action: str, token: str) -> None:
     )
 
 
-def _consume_customer_auth_attempt(request: Request, action: str, email: str) -> None:
-    client_ip = request.client.host if request.client else "unknown"
-    if request.app.state.store_sessions.consume_auth_action_attempt(action, email, client_ip):
-        raise HTTPException(
-            status_code=429,
-            detail="Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau 15 phút.",
-            headers={"Retry-After": "900"},
-        )
-
-
 @router.get("/session")
 def storefront_session(request: Request, response: Response):
     """Khởi tạo phiên guest và CSRF cookie trước khi storefront ghi dữ liệu."""
@@ -533,7 +522,6 @@ def storefront_session(request: Request, response: Response):
 @router.post("/auth/register", status_code=201)
 def register_customer(
     payload: CustomerRegister,
-    request: Request,
     response: Response,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
@@ -550,7 +538,6 @@ def register_customer(
             ),
         ) from exc
 
-    _consume_customer_auth_attempt(request, "register", email)
     cursor = connection.cursor()
     verification_token = None
     existing_unverified_account = False
@@ -680,16 +667,6 @@ def login_customer(
     connection=Depends(get_online_db),
 ):
     email = str(payload.email).strip().casefold()
-    client_ip = request.client.host if request.client else "unknown"
-    store = request.app.state.store_sessions
-    try:
-        if store.is_login_rate_limited(email, client_ip):
-            raise HTTPException(status_code=429, detail="Đăng nhập quá nhiều lần. Vui lòng thử lại sau 15 phút.")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("Không thể kiểm tra giới hạn đăng nhập khách hàng")
-        raise HTTPException(status_code=503, detail="Dịch vụ đăng nhập tạm thời chưa sẵn sàng.") from exc
     cursor = connection.cursor()
     try:
         cursor.execute("""
@@ -704,13 +681,7 @@ def login_customer(
             or str(row[5]).upper() != "HOAT_DONG"
             or not verify_password(payload.password, str(row[4]))
         ):
-            try:
-                store.register_login_failure(email, client_ip)
-            except Exception as exc:
-                logger.exception("Không thể ghi nhận lần đăng nhập khách hàng thất bại")
-                raise HTTPException(status_code=503, detail="Không thể cập nhật bảo vệ đăng nhập. Vui lòng thử lại.") from exc
             raise HTTPException(status_code=401, detail="Email hoặc mật khẩu không chính xác.")
-        store.clear_login_failures(email, client_ip)
         if bool(row[7]) and not bool(row[6]):
             raise HTTPException(
                 status_code=403,
@@ -777,12 +748,10 @@ def customer_me(
 @router.post("/auth/verification/resend")
 def resend_customer_verification(
     payload: CustomerEmailRequest,
-    request: Request,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
     email = payload.email.strip().casefold()
-    _consume_customer_auth_attempt(request, "verification-resend", email)
     try:
         ensure_email_delivery_configured()
     except EmailDeliveryConfigurationError as exc:
@@ -857,12 +826,10 @@ def verify_customer_email(
 @router.post("/auth/password/forgot")
 def request_customer_password_reset(
     payload: CustomerEmailRequest,
-    request: Request,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
     email = payload.email.strip().casefold()
-    _consume_customer_auth_attempt(request, "password-reset", email)
     try:
         ensure_email_delivery_configured()
     except EmailDeliveryConfigurationError as exc:
@@ -1508,15 +1475,10 @@ def list_public_vouchers(response: Response, session: dict = Depends(get_store_s
 
 
 @router.post("/shipping/ghn/quote")
-def quote_ghn(payload: ShippingQuoteRequest, request: Request,
+def quote_ghn(payload: ShippingQuoteRequest,
               session: dict = Depends(require_store_mutation), connection=Depends(get_online_db)):
     config = ghn.require_config()
     session_hash = hash_session_key(session["session_id"])
-    ip = request.client.host if request.client else "unknown"
-    if SqlRateLimiter(request.app.state.online_db_factory).consume_buckets((
-        ("ghn-quote-ip", ip, 90, 60), ("ghn-quote-session", session_hash, 12, 60)
-    ), block_seconds=60):
-        raise HTTPException(429, "Bạn lấy phí quá thường xuyên. Hãy thử lại sau một phút.")
     with ghn_orders.transaction(connection) as cursor:
         if not ghn_orders.installed(cursor):
             raise HTTPException(503, "Chưa cài đặt dữ liệu vận chuyển GHN.")
@@ -2143,25 +2105,9 @@ def _store_order_detail_payload(cursor, order_code: str, row) -> dict:
 @router.post("/orders/lookup")
 def lookup_store_order(
     payload: OrderLookup,
-    request: Request,
     session: dict = Depends(require_store_mutation),
     connection=Depends(get_online_db),
 ):
-    store = request.app.state.store_sessions
-    client_ip = request.client.host if request.client else "unknown"
-    try:
-        blocked = store.consume_lookup_attempt(
-            payload.order_code, payload.receiver_phone, client_ip
-        )
-    except Exception as exc:
-        logger.exception("Không thể kiểm tra giới hạn tra cứu đơn hàng")
-        raise HTTPException(status_code=503, detail="Chức năng tra cứu đơn tạm thời chưa sẵn sàng.") from exc
-    if blocked:
-        raise HTTPException(
-            status_code=429,
-            detail="Bạn đã tra cứu quá nhiều lần. Vui lòng thử lại sau 15 phút.",
-            headers={"Retry-After": "900"},
-        )
     cursor = connection.cursor()
     try:
         cursor.execute(_STORE_ORDER_HEADER + """

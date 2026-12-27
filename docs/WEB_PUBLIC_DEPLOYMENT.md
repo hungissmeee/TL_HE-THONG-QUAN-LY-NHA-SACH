@@ -166,7 +166,7 @@ Port 12345 và 8000 phải bind `127.0.0.1`; Caddy lắng nghe public trên 80/4
 - `start.ps1` mở hai cửa sổ riêng. Xem yêu cầu API trong **BookHub - Backend API**. Xem log Admin trong **BookHub - Admin** và log HTTPS trong cửa sổ chạy `caddy run`.
 - Để kiểm tra, chạy `Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/live` trong PowerShell khác. Cửa sổ backend sẽ in một dòng có `request_id`, `method=GET`, `path=/api/v1/health/live`, `status=200` và `duration_ms`. Với đường dẫn động, log hiển thị mẫu như `/api/v1/online-orders/{order_code}`.
 - Backend log xoay vòng tại `logs/bookhub-api-<pid>.log`, không ghi body, cookie, token hay query string.
-- `/api/v1/health/live` kiểm tra tiến trình; `/api/v1/health/ready` kiểm tra SQL và kho session/rate-limit.
+- `/api/v1/health/live` kiểm tra tiến trình; `/api/v1/health/ready` kiểm tra SQL và kho phiên.
 - Dùng `scripts/backup_database.ps1` để tạo backup COPY_ONLY có CHECKSUM và chạy `RESTORE VERIFYONLY`.
 - Diễn tập restore thật bằng `scripts/restore_database_test.ps1`. Script tạo database tạm có tên riêng, chuyển toàn bộ data/log files sang thư mục thử nghiệm, chạy `DBCC CHECKDB`, rồi tự xóa database tạm khi thành công. Chỉ dùng `-KeepRestoredDatabase` khi cần giữ database để kiểm tra thủ công.
 - Chạy PowerShell trên máy SQL Server; tài khoản SQL Server service phải có quyền đọc file backup và ghi vào thư mục restore. Không trỏ thư mục restore vào thư mục data đang vận hành.
@@ -193,7 +193,9 @@ https://hungissmeee.ddns.net/api/v1/storefront/payments/vnpay/ipn
 
 ## 10. Bảo vệ Admin
 
-Admin công khai qua HTTPS nên bất kỳ ai cũng có thể nhìn thấy màn hình đăng nhập; dữ liệu và thao tác vẫn cần SQL Login nhân viên hợp lệ, kiểm tra quyền SQL ở mỗi request, CSRF và giới hạn đăng nhập. Không dùng tài khoản SQL có quyền quản trị database cho người dùng thường. Nếu muốn giới hạn thêm nguồn truy cập, có thể bổ sung VPN hoặc IP allowlist ở Caddy/Firewall.
+Bất kỳ ai cũng có thể mở màn hình đăng nhập Admin qua HTTPS. API vẫn xác thực SQL Login nhân viên, kiểm tra quyền SQL trên mỗi yêu cầu và kiểm tra CSRF khi ghi dữ liệu.
+
+BookHub cho phép thử mật khẩu, yêu cầu gửi email, tra cứu đơn, lấy báo giá và gửi tin nhắn liên tục. Khi mở dịch vụ ra Internet, điều này làm tăng nguy cơ dò mật khẩu, dò thông tin đơn hàng, gửi thư rác và tăng tải máy chủ. SQL Server, máy chủ thư và GHN vẫn có thể áp dụng chính sách riêng. Không dùng tài khoản SQL có quyền quản trị database cho người dùng thường. Nếu muốn giới hạn thêm nguồn truy cập, có thể bổ sung VPN hoặc IP allowlist ở Caddy/Firewall.
 
 ## 11. Nghiệm thu vận hành trước khi mở bán
 
@@ -207,7 +209,7 @@ Sau khi build cả hai giao diện, có thể chạy bài HTTPS với Caddy tron
 python -m unittest tests.caddy_https -v
 ```
 
-Bài này dùng bản sao Caddyfile, cổng loopback tạm, chứng chỉ chỉ tin cậy trong tiến trình thử và IP nguồn 127.0.0.2. Bài kiểm tra bao gồm tải tài nguyên Shop và Admin, cookie Secure, giới hạn tra cứu, webhook GHN, chữ ký IPN và log khi upstream ngừng hoạt động. Dữ liệu SQL được mô phỏng. Không cần DNS, tài khoản vận chuyển hay giao dịch thanh toán thật.
+Bài này dùng bản sao Caddyfile, cổng loopback tạm, chứng chỉ chỉ tin cậy trong tiến trình thử và IP nguồn 127.0.0.2. Bài kiểm tra bao gồm tải tài nguyên Shop và Admin, cookie Secure, tra cứu đơn liên tiếp, webhook GHN, chữ ký IPN và log khi upstream ngừng hoạt động. Dữ liệu SQL được mô phỏng. Không cần DNS, tài khoản vận chuyển hay giao dịch thanh toán thật.
 
 ### Kiểm tra sau khi khởi động lại
 

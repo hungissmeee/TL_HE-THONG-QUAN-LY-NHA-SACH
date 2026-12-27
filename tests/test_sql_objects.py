@@ -85,7 +85,7 @@ class SqlServerObjectTests(unittest.TestCase):
             "CHI_TIET_DON_HANG_ONLINE", "LICH_SU_DON_HANG",
             "GIU_HANG_DON_HANG", "GIAO_DICH_THANH_TOAN", "VAN_DON",
             "LICH_SU_VAN_DON", "BOOKHUB_WEB_SESSION",
-            "BOOKHUB_STOREFRONT_SESSION", "BOOKHUB_RATE_LIMIT",
+            "BOOKHUB_STOREFRONT_SESSION",
             "BOOKHUB_CUSTOMER_AUTH_TOKEN",
         }
         self.assertTrue(expected.issubset(created), expected - created)
