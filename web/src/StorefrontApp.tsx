@@ -2271,7 +2271,7 @@ function StorefrontApp(){
           <div className="auth-intro"><UserRound size={31}/>
             <h2>{authMode==="login"?"Chào mừng trở lại":authMode==="register"?"Tạo tài khoản Lạc Việt":"Khôi phục mật khẩu"}</h2>
             <p>{authMode==="login"?"Đăng nhập để xem giỏ hàng và theo dõi đơn hàng."
-              :authMode==="register"?"Lưu địa chỉ và quản lý đơn hàng thuận tiện hơn."
+              :authMode==="register"?"Đã mua tại quầy? Hãy đăng ký bằng email đã cung cấp và xác minh email để dùng chung điểm hội viên."
               :"Nhập email đã đăng ký để nhận liên kết đặt lại mật khẩu."}</p>
           </div>
           {authMode!=="forgot"?<div className="auth-tabs">

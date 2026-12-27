@@ -1,20 +1,19 @@
-﻿-- Trang Khách hàng cho BookHub đã nâng cấp xuất kho và hội viên tại quầy (#20).
+﻿-- Cài lại trang Khách hàng sau khi đã gộp hồ sơ tại quầy và Shop.
 -- Sao lưu và chọn CSDLQLNHASACH trong SSMS. Chỉ cài đối tượng tra cứu và quyền thực thi.
 IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
-IF DB_NAME()<>N'CSDLQLNHASACH' OR COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NULL
+IF DB_NAME()<>N'CSDLQLNHASACH' OR OBJECT_ID('dbo.LICH_SU_GOP_KHACH','U') IS NULL
    OR COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL OR OBJECT_ID('dbo.sp_HoiVienTaiQuay','P') IS NULL
    OR OBJECT_ID('dbo.vw_HoiVien','V') IS NULL OR DATABASE_PRINCIPAL_ID('rl_QuanLy') IS NULL
-    THROW 51822,N'Cần nâng cấp xuất kho và hội viên tại quầy trước.',1;
+    THROW 51822,N'Cần chạy BookHub-GopKhachHang.sql trước.',1;
 SET ANSI_NULLS, QUOTED_IDENTIFIER, XACT_ABORT ON;
 BEGIN TRY
     BEGIN TRANSACTION;
-EXEC(N'-- Chỉ hai thủ tục đọc được cấp quyền. Mỗi hồ sơ đã liên kết xuất hiện một lần.
+EXEC(N'-- Chỉ hai thủ tục đọc được cấp quyền. Mỗi khách có một hồ sơ.
 CREATE OR ALTER VIEW dbo.vw_KhachHangQuanLy AS
 SELECT K.MAKH,K.HOTEN,K.SDT,K.EMAIL,K.TRANGTHAI,K.TAO_TAI_QUAY,
        V.HANG,V.SO_DON,V.CHI_TIEU,V.LAN_CUOI,V.MOC_DON,V.MOC_TIEN,
        COALESCE(V.NAM,YEAR(DATEADD(HOUR,7,SYSUTCDATETIME()))) AS NAM
-FROM dbo.KHACH_HANG K LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH
-WHERE K.MAKH_SHOP IS NULL;');
+FROM dbo.KHACH_HANG K LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH;');
 EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhachHang
     @TuKhoa NVARCHAR(254)=N'''', @Hang INT=0, @SapXep VARCHAR(10)=''recent'',
     @BoQua INT=0, @Lay INT=20
@@ -31,13 +30,13 @@ BEGIN
 
     SELECT K.*, COUNT_BIG(*) OVER() AS TONG
     FROM dbo.vw_KhachHangQuanLy K
-    WHERE (@Hang=0 OR K.HANG=@Hang) AND (@TuKhoa=N'''' OR EXISTS (
-        SELECT 1 FROM dbo.KHACH_HANG P
-        WHERE (P.MAKH=K.MAKH OR P.MAKH_SHOP=K.MAKH)
-          AND (CHARINDEX(@TuKhoa,P.HOTEN COLLATE Vietnamese_CI_AI)>0
-               OR CHARINDEX(@TuKhoa,P.MAKH)>0 OR CHARINDEX(@TuKhoa,P.EMAIL)>0
-               OR CHARINDEX(@TuKhoa,P.SDT)>0 OR CHARINDEX(@SDT,REPLACE(P.SDT,''+84'',''0''))>0)
-    ))
+    WHERE (@Hang=0 OR K.HANG=@Hang) AND (@TuKhoa=N''''
+        OR CHARINDEX(@TuKhoa,K.HOTEN COLLATE Vietnamese_CI_AI)>0
+        OR CHARINDEX(@TuKhoa,K.MAKH)>0 OR CHARINDEX(@TuKhoa,K.EMAIL)>0
+        OR CHARINDEX(@TuKhoa,K.SDT)>0 OR CHARINDEX(@SDT,REPLACE(K.SDT,''+84'',''0''))>0
+        OR EXISTS (SELECT 1 FROM dbo.KHACH_HANG P WHERE P.MAKH=K.MAKH
+                   AND CHARINDEX(@SDT,REPLACE(P.SDT_QUAY,''+84'',''0''))>0)
+        OR EXISTS (SELECT 1 FROM dbo.LICH_SU_GOP_KHACH L WHERE L.MAKH=K.MAKH AND CHARINDEX(@TuKhoa,L.MA_CU)>0))
     ORDER BY CASE WHEN @SapXep=''recent'' THEN K.LAN_CUOI END DESC,
              CASE WHEN @SapXep=''spend'' THEN K.CHI_TIEU END DESC,
              CASE WHEN @SapXep=''orders'' THEN K.SO_DON END DESC,
@@ -53,7 +52,8 @@ BEGIN
         THROW 51821,N''Bộ lọc lịch sử mua hàng không hợp lệ.'',1;
 
     DECLARE @Khach VARCHAR(20), @UTC datetime2(3)=SYSUTCDATETIME();
-    SELECT @Khach=COALESCE(MAKH_SHOP,MAKH) FROM dbo.KHACH_HANG WHERE MAKH=@MaKH;
+    SELECT @Khach=MAKH FROM dbo.LICH_SU_GOP_KHACH WHERE MA_CU=@MaKH;
+    SET @Khach=COALESCE(@Khach,@MaKH);
     DECLARE @DauNam DATE=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,@UTC)),1,1);
     SELECT * FROM dbo.vw_KhachHangQuanLy WHERE MAKH=@Khach;
     IF @@ROWCOUNT=0 RETURN;
@@ -84,12 +84,12 @@ BEGIN
                D.TONG_THANH_TOAN,D.TIEN_GIAM,0,T.HOAN,NULL,
                CASE WHEN D.TRANGTHAI=1 AND T.CON_LAI>0 AND D.NGAYLAP>=@DauNam
                         AND D.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR,7,@UTC)) THEN T.CON_LAI END
-        FROM dbo.vw_DanhSachHoaDon D JOIN dbo.KHACH_HANG K ON K.MAKH=D.MAKH
+        FROM dbo.vw_DanhSachHoaDon D
         OUTER APPLY (SELECT SUM(P.TONG_TIEN_HOAN) AS HOAN,COUNT(*) AS SO_PHIEU
                      FROM dbo.PHIEU_DOI_TRA P WHERE P.MAHD=D.MAHD) R
         CROSS APPLY (VALUES (COALESCE(R.HOAN,0),
             CONVERT(decimal(28,2),D.TONG_THANH_TOAN)-CONVERT(decimal(28,2),COALESCE(R.HOAN,0)))) T(HOAN,CON_LAI)
-        WHERE (K.MAKH=@Khach OR K.MAKH_SHOP=@Khach) AND @Kenh IN (''all'',''pos'')
+        WHERE D.MAKH=@Khach AND @Kenh IN (''all'',''pos'')
     ), Trang AS (
         SELECT *,COUNT_BIG(*) OVER() AS TONG
         FROM Mua WHERE @TinhHang=0 OR XET_HANG IS NOT NULL

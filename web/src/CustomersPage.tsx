@@ -150,7 +150,7 @@ function CustomerHistory({selected,close}:{selected:Customer;close:()=>void}) {
     <header className="customer-heading">
       <Avatar name={c.name}/>
       <div><div className="customer-title"><h2>{c.name}</h2><Tier customer={c}/></div>
-        <small>{c.code} · {c.from_counter?"Hồ sơ tại quầy":"Hồ sơ Shop"}</small>
+        <small>{c.code} · {c.from_counter?"Tạo tại quầy":"Tạo trên Shop"}</small>
       </div>
       <button type="button" className="icon-button" aria-label="Đóng" onClick={close}><X size={19}/></button>
     </header>

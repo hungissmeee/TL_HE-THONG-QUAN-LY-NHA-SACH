@@ -1687,7 +1687,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 61)
+            self.assertEqual(len(tables), 62)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())
@@ -2257,6 +2257,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         execute_file(self.database, "BookHub-KhachHang.sql")
         execute_file(self.database, "BookHub-KhachHang.sql")
         with connect("CSDLQLNHASACH", autocommit=False) as db:
+            # Recreate the old linked pair, including both copies of the same email.
+            from tests.customer_merge_sql import install_legacy_membership, verify_upgrade
+            install_legacy_membership(db)
             execute_batches(db, """
                 CREATE USER ci_customer_manager WITHOUT LOGIN;
                 CREATE USER ci_customer_cashier WITHOUT LOGIN;
@@ -2266,9 +2269,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,MATKHAU_HASH,SDT)
                     VALUES ('CM-SHOP',N'Minh Anh','cm@example.test','fixture','0900000056'),
                            ('CM-OTHER',N'An','cm2@example.test','fixture','0900000056');
-                INSERT dbo.KHACH_HANG (MAKH,HOTEN,SDT,TAO_TAI_QUAY,MAKH_SHOP)
-                    VALUES ('CM-OLD',N'Khách cũ','0925678123',1,'CM-SHOP'),
-                           ('CM-POS',N'Khách mới','0909876543',1,NULL);
+                UPDATE dbo.KHACH_HANG SET EMAIL_DA_XAC_THUC=1 WHERE MAKH='CM-SHOP';
+                INSERT dbo.KHACH_HANG (MAKH,HOTEN,SDT,EMAIL,TAO_TAI_QUAY,MAKH_SHOP)
+                    VALUES ('CM-OLD',N'Khách cũ','0925678123','cm@example.test',1,'CM-SHOP'),
+                           ('CM-POS',N'Khách mới','0909876543',NULL,1,NULL);
                 INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,GIANHAP)
                     VALUES ('CM-SP',N'Bút máy',N'Cây',100000,0,100,10000);
                 DECLARE @Jan datetime=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,SYSUTCDATETIME())),1,1);
@@ -2292,6 +2296,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-SHOP';
                 INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('CM-C','admin');
             """, "Tra cứu lịch sử mua hàng")
+            verify_upgrade(self,db)
             c = db.cursor()
             c.execute("EXECUTE AS USER=N'ci_customer_cashier'")
             for name in ("sp_DanhSachKhachHang", "sp_LichSuMuaHangKhach"):
@@ -2299,10 +2304,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             c.execute("REVERT; EXECUTE AS USER=N'ci_customer_manager'")
             ctx = AuthenticatedContext("session",{},db,{"user":{"username":"QL","role":"Quản lý"},
                                                         "permissions":["customers"]})
-            for word in ("CM-OLD", "+84 925 678 123", "cm@example.test"):
+            for word in ("CM-OLD", "CM-SHOP", "+84 925 678 123", "cm@example.test"):
                 result = search(CustomerSearch(keyword=word, tier=1),Response(),ctx)
                 self.assertEqual(result["total"],1)
-                self.assertEqual(result["items"][0]["code"],"CM-SHOP")
+                self.assertEqual(result["items"][0]["code"],"CM-OLD")
             self.assertEqual(search(CustomerSearch(keyword="CM-"),Response(),ctx)["total"],3)
             self.assertEqual(search(CustomerSearch(keyword="CM-",sort="spend",limit=1,offset=1),
                                     Response(),ctx)["items"][0]["code"],"CM-OTHER")
@@ -2311,7 +2316,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 return purchases(Response(),code,channel,credited,offset,limit,ctx)
 
             result = history()
-            self.assertEqual(result["customer"]["code"],"CM-SHOP")
+            self.assertEqual(result["customer"]["code"],"CM-OLD")
+            self.assertEqual(history(code="CM-SHOP"), result)
+            self.assertTrue(result["customer"]["from_counter"])
             self.assertEqual(result["customer"]["orders"],2)
             self.assertEqual(result["customer"]["spend"],390000)
             self.assertEqual(result["total"],6)
@@ -2382,8 +2389,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 ALTER TABLE dbo.HOA_DON DROP COLUMN MAKH;
                 ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP CONSTRAINT FK_GDTT_KH_QUAY,CK_GDTT_KH_QUAY;
                 ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP COLUMN MAKH_QUAY;
-                ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT FK_KH_SHOP,CK_KH_QUAY,DF_KH_QUAY;
-                ALTER TABLE dbo.KHACH_HANG DROP COLUMN MAKH_SHOP,TAO_TAI_QUAY;
+                ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT CK_KH_QUAY,DF_KH_QUAY;
+                ALTER TABLE dbo.KHACH_HANG DROP COLUMN SDT_QUAY,TAO_TAI_QUAY;
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES ('UPG21',GETDATE(),10000,1);
             """)
             execute_file(db, "BookHub-XuatKhoVaHoiVien.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
@@ -2464,15 +2471,19 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             for _ in range(2):
                 c.execute("EXEC dbo.sp_IpnVnpayQuay ?,400000,1,'918273640'", ref).fetchone()
                 self.assertEqual(lookup()[3:], (2,600000))
-            c.execute("""
-                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH,YEU_CAU_XAC_THUC_EMAIL)
-                VALUES ('MEM-SHOP',N'An','quay@example.test','fixture',1);
-                DECLARE @token CHAR(64)=REPLICATE('e',64);
-                EXEC dbo.sp_TaoTokenKhachHang 'MEM-SHOP',@token,'EMAIL_VERIFY',900;
-            """)
-            self.assertEqual(lookup()[0],code)
-            c.execute("EXEC dbo.sp_XacThucEmailKhachHang ?", "e"*64)
-            self.assertEqual(lookup(), ('MEM-SHOP','An',1,2,600000))
+            request = "EXEC dbo.sp_DangKyKhachHang 'QUAY@example.test',?,N'An Shop','0900000088','fixture'"
+            self.assertEqual(c.execute(request, "e"*64).fetchval(), "created")
+            self.assertEqual(lookup(), (code,'An',1,2,600000))
+            self.assertIsNone(c.execute("SELECT MATKHAU_HASH FROM dbo.KHACH_HANG WHERE MAKH=?",code).fetchval())
+            self.assertEqual(c.execute("EXEC dbo.sp_DangKyKhachHang 'quay@example.test',?", "d"*64).fetchval(), "resent")
+            self.assertFalse(c.execute("SELECT COUNT(*) FROM dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN WHERE TOKEN_HASH=?","e"*64).fetchval())
+            c.execute("EXEC dbo.sp_XacThucEmailKhachHang ?", "d"*64)
+            self.assertEqual(lookup(), (code,'An Shop',1,2,600000))
+            self.assertEqual(c.execute(request, "f"*64).fetchval(), "exists")
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM dbo.KHACH_HANG WHERE EMAIL='quay@example.test'").fetchval(),1)
+            self.assertEqual(tuple(c.execute("SELECT TAO_TAI_QUAY,MATKHAU_HASH,SDT FROM dbo.KHACH_HANG WHERE MAKH=?",code).fetchone()),
+                             (True,'fixture','0900000088'))
+            self.assertEqual(c.execute("SELECT DIEM FROM dbo.vw_HoiVien WHERE MAKH=?",code).fetchval(),60)
             db.rollback()
 
     def test_annual_membership_boundaries_and_disjoint_voucher_tiers(self):
@@ -3490,7 +3501,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         return session.json()["csrf_token"]
 
 
-    def _register_and_verify_customer(self, client, registration, csrf_token):
+    def _register_and_verify_customer(self, client, registration, csrf_token, *, counter_code=None):
         import os
         import re
         from unittest.mock import patch
@@ -3528,7 +3539,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             json={"email": registration["email"], "password": registration["password"]},
             headers={"X-CSRF-Token": csrf_token},
         )
-        self.assertEqual(blocked_login.status_code, 403, blocked_login.text)
+        self.assertEqual(blocked_login.status_code, 401 if counter_code else 403, blocked_login.text)
 
         verified = client.post(
             "/api/v1/storefront/auth/verify-email",
@@ -3558,6 +3569,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             account.json()["customer"]["customer_code"],
             login.json()["customer"]["customer_code"],
         )
+        if counter_code:
+            self.assertEqual(login.json()["customer"]["customer_code"], counter_code)
         return login.json()["customer"]["customer_code"]
 
 
@@ -3707,7 +3720,10 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             session = client.get("/api/v1/storefront/session")
             self.assertEqual(session.status_code, 200, session.text)
             csrf = session.json()["csrf_token"]
-            customer_code = self._register_and_verify_customer(client, registration, csrf)
+            counter_code = self.database.cursor().execute(
+                "EXEC dbo.sp_HoiVienTaiQuay ?,?,?", registration["email"], "0912900033", "An"
+            ).fetchval()
+            customer_code = self._register_and_verify_customer(client, registration, csrf, counter_code=counter_code)
             csrf = self._current_storefront_csrf(client)
             self.assertTrue(csrf)
 

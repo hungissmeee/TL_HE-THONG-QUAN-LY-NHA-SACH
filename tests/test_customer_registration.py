@@ -12,8 +12,8 @@ from backend.email_delivery import EmailDeliveryError
 
 
 class FakeRegistrationCursor:
-    def __init__(self, existing_account=None, duplicate_on_insert=False):
-        self.existing_account = existing_account
+    def __init__(self, result="created", duplicate_on_insert=False):
+        self.result = result
         self.duplicate_on_insert = duplicate_on_insert
         self.statements = []
         self.pending_row = None
@@ -21,10 +21,10 @@ class FakeRegistrationCursor:
 
     def execute(self, statement, *parameters):
         self.statements.append((statement, parameters))
-        if "FROM dbo.KHACH_HANG" in statement:
-            self.pending_row = self.existing_account
-        elif "INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO" in statement and self.duplicate_on_insert:
-            raise RuntimeError("Violation of UNIQUE KEY constraint. SQL Server error 2627.")
+        if "sp_DangKyKhachHang" in statement:
+            if self.duplicate_on_insert:
+                raise RuntimeError("Violation of UNIQUE KEY constraint. SQL Server error 2627.")
+            self.pending_row = (self.result,)
         return self
 
     def fetchone(self):
@@ -37,9 +37,9 @@ class FakeRegistrationCursor:
 
 
 class FakeRegistrationConnection:
-    def __init__(self, existing_account=None, duplicate_on_insert=False):
+    def __init__(self, result="created", duplicate_on_insert=False):
         self.fake_cursor = FakeRegistrationCursor(
-            existing_account=existing_account,
+            result=result,
             duplicate_on_insert=duplicate_on_insert,
         )
         self.committed = False
@@ -79,7 +79,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
         return (
             patch("backend.routes.storefront.ensure_email_delivery_configured"),
             patch("backend.routes.storefront.hash_password", return_value="test-password-hash"),
-            patch("backend.routes.storefront._create_customer_auth_token", return_value="verification-token-" + "x" * 30),
+            patch("backend.routes.storefront.secrets.token_urlsafe", return_value="verification-token-" + "x" * 30),
             patch(
                 "backend.routes.storefront._send_customer_action_email",
                 side_effect=send_side_effect,
@@ -88,10 +88,10 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
 
     def test_re_registering_unverified_email_resends_link_without_creating_duplicate(self):
         connection = FakeRegistrationConnection(
-            existing_account=("KH001", "HOAT_DONG", False, True)
+            result="resent"
         )
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2] as create_token, patches[3] as send_email:
+        with patches[0], patches[1], patches[2], patches[3] as send_email:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -106,20 +106,20 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
         self.assertIn("không tạo tài khoản mới", response.json()["message"].casefold())
         self.assertIn("liên kết mới", response.json()["message"].casefold())
         self.assertTrue(connection.committed)
-        self.assertFalse(any(
-            "INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO" in query
-            for query, _ in connection.fake_cursor.statements
-        ))
-        create_token.assert_called_once_with(
-            connection.fake_cursor, "KH001", "EMAIL_VERIFY"
-        )
+        self.assertEqual(len(connection.fake_cursor.statements), 1)
+        sql, args = connection.fake_cursor.statements[0]
+        self.assertIn("sp_DangKyKhachHang", sql)
+        self.assertEqual(args[0], "an@example.test")
+        self.assertNotIn("Passw0rd", args)
+        self.assertEqual(args[-1], "test-password-hash")
+        self.assertNotIn("verification-token-", args[1])
         send_email.assert_called_once_with(
             "an@example.test", "verify-email", "verification-token-" + "x" * 30
         )
 
     def test_re_registering_unverified_email_reports_email_delivery_failure(self):
         connection = FakeRegistrationConnection(
-            existing_account=("KH001", "HOAT_DONG", False, True)
+            result="resent"
         )
         patches = self.common_patches(
             send_side_effect=EmailDeliveryError("SMTP unavailable")
@@ -139,10 +139,10 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
 
     def test_verified_email_returns_actionable_conflict(self):
         connection = FakeRegistrationConnection(
-            existing_account=("KH001", "HOAT_DONG", True, False)
+            result="exists"
         )
         patches = self.common_patches()
-        with patches[0], patches[1], patches[2] as create_token, patches[3] as send_email:
+        with patches[0], patches[1], patches[2], patches[3] as send_email:
             with self.make_client(connection) as client:
                 response = client.post(
                     "/api/v1/storefront/auth/register",
@@ -154,12 +154,11 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
         self.assertIn("đăng nhập", response.json()["detail"].casefold())
         self.assertIn("quên mật khẩu", response.json()["detail"].casefold())
         self.assertFalse(connection.committed)
-        create_token.assert_not_called()
         send_email.assert_not_called()
 
     def test_inactive_account_returns_support_guidance(self):
         connection = FakeRegistrationConnection(
-            existing_account=("KH001", "TAM_KHOA", False, True)
+            result="inactive"
         )
         patches = self.common_patches()
         with patches[0], patches[1], patches[2], patches[3]:
@@ -205,7 +204,7 @@ class CustomerRegistrationFlowTests(unittest.TestCase):
         self.assertFalse(response.json()["email_sent"])
         self.assertTrue(connection.committed)
         self.assertTrue(any(
-            "INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO" in query
+            "sp_DangKyKhachHang" in query
             for query, _ in connection.fake_cursor.statements
         ))
         self.assertIn("không cần đăng ký lại", response.json()["message"].casefold())

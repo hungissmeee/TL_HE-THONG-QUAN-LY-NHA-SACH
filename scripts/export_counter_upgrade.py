@@ -18,11 +18,9 @@ def pos_customer():
 BEGIN
     ALTER TABLE dbo.KHACH_HANG ADD
         TAO_TAI_QUAY BIT NOT NULL CONSTRAINT DF_KH_QUAY DEFAULT 0 WITH VALUES,
-        MAKH_SHOP VARCHAR(20) NULL CONSTRAINT FK_KH_SHOP REFERENCES dbo.KHACH_HANG(MAKH);
+        SDT_QUAY VARCHAR(15) NULL;
     EXEC(N'ALTER TABLE dbo.KHACH_HANG ADD CONSTRAINT CK_KH_QUAY CHECK
-        ((TAO_TAI_QUAY=0 AND MAKH_SHOP IS NULL) OR
-        (TAO_TAI_QUAY=1 AND MATKHAU_HASH IS NULL AND (EMAIL IS NOT NULL OR SDT IS NOT NULL)
-            AND (MAKH_SHOP IS NULL OR MAKH_SHOP<>MAKH)));');
+        (TAO_TAI_QUAY=0 OR EMAIL IS NOT NULL OR SDT IS NOT NULL);');
 END;
 IF COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL
     ALTER TABLE dbo.HOA_DON ADD MAKH VARCHAR(20) NULL CONSTRAINT FK_HD_KH REFERENCES dbo.KHACH_HANG(MAKH);
@@ -41,15 +39,28 @@ def _compile(batches):
                            for sql in re.split(r"(?m)^GO$", "\n".join(batches)) if sql.strip())
 
 
+def customer_schema():
+    fields = section("script.sql", "PENDING_COUNTER_REGISTRATION").rstrip(",")
+    log = section("script.sql", "CUSTOMER_MERGE_LOG")
+    return f"""IF COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NULL
+    ALTER TABLE dbo.KHACH_HANG ADD SDT_QUAY VARCHAR(15) NULL;
+IF COL_LENGTH('dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN','MATKHAU_CHO') IS NULL
+    ALTER TABLE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN ADD {fields};
+IF OBJECT_ID('dbo.LICH_SU_GOP_KHACH','U') IS NULL
+BEGIN
+{log}
+END;"""
+
+
 def customers_sql():
     sql = _compile([section('sql_objects.sql', 'CUSTOMER_MANAGEMENT')])
-    return f"""-- Trang Khách hàng cho BookHub đã nâng cấp xuất kho và hội viên tại quầy (#20).
+    return f"""-- Cài lại trang Khách hàng sau khi đã gộp hồ sơ tại quầy và Shop.
 -- Sao lưu và chọn CSDLQLNHASACH trong SSMS. Chỉ cài đối tượng tra cứu và quyền thực thi.
 IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
-IF DB_NAME()<>N'CSDLQLNHASACH' OR COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NULL
+IF DB_NAME()<>N'CSDLQLNHASACH' OR OBJECT_ID('dbo.LICH_SU_GOP_KHACH','U') IS NULL
    OR COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL OR OBJECT_ID('dbo.sp_HoiVienTaiQuay','P') IS NULL
    OR OBJECT_ID('dbo.vw_HoiVien','V') IS NULL OR DATABASE_PRINCIPAL_ID('rl_QuanLy') IS NULL
-    THROW 51822,N'Cần nâng cấp xuất kho và hội viên tại quầy trước.',1;
+    THROW 51822,N'Cần chạy BookHub-GopKhachHang.sql trước.',1;
 SET ANSI_NULLS, QUOTED_IDENTIFIER, XACT_ABORT ON;
 BEGIN TRY
     BEGIN TRANSACTION;
@@ -67,9 +78,9 @@ GO
 def upgrade_sql():
     batches = list(object_batches([
         "vw_VnpayQuay", "vw_DanhSachHoaDon", "vw_HoiVien", "sp_TaoHoaDon", "sp_IpnVnpayQuay",
-        "sp_XacThucEmailKhachHang", "fn_BienDongSauNhap", "vw_BienDongKho",
+        "fn_BienDongSauNhap", "vw_BienDongKho",
     ]))
-    batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "SHOP_LABELS"))
+    batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "SHOP_LABELS", "CUSTOMER_REGISTRATION"))
     batches.append(section('sql_objects.sql', 'CUSTOMER_MANAGEMENT'))
     statements = _compile(batches)
     return f"""-- Từ BookHub #18, #19 hoặc bản đã xếp nhãn. Sao lưu, dừng API, chọn CSDLQLNHASACH và chạy toàn bộ tệp.
@@ -87,7 +98,10 @@ SET XACT_ABORT ON;
 BEGIN TRY
     BEGIN TRANSACTION;
 {stock_tables()}
+IF COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NOT NULL
+    THROW 51824,N'Bản đã có hội viên tại quầy cần chạy BookHub-GopKhachHang.sql.',1;
 {pos_customer()}
+{customer_schema()}
 {statements}
     COMMIT TRANSACTION;
 END TRY
