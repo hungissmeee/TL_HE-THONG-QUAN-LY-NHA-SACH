@@ -1,12 +1,15 @@
-import { useId, useMemo, useState } from "react";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChartColumn, ChartLine, ChartPie, Info } from "lucide-react";
+import { Fragment, useId, useMemo, useState } from "react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChartBar, ChartColumn, ChartLine, ChartPie } from "lucide-react";
 import type { ReportData } from "./ReportsPage";
-import { chartTemplate, columnTitle, countRows, includedRows, isTime, makeSeries, type Point } from "./reportSeries";
+import { ReportMetricPicker } from "./ReportMetricPicker";
+import { chartInterval, periodNames } from "./reportPeriods";
+import { chartTemplate, columnTitle, countRows, includedRows, makeSeries, metricExplanation, type Point } from "./reportSeries";
 import "./reportCharts.css";
 
 type Format = (value:unknown, column:number, report:ReportData)=>string;
 type Plot = {points:Point[]; pretty:(n:number)=>string};
-type Mode = "bars" | "line" | "ring";
+type Mode = "bars" | "line" | "columns" | "ring";
+export type ChartSelection = { metric?:number; group?:number; mode?:Mode; limit?:number; bottom?:boolean };
 const colors=["#147b72","#d5942f","#456aaa","#a65684","#648947","#8a93a2"];
 const percent=(v:number)=>v.toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
 const compact=new Intl.NumberFormat("vi-VN",{notation:"compact",maximumFractionDigits:1});
@@ -51,9 +54,9 @@ function Breakdown({points,pretty}:Plot) {
   </div>;
 }
 
-// Plot successive reported periods. Missing periods are neither fabricated nor counted as zero.
-function Timeline({points,pretty,line}:Plot & {line:boolean}) {
-  const [active,setActive]=useState(points.length-1);
+function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTime:boolean}) {
+  const [active,setActive]=useState(()=>byTime ? points.reduce((last,p,i)=>p.missing?last:i,0) : 0);
+  const read=(p:Point)=>p.missing?"Không có dữ liệu":pretty(p.value);
   const id=useId().replace(/:/g,"");
   const low=points.reduce((min,p)=>Math.min(p.value,min),0);
   const high=points.reduce((max,p)=>Math.max(p.value,max),0);
@@ -66,13 +69,19 @@ function Timeline({points,pretty,line}:Plot & {line:boolean}) {
   const x=(i:number)=>100*(i+.5)/points.length;
   const y=(value:number)=>(max-value)*100/(max-min);
   const selected=points[active] || points[points.length-1];
-  const path=points.map((p,i)=>x(i)+","+y(p.value)).join(" ");
-  const labels=new Set([0,points.length-1]);
+  // Missing observations reserve their own space, without a false drop to zero.
+  const segments:{start:number; coords:string[]}[]=[];
+  if(line) points.forEach((point,i)=>{
+    if(point.missing)return;
+    if(!i || points[i-1].missing) segments.push({start:i,coords:[]});
+    segments[segments.length-1].coords.push(x(i)+","+y(point.value));
+  });
+  const labels=new Set(byTime ? [0,points.length-1] : points.map((_,i)=>i));
   if(points.length>=3) labels.add(Math.floor((points.length-1)/2));
   if(points.length>=8) {labels.add(Math.floor(points.length/4));labels.add(Math.floor(points.length*3/4));}
-  return <div className="chart-time">
+  return <div className={byTime?"chart-time":"chart-columns"}>
     <div className="chart-readout" aria-live="polite">
-      <span>{selected.label}</span><b className={selected.value<0?"loss":""}>{pretty(selected.value)}</b>
+      <span>{selected.label}</span><b className={selected.value<0?"loss":""}>{read(selected)}</b>
     </div>
     <div className="chart-plot">
       {ticks.map(tick=><div key={tick} className={tick===0?"grid-line zero":"grid-line"} style={{top:y(tick)+"%"}}>
@@ -83,17 +92,21 @@ function Timeline({points,pretty,line}:Plot & {line:boolean}) {
           <stop offset="0" stopColor={colors[0]} stopOpacity=".2"/>
           <stop offset="1" stopColor={colors[0]} stopOpacity=".02"/>
         </linearGradient></defs>
-        <polygon points={x(0)+","+y(0)+" "+path+" "+x(points.length-1)+","+y(0)} fill={"url(#"+id+")"}/>
-        <polyline points={path} stroke={colors[0]} strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" fill="none"/>
+        {segments.map(({start,coords})=><Fragment key={start}>
+          <polygon points={x(start)+","+y(0)+" "+coords.join(" ")+" "+x(start+coords.length-1)+","+y(0)} fill={"url(#"+id+")"}/>
+          <polyline points={coords.join(" ")} stroke={colors[0]} strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" fill="none"/>
+        </Fragment>)}
       </svg>}
-      {points.map(({label,value},i)=><button key={i} type="button" aria-label={label+" · "+pretty(value)}
-        className={i===active?"time-hit picked":"time-hit"} onMouseEnter={()=>setActive(i)} onFocus={()=>setActive(i)}
+      {points.map(({label,value,missing},i)=><button key={i} type="button" aria-label={label+" · "+read(points[i])}
+        className={i===active?"time-hit picked":"time-hit"} onMouseMove={()=>setActive(i)} onFocus={()=>setActive(i)}
         onClick={()=>setActive(i)} style={{left:i*100/points.length+"%",width:100/points.length+"%"}}>
-        {line?<i className={"time-dot"+(value<0?" negative":"")} style={{top:y(value)+"%"}}/>:
+        {missing?<i className="time-gap" style={{top:y(0)+"%"}}/>:
+          line?<i className={"time-dot"+(value<0?" negative":"")} style={{top:y(value)+"%"}}/>:
           <i className={"time-bar"+(value<0?" negative":"")} style={{top:Math.min(y(0),y(value))+"%",height:Math.abs(y(value)-y(0))+"%"}}/>}
       </button>)}
-      {[...labels].map(i=><span key={i} className={i===0||i===points.length-1||i===Math.floor((points.length-1)/2)?"chart-x":"chart-x extra-tick"} style={{left:x(i)+"%"}}>
-        {points[i].label.replace(/^(\d\d\/\d\d)\/\d{4}$/,"$1")}
+      {[...labels].map(i=><span key={i} className={!byTime||i===0||i===points.length-1||i===Math.floor((points.length-1)/2)?"chart-x":"chart-x extra-tick"}
+        title={points[i].label} style={{left:x(i)+"%",maxWidth:byTime?undefined:100/points.length+"%"}}>
+        {byTime ? points[i].label.replace(/^(\d\d\/\d\d)\/\d{4}$/,"$1") : points[i].label}
       </span>)}
     </div>
   </div>;
@@ -133,83 +146,97 @@ function Findings({points,pretty,byTime,report,group,skipped,metric}:Plot & {
   </aside>;
 }
 
-export function ReportChart({report,format,table,onChart}:{
-  report:ReportData;format:Format;table:boolean;onChart:()=>void;
+export function ReportChart({report,format,table,onChart,selection,onSelect}:{
+  report:ReportData; format:Format; table:boolean; onChart:()=>void;
+  selection:ChartSelection; onSelect:(selection:ChartSelection)=>void;
 }) {
   const spec=chartTemplate(report);
   const groups=spec.groups.filter(i=>i<report.headers.length);
   const measures=report.sum_cols.filter(i=>report.totals[i]!=null);
   if(spec.count) measures.push(countRows);
-  const [group,setGroup]=useState(groups[0]);
-  const [metric,setMetric]=useState([spec.primary,...spec.cards,...measures].find(i=>measures.includes(i))??0);
-  const [mode,setMode]=useState<Mode|null>(null);
-  const [limit,setLimit]=useState(10);
-  const [bottom,setBottom]=useState(false);
-  const byTime=isTime(report,group);
+  const {mode,limit,bottom=false}=selection;
+  const group=selection.group!=null && groups.includes(selection.group) ? selection.group : groups[0];
+  const metric=[selection.metric,spec.primary,...spec.cards,...measures]
+    .find((i):i is number=>i!=null && measures.includes(i)) ?? 0;
   const rows=useMemo(()=>includedRows(report),[report]);
   const data=useMemo(()=>makeSeries(report,rows,group,metric,format),[report,rows,group,metric,format]);
-  const title=(i:number)=>columnTitle(report,i);
-  const money=report.money_cols.includes(metric);
+  const total=(i:number)=>i===countRows?rows.length.toLocaleString("vi-VN"):format(report.totals[i],i,report);
   const pretty=(n:number)=>metric===countRows?n.toLocaleString("vi-VN"):format(n,metric,report);
-  const cards=spec.cards.filter(i=>i===countRows||report.sum_cols.includes(i));
-  const canRing=!byTime&&data.length>1&&data[0].value>0&&data[data.length-1].value>=0;
-  const canLine=byTime&&data.length>1;
-  const style=mode==="bars"?"bars":canLine&&mode!=="ring"?"line":
-    canRing&&(mode==="ring"||(!mode&&data.length<=5&&["members","current_inventory","channel_sales","online_returns"].includes(report.key)))?"ring":"bars";
-  const length=byTime?Math.max(limit,30):limit;
-  const points=byTime?data.slice(-length):bottom?data.slice(-length).reverse():data.slice(0,length);
-  const choose=(column:number)=>{setMetric(column);onChart();};
+  const title=(i:number)=>columnTitle(report,i);
+  const hint=metricExplanation(report,metric);
+  const interval=chartInterval(report,group);
+  const byTime=!!interval;
+  const observed=byTime ? data.filter(p=>!p.missing) : data;
+  const canRing=!byTime && data.length>1 && data[0].value>0 && data[data.length-1].value>=0;
+  const canColumns=byTime || (data.length>1 && data.length<=6 && data.every(p=>p.label.length<=16));
+  const preferRing=canRing && data.length<=5 &&
+    ["members","current_inventory","channel_sales","online_returns"].includes(report.key);
+  const style = byTime ? (mode==="columns" || (!mode && (interval==="hour" || observed.length===1)) ? "columns" : "line")
+    : canRing && (mode==="ring" || (!mode && preferRing)) ? "ring"
+    : canColumns && mode==="columns" ? "columns" : "bars";
+  const length=limit ?? 10;
+  const points=byTime || style!=="bars" ? data : bottom ? data.slice(-length).reverse() : data.slice(0,length);
+  const choose=(column:number)=>{
+    onSelect({...selection,metric:column});
+    onChart();
+  };
+  const showOrder=style==="bars" && data.length>1;
+  const showLimit=style==="bars" && data.length>5;
+  const changeMode=(mode:Mode)=>onSelect({...selection,mode});
   return <>
-    <dl className="report-summary" aria-label="Tổng theo bộ lọc">
-      {cards.map(column=>{
-        const value=column===countRows?rows.length:report.totals[column];
-        return <div key={column} className={metric===column&&!table?"chosen":""}>
-          <dt><button type="button" disabled={value==null}
-            aria-pressed={metric===column&&!table} onClick={()=>choose(column)}>{title(column)}</button></dt>
-          <dd className={Number(value)<0?"loss":""}>{column===countRows?rows.length.toLocaleString("vi-VN"):format(value,column,report)||"—"}</dd>
-        </div>;
-      })}
-    </dl>
+    {!!measures.length && <ReportMetricPicker report={report} metric={metric} measures={measures}
+      table={table} total={total} onChoose={choose}/>}
     {!table&&<section className="report-chart" aria-label="Biểu đồ báo cáo">
       <div className="chart-main">
         {points.length?<><div className="chart-caption">
-          <h3>{title(metric)} theo {title(group).toLocaleLowerCase("vi")}{money?" (đ)":""}</h3>
-          <div role="group" aria-label="Kiểu biểu đồ">
-            {!byTime&&style==="bars"&&data.length>1&&<button type="button" aria-label="Ưu tiên thấp nhất"
-              title={bottom?"Đang xếp từ thấp đến cao":"Đang xếp từ cao đến thấp"} aria-pressed={bottom} onClick={()=>setBottom(!bottom)}>
-              {bottom?<ArrowUpNarrowWide size={17}/>:<ArrowDownWideNarrow size={17}/>}
-            </button>}
-            {canLine&&<button type="button" aria-label="Biểu đồ đường" title="Biểu đồ đường" aria-pressed={style==="line"} onClick={()=>setMode("line")}><ChartLine size={17}/></button>}
-            {(canRing||canLine)&&<button type="button" aria-label="Biểu đồ cột" title="Biểu đồ cột" aria-pressed={style==="bars"} onClick={()=>setMode("bars")}><ChartColumn size={17}/></button>}
-            {canRing&&<button type="button" aria-label="Biểu đồ tỷ trọng" title="Biểu đồ tỷ trọng" aria-pressed={style==="ring"} onClick={()=>setMode("ring")}><ChartPie size={17}/></button>}
+          <div className="chart-heading">
+            <h3>{title(metric)}</h3>
+            {groups.length>1 ? <label>theo
+              <select aria-label="Nhóm theo" value={group} onChange={event=>
+                onSelect({metric,group:Number(event.target.value)})}>
+                {groups.map(i=><option key={i} value={i}>{title(i)}</option>)}
+              </select>
+            </label> : <span>theo {title(group).toLocaleLowerCase("vi")}</span>}
           </div>
+          {data.length>1 && <div role="group" aria-label="Kiểu biểu đồ">
+            {byTime && <button type="button" aria-label="Biểu đồ đường" aria-pressed={style==="line"}
+              onClick={()=>changeMode("line")}><ChartLine size={16}/>Đường</button>}
+            {!byTime && <button type="button" aria-label="Biểu đồ thanh ngang" aria-pressed={style==="bars"}
+              onClick={()=>changeMode("bars")}><ChartBar size={16}/>Thanh ngang</button>}
+            {canColumns && <button type="button" aria-label="Biểu đồ cột" aria-pressed={style==="columns"}
+              onClick={()=>changeMode("columns")}><ChartColumn size={16}/>Cột</button>}
+            {canRing && <button type="button" aria-label="Biểu đồ tỷ trọng" aria-pressed={style==="ring"}
+              onClick={()=>changeMode("ring")}><ChartPie size={16}/>Tỷ trọng</button>}
+          </div>}
         </div>
+        {hint && <p className="metric-hint">{hint}</p>}
+        {(showOrder || showLimit) && <div className="chart-options">
+          {showLimit && <label>Hiển thị
+            <select value={length} onChange={event=>onSelect({...selection,limit:Number(event.target.value)})}>
+              {[5,10,20,50].map(n=><option key={n} value={n}>{n} nhóm</option>)}
+            </select>
+          </label>}
+          {showOrder && <button type="button" aria-pressed={bottom} aria-label="Ưu tiên thấp nhất"
+            onClick={()=>onSelect({...selection,bottom:!bottom})}>
+            {bottom?<ArrowUpNarrowWide size={16}/>:<ArrowDownWideNarrow size={16}/>}
+            {bottom?"Thấp đến cao":"Cao đến thấp"}
+          </button>}
+        </div>}
         {style==="ring"?<Breakdown points={data} pretty={pretty}/>:
-          byTime?<Timeline key={[metric,group,length].join("-")} points={points} line={style==="line"} pretty={pretty}/>:
-            <Ranking points={points} pretty={pretty}/>}
-        <div className="chart-note"><Info size={14}/><span>
-          {style==="ring"?"Tỷ trọng trên toàn bộ "+data.length+" nhóm.":
-            byTime?"Hiển thị "+points.length+"/"+data.length+" kỳ có dữ liệu, theo thứ tự thời gian.":
-            "Hiển thị "+points.length+"/"+data.length+" nhóm, từ "+(bottom?"thấp đến cao.":"cao đến thấp.")}
-          {" "}Tổng và nhận xét tính trên toàn bộ kết quả đã lọc.
-        </span></div></>:<p className="report-empty" role="status">{!rows.length?
-          (report.key==="stock_card"?"Chỉ có số dư đầu kỳ, chưa có giao dịch.":"Không có chứng từ hợp lệ để vẽ biểu đồ."):"Chỉ tiêu này chưa có dữ liệu."}</p>}
-        <div className="chart-options">
-          <label>Chỉ tiêu<select value={metric} onChange={e=>choose(Number(e.target.value))}>
-            {measures.map(i=><option key={i} value={i}>{title(i)}</option>)}
-          </select></label>
-          <label>Nhóm theo<select value={group} onChange={e=>{
-            setGroup(Number(e.target.value));setMode(null);setBottom(false);setLimit(10);
-          }}>
-            {groups.map(i=><option key={i} value={i}>{title(i)}</option>)}
-          </select></label>
-          {style!=="ring"&&data.length>(byTime?30:5)&&
-            <label>Hiển thị<select value={length} onChange={e=>setLimit(Number(e.target.value))}>
-              {(byTime?[30,60,90]:[5,10,20,50]).map(n=><option key={n} value={n}>{n} {byTime?"kỳ gần nhất":"nhóm"}</option>)}
-            </select></label>}
-        </div>
+          style==="bars"?<Ranking points={points} pretty={pretty}/>:
+            <AxisChart key={[metric,group,length].join("-")} points={points} line={style==="line"} byTime={byTime} pretty={pretty}/>}
+        {interval && observed.length<data.length && <p className="chart-note">
+          {observed.length}/{data.length} {periodNames[interval].toLocaleLowerCase("vi")} có dữ liệu.
+          {" "}Các mốc trống không tính vào nhận xét.
+        </p>}
+        {points.length<data.length && <p className="chart-note">
+          Đang hiện {points.length}/{data.length} nhóm.
+          {" "}Tổng và nhận xét tính trên toàn bộ kết quả.
+        </p>}
+        </>:<p className="report-empty" role="status">{!rows.length?
+          (report.key==="stock_card"?"Chỉ có số dư đầu kỳ, chưa có giao dịch.":"Không có chứng từ hợp lệ để vẽ biểu đồ."):"Chưa có dữ liệu để vẽ biểu đồ."}</p>}
       </div>
-      {!!data.length&&<Findings points={data} pretty={pretty} group={group} report={report} byTime={byTime}
+      {!!observed.length&&<Findings points={observed} pretty={pretty} group={group} report={report} byTime={byTime}
         metric={metric} skipped={report.rows.length-rows.length}/>}
     </section>}
   </>;

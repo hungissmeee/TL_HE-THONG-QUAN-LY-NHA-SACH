@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
-import { ReportChart } from "./ReportChart";
+import { ReportChart, type ChartSelection } from "./ReportChart";
+import { periodNames, suggestedPeriod, type Period } from "./reportPeriods";
 import { apiErrorMessage, apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 
@@ -23,7 +24,8 @@ export type ReportData = {
   percent_cols: number[];
   sum_cols: number[];
   period: boolean;
-  period_value: string;
+  period_value: Period;
+  datePreset?: string;
   no_date: boolean;
   search?: boolean;
   stock_filter?: boolean;
@@ -124,6 +126,7 @@ export function ReportsPage() {
   const [result, setResult] = useState<{ data: ReportData; query: string } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [table, setTable] = useState(false);
+  const [chartSelection, setChartSelection] = useState<ChartSelection>({});
   const [page, setPage] = useState(0);
   const tableScroll = useRef<HTMLDivElement>(null);
   const [today, setToday] = useState(todayIso);
@@ -132,7 +135,8 @@ export function ReportsPage() {
   const [customStart, setCustomStart] = usePersistentState("bookhub.pageState.reports.startDate", () => todayIso().slice(0, 8) + "01");
   const [customEnd, setCustomEnd] = usePersistentState("bookhub.pageState.reports.endDate", todayIso);
   const [datePreset, setDatePreset] = usePersistentState("bookhub.pageState.reports.datePreset", "this_month");
-  const [period, setPeriod] = usePersistentState("bookhub.pageState.reports.period", "day");
+  const [resolution, setResolution] = usePersistentState("bookhub.pageState.reports.period", "auto");
+  const [quickChange, setQuickChange] = useState(0);
   const [keyword, setKeyword] = useState("");
   const [years, setYears] = useState(1);
   const [tier, setTier] = useState(0);
@@ -153,6 +157,8 @@ export function ReportsPage() {
   const fixedDate = activeItem?.today_only;
   const hasRange = !!activeItem && !fixedDate && !activeItem.no_date;
   const [startDate, endDate] = datePreset === "custom" ? [customStart, customEnd] : dateRange(datePreset, today);
+  const automatic = suggestedPeriod(startDate,endDate,datePreset);
+  const period = resolution === "auto" ? automatic : resolution;
   const query = buildQuery(activeItem, { startDate, endDate, period, keyword, threshold, status: stockStatus, years, tier, history, coverage, reserve });
   const report = result?.data.key === reportKey ? result.data : null;
   const missingCosts = report?.key === "actual_profit" ? Number(report.totals[10]) :
@@ -206,7 +212,7 @@ export function ReportsPage() {
       const data = await apiRequest<ReportData>(query ? path + "?" + query : path, { signal: controller.signal });
       if (controller.signal.aborted) return;
       setPage(0);
-      setResult({ data, query });
+      setResult({ data: {...data,datePreset}, query });
       setSort(null);
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Không thể tải dữ liệu báo cáo.");
@@ -215,14 +221,15 @@ export function ReportsPage() {
     }
   }
 
-  // New reports and a new business day load automatically. Other filter edits wait for submission.
+  // Presets and granularity apply immediately. A custom range needs both dates.
   useEffect(() => {
     if (activeItem && !loadingGroups) void loadReport();
     return () => { request.current?.abort(); };
-  }, [activeItem, loadingGroups, today]);
+  }, [activeItem, loadingGroups, today, quickChange]);
 
   function selectReport(key: string) {
     setKeyword("");
+    setChartSelection({});
     setReportKey(key);
   }
 
@@ -365,9 +372,10 @@ export function ReportsPage() {
           <select value={datePreset} onChange={event => {
             const preset = event.target.value;
             setDatePreset(preset);
+            setResolution("auto");
             if (preset === "custom") {
               setCustomStart(startDate); setCustomEnd(endDate);
-            }
+            } else setQuickChange(n=>n+1);
           }}>
             <option value="this_month">Tháng này</option><option value="today">Hôm nay</option>
             <option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option>
@@ -376,11 +384,12 @@ export function ReportsPage() {
             <option value="all">Toàn bộ</option><option value="custom">Tùy chọn</option>
           </select>
         </label>
-        <label className="report-date">Từ ngày<input type="date" required value={startDate} max={endDate || undefined} onChange={event => {setCustomStart(event.target.value);setCustomEnd(endDate);setDatePreset("custom");}}/></label>
-        <label className="report-date">Đến ngày<input type="date" required value={endDate} min={startDate || undefined} onChange={event => {setCustomStart(startDate);setCustomEnd(event.target.value);setDatePreset("custom");}}/></label>
+        <label className="report-date">Từ ngày<input type="date" required value={startDate} max={endDate || undefined} onChange={event => {setCustomStart(event.target.value);setCustomEnd(endDate);setDatePreset("custom");setResolution("auto");}}/></label>
+        <label className="report-date">Đến ngày<input type="date" required value={endDate} min={startDate || undefined} onChange={event => {setCustomStart(startDate);setCustomEnd(event.target.value);setDatePreset("custom");setResolution("auto");}}/></label>
       </>}
       {activeItem?.period && <label>Tổng hợp
-        <select value={period} onChange={event => setPeriod(event.target.value)}>
+        <select value={resolution} onChange={event => {setResolution(event.target.value);setQuickChange(n=>n+1);}}>
+          <option value="auto">Tự động · {periodNames[automatic]}</option>
           <option value="day">Theo ngày</option><option value="month">Theo tháng</option><option value="year">Theo năm</option>
         </select>
       </label>}
@@ -440,7 +449,7 @@ export function ReportsPage() {
     {!dirty && report && missingCosts > 0 &&
       <div className="report-pending" role="status">Có {missingCosts} dòng thiếu giá vốn xuất kho. Tổng lợi nhuận chưa xác định.</div>}
     {report && !dirty && report.rows.length>0 && <ReportChart key={report.key} report={report} format={displayValue}
-      table={table} onChart={()=>setTable(false)}/>}
+      table={table} onChart={()=>setTable(false)} selection={chartSelection} onSelect={setChartSelection}/>}
     {report && !dirty && table && report.rows.length>0 && <div className="report-pagination">
         <span>{integer.format(report.rows.length)} dòng</span>
         {pageCount > 1 && <>

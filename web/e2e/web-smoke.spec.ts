@@ -199,7 +199,8 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await expect(page.getByLabel("Từ khóa")).toBeVisible();
   await expect(page.locator(".report-heading")).toContainText("Hôm nay · 01/12/2026");
   await expect(page.locator(".report-table")).toHaveCount(0);
-  await expect(page.locator(".chart-time .time-hit")).toHaveCount(1);
+  await expect(page.locator(".chart-time .time-hit")).toHaveCount(24);
+  await expect(page.locator(".chart-time .time-gap")).toHaveCount(23);
   await expect(page.locator(".chart-readout")).toHaveText("10:00200 đ");
   await expect(page.locator(".chart-findings")).toContainText("Đã loại 1 chứng từ không hợp lệ");
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
@@ -233,10 +234,11 @@ test("reports page loads report rows, totals and downloads XLSX", async ({ page 
   await reportType.selectOption("stock_movement");
   await expect(page.getByLabel("Lọc nhanh")).toHaveValue("this_month");
   await expect(page.getByText("Thông tin hàng hóa")).toBeVisible();
+  const yesterday=page.waitForRequest(req=>req.url().includes("/reports/stock_movement?"));
   await page.getByLabel("Lọc nhanh").selectOption("yesterday");
+  const query=new URL((await yesterday).url()).searchParams;
+  expect(query.get("start_date")).toEqual(query.get("end_date"));
   await expect(page.getByLabel("Đến ngày")).not.toHaveValue("");
-  await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeDisabled();
-  await page.getByRole("button", { name: "Xem báo cáo" }).click();
   await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeEnabled();
   await expect(page.getByText("Tồn đầu kỳ",{exact:true})).toBeVisible();
   await expect(page.getByText("Nhập trong kỳ",{exact:true})).toBeVisible();
@@ -4175,7 +4177,12 @@ test("voucher report shows gross losses and flags missing costs without a false 
   await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
   await expect(page.locator(".report-pending")).toContainText("1 dòng thiếu giá vốn");
   await expect(page.locator(".report-summary dd").last()).toHaveText("—");
-  await expect(page.getByLabel("Chỉ tiêu").locator('option[value="14"]')).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Lợi nhuận gộp"})).toBeDisabled();
+  await page.getByRole("button",{name:/Tất cả số liệu/}).click();
+  const picker=page.getByRole("dialog",{name:"Chọn số liệu"});
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("button",{name:/Lợi nhuận gộp|^Giá vốn/})).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.locator(".report-table tbody tr").first()).toContainText("-10.000 đ");
   await expect(page.locator(".report-table tfoot td").nth(14)).toHaveText("—");
@@ -4579,17 +4586,20 @@ test("member chart groups filtered totals and switches measures", async ({page})
   const item = {key:"members",title:"Hội viên Shop",no_date:true,search:true};
   await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Shop",items:[item]}]}}));
   await page.route("**/api/v1/reports/members?*",route=>route.fulfill({json:{
-    ...dailySales,...item,headers:["Mã hội viên","Họ tên","Hạng","Đơn","Chi tiêu","Điểm","Thiếu","Gần nhất"],
+    ...dailySales,...item,headers:["Mã hội viên","Họ tên","Hạng","Đơn trong năm","Chi tiêu trong năm","Đơn còn thiếu","Tiền còn thiếu","Gần nhất"],
     rows:[["KH01","An","Bạc",2,1000000,100,200,null],["KH02","Bình","Bạc",3,1200000,120,180,null]],
-    totals:{3:5,4:2200000,5:220},sum_cols:[3,4,5],money_cols:[4],number_cols:[3,5],date_cols:[7],
+    totals:{3:5,4:2200000},sum_cols:[3,4],money_cols:[4,6],number_cols:[3,5],date_cols:[7],
   }}));
   await page.goto("/");
   await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
   await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
   const chart=page.locator(".report-chart");
   await expect(chart.locator("li")).toHaveText(["Bạc2.200.000 đ"]);
-  await chart.getByLabel("Chỉ tiêu").selectOption("5");
-  await expect(chart.locator("li")).toHaveText(["Bạc220"]);
+  await page.getByRole("button",{name:"Số đơn trong năm"}).click();
+  await expect(chart.locator("li")).toHaveText(["Bạc5"]);
+  await page.getByRole("button",{name:"Số hội viên"}).click();
+  await expect(chart.locator("li")).toHaveText(["Bạc2"]);
+  await expect(page.getByRole("button",{name:/Tất cả số liệu/})).toHaveCount(0);
   await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
   await page.getByLabel("Hạng hội viên").selectOption("2");
   await expect(chart).toBeHidden();
@@ -4597,6 +4607,7 @@ test("member chart groups filtered totals and switches measures", async ({page})
   await page.getByRole("button",{name:"Xem báo cáo"}).click();
   await request;
   await expect(chart).toBeVisible();
+  await expect(chart.locator("li")).toHaveText(["Bạc2"]);
 });
 
 test("product list combines category, publisher and stock and switches to a brand", async ({page})=>{
@@ -4649,6 +4660,10 @@ test("report chart orders periods, shows losses and switches to the full channel
   await page.getByLabel("Nhóm theo").selectOption("1");
   await expect(page.locator(".chart-ranking .negative")).toHaveCount(1);
   await expect(page.getByRole("button",{name:"Biểu đồ tỷ trọng"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Biểu đồ cột"}).click();
+  await expect(page.locator(".chart-columns .time-bar.negative")).toHaveCount(1);
+  await expect(page.locator(".chart-columns .chart-x")).toHaveText(["Tại quầy","Shop"]);
+  await page.getByRole("button",{name:"Biểu đồ thanh ngang"}).click();
   await page.getByRole("button",{name:"Ưu tiên thấp nhất"}).click();
   await expect(page.locator(".chart-ranking li").first()).toHaveText("Shop-20 đ");
   await page.locator(".report-summary").getByRole("button",{name:"Doanh thu sau hoàn"}).click();
@@ -4956,4 +4971,77 @@ test("customer directory requires permission and supports retry and paging", asy
   await expect(page.getByRole("button",{name:"Trang sau"})).toBeDisabled();
   await page.getByRole("button",{name:"Trang trước"}).click();
   await expect(page.getByText("Nguyễn Minh Anh")).toBeVisible();
+});
+
+test("report presets span every calendar bucket and keep a metric chosen from the full list",async({page})=>{
+  await mockManagerSession(page);
+  await page.clock.setFixedTime(new Date("2026-08-05T05:00:00Z"));
+  const item={key:"sales_time",title:"Bán hàng theo thời gian",period:true};
+  const queries:URLSearchParams[]=[];
+  await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Bán hàng",items:[item]}]}}));
+  await page.route("**/api/v1/reports/sales_time?*",route=>{
+    const q=new URL(route.request().url()).searchParams;
+    queries.push(q);
+    const period=q.get("period"),start=q.get("start_date")!,end=q.get("end_date")!;
+    const first=start==="1753-01-01"?"2023-01-01":start;
+    const dates=first===end?[end]:[first,end];
+    const rows=dates.map(date=>[date,2,100000,10000,90000,0,90000,30000,60000]);
+    return route.fulfill({json:{...dailySales,...item,start_date:start,end_date:end,period_value:period,
+      caption:start+" – "+end,
+      headers:["Ngày","SL đơn bán","Tổng tiền hàng","Giảm giá HĐ","Doanh số","Tiền hoàn","Doanh số sau hoàn theo kỳ","Thu tiền mặt","Thu chuyển khoản"],
+      rows,date_cols:[0],money_cols:[2,3,4,5,6,7,8],sum_cols:[1,2,3,4,5,6,7,8],number_cols:[1],
+      totals:Object.fromEntries(rows[0].slice(1).map((value,i)=>[i+1,Number(value)*rows.length]))}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  const hits=page.locator(".chart-time .time-hit");
+  await expect(hits).toHaveCount(5);
+  await page.getByRole("button",{name:/Tất cả số liệu/}).click();
+  const dialog=page.getByRole("dialog",{name:"Chọn số liệu"});
+  await expect(dialog.getByRole("heading",{name:"Số tiền"})).toBeVisible();
+  await expect(dialog.getByRole("heading",{name:"Số lượng"})).toBeVisible();
+  await dialog.getByRole("button",{name:/Giảm giá hóa đơn/}).click();
+  await expect(dialog).toBeHidden();
+  const chosen=page.locator(".report-summary .chosen");
+  await expect(chosen).toHaveText("Giảm giá hóa đơn20.000 đ");
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
+  const preset=page.getByLabel("Lọc nhanh");
+  await preset.selectOption("last_7_days");
+  await expect(hits).toHaveCount(7);
+  await expect(hits.first()).toHaveAccessibleName("30/07/2026 · 10.000 đ");
+  await expect(hits.last()).toHaveAccessibleName("05/08/2026 · 10.000 đ");
+  await hits.nth(3).focus();
+  await expect(page.locator(".chart-readout")).toHaveText("02/08/2026Không có dữ liệu");
+  await expect(page.locator(".chart-change")).toContainText("05/08/2026 so với 30/07/2026");
+  await preset.selectOption("last_month");
+  await expect(hits).toHaveCount(31);
+  await expect(hits.first()).toHaveAccessibleName("01/07/2026 · 10.000 đ");
+  await preset.selectOption("this_year");
+  await expect(hits).toHaveCount(8);
+  expect(queries.at(-1)?.get("period")).toBe("month");
+  await expect(hits.first()).toHaveAccessibleName("01/2026 · 10.000 đ");
+  await expect(hits.last()).toHaveAccessibleName("08/2026 · 10.000 đ");
+  await page.getByLabel("Tổng hợp").selectOption("year");
+  await expect(hits).toHaveCount(1);
+  await expect(hits.first()).toHaveAccessibleName("2026 · 20.000 đ");
+  await preset.selectOption("today");
+  await expect(hits.first()).toHaveAccessibleName("05/08/2026 · 10.000 đ");
+  expect(queries.at(-1)?.get("period")).toBe("day");
+  await preset.selectOption("all");
+  await expect(hits).toHaveCount(4);
+  await expect(hits.first()).toHaveAccessibleName("2023 · 10.000 đ");
+  await page.getByLabel("Từ ngày").fill("2025-12-30");
+  await page.getByLabel("Đến ngày").fill("2026-01-02");
+  await expect(hits).toHaveCount(0);
+  await page.getByRole("button",{name:"Xem báo cáo"}).click();
+  await expect(hits).toHaveCount(4);
+  await expect(hits.first()).toHaveAccessibleName("30/12/2025 · 10.000 đ");
+  await expect(hits.last()).toHaveAccessibleName("02/01/2026 · 10.000 đ");
+  await expect(chosen).toHaveText("Giảm giá hóa đơn20.000 đ");
+  await page.setViewportSize({width:320,height:690});
+  await page.getByRole("button",{name:/Tất cả số liệu/}).click();
+  expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await dialog.getByRole("button",{name:/Số đơn bán/}).click();
+  await expect(hits.last()).toHaveAccessibleName("02/01/2026 · 2");
 });

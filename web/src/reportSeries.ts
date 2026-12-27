@@ -1,6 +1,7 @@
 import type { ReportData } from "./ReportsPage";
+import { axisKeys, chartInterval, periodKey, periodLabel, periodNames } from "./reportPeriods";
 
-export type Point = {label: string; value: number};
+export type Point = {label: string; value: number; missing?:boolean};
 export const countRows = -1;
 // Column numbers follow backend/routes/reports.py. Only sum_cols are additive.
 // For inventory, counting rows also exposes products with zero units left.
@@ -16,7 +17,7 @@ const templates: Record<string,Template> = {
   channel_sales:{groups:[1,0], primary:7, cards:[7,2,6,9]},
   online_sales:{groups:[1,9,0], primary:5, cards:[5,2,6,7]},
   best_sellers:{groups:[1,0,2], primary:5, cards:[5,3,4,8]},
-  members:{groups:[2,0], primary:4, cards:[3,4,5,countRows], count:"Hội viên"},
+  members:{groups:[2,0], primary:4, cards:[countRows,3,4], count:"Số hội viên"},
   flash:{groups:[0,8,2,1], primary:7, cards:[7,3,5,6]},
   voucher:{groups:[0,2], primary:9, cards:[4,8,9,14]},
   online_cancellations:{groups:[1,0], primary:2, cards:[2,5,6,countRows], count:"Đơn đã hủy"},
@@ -41,17 +42,84 @@ export function chartTemplate(report: ReportData): Template {
   return templates[report.key] ?? {groups:[0], primary:report.sum_cols[0], cards:report.sum_cols.slice(0,4)};
 }
 
+// Short spreadsheet headings need context when shown on their own as buttons.
+const labels: Record<string, string> = {
+  "SL đơn bán":"Số đơn bán", "SL hóa đơn":"Số hóa đơn", "SL bán":"Số lượng bán",
+  "Tổng SL bán":"Số lượng bán hai kênh", "SL tại quầy":"Số lượng bán tại quầy", "SL Shop":"Số lượng bán trên Shop",
+  "SL hoàn tiền":"Số sản phẩm hoàn tiền", "SL đổi hàng":"Số sản phẩm đổi",
+  "SL hàng nguyên vẹn":"Số sản phẩm nguyên vẹn", "SL hàng hỏng":"Số sản phẩm hỏng",
+  "SL yêu cầu":"Số sản phẩm yêu cầu trả", "SL cần xử lý":"Số lượng cần xử lý", "SL bán ròng":"Số lượng bán ròng",
+  "Giảm giá HĐ":"Giảm giá hóa đơn", "Sau hoàn":"Doanh số sau hoàn", "Doanh số sau hoàn theo kỳ":"Doanh số sau hoàn",
+  "Sau giảm giá":"Doanh số sau giảm", "Đã giao":"Số đơn đã giao", "Đã hủy":"Số đơn đã hủy",
+  "Đơn trong năm":"Số đơn trong năm", "Lượt đặt":"Số đơn đã đặt", "Đề xuất nhập":"Số lượng cần nhập",
+  "Khả dụng":"Có thể bán", "Đang giữ":"Đang giữ cho Shop", "ĐVT":"Đơn vị tính", "Mã NV":"Mã nhân viên",
+  "Mã NCC":"Mã nhà cung cấp", "MAKM sản phẩm":"Mã khuyến mãi sản phẩm", "Mã KM":"Mã khuyến mãi",
+  "MAKM gắn với hàng":"Mã khuyến mãi", "Hạng":"Hạng hội viên", "Kênh":"Kênh bán",
+  "Tên hàng":"Tên sản phẩm", "Tên hàng hóa":"Tên sản phẩm", "Giao thành công":"Ngày giao hàng",
+  "Tạo yêu cầu":"Ngày tạo yêu cầu", "Thu trừ chi":"Chênh lệch thu chi",
+};
+
+const reportLabels: Record<string,Record<number,string>> = {
+  daily_sales:{1:"Giờ trong ngày"}, sales_detail:{1:"Ngày chứng từ"},
+  revenue:{1:"Số lượng bán"}, revenue_by_shift:{2:"Số lượng bán"},
+  counter_vnpay:{9:"Tiền chờ thanh toán",11:"Tiền có hóa đơn hợp lệ",12:"Tiền cần đối soát"},
+  actual_profit:{7:"Giá trị hàng hỏng"},
+  aging:{4:"Tồn từ 1 đến dưới 2 năm",5:"Tồn từ 2 năm",6:"Tồn chưa rõ tuổi"},
+  import_detail:{7:"Số lượng nhập",9:"Trị giá nhập"},
+  stock_card:{8:"Số lượng nhập",9:"Giá trị nhập",10:"Số lượng xuất",11:"Giá trị xuất"},
+  stock_movement:{
+    3:"Số lượng đầu kỳ",4:"Giá trị đầu kỳ",5:"Số lượng nhập",6:"Giá trị nhập",
+    7:"Số lượng xuất",8:"Giá trị xuất",9:"Số lượng cuối kỳ",10:"Giá trị cuối kỳ",
+  },
+};
+
 export function columnTitle(report:ReportData, column:number) {
   if (column===countRows) return chartTemplate(report).count || "Số dòng";
-  if (report.key==="daily_sales" && column===1) return "Giờ trong ngày";
+  const interval=chartInterval(report,column);
+  if (interval==="hour") return "Giờ trong ngày";
+  if (interval && (interval!=="day" || report.period)) return periodNames[interval];
+  const custom=reportLabels[report.key]?.[column];
+  if (custom) return custom;
   const parent = report.group_headers?.find(h=>h.start<=column && h.end>=column);
   const name = report.headers[column];
   return parent && report.headers.indexOf(name)!==report.headers.lastIndexOf(name)
-    ? parent.label+" · "+name : name;
+    ? parent.label+" · "+name : labels[name] ?? name;
 }
 
-export const isTime = (report:ReportData, column:number) =>
-  report.date_cols.includes(column) || (report.period && column===0);
+const explanations: Record<string,string> = {
+  "Doanh số":"Tiền hàng sau giảm giá, chưa trừ tiền hoàn.",
+  "Doanh thu":"Tiền bán hàng tại quầy sau giảm giá, chưa trừ tiền hoàn.",
+  "Doanh số sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",
+  "Doanh thu sau hoàn":"Tiền hàng trừ giảm giá và tiền hoàn trong kỳ.",
+  "Doanh số sau giảm":"Tiền hàng sau khi trừ giảm giá.",
+  "Thu tiền mặt":"Tiền mặt nhận từ khách sau khi trả lại tiền thừa, chưa trừ tiền hoàn.",
+  "Thu chuyển khoản":"Bao gồm cả VNPAY, chưa trừ tiền hoàn.",
+  "Lợi nhuận":"Doanh thu trừ tiền hoàn, giá vốn đã điều chỉnh và giá trị hàng hỏng.",
+  "Giá trị hàng hỏng":"Giá vốn của hàng trả bị hỏng.",
+  "Chênh lệch thu chi":"Tiền thu tại quầy trừ chi nhập hàng và tiền hoàn tại quầy.",
+  "Số lượng bán hai kênh":"Cộng hàng bán tại quầy và hàng Shop đã giao, chưa trừ hàng trả.",
+  "Số hội viên":"Mỗi mã hội viên được tính một lần, kể cả khi mua ở cả hai kênh.",
+  "Chi tiêu trong năm":"Cộng tiền mua tại quầy và trên Shop từ đầu năm, trừ tiền hoàn và phí giao hàng.",
+  "Số mặt hàng":"Đếm số mặt hàng, kể cả mặt hàng đã hết.",
+  "Có thể bán":"Tồn thực tế trừ số lượng đang giữ cho đơn Shop.",
+  "Giá trị tồn":"Số lượng tồn thực tế nhân với giá nhập hiện tại.",
+  "Số lượng cần nhập":"Phần còn thiếu để đạt mức tồn mục tiêu sau khi trừ lượng có thể bán.",
+  "Chi phí dự kiến":"Số lượng cần nhập nhân với giá nhập hiện tại của từng mặt hàng.",
+  "Giá trị đầu kỳ":"Ước tính theo giá nhập hiện tại.",
+  "Giá trị cuối kỳ":"Ước tính theo giá nhập hiện tại.",
+  "Chứng từ hợp lệ":"Gồm hóa đơn hợp lệ và phiếu đổi trả, loại trừ hóa đơn đã hủy.",
+  "Tiền cần đối soát":"Tiền VNPAY đã thu nhưng chưa có hóa đơn hợp lệ.",
+  "COD chờ đối soát":"Tiền thu hộ gồm cả phí giao hàng, chưa đối soát với đơn vị vận chuyển.",
+  "COD đã đối soát":"Tiền thu hộ gồm cả phí giao hàng, đã đối soát với đơn vị vận chuyển.",
+};
+
+export function metricExplanation(report:ReportData, column:number) {
+  if(report.key==="actual_profit" && column===8)
+    return "Doanh thu sau hoàn trừ giá vốn và giá trị hàng hỏng, chưa trừ chi phí vận hành.";
+  if(report.key==="voucher" && column===14)
+    return "Doanh số sau giảm của đơn đã giao trừ giá vốn, chưa trừ hỗ trợ phí giao hàng.";
+  return explanations[columnTitle(report,column)];
+}
 
 export function includedRows(report:ReportData) {
   if (["daily_sales","sales_detail"].includes(report.key))
@@ -64,18 +132,17 @@ const collator = new Intl.Collator("vi",{numeric:true});
 export function makeSeries(report:ReportData, rows:unknown[][], group:number, metric:number,
   format:(value:unknown, column:number, report:ReportData)=>string): Point[] {
   const totals=new Map<string,number>();
-  const byTime=isTime(report,group);
-  const hourly=report.key==="daily_sales" && group===1;
+  const interval=chartInterval(report,group);
   for(const row of rows) {
     const value=metric===countRows?1:row[metric];
     if(value==null || value==="" || !Number.isFinite(Number(value))) continue;
     let key=String(row[group]??"").trim();
-    if(hourly) key=key.match(/[T ](\d\d):/)?.[1]??key;
-    else if(byTime) key=key.slice(0,10);
+    if(interval) key=periodKey(key,interval);
     totals.set(key,(totals.get(key)??0)+Number(value));
   }
-  return [...totals].sort(([a,x],[b,y])=>byTime?collator.compare(a,b):y-x||collator.compare(a,b))
-    .map(([key,value])=>({
-      label:!key?"Chưa phân loại":hourly?key+":00":format(key,group,report),value,
-    }));
+  if(interval) return axisKeys(report,interval,[...totals.keys()].sort()).map(key=>({
+    label:periodLabel(key,interval), value:totals.get(key)??0, missing:!totals.has(key),
+  }));
+  return [...totals].sort(([a,x],[b,y])=>y-x||collator.compare(a,b))
+    .map(([key,value])=>({label:key?format(key,group,report):"Chưa phân loại",value}));
 }

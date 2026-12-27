@@ -11,6 +11,10 @@ Admin và Shop dùng React, TypeScript, Vite và lucide-react. Cả hai giao di�
 
 ## Địa chỉ giao hàng Shop
 
+Khi khách đăng nhập, trang **Thanh toán** chọn địa chỉ mặc định trong sổ hoặc địa chỉ đầu tiên nếu chưa đặt mặc định. Chọn **Chỉnh sửa** để cập nhật địa chỉ đang chọn hoặc **Thêm địa chỉ** để tạo mục mới. Bấm **Lưu địa chỉ** để ghi vào sổ và tính lại phí. Bấm **Hủy** để quay về địa chỉ đã chọn. Trong lúc chỉnh sửa hoặc chưa có địa chỉ hợp lệ, khách chưa thể đặt hàng.
+
+Email nhận thông báo lấy từ tài khoản. Lời nhắn chỉ áp dụng cho đơn đang đặt. Khách vãng lai điền thông tin giao hàng trực tiếp cho từng đơn.
+
 Shop lấy dữ liệu từ [danh mục hai cấp](../docs/GHN_SETUP.md). Cả sổ địa chỉ và trang thanh toán đều dùng quy trình sau.
 
 1. Lấy tỉnh/thành qua `GET /api/v1/storefront/shipping/ghn/provinces`. Dùng giá trị `_id` của tỉnh làm `province_id`.

@@ -491,7 +491,7 @@ test("cart and COD checkout work as separate pages",async({page})=>{
 });
 
 test("customer login reloads the account cart and can manage addresses",async({page})=>{
-  await mockApi(page);await page.goto("/account");
+  const state=await mockApi(page);await page.goto("/account");
   await page.getByLabel("Email").fill("an@example.test");
   await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
   await page.locator(".auth-card form.shop-form .shop-button").click();
@@ -512,8 +512,42 @@ test("customer login reloads the account cart and can manage addresses",async({p
   await expect(message).toHaveValue("");
   await message.fill("Giao giờ hành chính");
   await page.locator(".checkout-address").filter({hasText:"88 Lê Lợi"}).click();
-  await expect(page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà")).toHaveValue("88 Lê Lợi");
+  const street=page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà");
+  const edit=page.getByRole("button",{name:"Chỉnh sửa",exact:true});
+  const order=page.getByRole("button",{name:"Đặt hàng",exact:true});
+  await expect(street).toHaveCount(0);
+  await expect(page.locator(".checkout-address.selected")).toContainText("88 Lê Lợi");
+  await expect(order).toBeEnabled();
+  await edit.click();
+  await expect(street).toHaveValue("88 Lê Lợi");
+  await street.fill("Địa chỉ chưa lưu");
+  await expect(order).toBeDisabled();
+  await page.getByRole("button",{name:"Hủy",exact:true}).click();
+  await expect(page.locator(".checkout-address.selected")).toContainText("88 Lê Lợi");
+  await edit.click();
+  await expect(street).toHaveValue("88 Lê Lợi");
+  await page.getByLabel("Tên người nhận").fill("Nguyễn Bình");
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption("1000101");
+  await street.fill("99 Lê Lợi");
+  await page.route("**/storefront/addresses/2",r=>r.fulfill({status:409,json:{detail:"Địa chỉ đã có trong sổ."}}),{times:1});
+  const save=page.getByRole("button",{name:"Lưu địa chỉ"});
+  await save.click();
+  await expect(page.locator(".address-editor")).toContainText("Địa chỉ đã có trong sổ.");
+  await expect(street).toHaveValue("99 Lê Lợi");
+  await expect(order).toBeDisabled();
+  await street.fill("100 Lê Lợi");
+  const quote=page.waitForRequest(r=>r.url().endsWith("/ghn/quote")&&r.postDataJSON().address_detail==="100 Lê Lợi");
+  await save.click();
+  await expect(street).toHaveCount(0);
+  await expect(page.locator(".checkout-address.selected")).toContainText("100 Lê Lợi, Phường Hải Châu");
+  expect((await quote).postDataJSON()).toMatchObject({ward_id:1000101,province_id:1000017});
+  expect(state.getAddresses()).toHaveLength(2);
+  expect(state.getAddresses()[1]).toMatchObject({address_id:2,full_name:"Nguyễn Bình",address_detail:"100 Lê Lợi"});
   await expect(message).toHaveValue("Giao giờ hành chính");
+  expect(state.getCheckout()).toBeNull();
+  await order.click();
+  await expect.poll(()=>state.getCheckout()).toMatchObject({receiver_name:"Nguyễn Bình",receiver_email:"an@example.test",
+    address_detail:"100 Lê Lợi",ward_id:1000101,save_address:false,note:"Giao giờ hành chính"});
 });
 
 test("an address from another GHN environment requires confirmation",async({page})=>{
@@ -1286,8 +1320,8 @@ test("checkout uses saved GHN IDs even with duplicate names and blocks obsolete 
   await expect(page.getByText("Giỏ hàng của tài khoản đã được tải.")).toBeVisible();
   await page.goto("/checkout");
   const ward=page.getByLabel("Phường / Xã / Đặc khu");
-  await expect(page.getByLabel("Tỉnh / Thành phố")).toHaveValue("1000017");
-  await expect(ward).toHaveValue("1000101");
+  await expect(page.locator(".checkout-address.selected")).toContainText(address.address_detail);
+  await expect(ward).toHaveCount(0);
   const fee=page.locator(".checkout-delivery-title.quoted");
   await expect(fee).toBeVisible();
   await page.route("**/shipping/ghn/wards?province_id=1000017",route=>
@@ -1295,12 +1329,16 @@ test("checkout uses saved GHN IDs even with duplicate names and blocks obsolete 
       {_id:1000101,name:"Phường Hải Châu"},{_id:1000102,name:"Phường Hải Châu"},
     ]}}));
   await page.reload();
-  await expect(ward).toHaveValue("1000101");
   await expect(fee).toBeVisible();
+  await page.getByRole("button",{name:"Chỉnh sửa",exact:true}).click();
+  await expect(page.getByLabel("Tỉnh / Thành phố")).toHaveValue("1000017");
+  await expect(ward).toHaveValue("1000101");
   await page.route("**/shipping/ghn/wards?province_id=1000017",route=>
     route.fulfill({json:{province_id:1000017,wards:[{_id:1000102,name:"Phường Hải Châu"}]}}));
   await page.reload();
   await expect(page.getByText(/Địa chỉ đã lưu chưa khớp danh mục GHN/)).toBeVisible();
+  await expect(ward).toHaveCount(0);
+  await page.getByRole("button",{name:"Chỉnh sửa",exact:true}).click();
   await expect(ward).toHaveValue("");
   await expect(fee).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Đặt hàng"})).toBeDisabled();
@@ -1890,7 +1928,17 @@ test("a slow account lookup cannot flash guest checkout or overwrite the recipie
   await expect(page.locator(".checkout-guest-note")).toHaveCount(0);
   await expect(page.getByText("Giỏ hàng chưa có sản phẩm")).toHaveCount(0);
   release();
-  await expect(page.getByLabel("Họ và tên người nhận")).toHaveValue("Nguyễn An");
+  await expect(page.getByText(/Bạn chưa có địa chỉ nhận hàng/)).toBeVisible();
+  await expect(page.locator(".checkout-recipient-panel input")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Đặt hàng"})).toBeDisabled();
+  await page.getByRole("button",{name:"Thêm địa chỉ"}).click();
+  await expect(page.getByLabel("Tên người nhận")).toHaveValue("Nguyễn An");
+  await page.getByLabel("Tỉnh / Thành phố").selectOption("1000017");
+  await page.getByLabel("Phường / Xã / Đặc khu").selectOption("1000101");
+  await page.getByLabel("Số nhà, tên đường, thôn/ấp hoặc tòa nhà").fill("14 Trần Phú");
+  await page.getByRole("button",{name:"Lưu địa chỉ"}).click();
+  await expect(page.locator(".checkout-address.selected")).toContainText("14 Trần Phú");
+  await expect(page.locator(".address-editor")).toHaveCount(0);
   await expect(page.locator(".checkout-guest-note")).toHaveCount(0);
 });
 
