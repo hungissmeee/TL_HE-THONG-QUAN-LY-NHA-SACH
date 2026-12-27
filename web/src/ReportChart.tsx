@@ -10,7 +10,14 @@ type Format = (value:unknown, column:number, report:ReportData)=>string;
 type Plot = {points:Point[]; pretty:(n:number)=>string};
 type Mode = "bars" | "line" | "columns" | "ring";
 export type ChartSelection = { metric?:number; group?:number; mode?:Mode; limit?:number; bottom?:boolean };
-const colors=["#147b72","#d5942f","#456aaa","#a65684","#648947","#8a93a2"];
+const defaultGroupLimit=20;
+const colors=[
+  "#147b72","#d5942f","#456aaa","#a65684","#648947",
+  "#ce5443","#7553a6","#2399b9","#9a633f","#cf659a",
+  "#315683","#61b49e","#a93754","#a5a436","#655181",
+  "#ed8749","#357041","#8681d6","#963c24","#519acb",
+];
+const otherColor="#8a93a2";
 const percent=(v:number)=>v.toLocaleString("vi-VN",{maximumFractionDigits:1})+"%";
 const compact=new Intl.NumberFormat("vi-VN",{notation:"compact",maximumFractionDigits:1});
 
@@ -32,22 +39,31 @@ function Ranking({points,pretty}:Plot) {
 // Keep the total denominator when the legend is shortened.
 function Breakdown({points,pretty}:Plot) {
   const total=points.reduce((sum,p)=>sum+p.value,0);
-  const slices=points.length<=6?points:[...points.slice(0,5),{
-    label:"Còn lại ("+(points.length-5)+")",value:points.slice(5).reduce((sum,p)=>sum+p.value,0),
-  }];
+  const slices=points.slice(0,defaultGroupLimit).map((p,i)=>({...p,color:colors[i]}));
+  const remaining=points.length-slices.length;
+  const leading=remaining ? {
+    label:defaultGroupLimit+" mục đầu",value:slices.reduce((sum,p)=>sum+p.value,0),
+  } : slices[0];
+  if(remaining) slices.push({
+    label:"Còn lại ("+remaining+")",color:otherColor,
+    value:total-leading.value,
+  });
+  const ranked=slices.length>6;
   let start=0;
-  const stops=slices.map(({value},i)=>{
+  const stops=slices.map(({value,color})=>{
     const from=start;
     start+=value/total*100;
-    return colors[i]+" "+from+"% "+start+"%";
+    return color+" "+from+"% "+start+"%";
   });
-  return <div className="chart-breakdown">
+  return <div className={ranked?"chart-breakdown chart-breakdown-ranked":"chart-breakdown"}>
     <div className="chart-ring" aria-hidden="true" style={{background:"conic-gradient("+stops.join(",")+")"}}>
-      <div><b>{percent(slices[0].value/total*100)}</b><span>{slices[0].label}</span></div>
+      <div><b>{percent(leading.value/total*100)}</b><span>{leading.label}</span></div>
     </div>
     <div className="chart-key">
-      {slices.map(({label,value},i)=><div key={i}>
-        <i style={{background:colors[i]}}/><span>{label}</span><b>{percent(value/total*100)}</b>
+      {slices.map(({label,value,color},i)=><div key={i}>
+        <i style={{background:color}} aria-hidden="true"/>
+        <span>{ranked && i<defaultGroupLimit && <strong>{i+1}. </strong>}{label}</span>
+        <b>{percent(value/total*100)}</b>
         <small>{pretty(value)}</small>
       </div>)}
     </div>
@@ -174,7 +190,7 @@ export function ReportChart({report,format,table,onChart,selection,onSelect}:{
   const style = byTime ? (mode==="columns" || (!mode && (interval==="hour" || observed.length===1)) ? "columns" : "line")
     : canRing && (mode==="ring" || (!mode && preferRing)) ? "ring"
     : canColumns && mode==="columns" ? "columns" : "bars";
-  const length=limit ?? 10;
+  const length=limit ?? defaultGroupLimit;
   const points=byTime || style!=="bars" ? data : bottom ? data.slice(-length).reverse() : data.slice(0,length);
   const choose=(column:number)=>{
     onSelect({...selection,metric:column});

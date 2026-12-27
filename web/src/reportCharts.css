@@ -123,6 +123,14 @@
 .chart-key i {height:10px;border-radius:3px}
 .chart-key span,.chart-key small {overflow-wrap:anywhere}
 .chart-key small {grid-column:2/-1;color:var(--muted);font-size:12px}
+.chart-breakdown-ranked {align-items:flex-start;gap:18px;container-type:inline-size}
+@container (min-width:32rem) {
+  .chart-breakdown-ranked .chart-ring {position:sticky;top:calc(var(--header-height,0px) + 16px)}
+}
+.chart-breakdown-ranked .chart-key {flex-basis:270px;max-width:none;gap:0}
+.chart-breakdown-ranked .chart-key>div {padding:8px 0;line-height:1.4}
+.chart-breakdown-ranked .chart-key>div+div {border-top:1px solid var(--border)}
+.chart-breakdown-ranked .chart-key strong {color:var(--muted);font-weight:600}
 .chart-time {padding-top:2px}
 .chart-readout {display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;flex-wrap:wrap}
 .chart-readout b {font-size:17px;color:#13695f}

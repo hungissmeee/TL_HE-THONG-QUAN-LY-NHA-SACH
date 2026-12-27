@@ -5045,3 +5045,51 @@ test("report presets span every calendar bucket and keep a metric chosen from th
   await dialog.getByRole("button",{name:/Số đơn bán/}).click();
   await expect(hits.last()).toHaveAccessibleName("02/01/2026 · 2");
 });
+
+test("inventory charts show the top 20 and calculate the remainder from all filtered products",async({page})=>{
+  await mockManagerSession(page);
+  const item={key:"stock_movement",title:"Báo cáo nhập xuất tồn",search:true};
+  await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Kho",items:[item]}]}}));
+  await page.route("**/api/v1/reports/stock_movement?*",route=>{
+    const count=Number(new URL(route.request().url()).searchParams.get("keyword"))||25;
+    const rows=Array.from({length:count},(_,i)=>[
+      "SP"+(i+1),"Sản phẩm "+(i+1),"Cuốn",0,0,i+1,0,0,0,i+1,0,
+    ]);
+    const total=count*(count+1)/2;
+    return route.fulfill({json:{...dailySales,...item,
+      headers:["Mã hàng","Tên hàng","ĐVT","Số lượng","Giá trị*","Số lượng","Giá trị","Số lượng","Giá trị","Số lượng","Giá trị*"],
+      rows,totals:{3:0,4:0,5:total,6:0,7:0,8:0,9:total,10:0},sum_cols:[3,4,5,6,7,8,9,10],
+      date_cols:[],number_cols:[3,5,7,9],money_cols:[4,6,8,10],
+    }});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
+  await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  const bars=page.locator(".chart-ranking li");
+  await expect(bars).toHaveCount(20);
+  await expect(bars.first()).toHaveText("Sản phẩm 2525");
+  await expect(bars.last()).toHaveText("Sản phẩm 66");
+  await page.getByRole("button",{name:"Biểu đồ tỷ trọng"}).click();
+  const legend=page.locator(".chart-main .chart-key > div");
+  await expect(legend).toHaveCount(21);
+  await expect(legend.first()).toHaveText("1. Sản phẩm 257,7%25");
+  await expect(legend.nth(19)).toHaveText("20. Sản phẩm 61,8%6");
+  await expect(legend.last()).toHaveText("Còn lại (5)4,6%15");
+  await expect(page.locator(".chart-ring b")).toHaveText("95,4%");
+  const colors=await legend.locator("i").evaluateAll(icons=>icons.map(i=>getComputedStyle(i).backgroundColor));
+  expect(new Set(colors).size).toBe(21);
+  await expect(page.locator(".chart-ring")).toHaveCSS("background-image",/conic-gradient/);
+  await page.setViewportSize({width:375,height:810});
+  await expect(legend.last()).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.getByRole("button",{name:"Bộ lọc",exact:true}).click();
+  for(const count of [21,20,8]){
+    await page.getByLabel("Từ khóa").fill(String(count));
+    await page.getByRole("button",{name:"Xem báo cáo"}).click();
+    await expect(legend).toHaveCount(count);
+    await expect(legend.last().locator("span")).toHaveText(count===21?"Còn lại (1)":count+". Sản phẩm 1");
+  }
+  await page.getByRole("button",{name:"Biểu đồ thanh ngang"}).click();
+  await page.getByRole("combobox",{name:"Hiển thị"}).selectOption("5");
+  await expect(bars).toHaveCount(5);
+});

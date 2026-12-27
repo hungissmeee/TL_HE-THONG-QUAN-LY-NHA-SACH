@@ -15,7 +15,9 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 | Hàng nào cần bổ sung? | **Tồn kho hiện tại** đếm số mặt hàng theo tình trạng, kể cả hàng hết tồn. Chọn **Bộ lọc → Tình trạng kho** rồi mở **Bảng chi tiết** để xem mã hàng. |
 | Kênh nào đóng góp nhiều nhất? | Dùng **Tỷ trọng** để xem phần trăm, **Cột** hoặc **Thanh ngang** để so sánh giá trị. Khi có số âm hoặc tổng bằng 0, biểu đồ tỷ trọng sẽ ẩn. |
 
-**Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc. Biểu đồ xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
+**Tỷ trọng** hiển thị riêng 20 nhóm lớn nhất. Nếu có hơn 20 nhóm, giữa vòng tròn hiển thị tỷ lệ cộng lại của 20 nhóm đầu. Các nhóm từ thứ 21 được gộp vào **Còn lại**. Tỷ lệ và **Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc.
+
+**Thanh ngang** mặc định hiển thị 20 nhóm. Trong **Hiển thị**, bạn có thể chọn 5, 10, 20 hoặc 50 nhóm.
 
 ### Khoảng thời gian trên biểu đồ
 
