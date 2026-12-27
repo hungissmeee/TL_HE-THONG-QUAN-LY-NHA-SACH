@@ -18,6 +18,8 @@ Backend đọc biến `BOOKSTORE_*` từ file `.env` tại thư mục gốc. Kh�
 
 Tài khoản Shop mới phải xác minh email trước khi đăng nhập. Token xác minh và đặt lại mật khẩu chỉ lưu SHA-256 trong `BOOKHUB_CUSTOMER_AUTH_TOKEN`, hết hạn sau 30 phút và chỉ sử dụng một lần. SMTP sử dụng `BOOKSTORE_SMTP_HOST`, `BOOKSTORE_SMTP_PORT`, `BOOKSTORE_SMTP_USER`, `BOOKSTORE_SMTP_PASSWORD`, `BOOKSTORE_SMTP_FROM` và một trong `BOOKSTORE_SMTP_STARTTLS` hoặc `BOOKSTORE_SMTP_SSL`.
 
+Khi đăng ký bằng email đã lưu tại quầy, `sp_DangKyKhachHang` lưu tên, điện thoại và mật khẩu đã băm cùng yêu cầu xác minh. `sp_XacThucEmailKhachHang` chỉ cập nhật hồ sơ tại quầy sau khi xác minh thành công và xóa các giá trị chờ. Gửi lại sẽ thay liên kết cũ. Mã khách trên hóa đơn, đơn online, phiên đăng nhập và thẻ hội viên là cùng một `MAKH`. Xem [hướng dẫn gộp dữ liệu cũ](../docs/COUNTER.md#nâng-cấp) trước khi triển khai API mới.
+
 ## API hiện có
 
 | Method | Endpoint | Mục đích |

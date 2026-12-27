@@ -69,6 +69,13 @@ class CustomerAdminTests(unittest.TestCase):
         self.assertEqual(self.client.get(path+"?channel=other").status_code,422)
         self.assertEqual(self.client.get(URL+"/"+"a"*21+"/purchases").status_code,422)
 
+    def test_customer_merge_uses_the_same_objects_as_a_fresh_install(self):
+        from scripts.export_customer_merge import upgrade_sql
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual((root / "BookHub-GopKhachHang.sql").read_text(encoding="utf-8-sig"), upgrade_sql())
+        for filename in ("script.sql", "sql_objects.sql"):
+            self.assertNotIn("MAKH_SHOP", (root / "database" / filename).read_text(encoding="utf-8-sig"))
+
     def test_upgrade_matches_fresh_install(self):
         path=Path(__file__).resolve().parents[1]/"BookHub-KhachHang.sql"
         self.assertEqual(path.read_text(encoding="utf-8-sig"),customers_sql())

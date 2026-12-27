@@ -209,7 +209,7 @@ class StorefrontRetryTests(unittest.TestCase):
                   patch.object(storefront, "ensure_email_delivery_configured"),
                   patch.object(storefront, "_send_customer_action_email") as send):
                 self.db.cursor.return_value.fetchone.return_value = (
-                    ("KH001", "HOAT_DONG", False, True) if action == "register" else ("KH001",)
+                    ("KH001",) if action == "password/forgot" else ("resent",)
                 )
                 for _ in range(6):
                     result = self.client.post("/api/v1/storefront/auth/" + action, json=payload)

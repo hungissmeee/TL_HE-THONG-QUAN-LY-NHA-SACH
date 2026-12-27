@@ -43,15 +43,15 @@ CREATE INDEX IX_CTPXK_SANPHAM ON dbo.CHI_TIET_PHIEU_XUAT(MASP,MAPXK);
 END;
 IF OBJECT_ID(N'dbo.PHIEU_XUAT',N'U') IS NULL OR OBJECT_ID(N'dbo.CHI_TIET_PHIEU_XUAT',N'U') IS NULL
     THROW 51817,N'Kiểm tra cấu trúc hai bảng phiếu xuất.',1;
+IF COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NOT NULL
+    THROW 51824,N'Bản đã có hội viên tại quầy cần chạy BookHub-GopKhachHang.sql.',1;
 IF COL_LENGTH('dbo.KHACH_HANG','TAO_TAI_QUAY') IS NULL
 BEGIN
     ALTER TABLE dbo.KHACH_HANG ADD
         TAO_TAI_QUAY BIT NOT NULL CONSTRAINT DF_KH_QUAY DEFAULT 0 WITH VALUES,
-        MAKH_SHOP VARCHAR(20) NULL CONSTRAINT FK_KH_SHOP REFERENCES dbo.KHACH_HANG(MAKH);
+        SDT_QUAY VARCHAR(15) NULL;
     EXEC(N'ALTER TABLE dbo.KHACH_HANG ADD CONSTRAINT CK_KH_QUAY CHECK
-        ((TAO_TAI_QUAY=0 AND MAKH_SHOP IS NULL) OR
-        (TAO_TAI_QUAY=1 AND MATKHAU_HASH IS NULL AND (EMAIL IS NOT NULL OR SDT IS NOT NULL)
-            AND (MAKH_SHOP IS NULL OR MAKH_SHOP<>MAKH)));');
+        (TAO_TAI_QUAY=0 OR EMAIL IS NOT NULL OR SDT IS NOT NULL);');
 END;
 IF COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL
     ALTER TABLE dbo.HOA_DON ADD MAKH VARCHAR(20) NULL CONSTRAINT FK_HD_KH REFERENCES dbo.KHACH_HANG(MAKH);
@@ -63,6 +63,24 @@ BEGIN
 END;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.HOA_DON') AND name='IX_HD_HOIVIEN')
     EXEC(N'CREATE INDEX IX_HD_HOIVIEN ON dbo.HOA_DON(MAKH,NGAYLAP) WHERE MAKH IS NOT NULL AND TRANGTHAI=1;');
+IF COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NULL
+    ALTER TABLE dbo.KHACH_HANG ADD SDT_QUAY VARCHAR(15) NULL;
+IF COL_LENGTH('dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN','MATKHAU_CHO') IS NULL
+    ALTER TABLE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN ADD HOTEN_CHO NVARCHAR(150) NULL,
+    SDT_CHO VARCHAR(15) NULL,
+    MATKHAU_CHO VARCHAR(255) NULL;
+IF OBJECT_ID('dbo.LICH_SU_GOP_KHACH','U') IS NULL
+BEGIN
+-- Chỉ phục vụ đối chiếu mã đã nghỉ và nhận diện lần đặt lại đơn cũ.
+CREATE TABLE dbo.LICH_SU_GOP_KHACH (
+    MA_CU VARCHAR(20) NOT NULL PRIMARY KEY,
+    MAKH VARCHAR(20) NOT NULL UNIQUE REFERENCES dbo.KHACH_HANG(MAKH),
+    NGAY_GOP DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME(),
+    CHECK (MA_CU<>MAKH)
+);
+END;
+EXEC(N'CREATE UNIQUE INDEX UX_KHACH_HANG_ACCOUNT_EMAIL ON dbo.KHACH_HANG(EMAIL)
+           WHERE EMAIL IS NOT NULL WITH (DROP_EXISTING=ON);');
 EXEC(N'CREATE OR ALTER VIEW dbo.vw_VnpayQuay
 AS
 SELECT MATT, THAM_CHIEU, PHUONG_THUC, TAI_KHOAN, MANV, MACA, MAKM, TYLEGIAM, SOTIEN,
@@ -117,15 +135,15 @@ WITH Ky AS (
     GROUP BY D.MAKH
     UNION ALL
     -- Mỗi hóa đơn hợp lệ tính một lần. Hàng đổi ngang không làm giảm chi tiêu.
-    SELECT COALESCE(P.MAKH_SHOP,H.MAKH),COUNT_BIG(*),DATEADD(HOUR,-7,MAX(H.NGAYLAP)),
+    SELECT H.MAKH,COUNT_BIG(*),DATEADD(HOUR,-7,MAX(H.NGAYLAP)),
            SUM(T.TIEN)
-    FROM dbo.vw_DanhSachHoaDon H JOIN dbo.KHACH_HANG P ON P.MAKH=H.MAKH
+    FROM dbo.vw_DanhSachHoaDon H
     CROSS JOIN Ky
     OUTER APPLY (SELECT SUM(D.TONG_TIEN_HOAN) AS HOAN FROM dbo.PHIEU_DOI_TRA D WHERE D.MAHD=H.MAHD) R
     CROSS APPLY (VALUES (CONVERT(decimal(28,2),H.TONG_THANH_TOAN)-CONVERT(decimal(28,2),COALESCE(R.HOAN,0)))) T(TIEN)
-    WHERE H.TRANGTHAI=1 AND T.TIEN>0 AND H.NGAYLAP>=DATEFROMPARTS(Ky.NAM,1,1)
+    WHERE H.MAKH IS NOT NULL AND H.TRANGTHAI=1 AND T.TIEN>0 AND H.NGAYLAP>=DATEFROMPARTS(Ky.NAM,1,1)
       AND H.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR,7,Ky.HIEN_TAI))
-    GROUP BY COALESCE(P.MAKH_SHOP,H.MAKH)
+    GROUP BY H.MAKH
 ), Mua AS (
     SELECT MAKH,SUM(SO_DON) AS SO_DON,MAX(LAN_CUOI) AS LAN_CUOI,SUM(CHI_TIEU) AS CHI_TIEU
     FROM TheoKenh GROUP BY MAKH
@@ -140,7 +158,7 @@ FROM dbo.KHACH_HANG K LEFT JOIN Mua M ON M.MAKH=K.MAKH CROSS JOIN Ky
 CROSS APPLY (VALUES (CASE WHEN M.SO_DON>=75 AND M.CHI_TIEU>=15000000 THEN 4
                           WHEN M.SO_DON>=15 AND M.CHI_TIEU>=3000000 THEN 3
                           WHEN M.SO_DON>=5 AND M.CHI_TIEU>=1000000 THEN 2 ELSE 1 END)) R(HANG)
-WHERE K.TRANGTHAI=''HOAT_DONG'' AND (K.MATKHAU_HASH IS NOT NULL OR (K.TAO_TAI_QUAY=1 AND K.MAKH_SHOP IS NULL));');
+WHERE K.TRANGTHAI=''HOAT_DONG'' AND (K.MATKHAU_HASH IS NOT NULL OR K.TAO_TAI_QUAY=1);');
 EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_TaoHoaDon
     @MANV VARCHAR(20) = NULL,
     @MACA INT = NULL,
@@ -252,7 +270,7 @@ BEGIN
 
         IF @MAKH IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM dbo.KHACH_HANG WITH (HOLDLOCK)
-            WHERE MAKH=@MAKH AND TRANGTHAI=''HOAT_DONG'' AND MAKH_SHOP IS NULL
+            WHERE MAKH=@MAKH AND TRANGTHAI=''HOAT_DONG''
               AND (MATKHAU_HASH IS NOT NULL OR TAO_TAI_QUAY=1))
             THROW 51136,N''Hồ sơ hội viên đã thay đổi. Hãy tra lại thông tin khách hàng.'',1;
 
@@ -425,51 +443,6 @@ BEGIN
         THROW;
     END CATCH
 END;');
-EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_XacThucEmailKhachHang
-    @TOKEN_HASH CHAR(64)
-AS
-BEGIN
-    SET NOCOUNT ON;
-    SET XACT_ABORT ON;
-    DECLARE @MAKH VARCHAR(20);
-
-    BEGIN TRY
-        BEGIN TRANSACTION;
-        SELECT @MAKH = MAKH
-        FROM dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN WITH (UPDLOCK, HOLDLOCK)
-        WHERE TOKEN_HASH = @TOKEN_HASH AND MUC_DICH = ''EMAIL_VERIFY''
-          AND NGAY_SU_DUNG IS NULL AND NGAY_HET_HAN > SYSUTCDATETIME();
-
-        IF @MAKH IS NULL
-            THROW 53658, N''Token xác minh không hợp lệ hoặc đã hết hạn.'', 1;
-
-        UPDATE dbo.KHACH_HANG
-        SET EMAIL_DA_XAC_THUC = 1,
-            YEU_CAU_XAC_THUC_EMAIL = 0,
-            NGAYCAPNHAT = SYSUTCDATETIME()
-        WHERE MAKH = @MAKH AND TRANGTHAI = ''HOAT_DONG'' AND MATKHAU_HASH IS NOT NULL;
-        IF @@ROWCOUNT <> 1
-            THROW 53659, N''Tài khoản khách hàng không còn hoạt động.'', 1;
-
-        -- Chỉ liên kết khi chủ email đã xác minh. Giữ nguyên mã khách trên chứng từ gốc.
-        UPDATE P SET MAKH_SHOP=@MAKH,NGAYCAPNHAT=SYSUTCDATETIME()
-        FROM dbo.KHACH_HANG P JOIN dbo.KHACH_HANG K ON K.EMAIL=P.EMAIL
-        WHERE K.MAKH=@MAKH AND K.EMAIL_DA_XAC_THUC=1 AND P.TAO_TAI_QUAY=1
-          AND P.MAKH_SHOP IS NULL AND P.TRANGTHAI=''HOAT_DONG'';
-
-        UPDATE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
-        SET NGAY_SU_DUNG = SYSUTCDATETIME()
-        WHERE TOKEN_HASH = @TOKEN_HASH AND NGAY_SU_DUNG IS NULL;
-        IF @@ROWCOUNT <> 1
-            THROW 53663, N''Token xác minh đã được sử dụng.'', 1;
-
-        COMMIT TRANSACTION;
-    END TRY
-    BEGIN CATCH
-        IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
-        THROW;
-    END CATCH
-END;');
 EXEC(N'CREATE OR ALTER FUNCTION dbo.fn_BienDongSauNhap (@NgayNhap DATETIME, @KiemTraDoiTra BIT)
 RETURNS TABLE
 AS RETURN (
@@ -579,6 +552,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
+    SET @Email=NULLIF(LOWER(LTRIM(RTRIM(@Email))),'''');
     IF @Email IS NULL AND @SDT IS NULL THROW 51811,N''Cần số điện thoại hoặc email.'',1;
     DECLARE @Ma VARCHAR(20), @Khoa INT, @QuocTe VARCHAR(15);
     IF LEN(@SDT)=10 AND LEFT(@SDT,1)=''0'' SET @QuocTe=''+84''+RIGHT(@SDT,9);
@@ -592,13 +566,10 @@ BEGIN
             IF @Khoa<0 THROW 51812,N''Đang tạo hồ sơ khác. Hãy thử lại.'',1;
         END;
         INSERT @Tim
-        SELECT DISTINCT COALESCE(K.MAKH_SHOP,K.MAKH)
+        SELECT K.MAKH
         FROM dbo.KHACH_HANG K WITH (HOLDLOCK)
         WHERE (K.TAO_TAI_QUAY=1 OR K.MATKHAU_HASH IS NOT NULL)
-          AND (K.EMAIL=@Email OR K.SDT=@SDT OR K.SDT=@QuocTe)
-          -- Trước khi xác minh, tiếp tục tích cho hồ sơ tại quầy cùng email.
-          AND NOT (K.YEU_CAU_XAC_THUC_EMAIL=1 AND EXISTS (
-              SELECT 1 FROM dbo.KHACH_HANG P WHERE P.TAO_TAI_QUAY=1 AND P.EMAIL=K.EMAIL AND P.MAKH_SHOP IS NULL));
+          AND (K.EMAIL=@Email OR K.SDT IN (@SDT,@QuocTe) OR K.SDT_QUAY IN (@SDT,@QuocTe));
         IF (SELECT COUNT(*) FROM @Tim)>1
             THROW 51813,N''Có nhiều hồ sơ phù hợp. Hãy tra riêng bằng email của khách.'',1;
         SELECT @Ma=MAKH FROM @Tim;
@@ -805,13 +776,131 @@ SELECT M.MASP, R.MANHOM, R.DAI_DIEN, R.NHAP_CUOI, R.DA_BAN, R.HANG, R.MOI, R.BAN
 FROM Members M JOIN Positions R ON R.DAI_DIEN=M.DAI_DIEN;');
 EXEC(N'GRANT SELECT ON dbo.vw_NhanShop TO rl_QuanLy;
 GRANT SELECT (MASP, XU_HUONG, PHO_BIEN, THU_TU_NHAP, THU_TU_BAN) ON dbo.vw_NhanShop TO rl_OnlineStoreApi;');
-EXEC(N'-- Chỉ hai thủ tục đọc được cấp quyền. Mỗi hồ sơ đã liên kết xuất hiện một lần.
+EXEC(N'-- Đăng ký và gửi lại cùng khóa hồ sơ với tạo tại quầy. Không cấp quyền UPDATE bảng khách.
+CREATE OR ALTER PROCEDURE dbo.sp_DangKyKhachHang
+    @Email NVARCHAR(254), @Token CHAR(64),
+    @HoTen NVARCHAR(150)=NULL, @SDT VARCHAR(15)=NULL, @MatKhau VARCHAR(255)=NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    SET @Email=LOWER(LTRIM(RTRIM(@Email)));
+    IF NULLIF(@Email,'''') IS NULL OR @Token IS NULL OR LEN(@Token)<>64
+        OR (@MatKhau IS NOT NULL AND (LEN(@MatKhau)=0 OR NULLIF(@HoTen,N'''') IS NULL OR NULLIF(@SDT,'''') IS NULL))
+        THROW 53665,N''Thông tin đăng ký không đầy đủ.'',1;
+    -- Tránh gửi liên kết xác minh cho địa chỉ khác do collation hoặc chuyển mã VARCHAR.
+    DECLARE @EmailLuu VARCHAR(254)=@Email;
+    IF @EmailLuu COLLATE Latin1_General_100_BIN2<>@Email
+    BEGIN
+        SELECT ''conflict'' AS KET_QUA;
+        RETURN;
+    END;
+    DECLARE @Ma VARCHAR(20), @Khoa INT, @TaiQuay BIT, @TaiKhoan BIT, @Cho BIT,
+            @TrangThai VARCHAR(20), @KetQua VARCHAR(10), @BayGio DATETIME2(3)=SYSUTCDATETIME();
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        EXEC @Khoa=sys.sp_getapplock @Resource=N''BookHub:NewCounterMember'',
+            @LockMode=''Exclusive'',@LockOwner=''Transaction'',@LockTimeout=10000;
+        IF @Khoa<0 THROW 51812,N''Đang tạo hồ sơ khác. Hãy thử lại.'',1;
+        SELECT @Ma=MAKH,@TaiQuay=TAO_TAI_QUAY,@TrangThai=TRANGTHAI,
+               @TaiKhoan=CASE WHEN MATKHAU_HASH IS NULL THEN 0 ELSE 1 END,@Cho=YEU_CAU_XAC_THUC_EMAIL
+        FROM dbo.KHACH_HANG WITH (UPDLOCK,HOLDLOCK) WHERE EMAIL=@EmailLuu
+          AND LOWER(EMAIL) COLLATE Latin1_General_100_BIN2=@Email;
+
+        IF @Ma IS NULL AND @MatKhau IS NULL SET @KetQua=''skip'';
+        ELSE IF @Ma IS NULL
+        BEGIN
+            SET @Ma=''KH''+LEFT(REPLACE(CONVERT(VARCHAR(36),NEWID()),''-'',''''),18);
+            INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,SDT,MATKHAU_HASH,YEU_CAU_XAC_THUC_EMAIL)
+                VALUES (@Ma,@HoTen,@Email,@SDT,@MatKhau,1);
+            EXEC dbo.sp_TaoTokenKhachHang @Ma,@Token,''EMAIL_VERIFY'',1800;
+            SET @KetQua=''created'';
+        END
+        ELSE IF @TrangThai<>''HOAT_DONG'' SET @KetQua=''inactive'';
+        ELSE IF @TaiKhoan=1 AND @Cho=1
+        BEGIN
+            EXEC dbo.sp_TaoTokenKhachHang @Ma,@Token,''EMAIL_VERIFY'',1800;
+            SET @KetQua=''resent'';
+        END
+        ELSE IF @TaiKhoan=1 SET @KetQua=''exists'';
+        ELSE IF @TaiQuay=0 SET @KetQua=''conflict'';
+        ELSE IF @MatKhau IS NULL
+        BEGIN
+            -- Gửi lại chỉ thay liên kết của một lần đăng ký đang chờ.
+            UPDATE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
+            SET TOKEN_HASH=@Token, NGAY_TAO=@BayGio, NGAY_HET_HAN=DATEADD(MINUTE,30,@BayGio)
+            WHERE MAKH=@Ma AND MUC_DICH=''EMAIL_VERIFY'' AND NGAY_SU_DUNG IS NULL AND MATKHAU_CHO IS NOT NULL;
+            SET @KetQua=CASE WHEN @@ROWCOUNT=1 THEN ''resent'' ELSE ''skip'' END;
+        END
+        ELSE
+        BEGIN
+            -- Chưa xác minh thì không thay tên, số điện thoại hoặc mật khẩu trên hồ sơ quầy.
+            DELETE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
+            WHERE MAKH=@Ma AND MUC_DICH=''EMAIL_VERIFY'' AND NGAY_SU_DUNG IS NULL;
+            INSERT dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
+                (MAKH,TOKEN_HASH,MUC_DICH,NGAY_TAO,NGAY_HET_HAN,HOTEN_CHO,SDT_CHO,MATKHAU_CHO)
+            VALUES (@Ma,@Token,''EMAIL_VERIFY'',@BayGio,DATEADD(MINUTE,30,@BayGio),@HoTen,@SDT,@MatKhau);
+            SET @KetQua=''created'';
+        END;
+        COMMIT TRANSACTION;
+        SELECT @KetQua AS KET_QUA;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;');
+EXEC(N'GRANT EXECUTE ON dbo.sp_DangKyKhachHang TO rl_OnlineStoreApi;
+GRANT SELECT (MAKH,MA_CU) ON dbo.LICH_SU_GOP_KHACH TO rl_OnlineStoreApi;');
+EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_XacThucEmailKhachHang
+    @TOKEN_HASH CHAR(64)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @Ma VARCHAR(20), @HoTen NVARCHAR(150), @SDT VARCHAR(15), @MatKhau VARCHAR(255);
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        -- Cùng thứ tự khóa với đăng ký và gửi lại. Kiểm tra lại token sau khi khóa hồ sơ.
+        SELECT @Ma=MAKH FROM dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
+        WHERE TOKEN_HASH=@TOKEN_HASH AND MUC_DICH=''EMAIL_VERIFY'';
+        IF NOT EXISTS (SELECT 1 FROM dbo.KHACH_HANG WITH (UPDLOCK,HOLDLOCK) WHERE MAKH=@Ma)
+            THROW 53658, N''Token xác minh không hợp lệ hoặc đã hết hạn.'', 1;
+
+        SELECT @HoTen=HOTEN_CHO,@SDT=SDT_CHO,@MatKhau=MATKHAU_CHO
+        FROM dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN WITH (UPDLOCK,HOLDLOCK)
+        WHERE MAKH=@Ma AND TOKEN_HASH=@TOKEN_HASH AND MUC_DICH=''EMAIL_VERIFY''
+          AND NGAY_SU_DUNG IS NULL AND NGAY_HET_HAN>SYSUTCDATETIME();
+        IF @@ROWCOUNT<>1 THROW 53658, N''Token xác minh không hợp lệ hoặc đã hết hạn.'', 1;
+
+        UPDATE dbo.KHACH_HANG
+        SET EMAIL_DA_XAC_THUC=1,YEU_CAU_XAC_THUC_EMAIL=0,NGAYCAPNHAT=SYSUTCDATETIME(),
+            MATKHAU_HASH=COALESCE(@MatKhau,MATKHAU_HASH), HOTEN=COALESCE(@HoTen,HOTEN),
+            SDT_QUAY=CASE WHEN @SDT IS NOT NULL AND SDT<>@SDT THEN SDT ELSE SDT_QUAY END,
+            SDT=COALESCE(@SDT,SDT)
+        WHERE MAKH=@Ma AND TRANGTHAI=''HOAT_DONG'' AND EMAIL_DA_XAC_THUC=0 AND
+            ((@MatKhau IS NULL AND MATKHAU_HASH IS NOT NULL AND YEU_CAU_XAC_THUC_EMAIL=1)
+             OR (@MatKhau IS NOT NULL AND TAO_TAI_QUAY=1 AND MATKHAU_HASH IS NULL));
+        IF @@ROWCOUNT<>1 THROW 53659, N''Tài khoản khách hàng không còn hoạt động.'', 1;
+
+        UPDATE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
+        SET NGAY_SU_DUNG=SYSUTCDATETIME(),HOTEN_CHO=NULL,SDT_CHO=NULL,MATKHAU_CHO=NULL
+        WHERE TOKEN_HASH=@TOKEN_HASH AND NGAY_SU_DUNG IS NULL;
+        IF @@ROWCOUNT<>1 THROW 53663,N''Token xác minh đã được sử dụng.'',1;
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;');
+EXEC(N'-- Chỉ hai thủ tục đọc được cấp quyền. Mỗi khách có một hồ sơ.
 CREATE OR ALTER VIEW dbo.vw_KhachHangQuanLy AS
 SELECT K.MAKH,K.HOTEN,K.SDT,K.EMAIL,K.TRANGTHAI,K.TAO_TAI_QUAY,
        V.HANG,V.SO_DON,V.CHI_TIEU,V.LAN_CUOI,V.MOC_DON,V.MOC_TIEN,
        COALESCE(V.NAM,YEAR(DATEADD(HOUR,7,SYSUTCDATETIME()))) AS NAM
-FROM dbo.KHACH_HANG K LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH
-WHERE K.MAKH_SHOP IS NULL;');
+FROM dbo.KHACH_HANG K LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH;');
 EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhachHang
     @TuKhoa NVARCHAR(254)=N'''', @Hang INT=0, @SapXep VARCHAR(10)=''recent'',
     @BoQua INT=0, @Lay INT=20
@@ -828,13 +917,13 @@ BEGIN
 
     SELECT K.*, COUNT_BIG(*) OVER() AS TONG
     FROM dbo.vw_KhachHangQuanLy K
-    WHERE (@Hang=0 OR K.HANG=@Hang) AND (@TuKhoa=N'''' OR EXISTS (
-        SELECT 1 FROM dbo.KHACH_HANG P
-        WHERE (P.MAKH=K.MAKH OR P.MAKH_SHOP=K.MAKH)
-          AND (CHARINDEX(@TuKhoa,P.HOTEN COLLATE Vietnamese_CI_AI)>0
-               OR CHARINDEX(@TuKhoa,P.MAKH)>0 OR CHARINDEX(@TuKhoa,P.EMAIL)>0
-               OR CHARINDEX(@TuKhoa,P.SDT)>0 OR CHARINDEX(@SDT,REPLACE(P.SDT,''+84'',''0''))>0)
-    ))
+    WHERE (@Hang=0 OR K.HANG=@Hang) AND (@TuKhoa=N''''
+        OR CHARINDEX(@TuKhoa,K.HOTEN COLLATE Vietnamese_CI_AI)>0
+        OR CHARINDEX(@TuKhoa,K.MAKH)>0 OR CHARINDEX(@TuKhoa,K.EMAIL)>0
+        OR CHARINDEX(@TuKhoa,K.SDT)>0 OR CHARINDEX(@SDT,REPLACE(K.SDT,''+84'',''0''))>0
+        OR EXISTS (SELECT 1 FROM dbo.KHACH_HANG P WHERE P.MAKH=K.MAKH
+                   AND CHARINDEX(@SDT,REPLACE(P.SDT_QUAY,''+84'',''0''))>0)
+        OR EXISTS (SELECT 1 FROM dbo.LICH_SU_GOP_KHACH L WHERE L.MAKH=K.MAKH AND CHARINDEX(@TuKhoa,L.MA_CU)>0))
     ORDER BY CASE WHEN @SapXep=''recent'' THEN K.LAN_CUOI END DESC,
              CASE WHEN @SapXep=''spend'' THEN K.CHI_TIEU END DESC,
              CASE WHEN @SapXep=''orders'' THEN K.SO_DON END DESC,
@@ -850,7 +939,8 @@ BEGIN
         THROW 51821,N''Bộ lọc lịch sử mua hàng không hợp lệ.'',1;
 
     DECLARE @Khach VARCHAR(20), @UTC datetime2(3)=SYSUTCDATETIME();
-    SELECT @Khach=COALESCE(MAKH_SHOP,MAKH) FROM dbo.KHACH_HANG WHERE MAKH=@MaKH;
+    SELECT @Khach=MAKH FROM dbo.LICH_SU_GOP_KHACH WHERE MA_CU=@MaKH;
+    SET @Khach=COALESCE(@Khach,@MaKH);
     DECLARE @DauNam DATE=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,@UTC)),1,1);
     SELECT * FROM dbo.vw_KhachHangQuanLy WHERE MAKH=@Khach;
     IF @@ROWCOUNT=0 RETURN;
@@ -881,12 +971,12 @@ BEGIN
                D.TONG_THANH_TOAN,D.TIEN_GIAM,0,T.HOAN,NULL,
                CASE WHEN D.TRANGTHAI=1 AND T.CON_LAI>0 AND D.NGAYLAP>=@DauNam
                         AND D.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR,7,@UTC)) THEN T.CON_LAI END
-        FROM dbo.vw_DanhSachHoaDon D JOIN dbo.KHACH_HANG K ON K.MAKH=D.MAKH
+        FROM dbo.vw_DanhSachHoaDon D
         OUTER APPLY (SELECT SUM(P.TONG_TIEN_HOAN) AS HOAN,COUNT(*) AS SO_PHIEU
                      FROM dbo.PHIEU_DOI_TRA P WHERE P.MAHD=D.MAHD) R
         CROSS APPLY (VALUES (COALESCE(R.HOAN,0),
             CONVERT(decimal(28,2),D.TONG_THANH_TOAN)-CONVERT(decimal(28,2),COALESCE(R.HOAN,0)))) T(HOAN,CON_LAI)
-        WHERE (K.MAKH=@Khach OR K.MAKH_SHOP=@Khach) AND @Kenh IN (''all'',''pos'')
+        WHERE D.MAKH=@Khach AND @Kenh IN (''all'',''pos'')
     ), Trang AS (
         SELECT *,COUNT_BIG(*) OVER() AS TONG
         FROM Mua WHERE @TinhHang=0 OR XET_HANG IS NOT NULL

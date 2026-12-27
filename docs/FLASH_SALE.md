@@ -2,7 +2,9 @@
 
 ## Cập nhật hệ thống
 
-**Từ PR #20**, sao lưu CSDL, chọn `CSDLQLNHASACH` trong SSMS rồi chạy [BookHub-KhachHang.sql](../BookHub-KhachHang.sql). Tệp này chỉ thêm đối tượng tra cứu và cấp quyền đọc qua thủ tục. Cập nhật API và Admin, đăng nhập lại và kiểm tra [trang Khách hàng](COUNTER.md#quản-lý-khách-hàng).
+**Từ PR #20 đến #22**, chạy [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql) theo [hướng dẫn chạy thử và gộp hồ sơ](COUNTER.md#nâng-cấp). Tệp giữ mã tại quầy và đã bao gồm trang Khách hàng.
+
+Nếu chưa nâng cấp lên PR #22, chạy thêm [BookHub-BoGioiHan.sql](../BookHub-BoGioiHan.sql) sau các tệp nâng cấp tương ứng và trước khi khởi động API mới.
 
 **Từ PR #18 hoặc #19** hoặc đã cập nhật riêng thứ tự nhãn, dừng API, sao lưu CSDL và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-XuatKhoVaHoiVien.sql](../BookHub-XuatKhoVaHoiVien.sql) trước khi triển khai API, Admin và Shop. Tệp bao gồm thứ tự nhãn, [phiếu xuất, hội viên tại quầy và trang Khách hàng](COUNTER.md). Các ngoại lệ đang dùng được giữ nguyên.
 

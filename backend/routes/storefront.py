@@ -539,64 +539,27 @@ def register_customer(
         ) from exc
 
     cursor = connection.cursor()
-    verification_token = None
-    existing_unverified_account = False
+    verification_token = secrets.token_urlsafe(32)
     try:
         cursor.execute("""
-            SELECT TOP (1)
-                MAKH, TRANGTHAI, EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL
-            FROM dbo.KHACH_HANG
-            WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL
-            ORDER BY MAKH;
-        """, email)
-        existing = cursor.fetchone()
-
-        if existing is not None:
-            customer_code = str(existing[0])
-            account_status = str(existing[1] or "").upper()
-            email_verified = bool(existing[2])
-            verification_required = bool(existing[3])
-
-            if account_status != "HOAT_DONG":
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "Email này đã thuộc về một tài khoản đang bị khóa hoặc ngừng hoạt động. "
-                        "Vui lòng liên hệ quản trị viên để được hỗ trợ."
-                    ),
-                )
-
-            if email_verified or not verification_required:
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "Email này đã có tài khoản và đã được xác minh. "
-                        "Hãy chuyển sang Đăng nhập; nếu quên mật khẩu, hãy chọn Quên mật khẩu."
-                    ),
-                )
-
-            # Re-registration for an unverified account only issues a fresh
-            # single-use link. It never creates a duplicate account or changes
-            # the password that was supplied on the first registration.
-            verification_token = _create_customer_auth_token(
-                cursor, customer_code, "EMAIL_VERIFY"
-            )
-            existing_unverified_account = True
-            connection.commit()
+            EXEC dbo.sp_DangKyKhachHang @Email=?, @Token=?, @HoTen=?, @SDT=?, @MatKhau=?;
+        """, email, _token_digest(verification_token), payload.full_name, payload.phone,
+            hash_password(payload.password))
+        result = cursor.fetchone()[0]
+        if result == "inactive":
+            raise HTTPException(409, "Email này đã thuộc về một tài khoản đang bị khóa hoặc ngừng hoạt động. "
+                                     "Vui lòng liên hệ quản trị viên để được hỗ trợ.")
+        if result == "exists":
+            raise HTTPException(409, "Email này đã có tài khoản và đã được xác minh. "
+                                     "Hãy chuyển sang Đăng nhập hoặc chọn Quên mật khẩu.")
+        if result == "conflict":
+            raise HTTPException(409, "Vui lòng liên hệ nhà sách để kiểm tra hồ sơ đã có email này.")
+        if result not in ("created", "resent"):
+            raise RuntimeError("Không xác định được trạng thái đăng ký.")
+        existing_unverified_account = result == "resent"
+        if existing_unverified_account:
             response.status_code = 200
-        else:
-            customer_code = "KH" + uuid.uuid4().hex[:18].upper()
-            cursor.execute("""
-                INSERT INTO dbo.VW_ONLINE_KHACH_HANG_TAO
-                    (MAKH, HOTEN, EMAIL, SDT, TRANGTHAI, MATKHAU_HASH,
-                     EMAIL_DA_XAC_THUC, YEU_CAU_XAC_THUC_EMAIL)
-                VALUES (?, ?, ?, ?, 'HOAT_DONG', ?, 0, 1);
-            """, customer_code, payload.full_name, email, payload.phone,
-                hash_password(payload.password))
-            verification_token = _create_customer_auth_token(
-                cursor, customer_code, "EMAIL_VERIFY"
-            )
-            connection.commit()
+        connection.commit()
     except HTTPException:
         connection.rollback()
         raise
@@ -639,13 +602,13 @@ def register_customer(
         )
     else:
         message = (
-            "Tài khoản đã được tạo thành công. "
+            "Đã tiếp nhận đăng ký. "
             + (
                 "Hệ thống đã gửi email xác minh. Hãy kiểm tra Inbox và Spam/Junk; "
                 "bạn cần xác minh email trước khi đăng nhập. Liên kết chỉ có hiệu lực 30 phút và dùng một lần."
                 if email_sent else
-                "Tuy nhiên, email xác minh chưa gửi được. Tài khoản chưa bị mất và bạn không cần đăng ký lại; "
-                "hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên."
+                "Tuy nhiên, email xác minh chưa gửi được. Bạn không cần đăng ký lại. "
+                "Hãy dùng nút Gửi lại email xác minh sau hoặc liên hệ quản trị viên."
             )
         )
 
@@ -758,28 +721,18 @@ def resend_customer_verification(
         raise HTTPException(status_code=503, detail="Dịch vụ email chưa được cấu hình.") from exc
 
     cursor = connection.cursor()
-    token = None
+    token = secrets.token_urlsafe(32)
     try:
-        cursor.execute("""
-            SELECT TOP (1) MAKH
-            FROM dbo.KHACH_HANG
-            WHERE EMAIL = ? AND MATKHAU_HASH IS NOT NULL
-              AND TRANGTHAI = 'HOAT_DONG'
-              AND YEU_CAU_XAC_THUC_EMAIL = 1 AND EMAIL_DA_XAC_THUC = 0;
-        """, email)
-        row = cursor.fetchone()
-        if row:
-            token = _create_customer_auth_token(cursor, str(row[0]), "EMAIL_VERIFY")
-            connection.commit()
-        else:
-            connection.rollback()
+        cursor.execute("EXEC dbo.sp_DangKyKhachHang @Email=?, @Token=?;", email, _token_digest(token))
+        should_send = cursor.fetchone()[0] == "resent"
+        connection.commit()
     except Exception as exc:
         connection.rollback()
         logger.exception("Không thể tạo lại token xác minh email")
         raise HTTPException(status_code=503, detail="Không thể xử lý yêu cầu gửi email lúc này.") from exc
     finally:
         cursor.close()
-    if token:
+    if should_send:
         try:
             _send_customer_action_email(email, "verify-email", token)
         except (EmailDeliveryConfigurationError, EmailDeliveryError):
@@ -1576,13 +1529,20 @@ def create_store_order(
         if not reservations.lock_stock(cursor):
             raise HTTPException(status_code=409, detail="Kho đang có giao dịch khác. Vui lòng thử lại.")
         reservations.expire_holds(cursor)
+        # A checkout started before the merge used the retired Shop code for its retry key.
+        previous_key = None
+        if customer_code:
+            cursor.execute("SELECT MA_CU FROM dbo.LICH_SU_GOP_KHACH WHERE MAKH = ?;", customer_code)
+            previous = cursor.fetchone()
+            if previous:
+                previous_key = hashlib.sha256(f"customer:{previous[0]}:{idempotency_key}".encode()).hexdigest()
         cursor.execute(f"""
             SELECT D.MADH, T.TONG_THANH_TOAN, D.TRANGTHAI_THANH_TOAN,
                    D.REQUEST_FINGERPRINT, D.TRANGTHAI
             FROM dbo.DON_HANG_ONLINE D WITH (UPDLOCK, HOLDLOCK)
             INNER JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH = D.MADH
-            WHERE D.IDEMPOTENCY_KEY = ? AND {_ORDER_OWNER};
-        """, scoped_idempotency, customer_code, guest_key)
+            WHERE D.IDEMPOTENCY_KEY IN (?, ?) AND {_ORDER_OWNER};
+        """, scoped_idempotency, previous_key, customer_code, guest_key)
         existing = cursor.fetchone()
         if existing:
             if str(existing[3]) != request_fingerprint:
