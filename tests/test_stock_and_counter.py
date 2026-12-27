@@ -75,3 +75,19 @@ class CounterAndStockTests(unittest.TestCase):
         self.assertNotIn("an@test.vn",result.text)
         self.c.execute.side_effect = RuntimeError("51813")
         self.assertEqual(self.client.post(url,json={"contact":"0912345678"}).status_code,409)
+
+    def test_counter_enrollment_requires_email_but_not_phone(self):
+        url = "/api/v1/invoices/member"
+        self.as_role("Thu ngân")
+        for extra in (None, " ", "invalid@domain"):
+            request = {"contact": "0912345678", "full_name": "An", "additional_contact": extra}
+            self.assertEqual(self.client.post(url, json=request).status_code, 422)
+        self.c.execute.assert_not_called()
+        self.c.fetchone.return_value = None
+        self.assertEqual(self.client.post(url, json={"contact": "0912345678"}).json(), {"member": None})
+        self.assertEqual(self.c.execute.call_args.args[1:], (None, "0912345678", None))
+        self.c.fetchone.return_value = ("KH01", "An", 1, 0, 0)
+        for extra in (None, " "):
+            request = {"contact": " An@test.vn ", "full_name": "An", "additional_contact": extra}
+            self.assertEqual(self.client.post(url, json=request).json()["member"]["code"], "KH01")
+            self.assertEqual(self.c.execute.call_args.args[1:], ("an@test.vn", None, "An"))

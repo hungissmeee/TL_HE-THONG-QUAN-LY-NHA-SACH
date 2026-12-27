@@ -2331,7 +2331,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             c.execute("REVERT; EXECUTE AS USER=N'ci_customer_manager'")
             ctx = AuthenticatedContext("session",{},db,{"user":{"username":"QL","role":"Quản lý"},
                                                         "permissions":["customers"]})
-            for word in ("CM-OLD", "CM-SHOP", "+84 925 678 123", "cm@example.test"):
+            self.assertEqual(search(CustomerSearch(keyword="+84 925 678 123"),Response(),ctx)["total"],0)
+            for word in ("CM-OLD", "CM-SHOP", "cm@example.test"):
                 result = search(CustomerSearch(keyword=word, tier=1),Response(),ctx)
                 self.assertEqual(result["total"],1)
                 self.assertEqual(result["items"][0]["code"],"CM-OLD")
@@ -2384,7 +2385,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 VALUES ('PX-API',N'Bút máy',N'Cây',200000,12,0,50000);
             """)
             item = {"product_code":"PX-API","quantity":1}
-            profile = invoices.MemberInput(contact="0912 555 999", full_name="Thủy")
+            profile = invoices.MemberInput(contact="thuy@shop.test", additional_contact="0912 555 999", full_name="Thủy")
             member = invoices.resolve_member(profile,context)
             sale = invoices.InvoiceCreate(items=[item], customer_code=member["code"], cash=500000)
             for _ in range(5):
@@ -2417,7 +2418,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP CONSTRAINT FK_GDTT_KH_QUAY,CK_GDTT_KH_QUAY;
                 ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP COLUMN MAKH_QUAY;
                 ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT CK_KH_QUAY,DF_KH_QUAY;
-                ALTER TABLE dbo.KHACH_HANG DROP COLUMN SDT_QUAY,TAO_TAI_QUAY;
+                DROP TRIGGER dbo.trg_KhachHang_EmailTaiQuay;
+                ALTER TABLE dbo.KHACH_HANG DROP COLUMN TAO_TAI_QUAY;
                 INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES ('UPG21',GETDATE(),10000,1);
             """)
             execute_file(db, "BookHub-XuatKhoVaHoiVien.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
@@ -2470,6 +2472,20 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
             db.rollback()
 
+    def test_counter_member_requires_email_only_on_creation(self):
+        for email in (None, " ", "invalid@domain"):
+            with self.assertRaisesRegex(pyodbc.Error, "51832"):
+                self.database.execute("EXEC dbo.sp_HoiVienTaiQuay ?, '0915555555', N'An'", email)
+        with self.assertRaisesRegex(pyodbc.Error, "51832"):
+            self.database.execute("""INSERT dbo.KHACH_HANG(MAKH,HOTEN,SDT,TAO_TAI_QUAY)
+                                     VALUES ('NO-EMAIL',N'An','0915555555',1)""")
+        self.assertIsNone(self.database.execute("EXEC dbo.sp_HoiVienTaiQuay NULL,'0915555555'").fetchone())
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            code = db.execute("EXEC dbo.sp_HoiVienTaiQuay ' An@counter.test ',NULL,N'An'").fetchval()
+            self.assertEqual(db.execute("EXEC dbo.sp_HoiVienTaiQuay 'an@counter.test'").fetchval(), code)
+            self.assertIsNone(db.execute("SELECT SDT FROM dbo.KHACH_HANG WHERE MAKH=?", code).fetchval())
+            db.rollback()
+
     def test_counter_member_credit_refunds_verification_and_vnpay(self):
         with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
             c = db.cursor()
@@ -2480,8 +2496,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             member = c.execute("EXEC dbo.sp_HoiVienTaiQuay 'quay@example.test','0912456123',N'An'").fetchone()
             self.assertEqual(tuple(member[2:]), (1,0,0))
             code = member[0]
-            def lookup():
-                return tuple(c.execute("EXEC dbo.sp_HoiVienTaiQuay NULL,'0912456123'").fetchone())
+            def lookup(phone="0912456123"):
+                return tuple(c.execute("EXEC dbo.sp_HoiVienTaiQuay NULL,?",phone).fetchone())
             def sell(method='TIEN_MAT'):
                 return c.execute("""EXEC dbo.sp_TaoHoaDon @MANV='admin', @MAKH=?, @PhuongThuc=?, @TIENKHACHDUA=400000,
                     @ChiTietJson=N'[{"product_code":"MEM-SP","quantity":2,"price":200000,"vat":0}]'""",code,method).fetchval()
@@ -2505,7 +2521,8 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(c.execute("EXEC dbo.sp_DangKyKhachHang 'quay@example.test',?", "d"*64).fetchval(), "resent")
             self.assertFalse(c.execute("SELECT COUNT(*) FROM dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN WHERE TOKEN_HASH=?","e"*64).fetchval())
             c.execute("EXEC dbo.sp_XacThucEmailKhachHang ?", "d"*64)
-            self.assertEqual(lookup(), (code,'An Shop',1,2,600000))
+            self.assertIsNone(c.execute("EXEC dbo.sp_HoiVienTaiQuay NULL,'0912456123'").fetchone())
+            self.assertEqual(lookup("0900000088"), (code,'An Shop',1,2,600000))
             self.assertEqual(c.execute(request, "f"*64).fetchval(), "exists")
             self.assertEqual(c.execute("SELECT COUNT(*) FROM dbo.KHACH_HANG WHERE EMAIL='quay@example.test'").fetchval(),1)
             self.assertEqual(tuple(c.execute("SELECT TAO_TAI_QUAY,MATKHAU_HASH,SDT FROM dbo.KHACH_HANG WHERE MAKH=?",code).fetchone()),
@@ -3748,7 +3765,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(session.status_code, 200, session.text)
             csrf = session.json()["csrf_token"]
             counter_code = self.database.cursor().execute(
-                "EXEC dbo.sp_HoiVienTaiQuay ?,?,?", registration["email"], "0912900033", "An"
+                "EXEC dbo.sp_HoiVienTaiQuay ?,NULL,?", registration["email"], "An"
             ).fetchval()
             customer_code = self._register_and_verify_customer(client, registration, csrf, counter_code=counter_code)
             csrf = self._current_storefront_csrf(client)

@@ -1,4 +1,5 @@
-﻿-- BookHub #20–22. Dừng API, sao lưu và chọn CSDLQLNHASACH trong cửa sổ SSMS mới.
+﻿-- BookHub #20–23. Dừng API, sao lưu và chọn CSDLQLNHASACH trong cửa sổ SSMS mới.
+-- Nếu đã gộp ở #23, chạy lại tệp này để bỏ số quầy phụ và yêu cầu email khi tạo mới.
 -- Đặt @ChiKiemTra=1 để chạy thử rồi hoàn tác. Mặc định 0 áp dụng thay đổi.
 IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
 IF DB_NAME()<>N'CSDLQLNHASACH' OR COL_LENGTH('dbo.KHACH_HANG','TAO_TAI_QUAY') IS NULL
@@ -15,8 +16,6 @@ BEGIN TRY
     CREATE TABLE #Gop (MaQuay VARCHAR(20) COLLATE DATABASE_DEFAULT, MaShop VARCHAR(20) COLLATE DATABASE_DEFAULT, DaXacMinh BIT);
     CREATE TABLE #Truoc (Ma VARCHAR(20) COLLATE DATABASE_DEFAULT PRIMARY KEY, SoDon BIGINT,
         Tien DECIMAL(38,2), Diem BIGINT, Hang INT, SoHoSo INT, HoaDon BIGINT, DonShop BIGINT);
-IF COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NULL
-    ALTER TABLE dbo.KHACH_HANG ADD SDT_QUAY VARCHAR(15) NULL;
 IF COL_LENGTH('dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN','MATKHAU_CHO') IS NULL
     ALTER TABLE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN ADD HOTEN_CHO NVARCHAR(150) NULL,
     SDT_CHO VARCHAR(15) NULL,
@@ -109,7 +108,7 @@ DELETE S FROM dbo.KHACH_HANG S JOIN #Gop G ON S.MAKH=G.MaShop;
 IF @@ROWCOUNT<>(SELECT COUNT(*) FROM #Gop) THROW 51829,N''Chưa gộp đủ hồ sơ.'',1;
 ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT FK_KH_SHOP,CK_KH_QUAY;
 UPDATE P SET HOTEN=T.HoTen, MATKHAU_HASH=T.MatKhau, EMAIL_DA_XAC_THUC=1, YEU_CAU_XAC_THUC_EMAIL=0,
-       SDT_QUAY=CASE WHEN P.SDT<>T.SDT THEN P.SDT END, SDT=COALESCE(T.SDT,P.SDT),
+       SDT=T.SDT,
        LAN_DANG_NHAP_CUOI=T.LanCuoi, NGAYCAPNHAT=SYSUTCDATETIME()
 FROM dbo.KHACH_HANG P JOIN @TaiKhoan T ON T.Ma=P.MAKH;
 ALTER TABLE dbo.KHACH_HANG DROP COLUMN MAKH_SHOP;
@@ -375,6 +374,15 @@ BEGIN
         THROW;
     END CATCH
 END;');
+EXEC(N'-- Chỉ áp dụng khi tạo, để các hồ sơ quầy cũ thiếu email vẫn dùng được.
+CREATE OR ALTER TRIGGER dbo.trg_KhachHang_EmailTaiQuay ON dbo.KHACH_HANG
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted WHERE TAO_TAI_QUAY=1 AND NULLIF(LTRIM(RTRIM(EMAIL)),'''') IS NULL)
+        THROW 51832,N''Cần email để tạo hồ sơ tại quầy.'',1;
+END;');
 EXEC(N'-- Chỉ tra khớp toàn bộ thông tin. Không cấp cho thu ngân quyền đọc danh sách khách hàng.
 CREATE OR ALTER PROCEDURE dbo.sp_HoiVienTaiQuay
     @Email VARCHAR(254)=NULL, @SDT VARCHAR(15)=NULL, @HoTen NVARCHAR(150)=NULL
@@ -383,6 +391,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
     SET @Email=NULLIF(LOWER(LTRIM(RTRIM(@Email))),'''');
+    SET @SDT=NULLIF(LTRIM(RTRIM(@SDT)),'''');
+    IF @HoTen IS NOT NULL AND (@Email IS NULL OR @Email NOT LIKE ''_%@_%._%'' OR @Email LIKE ''%@%@%'' OR @Email LIKE ''% %'')
+        THROW 51832,N''Cần email hợp lệ để tạo hồ sơ tại quầy.'',1;
     IF @Email IS NULL AND @SDT IS NULL THROW 51811,N''Cần số điện thoại hoặc email.'',1;
     DECLARE @Ma VARCHAR(20), @Khoa INT, @QuocTe VARCHAR(15);
     IF LEN(@SDT)=10 AND LEFT(@SDT,1)=''0'' SET @QuocTe=''+84''+RIGHT(@SDT,9);
@@ -399,7 +410,7 @@ BEGIN
         SELECT K.MAKH
         FROM dbo.KHACH_HANG K WITH (HOLDLOCK)
         WHERE (K.TAO_TAI_QUAY=1 OR K.MATKHAU_HASH IS NOT NULL)
-          AND (K.EMAIL=@Email OR K.SDT IN (@SDT,@QuocTe) OR K.SDT_QUAY IN (@SDT,@QuocTe));
+          AND (K.EMAIL=@Email OR K.SDT IN (@SDT,@QuocTe));
         IF (SELECT COUNT(*) FROM @Tim)>1
             THROW 51813,N''Có nhiều hồ sơ phù hợp. Hãy tra riêng bằng email của khách.'',1;
         SELECT @Ma=MAKH FROM @Tim;
@@ -524,8 +535,7 @@ BEGIN
         UPDATE dbo.KHACH_HANG
         SET EMAIL_DA_XAC_THUC=1,YEU_CAU_XAC_THUC_EMAIL=0,NGAYCAPNHAT=SYSUTCDATETIME(),
             MATKHAU_HASH=COALESCE(@MatKhau,MATKHAU_HASH), HOTEN=COALESCE(@HoTen,HOTEN),
-            SDT_QUAY=CASE WHEN @SDT IS NOT NULL AND SDT<>@SDT THEN SDT ELSE SDT_QUAY END,
-            SDT=COALESCE(@SDT,SDT)
+            SDT=CASE WHEN @MatKhau IS NOT NULL THEN @SDT ELSE SDT END
         WHERE MAKH=@Ma AND TRANGTHAI=''HOAT_DONG'' AND EMAIL_DA_XAC_THUC=0 AND
             ((@MatKhau IS NULL AND MATKHAU_HASH IS NOT NULL AND YEU_CAU_XAC_THUC_EMAIL=1)
              OR (@MatKhau IS NOT NULL AND TAO_TAI_QUAY=1 AND MATKHAU_HASH IS NULL));
@@ -568,8 +578,6 @@ BEGIN
         OR CHARINDEX(@TuKhoa,K.HOTEN COLLATE Vietnamese_CI_AI)>0
         OR CHARINDEX(@TuKhoa,K.MAKH)>0 OR CHARINDEX(@TuKhoa,K.EMAIL)>0
         OR CHARINDEX(@TuKhoa,K.SDT)>0 OR CHARINDEX(@SDT,REPLACE(K.SDT,''+84'',''0''))>0
-        OR EXISTS (SELECT 1 FROM dbo.KHACH_HANG P WHERE P.MAKH=K.MAKH
-                   AND CHARINDEX(@SDT,REPLACE(P.SDT_QUAY,''+84'',''0''))>0)
         OR EXISTS (SELECT 1 FROM dbo.LICH_SU_GOP_KHACH L WHERE L.MAKH=K.MAKH AND CHARINDEX(@TuKhoa,L.MA_CU)>0))
     ORDER BY CASE WHEN @SapXep=''recent'' THEN K.LAN_CUOI END DESC,
              CASE WHEN @SapXep=''spend'' THEN K.CHI_TIEU END DESC,
@@ -642,6 +650,13 @@ BEGIN
 END;');
 EXEC(N'GRANT EXECUTE ON dbo.sp_DanhSachKhachHang TO rl_QuanLy;
 GRANT EXECUTE ON dbo.sp_LichSuMuaHangKhach TO rl_QuanLy;');
+    -- Bản #23 đã chuyển giao dịch về cùng MAKH và lưu số Shop trong SDT.
+    -- Chỉ bỏ số phụ sau khi thay các thủ tục đọc, ghi cột cũ.
+    IF COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NOT NULL
+    BEGIN
+        EXEC(N'ALTER TABLE dbo.KHACH_HANG DROP COLUMN SDT_QUAY;');
+        PRINT N'Đã bỏ cột số điện thoại phụ. Số điện thoại chính và lịch sử mua hàng được giữ nguyên.';
+    END;
     IF (SELECT COUNT_BIG(*) FROM dbo.KHACH_HANG)+(SELECT COUNT_BIG(*) FROM #Gop)<>@Tong
         THROW 51830,N'Số hồ sơ sau gộp không khớp.',1;
     IF EXISTS (SELECT 1 FROM #Truoc T LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=T.Ma

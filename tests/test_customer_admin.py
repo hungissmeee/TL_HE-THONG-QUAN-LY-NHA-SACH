@@ -74,7 +74,9 @@ class CustomerAdminTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         self.assertEqual((root / "BookHub-GopKhachHang.sql").read_text(encoding="utf-8-sig"), upgrade_sql())
         for filename in ("script.sql", "sql_objects.sql"):
-            self.assertNotIn("MAKH_SHOP", (root / "database" / filename).read_text(encoding="utf-8-sig"))
+            sql = (root / "database" / filename).read_text(encoding="utf-8-sig")
+            self.assertNotIn("MAKH_SHOP", sql)
+            self.assertNotIn("SDT_QUAY", sql)
 
     def test_upgrade_matches_fresh_install(self):
         path=Path(__file__).resolve().parents[1]/"BookHub-KhachHang.sql"

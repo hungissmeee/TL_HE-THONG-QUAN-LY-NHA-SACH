@@ -15,7 +15,6 @@ IF DB_NAME() <> N'CSDLQLNHASACH'
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.CHI_TIET_VNPAY_QUAY') AND name='MATT')
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.GIAO_DICH_THANH_TOAN') AND name='THAM_CHIEU')
    OR OBJECT_ID(N'dbo.LICH_SU_GOP_KHACH', N'U') IS NULL
-   OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.KHACH_HANG') AND name='SDT_QUAY')
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN') AND name='MATKHAU_CHO')
    OR OBJECT_ID(N'dbo.NHAN_SAN_PHAM_SHOP', N'U') IS NULL
    OR OBJECT_ID(N'dbo.CHI_TIET_PHIEU_XUAT',N'U') IS NULL
@@ -875,6 +874,16 @@ GRANT SELECT ON dbo.vw_HoiVien TO rl_OnlineStoreApi;
 GO
 
 -- BEGIN POS_MEMBER
+-- Chỉ áp dụng khi tạo, để các hồ sơ quầy cũ thiếu email vẫn dùng được.
+CREATE OR ALTER TRIGGER dbo.trg_KhachHang_EmailTaiQuay ON dbo.KHACH_HANG
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted WHERE TAO_TAI_QUAY=1 AND NULLIF(LTRIM(RTRIM(EMAIL)),'') IS NULL)
+        THROW 51832,N'Cần email để tạo hồ sơ tại quầy.',1;
+END;
+GO
 -- Chỉ tra khớp toàn bộ thông tin. Không cấp cho thu ngân quyền đọc danh sách khách hàng.
 CREATE OR ALTER PROCEDURE dbo.sp_HoiVienTaiQuay
     @Email VARCHAR(254)=NULL, @SDT VARCHAR(15)=NULL, @HoTen NVARCHAR(150)=NULL
@@ -883,6 +892,9 @@ BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
     SET @Email=NULLIF(LOWER(LTRIM(RTRIM(@Email))),'');
+    SET @SDT=NULLIF(LTRIM(RTRIM(@SDT)),'');
+    IF @HoTen IS NOT NULL AND (@Email IS NULL OR @Email NOT LIKE '_%@_%._%' OR @Email LIKE '%@%@%' OR @Email LIKE '% %')
+        THROW 51832,N'Cần email hợp lệ để tạo hồ sơ tại quầy.',1;
     IF @Email IS NULL AND @SDT IS NULL THROW 51811,N'Cần số điện thoại hoặc email.',1;
     DECLARE @Ma VARCHAR(20), @Khoa INT, @QuocTe VARCHAR(15);
     IF LEN(@SDT)=10 AND LEFT(@SDT,1)='0' SET @QuocTe='+84'+RIGHT(@SDT,9);
@@ -899,7 +911,7 @@ BEGIN
         SELECT K.MAKH
         FROM dbo.KHACH_HANG K WITH (HOLDLOCK)
         WHERE (K.TAO_TAI_QUAY=1 OR K.MATKHAU_HASH IS NOT NULL)
-          AND (K.EMAIL=@Email OR K.SDT IN (@SDT,@QuocTe) OR K.SDT_QUAY IN (@SDT,@QuocTe));
+          AND (K.EMAIL=@Email OR K.SDT IN (@SDT,@QuocTe));
         IF (SELECT COUNT(*) FROM @Tim)>1
             THROW 51813,N'Có nhiều hồ sơ phù hợp. Hãy tra riêng bằng email của khách.',1;
         SELECT @Ma=MAKH FROM @Tim;
@@ -6414,8 +6426,7 @@ BEGIN
         UPDATE dbo.KHACH_HANG
         SET EMAIL_DA_XAC_THUC=1,YEU_CAU_XAC_THUC_EMAIL=0,NGAYCAPNHAT=SYSUTCDATETIME(),
             MATKHAU_HASH=COALESCE(@MatKhau,MATKHAU_HASH), HOTEN=COALESCE(@HoTen,HOTEN),
-            SDT_QUAY=CASE WHEN @SDT IS NOT NULL AND SDT<>@SDT THEN SDT ELSE SDT_QUAY END,
-            SDT=COALESCE(@SDT,SDT)
+            SDT=CASE WHEN @MatKhau IS NOT NULL THEN @SDT ELSE SDT END
         WHERE MAKH=@Ma AND TRANGTHAI='HOAT_DONG' AND EMAIL_DA_XAC_THUC=0 AND
             ((@MatKhau IS NULL AND MATKHAU_HASH IS NOT NULL AND YEU_CAU_XAC_THUC_EMAIL=1)
              OR (@MatKhau IS NOT NULL AND TAO_TAI_QUAY=1 AND MATKHAU_HASH IS NULL));
@@ -6959,8 +6970,6 @@ BEGIN
         OR CHARINDEX(@TuKhoa,K.HOTEN COLLATE Vietnamese_CI_AI)>0
         OR CHARINDEX(@TuKhoa,K.MAKH)>0 OR CHARINDEX(@TuKhoa,K.EMAIL)>0
         OR CHARINDEX(@TuKhoa,K.SDT)>0 OR CHARINDEX(@SDT,REPLACE(K.SDT,'+84','0'))>0
-        OR EXISTS (SELECT 1 FROM dbo.KHACH_HANG P WHERE P.MAKH=K.MAKH
-                   AND CHARINDEX(@SDT,REPLACE(P.SDT_QUAY,'+84','0'))>0)
         OR EXISTS (SELECT 1 FROM dbo.LICH_SU_GOP_KHACH L WHERE L.MAKH=K.MAKH AND CHARINDEX(@TuKhoa,L.MA_CU)>0))
     ORDER BY CASE WHEN @SapXep='recent' THEN K.LAN_CUOI END DESC,
              CASE WHEN @SapXep='spend' THEN K.CHI_TIEU END DESC,

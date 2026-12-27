@@ -4773,8 +4773,15 @@ test("counter member lookup, clear and enroll before saving a paired invoice",as
   await pos.getByRole("button",{name:"Tra hội viên"}).click();
   await expect(save).toBeDisabled();
   await pos.getByLabel("Họ tên khách hàng").fill("Nguyễn An");
-  await pos.getByLabel("Email (tùy chọn)").fill("an@example.test");
-  await pos.getByRole("button",{name:"Tạo hồ sơ và chọn"}).click();
+  const enroll=pos.getByRole("button",{name:"Tạo hồ sơ và chọn"});
+  const email=pos.getByLabel("Email (bắt buộc)");
+  await expect(pos.getByLabel("Số điện thoại (tùy chọn)")).toHaveValue("0912345678");
+  await expect(enroll).toBeDisabled();
+  await email.fill("thieu@tenmien");
+  await email.press("Enter");
+  await expect(enroll).toBeDisabled();
+  await email.fill("khach@example.test");
+  await enroll.click();
   await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
   await pos.getByLabel("Tiền khách đưa").fill("40000");
   await expect(save).toBeEnabled();
@@ -4782,6 +4789,20 @@ test("counter member lookup, clear and enroll before saving a paired invoice",as
   await expect.poll(()=>saved.length).toBe(1);
   expect(saved[0]).toMatchObject({customer_code:"KH01"});
   expect(JSON.stringify(saved[0])).not.toContain("0912345678");
+});
+
+test("counter enrollment accepts an email without a phone number",async({page})=>{
+  const {pos}=await openScannerInvoice(page);
+  const contact=pos.getByLabel("Số điện thoại hoặc email");
+  await contact.fill("moi@example.test");
+  await contact.press("Enter");
+  await expect(pos.getByLabel("Email (bắt buộc)")).toHaveValue("moi@example.test");
+  await expect(pos.getByLabel("Số điện thoại (tùy chọn)")).toHaveValue("");
+  await pos.getByLabel("Họ tên khách hàng").fill("Nguyễn An");
+  const submit=page.waitForRequest(r=>r.url().endsWith("/member")&&r.method()==="POST");
+  await pos.getByRole("button",{name:"Tạo hồ sơ và chọn"}).click();
+  expect((await submit).postDataJSON().details).toEqual({contact:"moi@example.test",full_name:"Nguyễn An"});
+  await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
 });
 
 test("stock issues confirm quantities, require a supplier and record cancellation",async({page})=>{

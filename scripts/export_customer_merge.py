@@ -1,4 +1,4 @@
-"""Xuất tệp nâng cấp một mã khách từ cấu trúc hội viên tại quầy của BookHub #20–22."""
+"""Xuất tệp nâng cấp một mã khách và một số điện thoại từ BookHub #20–23."""
 from scripts.export_counter_upgrade import _compile, customer_email_index, customer_schema
 from scripts.export_return_pickup_upgrade import DATABASE, object_batches, section
 
@@ -81,7 +81,7 @@ DELETE S FROM dbo.KHACH_HANG S JOIN #Gop G ON S.MAKH=G.MaShop;
 IF @@ROWCOUNT<>(SELECT COUNT(*) FROM #Gop) THROW 51829,N'Chưa gộp đủ hồ sơ.',1;
 ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT FK_KH_SHOP,CK_KH_QUAY;
 UPDATE P SET HOTEN=T.HoTen, MATKHAU_HASH=T.MatKhau, EMAIL_DA_XAC_THUC=1, YEU_CAU_XAC_THUC_EMAIL=0,
-       SDT_QUAY=CASE WHEN P.SDT<>T.SDT THEN P.SDT END, SDT=COALESCE(T.SDT,P.SDT),
+       SDT=T.SDT,
        LAN_DANG_NHAP_CUOI=T.LanCuoi, NGAYCAPNHAT=SYSUTCDATETIME()
 FROM dbo.KHACH_HANG P JOIN @TaiKhoan T ON T.Ma=P.MAKH;
 ALTER TABLE dbo.KHACH_HANG DROP COLUMN MAKH_SHOP;
@@ -94,7 +94,8 @@ def upgrade_sql():
     batches = list(object_batches(["vw_HoiVien", "sp_TaoHoaDon"]))
     batches.extend(section("sql_objects.sql", key) for key in (
         "POS_MEMBER", "CUSTOMER_REGISTRATION", "CUSTOMER_MANAGEMENT"))
-    return f"""-- BookHub #20–22. Dừng API, sao lưu và chọn CSDLQLNHASACH trong cửa sổ SSMS mới.
+    return f"""-- BookHub #20–23. Dừng API, sao lưu và chọn CSDLQLNHASACH trong cửa sổ SSMS mới.
+-- Nếu đã gộp ở #23, chạy lại tệp này để bỏ số quầy phụ và yêu cầu email khi tạo mới.
 -- Đặt @ChiKiemTra=1 để chạy thử rồi hoàn tác. Mặc định 0 áp dụng thay đổi.
 IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
 IF DB_NAME()<>N'CSDLQLNHASACH' OR COL_LENGTH('dbo.KHACH_HANG','TAO_TAI_QUAY') IS NULL
@@ -118,6 +119,13 @@ BEGIN TRY
     END;
     {customer_email_index()}
 {_compile(batches)}
+    -- Bản #23 đã chuyển giao dịch về cùng MAKH và lưu số Shop trong SDT.
+    -- Chỉ bỏ số phụ sau khi thay các thủ tục đọc, ghi cột cũ.
+    IF COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NOT NULL
+    BEGIN
+        EXEC(N'ALTER TABLE dbo.KHACH_HANG DROP COLUMN SDT_QUAY;');
+        PRINT N'Đã bỏ cột số điện thoại phụ. Số điện thoại chính và lịch sử mua hàng được giữ nguyên.';
+    END;
     IF (SELECT COUNT_BIG(*) FROM dbo.KHACH_HANG)+(SELECT COUNT_BIG(*) FROM #Gop)<>@Tong
         THROW 51830,N'Số hồ sơ sau gộp không khớp.',1;
     IF EXISTS (SELECT 1 FROM #Truoc T LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=T.Ma
