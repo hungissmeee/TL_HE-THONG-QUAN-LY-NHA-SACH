@@ -2239,6 +2239,88 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
+    def test_customer_directory_and_combined_purchase_history(self):
+        from fastapi import Response
+        from backend.routes.customers import CustomerSearch, purchases, search
+
+        execute_file(self.database, "BookHub-KhachHang.sql")
+        execute_file(self.database, "BookHub-KhachHang.sql")
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            execute_batches(db, """
+                CREATE USER ci_customer_manager WITHOUT LOGIN;
+                CREATE USER ci_customer_cashier WITHOUT LOGIN;
+                ALTER ROLE rl_QuanLy ADD MEMBER ci_customer_manager;
+                ALTER ROLE rl_ThuNgan ADD MEMBER ci_customer_cashier;
+                EXEC dbo.sp_LuuDiaGioi 'staging',9461,9462,N'Tỉnh',N'Phường';
+                INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,MATKHAU_HASH,SDT)
+                    VALUES ('CM-SHOP',N'Minh Anh','cm@example.test','fixture','0900000056'),
+                           ('CM-OTHER',N'An','cm2@example.test','fixture','0900000056');
+                INSERT dbo.KHACH_HANG (MAKH,HOTEN,SDT,TAO_TAI_QUAY,MAKH_SHOP)
+                    VALUES ('CM-OLD',N'Khách cũ','0925678123',1,'CM-SHOP'),
+                           ('CM-POS',N'Khách mới','0909876543',1,NULL);
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,GIANHAP)
+                    VALUES ('CM-SP',N'Bút máy',N'Cây',100000,0,100,10000);
+                DECLARE @Jan datetime=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,SYSUTCDATETIME())),1,1);
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MAKH) VALUES
+                    ('CM-H1',@Jan,300000,1,'CM-OLD'),('CM-H2',@Jan,300000,0,'CM-SHOP'),
+                    ('CM-H3',DATEADD(DAY,-1,@Jan),300000,1,'CM-OLD'),
+                    ('CM-H4',@Jan,300000,1,NULL),('CM-H5',@Jan,300000,1,'CM-OTHER');
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+                    SELECT MAHD,'CM-SP',100000,3,0,10000 FROM dbo.HOA_DON WHERE MAHD LIKE 'CM-H%';
+                INSERT dbo.PHIEU_DOI_TRA(MAPDT,NGAY_DOI_TRA,LY_DO,TONG_TIEN_HOAN,MAHD,MANV)
+                    VALUES ('CM-T',@Jan,N'Trả một phần',100000,'CM-H1','admin');
+                INSERT dbo.DON_HANG_ONLINE
+                    (MADH,MAKH,TRANGTHAI,TRANGTHAI_THANH_TOAN,NGAYDAT,PHI_VAN_CHUYEN,
+                     TEN_NGUOI_NHAN,SDT_NGUOI_NHAN,MAPX,DIA_CHI_GIAO_HANG)
+                    SELECT ID,'CM-SHOP','DA_GIAO',PAY,DATEADD(DAY,-1,@Jan),25000,N'An','0',9462,N'Test'
+                    FROM (VALUES ('CM-A','COD_DA_THU'),('CM-B','COD_CHO_THU'),('CM-C','THANH_CONG')) O(ID,PAY);
+                INSERT dbo.CHI_TIET_DON_HANG_ONLINE(MADH,MASP,TENSP_TAI_THOI_DIEM_DAT,DONGIA,VAT,SOLUONG,TIEN_GIAM)
+                    SELECT MADH,'CM-SP',N'Bút ban đầu',100000,0,2,10000 FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-SHOP';
+                INSERT dbo.VAN_DON(MADH,DON_VI_VAN_CHUYEN,TRANGTHAI,NGAY_GIAO_THANH_CONG)
+                    SELECT MADH,'Test','GIAO_THANH_CONG',DATEADD(HOUR,-7,@Jan)
+                    FROM dbo.DON_HANG_ONLINE WHERE MAKH='CM-SHOP';
+                INSERT dbo.BIEN_BAN_TRA_ONLINE(MADH,MANV) VALUES ('CM-C','admin');
+            """, "Tra cứu lịch sử mua hàng")
+            c = db.cursor()
+            c.execute("EXECUTE AS USER=N'ci_customer_cashier'")
+            for name in ("sp_DanhSachKhachHang", "sp_LichSuMuaHangKhach"):
+                self.assertEqual(c.execute("SELECT HAS_PERMS_BY_NAME(?,'OBJECT','EXECUTE')","dbo."+name).fetchval(),0)
+            c.execute("REVERT; EXECUTE AS USER=N'ci_customer_manager'")
+            ctx = AuthenticatedContext("session",{},db,{"user":{"username":"QL","role":"Quản lý"},
+                                                        "permissions":["customers"]})
+            for word in ("CM-OLD", "+84 925 678 123", "cm@example.test"):
+                result = search(CustomerSearch(keyword=word, tier=1),Response(),ctx)
+                self.assertEqual(result["total"],1)
+                self.assertEqual(result["items"][0]["code"],"CM-SHOP")
+            self.assertEqual(search(CustomerSearch(keyword="CM-"),Response(),ctx)["total"],3)
+            self.assertEqual(search(CustomerSearch(keyword="CM-",sort="spend",limit=1,offset=1),
+                                    Response(),ctx)["items"][0]["code"],"CM-OTHER")
+
+            def history(channel="all",credited=False,offset=0,limit=10,code="CM-OLD"):
+                return purchases(Response(),code,channel,credited,offset,limit,ctx)
+
+            result = history()
+            self.assertEqual(result["customer"]["code"],"CM-SHOP")
+            self.assertEqual(result["customer"]["orders"],2)
+            self.assertEqual(result["customer"]["spend"],390000)
+            self.assertEqual(result["total"],6)
+            self.assertEqual(history("online")["total"],3)
+            self.assertEqual(history("pos")["total"],3)
+            self.assertEqual(history(code="CM-POS")["items"],[])
+            self.assertEqual(history(code="CM-POS")["customer"]["tier"],1)
+            self.assertEqual([p["code"] for i in (0,2,4) for p in history(offset=i,limit=2)["items"]],
+                             [p["code"] for p in result["items"]])
+            paid = {p["code"]:p for p in history(credited=True)["items"]}
+            self.assertEqual(set(paid),{"CM-H1","CM-A"})
+            self.assertEqual(paid["CM-H1"]["annual_credit"],200000)
+            self.assertEqual(paid["CM-H1"]["status"],"HOAN_MOT_PHAN")
+            self.assertEqual(paid["CM-A"]["annual_credit"],190000)
+            self.assertEqual(paid["CM-A"]["total"],215000)
+            self.assertEqual(paid["CM-A"]["lines"][0]["name"],"Bút ban đầu")
+            self.assertEqual(paid["CM-H1"]["lines"][0]["quantity"],3)
+            c.execute("REVERT")
+            db.rollback()
+
     def test_counter_and_warehouse_routes_use_the_same_database(self):
         from datetime import date
         from unittest.mock import Mock

@@ -487,6 +487,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
         response.delete_cookie(settings.csrf_cookie_name, path="/", httponly=False, secure=cookie_secure, samesite="lax")
         return {"authenticated": False}
 
+    from backend.routes.customers import router as customers_router
     from backend.routes.catalogs import router as catalogs_router
     from backend.routes.products import router as products_router
     from backend.routes.product_drafts import ProductDrafts, router as product_drafts_router
@@ -511,6 +512,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(product_drafts_router)
     app.include_router(overview_router)
     app.include_router(catalogs_router)
+    app.include_router(customers_router)
     app.include_router(suppliers_router)
     app.include_router(imports_router)
     app.include_router(stock_issues_router)

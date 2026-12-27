@@ -805,6 +805,106 @@ SELECT M.MASP, R.MANHOM, R.DAI_DIEN, R.NHAP_CUOI, R.DA_BAN, R.HANG, R.MOI, R.BAN
 FROM Members M JOIN Positions R ON R.DAI_DIEN=M.DAI_DIEN;');
 EXEC(N'GRANT SELECT ON dbo.vw_NhanShop TO rl_QuanLy;
 GRANT SELECT (MASP, XU_HUONG, PHO_BIEN, THU_TU_NHAP, THU_TU_BAN) ON dbo.vw_NhanShop TO rl_OnlineStoreApi;');
+EXEC(N'-- Chỉ hai thủ tục đọc được cấp quyền. Mỗi hồ sơ đã liên kết xuất hiện một lần.
+CREATE OR ALTER VIEW dbo.vw_KhachHangQuanLy AS
+SELECT K.MAKH,K.HOTEN,K.SDT,K.EMAIL,K.TRANGTHAI,K.TAO_TAI_QUAY,
+       V.HANG,V.SO_DON,V.CHI_TIEU,V.LAN_CUOI,V.MOC_DON,V.MOC_TIEN,
+       COALESCE(V.NAM,YEAR(DATEADD(HOUR,7,SYSUTCDATETIME()))) AS NAM
+FROM dbo.KHACH_HANG K LEFT JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH
+WHERE K.MAKH_SHOP IS NULL;');
+EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_DanhSachKhachHang
+    @TuKhoa NVARCHAR(254)=N'''', @Hang INT=0, @SapXep VARCHAR(10)=''recent'',
+    @BoQua INT=0, @Lay INT=20
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Hang NOT BETWEEN 0 AND 4 OR @BoQua<0 OR @Lay NOT BETWEEN 1 AND 50
+        OR @SapXep NOT IN (''recent'',''spend'',''orders'',''name'')
+        THROW 51820,N''Bộ lọc khách hàng không hợp lệ.'',1;
+    SET @TuKhoa=LTRIM(RTRIM(@TuKhoa));
+    DECLARE @SDT NVARCHAR(254)=REPLACE(REPLACE(REPLACE(@TuKhoa,'' '',''''),''-'',''''),''.'','''');
+    IF LEFT(@SDT,3)=''+84'' SET @SDT=STUFF(@SDT,1,3,''0'');
+    IF @SDT=N'''' OR @SDT LIKE ''%[^0-9]%'' SET @SDT=NULL;
+
+    SELECT K.*, COUNT_BIG(*) OVER() AS TONG
+    FROM dbo.vw_KhachHangQuanLy K
+    WHERE (@Hang=0 OR K.HANG=@Hang) AND (@TuKhoa=N'''' OR EXISTS (
+        SELECT 1 FROM dbo.KHACH_HANG P
+        WHERE (P.MAKH=K.MAKH OR P.MAKH_SHOP=K.MAKH)
+          AND (CHARINDEX(@TuKhoa,P.HOTEN COLLATE Vietnamese_CI_AI)>0
+               OR CHARINDEX(@TuKhoa,P.MAKH)>0 OR CHARINDEX(@TuKhoa,P.EMAIL)>0
+               OR CHARINDEX(@TuKhoa,P.SDT)>0 OR CHARINDEX(@SDT,REPLACE(P.SDT,''+84'',''0''))>0)
+    ))
+    ORDER BY CASE WHEN @SapXep=''recent'' THEN K.LAN_CUOI END DESC,
+             CASE WHEN @SapXep=''spend'' THEN K.CHI_TIEU END DESC,
+             CASE WHEN @SapXep=''orders'' THEN K.SO_DON END DESC,
+             K.HOTEN COLLATE Vietnamese_CI_AS, K.MAKH
+    OFFSET @BoQua ROWS FETCH NEXT @Lay ROWS ONLY;
+END;');
+EXEC(N'CREATE OR ALTER PROCEDURE dbo.sp_LichSuMuaHangKhach
+    @MaKH VARCHAR(20), @Kenh VARCHAR(10)=''all'', @TinhHang BIT=0, @BoQua INT=0, @Lay INT=10
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @Kenh NOT IN (''all'',''online'',''pos'') OR @BoQua<0 OR @Lay NOT BETWEEN 1 AND 50
+        THROW 51821,N''Bộ lọc lịch sử mua hàng không hợp lệ.'',1;
+
+    DECLARE @Khach VARCHAR(20), @UTC datetime2(3)=SYSUTCDATETIME();
+    SELECT @Khach=COALESCE(MAKH_SHOP,MAKH) FROM dbo.KHACH_HANG WHERE MAKH=@MaKH;
+    DECLARE @DauNam DATE=DATEFROMPARTS(YEAR(DATEADD(HOUR,7,@UTC)),1,1);
+    SELECT * FROM dbo.vw_KhachHangQuanLy WHERE MAKH=@Khach;
+    IF @@ROWCOUNT=0 RETURN;
+
+    -- Xếp theo thời điểm mua. Riêng điều kiện xét hạng Shop dùng ngày giao như vw_HoiVien.
+    ;WITH Mua AS (
+        SELECT ''online'' AS KENH,D.MADH AS MA,DATEADD(HOUR,7,D.NGAYDAT) AS NGAY,
+               COALESCE(R.TRANGTHAI,D.TRANGTHAI) AS TRANGTHAI,
+               COALESCE(R.THANH_TOAN,D.TRANGTHAI_THANH_TOAN) AS THANH_TOAN,
+               T.TONG_THANH_TOAN AS TONG_TIEN,T.TIEN_GIAM AS GIAM,D.PHI_VAN_CHUYEN AS PHI,
+               COALESCE(H.SO_TIEN,0) AS HOAN,DATEADD(HOUR,7,G.GIAO_UTC) AS NGAY_GIAO,
+               CASE WHEN G.GIAO_UTC>=DATEADD(HOUR,-7,CONVERT(datetime2,@DauNam)) AND G.GIAO_UTC<=@UTC
+                       AND D.TRANGTHAI_THANH_TOAN IN (''THANH_CONG'',''COD_DA_THU'')
+                       AND B.MADH IS NULL AND H.MADH IS NULL
+                    THEN T.TIEN_HANG-T.TIEN_GIAM END AS XET_HANG
+        FROM dbo.DON_HANG_ONLINE D
+        JOIN dbo.vw_TongTienDonHangOnline T ON T.MADH=D.MADH
+        LEFT JOIN dbo.vw_DonGiaoBaoCao G ON G.MADH=D.MADH
+        LEFT JOIN dbo.vw_TrangThaiTraOnline R ON R.MADH=D.MADH
+        LEFT JOIN dbo.BIEN_BAN_TRA_ONLINE B ON B.MADH=D.MADH
+        LEFT JOIN dbo.HOAN_TIEN_ONLINE H ON H.MADH=D.MADH
+        WHERE D.MAKH=@Khach AND @Kenh IN (''all'',''online'')
+        UNION ALL
+        SELECT ''pos'',D.MAHD,D.NGAYLAP,
+               CASE WHEN D.TRANGTHAI=0 THEN ''DA_HUY'' WHEN T.HOAN>0 AND T.CON_LAI<=0 THEN ''DA_HOAN_TIEN''
+                    WHEN T.HOAN>0 THEN ''HOAN_MOT_PHAN'' WHEN R.SO_PHIEU>0 THEN ''DA_DOI'' ELSE ''DA_THANH_TOAN'' END,
+               CASE WHEN D.THAM_CHIEU IS NOT NULL THEN ''VNPAY'' ELSE D.PHUONG_THUC END,
+               D.TONG_THANH_TOAN,D.TIEN_GIAM,0,T.HOAN,NULL,
+               CASE WHEN D.TRANGTHAI=1 AND T.CON_LAI>0 AND D.NGAYLAP>=@DauNam
+                        AND D.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR,7,@UTC)) THEN T.CON_LAI END
+        FROM dbo.vw_DanhSachHoaDon D JOIN dbo.KHACH_HANG K ON K.MAKH=D.MAKH
+        OUTER APPLY (SELECT SUM(P.TONG_TIEN_HOAN) AS HOAN,COUNT(*) AS SO_PHIEU
+                     FROM dbo.PHIEU_DOI_TRA P WHERE P.MAHD=D.MAHD) R
+        CROSS APPLY (VALUES (COALESCE(R.HOAN,0),
+            CONVERT(decimal(28,2),D.TONG_THANH_TOAN)-CONVERT(decimal(28,2),COALESCE(R.HOAN,0)))) T(HOAN,CON_LAI)
+        WHERE (K.MAKH=@Khach OR K.MAKH_SHOP=@Khach) AND @Kenh IN (''all'',''pos'')
+    ), Trang AS (
+        SELECT *,COUNT_BIG(*) OVER() AS TONG
+        FROM Mua WHERE @TinhHang=0 OR XET_HANG IS NOT NULL
+        ORDER BY NGAY DESC,KENH,MA DESC OFFSET @BoQua ROWS FETCH NEXT @Lay ROWS ONLY
+    )
+    SELECT P.*,CASE WHEN P.KENH=''online'' THEN (
+        SELECT C.MASP AS code,C.TENSP_TAI_THOI_DIEM_DAT AS name,C.SOLUONG AS quantity,
+               C.DONGIA AS price,C.TIEN_GIAM AS discount
+        FROM dbo.CHI_TIET_DON_HANG_ONLINE C WHERE C.MADH=P.MA ORDER BY C.MASP FOR JSON PATH
+    ) ELSE (
+        SELECT C.MASP AS code,S.TENSP AS name,C.SOLUONG AS quantity,C.DONGIA AS price
+        FROM dbo.CHI_TIET_HOA_DON C JOIN dbo.SAN_PHAM S ON S.MASP=C.MASP
+        WHERE C.MAHD=P.MA ORDER BY C.MASP FOR JSON PATH
+    ) END AS MAT_HANG
+    FROM Trang P ORDER BY P.NGAY DESC,P.KENH,P.MA DESC;
+END;');
+EXEC(N'GRANT EXECUTE ON dbo.sp_DanhSachKhachHang TO rl_QuanLy;
+GRANT EXECUTE ON dbo.sp_LichSuMuaHangKhach TO rl_QuanLy;');
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH
