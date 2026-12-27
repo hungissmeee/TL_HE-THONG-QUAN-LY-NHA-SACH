@@ -38,10 +38,11 @@ GO
 
 
 def upgrade_sql():
+    from scripts.export_counter_upgrade import pos_customer
     table, write_access = _batches("script.sql")
     objects = (Path(__file__).resolve().parents[1] / "database/sql_objects.sql").read_text(encoding="utf-8-sig")
     updates = []
-    for obj in ("VIEW dbo.vw_HoiVien", "PROCEDURE dbo.sp_BaoCaoHoiVien", "VIEW dbo.vw_DanhSachKhuyenMai",
+    for obj in ("VIEW dbo.vw_DanhSachHoaDon", "VIEW dbo.vw_HoiVien", "PROCEDURE dbo.sp_BaoCaoHoiVien", "VIEW dbo.vw_DanhSachKhuyenMai",
                 "TRIGGER dbo.trg_KhoaDieuKienKhuyenMai", "PROCEDURE dbo.sp_TraVoucherShop", "PROCEDURE dbo.sp_TaoKhuyenMai"):
         start = objects.index("CREATE OR ALTER " + obj)
         definition = objects[start:objects.index("\nGO\n", start)].replace("'", "''")
@@ -67,6 +68,7 @@ BEGIN TRY
             HANG_AP_DUNG TINYINT NOT NULL CONSTRAINT DF_KM_HANG_AP_DUNG DEFAULT 0,
             CONSTRAINT CK_KM_HANG_AP_DUNG CHECK (HANG_AP_DUNG=0 OR
                 (HANG_AP_DUNG BETWEEN 1 AND 15 AND HANG_TOI_THIEU=0 AND PHAM_VI IN ('shop','items','shipping')));
+{pos_customer()}
 {membership}
 
     IF OBJECT_ID(N'dbo.NHAN_SAN_PHAM_SHOP', N'U') IS NULL

@@ -15,6 +15,9 @@ IF DB_NAME() <> N'CSDLQLNHASACH'
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.CHI_TIET_VNPAY_QUAY') AND name='MATT')
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.GIAO_DICH_THANH_TOAN') AND name='THAM_CHIEU')
    OR OBJECT_ID(N'dbo.NHAN_SAN_PHAM_SHOP', N'U') IS NULL
+   OR OBJECT_ID(N'dbo.CHI_TIET_PHIEU_XUAT',N'U') IS NULL
+   OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.HOA_DON') AND name='MAKH')
+   OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.GIAO_DICH_THANH_TOAN') AND name='MAKH_QUAY')
    OR OBJECT_ID(N'dbo.BOOKHUB_RATE_LIMIT', N'U') IS NULL
    OR OBJECT_ID(N'dbo.BIEN_BAN_TRA_ONLINE', N'U') IS NULL
    OR OBJECT_ID(N'dbo.CHI_TIET_KIEM_TRA_ONLINE', N'U') IS NULL
@@ -625,7 +628,7 @@ CREATE OR ALTER VIEW dbo.vw_VnpayQuay
 AS
 SELECT MATT, THAM_CHIEU, PHUONG_THUC, TAI_KHOAN, MANV, MACA, MAKM, TYLEGIAM, SOTIEN,
        NGAYTAO AS NGAY_TAO, HAN_GIU, TRANGTHAI, MA_GIAO_DICH_NCC AS MA_GIAO_DICH,
-       NGAYCAPNHAT AS NGAY_IPN, MAHD
+       NGAYCAPNHAT AS NGAY_IPN, MAHD, MAKH_QUAY
 FROM dbo.GIAO_DICH_THANH_TOAN WHERE MADH IS NULL
 WITH CHECK OPTION;
 GO
@@ -692,8 +695,9 @@ SELECT
     ROUND(COALESCE(T.TIEN_HANG, 0) * COALESCE(KM.TYLEGIAM, 0) / 100.0, 2) AS TIEN_GIAM,
     COALESCE(T.TIEN_HANG, 0)
       - ROUND(COALESCE(T.TIEN_HANG, 0) * COALESCE(KM.TYLEGIAM, 0) / 100.0, 2) AS TONG_THANH_TOAN,
-    HD.PHUONG_THUC, V.THAM_CHIEU, V.MA_GIAO_DICH
+    HD.PHUONG_THUC, V.THAM_CHIEU, V.MA_GIAO_DICH, HD.MAKH, KH.HOTEN AS TENKH
 FROM dbo.HOA_DON HD
+LEFT JOIN dbo.KHACH_HANG KH ON KH.MAKH=HD.MAKH
 LEFT JOIN dbo.vw_VnpayQuay V ON V.MAHD=HD.MAHD
 LEFT JOIN dbo.NHAN_VIEN NV ON NV.MANV = HD.MANV
 LEFT JOIN dbo.CA_LAM_VIEC C ON C.MACA = HD.MACA
@@ -823,7 +827,7 @@ WITH Ky AS (
     -- So sánh theo cùng độ chính xác mili giây với VAN_DON, kể cả ngay sau khi giao.
     SELECT YEAR(DATEADD(HOUR,7,T.HIEN_TAI)) AS NAM, T.HIEN_TAI
     FROM (VALUES (CONVERT(datetime2(3),SYSUTCDATETIME()))) T(HIEN_TAI)
-), Mua AS (
+), TheoKenh AS (
     -- Mốc giao thành công tính theo năm dương lịch ở Việt Nam, đơn hàng lưu UTC.
     SELECT D.MAKH, COUNT_BIG(DISTINCT D.MADH) AS SO_DON, MAX(V.NGAY_GIAO_THANH_CONG) AS LAN_CUOI,
            SUM(C.DONGIA*C.SOLUONG-C.TIEN_GIAM) AS CHI_TIEU
@@ -841,6 +845,20 @@ WITH Ky AS (
       AND NOT EXISTS (SELECT 1 FROM dbo.BIEN_BAN_TRA_ONLINE B WHERE B.MADH=D.MADH)
       AND NOT EXISTS (SELECT 1 FROM dbo.HOAN_TIEN_ONLINE H WHERE H.MADH=D.MADH)
     GROUP BY D.MAKH
+    UNION ALL
+    -- Mỗi hóa đơn hợp lệ tính một lần. Hàng đổi ngang không làm giảm chi tiêu.
+    SELECT COALESCE(P.MAKH_SHOP,H.MAKH),COUNT_BIG(*),DATEADD(HOUR,-7,MAX(H.NGAYLAP)),
+           SUM(T.TIEN)
+    FROM dbo.vw_DanhSachHoaDon H JOIN dbo.KHACH_HANG P ON P.MAKH=H.MAKH
+    CROSS JOIN Ky
+    OUTER APPLY (SELECT SUM(D.TONG_TIEN_HOAN) AS HOAN FROM dbo.PHIEU_DOI_TRA D WHERE D.MAHD=H.MAHD) R
+    CROSS APPLY (VALUES (CONVERT(decimal(28,2),H.TONG_THANH_TOAN)-CONVERT(decimal(28,2),COALESCE(R.HOAN,0)))) T(TIEN)
+    WHERE H.TRANGTHAI=1 AND T.TIEN>0 AND H.NGAYLAP>=DATEFROMPARTS(Ky.NAM,1,1)
+      AND H.NGAYLAP<=CONVERT(datetime,DATEADD(HOUR,7,Ky.HIEN_TAI))
+    GROUP BY COALESCE(P.MAKH_SHOP,H.MAKH)
+), Mua AS (
+    SELECT MAKH,SUM(SO_DON) AS SO_DON,MAX(LAN_CUOI) AS LAN_CUOI,SUM(CHI_TIEU) AS CHI_TIEU
+    FROM TheoKenh GROUP BY MAKH
 )
 SELECT K.MAKH, COALESCE(M.SO_DON,0) AS SO_DON, COALESCE(M.CHI_TIEU,0) AS CHI_TIEU,
        DATEADD(HOUR,7,M.LAN_CUOI) AS LAN_CUOI,
@@ -852,10 +870,65 @@ FROM dbo.KHACH_HANG K LEFT JOIN Mua M ON M.MAKH=K.MAKH CROSS JOIN Ky
 CROSS APPLY (VALUES (CASE WHEN M.SO_DON>=75 AND M.CHI_TIEU>=15000000 THEN 4
                           WHEN M.SO_DON>=15 AND M.CHI_TIEU>=3000000 THEN 3
                           WHEN M.SO_DON>=5 AND M.CHI_TIEU>=1000000 THEN 2 ELSE 1 END)) R(HANG)
-WHERE K.TRANGTHAI='HOAT_DONG' AND K.MATKHAU_HASH IS NOT NULL;
+WHERE K.TRANGTHAI='HOAT_DONG' AND (K.MATKHAU_HASH IS NOT NULL OR (K.TAO_TAI_QUAY=1 AND K.MAKH_SHOP IS NULL));
 GO
 GRANT SELECT ON dbo.vw_HoiVien TO rl_OnlineStoreApi;
 GO
+
+-- BEGIN POS_MEMBER
+-- Chỉ tra khớp toàn bộ thông tin. Không cấp cho thu ngân quyền đọc danh sách khách hàng.
+CREATE OR ALTER PROCEDURE dbo.sp_HoiVienTaiQuay
+    @Email VARCHAR(254)=NULL, @SDT VARCHAR(15)=NULL, @HoTen NVARCHAR(150)=NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF @Email IS NULL AND @SDT IS NULL THROW 51811,N'Cần số điện thoại hoặc email.',1;
+    DECLARE @Ma VARCHAR(20), @Khoa INT, @QuocTe VARCHAR(15);
+    IF LEN(@SDT)=10 AND LEFT(@SDT,1)='0' SET @QuocTe='+84'+RIGHT(@SDT,9);
+    DECLARE @Tim TABLE(MAKH VARCHAR(20) PRIMARY KEY);
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        IF @HoTen IS NOT NULL
+        BEGIN
+            EXEC @Khoa=sys.sp_getapplock @Resource=N'BookHub:NewCounterMember',
+                @LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+            IF @Khoa<0 THROW 51812,N'Đang tạo hồ sơ khác. Hãy thử lại.',1;
+        END;
+        INSERT @Tim
+        SELECT DISTINCT COALESCE(K.MAKH_SHOP,K.MAKH)
+        FROM dbo.KHACH_HANG K WITH (HOLDLOCK)
+        WHERE (K.TAO_TAI_QUAY=1 OR K.MATKHAU_HASH IS NOT NULL)
+          AND (K.EMAIL=@Email OR K.SDT=@SDT OR K.SDT=@QuocTe)
+          -- Trước khi xác minh, tiếp tục tích cho hồ sơ tại quầy cùng email.
+          AND NOT (K.YEU_CAU_XAC_THUC_EMAIL=1 AND EXISTS (
+              SELECT 1 FROM dbo.KHACH_HANG P WHERE P.TAO_TAI_QUAY=1 AND P.EMAIL=K.EMAIL AND P.MAKH_SHOP IS NULL));
+        IF (SELECT COUNT(*) FROM @Tim)>1
+            THROW 51813,N'Có nhiều hồ sơ phù hợp. Hãy tra riêng bằng email của khách.',1;
+        SELECT @Ma=MAKH FROM @Tim;
+        IF @Ma IS NOT NULL AND @HoTen IS NOT NULL
+            THROW 51814,N'Thông tin này đã có hồ sơ. Hãy tra lại trước khi tích điểm.',1;
+        IF @Ma IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.KHACH_HANG WHERE MAKH=@Ma AND TRANGTHAI='HOAT_DONG')
+            THROW 51815,N'Hồ sơ khách hàng đã bị khóa hoặc ngừng hoạt động.',1;
+        IF @Ma IS NULL AND @HoTen IS NOT NULL
+        BEGIN
+            IF LEN(LTRIM(@HoTen))<2 THROW 51816,N'Vui lòng nhập họ tên khách hàng.',1;
+            SET @Ma='KH'+LEFT(REPLACE(CONVERT(VARCHAR(36),NEWID()),'-',''),18);
+            INSERT dbo.KHACH_HANG (MAKH,HOTEN,EMAIL,SDT,TAO_TAI_QUAY) VALUES (@Ma,@HoTen,@Email,@SDT,1);
+        END;
+        COMMIT TRANSACTION;
+        SELECT K.MAKH,K.HOTEN,V.HANG,V.SO_DON,V.CHI_TIEU
+        FROM dbo.KHACH_HANG K JOIN dbo.vw_HoiVien V ON V.MAKH=K.MAKH WHERE K.MAKH=@Ma;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+GRANT EXECUTE ON dbo.sp_HoiVienTaiQuay TO rl_ThuNgan,rl_QuanLy;
+GO
+-- END POS_MEMBER
 
 -- Ghép tồn hiện tại với các lô nhập còn hiệu lực, từ mới đến cũ (FIFO).
 -- Lượng vượt quá lịch sử nhập được báo riêng, không tự coi là hàng cũ.
@@ -1280,7 +1353,8 @@ CREATE OR ALTER PROCEDURE dbo.sp_TaoHoaDon
     @TIENKHACHDUA DECIMAL(15,2),
     @MAKM VARCHAR(32) = NULL,
     @ChiTietJson NVARCHAR(MAX),
-    @PhuongThuc VARCHAR(20) = 'TIEN_MAT'
+    @PhuongThuc VARCHAR(20) = 'TIEN_MAT',
+    @MAKH VARCHAR(20) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -1382,6 +1456,12 @@ BEGIN
         IF @CodeLockResult < 0
             THROW 51130, N'Kho đang có giao dịch khác. Vui lòng thử lại.', 1;
 
+        IF @MAKH IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM dbo.KHACH_HANG WITH (HOLDLOCK)
+            WHERE MAKH=@MAKH AND TRANGTHAI='HOAT_DONG' AND MAKH_SHOP IS NULL
+              AND (MATKHAU_HASH IS NOT NULL OR TAO_TAI_QUAY=1))
+            THROW 51136,N'Hồ sơ hội viên đã thay đổi. Hãy tra lại thông tin khách hàng.',1;
+
         IF @PhuongThuc <> 'VNPAY'
             EXEC dbo.sp_CapMaHoaDon @MAHD OUTPUT;
 
@@ -1446,8 +1526,8 @@ BEGIN
             END;
             DECLARE @Ref VARCHAR(23)='POS'+LEFT(REPLACE(CONVERT(VARCHAR(36),NEWID()),'-',''),20);
             INSERT dbo.vw_VnpayQuay
-                (THAM_CHIEU,PHUONG_THUC,TAI_KHOAN,MANV,MACA,MAKM,TYLEGIAM,SOTIEN,NGAY_TAO,HAN_GIU)
-            VALUES (@Ref,'VNPAY',@Login,@MANV,@MACA,@MAKM,@TyLeGiam,@TongThanhToan,@Tao,@Han);
+                (THAM_CHIEU,PHUONG_THUC,TAI_KHOAN,MANV,MACA,MAKM,TYLEGIAM,SOTIEN,NGAY_TAO,HAN_GIU,MAKH_QUAY)
+            VALUES (@Ref,'VNPAY',@Login,@MANV,@MACA,@MAKM,@TyLeGiam,@TongThanhToan,@Tao,@Han,@MAKH);
             DECLARE @MaTT BIGINT=SCOPE_IDENTITY();
             INSERT dbo.CHI_TIET_VNPAY_QUAY (MATT,MASP,SOLUONG,DONGIA,VAT)
             SELECT @MaTT,MASP,SOLUONG,DONGIA,VAT FROM @Items;
@@ -1457,9 +1537,9 @@ BEGIN
         END;
 
         INSERT INTO dbo.HOA_DON
-            (MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI, MANV, MAKM, MACA, PHUONG_THUC)
+            (MAHD, NGAYLAP, TIENKHACHDUA, TRANGTHAI, MANV, MAKM, MACA, PHUONG_THUC, MAKH)
         VALUES
-            (@MAHD, SYSDATETIME(), @TIENKHACHDUA, 1, @MANV, @MAKM, @MACA, @PhuongThuc);
+            (@MAHD, SYSDATETIME(), @TIENKHACHDUA, 1, @MANV, @MAKM, @MACA, @PhuongThuc, @MAKH);
 
         INSERT INTO dbo.CHI_TIET_HOA_DON
             (MAHD, MASP, DONGIA, SOLUONG, VAT, GIAVON)
@@ -1513,13 +1593,13 @@ BEGIN
         BEGIN TRANSACTION;
         DECLARE @MaTT BIGINT, @Khoa INT, @KetQua CHAR(2)='00', @TrangThai VARCHAR(20),
                 @Tien DECIMAL(15,2), @Han DATETIME2(3), @MANV VARCHAR(20), @MACA INT,
-                @MAKM VARCHAR(32), @TyLe DECIMAL(5,2), @MAHD VARCHAR(20);
+                @MAKM VARCHAR(32), @TyLe DECIMAL(5,2), @MAHD VARCHAR(20), @MAKH VARCHAR(20);
         EXEC @Khoa=sys.sp_getapplock @Resource=N'BookHubOnline:StockReservation',
             @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000;
         IF @Khoa<0 THROW 51130, N'Kho đang có giao dịch khác.', 1;
 
         SELECT @MaTT=MATT,@TrangThai=TRANGTHAI,@Tien=SOTIEN,@Han=HAN_GIU,@MANV=MANV,
-               @MACA=MACA,@MAKM=MAKM,@TyLe=TYLEGIAM
+               @MACA=MACA,@MAKM=MAKM,@TyLe=TYLEGIAM,@MAKH=MAKH_QUAY
         FROM dbo.vw_VnpayQuay WITH (UPDLOCK,HOLDLOCK) WHERE THAM_CHIEU=@Ref;
         IF @TrangThai IS NULL SET @KetQua='01';
         ELSE IF @SoTien IS NULL OR @SoTien<>@Tien SET @KetQua='04';
@@ -1561,8 +1641,8 @@ BEGIN
                         OR S.SLTON-COALESCE(H.GIU,0)<I.SOLUONG))
             BEGIN
                 EXEC dbo.sp_CapMaHoaDon @MAHD OUTPUT;
-                INSERT dbo.HOA_DON (MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV,MAKM,MACA,PHUONG_THUC)
-                VALUES (@MAHD,SYSDATETIME(),@Tien,1,@MANV,@MAKM,@MACA,'CHUYEN_KHOAN');
+                INSERT dbo.HOA_DON (MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV,MAKM,MACA,PHUONG_THUC,MAKH)
+                VALUES (@MAHD,SYSDATETIME(),@Tien,1,@MANV,@MAKM,@MACA,'CHUYEN_KHOAN',@MAKH);
                 INSERT dbo.CHI_TIET_HOA_DON (MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
                 SELECT @MAHD,I.MASP,I.DONGIA,I.SOLUONG,I.VAT,S.GIANHAP
                 FROM dbo.CHI_TIET_VNPAY_QUAY I JOIN dbo.SAN_PHAM S ON S.MASP=I.MASP
@@ -1854,6 +1934,124 @@ BEGIN
 END;
 GO
 
+-- BEGIN STOCK_ISSUE
+CREATE OR ALTER VIEW dbo.vw_PhieuXuat AS
+SELECT P.MAPXK,P.NGAYXUAT,P.LOAI,P.MANV,N.TENNV,P.MANCC,S.TENNCC,P.LY_DO,
+       P.NGAYHUY,P.NGUOI_HUY,P.LY_DO_HUY,T.SL,T.GIA_TRI
+FROM dbo.PHIEU_XUAT P JOIN dbo.NHAN_VIEN N ON N.MANV=P.MANV
+LEFT JOIN dbo.NHA_CUNG_CAP S ON S.MANCC=P.MANCC
+CROSS APPLY (SELECT SUM(C.SOLUONG) AS SL,SUM(C.SOLUONG*C.GIAVON) AS GIA_TRI
+             FROM dbo.CHI_TIET_PHIEU_XUAT C WHERE C.MAPXK=P.MAPXK) T;
+GO
+CREATE OR ALTER VIEW dbo.vw_ChiTietPhieuXuat AS
+SELECT C.MAPXK,C.MASP,S.TENSP,S.DVT,C.SOLUONG,C.GIAVON
+FROM dbo.CHI_TIET_PHIEU_XUAT C JOIN dbo.SAN_PHAM S ON S.MASP=C.MASP;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_TaoPhieuXuat
+    @KhoaGui UNIQUEIDENTIFIER, @Loai VARCHAR(16), @LyDo NVARCHAR(255),
+    @MaNCC VARCHAR(20), @ChiTiet NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @NV VARCHAR(20)=ORIGINAL_LOGIN(), @Ma VARCHAR(20), @Khoa INT;
+    IF NOT EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV=ORIGINAL_LOGIN() AND (
+        MANV='admin' OR (VAITRO=N'Quản lý' AND IS_ROLEMEMBER('rl_QuanLy')=1)
+        OR (VAITRO=N'Nhân viên kho' AND IS_ROLEMEMBER('rl_NhanVienKho')=1)))
+        THROW 51801,N'Không có quyền lập phiếu xuất kho.',1;
+    IF @KhoaGui IS NULL OR @Loai IS NULL OR @Loai NOT IN ('HUY','TRA_NCC','NOI_BO','TANG','KHAC')
+        OR NULLIF(LTRIM(RTRIM(@LyDo)),N'') IS NULL OR ISNULL(ISJSON(@ChiTiet),0)<>1
+        THROW 51802,N'Kiểm tra loại xuất, lý do và chi tiết phiếu.',1;
+    DECLARE @Dong TABLE(MASP VARCHAR(20) NOT NULL PRIMARY KEY, SL INT NOT NULL);
+    INSERT @Dong SELECT MASP,SL FROM OPENJSON(@ChiTiet)
+        WITH (MASP VARCHAR(20) '$.product_code',SL INT '$.quantity');
+    DECLARE @SoDong INT=@@ROWCOUNT;
+    IF @SoDong NOT BETWEEN 1 AND 500 OR EXISTS (SELECT 1 FROM @Dong WHERE SL NOT BETWEEN 1 AND 999999)
+        THROW 51803,N'Số mặt hàng hoặc số lượng xuất không hợp lệ.',1;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        EXEC @Khoa=sys.sp_getapplock @Resource=N'BookHubOnline:StockReservation',
+            @LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @Khoa<0 THROW 51804,N'Kho đang có giao dịch khác. Vui lòng thử lại.',1;
+
+        SELECT @Ma=MAPXK FROM dbo.PHIEU_XUAT WHERE KHOA_GUI=@KhoaGui;
+        IF @Ma IS NOT NULL
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM dbo.PHIEU_XUAT WHERE MAPXK=@Ma AND MANV=@NV AND LOAI=@Loai
+                          AND LY_DO=@LyDo AND ISNULL(MANCC,'')=ISNULL(@MaNCC,''))
+                OR (SELECT COUNT(*) FROM dbo.CHI_TIET_PHIEU_XUAT WHERE MAPXK=@Ma)<>@SoDong
+                OR EXISTS (SELECT MASP,SL FROM @Dong EXCEPT
+                           SELECT MASP,SOLUONG FROM dbo.CHI_TIET_PHIEU_XUAT WHERE MAPXK=@Ma)
+                THROW 51805,N'Phiếu đã được lưu với nội dung khác. Hãy tải lại danh sách.',1;
+            COMMIT TRANSACTION;
+            SELECT @Ma;
+            RETURN;
+        END;
+        IF (@Loai='TRA_NCC' AND NOT EXISTS (SELECT 1 FROM dbo.NHA_CUNG_CAP WITH (HOLDLOCK)
+                                            WHERE MANCC=@MaNCC AND IS_DELETED=0))
+             OR (@Loai<>'TRA_NCC' AND @MaNCC IS NOT NULL)
+            THROW 51806,N'Kiểm tra nhà cung cấp nhận hàng trả.',1;
+
+        SET @Ma='PX'+LEFT(REPLACE(CONVERT(VARCHAR(36),NEWID()),'-',''),12);
+        INSERT dbo.PHIEU_XUAT (MAPXK,KHOA_GUI,MANV,LOAI,MANCC,LY_DO)
+        VALUES (@Ma,@KhoaGui,@NV,@Loai,@MaNCC,@LyDo);
+        UPDATE S SET SLTON=S.SLTON-D.SL
+        FROM dbo.SAN_PHAM S WITH (UPDLOCK,HOLDLOCK) JOIN @Dong D ON D.MASP=S.MASP
+        LEFT JOIN dbo.vw_SoLuongGiuOnline G ON G.MASP=S.MASP
+        WHERE S.IS_DELETED=0 AND S.SLTON-COALESCE(G.GIU,0)>=D.SL;
+        IF @@ROWCOUNT<>@SoDong
+            THROW 51807,N'Không đủ tồn khả dụng hoặc sản phẩm đã ngừng kinh doanh. Chưa xuất mặt hàng nào.',1;
+        INSERT dbo.CHI_TIET_PHIEU_XUAT (MAPXK,MASP,SOLUONG,GIAVON)
+        SELECT @Ma,S.MASP,D.SL,S.GIANHAP FROM @Dong D JOIN dbo.SAN_PHAM S ON S.MASP=D.MASP;
+        COMMIT TRANSACTION;
+        SELECT @Ma;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_HuyPhieuXuat @Ma VARCHAR(20), @LyDo NVARCHAR(255)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.NHAN_VIEN WHERE MANV=ORIGINAL_LOGIN()
+        AND (MANV='admin' OR (VAITRO=N'Quản lý' AND IS_ROLEMEMBER('rl_QuanLy')=1)))
+        THROW 51808,N'Không có quyền hủy phiếu xuất.',1;
+    IF NULLIF(LTRIM(RTRIM(@LyDo)),N'') IS NULL THROW 51809,N'Cần nhập lý do hủy phiếu.',1;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+        DECLARE @Khoa INT;
+        EXEC @Khoa=sys.sp_getapplock @Resource=N'BookHubOnline:StockReservation',
+            @LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+        IF @Khoa<0 THROW 51804,N'Kho đang có giao dịch khác. Vui lòng thử lại.',1;
+        UPDATE dbo.PHIEU_XUAT SET NGAYHUY=GETDATE(),NGUOI_HUY=ORIGINAL_LOGIN(),LY_DO_HUY=@LyDo
+        WHERE MAPXK=@Ma AND NGAYHUY IS NULL;
+        IF @@ROWCOUNT<>1 THROW 51810,N'Không tìm thấy phiếu xuất hoặc phiếu đã bị hủy.',1;
+
+        -- Giá vốn có thể đã đổi do nhập bổ sung sau khi xuất.
+        UPDATE S SET SLTON=S.SLTON+C.SOLUONG,
+            GIANHAP=CONVERT(decimal(15,2),(S.SLTON*S.GIANHAP+C.SOLUONG*C.GIAVON)/(S.SLTON+C.SOLUONG))
+        FROM dbo.SAN_PHAM S WITH (UPDLOCK,HOLDLOCK) JOIN dbo.CHI_TIET_PHIEU_XUAT C ON C.MASP=S.MASP
+        WHERE C.MAPXK=@Ma;
+        COMMIT TRANSACTION;
+        SELECT @Ma;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END;
+GO
+GRANT SELECT ON dbo.vw_PhieuXuat TO rl_QuanLy,rl_NhanVienKho,rl_KeToan;
+GRANT SELECT ON dbo.vw_ChiTietPhieuXuat TO rl_QuanLy,rl_NhanVienKho,rl_KeToan;
+GRANT EXECUTE ON dbo.sp_TaoPhieuXuat TO rl_QuanLy,rl_NhanVienKho;
+GRANT EXECUTE ON dbo.sp_HuyPhieuXuat TO rl_QuanLy;
+GO
+-- END STOCK_ISSUE
+
 -- Xem, sửa và hủy phiếu nhập dùng chung mốc phát sinh sau lần nhập.
 -- Chỉ cần kiểm tra sự tồn tại. Không cộng dồn số lượng hoặc giá trị hàng.
 CREATE OR ALTER FUNCTION dbo.fn_BienDongSauNhap (@NgayNhap DATETIME, @KiemTraDoiTra BIT)
@@ -1862,6 +2060,9 @@ AS RETURN (
     SELECT CT.MASP
     FROM dbo.PHIEU_NHAP PN JOIN dbo.CHI_TIET_PHIEU_NHAP CT ON CT.MAPN = PN.MAPN
     WHERE PN.TRANGTHAI = 1 AND PN.NGAYNHAP > @NgayNhap
+    UNION ALL
+    SELECT C.MASP FROM dbo.PHIEU_XUAT X JOIN dbo.CHI_TIET_PHIEU_XUAT C ON C.MAPXK=X.MAPXK
+    WHERE X.NGAYXUAT>=@NgayNhap OR X.NGAYHUY>=@NgayNhap
     UNION ALL
     SELECT CT.MASP
     FROM dbo.HOA_DON HD JOIN dbo.CHI_TIET_HOA_DON CT ON CT.MAHD = HD.MAHD
@@ -4981,6 +5182,17 @@ WHERE ISNULL(PN.TRANGTHAI, 1) = 1
 GROUP BY CT.MASP, PN.NGAYNHAP, PN.MAPN
 
 UNION ALL
+SELECT C.MASP,X.NGAYXUAT,X.MAPXK,N'Phiếu xuất',
+    CASE X.LOAI WHEN 'HUY' THEN N'Xuất hủy' WHEN 'TRA_NCC' THEN N'Trả nhà cung cấp'
+        WHEN 'TANG' THEN N'Xuất tặng' WHEN 'NOI_BO' THEN N'Dùng nội bộ' ELSE N'Xuất khác' END,
+    0,0,C.SOLUONG,C.SOLUONG*C.GIAVON
+FROM dbo.PHIEU_XUAT X JOIN dbo.CHI_TIET_PHIEU_XUAT C ON C.MAPXK=X.MAPXK
+UNION ALL
+SELECT C.MASP,X.NGAYHUY,X.MAPXK,N'Hủy phiếu xuất',N'Hoàn kho',C.SOLUONG,C.SOLUONG*C.GIAVON,0,0
+FROM dbo.PHIEU_XUAT X JOIN dbo.CHI_TIET_PHIEU_XUAT C ON C.MAPXK=X.MAPXK
+WHERE X.NGAYHUY IS NOT NULL
+
+UNION ALL
 
 SELECT CT.MASP, HD.NGAYLAP, HD.MAHD,
     N'Hóa đơn', N'Bán hàng',
@@ -6125,6 +6337,12 @@ BEGIN
         WHERE MAKH = @MAKH AND TRANGTHAI = 'HOAT_DONG' AND MATKHAU_HASH IS NOT NULL;
         IF @@ROWCOUNT <> 1
             THROW 53659, N'Tài khoản khách hàng không còn hoạt động.', 1;
+
+        -- Chỉ liên kết khi chủ email đã xác minh. Giữ nguyên mã khách trên chứng từ gốc.
+        UPDATE P SET MAKH_SHOP=@MAKH,NGAYCAPNHAT=SYSUTCDATETIME()
+        FROM dbo.KHACH_HANG P JOIN dbo.KHACH_HANG K ON K.EMAIL=P.EMAIL
+        WHERE K.MAKH=@MAKH AND K.EMAIL_DA_XAC_THUC=1 AND P.TAO_TAI_QUAY=1
+          AND P.MAKH_SHOP IS NULL AND P.TRANGTHAI='HOAT_DONG';
 
         UPDATE dbo.BOOKHUB_CUSTOMER_AUTH_TOKEN
         SET NGAY_SU_DUNG = SYSUTCDATETIME()

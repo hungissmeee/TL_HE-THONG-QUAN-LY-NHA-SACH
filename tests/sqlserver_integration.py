@@ -2239,6 +2239,90 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
 
+    def test_counter_upgrade_and_non_sale_stock_issues(self):
+        execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
+        execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,HIEN_THI_ONLINE)
+                VALUES ('PX-A',N'Sách',N'Cuốn',200000,6,0,50000,1);
+                INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
+                VALUES ('PX-NCC','123456','PX','A','PX-NCC');
+            """)
+            key = str(uuid.uuid4())
+            issue = """EXEC dbo.sp_TaoPhieuXuat ?,'TRA_NCC',N'Rách bìa','PX-NCC',
+                N'[{"product_code":"PX-A","quantity":2}]'"""
+            code = c.execute(issue, key).fetchval()
+            self.assertEqual(c.execute(issue, key).fetchval(), code)
+            def balance():
+                return tuple(c.execute("SELECT SLTON,GIANHAP FROM dbo.SAN_PHAM WHERE MASP='PX-A'").fetchone())
+            self.assertEqual(balance(), (4,50000))
+            self.assertEqual(c.execute("SELECT GIA_TRI FROM dbo.vw_PhieuXuat WHERE MAPXK=?", code).fetchval(),100000)
+            self.assertEqual(c.execute("SELECT DA_BAN FROM dbo.vw_NhanShop WHERE MASP='PX-A'").fetchval(),0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM dbo.fn_BienDongSauNhap('20000101',1) WHERE MASP='PX-A'").fetchval(),1)
+            c.execute("EXEC dbo.sp_HuyPhieuXuat ?,N'Ghi nhầm phiếu'", code).fetchval()
+            self.assertEqual(balance(), (6,50000))
+            self.assertEqual(tuple(c.execute("""
+                SELECT SUM(SL_NHAP),SUM(SL_XUAT),SUM(GT_XUAT) FROM dbo.vw_BienDongKho WHERE CHUNG_TU=?
+            """,code).fetchone()), (2,2,100000))
+            with self.assertRaisesRegex(pyodbc.Error, "51810"):
+                c.execute("EXEC dbo.sp_HuyPhieuXuat ?,N'Gửi lại'", code)
+            db.rollback()
+
+    def test_stock_issue_cannot_take_reserved_items(self):
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('PX-RES',N'Bút',N'Cây',20000,2,0,5000);
+                EXEC dbo.sp_TaoHoaDon @MANV='admin',@TIENKHACHDUA=20000,@PhuongThuc='VNPAY',
+                    @ChiTietJson=N'[{"product_code":"PX-RES","quantity":1,"price":20000,"vat":0}]';
+            """).fetchone()
+            with self.assertRaisesRegex(pyodbc.Error, "51807"):
+                c.execute("""EXEC dbo.sp_TaoPhieuXuat ?,'HUY',N'Bút hỏng',NULL,
+                    N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
+            db.rollback()
+
+    def test_counter_member_credit_refunds_verification_and_vnpay(self):
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('MEM-SP',N'Sách',N'Cuốn',200000,30,0,50000);
+            """)
+            member = c.execute("EXEC dbo.sp_HoiVienTaiQuay 'quay@example.test','0912456123',N'An'").fetchone()
+            self.assertEqual(tuple(member[2:]), (1,0,0))
+            code = member[0]
+            def lookup():
+                return tuple(c.execute("EXEC dbo.sp_HoiVienTaiQuay NULL,'0912456123'").fetchone())
+            def sell(method='TIEN_MAT'):
+                return c.execute("""EXEC dbo.sp_TaoHoaDon @MANV='admin', @MAKH=?, @PhuongThuc=?, @TIENKHACHDUA=400000,
+                    @ChiTietJson=N'[{"product_code":"MEM-SP","quantity":2,"price":200000,"vat":0}]'""",code,method).fetchval()
+            first = sell()
+            self.assertEqual(lookup()[3:], (1,400000))
+            c.execute("""EXEC dbo.sp_TaoPhieuDoiTra ?,N'Trả sách','admin',
+                N'[{"product_code":"MEM-SP","quantity":1,"condition":1,"action":0}]'""", first).fetchone()
+            self.assertEqual(lookup()[3:], (1,200000))
+            cancel = sell()
+            c.execute("EXEC dbo.sp_HuyHoaDon ?,'admin'", cancel).fetchone()
+            self.assertEqual(lookup()[3:], (1,200000))
+            ref = sell("VNPAY")
+            self.assertEqual(lookup()[3:], (1,200000))
+            for _ in range(2):
+                c.execute("EXEC dbo.sp_IpnVnpayQuay ?,400000,1,'918273640'", ref).fetchone()
+                self.assertEqual(lookup()[3:], (2,600000))
+            c.execute("""
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH,YEU_CAU_XAC_THUC_EMAIL)
+                VALUES ('MEM-SHOP',N'An','quay@example.test','fixture',1);
+                DECLARE @token CHAR(64)=REPLICATE('e',64);
+                EXEC dbo.sp_TaoTokenKhachHang 'MEM-SHOP',@token,'EMAIL_VERIFY',900;
+            """)
+            self.assertEqual(lookup()[0],code)
+            c.execute("EXEC dbo.sp_XacThucEmailKhachHang ?", "e"*64)
+            self.assertEqual(lookup(), ('MEM-SHOP','An',1,2,600000))
+            db.rollback()
+
     def test_annual_membership_boundaries_and_disjoint_voucher_tiers(self):
         from backend.shop_vouchers import public_vouchers, apply_voucher
         from fastapi import HTTPException

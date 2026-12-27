@@ -9,6 +9,7 @@ def _batch(sql):
 
 
 def upgrade_sql():
+    from scripts.export_counter_upgrade import pos_customer
     objects = "\n".join(_batch(batch.removesuffix("GO")) for batch in object_batches([
         "vw_GiaoDichShop", "vw_VnpayQuay",
         "vw_SoLuongGiuOnline", "vw_DanhSachHoaDon", "sp_CapMaHoaDon",
@@ -97,6 +98,7 @@ BEGIN TRY
     REVOKE SELECT ON dbo.GIAO_DICH_THANH_TOAN FROM rl_QuanLy, rl_NhanVienKho;
     REVOKE UPDATE (TRANGTHAI, NGAYCAPNHAT) ON dbo.GIAO_DICH_THANH_TOAN FROM rl_QuanLy;
 
+{pos_customer()}
 {objects}
 {_batch(section('sql_objects.sql', 'POS_GRANTS'))}
 

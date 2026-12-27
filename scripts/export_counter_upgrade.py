@@ -1,0 +1,75 @@
+"""Bản nâng cấp một bước cho BookHub có nhãn và hạng hội viên (#18 trở đi)."""
+import re
+
+from scripts.export_return_pickup_upgrade import DATABASE, object_batches, section
+
+
+def stock_tables():
+    return f"""IF OBJECT_ID(N'dbo.PHIEU_XUAT',N'U') IS NULL AND OBJECT_ID(N'dbo.CHI_TIET_PHIEU_XUAT',N'U') IS NULL
+BEGIN
+{section('script.sql', 'STOCK_ISSUE_TABLES')}
+END;
+IF OBJECT_ID(N'dbo.PHIEU_XUAT',N'U') IS NULL OR OBJECT_ID(N'dbo.CHI_TIET_PHIEU_XUAT',N'U') IS NULL
+    THROW 51817,N'Kiểm tra cấu trúc hai bảng phiếu xuất.',1;"""
+
+
+def pos_customer():
+    return """IF COL_LENGTH('dbo.KHACH_HANG','TAO_TAI_QUAY') IS NULL
+BEGIN
+    ALTER TABLE dbo.KHACH_HANG ADD
+        TAO_TAI_QUAY BIT NOT NULL CONSTRAINT DF_KH_QUAY DEFAULT 0 WITH VALUES,
+        MAKH_SHOP VARCHAR(20) NULL CONSTRAINT FK_KH_SHOP REFERENCES dbo.KHACH_HANG(MAKH);
+    EXEC(N'ALTER TABLE dbo.KHACH_HANG ADD CONSTRAINT CK_KH_QUAY CHECK
+        ((TAO_TAI_QUAY=0 AND MAKH_SHOP IS NULL) OR
+        (TAO_TAI_QUAY=1 AND MATKHAU_HASH IS NULL AND (EMAIL IS NOT NULL OR SDT IS NOT NULL)
+            AND (MAKH_SHOP IS NULL OR MAKH_SHOP<>MAKH)));');
+END;
+IF COL_LENGTH('dbo.HOA_DON','MAKH') IS NULL
+    ALTER TABLE dbo.HOA_DON ADD MAKH VARCHAR(20) NULL CONSTRAINT FK_HD_KH REFERENCES dbo.KHACH_HANG(MAKH);
+IF COL_LENGTH('dbo.GIAO_DICH_THANH_TOAN','MAKH_QUAY') IS NULL
+BEGIN
+    ALTER TABLE dbo.GIAO_DICH_THANH_TOAN ADD MAKH_QUAY VARCHAR(20) NULL
+        CONSTRAINT FK_GDTT_KH_QUAY REFERENCES dbo.KHACH_HANG(MAKH);
+    EXEC(N'ALTER TABLE dbo.GIAO_DICH_THANH_TOAN ADD CONSTRAINT CK_GDTT_KH_QUAY CHECK (MAKH_QUAY IS NULL OR MADH IS NULL);');
+END;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.HOA_DON') AND name='IX_HD_HOIVIEN')
+    EXEC(N'CREATE INDEX IX_HD_HOIVIEN ON dbo.HOA_DON(MAKH,NGAYLAP) WHERE MAKH IS NOT NULL AND TRANGTHAI=1;');"""
+
+
+def upgrade_sql():
+    batches = list(object_batches([
+        "vw_VnpayQuay", "vw_DanhSachHoaDon", "vw_HoiVien", "sp_TaoHoaDon", "sp_IpnVnpayQuay",
+        "sp_XacThucEmailKhachHang", "fn_BienDongSauNhap", "vw_BienDongKho",
+    ]))
+    batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "SHOP_LABELS"))
+    statements = "\n".join("EXEC(N'" + sql.strip().replace("'", "''") + "');"
+                           for sql in re.split(r"(?m)^GO$", "\n".join(batches)) if sql.strip())
+    return f"""-- Từ BookHub #18, #19 hoặc bản đã xếp nhãn. Sao lưu, dừng API, chọn CSDLQLNHASACH và chạy toàn bộ tệp.
+-- Giữ nguyên hóa đơn cũ, hồ sơ và nhãn. Không tự gán khách cho chứng từ cũ.
+IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
+IF DB_NAME()<>N'CSDLQLNHASACH' OR OBJECT_ID(N'dbo.vw_NhanShop',N'V') IS NULL
+    OR COL_LENGTH('dbo.CHUONG_TRINH_KM','HANG_AP_DUNG') IS NULL
+    OR COL_LENGTH('dbo.GIAO_DICH_THANH_TOAN','THAM_CHIEU') IS NULL
+    OR OBJECT_ID(N'dbo.vw_SoLuongGiuOnline',N'V') IS NULL
+    THROW 51819,N'Cần CSDL BookHub có thanh toán quầy, nhãn Shop và hội viên.',1;
+
+SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
+SET XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+{stock_tables()}
+{pos_customer()}
+{statements}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
+
+
+if __name__ == "__main__":
+    (DATABASE.parent / "BookHub-XuatKhoVaHoiVien.sql").write_text(upgrade_sql(), encoding="utf-8-sig")
