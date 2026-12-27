@@ -16,6 +16,9 @@ type ApiValidationIssue = {
 const validationFieldLabels: Record<string, string> = {
   username: "Tài khoản",
   employee_code: "Mã nhân viên",
+  contact: "Số điện thoại hoặc email",
+  additional_contact: "Thông tin liên hệ bổ sung",
+  customer_code: "Mã khách hàng",
   employee_name: "Họ và tên",
   full_name: "Họ và tên",
   name: "Tên",

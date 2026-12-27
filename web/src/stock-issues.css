@@ -1,0 +1,35 @@
+.issue-search {flex-wrap:wrap}
+.issue-search label {display:grid;gap:5px;font-size:13px}
+.issue-search input, .issue-search select, .stock-issue textarea,.issue-dialog textarea {
+  border:1px solid var(--border);border-radius:7px;padding:9px 10px;background:var(--surface);color:var(--text);font:inherit
+}
+.issue-search .search-input-wrap {min-width:min(260px,100%);flex:1}
+.stock-issue .pos-fields,.issue-cancel label {display:grid;gap:14px}
+.stock-issue textarea,.issue-dialog textarea {width:100%;resize:vertical;box-sizing:border-box}
+.stock-issue small,.issue-dialog small {display:block;font-size:13px;line-height:1.5;color:var(--muted)}
+.issue-line,.issue-detail-line {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(100px,auto) auto;
+  gap:14px;align-items:center;border-top:1px solid var(--border);padding:14px 4px;overflow-wrap:anywhere}
+.issue-line>strong {text-align:right}
+.issue-total,.issue-detail-line {grid-template-columns:1fr auto}
+.issue-total {display:grid;gap:10px;padding:14px;background:#f0f8f5;border-radius:8px;color:#165847;margin:10px 0 15px}
+.issue-total b {text-align:right}
+.issue-dialog {width:min(640px,94vw);border:0;border-radius:14px;max-height:90dvh;overflow:auto;padding:22px;color:var(--text);
+  background:var(--surface);box-shadow:0 16px 54px #13382b26;overflow-wrap:anywhere}
+.issue-dialog::backdrop {background:rgba(14,31,28,.45)}
+.issue-dialog h2 {margin:0;font-size:20px}
+.issue-dialog .modal-header,.issue-dialog .modal-actions {padding:0 0 12px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.issue-dialog .modal-actions {padding:8px 0 0;justify-content:flex-end;flex-wrap:wrap}
+.issue-dialog li {padding-block:3px}
+.issue-review {width:min(480px,94vw)}
+@media(max-width:1080px) {
+  .issue-line {grid-template-columns:1fr auto auto;gap:8px}
+  .issue-line>div:first-child {grid-column:1/-1}
+}
+@media(max-width:620px) {
+  .issue-search>* {width:100%;min-width:0}
+  .issue-dialog {padding:16px}
+  .issue-line {font-size:13px}
+}
+
+.stock-issue .pos-fields>.primary-button {display:flex;align-items:center;justify-content:center;gap:8px}
+.stock-issue .pos-fields textarea {font-weight:400}

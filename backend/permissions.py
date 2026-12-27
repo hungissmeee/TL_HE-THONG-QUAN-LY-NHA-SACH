@@ -2,17 +2,17 @@
 
 ROLE_PAGE_ACCESS = {
     "Quản lý": (
-        "home", "products", "product_groups", "suppliers", "imports", "invoices",
+        "home", "products", "product_groups", "suppliers", "imports", "stock_issues", "invoices",
         "returns", "promotions", "book_vote", "authors", "genres", "publishers", "brands", "book_categories", "online_orders", "chat",
         "shifts", "report_center",
     ),
     "Thu ngân": ("home", "products", "invoices", "shifts"),
     "Nhân viên kho": (
-        "home", "products", "product_groups", "suppliers", "imports", "online_orders", "chat", "authors",
+        "home", "products", "product_groups", "suppliers", "imports", "stock_issues", "online_orders", "chat", "authors",
         "genres", "publishers", "brands", "book_categories", "shifts",
     ),
     "Kế toán": (
-        "home", "products", "suppliers", "imports", "invoices",
+        "home", "products", "suppliers", "imports", "stock_issues", "invoices",
         "returns", "book_categories", "shifts", "report_center",
     ),
 }

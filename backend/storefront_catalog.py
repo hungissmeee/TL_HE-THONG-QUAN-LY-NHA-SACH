@@ -298,9 +298,12 @@ def list_products(cursor, *, keyword, genre, product_type, sort, limit, offset,
         tag_filter += " AND T.PHO_BIEN=1"
     # Sắp xếp toàn danh mục trước OFFSET. MASP phân định các tên có cùng khóa số.
     name_order = "dbo.fn_KhoaSapXepTuNhien(COALESCE(C.TENNHOM, SP.TENSP)) COLLATE Vietnamese_CI_AS, SP.MASP"
+    # Khi chỉ lọc Phổ biến, cả sản phẩm có hai nhãn cũng xếp theo số bán.
+    label_order = ("T.THU_TU_BAN" if best_seller and not trending else
+                   "T.XU_HUONG DESC, T.THU_TU_NHAP, T.PHO_BIEN DESC, T.THU_TU_BAN")
     order_by = {
         "newest": (
-            "C.CO_FLASH DESC, T.XU_HUONG DESC, T.PHO_BIEN DESC, "
+            f"C.CO_FLASH DESC, {label_order}, "
             "C.CAP_NHAT DESC, dbo.fn_KhoaSapXepTuNhien(SP.MASP), SP.MASP"
         ),
         "ending": "C.NGAYKT, C.TYLEGIAM DESC, SP.MASP",

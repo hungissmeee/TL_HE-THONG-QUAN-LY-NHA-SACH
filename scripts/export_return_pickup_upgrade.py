@@ -59,6 +59,7 @@ GO
 
 
 def upgrade_sql(*, include_shifts=False):
+    from scripts.export_counter_upgrade import stock_tables
     objects = "\n".join(object_batches([
         "fn_BienDongSauNhap", "vw_BienDongKho", "sp_DeXuatNhapHang",
         "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoTraHangOnline",
@@ -98,6 +99,7 @@ IF OBJECT_ID('dbo.BIEN_BAN_TRA_ONLINE','U') IS NULL
 BEGIN
 {section("script.sql", "RETURN_SETTLEMENT")}
 END;
+{stock_tables()}
 COMMIT;
 GO
 {section("sql_objects.sql")}

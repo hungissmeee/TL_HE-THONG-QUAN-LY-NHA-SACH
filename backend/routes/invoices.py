@@ -1,5 +1,6 @@
 """API hóa đơn bán hàng; mọi kiểm tra cuối cùng và ghi tồn kho do SQL Server đảm nhiệm."""
 import logging
+import re
 from datetime import date
 from decimal import Decimal
 from typing import Literal, Optional
@@ -31,6 +32,7 @@ PaymentMethod = Literal["TIEN_MAT", "CHUYEN_KHOAN"]
 class InvoiceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     items: list[InvoiceItemWrite] = Field(min_length=1, max_length=500)
+    customer_code: str | None = Field(default=None, min_length=1, max_length=20, pattern=r"^\S+$")
     promotion_code: Optional[str] = Field(default=None, max_length=32)
     expected_discount_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=5, decimal_places=2)
     payment_method: PaymentMethod = "TIEN_MAT"
@@ -72,6 +74,51 @@ def _json_row(row) -> dict:
         "maca": row[4], "soca": row[5], "cash": row[6], "total": row[7],
         "status": int(row[8] or 0), "payment_method": row[9], "transaction_no": row[10],
     }
+
+
+class MemberInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    contact: str = Field(min_length=1, max_length=254)
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    additional_contact: str | None = Field(default=None, min_length=1, max_length=254)
+
+
+def resolve_member(payload: MemberInput, context: AuthenticatedContext):
+    email = phone = None
+    if payload.additional_contact and not payload.full_name:
+        raise HTTPException(422, "Hãy tra bằng một số điện thoại hoặc một email.")
+    for value in (payload.contact, payload.additional_contact):
+        if not value:
+            continue
+        if "@" in value:
+            if email or not value.isascii() or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+                raise HTTPException(422, "Email không hợp lệ hoặc đã nhập hai email.")
+            email = value.lower()
+        else:
+            number = re.sub(r"[\s.()-]", "", value)
+            if phone or len(number)>15 or not re.fullmatch(r"\+?[0-9]{9,15}", number):
+                raise HTTPException(422, "Vui lòng nhập đúng số điện thoại hoặc email.")
+            phone = "0"+number[3:] if number.startswith("+84") and len(number)==12 else number
+    try:
+        return HoaDonRepository(context.db).counter_member(email, phone, payload.full_name)
+    except Exception as exc:
+        messages = {
+            "51813": "Có nhiều hồ sơ phù hợp. Vui lòng tra riêng bằng email của khách.",
+            "51814": "Khách đã có hồ sơ. Hãy tra lại bằng số điện thoại hoặc email.",
+            "51815": "Hồ sơ đã bị khóa hoặc ngừng hoạt động.",
+        }
+        for code, message in messages.items():
+            if code in str(exc):
+                raise HTTPException(409, message) from exc
+        raise HTTPException(500, "Chưa thể tra hoặc tạo hồ sơ. Hãy thử lại.") from exc
+
+
+@router.post("/member")
+def counter_member(payload: MemberInput, response: Response,
+                   context: AuthenticatedContext = Depends(get_authenticated_context)):
+    _require_create(context)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"member": resolve_member(payload, context)}
 
 
 @router.get("/lookups")
@@ -227,6 +274,7 @@ def create_invoice(
         invoice_code = service.create_invoice({
             "employee": employee_data["employee"],
             "active_shift": employee_data["active_shift"],
+            "customer_code": payload.customer_code,
             "cart": cart,
             "promotion_code": promotion_code,
             "discount_rate": discount_rate,

@@ -34,7 +34,7 @@ function codeIndex(products: Product[]) {
 
 export function ProductPicker({products, cart, saving, add, purpose="sale", shared=false}: {
   products: Product[]; cart: Record<string, {quantity: number; price?: string}>; saving: boolean;
-  add: (product: Product) => number | Promise<number | undefined>; purpose?: "sale"|"import"; shared?: boolean;
+  add: (product: Product) => number | Promise<number | undefined>; purpose?: "sale"|"import"|"issue"; shared?: boolean;
 }) {
   const receiving = purpose==="import";
   const [mode, setMode] = useState<Mode>("search");
@@ -105,6 +105,7 @@ export function ProductPicker({products, cart, saving, add, purpose="sale", shar
     const price = Number(cart[product.masp]?.price ?? product.price);
     const text = product.masp + " · " + product.tensp + (receiving
       ? " · Trong phiếu " + quantity + (price>0 ? " · Giá nhập " + money.format(price) : " · Cần nhập đơn giá")
+      : purpose==="issue" ? " · Số lượng xuất " + quantity
       : " · Đã thêm 1 × " + money.format(price) + " · Trong giỏ " + quantity);
     setFeedback(!remote && mode === "search" ? null : {error:false,line:{code:product.masp,quantity},text});
     // For a paired receipt the phone beeps once it receives the reply.
@@ -189,7 +190,7 @@ export function ProductPicker({products, cart, saving, add, purpose="sale", shar
         <span className="catalog-result-row">
           <img src={productImage(p)} alt="" loading="lazy" onError={productImageFallback}/>
           <span><strong>{p.masp} · {p.tensp}</strong>
-            <small>{p.dvt||"—"} · Tồn {p.stock} · {receiving?"Giá nhập ":""}{money.format(Number(p.price))} · VAT {Number(p.vat)}%</small>
+            {purpose==="issue"?<small>{p.dvt||"—"} · Khả dụng {p.stock} · Giá vốn {money.format(Number(p.price))}</small>:<small>{p.dvt||"—"} · Tồn {p.stock} · {receiving?"Giá nhập ":""}{money.format(Number(p.price))} · VAT {Number(p.vat)}%</small>}
             {productAttributes(p) && <small>{productAttributes(p)}</small>}
           </span>
         </span>

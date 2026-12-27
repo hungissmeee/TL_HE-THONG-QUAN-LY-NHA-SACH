@@ -10,7 +10,7 @@ const manager = {
     phone: null,
   },
   permissions: [
-    "home", "products", "product_groups", "suppliers", "imports", "invoices", "returns",
+    "home", "products", "product_groups", "suppliers", "imports", "stock_issues", "invoices", "returns",
     "promotions", "authors", "genres", "publishers", "brands",
     "shifts", "report_center", "online_orders", "chat",
   ],
@@ -1455,6 +1455,13 @@ async function openScannerInvoice(page: import("@playwright/test").Page, create 
       const request=route.request(), path=new URL(request.url()).pathname;
       if(path.endsWith("/invoice-drafts")) return route.fulfill({json:{handle:"pc",draft,lookups}});
       if(path.endsWith("/events")) return route.fulfill({status:204});
+      if(path.endsWith("/member")){
+        const {details}=request.postDataJSON();
+        const member=details&&(details.full_name||details.contact==="an@example.test")?
+          {code:"KH01",name:"Nguyễn An",orders:2,spend:110000,tier:1}:null;
+        Object.assign(draft,{member,version:draft.version+1});
+        return route.fulfill({json:{member,draft}});
+      }
       if(path.endsWith("/change")){
         const data = request.postDataJSON();
         if(data.action==="add") draft.items[data.code]=(draft.items[data.code]||0)+1;
@@ -4750,4 +4757,78 @@ test("promotion list includes stopped campaigns by default and only ended campai
   await expect(badge("Ngừng áp dụng")).toHaveClass(/supplier-status-inactive/);
   await inclusion.uncheck();
   await expect(badge("Ngừng áp dụng")).toHaveCount(0);
+});
+test("counter member lookup, clear and enroll before saving a paired invoice",async({page})=>{
+  const {pos,saved}=await openScannerInvoice(page);
+  await pos.getByLabel("Tìm sản phẩm").fill("SP01");
+  await pos.getByLabel("Tìm sản phẩm").press("Enter");
+  await expect(pos.getByLabel("Số lượng SP01",{exact:true})).toHaveValue("1");
+  const contact=pos.getByLabel("Số điện thoại hoặc email");
+  const save=pos.getByRole("button",{name:"Lưu hóa đơn"});
+  await contact.fill("an@example.test");
+  await contact.press("Enter");
+  await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
+  await pos.getByRole("button",{name:"Bỏ hội viên"}).click();
+  await contact.fill("0912345678");
+  await pos.getByRole("button",{name:"Tra hội viên"}).click();
+  await expect(save).toBeDisabled();
+  await pos.getByLabel("Họ tên khách hàng").fill("Nguyễn An");
+  await pos.getByLabel("Email (tùy chọn)").fill("an@example.test");
+  await pos.getByRole("button",{name:"Tạo hồ sơ và chọn"}).click();
+  await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
+  await pos.getByLabel("Tiền khách đưa").fill("40000");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect.poll(()=>saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({customer_code:"KH01"});
+  expect(JSON.stringify(saved[0])).not.toContain("0912345678");
+});
+
+test("stock issues confirm quantities, require a supplier and record cancellation",async({page})=>{
+  await mockManagerSession(page);
+  const issue={code:"PX01",employee_name:"Quản lý",issued_at:"2026-08-01T11:15:00",reason:"Bìa rách",
+    kind:"HUY",quantity:2,value:40000,cancelled_at:null as string|null,
+    items:[{product_code:"SP01",name:"Sách Văn học",unit:"Cuốn",quantity:2,cost:20000}]};
+  const writes:unknown[]=[];
+  await page.route("**/api/v1/stock-issues**",route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(path.endsWith("/lookups"))return route.fulfill({json:{suppliers:[{code:"N01",name:"Nhà sách Trẻ"}],
+      products:[{masp:"SP01",tensp:"Sách Văn học",stock:2,dvt:"Cuốn",price:20000,vat:8}]}});
+    if(request.method()==="POST"){
+      writes.push(request.postDataJSON());
+      if(path.endsWith("/cancel"))issue.cancelled_at="2026-08-01T11:18:00";
+      return route.fulfill({json:{code:issue.code}});
+    }
+    if(path.endsWith("/PX01"))return route.fulfill({json:issue});
+    return route.fulfill({json:{items:writes.length?[issue]:[],permissions:{can_create:true,can_cancel:true}}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Phiếu xuất",exact:true}).click();
+  await page.getByRole("button",{name:"Tạo phiếu xuất"}).click();
+  const form=page.locator(".stock-issue");
+  const input=form.getByLabel("Tìm sản phẩm");
+  await input.fill("SP01");await input.press("Enter");
+  const plus=form.getByRole("button",{name:"Tăng số lượng xuất SP01"});
+  await plus.click();await expect(plus).toBeDisabled();
+  await form.getByLabel("Lý do xuất").fill("Bìa rách");
+  await form.getByLabel("Loại xuất").selectOption("TRA_NCC");
+  const review=form.getByRole("button",{name:"Kiểm tra phiếu"});
+  await expect(review).toBeDisabled();
+  await form.getByRole("combobox",{name:"Nhà cung cấp"}).fill("N01");
+  await form.getByRole("option",{name:/Nhà sách Trẻ/}).click();
+  await expect(review).toBeEnabled();
+  await form.getByLabel("Loại xuất").selectOption("HUY");
+  await page.setViewportSize({width:390,height:820});
+  await expect.poll(()=>form.evaluate(e=>e.scrollWidth<=e.clientWidth+1)).toBe(true);
+  await review.click();
+  expect(writes).toHaveLength(0);
+  await page.getByRole("button",{name:"Xác nhận xuất"}).click();
+  const dialog=page.getByRole("dialog",{name:"Chi tiết phiếu xuất PX01"});
+  await expect(dialog).toContainText("40.000 đ");
+  expect(writes[0]).toMatchObject({kind:"HUY",reason:"Bìa rách",items:[{product_code:"SP01",quantity:2}]});
+  await dialog.getByRole("button",{name:"Hủy phiếu xuất"}).click();
+  await dialog.getByLabel("Lý do hủy phiếu").fill("Ghi nhầm");
+  await dialog.getByRole("button",{name:"Hủy và hoàn kho"}).click();
+  await expect(page.getByText("Đã hủy",{exact:true})).toBeVisible();
+  expect(writes[1]).toEqual({reason:"Ghi nhầm"});
 });

@@ -1184,7 +1184,7 @@ function StorefrontApp(){
   }
   const [detailQuantity,setDetailQuantity]=useState(1);
   const [activeImage,setActiveImage]=useState<string|null>(null);
-  const [hasMore,setHasMore]=useState(false);
+  const [nextProductCode,setNextProductCode]=useState<string|null>(null);
   const [loading,setLoading]=useState(isCatalog||["product","order","orders","addresses"].includes(page));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -1283,8 +1283,8 @@ function StorefrontApp(){
   async function loadCart(){const result=await api<Cart>("/cart");setCart(result);return result;}
   async function loadAddresses(){const result=await api<{items:Address[]}>("/addresses");setAddresses(result.items);return result.items;}
   async function loadAccount(){const result=await api<{authenticated:boolean;customer:Customer|null}>("/auth/me");setCustomer(result.customer);return result.customer;}
-  function catalogParams(offset:number){
-    const params=new URLSearchParams({keyword,sort,limit:String(PAGE_SIZE),offset:String(offset)});
+  function catalogParams(offset:number,limit=PAGE_SIZE){
+    const params=new URLSearchParams({keyword,sort,limit:String(limit),offset:String(offset)});
     if(productType)params.set("product_type",productType);
     if(genre&&productType!=="other")params.set("genre",genre);
     addFilters(params,filters);
@@ -1311,13 +1311,36 @@ function StorefrontApp(){
     const signal=beginCatalogRequest();
     setLoading(true);
     setCatalogError("");
-    const offset=append?products.length:0;
-    const params=catalogParams(offset);
+    const loaded=append?[...products]:[];
+    const target=loaded.length+PAGE_SIZE;
+    const seen=new Set(loaded.map(item=>item.product_code));
+    let expected=append?nextProductCode:null;
+    let refreshed=false;
     try{
-      const result=await api<{items:Product[]}>("/products?"+params.toString(),{signal});
-      if(signal.aborted)return;
-      setProducts(old=>append?[...old,...result.items]:result.items);
-      setHasMore(result.items.length===PAGE_SIZE&&offset+PAGE_SIZE<=10000);
+      while(loaded.length<target){
+        // Đọc trước một mã để biết còn trang sau và phát hiện thay đổi ở ranh giới trang.
+        const take=Math.min(target-loaded.length,2*PAGE_SIZE);
+        const params=catalogParams(loaded.length,take+1);
+        const {items}=await api<{items:Product[]}>("/products?"+params.toString(),{signal});
+        if(signal.aborted)return;
+        if((expected && items[0]?.product_code!==expected) || items.some(item=>seen.has(item.product_code))){
+          // Nhập hàng hoặc bán hàng có thể đổi thứ tự giữa hai lần tải. Chỉ đọc lại một lượt.
+          if(refreshed)throw new Error("Danh sách sản phẩm vừa thay đổi. Vui lòng thử lại.");
+          loaded.length=0;
+          seen.clear();
+          expected=null;
+          refreshed=true;
+          continue;
+        }
+        for(const item of items.slice(0,take)){
+          loaded.push(item);
+          seen.add(item.product_code);
+        }
+        expected=items[take]?.product_code??null;
+        if(!expected)break;
+      }
+      setProducts(loaded);
+      setNextProductCode(loaded.length<=10000?expected:null);
     }catch(reason){
       if(!signal.aborted)setCatalogError(reason instanceof Error?reason.message:"Không tải được sản phẩm.");
     }finally{
@@ -1409,7 +1432,7 @@ function StorefrontApp(){
   useEffect(()=>{
     if(!ready||!isCatalog)return;
     setProducts([]);
-    setHasMore(false);
+    setNextProductCode(null);
     void loadProducts();
   },[ready,isCatalog,keyword,sort,filters,beginCatalogRequest]);
   useEffect(()=>{
@@ -1935,7 +1958,7 @@ function StorefrontApp(){
               catalogError?null:<div className="shop-empty"><Package size={35}/><b>Chưa tìm thấy sản phẩm phù hợp</b><span>Thử từ khóa khác hoặc xem tất cả sản phẩm.</span><a className="shop-button shop-button-outline" href="/#store-products">Xem tất cả sản phẩm</a></div>}
           {catalogError?<div className="shop-empty" role="alert"><b>{catalogError}</b>
             <button className="shop-button shop-button-outline" onClick={()=>void loadProducts(products.length>0)}>Thử lại</button>
-          </div>:hasMore&&<div className="shop-load-more"><button className="shop-button shop-button-outline" disabled={loading} onClick={()=>void loadProducts(true)}>{loading?"Đang tải...":"Xem thêm sản phẩm"} <ChevronDown size={17}/></button></div>}
+          </div>:nextProductCode&&<div className="shop-load-more"><button className="shop-button shop-button-outline" disabled={loading} onClick={()=>void loadProducts(true)}>{loading?"Đang tải...":"Xem thêm sản phẩm"} <ChevronDown size={17}/></button></div>}
         </section>
       </div>}
 

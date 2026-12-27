@@ -1,3 +1,4 @@
+import type { CounterMember, MemberDetails } from "./CounterMember";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { post, usePairedDraft, type Choice, type PairState } from "./PairedDraft";
 import type { PaymentMethod, CheckoutResult } from "./InvoicePayment";
@@ -5,7 +6,7 @@ import type { Lookups } from "./InvoicesPage";
 
 export const invoiceDraftsUrl = "/api/v1/invoice-drafts";
 export type Contents = {items: Record<string,number>; cash: string; promotion: string; payment_method?:PaymentMethod};
-type Draft = Contents & PairState & {mahd:string|null;payment_ref?:string|null};
+type Draft = Contents & PairState & {member?:CounterMember|null;mahd:string|null;payment_ref?:string|null};
 export type Connection = {handle: string; lookups: Lookups; draft: Draft};
 type Field = "promotion" | "cash";
 type Edit = {action:"add"; code:string} | {action:"quantity"; code:string; expected:number; quantity:number}
@@ -47,6 +48,19 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
     leaveBody.current = JSON.stringify({fields:[cash.pending,promotion.pending].filter(Boolean)});
   },[cash.pending,promotion.pending]);
   const busy = pending > 0 || cash.dirty || promotion.dirty;
+  async function chooseMember(details:MemberDetails|null) {
+    setPending(n=>n+1);
+    try {
+      const result=await post<{member:CounterMember|null;draft:Draft}>(url+"/member",{
+        expected:draft?.member?.code??null,details,
+      });
+      apply(result.draft);
+      return result.member;
+    } catch (e) {
+      await refresh();
+      throw e;
+    } finally {setPending(n=>n-1)}
+  }
   async function save(invoice:unknown) {
     if (!draft || busy || expired) return;
     setError("");
@@ -65,7 +79,7 @@ export function useInvoiceDraft(initial:Connection|null, saved:(code:string)=>vo
       await refresh();
     }
   }
-  return {draft,lookups:connection?.lookups,start,change,save,leave,refresh,cash,promotion,busy,connected,error,expired};
+  return {draft,chooseMember,lookups:connection?.lookups,start,change,save,leave,refresh,cash,promotion,busy,connected,error,expired};
 }
 
 // Debounce typing without losing keystrokes while a previous write is in flight.

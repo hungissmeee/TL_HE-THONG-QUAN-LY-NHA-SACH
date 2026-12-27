@@ -1,0 +1,20 @@
+.pos-fields .counter-member {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+}
+.counter-member-row .secondary-button {display:inline-flex;align-items:center;justify-content:center}
+.counter-member label {display:grid;gap:5px;font-weight:600}
+.counter-member-row {display:flex;gap:7px}
+.counter-member-row input {min-width:0;flex:1}
+.counter-member-row .secondary-button {flex:none;padding:0 12px}
+.counter-member small {display:block;color:var(--muted);line-height:1.5;font-weight:400}
+.counter-member .business-error {color:#b42318}
+.counter-member .text-button {justify-self:start;padding:0}
+.counter-member-active {
+  display:flex;gap:9px;align-items:center;background:#edf8f4;color:#12644d;
+  border:1px solid #bbdfd2;border-radius:8px;padding:10px;
+}
+.counter-member-active div {flex:1;min-width:0;overflow-wrap:anywhere}
+.counter-member-active small {margin-top:3px}

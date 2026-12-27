@@ -125,6 +125,7 @@ class HoaDonService:
             "promotion_code": promotion_code,
             "discount_rate": discount_rate,
             "payment_method": method,
+            "customer_code": data.get("customer_code"),
             "cash": cash,
             "subtotal": subtotal,
             "discount": discount,

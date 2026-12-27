@@ -73,6 +73,22 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(joined["draft"]["items"], CART["items"])
         return pc, BASE + "/" + joined["handle"], joined["draft"]["version"]
 
+    def test_member_sync_does_not_share_phone_or_allow_stale_customer_on_checkout(self):
+        pc, phone, _ = self.pair()
+        member = {"code": "KH01", "name": "An", "tier": 1, "orders": 0, "spend": 0}
+        with patch("backend.routes.invoice_drafts.resolve_member",return_value=member):
+            select = self.client.post(pc+"/member", headers=self.pc,
+                                      json={"expected":None,"details":{"contact":"0912345678"}})
+        self.assertEqual(select.status_code,200,select.text)
+        remote = self.client.get(phone,headers=self.phone)
+        self.assertNotIn("0912345678", remote.text)
+        self.assertEqual(remote.json()["member"], member)
+        data = {"version":remote.json()["version"],"invoice":SALE}
+        self.assertEqual(self.client.post(phone+"/save",headers=self.phone,json=data).status_code,409)
+        data["invoice"] = {**SALE, "customer_code":"KH01"}
+        self.assertEqual(self.client.post(phone+"/save",headers=self.phone,json=data).json()["mahd"], "HD002")
+        self.assertEqual(self.service.created[0]["customer_code"],"KH01")
+
     def test_automatic_join_requires_two_logins_same_account_permission_and_csrf(self):
         post = self.client.post
         self.assertEqual(post(BASE, json=CART).status_code, 401)

@@ -1,3 +1,4 @@
+import { CounterMemberField, type CounterMember, type MemberDetails } from "./CounterMember";
 import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
 import { QuantityInput } from "./QuantityInput";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -16,7 +17,7 @@ type Promotion={code:string;name:string;discount_rate:number|string;minimum_subt
 export type Lookups={vnpay_mode?:PaymentMode;employee:{manv:string|null;tennv:string};active_shift:{maca:number;soca:number;ngaylam:string;tgmo:string;tgdong:string}|null;products:Product[];promotions:Promotion[]};
 type PaymentInfo={payment_method:PaymentMethod;transaction_no:string|null};
 type Invoice=PaymentInfo & {mahd:string;ngaylap:string;manv:string|null;tennv:string|null;maca:number|null;soca:number|null;cash:number|string;total:number|string;status:number};
-type Detail={header:PaymentInfo & {mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
+type Detail={header:PaymentInfo & {customer_name?:string;customer_code?:string;mahd:string;ngaylap:string;cash:number|string;status:number;manv:string|null;tennv:string|null;vaitro:string|null;maca:number|null;soca:number|null;ngaylam:string|null;tgmo:string|null;tgdong:string|null;makm:string|null;tenkm:string|null;discount_rate:number|string|null};items:{masp:string;tensp:string;dvt:string;price:number|string;quantity:number;vat:number|string;barcode?:string|null;isbn?:string|null;publication_year?:number|null;publisher?:string|null;manufactured_at?:string|null;brand?:string|null;brand_origin?:string|null;authors?:string|null;genres?:string|null;image_url?:string|null}[];permissions:{can_cancel:boolean}};
 type Direction="asc"|"desc";
 function detailAttributes(item:Detail["items"][number]){
  return (item.isbn?["ISBN "+item.isbn]:[]).concat(item.publication_year?["Năm XB "+item.publication_year]:[]).concat(item.publisher?[item.publisher]:[]).concat(item.authors?[item.authors]:[]).concat(item.genres?[item.genres]:[]).concat(item.brand?[item.brand]:[]).concat(item.brand_origin?[item.brand_origin]:[]).concat(item.manufactured_at?["Ngày SX "+String(item.manufactured_at).slice(0,10)]:[]).join(" · ");
@@ -72,6 +73,18 @@ function CreateInvoice({close,saved,initial,local,username}:{
 }){
  const shared=useInvoiceDraft(initial,saved);
  const {draft}=shared;
+ const [localMember,setLocalMember]=useState<CounterMember|null>(null);
+ const [checkingMember,setCheckingMember]=useState(false);
+ const member=draft?draft.member??null:localMember;
+ useEffect(()=>{setCheckingMember(false)},[member?.code]);
+ async function chooseMember(details:MemberDetails|null){
+  if(draft)return shared.chooseMember(details);
+  const result=details?await apiRequest<{member:CounterMember|null}>("/api/v1/invoices/member",{
+   method:"POST",body:JSON.stringify(details),
+  }):{member:null};
+  setLocalMember(result.member);
+  return result.member;
+ }
  const [leaving,setLeaving]=useState(false);
  const [localMethod,setMethod]=useState<PaymentMethod>(local?.contents.payment_method??"TIEN_MAT");
  const [localRef,setLocalRef]=useState("");
@@ -126,6 +139,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
  },[backup,draft,submitting,shared.busy,paymentRef]);
  function share(){
   setError("");
+  if(member||checkingMember){setError("Hãy bỏ chọn hội viên trước khi ghép lại, rồi tra trên hóa đơn đã ghép.");return}
   void shared.start(localContents);
  }
  async function leave(){
@@ -176,7 +190,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
  }
  async function submit(e:FormEvent){
   e.preventDefault();
-  if(locked||shared.busy)return;
+  if(locked||shared.busy||checkingMember)return;
   setError("");
   if(!Object.keys(cart).length){setError("Hóa đơn chưa có sản phẩm.");return}
   if(!validateCart()||invalidPromotion||missing>0)return;
@@ -192,7 +206,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
    const items=Object.entries(cart).map(([product_code,{product,quantity}])=>({
     product_code,quantity,expected_price:product.price,expected_vat:product.vat,
    }));
-   const invoice={items,promotion_code:promotion||null,expected_discount_rate:rate,
+   const invoice={items,...(member?{customer_code:member.code}:{}),promotion_code:promotion||null,expected_discount_rate:rate,
     ...(transfer?{payment_method:method,transfer_confirmed:!gateway}:{cash:cashNum.toFixed(2)})};
    if(draft){
     const ref=await shared.save(invoice);
@@ -242,10 +256,12 @@ function CreateInvoice({close,saved,initial,local,username}:{
  </section>
  <aside className="pos-side">
   <section className="pos-panel pos-info-panel">
-   <div className="pos-panel-heading"><div><h3>Thông tin hóa đơn</h3><p>Nhân viên, ca làm việc và ưu đãi</p></div></div>
+   <div className="pos-panel-heading"><div><h3>Thông tin hóa đơn</h3><p>Nhân viên, ca làm việc, hội viên và ưu đãi</p></div></div>
    <div className="pos-fields">
     <label>Nhân viên<input readOnly value={look.employee.tennv+" ("+(look.employee.manv||"Admin")+")"}/></label>
     <label>Ca làm việc<input readOnly value={look.active_shift?"Ca "+look.active_shift.soca+" · "+look.active_shift.ngaylam+" · "+look.active_shift.tgmo+"–"+look.active_shift.tgdong:"Tài khoản Admin – không giới hạn ca"}/></label>
+    <CounterMemberField key={member?.code??"guest"} member={member} disabled={locked||shared.busy}
+      choose={chooseMember} blockCheckout={setCheckingMember}/>
     <label>Khuyến mãi<input list="pos-promotions" placeholder="Nhập hoặc chọn mã" maxLength={32}
       disabled={locked} value={promotion} onChange={e=>(draft?shared.promotion.set:setPromotion)(e.target.value.trim().toUpperCase())} autoComplete="off"/></label>
     <datalist id="pos-promotions">{look.promotions.map(p=><option key={p.code} value={p.code}
@@ -268,7 +284,7 @@ function CreateInvoice({close,saved,initial,local,username}:{
    {error&&<div className="business-error pos-error" role="alert">{error}</div>}
    <div className="pos-actions">
     <button type="button" className="secondary-button" disabled={leaving||(!shared.expired&&(saving||shared.busy))} onClick={leave}>Đóng</button>
-    <button className="primary-button" disabled={locked||shared.busy||invalidPromotion||missing>0||!Object.keys(cart).length}>
+    <button className="primary-button" disabled={locked||shared.busy||checkingMember||invalidPromotion||missing>0||!Object.keys(cart).length}>
      {saving?"Đang xử lý…":gateway?"Thanh toán qua VNPAY":transfer?"Xác nhận đã nhận tiền":"Lưu hóa đơn"}
     </button>
    </div>
@@ -305,6 +321,7 @@ function ReceiptHeader({header}:{header:Detail["header"]}) {
     <span>Số HĐ: {header.mahd}</span>
     {header.soca != null && <span>Ca: {header.soca}</span>}
    </div>
+   {header.customer_code&&<div>Hội viên {header.customer_code} · {header.customer_name}</div>}
    <div>Thanh toán: {paymentLabel(header)}</div>
    {header.transaction_no&&<div>Mã VNPAY: {header.transaction_no}</div>}
    {header.makm && <div>Khuyến mãi: {[header.makm,header.tenkm].filter(Boolean).join(" · ")} ({receiptMoney(header.discount_rate)}%)</div>}
@@ -327,6 +344,7 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
  <header className="modal-header"><h2>Chi tiết hóa đơn {code}</h2><button className="icon-button no-print" onClick={close} aria-label="Đóng"><X size={19}/></button></header>
  {loading?<div className="business-loading"><LoaderCircle size={18} className="spin"/>Đang tải...</div>:data&&<div className="invoice-detail-content">
  <div className="invoice-info-grid"><div><span>Ngày lập</span><strong>{dateText(data.header.ngaylap)}</strong></div><div><span>Nhân viên</span><strong>{data.header.tennv||"Admin"} ({data.header.manv||"—"})</strong></div><div><span>Vai trò</span><strong>{data.header.vaitro||"—"}</strong></div><div><span>Ca làm việc</span><strong>{data.header.maca===null?"Không có ca":"Ca "+data.header.soca+" · Mã "+data.header.maca+" · "+(data.header.ngaylam||"")+" · "+(data.header.tgmo||"")+"–"+(data.header.tgdong||"")}</strong></div><div><span>Hình thức thanh toán</span><strong>{paymentLabel(data.header)}</strong></div>
+ {data.header.customer_code&&<div><span>Hội viên</span><strong>{data.header.customer_name} · {data.header.customer_code}</strong></div>}
  {data.header.transaction_no&&<div><span>Mã giao dịch VNPAY</span><strong>{data.header.transaction_no}</strong></div>}
  <div><span>Trạng thái</span><strong>{data.header.status===1?"Đã thanh toán":"Đã hủy"}</strong></div>{data.header.makm&&<div><span>Khuyến mãi</span><strong>{[data.header.makm,data.header.tenkm].filter(Boolean).join(" · ")} ({rate}%)</strong></div>}</div>
  <div className="table-card"><div className="table-scroll"><table className="data-table invoice-detail-table"><thead><tr><th>Mã SP</th><th>Sản phẩm</th><th>ĐVT</th><th>Đơn giá (đã gồm VAT)</th><th>VAT</th><th>Số lượng</th><th>Thành tiền</th></tr></thead><tbody>{data.items.map(x=><tr key={x.masp}><td className="code-cell">{x.masp}</td><td><div className="catalog-cart-product"><img src={x.image_url||("/assets/products/"+encodeURIComponent(x.masp)+".webp")} alt="" loading="lazy" onError={productImageFallback}/><span>{x.tensp}{detailAttributes(x)&&<small>{detailAttributes(x)}</small>}</span></div></td><td>{x.dvt||"—"}</td><td>{money(x.price)}</td><td>{num(x.vat)}%</td><td>{x.quantity}</td><td>{money(num(x.price)*x.quantity)}</td></tr>)}{!data.items.length&&<tr><td colSpan={7} className="empty-cell">Không có chi tiết hóa đơn.</td></tr>}</tbody></table></div></div>

@@ -991,9 +991,22 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG) VALUES ('LBL',1);
             """)
             execute_batches(db, upgrade_sql(), "Cài lại nhãn")
+            # Mô phỏng view cũ chưa có hai cột thứ tự, rồi thử chạy lại bản nâng cấp riêng.
+            db.execute("REVOKE SELECT (THU_TU_NHAP,THU_TU_BAN) ON dbo.vw_NhanShop FROM rl_OnlineStoreApi")
+            db.execute("""
+                ALTER VIEW dbo.vw_NhanShop AS
+                SELECT MASP, MANHOM, MASP AS DAI_DIEN, NULL AS NHAP_CUOI, 0 AS DA_BAN,
+                       1 AS HANG, 0 AS MOI, 0 AS BAN_NHIEU, XU_HUONG, PHO_BIEN
+                FROM dbo.NHAN_SAN_PHAM_SHOP
+            """)
+            execute_file(db, "BookHub-SapXepNhan.sql")
+            execute_file(db, "BookHub-SapXepNhan.sql")
             c = db.cursor()
             c.execute("EXECUTE AS USER=N'bookhub_online_api'")
-            self.assertTrue(c.execute("SELECT XU_HUONG FROM dbo.vw_NhanShop WHERE MASP='LBL'").fetchval())
+            row = c.execute("SELECT XU_HUONG,THU_TU_NHAP,THU_TU_BAN FROM dbo.vw_NhanShop WHERE MASP='LBL'").fetchone()
+            self.assertTrue(row[0])
+            self.assertGreater(row[1], 0)
+            self.assertIsNone(row[2])
             for table, column in (("vw_NhanShop", "DA_BAN"), ("vw_NhanShop", "NHAP_CUOI"),
                                   ("NHAN_SAN_PHAM_SHOP", "XU_HUONG")):
                 self.assertEqual(c.execute(
@@ -1166,6 +1179,57 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(page(4), ["PRI-A"])
             self.assertEqual(page(0, "price_asc"), ["PRI-A", "PRI-B"])
             c.execute("REVERT;")
+            db.rollback()
+
+    def test_shop_ranks_trends_by_restock_and_popular_by_recent_group_sales(self):
+        from backend.storefront_catalog import list_products
+
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            execute_batches(db, """
+                DECLARE @VN datetime=DATEADD(HOUR,7,SYSUTCDATETIME());
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,VAT,SLTON,HIEN_THI_ONLINE,NGAY_CAP_NHAT_WEB)
+                VALUES ('ORD-A',N'Nhập bổ sung',N'Cây',10000,0,10,1,'20260101'),
+                       ('ORD-B',N'Cả hai nhãn',N'Cây',20000,0,10,1,'20260102'),
+                       ('ORD-C',N'Phổ biến',N'Cây',30000,0,100,1,'20260103'),
+                       ('ORD-D',N'Bộ 1',N'Cây',40000,0,10,1,'20260101'),
+                       ('ORD-E',N'Bộ 2',N'Cây',50000,0,10,1,'20260101'),
+                       ('ORD-F',N'Chưa nhập',N'Cây',60000,0,10,1,'20260106');
+                INSERT dbo.NHOM_SAN_PHAM(TENNHOM) VALUES (N'Bộ thử thứ tự');
+                DECLARE @id int=SCOPE_IDENTITY();
+                INSERT dbo.THANH_VIEN_NHOM(MANHOM,MASP,THUTU) VALUES (@id,'ORD-D',1),(@id,'ORD-E',2);
+                INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
+                    VALUES ('ORD-NCC','123456','Ord','A','ORD-NCC');
+                INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANCC,TRANGTHAI) VALUES
+                    ('ORD-P1',DATEADD(DAY,-20,GETDATE()),N'Nhập mua','ORD-NCC',1),
+                    ('ORD-P2',DATEADD(DAY,-5,GETDATE()),N'Nhập mua','ORD-NCC',1),
+                    ('ORD-P3',DATEADD(DAY,-1,GETDATE()),N'Nhập bổ sung','ORD-NCC',1);
+                INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT) VALUES
+                    ('ORD-P1','ORD-A',1000,10,0),('ORD-P2','ORD-B',1000,10,0),('ORD-P3','ORD-A',1000,3,0);
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI)
+                VALUES ('ORD-HD',DATEADD(DAY,-29,@VN),1000000,1),('ORD-OLD',DATEADD(DAY,-31,@VN),3000000,1);
+                INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON) VALUES
+                    ('ORD-HD','ORD-B',20000,6,0,0),('ORD-HD','ORD-C',30000,5,0,0),
+                    ('ORD-HD','ORD-D',40000,4,0,0),('ORD-HD','ORD-E',50000,4,0,0),
+                    ('ORD-OLD','ORD-C',30000,70,0,0);
+                INSERT dbo.NHAN_SAN_PHAM_SHOP(MASP,XU_HUONG) VALUES ('ORD-F',1);
+            """, "Xếp nhãn theo nhập bổ sung và doanh số 30 ngày")
+            c = db.cursor()
+
+            def page(offset=0, **filters):
+                result = list_products(c, keyword="ORD-", genre=None, product_type=None,
+                                       sort="newest", limit=2, offset=offset, **filters)
+                return [item["product_code"] for item in result["items"]]
+
+            c.execute("EXECUTE AS USER=N'bookhub_online_api'")
+            self.assertEqual(page(), ["ORD-A", "ORD-B"])
+            self.assertEqual(page(2), ["ORD-F", "ORD-D"])
+            self.assertEqual(page(4), ["ORD-C"])
+            self.assertEqual(page(trending=True), ["ORD-A", "ORD-B"])
+            self.assertEqual(page(best_seller=True), ["ORD-D", "ORD-B"])
+            self.assertEqual(page(2, best_seller=True), ["ORD-C"])
+            c.execute("REVERT;")
+            c.execute("UPDATE dbo.PHIEU_NHAP SET TRANGTHAI=0 WHERE MAPN='ORD-P3'")
+            self.assertEqual(page(), ["ORD-B", "ORD-A"])
             db.rollback()
 
     def test_shop_filters_only_offer_public_choices_and_match_exact_codes(self):
@@ -1612,7 +1676,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         try:
             cursor.execute(script.rsplit("\nGO", 1)[0])
             tables = cursor.fetchall()
-            self.assertEqual(len(tables), 60)
+            self.assertEqual(len(tables), 62)
             self.assertTrue(all(row.TINH_TRANG == "Có" and row.KHOA_CHINH for row in tables))
             self.assertFalse({"NHAT_KY_KHUYEN_MAI", "VNPAY_TAI_QUAY"} & {row.BANG for row in tables})
             self.assertTrue(cursor.nextset())
@@ -2174,6 +2238,149 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertFalse(any(v["code"] in ("NEW15","NOW15") for v in visible))
         for code in ("NEW15","NOW15"):
             service.soft_delete_promotion(code,can_manage=True)
+
+    def test_counter_and_warehouse_routes_use_the_same_database(self):
+        from datetime import date
+        from unittest.mock import Mock
+        from backend.routes import invoices, stock_issues
+
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            # Các API dùng cursor thật nhưng để giao dịch ngoài hoàn tác toàn bộ dữ liệu thử.
+            connection = Mock(spec=["cursor", "commit", "rollback"])
+            connection.cursor = db.cursor
+            context = AuthenticatedContext("session", {}, connection, {
+                "user":{"username":"admin","role":"Quản trị hệ thống"},
+                "permissions":["stock_issues","invoices"],
+            })
+            db.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('PX-API',N'Bút máy',N'Cây',200000,12,0,50000);
+            """)
+            item = {"product_code":"PX-API","quantity":1}
+            profile = invoices.MemberInput(contact="0912 555 999", full_name="Thủy")
+            member = invoices.resolve_member(profile,context)
+            sale = invoices.InvoiceCreate(items=[item], customer_code=member["code"], cash=500000)
+            for _ in range(5):
+                receipt = invoices.create_invoice(sale,context)
+            header = invoices.get_invoice_detail(receipt["mahd"],context)["header"]
+            self.assertEqual(header["customer_name"],"Thủy")
+            progress = invoices.resolve_member(invoices.MemberInput(contact="+84912555999"),context)
+            self.assertEqual((progress["tier"],progress["orders"],progress["spend"]), (2,5,1000000))
+            data = stock_issues.lookups(context)
+            self.assertEqual(next(x["stock"] for x in data["products"] if x["masp"]=="PX-API"),7)
+            issue = stock_issues.Issue(request_id=uuid.uuid4(),kind="TANG",reason="Tặng bạn đọc",items=[item])
+            code = stock_issues.create(issue,context)["code"]
+            for keyword in ("","Bút máy",code):
+                rows = stock_issues.history(date(2000,1,1),date(2100,1,1),keyword,context)["items"]
+                self.assertTrue(any(row["code"]==code for row in rows))
+            self.assertEqual(stock_issues.detail(code,context)["items"][0]["cost"],50000)
+            stock_issues.cancel(code,stock_issues.Reason(reason="Nhập nhầm"),context)
+            self.assertEqual(stock_issues.detail(code,context)["cancelled_by"],"admin")
+            self.assertEqual(db.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='PX-API'").fetchval(),7)
+            db.rollback()
+
+    def test_counter_upgrade_from_existing_schema(self):
+        # Gỡ riêng các phần bổ sung trong giao dịch thử, rồi nâng cấp trên các bảng hiện có.
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            db.execute("""
+                DROP TABLE dbo.CHI_TIET_PHIEU_XUAT, dbo.PHIEU_XUAT;
+                DROP INDEX IX_HD_HOIVIEN ON dbo.HOA_DON;
+                ALTER TABLE dbo.HOA_DON DROP CONSTRAINT FK_HD_KH;
+                ALTER TABLE dbo.HOA_DON DROP COLUMN MAKH;
+                ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP CONSTRAINT FK_GDTT_KH_QUAY,CK_GDTT_KH_QUAY;
+                ALTER TABLE dbo.GIAO_DICH_THANH_TOAN DROP COLUMN MAKH_QUAY;
+                ALTER TABLE dbo.KHACH_HANG DROP CONSTRAINT FK_KH_SHOP,CK_KH_QUAY,DF_KH_QUAY;
+                ALTER TABLE dbo.KHACH_HANG DROP COLUMN MAKH_SHOP,TAO_TAI_QUAY;
+                INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI) VALUES ('UPG21',GETDATE(),10000,1);
+            """)
+            execute_file(db, "BookHub-XuatKhoVaHoiVien.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM dbo.vw_DanhSachHoaDon WHERE MAHD='UPG21' AND MAKH IS NULL").fetchval(),1)
+            db.rollback()
+
+    def test_counter_upgrade_and_non_sale_stock_issues(self):
+        execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
+        execute_file(self.database, "BookHub-XuatKhoVaHoiVien.sql")
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP,HIEN_THI_ONLINE)
+                VALUES ('PX-A',N'Sách',N'Cuốn',200000,6,0,50000,1);
+                INSERT dbo.NHA_CUNG_CAP(MANCC,SDT,TENNCC,DIACHI,MST)
+                VALUES ('PX-NCC','123456','PX','A','PX-NCC');
+            """)
+            key = str(uuid.uuid4())
+            issue = """EXEC dbo.sp_TaoPhieuXuat ?,'TRA_NCC',N'Rách bìa','PX-NCC',
+                N'[{"product_code":"PX-A","quantity":2}]'"""
+            code = c.execute(issue, key).fetchval()
+            self.assertEqual(c.execute(issue, key).fetchval(), code)
+            def balance():
+                return tuple(c.execute("SELECT SLTON,GIANHAP FROM dbo.SAN_PHAM WHERE MASP='PX-A'").fetchone())
+            self.assertEqual(balance(), (4,50000))
+            self.assertEqual(c.execute("SELECT GIA_TRI FROM dbo.vw_PhieuXuat WHERE MAPXK=?", code).fetchval(),100000)
+            self.assertEqual(c.execute("SELECT DA_BAN FROM dbo.vw_NhanShop WHERE MASP='PX-A'").fetchval(),0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM dbo.fn_BienDongSauNhap('20000101',1) WHERE MASP='PX-A'").fetchval(),1)
+            c.execute("EXEC dbo.sp_HuyPhieuXuat ?,N'Ghi nhầm phiếu'", code).fetchval()
+            self.assertEqual(balance(), (6,50000))
+            self.assertEqual(tuple(c.execute("""
+                SELECT SUM(SL_NHAP),SUM(SL_XUAT),SUM(GT_XUAT) FROM dbo.vw_BienDongKho WHERE CHUNG_TU=?
+            """,code).fetchone()), (2,2,100000))
+            with self.assertRaisesRegex(pyodbc.Error, "51810"):
+                c.execute("EXEC dbo.sp_HuyPhieuXuat ?,N'Gửi lại'", code)
+            db.rollback()
+
+    def test_stock_issue_cannot_take_reserved_items(self):
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                SET NOCOUNT ON;
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('PX-RES',N'Bút',N'Cây',20000,2,0,5000);
+                EXEC dbo.sp_TaoHoaDon @MANV='admin',@TIENKHACHDUA=20000,@PhuongThuc='VNPAY',
+                    @ChiTietJson=N'[{"product_code":"PX-RES","quantity":1,"price":20000,"vat":0}]';
+            """).fetchone()
+            with self.assertRaisesRegex(pyodbc.Error, "51807"):
+                c.execute("""EXEC dbo.sp_TaoPhieuXuat ?,'HUY',N'Bút hỏng',NULL,
+                    N'[{"product_code":"PX-RES","quantity":2}]'""", str(uuid.uuid4()))
+            db.rollback()
+
+    def test_counter_member_credit_refunds_verification_and_vnpay(self):
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('MEM-SP',N'Sách',N'Cuốn',200000,30,0,50000);
+            """)
+            member = c.execute("EXEC dbo.sp_HoiVienTaiQuay 'quay@example.test','0912456123',N'An'").fetchone()
+            self.assertEqual(tuple(member[2:]), (1,0,0))
+            code = member[0]
+            def lookup():
+                return tuple(c.execute("EXEC dbo.sp_HoiVienTaiQuay NULL,'0912456123'").fetchone())
+            def sell(method='TIEN_MAT'):
+                return c.execute("""EXEC dbo.sp_TaoHoaDon @MANV='admin', @MAKH=?, @PhuongThuc=?, @TIENKHACHDUA=400000,
+                    @ChiTietJson=N'[{"product_code":"MEM-SP","quantity":2,"price":200000,"vat":0}]'""",code,method).fetchval()
+            first = sell()
+            self.assertEqual(lookup()[3:], (1,400000))
+            c.execute("""EXEC dbo.sp_TaoPhieuDoiTra ?,N'Trả sách','admin',
+                N'[{"product_code":"MEM-SP","quantity":1,"condition":1,"action":0}]'""", first).fetchone()
+            self.assertEqual(lookup()[3:], (1,200000))
+            cancel = sell()
+            c.execute("EXEC dbo.sp_HuyHoaDon ?,'admin'", cancel).fetchone()
+            self.assertEqual(lookup()[3:], (1,200000))
+            ref = sell("VNPAY")
+            self.assertEqual(lookup()[3:], (1,200000))
+            for _ in range(2):
+                c.execute("EXEC dbo.sp_IpnVnpayQuay ?,400000,1,'918273640'", ref).fetchone()
+                self.assertEqual(lookup()[3:], (2,600000))
+            c.execute("""
+                INSERT dbo.KHACH_HANG(MAKH,HOTEN,EMAIL,MATKHAU_HASH,YEU_CAU_XAC_THUC_EMAIL)
+                VALUES ('MEM-SHOP',N'An','quay@example.test','fixture',1);
+                DECLARE @token CHAR(64)=REPLICATE('e',64);
+                EXEC dbo.sp_TaoTokenKhachHang 'MEM-SHOP',@token,'EMAIL_VERIFY',900;
+            """)
+            self.assertEqual(lookup()[0],code)
+            c.execute("EXEC dbo.sp_XacThucEmailKhachHang ?", "e"*64)
+            self.assertEqual(lookup(), ('MEM-SHOP','An',1,2,600000))
+            db.rollback()
 
     def test_annual_membership_boundaries_and_disjoint_voucher_tiers(self):
         from backend.shop_vouchers import public_vouchers, apply_voucher

@@ -99,7 +99,7 @@ export function MemberCard({member:m, name, code, api}:{
           <p>Hạng được tính lại từ ngày 01/01 mỗi năm theo giờ Việt Nam. Để lên hạng, bạn cần đạt cả hai mốc trong cùng năm.</p>
           <ul><li>Đồng · Khi tham gia</li><li>Bạc · 5 đơn và 1 triệu đồng</li><li>Vàng · 15 đơn và 3 triệu đồng</li>
             <li>Kim cương · 75 đơn và 15 triệu đồng</li></ul>
-          <p>Tính theo ngày giao thành công và tiền hàng sau giảm của đơn đã thu tiền. Phí giao hàng, đơn trả và đơn hoàn tiền được loại trừ.</p>
+          <p>Tính chung đơn Shop đã giao và thu tiền với hóa đơn tại quầy có mã hội viên. Chi tiêu tính sau giảm giá, trừ tiền hoàn và phí giao hàng. Đơn hủy hoặc hoàn toàn bộ không được tính.</p>
         </details>
       </div>
     </section>
