@@ -1095,3 +1095,19 @@ a.purchase-lines:hover b{color:var(--lv-red)}
 }
 .product-highlights svg {width:1.1em;height:1.1em;stroke-width:2.3}
 .product-highlights .best-seller {background:#ffeddf;color:#a13909}
+
+.checkout-order-form{display:flex;flex-direction:column;gap:12px;min-width:0}
+.checkout-address-actions{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin:12px 0}
+.checkout-address-actions button{display:inline-flex;align-items:center;gap:6px;min-height:38px}
+.checkout-page .checkout-address:only-child{grid-column:1/-1}
+.checkout-address span{min-width:0;overflow-wrap:anywhere}
+.checkout-page .checkout-recipient-panel>small{display:block;color:var(--lv-muted);font-size:13px;line-height:1.5}
+.address-editor fieldset{border:0;margin:0;padding:0;min-width:0}
+.checkout-page .address-editor{background:var(--surface,#fff);border:0;padding:0;margin:0}
+.checkout-page .address-editor .account-panel-heading h3{font-size:15px;margin:0}
+.checkout-page .address-editor .checkout-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:630px){
+  .checkout-page .address-editor .checkout-fields{grid-template-columns:minmax(0,1fr)}
+  .checkout-page .checkout-recipient-panel .checkout-section-heading{flex-wrap:wrap}
+  .checkout-page .checkout-recipient-panel h2{font-size:16px}
+}
