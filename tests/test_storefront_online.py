@@ -336,10 +336,37 @@ class StorefrontAccountAndOrderRouteTests(unittest.TestCase):
         source = inspect.getsource(list_customer_orders)
         self.assertIn("limit: int = Query(default=20, ge=1, le=50)", source)
         self.assertIn("offset: int = Query(default=0, ge=0, le=100000)", source)
-        self.assertIn("WHERE D.MAKH = ?", source)
-        self.assertIn("OFFSET ? ROWS FETCH NEXT ? ROWS ONLY", source)
+        self.assertIn("EXEC dbo.sp_LichSuDonShop", source)
+        from pathlib import Path
+        from scripts.export_counter_upgrade import shop_history_sql
+        sql = shop_history_sql()
+        self.assertEqual(sql, (Path(__file__).resolve().parents[1] / "BookHub-LichSuDonShop.sql").read_text(encoding="utf-8-sig"))
+        self.assertIn("WHERE D.MAKH=@MaKH", sql)
+        self.assertIn("WHERE H.MAKH=@MaKH", sql)
+        self.assertIn("OFFSET @BoQua ROWS FETCH NEXT @Lay ROWS ONLY", sql)
         self.assertIn('"total": total', source)
         self.assertIn("allowed_statuses", source)
+
+    def test_shop_history_authenticates_and_ignores_other_customer_identifiers(self):
+        app = FastAPI()
+        app.include_router(storefront_router)
+        session = {}
+        db = Mock()
+        app.dependency_overrides[storefront.get_store_session] = lambda: session
+        app.dependency_overrides[get_online_db] = lambda: db
+        with TestClient(app) as client:
+            url = "/api/v1/storefront/orders"
+            self.assertEqual(client.get(url + "?channel=pos").status_code, 401)
+            session["customer_code"] = "KH1"
+            self.assertEqual(client.get(url + "?channel=other").status_code, 422)
+            db.cursor.assert_not_called()
+            cursor = db.cursor.return_value
+            cursor.__iter__ = Mock(return_value=iter([]))
+            cursor.fetchone.return_value = (0,)
+            result = client.get(url + "?channel=pos&customer_code=KH2&keyword=HD&status=DA_DOI")
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertIn("no-store", result.headers["cache-control"])
+            self.assertEqual(cursor.execute.call_args.args[1:], ("KH1", "pos", "DA_DOI", "HD", 0, 20))
 
     def test_customer_address_and_order_endpoints_are_registered(self):
         registered = {

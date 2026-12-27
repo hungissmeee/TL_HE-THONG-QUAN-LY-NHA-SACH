@@ -2365,7 +2365,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             self.assertEqual(paid["CM-A"]["lines"][0]["name"],"Bút ban đầu")
             self.assertEqual(paid["CM-H1"]["lines"][0]["quantity"],3)
             c.execute("REVERT")
+            from tests.shop_history_sql import verify_shop_history
+            verify_shop_history(self, db)
             db.rollback()
+
+    def test_shop_history_upgrade_is_repeatable(self):
+        for _ in range(2):
+            execute_file(self.database, "BookHub-LichSuDonShop.sql")
+        self.assertEqual(self.database.execute(
+            "SELECT HAS_PERMS_BY_NAME('dbo.sp_LichSuDonShop','OBJECT','EXECUTE')").fetchval(), 1)
 
     def test_counter_and_warehouse_routes_use_the_same_database(self):
         from datetime import date
@@ -3903,6 +3911,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 "/api/v1/storefront/orders?status=NOT_A_STATUS"
             )
             self.assertEqual(unmatched_status.status_code, 422, unmatched_status.text)
+            self.assertEqual(customer_order["channel"], "online")
             self.assertEqual(customer_order["carrier"], "GHN")
             self.assertEqual(customer_order["tracking_code"], "GHN-CUSTOMER-TRACK-001")
             self.assertEqual(customer_order["shipment_status"], "DANG_GIAO")
@@ -3916,7 +3925,7 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             line = customer_order["items"][0]
             self.assertEqual(line["product_code"], "CI-PROD")
             self.assertEqual(line, {key: customer_detail.json()["items"][0][key] for key in (
-                "product_code", "name", "quantity", "line_total", "image_url", "publisher", "publication_year", "brand"
+                "product_code", "name", "quantity", "unit_price", "line_total", "image_url", "publisher", "publication_year", "brand"
             )})
             tracking = customer_detail.json()["tracking"]
             self.assertEqual(tracking["carrier"], "GHN")

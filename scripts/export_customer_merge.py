@@ -93,7 +93,7 @@ ALTER TABLE dbo.KHACH_HANG WITH CHECK ADD CONSTRAINT CK_KH_QUAY CHECK
 def upgrade_sql():
     batches = list(object_batches(["vw_HoiVien", "sp_TaoHoaDon"]))
     batches.extend(section("sql_objects.sql", key) for key in (
-        "POS_MEMBER", "CUSTOMER_REGISTRATION", "CUSTOMER_MANAGEMENT"))
+        "POS_MEMBER", "CUSTOMER_REGISTRATION", "CUSTOMER_MANAGEMENT", "SHOP_ORDER_HISTORY"))
     return f"""-- BookHub #20–23. Dừng API, sao lưu và chọn CSDLQLNHASACH trong cửa sổ SSMS mới.
 -- Nếu đã gộp ở #23, chạy lại tệp này để bỏ số quầy phụ và yêu cầu email khi tạo mới.
 -- Đặt @ChiKiemTra=1 để chạy thử rồi hoàn tác. Mặc định 0 áp dụng thay đổi.
