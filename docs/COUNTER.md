@@ -27,6 +27,15 @@ Trong **Hóa đơn → Tạo hóa đơn**, nhập đủ số điện thoại ho�
 
 Có thể kiểm tra số liệu tại **Trung tâm báo cáo → Shop và tại quầy → Hội viên Shop và tại quầy**.
 
+## Lịch sử mua hàng trên Shop
+
+Đăng nhập rồi vào **Tài khoản → Đơn hàng của tôi** (`/orders`). Mặc định, mục **Tất cả** hiển thị cả hai kênh theo thời gian mua, mới nhất trước. Chọn **Online** hoặc **Tại quầy** để xem riêng từng kênh. Có thể kết hợp với bộ lọc trạng thái và tìm theo một phần mã đơn hoặc mã hóa đơn.
+
+- **Online** có biểu tượng túi mua hàng màu xanh dương. Chọn **Xem chi tiết** để xem thông tin giao nhận và các thao tác áp dụng cho đơn.
+- **Tại quầy** có biểu tượng cửa hàng màu xanh lá. Chọn **Xem hóa đơn** để đối chiếu tiền hàng, giảm giá, tiền hoàn và số thực trả. Hóa đơn đã hủy, đổi hàng hoặc hoàn tiền vẫn xuất hiện trong lịch sử.
+
+Khách chỉ thấy hóa đơn gắn với mã hội viên của mình. Hóa đơn bán lẻ chưa gắn mã không được tìm theo số điện thoại. Khi khách xác minh tài khoản Shop bằng email đã đăng ký tại quầy, các hóa đơn cũ của mã đó cũng xuất hiện.
+
 ## Quản lý khách hàng
 
 Quản lý và Admin vào **Bán hàng → Khách hàng**. Tìm theo tên, mã khách hàng, điện thoại hoặc email. Có thể lọc riêng hạng Đồng, Bạc, Vàng hoặc Kim cương. Mặc định, danh sách ưu tiên hội viên có lần tích lũy gần nhất trong năm. Có thể sắp xếp theo chi tiêu, số đơn hoặc tên.
@@ -40,6 +49,8 @@ Chọn một khách để xem tiến độ lên hạng và lịch sử mua hàng
 Mỗi khách có một mã dùng cho cả hai kênh. Khi chuyển đổi dữ liệu cũ, hệ thống giữ mã tại quầy. Nhập mã Shop cũ vẫn tìm được hồ sơ này. Hóa đơn khách lẻ chưa gắn mã không xuất hiện trong lịch sử cá nhân.
 
 ## Nâng cấp
+
+**Nếu đã cập nhật đến PR #24**, sao lưu CSDL, mở cửa sổ SSMS mới, chọn `CSDLQLNHASACH` rồi chạy [BookHub-LichSuDonShop.sql](../BookHub-LichSuDonShop.sql) trước khi cập nhật API và Shop. Tệp chỉ cài view và thủ tục đọc lịch sử, cấp quyền thực thi cho API. Có thể chạy lại.
 
 Với CSDL từ PR #20 đến #23 đã có hội viên tại quầy, dùng [BookHub-GopKhachHang.sql](../BookHub-GopKhachHang.sql). Tệp đã gồm các thủ tục và quyền cho trang Khách hàng. Với bản cũ hơn, xem [thứ tự nâng cấp](FLASH_SALE.md#cập-nhật-hệ-thống).
 

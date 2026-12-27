@@ -2370,10 +2370,15 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             db.rollback()
 
     def test_shop_history_upgrade_is_repeatable(self):
-        for _ in range(2):
-            execute_file(self.database, "BookHub-LichSuDonShop.sql")
-        self.assertEqual(self.database.execute(
-            "SELECT HAS_PERMS_BY_NAME('dbo.sp_LichSuDonShop','OBJECT','EXECUTE')").fetchval(), 1)
+        with connect("CSDLQLNHASACH", autocommit=False) as db:
+            db.execute("DROP PROCEDURE dbo.sp_LichSuDonShop; DROP VIEW dbo.vw_HoaDonHoiVien;")
+            for _ in range(2):
+                execute_file(db, "BookHub-LichSuDonShop.sql", {"IF @@TRANCOUNT<>0 THROW 51818": "IF 1=0 THROW 51818"})
+            db.execute("EXECUTE AS USER=N'bookhub_online_api'")
+            self.assertEqual(db.execute(
+                "SELECT HAS_PERMS_BY_NAME('dbo.sp_LichSuDonShop','OBJECT','EXECUTE')").fetchval(), 1)
+            db.execute("REVERT")
+            db.rollback()
 
     def test_counter_and_warehouse_routes_use_the_same_database(self):
         from datetime import date

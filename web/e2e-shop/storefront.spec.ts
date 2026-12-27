@@ -220,7 +220,9 @@ async function mockApi(
       const keyword=(url.searchParams.get("keyword")||"").trim().toUpperCase();
       const limit=Number(url.searchParams.get("limit")||20);
       const offset=Number(url.searchParams.get("offset")||0);
+      const channel=url.searchParams.get("channel")||"all";
       const filtered=orderList.filter(item=>
+        (channel==="all"||(item.channel||"online")===channel)&&
         (!status||item.status===status)&&
         (!keyword||String(item.order_code||"").toUpperCase().includes(keyword))
       );
@@ -905,6 +907,50 @@ test("completed orders show product lines, chat and a stock-checked repeat purch
   await card.getByRole("button",{name:"Mua lại"}).click();
   await expect(page).toHaveURL(/\/cart$/);
   expect(attempts).toBe(2);
+});
+
+test("history distinguishes receipts from online orders with the same code",async({page})=>{
+  const state=await mockApi(page);
+  await page.route("**/storefront/auth/me",route=>route.fulfill({json:{authenticated:true,
+    customer:{customer_code:"KH000001",full_name:"An"}}}));
+  const pos={channel:"pos",order_code:order.order_code,created_at:"2026-12-14T15:00:00Z",
+    status:"HOAN_MOT_PHAN",payment_method:"TIEN_MAT",payment_status:"HOAN_MOT_PHAN",
+    line_count:2,subtotal:180000,discount:18000,total:162000,refund:27000,
+    items:[order.items[0],{product_code:otherProduct.product_code,name:otherProduct.name,
+      unit_price:15000,quantity:2,line_total:30000,brand:"Lạc Việt"}]};
+  state.setOrderList([pos,{...order,channel:"online",status:"DA_GIAO",line_count:1,carrier:"GHN",tracking_code:"GHN01"}]);
+  await page.goto("/orders");
+  const tabs=page.getByRole("group",{name:"Lọc theo kênh mua"});
+  const filter=page.getByLabel("Lọc trạng thái đơn hàng");
+  const receipt=page.getByRole("article",{name:"Hóa đơn tại quầy DH000001"});
+  const online=page.getByRole("article",{name:"Đơn hàng DH000001"});
+  await expect(online.locator(".purchase-channel")).toHaveText("Online");
+  await expect(online.getByRole("link",{name:"Xem chi tiết"})).toHaveAttribute("href","/orders/DH000001");
+  await expect(receipt.locator(".purchase-channel")).toHaveText("Tại quầy");
+  await expect(receipt.locator(".purchase-state")).toContainText("Đã hoàn một phần");
+  await expect(receipt).toContainText("Tiền mặt");
+  await expect(receipt.locator("a[href^='/orders/'],.purchase-shipping")).toHaveCount(0);
+  await expect(receipt.getByRole("button",{name:"Mua lại"})).toHaveCount(0);
+  await receipt.getByRole("button",{name:"Xem hóa đơn"}).click();
+  const details=receipt.getByRole("region",{name:"Chi tiết hóa đơn DH000001"});
+  await expect(details).toContainText("135.000");
+  await expect(details).toContainText("18.000");
+  await expect(details).toContainText("27.000");
+  await page.setViewportSize({width:360,height:800});
+  await expect(details).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await tabs.getByRole("button",{name:"Tại quầy"}).click();
+  await expect(online).toHaveCount(0);
+  await expect(receipt).toBeVisible();
+  await expect(filter.locator('option[value="DANG_GIAO"]')).toHaveCount(0);
+  await filter.selectOption("HOAN_MOT_PHAN");
+  await expect(receipt).toBeVisible();
+  await tabs.getByRole("button",{name:"Online"}).click();
+  await expect(filter).toHaveValue("");
+  await expect(online).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+  await tabs.getByRole("button",{name:"Tất cả"}).click();
+  await expect(page.locator(".purchase-card")).toHaveCount(2);
 });
 
 test("customer order history filters by status and order code and paginates",async({page})=>{

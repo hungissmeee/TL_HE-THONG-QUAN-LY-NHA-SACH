@@ -153,12 +153,15 @@ function savedLocation(address:Address):GhnSelection{
   return address.requires_update?emptyLocation:{province:address.province_id,ward:address.ward_id};
 }
 type FormFeedback = {type:"success"|"error";message:string};
+type PurchaseChannel = "all"|"online"|"pos";
 type OrderSummary = {
+  channel:Exclude<PurchaseChannel,"all">;
+  subtotal?:number|string;discount?:number|string;refund?:number|string;
   order_code:string;created_at:string;status:string;payment_status:string;
   total:number|string;line_count:number;payment_method:string|null;
   carrier:string|null;tracking_code:string|null;tracking_url:string|null;
   shipment_status:string|null;ghn_status?:string|null;
-  items:Pick<OrderDetail["items"][number],"product_code"|"name"|"quantity"|"line_total"|
+  items:Pick<OrderDetail["items"][number],"product_code"|"name"|"quantity"|"unit_price"|"line_total"|
     "image_url"|"publisher"|"publication_year"|"brand">[];
 };
 type PaymentStatus = {
@@ -211,6 +214,13 @@ const orderStatusOptions=[
   ["DA_HOAN_TAT","Hoàn tất"],
   ...Object.entries(returnStatuses),
 ] as const;
+const counterStatuses:Record<string,string>={
+  DA_THANH_TOAN:"Đã thanh toán",DA_DOI:"Đã đổi hàng",HOAN_MOT_PHAN:"Đã hoàn một phần",
+};
+const counterStatusOptions=[...Object.entries(counterStatuses),["DA_HOAN_TIEN","Đã hoàn tiền"],["DA_HUY","Đã hủy"]];
+const historyStatuses={
+  all:[...orderStatusOptions,...Object.entries(counterStatuses)],online:orderStatusOptions,pos:counterStatusOptions,
+};
 const emptyAddress:AddressForm={
   full_name:"",phone:"",
   address_detail:"",is_default:false,
@@ -223,7 +233,7 @@ const dateTime=(v:string|null|undefined)=>{
   return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",dateStyle:"medium",timeStyle:"short"}).format(d);
 };
 const labels:Record<string,string>={
-  ...returnEvents, ...returnStatuses,
+  ...returnEvents, ...returnStatuses, ...counterStatuses,
   CHO_XAC_NHAN:"Chờ xác nhận",DA_XAC_NHAN:"Đã xác nhận",DANG_CHUAN_BI:"Đang chuẩn bị",
   DANG_GIAO:"Đang giao",DA_GIAO:"Đã giao",DA_HUY:"Đã hủy",YEU_CAU_HOAN_TRA:"Chờ kiểm nhận hàng hoàn",
   DA_HOAN_TAT:"Hoàn tất",CHUA_THANH_TOAN:"Chưa thanh toán",CHO_THANH_TOAN:"Chờ thanh toán",
@@ -892,11 +902,28 @@ function ProductCard({product,version}:{product:Product;version:string}){
   </a>;
 }
 
+const counterMethods:Record<string,string>={TIEN_MAT:"Tiền mặt",CHUYEN_KHOAN:"Chuyển khoản",VNPAY:"VNPay"};
+
+function CounterReceipt({order}:{order:OrderSummary}){
+  return <section className="counter-receipt" aria-label={"Chi tiết hóa đơn "+order.order_code}>
+    <div><b>Hóa đơn tại quầy</b><span>{order.order_code}</span><span>{dateTime(order.created_at)}</span></div>
+    <dl>
+      <div><dt>Tiền hàng</dt><dd>{money(order.subtotal)}</dd></div>
+      <div><dt>Giảm giá</dt><dd>{Number(order.discount)>0?"−":""}{money(order.discount)}</dd></div>
+      <div><dt>Giá trị hóa đơn</dt><dd>{money(order.total)}</dd></div>
+      {Number(order.refund)>0&&<div><dt>Tiền đã hoàn</dt><dd>−{money(order.refund)}</dd></div>}
+      <div><dt>Thực trả</dt><dd>{money(order.status==="DA_HUY"?0:Math.max(0,Number(order.total)-Number(order.refund||0)))}</dd></div>
+    </dl>
+  </section>;
+}
+
 function OrderCard({order,onContact}:{order:OrderSummary;onContact:()=>void}){
   const [adding,setAdding]=useState(false);
+  const [expanded,setExpanded]=useState(false);
   const [error,setError]=useState("");
-  const status=customerOrderStatus(order);
-  const delivered=order.status==="DA_GIAO"||order.status==="DA_HOAN_TAT"||isReturning(order.status);
+  const counter=order.channel==="pos";
+  const status=counter?order.status:customerOrderStatus(order);
+  const delivered=!counter&&(order.status==="DA_GIAO"||order.status==="DA_HOAN_TAT"||isReturning(order.status));
   const detailUrl="/orders/"+encodeURIComponent(order.order_code);
   async function buyAgain(){
     setAdding(true);
@@ -911,48 +938,55 @@ function OrderCard({order,onContact}:{order:OrderSummary;onContact:()=>void}){
     }
   }
 
-  return <article className="purchase-card" aria-label={"Đơn hàng "+order.order_code}>
+  const lines=order.items?.length?order.items.map(item=>{
+    const info=[item.publisher,item.publication_year,item.brand].filter(Boolean).join(" · ");
+    return <div className="purchase-line" key={item.product_code}>
+      <img src={productImageUrl(item.product_code,item.image_url)} onError={handleProductImageError} loading="lazy" alt=""/>
+      <div>
+        <b>{item.name}</b>
+        <small>{info||"Mã sản phẩm: "+item.product_code}</small>
+        <span>{counter&&item.quantity>1&&money(item.unit_price)+" "}×{item.quantity}</span>
+      </div>
+      <strong>{money(item.line_total)}</strong>
+    </div>;
+  }):<span className="purchase-count">{order.line_count} sản phẩm</span>;
+
+  return <article className="purchase-card" aria-label={(counter?"Hóa đơn tại quầy ":"Đơn hàng ")+order.order_code}>
     <header className="purchase-header">
       <div className="purchase-shop">
-        <Store size={17}/><b>Nhà sách Lạc Việt</b><a href="/">Xem shop</a>
+        {counter?<span className="purchase-channel pos"><Store size={15}/>Tại quầy</span>:
+          <span className="purchase-channel online"><ShoppingBag size={15}/>Online</span>}
+        <b>Nhà sách Lạc Việt</b><a href="/">Xem shop</a>
       </div>
       <div className="purchase-state">
-        {!isReturning(status)&&order.shipment_status&&order.shipment_status!==status&&
+        {!counter&&!isReturning(status)&&order.shipment_status&&order.shipment_status!==status&&
           <span><Truck size={17}/>{shipmentLabel(order.shipment_status,order.ghn_status)}</span>}
         <strong>{statusLabel(status)}</strong>
       </div>
     </header>
-    <a className="purchase-lines" href={detailUrl} aria-label={"Sản phẩm trong đơn "+order.order_code}>
-      {order.items?.length?order.items.map(item=>{
-        const info=[item.publisher,item.publication_year,item.brand].filter(Boolean).join(" · ");
-        return <div className="purchase-line" key={item.product_code}>
-          <img src={productImageUrl(item.product_code,item.image_url)} onError={handleProductImageError} loading="lazy" alt=""/>
-          <div>
-            <b>{item.name}</b>
-            <small>{info||"Mã sản phẩm: "+item.product_code}</small>
-            <span>×{item.quantity}</span>
-          </div>
-          <strong>{money(item.line_total)}</strong>
-        </div>;
-      }):<span className="purchase-count">{order.line_count} sản phẩm</span>}
-    </a>
+    {counter?<div className="purchase-lines">{lines}</div>:
+      <a className="purchase-lines" href={detailUrl} aria-label={"Sản phẩm trong đơn "+order.order_code}>{lines}</a>}
     <footer className="purchase-footer">
       <div className="purchase-meta">
-        <span>Mã đơn <b>{order.order_code}</b></span>
-        <span>{dateTime(order.created_at)} · {paymentLabel(order)}</span>
-        {order.carrier&&<span className="purchase-shipping">{order.carrier}{order.tracking_code&&" · "+order.tracking_code}
+        <span>{counter?"Mã hóa đơn":"Mã đơn"} <b>{order.order_code}</b></span>
+        <span>{dateTime(order.created_at)} · {counter?counterMethods[order.payment_method||""]||"Tại quầy":paymentLabel(order)}</span>
+        {counter&&Number(order.refund)>0&&<span>Đã hoàn {money(order.refund)}</span>}
+        {!counter&&order.carrier&&<span className="purchase-shipping">{order.carrier}{order.tracking_code&&" · "+order.tracking_code}
           {order.tracking_url&&<a href={order.tracking_url} target="_blank" rel="noopener noreferrer">Tra cứu vận đơn</a>}
         </span>}
       </div>
-      <div className="purchase-total">Thành tiền <strong>{money(order.total)}</strong></div>
+      <div className="purchase-total">{counter?"Giá trị hóa đơn":"Thành tiền"} <strong>{money(order.total)}</strong></div>
       <div className="purchase-actions">
-        <a className="shop-button shop-button-primary" href={detailUrl}>Xem chi tiết</a>
+        {counter?<button type="button" className="shop-button shop-button-primary" aria-expanded={expanded}
+          onClick={()=>setExpanded(value=>!value)}>{expanded?"Thu gọn":"Xem hóa đơn"}<ChevronDown size={16}/></button>:
+          <a className="shop-button shop-button-primary" href={detailUrl}>Xem chi tiết</a>}
         <button type="button" className="shop-button shop-button-outline" onClick={onContact}>Liên hệ nhà sách</button>
         {delivered&&<button type="button" className="shop-button shop-button-outline" disabled={adding}
           onClick={()=>void buyAgain()}>{adding?"Đang thêm…":"Mua lại"}</button>}
       </div>
       {error&&<p className="purchase-error" role="alert">{error}</p>}
     </footer>
+    {counter&&expanded&&<CounterReceipt order={order}/>}
   </article>;
 }
 
@@ -998,7 +1032,7 @@ function OrderView({
 
   return <div className="order-detail-page">
     <div className="order-detail-heading">
-      <div><span className="shop-kicker">THÔNG TIN ĐƠN HÀNG</span><h1>Đơn hàng {order.order_code}</h1><p>Đặt ngày {dateTime(order.created_at)}</p></div>
+      <div><span className="shop-kicker">ĐƠN HÀNG ONLINE</span><h1>Đơn hàng {order.order_code}</h1><p>Đặt ngày {dateTime(order.created_at)}</p></div>
       <span className="status-pill status-large">{statusLabel(customerOrderStatus(order))}</span>
     </div>
     {order.status==="DA_HUY"&&order.cancellation_reason&&
@@ -1148,8 +1182,10 @@ function StorefrontApp(){
   const [addressToConfirm,setAddressToConfirm]=useState<Address|null>(null);
   const [chatOpen,setChatOpen]=useState(false);
   const [orders,setOrders]=useState<OrderSummary[]>([]);
+  const [ordersError,setOrdersError]=useState("");
   const [ordersTotal,setOrdersTotal]=useState(0);
   const [ordersPage,setOrdersPage]=useState(0);
+  const [ordersChannel,setOrdersChannel]=useState<PurchaseChannel>("all");
   const [ordersStatus,setOrdersStatus]=useState("");
   const [ordersKeyword,setOrdersKeyword]=useState("");
   const [order,setOrder]=useState<OrderDetail|null>(null);
@@ -1455,26 +1491,30 @@ function StorefrontApp(){
         .finally(()=>{if(active)setLoading(false);});
     }
     if(page==="orders"&&customer){
+      const controller=new AbortController();
+      setOrdersError("");
       setLoading(true);
       const params=new URLSearchParams({
         limit:String(ORDER_PAGE_SIZE),
         offset:String(ordersPage*ORDER_PAGE_SIZE),
         keyword:ordersKeyword.trim(),
       });
+      if(ordersChannel!=="all")params.set("channel",ordersChannel);
       if(ordersStatus)params.set("status",ordersStatus);
       api<{items:OrderSummary[];total:number;limit:number;offset:number}>(
-        "/orders?"+params.toString(),
+        "/orders?"+params.toString(),{signal:controller.signal},
       ).then(result=>{
         if(active){
           setOrders(result.items);
           setOrdersTotal(result.total);
         }
       })
-        .catch(reason=>{if(active)setError(reason instanceof Error?reason.message:"Không tải được đơn hàng.");})
+        .catch(reason=>{if(active)setOrdersError(reason instanceof Error?reason.message:"Không tải được đơn hàng.");})
         .finally(()=>{if(active)setLoading(false);});
+      return()=>{active=false;controller.abort();};
     }
     return()=>{active=false;};
-  },[ready,page,customer,ordersPage,ordersStatus,ordersKeyword]);
+  },[ready,page,customer,ordersPage,ordersStatus,ordersKeyword,ordersChannel]);
   useEffect(()=>{
     if(!ready||page!=="order"||!orderKey)return;
     const controller=new AbortController();
@@ -2429,17 +2469,26 @@ function StorefrontApp(){
               <Search size={16}/>
               <input aria-label="Tìm mã đơn hàng" maxLength={24} value={ordersKeyword}
                 onChange={event=>{setOrdersKeyword(event.target.value);setOrdersPage(0);}}
-                placeholder="Tìm mã đơn"/>
+                placeholder="Mã đơn, hóa đơn"/>
             </label>
             <select aria-label="Lọc trạng thái đơn hàng" value={ordersStatus}
               onChange={event=>{setOrdersStatus(event.target.value);setOrdersPage(0);}}>
               <option value="">Tất cả trạng thái</option>
-              {orderStatusOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              {historyStatuses[ordersChannel].map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select>
           </div>
-          {loading?<div className="shop-loading">Đang tải đơn hàng...</div>:orders.length?
+          <div className="orders-channels" role="group" aria-label="Lọc theo kênh mua">
+            {(["all","online","pos"] as const).map(channel=><button key={channel} type="button"
+              aria-pressed={channel===ordersChannel} onClick={()=>{
+                if(channel===ordersChannel)return;
+                setOrdersChannel(channel);setOrdersPage(0);
+                if(!historyStatuses[channel].some(([value])=>value===ordersStatus))setOrdersStatus("");
+              }}>{channel==="all"?"Tất cả":channel==="online"?<><ShoppingBag size={16}/> Online</>:<><Store size={16}/> Tại quầy</>}</button>)}
+          </div>
+          {loading?<div className="shop-loading">Đang tải đơn hàng...</div>:ordersError?
+            <div className="shop-empty shop-empty-card" role="alert"><b>{ordersError}</b>{retryPage}</div>:orders.length?
             <div className="purchase-list">
-              {orders.map(item=><OrderCard key={item.order_code} order={item} onContact={()=>setChatOpen(true)}/>)}
+              {orders.map(item=><OrderCard key={item.channel+"-"+item.order_code} order={item} onContact={()=>setChatOpen(true)}/>)}
               <div className="orders-pagination">
                 <span>
                   Trang {ordersPage+1} / {Math.max(1,Math.ceil(ordersTotal/ORDER_PAGE_SIZE))}
@@ -2455,9 +2504,9 @@ function StorefrontApp(){
               </div>
             </div>:
             <div className="shop-empty shop-empty-card"><Package size={34}/>
-              <b>{ordersKeyword||ordersStatus?"Không tìm thấy đơn hàng phù hợp":"Bạn chưa có đơn hàng nào"}</b>
-              <span>{ordersKeyword||ordersStatus?"Hãy thử thay đổi từ khóa hoặc trạng thái lọc.":"Những sản phẩm bạn đặt sẽ xuất hiện tại đây."}</span>
-              {!(ordersKeyword||ordersStatus)&&<a className="shop-button shop-button-primary" href="/">Khám phá sản phẩm</a>}
+              <b>{ordersKeyword||ordersStatus?"Không tìm thấy đơn hàng phù hợp":ordersChannel==="pos"?"Bạn chưa có hóa đơn tại quầy":ordersChannel==="online"?"Bạn chưa có đơn online":"Bạn chưa có đơn hàng nào"}</b>
+              <span>{ordersKeyword||ordersStatus?"Hãy thử đổi mã, kênh mua hoặc trạng thái.":ordersChannel==="pos"?"Cung cấp email hội viên khi thanh toán để lưu hóa đơn tại đây.":"Lịch sử mua hàng của bạn sẽ xuất hiện tại đây."}</span>
+              {!(ordersKeyword||ordersStatus)&&ordersChannel!=="pos"&&<a className="shop-button shop-button-primary" href="/">Khám phá sản phẩm</a>}
             </div>}
         </>}
       </section>}
