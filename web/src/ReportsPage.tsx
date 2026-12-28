@@ -1,3 +1,4 @@
+import { dateRange, useVietnamToday } from "./vietnamDates";
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ChartNoAxesCombined, SlidersHorizontal, Table2, ChevronLeft, ChevronRight, Download, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { ReportChart, type ChartSelection } from "./ReportChart";
@@ -33,30 +34,6 @@ export type ReportData = {
 };
 
 type SortState = { column: number; direction: "asc" | "desc" };
-
-function todayIso(): string {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
-}
-
-function dateRange(preset: string, today: string): readonly [string, string] {
-  // Use calendar arithmetic on the Vietnamese date even on a device in another zone.
-  const start = new Date(today + "T00:00:00Z");
-  const end = new Date(start);
-  if (preset === "yesterday") {
-    start.setUTCDate(start.getUTCDate() - 1);
-    end.setTime(start.getTime());
-  } else if (preset === "last_7_days") start.setUTCDate(start.getUTCDate() - 6);
-  else if (preset === "last_30_days") start.setUTCDate(start.getUTCDate() - 29);
-  else if (preset === "this_week") start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
-  else if (preset === "this_month") start.setUTCDate(1);
-  else if (preset === "last_month") {
-    end.setUTCDate(0);
-    start.setTime(end.getTime());
-    start.setUTCDate(1);
-  } else if (preset === "this_year") start.setUTCMonth(0, 1);
-  else if (preset === "all") start.setUTCFullYear(1753, 0, 1);
-  return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
-}
 
 // SQL already returns local calendar dates and Vietnam wall-clock times.
 function formatReportDate(value: unknown, period = "day"): string {
@@ -129,11 +106,11 @@ export function ReportsPage() {
   const [chartSelection, setChartSelection] = useState<ChartSelection>({});
   const [page, setPage] = useState(0);
   const tableScroll = useRef<HTMLDivElement>(null);
-  const [today, setToday] = useState(todayIso);
+  const today = useVietnamToday();
   const request = useRef<AbortController | null>(null);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
-  const [customStart, setCustomStart] = usePersistentState("bookhub.pageState.reports.startDate", () => todayIso().slice(0, 8) + "01");
-  const [customEnd, setCustomEnd] = usePersistentState("bookhub.pageState.reports.endDate", todayIso);
+  const [customStart, setCustomStart] = usePersistentState("bookhub.pageState.reports.startDate", () => today.slice(0, 8) + "01");
+  const [customEnd, setCustomEnd] = usePersistentState("bookhub.pageState.reports.endDate", today);
   const [datePreset, setDatePreset] = usePersistentState("bookhub.pageState.reports.datePreset", "this_month");
   const [resolution, setResolution] = usePersistentState("bookhub.pageState.reports.period", "auto");
   const [quickChange, setQuickChange] = useState(0);
@@ -164,16 +141,6 @@ export function ReportsPage() {
   const missingCosts = report?.key === "actual_profit" ? Number(report.totals[10]) :
     report?.key === "voucher" ? Number(report.totals[16]) : 0;
   const dirty = !!report && result?.query !== query;
-
-  useEffect(() => {
-    const refreshDate = () => setToday(todayIso());
-    const timer = window.setInterval(refreshDate, 30000);
-    window.addEventListener("focus", refreshDate);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refreshDate);
-    };
-  }, []);
 
   useEffect(() => {
     setLoadingGroups(true);

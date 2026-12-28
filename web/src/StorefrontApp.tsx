@@ -1515,13 +1515,21 @@ function StorefrontApp(){
       api<{items:OrderSummary[];total:number;limit:number;offset:number}>(
         "/orders?"+params.toString(),{signal:controller.signal},
       ).then(result=>{
-        if(active){
-          setOrders(result.items);
-          setOrdersTotal(result.total);
+        if(!active)return;
+        // Orders can leave a status filter between two page requests.
+        // Keep the loading state until the last remaining page has loaded.
+        if(result.total>0 && ordersPage*ORDER_PAGE_SIZE>=result.total){
+          setOrdersPage(Math.ceil(result.total/ORDER_PAGE_SIZE)-1);
+          return;
         }
-      })
-        .catch(reason=>{if(active)setOrdersError(reason instanceof Error?reason.message:"Không tải được đơn hàng.");})
-        .finally(()=>{if(active)setLoading(false);});
+        setOrders(result.items);
+        setOrdersTotal(result.total);
+        setLoading(false);
+      }).catch(reason=>{
+        if(!active)return;
+        setOrdersError(reason instanceof Error?reason.message:"Không tải được đơn hàng.");
+        setLoading(false);
+      });
       return()=>{active=false;controller.abort();};
     }
     return()=>{active=false;};

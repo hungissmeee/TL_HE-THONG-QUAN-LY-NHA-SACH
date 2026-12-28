@@ -1,5 +1,6 @@
+import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { QuantityInput } from "./QuantityInput";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, ArrowLeft, LoaderCircle, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
@@ -101,23 +102,6 @@ function dateTime(value: string | null | undefined): string {
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("vi-VN", {
     day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
-}
-function localDate(value: Date): string {
-  return value.getFullYear() + "-" + String(value.getMonth() + 1).padStart(2, "0") + "-" + String(value.getDate()).padStart(2, "0");
-}
-function dateRange(preset: string): readonly [string, string] {
-  const today = new Date();
-  const end = new Date(today);
-  let start = new Date(today);
-  if (preset === "yesterday") { start.setDate(today.getDate() - 1); end.setDate(today.getDate() - 1); }
-  else if (preset === "last_7_days") start.setDate(today.getDate() - 6);
-  else if (preset === "last_30_days") start.setDate(today.getDate() - 29);
-  else if (preset === "this_week") start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-  else if (preset === "this_month") start = new Date(today.getFullYear(), today.getMonth(), 1);
-  else if (preset === "last_month") { const last = new Date(today.getFullYear(), today.getMonth(), 0); start = new Date(last.getFullYear(), last.getMonth(), 1); end.setTime(last.getTime()); }
-  else if (preset === "this_year") start = new Date(today.getFullYear(), 0, 1);
-  else if (preset === "all") start = new Date(1753, 0, 1);
-  return [localDate(start), localDate(end)];
 }
 function Modal({ title, children, onClose, wide = false }: {
   title: string; children: React.ReactNode; onClose: () => void; wide?: boolean;
@@ -430,15 +414,10 @@ function ReturnDetail({ data, error, onClose, onDelete }: {
 }
 
 export function ReturnsPage() {
-  const today = new Date();
-  const [startDate, setStartDate] = usePersistentState("bookhub.pageState.returns.startDate", () => localDate(new Date(today.getFullYear(), today.getMonth(), 1)));
-  const [endDate, setEndDate] = usePersistentState("bookhub.pageState.returns.endDate", () => localDate(today));
-  const [quick, setQuick] = usePersistentState("bookhub.pageState.returns.quick", "this_month");
-  const [keyword, setKeyword] = usePersistentState("bookhub.pageState.returns.keyword", "");
-  const [items, setItems] = useState<ReturnRow[]>([]);
-  const [permissions, setPermissions] = useState<ReturnPermissions>({ can_create: false, can_delete: false });
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const { data, loading, keyword, setKeyword, dates, search, clear, refresh } = useDocumentList<ReturnListResponse>("returns", setError);
+  const items = data?.items ?? [];
+  const permissions = data?.permissions ?? { can_create: false, can_delete: false };
   const [notice, setNotice] = useState("");
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<ReturnDetailData | null>(null);
@@ -449,34 +428,6 @@ export function ReturnsPage() {
     () => [...items].sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
     [items, sortKey, direction],
   );
-
-  const load = useCallback(async (from: string, to: string, term: string) => {
-    if (!from || !to || from > to) { setError("Ngày bắt đầu không được lớn hơn ngày kết thúc."); return; }
-    setLoading(true); setError("");
-    try {
-      const result = await apiRequest<ReturnListResponse>(
-        "/api/v1/returns?start_date=" + from + "&end_date=" + to + "&keyword=" + encodeURIComponent(term),
-      );
-      setItems(result.items);
-      setPermissions(result.permissions);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Không thể tải danh sách phiếu đổi trả.");
-    } finally { setLoading(false); }
-  }, []);
-
-  useEffect(() => { void load(startDate, endDate, keyword.trim()); }, [load]);
-
-  function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void load(startDate, endDate, keyword.trim());
-  }
-  function applyQuick(preset: string) {
-    setQuick(preset);
-    if (preset === "custom") return;
-    const [from, to] = dateRange(preset);
-    setStartDate(from); setEndDate(to);
-    void load(from, to, keyword.trim());
-  }
 
   async function openDetail(code: string) {
     setError("");
@@ -501,7 +452,7 @@ export function ReturnsPage() {
       await apiRequest("/api/v1/returns/" + encodeURIComponent(code), { method: "DELETE" });
       setDetail(null);
       setNotice("Đã xóa phiếu " + code + " và đảo biến động tồn kho.");
-      await load(startDate, endDate, keyword.trim());
+      refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể xóa phiếu đổi trả.");
     }
@@ -516,14 +467,12 @@ export function ReturnsPage() {
     <div className="business-toolbar return-list-toolbar">
       <form className="search-bar import-filter" onSubmit={search}>
         <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={event => setKeyword(event.target.value)} placeholder="Tìm mã phiếu, mã hóa đơn, lý do hoặc nhân viên..."/></div>
-        <label className="quick-date-filter">Lọc nhanh<select aria-label="Lọc nhanh" value={quick} onChange={event => applyQuick(event.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label>
-        <label>Từ ngày<input type="date" value={startDate} onChange={event => {setStartDate(event.target.value);setQuick("custom");}}/></label>
-        <label>Đến ngày<input type="date" value={endDate} onChange={event => {setEndDate(event.target.value);setQuick("custom");}}/></label>
+        <DocumentDateFields dates={dates} className="quick-date-filter"/>
         <button className="secondary-button" type="submit">Tìm kiếm</button>
-        <button type="button" className="text-button" onClick={() => {setKeyword("");setQuick("all");const [from,to]=dateRange("all");setStartDate(from);setEndDate(to);void load(from,to,"");}}>Xóa lọc</button>
+        <button type="button" className="text-button" onClick={clear}>Xóa lọc</button>
       </form>
       <div className="toolbar-actions return-list-actions">
-        <button className="secondary-button" onClick={() => void load(startDate, endDate, keyword.trim())} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
+        <button className="secondary-button" onClick={refresh} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
         {permissions.can_create && <button className="primary-button" onClick={() => setCreating(true)}><Plus size={16}/>Lập phiếu đổi trả</button>}
       </div>
     </div>
@@ -554,7 +503,7 @@ export function ReturnsPage() {
       </table></div>
     </div>
     {creating && <ReturnCreator onClose={() => setCreating(false)} onSaved={message => {
-      setCreating(false); setNotice(message); void load(startDate, endDate, keyword.trim());
+      setCreating(false); setNotice(message); refresh();
     }}/>}
     {detail && <ReturnDetail data={detail} error={error} onClose={() => setDetail(null)} onDelete={() => void deleteCurrentReturn()}/>}
   </section>;

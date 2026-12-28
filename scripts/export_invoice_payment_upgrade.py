@@ -1,4 +1,4 @@
-"""Xuất tệp nâng cấp cho cả bản Shop cũ và bản đã tách VNPAY tại quầy."""
+"""Xuất bản nâng cấp thanh toán và bản riêng cho các thủ tục báo cáo chứng từ."""
 from scripts.export_return_pickup_upgrade import DATABASE, object_batches, section
 
 
@@ -114,5 +114,35 @@ GO
 """
 
 
+def report_upgrade_sql():
+    procedures = ("sp_BaoCaoBanHangNgay", "sp_BaoCaoChiTietDoiTra", "sp_BaoCaoChiTietNhap")
+    batches = "\n".join(_batch(sql.removesuffix("GO")) for sql in object_batches(procedures))
+    return f"""-- Chọn CSDLQLNHASACH trong SSMS và chạy toàn bộ tệp.
+-- Chỉ cập nhật ba thủ tục đọc báo cáo. Giữ nguyên bảng, chứng từ và quyền hiện có.
+IF @@TRANCOUNT <> 0 THROW 54035, N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.', 1;
+IF DB_NAME() <> N'CSDLQLNHASACH'
+   OR OBJECT_ID(N'dbo.vw_ChungTuBanTaiQuay', N'V') IS NULL
+   OR COL_LENGTH(N'dbo.PHIEU_NHAP', N'SHDNCC') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCaoBanHangNgay', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCaoChiTietDoiTra', N'P') IS NULL
+   OR OBJECT_ID(N'dbo.sp_BaoCaoChiTietNhap', N'P') IS NULL
+    THROW 54035, N'Cần chọn đúng CSDL BookHub đã có báo cáo và thanh toán tại quầy.', 1;
+
+SET ANSI_NULLS, QUOTED_IDENTIFIER ON;
+SET XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+{batches}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
+
+
 if __name__ == "__main__":
     (DATABASE.parent / "BookHub-ThanhToan.sql").write_text(upgrade_sql(), encoding="utf-8-sig")
+    (DATABASE.parent / "BookHub-BaoCao.sql").write_text(report_upgrade_sql(), encoding="utf-8-sig")

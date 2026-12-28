@@ -1,3 +1,4 @@
+import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { CounterMemberField, type CounterMember, type MemberDetails } from "./CounterMember";
 import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
 import { QuantityInput } from "./QuantityInput";
@@ -26,7 +27,7 @@ function detailAttributes(item:Detail["items"][number]){
 function num(v:unknown){return Number(v||0)}
 function money(v:unknown){return new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:2}).format(num(v))}
 function dateText(v:string){const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString("vi-VN")}
-function iso(d:Date){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+
 function parseCash(raw:string){
  const value=raw.trim();
  // Accept both 10.000,50 and 10,000.50. Never discard arbitrary separators.
@@ -65,7 +66,7 @@ function allocateLineDiscounts(grossCents:number[],discount:number):number[]{
  for(let index=0;index<remaining;index+=1)shares[order[index].index].cents+=1;
  return shares.sort((a,b)=>a.index-b.index).map(item=>item.cents);
 }
-function dateRange(preset:string){const today=new Date(),end=new Date(today);let start=new Date(today);if(preset==="yesterday"){start.setDate(today.getDate()-1);end.setDate(today.getDate()-1)}else if(preset==="last_7_days")start.setDate(today.getDate()-6);else if(preset==="last_30_days")start.setDate(today.getDate()-29);else if(preset==="this_week")start.setDate(today.getDate()-((today.getDay()+6)%7));else if(preset==="this_month")start=new Date(today.getFullYear(),today.getMonth(),1);else if(preset==="last_month"){const last=new Date(today.getFullYear(),today.getMonth(),0);start=new Date(last.getFullYear(),last.getMonth(),1);end.setTime(last.getTime())}else if(preset==="this_year")start=new Date(today.getFullYear(),0,1);else if(preset==="all")start=new Date(1753,0,1);return [iso(start),iso(end)] as const}
+
 function Sort({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>}
 
 function CreateInvoice({close,saved,initial,local,username}:{
@@ -411,7 +412,6 @@ function InvoiceDetail({code,close,cancelled}:{code:string;close:()=>void;cancel
 
 export function InvoicesPage({username}:{username:string}){
  const [recovering,setRecovering]=useState(false);
- const [payments,setPayments]=useState<Payment[]>([]);
  const [payment,setPayment]=useState("");
  const [local,setLocal]=useState<LocalCart|null>(null);
  function resume(connection:Connection|null,cart:LocalCart|null){
@@ -451,18 +451,16 @@ export function InvoicesPage({username}:{username:string}){
   setCreating(false);
   setInitial(null);
   setLocal(null);
-  if(!parked)void load(query,from,to);
+  if(!parked)refresh();
   if(parked)setNotice("Đã lưu bản nháp. Chọn Bản nháp để mở lại.");
  }
- const now=new Date(),[from,setFrom]=usePersistentState("bookhub.pageState.invoices.from",()=>iso(new Date(now.getFullYear(),now.getMonth(),1))),[to,setTo]=usePersistentState("bookhub.pageState.invoices.to",()=>iso(now)),[quick,setQuick]=usePersistentState("bookhub.pageState.invoices.quick","this_month");
- const [keyword,setKeyword]=usePersistentState("bookhub.pageState.invoices.keyword",""),[query,setQuery]=usePersistentState("bookhub.pageState.invoices.query",""),[items,setItems]=useState<Invoice[]>([]),[canCreate,setCanCreate]=useState(false);
- const [loading,setLoading]=useState(true),[error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
+ const [error,setError]=useState(""),[creating,setCreating]=useState(false),[selected,setSelected]=useState(""),[notice,setNotice]=useState("");
+ const {data,loading,keyword,setKeyword,dates,search,clear,refresh}=useDocumentList<{
+  items:Invoice[]; open_payments?:Payment[]; permissions:{can_create:boolean};
+ }>("invoices",setError);
+ const items=data?.items??[],payments=data?.open_payments??[],canCreate=data?.permissions.can_create;
  const [sortKey,setSortKey]=usePersistentState<keyof Invoice>("bookhub.pageState.invoices.sortKey","ngaylap"),[direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.invoices.direction","desc");
- const load=useCallback(async(term:string,start:string,end:string)=>{setLoading(true);setError("");try{const r=await apiRequest<{items:Invoice[];open_payments?:Payment[];permissions:{can_create:boolean}}>("/api/v1/invoices?start_date="+encodeURIComponent(start)+"&end_date="+encodeURIComponent(end)+"&keyword="+encodeURIComponent(term));setItems(r.items);setPayments(r.open_payments??[]);setCanCreate(r.permissions.can_create)}catch(e){setError(e instanceof Error?e.message:"Không thể tải danh sách hóa đơn.")}finally{setLoading(false)}},[]);
- useEffect(()=>{void load(query,from,to)},[load]);
  const sorted=useMemo(()=>[...items].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const n=typeof x==="number"&&typeof y==="number"?x-y:new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(String(x??""),String(y??""));return n*(direction==="asc"?1:-1)}),[items,sortKey,direction]);
- function search(e:FormEvent){e.preventDefault();if(from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return}setQuick("custom");setQuery(keyword.trim());void load(keyword.trim(),from,to)}
- function applyQuick(preset:string){setQuick(preset);if(preset==="custom")return;const [start,end]=dateRange(preset);setFrom(start);setTo(end);void load(query,start,end)}
  function sort(key:keyof Invoice){if(sortKey===key)setDirection(x=>x==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc")}}
  function saved(code:string){
   setPayment("");
@@ -474,13 +472,17 @@ export function InvoicesPage({username}:{username:string}){
  <button className="primary-button action-button" disabled={!!opening} onClick={()=>void openDraft("create")}><Plus size={16}/>{opening==="create"?"Đang mở…":"Tạo hóa đơn"}</button>
  <button className="secondary-button action-button" disabled={!!opening} onClick={()=>void openDraft("join")}><Link2 size={16}/>{opening==="join"?"Đang ghép…":"Ghép thiết bị"}</button>
  <button className="secondary-button action-button" disabled={!!opening} onClick={()=>setRecovering(true)}><FileClock size={16}/>Bản nháp</button>
- </>}<button className="secondary-button action-button" onClick={()=>void load(query,from,to)}><RefreshCw size={15}/>Làm mới</button></div></div>
+ </>}<button className="secondary-button action-button" onClick={refresh}><RefreshCw size={15}/>Làm mới</button></div></div>
  {payments.length>0&&<div className="pos-open-payments">{payments.map(p=>
   <button key={p.reference} type="button" className={p.status==="CAN_DOI_SOAT"?"danger-button":"secondary-button"} onClick={()=>setPayment(p.reference)}>
    VNPAY · {p.status==="CAN_DOI_SOAT"?"Cần đối soát":"Chờ thanh toán"} · {money(p.amount)} · {p.username} · {p.reference.slice(-6)}
   </button>)}</div>}
- {payment&&<InvoicePayment reference={payment} paid={saved} close={()=>{setPayment("");void load(query,from,to)}}/>}
- <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm hóa đơn, mã VNPAY, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div><label className="invoice-quick-filter">Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setQuick("custom")}}/></label><label>Đến ngày<input type="date" value={to} onChange={e=>{setTo(e.target.value);setQuick("custom")}}/></label><button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [start,end]=dateRange("all");setFrom(start);setTo(end);void load("",start,end)}}>Xóa lọc</button></form>
+ {payment&&<InvoicePayment reference={payment} paid={saved} close={()=>{setPayment("");refresh()}}/>}
+ <form className="search-bar invoice-search-bar" onSubmit={search}><div className="search-input-wrap"><Search size={17}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm hóa đơn, mã VNPAY, nhân viên, ca, khuyến mãi hoặc sản phẩm..."/></div>
+  <DocumentDateFields dates={dates} className="invoice-quick-filter"/>
+  <button className="secondary-button">Tìm kiếm</button>
+  <button type="button" className="text-button" onClick={clear}>Xóa lọc</button>
+ </form>
  {error&&<div className="business-error" role="alert">{error}</div>}{notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
  <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải dữ liệu...</div>:<div className="table-scroll"><table className="data-table invoice-list-table"><thead><tr>
  <th><Sort label="Mã hóa đơn" active={sortKey==="mahd"} direction={direction} onClick={()=>sort("mahd")}/></th><th><Sort label="Ngày lập" active={sortKey==="ngaylap"} direction={direction} onClick={()=>sort("ngaylap")}/></th><th><Sort label="Nhân viên" active={sortKey==="tennv"} direction={direction} onClick={()=>sort("tennv")}/></th><th><Sort label="Mã ca" active={sortKey==="maca"} direction={direction} onClick={()=>sort("maca")}/></th><th><Sort label="Số ca" active={sortKey==="soca"} direction={direction} onClick={()=>sort("soca")}/></th><th><Sort label="Tổng thanh toán" active={sortKey==="total"} direction={direction} onClick={()=>sort("total")}/></th><th><Sort label="Thanh toán" active={sortKey==="payment_method"} direction={direction} onClick={()=>sort("payment_method")}/></th><th><Sort label="Tiền khách đưa" active={sortKey==="cash"} direction={direction} onClick={()=>sort("cash")}/></th><th><Sort label="Trạng thái" active={sortKey==="status"} direction={direction} onClick={()=>sort("status")}/></th></tr></thead><tbody>
@@ -489,6 +491,6 @@ export function InvoicesPage({username}:{username:string}){
  
  {recovering&&<InvoiceRecovery username={username} close={()=>setRecovering(false)} resume={resume}/>}
  {choices.length>0&&<ChooseDraft choices={choices} join={id=>void openDraft("join",id)} close={()=>setChoices([])} busy={!!opening}/>}
- {selected&&<InvoiceDetail code={selected} close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy hóa đơn "+selected+" và hoàn tồn kho.");void load(query,from,to)}}/>}
+ {selected&&<InvoiceDetail code={selected} close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy hóa đơn "+selected+" và hoàn tồn kho.");refresh()}}/>}
  </>}</section>
 }

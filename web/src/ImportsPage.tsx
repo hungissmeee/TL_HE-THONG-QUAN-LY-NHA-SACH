@@ -1,3 +1,4 @@
+import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { joinReceipt, useSharedReceipt } from "./ImportSharing";
 import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
 import { ImportRecovery, startReceipt, useReceiptDraft, type Receipt } from "./ImportRecovery";
@@ -5,7 +6,7 @@ import { ProductPicker, productImage, productImageFallback, productAttributes, t
 import { SupplierPicker, type Supplier } from "./SupplierPicker";
 import { JoinScanner } from "./ScanLink";
 import { QuantityInput } from "./QuantityInput";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, ArrowLeft, FileClock, FilePlus2, Link2, LoaderCircle, Pencil, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
@@ -26,19 +27,6 @@ function detailAttributes(item:Pick<DetailLine,"isbn"|"publication_year"|"publis
 
 function money(value:number|string|null|undefined){return Number(value||0).toLocaleString("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});}
 function dateOnly(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString("vi-VN");}
-function localDate(d:Date){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
-function dateRange(preset:string){
- const today=new Date(),end=new Date(today);let start=new Date(today);
- if(preset==="yesterday"){start.setDate(today.getDate()-1);end.setDate(today.getDate()-1);}
- else if(preset==="last_7_days")start.setDate(today.getDate()-6);
- else if(preset==="last_30_days")start.setDate(today.getDate()-29);
- else if(preset==="this_week")start.setDate(today.getDate()-((today.getDay()+6)%7));
- else if(preset==="this_month")start=new Date(today.getFullYear(),today.getMonth(),1);
- else if(preset==="last_month"){const last=new Date(today.getFullYear(),today.getMonth(),0);start=new Date(last.getFullYear(),last.getMonth(),1);end.setTime(last.getTime());}
- else if(preset==="this_year")start=new Date(today.getFullYear(),0,1);
- else if(preset==="all")start=new Date(1753,0,1);
- return [localDate(start),localDate(end)] as const;
-}
 function compare(a:unknown,b:unknown){if(a==null||a==="")return b==null||b===""?0:1;if(b==null||b==="")return -1;const x=String(a),y=String(b);if(/^-?\d+(?:\.\d+)?$/.test(x)&&/^-?\d+(?:\.\d+)?$/.test(y))return Number(x)-Number(y);return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(x,y);}
 function SortHead({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;}
 function Modal({title,children,onClose,wide=false,pos=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean;pos?:boolean}){if(pos)return <section className="pos-page-shell import-pos-page" aria-label={title}><div className="pos-page-header"><div><h2>{title}</h2><p>Chọn hàng nhập kho và kiểm tra thông tin chứng từ</p></div><button type="button" className="secondary-button" onClick={onClose}><ArrowLeft size={16}/> Quay lại</button></div><div className="pos-page-content">{children}</div></section>;return <ModalBackdrop onDismiss={onClose}><section className={"business-modal "+(wide?"business-modal-wide ":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></ModalBackdrop>;}
@@ -213,22 +201,15 @@ export function ImportsPage({username}:{username:string}){
  const [recovering,setRecovering]=useState(false);
  const [receipt,setReceipt]=useState<Receipt|null>(null);
  const [notice,setNotice]=useState("");
- const today=new Date();const [startDate,setStartDate]=usePersistentState("bookhub.pageState.imports.startDate",()=>localDate(new Date(today.getFullYear(),today.getMonth(),1)));const [endDate,setEndDate]=usePersistentState("bookhub.pageState.imports.endDate",()=>localDate(today));const [quick,setQuick]=usePersistentState("bookhub.pageState.imports.quick","this_month");
- const [keyword,setKeyword]=usePersistentState("bookhub.pageState.imports.keyword","");const [query,setQuery]=usePersistentState("bookhub.pageState.imports.query","");const [items,setItems]=useState<ImportRow[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");
+ const [error,setError]=useState("");
+ const {data,loading,keyword,setKeyword,dates,search,clear,refresh}=useDocumentList<{items:ImportRow[]}>("imports",setError);
+ const items=data?.items??[];
  const [sortKey,setSortKey]=usePersistentState<SortKey>("bookhub.pageState.imports.sortKey","ngaynhap");const [direction,setDirection]=usePersistentState<Direction>("bookhub.pageState.imports.direction","desc");
  const [lookups,setLookups]=useState<Lookups|null>(null);const [canCreate,setCanCreate]=useState(false);
  const [detail,setDetail]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
  const [editor,setEditor]=useState<{header:Header;items:DetailLine[];permissions:Permissions}|null>(null);
  const [confirmCancel,setConfirmCancel]=useState<string|null>(null);const [busy,setBusy]=useState(false);
  const sorted=useMemo(()=>[...items].sort((a,b)=>compare(a[sortKey],b[sortKey])*(direction==="asc"?1:-1)),[items,sortKey,direction]);
- const load=useCallback(async(term:string,from:string,to:string)=>{
-  if(!from||!to||from>to){setError("Ngày bắt đầu không được lớn hơn ngày kết thúc.");return;}
-  setLoading(true);setError("");
-  try{const result=await apiRequest<{items:ImportRow[]}>("/api/v1/imports?start_date="+from+"&end_date="+to+"&keyword="+encodeURIComponent(term));setItems(result.items);}
-  catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải phiếu nhập.");}
-  finally{setLoading(false);}
- },[]);
- useEffect(()=>{void load(query,startDate,endDate);},[load]);
  useEffect(()=>{void loadLookups().then(()=>setCanCreate(true)).catch(reason=>{setCanCreate(false);setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu nhà cung cấp và sản phẩm. Vui lòng kiểm tra kết nối rồi thử lại.");});},[]);
  async function loadLookups(){if(lookups)return lookups;const result=await apiRequest<Lookups>("/api/v1/imports/lookups");setLookups(result);return result;}
  async function openCreate(join=false,selection?:string){
@@ -246,23 +227,17 @@ export function ImportsPage({username}:{username:string}){
  }
  async function openDetail(code:string){setError("");try{const result=await apiRequest<{header:Header;items:DetailLine[];permissions:Permissions}>("/api/v1/imports/"+encodeURIComponent(code));setDetail(result);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải chi tiết phiếu nhập.");}}
  async function openEdit(){if(!detail)return;try{const data=lookups||await loadLookups();setLookups(data);setEditor(detail);setDetail(null);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể tải dữ liệu chỉnh sửa.");}}
- async function cancel(){if(!confirmCancel)return;setBusy(true);setError("");try{await apiRequest("/api/v1/imports/"+encodeURIComponent(confirmCancel)+"/cancel",{method:"POST"});setConfirmCancel(null);setDetail(null);await load(query,startDate,endDate);}catch(reason){setError(reason instanceof Error?reason.message:"Không thể hủy phiếu nhập.");}finally{setBusy(false);}}
+ async function cancel(){if(!confirmCancel)return;setBusy(true);setError("");try{await apiRequest("/api/v1/imports/"+encodeURIComponent(confirmCancel)+"/cancel",{method:"POST"});setConfirmCancel(null);setDetail(null);refresh();}catch(reason){setError(reason instanceof Error?reason.message:"Không thể hủy phiếu nhập.");}finally{setBusy(false);}}
  function sort(key:SortKey){if(sortKey===key)setDirection(v=>v==="asc"?"desc":"asc");else{setSortKey(key);setDirection("asc");}}
-  function applyQuick(preset:string){
-    setQuick(preset);
-    if(preset==="custom")return;
-    const [from,to]=dateRange(preset);
-    setStartDate(from);setEndDate(to);void load(query,from,to);
-  }
  if((receipt||editor)&&lookups)return <ImportEditor username={username} receipt={receipt} lookups={lookups}
   initial={editor||undefined} canEditDetails={editor?editor.permissions.can_edit_details:true}
   onClose={parked=>{setReceipt(null);setEditor(null);setNotice(parked?"Đã lưu bản nháp. Chọn Bản nháp để mở lại.":"");}}
-  onSaved={code=>{setReceipt(null);setEditor(null);setNotice(code?"Đã lập phiếu nhập "+code+".":"");void load(query,startDate,endDate);}}/>;
+  onSaved={code=>{setReceipt(null);setEditor(null);setNotice(code?"Đã lập phiếu nhập "+code+".":"");refresh();}}/>;
  return <section className="business-page">
   <div className="business-toolbar"><p className="business-description">Theo dõi chứng từ nhập kho, tồn kho và giá nhập bình quân. Việc sửa/hủy phụ thuộc lịch sử giao dịch sau thời điểm nhập.</p><div className="toolbar-actions">{canCreate&&<button className="primary-button action-button" disabled={busy} onClick={()=>void openCreate()}><FilePlus2 size={16}/>Lập phiếu nhập</button>}{canCreate&&<>
     <button className="secondary-button action-button" disabled={busy} onClick={()=>void openCreate(true)}><Link2 size={16}/>Ghép thiết bị</button>
     <button className="secondary-button action-button" disabled={busy} onClick={()=>setRecovering(true)}><FileClock size={16}/>Bản nháp</button>
-  </>}<button className="secondary-button action-button" onClick={()=>void load(query,startDate,endDate)}><RefreshCw size={15}/>Làm mới</button></div></div>
+  </>}<button className="secondary-button action-button" onClick={refresh}><RefreshCw size={15}/>Làm mới</button></div></div>
   {!!choices.length&&<ChooseDraft receipt choices={choices} busy={busy} close={()=>setChoices([])}
     join={id=>void openCreate(true,id)}/>}
   {error&&canCreate&&scanOnly&&<JoinScanner scope="imports" label="Chỉ quét mã"/>}
@@ -270,10 +245,11 @@ export function ImportsPage({username}:{username:string}){
     setRecovering(false);setNotice("");setError("");setLookups(result.lookups);setReceipt(result);
   }}/>}
   {notice&&<div className="inline-notice" role="status">{notice}<button type="button" onClick={()=>setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
-  <form className="search-bar import-filter" onSubmit={e=>{e.preventDefault();const term=keyword.trim();setQuery(term);void load(term,startDate,endDate);}}>
+  <form className="search-bar import-filter" onSubmit={search}>
    <div className="search-input-wrap"><Search size={16}/><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Tìm mã phiếu, số HĐ NCC, nhà cung cấp hoặc nhân viên..."/></div>
-   <label>Lọc nhanh<select value={quick} onChange={e=>applyQuick(e.target.value)}><option value="custom">Tùy chỉnh</option><option value="today">Hôm nay</option><option value="yesterday">Hôm qua</option><option value="last_7_days">7 ngày qua</option><option value="last_30_days">30 ngày qua</option><option value="this_week">Tuần này</option><option value="this_month">Tháng này</option><option value="last_month">Tháng trước</option><option value="this_year">Năm nay</option><option value="all">Toàn bộ</option></select></label><label>Từ ngày<input type="date" value={startDate} onChange={e=>{setStartDate(e.target.value);setQuick("custom");}}/></label><label>Đến ngày<input type="date" value={endDate} onChange={e=>{setEndDate(e.target.value);setQuick("custom");}}/></label>
-   <button className="secondary-button">Tìm kiếm</button><button type="button" className="text-button" onClick={()=>{setKeyword("");setQuery("");setQuick("all");const [from,to]=dateRange("all");setStartDate(from);setEndDate(to);void load("",from,to);}}>Xóa lọc</button>
+   <DocumentDateFields dates={dates}/>
+   <button className="secondary-button">Tìm kiếm</button>
+   <button type="button" className="text-button" onClick={clear}>Xóa lọc</button>
   </form><ErrorText message={error}/>
   <div className="table-card">{loading?<div className="business-loading"><LoaderCircle size={19} className="spin"/>Đang tải phiếu nhập...</div>:<div className="table-scroll"><table className="data-table import-list-table"><thead><tr>
    <th><SortHead label="Mã phiếu" active={sortKey==="mapn"} direction={direction} onClick={()=>sort("mapn")}/></th><th><SortHead label="Ngày nhập" active={sortKey==="ngaynhap"} direction={direction} onClick={()=>sort("ngaynhap")}/></th>

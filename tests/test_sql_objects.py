@@ -177,6 +177,13 @@ class SqlServerObjectTests(unittest.TestCase):
         from scripts.export_invoice_payment_upgrade import upgrade_sql
         self.assertEqual(read_sql(ROOT / "BookHub-ThanhToan.sql"), upgrade_sql())
 
+    def test_report_upgrade_only_replaces_the_three_document_reports(self):
+        from scripts.export_invoice_payment_upgrade import report_upgrade_sql
+        script = read_sql(ROOT / "BookHub-BaoCao.sql")
+        self.assertEqual(script, report_upgrade_sql())
+        self.assertEqual(script.count("CREATE OR ALTER PROCEDURE"), 3)
+        self.assertNotRegex(script, r"(?i)\b(?:INSERT|UPDATE|DELETE|DROP|ALTER TABLE)\b")
+
     def test_invoice_creation_uses_absolute_shift_window_for_overnight_ca(self):
         procedure = self._procedure(self.sql, "sp_TaoHoaDon")
         self.assertIn("INNER JOIN dbo.vw_ThongTinCaLamViec C ON C.MACA = L.MACA", procedure)
