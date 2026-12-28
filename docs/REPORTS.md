@@ -15,6 +15,8 @@ Vào **Admin → Báo cáo → Trung tâm báo cáo** bằng tài khoản Quản
 | Hàng nào cần bổ sung? | **Tồn kho hiện tại** đếm số mặt hàng theo tình trạng, kể cả hàng hết tồn. Chọn **Bộ lọc → Tình trạng kho** rồi mở **Bảng chi tiết** để xem mã hàng. |
 | Kênh nào đóng góp nhiều nhất? | Dùng **Tỷ trọng** để xem phần trăm, **Cột** hoặc **Thanh ngang** để so sánh giá trị. Khi có số âm hoặc tổng bằng 0, biểu đồ tỷ trọng sẽ ẩn. |
 
+Khi xem theo tên sản phẩm, nhân viên, nhà cung cấp hoặc chương trình, các mã khác nhau có cùng tên được tách riêng và hiện thêm mã để phân biệt. Khi chọn **Loại chứng từ**, các phiếu đổi trả được cộng vào nhóm **Đổi trả**. Bảng chi tiết và Excel vẫn hiện mã hóa đơn gốc.
+
 **Điểm đáng chú ý** tính trên toàn bộ kết quả đã lọc. Biểu đồ xếp hạng hiển thị 5, 10, 20 hoặc 50 nhóm. Biểu đồ tỷ trọng gộp các nhóm nhỏ vào “Còn lại” khi vượt quá sáu nhóm.
 
 ### Khoảng thời gian trên biểu đồ
@@ -36,7 +38,7 @@ Cách tổ chức chỉ số tổng, biểu đồ và dữ liệu chi tiết tha
 | Chốt ca | Báo cáo cuối ca | Các ca đã chốt và kết thúc hôm nay, kể cả ca mở tối qua. Tiền cuối ca bằng 0 vẫn là đã chốt. |
 | Tra cứu ca | Lịch sử ca làm việc | Theo ngày mở ca, gồm cả ca chưa chốt. Toàn bộ hóa đơn gắn với ca được cộng, kể cả sau nửa đêm. |
 | Kiểm tra [phiếu xuất](COUNTER.md#phiếu-xuất) | Thẻ kho và biến động kho | Ghi lần xuất theo giá vốn khi lập và lần hoàn theo ngày hủy phiếu. Không tính vào doanh thu hoặc số bán. |
-| Xem lượng có thể bán | Tồn kho hiện tại | Ảnh chụp tại thời điểm truy vấn. Lượng khả dụng bằng tồn thực tế trừ lượng giữ còn hiệu lực cho Shop. Hết hàng nếu khả dụng không dương. Sắp hết nếu khả dụng dương và không vượt ngưỡng. |
+| Xem lượng có thể bán | Tồn kho hiện tại | Ảnh chụp tại thời điểm truy vấn. Lượng khả dụng bằng tồn thực tế trừ lượng giữ còn hiệu lực cho đơn Shop và giao dịch VNPAY tại quầy. Hết hàng nếu khả dụng không dương. Sắp hết nếu khả dụng dương và không vượt ngưỡng. |
 | Xem thu chi | Thu chi theo chứng từ | Thu bán tại quầy trừ trị giá nhập và tiền hoàn tại quầy theo ngày chứng từ. Đây là số liệu theo chứng từ, chưa bao gồm thu chi ngoài hệ thống. |
 
 Ngày đầu và ngày cuối đều thuộc kỳ. Với báo cáo cuối ngày và cuối ca, máy chủ xác định ngày hiện tại theo UTC+7. API xem và xuất từ chối kỳ khác. Các bộ lọc nhanh như **Tháng này** tính lại theo ngày Việt Nam khi mở lại trang. Dữ liệu thời gian tại quầy sử dụng giờ địa phương của SQL Server. Máy chủ ghi nhận giao dịch tại quầy cần chạy theo giờ Việt Nam. Các mốc trực tuyến được lưu UTC và chuyển sang giờ Việt Nam khi lập báo cáo.
@@ -80,7 +82,7 @@ Chọn **Báo cáo nhập hàng → Đề xuất nhập hàng**. Mặc định t
 
 1. Lượng bán ròng bằng số bán tại quầy trên hóa đơn hợp lệ trừ lượng hoàn tiền tại quầy, cộng số đã giao trên Shop rồi trừ số đã kiểm nhận trả trong kỳ, kể cả hàng hỏng.
 2. Mức tồn mục tiêu bằng lượng bán bình quân ngày nhân với số ngày dự trữ, làm tròn lên rồi cộng dự phòng. Nếu lượng bán ròng âm, chỉ lấy dự phòng.
-3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho Shop. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
+3. Lượng đề xuất bằng mức tồn mục tiêu trừ tồn khả dụng hiện tại. Tồn khả dụng đã trừ số đang giữ cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiển thị sản phẩm đang kinh doanh có lượng đề xuất dương.
 
 Ví dụ, bán ròng 30 cuốn trong 30 ngày thì mục tiêu là 16 cuốn. Kho còn 8 cuốn, đang giữ 2 cuốn cho Shop nên cần nhập 10 cuốn. Chi phí dự kiến dùng giá nhập hiện tại. Báo cáo không tự tạo phiếu nhập.
 

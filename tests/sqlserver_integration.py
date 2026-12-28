@@ -1839,6 +1839,48 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                                    - totals["actual_profit"][6] - totals["actual_profit"][7], places=2)
         self.assertEqual(totals["cash_flow"][2], totals["import_detail"][9])
 
+    def test_document_reports_disambiguate_employees_and_suppliers_after_upgrade(self):
+        from core.bao_cao.repository import BaoCaoRepository
+
+        execute_file(self.database, "BookHub-BaoCao.sql")
+        execute_file(self.database, "BookHub-BaoCao.sql")
+        db = connect("CSDLQLNHASACH", autocommit=False)
+        self.addCleanup(db.close)
+        self.addCleanup(db.rollback)
+        cursor = db.cursor()
+        self.addCleanup(cursor.close)
+        cursor.execute("""
+            SET NOCOUNT ON;
+            INSERT dbo.NHAN_VIEN(MANV,TENNV,VAITRO)
+            VALUES ('RPN-1',N'An',N'Quản lý'),('RPN-2',N'An',N'Quản lý');
+            INSERT dbo.NHA_CUNG_CAP(MANCC,TENNCC)
+            VALUES ('RPN-A',N'Lạc Việt'),('RPN-B',N'Lạc Việt');
+            INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT)
+            VALUES ('RPN-SP',N'Sách',N'Cuốn',100,10,0);
+            INSERT dbo.PHIEU_NHAP(MAPN,NGAYNHAP,LOAIPHIEUNHAP,MANV,MANCC)
+            VALUES ('RPN-P1','20261203',N'Mua','RPN-1','RPN-A'),('RPN-P2','20261203',N'Mua','RPN-2','RPN-B');
+            INSERT dbo.CHI_TIET_PHIEU_NHAP(MAPN,MASP,DONGIA,SOLUONG,VAT)
+            VALUES ('RPN-P1','RPN-SP',60,1,0),('RPN-P2','RPN-SP',60,2,0);
+            INSERT dbo.HOA_DON(MAHD,NGAYLAP,TIENKHACHDUA,TRANGTHAI,MANV)
+            VALUES ('RPN-H1','20261203',100,1,'RPN-1'),('RPN-H2','20261203',100,1,'RPN-2');
+            INSERT dbo.CHI_TIET_HOA_DON(MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+            VALUES ('RPN-H1','RPN-SP',100,1,0,60),('RPN-H2','RPN-SP',100,1,0,60);
+            INSERT dbo.PHIEU_DOI_TRA(MAPDT,NGAY_DOI_TRA,LY_DO,TONG_TIEN_HOAN,MAHD,MANV)
+            VALUES ('RPN-T1','20261203',N'Trả',100,'RPN-H1','RPN-2');
+            INSERT dbo.CHI_TIET_DOI_TRA(MASP,MAPDT,SOLUONG,TINHTRANGHANG,HINH_THUC_XU_LY)
+            VALUES ('RPN-SP','RPN-T1',1,1,0);
+        """)
+        repo = BaoCaoRepository(db)
+        day = "2026-12-03"
+        sales = repo.daily_sales_report(day, day, keyword="RPN-")
+        self.assertEqual({row[0]: row[8] for row in sales}, {
+            "RPN-H1": "An · RPN-1", "RPN-H2": "An · RPN-2", "RPN-T1": "An · RPN-2",
+        })
+        self.assertEqual(repo.return_detail_report(day, day, "RPN-")[0][3], "An · RPN-2")
+        imports = repo.import_detail_report(day, day, "RPN-")
+        self.assertEqual({(row[3], row[11], row[9]) for row in imports},
+                         {("Lạc Việt · RPN-A", "An · RPN-1", 60), ("Lạc Việt · RPN-B", "An · RPN-2", 120)})
+
     def test_report_documents_and_channel_totals_reconcile_in_vietnam_time(self):
         from core.bao_cao.repository import BaoCaoRepository
 

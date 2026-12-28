@@ -1035,6 +1035,33 @@ test("customer order history filters by status and order code and paginates",asy
     .toBeLessThanOrEqual(1280);
 });
 
+test("order history goes back to the last page if a status change empties the next one",async({page})=>{
+  const state=await mockApi(page);
+  const items=Array.from({length:21},(_,i)=>({
+    order_code:"DH"+String(i+1).padStart(6,"0"),created_at:"2026-12-14T15:00:00Z",status:"DANG_GIAO",
+    payment_status:"COD_CHO_THU",total:180000,line_count:1,payment_method:"COD",channel:"online",
+  }));
+  state.setOrderList(items);
+  await page.goto("/account");
+  await page.getByLabel("Email").fill("an@example.test");
+  await page.getByLabel("Mật khẩu").fill("BookHub_Test_123!");
+  await page.locator(".auth-card form.shop-form .shop-button").click();
+  await page.locator(".account-shortcuts a").nth(1).click();
+  const status=page.getByLabel("Lọc trạng thái đơn hàng");
+  const pager=page.locator(".orders-pagination");
+  const first=page.waitForResponse(res=>res.url().includes("status=DANG_GIAO"));
+  await status.selectOption("DANG_GIAO");
+  await first;
+  await expect(pager).toContainText("21 đơn hàng");
+  state.setOrderList([...items.slice(0,20),{...items[20],status:"DA_GIAO"}]);
+  await pager.getByRole("button",{name:"Tiếp"}).click();
+  await expect(pager).toContainText("Trang 1 / 1");
+  await expect(pager).toContainText("20 đơn hàng");
+  await expect(status).toHaveValue("DANG_GIAO");
+  await expect(page.locator(".purchase-card")).toHaveCount(20);
+  await expect(pager.getByRole("button",{name:"Tiếp"})).toBeDisabled();
+});
+
 test("customer can cancel their own unprepared COD order",async({page})=>{
   const apiState=await mockApi(page);
   apiState.setOrderList([{

@@ -5,20 +5,23 @@ export type Point = {label: string; value: number; missing?:boolean};
 export const countRows = -1;
 // Column numbers follow backend/routes/reports.py. Only sum_cols are additive.
 // For inventory, counting rows also exposes products with zero units left.
-type Template = {groups: number[]; primary: number; cards: number[]; count?: string; mix?: [number,number]};
+type Template = {
+  groups: number[]; primary: number; cards: number[]; count?: string; mix?: [number,number];
+  byCode?: [nameColumn: number, codeColumn: number];
+};
 const daily: Template = {groups:[1,12,8,9,11,0], primary:7, cards:[14,15,6,7], mix:[14,15], count:"Chứng từ hợp lệ"};
 const shifts: Template = {groups:[2,1,0,13], primary:8, cards:[14,15,10,8], mix:[14,15]};
 const templates: Record<string,Template> = {
   daily_sales:daily, sales_detail:daily, shift:shifts, shift_history:shifts,
   sales_time:{groups:[0], primary:6, cards:[6,1,4,5], mix:[7,8]},
-  sales_employee:{groups:[1,0], primary:5, cards:[5,2,6,4], mix:[7,8]},
-  sales_product:{groups:[1,0,2], primary:5, cards:[5,3,9,10]},
-  promotion:{groups:[1,0], primary:8, cards:[8,3,5,7]},
+  sales_employee:{byCode:[1,0], groups:[1,0], primary:5, cards:[5,2,6,4], mix:[7,8]},
+  sales_product:{byCode:[1,0], groups:[1,0,2], primary:5, cards:[5,3,9,10]},
+  promotion:{byCode:[1,0], groups:[1,0], primary:8, cards:[8,3,5,7]},
   channel_sales:{groups:[1,0], primary:7, cards:[7,2,6,9]},
   online_sales:{groups:[1,9,0], primary:5, cards:[5,2,6,7]},
-  best_sellers:{groups:[1,0,2], primary:5, cards:[5,3,4,8]},
+  best_sellers:{byCode:[1,0], groups:[1,0,2], primary:5, cards:[5,3,4,8]},
   members:{groups:[2,0], primary:4, cards:[countRows,3,4], count:"Số hội viên"},
-  flash:{groups:[0,8,2,1], primary:7, cards:[7,3,5,6]},
+  flash:{byCode:[2,1], groups:[0,8,2,1], primary:7, cards:[7,3,5,6]},
   voucher:{groups:[0,2], primary:9, cards:[4,8,9,14]},
   online_cancellations:{groups:[1,0], primary:2, cards:[2,5,6,countRows], count:"Đơn đã hủy"},
   online_returns:{groups:[6,3,2], primary:countRows, cards:[countRows,4,5], count:"Phiếu trả hàng"},
@@ -27,14 +30,14 @@ const templates: Record<string,Template> = {
   actual_profit:{groups:[0,1], primary:8, cards:[5,6,7,8]},
   cash_flow:{groups:[0], primary:5, cards:[5,1,4,3], mix:[6,7]},
   counter_vnpay:{groups:[3,4,5,0], primary:12, cards:[9,10,11,12]},
-  current_inventory:{groups:[11,2,3], primary:countRows, cards:[countRows,4,10,5], count:"Số mặt hàng"},
-  aging:{groups:[1,10,9], primary:7, cards:[7,8,6,2]},
-  restock:{groups:[1,2,11], primary:3, cards:[3,4,7,8]},
-  stock_movement:{groups:[1,0,2], primary:9, cards:[3,5,7,9]},
-  stock_card:{groups:[2,1,4,0], primary:10, cards:[8,9,10,11]},
-  import_detail:{groups:[1,3,5,2,11], primary:9, cards:[9,7]},
-  import_product:{groups:[1,0,2], primary:4, cards:[4,3]},
-  import_supplier:{groups:[1,0], primary:5, cards:[5,3,4]},
+  current_inventory:{byCode:[2,1], groups:[11,2,3], primary:countRows, cards:[countRows,4,10,5], count:"Số mặt hàng"},
+  aging:{byCode:[1,0], groups:[1,10,9], primary:7, cards:[7,8,6,2]},
+  restock:{byCode:[1,0], groups:[1,2,11], primary:3, cards:[3,4,7,8]},
+  stock_movement:{byCode:[1,0], groups:[1,0,2], primary:9, cards:[3,5,7,9]},
+  stock_card:{byCode:[1,0], groups:[2,1,4,0], primary:10, cards:[8,9,10,11]},
+  import_detail:{byCode:[5,4], groups:[1,3,5,2,11], primary:9, cards:[9,7]},
+  import_product:{byCode:[1,0], groups:[1,0,2], primary:4, cards:[4,3]},
+  import_supplier:{byCode:[1,0], groups:[1,0], primary:5, cards:[5,3,4]},
   return_detail:{groups:[4,3,1], primary:10, cards:[10,6,7,9]},
 };
 
@@ -52,7 +55,7 @@ const labels: Record<string, string> = {
   "Giảm giá HĐ":"Giảm giá hóa đơn", "Sau hoàn":"Doanh số sau hoàn", "Doanh số sau hoàn theo kỳ":"Doanh số sau hoàn",
   "Sau giảm giá":"Doanh số sau giảm", "Đã giao":"Số đơn đã giao", "Đã hủy":"Số đơn đã hủy",
   "Đơn trong năm":"Số đơn trong năm", "Lượt đặt":"Số đơn đã đặt", "Đề xuất nhập":"Số lượng cần nhập",
-  "Khả dụng":"Có thể bán", "Đang giữ":"Đang giữ cho Shop", "ĐVT":"Đơn vị tính", "Mã NV":"Mã nhân viên",
+  "Khả dụng":"Có thể bán", "ĐVT":"Đơn vị tính", "Mã NV":"Mã nhân viên",
   "Mã NCC":"Mã nhà cung cấp", "MAKM sản phẩm":"Mã khuyến mãi sản phẩm", "Mã KM":"Mã khuyến mãi",
   "MAKM gắn với hàng":"Mã khuyến mãi", "Hạng":"Hạng hội viên", "Kênh":"Kênh bán",
   "Tên hàng":"Tên sản phẩm", "Tên hàng hóa":"Tên sản phẩm", "Giao thành công":"Ngày giao hàng",
@@ -101,7 +104,8 @@ const explanations: Record<string,string> = {
   "Số hội viên":"Mỗi mã hội viên được tính một lần, kể cả khi mua ở cả hai kênh.",
   "Chi tiêu trong năm":"Cộng tiền mua tại quầy và trên Shop từ đầu năm, trừ tiền hoàn và phí giao hàng.",
   "Số mặt hàng":"Đếm số mặt hàng, kể cả mặt hàng đã hết.",
-  "Có thể bán":"Tồn thực tế trừ số lượng đang giữ cho đơn Shop.",
+  "Đang giữ":"Gồm đơn Shop và giao dịch VNPAY tại quầy còn trong thời hạn giữ hàng.",
+  "Có thể bán":"Tồn thực tế trừ lượng đang giữ cho đơn Shop và giao dịch VNPAY tại quầy.",
   "Giá trị tồn":"Số lượng tồn thực tế nhân với giá nhập hiện tại.",
   "Số lượng cần nhập":"Phần còn thiếu để đạt mức tồn mục tiêu sau khi trừ lượng có thể bán.",
   "Chi phí dự kiến":"Số lượng cần nhập nhân với giá nhập hiện tại của từng mặt hàng.",
@@ -133,16 +137,38 @@ export function makeSeries(report:ReportData, rows:unknown[][], group:number, me
   format:(value:unknown, column:number, report:ReportData)=>string): Point[] {
   const totals=new Map<string,number>();
   const interval=chartInterval(report,group);
+  const byCode=chartTemplate(report).byCode;
+  const codeColumn=byCode?.[0]===group ? byCode[1] : undefined;
+  const names=new Map<string,string>();
+  const nameCounts=new Map<string,number>();
+  const documentType=group===11 && (report.key==="daily_sales" || report.key==="sales_detail");
   for(const row of rows) {
     const value=metric===countRows?1:row[metric];
     if(value==null || value==="" || !Number.isFinite(Number(value))) continue;
     let key=String(row[group]??"").trim();
     if(interval) key=periodKey(key,interval);
+    // Keep the original invoice reference in the table and exported workbook only.
+    else if(documentType && key.startsWith("Đổi trả ·")) key="Đổi trả";
+    else if(codeColumn!==undefined) {
+      const code=String(row[codeColumn]??"").trim();
+      // A product can occur on many documents. Count distinct codes, not rows.
+      if(code) {
+        if(!names.has(code)) {
+          const name=key || code;
+          names.set(code,name);
+          nameCounts.set(name,(nameCounts.get(name)??0)+1);
+        }
+        key=code;
+      }
+    }
     totals.set(key,(totals.get(key)??0)+Number(value));
   }
   if(interval) return axisKeys(report,interval,[...totals.keys()].sort()).map(key=>({
     label:periodLabel(key,interval), value:totals.get(key)??0, missing:!totals.has(key),
   }));
-  return [...totals].sort(([a,x],[b,y])=>y-x||collator.compare(a,b))
-    .map(([key,value])=>({label:key?format(key,group,report):"Chưa phân loại",value}));
+  return [...totals].map(([key,value])=>{
+    const name=names.get(key);
+    const label=name && (nameCounts.get(name)??0)>1 ? name+" · "+key : name || key;
+    return {label:label?format(label,group,report):"Chưa phân loại",value};
+  }).sort((a,b)=>b.value-a.value||collator.compare(a.label,b.label));
 }

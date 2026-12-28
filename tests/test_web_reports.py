@@ -284,6 +284,10 @@ class ReportsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(response.json()["no_date"])
         self.assertEqual(response.json()["rows"][0][1], "SP001")
+        for key in ("current_inventory", "restock"):
+            note = _payload(key, REPORTS[key], [], "day")["note"]
+            self.assertIn("đơn Shop", note)
+            self.assertIn("VNPAY tại quầy", note)
 
     def test_unknown_report_returns_404(self):
         response = self._get_as(self.manager, "/api/v1/reports/not-a-report")

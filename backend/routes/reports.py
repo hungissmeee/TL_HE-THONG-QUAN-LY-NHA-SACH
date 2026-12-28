@@ -46,7 +46,7 @@ REPORTS = {
         "headers": ["Mã hàng", "Tên hàng", "ĐVT", "Đề xuất nhập", "Chi phí dự kiến", "Tồn thực tế", "Đang giữ",
                     "Khả dụng", "SL bán ròng", "Tồn mục tiêu", "Giá nhập hiện tại", "Lý do"],
         "money_cols": [4, 10], "number_cols": [3, 5, 6, 7, 8, 9], "sum_cols": list(range(3, 10)),
-        "note": "Lấy lượng bán bình quân hai kênh sau hoàn tại quầy × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
+        "note": "Lấy lượng bán bình quân hai kênh sau hoàn tại quầy × số ngày dự trữ, làm tròn lên và cộng dự phòng. Trừ tồn khả dụng sau khi giữ hàng cho đơn Shop và giao dịch VNPAY tại quầy. Chỉ hiện mặt hàng cần nhập. Chi phí tính theo giá nhập hiện tại.",
     },
     "actual_profit": {
         "title": "LỢI NHUẬN THỰC TẾ THEO KÊNH", "method": "actual_profit_report", "period": True,
@@ -231,7 +231,7 @@ REPORTS = {
     "current_inventory": {
         "title": "BÁO CÁO TỒN KHO HIỆN TẠI",
         "method": "current_inventory_report",
-        "note": "Khả dụng bằng tồn thực tế trừ lượng đang giữ cho đơn Shop còn hiệu lực. Bộ lọc tình trạng áp dụng cho lượng khả dụng. Giá trị tồn tính theo giá nhập hiện tại.",
+        "note": "Khả dụng bằng tồn thực tế trừ lượng đang giữ cho đơn Shop và giao dịch VNPAY tại quầy còn hiệu lực. Bộ lọc tình trạng áp dụng cho lượng khả dụng. Giá trị tồn tính theo giá nhập hiện tại.",
         "headers": ["STT", "Mã hàng", "Tên hàng hóa", "ĐVT", "Tồn thực tế", "Giá trị tồn", "Giá nhập hiện tại", "Giá bán", "Mã vạch", "Đang giữ", "Khả dụng", "Tình trạng"],
         "money_cols": [5, 6, 7], "number_cols": [0, 4, 9, 10],
         "sum_cols": [4, 5, 9, 10], "search": True, "stock_filter": True, "no_date": True,

@@ -3994,6 +3994,11 @@ test("paging and sorting keep full report totals and applied filters for export"
   await page.goto("/");
   await page.getByRole("button",{name:"BÁO CÁO",exact:true}).click();
   await page.getByRole("button",{name:"Trung tâm báo cáo"}).click();
+  await page.getByRole("button",{name:"Có thể bán",exact:true}).click();
+  await expect(page.locator(".metric-hint")).toContainText("đơn Shop và giao dịch VNPAY tại quầy");
+  await page.getByRole("button",{name:/Tất cả số liệu/}).click();
+  await page.getByRole("dialog").getByRole("button",{name:/Đang giữ/}).click();
+  await expect(page.locator(".metric-hint")).toContainText("VNPAY tại quầy");
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   const rows=page.locator(".report-table tbody tr");
   const footer=page.locator(".report-table tfoot");
@@ -5044,4 +5049,134 @@ test("report presets span every calendar bucket and keep a metric chosen from th
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await dialog.getByRole("button",{name:/Số đơn bán/}).click();
   await expect(hits.last()).toHaveAccessibleName("02/01/2026 · 2");
+});
+
+test.describe("document date filters", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  for (const key of ["invoices", "returns", "imports"]) {
+    test(key + " follows Vietnam midnight and keeps custom dates", async ({ page }) => {
+      await mockManagerSession(page);
+      await page.clock.setFixedTime(new Date("2026-12-31T16:59:00Z"));
+      await page.addInitScript(key => localStorage.setItem("bookhub.activePage", key), key);
+      const requests: string[] = [];
+      await page.route("**/api/v1/imports/lookups", route => route.fulfill({json:{products:[],suppliers:[]}}));
+      await page.route(url => url.pathname === "/api/v1/" + key, route => {
+        const params = new URL(route.request().url()).searchParams;
+        requests.push(params.get("start_date") + "/" + params.get("end_date"));
+        return route.fulfill({json:{items:[],permissions:{can_create:false,can_delete:false}}});
+      });
+      await page.goto("/");
+      const quick = page.getByLabel("Lọc nhanh");
+      await quick.selectOption("today");
+      await expect.poll(() => requests.at(-1)).toBe("2026-12-31/2026-12-31");
+      await page.clock.setFixedTime(new Date("2026-12-31T17:01:00Z"));
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect.poll(() => requests.at(-1)).toBe("2027-01-01/2027-01-01");
+      await page.clock.setFixedTime(new Date("2027-01-01T17:01:00Z"));
+      await page.reload();
+      await expect(quick).toHaveValue("today");
+      await expect.poll(() => requests.at(-1)).toBe("2027-01-02/2027-01-02");
+      await page.getByLabel("Từ ngày").fill("2026-12-28");
+      await expect(quick).toHaveValue("custom");
+      await page.getByRole("button",{name:"Tìm kiếm",exact:true}).click();
+      await expect.poll(() => requests.at(-1)).toBe("2026-12-28/2027-01-02");
+      await page.clock.setFixedTime(new Date("2027-02-03T17:01:00Z"));
+      requests.length = 0;
+      await page.reload();
+      await expect.poll(() => requests.at(-1)).toBe("2026-12-28/2027-01-02");
+      await quick.selectOption("last_month");
+      await expect.poll(() => requests.at(-1)).toBe("2027-01-01/2027-01-31");
+      await page.getByRole("button",{name:"Xóa lọc",exact:true}).click();
+      await expect.poll(() => requests.at(-1)).toBe("1753-01-01/2027-02-04");
+    });
+  }
+
+  test("a delayed invoice response cannot replace a newer date filter", async ({ page }) => {
+    await mockManagerSession(page);
+    await page.clock.setFixedTime(new Date("2026-06-15T05:00:00Z"));
+    await page.addInitScript(() => localStorage.setItem("bookhub.activePage","invoices"));
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/v1/invoices?*", async route => {
+      const date = new URL(route.request().url()).searchParams.get("start_date")!;
+      if (date === "2026-06-14") await waiting;
+      const item = {mahd:"HD"+date.slice(-2),ngaylap:date+"T09:37:00",payment_method:"TIEN_MAT",cash:80000,total:80000,status:1};
+      await route.fulfill({json:{items:[item],permissions:{can_create:false}}});
+    });
+    await page.goto("/");
+    const quick = page.getByLabel("Lọc nhanh");
+    const code = page.locator(".invoice-list-table .table-link");
+    await expect(code).toHaveText("HD01");
+    const previous = page.waitForRequest(req => req.url().includes("start_date=2026-06-14"));
+    await quick.selectOption("yesterday");
+    const oldRequest = await previous;
+    const cancelled = page.waitForEvent("requestfailed", req => req === oldRequest);
+    await quick.selectOption("today");
+    await expect(code).toHaveText("HD15");
+    release();
+    await cancelled;
+    await expect(quick).toHaveValue("today");
+    await expect(code).toHaveText("HD15");
+    await expect(page.locator(".business-error")).toHaveCount(0);
+  });
+});
+
+test("chart separates identical names by code, combines repeat lines and groups returns by type", async ({page}) => {
+  await mockManagerSession(page);
+  await page.setViewportSize({width:390,height:844});
+  await page.addInitScript(() => localStorage.setItem("bookhub.activePage","report_center"));
+  const stock = {
+    ...dailySales, key:"stock_movement", title:"Nhập xuất tồn", date_cols:[],
+    headers:["Mã hàng","Tên hàng","ĐVT","SL","GT","SL","GT","SL","GT","SL","GT"],
+    rows:[["SP01","Bút bi","Cây",3,0,0,0,0,0,3,0],["SP02","Bút bi","Cây",7,0,0,0,0,0,7,0]],
+    number_cols:[3,5,7,9], money_cols:[4,6,8,10], sum_cols:[3,5,7,9], totals:{3:10,5:0,7:0,9:10},
+  };
+  const employees = {
+    ...dailySales, key:"sales_employee", title:"Theo nhân viên", date_cols:[],
+    headers:["Mã NV","Tên nhân viên","SL hóa đơn","Tiền hàng","Giảm giá","Doanh số","Tiền hoàn","Thu tiền mặt","Thu chuyển khoản"],
+    rows:[["NV01","An",1,100000,0,100000,0,100000,0],["NV02","An",1,250000,0,250000,0,250000,0]],
+    number_cols:[2], money_cols:[3,4,5,6,7,8], sum_cols:[2,3,4,5,6,7,8], totals:{2:2,3:350000,4:0,5:350000,6:0,7:350000,8:0},
+  };
+  const imports = {
+    ...dailySales, key:"import_detail", title:"Chi tiết nhập hàng", date_cols:[1],
+    headers:["Mã phiếu nhập","Ngày nhập","Loại phiếu","Nhà cung cấp","Mã hàng","Tên hàng","ĐVT","Số lượng","Đơn giá nhập","Thành tiền","Số HĐ NCC","Nhân viên lập"],
+    rows:[["PN1","2026-12-01","","","SP01","Bút bi","Cây",2,1000,2000,"",""],
+      ["PN2","2026-12-01","","","SP01","Bút bi","Cây",3,1000,3000,"",""],
+      ["PN3","2026-12-01","","","SP02","Bút bi","Cây",4,1000,4000,"",""]],
+    number_cols:[7], money_cols:[8,9], sum_cols:[7,9], totals:{7:9,9:9000},
+  };
+  const daily = {
+    ...dailySales, totals:{...dailySales.totals,6:30000,7:-29800},
+    rows:[...dailySales.rows,...[1,2].map(n=>["DT"+n,"2026-12-01T09:10:00",0,0,0,0,n*10000,-n*10000,
+      "NV01","Ca 1","Hợp lệ","Đổi trả · HD0"+n,null,null,0,0])],
+  };
+  const reports=[stock,employees,imports,daily,{...daily,key:"sales_detail",title:"Chi tiết chứng từ"}];
+  await page.route("**/api/v1/reports",route=>route.fulfill({json:{groups:[{title:"Báo cáo",items:reports.map(({key,title})=>({key,title}))}]}}));
+  await page.route("**/api/v1/reports/**",route=>route.fulfill({json:reports.find(r=>new URL(route.request().url()).pathname.endsWith("/"+r.key))}));
+  await page.goto("/");
+  const type=page.getByLabel("Loại báo cáo");
+  const by=page.getByLabel("Nhóm theo");
+  const bars=page.locator(".chart-ranking li");
+  await expect(bars.locator("span")).toHaveText(["Bút bi · SP02","Bút bi · SP01"]);
+  await expect(bars.locator("b")).toHaveText(["7","3"]);
+  await by.selectOption("0");
+  await expect(bars.locator("span")).toHaveText(["SP02","SP01"]);
+  await type.selectOption("sales_employee");
+  await expect(bars.locator("span")).toHaveText(["An · NV02","An · NV01"]);
+  await expect(bars.locator("b")).toHaveText(["250.000 đ","100.000 đ"]);
+  await type.selectOption("import_detail");
+  await by.selectOption("5");
+  await expect(bars.locator("span")).toHaveText(["Bút bi · SP01","Bút bi · SP02"]);
+  await expect(bars.locator("b")).toHaveText(["5.000 đ","4.000 đ"]);
+  for(const key of ["daily_sales","sales_detail"]) {
+    await type.selectOption(key);
+    await by.selectOption("11");
+    await page.getByRole("button",{name:"Tiền hoàn",exact:true}).click();
+    await expect(bars.locator("span")).toHaveText(["Đổi trả","Bán hàng"]);
+    await expect(bars.locator("b")).toHaveText(["30.000 đ","0 đ"]);
+  }
+  await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
+  await expect(page.locator(".report-table tbody")).toContainText("Đổi trả · HD01");
+  await expect(page.locator(".report-table tbody")).toContainText("Đổi trả · HD02");
 });
