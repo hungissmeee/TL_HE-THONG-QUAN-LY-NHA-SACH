@@ -345,11 +345,14 @@ function ManagementApp() {
     setActive(page);
   }
 
+  const canSeeOrders = auth.permissions.includes("online_orders");
+  const canSeeSales = auth.permissions.includes("report_center");
+  const hasDashboard = canSeeOrders || canSeeSales;
   return <div className="app-shell">
     <Navigation pendingChats={chat.pending} onOpen={() => setMenuOpen(true)} user={auth.user} permissions={auth.permissions} active={active} onNavigate={navigateTo} onLogout={logout} onChangePassword={() => setChangePasswordOpen(true)} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-area">
       <div className="page-content">
-        {active !== "chat" && active !== "online_orders" && (active !== "home" || !auth.permissions.includes("online_orders")) &&
+        {active !== "chat" && active !== "online_orders" && (active !== "home" || !hasDashboard) &&
           <h1 className="topbar-page-title">{pageTitles[active]}</h1>}
         {notice && <div className="inline-notice" role="status"><AlertCircle size={16} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14} /></button></div>}
         {active === "chat" && auth.permissions.includes("chat") ? (
@@ -363,8 +366,9 @@ function ManagementApp() {
         ) : active === "product_groups" && auth.permissions.includes("product_groups") ? (
           <ProductGroupsPage/>
         ) : active === "home" ? (
-          auth.permissions.includes("online_orders")
-            ? <OverviewPage canSeeStock={auth.permissions.includes("products")}
+          hasDashboard
+            ? <OverviewPage canSeeStock={canSeeOrders && auth.permissions.includes("products")}
+                canSeeSales={canSeeSales} canSeeOrders={canSeeOrders}
                 openOrders={order => navigateTo("online_orders", { order })}
                 openProduct={product => navigateTo("products", { product })} />
             : <HomePage user={auth.user} />

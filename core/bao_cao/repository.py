@@ -171,6 +171,37 @@ class BaoCaoRepository:
             (start_date, end_date, keyword or None),
         )
 
+    def overview_best_sellers(self, start_date, end_date, *, include_groups):
+        # Aggregate all SKUs before ranking. Only catalog managers can read
+        # the two group tables, so do not reference them for other roles.
+        groups = """
+            UNION ALL
+            SELECT 'group', CONVERT(VARCHAR(20), G.MANHOM), G.TENNHOM,
+                   SUM(B.QUAY), SUM(B.SHOP), SUM(B.SL)
+            FROM @Ban B
+            JOIN dbo.THANH_VIEN_NHOM M ON M.MASP = B.MASP
+            JOIN dbo.NHOM_SAN_PHAM G ON G.MANHOM = M.MANHOM
+            GROUP BY G.MANHOM, G.TENNHOM
+        """ if include_groups else ""
+        return self._fetch_all(f"""
+            SET NOCOUNT ON;
+            DECLARE @Ban TABLE (
+                MASP VARCHAR(20) PRIMARY KEY, TENSP NVARCHAR(150), DVT NVARCHAR(30),
+                QUAY BIGINT, SHOP BIGINT, SL BIGINT,
+                TIEN_QUAY DECIMAL(38,2), TIEN_SHOP DECIMAL(38,2), TONG DECIMAL(38,2)
+            );
+            INSERT INTO @Ban EXEC dbo.sp_BaoCaoHangBanChay ?, ?;
+            WITH Tong AS (
+                SELECT 'product' AS LOAI, MASP AS MA, TENSP AS TEN, QUAY, SHOP, SL FROM @Ban
+                {groups}
+            ), XepHang AS (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY LOAI ORDER BY SL DESC, TEN, MA) AS STT
+                FROM Tong
+            )
+            SELECT LOAI, MA, TEN, QUAY, SHOP, SL FROM XepHang
+            WHERE STT <= 6 ORDER BY LOAI, STT;
+        """, (start_date, end_date))
+
     def online_cancellations_report(self, start_date, end_date, keyword=""):
         return self._fetch_all(
             "EXEC dbo.sp_BaoCaoDonHuyOnline ?, ?, ?",

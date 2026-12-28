@@ -1,0 +1,95 @@
+"""Sales widgets share the reporting permissions and Vietnam calendar."""
+
+import unittest
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from unittest.mock import Mock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app import get_authenticated_context
+from backend.online_time import VIETNAM_TIMEZONE
+from backend.permissions import permissions_for
+from backend.routes.overview import router
+
+
+class SalesOverviewTests(unittest.TestCase):
+    def setUp(self):
+        self.context = Mock()
+        self.login("Quản lý")
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_authenticated_context] = lambda: self.context
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.repo = self.enterContext(patch("backend.routes.overview.BaoCaoRepository")).return_value
+        self.clock = self.enterContext(patch("backend.routes.overview.datetime"))
+        self.clock.now.return_value = datetime(2026, 5, 2, 9, 30, tzinfo=VIETNAM_TIMEZONE)
+
+    def login(self, role):
+        self.context.principal = {"user": {"username": "NV1", "role": role},
+                                  "permissions": permissions_for("NV1", role)}
+
+    def test_net_sales_share_one_query_and_do_not_count_shipping_or_double_count_returns(self):
+        self.repo.channel_sales_report.return_value = [
+            (date(2026, 4, 30), "Tại quầy", 2, 300, 0, 300, 0, 300),
+            (date(2026, 5, 1), "Shop", 1, 200, 10, 190, 0, Decimal("190.25"), 30, 220, 0),
+            (date(2026, 5, 2), "Shop", 1, 40, 0, 40, 0, 40, 12, 52, 0),
+            (date(2026, 5, 2), "Tại quầy", 0, 0, 0, 0, 100, -100),
+        ]
+        response = self.client.get("/api/v1/overview/sales")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.repo.channel_sales_report.assert_called_once_with(date(2026, 4, 1), date(2026, 5, 2))
+        result = response.json()
+        self.assertEqual(result["totals"]["day"],
+                         {"start": "2026-05-02", "orders": 1, "counter": -100, "shop": 40, "amount": -60})
+        self.assertEqual(result["totals"]["month"]["amount"], 130.25)
+        self.assertEqual(result["totals"]["quarter"]["amount"], 430.25)
+        self.assertEqual(result["totals"]["quarter"]["orders"], 4)
+        self.assertEqual(result["monthly"], [{"date": "2026-04", "amount": 300},
+                                             {"date": "2026-05", "amount": 130.25}])
+        self.assertEqual([point["amount"] for point in result["daily"]], [0, 0, 0, 0, 300, 190.25, -60])
+
+    def test_first_day_of_quarter_does_not_include_prior_days_from_trend(self):
+        self.clock.now.return_value = datetime(2026, 12, 31, 17, tzinfo=timezone.utc).astimezone(VIETNAM_TIMEZONE)
+        self.repo.channel_sales_report.return_value = [(date(2026, 12, 31), "Shop", 2, 0, 0, 0, 0, 90)]
+        result = self.client.get("/api/v1/overview/sales").json()
+        self.clock.now.assert_called_once_with(VIETNAM_TIMEZONE)
+        self.assertEqual(result["today"], "2027-01-01")
+        self.assertEqual(result["daily"][-2]["amount"], 90)
+        self.assertEqual(result["monthly"], [{"date": "2027-01", "amount": 0}])
+        for summary in result["totals"].values():
+            self.assertEqual(summary["amount"], 0)
+            self.assertEqual(summary["start"], "2027-01-01")
+
+    def test_ranking_uses_the_selected_period_and_respects_group_permissions(self):
+        path = "/api/v1/overview/best-sellers"
+        self.repo.overview_best_sellers.return_value = [
+            ("group", "7", "Bút", 5, 2, 7), ("product", "SP1", "Bút bi", 3, 1, 4)]
+        for period, first in [("day", date(2026, 5, 2)), ("month", date(2026, 5, 1)), ("quarter", date(2026, 4, 1))]:
+            data = self.client.get(path, params={"period": period}).json()
+            self.repo.overview_best_sellers.assert_called_with(first, date(2026, 5, 2), include_groups=True)
+            self.assertEqual(data["groups"][0]["total"], 7)
+            self.assertEqual(data["products"][0]["code"], "SP1")
+        self.login("Kế toán")
+        self.assertIsNone(self.client.get(path).json()["groups"])
+        self.repo.overview_best_sellers.assert_called_with(date(2026, 5, 1), date(2026, 5, 2), include_groups=False)
+        self.assertEqual(self.client.get(path + "?period=year").status_code, 422)
+
+    def test_sales_endpoints_check_permissions_before_querying(self):
+        for role in ["Nhân viên kho", "Thu ngân", "Unknown"]:
+            self.login(role)
+            for path in ("sales", "best-sellers"):
+                self.assertEqual(self.client.get("/api/v1/overview/" + path).status_code, 403)
+        self.assertEqual(self.repo.mock_calls, [])
+        for threshold in ("0", "-1", "100001", "1.5"):
+            self.assertEqual(self.client.get("/api/v1/overview/stock?threshold=" + threshold).status_code, 422)
+
+    def test_database_failures_are_not_reported_as_no_sales(self):
+        self.repo.channel_sales_report.side_effect = self.repo.overview_best_sellers.side_effect = RuntimeError("sql")
+        with self.assertLogs("bookstore.web.overview", level="ERROR"):
+            for path in ("sales", "best-sellers"):
+                result = self.client.get("/api/v1/overview/" + path)
+                self.assertEqual(result.status_code, 503)
+                self.assertNotIn("sql", result.text)

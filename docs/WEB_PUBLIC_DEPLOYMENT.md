@@ -227,7 +227,17 @@ Cần có cả `Order expiry and completion first scan completed` và `GHN track
 
 ### Theo dõi công việc trên trang Tổng quan
 
-Chọn một thẻ trạng thái để xem danh sách tương ứng. Thẻ **Đơn chờ xác nhận** tính cả đơn đang chờ VNPay và ghi riêng số đơn này. Mục tồn kho trừ lượng giữ còn hiệu lực, tách sản phẩm còn 1–5 đơn vị khỏi hàng đã hết và loại sản phẩm đã xóa mềm. Chọn sản phẩm để tra theo mã.
+Trang đọc dữ liệu SQL Server khi mở, khi bấm **Làm mới** và khi sang ngày mới theo giờ Việt Nam. Mỗi biểu đồ có bộ lọc thời gian riêng. Bản cập nhật này dùng các thủ tục báo cáo đang có trên BookHub.
+
+Quản trị viên, Quản lý và Kế toán có quyền xem doanh thu và hàng bán chạy.
+
+- **Doanh thu** tính từ đầu ngày, tháng và quý dương lịch đến thời điểm cập nhật. Để đối chiếu, xem cột **Sau hoàn** trong báo cáo [Doanh số theo kênh](REPORTS.md). Quầy ghi nhận hóa đơn hợp lệ, Shop ghi nhận đơn đã giao. Doanh thu trừ giảm giá và tiền hàng đã hoàn, không cộng phí giao hàng hay cộng lại khoản thu hộ. Ngày có nhiều tiền hoàn có thể âm.
+- **Biểu đồ doanh thu** hiển thị từng ngày trong 7 ngày qua hoặc tháng này, từng tháng trong quý này. Chạm vào một mốc để xem số tiền. Ngày không phát sinh doanh thu được tính bằng 0.
+- **Bán chạy** xếp sáu vị trí đầu theo số lượng bán trước đổi trả, tách màu cho quầy và Shop. Người có quyền **Nhóm sản phẩm** xem được cả xếp hạng nhóm và từng mã. Hệ thống cộng toàn bộ mã thuộc [nhóm hiện tại](PRODUCT_GROUPS.md) trước khi xếp hạng. Hàng lẻ vẫn có trong bảng sản phẩm. Khi chưa có nhóm phát sinh bán hàng, trang hiện bảng sản phẩm.
+
+Quản trị viên, Quản lý và Nhân viên kho thấy cảnh báo tồn kho và tiến độ đơn online. Bấm số lượng **sắp hết** hoặc **hết hàng** ở đầu trang để đến đúng danh sách. **Ngưỡng** mặc định là 5 và được nhớ trên trình duyệt. Hàng sắp hết còn từ 1 đến ngưỡng đã chọn. Hàng hết có số lượng khả dụng bằng 0 hoặc âm. Số lượng khả dụng đã trừ lượng giữ còn hiệu lực cho đơn Shop và giao dịch VNPAY tại quầy. Danh sách bỏ qua sản phẩm đã xóa mềm. Chọn sản phẩm để tra theo mã.
+
+Chọn một thẻ trạng thái để xem danh sách tương ứng. Thẻ **Đơn chờ xác nhận** tính cả đơn đang chờ VNPay và ghi riêng số đơn này.
 
 Quản lý và Admin có hai nhóm trong **Đơn cần xử lý**. Chọn mã đơn để mở chi tiết. Mỗi trang hiển thị tối đa 5 đơn, mới nhất trước.
 

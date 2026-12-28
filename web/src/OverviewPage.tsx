@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight, Boxes, ChevronLeft, ChevronRight, ClipboardList, Clock3,
-  PackageCheck, RefreshCw, Truck,
+  PackageCheck, RefreshCw, Truck, TriangleAlert,
 } from "lucide-react";
-import { apiRequest } from "./api";
+import { useOverview } from "./useOverview";
+import { usePersistentState } from "./usePersistentState";
+import { useVietnamToday } from "./vietnamDates";
+import { SalesOverview, type Sales } from "./SalesOverview";
 import type { OrderFilter } from "./OnlineOrdersPage";
 import { returnStatuses } from "./returnStatus";
 import "./overview.css";
@@ -29,6 +32,8 @@ type Stock = {
 };
 type Props = {
   canSeeStock: boolean;
+  canSeeSales: boolean;
+  canSeeOrders: boolean;
   openOrders: (filter: OrderFilter) => void;
   openProduct: (code: string) => void;
 };
@@ -40,50 +45,52 @@ const stages = [
 const pageSize = 5;
 const formatCount = (value: number) => value.toLocaleString("vi-VN");
 
-function useOverview<T>(path: string, refresh: number) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setError("");
-    setLoading(true);
-    apiRequest<T>("/api/v1/overview/" + path, { signal })
-      .then(result => { if (!signal.aborted) setData(result); })
-      .catch(reason => {
-        if (!signal.aborted) {
-          setData(undefined);
-          setError(reason instanceof Error ? reason.message : "Không tải được dữ liệu. Hãy thử làm mới.");
-        }
-      }).finally(() => { if (!signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [path, refresh]);
-  return { data, error, loading };
-}
-
-function StockPanel({ refresh, openProduct }: Pick<Props, "openProduct"> & { refresh: number }) {
+function useStock(enabled: boolean, refresh: string) {
+  const panel = useRef<HTMLElement>(null);
   const [group, setGroup] = useState<StockGroup>("low");
+  const [threshold, setThreshold] = usePersistentState("bookhub.pageState.overview.threshold", 5);
   const [page, setPage] = useState(0);
   const { data, error, loading } = useOverview<Stock>(
-    "stock?group=" + group + "&limit=" + pageSize + "&offset=" + page * pageSize, refresh,
+    enabled ? "stock?group=" + group + "&threshold=" + threshold + "&limit=" + pageSize + "&offset=" + page * pageSize : null,
+    refresh,
   );
   const total = data?.[group] ?? 0;
   const last = Math.max(0, Math.ceil(total / pageSize) - 1);
   useEffect(() => {
     if (data && !loading && page > last) setPage(last);
   }, [data, loading, page, last]);
-  return <section className="overview-panel" aria-label="Tồn kho cần bổ sung" aria-busy={loading}>
-    <h2><Boxes size={19}/> Tồn kho cần bổ sung</h2>
+  function select(key: StockGroup) {
+    setGroup(key);
+    setPage(0);
+  }
+  function jumpTo(key: StockGroup) {
+    select(key);
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "start" });
+  }
+  return { panel, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last, jumpTo };
+}
+
+function StockPanel({ stock, openProduct }: Pick<Props, "openProduct"> & { stock: ReturnType<typeof useStock> }) {
+  const { panel, group, select, threshold, setThreshold, page, setPage, data, error, loading, total, last } = stock;
+  return <section ref={panel} tabIndex={-1} className="overview-panel stock-panel" aria-label="Tồn kho cần bổ sung" aria-busy={loading}>
+    <div className="overview-panel-head">
+      <h2><Boxes size={19}/> Tồn kho cần bổ sung</h2>
+      <label>Ngưỡng
+        <select value={threshold} onChange={e => { setThreshold(Number(e.target.value)); setPage(0); }}>
+          {[1, 3, 5, 10, 15, 20, 30, 50, 100].map(n => <option key={n}>{n}</option>)}
+        </select>
+      </label>
+    </div>
     {error ? <p role="alert">{error}</p> : <>
       <div className="overview-toggle">
         {(["low", "out"] as const).map(key => (
-          <button key={key} aria-pressed={group === key} onClick={() => { setGroup(key); setPage(0); }}>
+          <button key={key} aria-pressed={group === key} onClick={() => select(key)}>
             {key === "low" ? "Sắp hết" : "Hết hàng"} <b>{data ? formatCount(data[key]) : "…"}</b>
           </button>
         ))}
       </div>
-      {data && <p>{group === "low" ? "Còn từ 1 đến " + data.threshold + " đơn vị" : "Không còn hàng để bán"} sau khi trừ hàng đang giữ.</p>}
+      {data && <p>{group === "low" ? "Còn tối đa " + threshold + " đơn vị" : "Không còn hàng để bán"} sau khi trừ hàng đang giữ.</p>}
       {loading ? <p role="status">Đang tải tồn kho…</p> :
         data && <>{data.items.length ? <div className="overview-stock">
           <div><span>Sản phẩm</span><span>Trong kho</span><span>Có thể bán</span></div>
@@ -148,12 +155,15 @@ function WorkPanel({ work, loading, page, select, openOrders }: Pick<Props, "ope
   </section>;
 }
 
-export function OverviewPage({ canSeeStock, openOrders, openProduct }: Props) {
-  const [refresh, setRefresh] = useState(0);
+export function OverviewPage({ canSeeStock, canSeeSales, canSeeOrders, openOrders, openProduct }: Props) {
+  const [revision, setRevision] = useState(0);
+  const refresh = useVietnamToday() + "/" + revision;
+  const sales = useOverview<Sales>(canSeeSales ? "sales" : null, refresh);
+  const stock = useStock(canSeeStock, refresh);
   const [selection, setSelection] = useState<{ group?: WorkGroup; page: number }>({ page: 0 });
   const { group, page } = selection;
   const path = group ? `orders?group=${group}&offset=${page * pageSize}&limit=${pageSize}` : "orders";
-  const { data, error, loading } = useOverview<Orders>(path, refresh);
+  const { data, error, loading } = useOverview<Orders>(canSeeOrders ? path : null, refresh);
   const work = data?.work;
   useEffect(() => {
     if (!work || loading || work.group !== group || !page) return;
@@ -162,12 +172,28 @@ export function OverviewPage({ canSeeStock, openOrders, openProduct }: Props) {
   }, [work, loading, group, page]);
   return <div className="overview">
     <div className="overview-heading">
-      <h1 className="topbar-page-title">Tổng quan</h1>
-      <button className="secondary-button action-button" onClick={() => setRefresh(n => n + 1)} disabled={loading}>
-        <RefreshCw size={15} className={loading ? "spin" : ""}/> Làm mới
+      <div>
+        <h1 className="topbar-page-title">Tổng quan</h1>
+        {sales.data && <small>Cập nhật lúc <time dateTime={sales.data.updated_at}>
+          {orderDate.format(new Date(sales.data.updated_at))}
+        </time></small>}
+      </div>
+      {stock.data && stock.data.low + stock.data.out > 0 &&
+        <div className="stock-alerts" role="group" aria-label="Cảnh báo tồn kho">
+          <TriangleAlert size={16}/>
+          {stock.data.low > 0 && <button onClick={() => stock.jumpTo("low")}>
+            <b>{formatCount(stock.data.low)}</b> sắp hết
+          </button>}
+          {stock.data.out > 0 && <button onClick={() => stock.jumpTo("out")}>
+            <b>{formatCount(stock.data.out)}</b> hết hàng
+          </button>}
+        </div>}
+      <button className="secondary-button action-button" onClick={() => setRevision(n => n + 1)} disabled={loading || sales.loading}>
+        <RefreshCw size={15} className={loading || sales.loading ? "spin" : ""}/> Làm mới
       </button>
     </div>
-    {error ? <div className="business-error" role="alert">{error}</div> :
+    {canSeeSales && <SalesOverview refresh={refresh} {...sales}/>}
+    {error ? <div className="business-error" role="alert">{error}</div> : canSeeOrders &&
       <section className="overview-stages" aria-label="Tiến độ đơn hàng online" aria-busy={loading}>
         {stages.map(({ status, name, icon: Icon }) => (
           <button key={status} onClick={() => openOrders({ status })}>
@@ -179,10 +205,10 @@ export function OverviewPage({ canSeeStock, openOrders, openProduct }: Props) {
           </button>
         ))}
       </section>}
-    <div className="overview-columns">
-      {canSeeStock && <StockPanel refresh={refresh} openProduct={openProduct}/>}
+    {(canSeeStock || work) && <div className="overview-columns">
+      {canSeeStock && <StockPanel stock={stock} openProduct={openProduct}/>}
       {work && <WorkPanel work={work} loading={loading} page={page} openOrders={openOrders}
         select={(group, page) => setSelection({ group, page })}/>}
-    </div>
+    </div>}
   </div>;
 }

@@ -61,7 +61,31 @@ const dailySales = {
   no_date: false,
 };
 
+const salesOverview = {
+  updated_at: "2026-12-12T15:32:00+07:00", today: "2026-12-12",
+  totals: {
+    day: {start:"2026-12-12",amount:8490000,counter:5210000,shop:3280000,orders:42},
+    month: {start:"2026-12-01",amount:81320000,counter:51020000,shop:30300000,orders:384},
+    quarter: {start:"2026-10-01",amount:396780000,counter:240560000,shop:156220000,orders:1837},
+  },
+  daily: [606,575,709,460,690,740,510,750,975,568,700,849]
+    .map((amount,i) => ({date:"2026-12-" + String(i+1).padStart(2,"0"), amount:amount * 10000})),
+  monthly: [{date:"2026-10",amount:145720000},{date:"2026-11",amount:169740000},{date:"2026-12",amount:81320000}],
+};
+
+const bestOverview = {
+  start: "2026-12-01", end: "2026-12-12",
+  groups: ["Thám tử lừng danh Conan","Bút bi Thiên Long","Tập học sinh","Doraemon","Bút màu","Sổ tay"]
+    .map((name, i) => {
+      const counter = [138,150,89,64,53,35][i], shop = [96,47,62,59,32,18][i];
+      return {code: String(i+1), name, counter, shop, total:counter+shop};
+    }),
+  products: [{code:"SP08",name:"Bút bi",counter:48,shop:22,total:70},{code:"SP01",name:"Bút bi",counter:23,shop:10,total:33}],
+};
+
 test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/overview/sales", route => route.fulfill({json:salesOverview}));
+  await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:bestOverview}));
   await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
   await page.route("**/api/v1/chat/events", route => route.fulfill({ status: 204 }));
   await page.route("**/api/v1/chat/conversations?*", route => route.fulfill({ json: { items: [], pending: 0, total: 0 } }));
@@ -3364,7 +3388,9 @@ test("overview separates sellable stock and opens the selected order or product 
   await expect(page.getByRole("button", {name: /SP001/})).toContainText("4");
   await page.getByRole("button", {name: "Trang tồn kho sau"}).click();
   await expect(page.getByText(/SP006/)).toBeVisible();
-  await page.getByRole("button", {name: /Hết hàng/}).click();
+  await page.getByRole("group", {name:"Cảnh báo tồn kho"}).getByRole("button", {name:"1 hết hàng"}).click();
+  await expect(page.getByRole("region", { name:"Tồn kho cần bổ sung" })).toBeFocused();
+  await expect(page.getByRole("button", { name:"Hết hàng 1" })).toHaveAttribute("aria-pressed","true");
   await expect(page.getByText(/SP008/)).toBeVisible();
   expect(await page.locator(".overview").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.getByRole("button", {name: /SP008/}).click();
@@ -5179,4 +5205,96 @@ test("chart separates identical names by code, combines repeat lines and groups 
   await page.getByRole("button",{name:"Bảng chi tiết",exact:true}).click();
   await expect(page.locator(".report-table tbody")).toContainText("Đổi trả · HD01");
   await expect(page.locator(".report-table tbody")).toContainText("Đổi trả · HD02");
+});
+
+test("dashboard matches revenue periods and ranks groups and distinct product codes on mobile", async ({page}) => {
+  await mockManagerSession(page);
+  await page.setViewportSize({width:390, height:844});
+  await page.route("**/api/v1/overview/best-sellers?period=day", route => route.fulfill({json:{
+    ...bestOverview, start:bestOverview.end, groups:[bestOverview.groups[1]],
+  }}));
+  await page.goto("/");
+  await expect(page.locator(".overview-revenue strong")).toHaveText(["8.490.000 đ","81.320.000 đ","396.780.000 đ"]);
+  const trend = page.getByRole("region",{name:"Biểu đồ doanh thu"});
+  const hits = trend.locator(".time-hit");
+  await expect(hits).toHaveCount(7);
+  await expect(hits.first()).toHaveAccessibleName("06/12/2026 · 7.400.000 đ");
+  await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("month");
+  await expect(hits).toHaveCount(12);
+  await trend.getByLabel("Kỳ biểu đồ doanh thu").selectOption("quarter");
+  await expect(hits).toHaveCount(3);
+  await hits.first().click();
+  await expect(trend.locator(".chart-readout b")).toHaveText("145.720.000 đ");
+  const ranking = page.getByRole("region",{name:"Xếp hạng bán chạy"});
+  await expect(ranking.getByRole("heading")).toHaveText("Nhóm hàng bán chạy");
+  await expect(ranking.locator("li").first()).toContainText("234");
+  await ranking.getByRole("button",{name:"Xếp hạng theo sản phẩm"}).click();
+  await expect(ranking.locator("li span")).toHaveText(["Bút bi · SP08","Bút bi · SP01"]);
+  await ranking.getByRole("button",{name:"Xếp hạng theo nhóm hàng"}).click();
+  await ranking.getByLabel("Kỳ bán chạy").selectOption("day");
+  await expect(ranking.locator("li")).toHaveCount(1);
+  await expect(ranking.locator("li")).toContainText("Bút bi Thiên Long");
+  await expect(ranking).not.toContainText("01/12/2026");
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({width, height:840});
+    expect(await page.locator(".overview").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
+test("dashboard changes the low-stock threshold, resets paging and keeps the setting on refresh", async ({page}) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/overview/stock?*", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const threshold = Number(query.get("threshold"));
+    const code = "SL-" + threshold + "-" + query.get("offset");
+    return route.fulfill({json:{threshold,low:12,out:0,items:[{code, name:"Bút", on_hand:8, available:2, unit:"Cây"}]}});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Trang tồn kho sau"}).click();
+  await expect(page.locator(".overview-stock")).toContainText("SL-5-5");
+  await page.getByLabel("Ngưỡng").selectOption("10");
+  await expect(page.locator(".overview-stock")).toContainText("SL-10-0");
+  await page.reload();
+  await expect(page.locator(".overview-stock")).toContainText("SL-10-0");
+});
+
+test("dashboard separates report access from warehouse and order access", async ({page}) => {
+  await mockManagerSession(page);
+  const paths:string[] = [];
+  page.on("request", req => {
+    if(req.url().includes("/api/v1/overview/")) paths.push(new URL(req.url()).pathname.split("/").at(-1)!);
+  });
+  let permissions = ["home","online_orders","products","product_groups"];
+  await page.route("**/api/v1/auth/me", route=>route.fulfill({json:{...manager,permissions}}));
+  await page.goto("/");
+  await expect(page.getByText("Không có sản phẩm sắp hết.")).toBeVisible();
+  await expect(page.getByText("Doanh thu hôm nay")).toHaveCount(0);
+  expect(paths).not.toContain("sales");
+  expect(paths).not.toContain("best-sellers");
+  paths.length = 0;
+  permissions = ["home","report_center","products"];
+  await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:{...bestOverview,groups:null}}));
+  await page.reload();
+  await expect(page.getByText("Doanh thu hôm nay")).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Sản phẩm bán chạy"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Tổng quan"})).toHaveCount(1);
+  expect(paths).not.toContain("orders");
+  expect(paths).not.toContain("stock");
+});
+
+test("dashboard keeps other panels usable on sales failure and falls back to individual products", async ({page}) => {
+  await mockManagerSession(page);
+  let fail = true;
+  await page.route("**/api/v1/overview/sales", route => fail
+    ? route.fulfill({status:503,json:{detail:"Không thể tải doanh thu."}}) : route.fulfill({json:salesOverview}));
+  await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:{...bestOverview,groups:[]}}));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Không thể tải doanh thu.");
+  await expect(page.locator(".overview-revenue")).toHaveCount(0);
+  await expect(page.locator(".overview-best")).toContainText("Chưa có nhóm bán được hàng.");
+  await expect(page.getByRole("button",{name:/Đơn chờ xác nhận/})).toBeVisible();
+  fail = false;
+  await page.getByRole("button",{name:"Làm mới"}).click();
+  await expect(page.locator(".overview-revenue")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });

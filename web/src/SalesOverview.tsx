@@ -1,0 +1,123 @@
+import { useState } from "react";
+import { CalendarDays, CalendarRange, CalendarCheck2, ChartNoAxesCombined, ChartBar } from "lucide-react";
+import { AxisChart } from "./ReportChart";
+import { periodLabel } from "./reportPeriods";
+import { useOverview } from "./useOverview";
+
+const periods = [
+  { key: "day", label: "Hôm nay", icon: CalendarCheck2 },
+  { key: "month", label: "Tháng này", icon: CalendarDays },
+  { key: "quarter", label: "Quý này", icon: CalendarRange },
+] as const;
+type Period = typeof periods[number]["key"];
+type Amount = { date: string; amount: number };
+type Summary = { start: string; amount: number; counter: number; shop: number; orders: number };
+export type Sales = {
+  updated_at: string; today: string; totals: Record<Period, Summary>;
+  daily: Amount[]; monthly: Amount[];
+};
+type Seller = { code: string; name: string; total: number; counter: number; shop: number };
+type Leaders = { start: string; end: string; products: Seller[]; groups: Seller[] | null };
+const number = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+const money = (amount: number) => number.format(amount) + " đ";
+
+function RevenueCards({ sales }: { sales: Sales }) {
+  return <section className="overview-revenue" aria-label="Doanh thu sau giảm giá và hoàn tiền">
+    {periods.map(({ key, label, icon: Icon }) => {
+      const total = sales.totals[key];
+      return <article key={key} className={"revenue-card " + key}>
+        <div>
+          <Icon size={17}/>
+          <h2>Doanh thu {label.toLowerCase()}</h2>
+          <span>{number.format(total.orders)} đơn</span>
+        </div>
+        <strong className={total.amount < 0 ? "loss" : ""}>{money(total.amount)}</strong>
+        <dl>
+          <div><dt>Tại quầy</dt><dd>{money(total.counter)}</dd></div>
+          <div><dt>Shop</dt><dd>{money(total.shop)}</dd></div>
+        </dl>
+      </article>;
+    })}
+  </section>;
+}
+
+function RevenueTrend({ sales }: { sales: Sales }) {
+  const [period, setPeriod] = useState("week");
+  const monthly = period === "quarter";
+  const values = monthly ? sales.monthly : period === "week" ? sales.daily.slice(-7)
+    : sales.daily.filter(item => item.date >= sales.totals.month.start);
+  const points = values.map(item => ({
+    label: periodLabel(item.date, monthly ? "month" : "day"), value: item.amount,
+  }));
+  return <section className="overview-panel revenue-trend" aria-label="Biểu đồ doanh thu">
+    <div className="overview-panel-head">
+      <h2><ChartNoAxesCombined size={19}/> Doanh thu {monthly ? "theo tháng" : "theo ngày"}</h2>
+      <select aria-label="Kỳ biểu đồ doanh thu" value={period} onChange={e => setPeriod(e.target.value)}>
+        <option value="week">7 ngày qua</option>
+        <option value="month">Tháng này</option>
+        <option value="quarter">Quý này</option>
+      </select>
+    </div>
+    <p>Đã trừ giảm giá và hoàn tiền, không gồm phí giao hàng.</p>
+    <AxisChart key={sales.today + period} points={points} pretty={money} line={!monthly && points.length > 1} byTime/>
+  </section>;
+}
+
+function BestSellers({ refresh }: { refresh: string }) {
+  const [period, setPeriod] = useState<Period>("month");
+  const [view, setView] = useState<"groups" | "products">("groups");
+  const { data, error, loading } = useOverview<Leaders>("best-sellers?period=" + period, refresh);
+  const groups = data?.groups ?? [];
+  const grouped = view === "groups" && groups.length > 0;
+  const rows = grouped ? groups : data?.products ?? [];
+  const highest = rows[0]?.total || 1;
+  return <section className="overview-panel overview-best" aria-label="Xếp hạng bán chạy" aria-busy={loading}>
+    <div className="overview-panel-head">
+      <h2><ChartBar size={19}/>{grouped ? "Nhóm hàng bán chạy" : "Sản phẩm bán chạy"}</h2>
+      <select aria-label="Kỳ bán chạy" value={period} onChange={e => setPeriod(e.target.value as Period)}>
+        {periods.map(({key, label}) => <option key={key} value={key}>{label}</option>)}
+      </select>
+    </div>
+    {error ? <p role="alert">{error}</p> : loading || !data ? <p role="status">Đang tải xếp hạng…</p> :
+      !rows.length ? <p role="status">Chưa có hàng bán trong kỳ này.</p> : <>
+        <div className="seller-controls">
+          <div className="seller-key"><span>Tại quầy</span><span>Shop</span></div>
+          {!!data.groups?.length && <div className="overview-toggle" role="group" aria-label="Xếp hạng theo">
+            <button aria-label="Xếp hạng theo nhóm hàng" aria-pressed={grouped} onClick={() => setView("groups")}>Nhóm hàng</button>
+            <button aria-label="Xếp hạng theo sản phẩm" aria-pressed={!grouped} onClick={() => setView("products")}>Sản phẩm</button>
+          </div>}
+        </div>
+        <ol>
+          {rows.map(item => <li key={item.code}>
+            <div>
+              <span>{item.name}{!grouped && <small> · {item.code}</small>}</span>
+              <strong>{number.format(item.total)}</strong>
+            </div>
+            <div className="seller-track" role="img"
+              aria-label={"Tại quầy " + item.counter + ", Shop " + item.shop}
+              title={"Tại quầy " + number.format(item.counter) + " · Shop " + number.format(item.shop)}>
+              <i style={{width: item.counter / highest * 100 + "%"}}/>
+              <i style={{width: item.shop / highest * 100 + "%"}}/>
+            </div>
+          </li>)}
+        </ol>
+        <small>{data.groups?.length === 0 && "Chưa có nhóm bán được hàng. "}
+          Số lượng bán trước đổi trả · {periodLabel(data.start, "day")}
+          {data.start !== data.end && " – " + periodLabel(data.end, "day")}
+        </small>
+      </>}
+  </section>;
+}
+
+export function SalesOverview({ data, error, loading, refresh }: {
+  data?: Sales; error: string; loading: boolean; refresh: string;
+}) {
+  return <>
+    {error ? <div className="business-error" role="alert">{error}</div>
+      : data ? <RevenueCards sales={data}/> : <p role="status">Đang tải doanh thu…</p>}
+    <div className="overview-columns overview-charts" aria-busy={loading}>
+      {data && <RevenueTrend sales={data}/>}
+      <BestSellers refresh={refresh}/>
+    </div>
+  </>;
+}
