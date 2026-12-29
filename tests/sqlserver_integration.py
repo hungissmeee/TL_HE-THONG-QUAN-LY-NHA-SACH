@@ -1882,6 +1882,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                          {("Lạc Việt · RPN-A", "An · RPN-1", 60), ("Lạc Việt · RPN-B", "An · RPN-2", 120)})
 
     def test_report_documents_and_channel_totals_reconcile_in_vietnam_time(self):
+        from unittest.mock import patch
+        from backend.online_time import VIETNAM_TIMEZONE
+        from backend.routes.overview import sales_overview
         from core.bao_cao.repository import BaoCaoRepository
 
         db = connect("CSDLQLNHASACH", autocommit=False)
@@ -1957,6 +1960,12 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         channels = {row[1]: row[2:] for row in repo.channel_sales_report(day, day)}
         self.assertEqual(channels["Tại quầy"][:6], repo.sales_by_period_report(day, day)[0][1:7])
         self.assertEqual(channels["Shop"], (1, 200, 10, 190, 0, 190, 15, 205, 0))
+        with patch("backend.routes.overview.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 2, 16, tzinfo=VIETNAM_TIMEZONE)
+            dashboard = sales_overview(AuthenticatedContext("ci", {}, db, {"permissions": ["home", "report_center"]}))
+        self.assertEqual(dashboard["totals"]["day"]["amount"], 190)
+        self.assertEqual(dashboard["totals"]["day"]["orders"], 2)
+        self.assertEqual(dashboard["daily"][-1]["amount"], 190)
         self.assertEqual(repo.online_sales_report(day, day)[0][0], "RP-A")
         # Cost at issue differs from current purchase price. Cross-day returns restore only the original cost.
         profit = {r[1]: r for r in repo.actual_profit_report(day, day)}
@@ -1973,6 +1982,9 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertEqual(performance[13:], (84, 106, Decimal("55.79"), 0, 0))
         self.assertEqual(repo.online_sales_report("2026-12-03", "2026-12-03")[0][7:9], (0, 205))
         self.assertEqual(repo.best_sellers_report(day, day, "RP1")[0][3:], (1, 2, 3, 100, 200, 300))
+        # Accounting can read product totals without access to group membership.
+        top = repo.overview_best_sellers(day, day, include_groups=False)
+        self.assertIn(("product", "RP1", "Sách", 1, 2, 3), [tuple(row) for row in top])
         self.assertEqual(repo.online_cancellations_report(day, day)[0][2:], (205, "Chờ kiểm nhận", None, 0, 205))
         self.assertEqual(repo.online_returns_report(day, day)[0][4:7], (1, 1, "Chờ duyệt"))
         self.assertEqual(repo.current_inventory_report(6, "low", "RP1")[0][9:], (2, 6, "Sắp hết"))
@@ -1982,6 +1994,27 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         card = repo.stock_card_report(day, day, "RP1")
         self.assertEqual([row[12] for row in card], [8, 7, 8])
         self.assertEqual(card[0][13], 480)
+        cursor.execute("REVERT;")
+
+        # A second SKU in the same group contributes once, including when the
+        # product names match. Only delivered Shop quantities count.
+        cursor.execute("""
+            CREATE USER ci_overview WITHOUT LOGIN;
+            ALTER ROLE rl_QuanLy ADD MEMBER ci_overview;
+            INSERT dbo.SAN_PHAM (MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT)
+            VALUES ('RP2',N'Sách',N'Cuốn',100,60,10,0);
+            INSERT dbo.CHI_TIET_HOA_DON (MAHD,MASP,DONGIA,SOLUONG,VAT,GIAVON)
+            VALUES ('RP-NIGHT','RP2',100,4,0,60);
+            INSERT dbo.NHOM_SAN_PHAM(TENNHOM) VALUES (N'Bộ sách thử');
+            DECLARE @GroupId INT = SCOPE_IDENTITY();
+            INSERT dbo.THANH_VIEN_NHOM(MASP,MANHOM,THUTU)
+            VALUES ('RP1',@GroupId,0),('RP2',@GroupId,1);
+            EXECUTE AS USER = 'ci_overview';
+        """)
+        top = repo.overview_best_sellers(day, day, include_groups=True)
+        self.assertIn(("Bộ sách thử", 5, 2, 7), [row[2:] for row in top if row[0] == "group"])
+        self.assertEqual({row[1]: row[5] for row in top if row[0] == "product" and row[1] in ("RP1", "RP2")},
+                         {"RP1": 3, "RP2": 4})
         cursor.execute("REVERT;")
 
         # A second delivery in the same order cohort has no recorded issue cost.

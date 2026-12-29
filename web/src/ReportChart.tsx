@@ -54,7 +54,7 @@ function Breakdown({points,pretty}:Plot) {
   </div>;
 }
 
-function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTime:boolean}) {
+export function AxisChart({points,pretty,line,byTime}:Plot & {line:boolean; byTime:boolean}) {
   const [active,setActive]=useState(()=>byTime ? points.reduce((last,p,i)=>p.missing?last:i,0) : 0);
   const read=(p:Point)=>p.missing?"Không có dữ liệu":pretty(p.value);
   const id=useId().replace(/:/g,"");

@@ -1,18 +1,91 @@
 """Số liệu vận hành tại trang Tổng quan của nhân viên."""
 
 import logging
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from backend.online_time import as_utc
+from backend.online_time import VIETNAM_TIMEZONE, as_utc
 from backend.app import AuthenticatedContext, get_authenticated_context
 from backend.routes.common import require_page
 from backend.routes.online_orders import OVERVIEW_ORDERS, _can_manage_all, _require_online_orders
+from core.bao_cao.repository import BaoCaoRepository
 
 router = APIRouter(prefix="/api/v1/overview", tags=["overview"])
 logger = logging.getLogger("bookstore.web.overview")
 LOW_STOCK = 5
+
+
+def _period_starts(today: date):
+    return {
+        "day": today,
+        "month": today.replace(day=1),
+        "quarter": today.replace(month=((today.month - 1) // 3) * 3 + 1, day=1),
+    }
+
+
+@router.get("/sales")
+def sales_overview(context: AuthenticatedContext = Depends(get_authenticated_context)):
+    require_page(context, "home")
+    require_page(context, "report_center")
+    now = datetime.now(VIETNAM_TIMEZONE)
+    today = now.date()
+    starts = _period_starts(today)
+    daily_start = min(starts["month"], today - timedelta(days=6))
+    first = min(starts["quarter"], daily_start)
+    try:
+        # "Sau hoàn" already deducts discounts and refunds. Shipping and
+        # COD settlement are separate columns, not additional sales.
+        rows = BaoCaoRepository(context.db).channel_sales_report(first, today)
+        days = {first + timedelta(days=i): {"counter": 0, "shop": 0, "orders": 0}
+                for i in range((today - first).days + 1)}
+        channels = {"Tại quầy": "counter", "Shop": "shop"}
+        for row in rows:
+            day = days[row[0]]
+            day[channels[row[1]]] += row[7]
+            day["orders"] += row[2]
+        totals = {}
+        for key, start in starts.items():
+            summary = {field: sum(value[field] for day, value in days.items() if day >= start)
+                       for field in ("counter", "shop", "orders")}
+            totals[key] = {"start": start, **summary, "amount": summary["counter"] + summary["shop"]}
+        monthly = {}
+        for day, value in days.items():
+            if day >= starts["quarter"]:
+                month = day.isoformat()[:7]
+                monthly[month] = monthly.get(month, 0) + value["counter"] + value["shop"]
+        return {
+            "updated_at": now, "today": today, "totals": totals,
+            "daily": [{"date": day, "amount": value["counter"] + value["shop"]}
+                      for day, value in days.items() if day >= daily_start],
+            "monthly": [{"date": month, "amount": amount} for month, amount in monthly.items()],
+        }
+    except Exception as exc:
+        logger.exception("Không thể tổng hợp doanh thu")
+        raise HTTPException(503, "Không thể tải doanh thu. Hãy thử làm mới.") from exc
+
+
+@router.get("/best-sellers")
+def best_sellers_overview(
+    period: Literal["day", "month", "quarter"] = "month",
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    require_page(context, "home")
+    require_page(context, "report_center")
+    today = datetime.now(VIETNAM_TIMEZONE).date()
+    start = _period_starts(today)[period]
+    can_group = "product_groups" in context.principal["permissions"]
+    try:
+        rows = BaoCaoRepository(context.db).overview_best_sellers(start, today, include_groups=can_group)
+        ranked = {"product": [], "group": []}
+        for kind, code, name, counter, shop, total in rows:
+            ranked[kind].append({"code": code, "name": name, "counter": counter, "shop": shop, "total": total})
+        return {"start": start, "end": today, "products": ranked["product"],
+                "groups": ranked["group"] if can_group else None}
+    except Exception as exc:
+        logger.exception("Không thể tổng hợp hàng bán chạy")
+        raise HTTPException(503, "Không thể tải hàng bán chạy. Hãy thử làm mới.") from exc
 
 
 @router.get("/orders")
@@ -72,6 +145,7 @@ def order_overview(
 @router.get("/stock")
 def stock_overview(
     group: Literal["low", "out"] = "low",
+    threshold: int = Query(default=LOW_STOCK, ge=1, le=100000),
     offset: int = Query(default=0, ge=0, le=1000000),
     limit: int = Query(default=5, ge=1, le=50),
     context: AuthenticatedContext = Depends(get_authenticated_context),
@@ -99,10 +173,10 @@ def stock_overview(
             SELECT T.LOW_COUNT, T.OUT_COUNT, P.MASP, P.TENSP, P.DVT, P.SLTON, P.AVAILABLE
             FROM Totals T LEFT JOIN PageItems P ON 1=1
             ORDER BY P.AVAILABLE, dbo.fn_KhoaSapXepTuNhien(P.TENSP) COLLATE Vietnamese_CI_AS, P.MASP;
-        """, LOW_STOCK, group, offset, limit)
+        """, threshold, group, offset, limit)
         rows = cursor.fetchall()
         return {
-            "low": rows[0][0], "out": rows[0][1], "threshold": LOW_STOCK,
+            "low": rows[0][0], "out": rows[0][1], "threshold": threshold,
             "items": [{"code": code, "name": name, "unit": unit,
                        "on_hand": stock, "available": max(0, available)}
                       for _, _, code, name, unit, stock, available in rows if code is not None],

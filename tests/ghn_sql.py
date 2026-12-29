@@ -440,6 +440,9 @@ def check_ghn(case, app):
         case.assertEqual(stock.status_code, 200, stock.text)
         book = next(row for row in stock.json()["items"] if row["code"] == "CI-GHN")
         case.assertEqual((book["on_hand"], book["available"]), (4, 3))
+        stricter = warehouse.get("/api/v1/overview/stock?group=low&threshold=2&limit=50").json()
+        case.assertEqual(stricter["threshold"], 2)
+        case.assertNotIn("CI-GHN", {row["code"] for row in stricter["items"]})
         case.assertNotIn("CI-PEN", stock.text)
         empty = manager.get("/api/v1/overview/stock?group=out&limit=50").json()
         codes = [item["code"] for item in empty["items"]]
