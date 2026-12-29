@@ -84,6 +84,7 @@ const bestOverview = {
 };
 
 test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/system/time", route => route.fulfill({ json: { server_time: new Date().toISOString() } }));
   await page.route("**/api/v1/overview/sales", route => route.fulfill({json:salesOverview}));
   await page.route("**/api/v1/overview/best-sellers?*", route => route.fulfill({json:bestOverview}));
   await page.route("**/api/v1/products/images/revision",route=>route.fulfill({json:{files:"a",catalog:"a"}}));
@@ -136,6 +137,36 @@ test("admin uses the store brand and only searches authorized functions", async 
   await expect(search).toHaveValue("");
   await page.getByRole("button", { name: "Nhà sách Lạc Việt – Trang quản trị" }).click();
   await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
+});
+
+test("staff clock uses SQL time, rolls over at Vietnam midnight and recovers after a failed sync", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.clock.install({ time: new Date("2030-01-01T12:00:00Z") });
+  await page.clock.pauseAt(new Date("2030-01-01T12:00:01Z"));
+  let requests = 0;
+  await page.route("**/api/v1/system/time", route => {
+    requests++;
+    if (requests === 2) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { server_time: requests === 1 ? "2026-12-31T16:59:59Z" : "2027-01-01T06:07:08+00:00" } });
+  });
+  await page.goto("/");
+  const strip = page.locator(".admin-strip");
+  const clock = strip.getByRole("timer");
+  await expect(strip).toContainText("Giờ hệ thống");
+  await page.clock.runFor(1);
+  await expect(clock).toHaveText("31/12/2026 23:59:59");
+  await page.clock.runFor(1000);
+  await expect(clock).toHaveText("01/01/2027 00:00:00");
+  expect(requests).toBe(1);
+  await page.clock.fastForward(59000);
+  await expect(clock).toHaveText("Chưa đồng bộ");
+  await page.clock.fastForward(10000);
+  await expect(clock).toHaveText("01/01/2027 13:07:08");
+  for (const width of [1280, 851, 641, 390, 320]) {
+    await page.setViewportSize({width, height: 800});
+    await expect(clock).toBeInViewport({ ratio: 1 });
+    expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  }
 });
 
 test("staff sign-in uses the store branding and fits small screens", async ({ page }) => {
@@ -2586,16 +2617,26 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
   await dialog.getByLabel("Tên chương trình *").fill("Khuyến mãi 20 phần trăm");
   await dialog.getByLabel("Tỷ lệ giảm (%) *").fill("20");
   await expect(dialog.getByLabel("Tỷ lệ giảm (%) *")).toHaveValue("20");
+  await dialog.getByLabel("Ngày bắt đầu").fill("2026-12-29");
+  await dialog.getByLabel("Ngày kết thúc").fill("2026-12-31");
+  const start = dialog.getByLabel("Giờ bắt đầu");
+  const end = dialog.getByLabel("Giờ kết thúc");
+  await start.fill("00:00:00");
+  await end.fill("24:00:00");
+  await dialog.getByRole("button", { name: "Tạo khuyến mãi" }).click();
+  await expect(end).toBeFocused();
+  expect(submitted).toBeNull();
+  await end.fill("");
+  await end.pressSequentially("235959");
+  await expect(end).toHaveValue("23:59:59");
   await dialog.getByRole("button", { name: "Tạo khuyến mãi" }).click();
 
   await expect(page.getByText("Đã tạo chương trình khuyến mãi.")).toBeVisible();
   await expect(page.getByRole("row", { name: /QUAY20.*Khuyến mãi 20 phần trăm.*20,00%/ })).toBeVisible();
   expect(submitted).toMatchObject({
     voucher_code: "QUAY20", name: "Khuyến mãi 20 phần trăm",
-    discount_rate: "20.00",
+    discount_rate: "20.00", start_at: "2026-12-29T00:00:00", end_at: "2026-12-31T23:59:59",
   });
-  expect(submitted?.start_at).toEqual(expect.any(String));
-  expect(submitted?.end_at).toEqual(expect.any(String));
 });
 
 
@@ -2641,6 +2682,10 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await expect(dialog).toContainText("Dự kiến ca 1");
   await dialog.getByLabel("Ngày làm *").fill("2099-01-03");
   await expect(dialog).toContainText("Dự kiến ca 5");
+  await dialog.getByLabel("Giờ bắt đầu *").fill("23:60");
+  await dialog.getByRole("button", { name: "Tạo ca" }).click();
+  await expect(dialog.getByLabel("Giờ bắt đầu *")).toBeFocused();
+  expect(submitted).toBeNull();
   await dialog.getByLabel("Giờ bắt đầu *").fill("20:30");
   await dialog.getByLabel("Giờ kết thúc *").fill("05:30");
   await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
@@ -4181,7 +4226,7 @@ test("online item vouchers combine groups and individual overrides without chang
 test("an unused promotion can change scope and minimum before any receipt", async ({page}) => {
   await mockManagerSession(page);
   const item = {makm:"KM111",tenkm:"Đọc sách",scope:"pos",used:false,minimum_subtotal:0,tylegiam:10,
-    ngaybd:"2026-01-01T00:00:00",ngaykt:"2027-01-01T00:00:00",is_deleted:false,trangthai:"Đang áp dụng"};
+    ngaybd:"2026-12-29T00:00:00",ngaykt:"2026-12-31T12:59:59",is_deleted:false,trangthai:"Đang áp dụng"};
   let saved: unknown=null;
   await page.route("**/api/v1/promotions**", route => {
     if(route.request().method()==="PUT"){
@@ -4194,7 +4239,11 @@ test("an unused promotion can change scope and minimum before any receipt", asyn
   await page.getByRole("button",{name:"Khuyến mãi",exact:true}).click();
   await page.getByRole("button",{name:"KM111",exact:true}).click();
   const modal=page.getByRole("dialog");
+  await expect(modal).toContainText("29/12/2026 00:00:00");
+  await expect(modal).toContainText("31/12/2026 12:59:59");
   await modal.getByRole("button",{name:"Sửa khuyến mãi"}).click();
+  await expect(modal.getByLabel("Giờ bắt đầu")).toHaveValue("00:00:00");
+  await expect(modal.getByLabel("Giờ kết thúc")).toHaveValue("12:59:59");
   await modal.getByLabel("Phạm vi áp dụng").selectOption("shop");
   await modal.getByLabel("Giảm tối đa mỗi đơn").fill("50000");
   await modal.getByLabel("Phạm vi áp dụng").selectOption("both");
@@ -4204,6 +4253,7 @@ test("an unused promotion can change scope and minimum before any receipt", asyn
   await modal.getByLabel("Giá trị đơn tối thiểu").fill("300000");
   await modal.getByRole("button",{name:"Lưu điều chỉnh"}).click();
   await expect.poll(()=>saved).toMatchObject({name:"Đọc sách",scope:"both",voucher_code:"DON-300",
+    start_at:item.ngaybd,end_at:item.ngaykt,
     minimum_subtotal:300000,max_discount:0,usage_limit:0,budget:0,discount_rate:"10.00",items:[]});
 });
 

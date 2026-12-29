@@ -1,10 +1,11 @@
+import { vietnamTimeOptions } from "./vietnamDates";
 import { useState, type ReactNode } from "react";
 import { refundMethods } from "./returnStatus";
 import "./order-support.css";
 
 const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
   hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric",
-  timeZone: "Asia/Ho_Chi_Minh",
+  ...vietnamTimeOptions,
 });
 
 export const channels = { CHAT: "Chat", DIEN_THOAI: "Điện thoại", TRUC_TIEP: "Trực tiếp" };

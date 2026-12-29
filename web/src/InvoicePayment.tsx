@@ -1,3 +1,4 @@
+import { vietnamTime } from "./vietnamDates";
 import { useEffect, useRef, useState } from "react";
 import { Banknote, ExternalLink, Landmark, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -148,7 +149,7 @@ export function InvoicePayment({reference, paid, close, retry, showPayment}: {
             Mở trang VNPAY <ExternalLink size={15}/>
           </a>
         </> : <p>Không thể mở liên kết. Hãy kiểm tra cấu hình VNPAY.</p>}
-        <small>Giữ hàng đến {new Date(data.expires_at).toLocaleTimeString("vi-VN")} · Chỉ giao hàng khi đã có hóa đơn.</small>
+        <small>Giữ hàng đến {vietnamTime.format(new Date(data.expires_at))} · Chỉ giao hàng khi đã có hóa đơn.</small>
       </>}
       {error && <div className="business-error" role="alert">{error}</div>}
       <div className="modal-actions">

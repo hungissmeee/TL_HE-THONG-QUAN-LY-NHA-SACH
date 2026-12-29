@@ -3709,6 +3709,19 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             encryption_key=encryption_key,
         )
         self.assertTrue(staff_store_b.is_active(previous_token))
+        # Reading the header clock must not keep an idle staff session alive.
+        def session_snapshot():
+            return self.database.cursor().execute("""
+                SELECT LAST_SEEN_AT, SYSUTCDATETIME() FROM dbo.BOOKHUB_WEB_SESSION
+                WHERE SESSION_HASH = ?;
+            """, hashlib.sha256(previous_token.encode("utf-8")).hexdigest()).fetchone()
+
+        last_seen, before = session_snapshot()
+        clock = staff_store_b.sql_time_for_session(previous_token)
+        seen_after, after = session_snapshot()
+        self.assertEqual(last_seen, seen_after)
+        self.assertLessEqual(before, clock)
+        self.assertLessEqual(clock, after)
         staff_session = staff_store_b.load(staff_token)
         self.assertIsNotNone(staff_session)
         self.assertEqual(staff_session["sql_password"], employee_password)

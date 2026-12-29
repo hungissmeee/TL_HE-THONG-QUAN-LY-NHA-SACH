@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { ModalBackdrop } from "./ModalDialog";
 import { BookstoreBrand } from "./BookstoreBrand";
+import { SystemClock } from "./SystemClock";
 import { PasswordField } from "./PasswordField";
 import { CustomerMessagesPage, useStaffChat } from "./CustomerMessagesPage";
 import { api, type AuthResponse, type User } from "./api";
@@ -191,6 +192,7 @@ function Navigation({ user, permissions, pendingChats, active, onNavigate, onLog
     <header className="admin-header">
       <div className="admin-strip">
         <strong><ShieldCheck size={15}/> QUẢN TRỊ NHÀ SÁCH</strong>
+        <SystemClock/>
         <span><UserRound size={14}/><b>{user.employee_name || user.username}</b>
           <span>{[user.role, user.employee_code, user.phone].filter(Boolean).join(" · ")}</span>
         </span>

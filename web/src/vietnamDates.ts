@@ -1,5 +1,23 @@
 import { useEffect, useState } from "react";
 
+export const vietnamTimeOptions = { timeZone: "Asia/Ho_Chi_Minh", hourCycle: "h23" } as const;
+export const vietnamDate = new Intl.DateTimeFormat("vi-VN", {
+  ...vietnamTimeOptions, day: "2-digit", month: "2-digit", year: "numeric",
+});
+export const vietnamTime = new Intl.DateTimeFormat("vi-VN", {
+  ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit", second: "2-digit",
+});
+export const vietnamHourMinute = new Intl.DateTimeFormat("vi-VN", {
+  ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit",
+});
+
+// SQL returns local business timestamps without an offset, online events include one.
+export function formatVietnamDateTime(value: string | number, seconds = true) {
+  const date = new Date(typeof value === "string" && !/(Z|[+-]\d\d:\d\d)$/i.test(value) ? value + "+07:00" : value);
+  if (Number.isNaN(date.getTime())) return String(value || "—");
+  return vietnamDate.format(date) + " " + (seconds ? vietnamTime : vietnamHourMinute).format(date);
+}
+
 function todayIso(): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 }

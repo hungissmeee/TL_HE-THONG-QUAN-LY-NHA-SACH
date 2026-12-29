@@ -1,3 +1,4 @@
+import { vietnamTime } from "./vietnamDates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link2, MonitorSmartphone, Unlink, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -24,7 +25,7 @@ export function ChooseDraft({choices,join,close,busy,documentName="Hóa đơn"}:
         <p>Chọn phiên đang mở trên máy kia.</p>
         {choices.map((item,i)=><button key={item.selection} type="button" className="secondary-button"
           autoFocus={i===0} disabled={busy} onClick={()=>join(item.selection)}>
-          <strong>Phiên {item.slot} · {new Date(item.opened_at).toLocaleTimeString("vi-VN")}</strong>
+          <strong>Phiên {item.slot} · {vietnamTime.format(new Date(item.opened_at))}</strong>
           <span>{item.quantity ? item.quantity+" sản phẩm · "+item.product : "Giỏ hàng trống"}</span>
         </button>)}
       </div>

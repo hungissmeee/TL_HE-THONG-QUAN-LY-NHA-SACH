@@ -1,3 +1,4 @@
+import { formatVietnamDateTime } from "./vietnamDates";
 import { useEffect, useMemo, useState } from "react";
 import { FileClock, Link2, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -11,7 +12,7 @@ import { usePersistentState } from "./usePersistentState";
 import "./stock-issues.css";
 
 type Result = {items:Issue[];permissions:{can_create:boolean;can_cancel:boolean}};
-const dateTime=(value:string)=>new Date(value).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"});
+const dateTime=(value:string)=>formatVietnamDateTime(value, false);
 const supplier=(data:Issue)=>data.supplier_name?data.supplier_name+" ("+data.supplier_code+")":"—";
 const status=(data:Issue)=>data.cancelled_at?"Đã hủy":"Đã xuất";
 

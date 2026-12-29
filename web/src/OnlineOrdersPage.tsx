@@ -1,3 +1,4 @@
+import { vietnamTimeOptions } from "./vietnamDates";
 import { productDiscount } from "./productDiscount";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -220,7 +221,7 @@ function CarrierFeeDifference({ shipment, agreed, saving }: {
 }
 
 function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  return new Date(value).toLocaleString("vi-VN", vietnamTimeOptions);
 }
 
 function waitLabel(since: string, now: number) {

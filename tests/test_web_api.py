@@ -1,5 +1,6 @@
 """HTTP-level tests for the authentication/session API using mocked SQL."""
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
@@ -132,6 +133,23 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response.json()["user"]["username"], "NV001")
         connect.assert_called_once_with("NV001", "correct-password")
         self.db.close.assert_called()
+
+    def test_system_clock_requires_staff_session_and_returns_uncached_sql_utc(self):
+        path = "/api/v1/system/time"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self._successful_login()
+        now = datetime(2026, 12, 31, 17, 0, 0, 123000)
+        with patch.object(self.session_store, "sql_time_for_session", return_value=now) as clock:
+            response = self.client.get(path)
+            clock.assert_called_once_with(self.client.cookies["bookstore_session"])
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            stamp = datetime.fromisoformat(response.json()["server_time"])
+            self.assertEqual(stamp, now.replace(tzinfo=timezone.utc))
+            clock.return_value = None
+            self.assertEqual(self.client.get(path).status_code, 401)
+            clock.side_effect = RuntimeError("database offline")
+            with self.assertLogs("bookstore.web", level="ERROR"):
+                self.assertEqual(self.client.get(path).status_code, 503)
 
     def test_logout_requires_csrf_and_revokes_session(self):
         self._successful_login()

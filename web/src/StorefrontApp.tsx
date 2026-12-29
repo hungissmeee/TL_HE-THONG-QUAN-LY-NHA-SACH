@@ -1,3 +1,4 @@
+import { vietnamTimeOptions } from "./vietnamDates";
 import { MemberCard, type Membership } from "./MemberCard";
 import { productDiscount } from "./productDiscount";
 import { Description, descriptionExcerpt } from "./Description";
@@ -230,7 +231,7 @@ const productionDate=(v:string)=>v.slice(0,10).split("-").reverse().join("/");
 const dateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
   const d=new Date(v);
-  return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",dateStyle:"medium",timeStyle:"short"}).format(d);
+  return Number.isNaN(d.getTime())?String(v):new Intl.DateTimeFormat("vi-VN",{...vietnamTimeOptions,dateStyle:"medium",timeStyle:"short"}).format(d);
 };
 const labels:Record<string,string>={
   ...returnEvents, ...returnStatuses, ...counterStatuses,
@@ -258,7 +259,7 @@ const timelineDateTime=(v:string|null|undefined)=>{
   if(!v)return "Đang cập nhật";
   const d=new Date(v);
   return Number.isNaN(d.getTime())?String(v):
-    new Intl.DateTimeFormat("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"}).format(d).replace(/\//g,"-");
+    new Intl.DateTimeFormat("vi-VN",{...vietnamTimeOptions,hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit",year:"numeric"}).format(d).replace(/\//g,"-");
 };
 const cookie=(name:string)=>{
   const prefix=encodeURIComponent(name)+"=";

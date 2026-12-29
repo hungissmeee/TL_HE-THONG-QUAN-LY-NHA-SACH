@@ -1,3 +1,4 @@
+import { formatVietnamDateTime as dateText } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { CounterMemberField, type CounterMember, type MemberDetails } from "./CounterMember";
 import { ProductPicker, productImage, productImageFallback, productAttributes, type Product } from "./ProductPicker";
@@ -26,7 +27,6 @@ function detailAttributes(item:Detail["items"][number]){
 
 function num(v:unknown){return Number(v||0)}
 function money(v:unknown){return new Intl.NumberFormat("vi-VN",{style:"currency",currency:"VND",maximumFractionDigits:2}).format(num(v))}
-function dateText(v:string){const d=new Date(v);return Number.isNaN(d.getTime())?v:d.toLocaleString("vi-VN")}
 
 function parseCash(raw:string){
  const value=raw.trim();
@@ -316,7 +316,7 @@ function ReceiptHeader({header}:{header:Detail["header"]}) {
    <div>Nhân viên: {header.tennv || header.manv || "Admin"}</div>
    <div className="receipt-meta-line">
     <span>Ngày: {valid ? issued.toLocaleDateString("vi-VN",{day:"2-digit",month:"2-digit",year:"numeric"}) : header.ngaylap}</span>
-    {valid && <span>Giờ: {issued.toLocaleTimeString("vi-VN",{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>}
+    {valid && <span>Giờ: {issued.toLocaleTimeString("vi-VN",{hourCycle:"h23",hour:"2-digit",minute:"2-digit",second:"2-digit"})}</span>}
    </div>
    <div className="receipt-meta-line">
     <span>Số HĐ: {header.mahd}</span>

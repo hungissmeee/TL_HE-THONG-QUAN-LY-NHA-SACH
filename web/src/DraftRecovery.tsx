@@ -1,3 +1,4 @@
+import { vietnamTimeOptions } from "./vietnamDates";
 import { useEffect, useState } from "react";
 import { LoaderCircle, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -110,7 +111,7 @@ export function DraftRecovery<T>({username,close,url,title,hint,empty,store,resu
             <div>
               <strong>{d.product}</strong>
               {d.supplier&&<small>{d.supplier}</small>}
-              <small>{d.quantity} sản phẩm · {new Date(d.updated_at).toLocaleString("vi-VN",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"})}{"contents" in d?" · Trên máy này":""}</small>
+              <small>{d.quantity} sản phẩm · {new Date(d.updated_at).toLocaleString("vi-VN",{...vietnamTimeOptions,hour:"2-digit",minute:"2-digit",day:"2-digit",month:"2-digit"})}{"contents" in d?" · Trên máy này":""}</small>
             </div>
             <button className="primary-button" disabled={!!busy} onClick={()=>void select(d,false)}>Mở lại</button>
             <button className="icon-button" aria-label={"Xóa bản nháp "+d.product} title="Xóa bản nháp" disabled={!!busy}

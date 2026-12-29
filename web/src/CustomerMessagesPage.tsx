@@ -1,3 +1,4 @@
+import { vietnamDate as date, vietnamHourMinute as clock } from "./vietnamDates";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Inbox, MessagesSquare, RefreshCw, Reply, Search, X } from "lucide-react";
 import { apiRequest } from "./api";
@@ -8,8 +9,6 @@ type Contact = StaffSender & { customer_code: string; name: string; preview: str
 type InboxPage = { items: Contact[]; pending: number; total: number };
 const pageSize = 30;
 const narrow = "(max-width: 760px)";
-const date = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" });
-const clock = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
 
 // Keep a single subscription alive while staff use other modules.
 export function useStaffChat(enabled: boolean, active: boolean) {

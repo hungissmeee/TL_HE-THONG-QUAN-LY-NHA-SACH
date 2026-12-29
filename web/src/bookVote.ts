@@ -1,3 +1,4 @@
+import { vietnamTimeOptions } from "./vietnamDates";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Book = {code: string; name: string; author?: string | null; group_size?: number | null};
@@ -25,7 +26,7 @@ export function branches<T>(items: T[]) {
 
 export function atLocalTime(value: string) {
   return new Date(value).toLocaleString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric",
+    ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric",
   });
 }
 

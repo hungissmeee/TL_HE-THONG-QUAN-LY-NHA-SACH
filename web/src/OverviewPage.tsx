@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { useOverview } from "./useOverview";
 import { usePersistentState } from "./usePersistentState";
-import { useVietnamToday } from "./vietnamDates";
+import { useVietnamToday, vietnamTimeOptions } from "./vietnamDates";
 import { SalesOverview, type Sales } from "./SalesOverview";
 import type { OrderFilter } from "./OnlineOrdersPage";
 import { returnStatuses } from "./returnStatus";
@@ -110,7 +110,7 @@ function StockPanel({ stock, openProduct }: Pick<Props, "openProduct"> & { stock
 }
 
 const orderDate = new Intl.DateTimeFormat("vi-VN", {
-  timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit",
+  ...vietnamTimeOptions, hour: "2-digit", minute: "2-digit",
   day: "2-digit", month: "2-digit", year: "numeric",
 });
 

@@ -1,3 +1,4 @@
+import { vietnamTimeOptions } from "./vietnamDates";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BookOpen, Check, MessageCircle, Send, X } from "lucide-react";
 import { newKey } from "./checkoutRetry";
@@ -15,7 +16,7 @@ export function staffLabel(sender: StaffSender, compact = false) {
   return code && !compact ? name + " · " + code : name;
 }
 const stamp = (value: string) => new Date(value).toLocaleString("vi-VN", {
-  hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
+  hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", ...vietnamTimeOptions,
 });
 
 // The first event on every connection also recovers commits missed while offline.

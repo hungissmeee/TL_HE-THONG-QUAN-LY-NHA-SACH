@@ -3,6 +3,8 @@ import { AlertCircle, CalendarClock, CheckCircle2, Clock3, LoaderCircle, Plus, R
 import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest, type User } from "./api";
 import { usePersistentState } from "./usePersistentState";
+import { TimeInput } from "./TimeInput";
+import { formatVietnamDateTime } from "./vietnamDates";
 
 type Direction = "asc" | "desc";
 type ManagerSortKey = "maca" | "ngaylam" | "soca" | "tgmo" | "tgdong" | "so_nhan_vien" | "tien_dau_ca" | "tien_cuoi_ca" | "trang_thai";
@@ -51,14 +53,6 @@ function formatDate(value: string | null | undefined): string {
 }
 function formatTime(value: string | null | undefined): string {
   return value ? String(value).slice(0, 5) : "—";
-}
-function formatDateTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("vi-VN", {
-    day: "2-digit", month: "2-digit", year: "numeric",
-    hour: "2-digit", minute: "2-digit", second: "2-digit",
-  });
 }
 function money(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "Chưa ghi";
@@ -146,10 +140,10 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
         {next ? "Dự kiến ca " + next : "Tự động đánh số khi lưu"} · Mỗi ngày bắt đầu từ ca 1.
       </div>
       <label>Giờ bắt đầu *
-        <input type="time" required value={startTime} onChange={event => setStartTime(event.target.value)}/>
+        <TimeInput value={startTime} onChange={setStartTime}/>
       </label>
       <label>Giờ kết thúc *
-        <input type="time" required value={endTime} onChange={event => setEndTime(event.target.value)}/>
+        <TimeInput value={endTime} onChange={setEndTime}/>
       </label>
       <label>Tiền đầu ca (VNĐ) *
         <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
@@ -334,7 +328,7 @@ function EmployeeShiftsPage({ user }: { user: User }) {
 
   return <section className="business-page">
     <div className="shift-page-intro">
-      <div><strong>Tài khoản: {user.employee_name || user.username} · {user.role}</strong><span>Thời gian SQL Server: {serverTime ? formatDateTime(serverTime) : "Đang tải..."}</span></div>
+      <div><strong>Tài khoản: {user.employee_name || user.username} · {user.role}</strong><span>Cập nhật lúc {serverTime ? formatVietnamDateTime(serverTime) : "…"}</span></div>
       <button className="secondary-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
     </div>
     <div className="inline-notice">
@@ -488,7 +482,7 @@ function ManagerShiftsPage({ isAdmin }: { isAdmin: boolean }) {
   return <section className="business-page">
     <div className="business-toolbar">
       <div className="shift-page-intro">
-        <div><strong>Quản lý lịch ca</strong><span>Thời gian SQL Server: {summary ? formatDateTime(summary.server_time) : "Đang tải..."}</span></div>
+        <div><strong>Quản lý lịch ca</strong><span>Cập nhật lúc {summary ? formatVietnamDateTime(summary.server_time) : "…"}</span></div>
       </div>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(query, period, startDate, endDate)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>

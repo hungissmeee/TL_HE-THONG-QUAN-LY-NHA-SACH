@@ -4,6 +4,8 @@ import { ModalBackdrop } from "./ModalDialog";
 import { apiRequest } from "./api";
 import { useLatestRequest } from "./useLatestRequest";
 import { usePersistentState } from "./usePersistentState";
+import { TimeInput } from "./TimeInput";
+import { formatVietnamDateTime } from "./vietnamDates";
 
 import { VoucherProducts, type VoucherLine } from "./VoucherProducts";
 
@@ -72,11 +74,16 @@ function statusClass(item: Promotion) {
   return "supplier-status-active";
 }
 
-function formatDateTime(value: string): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+function PromotionDateTime({ label, value, onChange }: {
+  label: string; value: string; onChange: (value: string) => void;
+}) {
+  const [date, time] = value.split("T");
+  return <fieldset className="promotion-datetime">
+    <legend>Thời gian {label} (giờ Việt Nam) *</legend>
+    <input type="date" aria-label={"Ngày " + label} value={date} required
+      onChange={event => onChange(event.target.value + "T" + time)}/>
+    <TimeInput label={"Giờ " + label} seconds value={time} onChange={next => onChange(date + "T" + next)}/>
+  </fieldset>;
 }
 
 function SortHead({ label, active, direction, onClick }: {
@@ -115,8 +122,8 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
   const [voucher, setVoucher] = useState(code);
   const [lines, setLines] = useState<VoucherLine[]>(editing?.items || []);
   const [rate, setRate] = useState(String(editing?.tylegiam || 0));
-  const [startAt, setStartAt] = useState(() => editing?.ngaybd.slice(0,19) || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16));
-  const [endAt, setEndAt] = useState(() => editing?.ngaykt.slice(0,19) || new Date(Date.parse(startAt + "Z") + 30 * 86400000).toISOString().slice(0, 16));
+  const [startAt, setStartAt] = useState(() => editing?.ngaybd.slice(0,19) || new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16) + ":00");
+  const [endAt, setEndAt] = useState(() => editing?.ngaykt.slice(0,19) || new Date(Date.parse(startAt + "Z") + 30 * 86400000).toISOString().slice(0, 19));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -141,7 +148,7 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
     if (scope !== "items" && (!Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100 || !/^\d+(?:\.\d{1,2})?$/.test(rate))) {
       setError("Tỷ lệ giảm phải từ 0 đến 100%, tối đa 2 chữ số thập phân."); return;
     }
-    if (!startAt || !endAt || Date.parse(endAt + "Z") <= Date.parse(startAt + "Z")) {
+    if (!(Date.parse(endAt + "Z") > Date.parse(startAt + "Z"))) {
       setError("Thời gian kết thúc phải sau thời gian bắt đầu."); return;
     }
     setSaving(true); setError("");
@@ -225,8 +232,8 @@ function PromotionForm({ code, editing, onClose, onSaved }: { code: string; edit
       </fieldset> : [maximum, limit, budget, accountLimit, quantity].some(value => Number(value) > 0) && <p className="supplier-filter" role="status">
         Khi lưu với phạm vi này, chương trình sẽ bỏ các hạn mức riêng của Shop.
       </p>}
-      <label>Thời gian bắt đầu (giờ Việt Nam) *<input type="datetime-local" step="1" value={startAt} onChange={event => setStartAt(event.target.value)} required/></label>
-      <label>Thời gian kết thúc (giờ Việt Nam) *<input type="datetime-local" step="1" value={endAt} onChange={event => setEndAt(event.target.value)} required/></label>
+      <PromotionDateTime label="bắt đầu" value={startAt} onChange={setStartAt}/>
+      <PromotionDateTime label="kết thúc" value={endAt} onChange={setEndAt}/>
       </>}
       {scope === "items" && Number(maximum) > 0 && <p className="supplier-filter">Giá từng món dưới đây tính trước khi áp dụng giới hạn {Number(maximum).toLocaleString("vi-VN")} đ cho cả đơn.</p>}
       {automatic && <p className="supplier-filter">
@@ -269,7 +276,7 @@ function RenamePromotion({ promotion, onClose, onSaved }: { promotion: Promotion
     <form className="business-form" onSubmit={submit}>
       <label>Tên chương trình *<input value={name} onChange={event => setName(event.target.value)} maxLength={100} required autoFocus/></label>
       <label>Mức giảm<input value={promotion.scope === "items" ? "Theo từng mặt hàng" : formatRate(promotion.tylegiam)} readOnly/></label>
-      <label>Thời gian áp dụng<input value={formatDateTime(promotion.ngaybd) + " – " + formatDateTime(promotion.ngaykt)} readOnly/></label>
+      <label>Thời gian áp dụng<input value={formatVietnamDateTime(promotion.ngaybd) + " – " + formatVietnamDateTime(promotion.ngaykt)} readOnly/></label>
       <p className="muted">Chỉ đổi tên. Tỷ lệ giảm và thời hạn áp dụng không thay đổi.</p>
       {error && <div className="business-error"><AlertCircle size={15}/>{error}</div>}
       <div className="modal-actions">
@@ -289,8 +296,8 @@ function PromotionDetail({ promotion, canManage, error, onClose, onRename, onEdi
     ["Phạm vi", promotionScope(promotion)],
     ["Đơn tối thiểu", promotion.minimum_subtotal ? promotion.minimum_subtotal.toLocaleString("vi-VN") + " đ" : "Không giới hạn"],
     ["Mức giảm", promotion.scope === "items" ? "Theo từng mặt hàng" : formatRate(promotion.tylegiam)],
-    ["Bắt đầu", formatDateTime(promotion.ngaybd)],
-    ["Kết thúc", formatDateTime(promotion.ngaykt)],
+    ["Bắt đầu", formatVietnamDateTime(promotion.ngaybd)],
+    ["Kết thúc", formatVietnamDateTime(promotion.ngaykt)],
     ["Trạng thái", promotion.trangthai],
   ];
   if (audience(promotion).length) fields.push(["Hạng hội viên", audience(promotion).map(n=>tiers[n]).join(", ")]);
@@ -480,7 +487,7 @@ export function PromotionsPage() {
                 <td>{promotionScope(item)}</td>
                 <td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}
                   {!!item.max_discount && <small className="voucher-code">Tối đa {item.max_discount.toLocaleString("vi-VN")} đ/đơn</small>}</td>
-                <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
+                <td>{formatVietnamDateTime(item.ngaybd)}</td><td>{formatVietnamDateTime(item.ngaykt)}</td>
                 <td><span className={"supplier-status " + statusClass(item)}>{item.trangthai}</span></td>
               </tr>)}
           </tbody>

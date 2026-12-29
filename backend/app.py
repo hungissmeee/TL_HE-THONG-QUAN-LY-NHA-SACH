@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from backend.session_store import SessionStore
+from backend.online_time import as_utc
 from backend.operational_logging import configure_file_log
 from backend.settings import Settings
 from backend.http_utils import secure_cookie_for_request
@@ -424,6 +425,19 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     @app.get("/api/v1/auth/me", tags=["authentication"])
     def me(context: AuthenticatedContext = Depends(get_authenticated_context)):
         return {"authenticated": True, "user": context.principal["user"], "permissions": context.principal["permissions"], "csrf_cookie_name": app.state.settings.csrf_cookie_name}
+
+    @app.get("/api/v1/system/time", tags=["system"])
+    def system_time(request: Request, response: Response):
+        session_id = request.cookies.get(app.state.settings.session_cookie_name)
+        try:
+            now = app.state.session_store.sql_time_for_session(session_id) if session_id else None
+        except Exception as exc:
+            logger.exception("Không thể đọc giờ hệ thống")
+            raise HTTPException(status_code=503, detail="Không thể đồng bộ giờ hệ thống.") from exc
+        if now is None:
+            raise HTTPException(status_code=401, detail="Phiên đăng nhập đã hết hạn.")
+        response.headers["Cache-Control"] = "no-store"
+        return {"server_time": as_utc(now)}
 
     @app.post("/api/v1/auth/change-password", tags=["authentication"])
     def change_password(payload: ChangePasswordRequest, context: AuthenticatedContext = Depends(get_authenticated_context)):

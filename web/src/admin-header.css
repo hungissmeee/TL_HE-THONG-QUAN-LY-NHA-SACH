@@ -32,6 +32,25 @@
   .admin-strip b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
   .admin-strip span span { margin-left: 4px; padding-left: 10px; border-left: 1px solid #ffffff60; }
   .admin-strip svg { flex: none; }
+  .system-clock {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .system-clock span { font-weight: 700; }
+  @media (min-width: 960px) {
+    .admin-strip { display: grid; grid-template-columns: 1fr auto 1fr; }
+    .admin-strip > span { justify-content: flex-end; }
+  }
+  @media (max-width: 850px) {
+    .admin-strip > span span { display: none; }
+  }
+  @media (max-width: 640px) {
+    .admin-strip strong { display: none; }
+    .system-clock { gap: 5px; }
+  }
   .admin-masthead {
     display: grid;
     align-items: center;
@@ -139,7 +158,6 @@
     .nav-search > input[type="search"]:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
   }
   @media (max-width: 560px) {
-    .admin-strip span span { display: none; }
     .admin-strip { padding: 0 12px; }
     .admin-header .shop-brand { gap: 6px; }
     .admin-header .shop-brand b { font-size: 13px; letter-spacing: 0; }

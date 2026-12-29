@@ -1,3 +1,4 @@
+import { formatVietnamDateTime } from "./vietnamDates";
 import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
 import { QuantityInput } from "./QuantityInput";
 import { useEffect, useMemo, useState } from "react";
@@ -97,11 +98,7 @@ function money(value: number | string): string {
   return Number(value || 0).toLocaleString("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function dateTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString("vi-VN", {
-    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
-  });
+  return value ? formatVietnamDateTime(value, false) : "—";
 }
 function Modal({ title, children, onClose, wide = false }: {
   title: string; children: React.ReactNode; onClose: () => void; wide?: boolean;

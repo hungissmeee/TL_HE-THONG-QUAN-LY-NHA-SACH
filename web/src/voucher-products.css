@@ -40,7 +40,7 @@
 @media (min-width: 681px) {
   .business-modal:has(.voucher-limits, .voucher-overview) { width: min(880px, 96vw); }
   .business-form:has(.voucher-limits) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .business-form:has(.voucher-limits) > :is(fieldset, p, div),
+  .business-form:has(.voucher-limits) > :is(.voucher-limits, p, div),
   .business-form:has(.voucher-limits) > label:nth-child(5):has(small) { grid-column: 1 / -1; }
   .voucher-overview .detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -48,6 +48,22 @@
   .voucher-limits { grid-template-columns: minmax(0, 1fr); }
 }
 .business-form label.voucher-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.promotion-datetime {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+.promotion-datetime legend { padding: 0 0 6px; }
+.promotion-datetime input, .time-input { min-width: 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 370px) {
+  .promotion-datetime { grid-template-columns: minmax(0, 1fr); }
+}
 .business-form .voucher-option input[type=checkbox] { width: 16px; height: 16px; min-height: 16px; accent-color: var(--lv-red); }
 
 .promotion-tiers { grid-column:1/-1; display:grid; gap:8px; min-width:0; padding-bottom:10px; border-bottom:1px solid var(--border) }
