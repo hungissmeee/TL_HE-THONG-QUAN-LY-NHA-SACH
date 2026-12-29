@@ -2644,6 +2644,26 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                     c.execute(invalid, code)
                 db.rollback()
 
+    def test_stock_issue_same_datetime_tick_blocks_detail_edits(self):
+        # SQL Server stores .003 as .0033333 in DATETIME, but the stock view uses DATETIME2(3).
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('PX-TICK',N'Sách',N'Cuốn',200000,6,0,50000);
+            """)
+            create = """EXEC dbo.sp_TaoPhieuXuat ?,'TANG',NULL,NULL,
+                N'[{"product_code":"PX-TICK","quantity":1}]'"""
+            first = c.execute(create, str(uuid.uuid4())).fetchval()
+            second = c.execute(create, str(uuid.uuid4())).fetchval()
+            c.execute("""UPDATE dbo.PHIEU_XUAT SET NGAYXUAT='2026-01-01T08:00:00.003'
+                         WHERE MAPXK IN (?,?)""", first, second)
+            self.assertEqual(c.execute("EXEC dbo.sp_ChiTietPhieuXuat ?", first).fetchone()[-1], 1)
+            with self.assertRaisesRegex(pyodbc.Error, "51841"):
+                c.execute("""EXEC dbo.sp_SuaPhieuXuat ?,1,'TANG',NULL,NULL,
+                    N'[{"product_code":"PX-TICK","quantity":2}]'""", first)
+            db.rollback()
+
     def test_stock_issue_checks_stock_and_history_of_new_product(self):
         # The original line is untouched. Only the item being added has a later
         # movement or a reservation, neither visible when the old issue opens.

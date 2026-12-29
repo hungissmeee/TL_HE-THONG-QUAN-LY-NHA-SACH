@@ -5322,7 +5322,8 @@ CREATE OR ALTER FUNCTION dbo.fn_BienDongSauXuat(@Ma VARCHAR(20), @Ngay DATETIME)
 RETURNS TABLE
 AS RETURN (
     SELECT MASP FROM dbo.vw_BienDongKho
-    WHERE NGAY>=@Ngay AND (SL_NHAP>0 OR SL_XUAT>0)
+    -- So sánh cùng độ chính xác với NGAY trong vw_BienDongKho, kể cả mốc .003 giây.
+    WHERE NGAY>=CONVERT(DATETIME2(3),@Ngay) AND (SL_NHAP>0 OR SL_XUAT>0)
       AND NOT (LOAI_CHUNG_TU=N'Phiếu xuất' AND CHUNG_TU=@Ma)
 );
 GO
