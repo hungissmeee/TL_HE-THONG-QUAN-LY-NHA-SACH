@@ -1,4 +1,4 @@
-import { DocumentDateFields, useDocumentList } from "./DocumentFilters";
+import { compare, DocumentDateFields, SortHead, useDocumentList } from "./DocumentFilters";
 import { joinReceipt, useSharedReceipt } from "./ImportSharing";
 import { ChooseDraft, DraftStatus, type Choice } from "./PairedDraft";
 import { ImportRecovery, startReceipt, useReceiptDraft, type Receipt } from "./ImportRecovery";
@@ -27,8 +27,6 @@ function detailAttributes(item:Pick<DetailLine,"isbn"|"publication_year"|"publis
 
 function money(value:number|string|null|undefined){return Number(value||0).toLocaleString("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});}
 function dateOnly(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString("vi-VN");}
-function compare(a:unknown,b:unknown){if(a==null||a==="")return b==null||b===""?0:1;if(b==null||b==="")return -1;const x=String(a),y=String(b);if(/^-?\d+(?:\.\d+)?$/.test(x)&&/^-?\d+(?:\.\d+)?$/.test(y))return Number(x)-Number(y);return new Intl.Collator("vi",{numeric:true,sensitivity:"base"}).compare(x,y);}
-function SortHead({label,active,direction,onClick}:{label:string;active:boolean;direction:Direction;onClick:()=>void}){return <button type="button" className="table-sort-button" onClick={onClick}>{label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span></button>;}
 function Modal({title,children,onClose,wide=false,pos=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean;pos?:boolean}){if(pos)return <section className="pos-page-shell import-pos-page" aria-label={title}><div className="pos-page-header"><div><h2>{title}</h2><p>Chọn hàng nhập kho và kiểm tra thông tin chứng từ</p></div><button type="button" className="secondary-button" onClick={onClose}><ArrowLeft size={16}/> Quay lại</button></div><div className="pos-page-content">{children}</div></section>;return <ModalBackdrop onDismiss={onClose}><section className={"business-modal "+(wide?"business-modal-wide ":"")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Đóng"><X size={18}/></button></header>{children}</section></ModalBackdrop>;}
 function ErrorText({message}:{message:string}){return message?<div className="business-error" role="alert"><AlertCircle size={15}/>{message}</div>:null;}
 
@@ -143,7 +141,7 @@ function ImportEditor({lookups,initial,onClose,onSaved,canEditDetails,receipt,us
  }
  return <Modal title={initial?"Chỉnh sửa phiếu nhập "+initial.header.mapn:"Lập phiếu nhập"} onClose={leave} wide pos>
   {receipt&&!receipt.handle&&<div className="inline-notice">Bản nháp sẽ được lưu trên trình duyệt này khi đóng phiếu.</div>}
-  {shared.draft&&!shared.expired&&<DraftStatus receipt draft={shared.draft} connected={shared.connected}
+  {shared.draft&&!shared.expired&&<DraftStatus documentName="Phiếu nhập" draft={shared.draft} connected={shared.connected}
     busy={saving||shared.busy} allow={()=>void shared.change("allow")} disconnect={()=>void shared.change("disconnect")}/>}
   {shared.error&&<ErrorText message={shared.error}/>}
   {draft.warning&&<ErrorText message={draft.warning}/>}
@@ -238,7 +236,7 @@ export function ImportsPage({username}:{username:string}){
     <button className="secondary-button action-button" disabled={busy} onClick={()=>void openCreate(true)}><Link2 size={16}/>Ghép thiết bị</button>
     <button className="secondary-button action-button" disabled={busy} onClick={()=>setRecovering(true)}><FileClock size={16}/>Bản nháp</button>
   </>}<button className="secondary-button action-button" onClick={refresh}><RefreshCw size={15}/>Làm mới</button></div></div>
-  {!!choices.length&&<ChooseDraft receipt choices={choices} busy={busy} close={()=>setChoices([])}
+  {!!choices.length&&<ChooseDraft documentName="Phiếu nhập" choices={choices} busy={busy} close={()=>setChoices([])}
     join={id=>void openCreate(true,id)}/>}
   {error&&canCreate&&scanOnly&&<JoinScanner scope="imports" label="Chỉ quét mã"/>}
   {recovering&&<ImportRecovery username={username} close={()=>setRecovering(false)} resume={result=>{

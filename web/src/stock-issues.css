@@ -1,17 +1,21 @@
-.issue-search {flex-wrap:wrap}
+.issue-search {flex-wrap:wrap;align-items:end}
+.issue-search>label {flex:1 1 120px;min-width:0}
+.issue-search>label:first-of-type {flex-basis:145px}
+.issue-search>label :is(input,select) {width:100%;min-width:0}
+.issue-search>label input[type=date] {padding-inline:6px}
+.issue-search>.search-input-wrap {align-self:end}
 .issue-search label {display:grid;gap:5px;font-size:13px}
 .issue-search input, .issue-search select, .stock-issue textarea,.issue-dialog textarea {
   border:1px solid var(--border);border-radius:7px;padding:9px 10px;background:var(--surface);color:var(--text);font:inherit
 }
-.issue-search .search-input-wrap {min-width:min(260px,100%);flex:1}
+.issue-search .search-input-wrap {min-width:min(200px,100%);flex:2 1 200px}
 .stock-issue .pos-fields,.issue-cancel label {display:grid;gap:14px}
 .stock-issue textarea,.issue-dialog textarea {width:100%;resize:vertical;box-sizing:border-box}
 .stock-issue small,.issue-dialog small {display:block;font-size:13px;line-height:1.5;color:var(--muted)}
-.issue-line,.issue-detail-line {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(100px,auto) auto;
+.issue-line {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(100px,auto) auto;
   gap:14px;align-items:center;border-top:1px solid var(--border);padding:14px 4px;overflow-wrap:anywhere}
 .issue-line>strong {text-align:right}
-.issue-total,.issue-detail-line {grid-template-columns:1fr auto}
-.issue-total {display:grid;gap:10px;padding:14px;background:#f0f8f5;border-radius:8px;color:#165847;margin:10px 0 15px}
+.issue-total {display:grid;grid-template-columns:1fr auto;gap:10px;padding:14px;background:#f0f8f5;border-radius:8px;color:#165847;margin:10px 0 15px}
 .issue-total b {text-align:right}
 .issue-dialog {width:min(640px,94vw);border:0;border-radius:14px;max-height:90dvh;overflow:auto;padding:22px;color:var(--text);
   background:var(--surface);box-shadow:0 16px 54px #13382b26;overflow-wrap:anywhere}
@@ -31,5 +35,76 @@
   .issue-line {font-size:13px}
 }
 
-.stock-issue .pos-fields>.primary-button {display:flex;align-items:center;justify-content:center;gap:8px}
 .stock-issue .pos-fields textarea {font-weight:400}
+.stock-issue .pos-page-content>.invoice-sharing {margin-bottom:14px}
+.stock-issue .pos-actions .primary-button {display:flex;align-items:center;justify-content:center;gap:6px}
+.issue-mobile-unit {display:none}
+
+.issue-list {min-width:860px}
+.issue-list :is(td,th) {padding-inline:8px}
+.issue-list td:is(:nth-child(3),:nth-child(4),:nth-child(5)) {white-space:normal;overflow-wrap:anywhere}
+@media screen and (min-width:900px) {
+  .business-page .issue-search {
+    display:grid;gap:7px;
+    grid-template-columns:minmax(0,1fr) 142px 106px repeat(2,130px) auto auto
+  }
+  .issue-search .search-input-wrap {min-width:0}
+  .issue-search>button {padding-inline:8px}
+}
+@media screen and (min-width:900px) and (max-width:1350px){
+  .business-page .issue-search {grid-template-columns:minmax(150px,1.4fr) minmax(110px,1fr) repeat(2,minmax(130px,1fr)) auto auto}
+  .issue-search .search-input-wrap {grid-column:1/-1}
+}
+@media screen and (min-width:621px) and (max-width:899px) {
+  .business-page form.issue-search {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .issue-search .search-input-wrap {grid-column:1/-1}
+  .issue-search>button {grid-column:span 2}
+}
+.issue-details {width:min(1020px,95vw)}
+.issue-details .detail-content {padding:12px 0 0;overflow:visible;max-height:none}
+.issue-details .detail-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+.issue-details .table-scroll {max-height:42vh}
+.issue-detail-table {min-width:760px}
+.issue-detail-table td:nth-child(2) {min-width:215px;white-space:normal}
+.issue-detail-table td:nth-child(n+4),.issue-detail-table th:nth-child(n+4) {text-align:right}
+.issue-details .modal-actions button {display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.stock-issue .pos-checkout-panel small {margin:8px 0}
+.stock-issue .issue-line .catalog-cart-product {margin-bottom:6px}
+@media screen and (max-width:720px){
+  .issue-details .detail-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .issue-details .modal-actions button {flex:1 1 130px;margin:0}
+  .issue-dialog .modal-header {padding:0 0 8px}
+  .issue-total {grid-template-columns:minmax(0,1fr) auto}
+  .issue-detail-table .issue-mobile-unit {display:inline}
+  .issue-details .issue-detail-table,.issue-detail-table tbody {display:block;min-width:0;width:100%}
+  .issue-detail-table thead {display:none}
+  .issue-detail-table tr {
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 8px;
+    padding:10px 4px;border-bottom:1px solid var(--border)
+  }
+  .issue-details .issue-detail-table tr td {
+    display:block;white-space:normal;min-width:0;height:auto;overflow-wrap:anywhere;
+    padding:0;border:0!important;font-size:13px
+  }
+  .issue-detail-table td:first-child,.issue-detail-table td:nth-child(2) {grid-column:1/-1}
+  .issue-detail-table td:first-child {color:var(--muted);font-size:12px}
+  .issue-details .issue-detail-table tr td:nth-child(3) {display:none}
+  .issue-detail-table tr td:nth-child(4) {text-align:left}
+  .issue-detail-table td[data-label]::before {content:attr(data-label);display:block;color:var(--muted);font-size:12px}
+  .issue-detail-table td:last-child {font-weight:650}
+  .issue-detail-table td:last-child::before {font-weight:400}
+}
+@media print {
+  body:has(> .issue-details) > :not(.issue-details),
+  .issue-details .modal-header button,.issue-details .modal-actions,.issue-details .inline-notice,
+  .issue-details .issue-cancel,.issue-details img {display:none!important}
+  .issue-details,.issue-details * {visibility:visible!important}
+  .issue-details::backdrop {background:transparent}
+  body > .issue-details,.issue-details .detail-content,.issue-details .table-scroll {
+    display:block;position:static;width:100%;max-width:none;height:auto;max-height:none;
+    overflow:visible;margin:0;padding:0;box-shadow:none;border:0
+  }
+  .issue-details .issue-detail-table {min-width:0;width:100%}
+  .issue-details .issue-detail-table :is(td,th) {min-width:0;white-space:normal;padding:6px;font-size:10pt}
+  .issue-details tr,.issue-details .issue-total {break-inside:avoid}
+}

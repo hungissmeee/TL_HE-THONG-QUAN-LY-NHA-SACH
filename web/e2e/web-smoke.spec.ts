@@ -4851,10 +4851,113 @@ test("counter enrollment accepts an email without a phone number",async({page})=
   await expect(pos.getByText("Nguyễn An · Đồng")).toBeVisible();
 });
 
+test("stock issues restore a draft and require a reason only for other issues",async({page})=>{
+  await mockManagerSession(page);
+  const lookups={employee:{manv:"NV01",tennv:"Hà"},suppliers:[{code:"N1",name:"Nhà sách"}],
+    products:[{masp:"SP01",tensp:"Sách",stock:2,dvt:"Cuốn",price:20000,vat:8}]};
+  await page.route("**/api/v1/issue-drafts",route=>route.request().method()==="GET"
+    ?route.fulfill({json:{items:[]}}):route.fulfill({status:503}));
+  await page.route("**/api/v1/scan-links/stock_issues/start",route=>route.fulfill({status:503}));
+  await page.route("**/api/v1/stock-issues?*",route=>route.fulfill({json:{items:[],permissions:{can_create:true,can_cancel:false}}}));
+  await page.route("**/api/v1/stock-issues/lookups",route=>route.fulfill({json:lookups}));
+  await page.route("**/api/v1/stock-issues",route=>route.fulfill({json:{code:"PX01"}}));
+  await page.route("**/api/v1/stock-issues/PX01",route=>route.fulfill({json:{code:"PX01",kind:"TANG",
+    issued_at:"2026-01-02T03:04:00",employee_name:"Hà",reason:null,items:[],quantity:1,value:20000}}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Phiếu xuất",exact:true}).click();
+  await page.getByRole("button",{name:"Tạo phiếu xuất"}).click();
+  const form=page.locator(".stock-issue"),review=form.getByRole("button",{name:"Kiểm tra phiếu"});
+  const reason=form.getByLabel("Lý do xuất"),kind=form.getByLabel("Loại xuất");
+  await expect(form.getByLabel("Nhân viên lập")).toHaveValue("Hà (NV01)");
+  await form.getByLabel("Tìm sản phẩm").fill("SP01");
+  await form.getByLabel("Tìm sản phẩm").press("Enter");
+  for(const value of ["HUY","NOI_BO","TANG"]){
+    await kind.selectOption(value);
+    await expect(review).toBeEnabled();
+    await expect(reason).not.toHaveAttribute("required");
+  }
+  await kind.selectOption("TRA_NCC");
+  await expect(review).toBeDisabled();
+  await form.getByRole("combobox",{name:"Nhà cung cấp",exact:true}).fill("N1");
+  await form.getByRole("option",{name:/Nhà sách/}).click();
+  await expect(review).toBeEnabled();
+  await kind.selectOption("KHAC");
+  await expect(reason).toHaveAttribute("required");
+  await reason.fill("  ");
+  await expect(review).toBeDisabled();
+  await reason.fill("Trưng bày");
+  await expect(review).toBeEnabled();
+  await form.getByRole("button",{name:"Lưu nháp và đóng"}).click();
+  await page.getByRole("button",{name:"Bản nháp",exact:true}).click();
+  await page.getByRole("button",{name:"Mở lại"}).click();
+  await expect(kind).toHaveValue("KHAC");
+  await expect(reason).toHaveValue("Trưng bày");
+  await kind.selectOption("TANG");
+  await reason.fill("");
+  await review.click();
+  const sent=page.waitForRequest(r=>r.method()==="POST"&&r.url().endsWith("/stock-issues"));
+  await page.getByRole("button",{name:"Xác nhận xuất"}).click();
+  expect((await sent).postDataJSON()).toMatchObject({kind:"TANG",supplier_code:null,reason:null,items:[{product_code:"SP01",quantity:1}]});
+});
+
+test("stock issues filter, sort, print and edit with the original quantity and cost",async({page})=>{
+  await mockManagerSession(page);
+  const row={code:"PX02",employee_name:"Hà",employee_code:"NV01",issued_at:"2026-01-02T03:04:00",
+    kind:"TANG",quantity:2,value:"40000",version:2,cancelled_at:null,reason:null};
+  let locked=false;
+  await page.route("**/api/v1/stock-issues?*",route=>route.fulfill({json:{
+    items:[row,{...row,code:"PX01",kind:"HUY",value:"9000"}],permissions:{can_create:true,can_cancel:true}}}));
+  await page.route("**/api/v1/stock-issues/PX02",route=>route.fulfill({json:route.request().method()==="PUT"
+    ?{code:"PX02",updated:true}:{...row,items:[{product_code:"SP01",name:"Sách",unit:"Cuốn",quantity:2,cost:20000}],
+      permissions:{can_edit_header:true,can_edit_details:!locked,has_later_stock_movement:locked,can_cancel:true}}}));
+  await page.route("**/api/v1/stock-issues/lookups",route=>route.fulfill({json:{suppliers:[],products:[]}}));
+  await page.route("**/api/v1/scan-links/stock_issues/start",route=>route.fulfill({status:503}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Phiếu xuất",exact:true}).click();
+  await page.getByLabel("Lọc nhanh").selectOption("today");
+  await page.getByLabel("Loại xuất").selectOption("TANG");
+  await expect(page.locator(".table-footer")).toContainText("Tổng số phiếu xuất: 1");
+  await page.getByRole("button",{name:"Xóa lọc"}).click();
+  await expect(page.locator(".table-footer")).toContainText("Tổng số phiếu xuất: 2");
+  await page.getByRole("button",{name:/Giá vốn/}).click();
+  await expect(page.locator(".issue-list tbody tr").first()).toContainText("PX01");
+  await page.getByRole("button",{name:"PX02"}).click();
+  const modal=page.locator(".issue-details");
+  await page.evaluate(()=>{window.print=()=>{document.title="Đang in";};});
+  await modal.getByRole("button",{name:"In",exact:true}).click();
+  await expect(page).toHaveTitle("Đang in");
+  await page.emulateMedia({media:"print"});
+  await expect(modal.getByText("SP01")).toBeVisible();
+  await expect(modal.getByRole("button",{name:"Chỉnh sửa"})).toHaveCount(0);
+  await page.emulateMedia({media:"screen"});
+  await modal.getByRole("button",{name:"Chỉnh sửa"}).click();
+  const form=page.locator(".stock-issue");
+  await expect(form.getByLabel("Tăng số lượng xuất SP01")).toBeDisabled();
+  await form.getByLabel("Giảm số lượng xuất SP01").click();
+  await expect(form.locator(".pos-import-total")).toContainText("20.000 đ");
+  await form.getByRole("button",{name:"Kiểm tra thay đổi"}).click();
+  const sent=page.waitForRequest(r=>r.method()==="PUT"&&r.url().endsWith("/stock-issues/PX02"));
+  locked=true;
+  await page.getByRole("button",{name:"Lưu thay đổi"}).click();
+  expect((await sent).postDataJSON()).toEqual({kind:"TANG",version:2,reason:null,supplier_code:null,
+    items:[{product_code:"SP01",quantity:1}]});
+  await modal.getByRole("button",{name:"Chỉnh sửa"}).click();
+  await expect(form.getByLabel("Số lượng xuất SP01",{exact:true})).toBeDisabled();
+  await form.getByLabel("Loại xuất").selectOption("KHAC");
+  await expect(form.getByRole("button",{name:"Kiểm tra thay đổi"})).toBeDisabled();
+  await form.getByLabel("Lý do xuất").fill("Hàng mẫu");
+  await form.getByRole("button",{name:"Kiểm tra thay đổi"}).click();
+  const header=page.waitForRequest(r=>r.method()==="PUT"&&r.url().endsWith("/stock-issues/PX02"));
+  await page.getByRole("button",{name:"Lưu thay đổi"}).click();
+  expect((await header).postDataJSON()).toEqual({kind:"KHAC",version:2,reason:"Hàng mẫu",supplier_code:null});
+});
+
 test("stock issues confirm quantities, require a supplier and record cancellation",async({page})=>{
   await mockManagerSession(page);
+  await page.route("**/api/v1/issue-drafts",route=>route.fulfill({status:503}));
+  await page.route("**/api/v1/scan-links/stock_issues/start",route=>route.fulfill({status:503}));
   const issue={code:"PX01",employee_name:"Quản lý",issued_at:"2026-08-01T11:15:00",reason:"Bìa rách",
-    kind:"HUY",quantity:2,value:40000,cancelled_at:null as string|null,
+    kind:"HUY",quantity:2,value:40000,version:3,cancelled_at:null as string|null,
     items:[{product_code:"SP01",name:"Sách Văn học",unit:"Cuốn",quantity:2,cost:20000}]};
   const writes:unknown[]=[];
   await page.route("**/api/v1/stock-issues**",route=>{
@@ -4897,7 +5000,7 @@ test("stock issues confirm quantities, require a supplier and record cancellatio
   await dialog.getByLabel("Lý do hủy phiếu").fill("Ghi nhầm");
   await dialog.getByRole("button",{name:"Hủy và hoàn kho"}).click();
   await expect(page.getByText("Đã hủy",{exact:true})).toBeVisible();
-  expect(writes[1]).toEqual({reason:"Ghi nhầm"});
+  expect(writes[1]).toEqual({reason:"Ghi nhầm",version:3});
 });
 
 const member = {
@@ -5080,11 +5183,11 @@ test("report presets span every calendar bucket and keep a metric chosen from th
 test.describe("document date filters", () => {
   test.use({ timezoneId: "America/Los_Angeles" });
 
-  for (const key of ["invoices", "returns", "imports"]) {
+  for (const key of ["invoices", "returns", "imports", "stock-issues"]) {
     test(key + " follows Vietnam midnight and keeps custom dates", async ({ page }) => {
       await mockManagerSession(page);
       await page.clock.setFixedTime(new Date("2026-12-31T16:59:00Z"));
-      await page.addInitScript(key => localStorage.setItem("bookhub.activePage", key), key);
+      await page.addInitScript(key => localStorage.setItem("bookhub.activePage", key), key==="stock-issues"?"stock_issues":key);
       const requests: string[] = [];
       await page.route("**/api/v1/imports/lookups", route => route.fulfill({json:{products:[],suppliers:[]}}));
       await page.route(url => url.pathname === "/api/v1/" + key, route => {

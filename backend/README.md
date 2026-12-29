@@ -265,11 +265,19 @@ Máy chủ giữ tối đa 20 bản nháp mỗi tài khoản trong 24 giờ kể
 
 Xem [thao tác quét mã](../web/README.md#quét-mã-khi-nhập-kho). Các phiên quét và bản nháp phiếu nhập nằm trong bộ nhớ của một tiến trình API, cùng giới hạn triển khai như hóa đơn. Dùng HTTPS khi mở camera trên điện thoại. Ảnh camera được giải mã tại thiết bị.
 
-- `/api/v1/scan-links/{scope}` tách phiên quét `imports` và `products`. Máy nhận mở phiên cho phiếu nhập hoặc một ô Mã vạch hay ISBN. Máy quét phải đăng nhập cùng tài khoản ở phiên khác, có quyền tương ứng và chọn đúng phiên nếu có nhiều máy đang chờ. Các thao tác ghi dùng CSRF. Kết nối SSE chuyển mã đến biểu mẫu đang mở. Máy nhận xác nhận từng lượt quét. Nếu không nhận được xác nhận, kiểm tra biểu mẫu trước khi quét lại.
+- `/api/v1/scan-links/{scope}` tách phiên quét `imports`, `stock_issues` và `products`. Máy nhận mở phiên cho phiếu nhập, phiếu xuất hoặc một ô Mã vạch hay ISBN. Máy quét phải đăng nhập cùng tài khoản ở phiên khác, có quyền tương ứng và chọn đúng phiên nếu có nhiều máy đang chờ. Các thao tác ghi dùng CSRF. Kết nối SSE chuyển mã đến biểu mẫu đang mở. Máy nhận xác nhận từng lượt quét. Nếu không nhận được xác nhận, kiểm tra biểu mẫu trước khi quét lại.
 - `POST /api/v1/import-drafts` tạo phiên lập phiếu mới. Máy thứ hai đăng nhập riêng bằng cùng tài khoản có quyền lập phiếu rồi gọi `POST /api/v1/import-drafts/join`. Mỗi máy nhận một mã truy cập riêng. Kết nối SSE tại `/{handle}/events` báo phiên bản mới để cả hai máy tải lại phiếu. Chạy một tiến trình API với `BOOKSTORE_API_WORKERS=1`.
 - `/{handle}/change` cộng dồn lượt quét và kiểm tra giá trị cũ của trường đang sửa. Nếu có xung đột, máy chủ trả về HTTP 409. Khi một máy thoát, máy còn lại có thể tiếp tục nhập. Giỏ có hàng được chuyển thành nháp khi máy cuối cùng rời phiên hoặc sau 30 phút không chỉnh sửa. Khi mất kết nối, chỉ dữ liệu đã đồng bộ có thể khôi phục.
 - **Mở lại** nạp lại danh mục và nhà cung cấp, giữ đơn giá nhập và VAT đã điền. Chỉ một máy nhận được quyền mở lại. Nháp hết hạn sau 24 giờ, tối đa 20 nháp mỗi tài khoản. Nếu không tạo được phiên nháp lúc mở phiếu, trình duyệt có thể lưu nháp cục bộ khi đóng phiếu. Nháp cục bộ mất khi đăng xuất hoặc hết phiên đăng nhập.
 - `POST /api/v1/import-drafts/{handle}/save` gọi lại nghiệp vụ lập phiếu hiện có. Gửi lại sau khi lưu thành công trong cùng phiên sẽ trả về mã phiếu đã tạo. Nếu mất kết nối khi lập phiếu, kiểm tra danh sách phiếu trước khi tạo lại. Sửa chứng từ đã ghi kho vẫn dùng các API sửa phiếu hiện có.
+
+## Phiếu xuất kho
+
+Với CSDL đã có phiếu xuất, chạy [BookHub-PhieuXuat.sql](../BookHub-PhieuXuat.sql) trước khi cập nhật API và Admin.
+
+- `POST /api/v1/stock-issues` và `PUT /api/v1/stock-issues/{code}` chỉ yêu cầu `reason` khi `kind=KHAC`. Chỉ loại `TRA_NCC` cần và được gửi mã nhà cung cấp. Khi hủy phiếu, lý do hủy luôn bắt buộc.
+- Mở chi tiết để lấy `permissions` và `version`. Gửi phiên bản đang xem khi sửa hoặc hủy để tránh ghi đè thay đổi. Khi sửa, bỏ `items` nếu chỉ cập nhật thông tin chung. Nếu gửi danh sách mặt hàng, gửi toàn bộ chi tiết mới. SQL Server kiểm tra lịch sử của cả mã cũ và mới, tồn khả dụng và cập nhật chênh lệch trong một giao dịch.
+- `/api/v1/issue-drafts` hỗ trợ ghép, đồng bộ, mở lại và bỏ nháp như phiếu nhập. Dùng một tiến trình API. Gửi phiên bản đã kiểm tra đến `/{handle}/save` để ghi kho. Khi sửa chứng từ đã lưu, dùng `/api/v1/scan-links/stock_issues` với `target=issue` để quét từ điện thoại.
 
 ## Khôi phục biểu mẫu sản phẩm
 

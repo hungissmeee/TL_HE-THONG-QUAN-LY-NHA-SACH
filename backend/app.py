@@ -477,6 +477,7 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     from backend.routes.overview import router as overview_router
     from backend.routes.suppliers import router as suppliers_router
     from backend.routes.stock_issues import router as stock_issues_router
+    from backend.routes.issue_drafts import IssueDrafts, router as issue_drafts_router
     from backend.routes.imports import router as imports_router
     from backend.routes.import_drafts import ImportDrafts, router as import_drafts_router
     from backend.routes.invoices import router as invoices_router
@@ -499,6 +500,8 @@ def create_app(settings: Settings | None = None, session_store: SessionStore | N
     app.include_router(suppliers_router)
     app.include_router(imports_router)
     app.include_router(stock_issues_router)
+    app.state.issue_drafts = IssueDrafts()
+    app.include_router(issue_drafts_router)
     app.state.import_drafts = ImportDrafts()
     app.include_router(import_drafts_router)
     app.include_router(invoices_router)

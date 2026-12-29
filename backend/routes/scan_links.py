@@ -13,11 +13,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app import AuthenticatedContext, get_authenticated_context
-from backend.routes import imports, products
+from backend.routes import imports, products, stock_issues
 from backend.routes.common import require_page
 
-Scope = Literal["imports", "products"]
-Target = Literal["receipt", "barcode", "isbn"]
+Scope = Literal["imports", "products", "stock_issues"]
+Target = Literal["receipt", "barcode", "isbn", "issue"]
 router = APIRouter(prefix="/api/v1/scan-links/{scope}", tags=["scanning"])
 CLOSED = "Phiên quét đã đóng. Hãy ghép lại thiết bị."
 
@@ -49,6 +49,8 @@ class Reply(Input):
 def staff(scope: Scope, context: AuthenticatedContext = Depends(get_authenticated_context, scope="function")):
     if scope == "imports":
         imports._require_create(context)
+    elif scope == "stock_issues":
+        stock_issues.authorize(context, "can_create")
     else:
         require_page(context, "products")
         permissions = products._service(context).get_permissions()
@@ -166,7 +168,7 @@ Registry = Annotated[ScanLinks, Depends(registry)]
 
 @router.post("/start")
 async def start(scope: Scope, data: Start, context: Staff, links: Registry):
-    if (scope == "imports") != (data.target == "receipt"):
+    if scope != {"receipt": "imports", "issue": "stock_issues"}.get(data.target, "products"):
         raise HTTPException(422, "Ô nhận mã không hợp lệ.")
     slots = {link.slot for link in links.active(scope, context)}
     if len(slots) >= 5:
@@ -239,7 +241,7 @@ async def reply(scope: Scope, handle: str, data: Reply, context: Staff, links: R
     if handle != link.host or data.id != link.serial or not link.pending or link.pending.done():
         raise HTTPException(409, "Lượt quét đã kết thúc.")
     result = {"text": data.text, "error": data.error}
-    if link.target == "receipt" and not data.error and data.aliases:
+    if link.target in ("receipt", "issue") and not data.error and data.aliases:
         result["aliases"] = data.aliases
     link.pending.set_result(result)
     return {"received": True}

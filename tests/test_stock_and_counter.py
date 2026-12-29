@@ -2,18 +2,19 @@
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
 from backend.app import AuthenticatedContext, create_app, get_authenticated_context
 from backend.permissions import permissions_for
-from scripts.export_counter_upgrade import upgrade_sql
+from scripts.export_counter_upgrade import issue_upgrade_sql, upgrade_sql
 
 
 class CounterAndStockTests(unittest.TestCase):
     def setUp(self):
         app = create_app()
+        self.app = app
         self.client = self.enterContext(TestClient(app))
         self.db = Mock()
         self.c = self.db.get_connection.return_value.cursor.return_value
@@ -30,6 +31,91 @@ class CounterAndStockTests(unittest.TestCase):
     def test_upgrade_matches_install(self):
         self.assertEqual((Path(__file__).resolve().parents[1] / "BookHub-XuatKhoVaHoiVien.sql")
                          .read_text(encoding="utf-8-sig"), upgrade_sql())
+
+        self.assertEqual((Path(__file__).resolve().parents[1] / "BookHub-PhieuXuat.sql")
+                         .read_text(encoding="utf-8-sig"), issue_upgrade_sql())
+
+    def test_reason_required_only_for_other_and_cancellation(self):
+        url = "/api/v1/stock-issues"
+        self.c.fetchone.return_value = ("PX01",)
+        for kind in ("HUY", "TRA_NCC", "NOI_BO", "TANG", "KHAC"):
+            for extra in ({}, {"reason": None}, {"reason": "   "}, {"reason": "  Hỏng "}):
+                data = dict(kind=kind, items=self.issue["items"], **extra)
+                if kind == "TRA_NCC":
+                    data["supplier_code"] = "N1"
+                invalid = kind == "KHAC" and not (extra.get("reason") or "").strip()
+                created = self.client.post(url, json=dict(data, request_id=self.issue["request_id"]))
+                self.assertEqual(created.status_code, 422 if invalid else 201)
+                if not invalid:
+                    self.assertEqual(self.c.execute.call_args.args[3], (extra.get("reason") or "").strip() or None)
+                changed = self.client.put(url+"/PX01", json=dict(data, version=1))
+                self.assertEqual(changed.status_code, 422 if invalid else 200)
+        for body in ({}, {"reason": " "}, {"reason": None}):
+            self.assertEqual(self.client.post(url+"/PX01/cancel", json=body).status_code, 422)
+
+    def test_update_permissions_validation_and_conflict(self):
+        url = "/api/v1/stock-issues/PX01"
+        header = {"kind": "TANG", "version": 1}
+        self.as_role("Kế toán")
+        self.assertEqual(self.client.put(url, json=header).status_code, 403)
+        self.as_role("Nhân viên kho")
+        for extra in ({"version": 0}, {"items": []}, {"items": self.issue["items"]*2}, {"kind": "TRA_NCC"}):
+            self.assertEqual(self.client.put(url, json={**header, **extra}).status_code, 422)
+        self.c.execute.assert_not_called()
+        self.c.fetchone.return_value = ("PX01",)
+        self.assertEqual(self.client.put(url, json=header).status_code, 200)
+        self.assertIn("sp_SuaPhieuXuat", self.c.execute.call_args.args[0])
+        self.assertIsNone(self.c.execute.call_args.args[-1])
+        for code in ("51810", "51840", "51841"):
+            self.c.execute.side_effect = RuntimeError(code)
+            self.assertEqual(self.client.put(url, json=header).status_code, 409)
+
+    def test_shared_issue_recovery_and_single_save(self):
+        url = "/api/v1/issue-drafts"
+        catalog = {"products": [{"masp": "SP01", "tensp": "Sách", "stock": 2}], "suppliers": []}
+        self.enterContext(patch("backend.routes.stock_issues.lookups", return_value=catalog))
+        self.as_role("Kế toán")
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.as_role("Nhân viên kho")
+        result = self.client.post(url).json()
+        handle = result["handle"]
+        desk = url + "/" + handle
+        draft = self.app.state.issue_drafts.handles[handle]
+        draft.listeners[handle] = 1
+        self.enterContext(patch.object(self.app.state.session_store, "is_active", return_value=True))
+        self.staff.session_id = "phone"
+        self.assertEqual(self.client.get(desk).status_code, 404)
+        joined = self.client.post(url+"/join", json={}).json()
+        self.assertTrue(joined["draft"]["paired"])
+        phone = url + "/" + joined["handle"]
+        add = {"action": "add", "code": "SP01"}
+        self.assertEqual(self.client.post(phone+"/change", json=add).status_code, 200)
+        self.assertFalse(self.client.post(phone+"/leave").json()["parked"])
+        self.staff.session_id = "id"
+        self.client.post(desk+"/change", json=add)
+        self.assertEqual(self.client.post(desk+"/change", json=add).status_code, 422)
+        stale = {"action": "quantity", "code": "SP01", "expected": 1, "quantity": 0}
+        self.assertEqual(self.client.post(desk+"/change", json=stale).status_code, 409)
+        self.assertTrue(self.client.post(desk+"/leave").json()["parked"])
+        [row] = self.client.get(url).json()["items"]
+        self.assertEqual((row["quantity"], row["product"]), (2, "Sách"))
+        resumed = self.client.post(url+"/"+row["id"]+"/resume").json()
+        path = url + "/" + resumed["handle"]
+        self.assertEqual(resumed["draft"]["contents"]["request_id"], result["draft"]["contents"]["request_id"])
+        header = resumed["draft"]["contents"]["header"]
+        change = {"action": "header", "expected": header, "value": dict(header, kind="KHAC")}
+        self.client.post(path+"/change", json=change)
+        self.assertEqual(self.client.post(path+"/save", json={"version": 0}).status_code, 409)
+        self.assertEqual(self.client.post(path+"/save", json={"version": 1}).status_code, 422)
+        self.assertEqual(self.client.post(path+"/change", json=change).status_code, 409)
+        change.update(expected=change["value"], value=header)
+        version = self.client.post(path+"/change", json=change).json()["version"]
+        self.c.execute.assert_not_called()
+        self.c.fetchone.return_value = ("PX01",)
+        for _ in range(2):
+            self.assertEqual(self.client.post(path+"/save", json={"version": version}).json(), {"code": "PX01"})
+        self.c.execute.assert_called_once()
+        self.assertIsNone(self.c.execute.call_args.args[3])
 
     def test_create_cancel_and_roles(self):
         url = "/api/v1/stock-issues"
@@ -50,7 +136,7 @@ class CounterAndStockTests(unittest.TestCase):
     def test_reject_bad_lines_and_rollback(self):
         url = "/api/v1/stock-issues"
         for fields in ({"kind":"TRA_NCC"},{"supplier_code":"N1"},{"items":self.issue["items"]*2},
-                       {"reason":" "},{"items":[{"product_code":"SP01","quantity":0}]}):
+                       {"kind":"KHAC","reason":" "},{"items":[{"product_code":"SP01","quantity":0}]}):
             self.assertEqual(self.client.post(url,json={**self.issue,**fields}).status_code,422)
         self.c.execute.assert_not_called()
         self.c.execute.side_effect = RuntimeError("51807")

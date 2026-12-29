@@ -1,228 +1,188 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, PackageMinus, Plus, RefreshCw, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { FileClock, Link2, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { compare, DocumentDateFields, SortHead, useDocumentList } from "./DocumentFilters";
+import { issueUrl, IssueRecovery, joinIssue, kinds, localIssue, startIssue, type Session } from "./IssueDraft";
+import { amount, IssueEditor, ProductInfo, productFromLine, type Detail, type Issue } from "./IssueEditor";
 import { ModalDialog } from "./ModalDialog";
-import { ProductPicker, type Product } from "./ProductPicker";
-import { QuantityInput } from "./QuantityInput";
-import { SupplierPicker, type Supplier } from "./SupplierPicker";
+import { ChooseDraft, type Choice } from "./PairedDraft";
+import { JoinScanner } from "./ScanLink";
+import { usePersistentState } from "./usePersistentState";
 import "./stock-issues.css";
 
-const url="/api/v1/stock-issues";
-const kinds={HUY:"Xuất hủy",TRA_NCC:"Trả nhà cung cấp",NOI_BO:"Dùng nội bộ",TANG:"Xuất tặng",KHAC:"Xuất khác"};
-type Kind=keyof typeof kinds;
-type Issue={
-  code:string;kind:Kind;issued_at:string;employee_name:string;employee_code:string;
-  supplier_name:string|null;reason:string;quantity:number;value:string|number;
-  cancelled_at:string|null;cancel_reason:string|null;cancelled_by:string|null;
-};
-type Result={items:Issue[];permissions:{can_create:boolean;can_cancel:boolean}};
-type Detail=Issue & {items:{product_code:string;name:string;quantity:number;unit:string;cost:string|number}[]};
-type Lookups={products:Product[];suppliers:Supplier[]};
-type Line={product:Product;quantity:number};
-const amount=(value:number|string)=>Number(value).toLocaleString("vi-VN",{maximumFractionDigits:2})+" đ";
+type Result = {items:Issue[];permissions:{can_create:boolean;can_cancel:boolean}};
 const dateTime=(value:string)=>new Date(value).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"});
-const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh"}).format(new Date());
+const supplier=(data:Issue)=>data.supplier_name?data.supplier_name+" ("+data.supplier_code+")":"—";
+const status=(data:Issue)=>data.cancelled_at?"Đã hủy":"Đã xuất";
 
-function newRequestId(){
-  // Cả máy quầy dùng HTTP trong mạng nội bộ cũng có getRandomValues.
-  const hex=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
-}
-
-function CreateIssue({close,saved}:{close:()=>void;saved:(code:string)=>void}){
-  const [lookups,setLookups]=useState<Lookups>();
-  const [kind,setKind]=useState<Kind>("HUY");
-  const [supplier,setSupplier]=useState<Supplier|string>("");
-  const [reason,setReason]=useState("");
-  const [cart,setCart]=useState<Record<string,Line>>({});
-  const [error,setError]=useState("");
-  const [review,setReview]=useState(false);
-  const [busy,setBusy]=useState(false);
-  const [requestId]=useState(newRequestId);
-  useEffect(()=>{
-    let active=true;
-    apiRequest<Lookups>(url+"/lookups").then(x=>{if(active)setLookups(x)}).catch(e=>{if(active)setError(e.message)});
-    return ()=>{active=false};
-  },[]);
-  const lines=Object.values(cart);
-  const count=lines.reduce((sum,l)=>sum+l.quantity,0);
-  const total=lines.reduce((sum,l)=>sum+Number(l.product.price)*l.quantity,0);
-  function edit(product:Product,quantity:number){
-    setCart(old=>{
-      const next={...old};
-      if(quantity)next[product.masp]={product,quantity};
-      else delete next[product.masp];
-      return next;
-    });
-  }
-  function add(product:Product){
-    const quantity=(cart[product.masp]?.quantity??0)+1;
-    if(quantity>Math.min(product.stock,999999))return 0;
-    if(quantity===1&&lines.length>=500){setError("Mỗi phiếu có tối đa 500 mặt hàng.");return 0}
-    edit(product,quantity);
-    return quantity;
-  }
-  function back(){
-    if(!busy&&(!lines.length||window.confirm("Đóng và bỏ phiếu xuất đang lập?")))close();
-  }
-  const valid=lines.length>0&&reason.trim()&&(kind!=="TRA_NCC"||typeof supplier!=="string");
-  async function save(){
-    if(busy||!valid||!review)return;
-    setBusy(true);setError("");
-    try{
-      const result=await apiRequest<{code:string}>(url,{method:"POST",body:JSON.stringify({
-        request_id:requestId,kind,reason:reason.trim(),
-        supplier_code:kind==="TRA_NCC"&&typeof supplier!=="string"?supplier.code:null,
-        items:lines.map(({product,quantity})=>({product_code:product.masp,quantity})),
-      })});
-      saved(result.code);
-    }catch(e){setError((e as Error).message);setReview(false);setBusy(false)}
-  }
-  return <section className="pos-page-shell stock-issue" aria-label="Lập phiếu xuất">
-    <div className="pos-page-header"><h2>Lập phiếu xuất</h2>
-      <button className="secondary-button" disabled={busy} onClick={back}><ArrowLeft size={16}/>Quay lại</button>
-    </div>
-    <div className="pos-page-content">
-      {!lookups?<div className="business-loading">{error||"Đang tải hàng trong kho…"}</div>:
-      <div className="business-form pos-layout">
-        <div className="pos-main">
-          <ProductPicker products={lookups.products} purpose="issue" cart={cart} add={add} saving={review||busy}/>
-          <section className="pos-panel">
-            <div className="pos-panel-heading"><h3>Hàng xuất kho</h3><span>{lines.length} mặt hàng</span></div>
-            {!lines.length&&<div className="empty-cell">Chọn sản phẩm hoặc quét mã để thêm vào phiếu.</div>}
-            {lines.map(({product:p,quantity:q})=><div className="issue-line" key={p.masp}>
-              <div><strong>{p.tensp}</strong><small>{p.masp} · Khả dụng {p.stock} {p.dvt} · Giá vốn {amount(p.price)}</small></div>
-              <QuantityInput label={"Số lượng xuất "+p.masp} value={q} max={Math.min(999999,p.stock)}
-                disabled={review||busy} onChange={n=>edit(p,n)}/>
-              <strong>{amount(Number(p.price)*q)}</strong>
-              <button className="small-icon-button" aria-label={"Bỏ "+p.masp} disabled={review||busy} onClick={()=>edit(p,0)}><X size={16}/></button>
-            </div>)}
-          </section>
-        </div>
-        <aside className="pos-side">
-          <section className="pos-panel pos-info-panel">
-            <div className="pos-panel-heading"><h3>Thông tin xuất kho</h3></div>
-            <div className="pos-fields">
-              <label>Loại xuất<select value={kind} disabled={review||busy} onChange={e=>{setKind(e.target.value as Kind);setSupplier("")}}>
-                {Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}
-              </select></label>
-              {kind==="TRA_NCC"&&<SupplierPicker suppliers={lookups.suppliers} value={supplier} disabled={busy||review} onChange={setSupplier}/>}
-              <label>Lý do xuất<textarea maxLength={255} rows={3} value={reason} disabled={busy||review}
-                placeholder="Ghi rõ lý do hoặc người nhận hàng" onChange={e=>setReason(e.target.value)}/></label>
-              <div className="issue-total"><span>Số lượng xuất</span><b>{count}</b><span>Tổng giá vốn dự kiến</span><b>{amount(total)}</b></div>
-              <small>Chỉ xuất lượng khả dụng sau khi trừ hàng đang giữ. Phiếu xuất không tính vào doanh thu.</small>
-              {error&&<div className="business-error" role="alert">{error}</div>}
-              <button className="primary-button" disabled={!valid||busy} onClick={()=>setReview(true)}><PackageMinus size={17}/>Kiểm tra phiếu</button>
-            </div>
-          </section>
-        </aside>
-      </div>}
-    </div>
-    {review&&<ModalDialog label="Xác nhận xuất kho" className="issue-dialog issue-review" onDismiss={()=>{if(!busy)setReview(false)}}>
-      <h2>Xác nhận xuất kho</h2>
-      <p><b>{kinds[kind]}</b>{typeof supplier!=="string"&&" · "+supplier.name}</p><p>{reason}</p>
-      <ul>{lines.map(({product:p,quantity:q})=><li key={p.masp}>{p.masp} · {p.tensp} × <b>{q}</b></li>)}</ul>
-      <p>Kho sẽ giảm <b>{count}</b> sản phẩm. Giá vốn được chốt khi ghi phiếu.</p>
-      <div className="modal-actions"><button className="secondary-button" disabled={busy} onClick={()=>setReview(false)}>Sửa phiếu</button>
-        <button className="primary-button" disabled={busy} onClick={()=>void save()}>{busy?"Đang lưu…":"Xác nhận xuất"}</button></div>
-    </ModalDialog>}
-  </section>;
-}
-
-function IssueDetails({code,canCancel,close,cancelled}:{code:string;canCancel:boolean;close:()=>void;cancelled:()=>void}){
+function IssueDetails({code,canCancel,close,cancelled,edit}:{
+  code:string;canCancel:boolean;close:()=>void;cancelled:()=>void;edit:(session:Session,initial:Detail)=>void;
+}){
   const [data,setData]=useState<Detail>();
   const [error,setError]=useState("");
   const [reason,setReason]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
-  const path=url+"/"+encodeURIComponent(code);
-  useEffect(()=>{apiRequest<Detail>(path).then(setData).catch(e=>setError(e.message))},[path]);
+  const path=issueUrl+"/"+encodeURIComponent(code);
+  useEffect(()=>{
+    const controller=new AbortController();
+    apiRequest<Detail>(path,{signal:controller.signal}).then(setData)
+      .catch(e=>{if(!controller.signal.aborted)setError(e.message);});
+    return ()=>controller.abort();
+  },[path]);
+  async function openEdit(){
+    if(!data||busy)return;
+    setBusy(true);setError("");
+    try{
+      const session=await localIssue({
+        kind:data.kind,reason:data.reason??"",supplier_code:data.supplier_code??"",supplier_search:data.supplier_name??"",
+      },data.items.map(({product_code,quantity})=>({product_code,quantity})));
+      edit(session,data);
+    }catch(e){setError((e as Error).message);setBusy(false);}
+  }
   async function cancel(){
     if(!reason?.trim()||busy)return;
     setBusy(true);setError("");
     try{
-      await apiRequest(path+"/cancel",{method:"POST",body:JSON.stringify({reason})});
+      await apiRequest(path+"/cancel",{method:"POST",body:JSON.stringify({reason:reason.trim(),version:data?.version})});
       cancelled();
-    }catch(e){setError((e as Error).message);setBusy(false)}
+    }catch(e){setError((e as Error).message);setBusy(false);}
   }
-  return <ModalDialog label={"Chi tiết phiếu xuất "+code} className="issue-dialog" onDismiss={()=>{if(!busy)close()}}>
+  return <ModalDialog label={"Chi tiết phiếu xuất "+code} className="issue-dialog issue-details" onDismiss={()=>{if(!busy)close();}}>
     <div className="modal-header"><h2>Phiếu xuất {code}</h2>
       <button className="icon-button" aria-label="Đóng" disabled={busy} onClick={close}><X size={18}/></button></div>
-    {data?<><p><strong>{kinds[data.kind]}</strong> · {dateTime(data.issued_at)} · {data.employee_name}</p>
-      {data.supplier_name&&<p>Nhà cung cấp · {data.supplier_name}</p>}
-      <p>Lý do · {data.reason}</p>
-      {data.cancelled_at&&<div className="business-error">Đã hủy và hoàn kho · {dateTime(data.cancelled_at)} · {data.cancelled_by} · {data.cancel_reason}</div>}
-      {data.items.map(l=><div key={l.product_code} className="issue-detail-line">
-        <div><strong>{l.name}</strong><small>{l.product_code} · {l.quantity} {l.unit} × {amount(l.cost)}</small></div>
-        <strong>{amount(l.quantity*Number(l.cost))}</strong></div>)}
+    {data?<div className="detail-content">
+      <div className="detail-grid">
+        {[["Ngày xuất",dateTime(data.issued_at)],["Loại xuất",kinds[data.kind]],["Nhà cung cấp",supplier(data)],
+          ["Nhân viên lập",data.employee_name+(data.employee_code?" ("+data.employee_code+")":"")],
+          ["Trạng thái",status(data)],["Lý do xuất",data.reason||"—"]].map(([title,value])=>
+          <div className="detail-field" key={title}><span>{title}</span><strong>{value}</strong></div>)}
+      </div>
+      {data.cancelled_at&&<p className="business-error">Đã hủy và hoàn kho · {dateTime(data.cancelled_at)} · {data.cancelled_by} · {data.cancel_reason}</p>}
+      {data.permissions?.can_edit_header&&data.permissions.has_later_stock_movement&&<p className="inline-notice">
+        Sản phẩm đã có giao dịch kho tiếp theo. Bạn chỉ có thể sửa thông tin chung.
+      </p>}
+      <div className="table-scroll"><table className="data-table issue-detail-table">
+        <thead><tr>{["Mã SP","Tên sản phẩm","ĐVT","Số lượng","Giá vốn","Thành tiền"].map(label=><th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{data.items.map(l=><tr key={l.product_code}>
+          <td>{l.product_code}</td><td><ProductInfo product={productFromLine(l)}/></td><td>{l.unit}</td>
+          <td data-label="Số lượng">{l.quantity}<span className="issue-mobile-unit"> {l.unit}</span></td>
+          <td data-label="Giá vốn">{amount(l.cost)}</td><td data-label="Thành tiền">{amount(l.quantity*Number(l.cost))}</td>
+        </tr>)}</tbody>
+      </table></div>
       <div className="issue-total"><span>Tổng cộng · {data.quantity} sản phẩm</span><b>{amount(data.value)}</b></div>
-      {canCancel&&!data.cancelled_at&&(reason===null?
-        <button onClick={()=>setReason("")} className="danger-button">Hủy phiếu xuất</button>:
-        <div className="issue-cancel">
-          <label>Lý do hủy phiếu<textarea autoFocus rows={2} disabled={busy} maxLength={255} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-          <p>Chỉ xác nhận nếu {data.quantity} sản phẩm vẫn còn hoặc đã về lại kho.</p>
-          <div className="modal-actions"><button className="secondary-button" disabled={busy} onClick={()=>setReason(null)}>Quay lại</button>
-            <button className="danger-button" disabled={busy||!reason.trim()} onClick={()=>void cancel()}>Hủy và hoàn kho</button></div>
-        </div>)}
-    </>:!error&&<p>Đang tải phiếu…</p>}
+      {reason===null?<div className="modal-actions">
+        {data.permissions?.can_edit_header&&<button className="secondary-button" disabled={busy} onClick={openEdit}><Pencil size={15}/>Chỉnh sửa</button>}
+        {(data.permissions?.can_cancel??canCancel)&&!data.cancelled_at&&<button disabled={busy} onClick={()=>setReason("")} className="danger-button"><Trash2 size={15}/>Hủy phiếu xuất</button>}
+        <button className="secondary-button" disabled={busy} onClick={()=>window.print()}><Printer size={15}/>In</button>
+        <button className="secondary-button" disabled={busy} onClick={close}>Đóng</button>
+      </div>:<div className="issue-cancel">
+        <label>Lý do hủy phiếu<textarea autoFocus required rows={2} disabled={busy} maxLength={255} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+        <p>Chỉ xác nhận nếu {data.quantity} sản phẩm vẫn còn hoặc đã về lại kho.</p>
+        <div className="modal-actions"><button className="secondary-button" disabled={busy} onClick={()=>setReason(null)}>Quay lại</button>
+          <button className="danger-button" disabled={busy||!reason.trim()} onClick={cancel}>Hủy và hoàn kho</button></div>
+      </div>}
+    </div>:!error&&<p>Đang tải phiếu…</p>}
     {error&&<div role="alert" className="business-error">{error}</div>}
   </ModalDialog>;
 }
 
-const defaults=()=>({start_date:today().slice(0,8)+"01",end_date:today(),keyword:""});
-export function StockIssuesPage(){
-  const [filters,setFilters]=useState(defaults);
-  const [query,setQuery]=useState(filters);
-  const [result,setResult]=useState<Result>();
-  const [creating,setCreating]=useState(false);
+const columns = [
+  ["code","Mã phiếu"],["issued_at","Ngày xuất"],["kind","Loại xuất"],["supplier_name","Nhà cung cấp"],
+  ["employee_name","Nhân viên lập"],["quantity","Số lượng"],["value","Giá vốn"],["cancelled_at","Trạng thái"],
+] as const;
+type SortKey = typeof columns[number][0];
+function sortValue(row:Issue,key:SortKey){
+  if(key==="kind")return kinds[row.kind];
+  if(key==="cancelled_at")return status(row);
+  return row[key];
+}
+const prefix="bookhub.pageState.stock-issues.";
+
+export function StockIssuesPage({username}:{username:string}){
+  const [editor,setEditor]=useState<{session:Session;initial?:Detail}>();
   const [selected,setSelected]=useState("");
   const [notice,setNotice]=useState("");
   const [error,setError]=useState("");
-  const [loading,setLoading]=useState(true);
-  const [kind,setKind]=useState("");
-  useEffect(()=>{
-    let active=true;
-    setLoading(true);setError("");
-    apiRequest<Result>(url+"?"+new URLSearchParams(query)).then(r=>{if(active)setResult(r)})
-      .catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
-    return ()=>{active=false};
-  },[query]);
-  function refresh(){setQuery({...query})}
-  function saved(code:string){
-    setCreating(false);setSelected(code);setNotice("Đã xuất kho theo phiếu "+code+".");
-    const next=defaults();
-    setKind("");setFilters(next);setQuery(next);
+  const [busy,setBusy]=useState(false);
+  const [recovering,setRecovering]=useState(false);
+  const [scanOnly,setScanOnly]=useState(false);
+  const [choices,setChoices]=useState<Choice[]>([]);
+  const {data,loading,keyword,setKeyword,dates,search,clear,refresh,reset}=useDocumentList<Result>("stock-issues",setError);
+  const [kind,setKind]=usePersistentState(prefix+"kind","");
+  const [sortKey,setSortKey]=usePersistentState<SortKey>(prefix+"sortKey","issued_at");
+  const [direction,setDirection]=usePersistentState<"asc"|"desc">(prefix+"direction","desc");
+  const rows=useMemo(()=>(data?.items??[]).filter(row=>!kind||kind===row.kind)
+    .sort((a,b)=>compare(sortValue(a,sortKey),sortValue(b,sortKey))*(direction==="asc"?1:-1)),
+    [data,kind,direction,sortKey]);
+  function sort(key:SortKey){
+    if(key===sortKey)setDirection(current=>current==="asc"?"desc":"asc");
+    else{setSortKey(key);setDirection("asc");}
   }
-  if(creating)return <CreateIssue saved={saved} close={()=>setCreating(false)}/>;
-  const rows=result?.items.filter(item=>!kind||kind===item.kind)??[];
+  async function open(join=false,selection?:string){
+    if(busy)return;
+    setBusy(true);setError("");setNotice("");setScanOnly(false);
+    try{
+      const result=join?await joinIssue(selection):await startIssue();
+      if("choices" in result){setChoices(result.choices);return;}
+      setChoices([]);setEditor({session:result});
+    }catch(e){
+      setChoices([]);setError((e as Error).message);
+      setScanOnly(join&&!selection&&(e as {status?:number}).status===404);
+    }finally{setBusy(false);}
+  }
+  function saved(code:string){
+    setNotice((editor?.initial?"Đã cập nhật phiếu xuất ":"Đã xuất kho theo phiếu ")+code+".");
+    setEditor(undefined);setSelected(code);
+    if(editor?.initial)refresh();
+    else{setKind("");reset("this_month");}
+  }
+  if(editor)return <IssueEditor username={username} {...editor} saved={saved} close={parked=>{
+    setEditor(undefined);setNotice(parked?"Đã lưu bản nháp. Chọn Bản nháp để mở lại.":"");
+  }}/>;
   return <section className="business-page">
     <div className="business-toolbar">
       <p className="business-description">Theo dõi hàng xuất ngoài bán hàng và các phiếu đã hoàn kho.</p>
       <div className="toolbar-actions">
-        {result?.permissions.can_create&&<button className="primary-button action-button" onClick={()=>setCreating(true)}><Plus size={16}/>Tạo phiếu xuất</button>}
+        {data?.permissions.can_create&&<>
+          <button className="primary-button action-button" disabled={busy} onClick={()=>void open()}><Plus size={16}/>Tạo phiếu xuất</button>
+          <button className="secondary-button action-button" disabled={busy} onClick={()=>void open(true)}><Link2 size={16}/>Ghép thiết bị</button>
+          <button className="secondary-button action-button" disabled={busy} onClick={()=>setRecovering(true)}><FileClock size={16}/>Bản nháp</button>
+        </>}
         <button className="secondary-button action-button" onClick={refresh}><RefreshCw size={16}/>Làm mới</button>
       </div>
     </div>
-    <form className="search-bar issue-search" onSubmit={e=>{e.preventDefault();setQuery({...filters})}}>
-      <div className="search-input-wrap"><Search size={17}/><input placeholder="Tìm phiếu, sản phẩm, nhân viên, lý do…" maxLength={100}
-        value={filters.keyword} onChange={e=>setFilters({...filters,keyword:e.target.value})}/></div>
+    {!!choices.length&&<ChooseDraft documentName="Phiếu xuất" choices={choices} busy={busy} close={()=>setChoices([])}
+      join={id=>void open(true,id)}/>}
+    {error&&data?.permissions.can_create&&scanOnly&&<JoinScanner scope="stock_issues" label="Chỉ quét mã"/>}
+    {recovering&&<IssueRecovery username={username} close={()=>setRecovering(false)} resume={session=>{
+      setRecovering(false);setNotice("");setError("");setEditor({session});
+    }}/>}
+    <form className="search-bar issue-search" onSubmit={search}>
+      <div className="search-input-wrap"><Search size={17}/><input aria-label="Tìm phiếu, sản phẩm, nhà cung cấp, nhân viên, lý do" placeholder="Tìm phiếu, hàng…" maxLength={100}
+        value={keyword} onChange={e=>setKeyword(e.target.value)}/></div>
       <label>Loại xuất<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">Tất cả</option>
         {Object.entries(kinds).map(([key,v])=><option key={key} value={key}>{v}</option>)}</select></label>
-      <label>Từ ngày<input type="date" required value={filters.start_date} onChange={e=>setFilters({...filters,start_date:e.target.value})}/></label>
-      <label>Đến ngày<input type="date" required min={filters.start_date} value={filters.end_date} onChange={e=>setFilters({...filters,end_date:e.target.value})}/></label>
+      <DocumentDateFields dates={dates}/>
       <button className="secondary-button">Tìm kiếm</button>
+      <button type="button" className="text-button" onClick={()=>{setKind("");clear();}}>Xóa lọc</button>
     </form>
     {notice&&<div role="status" className="inline-notice">{notice}<button aria-label="Đóng thông báo" onClick={()=>setNotice("")}><X size={16}/></button></div>}
-    {error?<div role="alert" className="business-error">{error}</div>:loading?<div className="business-loading">Đang tải phiếu xuất…</div>:
-      <div className="table-card"><div className="table-scroll"><table className="data-table">
-        <thead><tr>{["Mã phiếu","Ngày xuất","Loại xuất","Nhân viên","Số lượng","Giá vốn","Trạng thái"].map(label=><th key={label}>{label}</th>)}</tr></thead>
+    {error&&<div role="alert" className="business-error">{error}</div>}
+    {loading?<div className="business-loading">Đang tải phiếu xuất…</div>:
+      <div className="table-card"><div className="table-scroll"><table className="data-table issue-list">
+        <thead><tr>{columns.map(([key,label])=><th key={key} aria-sort={sortKey!==key?"none":direction==="asc"?"ascending":"descending"}>
+          <SortHead label={label} active={key===sortKey} direction={direction} onClick={()=>sort(key)}/>
+        </th>)}</tr></thead>
         <tbody>{rows.map(row=><tr key={row.code} className="interactive-row" onClick={()=>setSelected(row.code)}>
-          <td><button className="table-link" onClick={()=>setSelected(row.code)}>{row.code}</button></td>
-          <td>{dateTime(row.issued_at)}</td><td>{kinds[row.kind]}</td><td>{row.employee_name}</td><td>{row.quantity}</td><td>{amount(row.value)}</td>
-          <td><span className={"supplier-status supplier-status-"+(row.cancelled_at?"inactive":"active")}>{row.cancelled_at?"Đã hủy":"Đã xuất"}</span></td>
+          <td><button className="table-link" onClick={e=>{e.stopPropagation();setSelected(row.code);}}>{row.code}</button></td>
+          <td>{dateTime(row.issued_at)}</td><td>{kinds[row.kind]}</td><td>{supplier(row)}</td><td>{row.employee_name}</td>
+          <td>{row.quantity}</td><td className="number-cell">{amount(row.value)}</td>
+          <td><span className={"supplier-status supplier-status-"+(row.cancelled_at?"inactive":"active")}>{status(row)}</span></td>
         </tr>)}
-        {!rows.length&&<tr><td colSpan={7} className="empty-cell">Chưa có phiếu xuất phù hợp.</td></tr>}</tbody>
-      </table></div></div>}
-    {selected&&<IssueDetails key={selected} code={selected} canCancel={!!result?.permissions.can_cancel}
-      close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy phiếu "+selected+" và hoàn kho.");refresh()}}/>}
+        {!rows.length&&<tr><td colSpan={columns.length} className="empty-cell">Chưa có phiếu xuất phù hợp.</td></tr>}</tbody>
+      </table></div><footer className="table-footer">Tổng số phiếu xuất: {rows.length}</footer></div>}
+    {selected&&<IssueDetails key={selected} code={selected} canCancel={!!data?.permissions.can_cancel}
+      edit={(session,initial)=>{setEditor({session,initial});setSelected("");setNotice("");}}
+      close={()=>setSelected("")} cancelled={()=>{setSelected("");setNotice("Đã hủy phiếu "+selected+" và hoàn kho.");refresh();}}/>}
   </section>;
 }

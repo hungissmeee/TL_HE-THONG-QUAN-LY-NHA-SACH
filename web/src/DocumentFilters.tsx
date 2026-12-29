@@ -3,7 +3,7 @@ import { apiRequest } from "./api";
 import { usePersistentState } from "./usePersistentState";
 import { dateRange, useVietnamToday } from "./vietnamDates";
 
-type Page = "invoices" | "imports" | "returns";
+type Page = "invoices" | "imports" | "stock-issues" | "returns";
 type Dates = {
   quick: string;
   from: string;
@@ -88,11 +88,11 @@ export function useDocumentList<T>(page: Page, setError: (message: string) => vo
     setApplied({ quick: preset, from, to, term });
   }
 
-  function clear() {
+  function reset(preset: string) {
     setKeyword("");
     setQuery("");
-    setQuick("all");
-    setApplied({ quick: "all", from, to, term: "" });
+    setQuick(preset);
+    setApplied({ quick: preset, from, to, term: "" });
   }
 
   function search(event: FormEvent) {
@@ -105,5 +105,23 @@ export function useDocumentList<T>(page: Page, setError: (message: string) => vo
     setApplied({ quick, from, to, term });
   }
 
-  return { data, loading, keyword, setKeyword, dates: { quick, from, to, select, edit }, search, clear, refresh };
+  return { data, loading, keyword, setKeyword, dates: { quick, from, to, select, edit }, search, clear: () => reset("all"), reset, refresh };
+}
+
+const collator = new Intl.Collator("vi", {numeric:true, sensitivity:"base"});
+const numeric = /^-?\d+(?:\.\d+)?$/;
+
+export function compare(a:unknown,b:unknown) {
+  if(a==null||a==="")return b==null||b==="" ? 0 : 1;
+  if(b==null||b==="")return -1;
+  const x=String(a), y=String(b);
+  return numeric.test(x)&&numeric.test(y) ? Number(x)-Number(y) : collator.compare(x,y);
+}
+
+export function SortHead({label,active,direction,onClick}:{
+  label:string; active:boolean; direction:"asc"|"desc"; onClick:()=>void;
+}) {
+  return <button type="button" className="table-sort-button" onClick={onClick}>
+    {label}<span>{active?(direction==="asc"?"↑":"↓"):"↕"}</span>
+  </button>;
 }

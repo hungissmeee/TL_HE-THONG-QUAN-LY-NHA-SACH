@@ -2,6 +2,8 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
+**Nếu đã dùng phiếu xuất**, dừng API và sao lưu cơ sở dữ liệu. Chọn `CSDLQLNHASACH` trong cửa sổ SSMS mới, chạy toàn bộ [BookHub-PhieuXuat.sql](../BookHub-PhieuXuat.sql) rồi cập nhật API và Admin. Tệp bổ sung phiên bản phiếu để kiểm tra khi sửa, cho phép bỏ trống lý do trừ **Xuất khác** và giữ nguyên tồn kho, chứng từ cũ. Bản cài mới và tệp `BookHub-XuatKhoVaHoiVien.sql` mới đã có các thay đổi này.
+
 Với bản đang dùng đã có thanh toán tại quầy, chạy [BookHub-BaoCao.sql](../BookHub-BaoCao.sql) trên `CSDLQLNHASACH` để tách nhân viên và nhà cung cấp trùng tên trong báo cáo chi tiết. Tệp cập nhật ba thủ tục đọc báo cáo và có thể chạy lại. Bản cài mới đã có thay đổi này trong `database/sql_objects.sql`.
 
 Từ PR #24, sao lưu CSDL rồi chạy [BookHub-LichSuDonShop.sql](../BookHub-LichSuDonShop.sql) trên `CSDLQLNHASACH` trước khi triển khai API và Shop. Bản cài mới và các bản nâng cấp gộp khách hàng, xuất kho và hội viên hiện đã có chức năng này.

@@ -13,6 +13,50 @@ IF OBJECT_ID(N'dbo.PHIEU_XUAT',N'U') IS NULL OR OBJECT_ID(N'dbo.CHI_TIET_PHIEU_X
     THROW 51817,N'Kiểm tra cấu trúc hai bảng phiếu xuất.',1;"""
 
 
+def stock_columns():
+    return """IF COL_LENGTH('dbo.PHIEU_XUAT','PHIEN_BAN') IS NULL
+    ALTER TABLE dbo.PHIEU_XUAT ADD PHIEN_BAN INT NOT NULL CONSTRAINT DF_PXK_PHIEN_BAN DEFAULT 1 WITH VALUES;
+IF COLUMNPROPERTY(OBJECT_ID('dbo.PHIEU_XUAT'),'LY_DO','AllowsNull')=0
+BEGIN
+    -- Bản cũ để SQL Server tự đặt tên ràng buộc trên cột LY_DO.
+    DECLARE @CheckLyDo SYSNAME;
+    SELECT @CheckLyDo=name FROM sys.check_constraints
+    WHERE parent_object_id=OBJECT_ID('dbo.PHIEU_XUAT') AND is_system_named=1
+      AND parent_column_id=COLUMNPROPERTY(parent_object_id,'LY_DO','ColumnId');
+    IF @CheckLyDo IS NOT NULL
+    BEGIN
+        DECLARE @DropCheck NVARCHAR(400)=N'ALTER TABLE dbo.PHIEU_XUAT DROP CONSTRAINT '+QUOTENAME(@CheckLyDo);
+        EXEC sys.sp_executesql @DropCheck;
+    END;
+    ALTER TABLE dbo.PHIEU_XUAT ALTER COLUMN LY_DO NVARCHAR(255) NULL;
+END;
+IF OBJECT_ID('dbo.CK_PXK_LY_DO','C') IS NULL
+    ALTER TABLE dbo.PHIEU_XUAT WITH CHECK ADD CONSTRAINT CK_PXK_LY_DO
+        CHECK (LOAI<>'KHAC' OR NULLIF(LTRIM(RTRIM(LY_DO)),N'') IS NOT NULL);"""
+
+
+def issue_upgrade_sql():
+    return f"""-- Sao lưu, dừng API, chọn CSDLQLNHASACH và chạy toàn bộ trong cửa sổ SSMS mới.
+-- Giữ phiếu cũ và tồn kho. Có thể chạy lại.
+IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
+IF DB_NAME()<>N'CSDLQLNHASACH' OR OBJECT_ID('dbo.PHIEU_XUAT','U') IS NULL
+   OR OBJECT_ID('dbo.sp_TaoPhieuXuat','P') IS NULL OR OBJECT_ID('dbo.vw_BienDongKho','V') IS NULL
+    THROW 51842,N'Cần nâng cấp chức năng xuất kho trước.',1;
+SET ANSI_NULLS, QUOTED_IDENTIFIER, XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+{stock_columns()}
+{_compile([section("sql_objects.sql", key) for key in ("STOCK_ISSUE", "EDIT_ISSUE")])}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
+
+
 def pos_customer():
     return """IF COL_LENGTH('dbo.KHACH_HANG','TAO_TAI_QUAY') IS NULL
 BEGIN
@@ -105,7 +149,7 @@ def upgrade_sql():
         "vw_VnpayQuay", "vw_DanhSachHoaDon", "vw_HoiVien", "sp_TaoHoaDon", "sp_IpnVnpayQuay",
         "fn_BienDongSauNhap", "vw_BienDongKho",
     ]))
-    batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "SHOP_LABELS", "CUSTOMER_REGISTRATION"))
+    batches.extend(section('sql_objects.sql', key) for key in ("POS_MEMBER", "STOCK_ISSUE", "EDIT_ISSUE", "SHOP_LABELS", "CUSTOMER_REGISTRATION"))
     batches.extend(section('sql_objects.sql', key) for key in ("CUSTOMER_MANAGEMENT", "SHOP_ORDER_HISTORY"))
     statements = _compile(batches)
     return f"""-- Từ BookHub #18, #19 hoặc bản đã xếp nhãn. Sao lưu, dừng API, chọn CSDLQLNHASACH và chạy toàn bộ tệp.
@@ -123,6 +167,7 @@ SET XACT_ABORT ON;
 BEGIN TRY
     BEGIN TRANSACTION;
 {stock_tables()}
+{stock_columns()}
 IF COL_LENGTH('dbo.KHACH_HANG','MAKH_SHOP') IS NOT NULL OR COL_LENGTH('dbo.KHACH_HANG','SDT_QUAY') IS NOT NULL
     THROW 51824,N'Bản đã có hội viên tại quầy cần chạy BookHub-GopKhachHang.sql.',1;
 {pos_customer()}
@@ -140,6 +185,7 @@ GO
 
 
 if __name__ == "__main__":
+    (DATABASE.parent / "BookHub-PhieuXuat.sql").write_text(issue_upgrade_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-LichSuDonShop.sql").write_text(shop_history_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-KhachHang.sql").write_text(customers_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-XuatKhoVaHoiVien.sql").write_text(upgrade_sql(), encoding="utf-8-sig")

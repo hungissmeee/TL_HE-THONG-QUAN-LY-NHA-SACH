@@ -146,7 +146,7 @@ export function ProductPicker({products, cart, saving, add, purpose="sale", shar
       <h3>Chọn sản phẩm</h3>
       {!receiving && <span className="pos-count">{Object.keys(cart).length} mặt hàng</span>}
     </div>
-    {receiving && !shared && <ScanReceiver target="receipt" onRead={(code,upcA)=>resolve(code,upcA,true)}/>}
+    {purpose!=="sale" && !shared && <ScanReceiver target={receiving?"receipt":"issue"} onRead={(code,upcA)=>resolve(code,upcA,true)}/>}
     <div className="invoice-input-modes" role="group" aria-label="Cách thêm sản phẩm">
       <button type="button" disabled={saving} aria-pressed={mode === "search"} onClick={() => choose("search")}>
         <Search size={16}/>Tìm kiếm

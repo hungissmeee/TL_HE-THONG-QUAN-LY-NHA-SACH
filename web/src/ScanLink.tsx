@@ -7,15 +7,15 @@ import type { ScanResult } from "./scanCodes";
 import { beepOnScanSuccess, prepareScanSound } from "./scanSound";
 import "./invoice-scanner.css";
 
-type Scope = "imports" | "products";
-type Target = "receipt" | "barcode" | "isbn";
+type Scope = "imports" | "products" | "stock_issues";
+type Target = "receipt" | "issue" | "barcode" | "isbn";
 type Destination = {target:Target; slot:number};
 type Link = Destination & {handle:string};
 type Choice = Destination & {selection:string};
 type Message = {closed?:boolean; paired?:boolean; id?:number; code?:string; upc?:boolean};
 type Read = (code:string, upc:boolean)=>ScanResult|Promise<ScanResult>;
 
-const labels = {receipt:"Phiếu nhập", barcode:"Mã vạch", isbn:"ISBN"};
+const labels = {issue:"Phiếu xuất", receipt:"Phiếu nhập", barcode:"Mã vạch", isbn:"ISBN"};
 const base = (scope:Scope)=>"/api/v1/scan-links/"+scope;
 function post<T>(path:string, data?:unknown) {
   return apiRequest<T>(path,{method:"POST",body:JSON.stringify(data),keepalive:path.endsWith("/leave")});
@@ -82,7 +82,7 @@ function useLink(url:string,onMessage:(message:Message)=>void) {
 }
 
 export function ScanReceiver({target,onRead,complete}:{target:Target;onRead:Read;complete?:()=>void}) {
-  const scope = target==="receipt" ? "imports" : "products";
+  const scope = target==="receipt" ? "imports" : target==="issue" ? "stock_issues" : "products";
   const [link,setLink] = useState<Link|null>(null);
   const [enabled,setEnabled] = useState(true);
   const [paired,setPaired] = useState(false);
@@ -130,7 +130,7 @@ export function ScanReceiver({target,onRead,complete}:{target:Target;onRead:Read
     <MonitorSmartphone size={18}/>
     <span>{error || (!enabled ? "Đã tắt ghép thiết bị." : !online || !link ? "Đang kết nối để ghép thiết bị…" :
       paired ? "Đã ghép thiết bị · "+labels[target]+" · Phiên "+link.slot :
-      <>Phiên {link.slot} · Trên điện thoại, chọn <b>{scope==="imports"?"Phiếu nhập":"Sản phẩm"} → Ghép thiết bị</b>.</>)}</span>
+      <>Phiên {link.slot} · Trên điện thoại, chọn <b>{scope==="products"?"Sản phẩm":labels[target]} → Ghép thiết bị</b>.</>)}</span>
     <button type="button" className="secondary-button" onClick={toggle}>
       {enabled ? paired ? "Ngắt ghép" : "Tắt ghép" : "Cho phép ghép"}
     </button>
@@ -145,7 +145,7 @@ function Phone({scope,link,close}:{scope:Scope;link:Link;close:()=>void}) {
   const [busy,setBusy]=useState(false);
   const [closed,setClosed]=useState(false);
   const online=useLink(url,message=>{if(message.closed){setClosed(true);setCamera(false);}});
-  const done=link.target!=="receipt" && result && !result.error;
+  const done=scope==="products" && result && !result.error;
   async function send(raw:string,upc=false) {
     if(!online || busy || !raw.trim() || done)return;
     if(!camera)prepareScanSound();
@@ -164,7 +164,7 @@ function Phone({scope,link,close}:{scope:Scope;link:Link;close:()=>void}) {
   return <ScanDialog title={labels[link.target]+" · Phiên "+link.slot} close={close}>
     {done||closed ? <p>{done?"Đã điền mã vào biểu mẫu trên máy kia.":"Máy kia đã đóng phiên quét."}</p> :
       !online ? <p>Đang kết nối…</p> : <>
-      <p>Đã ghép thiết bị. Mã quét sẽ được gửi đến máy đang mở {link.target==="receipt"?"phiếu nhập":"ô "+labels[link.target]}.</p>
+      <p>Đã ghép thiết bị. Mã quét sẽ được gửi đến máy đang mở {scope==="products"?"ô "+labels[link.target]:labels[link.target].toLowerCase()}.</p>
       <div className="invoice-input-modes">
         <button type="button" aria-pressed={!camera} disabled={busy} onClick={()=>setCamera(false)}><ScanBarcode size={17}/>Máy quét</button>
         <button type="button" aria-pressed={camera} disabled={busy} onClick={()=>{prepareScanSound();setCamera(true);}}><Camera size={17}/>Camera</button>
@@ -219,7 +219,7 @@ export function JoinScanner({scope,label="Ghép thiết bị"}:{scope:Scope;labe
     </button>
     {link&&<Phone scope={scope} link={link} close={close}/>}
     {(!!choices.length||error)&&<ScanDialog title="Ghép thiết bị" close={close}>
-      {error ? <><p role="alert">{error}</p><p>{scope==="imports" ? "Mở phiếu nhập" :
+      {error ? <><p role="alert">{error}</p><p>{scope==="imports" ? "Mở phiếu nhập" : scope==="stock_issues" ? "Mở phiếu xuất" :
         "Chọn biểu tượng điện thoại cạnh ô Mã vạch hoặc ISBN"} trên máy kia bằng cùng tài khoản nhân viên.</p>
         <button type="button" className="primary-button" disabled={busy} onClick={()=>void join()}>Thử lại</button></> :
         <><p>Chọn số phiên hiển thị trên máy kia.</p>

@@ -2545,6 +2545,91 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
                 c.execute("EXEC dbo.sp_HuyPhieuXuat ?,N'Gửi lại'", code)
             db.rollback()
 
+    def test_stock_issue_edits_and_optional_reason(self):
+        execute_file(self.database, "BookHub-PhieuXuat.sql")
+        execute_file(self.database, "BookHub-PhieuXuat.sql")
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            c = db.cursor()
+            c.execute("""
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                VALUES ('PX-1',N'Sách',N'Cuốn',200000,6,0,50000),('PX-2',N'Bút',N'Cây',5000,2,0,2000);
+            """)
+            key = str(uuid.uuid4())
+            issue = """EXEC dbo.sp_TaoPhieuXuat @KhoaGui=?,@Loai='TANG',@MaNCC=NULL,
+                @ChiTiet=N'[{"product_code":"PX-1","quantity":2}]'"""
+            code = c.execute(issue, key).fetchval()
+            self.assertEqual(c.execute(issue, key).fetchval(), code)
+            self.assertIsNone(c.execute("SELECT LY_DO FROM dbo.vw_PhieuXuat WHERE MAPXK=?", code).fetchval())
+            def balances():
+                return [tuple(r) for r in c.execute(
+                    "SELECT SLTON,GIANHAP FROM dbo.SAN_PHAM WHERE MASP IN ('PX-1','PX-2') ORDER BY MASP")]
+            self.assertEqual(balances(), [(4,50000),(2,2000)])
+            c.execute("""EXEC dbo.sp_SuaPhieuXuat ?,1,'NOI_BO',N' ',NULL,
+                N'[{"product_code":"PX-1","quantity":6},{"product_code":"PX-2","quantity":1}]'""", code).fetchval()
+            self.assertEqual(balances(), [(0,50000),(1,2000)])
+            c.execute("""EXEC dbo.sp_SuaPhieuXuat ?,2,'HUY',NULL,NULL,
+                N'[{"product_code":"PX-1","quantity":3}]'""", code).fetchval()
+            self.assertEqual(balances(), [(3,50000),(2,2000)])
+            self.assertEqual(c.execute("SELECT GIA_TRI FROM dbo.vw_PhieuXuat WHERE MAPXK=?", code).fetchval(),150000)
+            c.execute("EXEC dbo.sp_HuyPhieuXuat ?,N'Nhầm phiếu'", code).fetchval()
+            self.assertEqual(balances(), [(6,50000),(2,2000)])
+            db.rollback()
+
+    def test_stock_issue_edits_guard_history_and_version(self):
+        for invalid, error in [
+            ("EXEC dbo.sp_HuyPhieuXuat ?,N'Nhầm phiếu',1", "51840"),
+            ("EXEC dbo.sp_SuaPhieuXuat ?,2,'KHAC',N'  ',NULL", "51802"),
+            ("EXEC dbo.sp_SuaPhieuXuat ?,1,'TANG',NULL,NULL", "51840"),
+            ("""EXEC dbo.sp_SuaPhieuXuat ?,2,'TANG',NULL,NULL,
+                N'[{"product_code":"PX-NEW","quantity":9}]'""", "51807"),
+            ("""EXEC dbo.sp_SuaPhieuXuat ?,2,'TANG',NULL,NULL,
+                N'[{"product_code":"PX-NEW","quantity":1}]'""", "51841"),
+        ]:
+            with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+                c = db.cursor()
+                c.execute("""
+                    INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                    VALUES ('PX-OLD',N'Sách',N'Cuốn',200000,6,0,50000),('PX-NEW',N'Bút',N'Cây',5000,2,0,2000);
+                """)
+                create = """EXEC dbo.sp_TaoPhieuXuat ?,'HUY',NULL,NULL,
+                    N'[{"product_code":"PX-OLD","quantity":1}]'"""
+                code = c.execute(create, str(uuid.uuid4())).fetchval()
+                self.assertEqual(c.execute("EXEC dbo.sp_ChiTietPhieuXuat ?", code).fetchone()[-1], 0)
+                c.execute(create, str(uuid.uuid4())).fetchval()
+                self.assertEqual(c.execute("EXEC dbo.sp_ChiTietPhieuXuat ?", code).fetchone()[-1], 1)
+                c.execute("EXEC dbo.sp_SuaPhieuXuat ?,1,'KHAC',N'Mẫu trưng bày',NULL", code).fetchval()
+                self.assertEqual(c.execute("SELECT SLTON FROM dbo.SAN_PHAM WHERE MASP='PX-OLD'").fetchval(),4)
+                with self.assertRaisesRegex(pyodbc.Error, error):
+                    c.execute(invalid, code)
+                db.rollback()
+
+    def test_stock_issue_checks_stock_and_history_of_new_product(self):
+        # The original line is untouched. Only the item being added has a later
+        # movement or a reservation, neither visible when the old issue opens.
+        for reserved, error in [(True, "51807"), (False, "51841")]:
+            with self.subTest(reserved=reserved), connect(
+                "CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False
+            ) as db:
+                c = db.cursor()
+                c.execute("""
+                    INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,SLTON,VAT,GIANHAP)
+                    VALUES ('PX-FIRST',N'Sách',N'Cuốn',200000,6,0,50000),
+                           ('PX-ADD',N'Bút',N'Cây',20000,3,0,5000);
+                """)
+                create = """EXEC dbo.sp_TaoPhieuXuat ?,'TANG',NULL,NULL,
+                    N'[{"product_code":"PX-FIRST","quantity":1}]'"""
+                code = c.execute(create, str(uuid.uuid4())).fetchval()
+                if reserved:
+                    c.execute("""EXEC dbo.sp_TaoHoaDon @MANV='admin',@TIENKHACHDUA=40000,@PhuongThuc='VNPAY',
+                        @ChiTietJson=N'[{"product_code":"PX-ADD","quantity":2,"price":20000,"vat":0}]'""").fetchone()
+                else:
+                    c.execute(create.replace("PX-FIRST", "PX-ADD"), str(uuid.uuid4())).fetchval()
+                self.assertEqual(c.execute("EXEC dbo.sp_ChiTietPhieuXuat ?", code).fetchone()[-1], 0)
+                with self.assertRaisesRegex(pyodbc.Error, error):
+                    c.execute("""EXEC dbo.sp_SuaPhieuXuat ?,1,'TANG',NULL,NULL,
+                        N'[{"product_code":"PX-FIRST","quantity":1},{"product_code":"PX-ADD","quantity":2}]'""", code)
+                db.rollback()
+
     def test_stock_issue_cannot_take_reserved_items(self):
         with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
             c = db.cursor()

@@ -9,11 +9,11 @@ export function post<T>(path: string, data?: unknown) {
   return apiRequest<T>(path, {method:"POST", body:JSON.stringify(data)});
 }
 
-export function ChooseDraft({choices,join,close,busy,receipt=false}:{
-  receipt?:boolean;
+export function ChooseDraft({choices,join,close,busy,documentName="Hóa đơn"}:{
+  documentName?:"Phiếu nhập"|"Phiếu xuất"|"Hóa đơn";
   choices:Choice[]; join:(selection:string)=>void; close:()=>void; busy:boolean;
 }) {
-  const title = receipt ? "Chọn phiếu nhập" : "Chọn hóa đơn";
+  const title = "Chọn "+documentName.toLowerCase();
   return <div className="modal-backdrop" onKeyDown={e=>{if(e.key==="Escape"&&!busy)close();}}>
     <section role="dialog" aria-modal="true" aria-label={title} className="business-modal invoice-join">
       <header className="modal-header">
@@ -32,14 +32,15 @@ export function ChooseDraft({choices,join,close,busy,receipt=false}:{
   </div>;
 }
 
-export function DraftStatus({draft,connected,busy,allow,disconnect,receipt=false}:{
-  receipt?:boolean;
+export function DraftStatus({draft,connected,busy,allow,disconnect,documentName="Hóa đơn"}:{
+  documentName?:"Phiếu nhập"|"Phiếu xuất"|"Hóa đơn";
   draft:PairState; connected:boolean; busy:boolean; allow:()=>void; disconnect:()=>void;
 }) {
+  const receipt = documentName!=="Hóa đơn";
   return <div className={"invoice-sharing"+(draft.paired?" paired":"")}>
     <MonitorSmartphone size={20}/>
     {draft.paired ? <>
-      <span><strong>Đã ghép hai thiết bị</strong> · {draft.saving?(receipt?"Đang lưu phiếu nhập…":"Đang lưu hóa đơn…"):
+      <span><strong>Đã ghép hai thiết bị</strong> · {draft.saving?"Đang lưu "+documentName.toLowerCase()+"…":
         busy?"Đang đồng bộ…":connected?(receipt?"Có thể chỉnh sửa và lập phiếu trên cả hai máy.":"Có thể chỉnh sửa và thanh toán trên cả hai máy."):"Đang kết nối lại…"}</span>
       <button className="secondary-button" type="button" disabled={busy}
         onClick={()=>{if(window.confirm(receipt?"Ngắt máy kia và tiếp tục nhập phiếu trên máy này?":"Ngắt máy kia và tiếp tục nhập hóa đơn trên máy này?"))disconnect();}}>
@@ -47,7 +48,7 @@ export function DraftStatus({draft,connected,busy,allow,disconnect,receipt=false
       </button>
     </> : draft.accepting ? <>
       <span><strong>Phiên {draft.slot}</strong> · {connected
-        ? <>Trên máy kia, chọn <b>{receipt?"Phiếu nhập":"Hóa đơn"} → Ghép thiết bị</b> bằng cùng tài khoản.</>
+        ? <>Trên máy kia, chọn <b>{documentName} → Ghép thiết bị</b> bằng cùng tài khoản.</>
         : "Đang kết nối để ghép thiết bị…"}</span>
       <button className="secondary-button" type="button" disabled={busy} onClick={disconnect}>Tắt ghép</button>
     </> : <>

@@ -2,15 +2,23 @@
 
 ## Phiếu xuất
 
-Vào **Quản lý kho → Phiếu xuất → Tạo phiếu xuất**. Nhân viên kho, quản lý và Admin có thể lập phiếu. Kế toán có thể xem danh sách, giá vốn và chi tiết. Chỉ quản lý và Admin có quyền hủy.
+Vào **Quản lý kho → Phiếu xuất → Tạo phiếu xuất**. Nhân viên kho, quản lý và Admin có thể lập và chỉnh sửa phiếu đang có hiệu lực. Kế toán có thể xem danh sách, giá vốn và chi tiết. Chỉ quản lý và Admin có quyền hủy.
 
 1. Tìm sản phẩm theo tên, mã, mã vạch hoặc ISBN. Có thể nhấn F2 để quét liên tục hoặc dùng camera.
 2. Nhập số lượng và chọn **Xuất hủy**, **Trả nhà cung cấp**, **Dùng nội bộ**, **Xuất tặng** hoặc **Xuất khác**. Khi trả hàng, chọn nhà cung cấp nhận hàng.
-3. Ghi lý do, chọn **Kiểm tra phiếu**, đối chiếu hàng thực tế và bấm **Xác nhận xuất**.
+3. **Chỉ Xuất khác bắt buộc nhập lý do.** Các loại còn lại có thể để trống hoặc ghi chú thêm. Chọn **Kiểm tra phiếu**, đối chiếu hàng thực tế và bấm **Xác nhận xuất**.
+
+Để cùng lập phiếu, đăng nhập trên thiết bị thứ hai bằng cùng tài khoản, chọn **Phiếu xuất → Ghép thiết bị** rồi chọn đúng phiên. Cả hai máy có thể quét, sửa số lượng và xác nhận. Nếu phiếu thay đổi trong lúc xác nhận, hãy kiểm tra lại. Khi sửa một phiếu đã ghi kho, thiết bị thứ hai chỉ hỗ trợ quét mã qua **Ghép thiết bị → Chỉ quét mã**.
+
+Chọn **Lưu nháp và đóng** để tạm dừng. Khi thiết bị cuối cùng rời phiên, chọn **Bản nháp → Mở lại** để tiếp tục. Nháp chưa trừ hoặc giữ hàng. Kiểm tra lại tồn khả dụng, giá vốn và nhà cung cấp khi mở lại. Máy chủ giữ tối đa 20 nháp mỗi tài khoản trong 24 giờ, khởi động lại API sẽ mất các nháp trong bộ nhớ. Nếu dịch vụ ghép không khả dụng lúc mở phiếu, nháp được lưu trên trình duyệt hiện tại.
 
 Kho chỉ trừ số lượng khả dụng sau khi trừ phần giữ cho Shop và VNPAY tại quầy. Nếu có một mặt hàng thiếu, toàn bộ phiếu bị từ chối. Hệ thống chốt giá vốn khi ghi phiếu và kiểm tra mã yêu cầu để tránh trừ hai lần khi gửi lại.
 
-Mở mã phiếu để xem chi tiết. Nếu lập sai và hàng đã có lại trong kho, chọn **Hủy phiếu xuất**, ghi lý do và xác nhận **Hủy và hoàn kho**. Thẻ kho giữ cả lần xuất và lần hoàn. Mỗi phiếu chỉ hoàn một lần. **Xuất hủy** ghi giảm hàng hỏng. **Hủy phiếu xuất** đảo giao dịch đã lập sai.
+Dùng **Lọc nhanh**, tìm theo mã phiếu, sản phẩm, nhà cung cấp, nhân viên hoặc lý do. Nhấn tiêu đề cột để sắp xếp, chọn **Xóa lọc** để xem toàn bộ. Mở mã phiếu để xem chi tiết, **In** hoặc **Chỉnh sửa**.
+
+Khi sửa, kiểm tra thay đổi và bấm **Lưu thay đổi**. Kho chỉ điều chỉnh phần chênh lệch từng mặt hàng. Nếu đã có giao dịch kho tiếp theo của sản phẩm trong phiếu, chỉ được sửa thông tin chung. Hệ thống kiểm tra lại cả hàng thêm mới khi lưu. Phiếu đã hủy chỉ có thể xem và in.
+
+Nếu lập sai và hàng đã có lại trong kho, chọn **Hủy phiếu xuất**, ghi lý do và xác nhận **Hủy và hoàn kho**. Thẻ kho giữ cả lần xuất và lần hoàn. Mỗi phiếu chỉ hoàn một lần. **Xuất hủy** ghi giảm hàng hỏng. **Hủy phiếu xuất** đảo giao dịch đã lập sai.
 
 Phiếu xuất ngoài bán hàng không làm tăng doanh thu, số bán hoặc hạng hội viên. Trả nhà cung cấp ghi nhận biến động kho. Việc đối soát tiền với nhà cung cấp thực hiện riêng.
 
