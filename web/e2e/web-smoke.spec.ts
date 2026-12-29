@@ -2652,6 +2652,12 @@ test("a promotion can be scheduled to the second with the 24-hour picker", async
   const picker = dialog.getByRole("group", {name: "Chọn giờ bắt đầu"});
   await expect(picker.getByRole("radiogroup")).toHaveCount(3);
   await expect(picker.getByRole("radiogroup", {name:"Giờ"}).getByRole("radio")).toHaveCount(24);
+  // Scrolling a long form must not dismiss the picker while its field is visible.
+  await start.evaluate(async input => {
+    input.scrollIntoView({block: "center"});
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(picker).toBeInViewport({ratio:1});
   for (const [part, value] of [["Giờ","23"], ["Phút","59"], ["Giây","58"]]) {
     await picker.getByRole("radiogroup", {name:part}).getByRole("radio", {name:value}).click();
   }

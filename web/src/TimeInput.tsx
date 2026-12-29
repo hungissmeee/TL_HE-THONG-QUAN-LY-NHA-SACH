@@ -35,12 +35,23 @@ export function TimeInput({ value, onChange, label, seconds = false, showLabel }
     if (!open) return;
     const panel = picker.current!;
     const anchor = field.current!;
-    const rect = anchor.getBoundingClientRect();
-    const height = panel.offsetHeight;
-    const above = rect.bottom + height + 6 > window.innerHeight && rect.top > window.innerHeight - rect.bottom;
-    const top = above ? rect.top - height - 6 : rect.bottom + 6;
-    panel.style.top = Math.max(6, Math.min(top, window.innerHeight - height - 6)) + "px";
-    panel.style.left = Math.max(6, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 6)) + "px";
+    // A browser may deliver the scroll that revealed the field just after the click.
+    // Keep the picker attached while the field is visible in its scrolling form.
+    function position(event?: Event) {
+      if (event?.target instanceof Node && anchor.contains(event.target)) return;
+      const rect = anchor.getBoundingClientRect();
+      const bounds = anchor.closest("form")?.getBoundingClientRect();
+      if (bounds && (rect.bottom <= bounds.top || rect.top >= bounds.bottom)) {
+        setOpen(false);
+        return;
+      }
+      const height = panel.offsetHeight;
+      const above = rect.bottom + height + 6 > window.innerHeight && rect.top > window.innerHeight - rect.bottom;
+      const top = above ? rect.top - height - 6 : rect.bottom + 6;
+      panel.style.top = Math.max(6, Math.min(top, window.innerHeight - height - 6)) + "px";
+      panel.style.left = Math.max(6, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 6)) + "px";
+    }
+    position();
     for (const option of panel.querySelectorAll<HTMLElement>("input:checked")) {
       const row = option.parentElement!;
       const list = row.parentElement!;
@@ -53,13 +64,13 @@ export function TimeInput({ value, onChange, label, seconds = false, showLabel }
     }
     document.addEventListener("pointerdown", closeOutside, true);
     document.addEventListener("focusin", closeOutside);
-    document.addEventListener("scroll", closeOutside, true);
-    window.addEventListener("resize", closeOutside);
+    document.addEventListener("scroll", position, true);
+    window.addEventListener("resize", position);
     return () => {
       document.removeEventListener("pointerdown", closeOutside, true);
       document.removeEventListener("focusin", closeOutside);
-      document.removeEventListener("scroll", closeOutside, true);
-      window.removeEventListener("resize", closeOutside);
+      document.removeEventListener("scroll", position, true);
+      window.removeEventListener("resize", position);
     };
   }, [open]);
 
