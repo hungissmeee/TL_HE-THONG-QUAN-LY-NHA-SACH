@@ -70,11 +70,12 @@ class SanPhamRepository:
             cursor.execute(f"""
                 DECLARE @Keyword NVARCHAR(200) = ?;
                 SET @Keyword = NULLIF(LTRIM(RTRIM(@Keyword)), N'');
-                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}, V.MAKM, F.GIA, F.PHAM_VI,
+                SELECT {_PRODUCT_COLUMNS}, {_PRODUCT_WEB_COLUMNS}, F.MAKM, F.GIA, F.PHAM_VI,
                        V.TENNXB, V.TENTH,
                        (SELECT D.TENDMS AS name FROM dbo.THUOC_DMS T
                         JOIN dbo.DANH_MUC_SACH D ON D.MADMS=T.MADMS
-                        WHERE T.MASP=V.MASP FOR JSON PATH)
+                        WHERE T.MASP=V.MASP FOR JSON PATH),
+                       DATEDIFF_BIG(MILLISECOND, DATEADD(HOUR, 7, SYSUTCDATETIME()), F.NGAYKT)
                 {_PRODUCT_SOURCE}
                 LEFT JOIN dbo.vw_GiaKhuyenMaiShop F ON F.MASP=V.MASP
                 WHERE V.IS_DELETED = 0
@@ -104,7 +105,7 @@ class SanPhamRepository:
                     OR V.MATH LIKE N'%' + @Keyword + N'%'
                     OR V.TENTH LIKE N'%' + @Keyword + N'%'
                     OR V.XUATXU LIKE N'%' + @Keyword + N'%'
-                    OR V.MAKM LIKE N'%' + @Keyword + N'%'
+                    OR F.MAKM LIKE N'%' + @Keyword + N'%'
                     OR V.MO_TA LIKE N'%' + @Keyword + N'%'
                   )
                 ORDER BY V.MASP;
@@ -114,6 +115,8 @@ class SanPhamRepository:
                 item = self._product_dict(row)
                 item.update(zip(("makm", "offer_price", "offer_scope", "publisher", "brand"), row[17:22]))
                 item["categories"] = [v["name"] for v in json.loads(row[22] or "[]")] if len(row) > 22 else []
+                if len(row) > 23 and row[23] is not None:
+                    item["offer_remaining_ms"] = row[23]
                 items.append(item)
             return items
         finally:

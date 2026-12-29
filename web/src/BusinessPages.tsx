@@ -27,6 +27,7 @@ type Packing = Record<typeof measurementFields[number]["name"], number | null>;
 export type Product = {
   categories?: string[]; publisher?: string | null; brand?: string | null;
   makm?: string | null; offer_price?: number | null; offer_scope?: "flash" | "direct" | null;
+  offer_remaining_ms?: number;
   packing?: Packing | null;
   masp: string; tensp: string; loai: string; dvt: string;
   gianhap: number | string | null; giaban: number | string | null; slton: number;
@@ -602,6 +603,10 @@ function ProductForm({username,draft,permissions,onClose,onSaved,imageVersion}:{
   </Modal>;
 }
 
+function fetchProducts(term: string, signal: AbortSignal) {
+  return apiRequest<{items: Product[]}>("/api/v1/products?keyword=" + encodeURIComponent(term), {signal});
+}
+
 export function ProductsPage({ initialCode, username, canManageLabels }: {
   initialCode?: string; username:string; canManageLabels:boolean;
 }) {
@@ -614,7 +619,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
   const [confirmDelete,setConfirmDelete]=useState<Product|null>(null);const [busy,setBusy]=useState(false);const [notice,setNotice]=useState("");
   const [sortKey,setSortKey]=usePersistentState<ProductSortKey>("bookhub.pageState.products.sortKey","masp");const [sortDirection,setSortDirection]=usePersistentState<SortDirection>("bookhub.pageState.products.sortDirection","asc");
   const imageVersion=useProductImageRevision(true,async signal=>{
-    const list=await apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(query),{signal});
+    const list=await fetchProducts(query, signal);
     if(signal.aborted)return;
     setItems(current=>current===items?list.items:current);
     // Only refresh the read-only gallery. An editor may contain unsaved changes.
@@ -643,7 +648,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
     setLoading(true);setError("");
     try{
       const [list,rights]=await Promise.all([
-        apiRequest<{items:Product[]}>("/api/v1/products?keyword="+encodeURIComponent(term),{signal}),
+        fetchProducts(term, signal),
         apiRequest<ProductPermissions>("/api/v1/products/permissions",{signal}),
       ]);
       if(signal.aborted)return;
@@ -662,6 +667,34 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
     }
     void load(initialCode || query);
   }, [load, initialCode]);
+  // Recheck at the first offer expiry, and periodically for newly active or stopped offers.
+  useEffect(() => {
+    if (loading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const delay = items.reduce((ms, item) => Math.min(ms, item.offer_remaining_ms ?? 60000), 60000);
+    let pending = false;
+    let timer = window.setTimeout(refresh, Math.max(1000, delay + 100));
+    async function refresh() {
+      if (document.hidden || pending) return;
+      pending = true;
+      window.clearTimeout(timer);
+      try {
+        const list = await fetchProducts(query, signal);
+        if (!signal.aborted) setItems(current => current === items ? list.items : current);
+      } catch {
+        if (!signal.aborted) timer = window.setTimeout(refresh, 60000);
+      } finally {
+        pending = false;
+      }
+    }
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [items, loading, query]);
   function search(e:FormEvent){e.preventDefault();const term=keyword.trim();setQuery(term);void load(term);}
   async function openDetail(code:string){
     setError("");
@@ -728,7 +761,7 @@ export function ProductsPage({ initialCode, username, canManageLabels }: {
       <select aria-label="Khuyến mãi sản phẩm" value={offer} onChange={e=>setOffer(e.target.value)}>
         <option value="">Mọi khuyến mãi</option><option value="flash">Đang Flash Sale</option>
         <option value="direct">Đang giảm theo %</option>
-        <option value="linked">Có MAKM</option><option value="none">Chưa gắn MAKM</option>
+        <option value="linked">Có MAKM</option><option value="none">Không có MAKM hiệu lực</option>
       </select>
       <button type="button" className="text-button" onClick={()=>{setKind("");setTags({});setStock("");setVisibility("");setOffer("");}}>Xóa bộ lọc</button>
     </div>

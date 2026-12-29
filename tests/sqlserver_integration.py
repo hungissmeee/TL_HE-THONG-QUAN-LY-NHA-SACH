@@ -2323,6 +2323,41 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
             """, response.json()["order_code"]).fetchone()
             self.assertEqual(tuple(snapshot), ("EXTRA10","FLASH20",100000,80000,16000))
 
+    def test_product_list_and_search_only_expose_current_shop_promotion(self):
+        from core.san_pham.repository import SanPhamRepository
+
+        with connect("CSDLQLNHASACH", user="admin", password=self.admin_password, autocommit=False) as db:
+            db.execute("""
+                DECLARE @Now DATETIME = DATEADD(HOUR,7,SYSUTCDATETIME());
+                INSERT dbo.CHUONG_TRINH_KM(MAKM,TENKM,TYLEGIAM,PHAM_VI,NGAYBD,NGAYKT)
+                VALUES ('FSCW',N'Giảm giá',20,'flash',DATEADD(HOUR,-2,@Now),DATEADD(HOUR,2,@Now));
+                INSERT dbo.SAN_PHAM(MASP,TENSP,DVT,GIABAN,GIANHAP,SLTON,VAT,HIEN_THI_ONLINE,MAKM)
+                VALUES ('MAKM-CHECK',N'Sách',N'Cuốn',100000,40000,10,0,1,'FSCW');
+            """)
+            catalog = SanPhamRepository(db)
+
+            def check(active):
+                product, = catalog.list_products("MAKM-CHECK")
+                self.assertEqual((product["makm"], product["offer_scope"], product["offer_price"]),
+                                 ("FSCW", "flash", 80000) if active else (None, None, None))
+                self.assertEqual(product.get("offer_remaining_ms", 0) > 0, active)
+                self.assertEqual([p["masp"] for p in catalog.list_products("FSCW")],
+                                 ["MAKM-CHECK"] if active else [])
+                self.assertEqual(db.execute("SELECT MAKM FROM dbo.SAN_PHAM WHERE MASP='MAKM-CHECK'").fetchval(),
+                                 "FSCW")
+
+            check(True)
+            db.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAYKT=DATEADD(HOUR,6,SYSUTCDATETIME()) WHERE MAKM='FSCW'")
+            check(False)
+            db.execute("""UPDATE dbo.CHUONG_TRINH_KM SET NGAYBD=DATEADD(HOUR,8,SYSUTCDATETIME()),
+                          NGAYKT=DATEADD(HOUR,9,SYSUTCDATETIME()) WHERE MAKM='FSCW'""")
+            check(False)
+            db.execute("UPDATE dbo.CHUONG_TRINH_KM SET NGAYBD=DATEADD(HOUR,6,SYSUTCDATETIME()) WHERE MAKM='FSCW'")
+            check(True)
+            db.execute("EXEC dbo.sp_XoaMemKhuyenMai 'FSCW'").fetchval()
+            check(False)
+            db.rollback()
+
     def test_direct_price_is_available_without_stock_history_and_separate_from_flash(self):
         from backend.routes.storefront import featured_flash_sale
         from backend.storefront_catalog import get_product, list_products

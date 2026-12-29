@@ -56,3 +56,4 @@
 .promotion-tiers button[aria-pressed=true] { background:var(--lv-red); color:white; border-color:var(--lv-red) }
 .promotion-tiers button:hover { border-color:var(--lv-red) }
 .supplier-status.promotion-ended { color:#b51f2b; background:#fff1f1; border-color:#efc5c9 }
+.supplier-status.promotion-upcoming { color:#075985; background:#e0f2fe; border:1px solid #bae6fd; }

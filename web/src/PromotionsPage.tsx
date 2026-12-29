@@ -46,7 +46,7 @@ type Promotion = {
 type PromotionPermissions = { can_manage: boolean };
 type PromotionResponse = { items: Promotion[]; permissions: PromotionPermissions };
 type Direction = "asc" | "desc";
-type SortKey = "makm" | "tenkm" | "tylegiam" | "ngaybd" | "ngaykt" | "trangthai";
+type SortKey = "makm" | "tenkm" | "scope" | "tylegiam" | "ngaybd" | "ngaykt" | "trangthai";
 
 function compare(a: unknown, b: unknown): number {
   if (a == null || a === "") return b == null || b === "" ? 0 : 1;
@@ -62,9 +62,14 @@ function formatRate(value: number | string): string {
 }
 
 function promotionScope(promotion: Promotion) {
-  return promotion.scope === "direct"
-    ? "Shop · Giảm " + Number(promotion.tylegiam).toLocaleString("vi-VN") + "%"
-    : scopes[promotion.scope || "pos"];
+  return scopes[promotion.scope || "pos"];
+}
+
+function statusClass(item: Promotion) {
+  if (item.is_deleted || item.trangthai.startsWith("Hết ")) return "supplier-status-inactive";
+  if (item.trangthai === "Đã kết thúc") return "promotion-ended";
+  if (item.trangthai === "Sắp diễn ra") return "promotion-upcoming";
+  return "supplier-status-active";
 }
 
 function formatDateTime(value: string): string {
@@ -354,11 +359,12 @@ export function PromotionsPage() {
   const [sortKey, setSortKey] = usePersistentState<SortKey>("bookhub.pageState.promotions.sortKey", "ngaybd");
   const [direction, setDirection] = usePersistentState<Direction>("bookhub.pageState.promotions.direction", "desc");
 
-  const sorted = useMemo(
-    () => items.filter(item => (!channel || (item.scope || "pos") === channel)
-      && (!status || item.trangthai === status)).sort((a, b) => compare(a[sortKey], b[sortKey]) * (direction === "asc" ? 1 : -1)),
-    [items, sortKey, direction, channel, status],
-  );
+  const sorted = useMemo(() => {
+    const sortValue = (item: Promotion) => sortKey === "scope" ? promotionScope(item) : item[sortKey];
+    return items.filter(item => (!channel || (item.scope || "pos") === channel)
+      && (!status || item.trangthai === status))
+      .sort((a, b) => compare(sortValue(a), sortValue(b)) * (direction === "asc" ? 1 : -1));
+  }, [items, sortKey, direction, channel, status]);
 
   const beginRequest = useLatestRequest();
   const load = useCallback(async (term: string, includeInactive: boolean) => {
@@ -458,21 +464,24 @@ export function PromotionsPage() {
           <thead><tr>
             <th><SortHead label="Mã khuyến mãi" active={sortKey === "makm"} direction={direction} onClick={() => changeSort("makm")}/></th>
             <th><SortHead label="Tên chương trình" active={sortKey === "tenkm"} direction={direction} onClick={() => changeSort("tenkm")}/></th>
+            <th><SortHead label="Loại khuyến mãi" active={sortKey === "scope"} direction={direction} onClick={() => changeSort("scope")}/></th>
             <th><SortHead label="Tỷ lệ giảm" active={sortKey === "tylegiam"} direction={direction} onClick={() => changeSort("tylegiam")}/></th>
             <th><SortHead label="Bắt đầu" active={sortKey === "ngaybd"} direction={direction} onClick={() => changeSort("ngaybd")}/></th>
             <th><SortHead label="Kết thúc" active={sortKey === "ngaykt"} direction={direction} onClick={() => changeSort("ngaykt")}/></th>
             <th><SortHead label="Trạng thái" active={sortKey === "trangthai"} direction={direction} onClick={() => changeSort("trangthai")}/></th>
           </tr></thead>
           <tbody>
-            {loading ? <tr><td colSpan={6} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
-              : sorted.length === 0 ? <tr><td colSpan={6} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
+            {loading ? <tr><td colSpan={7} className="empty-cell"><LoaderCircle size={16}/> Đang tải dữ liệu...</td></tr>
+              : sorted.length === 0 ? <tr><td colSpan={7} className="empty-cell">Không có chương trình khuyến mãi phù hợp.</td></tr>
               : sorted.map(item => <tr key={item.makm} onClick={() => void openDetail(item.makm)} className="interactive-row">
-                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td><td>{item.tenkm}<small className="voucher-code">{promotionScope(item)}</small>
+                <td><button className="table-link" onClick={event => { event.stopPropagation(); void openDetail(item.makm); }}>{item.makm}</button></td>
+                <td>{item.tenkm}
                   {!!item.minimum_subtotal && <small className="voucher-code">Đơn từ {item.minimum_subtotal.toLocaleString("vi-VN")} đ</small>}</td>
+                <td>{promotionScope(item)}</td>
                 <td>{item.scope === "items" ? "Theo món" : formatRate(item.tylegiam)}
                   {!!item.max_discount && <small className="voucher-code">Tối đa {item.max_discount.toLocaleString("vi-VN")} đ/đơn</small>}</td>
                 <td>{formatDateTime(item.ngaybd)}</td><td>{formatDateTime(item.ngaykt)}</td>
-                <td><span className={"supplier-status " + (item.is_deleted || item.trangthai.startsWith("Hết ") ? "supplier-status-inactive" : item.trangthai === "Đã kết thúc" ? "promotion-ended" : "supplier-status-active")}>{item.trangthai}</span></td>
+                <td><span className={"supplier-status " + statusClass(item)}>{item.trangthai}</span></td>
               </tr>)}
           </tbody>
         </table>

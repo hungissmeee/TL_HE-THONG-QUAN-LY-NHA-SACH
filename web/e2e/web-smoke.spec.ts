@@ -4702,6 +4702,36 @@ test("member chart groups filtered totals and switches measures", async ({page})
   await expect(chart.locator("li")).toHaveText(["Bạc2"]);
 });
 
+test("product list removes an expired MAKM and refreshes the offer when it returns", async ({page}) => {
+  await mockManagerSession(page);
+  await mockProductNavigation(page);
+  await page.clock.install();
+  let active = true;
+  const product = {masp:"SP01", tensp:"Sách mới", loai:"Sách", dvt:"Cuốn", giaban:100000, slton:4};
+  await page.route(url => url.pathname === "/api/v1/products", route => route.fulfill({json:{items:[{
+    ...product, ...(active ? {makm:"FSCW", offer_price:80000, offer_scope:"flash", offer_remaining_ms:5000}
+      : {makm:null, offer_price:null, offer_scope:null}),
+  }]}}));
+  await page.goto("/");
+  await page.getByRole("button", {name:"Sản phẩm", exact:true}).click();
+  const code = page.locator('.product-table td[data-label="MAKM"]');
+  const filter = page.getByLabel("Khuyến mãi sản phẩm");
+  await expect(code).toContainText("FSCW");
+  await expect(code).toContainText("80.000");
+  active = false;
+  await page.clock.fastForward(6000);
+  await expect(code).toHaveText("—");
+  await filter.selectOption("linked");
+  await expect(page.getByText("Không có sản phẩm phù hợp.")).toBeVisible();
+  await filter.selectOption("none");
+  await expect(code).toHaveText("—");
+  active = true;
+  await page.clock.fastForward(61000);
+  await expect(code).toHaveCount(0);
+  await filter.selectOption("flash");
+  await expect(code).toContainText("FSCW");
+});
+
 test("product list combines category, publisher and stock and switches to a brand", async ({page})=>{
   await mockManagerSession(page);
   await mockProductNavigation(page);
@@ -4843,6 +4873,35 @@ test("warehouse staff can edit products without managing Shop labels", async ({ 
   await expect(page.getByRole("button",{name:"Nhãn Shop",exact:true})).toHaveCount(0);
 });
 
+
+test("promotion list shows a sortable type column matching all seven scope options", async ({page}) => {
+  await mockManagerSession(page);
+  const types = ["direct", "flash", "pos", "shop", "shipping", "items", "both"];
+  const items = types.map((scope, i) => ({
+    makm:"KM0"+i, tenkm:"Ưu đãi "+i, tylegiam:15, scope, is_deleted:false,
+    trangthai:i === 1 ? "Sắp diễn ra" : "Đang áp dụng",
+    ngaybd:"2026-10-01T00:00:00", ngaykt:"2026-12-20T00:00:00",
+  }));
+  await page.route("**/api/v1/promotions?*", route => route.fulfill({json:{items,permissions:{can_manage:true}}}));
+  await page.goto("/");
+  await page.getByRole("button", {name:"Khuyến mãi", exact:true}).click();
+  const table = page.locator(".promotion-list-table");
+  const header = table.getByRole("button", {name:"Loại khuyến mãi"});
+  await expect(table.locator("th")).toHaveCount(7);
+  const labels = await page.getByLabel("Lọc phạm vi").locator("option").allTextContents();
+  const typeCells = table.locator("tbody td:nth-child(3)");
+  await expect(typeCells).toHaveText(labels.slice(1));
+  await expect(table.locator("tbody td:nth-child(2)")).toHaveText(items.map(item => item.tenkm));
+  await expect(table.getByText("Sắp diễn ra")).toHaveCSS("background-color", "rgb(224, 242, 254)");
+  await header.click();
+  await expect(typeCells.first()).toHaveText("Cả hai kênh · Toàn đơn");
+  await header.click();
+  await expect(typeCells.first()).toHaveText("Tại quầy · Toàn hóa đơn");
+  await page.getByLabel("Lọc phạm vi").selectOption("direct");
+  await expect(typeCells).toHaveText(["Shop · Giảm tự động theo %"]);
+  await page.getByLabel("Lọc trạng thái").selectOption({label:"Đã kết thúc"});
+  await expect(table.locator(".empty-cell")).toHaveAttribute("colspan", "7");
+});
 
 test("promotion list includes stopped campaigns by default and only ended campaigns are red", async ({page}) => {
   await mockManagerSession(page);

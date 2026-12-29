@@ -43,6 +43,10 @@ Mỗi lần tải hiển thị tối đa 24 sản phẩm. Nút **Xem thêm sản
 
 Vào **Admin → Bán hàng → Khuyến mãi → Thêm khuyến mãi**. Cả hai hình thức đều chọn sản phẩm đang hiển thị trên Shop, nhập MAKM, tỷ lệ và thời gian bắt đầu, kết thúc theo giờ Việt Nam. Mặc định **Mọi tuổi tồn** cho phép chọn cả hàng mới, hàng chưa có lịch sử nhập và hàng lâu năm.
 
+Trong **Khuyến mãi**, nhấn tiêu đề **Loại khuyến mãi** để sắp xếp theo phạm vi áp dụng. Nhãn **Sắp diễn ra** có nền xanh biển nhạt.
+
+Trong **Sản phẩm**, cột **MAKM**, ô tìm kiếm và bộ lọc khuyến mãi chỉ dùng mã đang giảm giá trên Shop. Chương trình chưa bắt đầu, đã kết thúc hoặc đã ngừng áp dụng hiển thị dấu **—**. Khi sản phẩm được giảm giá trở lại, danh sách hiển thị mã và giá Shop đang có hiệu lực. Trang kiểm tra lại khi đến hạn, khi quay lại thẻ trình duyệt và mỗi phút trong lúc mở danh sách.
+
 - **Shop · Giảm tự động theo %** gắn nhãn **Tiết kiệm** trên ảnh, tính bằng giá gốc trừ giá mới. Thẻ sản phẩm dùng màu đỏ của Shop cho nhãn và giá bán, kèm giá gốc gạch ngang cùng tỷ lệ giảm. Trang chi tiết, giỏ hàng, thanh toán và đơn đã đặt hiển thị mức giảm của từng món, ví dụ **Giảm 25%** khi giá từ 245.000 đ còn 183.750 đ. Nếu đơn có nhiều mức giảm, phần tổng chỉ ghi số tiền được giảm trên sản phẩm.
 - **Shop · Flash Sale tự động** hiển thị tối đa 12 nhóm sản phẩm còn hàng ngay dưới banner trang chủ. Đồng hồ đếm ngược đến ưu đãi kết thúc gần nhất theo giờ Việt Nam. Từng sản phẩm có nhãn phần trăm ở góc ảnh và giá sau giảm màu đỏ. Khách bấm **Xem tất cả** để duyệt tiếp. Khu này kiểm tra lại mỗi phút và ẩn ưu đãi hết giờ.
 

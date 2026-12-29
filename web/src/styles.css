@@ -331,7 +331,6 @@
 /* Consistent column sizing for remaining management screens */
 .employee-list-table,
 .supplier-list-table,
-.promotion-list-table,
 .shift-overview-table,
 .shift-current-table,
 .shift-history-table,
@@ -355,14 +354,6 @@
 .supplier-list-table th:nth-child(4) { width: 260px; }
 .supplier-list-table th:nth-child(5) { width: 150px; }
 .supplier-list-table th:nth-child(6) { width: 140px; }
-
-.promotion-list-table { min-width: 1000px; }
-.promotion-list-table th:nth-child(1) { width: 155px; }
-.promotion-list-table th:nth-child(2) { width: 245px; }
-.promotion-list-table th:nth-child(3) { width: 125px; }
-.promotion-list-table th:nth-child(4) { width: 150px; }
-.promotion-list-table th:nth-child(5) { width: 150px; }
-.promotion-list-table th:nth-child(6) { width: 145px; }
 
 .shift-roster-table { min-width: 620px; }
 .shift-roster-table th:nth-child(1) { width: 140px; }
@@ -432,8 +423,6 @@
 .employee-list-table td,
 .supplier-list-table th,
 .supplier-list-table td,
-.promotion-list-table th,
-.promotion-list-table td,
 .shift-roster-table th,
 .shift-roster-table td,
 .shift-overview-table th,
@@ -1532,6 +1521,21 @@
   max-width: none;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Keep the campaign name and type readable side by side. */
+.data-table.promotion-list-table { width: 100% !important; }
+.data-table.promotion-list-table :is(th, td) { white-space: normal; padding-inline: 8px; }
+.promotion-list-table .table-sort-button { text-align: left; text-wrap: balance; }
+.promotion-list-table td:nth-child(2) { min-width: 112px !important; }
+.promotion-list-table td:nth-child(3) { min-width: 142px !important; text-wrap: balance; }
+.promotion-list-table td:is(:nth-child(3), :nth-child(5), :nth-child(6)) { overflow-wrap: normal; }
+@media (min-width: 1080px) {
+  .promotion-list-table .table-sort-button { white-space: nowrap; }
+}
+@media (max-width: 380px) {
+  .promotion-list-table td:nth-child(2) { min-width: 98px !important; }
+  .promotion-list-table td:nth-child(3) { min-width: 134px !important; }
 }
 
 /* Responsive fixed-left navigation: keep the sidebar anchored at every viewport width */
