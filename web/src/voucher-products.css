@@ -60,7 +60,7 @@
   font-weight: 600;
 }
 .promotion-datetime legend { padding: 0 0 6px; }
-.promotion-datetime input, .time-input { min-width: 0; font-variant-numeric: tabular-nums; }
+.promotion-datetime input { min-width: 0; font-variant-numeric: tabular-nums; }
 @media (max-width: 370px) {
   .promotion-datetime { grid-template-columns: minmax(0, 1fr); }
 }

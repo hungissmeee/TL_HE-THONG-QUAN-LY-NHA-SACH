@@ -139,12 +139,8 @@ function CreateShift({ onClose, onSaved }: { onClose: () => void; onSaved: (mess
       <div className="inline-notice" aria-live="polite">
         {next ? "Dự kiến ca " + next : "Tự động đánh số khi lưu"} · Mỗi ngày bắt đầu từ ca 1.
       </div>
-      <label>Giờ bắt đầu *
-        <TimeInput value={startTime} onChange={setStartTime}/>
-      </label>
-      <label>Giờ kết thúc *
-        <TimeInput value={endTime} onChange={setEndTime}/>
-      </label>
+      <TimeInput label="Giờ bắt đầu" showLabel value={startTime} onChange={setStartTime}/>
+      <TimeInput label="Giờ kết thúc" showLabel value={endTime} onChange={setEndTime}/>
       <label>Tiền đầu ca (VNĐ) *
         <input type="number" min="0" step="0.01" value={openingCash} onChange={event => setOpeningCash(event.target.value)}/>
       </label>

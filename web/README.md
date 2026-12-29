@@ -30,7 +30,7 @@ Sổ địa chỉ dùng danh mục chung. Đơn đã đặt giữ hai mã, tên 
 
 Thanh trên hiển thị ngày và giờ Việt Nam theo dạng `dd/MM/yyyy HH:mm:ss`. Đồng hồ chạy từng giây, đồng bộ với SQL Server mỗi phút và đồng bộ lại khi mở lại thẻ trình duyệt. Nếu hiện **Chưa đồng bộ**, trang sẽ tự thử lại sau 10 giây.
 
-Trong **Khuyến mãi**, chọn ngày bằng lịch rồi nhập giờ theo dạng `HH:mm:ss`. Trong **Ca làm việc**, nhập `HH:mm`. Có thể gõ liền các chữ số, chẳng hạn `235959` để nhập `23:59:59`. Nửa đêm là `00:00` và giữa trưa là `12:00`.
+Trong **Khuyến mãi** và **Ca làm việc**, bấm vào ô giờ hoặc biểu tượng đồng hồ để chọn giờ và phút, rồi bấm **Xong**. Khuyến mãi có thêm cột giây. Có thể gõ liền các chữ số, chẳng hạn `235959` để nhập `23:59:59`. Nửa đêm là `00:00` và giữa trưa là `12:00`.
 
 ### Thu tiền tại quầy
 

@@ -2640,6 +2640,37 @@ test("promotion creation accepts a valid 20 percent discount", async ({ page }) 
 });
 
 
+test("a promotion can be scheduled to the second with the 24-hour picker", async ({ page }) => {
+  await mockManagerSession(page);
+  await page.route("**/api/v1/promotions**", route => route.fulfill({ json: {items: [], permissions: {can_manage:true}} }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Khuyến mãi", exact: true }).click();
+  await page.getByRole("button", { name: "Thêm khuyến mãi" }).click();
+  const dialog = page.getByRole("dialog");
+  const start = dialog.getByLabel("Giờ bắt đầu", {exact:true});
+  await start.click();
+  const picker = dialog.getByRole("group", {name: "Chọn giờ bắt đầu"});
+  await expect(picker.getByRole("radiogroup")).toHaveCount(3);
+  await expect(picker.getByRole("radiogroup", {name:"Giờ"}).getByRole("radio")).toHaveCount(24);
+  for (const [part, value] of [["Giờ","23"], ["Phút","59"], ["Giây","58"]]) {
+    await picker.getByRole("radiogroup", {name:part}).getByRole("radio", {name:value}).click();
+  }
+  await picker.getByRole("button", {name:"Xong"}).click();
+  await expect(start).toHaveValue("23:59:58");
+  await page.setViewportSize({width:320, height:640});
+  await dialog.getByRole("button", {name:"Chọn giờ bắt đầu"}).click();
+  await expect(picker).toBeInViewport({ratio:1});
+  await expect(picker.getByRole("radio", {checked:true, name:"58"})).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(start).toHaveValue("23:59:58");
+  const end = dialog.getByLabel("Giờ kết thúc", {exact:true});
+  await end.fill("");
+  await end.click();
+  await dialog.getByRole("button", {name:"Xong"}).click();
+  await expect(end).toHaveValue("00:00:00");
+});
+
 test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await mockManagerSession(page);
   let submitted: Record<string, unknown> | null = null;
@@ -2686,7 +2717,12 @@ test("shift creation accepts a custom overnight schedule", async ({ page }) => {
   await dialog.getByRole("button", { name: "Tạo ca" }).click();
   await expect(dialog.getByLabel("Giờ bắt đầu *")).toBeFocused();
   expect(submitted).toBeNull();
-  await dialog.getByLabel("Giờ bắt đầu *").fill("20:30");
+  await dialog.getByRole("button", {name:"Chọn giờ bắt đầu"}).click();
+  await expect(dialog.getByRole("radiogroup")).toHaveCount(2);
+  await dialog.getByRole("radiogroup", {name:"Giờ"}).getByRole("radio", {name:"20"}).click();
+  await dialog.getByRole("radiogroup", {name:"Phút"}).getByRole("radio", {name:"30"}).click();
+  await dialog.getByRole("button", {name:"Xong"}).click();
+  await expect(dialog.getByLabel("Giờ bắt đầu *")).toHaveValue("20:30");
   await dialog.getByLabel("Giờ kết thúc *").fill("05:30");
   await dialog.getByLabel("Tiền đầu ca (VNĐ) *").fill("20");
   await dialog.getByRole("button", { name: "Tạo ca" }).click();
