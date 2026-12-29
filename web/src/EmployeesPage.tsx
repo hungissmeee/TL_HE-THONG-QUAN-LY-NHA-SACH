@@ -5,18 +5,26 @@ import { apiRequest } from "./api";
 import { PasswordField } from "./PasswordField";
 import { usePersistentState } from "./usePersistentState";
 
-type Employee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
+export type Employee = { manv: string; tennv: string; vaitro: string; sdt: string | null };
 type EmployeeAccount = {
   manv: string; tennv: string; vaitro: string; sdt: string | null;
   account_exists: boolean; account_enabled: boolean;
 };
 type EmployeeListResponse = { items: Employee[]; permissions: { can_manage_accounts: boolean; can_create: boolean } };
-type EmployeeDetailResponse = { item: Employee; account: EmployeeAccount; permissions: { can_manage_accounts: boolean } };
+type EmployeeDetailResponse = {
+  item: Employee; account: EmployeeAccount | null;
+  permissions: { can_manage_accounts: boolean; can_edit_profile: boolean };
+};
 type Direction = "asc" | "desc";
 type SortKey = "manv" | "tennv" | "vaitro" | "sdt";
 
 const roles = ["Quản lý", "Thu ngân", "Nhân viên kho", "Kế toán"] as const;
 type EmployeeRole = typeof roles[number];
+
+function validPhone(value: string) {
+  const phone = value.trim();
+  return !phone || (/^[0-9+(). -]+$/.test(phone) && /[0-9]/.test(phone));
+}
 
 function compare(a: unknown, b: unknown): number {
   if (a == null || a === "") return b == null || b === "" ? 0 : 1;
@@ -60,7 +68,7 @@ function CreateEmployee({ code, onClose, onSaved }: {
     event.preventDefault();
     if (!name.trim()) { setError("Vui lòng nhập họ tên nhân viên."); return; }
     if (!role) { setError("Vui lòng chọn vai trò nhân viên."); return; }
-    if (phone.trim() && !/^[0-9+(). -]+$/.test(phone.trim())) { setError("Số điện thoại không hợp lệ."); return; }
+    if (!validPhone(phone)) { setError("Số điện thoại không hợp lệ."); return; }
     if (!password) { setError("Vui lòng nhập mật khẩu."); return; }
     if (password !== confirmPassword) { setError("Mật khẩu xác nhận không khớp."); return; }
     setSaving(true); setError("");
@@ -102,86 +110,142 @@ function CreateEmployee({ code, onClose, onSaved }: {
   </Modal>;
 }
 
-function EmployeeDetail({ employee, onClose, onChanged }: {
+function EmployeeDetail({ employee, onClose, onChanged, onProfileSaved }: {
   employee: EmployeeDetailResponse; onClose: () => void; onChanged: (message: string) => void;
+  onProfileSaved: (item: Employee) => void;
 }) {
-  const { item, account } = employee;
-  const [role, setRole] = useState<EmployeeRole>(roles.includes(account.vaitro as EmployeeRole) ? account.vaitro as EmployeeRole : "Thu ngân");
-  const [savingRole, setSavingRole] = useState(false);
-  const [savingStatus, setSavingStatus] = useState(false);
-  const [error, setError] = useState("");
+  const { item, permissions } = employee;
+  const account = permissions.can_manage_accounts ? employee.account : null;
   const isAdmin = item.manv.toLowerCase() === "admin";
+  const canEdit = permissions.can_edit_profile && !isAdmin;
+  const originalRole = account?.vaitro ?? item.vaitro;
+  const [role, setRole] = useState(originalRole);
+  const [name, setName] = useState(item.tennv);
+  const [phone, setPhone] = useState(item.sdt ?? "");
+  const [saving, setSaving] = useState<"profile" | "role" | "status" | null>(null);
+  const [error, setError] = useState("");
+  const path = "/api/v1/employees/" + encodeURIComponent(item.manv);
+  const nameChanged = name.trim() !== item.tennv.trim();
+  const phoneChanged = phone.trim() !== (item.sdt ?? "").trim();
+  const profileChanged = nameChanged || phoneChanged;
+  const roleChanged = role !== originalRole;
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canEdit || saving || !profileChanged) return;
+    if (!name.trim()) { setError("Vui lòng nhập họ tên nhân viên."); return; }
+    if (phoneChanged && !validPhone(phone)) { setError("Số điện thoại không hợp lệ."); return; }
+    setSaving("profile"); setError("");
+    try {
+      const result = await apiRequest<{item: Employee}>(path + "/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: nameChanged ? name.trim() : undefined,
+          phone: phoneChanged ? phone.trim() || null : undefined,
+        }),
+      });
+      onProfileSaved(result.item);
+      onChanged("Đã cập nhật thông tin nhân viên " + item.manv + ".");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể cập nhật hồ sơ nhân viên.");
+    } finally { setSaving(null); }
+  }
 
   async function changeRole(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (role === account.vaitro) return;
+    if (!account || saving || !roleChanged || profileChanged) return;
     if (!window.confirm("Đổi vai trò của " + item.manv + " thành " + role + "? Quyền SQL Server sẽ được cập nhật.")) return;
-    setSavingRole(true); setError("");
+    setSaving("role"); setError("");
     try {
-      await apiRequest("/api/v1/employees/" + encodeURIComponent(item.manv) + "/role", {
-        method: "PATCH", body: JSON.stringify({ role }),
-      });
+      await apiRequest(path + "/role", { method: "PATCH", body: JSON.stringify({ role }) });
       onChanged("Đã cập nhật vai trò " + item.manv + " thành " + role + ".");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể thay đổi vai trò.");
-    } finally { setSavingRole(false); }
+    } finally { setSaving(null); }
   }
 
   async function toggleStatus() {
+    if (!account || saving || roleChanged || profileChanged) return;
     const enabled = !account.account_enabled;
     const action = enabled ? "kích hoạt lại" : "ngưng hoạt động";
     if (!window.confirm("Bạn có chắc muốn " + action + " SQL Login " + item.manv + "? Người dùng sẽ không thể tiếp tục đăng nhập khi tài khoản bị ngưng.")) return;
-    setSavingStatus(true); setError("");
+    setSaving("status"); setError("");
     try {
-      await apiRequest("/api/v1/employees/" + encodeURIComponent(item.manv) + "/status", {
-        method: "PATCH", body: JSON.stringify({ enabled }),
-      });
+      await apiRequest(path + "/status", { method: "PATCH", body: JSON.stringify({ enabled }) });
       onChanged("Đã " + action + " tài khoản " + item.manv + ".");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể thay đổi trạng thái tài khoản.");
-    } finally { setSavingStatus(false); }
+    } finally { setSaving(null); }
   }
 
-  return <Modal title={"Chi tiết nhân viên " + item.manv} onClose={onClose}>
+  function close() {
+    if (saving) return;
+    if ((profileChanged || roleChanged) && !window.confirm("Bỏ các thay đổi chưa lưu?")) return;
+    onClose();
+  }
+
+  return <Modal title={"Chi tiết nhân viên " + item.manv} onClose={close}>
     <div className="detail-content employee-detail">
       <div className="detail-grid">
         <div className="detail-field"><span>Mã nhân viên</span><strong>{item.manv}</strong></div>
-        <div className="detail-field"><span>Họ tên</span><strong>{item.tennv}</strong></div>
         <div className="detail-field"><span>Vai trò trong hồ sơ</span><strong>{item.vaitro}</strong></div>
-        <div className="detail-field"><span>Số điện thoại</span><strong>{item.sdt || "—"}</strong></div>
-        <div className="detail-field"><span>SQL Login</span><strong>{account.account_exists ? item.manv : "Chưa được tạo"}</strong></div>
-        <div className="detail-field"><span>Trạng thái đăng nhập</span><strong>{isAdmin ? "Tài khoản quản trị hệ thống" : !account.account_exists ? "Chưa có tài khoản" : account.account_enabled ? "Đang hoạt động" : "Đã ngưng hoạt động"}</strong></div>
+        {!canEdit && <>
+          <div className="detail-field"><span>Họ tên</span><strong>{item.tennv}</strong></div>
+          <div className="detail-field"><span>Số điện thoại</span><strong>{item.sdt || "—"}</strong></div>
+        </>}
+        {account && <>
+          <div className="detail-field"><span>SQL Login</span><strong>{account.account_exists ? item.manv : "Chưa được tạo"}</strong></div>
+          <div className="detail-field"><span>Trạng thái đăng nhập</span><strong>{isAdmin ? "Tài khoản quản trị hệ thống" : !account.account_exists ? "Chưa có tài khoản" : account.account_enabled ? "Đang hoạt động" : "Đã ngưng hoạt động"}</strong></div>
+        </>}
       </div>
 
-      {!isAdmin && account.account_exists && <>
+      {canEdit && <form className="employee-profile-form" onSubmit={saveProfile}>
+        <label>Họ tên nhân viên *
+          <input value={name} required maxLength={100} autoComplete="off" disabled={!!saving || roleChanged}
+            onChange={event => { setName(event.target.value); setError(""); }}/>
+        </label>
+        <label>Số điện thoại
+          <input type="tel" value={phone} maxLength={15} autoComplete="off" placeholder="Chưa có số điện thoại"
+            disabled={!!saving || roleChanged} onChange={event => { setPhone(event.target.value); setError(""); }}/>
+        </label>
+        <div className="employee-profile-actions">
+          {profileChanged && <button className="text-button" type="button" disabled={!!saving}
+            onClick={() => { setName(item.tennv); setPhone(item.sdt ?? ""); setError(""); }}>Hoàn tác</button>}
+          <button className="primary-button" disabled={!!saving || !profileChanged || !name.trim()} type="submit">
+            {saving === "profile" ? "Đang lưu…" : "Lưu thông tin"}
+          </button>
+        </div>
+      </form>}
+      <ErrorText message={error}/>
+
+      {!isAdmin && account?.account_exists && <>
         <form className="employee-role-form" onSubmit={changeRole}>
           <label>Vai trò SQL Server
-            <select value={role} onChange={event => setRole(event.target.value as EmployeeRole)} disabled={savingRole || savingStatus}>
+            <select value={role} onChange={event => setRole(event.target.value)} disabled={!!saving || profileChanged}>
               {roles.map(item => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
-          <button className="secondary-button" type="submit" disabled={savingRole || savingStatus || role === account.vaitro}>
-            {savingRole ? "Đang lưu..." : "Cập nhật vai trò"}
+          <button className="secondary-button" type="submit" disabled={!!saving || !roleChanged || profileChanged}>
+            {saving === "role" ? "Đang lưu..." : "Cập nhật vai trò"}
           </button>
         </form>
         <div className="employee-account-actions">
-          <button className={account.account_enabled ? "danger-button" : "secondary-button"} onClick={() => void toggleStatus()} disabled={savingStatus || savingRole}>
-            {savingStatus ? <LoaderCircle size={15}/> : account.account_enabled ? <Lock size={15}/> : <LockOpen size={15}/>}
-            {savingStatus ? "Đang cập nhật..." : account.account_enabled ? "Ngưng hoạt động tài khoản" : "Kích hoạt lại tài khoản"}
+          <button className={account.account_enabled ? "danger-button" : "secondary-button"} onClick={() => void toggleStatus()} disabled={!!saving || profileChanged || roleChanged}>
+            {saving === "status" ? <LoaderCircle size={15}/> : account.account_enabled ? <Lock size={15}/> : <LockOpen size={15}/>}
+            {saving === "status" ? "Đang cập nhật..." : account.account_enabled ? "Ngưng hoạt động tài khoản" : "Kích hoạt lại tài khoản"}
           </button>
         </div>
       </>}
-
-      {!isAdmin && !account.account_exists && <div className="inline-notice" role="status">
+      {!isAdmin && account && !account.account_exists && <div className="inline-notice" role="status">
         Nhân viên này chưa có SQL Login. Tạo mới tài khoản tương ứng cần được xử lý qua quy trình cấp tài khoản riêng.
       </div>}
-      <ErrorText message={error}/>
-      <div className="modal-actions"><button className="secondary-button" onClick={onClose}>Đóng</button></div>
+      <div className="modal-actions"><button className="secondary-button" onClick={close} disabled={!!saving}>Đóng</button></div>
     </div>
   </Modal>;
 }
 
-export function EmployeesPage() {
+export function EmployeesPage({ onProfileSaved }: { onProfileSaved: (item: Employee) => void }) {
+  const [canCreate, setCanCreate] = useState(false);
   const [items, setItems] = useState<Employee[]>([]);
   const [keyword, setKeyword] = usePersistentState("bookhub.pageState.employees.keyword", "");
   const [query, setQuery] = usePersistentState("bookhub.pageState.employees.query", "");
@@ -204,6 +268,7 @@ export function EmployeesPage() {
     try {
       const result = await apiRequest<EmployeeListResponse>("/api/v1/employees?keyword=" + encodeURIComponent(term));
       setItems(result.items);
+      setCanCreate(result.permissions.can_create);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Không thể tải danh sách nhân viên.");
     } finally { setLoading(false); }
@@ -258,11 +323,13 @@ export function EmployeesPage() {
       </form>
       <div className="toolbar-actions">
         <button className="secondary-button" onClick={() => void load(query)} disabled={loading}><RefreshCw size={15}/>Làm mới</button>
-        <button className="primary-button" onClick={() => void addEmployee()}><Plus size={16}/>Thêm nhân viên</button>
+        {canCreate && <button className="primary-button" onClick={() => void addEmployee()}><Plus size={16}/>Thêm nhân viên</button>}
       </div>
     </div>
 
-    <div className="employee-admin-note"><ShieldCheck size={16}/>Chức năng quản trị SQL Login chỉ dành cho tài khoản Admin.</div>
+    <div className="employee-admin-note"><ShieldCheck size={16}/>{canCreate
+      ? "Chức năng quản trị SQL Login chỉ dành cho tài khoản Admin."
+      : "Chọn nhân viên để cập nhật họ tên và số điện thoại."}</div>
     {notice && <div className="inline-notice" role="status">{notice}<button type="button" onClick={() => setNotice("")} aria-label="Đóng thông báo"><X size={14}/></button></div>}
     <ErrorText message={error}/>
 
@@ -288,6 +355,6 @@ export function EmployeesPage() {
     {creating && <CreateEmployee code={codePreview} onClose={() => setCreating(false)} onSaved={message => {
       setCreating(false); setNotice(message); setKeyword(""); setQuery(""); void load("");
     }}/>}
-    {detail && <EmployeeDetail employee={detail} onClose={() => setDetail(null)} onChanged={refreshAfterChange}/>}
+    {detail && <EmployeeDetail employee={detail} onClose={() => setDetail(null)} onChanged={refreshAfterChange} onProfileSaved={onProfileSaved}/>}
   </section>;
 }

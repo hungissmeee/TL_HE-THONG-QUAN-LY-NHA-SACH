@@ -57,6 +57,27 @@ GO
 """
 
 
+def employee_upgrade_sql():
+    return f"""-- Sao lưu, chọn CSDLQLNHASACH trong cửa sổ SSMS mới và chạy toàn bộ tệp.
+-- Chỉ bổ sung thủ tục sửa họ tên, số điện thoại và quyền thực thi. Có thể chạy lại.
+IF @@TRANCOUNT<>0 THROW 51818,N'Hãy dùng cửa sổ mới, không có giao dịch đang mở.',1;
+IF DB_NAME()<>N'CSDLQLNHASACH' OR OBJECT_ID('dbo.NHAN_VIEN','U') IS NULL
+   OR DATABASE_PRINCIPAL_ID('rl_QuanLy') IS NULL
+    THROW 53407,N'Cần chọn cơ sở dữ liệu BookHub có chức năng nhân viên.',1;
+SET ANSI_NULLS, QUOTED_IDENTIFIER, XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+{_compile([section("sql_objects.sql", "EMPLOYEE_PROFILE")])}
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+"""
+
+
 def pos_customer():
     return """IF COL_LENGTH('dbo.KHACH_HANG','TAO_TAI_QUAY') IS NULL
 BEGIN
@@ -185,6 +206,7 @@ GO
 
 
 if __name__ == "__main__":
+    (DATABASE.parent / "BookHub-NhanVien.sql").write_text(employee_upgrade_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-PhieuXuat.sql").write_text(issue_upgrade_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-LichSuDonShop.sql").write_text(shop_history_sql(), encoding="utf-8-sig")
     (DATABASE.parent / "BookHub-KhachHang.sql").write_text(customers_sql(), encoding="utf-8-sig")

@@ -76,10 +76,11 @@ Khi đăng ký bằng email đã lưu tại quầy, `sp_DangKyKhachHang` lưu t�
 | POST | `/api/v1/returns` | Lập phiếu đổi trả qua Stored Procedure, cập nhật tồn kho trong transaction |
 | GET | `/api/v1/returns/{return_code}` | Chi tiết phiếu đổi trả |
 | DELETE | `/api/v1/returns/{return_code}` | Xóa phiếu và đảo tồn kho (chỉ Admin) |
-| GET | `/api/v1/employees` | Tìm kiếm hồ sơ nhân viên (chỉ Admin) |
+| GET | `/api/v1/employees` | Tìm kiếm hồ sơ nhân viên (Quản lý và Admin) |
 | GET | `/api/v1/employees/next-code` | Mã nhân viên dự kiến (chỉ Admin) |
 | POST | `/api/v1/employees` | Tạo hồ sơ, SQL Login, Database User và vai trò trong transaction (chỉ Admin) |
-| GET | `/api/v1/employees/{employee_code}` | Chi tiết hồ sơ và trạng thái SQL Login (chỉ Admin) |
+| GET | `/api/v1/employees/{employee_code}` | Chi tiết hồ sơ (Quản lý và Admin). Chỉ Admin thấy trạng thái SQL Login |
+| PATCH | `/api/v1/employees/{employee_code}/profile` | Quản lý và Admin sửa `name` hoặc `phone` của nhân viên, trừ hồ sơ Admin. Trường bỏ qua giữ nguyên giá trị. Tên phải có nội dung. Số điện thoại rỗng hoặc `null` sẽ xóa số cũ |
 | PATCH | `/api/v1/employees/{employee_code}/role` | Cập nhật vai trò SQL Server và hồ sơ (chỉ Admin) |
 | PATCH | `/api/v1/employees/{employee_code}/status` | Kích hoạt/ngưng SQL Login (chỉ Admin) |
 | GET | `/api/v1/shifts/my` | Ca đang diễn ra của nhân viên; Kế toán thấy thêm ca đã kết thúc chưa chốt |

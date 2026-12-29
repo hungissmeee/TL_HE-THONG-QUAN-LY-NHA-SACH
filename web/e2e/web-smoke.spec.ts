@@ -12,7 +12,7 @@ const manager = {
   permissions: [
     "home", "products", "product_groups", "suppliers", "imports", "stock_issues", "invoices", "returns",
     "promotions", "authors", "genres", "publishers", "brands",
-    "shifts", "report_center", "online_orders", "chat",
+    "employees", "shifts", "report_center", "online_orders", "chat",
   ],
   csrf_cookie_name: "bookstore_csrf",
 };
@@ -125,6 +125,8 @@ test("admin uses the store brand and only searches authorized functions", async 
   await expect(page.getByRole("heading", { name: "Tổng quan" })).toBeVisible();
   const search = page.getByRole("searchbox", { name: "Tìm chức năng" });
   await search.fill("nhan vien");
+  await expect(page.getByRole("navigation").getByRole("button")).toHaveText(["Nhân viên"]);
+  await search.fill("binh chon sach");
   await expect(page.getByText("Không tìm thấy chức năng.")).toBeVisible();
   await search.fill("don hang");
   await expect(page.getByRole("navigation").getByRole("button")).toHaveText(["Đơn hàng online"]);
@@ -2735,6 +2737,63 @@ test("a legacy order needs GHN preparation before dispatch and keeps the custome
   await expect(dialog.getByText(/Kiện đã chốt/)).toContainText(/165[.,]000/);
 });
 
+test("manager edits employee contact details without managing SQL accounts", async ({ page }) => {
+  await mockManagerSession(page);
+  const item = { manv: "NV001", tennv: "Lê An", sdt: "0900000001" as string | null, vaitro: "Thu ngân" };
+  const permissions = { can_create: false, can_manage_accounts: false, can_edit_profile: true };
+  const writes: unknown[] = [];
+  await page.route("**/api/v1/employees?*", route => route.fulfill({ json: { items: [item], permissions } }));
+  await page.route("**/api/v1/employees/NV001", route =>
+    route.fulfill({ json: { item, permissions, account: null } }));
+  await page.route("**/api/v1/employees/NV001/profile", route => {
+    const request = route.request();
+    const changes = request.postDataJSON();
+    writes.push({ method: request.method(), changes });
+    if ("name" in changes) item.tennv = changes.name;
+    if ("phone" in changes) item.sdt = changes.phone;
+    return route.fulfill({ json: { updated: true, item } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Nhân viên", exact: true }).click();
+  const row = page.getByRole("row").filter({ hasText: "NV001" });
+  await row.getByRole("button", { name: "NV001" }).click();
+  const detail = page.getByRole("dialog", { name: "Chi tiết nhân viên NV001" });
+  const name = detail.getByLabel("Họ tên nhân viên");
+  const phone = detail.getByLabel("Số điện thoại");
+  const save = detail.getByRole("button", { name: "Lưu thông tin" });
+  await expect(name).toHaveValue("Lê An");
+  await expect(page.getByRole("button", { name: "Thêm nhân viên" })).toHaveCount(0);
+  await expect(detail.getByLabel("Vai trò SQL Server")).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /Ngưng hoạt động tài khoản|Kích hoạt lại tài khoản/ })).toHaveCount(0);
+  await name.fill("   ");
+  await expect(save).toBeDisabled();
+  await name.fill("Lê Hà");
+  await phone.fill("abc");
+  await save.click();
+  await expect(detail.getByRole("alert")).toContainText("Số điện thoại không hợp lệ");
+  await detail.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(name).toHaveValue("Lê An");
+  await expect(phone).toHaveValue("0900000001");
+  await expect(save).toBeDisabled();
+  await name.fill("  Lê Hà  ");
+  await save.click();
+  await expect(row).toContainText("Lê Hà");
+  await expect(row).toContainText("0900000001");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.getByRole("button", { name: "NV001" }).click();
+  await phone.fill("");
+  await save.click();
+  await expect(detail).toHaveCount(0);
+  await expect(row).not.toContainText("0900000001");
+  await expect(row).toContainText("Thu ngân");
+  expect(writes).toEqual([
+    { method: "PATCH", changes: { name: "Lê Hà" } },
+    { method: "PATCH", changes: { phone: null } },
+  ]);
+});
+
 test("Admin can create an employee and manage that employee SQL Login", async ({ page }) => {
   await page.addInitScript(() => {
     document.cookie = "bookstore_csrf=e2e-admin-csrf; path=/; SameSite=Lax";
@@ -2796,7 +2855,7 @@ test("Admin can create an employee and manage that employee SQL Login", async ({
             account_exists: true,
             account_enabled: accountEnabled,
           },
-          permissions: { can_manage_accounts: true },
+          permissions: { can_manage_accounts: true, can_edit_profile: true },
         }),
       });
       return;
@@ -2835,6 +2894,8 @@ test("Admin can create an employee and manage that employee SQL Login", async ({
 
   const detail = page.getByRole("dialog", { name: "Chi tiết nhân viên NV002" });
   await expect(detail.getByText("Đang hoạt động")).toBeVisible();
+  await expect(detail.getByLabel("Họ tên nhân viên")).toHaveValue("Nhân viên kiểm thử");
+  await expect(detail.getByLabel("Số điện thoại")).toHaveValue("0900000002");
   await detail.getByLabel("Vai trò SQL Server").selectOption("Kế toán");
   await detail.getByRole("button", { name: "Cập nhật vai trò" }).click();
   await expect(page.getByText("Đã cập nhật vai trò NV002 thành Kế toán.")).toBeVisible();

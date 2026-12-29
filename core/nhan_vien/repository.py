@@ -206,6 +206,23 @@ class NhanVienRepository:
         if cursor.fetchone() is None:
             raise RuntimeError("Stored Procedure không xác nhận lưu hồ sơ nhân viên.")
 
+    def update_employee_profile(self, code, name, phone, *, change_phone):
+        """Không dùng thủ tục cấp tài khoản vì thủ tục đó còn thay đổi vai trò."""
+        conn = self._connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("EXEC dbo.sp_SuaThongTinNhanVien ?, ?, ?, ?", code, name, phone, change_phone)
+            row = cursor.fetchone()
+            if row is None:
+                raise LookupError("Không tìm thấy nhân viên.")
+            conn.commit()
+            return tuple(row)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            cursor.close()
+
     def update_employee_role(self, employee_code, role):
         conn = self._require_admin()
         code = str(employee_code or "").strip()

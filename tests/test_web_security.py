@@ -61,7 +61,7 @@ class PermissionPolicyTests(unittest.TestCase):
 
     def test_staff_permissions_follow_job_responsibilities(self):
         cases = (
-            ("Quản lý", {"invoices", "report_center", "online_orders", "chat"}, {"employees"}),
+            ("Quản lý", {"invoices", "report_center", "online_orders", "chat", "employees"}, set()),
             ("Nhân viên kho", {"imports", "suppliers", "online_orders", "chat"}, {"invoices", "report_center", "employees"}),
             ("Kế toán", {"report_center", "returns"}, {"promotions", "employees", "online_orders", "chat"}),
         )

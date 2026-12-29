@@ -1,14 +1,17 @@
 """Contract tests for employee and SQL Login management routes."""
 
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from backend.app import create_app
+from backend.app import create_app, get_authenticated_context
 from backend.routes import employees
+from scripts.export_counter_upgrade import employee_upgrade_sql
 
 
 def make_context(username="admin", role="Quản trị hệ thống", permissions=None):
@@ -77,16 +80,82 @@ class EmployeeRouteTests(unittest.TestCase):
         self.assertIn("/api/v1/employees", paths)
         self.assertIn("/api/v1/employees/next-code", paths)
         self.assertIn("/api/v1/employees/{employee_code}", paths)
+        self.assertIn("/api/v1/employees/{employee_code}/profile", paths)
         self.assertIn("/api/v1/employees/{employee_code}/role", paths)
         self.assertIn("/api/v1/employees/{employee_code}/status", paths)
 
-    def test_every_endpoint_rejects_non_admin_even_if_employees_page_is_in_permissions(self):
+    def test_employee_upgrade_matches_fresh_install_procedure(self):
+        script = Path(__file__).resolve().parents[1] / "BookHub-NhanVien.sql"
+        self.assertEqual(script.read_text(encoding="utf-8-sig"), employee_upgrade_sql())
+
+    def test_manager_can_read_profiles_without_sql_login_details(self):
+        manager = make_context(username="QL001", role="Quản lý")
+        with patch.object(employees, "_service", return_value=FakeEmployeeService()):
+            listing = employees.list_employees("", manager)
+            detail = employees.get_employee("NV002", manager)
+        self.assertEqual(len(listing["items"]), 2)
+        self.assertEqual(detail["item"]["tennv"], "Trần Văn B")
+        self.assertIsNone(detail["account"])
+        for result in (listing, detail):
+            self.assertEqual(result["permissions"], {
+                "can_manage_accounts": False, "can_create": False, "can_edit_profile": True,
+            })
+
+    def test_profile_requires_manager_or_admin_and_page_access(self):
+        for context in (make_context("NV001", "Thu ngân"), make_context("QL001", "Quản lý", ["home"])):
+            with self.subTest(context=context):
+                for call in (
+                    lambda: employees.list_employees("", context),
+                    lambda: employees.get_employee("NV002", context),
+                    lambda: employees.update_employee_profile(
+                        "NV002", employees.EmployeeProfileWrite(name="Trần Hà"), context
+                    ),
+                ):
+                    with self.assertRaises(HTTPException) as raised:
+                        call()
+                    self.assertEqual(raised.exception.status_code, 403)
+
+    def test_partial_profile_update_preserves_omitted_values_and_allows_clearing_phone(self):
+        app = create_app()
+        app.dependency_overrides[get_authenticated_context] = lambda: make_context("QL001", "Quản lý")
+        path = "/api/v1/employees/NV001/profile"
+        with TestClient(app) as client, patch.object(employees.NhanVienRepository, "update_employee_profile") as update:
+            update.return_value = ("NV001", "Trần An", "Thu ngân", "0900000001")
+            response = client.patch(path, json={"name": "  Trần An  "})
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["item"]["sdt"], "0900000001")
+            update.assert_called_once_with("NV001", "Trần An", None, change_phone=False)
+            for phone, expected in ((" 0912345678 ", "0912345678"), ("", None), (None, None)):
+                update.return_value = ("NV001", "Trần An", "Thu ngân", expected)
+                response = client.patch(path, json={"phone": phone})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["item"]["sdt"], expected)
+                update.assert_called_with("NV001", None, expected, change_phone=True)
+            update.side_effect = LookupError("Không tìm thấy nhân viên.")
+            self.assertEqual(client.patch(path, json={"name": "Tên mới"}).status_code, 404)
+
+    def test_profile_rejects_invalid_data_admin_target_and_account_fields(self):
+        app = create_app()
+        app.dependency_overrides[get_authenticated_context] = lambda: make_context("QL001", "Quản lý")
+        with TestClient(app) as client, patch.object(employees.NhanVienRepository, "update_employee_profile") as update:
+            for values in (
+                {}, {"name": None}, {"name": "  "}, {"name": "A" * 101}, {"phone": "09a"},
+                {"phone": "++"}, {"phone": "0" * 16}, {"name": "An", "role": "Quản lý"},
+                {"phone": None, "enabled": False}, {"name": "An", "password": "new"},
+            ):
+                with self.subTest(values=values):
+                    response = client.patch("/api/v1/employees/NV001/profile", json=values)
+                    self.assertEqual(response.status_code, 422, response.text)
+            response = client.patch("/api/v1/employees/AdMin/profile", json={"name": "An"})
+            self.assertEqual(response.status_code, 403)
+            update.assert_not_called()
+
+    def test_manager_cannot_create_or_manage_sql_accounts(self):
         manager = make_context(username="NV001", role="Quản lý")
         service = FakeEmployeeService()
         payload = employees.EmployeeRoleWrite(role="Kế toán")
         with patch.object(employees, "_service", return_value=service):
             calls = [
-                lambda: employees.list_employees("", manager),
                 lambda: employees.next_employee_code(manager),
                 lambda: employees.create_employee(
                     employees.EmployeeCreate(
@@ -94,7 +163,6 @@ class EmployeeRouteTests(unittest.TestCase):
                         password="StrongPassword123!", confirm_password="StrongPassword123!",
                     ), manager
                 ),
-                lambda: employees.get_employee("NV001", manager),
                 lambda: employees.update_employee_role("NV001", payload, manager),
                 lambda: employees.update_employee_account_status(
                     "NV001", employees.EmployeeStatusWrite(enabled=False), manager

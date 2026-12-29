@@ -386,6 +386,47 @@ class BookHubSqlServerIntegrationTests(unittest.TestCase):
         self.assertIsNone(try_create("2099-11-18", "23:00", "22:01"))
         self.assertEqual(CaLamViecRepository(self.database).next_shift_number(day), 8)
 
+    def test_employee_profile_changes_are_separate_from_sql_accounts(self):
+        from contextlib import closing
+        from core.nhan_vien.repository import NhanVienRepository
+        from core.nhan_vien.service import NhanVienService
+
+        self.assertIsNotNone(self.database.execute(
+            "SELECT OBJECT_ID('dbo.sp_SuaThongTinNhanVien','P')").fetchval())
+        password = temporary_password()
+        self.master.execute(f"CREATE LOGIN ci_profile_manager WITH PASSWORD=N'{password}';")
+        execute_batches(self.database, """
+            CREATE USER ci_profile_manager FOR LOGIN ci_profile_manager;
+            ALTER ROLE rl_QuanLy ADD MEMBER ci_profile_manager;
+            INSERT dbo.NHAN_VIEN (MANV,TENNV,VAITRO,SDT)
+            VALUES ('ci_profile_manager',N'Quản lý ca',N'Quản lý',NULL),
+                   ('ci_profile_staff',N'An',N'Thu ngân','0900000001');
+        """, "Employee profiles")
+        for _ in range(2):
+            execute_file(self.database, "BookHub-NhanVien.sql")
+        with closing(connect("CSDLQLNHASACH", user="ci_profile_manager", password=password,
+                             autocommit=False)) as db:
+            service = NhanVienService(NhanVienRepository(db))
+            code = "ci_profile_staff"
+            self.assertEqual(service.update_employee_profile(code, {"name": "  Trần Ánh  "}),
+                             (code, "Trần Ánh", "Thu ngân", "0900000001"))
+            self.assertEqual(service.update_employee_profile(code, {"phone": "0987654321"}),
+                             (code, "Trần Ánh", "Thu ngân", "0987654321"))
+            self.assertEqual(service.update_employee_profile(code, {"phone": None})[3], None)
+            with self.assertRaises(LookupError):
+                service.update_employee_profile("ci_missing", {"name": "An"})
+            self.assertEqual(db.execute(
+                "SELECT COUNT(*) FROM dbo.NHAN_VIEN WHERE MANV='ci_missing'").fetchval(), 0)
+            self.assertEqual(db.execute(
+                "SELECT HAS_PERMS_BY_NAME('dbo.NHAN_VIEN','OBJECT','UPDATE')").fetchval(), 0)
+            with self.assertRaisesRegex(pyodbc.Error, "53404"):
+                db.execute("EXEC dbo.sp_SuaThongTinNhanVien 'admin',N'Đổi tên'")
+            db.rollback()
+        with closing(connect("CSDLQLNHASACH", user="admin", password=self.admin_password)) as db:
+            row = NhanVienService(NhanVienRepository(db)).update_employee_profile(
+                code, {"name": "Mai Anh", "phone": "0901234567"})
+            self.assertEqual(row, (code, "Mai Anh", "Thu ngân", "0901234567"))
+
     def test_shift_manager_can_register_once_and_use_the_shift_for_sales(self):
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing

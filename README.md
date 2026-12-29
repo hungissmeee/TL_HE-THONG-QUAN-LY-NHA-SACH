@@ -2,7 +2,7 @@
 
 BookHub Online là phiên bản web của hệ thống quản lý nhà sách Lạc Việt. Mã nguồn được phát triển trên nhánh `feature/bookhub-online`, gồm giao diện quản trị nhân viên, cửa hàng trực tuyến, API và cơ sở dữ liệu SQL Server.
 
-**Nâng cấp phiếu xuất** — Với CSDL đã có chức năng xuất kho, dừng API, sao lưu và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-PhieuXuat.sql](BookHub-PhieuXuat.sql) trước khi cập nhật API và Admin. Bản cài mới và tệp `BookHub-XuatKhoVaHoiVien.sql` mới đã có thay đổi này.
+**Nâng cấp phiếu xuất và hồ sơ nhân viên** — Với CSDL đã có chức năng xuất kho, dừng API, sao lưu và chọn `CSDLQLNHASACH` trong SSMS. Chạy [BookHub-PhieuXuat.sql](BookHub-PhieuXuat.sql) và [BookHub-NhanVien.sql](BookHub-NhanVien.sql), sau đó cập nhật API, Admin và cấu hình Caddy. Bản cài mới đã có cả hai thay đổi. Nếu đã chạy bản mới của `BookHub-XuatKhoVaHoiVien.sql`, chỉ cần chạy thêm tệp nhân viên.
 
 **[Nhãn Xu hướng và Phổ biến](docs/FLASH_SALE.md#nhãn-sản-phẩm-trên-shop)** dùng số liệu 30 ngày gần nhất. Quản lý xem thống kê và chỉnh ngoại lệ tại **Sản phẩm → Nhãn Shop**.
 
@@ -39,7 +39,7 @@ Admin và Shop là hai frontend/bundle riêng, cùng gọi FastAPI. Trình duy�
 - [Tra hội viên bằng số điện thoại hoặc email](docs/COUNTER.md#hội-viên-tại-quầy) khi bán trực tiếp. Tạo hồ sơ mới cần họ tên và email. Số điện thoại là tùy chọn.
 - [Tra cứu khách hàng](docs/COUNTER.md#quản-lý-khách-hàng) trong **Bán hàng → Khách hàng** để xem hạng, số đơn, chi tiêu trong năm và lịch sử mua online lẫn tại quầy.
 - Hóa đơn tại quầy nhận tiền mặt hoặc chuyển khoản. Shop và quầy lưu giao dịch VNPAY trong cùng một bảng. Xem [cách nâng cấp và sao lưu trước khi xóa nhật ký khuyến mãi](docs/ONLINE_DATABASE_SETUP.md#nâng-cấp-thanh-toán-hóa-đơn-tại-quầy) và [cách bật VNPAY](docs/VNPAY_SANDBOX_SETUP.md#5-thanh-toán-tại-quầy).
-- Quản lý nhân viên và tài khoản SQL Login theo vai trò.
+- Quản lý và Admin có thể [sửa họ tên và số điện thoại nhân viên](web/README.md#sửa-hồ-sơ-nhân-viên). Chỉ Admin được tạo tài khoản, đổi vai trò và khóa hoặc mở khóa tài khoản.
 - Tạo ca làm việc với số ca tự tăng theo ngày, tùy chỉnh giờ bắt đầu và kết thúc, hỗ trợ ca qua đêm, đăng ký và chốt tiền cuối ca.
 - [Lập phiếu nhập trên hai thiết bị](web/README.md#quét-mã-khi-nhập-kho) và [in phiếu tính tiền Lạc Việt khổ 80 mm](web/README.md#in-hóa-đơn-tại-quầy). Khi nâng cấp CSDL đang dùng, xem [cách chạy tệp cập nhật trả hàng và ca làm việc](docs/ONLINE_DATABASE_SETUP.md#trả-hàng).
 - Theo dõi đơn hàng online, xử lý đơn, vận đơn và cập nhật hành trình giao hàng.

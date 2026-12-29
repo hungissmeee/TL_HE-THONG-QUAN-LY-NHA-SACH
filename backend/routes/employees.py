@@ -1,4 +1,4 @@
-"""API hồ sơ nhân viên và quản lý SQL Login; chỉ tài khoản Admin được truy cập."""
+"""Quản lý và Admin sửa hồ sơ nhân viên. Chỉ Admin quản trị tài khoản SQL."""
 
 import logging
 import re
@@ -27,6 +27,12 @@ class EmployeeCreate(BaseModel):
     confirm_password: str = Field(min_length=1, max_length=128)
 
 
+class EmployeeProfileWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    phone: str | None = Field(default=None, max_length=15)
+
+
 class EmployeeRoleWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: EmployeeRole
@@ -41,11 +47,18 @@ def _service(context: AuthenticatedContext) -> NhanVienService:
     return NhanVienService(NhanVienRepository(context.db))
 
 
-def _require_admin(context: AuthenticatedContext) -> None:
+def _profile_access(context: AuthenticatedContext) -> dict[str, bool]:
     require_page(context, "employees")
-    username = str((context.principal.get("user") or {}).get("username") or "").strip()
-    if username.casefold() != "admin":
-        raise HTTPException(status_code=403, detail="Chỉ tài khoản Admin được quản lý nhân viên và tài khoản SQL Server.")
+    user = context.principal.get("user") or {}
+    admin = str(user.get("username") or "").strip().casefold() == "admin"
+    if not admin and user.get("role") != "Quản lý":
+        raise HTTPException(403, "Bạn không có quyền quản lý hồ sơ nhân viên.")
+    return {"can_manage_accounts": admin, "can_create": admin, "can_edit_profile": True}
+
+
+def _require_admin(context: AuthenticatedContext) -> None:
+    if not _profile_access(context)["can_manage_accounts"]:
+        raise HTTPException(403, "Chỉ tài khoản Admin được quản trị tài khoản SQL Server.")
 
 
 def _validate_employee_payload(payload: EmployeeCreate) -> None:
@@ -71,13 +84,13 @@ def list_employees(
     keyword: str = Query(default="", max_length=200),
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_admin(context)
+    access = _profile_access(context)
     try:
         rows = _service(context).list_employees(keyword)
         return {
             "items": [_employee(row) for row in rows],
             "keyword": keyword.strip(),
-            "permissions": {"can_manage_accounts": True, "can_create": True},
+            "permissions": access,
         }
     except Exception as exc:
         logger.exception("Không thể tải danh sách nhân viên")
@@ -120,19 +133,39 @@ def get_employee(
     employee_code: str,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    _require_admin(context)
+    access = _profile_access(context)
     try:
         service = _service(context)
-        employee = service.get_employee(employee_code)
-        account = service.get_employee_permissions(employee_code)
+        item = _employee(service.get_employee(employee_code))
+        access["can_edit_profile"] = item["manv"].strip().casefold() != "admin"
         return {
-            "item": _employee(employee),
-            "account": account,
-            "permissions": {"can_manage_accounts": True},
+            "item": item,
+            "account": service.get_employee_permissions(employee_code) if access["can_manage_accounts"] else None,
+            "permissions": access,
         }
     except Exception as exc:
         logger.exception("Không thể tải chi tiết nhân viên %s", employee_code)
         raise service_error(exc) from exc
+
+
+@router.patch("/{employee_code}/profile")
+def update_employee_profile(
+    employee_code: str,
+    payload: EmployeeProfileWrite,
+    context: AuthenticatedContext = Depends(get_authenticated_context),
+):
+    _profile_access(context)
+    try:
+        changes = payload.model_dump(exclude_unset=True)
+        row = _service(context).update_employee_profile(employee_code, changes)
+        return {"updated": True, "item": _employee(row)}
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except (LookupError, ValueError) as exc:
+        raise service_error(exc) from exc
+    except Exception as exc:
+        logger.exception("Không thể cập nhật hồ sơ nhân viên %s", employee_code)
+        raise HTTPException(500, "Không thể cập nhật hồ sơ nhân viên. Vui lòng thử lại.") from exc
 
 
 @router.patch("/{employee_code}/role")

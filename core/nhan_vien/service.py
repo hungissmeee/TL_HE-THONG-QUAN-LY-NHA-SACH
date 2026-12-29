@@ -32,22 +32,44 @@ class NhanVienService:
     def preview_next_employee_code(self):
         return self.repository.preview_next_employee_code()
 
+    @staticmethod
+    def _name(value):
+        name = str(value or "").strip()
+        if not name:
+            raise ValueError("Vui lòng nhập họ tên nhân viên.")
+        if len(name.encode("utf-16-le")) > 200:
+            raise ValueError("Họ tên không được vượt quá 100 ký tự.")
+        return name
+
+    @staticmethod
+    def _phone(value):
+        phone = str(value or "").strip() or None
+        if phone and (len(phone) > 15 or not re.fullmatch(r"[0-9+(). -]+", phone) or not re.search(r"[0-9]", phone)):
+            raise ValueError("Số điện thoại không hợp lệ.")
+        return phone
+
+    def update_employee_profile(self, employee_code, changes):
+        code = str(employee_code or "").strip()
+        if not code or len(code) > 20:
+            raise ValueError("Mã nhân viên không hợp lệ.")
+        if code.casefold() == "admin":
+            raise PermissionError("Không được sửa hồ sơ tài khoản Admin.")
+        if not changes or set(changes) - {"name", "phone"}:
+            raise ValueError("Chỉ được cập nhật họ tên và số điện thoại.")
+        name = self._name(changes["name"]) if "name" in changes else None
+        phone = self._phone(changes.get("phone"))
+        return self.repository.update_employee_profile(code, name, phone, change_phone="phone" in changes)
+
     def create_employee(self, data):
         data = dict(data or {})
-        name = str(data.get("name") or "").strip()
+        name = self._name(data.get("name"))
         role = str(data.get("role") or "").strip()
-        phone = str(data.get("phone") or "").strip() or None
+        phone = self._phone(data.get("phone"))
         password = data.get("password")
         confirmation = data.get("confirm_password")
 
-        if not name:
-            raise ValueError("Vui lòng nhập họ tên nhân viên.")
-        if len(name) > 100:
-            raise ValueError("Họ tên không được vượt quá 100 ký tự.")
         if role not in ROLE_MAP:
             raise ValueError("Vui lòng chọn vai trò nhân viên hợp lệ.")
-        if phone and (len(phone) > 15 or not re.fullmatch(r"[0-9+(). -]+", phone)):
-            raise ValueError("Số điện thoại không hợp lệ.")
         if not isinstance(password, str) or not password:
             raise ValueError("Vui lòng nhập mật khẩu.")
         if password != confirmation:

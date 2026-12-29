@@ -2,7 +2,12 @@
 
 Dùng SQL Server 2017 trở lên, bật xác thực SQL Server và mở SQL Server Management Studio (SSMS) bằng tài khoản quản trị. Chọn máy chủ chưa có CSDL `CSDLQLNHASACH`. Nếu tên này đã tồn tại, bộ cài sẽ dừng để tránh ghi đè.
 
-**Nếu đã dùng phiếu xuất**, dừng API và sao lưu cơ sở dữ liệu. Chọn `CSDLQLNHASACH` trong cửa sổ SSMS mới, chạy toàn bộ [BookHub-PhieuXuat.sql](../BookHub-PhieuXuat.sql) rồi cập nhật API và Admin. Tệp bổ sung phiên bản phiếu để kiểm tra khi sửa, cho phép bỏ trống lý do trừ **Xuất khác** và giữ nguyên tồn kho, chứng từ cũ. Bản cài mới và tệp `BookHub-XuatKhoVaHoiVien.sql` mới đã có các thay đổi này.
+**Nếu đã dùng phiếu xuất**, dừng API và sao lưu cơ sở dữ liệu. Chọn `CSDLQLNHASACH` trong cửa sổ SSMS mới rồi chạy lần lượt hai tệp sau.
+
+1. [BookHub-PhieuXuat.sql](../BookHub-PhieuXuat.sql) bổ sung phiên bản phiếu để kiểm tra khi sửa, cho phép bỏ trống lý do trừ **Xuất khác** và giữ nguyên tồn kho, chứng từ cũ. Bỏ qua bước này nếu đã chạy bản mới của `BookHub-XuatKhoVaHoiVien.sql`.
+2. [BookHub-NhanVien.sql](../BookHub-NhanVien.sql) thêm thủ tục `sp_SuaThongTinNhanVien` và cấp quyền thực thi cho `rl_QuanLy`. Thủ tục chỉ cập nhật họ tên và số điện thoại của nhân viên, giữ nguyên vai trò và tài khoản SQL.
+
+Cập nhật API, Admin và cấu hình Caddy rồi đăng nhập lại. Bản cài mới bằng `database/script.sql` và `database/sql_objects.sql` đã có cả hai thay đổi.
 
 Với bản đang dùng đã có thanh toán tại quầy, chạy [BookHub-BaoCao.sql](../BookHub-BaoCao.sql) trên `CSDLQLNHASACH` để tách nhân viên và nhà cung cấp trùng tên trong báo cáo chi tiết. Tệp cập nhật ba thủ tục đọc báo cáo và có thể chạy lại. Bản cài mới đã có thay đổi này trong `database/sql_objects.sql`.
 

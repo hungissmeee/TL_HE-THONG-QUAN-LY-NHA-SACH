@@ -35,6 +35,19 @@
 .return-lines{display:grid;gap:10px;min-width:0}.return-lines h3,.return-detail-heading{margin:4px 0;color:var(--text-secondary);font-size: 15px}.return-cart-table{min-width:1120px}.return-cart-table input,.return-cart-table select{min-width:94px;min-height:34px;padding:6px 8px;border:1px solid var(--control-border);border-radius:5px;color:var(--text);background:var(--surface)}.return-cart-table input[type=number]{width:82px;min-width:72px}.return-preview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}.return-preview div{display:grid;gap:6px}.return-preview span{color:var(--muted);font-size: 13px}.return-preview strong{color:var(--text);font-size:15px;font-variant-numeric:tabular-nums}.return-preview div:last-child strong{color:#24684b}.return-creator{max-height:calc(92dvh - 58px)}.return-invoice-results{display:grid;max-height:220px;overflow:auto;margin-top:5px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}.return-invoice-results button{display:grid;gap:4px;padding:9px 11px;border:0;border-bottom:1px solid var(--border);color:var(--text);background:transparent;text-align:left}.return-invoice-results button:hover{background:var(--surface-raised)}.return-invoice-results small{color:var(--muted)}
 @media(max-width:760px){.return-preview{grid-template-columns:1fr}.return-cart-table{min-width:1120px}}
 
+.employee-profile-form {
+  display:grid;grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr);gap:14px;margin-top:16px;
+}
+.employee-profile-form label {display:grid;min-width:0;gap:6px;font-size:14px;font-weight:650}
+.employee-profile-form input {
+  width:100%;min-width:0;min-height:42px;padding:9px 10px;color:var(--text);background:var(--surface);
+  border:1px solid var(--control-border);border-radius:7px;font:inherit;font-weight:400;
+}
+.employee-profile-actions {grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end}
+@media(max-width:600px){
+  .employee-profile-form {grid-template-columns:minmax(0,1fr)}
+  .employee-profile-actions button {flex:1}
+}
 .employee-admin-note{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:6px;color:var(--text-secondary);background:var(--surface);font-size: 14px}.employee-role-form{display:flex;align-items:end;gap:9px;margin-top:16px;padding-top:15px;border-top:1px solid var(--border)}.employee-role-form label{display:grid;flex:1;gap:6px;color:var(--text-secondary);font-size: 13px;font-weight:650}.employee-role-form select{min-height:37px;padding:7px 9px;border:1px solid var(--control-border);border-radius:5px;color:var(--text);background:var(--surface)}.employee-account-actions{display:flex;gap:8px;margin-top:12px}.employee-detail .detail-grid{margin-bottom:4px}
 @media(max-width:600px){.employee-role-form{align-items:stretch;flex-direction:column}.employee-role-form button{width:100%}.employee-account-actions>.danger-button,.employee-account-actions>.secondary-button{width:100%;justify-content:center}}
 

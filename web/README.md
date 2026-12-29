@@ -126,14 +126,21 @@ Máy quét và camera đối chiếu mã vạch, ISBN hoặc mã sản phẩm v�
 - **Danh mục:** tác giả, thể loại, nhà xuất bản và thương hiệu; tìm kiếm, xem, thêm, sửa và xóa mềm.
 - **Nhà cung cấp:** tìm kiếm, lọc trạng thái, xem, thêm, chỉnh sửa, ngừng hoạt động và kích hoạt lại.
 - **Phiếu nhập:** lọc, xem chi tiết, lập phiếu nhiều sản phẩm, sửa thông tin/chi tiết và hủy theo điều kiện nghiệp vụ.
+- [**Phiếu xuất**](../docs/COUNTER.md#phiếu-xuất) hỗ trợ lọc, sắp xếp, in, lưu nháp, ghép thiết bị, chỉnh sửa và hủy phiếu theo quyền. Chỉ **Xuất khác** bắt buộc nhập lý do xuất.
 - **Hóa đơn:** lọc, xem và in chi tiết, lập hóa đơn, hủy theo quyền/điều kiện đổi trả.
 - **Đổi trả:** tra cứu, xem, lập phiếu, xem trước tiền hoàn và xử lý tồn kho.
-- **Nhân viên:** Admin tìm kiếm, xem, tạo hồ sơ cùng SQL Login, cập nhật vai trò và khóa/mở tài khoản.
+- **Nhân viên** cho phép Quản lý và Admin tra cứu và sửa hồ sơ. Chỉ Admin được tạo nhân viên, thay đổi vai trò, khóa hoặc mở khóa tài khoản.
 - **Ca làm việc:** xem/đăng ký ca, quản lý lịch, lịch sử, danh sách nhân viên và chốt tiền cuối ca theo quyền.
 - [**Khuyến mãi**](../docs/VOUCHERS.md) hỗ trợ giảm toàn đơn tại quầy và trên Shop. Chỉ Shop có thêm voucher theo mặt hàng. Mỗi đơn dùng tối đa một mã.
 - [**Trung tâm báo cáo**](../docs/REPORTS.md) có 27 mẫu, gồm đề xuất nhập hàng, lợi nhuận thực tế theo kênh và hiệu quả voucher Shop. Hỗ trợ lọc, sắp xếp, phân trang và xuất Excel.
 - **Tài khoản:** đổi mật khẩu SQL Login từ giao diện, giữ phiên hiện tại sau khi SQL Server xác nhận thành công.
 - **Xác thực:** SQL Login riêng từng nhân viên, cookie session HttpOnly, CSRF token, kiểm tra lại SQL identity/role ở mỗi request và thu hồi session khi đăng xuất hoặc identity bị vô hiệu hóa.
+
+## Sửa hồ sơ nhân viên
+
+Vào **Quản lý nhân sự → Nhân viên**, tìm và chọn mã nhân viên. Sửa **Họ tên nhân viên**, **Số điện thoại** hoặc cả hai rồi chọn **Lưu thông tin**. Chọn **Hoàn tác** để bỏ các thay đổi chưa lưu.
+
+Họ tên bắt buộc, tối đa 100 ký tự. Số điện thoại tối đa 15 ký tự, có thể xóa bằng cách để trống rồi lưu. Chỉ những trường đã sửa được gửi lên máy chủ. Hồ sơ Admin chỉ cho phép xem. Khi cần đổi cả vai trò và thông tin liên hệ, Admin lưu từng phần riêng.
 
 ## Tạo và đăng ký ca làm việc
 
