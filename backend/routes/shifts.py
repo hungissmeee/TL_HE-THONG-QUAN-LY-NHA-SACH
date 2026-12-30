@@ -66,12 +66,10 @@ def _require_employee_shift_user(context: AuthenticatedContext) -> tuple[str, st
     return username, role, is_admin
 
 
-def _require_accountant(context: AuthenticatedContext) -> tuple[str, bool]:
-    _require_page(context)
-    username, role, is_admin = _identity(context)
-    if not (is_admin or role.casefold() == "kế toán"):
-        raise HTTPException(status_code=403, detail="Chỉ Kế toán hoặc Admin được ghi tiền cuối ca.")
-    return username, is_admin
+def _can_close(username: str, role: str) -> bool:
+    if username.casefold() == "admin":
+        return role.casefold() == "quản trị hệ thống"
+    return bool(username) and role.casefold() in {"quản lý", "kế toán"}
 
 
 def _employee_shift(row) -> dict:
@@ -124,13 +122,14 @@ def list_my_shifts(
     try:
         service = _service(context)
         server_time = service.get_server_time()
-        rows = service.list_employee_shifts(username, is_accountant)
+        can_close = _can_close(username, role)
+        rows = service.list_employee_shifts(username, can_close)
         return {
             "server_time": server_time,
             "items": [_employee_shift(row) for row in rows],
             "permissions": {
                 "can_register": True,
-                "can_record_closing_cash": is_accountant,
+                "can_record_closing_cash": can_close,
             },
             "accountant_view": is_accountant,
         }
@@ -172,7 +171,10 @@ def record_closing_cash(
     payload: ClosingCashWrite,
     context: AuthenticatedContext = Depends(get_authenticated_context),
 ):
-    username, _ = _require_accountant(context)
+    _require_page(context)
+    username, role, _ = _identity(context)
+    if not _can_close(username, role):
+        raise HTTPException(403, "Chỉ Quản lý, Kế toán hoặc Admin được ghi tiền cuối ca.")
     try:
         _service(context).record_closing_cash(shift_id, username, payload.closing_cash)
         return {"recorded": True, "maca": shift_id, "closing_cash": payload.closing_cash}
@@ -181,8 +183,18 @@ def record_closing_cash(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        for code, (status, message) in {
+            52101: (422, "Tiền cuối ca phải là số không âm."),
+            52102: (403, "Tài khoản không có quyền chốt ca."),
+            52103: (404, "Không tìm thấy ca làm việc hợp lệ."),
+            52104: (409, "Chỉ được ghi tiền khi ca đã kết thúc."),
+            52105: (409, "Ca đã chốt. Hãy tải lại danh sách ca."),
+            52106: (409, "Không thể chốt ca. Hãy tải lại danh sách ca."),
+        }.items():
+            if f"({code})" in str(exc):
+                raise HTTPException(status, message) from exc
         logger.exception("Không thể ghi tiền cuối ca %s", shift_id)
-        raise service_error(exc) from exc
+        raise HTTPException(500, "Không thể xác nhận chốt ca. Hãy kiểm tra lại danh sách ca.") from exc
 
 
 @router.get("/manager/summary")

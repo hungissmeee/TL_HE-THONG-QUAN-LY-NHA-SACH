@@ -154,7 +154,11 @@ Họ tên bắt buộc, tối đa 100 ký tự. Số điện thoại tối đa 1
 
 Trong **Ca làm việc → Thêm ca**, chọn ngày bắt đầu và nhập giờ làm. SQL Server tự cấp số ca theo ngày khi lưu. Giờ kết thúc sớm hơn giờ bắt đầu thuộc ngày hôm sau. Nếu đã có ca từ 22:00 đến 05:30, ca hôm sau bắt đầu lúc 05:29 sẽ bị từ chối. Ca bắt đầu lúc 05:30 hợp lệ nếu không trùng ca khác.
 
-Với tài khoản **Quản lý** hoặc **Thu ngân**, cột **Đăng ký** hiển thị **Chưa đăng ký** hoặc **Đã đăng ký**. Bấm vào dòng hoặc mã ca để mở chi tiết, chọn **Đăng ký ca** rồi xác nhận. Nút này chỉ xuất hiện khi ca đang diễn ra, chưa chốt và bạn chưa đăng ký. Mỗi người chỉ tự đăng ký cho mình. Tài khoản hệ thống `admin` vẫn quản lý lịch và chốt ca riêng.
+Với tài khoản **Quản lý** hoặc **Thu ngân**, cột **Đăng ký** hiển thị **Chưa đăng ký** hoặc **Đã đăng ký**. Bấm vào dòng hoặc mã ca để mở chi tiết, chọn **Đăng ký ca** rồi xác nhận. Nút này chỉ xuất hiện khi ca đang diễn ra, chưa chốt và bạn chưa đăng ký. Mỗi người chỉ tự đăng ký cho mình. Tài khoản hệ thống `admin` không đăng ký ca.
+
+### Ghi tiền cuối ca
+
+Quản lý và Admin mở **Ca làm việc → Lịch làm việc và lịch sử ca**. Kế toán mở danh sách ca chờ chốt tiền. Chọn một ca đã kết thúc, chưa chốt, bấm **Ghi tiền cuối ca**, nhập số tiền không âm rồi chọn **Xác nhận chốt ca**. Mỗi ca chỉ ghi một lần, kể cả khi số tiền bằng 0. Nếu người khác vừa ghi, tải lại danh sách để đối chiếu. Thu ngân và Nhân viên kho không có quyền này.
 
 ## Kiểm thử
 

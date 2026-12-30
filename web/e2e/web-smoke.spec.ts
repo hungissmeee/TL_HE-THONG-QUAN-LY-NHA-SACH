@@ -2539,6 +2539,7 @@ for (const entry of ["row", "code", "admin", "closed"] as const) {
     else await open.click();
     await expect(dialog).toBeVisible();
     expect(posts).toBe(0);
+    await expect(dialog.getByRole("button", { name: "Ghi tiền cuối ca" })).toHaveCount(0);
     if (entry === "admin" || entry === "closed") {
       await expect(dialog.getByRole("button", register)).toHaveCount(0);
       return;
@@ -2554,6 +2555,74 @@ for (const entry of ["row", "code", "admin", "closed"] as const) {
     await expect(dialog.getByText("Đã đăng ký", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", register)).toHaveCount(0);
     expect(posts).toBe(1);
+  });
+}
+
+for (const [username, role, allowed] of [
+  ["QL001", "Quản lý", true], ["admin", "Quản trị hệ thống", true], ["KT001", "Kế toán", true],
+  ["TN001", "Thu ngân", false], ["K001", "Nhân viên kho", false],
+] as const) {
+  test("shift closing cash: " + role, async ({ page }) => {
+    await mockManagerSession(page);
+    await page.route("**/api/v1/auth/me", route => route.fulfill({ json: {
+      ...manager, permissions: ["home", "shifts"], user: { ...manager.user, username, role, employee_code: username },
+    } }));
+    const posts: unknown[] = [];
+    let cash: number | null = null;
+    await page.route("**/api/v1/shifts/**", async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const shift = {
+        maca: 84, ngaylam: "2026-12-01", soca: 4, tgmo: "22:00:00", tgdong: "05:30:00",
+        so_nhan_vien: 1, tien_dau_ca: 0, tien_cuoi_ca: cash, is_registered: false,
+        trang_thai: "Đã kết thúc", is_ended: true,
+      };
+      if (path.endsWith("/my")) return route.fulfill({ json: {
+        server_time: "2026-12-02T05:30:00", permissions: { can_register: true, can_record_closing_cash: allowed },
+        accountant_view: role === "Kế toán", items: cash == null ? [shift] : [],
+      } });
+      if (path.endsWith("/manager/summary")) return route.fulfill({ json: {
+        server_time: "2026-12-02T05:30:00", active_shifts: 0, active_employees: 0, today_shifts: 0,
+      } });
+      if (path.endsWith("/manager/history")) return route.fulfill({ json: { items: [shift] } });
+      if (path.endsWith("/manager/84")) return route.fulfill({ json: { item: shift } });
+      if (path.endsWith("/manager/current") || path.endsWith("/84/roster")) return route.fulfill({ json: { items: [] } });
+      if (path.endsWith("/84/closing-cash") && request.method() === "POST") {
+        posts.push(request.postDataJSON());
+        cash = 0;
+        return route.fulfill({ json: { recorded: true, maca: 84, closing_cash: "0.00" } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ca làm việc" }).click();
+    const open = page.getByRole("button", { name: "84", exact: true });
+    await open.click();
+    const close = page.getByRole("button", { name: "Ghi tiền cuối ca", exact: true });
+    await expect(page.getByRole("dialog")).toBeVisible();
+    if (!allowed) {
+      await expect(close).toHaveCount(0);
+      expect(posts).toHaveLength(0);
+      return;
+    }
+    await close.click();
+    const input = page.getByPlaceholder("Nhập tổng tiền mặt");
+    const submit = page.getByRole("button", { name: "Xác nhận chốt ca" });
+    await input.fill("-1");
+    await submit.click();
+    await expect(input).toBeVisible();
+    expect(posts).toHaveLength(0);
+    await input.fill("0");
+    page.once("dialog", confirmation => confirmation.accept());
+    await submit.click();
+    await expect(page.getByRole("status")).toContainText("Đã ghi tiền cuối ca 84");
+    expect(posts).toEqual([{ closing_cash: "0.00" }]);
+    if (role === "Kế toán") await expect(open).toHaveCount(0);
+    else {
+      await open.click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await expect(close).toHaveCount(0);
+    }
   });
 }
 

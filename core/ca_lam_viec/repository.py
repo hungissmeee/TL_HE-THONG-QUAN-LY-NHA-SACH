@@ -44,11 +44,11 @@ class CaLamViecRepository:
             raise RuntimeError("SQL Server không trả về thời gian máy chủ.")
         return row[0]
 
-    def list_employee_shifts(self, username, is_accountant=False):
+    def list_employee_shifts(self, username, include_unclosed=False):
         return self._fetch_all("""
             DECLARE @Now DATETIME2(7) = SYSDATETIME();
             DECLARE @EmployeeCode VARCHAR(20) = ?;
-            DECLARE @IsAccountant BIT = ?;
+            DECLARE @IncludeUnclosed BIT = ?;
 
             SELECT
                 C.MACA,
@@ -66,13 +66,13 @@ class CaLamViecRepository:
             FROM dbo.vw_ThongTinCaLamViec C
             LEFT JOIN dbo.LAMCA L ON L.MACA = C.MACA
             WHERE (@Now >= C.StartAt AND @Now < C.EndAt)
-               OR (@IsAccountant = 1 AND @Now >= C.EndAt AND C.TMCUOICA IS NULL)
+               OR (@IncludeUnclosed = 1 AND @Now >= C.EndAt AND C.TMCUOICA IS NULL)
             GROUP BY C.MACA, C.SOCA, C.NGAYLAM,
                      C.TGMO, C.TGDONG, C.TMCUOICA, C.EndAt
             ORDER BY C.NGAYLAM DESC, C.SOCA;
         """, (
             str(username or "").strip(),
-            int(bool(is_accountant)),
+            int(bool(include_unclosed)),
         ))
 
     def register_current_shift(self, shift_id, username):

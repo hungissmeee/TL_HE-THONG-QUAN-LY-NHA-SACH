@@ -52,7 +52,15 @@ class SqlServerObjectTests(unittest.TestCase):
         self.assertEqual(update.count("EXEC sys.sp_executesql"), len(OBJECTS))
         for name in OBJECTS:
             self.assertIn("dbo." + name, update)
-        self.assertEqual(update.count("GRANT EXECUTE ON"), 2)
+        self.assertEqual(update.count("GRANT EXECUTE ON"), 3)
+        grant = "GRANT EXECUTE ON dbo.sp_ChotCa TO rl_KeToan, rl_QuanLy;"
+        self.assertIn(grant, update)
+        self.assertIn(grant, self.sql)
+        body = self._procedure(self.sql, "sp_ChotCa")
+        self.assertIn(body.replace("'", "''").strip(), update)
+        self.assertIn("IF SYSDATETIME() < @EndAt", body)
+        self.assertIn("WHERE MACA = @MACA AND TMCUOICA IS NULL", body)
+        self.assertIn("IF @@ROWCOUNT <> 1", body)
         self.assertNotRegex(update, r"(?i)\b(?:DROP|TRUNCATE|CREATE DATABASE|CREATE LOGIN|DELETE FROM|INSERT INTO)\b")
 
     def test_installation_uses_only_one_consolidated_sql_file(self):

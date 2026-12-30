@@ -11,7 +11,7 @@ OBJECTS = (
     "fn_KeHoachNhapHang", "sp_DeXuatNhapHang", "sp_CanhBaoTonKho",
     "sp_ThongKeDoanhThu", "sp_BaoCaoDoanhSoTheoKy", "sp_BaoCaoDongTien",
     "sp_BaoCaoLoiNhuanThucTe", "sp_BaoCaoBanTheoKenh", "sp_BaoCaoHangBanChay",
-    "sp_GoiYSoDienThoaiTaiQuay",
+    "sp_GoiYSoDienThoaiTaiQuay", "sp_ChotCa",
 )
 
 
@@ -25,6 +25,12 @@ IF OBJECT_ID(N'dbo.sp_HoiVienTaiQuay', N'P') IS NULL
     OR OBJECT_ID(N'dbo.sp_DeXuatNhapHang', N'P') IS NULL
     THROW 54033, N'CSDL chưa có đủ cấu trúc báo cáo và hội viên.', 1;
 
+IF OBJECT_ID(N'dbo.sp_ChotCa', N'P') IS NULL
+    OR OBJECT_ID(N'dbo.vw_ThongTinCaLamViec', N'V') IS NULL
+    OR DATABASE_PRINCIPAL_ID(N'rl_QuanLy') IS NULL
+    OR DATABASE_PRINCIPAL_ID(N'rl_KeToan') IS NULL
+    THROW 54034, N'CSDL chưa có đủ cấu trúc ca làm việc.', 1;
+
 BEGIN TRY
     BEGIN TRANSACTION;"""]
     for name in OBJECTS:
@@ -35,11 +41,11 @@ BEGIN TRY
         # Each CREATE OR ALTER needs its own batch, inside the same transaction.
         definition = definitions[0].strip().replace("'", "''")
         batches.append(f"    EXEC sys.sp_executesql N'{definition}';")
-    for name in ("sp_CanhBaoTonKho", "sp_GoiYSoDienThoaiTaiQuay"):
+    for name in ("sp_CanhBaoTonKho", "sp_GoiYSoDienThoaiTaiQuay", "sp_ChotCa"):
         grant, = re.findall(rf"^GRANT EXECUTE ON dbo\.{name} TO [^;]+;", source, re.MULTILINE)
         batches.append("    " + grant)
     batches.append("""    COMMIT TRANSACTION;
-    PRINT N'Đã cập nhật báo cáo, cảnh báo tồn kho và gợi ý hội viên.';
+    PRINT N'Đã cập nhật báo cáo, cảnh báo tồn kho, gợi ý hội viên và quyền chốt ca.';
 END TRY
 BEGIN CATCH
     IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
